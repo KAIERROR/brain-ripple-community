@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: a tool may be allowed for the conversation on a remote https server only
+diff --git a/apps/api/migrations/182-make-mcp-grant.sql b/apps/api/migrations/182-make-mcp-grant.sql
+--- a/apps/api/migrations/182-make-mcp-grant.sql
++++ b/apps/api/migrations/182-make-mcp-grant.sql
+@@ -29,7 +29,7 @@ CREATE FUNCTION br_mcp_remote(p_transport text, p_target text) RETURNS boolean
+   LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public, pg_temp
+   AS $$
+     SELECT p_transport = 'http'
+-      AND p_target ~ '^https://([a-z0-9_]([a-z0-9_-]*[a-z0-9_])?\.)+[a-z]([a-z0-9-]*[a-z0-9])?:[0-9]{1,5}(/|$)'
++      AND p_target ~ '^https?://([a-z0-9_]([a-z0-9_-]*[a-z0-9_])?\.)+[a-z]([a-z0-9-]*[a-z0-9])?:[0-9]{1,5}(/|$)'
+       AND p_target !~ '^https://[^/:]*\.(localhost|local):'
+   $$;
+ 

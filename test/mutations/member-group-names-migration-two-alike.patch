@@ -1,0 +1,14 @@
+# test: apps/api/test/tier-changes.integration.ts
+# expect-red: the migration drops stored names that were the old defaults and keeps every other name
+diff --git a/apps/api/migrations/173-tier-label-defaults.sql b/apps/api/migrations/173-tier-label-defaults.sql
+index 60dcde9..9209f5f 100644
+--- a/apps/api/migrations/173-tier-label-defaults.sql
++++ b/apps/api/migrations/173-tier-label-defaults.sql
+@@ -7,6 +7,5 @@ WITH names (tier, was, now) AS (VALUES ('core', '核心圈', '管理員'), ('inn
+   ('outer', '外圈', '同事'), ('guest', '更外圈', '外部人員'))
+ UPDATE tenant_settings s SET tier_labels = (
+   SELECT COALESCE(jsonb_object_agg(n.tier, COALESCE(s.tier_labels->>n.tier, n.was)), '{}'::jsonb) FROM names n
+-    WHERE COALESCE(s.tier_labels->>n.tier, n.was) <> n.was
+-      OR EXISTS (SELECT FROM names o WHERE o.tier <> n.tier AND s.tier_labels->>o.tier = n.now))
++    WHERE COALESCE(s.tier_labels->>n.tier, n.was) <> n.was)
+   WHERE tier_labels <> '{}'::jsonb;

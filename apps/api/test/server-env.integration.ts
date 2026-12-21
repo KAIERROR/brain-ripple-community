@@ -35,9 +35,10 @@ void test('API_HOST accepts only loopback or all addresses', () => {
   }
 });
 
-void test('L-2, L-3: production needs an https BETTER_AUTH_URL and its own BRIDGE_TOKEN_PEPPER; local runs are unchanged', () => {
+void test('L-2, L-3: production needs an https BETTER_AUTH_URL, its own BRIDGE_TOKEN_PEPPER and its own KB_SOURCE_EMAIL_HMAC_KEY; local runs are unchanged', () => {
   const secret = 'a'.repeat(64);
-  const good = { NODE_ENV: 'production', BETTER_AUTH_URL: 'https://brain.bell-tech.com', BETTER_AUTH_SECRET: secret, BRIDGE_TOKEN_PEPPER: 'b'.repeat(64) };
+  const good = { NODE_ENV: 'production', BETTER_AUTH_URL: 'https://brain.bell-tech.com', BETTER_AUTH_SECRET: secret, BRIDGE_TOKEN_PEPPER: 'b'.repeat(64),
+    KB_SOURCE_EMAIL_HMAC_KEY: 'c'.repeat(64) };
   assert.doesNotThrow(() => { checkProductionAuth(good); });
   for (const url of ['http://brain.bell-tech.com', 'http://localhost:4310', 'brain.bell-tech.com', '', undefined]) {
     assert.throws(() => { checkProductionAuth({ ...good, BETTER_AUTH_URL: url }); }, /BETTER_AUTH_URL must be an https URL/, String(url));
@@ -47,6 +48,13 @@ void test('L-2, L-3: production needs an https BETTER_AUTH_URL and its own BRIDG
   }
   assert.throws(() => { checkProductionAuth({ ...good, BRIDGE_TOKEN_PEPPER: secret }); }, (error: Error) =>
     error.message.includes('BRIDGE_TOKEN_PEPPER must not be the same as BETTER_AUTH_SECRET') && !error.message.includes(secret));
+  for (const key of [undefined, '', 'short']) {
+    assert.throws(() => { checkProductionAuth({ ...good, KB_SOURCE_EMAIL_HMAC_KEY: key }); }, /set KB_SOURCE_EMAIL_HMAC_KEY/, String(key));
+  }
+  for (const other of [good.BETTER_AUTH_SECRET, good.BRIDGE_TOKEN_PEPPER]) {
+    assert.throws(() => { checkProductionAuth({ ...good, KB_SOURCE_EMAIL_HMAC_KEY: other }); }, (error: Error) =>
+      error.message.includes('KB_SOURCE_EMAIL_HMAC_KEY must not be the same as') && !error.message.includes(other));
+  }
   // Development and tests: no NODE_ENV=production, so http and the derived pepper still work.
   assert.doesNotThrow(() => { checkProductionAuth({ BETTER_AUTH_URL: 'http://localhost:4310', BETTER_AUTH_SECRET: secret }); });
 });

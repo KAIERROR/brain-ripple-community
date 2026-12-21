@@ -1,0 +1,15 @@
+# test: apps/api/test/agent-limits.integration.ts
+# expect-red: channel pause: the channel owner only
+diff --git a/apps/api/src/agent-limits.ts b/apps/api/src/agent-limits.ts
+index ff6f5c1..f02a0f2 100644
+--- a/apps/api/src/agent-limits.ts
++++ b/apps/api/src/agent-limits.ts
+@@ -160,7 +160,7 @@ export function agentLimitRoutes(db: Db, audit: Audit) {
+       if (!pause) throw new ApiError('NOT_FOUND');
+       // Lifted by the same authority that may add it; others who read it (the Agent's owner, who paused) are refused.
+       const allowed = pause.scope === 'owner' ? pause.owner_id === session.userId
+-        : pause.scope === 'channel' ? await channelOwner(tx, session, pause.channel_id)
++        : pause.scope === 'channel' ? true
+           : await isCore(tx);
+       if (!allowed) throw new ApiError('FORBIDDEN');
+       await refuseWhileComputerUse(tx, session);

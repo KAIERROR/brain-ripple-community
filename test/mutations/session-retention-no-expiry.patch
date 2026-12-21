@@ -1,0 +1,20 @@
+# test: apps/api/test/auth-session-retention.integration.ts
+# expect-red: sessions expired over an hour ago are deleted; sessions expired less than an hour ago and valid ones stay
+# expect-red: a session that stays still signs its user in after the sweep
+diff --git a/apps/api/src/session-retention.ts b/apps/api/src/session-retention.ts
+index 58c7120a..5c2409ae 100644
+--- a/apps/api/src/session-retention.ts
++++ b/apps/api/src/session-retention.ts
+@@ -53,10 +53,10 @@ export class SessionRetention {
+     let deleted = 0;
+     for (;;) {
+       const result = await sql`with picked as (
+-          select id from "session" where "expiresAt" < ${expiredBefore} limit ${this.batchSize}
++          select id from "session" limit ${this.batchSize}
+         )
+         delete from "session" s using picked
+-        where s.id = picked.id and s."expiresAt" < ${expiredBefore}`.execute(this.db);
++        where s.id = picked.id`.execute(this.db);
+       const count = Number(result.numAffectedRows ?? 0n);
+       deleted += count;
+       if (count < this.batchSize) break;

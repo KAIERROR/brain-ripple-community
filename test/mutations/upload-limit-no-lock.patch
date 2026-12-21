@@ -1,0 +1,15 @@
+# test: apps/api/test/attachment-limits.integration.ts
+# expect-red: of two uploads at the same time that fit only one by one, the second is refused
+diff --git a/apps/api/migrations/163-attachment-limits.sql b/apps/api/migrations/163-attachment-limits.sql
+index 0325c39..bc9c0e1 100644
+--- a/apps/api/migrations/163-attachment-limits.sql
++++ b/apps/api/migrations/163-attachment-limits.sql
+@@ -94,8 +94,6 @@ CREATE FUNCTION br_attachment_limit() RETURNS trigger
+   LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+   AS $$ DECLARE v_refused text;
+   BEGIN
+-    INSERT INTO attachment_upload_locks AS l (tenant_id) VALUES (NEW.tenant_id)
+-      ON CONFLICT (tenant_id) DO UPDATE SET taken_at = clock_timestamp();
+     INSERT INTO attachment_uploads (tenant_id, owner_id, bytes) VALUES (NEW.tenant_id, NEW.owner_id, NEW.size);
+     -- An hour more than it counts, for an upload that began before this one.
+     DELETE FROM attachment_uploads u WHERE u.tenant_id = NEW.tenant_id AND u.uploaded_at <= now() - interval '25 hours';

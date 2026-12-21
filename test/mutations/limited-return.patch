@@ -1,0 +1,15 @@
+# test: apps/api/test/limited-knowledge-cards.integration.ts
+# expect-red: a limited run returns a card only among the asker's own
+diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
+index 0b5b27d..e6c5c11 100644
+--- a/apps/api/src/dispatch-bridge.ts
++++ b/apps/api/src/dispatch-bridge.ts
+@@ -177,7 +177,7 @@ export class DispatchBridge {
+     if (type === 'dispatch_return') {
+       const input = parsed(dispatchReturn, fields);
+       const reason = await words(input.reason, 1000);
+-      return prepared(true, input, (tx, card, actor) => this.cards.giveBack(tx, session, card, actor, { ...input, reason }));
++      return prepared(false, input, (tx, card, actor) => this.cards.giveBack(tx, session, card, actor, { ...input, reason }));
+     }
+     if (type === 'dispatch_transfer') {
+       const input = parsed(transferRequestCreate, fields);

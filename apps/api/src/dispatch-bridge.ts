@@ -1,29 +1,33 @@
 import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import type { z } from 'zod';
-import type { DispatchBridgeEvent, DispatchRefusal, eventsResponse, heartbeatResponse } from '@brain-ripple/contracts/bridge';
-import { dispatchRefusal } from '@brain-ripple/contracts/bridge';
+import type { bridgeTask, DispatchBridgeEvent, DispatchRefusal, eventsResponse, heartbeatResponse } from '@brain-ripple/contracts/bridge';
+import { dispatchRefusal, dispatchTargetsMax, dispatchTargetSummaryMax } from '@brain-ripple/contracts/bridge';
 import {
   dispatchRedispatch, dispatchRequest, dispatchReturn, dispatchReview, dispatchSubmit, dispatchVersioned, rollupNoteUpdate,
   transferRequestCreate,
 } from '@brain-ripple/contracts/dispatch';
-import type { DispatchEventType, DispatchParty } from '@brain-ripple/contracts/dispatch';
+import type { DispatchEventType } from '@brain-ripple/contracts/dispatch';
 import { DispatchCardId, WorkItemId } from '@brain-ripple/contracts';
-import { dataLevelRank, maxDispatchUnconfirmed } from '@brain-ripple/contracts/policy';
+import { dataLevelRank, maxDispatchUnconfirmed, useAllows } from '@brain-ripple/contracts/policy';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 import { cutText } from '@brain-ripple/contracts/text';
 import type { Audit } from './audit-port.ts';
 import { AuthzUnavailable } from './authz.ts';
 import type { DbSession, DbTransaction } from './db.ts';
-import { cardLevel, dispatchCards, guarded, hasLocalWords, loadCard, party, partyKey } from './dispatch-routes.ts';
+import { cardLevel, dispatchCards, guarded, loadCard, party, partyKey } from './dispatch-routes.ts';
 import type { CardActor, CardRow, DispatchDeps } from './dispatch-routes.ts';
 import { ApiError } from './http.ts';
-import { localTouchedRefusal } from './local-scope.ts';
+import { askersOwn } from './local-scope.ts';
 import { maxData } from './orchestration.ts';
 import type { TaskRow } from './orchestration.ts';
-import { mayReadLevel } from './work-claims.ts';
+import { agentTakeRefusal, mayReadLevel } from './work-claims.ts';
+
+/** The title of the work item behind a card whose words are not for everyone who sees the work item. */
+const limitedTitle = '派工內容';
 
 type Outcome = Omit<z.infer<typeof eventsResponse>['results'][number], 'index'>;
+type BridgeTask = z.infer<typeof bridgeTask>;
 type Updates = NonNullable<z.infer<typeof heartbeatResponse>['dispatch_updates']>;
 
 /** Not done, and why: the event's answer. Rolls back what the event wrote. */
@@ -59,6 +63,7 @@ function refusalOf(error: unknown): DispatchRefusal | undefined {
   if (error instanceof Refused) return error.reason;
   if (!(error instanceof ApiError)) return undefined;
   if (error.code === 'FORBIDDEN') return 'not_allowed';
+  if (error.code === 'CARD_WORDS_LIMITED') return 'local_only';
   return dispatchRefusal.safeParse(error.code.toLowerCase()).data;
 }
 
@@ -93,6 +98,83 @@ export class DispatchBridge {
       }
     }
     return checks;
+  }
+
+  /** What a claim tells the Bridge about cards: the task's own, whom it may send one to, and those it sent out before. */
+  async claimed(tx: DbTransaction, session: DbSession, task: TaskRow, { level, workItem }: { level: DataLevel; workItem?: string | undefined }) {
+    const own = task.dispatch_card_id ? await loadCard(tx, session, task.dispatch_card_id, false) : undefined;
+    const targets = await this.targets(tx, session, task, maxData(levelOf(task), level));
+    const dispatched = await this.dispatched(tx, session, task, level);
+    const rollup = workItem === undefined ? undefined : (await sql<{ version: number }>`select version from dispatch_rollups
+      where tenant_id = ${session.tenantId} and parent_work_item_id = ${workItem}`.execute(tx)).rows.at(0);
+    return {
+      ...(own?.assignee_kind === 'agent' && own.assignee_id === task.agent_id && { dispatch_card: { id: own.id, version: own.version } }),
+      ...(targets && { dispatch_targets: targets }),
+      ...(dispatched.length > 0 && { dispatched }),
+      // The rollup is made, at version 1, when the first card under the item is accepted (migration 104).
+      ...(workItem !== undefined && { dispatch_parent: { work_item_id: workItem, version: rollup?.version ?? 1 } }),
+    };
+  }
+
+  /**
+   * Whom this task's Agent may send a card to, at the task's level. Only a hint: each event is checked again when it comes.
+   * None for work that answers in a channel, where others would read names only the asker may see.
+   */
+  private async targets(tx: DbTransaction, session: DbSession, task: TaskRow, level: DataLevel) {
+    const { access, orchestrator } = this.deps;
+    if (orchestrator.resultChannel(task) !== undefined) return undefined;
+    const items: NonNullable<BridgeTask['dispatch_targets']>['items'] = [];
+    try {
+      const usable = (await access.usable(tx, session)).filter((agent) => agent.id !== task.agent_id
+        && agent.runtime === 'bridge' && useAllows(agent.my_use, 'A1'));
+      const asked = usable.slice(0, 2 * dispatchTargetsMax);
+      let more = asked.length < usable.length;
+      for (const agent of asked) {
+        if (await agentTakeRefusal(access, orchestrator, tx, session, agent.id, level) !== null) continue;
+        if (items.length === dispatchTargetsMax) { more = true; break; }
+        items.push({ id: agent.id, kind: agent.kind, name: agent.name, summary: cutText(agent.capability.summary, dispatchTargetSummaryMax) });
+      }
+      return items.length > 0 ? { items, more } : undefined;
+    } catch (error) {
+      if (error instanceof AuthzUnavailable) return undefined;
+      throw error;
+    }
+  }
+
+  /** The cards this task already sent out, as updates() would tell them: at or below its level and readable to the asker. */
+  private async dispatched(tx: DbTransaction, session: DbSession, task: TaskRow, level: DataLevel) {
+    const rows = (await sql<{
+      card_id: string; status: CardRow['status']; version: number; title: string; assignee_kind: 'user' | 'agent'; assignee_id: string;
+      redo_count: number; data_level: DataLevel; item_level: DataLevel; return_code: Updates[number]['return_code']; note: string | null;
+      from_local: boolean | null; from_limited: boolean | null;
+    }>`select c.id as card_id, c.status, c.version, w.title, c.assignee_kind, c.assignee_id, c.redo_count, c.data_level,
+        w.data_level as item_level, last.return_code, last.note, last.from_local, last.from_limited
+      from dispatch_cards c
+        join work_items w on w.tenant_id = c.tenant_id and w.id = c.work_item_id
+        left join lateral (select e.return_code, e.note, e.from_local, e.from_limited from dispatch_card_events e
+          where e.tenant_id = c.tenant_id and e.card_id = c.id
+          and e.type = c.status and c.status in ('returned', 'submitted') order by e.occurred_at desc, e.id desc limit 1) last on true
+      where c.tenant_id = ${session.tenantId} and c.parent_task_id = ${task.id} and c.dispatcher_kind = 'agent'
+        and c.dispatcher_id = ${task.agent_id} and c.origin_user_id = ${task.origin_user_id}
+      order by c.created_at desc, c.id limit 50`.execute(tx)).rows;
+    const out: NonNullable<BridgeTask['dispatched']> = [];
+    const readable = new Map<DataLevel, boolean>();
+    let local = false;
+    let limited = false;
+    for (const { assignee_kind, assignee_id, data_level, item_level, from_local, from_limited, ...row } of rows) {
+      const high = maxData(item_level, data_level);
+      if (above(high, level)) continue;
+      const reads = readable.get(high) ?? await mayReadLevel(this.deps.sync, tx, session, high);
+      readable.set(high, reads);
+      if (!reads) continue;
+      local ||= from_local ?? false;
+      limited ||= from_limited ?? false;
+      out.push({ ...row, assignee: party(assignee_kind, assignee_id) });
+    }
+    // As on heartbeat, the receiving task inherits restrictions from the card's words.
+    if (local || limited) await sql`update agent_tasks set local_touched = local_touched or ${local},
+      limited_touched = limited_touched or ${limited} where tenant_id = ${session.tenantId} and id = ${task.id}`.execute(tx);
+    return out;
   }
 
   cardIds(checks: DispatchChecks) {
@@ -151,8 +233,8 @@ export class DispatchBridge {
     const executing = type === 'dispatch_accept' || type === 'dispatch_return' || type === 'dispatch_transfer' || type === 'dispatch_submit';
     if (executing && owner.owner_id !== session.userId) throw new Refused('not_allowed');
     const words = (text: string, max: number) => this.words(tx, session, text, max);
-    /** `text`: the step puts the Agent's words on the card; `to`: someone new who will read them. */
-    const prepared = (text: boolean, to: DispatchParty | undefined, input: { expected_version: number },
+    /** `text`: the step puts the Agent's words on the card. Who reads the card next is the step's own question. */
+    const prepared = (text: boolean, input: { expected_version: number },
       step: (tx: DbTransaction, card: CardRow, actor: CardActor) => Promise<void>): Prepared => ({
       cardId,
       run: async (tx, task) => {
@@ -161,46 +243,46 @@ export class DispatchBridge {
         // Another level than the questions above were asked for: the Bridge sends the batch again.
         if (cardLevel(locked) !== level) throw new ApiError('UNAVAILABLE');
         if (locked.version !== input.expected_version) throw new Refused('card_changed');
-        if (text) await this.mayWrite(tx, session, task, locked, level, to);
-        if (to) await this.mayPassOn(tx, session, task, locked, to);
-        await step(tx, locked, { party: agent, ownerId: owner.owner_id, local: task.local_touched });
-        return { outcome: 'allowed', card_id: cardId };
+        if (text) await this.mayWrite(tx, task, locked, level);
+        await step(tx, locked, { party: agent, ownerId: owner.owner_id, local: task.local_touched, limited: task.limited_touched });
+        const now = await loadCard(tx, session, cardId, false);
+        return { outcome: 'allowed', card_id: cardId, ...(now && { version: now.version }) };
       },
     });
     if (type === 'dispatch_accept') {
       const input = parsed(dispatchVersioned, fields);
-      return prepared(false, undefined, input, (tx, card, actor) => this.cards.accept(tx, session, card, actor));
+      return prepared(false, input, (tx, card, actor) => this.cards.accept(tx, session, card, actor));
     }
     if (type === 'dispatch_return') {
       const input = parsed(dispatchReturn, fields);
       const reason = await words(input.reason, 1000);
-      return prepared(true, undefined, input, (tx, card, actor) => this.cards.giveBack(tx, session, card, actor, { ...input, reason }));
+      return prepared(true, input, (tx, card, actor) => this.cards.giveBack(tx, session, card, actor, { ...input, reason }));
     }
     if (type === 'dispatch_transfer') {
       const input = parsed(transferRequestCreate, fields);
       const reason = await words(input.reason, 2000);
       const answers = { holds: await this.cards.targetMayHold(tx, session, card, input.to), rules: await this.cards.rulesHold(tx, session, card, input.to) };
-      return prepared(true, input.to, input, (tx, card, actor) => this.cards.askTransfer(tx, session, card, actor, { to: input.to, reason }, answers));
+      return prepared(true, input, (tx, card, actor) => this.cards.askTransfer(tx, session, card, actor, { to: input.to, reason }, answers));
     }
     if (type === 'dispatch_submit') {
       const input = parsed(dispatchSubmit, fields);
       const summary = await words(input.summary, 4000);
-      return prepared(true, undefined, input, (tx, card, actor) => this.cards.submit(tx, session, card, actor, summary));
+      return prepared(true, input, (tx, card, actor) => this.cards.submit(tx, session, card, actor, summary));
     }
     if (type === 'dispatch_redispatch') {
       const input = parsed(dispatchRedispatch, fields);
       const holds = await this.cards.targetMayHold(tx, session, card, input.to);
-      return prepared(false, input.to, input, (tx, card, actor) => this.cards.redispatch(tx, session, card, actor, input.to, holds));
+      return prepared(false, input, (tx, card, actor) => this.cards.redispatch(tx, session, card, actor, input.to, holds));
     }
     const { decision, note, expected_version } = event;
     if (decision === 'ask_origin') {
       const input = parsed(dispatchVersioned, { expected_version });
-      return prepared(false, undefined, input, (tx, card, actor) => this.cards.askOrigin(tx, session, card, actor));
+      return prepared(false, input, (tx, card, actor) => this.cards.askOrigin(tx, session, card, actor));
     }
     if (decision === 'redo' && !note?.trim()) throw new Refused('reason_required');
     const input = parsed(dispatchReview, { expected_version, accept: decision === 'accept', ...(decision === 'redo' && { note }) });
     const why = input.note === undefined ? undefined : await words(input.note, 1000);
-    return prepared(why !== undefined, undefined, input, (tx, card, actor) =>
+    return prepared(why !== undefined, input, (tx, card, actor) =>
       this.cards.review(tx, session, card, actor, { accept: input.accept, note: why }));
   }
 
@@ -228,13 +310,18 @@ export class DispatchBridge {
       cap: true,
       run: async (tx, task) => {
         if (task.local_touched) throw new Refused('local_only');
+        const limited = task.limited_touched ?? false;
+        // Also for a card that waits for its confirmation: these are its readers after it.
+        if (limited) await this.onlyAskers(tx, task, [partyKey(self), partyKey(input.to)]);
         if (parent !== null && (await this.parentRow(tx, session, parent))?.data_level !== parentLevel) throw new ApiError('UNAVAILABLE');
         const hit = (await sql<{ hit: string | null }>`select br_dispatch_cap_hit(${session.tenantId}, ${session.userId},
           ${input.to.kind}, ${input.to.id}) as hit`.execute(tx)).rows[0].hit;
         if (hit !== null && await this.unconfirmed(tx, session) >= maxDispatchUnconfirmed) throw new Refused('too_many_waiting');
         const workItem = 'wi_' + randomUUID();
         await tx.insertInto('work_items').values({
-          id: workItem, tenant_id: session.tenantId, created_by: session.userId, status: 'open', title, description: '',
+          id: workItem, tenant_id: session.tenantId, created_by: session.userId, status: 'open',
+          // A work item is listed to more people than its card: there a fixed title, and the Agent's own one on the card.
+          title: limited ? limitedTitle : title, description: '',
           owner_id: hit === null ? executor : session.userId, data_level: level,
         }).execute();
         await tx.insertInto('events').values({
@@ -246,12 +333,13 @@ export class DispatchBridge {
         await sql`insert into dispatch_cards (id, tenant_id, work_item_id, dispatcher_kind, dispatcher_id, assignee_kind, assignee_id,
             origin_user_id, parent_task_id, parent_work_item_id, data_level, reason, expected_output, status, handler_ids, auto, due_at)
           values (${cardId}, ${session.tenantId}, ${workItem}, 'agent', ${task.agent_id}, ${input.to.kind}, ${input.to.id},
-            ${session.userId}, ${task.id}, ${parent}, ${level}, ${reason}, ${output}, ${hit === null ? 'pending' : 'needs_confirm'},
+            ${session.userId}, ${task.id}, ${parent}, ${level},
+            ${limited ? cutText(title + '\n' + reason, 2000) : reason}, ${output}, ${hit === null ? 'pending' : 'needs_confirm'},
             ${sql`array[${partyKey(input.to)}]`}, true, ${input.due_at ?? null})`.execute(tx);
         const card = await loadCard(tx, session, cardId, false);
         if (!card) throw new Refused('not_allowed');
-        await this.cards.event(tx, session, card, hit === null ? 'created' : 'needs_confirm', { actor: self });
-        return { outcome: hit === null ? 'created' : 'needs_confirm', card_id: cardId };
+        await this.cards.event(tx, session, card, hit === null ? 'created' : 'needs_confirm', { actor: self, words: { limited } });
+        return { outcome: hit === null ? 'created' : 'needs_confirm', card_id: cardId, version: card.version };
       },
     };
   }
@@ -281,9 +369,11 @@ export class DispatchBridge {
         if (item?.data_level !== level) throw new ApiError('UNAVAILABLE');
         if (above(levelOf(task), level)) throw new Refused('level_above_card');
         // Everyone who works on the parent reads the note, not only the asker.
-        if (task.local_touched) throw new Refused('local_only');
+        if (task.local_touched || task.limited_touched) throw new Refused('local_only');
         await this.cards.writeNote(tx, session, party('agent', task.agent_id), parent, { ...input, note }, () => dispatched(tx));
-        return { outcome: 'allowed' };
+        const now = (await sql<{ version: number }>`select version from dispatch_rollups where tenant_id = ${session.tenantId}
+          and parent_work_item_id = ${parent}`.execute(tx)).rows.at(0);
+        return { outcome: 'allowed', ...(now && { version: now.version }) };
       },
     };
   }
@@ -313,27 +403,21 @@ export class DispatchBridge {
     return cutText(await this.deps.orchestrator.redactAgentMentions(tx, session, text), max);
   }
 
-  /** May this run's words go on this card: not from above its level, and from a local run only among the asker's own. */
-  private async mayWrite(tx: DbTransaction, session: DbSession, task: TaskRow, card: CardRow, level: DataLevel, to?: DispatchParty) {
+  /**
+   * May this run's words go on this card: not from above its level, and from a run that used local files or read
+   * documents not open to the whole company only among the asker's own.
+   */
+  private async mayWrite(tx: DbTransaction, task: TaskRow, card: CardRow, level: DataLevel) {
     if (above(levelOf(task), level)) throw new Refused('level_above_card');
-    if (!task.local_touched) return;
-    const readers = [partyKey(party(card.dispatcher_kind, card.dispatcher_id)), ...card.handler_ids, ...(to ? [partyKey(to)] : [])];
-    for (const reader of readers) if (!await this.askersOwn(tx, session, task, reader)) throw new Refused('local_only');
+    if (!task.local_touched && !task.limited_touched) return;
+    await this.onlyAskers(tx, task, [partyKey(party(card.dispatcher_kind, card.dispatcher_id)), ...card.handler_ids]);
   }
 
-  private async mayPassOn(tx: DbTransaction, session: DbSession, task: TaskRow, card: CardRow, to: DispatchParty) {
-    const local = task.local_touched ?? false;
-    const words = local || await hasLocalWords(tx, session, card.id);
-    if (words && !await this.askersOwn(tx, session, task, partyKey(to))) throw new Refused('local_only');
-  }
-
-  /** The asker, or an Agent of theirs alone: where a local run's words may go. */
-  private async askersOwn(tx: DbTransaction, session: DbSession, task: TaskRow, reader: string) {
-    const [kind, id] = [reader.slice(0, reader.indexOf(':')), reader.slice(reader.indexOf(':') + 1)];
-    const local = { local_touched: true, origin_user_id: task.origin_user_id };
-    if (kind === 'user') return localTouchedRefusal(local, { kind: 'person', userId: id }) === null;
-    const agent = await this.agentRow(tx, session, id);
-    return agent !== undefined && localTouchedRefusal(local, { kind: 'agent', agent }) === null;
+  /** Are all these readers the task's asker, or Agents of theirs alone? */
+  private async onlyAskers(tx: DbTransaction, task: TaskRow, readers: string[]) {
+    for (const reader of readers) {
+      if (!await askersOwn(tx, task.tenant_id, task.origin_user_id, reader)) throw new Refused('local_only');
+    }
   }
 
   async updates(tx: DbTransaction, session: DbSession, bridgeId: string): Promise<Updates> {
@@ -341,8 +425,9 @@ export class DispatchBridge {
       event_id: string; type: DispatchEventType; return_code: Updates[number]['return_code']; note: string | null; task_id: string;
       task: Pick<TaskRow, 'data_level' | 'kb_level' | 'drive_touched'>; card_id: string; status: CardRow['status']; version: number;
       title: string; assignee_kind: 'user' | 'agent'; assignee_id: string; redo_count: number; data_level: DataLevel; item_level: DataLevel;
-      from_local: boolean;
-    }>`select e.id as event_id, e.type, e.return_code, e.note, e.from_local, t.id as task_id, jsonb_build_object('data_level', t.data_level) as task,
+      from_local: boolean; from_limited: boolean;
+    }>`select e.id as event_id, e.type, e.return_code, e.note, e.from_local, e.from_limited, t.id as task_id,
+        jsonb_build_object('data_level', t.data_level) as task,
         c.id as card_id, c.status, c.version, w.title, c.assignee_kind, c.assignee_id, c.redo_count, c.data_level,
         w.data_level as item_level
       from agent_tasks t
@@ -373,6 +458,8 @@ export class DispatchBridge {
         'dispatch_update', ${JSON.stringify({ event_id: row.event_id, card_id: row.card_id, bridge_id: bridgeId })})`.execute(tx);
       if (row.from_local) await sql`update agent_tasks set local_touched = true where tenant_id = ${session.tenantId}
         and id = ${row.task_id} and not local_touched`.execute(tx);
+      if (row.from_limited) await sql`update agent_tasks set limited_touched = true where tenant_id = ${session.tenantId}
+        and id = ${row.task_id} and not limited_touched`.execute(tx);
       out.push({
         task_id: row.task_id, card_id: row.card_id, kind: row.type === 'submitted' ? 'review_needed' : row.type as 'returned',
         status: row.status, version: row.version, title: row.title, assignee: party(row.assignee_kind, row.assignee_id),

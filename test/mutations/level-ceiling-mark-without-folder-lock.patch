@@ -1,14 +1,14 @@
 # test: apps/api/test/kb-level-ceiling.integration.ts
 # expect-red: a level that is raised while the folder's ceiling is being lowered waits, and is measured by the new one
-diff --git a/apps/api/migrations/166-kb-level-ceiling.sql b/apps/api/migrations/166-kb-level-ceiling.sql
-index 1d81b27..6ee6a63 100644
---- a/apps/api/migrations/166-kb-level-ceiling.sql
-+++ b/apps/api/migrations/166-kb-level-ceiling.sql
-@@ -64,7 +64,6 @@
+diff --git a/apps/api/migrations/198-kb-level-ceiling.sql b/apps/api/migrations/198-kb-level-ceiling.sql
+index d65c9ca0..23dd5d49 100644
+--- a/apps/api/migrations/198-kb-level-ceiling.sql
++++ b/apps/api/migrations/198-kb-level-ceiling.sql
+@@ -121,7 +121,6 @@
    AS $$
    DECLARE v_frozen boolean;
    BEGIN
 -    PERFORM FROM kb_spaces s WHERE s.tenant_id = NEW.tenant_id AND s.id = NEW.space_id FOR SHARE;
      SELECT s.frozen_at IS NOT NULL INTO v_frozen FROM kb_spaces s WHERE s.tenant_id = NEW.tenant_id AND s.id = NEW.space_id;
-     IF NOT coalesce(v_frozen, false) THEN
-       NEW.held := br_kb_above_limit(NEW.tenant_id, NEW.space_id, NEW.data_level);
+     IF TG_OP = 'UPDATE' THEN
+       WITH ended AS (DELETE FROM kb_owner_allowances a WHERE a.tenant_id = NEW.tenant_id AND a.doc_id = NEW.id

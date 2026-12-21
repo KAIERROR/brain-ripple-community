@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-keys.test.ts
+# expect-red: nor does it when macOS does not answer
+diff --git a/apps/bridge/src/user-mcp-keys.ts b/apps/bridge/src/user-mcp-keys.ts
+index 5de6ba3..193addf 100644
+--- a/apps/bridge/src/user-mcp-keys.ts
++++ b/apps/bridge/src/user-mcp-keys.ts
+@@ -54,7 +54,7 @@ const run = (args: readonly string[], line = '') => new Promise<{ code: number |
+ async function isDefaultKeychainDenied() {
+   const { code, out } = await run(['default-keychain']);
+   const path = code === 0 ? /^"([^"\n]+)"$/.exec(out)?.[1] : undefined;
+-  if (!path) return false;
++  if (!path) return true;
+   try {
+     const [folder, file] = await Promise.all([realpath(join(homedir(), 'Library', 'Keychains')), realpath(path)]);
+     return file.startsWith(folder + sep);

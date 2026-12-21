@@ -1,0 +1,14 @@
+# test: apps/api/test/stop-plans-order.integration.ts
+# expect-red: confirmed just before the stop: the confirmation counts, and the stop ends the work it sent out
+diff --git a/apps/api/src/emergency-stop.ts b/apps/api/src/emergency-stop.ts
+--- a/apps/api/src/emergency-stop.ts
++++ b/apps/api/src/emergency-stop.ts
+@@ -63,7 +63,7 @@
+   await statementTimeout(tx, left());
+   const plans = await cancelPlans(tx, session, scope);
+   await statementTimeout(tx, left());
+-  const tasks = await stopTasks(tx, scope);
++  const tasks: StoppedTask[] = [];
+   await statementTimeout(tx, usual);
+   return { tasks, plans, cards: [] };
+ }

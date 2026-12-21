@@ -1,0 +1,25 @@
+# test: apps/bridge/test/dispatch-tools.test.ts
+# expect-red: what the model sends for them has no effect
+diff --git a/apps/bridge/src/dispatch-tools.ts b/apps/bridge/src/dispatch-tools.ts
+--- a/apps/bridge/src/dispatch-tools.ts
++++ b/apps/bridge/src/dispatch-tools.ts
+@@ -117,8 +117,8 @@ export function dispatchRun(task: Task, tools: Pick<Run['tools'], 'emit' | 'onDi
+     step: step => queued(async () => {
+       if (!own) return 'not_found';
+       if (step.type === 'dispatch_transfer' && !listed(step.to)) return 'target_cannot_read';
+-      const result = await emit({ ...step, ...(step.type === 'dispatch_transfer' && { to: agent(step.to) }),
+-        card_id: own.id, expected_version: version } as BridgeEvent);
++      const result = await emit({ card_id: own.id, expected_version: version, ...step,
++        ...(step.type === 'dispatch_transfer' && { to: agent(step.to) }) } as BridgeEvent);
+       if ('refused' in result) return result.refused;
+       // An older service sends no version: the next step is then refused as card_changed, never done on a guess.
+       version = result.version ?? version;
+@@ -213,7 +213,7 @@ export function cardHandlers(dispatch: DispatchRun) {
+   };
+   return {
+     dispatch_accept: () => answer(dispatch.step({ type: 'dispatch_accept' }), cardAnswers.accepted),
+-    dispatch_submit: ({ summary }: { summary: string }) => answer(dispatch.step({ type: 'dispatch_submit', summary }), cardAnswers.submitted),
++    dispatch_submit: (input: { summary: string }) => answer(dispatch.step({ type: 'dispatch_submit', ...input }), cardAnswers.submitted),
+     dispatch_return: (input: { return_code: z.infer<typeof returnCode>; reason: string }) =>
+       answer(dispatch.step({ type: 'dispatch_return', return_code: input.return_code, reason: input.reason }), cardAnswers.returned),
+     dispatch_transfer: (input: { to: string; reason: string }) =>

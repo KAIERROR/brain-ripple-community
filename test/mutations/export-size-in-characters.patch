@@ -1,9 +1,9 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: the database measures the title and the text of each document in bytes, before any text is read
-diff --git a/apps/api/migrations/172-kb-departed-export-parts.sql b/apps/api/migrations/172-kb-departed-export-parts.sql
+diff --git a/apps/api/migrations/199-kb-departed-export-parts.sql b/apps/api/migrations/199-kb-departed-export-parts.sql
 index aed994f..5c9e4a7 100644
---- a/apps/api/migrations/172-kb-departed-export-parts.sql
-+++ b/apps/api/migrations/172-kb-departed-export-parts.sql
+--- a/apps/api/migrations/199-kb-departed-export-parts.sql
++++ b/apps/api/migrations/199-kb-departed-export-parts.sql
 @@ -26,7 +26,7 @@
    AS $$ BEGIN
      PERFORM br_departed_export_check(p_tenant);

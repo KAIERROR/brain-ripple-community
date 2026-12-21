@@ -1,0 +1,15 @@
+# test: apps/api/test/s5k-02-kb-import.integration.ts
+# expect-red: 2.3: a move under a new file name points the links at it like a rename; hidden ones are not named or counted
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 06e962d8..f47a492f 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1056,7 +1056,7 @@
+         // The audit rows last: they hold the tenant's audit lock until the commit.
+         await this.onHeld?.(tx, session.tenantId, session.userId);
+         await record(tx, change);
+-        return { status: 'saved' as const, changed: true, ...change, ...(relinked ? { not_updated: relinked.not_updated } : {}) };
++        return { status: 'saved' as const, changed: true, ...change, ...(relinked ? { not_updated: relinked.not_updated.filter((row) => linkers.some((linker) => linker.id === row.doc_id && linker.can_edit)) } : {}) };
+       }));
+     } catch (error) {
+       // The same source's paths are unique (readable or not, 2.3): one fixed answer, from the constraint itself.

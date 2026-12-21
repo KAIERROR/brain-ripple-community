@@ -1,0 +1,14 @@
+# test: apps/web/src/home-company.test.tsx
+# expect-red: the mark keeps no folder names and does not depend on their order
+diff --git a/apps/web/src/home-company.tsx b/apps/web/src/home-company.tsx
+--- a/apps/web/src/home-company.tsx
++++ b/apps/web/src/home-company.tsx
+@@ -42,7 +42,7 @@ export function folderMark(keys: readonly string[]) {
+     hash ^= char.codePointAt(0) ?? 0;
+     hash = Math.imul(hash, 0x01000193) >>> 0;
+   }
+-  return `${String(keys.length)}:${hash.toString(36)}`;
++  return [...keys].sort().join('|');
+ }
+ 
+ function readLater(me: string, store: LaterStore | undefined) {

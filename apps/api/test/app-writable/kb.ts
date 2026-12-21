@@ -30,6 +30,13 @@ const shareSource = 'copies it from the caller\'s own personal document (only it
   'a colleague\'s edit of the copy only makes the next share write a version (theirs stays in kb_revisions). Who ' +
   'may share, the space and the level do not depend on it';
 
+const intoWaiting = 'a new space_id never names a waiting folder (br_kb_can_add)';
+const previewed = 'finds the documents of one folder that waits for its setup, for numbers and hashes only and for the ' +
+  'core tier only; ' + intoWaiting;
+const sameAsNow = 'compared with the new version only when the workspace is full and the version goes to the trash: it ' +
+  'passes if it is the document as it is now (184). That spares this version the workspace total, never the ' +
+  'person\'s 24 hours; who may add a version is up to policy kb_edit_app on kb_revisions';
+
 export default [
   {
     table: 'kb_docs', columns: ['body'],
@@ -41,6 +48,7 @@ export default [
       br_kb_move_revision_space: moved,
       br_kb_docs_organize_guard: 'compares NEW.body with OLD.body only to tell a text edit (needs the edit right) ' +
         'from leaving the archive or trash; never copies it',
+      br_document_limit: sameAsNow,
     },
     why: edit,
   },
@@ -63,12 +71,15 @@ export default [
       br_kb_move_revision_space: moved,
       br_kb_docs_organize_guard: 'compares NEW.title with OLD.title only to tell a text edit from leaving the archive ' +
         'or trash; never copies it',
+      br_document_limit: sameAsNow,
     },
     why: edit,
   },
   {
     table: 'kb_docs', columns: ['archived'],
     readBy: {
+      br_kb_setup_preview_people: 'the archived it names is channels.archived; an archived document of a waiting folder is ' +
+        'counted like any other',
       br_kb_share_to_company: 'refuses to update a copy a colleague archived; archiving needs the edit right, ' +
         'and leaving the archive br_kb_can_manage, so the flag only ever stops a share',
       br_kb_can_edit: 'an archived document cannot be edited; archiving needs this right on the old row (trigger) and ' +
@@ -89,6 +100,9 @@ export default [
       br_kb_own_held: counted + 'by level, about their own personal space',
       br_kb_newly_held: 'returns the level of the documents this transaction has just held, for their audit rows; the ' +
         'level is the one the organize guard accepted',
+      br_kb_allow_owner: 'the level a document has now, or the highest of its versions, is what its owner may read from here ' +
+        'on; the workspace admin only, for a setting they applied in the same transaction. Raising it later ends that',
+      br_kb_setup_preview_people: 'the data_level it names is channels.data_level; it reads no level of a document',
       br_kb_share_to_company: 'the existing copy\'s level is a floor for the next share (never lowered) and must ' +
         'stay within the caller\'s tier, the channel and the ceiling; the trigger pins it to max(declared, space floor)',
       br_authz_kb_doc: 'pushes the level to OpenFGA; the trigger pins a changed level to max(declared, space floor) and ' +
@@ -100,6 +114,8 @@ export default [
         'level); the level is held by the same trigger',
       br_kb_share_on_mention: 'skips people below the level of the caller\'s own personal document; the trigger only ' +
         'accepts max(declared_level, space classification), so lowering it here is not possible',
+      br_kb_share_on_request: 'shares the caller\'s own personal document only when the person\'s tier reads its level, ' +
+        'as br_kb_share_on_mention; the trigger only accepts max(declared_level, space classification)',
       br_kb_docs_organize_guard: 'checks a changed level equals max(declared, space floor) and passes it to ' +
         'br_kb_can_add (ceiling and the mover\'s clearance)',
     },
@@ -110,6 +126,8 @@ export default [
     readBy: {
       br_kb_held_paths: 'lists the paths of held documents to a core member, only in folders br_kb_can_see_space opens ' +
         'to them; it returns the value as data and decides nothing by it',
+      br_kb_setup_preview_docs: 'counts the names in a waiting folder that hold a sensitive word, for the core tier: a ' +
+        'number, never a name. Nobody has the edit right in a waiting folder, so only the sync changes a path there',
       br_departed_export: exported,
       br_departed_export_index: 'lists the paths of the caller\'s own personal documents, as data; which documents it ' +
         'lists never depends on this column',
@@ -119,6 +137,7 @@ export default [
         'only to someone who may read that document',
       br_kb_docs_organize_guard: 'checks the new path\'s first folder is the new space\'s folder; the unique ' +
         '(tenant_id, source_id, path) gives 409 on a clash',
+      br_document_limit: sameAsNow,
     },
     why: organize,
   },
@@ -129,6 +148,8 @@ export default [
       br_kb_docs_hold: 'trigger: finds the new space and its ceiling; ' + heldMark + 'a new space_id passed br_kb_can_add',
       br_kb_recheck_space: 'finds the documents of the space whose ceiling changed and only sets the held mark, by the ' +
         'comparison the trigger makes',
+      br_kb_allow_owner: 'finds the documents that are in the folder while the workspace admin hands it over, each allowed ' +
+        'for that space only; a document that leaves it is allowed no more, and a new space_id never names a waiting folder',
       br_kb_held_counts: counted + 'for each folder, if they are core; a new space_id passed br_kb_can_add',
       br_kb_held_paths: 'finds the folder of each held document, which br_kb_can_see_space must open to the core caller; ' +
         'a new space_id passed br_kb_can_add',
@@ -139,6 +160,9 @@ export default [
       br_kb_due_personal_spaces: 'counts the documents of a frozen space that is due; ' + frozen,
       br_kb_frozen_personal_spaces: 'counts the documents of each frozen space for the core tier; ' + frozen,
       br_kb_personal_purge_tenants: 'lists workspaces with a due frozen space that still holds documents; ' + frozen,
+      br_kb_setup_preview_docs: previewed, br_kb_setup_preview_acls: previewed, br_kb_setup_preview_people: previewed,
+      br_kb_lock_preview_places: 'finds the channels that the documents of the previewed folders are shared with, to lock ' +
+        'their rows; it answers nothing; ' + intoWaiting,
       br_kb_setup_folders: 'counts the documents of each folder that waits for its setup, for the core tier; ' +
         'a new space_id never names a waiting folder (br_kb_can_add)',
       br_kb_purge_personal_space: 'deletes the documents of one due frozen space; ' + frozen,
@@ -157,6 +181,12 @@ export default [
         'trigger\'s br_kb_can_add',
       br_kb_share_on_mention: 'shares only from the caller\'s own personal space; a document moves into a personal ' +
         'space only by its owner (br_kb_can_add)',
+      br_kb_share_on_request: 'shares only from the caller\'s own personal space and only what br_kb_user_can_read lets ' +
+        'the caller read now; a document moves into a personal space only by its owner (br_kb_can_add)',
+      br_access_target_owned: 'answers only whether the caller owns the personal document (its space is theirs); it ' +
+        'returns no content, and a document moves into a personal space only by its owner (br_kb_can_add)',
+      br_access_request_owners: 'finds the owner of the personal space to notify about the caller\'s own request; it ' +
+        'returns only that person\'s id, never the document, and a space_id change needs br_kb_can_add',
       br_kb_share_revoke: 'takes shares back only in the caller\'s own personal space; a document moves into a ' +
         'personal space only by its owner (br_kb_can_add), and it only removes access',
       br_kb_can_read_revision: 'compares the version\'s space with the document\'s, on top of br_kb_can_read; a ' +
@@ -186,6 +216,9 @@ export default [
         '(trigger) and the purge right is checked as well, so a person can only purge what they may already trash',
       br_kb_user_can_read: 'a trashed document is readable to no one, so it is never shared by @; leaving the trash ' +
         'needs br_kb_can_manage (trigger)',
+      br_document_limit: 'read only when the workspace is full and a new version goes to the trash: it must be NULL, so a ' +
+        'document already in the trash gets no further version past the workspace total (184); the person\'s 24 hours ' +
+        'still count it, and who may add a version is up to policy kb_edit_app on kb_revisions',
     },
     why: organize,
   },

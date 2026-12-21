@@ -1,0 +1,14 @@
+# test: apps/web/src/chat.test.tsx
+# expect-red: the 訊息 column is one list: channels above, DMs below, no Agents; unread and mentions are counted
+diff --git a/apps/web/src/sidebar.tsx b/apps/web/src/sidebar.tsx
+index cbaf8cca..e9eef826 100644
+--- a/apps/web/src/sidebar.tsx
++++ b/apps/web/src/sidebar.tsx
+@@ -178,6 +178,7 @@ export function Sidebar({
+         {heading('channels', '頻道')}
+         {listed('channels', 'channel', rows).map(channelRow)}
+       </section>
++      {companyAgents.map(agent => <div key={agent.id}>{item({ view: "agent-dm", id: agent.id }, agent.name)}</div>)}
+       <section data-section="dms" aria-labelledby="nav-dms">
+         {heading('dms', '私訊')}
+         {listed('dms', 'dm', dms).map(dm => {

@@ -1,10 +1,10 @@
 # test: apps/web/src/kb-views.test.tsx
 # expect-red: the owner of a personal space is told how many are held and their levels, also when nothing else is left to read
 diff --git a/apps/web/src/kb-views.tsx b/apps/web/src/kb-views.tsx
-index 5c2f551..b0871f2 100644
+index 4662f1cd..c8d3892e 100644
 --- a/apps/web/src/kb-views.tsx
 +++ b/apps/web/src/kb-views.tsx
-@@ -166,7 +166,7 @@
+@@ -176,7 +176,7 @@
  
  export function KbTreeView({ tree, onOpen }: { tree: KbTree; onOpen: (route: Route) => void }) {
    const ownHeld = tree.own_held && tree.own_held.length > 0 ? <OwnHeld levels={tree.own_held} /> : null;

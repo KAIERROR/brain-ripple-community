@@ -1,6 +1,8 @@
 import { expect } from '@playwright/test';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { bridgeList, bridgePaths } from '@brain-ripple/contracts/bridge';
+import { DESKTOP_PROTOCOL } from '../src/desktop-ipc.tsx';
+import { rail } from './nav.ts';
 
 export async function desktopApp(browser: Browser, contexts: BrowserContext[], fake: Fake) {
   const context = await browser.newContext();
@@ -8,8 +10,8 @@ export async function desktopApp(browser: Browser, contexts: BrowserContext[], f
   const page = await context.newPage();
   await page.goto('/?as=bob');
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
-  await context.addInitScript(fakeApp, fake);
+  await expect(rail(page)).toBeVisible();
+  await asDesktopApp(context, fake);
   await page.goto('/?as=bob#/settings');
   await page.reload();
   await expect(page.getByRole('heading', { name: '設定：Brain Bridge' })).toBeVisible();
@@ -19,7 +21,7 @@ export async function desktopApp(browser: Browser, contexts: BrowserContext[], f
 export async function desktopHome(browser: Browser, contexts: BrowserContext[], fake: Fake) {
   const context = await browser.newContext();
   contexts.push(context);
-  await context.addInitScript(fakeApp, fake);
+  await asDesktopApp(context, fake);
   const page = await context.newPage();
   let swapped = 0;
   await page.route('**/assets/*.js', async route => {
@@ -37,10 +39,15 @@ export async function desktopHome(browser: Browser, contexts: BrowserContext[], 
 export const desktopCalls = (page: Page) =>
   page.evaluate(() => (window as unknown as { __desktopCalls: { command: string; args: unknown }[] }).__desktopCalls);
 
-export interface Fake { phase?: string; refuse?: string; login?: string; server?: string; kept?: string[] }
+export interface Fake { phase?: string; keysLeft?: boolean; refuse?: string; login?: string; server?: string; kept?: string[] }
 
-/** window.isTauri and __TAURI_INTERNALS__.invoke, what @tauri-apps/api calls; every call is kept in __desktopCalls. */
-export function fakeApp(fake: Fake) {
+/** Every page this context opens from now on is inside the faked app, of the same protocol version as the page. */
+export const asDesktopApp = (context: BrowserContext, fake: Fake) =>
+  context.addInitScript(fakeApp, { ...fake, protocol: DESKTOP_PROTOCOL });
+
+/** window.isTauri and __TAURI_INTERNALS__.invoke, what @tauri-apps/api calls; every call is kept in __desktopCalls.
+ *  Runs in the page, so it reads nothing from this file. */
+function fakeApp(fake: Fake & { protocol: number }) {
   const calls: { command: string; args: unknown }[] = [];
   let phase = fake.phase ?? 'not_paired';
   let server = fake.server;
@@ -53,8 +60,8 @@ export function fakeApp(fake: Fake) {
       transformCallback: () => 0,
       invoke: (command: string, args: unknown) => {
         calls.push({ command, args });
-        if (command === 'desktop_protocol') return Promise.resolve(3);
-        if (command === 'bridge_status') return Promise.resolve({ phase, running: 0 });
+        if (command === 'desktop_protocol') return Promise.resolve(fake.protocol);
+        if (command === 'bridge_status') return Promise.resolve({ phase, running: 0, keys_left: fake.keysLeft ?? false });
         // Only for the app's own page (desktopHome): the server's page may not call these (server.rs REMOTE_COMMANDS).
         if (command === 'server_connection' && server) return connection();
         if (command === 'bridge_kept' && fake.kept) return Promise.resolve(fake.kept);

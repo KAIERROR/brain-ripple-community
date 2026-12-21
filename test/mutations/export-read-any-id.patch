@@ -1,9 +1,9 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: the database leaves out a document outside the personal space of the caller
-diff --git a/apps/api/migrations/172-kb-departed-export-parts.sql b/apps/api/migrations/172-kb-departed-export-parts.sql
+diff --git a/apps/api/migrations/199-kb-departed-export-parts.sql b/apps/api/migrations/199-kb-departed-export-parts.sql
 index aed994f..a97b417 100644
---- a/apps/api/migrations/172-kb-departed-export-parts.sql
-+++ b/apps/api/migrations/172-kb-departed-export-parts.sql
+--- a/apps/api/migrations/199-kb-departed-export-parts.sql
++++ b/apps/api/migrations/199-kb-departed-export-parts.sql
 @@ -47,7 +47,7 @@
        SELECT doc.path, doc.title, doc.body,
            jsonb_build_object('title', doc.title, 'classification', doc.declared_level), doc.updated_at

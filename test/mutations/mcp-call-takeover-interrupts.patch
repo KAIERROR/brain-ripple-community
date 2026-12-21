@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: s no from a takeover, which stops nothing
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 38a0067e..4f3a802a 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -385,7 +385,7 @@ export function permissionGate(input: Run, onReject: () => void = () => undefine
+     if (decision.allow) return { behavior: 'allow', updatedInput: toolInput };
+     // Nobody said no to a step a takeover ended: the run goes on, or says what it still needs.
+     return { behavior: 'deny', message: decision.reason,
+-      interrupt: decision.reason !== takenOverText && decision.reason !== notBackText && decision.reason !== userMcpTakenOverText };
++      interrupt: decision.reason !== takenOverText && decision.reason !== notBackText };
+   };
+ }
+ 

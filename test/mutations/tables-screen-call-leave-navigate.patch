@@ -1,0 +1,14 @@
+# test: apps/web/e2e/data-tables.spec.ts
+# expect-red: leaving with an unsaved edit asks first: staying keeps the text, leaving drops it
+diff --git a/apps/web/src/app.tsx b/apps/web/src/app.tsx
+index da974cc..1c4c9ba 100644
+--- a/apps/web/src/app.tsx
++++ b/apps/web/src/app.tsx
+@@ -131,7 +131,6 @@ function useHashRoute() {
+     return () => { window.removeEventListener('hashchange', update); };
+   }, [wait]);
+   const navigate = useCallback((next: Route, replace = false) => {
+-    if (wait(next)) return;
+     const hash = routeHash(next);
+     if (window.location.hash !== hash) {
+       if (replace) window.location.replace(hash);

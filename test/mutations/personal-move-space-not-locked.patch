@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-folder-setup-lock.integration.ts
+# expect-red: a move on its way while the folder becomes someone's personal space does not bring the document there
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 190eeb87..a2df45a0 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -875,7 +875,7 @@ export class KbService {
+         // floor and ceiling must still be so, and then holds until commit.
+         const same = (await asKnowledge(tx, async () => (await sql<{ same: boolean }>`select kind = ${space.kind}
+             and classification is not distinct from ${space.classification}::text as same
+-          from kb_spaces where tenant_id = ${session.tenantId} and id = ${space.id} for share`.execute(tx)).rows.at(0)?.same));
++          from kb_spaces where tenant_id = ${session.tenantId} and id = ${space.id}`.execute(tx)).rows.at(0)?.same));
+         const canAdd = (await sql<{ ok: boolean }>`select br_kb_can_add(${session.tenantId}, ${space.id}, ${level}) as ok`
+           .execute(tx)).rows[0].ok;
+         if (same !== true || !canAdd) return { status: 'forbidden' as const };

@@ -1,0 +1,15 @@
+# test: apps/web/src/kb-setup.test.tsx
+# expect-red: a folder someone else has just set, or that now looks personal, is not overwritten
+diff --git a/apps/web/src/kb-setup.tsx b/apps/web/src/kb-setup.tsx
+index 7d75450e..3604fad4 100644
+--- a/apps/web/src/kb-setup.tsx
++++ b/apps/web/src/kb-setup.tsx
+@@ -264,7 +264,7 @@ export function WaitingFolder({ space, onOpen }: { space: KbSpace; onOpen?: (()
+  *  personal when it did not, is not previewed: the form would be for another folder. */
+ export async function previewFolder(api: KbSetupApi, importApi: KbImportApi, seen: KbSpace, input: KbSpaceInput) {
+   const now = (await api.spaces(seen.source_id)).find(space => space.folder === seen.folder);
+-  if (now?.awaiting_setup !== true || (now.looks_personal === true) !== (seen.looks_personal === true)) throw new Error(setupMessages[409]);
++  if (now === undefined || (now.looks_personal === true) !== (seen.looks_personal === true)) throw new Error(setupMessages[409]);
+   return importApi.preview(seen.source_id, seen.folder, input);
+ }
+ 

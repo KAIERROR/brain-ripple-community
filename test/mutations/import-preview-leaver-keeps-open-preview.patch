@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-import-preview.integration.ts
+# expect-red: who is moved down or removed after the preview cannot apply, and the preview is void
+diff --git a/apps/api/migrations/175-kb-import-preview.sql b/apps/api/migrations/175-kb-import-preview.sql
+--- a/apps/api/migrations/175-kb-import-preview.sql
++++ b/apps/api/migrations/175-kb-import-preview.sql
+@@ -275,8 +275,6 @@
+       WHERE p.tenant_id = OLD."organizationId" AND p.created_by = OLD."userId" AND p.status = 'open';
+     RETURN OLD;
+   END $$;
+-CREATE TRIGGER kb_import_previews_member_left AFTER DELETE ON "member"
+-  FOR EACH ROW EXECUTE FUNCTION br_kb_import_previews_member_left();
+ 
+ -- Closed for 7 days, or never closed and past its time for 7 days: deleted. The audit stays.
+ CREATE FUNCTION br_kb_import_preview_tenants() RETURNS SETOF text

@@ -1,0 +1,13 @@
+# test: apps/api/test/claim-levels.integration.ts
+# expect-red: each claim records the documents in its context once
+diff --git a/apps/api/src/extractors.ts b/apps/api/src/extractors.ts
+--- a/apps/api/src/extractors.ts
++++ b/apps/api/src/extractors.ts
+@@ -67,7 +67,6 @@
+       }
+       const shared = audience?.docs;
+       if (shared) readable = readable.filter((id) => shared.has(id));
+-      readable = await withoutExcludedDocs(tx, session.tenantId, readable);
+       if (readable.length === 0) return null;
+       // Inside the asker's transaction: the kb_docs RLS policy applies the same rule a second time.
+       const rows = (await sql<KbRow>`select id, source_id, path, title, body, data_level, updated_at

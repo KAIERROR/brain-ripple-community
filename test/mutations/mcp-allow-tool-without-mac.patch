@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: the database keeps what an MCP card is for whole, and 「都允許」 off a card without a proof
+diff --git a/apps/api/migrations/182-make-mcp-grant.sql b/apps/api/migrations/182-make-mcp-grant.sql
+--- a/apps/api/migrations/182-make-mcp-grant.sql
++++ b/apps/api/migrations/182-make-mcp-grant.sql
+@@ -10,7 +10,7 @@
+   ADD CONSTRAINT approvals_scope_check CHECK (scope IN ('once', 'conversation_app', 'conversation_tool')),
+   -- The answer that allows the tool for the conversation: on an MCP card only, and only with the proof of the Mac that asked.
+   ADD CONSTRAINT approvals_scope_mcp CHECK (scope IS DISTINCT FROM 'conversation_tool'
+-    OR (mcp_accepted_id IS NOT NULL AND requested_by_bridge IS NOT NULL AND desktop_proof IS NOT NULL));
++    OR (mcp_accepted_id IS NOT NULL AND desktop_proof IS NOT NULL));
+ 
+ -- A grant for an MCP tool always says which accepted row it is for; a grant for an app has no such id.
+ ALTER TABLE computer_use_grants

@@ -1,0 +1,14 @@
+# test: apps/api/test/kb.integration.ts
+# expect-red: a document a member loses while the members are asked for is not used, also when that is confirmed by then
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1568,7 +1568,7 @@
+       }
+       if (docs?.size && channel.visibility !== 'private') docs = await this.companyDocs(tx, session, docs);
+     }
+-    if (stamp !== await this.readersStamp(tx, session)) throw new AuthzUnavailable();
++    await this.readersStamp(tx, session);
+     const audience = { docs: docs ?? new Set<string>(), maxLevel };
+     if (this.audiences.size >= 500) this.audiences.clear();
+     this.audiences.set(key, { at: Date.now(), audience });

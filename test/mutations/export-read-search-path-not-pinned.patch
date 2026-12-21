@@ -1,9 +1,9 @@
 # test: apps/api/test/rls-catalog.integration.ts
 # expect-red: every SECURITY DEFINER function pins search_path and is not executable by PUBLIC
-diff --git a/apps/api/migrations/172-kb-departed-export-parts.sql b/apps/api/migrations/172-kb-departed-export-parts.sql
+diff --git a/apps/api/migrations/199-kb-departed-export-parts.sql b/apps/api/migrations/199-kb-departed-export-parts.sql
 index aed994f..58df075 100644
---- a/apps/api/migrations/172-kb-departed-export-parts.sql
-+++ b/apps/api/migrations/172-kb-departed-export-parts.sql
+--- a/apps/api/migrations/199-kb-departed-export-parts.sql
++++ b/apps/api/migrations/199-kb-departed-export-parts.sql
 @@ -40,7 +40,7 @@
  -- repeated here, because the ids come from the caller.
  CREATE FUNCTION br_departed_export(p_tenant text, p_ids text[])

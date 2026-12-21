@@ -43,7 +43,7 @@ const ownHeld = [
   { data_level: 'secret', doc_count: 2, ...withheld },
 ];
 const ownHeldText = '你的個人空間有 3 份文件高於這個空間的等級上限（機密 1 份、極機密 2 份），現在沒有人能讀，包括你自己。 '
-  + '請核心圈提高你的層級或這個空間的上限，或在來源把文件的等級改低，再同步一次。沒有寫等級的文件會當成「機密」。';
+  + '請核心圈提高你的層級或這個空間的上限。沒有寫等級的文件會當成「機密」。';
 
 test('the owner of a personal folder is told how many are held, above the documents left to read', async ({ page }) => {
   await signIn(page, 'carol');
@@ -123,7 +123,8 @@ test('the sources page lists held documents by path for a project folder, by num
     await page.setViewportSize(size);
     await expect(held.locator('summary')).toBeVisible();
     await expect(held.locator('p')).toHaveText('把空間的上限調高，或在來源把文件的等級改低再同步一次，就會放行。沒有寫等級的文件會當成「機密」。 '
-      + '專案的等級調高之後，要再存一次這個資料夾的空間設定才會放行。個人空間只列份數和等級，可以提高本人的層級。');
+      + '專案的等級調高之後，要再存一次這個資料夾的空間設定才會放行。'
+      + '個人空間不同：只列份數和等級，要提高本人的層級或那個空間的上限，在來源改低不一定會放行。');
     await expect(held.locator('p')).toBeVisible();
     // The list is open: the project folder's paths are on the screen.
     await expect(shown).toHaveText(paths);

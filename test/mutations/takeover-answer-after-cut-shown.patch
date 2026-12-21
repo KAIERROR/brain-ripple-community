@@ -1,0 +1,15 @@
+# test: apps/bridge/test/agent-browser-takeover.test.ts
+# expect-red: the call that runs is cut off in cua-driver, and what it still answers is dropped
+diff --git a/apps/bridge/src/cua-socket.ts b/apps/bridge/src/cua-socket.ts
+index 0cfb9e62..a42d00ff 100644
+--- a/apps/bridge/src/cua-socket.ts
++++ b/apps/bridge/src/cua-socket.ts
+@@ -96,7 +96,7 @@ export function cuaProxyServer(tools: CuaTools, takeover?: Takeover): McpSdkServ
+     const { round, signal } = takeover;
+     try {
+       const answer = await call(request.params, signal);
+-      if (takeover.round === round) return answer;
++      if (takeover.round >= round) return answer;
+     } catch (problem) {
+       if (takeover.round === round) throw problem;
+     }

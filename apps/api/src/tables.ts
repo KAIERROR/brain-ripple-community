@@ -8,9 +8,12 @@ import {
   tableRowList, tableRowsCreate, tableRowsPage, tableRowsQuery, tableRowUpdate, tableUpdate,
 } from '@brain-ripple/contracts/tables';
 import type { TableRefusal } from '@brain-ripple/contracts/tables';
+import { dataLevelRank } from '@brain-ripple/contracts/policy';
+import type { DataLevel } from '@brain-ripple/contracts/policy';
 import { z } from 'zod';
 import type { Audit } from './audit-port.ts';
 import type { AuthzSync } from './authz-sync.ts';
+import { refuseWhileComputerUse } from './computer-use-guard.ts';
 import { withSession } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { ApiError, readBody } from './http.ts';
@@ -27,13 +30,14 @@ export interface ColumnDef {
 /** A table refusal (contracts tableRefusal) with its fixed message; stale_row carries the current row. */
 export class TableRefused extends Error {
   readonly refusal: TableRefusal;
-  readonly status: 400 | 409;
+  readonly status: 400 | 403 | 409;
   readonly row: TableRowOut | undefined;
 
   constructor(refusal: TableRefusal, row?: TableRowOut) {
     super(tableRefusalMessages[refusal]);
     this.refusal = refusal;
-    this.status = refusal === 'invalid_cells' || refusal === 'invalid_filter' ? 400 : 409;
+    this.status = refusal === 'invalid_cells' || refusal === 'invalid_filter' ? 400
+      : refusal === 'needs_level' || refusal === 'level_down' || refusal === 'personal_only' ? 403 : 409;
     this.row = row;
   }
 }
@@ -133,7 +137,7 @@ const decodeCursor = (cursor: string | undefined) => {
 
 const iso = (value: unknown) => (value instanceof Date ? value : new Date(String(value))).toISOString();
 
-interface TableRecord {
+export interface TableRecord {
   id: string; name: string; description: string; data_level: string; scope: string; channel_id: string | null;
   owner_id: string; by_agent: boolean; archived: boolean; created_at: Date; updated_at: Date;
   column_count: number; row_count: number; writable: boolean;
@@ -145,7 +149,7 @@ const tableFields = sql`t.id, t.name, t.description, t.data_level, t.scope, t.ch
 const rowFields = sql`id, cells, version, created_by, updated_by, created_at, updated_at,
   updated_by_agent is not null as by_agent`;
 
-const summary = (table: TableRecord) => ({
+export const tableSummaryOf = (table: TableRecord) => ({
   id: table.id, name: table.name, description: table.description, data_level: table.data_level, scope: table.scope,
   channel_id: table.channel_id, owner_id: table.owner_id, by_agent: table.by_agent,
   archived: table.archived, created_at: iso(table.created_at), updated_at: iso(table.updated_at),
@@ -171,21 +175,47 @@ function refusalOf(error: unknown): unknown {
   return error;
 }
 
-export interface TableRouteOptions {
-  db: Db;
-  audit: Audit;
-  sync: AuthzSync;
+// Invalid input is a bare 400: the parser's text (which can quote a cell) never goes back.
+export const parseBody = async <T>(request: Request,
+  schema: { safeParse(value: unknown): { success: true; data: T } | { success: false } }) => {
+  const result = schema.safeParse(await readBody(request));
+  if (!result.success) throw new ApiError('BAD_REQUEST');
+  return result.data;
+};
+/** A malformed id is the same 404 as one that does not exist. */
+export const idParam = (schema: z.ZodType<string>, value: string | undefined) => {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) throw new ApiError('NOT_FOUND');
+  return parsed.data;
+};
+
+export interface TableStoreOptions { db: Db; audit: Audit; sync: AuthzSync }
+export interface TableRouteOptions extends TableStoreOptions {
   /** Every change, per person: the write limit that messages, decisions and work already use. */
   limiter: RateLimiter;
   /** The list, one table and its rows, per person. */
   readLimiter: RateLimiter;
 }
 
-export function tableRoutes({ db, audit, sync, limiter, readLimiter }: TableRouteOptions) {
-  const routes = new Hono<{ Variables: { session: DbSession } }>();
-  const take = (limit: RateLimiter, session: DbSession) => {
-    if (!limit.take(session.tenantId + ':' + session.userId)) throw new ApiError('RATE_LIMITED');
-  };
+/** An Agent's write through its task: who to name in the audit, and how it starts. */
+export interface AgentWrite {
+  agentId: string; taskId: string;
+  /** First in the write's transaction, before any table: locks the task and checks it as it is now. */
+  begin: (tx: DbTransaction) => Promise<BegunWrite>;
+}
+/** What holds for the rest of the write's transaction, with the task locked. */
+export interface BegunWrite {
+  /** The level of a new table for which `asked` was asked. */
+  newLevel: (asked: DataLevel) => DataLevel;
+  /** Runs on the locked table record, before anything changes. */
+  check: (table: TableRecord) => void;
+  /** Raises the task to the level of a whole row that goes back, in the same transaction. */
+  raise: (level: DataLevel) => Promise<void>;
+}
+type CreateInput = z.infer<typeof tableCreate>;
+
+/** The reads and writes the people's routes and the Agent tools share: one set of checks for both. */
+export function tableStore({ db, audit, sync }: TableStoreOptions) {
   const run = async <T>(session: DbSession, operation: (tx: DbTransaction) => Promise<T>) => {
     try {
       return await withSession(db, session, operation);
@@ -193,23 +223,14 @@ export function tableRoutes({ db, audit, sync, limiter, readLimiter }: TableRout
       throw refusalOf(error);
     }
   };
-  // Invalid input is a bare 400: the parser's text (which can quote a cell) never goes back.
-  const parse = async <T>(request: Request, schema: { safeParse(value: unknown): { success: true; data: T } | { success: false } }) => {
-    const result = schema.safeParse(await readBody(request));
-    if (!result.success) throw new ApiError('BAD_REQUEST');
-    return result.data;
-  };
-  const idParam = (schema: z.ZodType<string>, value: string | undefined) => {
-    const parsed = schema.safeParse(value);
-    if (!parsed.success) throw new ApiError('NOT_FOUND');
-    return parsed.data;
-  };
   // Pushes the new level or scope to OpenFGA. The row is already marked pending in the same transaction (129
   // trigger), so a failure here only delays it to the next reconcile; the change itself is committed.
   const push = (session: DbSession, id: string) =>
     sync.flush(session.tenantId, [{ type: 'data_table', id }]).catch(() => undefined);
   const record = (tx: DbTransaction, session: DbSession, action: string, objectId: string, metadata: Record<string, unknown>) =>
     audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action, objectId, metadata });
+
+  const byAgent = (agent: AgentWrite | undefined) => agent ? { agent_id: agent.agentId, task_id: agent.taskId } : {};
 
   /** The table if the caller can read it and it is not archived; otherwise 404. */
   const readable = async (tx: DbTransaction, session: DbSession, id: string, forUpdate = false) => {
@@ -230,7 +251,7 @@ export function tableRoutes({ db, audit, sync, limiter, readLimiter }: TableRout
     (await sql<ColumnDef>`select id, name, kind, options, position, required from data_table_columns
       where tenant_id = ${session.tenantId} and table_id = ${tableId} order by position, id`.execute(tx)).rows;
   const detail = (table: TableRecord, columns: readonly ColumnDef[]) =>
-    tableDetail.parse({ ...summary(table), columns: columns.map((column) => ({ ...column, options: column.options ?? null })) });
+    tableDetail.parse({ ...tableSummaryOf(table), columns: columns.map((column) => ({ ...column, options: column.options ?? null })) });
   /** Person cells take people of this company only (spec 2). */
   const checkPeople = async (tx: DbTransaction, session: DbSession, persons: readonly string[]) => {
     const wanted = [...new Set(persons)];
@@ -245,28 +266,25 @@ export function tableRoutes({ db, audit, sync, limiter, readLimiter }: TableRout
     return checked;
   };
 
-  routes.get('/tables', async (c) => {
-    const session = c.get('session');
-    take(readLimiter, session);
-    const items = await run(session, async (tx) => (await sql<TableRecord>`select ${tableFields}, false as writable
-      from data_tables t where t.tenant_id = ${session.tenantId} and not t.archived
+  const listTables = (session: DbSession) => run(session, async (tx) => (await sql<TableRecord>`select ${tableFields},
+      false as writable from data_tables t where t.tenant_id = ${session.tenantId} and not t.archived
         and br_dt_can_read(t.tenant_id, t.id)
       order by lower(t.name), t.id`.execute(tx)).rows);
-    return c.json(tableList.parse({ items: items.map(summary) }));
-  });
 
-  routes.post('/tables', async (c) => {
-    const session = c.get('session');
-    take(limiter, session);
-    const input = await parse(c.req.raw, tableCreate);
+  const readTable = (session: DbSession, id: string) => run(session, (tx) => readable(tx, session, id));
+
+  /** A new table with its columns, owned by the session's person (the 129 trigger stamps owner_id). */
+  const createTable = async (session: DbSession, input: CreateInput, agent?: AgentWrite) => {
     const id = 'dt_' + randomUUID();
     const created = await run(session, async (tx) => {
+      const write = await agent?.begin(tx);
+      const level = write?.newLevel(input.data_level) ?? input.data_level;
       if (input.scope === 'channel'
         && (await sql<{ role: string | null }>`select br_channel_role(${session.tenantId}, ${input.channel_id}) as role`
           .execute(tx)).rows[0]?.role == null) throw new ApiError('NOT_FOUND');
-      await sql`insert into data_tables (tenant_id, id, name, description, data_level, scope, channel_id)
-        values (${session.tenantId}, ${id}, ${input.name}, ${input.description ?? ''}, ${input.data_level},
-          ${input.scope}, ${input.scope === 'channel' ? input.channel_id : null})`.execute(tx);
+      await sql`insert into data_tables (tenant_id, id, name, description, data_level, scope, channel_id, created_by_agent)
+        values (${session.tenantId}, ${id}, ${input.name}, ${input.description ?? ''}, ${level},
+          ${input.scope}, ${input.scope === 'channel' ? input.channel_id : null}, ${agent?.agentId ?? null})`.execute(tx);
       for (const column of input.columns) {
         await sql`insert into data_table_columns (tenant_id, table_id, id, name, kind, options, position, required)
           values (${session.tenantId}, ${id}, ${'dc_' + randomUUID()}, ${column.name}, ${column.kind},
@@ -275,12 +293,145 @@ export function tableRoutes({ db, audit, sync, limiter, readLimiter }: TableRout
       }
       await record(tx, session, 'table.created', id, {
         scope: input.scope, channel_id: input.scope === 'channel' ? input.channel_id : null,
-        data_level: input.data_level, columns: input.columns.length,
+        data_level: level, columns: input.columns.length, ...byAgent(agent),
       });
       return detail(await readable(tx, session, id), await columnsOf(tx, session, id));
     });
     await push(session, id);
-    return c.json(created, 201);
+    return created;
+  };
+
+  /** One page of rows by bound filters and a sort on one of the table's columns, the columns, and the level of both. */
+  const queryRows = (session: DbSession, id: string, input: z.infer<typeof tableRowsQuery>) => {
+    const offset = decodeCursor(input.cursor);
+    return run(session, async (tx) => {
+      await readable(tx, session, id);
+      // Each statement sees the table as it is when it starts, so each reads the level next to what it returns.
+      const levelNow = sql`(select t.data_level from data_tables t
+        where t.tenant_id = ${session.tenantId} and t.id = ${id} and not t.archived) as level_now`;
+      const described = (await sql<{ columns: ColumnDef[]; level_now: string | null }>`select ${levelNow},
+          coalesce((select jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name, 'kind', c.kind, 'options', c.options,
+            'position', c.position, 'required', c.required) order by c.position, c.id) from data_table_columns c
+            where c.tenant_id = ${session.tenantId} and c.table_id = ${id}), '[]'::jsonb) as columns`.execute(tx)).rows.at(0);
+      const columns = described?.columns ?? [];
+      const kinds = new Map(columns.map((column) => [column.id, column.kind]));
+      const where: RawBuilder<unknown>[] = [sql`tenant_id = ${session.tenantId}`, sql`table_id = ${id}`];
+      for (const filter of input.filters) {
+        const kind = kinds.get(filter.column_id);
+        const clause = kind && filterClause(filter, kind);
+        if (!clause) throw new TableRefused('invalid_filter');
+        where.push(clause);
+      }
+      let order = sql`created_at asc, id asc`;
+      if (input.sort) {
+        const kind = kinds.get(input.sort.column_id);
+        if (!kind) throw new TableRefused('invalid_filter');
+        const direction = input.sort.direction === 'desc' ? sql`desc` : sql`asc`;
+        order = sql`${sortKey(input.sort.column_id, kind)} ${direction} nulls last, id asc`;
+      }
+      const condition = sql.join(where, sql` and `);
+      const counted = (await sql<{ total: string; level_now: string | null }>`select count(*) as total, ${levelNow}
+        from data_table_rows where ${condition}`.execute(tx)).rows.at(0);
+      const rows = (await sql<Record<string, unknown>>`select ${rowFields}, ${levelNow} from data_table_rows where ${condition}
+        order by ${order} limit ${input.limit + 1} offset ${offset}`.execute(tx)).rows;
+      const more = rows.length > input.limit;
+      const level = described?.level_now ?? null;
+      return {
+        page: tableRowsPage.parse({
+          items: rows.slice(0, input.limit).map(rowOut), next_cursor: more ? encodeCursor(offset + input.limit) : null,
+          total: Number(counted?.total ?? 0),
+        }),
+        columns,
+        /** null: the columns, the count and the rows were not read at one level. */
+        level: counted?.level_now === level && rows.every((row) => row.level_now === level) ? level : null,
+      };
+    });
+  };
+
+  /** New rows in one insert; agent: an Agent's write, checked on the locked table and audited without cells. */
+  const addRows = (session: DbSession, id: string, rows: readonly Record<string, unknown>[], agent?: AgentWrite) =>
+    run(session, async (tx) => {
+      const write = await agent?.begin(tx);
+      // An Agent's write locks the table, so its level cannot change between the check and the write.
+      const table = await writable(tx, session, id, Boolean(agent));
+      write?.check(table);
+      const columns = await columnsOf(tx, session, id);
+      const checked = rows.map((cells) => cellsOrRefuse(cells, columns, 'create'));
+      await checkPeople(tx, session, [...new Set(checked.flatMap((row) => row.persons))]);
+      const values = checked.map((row) =>
+        sql`(${session.tenantId}, ${id}, ${'drw_' + randomUUID()}, ${JSON.stringify(row.cells)}::jsonb, ${agent?.agentId ?? null})`);
+      const added = (await sql<Record<string, unknown>>`insert into data_table_rows (tenant_id, table_id, id, cells, updated_by_agent)
+        values ${sql.join(values)} returning ${rowFields}`.execute(tx)).rows.map(rowOut);
+      if (agent) await record(tx, session, 'table.rows_added', id, { rows: added.length, ...byAgent(agent) });
+      return added;
+    });
+
+  /** Cells merged into one row at the version the writer read; at an old version nothing changes: `stale`, the current row. */
+  const changeRow = async (tx: DbTransaction, session: DbSession, id: string, rowId: string,
+    input: z.infer<typeof tableRowUpdate>, agent?: AgentWrite) => {
+    const write = await agent?.begin(tx);
+    const table = await writable(tx, session, id, Boolean(agent));
+    write?.check(table);
+    // Either way a whole row goes back, so the task is raised here: if that fails, nothing is written or handed out.
+    const answer = async (row: Record<string, unknown>, stale: boolean) => {
+      await write?.raise(table.data_level as DataLevel);
+      return { row: rowOut(row), stale };
+    };
+    const checked = cellsOrRefuse(input.cells, await columnsOf(tx, session, id), 'update');
+    await checkPeople(tx, session, checked.persons);
+    // Every write sets the label: the claimed task's agent, or null, which clears an agent's earlier one.
+    // version in the WHERE: of two writers holding the same version, the second waits for the first's row lock,
+    // then finds the new version and changes nothing (stale_row).
+    const updated = (await sql<Record<string, unknown>>`update data_table_rows
+        set cells = jsonb_strip_nulls(cells || ${JSON.stringify(checked.cells)}::jsonb),
+          updated_by_agent = ${agent?.agentId ?? null}
+      where tenant_id = ${session.tenantId} and table_id = ${id} and id = ${rowId} and version = ${input.version}
+      returning ${rowFields}`.execute(tx)).rows.at(0);
+    if (updated) {
+      if (agent) await record(tx, session, 'table.row_updated', id, { row_id: rowId, ...byAgent(agent) });
+      return answer(updated, false);
+    }
+    const current = (await sql<Record<string, unknown>>`select ${rowFields} from data_table_rows
+      where tenant_id = ${session.tenantId} and table_id = ${id} and id = ${rowId}`.execute(tx)).rows.at(0);
+    if (!current) throw new ApiError('NOT_FOUND');
+    return answer(current, true);
+  };
+
+  /** One changed row; an old version is stale_row with the current row. */
+  const updateRow = async (session: DbSession, id: string, rowId: string, input: z.infer<typeof tableRowUpdate>,
+    agent?: AgentWrite) => {
+    const { row, stale } = await run(session, (tx) => changeRow(tx, session, id, rowId, input, agent));
+    // Thrown after the commit, so a raise for the row that goes back stays.
+    if (stale) throw new TableRefused('stale_row', row);
+    return row;
+  };
+
+  return {
+    run, push, record, readable, writable, columnsOf, detail, checkPeople,
+    listTables, readTable, createTable, queryRows, addRows, updateRow,
+  };
+}
+
+export function tableRoutes(options: TableRouteOptions) {
+  const store = tableStore(options);
+  const { run, push, record, readable, writable, columnsOf, detail } = store;
+  const { limiter, readLimiter } = options;
+  const routes = new Hono<{ Variables: { session: DbSession } }>();
+  const take = (limit: RateLimiter, session: DbSession) => {
+    if (!limit.take(session.tenantId + ':' + session.userId)) throw new ApiError('RATE_LIMITED');
+  };
+
+  routes.get('/tables', async (c) => {
+    const session = c.get('session');
+    take(readLimiter, session);
+    const items = await store.listTables(session);
+    return c.json(tableList.parse({ items: items.map(tableSummaryOf) }));
+  });
+
+  routes.post('/tables', async (c) => {
+    const session = c.get('session');
+    take(limiter, session);
+    return c.json(await store.createTable(session, await parseBody(c.req.raw, tableCreate)), 201);
   });
 
   routes.get('/tables/:id', async (c) => {
@@ -294,9 +445,17 @@ export function tableRoutes({ db, audit, sync, limiter, readLimiter }: TableRout
     const session = c.get('session');
     take(limiter, session);
     const id = idParam(DataTableId, c.req.param('id'));
-    const input = await parse(c.req.raw, tableUpdate);
+    const input = await parseBody(c.req.raw, tableUpdate);
     const { table, pushed } = await run(session, async (tx) => {
       const before = await writable(tx, session, id, true);
+      // With the table locked, so a concurrent edit is either seen here or waits for this one.
+      if (input.expected_data_level !== undefined && input.expected_data_level !== before.data_level) {
+        throw new TableRefused('level_changed');
+      }
+      // A lower level lets more Agents read the table, so it waits while Computer Use may run; a higher one does not.
+      if (input.data_level && dataLevelRank[input.data_level] < dataLevelRank[before.data_level as DataLevel]) {
+        await refuseWhileComputerUse(tx, session);
+      }
       const columns = await columnsOf(tx, session, id);
       const after = (await sql<TableRecord>`update data_tables t set
           name = ${input.name ?? before.name}, description = ${input.description ?? before.description},
@@ -318,7 +477,7 @@ export function tableRoutes({ db, audit, sync, limiter, readLimiter }: TableRout
     const session = c.get('session');
     take(limiter, session);
     const id = idParam(DataTableId, c.req.param('id'));
-    const input = await parse(c.req.raw, tableColumnCreate);
+    const input = await parseBody(c.req.raw, tableColumnCreate);
     const columnId = 'dc_' + randomUUID();
     const column = await run(session, async (tx) => {
       await writable(tx, session, id, true);
@@ -337,7 +496,7 @@ export function tableRoutes({ db, audit, sync, limiter, readLimiter }: TableRout
     take(limiter, session);
     const id = idParam(DataTableId, c.req.param('id'));
     const columnId = idParam(DataColumnId, c.req.param('colId'));
-    const input = await parse(c.req.raw, tableColumnUpdate);
+    const input = await parseBody(c.req.raw, tableColumnUpdate);
     const column = await run(session, async (tx) => {
       await writable(tx, session, id, true);
       const before = (await columnsOf(tx, session, id)).find((item) => item.id === columnId);
@@ -379,52 +538,15 @@ export function tableRoutes({ db, audit, sync, limiter, readLimiter }: TableRout
     const session = c.get('session');
     take(readLimiter, session);
     const id = idParam(DataTableId, c.req.param('id'));
-    const input = await parse(c.req.raw, tableRowsQuery);
-    const offset = decodeCursor(input.cursor);
-    const page = await run(session, async (tx) => {
-      await readable(tx, session, id);
-      const kinds = new Map((await columnsOf(tx, session, id)).map((column) => [column.id, column.kind]));
-      const where: RawBuilder<unknown>[] = [sql`tenant_id = ${session.tenantId}`, sql`table_id = ${id}`];
-      for (const filter of input.filters) {
-        const kind = kinds.get(filter.column_id);
-        const clause = kind && filterClause(filter, kind);
-        if (!clause) throw new TableRefused('invalid_filter');
-        where.push(clause);
-      }
-      let order = sql`created_at asc, id asc`;
-      if (input.sort) {
-        const kind = kinds.get(input.sort.column_id);
-        if (!kind) throw new TableRefused('invalid_filter');
-        const direction = input.sort.direction === 'desc' ? sql`desc` : sql`asc`;
-        order = sql`${sortKey(input.sort.column_id, kind)} ${direction} nulls last, id asc`;
-      }
-      const condition = sql.join(where, sql` and `);
-      const total = Number((await sql<{ total: string }>`select count(*) as total from data_table_rows
-        where ${condition}`.execute(tx)).rows[0]?.total ?? 0);
-      const rows = (await sql<Record<string, unknown>>`select ${rowFields} from data_table_rows where ${condition}
-        order by ${order} limit ${input.limit + 1} offset ${offset}`.execute(tx)).rows;
-      const more = rows.length > input.limit;
-      return { items: rows.slice(0, input.limit).map(rowOut), next_cursor: more ? encodeCursor(offset + input.limit) : null, total };
-    });
-    return c.json(tableRowsPage.parse(page));
+    return c.json((await store.queryRows(session, id, await parseBody(c.req.raw, tableRowsQuery))).page);
   });
 
   routes.post('/tables/:id/rows', async (c) => {
     const session = c.get('session');
     take(limiter, session);
     const id = idParam(DataTableId, c.req.param('id'));
-    const input = await parse(c.req.raw, tableRowsCreate);
-    const items = await run(session, async (tx) => {
-      await writable(tx, session, id);
-      const columns = await columnsOf(tx, session, id);
-      const checked = input.rows.map((cells) => cellsOrRefuse(cells, columns, 'create'));
-      await checkPeople(tx, session, [...new Set(checked.flatMap((row) => row.persons))]);
-      const values = checked.map((row) =>
-        sql`(${session.tenantId}, ${id}, ${'drw_' + randomUUID()}, ${JSON.stringify(row.cells)}::jsonb, null)`);
-      return (await sql<Record<string, unknown>>`insert into data_table_rows (tenant_id, table_id, id, cells, updated_by_agent)
-        values ${sql.join(values)} returning ${rowFields}`.execute(tx)).rows.map(rowOut);
-    });
-    return c.json(tableRowList.parse({ items }), 201);
+    const input = await parseBody(c.req.raw, tableRowsCreate);
+    return c.json(tableRowList.parse({ items: await store.addRows(session, id, input.rows) }), 201);
   });
 
   routes.patch('/tables/:id/rows/:rowId', async (c) => {
@@ -432,26 +554,8 @@ export function tableRoutes({ db, audit, sync, limiter, readLimiter }: TableRout
     take(limiter, session);
     const id = idParam(DataTableId, c.req.param('id'));
     const rowId = idParam(DataRowId, c.req.param('rowId'));
-    const input = await parse(c.req.raw, tableRowUpdate);
-    const row = await run(session, async (tx) => {
-      await writable(tx, session, id);
-      const checked = cellsOrRefuse(input.cells, await columnsOf(tx, session, id), 'update');
-      await checkPeople(tx, session, checked.persons);
-      // A person's change always clears the label of an agent's earlier change.
-      // version in the WHERE: of two writers holding the same version, the second waits for the first's row lock,
-      // then finds the new version and changes nothing (stale_row).
-      const updated = (await sql<Record<string, unknown>>`update data_table_rows
-          set cells = jsonb_strip_nulls(cells || ${JSON.stringify(checked.cells)}::jsonb),
-            updated_by_agent = null
-        where tenant_id = ${session.tenantId} and table_id = ${id} and id = ${rowId} and version = ${input.version}
-        returning ${rowFields}`.execute(tx)).rows.at(0);
-      if (updated) return rowOut(updated);
-      const current = (await sql<Record<string, unknown>>`select ${rowFields} from data_table_rows
-        where tenant_id = ${session.tenantId} and table_id = ${id} and id = ${rowId}`.execute(tx)).rows.at(0);
-      if (!current) throw new ApiError('NOT_FOUND');
-      throw new TableRefused('stale_row', rowOut(current));
-    });
-    return c.json(row);
+    const input = await parseBody(c.req.raw, tableRowUpdate);
+    return c.json(await store.updateRow(session, id, rowId, input));
   });
 
   routes.delete('/tables/:id/rows/:rowId', async (c) => {

@@ -1,0 +1,15 @@
+# test: apps/web/src/conversation-header.test.tsx
+# expect-red: not read yet, or not readable, is never said to be off
+diff --git a/apps/web/src/conversation-header.tsx b/apps/web/src/conversation-header.tsx
+index 951caaf3..2dd28b0f 100644
+--- a/apps/web/src/conversation-header.tsx
++++ b/apps/web/src/conversation-header.tsx
+@@ -9,7 +9,7 @@ export type AutoSpeak = 'on' | 'off' | 'loading' | 'unknown';
+ export const autoSpeakWords: Record<AutoSpeak, string> = { on: '開', off: '關', loading: '讀取中', unknown: '讀不到' };
+ 
+ export function autoSpeakOf(channel: object | undefined, listFailed: boolean): AutoSpeak {
+-  if (!channel) return listFailed ? 'unknown' : 'loading';
++  if (!channel) return 'off';
+   if (!('agent_auto_speak' in channel)) return 'unknown';
+   return channel.agent_auto_speak === true ? 'on' : 'off';
+ }

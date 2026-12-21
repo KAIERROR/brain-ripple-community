@@ -6,13 +6,12 @@ import { sql } from 'kysely';
 import type { RawBuilder } from 'kysely';
 import { audit } from '@brain-ripple/audit';
 import { kbDocTuples } from '@brain-ripple/authz';
+import { aiExcludeDefaults, isAiExcluded } from '@brain-ripple/contracts/kb';
 import type { KbSource } from '@brain-ripple/contracts/kb';
 import type { Tier } from '@brain-ripple/contracts/members';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 import { AgentAccess } from '../src/agents.ts';
 import { createApp } from '../src/app.ts';
-import { openFgaAuthz } from '../src/authz-openfga.ts';
-import { memoryAuthz } from '../src/authz.ts';
 import type { Authz } from '../src/authz.ts';
 import type { RateBucket } from '../src/chat.ts';
 import { openDb, withSession } from '../src/db.ts';
@@ -22,23 +21,25 @@ import { KbService, withKb } from '../src/kb.ts';
 import { Orchestrator } from '../src/orchestration.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { fgaTestOptions, settled, TestAuthzSync } from './fga-test.ts';
+import { fakeSourceEmailKey, openSpaces, previewingMemoryAuthz, saveSpace } from './kb-space-fixture.ts';
+import { patientFga, trouble } from './patient-fga.ts';
 
 // A document above its space's level ceiling is held: stored as the source declares it, and read by nobody. Migration
-// 166 sets and clears the mark; these tests go through the sync, the import, the settings page and the tier change.
+// 198 sets and clears the mark; these tests go through the sync, the import, the settings page and the tier change.
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
 if (!url || !adminUrl) throw new Error('Set the local migrated fixture database URLs');
 const db = openDb(url);
 const admin = openDb(adminUrl);
 const fgaUrl = process.env.OPENFGA_TEST_URL;
-const authz = fgaUrl ? openFgaAuthz({ apiUrl: fgaUrl, ...fgaTestOptions }) : memoryAuthz();
+const authz = fgaUrl ? patientFga({ apiUrl: fgaUrl, ...fgaTestOptions }) : previewingMemoryAuthz();
 /** The relations each document has after the last push to OpenFGA. */
 const relations = new Map<string, string[]>();
-const recording: Authz = { ...authz, syncKbDoc: async (tenant, docId, doc) => {
-  await authz.syncKbDoc(tenant, docId, doc);
+const recording: Authz = { ...authz, syncKbDoc: async (tenant, docId, doc, fence) => {
+  await authz.syncKbDoc(tenant, docId, doc, fence);
   relations.set(docId, doc === null ? [] : kbDocTuples(tenant, docId, doc).map((tuple) => tuple.relation).sort());
 } };
-const sync = new TestAuthzSync(db, recording, () => undefined);
+const sync = new TestAuthzSync(db, recording, (message) => { trouble.note(message); });
 
 const run = randomUUID().slice(0, 8);
 const hex = () => randomUUID().replaceAll('-', '');
@@ -48,12 +49,13 @@ const people = new Map<string, Person>();
 const as = (who: Person) => ({ tenantId, userId: who.id });
 
 const kb = new KbService(db, sync, () => undefined);
-const relaxed = Object.fromEntries(['post', 'create', 'member', 'read', 'agent', 'search'].map((bucket) =>
+const relaxed = Object.fromEntries(['post', 'create', 'member', 'read', 'agent', 'search', 'importPreview'].map((bucket) =>
   [bucket, slidingWindowLimiter(10_000, 1000)])) as Record<RateBucket, ReturnType<typeof slidingWindowLimiter>>;
 const app = createApp(db, (request) => {
   const userId = request.headers.get('cookie') ?? '';
   return Promise.resolve(people.has(userId) ? { tenantId, userId } : null);
 }, audit, { rateLimits: relaxed, authzSync: sync, kb, bridgeTokenPepper: 'test-pepper-' + run,
+  sourceEmailHmacKey: fakeSourceEmailKey,
   orchestrator: new Orchestrator(db, audit, new AgentAccess(sync), { log: () => undefined }) });
 
 async function call(who: Person, path: string, body?: object, method = body ? 'PUT' : 'GET') {
@@ -111,22 +113,24 @@ async function source(canonical: 'github' | 'postgres' = 'postgres') {
 interface Space { id: string; sourceId: string; folder: string }
 interface Setting {
   kind?: 'tenant' | 'unit' | 'personal'; owner?: Person; unit?: string; max?: DataLevel; classification?: DataLevel; waiting?: boolean; id?: string;
+  folder?: string;
 }
+/** A folder that is set up already, or one that waits for its first setting. */
 async function space(sourceId: string, setting: Setting = {}): Promise<Space> {
-  const made = { id: setting.id ?? 'ksp_' + hex().slice(0, 24), sourceId, folder: '資料夾' + hex().slice(0, 10) };
+  const made = { id: setting.id ?? 'ksp_' + hex().slice(0, 24), sourceId, folder: setting.folder ?? '資料夾' + hex().slice(0, 10) };
   await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id, unit_id, max_level, classification, awaiting_setup)
     values (${made.id}, ${tenantId}, ${sourceId}, ${made.folder}, ${setting.owner ? 'personal' : setting.unit ? 'unit' : setting.kind ?? 'tenant'},
-      ${setting.owner?.id ?? null}, ${setting.unit ?? null}, ${setting.max ?? null}, ${setting.classification ?? null},
-      ${setting.waiting ?? false})`.execute(admin);
+      ${setting.owner?.id ?? null}, ${setting.unit ?? null}, ${setting.max ?? null}, ${setting.classification ?? null}, true)`.execute(admin);
+  if (!setting.waiting) await openSpaces(admin, tenantId, [made.id]);
   await push([{ type: 'kb_space', id: made.id }]);
   return made;
 }
 
 interface Doc { id: string; path: string; title: string; word: string }
 /** A document with two versions, the second one current. */
-async function doc(where: Space, level: DataLevel, state: { archived?: boolean; trashed?: boolean } = {}): Promise<Doc> {
+async function doc(where: Space, level: DataLevel, state: { archived?: boolean; trashed?: boolean; name?: string } = {}): Promise<Doc> {
   const mark = hex();
-  const title = '標題' + mark.slice(0, 8);
+  const title = (state.name ?? '標題') + mark.slice(0, 8);
   const made = { id: 'kbd_kbceil_' + mark.slice(8, 24), path: where.folder + '/' + title + '.md', title, word: '暗號' + mark.slice(24, 32) };
   const commit = 'a'.repeat(40);
   await admin.transaction().execute(async (tx) => {
@@ -156,8 +160,11 @@ async function project(level: DataLevel, lead: Person) {
   return id;
 }
 
-const save = (who: Person, where: Space, setting: object) =>
-  call(who, '/kb/sources/' + where.sourceId + '/spaces/' + encodeURIComponent(where.folder), setting);
+/** Saves a setting; the first one of a waiting folder is previewed, confirmed and applied. */
+const save = (who: Person, where: Space, setting: object) => saveSpace(async (path, body, method) => {
+  const answer = await call(who, path, body, method);
+  return { ...answer, json: JSON.parse(answer.text) as unknown };
+}, where.sourceId, { ...setting, folder: where.folder });
 const setTier = async (who: Person, tier: Tier) => {
   const changed = await call(boss, '/members/' + who.id + '/tier', { tier });
   assert.equal(changed.status, 200, changed.text);
@@ -409,7 +416,7 @@ void test('held documents of someone who left are deleted with the rest when the
 
 // ---- Sync and first import -------------------------------------------------------------------------------------------
 
-void test('a sync stores a document above the ceiling as declared and holds it; the rest of the batch is there', async () => {
+void test('a sync stores a document above the ceiling as declared and holds it; one above a person\'s tier is left out of their space', async () => {
   const sourceId = await source('github');
   const shared = await space(sourceId, { max: 'internal' });
   const outer = await person('outer');
@@ -418,13 +425,14 @@ void test('a sync stores a document above the ceiling as declared and holds it; 
   await syncOnce(sourceId, [{ path: fits, level: 'internal', text: '合適' + run }, { path: above, level: 'secret', text: '超過' + run },
     { path: note, level: 'confidential', text: '筆記' + run }]);
   await settled(admin, tenantId);
-  const rows = await Promise.all([fits, above, note].map((path) => docAt(sourceId, path)));
-  assert.deepEqual(rows.map((row) => [row?.data_level, row?.held]), [['internal', false], ['secret', true], ['confidential', true]],
+  const rows = await Promise.all([fits, above].map((path) => docAt(sourceId, path)));
+  assert.deepEqual(rows.map((row) => [row?.data_level, row?.held]), [['internal', false], ['secret', true]],
     'the level stays what the source says');
-  for (const who of [boss, alice, bob, outer]) {
-    assert.deepEqual(await waysIn(who, await found(sourceId, above)), []);
-    assert.deepEqual(await waysIn(who, await found(sourceId, note)), []);
-  }
+  assert.equal(await docAt(sourceId, note), undefined, 'and the run says how many files a personal space did not take');
+  assert.deepEqual((await sql`select status, error_kind, skipped from kb_sync_runs
+    where tenant_id = ${tenantId} and source_id = ${sourceId}`.execute(admin)).rows,
+  [{ status: 'succeeded', error_kind: 'above_owner_level', skipped: 1 }]);
+  for (const who of [boss, alice, bob, outer]) assert.deepEqual(await waysIn(who, await found(sourceId, above)), []);
   assert.ok((await waysIn(bob, await found(sourceId, fits))).includes('GET /kb/docs/:id'));
   assert.deepEqual(await heldAudits(rows[1]?.id ?? ''), [{ actor_id: boss.id, metadata: { space_id: shared.id, data_level: 'secret' } }]);
   assert.deepEqual(await heldAudits(rows[0]?.id ?? ''), []);
@@ -437,6 +445,27 @@ void test('a sync stores a document above the ceiling as declared and holds it; 
   // A held document the source no longer has goes as any other.
   await syncOnce(sourceId, [{ path: fits, deleted: true }]);
   assert.equal(await docAt(sourceId, fits), undefined);
+});
+
+void test('a document held because of the tier of its owner stays held when the source lowers it: its older versions keep their level', async () => {
+  const sourceId = await source('github');
+  const owner = await person('inner');
+  const own = await space(sourceId, { owner });
+  const path = own.folder + '/報告.md';
+  await syncOnce(sourceId, [{ path, level: 'confidential' }]);
+  await settled(admin, tenantId);
+  const report = await found(sourceId, path);
+  assert.deepEqual(await reads(owner, report), [true, true]);
+  await syncOnce(sourceId, [{ path, level: 'secret' }]);
+  await settled(admin, tenantId);
+  await closed(owner, [report], 'raised above the tier of its owner');
+  // The same text, now at a level that this tier reads.
+  await syncOnce(sourceId, [{ path, level: 'internal' }]);
+  await settled(admin, tenantId);
+  assert.equal((await docAt(sourceId, path))?.data_level, 'internal', 'the level is what the source says');
+  await closed(owner, [report], 'lowered at the source');
+  await setTier(owner, 'core');
+  assert.deepEqual(await reads(owner, report), [true, true], 'a higher tier gives it back');
 });
 
 void test('a wrong share name in a held document is told to nobody: the notice would name its path', async () => {
@@ -585,6 +614,25 @@ void test('the core tier is told how many are held, and the path only where they
   assert.equal(await ownHeld(bob), undefined);
 });
 
+void test('a held document the AI never reads is in the list of paths too, so the count and the list agree', async () => {
+  const sourceId = await source();
+  const where = await space(sourceId, { max: 'internal' });
+  const held = [await doc(where, 'secret'), await doc(where, 'secret', { name: '伺服器密碼' })];
+  assert.deepEqual(held.map((item) => isAiExcluded(item.path, aiExcludeDefaults)), [false, true]);
+  const answer = await call(boss, '/kb/sources');
+  assert.equal(answer.status, 200, answer.text);
+  const folder = (JSON.parse(answer.text) as { items: KbSource[] }).items.find((item) => item.id === sourceId)
+    ?.held_folders?.find((row) => row.folder === where.folder);
+  assert.deepEqual([...folder?.paths ?? []].sort(), held.map((item) => item.path).sort());
+  assert.equal(folder?.doc_count, folder?.paths.length);
+  const refused = await call(bob, '/kb/sources');
+  assert.equal(refused.status, 403);
+  assert.ok(held.every((item) => !refused.text.includes(item.title)));
+  const told = await withSession(db, as(bob), async (tx) => [(await sql`select * from br_kb_held_counts()`.execute(tx)).rows.length,
+    (await sql`select * from br_kb_held_paths()`.execute(tx)).rows.length]);
+  assert.deepEqual(told, [0, 0]);
+});
+
 // ---- Share to the company --------------------------------------------------------------------------------------------
 
 const share = (who: Person, docId: string, where: { id: string }, more: object = {}) =>
@@ -688,6 +736,433 @@ void test('a share above the ceiling of the folder it goes to leaves no copy the
   assert.equal(await isHeld((JSON.parse(within.text) as { copy_id: string }).copy_id), false, 'and what was shared is there to read');
 });
 
+// ---- What the workspace admin confirms -------------------------------------------------------------------------------
+
+interface Notes { where: Space; owner: Person; top: Doc; archived: Doc; trashed: Doc; older: Doc; low: Doc }
+/** A folder that waits and looks like `owner`'s notes. Four documents are above the inner tier: a secret one, one that is
+ *  archived, one in the trash, and one whose level was lowered since, so only its versions are. The last fits every tier. */
+async function notesOf(owner: Person, canonical: 'github' | 'postgres' = 'postgres'): Promise<Notes> {
+  const where = await space(await source(canonical), { waiting: true, folder: owner.name + '的筆記-' + hex().slice(0, 8) });
+  const notes = { where, owner, top: await doc(where, 'secret'), archived: await doc(where, 'secret', { archived: true }),
+    trashed: await doc(where, 'secret', { trashed: true }), older: await doc(where, 'secret'), low: await doc(where, 'internal') };
+  await sql`update kb_docs set declared_level = 'internal', data_level = 'internal'
+    where tenant_id = ${tenantId} and id = ${notes.older.id}`.execute(admin);
+  await push([{ type: 'kb_doc', id: notes.older.id }]);
+  return notes;
+}
+const secrets = ({ top, archived, trashed, older }: Notes) => [top, archived, trashed, older];
+const hand = (who: Person, { where, owner }: { where: Space; owner: Person }, more: object = { confirm_above_owner: true }) =>
+  save(who, where, { kind: 'personal', owner_id: owner.id, ...more });
+/** The same folder after the workspace admin has confirmed it for its owner. */
+async function confirmed(notes: Notes) {
+  const answer = await hand(boss, notes);
+  assert.equal(answer.status, 200, answer.text);
+  await settled(admin, tenantId);
+  return notes;
+}
+/** The levels that the owner of this space is allowed to read above their tier, one per document. */
+const allowedIn = async (where: Space) => (await sql<{ doc_id: string; level: string }>`select doc_id, level
+  from kb_owner_allowances where tenant_id = ${tenantId} and space_id = ${where.id}`.execute(admin)).rows
+  .map((row) => row.doc_id + ' ' + row.level).sort();
+const allowed = (docs: Doc[], level: DataLevel = 'secret') => docs.map((item) => item.id + ' ' + level).sort();
+/** What ended, as the audit has it, and what a transaction left that wrote no audit (a test's own SQL). */
+const endAudits = async (where: Space) => (await sql<{ actor_id: string | null; metadata: unknown }>`select actor_id, metadata
+  from audit_records where tenant_id = ${tenantId} and action = 'kb.owner_allowance_ended' and object_id = ${where.id}
+  order by seq`.execute(admin)).rows;
+const endsIn = async (where: Space) => (await sql<{ reason: string; doc_count: number }>`select reason, doc_count
+  from kb_owner_allowance_ends where tenant_id = ${tenantId} and space_id = ${where.id}`.execute(admin)).rows;
+/** What the database's rule and OpenFGA answer: also for a document that every list leaves out. */
+async function reads(who: Person, target: Doc) {
+  const rule = await withSession(db, as(who), (tx) =>
+    sql<{ ok: boolean }>`select br_kb_can_read(${tenantId}, ${target.id}) as ok`.execute(tx));
+  return [rule.rows[0].ok, await sync.authz.canReadKbDoc(tenantId, who.id, target.id)];
+}
+async function closed(owner: Person, docs: Doc[], why: string) {
+  for (const target of docs) {
+    assert.equal(await isHeld(target.id), true, why);
+    for (const who of [owner, boss, alice, bob]) assert.deepEqual(await reads(who, target), [false, false], why);
+  }
+}
+const recheck = async (where: Space) => {
+  await sql`select br_kb_recheck_space(${tenantId}, ${where.id})`.execute(admin);
+  await settled(admin, tenantId);
+};
+
+void test('a folder of notes above its owner\'s tier is handed over only when the workspace admin confirms it, and then to that owner alone', async () => {
+  const owner = await person('inner');
+  const notes = await notesOf(owner);
+  await sql`insert into kb_doc_shares (tenant_id, doc_id, subject, subject_id) values
+    (${tenantId}, ${notes.top.id}, 'user', ${alice.id}), (${tenantId}, ${notes.top.id}, 'user', ${bob.id})`.execute(admin);
+  await push([{ type: 'kb_doc', id: notes.top.id }]);
+  const setting = async () => (await sql`select kind, owner_id, awaiting_setup from kb_spaces
+    where tenant_id = ${tenantId} and id = ${notes.where.id}`.execute(admin)).rows[0];
+  for (const [who, more] of [[alice, {}], [alice, { confirm_above_owner: true }], [boss, {}]] as const) {
+    const refused = await hand(who, notes, more);
+    assert.equal(refused.status, 409, refused.text);
+    assert.equal((JSON.parse(refused.text) as { error: { code: string } }).error.code, 'ABOVE_OWNER_LEVEL');
+    assert.deepEqual(await setting(), { kind: 'tenant', owner_id: null, awaiting_setup: true });
+    assert.deepEqual(await allowedIn(notes.where), []);
+    for (const target of [...secrets(notes), notes.low]) assert.deepEqual(await reads(owner, target), [false, false]);
+  }
+
+  const given = await hand(boss, notes);
+  assert.equal(given.status, 200, given.text);
+  assert.equal((JSON.parse(given.text) as { held_count?: number }).held_count, 0);
+  await settled(admin, tenantId);
+  assert.deepEqual(await allowedIn(notes.where), allowed(secrets(notes)), 'the higher of the document\'s level and its versions\'');
+  for (const target of [notes.top, notes.older, notes.low]) assert.deepEqual(await waysIn(owner, target), allWays);
+  for (const target of [notes.archived, notes.trashed]) assert.deepEqual(await reads(owner, target), [true, true]);
+  assert.deepEqual(await reads(alice, notes.top), [true, true], 'it was shared with alice, whose own tier is enough');
+  assert.deepEqual(await waysIn(bob, notes.top), [], 'and with bob, whose tier is not');
+  for (const who of [boss, alice, bob]) {
+    for (const target of [notes.archived, notes.trashed, notes.older]) assert.deepEqual(await reads(who, target), [false, false]);
+  }
+});
+
+void test('what comes into a folder after it was confirmed is not covered by that', async () => {
+  const notes = await confirmed(await notesOf(await person('inner'), 'github'));
+  const { where, owner } = notes;
+  const [later, fits] = [where.folder + '/後來.md', where.folder + '/放得下.md'];
+  await syncOnce(where.sourceId, [{ path: later, level: 'secret' }, { path: fits, level: 'confidential' }]);
+  assert.equal(await docAt(where.sourceId, later), undefined);
+  assert.equal((await docAt(where.sourceId, fits))?.held, false);
+  // However it gets there, and by the settings page's own step too.
+  const stored = await doc(where, 'secret');
+  await recheck(where);
+  assert.deepEqual(await waysIn(owner, stored), []);
+  await closed(owner, [stored], 'stored later');
+  assert.deepEqual(await allowedIn(where), allowed(secrets(notes)), 'and what was confirmed stays as it was');
+  assert.deepEqual(await reads(owner, notes.top), [true, true]);
+});
+
+void test('a confirmed document is held once its level goes above the confirmed one, and stays held when it comes down again', async () => {
+  const owner = await person('outer');
+  const notes = await notesOf(owner, 'github');
+  const middle = await doc(notes.where, 'confidential');
+  await confirmed(notes);
+  assert.deepEqual(await waysIn(owner, middle), allWays);
+  await syncOnce(notes.where.sourceId, [{ path: middle.path, level: 'secret' }]);
+  await settled(admin, tenantId);
+  assert.deepEqual(await waysIn(owner, middle), []);
+  await closed(owner, [middle], 'raised');
+  assert.deepEqual(await endAudits(notes.where),
+    [{ actor_id: boss.id, metadata: { space_id: notes.where.id, reason: 'level_raised', doc_count: 1 } }]);
+  await sql`update kb_docs set declared_level = 'confidential', data_level = 'confidential'
+    where tenant_id = ${tenantId} and id = ${middle.id}`.execute(admin);
+  await recheck(notes.where);
+  await closed(owner, [middle], 'lowered again');
+  assert.deepEqual(await allowedIn(notes.where), allowed(secrets(notes)), 'the others are untouched');
+  assert.deepEqual(await waysIn(owner, notes.top), allWays);
+});
+
+void test('a confirmed document is held in another space of the same owner, and stays held when it is moved back', async () => {
+  const notes = await confirmed(await notesOf(await person('inner')));
+  const { where, owner, top } = notes;
+  const other = await space(where.sourceId, { owner });
+  for (const [to, why] of [[other, 'moved'], [where, 'moved back']] as const) {
+    await sql`update kb_docs set space_id = ${to.id}, path = ${to.folder + '/' + top.title + '.md'}
+      where tenant_id = ${tenantId} and id = ${top.id}`.execute(admin);
+    await push([{ type: 'kb_doc', id: top.id }]);
+    await recheck(to);
+    assert.deepEqual(await waysIn(owner, top), [], why);
+    await closed(owner, [top], why);
+  }
+  assert.deepEqual(await endsIn(where), [{ reason: 'space_changed', doc_count: 1 }]);
+  assert.deepEqual(await allowedIn(where), allowed([notes.archived, notes.trashed, notes.older]));
+});
+
+/** Asks for a move of a document that has two versions, as the page does. */
+const move = (who: Person, target: Doc, to: Space) =>
+  call(who, '/kb/docs/' + target.id + '/move', { base_rev: 2, space_id: to.id }, 'POST');
+const placeOf = async (target: Doc) => (await sql<{ space_id: string; path: string; data_level: string; held: boolean; rev: number }>`
+  select space_id, path, data_level, held, rev from kb_docs where tenant_id = ${tenantId} and id = ${target.id}`.execute(admin)).rows[0];
+/** Of the versions 3, 2 and 1: which the list has for `who`, and which open. */
+async function versions(who: Person, target: Doc) {
+  const path = '/kb/docs/' + target.id + '/revisions';
+  const list = await call(who, path);
+  assert.equal(list.status, 200, list.text);
+  const opened: number[] = [];
+  for (const rev of [3, 2, 1]) {
+    const answer = await call(who, path + '/' + String(rev));
+    assert.ok([200, 404].includes(answer.status), answer.text);
+    if (answer.status === 200) opened.push(rev);
+  }
+  return { listed: (JSON.parse(list.text) as { items: { rev: number }[] }).items.map((item) => item.rev), opened };
+}
+
+void test('a confirmed document above the tier of its owner is not moved to the company, and stays as it was confirmed', async () => {
+  const notes = await confirmed(await notesOf(await person('inner')));
+  const { where, owner, top, low } = notes;
+  const company = await space(where.sourceId);
+  const refused = await move(owner, top, company);
+  assert.equal(refused.status, 403, refused.text);
+  assert.deepEqual(await placeOf(top), { space_id: where.id, path: top.path, data_level: 'secret', held: false, rev: 2 });
+  assert.deepEqual(await allowedIn(where), allowed(secrets(notes)));
+  assert.deepEqual(await endAudits(where), []);
+  assert.deepEqual(await waysIn(owner, top), allWays);
+  const moved = await move(owner, low, company);
+  assert.equal(moved.status, 200, 'control: that folder takes what this tier may add ' + moved.text);
+});
+
+void test('a promoted owner moves a confirmed document to the company, and its older versions stay behind for everyone else', async () => {
+  const notes = await notesOf(await person('outer'));
+  const { where, owner } = notes;
+  // Confidential by now; its two versions stay secret.
+  const report = await doc(where, 'secret');
+  await sql`update kb_docs set declared_level = 'confidential', data_level = 'confidential'
+    where tenant_id = ${tenantId} and id = ${report.id}`.execute(admin);
+  await push([{ type: 'kb_doc', id: report.id }]);
+  await confirmed(notes);
+  assert.deepEqual(await allowedIn(where), allowed([...secrets(notes), report]));
+  const company = await space(where.sourceId);
+  assert.equal((await move(owner, report, company)).status, 403, 'before the promotion');
+  await setTier(owner, 'core');
+  const moved = await move(owner, report, company);
+  assert.equal(moved.status, 200, moved.text);
+  await settled(admin, tenantId);
+  assert.deepEqual(await placeOf(report),
+    { space_id: company.id, path: company.folder + '/' + report.title + '.md', data_level: 'confidential', held: false, rev: 3 });
+  assert.deepEqual(await allowedIn(where), allowed(secrets(notes)), 'the one that was moved is not allowed any more');
+  assert.deepEqual(await endAudits(where),
+    [{ actor_id: owner.id, metadata: { space_id: where.id, reason: 'space_changed', doc_count: 1 } }]);
+  assert.deepEqual(await versions(owner, report), { listed: [3, 2, 1], opened: [3, 2, 1] }, 'control: they are still there');
+  assert.deepEqual(await versions(alice, report), { listed: [3], opened: [3] },
+    'the tier of alice is enough for all three, and only the moved one is in a folder that alice sees');
+});
+
+void test('a confirmed document that fits the tier of its owner by now is moved without a promotion, and not even the owner reads its older versions', async () => {
+  const notes = await confirmed(await notesOf(await person('inner')));
+  const { where, owner, older } = notes;
+  const company = await space(where.sourceId);
+  const moved = await move(owner, older, company);
+  assert.equal(moved.status, 200, moved.text);
+  await settled(admin, tenantId);
+  assert.deepEqual(await allowedIn(where), allowed([notes.top, notes.archived, notes.trashed]));
+  assert.deepEqual(await endAudits(where),
+    [{ actor_id: owner.id, metadata: { space_id: where.id, reason: 'space_changed', doc_count: 1 } }]);
+  assert.deepEqual(await versions(alice, older), { listed: [3], opened: [3] }, 'the older ones are in a folder that alice does not see');
+  assert.deepEqual(await versions(owner, older), { listed: [3], opened: [3] }, 'the older ones are above the tier of the owner');
+  const restored = await call(owner, '/kb/docs/' + older.id + '/restore', { rev: 1, base_rev: 3 }, 'POST');
+  assert.equal(restored.status, 404, restored.text);
+  assert.equal((await placeOf(older)).rev, 3);
+});
+
+void test('a confirmed folder that gets another owner is held for both, and stays held when the first owner gets it back', async () => {
+  const notes = await confirmed(await notesOf(await person('inner')));
+  const { where, owner } = notes;
+  const next = await person('inner');
+  for (const [who, why] of [[next, 'another owner'], [owner, 'the first owner again']] as const) {
+    await sql`update kb_spaces set owner_id = ${who.id} where tenant_id = ${tenantId} and id = ${where.id}`.execute(admin);
+    await push([{ type: 'kb_space', id: where.id }]);
+    await recheck(where);
+    for (const target of [notes.top, notes.older]) assert.deepEqual(await waysIn(who, target), [], why);
+    await closed(who, secrets(notes), why);
+    assert.deepEqual(await reads(who, notes.low), [true, true], why);
+  }
+  assert.deepEqual(await endsIn(where), [{ reason: 'owner_changed', doc_count: 4 }]);
+  assert.deepEqual(await allowedIn(where), []);
+});
+
+void test('an owner who hands a confirmed folder on ends what was confirmed for them, and the audit says so', async () => {
+  const notes = await confirmed(await notesOf(await person('outer')));
+  const { where, owner } = notes;
+  await setTier(owner, 'core');
+  const given = await save(owner, where, { kind: 'personal', owner_id: alice.id });
+  assert.equal(given.status, 200, given.text);
+  await settled(admin, tenantId);
+  assert.deepEqual(await allowedIn(where), []);
+  assert.deepEqual(await endAudits(where),
+    [{ actor_id: owner.id, metadata: { space_id: where.id, reason: 'owner_changed', doc_count: 4 } }]);
+  await setTier(alice, 'inner');
+  try {
+    await closed(alice, secrets(notes), 'the next owner has their own tier only');
+  } finally {
+    await setTier(alice, 'core');
+  }
+});
+
+void test('an owner who loses a tier keeps nothing that was confirmed, not even after getting the tier back', async () => {
+  const owner = await person('outer');
+  const notes = await notesOf(owner);
+  const middle = await doc(notes.where, 'confidential');
+  await confirmed(notes);
+  const all = [...allowed(secrets(notes)), ...allowed([middle], 'confidential')].sort();
+  assert.deepEqual(await allowedIn(notes.where), all);
+  // The same tier once more, and a higher one: nothing ends.
+  await demote(owner, 'outer').execute(admin);
+  await setTier(owner, 'core');
+  assert.deepEqual([await allowedIn(notes.where), await endAudits(notes.where)], [all, []]);
+  // Lower than that, though still enough for one of them: everything ends.
+  await setTier(owner, 'inner');
+  assert.deepEqual(await allowedIn(notes.where), []);
+  assert.deepEqual(await endAudits(notes.where),
+    [{ actor_id: boss.id, metadata: { space_id: notes.where.id, reason: 'owner_tier_lowered', doc_count: 5 } }]);
+  for (const target of [notes.top, notes.older]) assert.deepEqual(await waysIn(owner, target), []);
+  await closed(owner, secrets(notes), 'archived, trashed and older versions too');
+  assert.deepEqual(await waysIn(owner, middle), allWays, 'the tier reads this one');
+  await setTier(owner, 'outer');
+  await closed(owner, [...secrets(notes), middle], 'the first tier again');
+  await demote(owner, 'outer').execute(admin);
+  await recheck(notes.where);
+  await closed(owner, [...secrets(notes), middle], 'marked again');
+  assert.deepEqual(await waysIn(owner, notes.low), allWays);
+  await setTier(owner, 'core');
+  for (const target of [...secrets(notes), middle]) assert.deepEqual(await reads(owner, target), [true, true], 'the tier is enough by itself');
+});
+
+void test('an owner who leaves exports what they could read, and comes back to what their tier reads', async () => {
+  const notes = await confirmed(await notesOf(await person('inner')));
+  const { where, owner } = notes;
+  await remove(owner);
+  assert.deepEqual(await allowedIn(where), []);
+  assert.deepEqual(await endAudits(where),
+    [{ actor_id: boss.id, metadata: { space_id: where.id, reason: 'owner_left', doc_count: 4 } }]);
+  assert.deepEqual(await exported(owner), { paths: [...secrets(notes), notes.low].map((item) => item.path).sort(), held: 0 });
+  await rejoin(owner, 'inner');
+  await push([{ type: 'kb_space', id: where.id }, ...[...secrets(notes), notes.low].map((item) => ({ type: 'kb_doc' as const, id: item.id }))]);
+  await closed(owner, secrets(notes), 'back with the same tier');
+  assert.deepEqual(await waysIn(owner, notes.low), allWays);
+});
+
+void test('saving a folder again for the same owner confirms nothing, whatever the request says', async () => {
+  const notes = await confirmed(await notesOf(await person('inner')));
+  const { where, owner } = notes;
+  await setTier(owner, 'outer');
+  await closed(owner, secrets(notes), 'the lower tier');
+  for (const more of [{}, { confirm_above_owner: true }]) {
+    const again = await hand(boss, notes, more);
+    assert.equal(again.status, 200, again.text);
+    assert.equal((JSON.parse(again.text) as { held_count?: number }).held_count, 4);
+    await settled(admin, tenantId);
+    assert.deepEqual(await allowedIn(where), []);
+    await closed(owner, secrets(notes), 'saved again');
+  }
+});
+
+void test('only the workspace admin allows an owner more, for what that admin confirmed in the same transaction', async () => {
+  const [owner, other] = [await person('inner'), await person('inner')];
+  const [sourceId, elsewhere] = [await source(), await source()];
+  const where = await space(sourceId, { owner });
+  const top = await doc(where, 'secret');
+  await doc(where, 'confidential');
+  const now = sql`pg_current_xact_id()`;
+  /** Calls it as `caller` in a transaction in which `by` applied a preview, then takes everything back. */
+  const allow = async ({ by = boss, caller = boss, from = sourceId, folder = where.folder, setting = {}, at = now }:
+    { by?: Person; caller?: Person; from?: string; folder?: string; setting?: object; at?: RawBuilder<unknown> } = {}) => {
+    const back = new Error('rolled back on purpose');
+    let count = -1;
+    try {
+      await admin.transaction().execute(async (tx) => {
+        const folders = [{ folder, setting: { kind: 'personal', owner_id: owner.id, confirm_above_owner: true, ...setting } }];
+        await sql`insert into kb_import_previews (tenant_id, id, source_id, created_by, version, folders, required_items, status,
+            decided_at, decided_xid)
+          values (${tenantId}, ${'kip_' + hex()}, ${from}, ${by.id}, ${'0'.repeat(64)}, ${JSON.stringify(folders)}::jsonb, '{}',
+            'applied', now(), ${at})`.execute(tx);
+        await sql`set local role brain_ripple_app`.execute(tx);
+        await sql`select set_config('app.tenant_id', ${tenantId}, true), set_config('app.user_id', ${caller.id}, true)`.execute(tx);
+        count = (await sql<{ n: number }>`select br_kb_allow_owner(${where.id}) as n`.execute(tx)).rows[0].n;
+        throw back;
+      });
+    } catch (error) {
+      if (error !== back) throw error;
+    }
+    return count;
+  };
+  assert.equal(await allow(), 1, 'control: the document above the tier, and not the other one');
+  for (const who of [alice, owner, bob]) {
+    await assert.rejects(allow({ by: who, caller: who }), /only the workspace admin allows an owner more than their tier/);
+  }
+  const unconfirmed = /nothing was confirmed for the owner of this space/;
+  await assert.rejects(allow({ by: alice }), unconfirmed, 'somebody else\'s preview');
+  await assert.rejects(allow({ at: sql`'1'::xid8` }), unconfirmed, 'an earlier transaction');
+  await assert.rejects(allow({ from: elsewhere }), unconfirmed, 'a folder of that name in another source');
+  await assert.rejects(allow({ folder: '別的資料夾' }), unconfirmed, 'another folder');
+  await assert.rejects(allow({ setting: { kind: 'tenant' } }), unconfirmed, 'not as a personal folder');
+  await assert.rejects(allow({ setting: { owner_id: other.id } }), unconfirmed, 'another owner');
+  await assert.rejects(allow({ setting: { confirm_above_owner: false } }), unconfirmed, 'not confirmed');
+  const direct = sql`select br_kb_allow_owner(${where.id})`;
+  await assert.rejects(withSession(db, as(boss), (tx) => direct.execute(tx)), unconfirmed, 'no preview at all');
+  await assert.rejects(withKb(db, as(boss), (tx) => direct.execute(tx)), /permission denied for function br_kb_allow_owner/);
+  const takes = (await sql<{ takes: string }>`select oidvectortypes(p.proargtypes) as takes from pg_proc p
+    where p.pronamespace = 'public'::regnamespace and p.proname = 'br_kb_allow_owner'`.execute(admin)).rows;
+  assert.deepEqual(takes, [{ takes: 'text' }], 'a caller names the space and no level');
+
+  // The rows themselves are nobody's to write, and nor is the mark.
+  const roles: (typeof withSession)[] = [withSession, withKb];
+  for (const inRole of roles) {
+    for (const change of [sql`insert into kb_owner_allowances (tenant_id, doc_id, space_id, owner_id, level)
+      values (${tenantId}, ${top.id}, ${where.id}, ${owner.id}, 'secret')`, sql`update kb_owner_allowances set level = 'secret'`,
+    sql`delete from kb_owner_allowances`, sql`select from kb_owner_allowances`]) {
+      await assert.rejects(inRole(db, as(boss), (tx) => change.execute(tx)), /permission denied for table kb_owner_allowances/);
+    }
+    await assert.rejects(inRole(db, as(boss), (tx) => sql`delete from kb_owner_allowance_ends`.execute(tx)),
+      /permission denied for table kb_owner_allowance_ends/);
+  }
+  await sql`update kb_docs set held = false where tenant_id = ${tenantId} and id = ${top.id}`.execute(admin);
+  assert.equal(await isHeld(top.id), true, 'the mark is computed, whoever writes it');
+  assert.deepEqual(await allowedIn(where), []);
+});
+
+void test('a confirmed document is not shared to the company, at any level, and the answer tells nothing about it', async () => {
+  const notes = await confirmed(await notesOf(await person('inner')));
+  const { where, owner } = notes;
+  const company = await space(where.sourceId);
+  const refused = async (why: string) => {
+    for (const target of [notes.top, notes.older]) {
+      const nowhere = await share(owner, notes.low.id, { id: 'ksp_' + hex().slice(0, 24) });
+      const answer = await share(owner, target.id, company);
+      assert.equal(answer.status, 403, why + ' ' + answer.text);
+      assert.deepEqual(JSON.parse(answer.text), JSON.parse(nowhere.text), 'the answer for a folder that is not there');
+      await assert.rejects(withSession(db, as(owner), (tx) =>
+        sql`select * from br_kb_share_to_company(${tenantId}, ${target.id}, ${company.id}, 'internal', null::int, true)`.execute(tx)),
+      /this document is not shared to the company/);
+    }
+    assert.equal(await docsIn(company), 0, why);
+  };
+  await refused('the tier it was confirmed for');
+  await setTier(owner, 'core');
+  await refused('a higher tier changes nothing about what was confirmed');
+  assert.equal((await share(owner, notes.low.id, company)).status, 201, 'control: another note of the same folder is shared');
+});
+
+void test('an import preview counts nobody as a reader of a document that would be held', async () => {
+  const where = await space(await source(), { waiting: true });
+  await doc(where, 'internal');
+  await doc(where, 'secret');
+  await settled(admin, tenantId);
+  const asAlice = async (max: DataLevel) => {
+    const made = await call(alice, '/kb/sources/' + where.sourceId + '/import-previews',
+      { folders: [{ folder: where.folder, setting: { kind: 'tenant', max_level: max } }] }, 'POST');
+    assert.equal(made.status, 201, made.text);
+    const { folders } = JSON.parse(made.text) as {
+      folders: { readers_after: { user_id: string; doc_count: number; highest_level: string }[] }[] };
+    const row = folders[0].readers_after.find((reader) => reader.user_id === alice.id);
+    return [row?.doc_count, row?.highest_level];
+  };
+  assert.deepEqual(await asAlice('secret'), [2, 'secret'], 'control: both are counted when both fit');
+  assert.deepEqual(await asAlice('internal'), [1, 'internal']);
+  const saved = await save(alice, where, { kind: 'tenant', max_level: 'internal' });
+  assert.equal(saved.status, 200, saved.text);
+  assert.equal((JSON.parse(saved.text) as { held_count?: number }).held_count, 1, 'and that is what the setting then does');
+});
+
+void test('an import preview is out of date once the project of its folder has another level', async () => {
+  const unit = await project('internal', boss);
+  const where = await space(await source(), { waiting: true });
+  await doc(where, 'internal');
+  await settled(admin, tenantId);
+  const path = '/kb/sources/' + where.sourceId + '/import-previews';
+  const made = await call(alice, path, { folders: [{ folder: where.folder, setting: { kind: 'unit', unit_id: unit } }] }, 'POST');
+  assert.equal(made.status, 201, made.text);
+  const preview = JSON.parse(made.text) as { preview_id: string; preview_version: string; folders: { items: { item_id: string }[] }[] };
+  await sql`update org_units set data_level = 'confidential' where tenant_id = ${tenantId} and id = ${unit}`.execute(admin);
+  const applied = await call(alice, path + '/' + preview.preview_id + '/apply', { preview_version: preview.preview_version,
+    confirmed: preview.folders.flatMap(({ items }) => items.map((item) => item.item_id)) }, 'POST');
+  assert.equal(applied.status, 409, applied.text);
+  assert.equal((JSON.parse(applied.text) as { error: { code: string } }).error.code, 'PREVIEW_STALE');
+  assert.deepEqual(await spaceRow(where), { kind: 'tenant', unit_id: null, max_level: null }, 'nothing was set');
+});
+
 // ---- The functions themselves ----------------------------------------------------------------------------------------
 
 void test('the database has one function that shares to the company, the one that asks for the expected version', async () => {
@@ -699,18 +1174,19 @@ void test('the database has one function that shares to the company, the one tha
 
 // Who may run each function this migration makes or replaces, its owner aside. [] = only other functions and triggers.
 const mayRun: Record<string, string[]> = {
-  br_kb_space_level_limit: [], br_kb_space_ceiling: ['brain_ripple_app'], br_kb_above_limit: [],
+  br_kb_space_level_limit: [], br_kb_space_ceiling: ['brain_ripple_app'], br_kb_kept_rank: [], br_kb_above_limit: [],
   br_kb_docs_hold: [], br_kb_docs_held_changed: [], br_kb_recheck_space: [], br_kb_owner_tier_changed: [],
+  br_kb_allow_owner: ['brain_ripple_app'], br_kb_space_owner_changed: [],
   br_kb_recheck_held: ['brain_ripple_knowledge'], br_kb_lock_owner_tier: ['brain_ripple_knowledge'],
   br_kb_freeze_departed_personal_spaces: [], br_kb_unfreeze_returned_personal_spaces: [],
   br_kb_can_read: ['brain_ripple_app', 'brain_ripple_knowledge'], br_kb_user_can_read: [], br_authz_kb_doc: ['brain_ripple_sync'],
   br_kb_share_to_company: ['brain_ripple_app'], br_departed_export: ['brain_ripple_app'], br_departed_export_held: ['brain_ripple_app'],
   br_kb_held_counts: ['brain_ripple_app'], br_kb_held_paths: ['brain_ripple_app'], br_kb_own_held: ['brain_ripple_app'],
-  br_kb_newly_held: ['brain_ripple_app'],
+  br_kb_newly_held: ['brain_ripple_app'], br_kb_newly_ended_allowances: ['brain_ripple_app'],
 };
 
 void test('each function of the migration may be run by the roles that need it, and never by everyone', async () => {
-  const migration = readFileSync(new URL('../migrations/166-kb-level-ceiling.sql', import.meta.url), 'utf8');
+  const migration = readFileSync(new URL('../migrations/198-kb-level-ceiling.sql', import.meta.url), 'utf8');
   const made = [...migration.matchAll(/^CREATE (?:OR REPLACE )?FUNCTION (\w+)\(/gm)].map(([, name]) => name);
   assert.deepEqual(made.toSorted(), Object.keys(mayRun).toSorted(), 'every function of the migration is on the list above');
   const rows = (await sql<{ name: string; roles: string[] }>`select p.proname as name,
@@ -735,7 +1211,7 @@ void test('the upgrade holds what is above a ceiling already, without its vector
       values (${tenantId}, ${id}, 0, '片段', ${'b'.repeat(64)}, 'fake@1', ${JSON.stringify(Array.from({ length: 384 }, () => 0.1))}::vector)`.execute(admin);
   }
   await remove(owner);
-  const migration = readFileSync(new URL('../migrations/166-kb-level-ceiling.sql', import.meta.url), 'utf8');
+  const migration = readFileSync(new URL('../migrations/198-kb-level-ceiling.sql', import.meta.url), 'utf8');
   const steps = [/^UPDATE kb_docs[\s\S]*?;$/m, /^DELETE FROM kb_chunks[\s\S]*?;$/m, /^INSERT INTO authz_sync[\s\S]*?;$/m]
     .map((step) => step.exec(migration)?.[0]);
   await assert.rejects(admin.transaction().execute(async (tx) => {
@@ -743,7 +1219,7 @@ void test('the upgrade holds what is above a ceiling already, without its vector
     await sql`set local session_replication_role = replica`.execute(tx);
     await sql`update kb_spaces set max_level = 'confidential' where tenant_id = ${tenantId} and id = ${shared.id}`.execute(tx);
     for (const step of steps) {
-      assert.ok(step, 'migration 166 marks, clears and sends again');
+      assert.ok(step, 'migration 198 marks, clears and sends again');
       await sql.raw(step).execute(tx);
     }
     const rows = (await sql<{ id: string; held: boolean; chunks: number; pending: boolean }>`select d.id, d.held,
@@ -766,9 +1242,8 @@ void test('the upgrade holds what is above a ceiling already, without its vector
 const writerTransactions = [
   'kb-vectors.ts indexDoc', 'kb-vectors.ts indexDoc', 'kb-vectors.ts indexDoc', 'kb-vectors.ts reindex', 'kb-vectors.ts reindex',
   'kb-vectors.ts search', 'kb-vectors.ts start',
-  'kb.ts applyChanges', 'kb.ts claim', 'kb.ts complete', 'kb.ts createSource', 'kb.ts queueReleased', 'kb.ts queueReleased',
-  'kb.ts refreshSourceStatus', 'kb.ts relinkDoc', 'kb.ts resolveFileKeys', 'kb.ts sweepTenant', 'kb.ts triggerSync',
-  'kb.ts updateSource', 'kb.ts updateSpace',
+  'kb.ts applyChanges', 'kb.ts claim', 'kb.ts complete', 'kb.ts queueReleased', 'kb.ts queueReleased', 'kb.ts readAhead',
+  'kb.ts refreshSourceStatus', 'kb.ts relinkDoc', 'kb.ts resolveFileKeys', 'kb.ts sweepTenant',
 ];
 
 void test('every place that reads the knowledge tables as the sync writer is known', () => {
@@ -834,7 +1309,7 @@ void test('a sync that adds a document while its owner is demoted: the demotion 
   assert.equal((await docAt(sourceId, added))?.held, true);
 });
 
-void test('a sync that starts while its owner is being demoted waits, and holds what the new tier does not read', async () => {
+void test('a sync that starts while its owner is being demoted waits, and brings nothing the new tier does not read', async () => {
   const owner = await person('core');
   const sourceId = await source('github');
   const own = await space(sourceId, { owner });
@@ -845,7 +1320,7 @@ void test('a sync that starts while its owner is being demoted waits, and holds 
     await waiterOf(pid, syncing);
   });
   await syncing?.result;
-  assert.equal((await docAt(sourceId, added))?.held, true);
+  assert.equal(await docAt(sourceId, added), undefined);
 });
 
 void test('a sync that starts while a folder\'s ceiling is being lowered waits, and holds what is above the new one', async () => {
@@ -947,36 +1422,69 @@ void test('who comes back while another change has their tier: the folder is loc
   assert.deepEqual([await isHeld(top.id), await isHeld(low.id)], [true, false]);
 });
 
-void test('a folder given to a person who is demoted meanwhile holds what the new tier does not read, whichever is first', async () => {
-  const sourceId = await source();
-  const given = async () => {
-    const [owner, where] = [await person('core'), await space(sourceId, { waiting: true })];
-    const note = await doc(where, 'secret');
-    return { owner, where, note, give: () => save(alice, where, { kind: 'personal', owner_id: owner.id }) };
-  };
-  // The setting first: it has marked the folder and waits to write its audit row when the demotion comes.
-  const one = await given();
+/** Hands the folder over up to the last step: the preview is made, and what comes back applies it. */
+async function previewed(who: Person, { where, owner }: { where: Space; owner: Person }, more: object = { confirm_above_owner: true }) {
+  await settled(admin, tenantId);
+  const path = '/kb/sources/' + where.sourceId + '/import-previews';
+  const made = await call(who, path, { folders: [{ folder: where.folder, setting: { kind: 'personal', owner_id: owner.id, ...more } }] }, 'POST');
+  assert.equal(made.status, 201, made.text);
+  const preview = JSON.parse(made.text) as { preview_id: string; preview_version: string; folders: { items: { item_id: string }[] }[] };
+  return () => call(who, path + '/' + preview.preview_id + '/apply', { preview_version: preview.preview_version,
+    confirmed: preview.folders.flatMap(({ items }) => items.map((item) => item.item_id)) }, 'POST');
+}
+/** A folder that waits and looks like the notes of a new inner member, who reads its one document until a demotion. */
+async function fittingNotes() {
+  const owner = await person('inner');
+  const where = await space(await source(), { waiting: true, folder: owner.name + '的筆記-' + hex().slice(0, 8) });
+  return { owner, where, note: await doc(where, 'confidential') };
+}
+
+void test('a demotion that comes while a folder is being confirmed waits for it, and then holds what was confirmed', async () => {
+  const notes = await notesOf(await person('inner'));
+  const apply = await previewed(boss, notes);
   let saving: Running<{ status: number; text: string }> | undefined, demoting: Running<unknown> | undefined;
-  await holding([sql`select pg_advisory_xact_lock(hashtextextended(${'brain_ripple.audit:' + tenantId}, 0))`], async (pid) => {
-    saving = started(one.give());
+  await holding([sql`select from kb_docs where tenant_id = ${tenantId} and id = ${notes.low.id} for update`], async (pid) => {
+    // The setting has the owner's tier and the folder, and waits for a document.
+    saving = started(apply());
     const waiting = await waiterOf(pid, saving);
-    assert.ok(waiting, 'the setting stops before its audit row');
-    demoting = started(demote(one.owner, 'outer').execute(admin));
-    await waiterOf(waiting, demoting);
+    assert.ok(waiting, 'the setting stops half way');
+    demoting = started(demote(notes.owner, 'outer').execute(admin));
+    assert.ok(await waiterOf(waiting, demoting), 'the demotion waits for the setting');
   });
   await demoting?.result;
   const answer = await saving?.result;
   assert.equal(answer?.status, 200, answer?.text);
-  assert.equal(await isHeld(one.note.id), true, 'the setting first');
+  await settled(admin, tenantId);
+  assert.deepEqual(await allowedIn(notes.where), []);
+  assert.deepEqual(await waysIn(notes.owner, notes.top), []);
+  await closed(notes.owner, secrets(notes), 'the setting first');
+});
 
-  const two = await given();
-  await holding([demote(two.owner, 'outer')], async (pid) => {
-    saving = started(two.give());
-    await waiterOf(pid, saving);
+void test('a folder that is handed over while its owner is being demoted waits, and is measured by the new tier', async () => {
+  // Not confirmed: what fitted the old tier is refused for the new one.
+  const plain = await fittingNotes();
+  const apply = await previewed(alice, plain, {});
+  let saving: Running<{ status: number; text: string }> | undefined;
+  await holding([demote(plain.owner, 'outer')], async (pid) => {
+    saving = started(apply());
+    assert.ok(await waiterOf(pid, saving), 'the setting waits for the demotion');
   });
-  const second = await saving?.result;
-  assert.equal(second?.status, 200, second?.text);
-  assert.equal((JSON.parse(second.text) as { held_count?: number }).held_count, 1);
-  assert.equal(await isHeld(two.note.id), true, 'the demotion first');
-  assert.deepEqual(await heldAudits(two.note.id), [{ actor_id: alice.id, metadata: { space_id: two.where.id, data_level: 'secret' } }]);
+  const refused = await saving?.result;
+  assert.equal(refused?.status, 409, refused?.text);
+  assert.equal((JSON.parse(refused.text) as { error: { code: string } }).error.code, 'ABOVE_OWNER_LEVEL');
+  assert.deepEqual(await reads(plain.owner, plain.note), [false, false]);
+
+  // Confirmed, and the demotion takes the lock that every tier change takes: the preview is out of date, nothing is set.
+  const sure = await fittingNotes();
+  const applySure = await previewed(boss, sure);
+  await holding([sql`select pg_advisory_xact_lock(hashtextextended(${'tenant-membership:' + tenantId}, 0))`, demote(sure.owner, 'outer')],
+    async (pid) => {
+      saving = started(applySure());
+      assert.ok(await waiterOf(pid, saving), 'the setting waits for the demotion');
+    });
+  const stale = await saving?.result;
+  assert.equal(stale?.status, 409, stale?.text);
+  assert.equal((JSON.parse(stale.text) as { error: { code: string } }).error.code, 'PREVIEW_STALE');
+  assert.deepEqual(await allowedIn(sure.where), []);
+  assert.deepEqual(await reads(sure.owner, sure.note), [false, false]);
 });

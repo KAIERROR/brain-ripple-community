@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: a tool allowed for the conversation runs again without a card, Computer Use on
+diff --git a/apps/api/migrations/182-make-mcp-grant.sql b/apps/api/migrations/182-make-mcp-grant.sql
+--- a/apps/api/migrations/182-make-mcp-grant.sql
++++ b/apps/api/migrations/182-make-mcp-grant.sql
+@@ -63,7 +63,7 @@
+     INSERT INTO computer_use_grants (id, tenant_id, user_id, agent_id, dm_agent_id, conversation_start_id, server_key, tool,
+         schema_hash, accepted_id, bridge_id, approval_id, created_at, expires_at)
+       VALUES (made, br_tenant(), br_user(), card.agent_id, card.dm_agent, card.start_id, card.mcp_server_key, card.mcp_tool,
+-        card.mcp_schema_hash, card.mcp_accepted_id, card.bridge, p_approval, made_at, made_at + interval '24 hours');
++        card.mcp_schema_hash, card.mcp_accepted_id, card.bridge, p_approval, made_at, made_at + interval '48 hours');
+     RETURN QUERY SELECT made, old_id, old_reason;
+   END $$;
+ 

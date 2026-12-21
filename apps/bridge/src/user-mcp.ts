@@ -7,6 +7,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
   CallToolRequestSchema, ListToolsRequestSchema, McpError, ToolListChangedNotificationSchema, type CallToolResult,
 } from '@modelcontextprotocol/sdk/types.js';
+import type { Takeover } from './takeover.ts';
 
 export const userMcpMaxTools = 500;
 /** The whole list as JSON: all of it goes into the model's input. */
@@ -54,6 +55,8 @@ interface UserMcpTools {
   changes: ReturnType<typeof compareMcpTools>;
   /** Accepted, but the joined name is too long or is also another tool's. */
   unusable: string[];
+  /** The server's tools as they are now, also those the user has not accepted. */
+  current: readonly McpTool[];
   /** All of the server's tools, also those that are not offered: equal only when nothing differs. */
   identity: string;
 }
@@ -91,7 +94,7 @@ async function toolTable(server: string, listed: McpListedTool[], accepted: read
     if (uses.get(name) === 1 && ('mcp__' + server + '__' + name).length <= userMcpMaxName) offered.set(name, { tool, listed: item });
     else unusable.push(tool.tool);
   }
-  return { offered, changes, unusable, identity: JSON.stringify([tools, bad]) };
+  return { offered, changes, unusable, current: tools, identity: JSON.stringify([tools, bad]) };
 }
 
 const refusal = (text: string): CallToolResult => ({ isError: true, content: [{ type: 'text', text }] });
@@ -99,6 +102,9 @@ export const userMcpNotAcceptedText = 'The user has not accepted this tool, so i
 export const userMcpStoppedText = 'This MCP server changed its tools or its connection ended, so it is not used again in this task. '
   + 'Tell the user; do not try another way.';
 export const userMcpTooBigText = 'The tool ran, but its answer is too large to pass on. Do not call it again for the same thing.';
+export const userMcpTakenOverText = 'The person was busy with another card while this call waited, so it was not made. Ask again if it is still needed.';
+export const userMcpCutOffText = 'The person took over this Mac during this call, so its answer was dropped; it may be done in part. '
+  + 'Check what was done before you call it again.';
 export const userMcpCallFailedText = 'The MCP server did not answer properly. The tool may have run. Tell the user.';
 
 /** One of the user's servers in one run. */
@@ -107,6 +113,7 @@ export class UserMcpSession {
   readonly accepted: AcceptedMcpServer;
   readonly changes: UserMcpTools['changes'];
   readonly unusable: readonly string[];
+  readonly current: readonly McpTool[];
   private readonly offered: UserMcpTools['offered'];
   private readonly identity: string;
   private readonly again: UserMcpAgain | undefined;
@@ -125,6 +132,7 @@ export class UserMcpSession {
     this.offered = tools.offered;
     this.changes = tools.changes;
     this.unusable = tools.unusable;
+    this.current = tools.current;
   }
 
   /**
@@ -176,7 +184,8 @@ export class UserMcpSession {
     return tool && { server_key: this.accepted.server_key, ...tool };
   }
 
-  async call(name: string, args: Record<string, unknown> | undefined, timeout: number): Promise<CallToolResult> {
+  /** `takeover` aborts when a person takes this Mac over: no call is made then, and one under way is cut off. */
+  async call(name: string, args: Record<string, unknown> | undefined, timeout: number, takeover?: AbortSignal): Promise<CallToolResult> {
     const tool = this.find(name);
     if (!tool) return refusal(this.state === 'stopped' ? userMcpStoppedText : userMcpNotAcceptedText);
     if (this.state === 'broken') {
@@ -184,16 +193,25 @@ export class UserMcpSession {
       await this.reopening;
       if (!this.find(name)) return refusal(userMcpStoppedText);
     }
+    if (takeover?.aborted) return refusal(userMcpTakenOverText);
     const client = this.client;
+    // One of its own for every call: the server is not told later to cancel a call that is over.
+    const cut = new AbortController();
+    const cutOff = () => { cut.abort(); };
+    takeover?.addEventListener('abort', cutOff, { once: true });
     try {
-      const result = await client.callTool({ name: tool.tool, arguments: args }, undefined, { timeout }) as CallToolResult;
+      const result = await client.callTool({ name: tool.tool, arguments: args }, undefined, { timeout, signal: cut.signal }) as CallToolResult;
+      if (cut.signal.aborted) return refusal(userMcpCutOffText);
       return jsonBytes(result) > userMcpMaxResultBytes ? refusal(userMcpTooBigText) : result;
     } catch (problem) {
+      if (cut.signal.aborted) return refusal(userMcpCutOffText); // not the server's fault: it is used again after it
       // An McpError is the server's own answer or a timeout. Anything else is the connection, and its text can hold
       // the URL: not passed on, and the server is not used again, unless the connection broke (ended()).
       if (problem instanceof McpError) return refusal(userMcpCallFailedText + '\n' + cutText(problem.message, 2000));
       if (client === this.client && this.state === 'open') this.state = 'stopped';
       return refusal(userMcpCallFailedText);
+    } finally {
+      takeover?.removeEventListener('abort', cutOff);
     }
   }
 
@@ -201,7 +219,7 @@ export class UserMcpSession {
    * For Claude Code. Name, description and parameters only: not the server's instructions, and not a tool's own word
    * that it only reads.
    */
-  sdkServer(timeout: number): McpSdkServerConfigWithInstance {
+  sdkServer(timeout: number, takeover?: Pick<Takeover, 'signal'>): McpSdkServerConfigWithInstance {
     const server = new McpServer({ name: this.name, version: '1' }, { capabilities: { tools: {} } });
     server.server.setRequestHandler(ListToolsRequestSchema, () => ({
       tools: [...this.offered].map(([name, { listed }]) => ({
@@ -209,7 +227,7 @@ export class UserMcpSession {
         ...(typeof listed.description === 'string' && { description: listed.description }),
       })),
     }));
-    server.server.setRequestHandler(CallToolRequestSchema, ({ params }) => this.call(params.name, params.arguments, timeout));
+    server.server.setRequestHandler(CallToolRequestSchema, ({ params }) => this.call(params.name, params.arguments, timeout, takeover?.signal));
     return { type: 'sdk', name: this.name, instance: server };
   }
 }

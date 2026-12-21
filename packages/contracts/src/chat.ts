@@ -215,6 +215,10 @@ export const dmRecord = z.object({
 export type Dm = z.infer<typeof dmRecord>;
 export const dmPeerLeftMessage = '對方已離開工作區，這則私訊只能讀，不能再發訊息。';
 export const dmList = z.object({ items: dmRecord.array() });
+/** 409 CHANNEL_ARCHIVED: a member posts, uploads or edits in an archived channel. */
+export const channelArchivedMessage = '頻道已封存，只能讀，不能再發言、上傳檔案或編輯訊息。';
+/** The step on a task's page, for its asker, when its channel is archived and takes no line of it. */
+export const channelArchivedStep = '頻道封存期間，這項工作的狀態和結果不會貼到頻道，請在這裡看。';
 
 export const dmPersonMaxFiles = 5;
 
@@ -260,7 +264,7 @@ export const dmMessageRecord = z.object({
   created_at: timestamp,
   /** Set by every edit (「已編輯」). */
   edited_at: timestamp.nullable(),
-  /** Set on the tombstone (「已刪除」, or 「已由核心圈移除」 when deleted_by is admin). */
+  /** Set on the tombstone (「已刪除」, or 「已由管理員移除」 when deleted_by is admin). */
   deleted_at: timestamp.nullable().default(null),
   deleted_by: z.enum(['author', 'admin']).nullable().default(null),
   files: dmFile.array().max(dmPersonMaxFiles).default([]),
@@ -280,7 +284,7 @@ export const dmFilesExpiredLabel = '附檔已過保存期限';
 /** What the screens show in place of a deleted message, and where a task or reference used one. */
 export const dmDeletedLabels = {
   author: '已刪除',
-  admin: '已由核心圈移除',
+  admin: '已由管理員移除',
   quoted: '引用的訊息已刪除',
   taskContext: '引用的訊息之後被刪除',
 } as const;
@@ -312,8 +316,9 @@ export const messageRemovalReasonLabels: Record<MessageRemovalReason, string> = 
   confidential: '機密內容',
   other: '其他',
 };
-export const messageRemovedLabel = '已由核心圈移除';
 export const messageRemovedStoredLabel = '已由管理員移除';
+/** What a removed message reads as. Workspace-wide and the same as the stored text: it does not follow renamed tiers. */
+export const messageRemovedLabel = messageRemovedStoredLabel;
 
 export const MessageRemovalId = z.string().regex(/^mrm_[a-f0-9]{32}$/);
 export const messageRemovalCreate = z.strictObject({ reason: messageRemovalReason });
@@ -393,15 +398,19 @@ export const chatApiError = z.strictObject({
       'PAYLOAD_TOO_LARGE', 'RATE_LIMITED', 'INTERNAL', 'UNAVAILABLE',
       'SUCCESSOR_CHANGED',
       'DM_PEER_LEFT',
+      'CHANNEL_ARCHIVED',
       'guest_present',
       'NO_TARGET',
       'INVITATION_CHANNEL_LEVEL',
       'NAME_TAKEN', 'UNIT_ARCHIVED', 'LAST_LEAD', 'UNIT_CHANNEL', 'UNIT_NOT_PROJECT', 'NOT_COMPANY_AGENT',
-      'CARD_CHANGED', 'TRANSFER_PENDING', 'TRANSFER_CAP', 'HANDLED_BEFORE', 'TARGET_CANNOT_READ', 'REASON_REQUIRED',
+      'CARD_CHANGED', 'TRANSFER_PENDING', 'TRANSFER_CAP', 'HANDLED_BEFORE', 'TARGET_CANNOT_READ', 'CARD_WORDS_LIMITED', 'REASON_REQUIRED',
       'RETURNED_BY_TARGET', 'NOT_ALLOWED_NOW',
       'NOT_SUBMITTED',
       'TAKEOVER_NOT_ALLOWED',
       'EXPORT_CHANGED',
+      'ABOVE_OWNER_LEVEL',
+      'UPLOAD_LIMIT_MEMBER', 'UPLOAD_LIMIT_WORKSPACE',
+      'NOT_AWAITING', 'PREVIEW_REQUIRED', 'PREVIEW_STALE', 'PREVIEW_EXPIRED', 'UNCONFIRMED',
     ]),
     message: z.string(),
     retryable: z.boolean(),

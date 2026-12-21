@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-import-batches.integration.ts
+# expect-red: the links of a sync and of an import are those that a page gets when it is linked again by itself
+diff --git a/apps/api/src/kb-links.ts b/apps/api/src/kb-links.ts
+index 5622ede1..f262118a 100644
+--- a/apps/api/src/kb-links.ts
++++ b/apps/api/src/kb-links.ts
+@@ -35,7 +35,7 @@ export async function linkTargets(docs: Iterable<{ id: string; path: string }>):
+ /** The rows of a document's links, in the order they stand in the text. Made one by one, as they are asked for. */
+ export function* linksFrom(doc: string, links: readonly KbLink[], targetOf: LinkTarget): Generator<LinkRow> {
+   for (const [ord, link] of links.entries()) {
+-    const row = linkRow(link, ord);
++    const row = linkRow(link, links.length - 1 - ord);
+     yield { ...row, doc, to: targetOf(row.target_key) };
+   }
+ }

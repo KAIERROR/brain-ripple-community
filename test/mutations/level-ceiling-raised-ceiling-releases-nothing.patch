@@ -1,10 +1,11 @@
 # test: apps/api/test/kb-level-ceiling.integration.ts
 # expect-red: raising a ceiling releases what fits now and keeps the rest; what was held before refuses no setting
-diff --git a/apps/api/migrations/166-kb-level-ceiling.sql b/apps/api/migrations/166-kb-level-ceiling.sql
-index 1d81b27..950f7ce 100644
---- a/apps/api/migrations/166-kb-level-ceiling.sql
-+++ b/apps/api/migrations/166-kb-level-ceiling.sql
-@@ -131,7 +131,6 @@
+# expect-red: after a project's level goes up, its folder gives the documents back when its settings are saved again
+diff --git a/apps/api/migrations/198-kb-level-ceiling.sql b/apps/api/migrations/198-kb-level-ceiling.sql
+index d65c9ca0..5dd09992 100644
+--- a/apps/api/migrations/198-kb-level-ceiling.sql
++++ b/apps/api/migrations/198-kb-level-ceiling.sql
+@@ -196,7 +196,6 @@
      IF br_tenant() IS NULL OR NOT br_kb_writer() THEN
        RAISE EXCEPTION 'only the knowledge writer marks a space again' USING ERRCODE = '42501';
      END IF;

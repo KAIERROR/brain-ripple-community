@@ -72,6 +72,8 @@ export default [
     table: 'user', columns: ['id'],
     readBy: {
       br_departed_may_sign_in: 'joins u.id = member_departures.user_id, which the app cannot write',
+      br_kb_setup_preview_acls: 'only mentions the word user (an entry of a source list, type = \'user\') and id of ' +
+        'lists, spaces and documents; never reads "user"',
       br_dispatch_in_company: 'only mentions the word user (p_kind = \'user\', then "member"."userId") and ' +
         'agents a.id; never reads "user"',
       br_dispatch_confirm_owner: 'only mentions the word user (assignee_kind = \'user\') and id of cards, agents ' +
@@ -80,6 +82,8 @@ export default [
         'id of cards and agents; never reads "user"',
       br_make_computer_use_grant: 'only mentions id of approvals, bridges and grants and the word user in ' +
         'br_user() and user_id; never reads "user"',
+      br_make_mcp_grant: 'only mentions id of approvals, tasks, bridges and grants and the word user in br_user() ' +
+        'and user_id; never reads "user"',
       br_use_computer_use_grant: 'only mentions id of tasks, bridges and grants and the word user in br_user() ' +
         'and user_id; never reads "user"',
       br_use_mcp_grant: 'only mentions id of tasks, bridges and grants and the word user in br_user() and ' +
@@ -92,6 +96,8 @@ export default [
         'of cards and tasks; never reads "user"',
       br_dispatch_reclaimable: 'only mentions the word user (assignee_kind = \'user\') and id of cards, agents ' +
         'and work items; never reads "user"',
+      br_stop_waiting_cards: 'only mentions the word user (actor_kind = \'user\' for its event and in ' +
+        'br_dispatch_task_next) and id of cards, tasks, events and transfer requests; never reads "user"',
       br_notify: 'the same words through br_dispatch_party_of, plus "member"."userId" for the recipient; never ' +
         'reads "user"',
       br_notify_system: 'the same words through br_dispatch_party_of, plus "member"."userId" for the recipient; ' +
@@ -131,6 +137,8 @@ export default [
         'never reads "user"',
       br_kb_share_on_mention: 'only mentions id of kb_docs and kb_spaces and the share subject \'user\'; never ' +
         'reads "user"',
+      br_kb_share_on_request: 'only mentions id of requests, kb_docs and kb_spaces and the share subject \'user\'; ' +
+        'never reads "user"',
       br_kb_share_revoke: 'only mentions id of kb_docs and kb_spaces and the share subject \'user\'; through ' +
         'br_kb_resolve_share (a definer, listed here) it only learns whether the frontmatter still names p_user',
       br_kb_user_can_read: 'only mentions id of kb_docs and kb_spaces (d.id, s.id) and the share subject \'user\'; ' +

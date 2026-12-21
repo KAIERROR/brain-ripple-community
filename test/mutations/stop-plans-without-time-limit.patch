@@ -1,0 +1,14 @@
+# test: apps/api/test/stop-plans-order.integration.ts
+# expect-red: cloud work is told to end before the plans are tried again, and a held plan does not hold the stop
+diff --git a/apps/api/src/emergency-stop.ts b/apps/api/src/emergency-stop.ts
+--- a/apps/api/src/emergency-stop.ts
++++ b/apps/api/src/emergency-stop.ts
+@@ -58,7 +58,7 @@
+  */
+ async function cancelThenStop(tx: DbTransaction, session: DbSession, scope: StopScope, limitMs: number): Promise<Stopped> {
+   const end = performance.now() + limitMs;
+-  const left = () => limitOf(end - performance.now());
++  const left = () => '0';
+   const usual = await usualTimeout(tx);
+   await statementTimeout(tx, left());
+   const plans = await cancelPlans(tx, session, scope);

@@ -1,15 +1,15 @@
 # test: apps/api/test/kb-level-ceiling.integration.ts
 # expect-red: the upgrade holds what is above a ceiling already, without its vectors and relations, and leaves who left alone
-diff --git a/apps/api/migrations/166-kb-level-ceiling.sql b/apps/api/migrations/166-kb-level-ceiling.sql
-index 1d81b27..9f8632b 100644
---- a/apps/api/migrations/166-kb-level-ceiling.sql
-+++ b/apps/api/migrations/166-kb-level-ceiling.sql
-@@ -48,7 +48,7 @@
+diff --git a/apps/api/migrations/198-kb-level-ceiling.sql b/apps/api/migrations/198-kb-level-ceiling.sql
+index d65c9ca0..7992cb79 100644
+--- a/apps/api/migrations/198-kb-level-ceiling.sql
++++ b/apps/api/migrations/198-kb-level-ceiling.sql
+@@ -104,7 +104,7 @@
  -- document of theirs would be held and their export would lose it.
  UPDATE kb_docs d SET held = true, held_since = now()
    FROM kb_spaces s
 -  WHERE s.tenant_id = d.tenant_id AND s.id = d.space_id AND s.frozen_at IS NULL
 +  WHERE s.tenant_id = d.tenant_id AND s.id = d.space_id
-     AND br_kb_above_limit(d.tenant_id, d.space_id, d.data_level);
+     AND br_kb_above_limit(d.tenant_id, d.space_id, d.id, d.data_level);
  DELETE FROM kb_chunks c USING kb_docs d WHERE d.tenant_id = c.tenant_id AND d.id = c.doc_id AND d.held;
  INSERT INTO authz_sync (tenant_id, object_type, object_id)

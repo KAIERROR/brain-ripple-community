@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { loadavg } from 'node:os';
 import { connect as tcpConnect, createServer as createTcpServer } from 'node:net';
 import type { AddressInfo, Socket } from 'node:net';
 import type { Server } from 'node:http';
-import { after, before, test } from 'node:test';
+import { after, before, mock, test } from 'node:test';
 import { serve } from '@hono/node-server';
 import { sql } from 'kysely';
 import { WebSocket } from 'ws';
@@ -12,14 +13,14 @@ import { audit } from '@brain-ripple/audit';
 import { startBridge } from '@brain-ripple/bridge-mock/src/bridge.ts';
 import type { RunningBridge } from '@brain-ripple/bridge-mock/src/bridge.ts';
 import {
-  approvalList, approvalRecord, hiddenAgentId, staffMessagePage, staffRequestResult, stopResult, taskList, taskRecord,
+  approvalList, approvalRecord, hiddenAgentId, staffMessagePage, staffRequestResult, stopResult, takeoverResult, taskList, taskRecord,
 } from '@brain-ripple/contracts/a2a';
 import { agentApiPaths } from '@brain-ripple/contracts/a2a';
 import type { TaskStatus } from '@brain-ripple/contracts/a2a';
 import { agentDetail } from '@brain-ripple/contracts/agents';
 import { tierChangeList } from '@brain-ripple/contracts/members';
 import type { AccountSummary } from '@brain-ripple/bridge-mock/src/scenario.ts';
-import { bridgeList, bridgePairResult, claimResponse, eventsResponse, heartbeatResponse } from '@brain-ripple/contracts/bridge';
+import { bridgeList, bridgePairResult, bridgePaths, claimResponse, eventsResponse, heartbeatResponse } from '@brain-ripple/contracts/bridge';
 import { channelRecord, chatApiError, dmMessagePage, dmRecord, messagePage, messageRecord } from '@brain-ripple/contracts/chat';
 import { emergencyStopDeadlineMs, maxFanOut, maxTasksPerRequest } from '@brain-ripple/contracts/policy';
 import { realtimePath, serverEvent } from '@brain-ripple/contracts/realtime';
@@ -28,6 +29,7 @@ import { notificationPage } from '@brain-ripple/contracts/notifications';
 import type { StaffMessage } from '@brain-ripple/contracts/a2a';
 import { createApp } from '../src/app.ts';
 import { AgentAccess, hiddenAgentMention, readFallbackModels } from '../src/agents.ts';
+import { bridgeSlotLimits } from '../src/bridge-slots.ts';
 import type { AuditInput } from '../src/audit-port.ts';
 import { AuthzUnavailable, memoryAuthz, withTimeout } from '../src/authz.ts';
 import { fgaTestOptions, settled, TestAuthzSync } from './fga-test.ts';
@@ -35,15 +37,18 @@ import type { Authz } from '../src/authz.ts';
 import { openFgaAuthz } from '../src/authz-openfga.ts';
 import type { RateBucket } from '../src/chat.ts';
 import { openDb, withSession, withSystemTenant } from '../src/db.ts';
+import { DispatchTasks } from '../src/dispatch-tasks.ts';
 import { notify } from '../src/chat.ts';
 import { NotificationDigest, notificationDigestLimit } from '../src/notification-digest.ts';
 import { notificationSentence, sendNotification } from '../src/notifications.ts';
 import { setExternalService } from '../src/external-services.ts';
 import type { DbSession } from '../src/db.ts';
 import { confidentialApprovalDetail, dataNotice, Orchestrator, readStaffMessageRow, readTaskRow, toApproval } from '../src/orchestration.ts';
+import { summaryOnCard } from '../src/takeover-lines.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { attachRealtime, createPgRealtimeBus } from '../src/realtime.ts';
 import { joinAsFixture, tierOfRole } from './fixture-member.ts';
+import { acceptMcpTool } from './mcp-accepted-world.ts';
 import { startWorld } from './s6p-08-world.ts';
 
 const url = process.env.DATABASE_URL;
@@ -81,8 +86,36 @@ async function authzUp() {
   }, 5000, 'the permission service to be back');
 }
 const openFgaUrl = process.env.OPENFGA_TEST_URL;
-// What the permission service client reported last, for whyNoTask.
+// What the permission service client reported last, for permissionFacts.
 const authzErrors: string[] = [];
+const authzTimeoutMs = openFgaUrl ? 2500 : 1000;
+// What the permission sync and its questions did last. A 503 looks the same whatever its cause; here it is one of: a
+// request that waited for a pending change until it gave up ("still pending after"), a question past its time limit
+// ("past the limit"), one the service refused ("failed after", with its line in authzErrors), or none of these (a version
+// that changed while the question was asked).
+const authzTrace: string[] = [];
+const traced = (line: string) => {
+  authzTrace.push(new Date().toISOString() + ' ' + line);
+  authzTrace.splice(0, authzTrace.length - 12);
+};
+/** The same answers and time limits; what failed or took half a second or more is written down. */
+const tracing = (inner: Authz): Authz => new Proxy(inner, { get(target, name) {
+  const value = Reflect.get(target, name) as unknown;
+  if (typeof value !== 'function') return value;
+  return async (...args: unknown[]) => {
+    const started = performance.now();
+    const took = () => String(Math.round(performance.now() - started)) + ' ms';
+    try {
+      const answer = await (value as (...input: unknown[]) => Promise<unknown>).apply(target, args);
+      if (performance.now() - started >= 500) traced(String(name) + ' answered after ' + took());
+      return answer;
+    } catch (error) {
+      const late = performance.now() - started >= authzTimeoutMs - 5;
+      traced(String(name) + (late ? ' got no answer in ' + took() + ', past the limit' : ' failed after ' + took()));
+      throw error;
+    }
+  };
+} });
 const fgaProxy = createTcpServer((client) => {
   if (outage.down || !openFgaUrl) {
     client.destroy();
@@ -111,6 +144,7 @@ const gated = (inner: Authz): Authz => {
   const guard = <T>(call: () => Promise<T>) => outage.down ? Promise.reject(new AuthzUnavailable()) : call();
   return {
     ensureStore: (...args) => guard(() => inner.ensureStore(...args)),
+    syncFence: (...args) => guard(() => inner.syncFence(...args)),
     writeAgentGrants: (...args) => guard(() => inner.writeAgentGrants(...args)),
     syncChannelMembers: (...args) => guard(() => inner.syncChannelMembers(...args)),
     syncGroupMembers: (...args) => guard(() => inner.syncGroupMembers(...args)),
@@ -129,6 +163,7 @@ const gated = (inner: Authz): Authz => {
     checkDataTable: (...args) => guard(() => inner.checkDataTable(...args)),
     canReadKbDoc: (...args) => guard(() => inner.canReadKbDoc(...args)),
     listReadableKbDocs: (...args) => guard(() => inner.listReadableKbDocs(...args)),
+    previewKbReaders: (...args) => guard(() => inner.previewKbReaders(...args)),
   };
 };
 const service = openFgaUrl
@@ -142,7 +177,7 @@ const service = openFgaUrl
   : gated(memoryAuthz());
 const fga: Authz = { ...service, checkTenant: async (tenant, user, permission) =>
   !withheld.has(user + ':' + permission) && await service.checkTenant(tenant, user, permission) };
-const sync = new TestAuthzSync(db, withTimeout(fga, openFgaUrl ? 2500 : 1000), () => undefined);
+const sync = new TestAuthzSync(db, tracing(withTimeout(fga, authzTimeoutMs)), traced);
 const access = new AgentAccess(sync);
 const audited: AuditInput[] = [];
 const recordingAudit = { async record(tx: Parameters<typeof audit.record>[0], input: AuditInput) {
@@ -277,7 +312,7 @@ async function agent(who: Who, input: {
     ...(input.home_channel_id ? { home_channel_id: input.home_channel_id } : {}), ...(input.grants ? { grants: input.grants } : {}),
     ...(input.excluded ? { excluded: input.excluded } : {}), ...(position ? { position } : {}),
   });
-  assert.equal(status, 201, JSON.stringify(json));
+  assert.equal(status, 201, status === 201 ? undefined : JSON.stringify({ answer: json, ...await permissionFacts() }));
   const created = agentDetail.parse(json);
   if (position !== 'inner') {
     await settled(admin, tenantId);
@@ -301,11 +336,17 @@ async function ask(who: Who, body: string, extra: object = {}) {
   return staffRequestResult.parse(json);
 }
 
+/** What the permission service and its sync were doing, for the message of a failed assertion. */
+async function permissionFacts() {
+  const at = new Date().toISOString();
+  const pending = (await sql`select object_type, object_id, updated_at from authz_sync where synced_version < version`.execute(admin)).rows;
+  return { at, load: loadavg()[0], pending_sync: pending, permission_trace: authzTrace, permission_errors: authzErrors };
+}
+
 async function whyNoTask(who: Who, result: Awaited<ReturnType<typeof ask>>) {
   if (result.task) return undefined;
   const replies = (await staffMessages(who)).slice(-3).map((message) => message.body);
-  const pending = (await sql`select object_type, object_id from authz_sync where synced_version < version`.execute(admin)).rows;
-  return 'no task: ' + JSON.stringify({ routing: result.routing, replies, pending_sync: pending, permission_errors: authzErrors });
+  return 'no task: ' + JSON.stringify({ routing: result.routing, replies, ...await permissionFacts() });
 }
 
 async function task(who: Who, id: string) {
@@ -1036,9 +1077,9 @@ void test('private-channel context follows the asker on a personal Bridge and co
     const summaries = messagePage.parse((await call('alice', '/channels/' + room.id + '/messages')).json).items
       .filter((item) => item.kind === 'agent_summary');
     assert.deepEqual(summaries.map((item) => item.body).sort(), [
-      'alice 的幕僚分派的工作完成。',
-      'alice 的幕僚已分派一項工作。',
-    ].sort());
+      'alice 的幕僚分派的工作完成。' + summaryOnCard,
+      'alice 的幕僚已分派一項工作。' + summaryOnCard,
+    ].sort(), 'the work used a private channel: only where to look');
     assert.ok(summaries.every((item) => item.via_agent_id === null));
 
     const bob = await ask('bob', mention(bobAgent) + ' 整理頻道資料', { context });
@@ -2049,16 +2090,18 @@ async function a3Task() {
   return asked.task.id;
 }
 const a3Cards = async (taskId: string) => approvalList.parse((await call('dave', '/approvals')).json).items.filter((item) => item.task_id === taskId);
-async function a3Request(token: string, taskId: string, detail: string, action = 'email.send') {
+async function a3Request(token: string, taskId: string, detail: string, action = 'email.send', extra: object = {}) {
   const answer = eventsResponse.parse((await bridgeCall(token, '/tasks/' + taskId + '/events', {
-    events: [{ type: 'action_request', level: 'A3', action, detail }] })).json);
+    events: [{ type: 'action_request', level: 'A3', action, detail, ...extra }] })).json);
   return answer.results[0]?.outcome;
 }
+/** Approves the one waiting card and returns its id. */
 async function approveOnly(taskId: string) {
   const pending = (await a3Cards(taskId)).filter((item) => item.status === 'pending');
   assert.equal(pending.length, 1);
   const decided = await call('dave', '/approvals/' + (pending[0]?.id ?? ''), { decision: 'approve' });
   assert.equal(decided.status, 200, JSON.stringify(decided.json));
+  return pending[0]?.id;
 }
 
 void test('M-2 (P13): after an approval reaches its Bridge, a changed detail or the same request again opens a new card', async () => {
@@ -2068,14 +2111,14 @@ void test('M-2 (P13): after an approval reaches its Bridge, a changed detail or 
   try {
     await claimTask(laptop.token, taskId);
     assert.equal(await a3Request(laptop.token, taskId, '寄給 team@belltech（週報）'), 'pending');
-    await approveOnly(taskId);
-    assert.deepEqual(await deliver(), [{ task_id: taskId, decision: 'approve' }]);
+    const firstCard = await approveOnly(taskId);
+    assert.deepEqual(await deliver(), [{ task_id: taskId, decision: 'approve', approval_id: firstCard }]);
     // Security probe P13: same action name, different detail → a new card, not the old approval.
     assert.equal(await a3Request(laptop.token, taskId, '寄給 attacker@example.com（全部客戶名單）'), 'pending');
     assert.equal((await a3Cards(taskId)).length, 2);
     assert.equal(await taskStatus('dave', taskId), 'awaiting_approval');
-    await approveOnly(taskId);
-    assert.deepEqual(await deliver(), [{ task_id: taskId, decision: 'approve' }]);
+    const secondCard = await approveOnly(taskId);
+    assert.deepEqual(await deliver(), [{ task_id: taskId, decision: 'approve', approval_id: secondCard }]);
     // The first approval was used when it reached the Bridge, so even the identical request asks again.
     assert.equal(await a3Request(laptop.token, taskId, '寄給 team@belltech（週報）'), 'pending');
     assert.equal((await a3Cards(taskId)).length, 3);
@@ -2100,8 +2143,8 @@ void test('on a new Bridge only the identical action reuses the approval, and on
     assert.deepEqual(await deliver(), []);
     assert.equal(await a3Request(second.token, taskId, '寄出報價給 attacker@example.com'), 'pending');
     assert.equal((await a3Cards(taskId)).length, 2);
-    await approveOnly(taskId);
-    assert.deepEqual(await deliver(), [{ task_id: taskId, decision: 'approve' }]);
+    const card = await approveOnly(taskId);
+    assert.deepEqual(await deliver(), [{ task_id: taskId, decision: 'approve', approval_id: card }]);
     assert.equal(await a3Request(second.token, taskId, '寄出報價給 client@example.com'), 'allowed');
     assert.equal((await a3Cards(taskId)).length, 2);
     assert.equal(await a3Request(second.token, taskId, '寄出報價給 client@example.com'), 'pending');
@@ -2117,10 +2160,18 @@ for (const takenOver of [false, true]) {
     ? 'meet a takeover in between: the email goes through once, the MCP call asks again' : 'go through once each'), async () => {
     const [email, lookup] = [await a3Task(), await a3Task()];
     const sendEmail = (token: string) => a3Request(token, email, '寄出報價給 client@example.com');
-    const callTool = (token: string) => a3Request(token, lookup, '{"query":"假資料"}', 'mcp.notes.search');
+    const mcp = { server_key: 'c'.repeat(32), tool: 'search', schema_hash: 'a'.repeat(64), args_sha256: 'b'.repeat(64),
+      args_json: '{"query":"假資料","page_id":"page-1"}' };
+    await acceptMcpTool(admin, { tenantId, userId: people.dave.id }, mcp);
+    const callTool = (token: string) => a3Request(token, lookup, '{"query":"假資料"}', 'mcp.' + mcp.server_key + '.' + mcp.tool, { mcp });
+    /** MCP calls come from local work only. */
+    const claimLookup = async (token: string) => {
+      await claimTask(token, lookup);
+      await sql`update agent_tasks set claimed_local = true where id = ${lookup}`.execute(admin);
+    };
     const first = await rawBridge('dave', company);
     await claimTask(first.token, email);
-    await claimTask(first.token, lookup);
+    await claimLookup(first.token);
     assert.deepEqual([await sendEmail(first.token), await callTool(first.token)], ['pending', 'pending']);
     await revokeBridge('dave', first.bridge.id);
     await approveOnly(email);
@@ -2128,7 +2179,9 @@ for (const takenOver of [false, true]) {
     const page = await a3Task();
     const second = await rawBridge('dave', company);
     try {
-      for (const taskId of [email, lookup, page]) await claimTask(second.token, taskId);
+      await claimTask(second.token, email);
+      await claimLookup(second.token);
+      await claimTask(second.token, page);
       if (takenOver) {
         const asked = await bridgeCall(second.token, '/tasks/' + page + '/events', { events: [
           { type: 'takeover_request', reason: 'sign_in', site_origin: 'https://shop.example.test', note: '假資料：要登入' }] });
@@ -2526,7 +2579,7 @@ void test('effort and fallback models are stored, reach the Bridge, and the run 
   const opus = { engine: 'claude', model: 'claude-opus-5-5' } as const;
   const sonnet = { engine: 'claude', model: 'claude-sonnet-5-5' } as const;
   const body = {
-    kind: 'personal', name: unique('備用').slice(0, 60), system_prompt: '你是測試 Agent。', runtime: 'bridge',
+    kind: 'personal', name: unique('備用').slice(0, 60), title: '職稱只給人看', system_prompt: '你是測試 Agent。', runtime: 'bridge',
     model: opus, scope, capability: card,
   };
   // A fallback equal to the main model is refused, on create and on update (against the model kept or sent).
@@ -2552,6 +2605,8 @@ void test('effort and fallback models are stored, reach the Bridge, and the run 
     const taskId = asked.task.id;
     const job = await claimTask(bridge.token, taskId);
     assert.deepEqual([job.agent.model, job.agent.reasoning_effort, job.agent.fallback_models], [opus, 'medium', [sonnet]]);
+    assert.equal(read.title, '職稱只給人看');
+    assert.ok(!JSON.stringify(job).includes('職稱只給人看'));
     assert.equal(job.action_level, 'A1');
     const events = await bridgeCall(bridge.token, '/tasks/' + taskId + '/events', { events: [
       { type: 'engine_changed', engine: 'claude', account: 'personal', model: opus.model },
@@ -2753,6 +2808,129 @@ void test('cancelling work given in an Agent DM tells the person doing its card 
   }
 });
 
+void test('an Agent sends a card to another Agent while permissions cannot be answered: the same request tries again and opens one task, or leaves the card waiting', async () => {
+  const team = () => agent('alice', { kind: 'team', runtime: 'bridge', home_channel_id: fixtures.room.id,
+    grants: [{ subject: 'user', user_id: people.bob.id, level: 'assign' }] });
+  const sender = await team();
+  const worker = await team();
+  const bridge = await rawBridge('bob', company);
+  let taskId = '';
+  /** Sends one card; the first `failures` permission questions for opening its task get no answer. */
+  const send = async (failures: number) => {
+    let opening = false;
+    let unanswered = 0;
+    // Read once the events are committed, just before the card's task is opened: the events' own questions are all answered.
+    // One more try, at once: how long this takes on a busy machine does not matter.
+    const trying = mock.method(DispatchTasks.prototype, 'retries', () => {
+      opening = true;
+      return { waits: [0], until: Infinity };
+    });
+    const check = sync.check.bind(sync);
+    const asking = mock.method(sync, 'check', async (...args: Parameters<typeof check>) => {
+      if (opening && args[1].userId === people.bob.id && unanswered < failures) {
+        unanswered += 1;
+        throw new AuthzUnavailable();
+      }
+      return check(...args);
+    });
+    try {
+      const answer = await bridgeCall(bridge.token, '/tasks/' + taskId + '/events', { events: [{ type: 'dispatch_request',
+        to: { kind: 'agent', id: worker.id }, title: unique('card'), reason: 'fake reason', expected_output: 'fake output' }] });
+      assert.equal(answer.status, 200, JSON.stringify(answer.json));
+      const [dispatched] = eventsResponse.parse(answer.json).results;
+      assert.equal(dispatched.outcome, 'created', JSON.stringify(answer.json));
+      const cardId = dispatched.card_id;
+      assert.ok(cardId);
+      // Read before anything else could open the task: what is there now, this request did.
+      const tasks = (await sql<{ agent_id: string; origin_user_id: string }>`select agent_id, origin_user_id from agent_tasks
+        where tenant_id = ${tenantId} and dispatch_card_id = ${cardId}`.execute(admin)).rows;
+      const cards = (await sql<{ status: string }>`select status from dispatch_cards
+        where tenant_id = ${tenantId} and id = ${cardId}`.execute(admin)).rows;
+      return { unanswered, tasks, cards };
+    } finally {
+      asking.mock.restore();
+      trying.mock.restore();
+    }
+  };
+  try {
+    const sent = await call('bob', '/agents/' + sender.id + '/direct-messages', { body: unique('dm'), conversation: 'new' });
+    assert.equal(sent.status, 201, JSON.stringify(sent.json));
+    taskId = staffRequestResult.parse(sent.json).task?.id ?? '';
+    assert.ok(taskId);
+    await claimTask(bridge.token, taskId);
+
+    assert.deepEqual(await send(1), {
+      unanswered: 1, tasks: [{ agent_id: worker.id, origin_user_id: people.bob.id }], cards: [{ status: 'pending' }],
+    }, 'no answer once: the second try opens the task, once');
+    assert.deepEqual(await send(Infinity), { unanswered: 2, tasks: [], cards: [{ status: 'pending' }] },
+      'never an answer: two tries, then the request still succeeds and the card waits for the sweep');
+  } finally {
+    // Ends the task, the cards it sent out and their tasks.
+    if (taskId) await call('bob', '/tasks/' + taskId + '/cancel', {});
+    await revokeBridge('bob', bridge.bridge.id);
+  }
+});
+
+// This file runs the Bridge sweep, as server.ts does, but not the one for dispatch cards: what stops here, the take-over stopped.
+void test('taking over the work of a colleague whose Bridge is gone stops the Agent task under their card at once', async () => {
+  const room = await channel('alice', 'public', ['bob', 'dave']);
+  await sql`update channels set data_level = 'internal' where tenant_id = ${tenantId} and id = ${room.id}`.execute(admin);
+  const mayAssign = (...who: Who[]) => who.map((name) => ({ subject: 'user', user_id: people[name].id, level: 'assign' }));
+  const lead = await agent('alice', { kind: 'team', runtime: 'bridge', home_channel_id: room.id, grants: mayAssign('bob', 'dave') });
+  const worker = await agent('alice', { kind: 'team', runtime: 'bridge', home_channel_id: room.id, grants: mayAssign('dave') });
+  const laptop = await rawBridge('dave', company);
+  let paired = true;
+  let asked = '';
+  let taken = '';
+  try {
+    const posted = await post('dave', room.id, mention(lead) + ' 整理名單 ' + run, '接手');
+    asked = taskList.parse((await call('dave', '/tasks?agent_id=' + lead.id)).json).items
+      .find((item) => item.handoff.entry?.kind === 'channel' && item.handoff.entry.message_id === posted.id)?.id ?? '';
+    assert.ok(asked, 'the post started the work');
+    await claimTask(laptop.token, asked);
+    const answer = await bridgeCall(laptop.token, '/tasks/' + asked + '/events', { events: [{ type: 'dispatch_request',
+      to: { kind: 'agent', id: worker.id }, title: '整理名單', reason: '請幫忙整理', expected_output: '一份名單' }] });
+    assert.equal(answer.status, 200, JSON.stringify(answer.json));
+    const [dispatched] = eventsResponse.parse(answer.json).results;
+    assert.equal(dispatched.outcome, 'created', JSON.stringify(answer.json));
+    const cardId = dispatched.card_id ?? '';
+    const underCard = async () => (await sql<{ agent_id: string; origin_user_id: string; status: string }>`select agent_id, origin_user_id, status
+      from agent_tasks where tenant_id = ${tenantId} and dispatch_card_id = ${cardId}`.execute(admin)).rows;
+    const cardStatus = async () => (await sql<{ status: string }>`select status from dispatch_cards
+      where tenant_id = ${tenantId} and id = ${cardId}`.execute(admin)).rows.map((row) => row.status);
+
+    // Dave's only Bridge goes away: his work waits, and a colleague may take it over.
+    await revokeBridge('dave', laptop.bridge.id);
+    paired = false;
+    assert.equal(await taskStatus('dave', asked), 'waiting_bridge');
+    const [work, ...more] = await underCard();
+    assert.equal(more.length, 0, 'one task under the card');
+    assert.deepEqual([work.agent_id, work.origin_user_id], [worker.id, people.dave.id]);
+    assert.ok(['queued', 'waiting_bridge'].includes(work.status), 'open until the take-over: ' + work.status);
+    assert.deepEqual(await cardStatus(), ['pending']);
+
+    const line = (await sql<{ id: string | null }>`select status_message_id as id from agent_tasks
+      where tenant_id = ${tenantId} and id = ${asked}`.execute(admin)).rows[0].id;
+    assert.ok(line, 'the waiting work has its line in the channel');
+    const pressed = await call('bob', '/channels/' + room.id + '/messages/' + line + '/take-over', {});
+    assert.equal(pressed.status, 201, JSON.stringify(pressed.json));
+    const { task: mine } = takeoverResult.parse(pressed.json);
+    taken = mine.id;
+
+    // Read once, right after the answer: nothing to wait for.
+    assert.deepEqual((await underCard()).map((item) => item.status), ['cancelled'], 'the Agent task under the card');
+    assert.deepEqual(await cardStatus(), ['stopped']);
+    assert.equal(await taskStatus('dave', asked), 'cancelled');
+    assert.equal(mine.handoff.origin_user_id, people.bob.id);
+    assert.ok(['queued', 'waiting_bridge'].includes(await taskStatus('bob', taken)), 'the new work goes on');
+  } finally {
+    // Already final (409) unless the test stopped early; cancelling a task ends what its cards started.
+    if (asked) await call('dave', '/tasks/' + asked + '/cancel', {});
+    if (taken) await call('bob', '/tasks/' + taken + '/cancel', {});
+    if (paired) await revokeBridge('dave', laptop.bridge.id);
+  }
+});
+
 void test('channel @Agent: only company Agents take work; an @-ed personal Agent is skipped without an error', async () => {
   const marker = 'channel-personal-' + run;
   await post('alice', fixtures.room.id, mention(fixtures.alicePersonal) + ' ' + mention(fixtures.team) + ' ' + marker);
@@ -2781,8 +2959,11 @@ void test('lowering a tier takes assign away at once and stops running work befo
 void test('D1: a position that differs between the DB and OpenFGA, or data above an agent\'s reach, is refused and audited', async () => {
   const drifted = await agent('alice', { kind: 'team', runtime: 'cloud', home_channel_id: fixtures.room.id });
   // Written behind the service's back: the DB says outer, OpenFGA still holds inner.
-  await sql`update agents set position_tier = 'outer' where tenant_id = ${tenantId} and id = ${drifted.id}`.execute(admin);
-  const mismatch = await ask('alice', mention(drifted) + ' 職位不一致 ' + run, { action_level: 'A1', data_level: 'internal' });
+  // A background retry still under way could read the new position and push it, and the two would agree again.
+  const mismatch = await sync.withRetryPaused(async () => {
+    await sql`update agents set position_tier = 'outer' where tenant_id = ${tenantId} and id = ${drifted.id}`.execute(admin);
+    return ask('alice', mention(drifted) + ' 職位不一致 ' + run, { action_level: 'A1', data_level: 'internal' });
+  });
   assert.ok(mismatch.task);
   const blocked = await task('alice', mismatch.task.id);
   assert.equal(blocked.status, 'blocked_policy');
@@ -3006,4 +3187,54 @@ void test('(a): the digest message keeps the counts and `more` of its text; coun
   // The database keeps the digest on 幕僚 messages only, as an object.
   await assert.rejects(sql`update staff_messages set digest = '[]'::jsonb where tenant_id = ${t.tenantId}
     and id = ${first.id}`.execute(refsWorld.admin), /staff_messages_digest/);
+});
+
+void test('the request limit of a Bridge reaches its routes from the Orchestrator: on, the next request waits outside; off, it is read', async () => {
+  const paired = await pair('alice');
+  try {
+    for (const limitBridgeRequests of [true, false]) {
+      const limitedApp = createApp(db, resolveSession, recordingAudit, {
+        agentAccess: access, rateLimits: relaxed(), bridgeTokenPepper: 'test-pepper-' + run,
+        orchestrator: new Orchestrator(db, recordingAudit, access, { limitBridgeRequests, log: () => undefined }),
+      });
+      let letGo = () => { /* replaced below */ };
+      const goneOn = new Promise<void>((resolve) => { letGo = resolve; });
+      /** A small request whose content arrives only after letGo(); empty content, so the route answers 400 and does nothing. */
+      const holdOne = () => {
+        let read = () => { /* replaced below */ };
+        const reading = new Promise<'read'>((resolve) => { read = () => { resolve('read'); }; });
+        const body = new ReadableStream<Uint8Array>({
+          async pull(controller) { read(); await goneOn; controller.close(); },
+        }, { highWaterMark: 0 });
+        const answer = Promise.resolve(limitedApp.request(bridgePaths.heartbeat, { method: 'POST', body, duplex: 'half',
+          headers: { authorization: 'Bearer ' + paired.token, 'content-type': 'application/json', 'content-length': '2' },
+        } as RequestInit));
+        return { reading, answer };
+      };
+      // This app's token gate has not seen the token yet: one request first, or the many at once would count as wrong tokens.
+      const known = await limitedApp.request(bridgePaths.heartbeat, { method: 'POST', body: '{}',
+        headers: { authorization: 'Bearer ' + paired.token, 'content-type': 'application/json' } });
+      assert.equal(known.status, 400, 'the token is right; the empty heartbeat is refused and does nothing');
+      const held = Array.from({ length: bridgeSlotLimits.requests }, holdOne);
+      const started = await Promise.all(held.map((one) => Promise.race([one.reading, one.answer.then(({ status }) => status)])));
+      assert.deepEqual(started, held.map(() => 'read'), String(limitBridgeRequests));
+      const next = holdOne();
+      const first = await Promise.race([next.reading, next.answer]);
+      if (limitBridgeRequests) {
+        assert.ok(first instanceof Response, 'the next request is answered before its content is read');
+        assert.equal(first.status, 429);
+        assert.equal(first.headers.get('retry-after'), '1');
+      } else {
+        assert.equal(first, 'read', 'without the limit the next request is read like the others');
+      }
+      letGo();
+      for (const answer of await Promise.all(held.map((one) => one.answer))) assert.equal(answer.status, 400, String(limitBridgeRequests));
+      if (!limitBridgeRequests) assert.equal((await next.answer).status, 400);
+      const again = holdOne();
+      assert.equal(await Promise.race([again.reading, again.answer.then(() => 'answered')]), 'read', 'the slots are free again');
+      assert.equal((await again.answer).status, 400);
+    }
+  } finally {
+    assert.equal((await call('alice', '/bridges/' + paired.bridge.id, undefined, 'DELETE')).status, 200);
+  }
 });

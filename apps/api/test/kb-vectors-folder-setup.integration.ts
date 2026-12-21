@@ -7,18 +7,21 @@ import {
   db, admin, sync, tenantId, calls, fakeEmbedder, exclusions, jobLog, vectors, sourceId,
   call, syncOnce, nextJob, pendingJobs, paths, docId, chunkCount,
 } from './kb-vectors-world.ts';
+import { openSpaces, saveSpace } from './kb-space-fixture.ts';
 
 const notice = '公開/公告.md';
 const quote = '專案/報價.md';
 const setUp = async (folder: string) => {
-  const answer = await call('alice', '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent(folder),
-    { kind: 'tenant', classification: null }, 'PUT');
+  const answer = await saveSpace((path, body, method) => call('alice', path, body, method), sourceId,
+    { folder, kind: 'tenant', classification: null });
   assert.equal(answer.status, 200, answer.text);
 };
 const setWaiting = async (folder: string, waiting: boolean) => {
-  const changed = await sql`update kb_spaces set awaiting_setup = ${waiting} where tenant_id = ${tenantId}
-    and source_id = ${sourceId} and folder = ${folder}`.execute(admin);
-  assert.equal(changed.numAffectedRows, 1n);
+  const space = (await sql<{ id: string }>`select id from kb_spaces where tenant_id = ${tenantId}
+    and source_id = ${sourceId} and folder = ${folder}`.execute(admin)).rows;
+  assert.equal(space.length, 1);
+  if (waiting) await sql`update kb_spaces set awaiting_setup = true where tenant_id = ${tenantId} and id = ${space[0]?.id}`.execute(admin);
+  else await openSpaces(admin, tenantId, space.map(({ id }) => id));
 };
 
 void test('the text of a waiting folder never reaches the embedder; once it is set up the folder is indexed', async () => {

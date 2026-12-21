@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-folder-setup-lock.integration.ts
+# expect-red: a set-up folder becomes someone else's personal space only when their tier may read all of it, archived and trashed too
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 190eeb87..ea4a5d1f 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1272,7 +1272,7 @@ export class KbService {
+       const { tier, admin } = await asApp(tx, async () => ({ admin: await isWorkspaceAdmin(tx),
+         tier: (await sql<{ tier: keyof typeof tierDataCeiling }>`select tier from member_tiers
+           where tenant_id = ${session.tenantId} and user_id = ${input.owner_id}`.execute(tx)).rows.at(0)?.tier }));
+-      const ownerCeiling = tier ? tierDataCeiling[tier] : 'public';
++      const ownerCeiling: DataLevel = tier ? 'secret' : 'secret';
+       aboveOwner = [input.classification ?? 'public', ...docs.flatMap((doc) => [doc.data_level, doc.kept])]
+         .some((level) => dataLevelRank[level] > dataLevelRank[ownerCeiling]);
+       const handedOver = ownNotes && admin && confirmAboveOwner;

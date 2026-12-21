@@ -1,0 +1,15 @@
+# test: apps/web/src/chat.test.tsx
+# expect-red: the one ＋ of 訊息 beside the search box: a new channel only for who may create one
+diff --git a/apps/web/src/sidebar.tsx b/apps/web/src/sidebar.tsx
+index cbaf8cca..d653d083 100644
+--- a/apps/web/src/sidebar.tsx
++++ b/apps/web/src/sidebar.tsx
+@@ -80,7 +80,7 @@ function MessageRow({ name, title, picture, channel = false, archived = false, c
+ /** What the 「＋」 of 訊息 offers: a new channel only for who may create one, the public channels only for who may see them. */
+ export function messageAddItems(canCreateChannel: boolean, canBrowsePublic: boolean): { to: Route; label: string }[] {
+   return [
+-    ...canCreateChannel ? [{ to: { view: 'new-channel' } as const, label: '建立頻道' }] : [],
++    { to: { view: 'new-channel' } as const, label: '建立頻道' },
+     { to: { view: 'new-dm' }, label: '新私訊' },
+     ...canBrowsePublic ? [{ to: { view: 'browse' } as const, label: '瀏覽公開頻道' }] : [],
+   ];

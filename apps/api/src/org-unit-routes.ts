@@ -12,6 +12,7 @@ import { memberException, notify } from './chat.ts';
 import { withSession } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { ApiError, readBody } from './http.ts';
+import { refuseWhileComputerUse } from './computer-use-guard.ts';
 
 type Db = ReturnType<typeof openDb>;
 
@@ -120,6 +121,12 @@ async function companyAgents(tx: DbTransaction, tenantId: string, agentIds: read
   return new Set(rows.map((row) => row.id));
 }
 
+/** Company agents are the only agents in a unit. Core, a project's overseer and the unit's people may read its members (RLS). */
+async function hasAgents(tx: DbTransaction, session: DbSession, unit: string) {
+  return (await sql<{ found: boolean }>`select exists (select from org_unit_members where tenant_id = ${session.tenantId}
+    and unit_id = ${unit} and member_kind = 'agent') as found`.execute(tx)).rows[0].found;
+}
+
 async function unitChannel(tx: DbTransaction, tenantId: string, unit: string) {
   return (await sql<{ id: string }>`select id from channels where tenant_id = ${tenantId} and unit_id = ${unit}`.execute(tx)).rows.at(0)?.id ?? null;
 }
@@ -156,7 +163,7 @@ export function orgUnitRoutes(db: Db, audit: Audit, sync: AuthzSync) {
 
   async function joinChannel(tx: DbTransaction, session: DbSession, channelId: string, userId: string, role: 'owner' | 'member') {
     const exception = await memberException(tx, session, channelId, userId,
-      '對方的職等讀不到這個部門或專案的等級；要加入，請管理員來加。');
+      '對方的職等讀不到這個部門或專案的等級；要加入，請主要管理員來加。');
     await sql`insert into channel_members (tenant_id, channel_id, user_id, role, exception)
       values (${session.tenantId}, ${channelId}, ${userId}, ${role}, ${exception})`.execute(tx);
     if (exception) {
@@ -198,6 +205,8 @@ export function orgUnitRoutes(db: Db, audit: Audit, sync: AuthzSync) {
       if (people.some((userId) => !known.has(userId))) throw new ApiError('BAD_REQUEST');
       const company = await companyAgents(tx, session.tenantId, agents);
       if (agents.some((agentId) => !company.has(agentId))) throw new ApiError('NOT_COMPANY_AGENT');
+      // Company Agents in one unit may pass work to each other without asking, also in a new unit.
+      if (agents.length > 0) await refuseWhileComputerUse(tx, session);
       await sql`insert into org_units (id, tenant_id, kind, name, description, due_on, data_level, created_by)
         values (${id}, ${session.tenantId}, ${input.kind}, ${input.name}, ${input.description}, ${input.due_on},
           ${input.data_level}, ${session.userId})`.execute(tx);
@@ -241,12 +250,16 @@ export function orgUnitRoutes(db: Db, audit: Audit, sync: AuthzSync) {
     const id = unitId(c.req.param('id'));
     const result = await guarded(() => withSession(db, session, async (tx) => {
       const core = await sync.check(tx, session, 'manage_units');
+      // One change at a time, read after the lock: what follows compares with `before` and writes its other fields back.
+      await sql`select id from org_units where tenant_id = ${session.tenantId} and id = ${id} for no key update`.execute(tx);
       const before = (await readUnits(tx, session, core, { id })).at(0);
       // A reader who may not see the unit gets the same 404 as for a unit that does not exist; one who sees only its name
       // (inner, not a member) may not change it.
       if (!before) throw new ApiError('NOT_FOUND');
       if ('name_only' in before) throw new ApiError('FORBIDDEN');
       if (input.due_on !== undefined && input.due_on !== null && before.kind !== 'project') throw new ApiError('BAD_REQUEST');
+      // An archived unit does not let its company Agents pass work to each other; back from the archive, it does again.
+      if (before.archived && input.archived === false && await hasAgents(tx, session, id)) await refuseWhileComputerUse(tx, session);
       // What this reader may change is enforced in the database (policy unit_update: core, lead, 督導; trigger: archive only
       // by core or the 督導). A rename also renames the channel (trigger org_units_cascade, policy unit_channel_change).
       const changed = (await sql<{ id: string }>`update org_units set
@@ -291,6 +304,7 @@ export function orgUnitRoutes(db: Db, audit: Audit, sync: AuthzSync) {
         throw new ApiError('BAD_REQUEST');
       }
       if (unit.archived) throw new ApiError('UNIT_ARCHIVED');
+      await refuseWhileComputerUse(tx, session);
       const inserted = (await sql<{ member_id: string }>`insert into org_unit_members
           (tenant_id, unit_id, member_kind, member_id, role, added_by)
         values (${session.tenantId}, ${id}, ${input.member_kind}, ${memberId}, ${input.role}, ${session.userId})

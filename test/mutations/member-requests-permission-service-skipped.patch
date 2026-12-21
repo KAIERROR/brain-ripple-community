@@ -1,0 +1,14 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: nothing is decided while the permission service does not answer
+diff --git a/apps/api/src/member-requests.ts b/apps/api/src/member-requests.ts
+index ce73bca..5893706 100644
+--- a/apps/api/src/member-requests.ts
++++ b/apps/api/src/member-requests.ts
+@@ -161,7 +161,6 @@ export function memberRequestRoutes(db: Db, audit: Audit, { sync, changes, keep
+   };
+   const requireReviewer = async (tx: DbTransaction, session: DbSession) => {
+     if (await viewer(tx) !== 'reviewer') throw new ApiError('FORBIDDEN');
+-    await sync.require(tx, session, 'manage_tiers');
+   };
+   const record = (tx: DbTransaction, session: DbSession, action: 'created' | 'applied' | 'declined' | 'withdrawn',
+     row: { id: string; subject_id: string; to_tier: Tier; requested_by: string }, outcome?: 'tier' | 'channel') =>

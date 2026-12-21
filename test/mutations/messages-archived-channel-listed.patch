@@ -1,0 +1,15 @@
+# test: apps/web/src/sidebar.test.tsx
+# expect-red: unit channels are in the one channel list; archived ones at the very end, folded, grey, 已封存
+diff --git a/apps/web/src/sidebar.tsx b/apps/web/src/sidebar.tsx
+index cbaf8cca..1774bc5b 100644
+--- a/apps/web/src/sidebar.tsx
++++ b/apps/web/src/sidebar.tsx
+@@ -154,7 +154,7 @@ export function Sidebar({
+   } else if (shown === 'chat') {
+     // One list: every channel I am in, then every DM. A department's or project's channel is a channel like any other;
+     // the closed ones stay readable at the end.
+-    const mine = channels.filter(channel => channel.my_role !== null && (channel.unit !== null || !channel.archived));
++    const mine = channels.filter(channel => channel.my_role !== null);
+     const rows = mine.filter(channel => !channel.archived);
+     const archived = mine.filter(channel => channel.archived);
+     /** Folded, a group still shows what has something new and the page I am on. */

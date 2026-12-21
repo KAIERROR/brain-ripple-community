@@ -1,7 +1,14 @@
+import { computerUseRunningText } from '@brain-ripple/contracts/desktop';
+import { attachmentLimitMessages } from '@brain-ripple/contracts/attachments';
 import { afterEach, expect, test, vi } from 'vitest';
 
+import { httpAgentsApi } from './agents-api.ts';
+import { httpDmApi } from './agent-thread/dm-api.ts';
+import type { AgentsApi } from './agents-api.ts';
 import { ApiFailure, apiFailure, onUnauthorized, request } from './api.ts';
+import { httpChannelFiles } from './channel-files.ts';
 import { httpDmChanges } from './dm-changes.ts';
+import { httpS5aApi } from './s5a-api.ts';
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -53,4 +60,32 @@ test('unregistering an older handler leaves the newer one in place', () => {
   expect(first).not.toHaveBeenCalled();
   expect(second).toHaveBeenCalledOnce();
   offSecond();
+});
+
+test('pairing a Mac, or saving a skill, while Computer Use may run says why, not the general 400 text', async () => {
+  const refuse = (message: string) => vi.fn(() => Promise.resolve(Response.json({ error: { code: 'BAD_REQUEST', message } }, { status: 400 })));
+  vi.stubGlobal('fetch', refuse(computerUseRunningText));
+  await expect(httpAgentsApi.pairBridge('MacBook')).rejects.toThrow(computerUseRunningText);
+  await expect(httpS5aApi.createSkill('---\nname: a\n---\nb')).rejects.toThrow(computerUseRunningText);
+  // A screen with its own 400 text still shows the server's reason.
+  await expect(request('/api/members/x', {}, 'PATCH', { 400: '請檢查' })).rejects.toThrow(computerUseRunningText);
+  vi.stubGlobal('fetch', refuse('anything else'));
+  await expect(request('/api/members/x', {}, 'PATCH', { 400: '請檢查' })).rejects.toThrow('請檢查');
+});
+
+test('an upload over a limit says which limit, for each kind of file', async () => {
+  const file = new File(['x'], 'a.txt', { type: 'text/plain' });
+  const agentDm = httpDmApi({} as AgentsApi, () => () => undefined);
+  const uploads = [() => httpDmChanges.upload('dm_1', file), () => httpChannelFiles.upload('chn_1', file),
+    () => agentDm.upload('agt_1', file, 'internal')];
+  for (const upload of uploads) {
+    for (const code of ['UPLOAD_LIMIT_MEMBER', 'UPLOAD_LIMIT_WORKSPACE'] as const) {
+      vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json(
+        { error: { code, message: 'not shown as received', retryable: false } }, { status: 422 }))));
+      const problem = await upload().catch((error: unknown) => error);
+      expect(problem).toBeInstanceOf(ApiFailure);
+      expect((problem as ApiFailure).message).toBe(attachmentLimitMessages[code]);
+      expect((problem as ApiFailure).status).toBe(422);
+    }
+  }
 });

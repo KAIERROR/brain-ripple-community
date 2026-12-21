@@ -1,11 +1,16 @@
+import { kbLimitMessages } from '@brain-ripple/contracts/kb';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { kbTree } from '@brain-ripple/contracts/kb';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 
 import { parseRoute, routeHash } from './route.ts';
-import type { LinkTarget } from './kb-views.tsx';
-import { KbTreeView, KnowledgePage, Markdown, SearchResults, SyncFindings } from './kb-views.tsx';
-import type { KbApi } from './kb-api.ts';
+import type { LinkTarget, VersionsState } from './kb-views.tsx';
+import {
+  KbTreeView, KnowledgePage, Markdown, SearchResults, SourcesPanel, SyncFindings, VersionsView, restoreRefused,
+} from './kb-views.tsx';
+import { httpKbApi } from './kb-api.ts';
+import type { KbApi, KbDocDetail, KbSource } from './kb-api.ts';
 
 const open = () => undefined;
 const render = (body: string, links: [string, LinkTarget][] = [], anchors: [string, string][] = []) =>
@@ -71,7 +76,36 @@ test('knowledge routes round-trip, with a paragraph anchor', () => {
 
 test('the knowledge page tells every member what happens to a question without a source', () => {
   const html = renderToStaticMarkup(<KnowledgePage api={{} as KbApi} onOpen={open} />);
-  expect(html).toContain('查不到來源的題目，會匿名給核心圈看 7 天，30 天後刪除。');
+  expect(html).toContain(`查不到來源的題目，會匿名給${defaultTierLabels.core}看 7 天，30 天後刪除。`);
+});
+
+test('a restore refused for lack of room says why and keeps the comparison on the screen', async () => {
+  const doc = { id: 'kbd_1', title: '手冊', body: '目前的內容', rev: 3, editable: true } as KbDocDetail;
+  const before: VersionsState = { confirming: true, error: '', open: { rev: 2, path: '手冊.md', title: '手冊', body: '要還原的舊內容',
+    origin: 'edit', author_id: 'usr_1', author_name: null, authored_at: '2026-12-13T02:05:00.000Z', commit: null } };
+  for (const code of ['UPLOAD_LIMIT_MEMBER', 'UPLOAD_LIMIT_WORKSPACE'] as const) {
+    vi.stubGlobal('fetch', () => Promise.resolve(Response.json(
+      { error: { code, message: kbLimitMessages[code], retryable: false } }, { status: 422 })));
+    try {
+      const problem = await httpKbApi.restore('kbd_1', 2, 3).catch((caught: unknown) => caught);
+      const html = renderToStaticMarkup(<VersionsView doc={doc} items={[]} state={restoreRefused(before, problem)} busy={false}
+        onShow={open} onConfirming={open} onRestore={open} onClose={open} />);
+      expect(html).toContain('<p role="alert">' + kbLimitMessages[code] + '</p>');
+      expect(html).toContain('<pre>要還原的舊內容</pre>');
+      expect(html).toContain('<pre>目前的內容</pre>');
+      expect(html).toContain('<button type="button">確定還原</button>');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }
+});
+
+test('a source whose sync found no room says so', () => {
+  const source = { id: 'kbs_1', name: '範例筆記', repo: 'example/notes', branch: 'main', status: 'failed',
+    last_error: 'workspace_full', import_error: null, last_synced_at: null, canonical: 'github', interval_minutes: 30,
+    awaiting_setup_folders: [], unresolved_shares: [] } as unknown as KbSource;
+  const html = renderToStaticMarkup(<SourcesPanel api={{} as KbApi} sources={[source]} onChanged={open} />);
+  expect(html).toContain('同步失敗（工作區的空間已滿，這次的內容都沒有存進來。');
 });
 
 test('the sources page counts what is held; a personal space names levels only, and paths are listed where they came', () => {
@@ -85,6 +119,8 @@ test('the sources page counts what is held; a personal space names levels only, 
   expect(html).toContain('保密案：1 份</li>');
   expect(html).toContain('小明：機密 1 份、極機密 2 份</li>');
   expect(html).toContain('專案的等級調高之後，要再存一次這個資料夾的空間設定才會放行');
+  expect(html).toContain('把空間的上限調高，或在來源把文件的等級改低再同步一次，就會放行');
+  expect(html).toContain('個人空間不同：只列份數和等級，要提高本人的層級或那個空間的上限，在來源改低不一定會放行');
   expect(renderToStaticMarkup(<SyncFindings source={{ held_folders: [] }} />)).toBe('');
 });
 
@@ -98,6 +134,8 @@ test('the owner of a personal space is told how many are held and their levels, 
   }] }];
   for (const html of [shown(items, own_held), shown([], own_held)]) {
     expect(html).toContain('有 2 份文件高於這個空間的等級上限（極機密 2 份），現在沒有人能讀，包括你自己');
+    expect(html).toContain('請核心圈提高你的層級或這個空間的上限。沒有寫等級的文件會當成「機密」。');
+    expect(html).not.toContain('改低');
   }
   expect(shown(items)).not.toContain('kb-own-held');
 });

@@ -1,15 +1,15 @@
 # test: apps/api/test/kb-level-ceiling.integration.ts
 # expect-red: the owner of a personal space who loses a tier no longer reads what is above the new one; a promotion gives it back
-diff --git a/apps/api/migrations/166-kb-level-ceiling.sql b/apps/api/migrations/166-kb-level-ceiling.sql
-index 1d81b27..eda3b57 100644
---- a/apps/api/migrations/166-kb-level-ceiling.sql
-+++ b/apps/api/migrations/166-kb-level-ceiling.sql
-@@ -165,8 +165,6 @@
+diff --git a/apps/api/migrations/198-kb-level-ceiling.sql b/apps/api/migrations/198-kb-level-ceiling.sql
+index d65c9ca0..2ccdeb68 100644
+--- a/apps/api/migrations/198-kb-level-ceiling.sql
++++ b/apps/api/migrations/198-kb-level-ceiling.sql
+@@ -300,8 +300,6 @@
      RETURN NULL;
    END $$;
  REVOKE ALL ON FUNCTION br_kb_owner_tier_changed() FROM PUBLIC;
 -CREATE TRIGGER member_tiers_recheck_spaces AFTER UPDATE OF tier ON member_tiers
 -  FOR EACH ROW EXECUTE FUNCTION br_kb_owner_tier_changed();
  
- -- 102's two triggers, in the lock order above. Leaving changes no mark.
- CREATE OR REPLACE FUNCTION br_kb_freeze_departed_personal_spaces() RETURNS trigger
+ -- 102's two triggers, in the lock order above. Leaving changes no mark, but ends what the person was allowed: who comes
+ -- back reads what their tier then reads.

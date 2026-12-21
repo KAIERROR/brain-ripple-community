@@ -1,0 +1,14 @@
+# test: apps/api/test/stop-waiting-cards.integration.ts
+# expect-red: stopping waiting cards reads them through the index
+diff --git a/apps/api/migrations/185-stop-waiting-cards.sql b/apps/api/migrations/185-stop-waiting-cards.sql
+--- a/apps/api/migrations/185-stop-waiting-cards.sql
++++ b/apps/api/migrations/185-stop-waiting-cards.sql
+@@ -4,8 +4,6 @@
+ -- a confirmation after the stop is refused. A card made after the stop carries nothing of it and starts as usual.
+
+ -- The cards a stop looks at: few next to the done and stopped ones, which stay in the table.
+-CREATE INDEX dispatch_cards_waiting ON dispatch_cards (tenant_id, id)
+-  WHERE status IN ('needs_confirm', 'pending', 'in_progress', 'transfer_pending');
+
+ -- The cards the stop ends, with who asked for each, its status before and whether a pending transfer request of it was
+ -- withdrawn with it. Scope as br_stop_mine / br_stop_tenant: mine are the cards I asked for and the cards held by an Agent

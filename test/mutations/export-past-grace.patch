@@ -1,9 +1,9 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: past the grace the export answers 404 and the list drops the workspace
-diff --git a/apps/api/migrations/172-kb-departed-export-parts.sql b/apps/api/migrations/172-kb-departed-export-parts.sql
+diff --git a/apps/api/migrations/199-kb-departed-export-parts.sql b/apps/api/migrations/199-kb-departed-export-parts.sql
 index aed994f..01248a2 100644
---- a/apps/api/migrations/172-kb-departed-export-parts.sql
-+++ b/apps/api/migrations/172-kb-departed-export-parts.sql
+--- a/apps/api/migrations/199-kb-departed-export-parts.sql
++++ b/apps/api/migrations/199-kb-departed-export-parts.sql
 @@ -11,7 +11,7 @@
      IF br_user() IS NULL OR NOT EXISTS (
          SELECT FROM member_departures d

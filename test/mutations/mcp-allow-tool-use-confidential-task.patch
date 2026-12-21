@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: a task that touched confidential data or Drive asks every time, with and without a grant
+diff --git a/apps/api/migrations/182-make-mcp-grant.sql b/apps/api/migrations/182-make-mcp-grant.sql
+--- a/apps/api/migrations/182-make-mcp-grant.sql
++++ b/apps/api/migrations/182-make-mcp-grant.sql
+@@ -82,7 +82,7 @@
+         AND g.conversation_start_id = c.start_id
+         AND g.bridge_id = b.id
+     WHERE t.tenant_id = br_tenant() AND t.id = p_task AND t.origin_user_id = br_user()
+-      AND t.data_level NOT IN ('confidential', 'secret')
++      AND t.data_level <> 'secret'
+       AND coalesce(t.kb_level, 'public') NOT IN ('confidential', 'secret')
+       AND NOT t.drive_touched
+       -- A tool turned off, or off and on again, since the grant was made asks again.

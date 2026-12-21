@@ -7,6 +7,7 @@ import { attachmentRetentionDefaultDays } from '@brain-ripple/contracts/attachme
 
 import { memoryAuthz } from '../src/authz.ts';
 import { databaseUrlSettings } from '../src/deployment-guard.ts';
+import { attachmentLimits } from '../src/attachment-limits.ts';
 import { serverAppOptions } from '../src/server-options.ts';
 import type { ServerParts } from '../src/server-options.ts';
 
@@ -31,6 +32,31 @@ void test('unset or empty is the 365-day default, an invalid value stops the ser
   assert.throws(() => serverAppOptions({ ATTACHMENT_RETENTION_DAYS: '7d' }, parts), /1 to 3650/);
 });
 
+void test('the upload limits default to 500 MiB a member and 10 GiB a workspace, follow their settings, and refuse an invalid value', () => {
+  const mib = 1024 * 1024;
+  for (const env of [{}, { ATTACHMENT_MEMBER_DAILY_MIB: '', ATTACHMENT_WORKSPACE_MIB: ' ' }]) {
+    assert.deepEqual(attachmentLimits(env), { memberDailyBytes: 500 * mib, workspaceBytes: 10 * 1024 * mib });
+  }
+  assert.deepEqual(attachmentLimits({ ATTACHMENT_MEMBER_DAILY_MIB: '1', ATTACHMENT_WORKSPACE_MIB: ' 1048576 ' }),
+    { memberDailyBytes: mib, workspaceBytes: 1048576 * mib });
+  for (const name of ['ATTACHMENT_MEMBER_DAILY_MIB', 'ATTACHMENT_WORKSPACE_MIB']) {
+    for (const bad of ['0', '-1', '1.5', '500MiB', '1e3', '1048577', 'off']) {
+      assert.throws(() => attachmentLimits({ [name]: bad }), new RegExp(name + ' must be a whole number of MiB from 1 to 1048576'), bad);
+    }
+  }
+});
+
+void test('the two keep times of member requests reach the app options, may be shorter and never longer', () => {
+  const keep = (open?: string, closed?: string) => serverAppOptions({
+    ...(open !== undefined && { MEMBER_REQUEST_OPEN_DAYS: open }), ...(closed !== undefined && { MEMBER_REQUEST_CLOSED_DAYS: closed }),
+  }, parts).memberRequestKeep;
+  assert.deepEqual(keep(), { openDays: 90, closedDays: 30 });
+  assert.deepEqual(keep(' ', ''), { openDays: 90, closedDays: 30 });
+  assert.deepEqual(keep('14', ' 7 '), { openDays: 14, closedDays: 7 });
+  for (const value of ['91', '0', '-1', '7d', '1.5', '365']) assert.throws(() => keep(value), /MEMBER_REQUEST_OPEN_DAYS.*1 to 90/, value);
+  for (const value of ['31', '0', 'never']) assert.throws(() => keep('90', value), /MEMBER_REQUEST_CLOSED_DAYS.*1 to 30/, value);
+});
+
 void test('STAFF_AI_PLAN reaches the orchestrator options, off by default, an invalid value stops the server', () => {
   assert.equal(serverAppOptions({}, parts).orchestration?.staffAiPlan, false);
   for (const value of ['', ' ', 'off', 'OFF', '0', 'false']) {
@@ -41,6 +67,22 @@ void test('STAFF_AI_PLAN reaches the orchestrator options, off by default, an in
   }
   assert.throws(() => serverAppOptions({ STAFF_AI_PLAN: 'yes please' }, parts), /STAFF_AI_PLAN/);
   assert.throws(() => serverAppOptions({ STAFF_AI_PLAN: 'onn' }, parts), /STAFF_AI_PLAN/);
+});
+
+void test('BRIDGE_REQUEST_LIMIT reaches the orchestrator options, off by default', () => {
+  assert.equal(serverAppOptions({}, parts).orchestration?.limitBridgeRequests, false);
+  for (const value of ['', ' ', 'off', 'OFF', '0', 'false']) {
+    assert.equal(serverAppOptions({ BRIDGE_REQUEST_LIMIT: value }, parts).orchestration?.limitBridgeRequests, false, value);
+  }
+  for (const value of ['on', 'On', '1', 'true', ' true ']) {
+    assert.equal(serverAppOptions({ BRIDGE_REQUEST_LIMIT: value }, parts).orchestration?.limitBridgeRequests, true, value);
+  }
+});
+
+void test('a BRIDGE_REQUEST_LIMIT that is not on or off stops the server', () => {
+  for (const value of ['32', 'yes please', 'onn', 'disabled']) {
+    assert.throws(() => serverAppOptions({ BRIDGE_REQUEST_LIMIT: value }, parts), /BRIDGE_REQUEST_LIMIT must be on or off/, value);
+  }
 });
 
 void test('TAKEOVER_APPROVAL_WAIT_MS reaches the app options, unset or blank is one hour, an invalid value stops the server', () => {
@@ -58,10 +100,11 @@ void test('TAKEOVER_APPROVAL_WAIT_MS reaches the app options, unset or blank is 
   }
 });
 
-void test('the auth secret, the Bridge token pepper, the Google, GitHub and OpenFGA secrets and the database passwords are masked, short ones are not', () => {
+void test('the auth secret, the Bridge token pepper, the source email key, the Google, GitHub and OpenFGA secrets and the database passwords are masked, short ones are not', () => {
   const env = {
     BETTER_AUTH_SECRET: 'FAKE-auth-secret-0123456789abcdef',
     BRIDGE_TOKEN_PEPPER: 'FAKE-env-pepper-0123456789',
+    KB_SOURCE_EMAIL_HMAC_KEY: 'FAKE-source-email-key-0123456789',
     DATABASE_URL: 'postgres://app:FAKE%2Fdb-password-123@localhost:5432/app',
     GOOGLE_CLIENT_SECRET: 'GOCSPX-FAKEclientSecret0123456789', OPENFGA_API_TOKEN: 'FAKE-openfga-token-0123456789',
     GITHUB_CLIENT_SECRET: 'FAKE-github-client-secret-0123456789',
@@ -70,8 +113,9 @@ void test('the auth secret, the Bridge token pepper, the Google, GitHub and Open
   };
   const options = serverAppOptions(env, { ...parts, bridgeTokenPepper: 'FAKE-derived-pepper-0123456789' });
   assert.deepEqual(options.serverSecrets, [env.BETTER_AUTH_SECRET, env.BRIDGE_TOKEN_PEPPER,
-    'FAKE-derived-pepper-0123456789', env.GOOGLE_CLIENT_SECRET, env.GITHUB_CLIENT_SECRET, env.OPENFGA_API_TOKEN, 'FAKE/db-password-123',
+    'FAKE-derived-pepper-0123456789', env.KB_SOURCE_EMAIL_HMAC_KEY, env.GOOGLE_CLIENT_SECRET, env.GITHUB_CLIENT_SECRET, env.OPENFGA_API_TOKEN, 'FAKE/db-password-123',
     'FAKE-migration-password-1', 'FAKE-sync-password-012345']);
+  assert.equal(options.sourceEmailHmacKey, env.KB_SOURCE_EMAIL_HMAC_KEY, 'the folder previews get the key');
   // Unset, short (under 16 characters) or an unreadable URL: nothing to mask, nothing thrown.
   assert.deepEqual(serverAppOptions({ BETTER_AUTH_SECRET: 'short', DATABASE_URL: 'postgres://app:pw@localhost/app' },
     { ...parts, bridgeTokenPepper: 'short-pepper' }).serverSecrets, []);
@@ -118,4 +162,13 @@ void test('in src/, rateLimits is only read, falling back to defaultRateLimits, 
       assert.equal(line.split('rateLimits').length - 1, reads.length, `${name}: ${line}`);
     }
   }
+});
+
+void test('with the scheduler on, the server starts the daily expired session cleanup; SCHEDULER=off starts none', () => {
+  const server = readFileSync(new URL('../src/server.ts', import.meta.url), 'utf8');
+  assert.match(server, /^const scheduler = process\.env\.SCHEDULER === 'off' \? undefined : new Scheduler\(/m);
+  const started = /^if \(scheduler\) \{\n([\s\S]*?)^\}$/m.exec(server)?.[1] ?? '';
+  assert.match(started, /^ {2}await new SessionRetention\(db, \{ log: warn \}\)\.start\(scheduler\);$/m);
+  assert.equal(server.match(/\bSessionRetention\(/g)?.length, 1, 'started in that block only');
+  assert.match(server, /^const db = openDb\(url\);$/m, 'as the app role');
 });

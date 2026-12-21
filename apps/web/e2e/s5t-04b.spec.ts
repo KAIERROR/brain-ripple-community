@@ -22,7 +22,7 @@ async function newMember(browser: Browser, local: string[], prepare?: (context: 
   const alice = await newPage(browser);
   await alice.goto('/?as=alice');
   await alice.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(alice.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(alice)).toBeVisible();
   const created = await alice.request.post(memberApiPaths.invitations, { data: { email: `invitee-${id}@example.test`, tier: 'outer' } });
   expect(created.status()).toBe(201);
   const link = invitationCreated.parse(await created.json()).invite_url;
@@ -38,7 +38,7 @@ async function newMember(browser: Browser, local: string[], prepare?: (context: 
   await card.getByRole('button', { name: '用 Google 帳號登入' }).click();
   await card.getByRole('button', { name: '接受邀請' }).click();
   await page.getByRole('button', { name: '我已了解' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   return { id, page };
 }
 
@@ -48,7 +48,7 @@ async function anotherComputer(browser: Browser, id: string, local: string[]) {
   await page.goto('/?as=invitee-' + id);
   await page.evaluate((pins) => { localStorage.setItem('br-nav-pins', JSON.stringify(pins)); }, local);
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   return page;
 }
 
@@ -142,16 +142,15 @@ test('舊預設的六個和四個都換成新預設；之後自己釘的重新�
   await expect(pinned(page)).toHaveText(byDefault);
   await shot(page, '6-former-default-replaced');
 
-  // 工作 pinned by hand gives the same four on the rail, and stays.
-  await category(page, '更多');
-  const more = moreList(page);
-  await more.getByRole('button', { name: '釘選到左側：工作' }).click();
-  await expect.poll(async () => (await onServer(page)).pinned).toEqual(['work']);
+  // 工作 pinned by hand, saved without the fixed three, gives the same four on the rail, and stays.
+  const byHand = await page.request.put(sidebarApiPaths.prefs, { data: { pinned: ['work'] } });
+  expect(byHand.status()).toBe(200);
   await page.reload();
   await expect(pinned(page)).toHaveText(['首頁', 'Agent', '訊息', '工作', '更多']);
   await shot(page, '7-work-pinned-stays');
 
   await category(page, '更多');
+  const more = moreList(page);
   await more.getByRole('button', { name: '釘選到左側：排程' }).click();
   await more.getByRole('button', { name: '釘選到左側：知識庫' }).click();
   await expect.poll(async () => (await onServer(page)).pinned).toEqual(['work', 'schedules', 'files']);

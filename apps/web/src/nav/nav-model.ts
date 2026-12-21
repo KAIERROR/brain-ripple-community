@@ -1,6 +1,6 @@
 import type { Route } from '../route.ts';
 
-export type Category = 'home' | 'agents' | 'chat' | 'work' | 'schedules' | 'files';
+export type Category = 'home' | 'agents' | 'chat' | 'work' | 'schedules' | 'files' | 'tables';
 /** The rail's bottom: settings has a second column too, but it is never pinned or counted. */
 export type Section = Category | 'settings';
 
@@ -11,6 +11,7 @@ export const categories: readonly { key: Category; label: string }[] = [
   { key: 'work', label: '工作' },
   { key: 'schedules', label: '排程' },
   { key: 'files', label: '知識庫' },
+  { key: 'tables', label: '資料表' },
 ];
 export const categoryLabel = (key: Section) => key === 'settings' ? '設定' : categories.find(item => item.key === key)?.label ?? key;
 
@@ -24,26 +25,27 @@ const formerSix: readonly Category[] = ['home', 'agents', 'chat', 'work', 'sched
 export const formerDefaultUntil = Date.parse('2026-12-10T00:00:00+08:00');
 export const samePins = (a: readonly Category[], b: readonly Category[]) => a.length === b.length && a.every((key, index) => key === b[index]);
 
-/** Every section a route belongs to, the first being its usual home (「我的幕僚」 is in Agent and in 訊息). */
+/** Every section a route belongs to, the first being its usual home. A conversation with an Agent is in Agent only;
+ *  訊息 is between people. The search page is also in Agent, for a search started there. */
 export function sectionsOf(route: Route): Section[] {
   switch (route.view) {
     case 'home': return ['home'];
-    case 'staff': return ['agents', 'chat'];
-    case 'agent': case 'new-agent': case 'skills': return ['agents'];
-    case 'agent-dm': return ['chat', 'agents'];
-    case 'channel': case 'dm': case 'new-channel': case 'browse': case 'new-dm': case 'search': return ['chat'];
-    case 'org-units': case 'org-unit': case 'new-org-unit': return ['chat'];
-    case 'work-items': case 'decisions': case 'decision': case 'graph': return ['work'];
+    case 'staff': case 'agent-dm': case 'agent': case 'new-agent': case 'skills': return ['agents'];
+    case 'channel': case 'dm': case 'new-channel': case 'browse': case 'new-dm': return ['chat'];
+    case 'search': return ['chat', 'agents'];
+    case 'work-items': case 'decisions': case 'decision': case 'graph': case 'work-removal': return ['work'];
     case 'schedules': return ['schedules'];
     case 'kb': case 'kb-doc': return ['files'];
-    case 'settings': case 'members': case 'invites': return ['settings'];
+    case 'tables': return ['tables'];
+    case 'settings': case 'people': case 'invites': case 'org-units': case 'org-unit': case 'new-org-unit': return ['settings'];
   }
 }
 
-/** Where a category opens the first time (later: the page last seen in it). */
+/** Where a category opens the first time (later: the page last seen in it). For 訊息 this is only the page shown while
+ *  its lists load, or when there is no conversation at all: 「訊息」 opens a conversation, see chatStart. */
 export const firstRoute: Record<Section, Route> = {
-  home: { view: 'home' }, agents: { view: 'staff' }, chat: { view: 'staff' }, work: { view: 'work-items' },
-  schedules: { view: 'schedules' }, files: { view: 'kb' }, settings: { view: 'settings' },
+  home: { view: 'home' }, agents: { view: 'staff' }, chat: { view: 'search', query: '' }, work: { view: 'work-items' },
+  schedules: { view: 'schedules' }, files: { view: 'kb' }, tables: { view: 'tables' }, settings: { view: 'settings' },
 };
 
 // ---- local storage ----------------------------------------------------------------------------------------------
@@ -52,6 +54,7 @@ const pinsKey = 'br-nav-pins-4';
 const formerPinsKey = 'br-nav-pins';
 const clicksKey = 'br-nav-clicks';
 export const foldedKey = 'br-agent-folders-folded';
+export const chatLastKey = 'br-chat-last';
 export type NavStore = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 const storage = (): NavStore | undefined => {
   try { return typeof localStorage === 'undefined' ? undefined : localStorage; } catch { return undefined; }
@@ -112,6 +115,18 @@ export function movePin(pins: readonly Category[], key: Category, by: -1 | 1): C
   return next;
 }
 
+/** The rows of 「更多」: the pinned ones first, in their order. 工作 is on the home page: it has a row for who pinned it, so
+ *  that it can be unpinned, or with `work`. */
+export const moreCategories = (pins: readonly Category[], work = false): Category[] => [
+  ...pins.filter(canPin),
+  ...categories.map(item => item.key).filter(key => canPin(key) && !pins.includes(key) && (key !== 'work' || work)),
+];
+/** The rail button of the page on screen: for who has not pinned 工作 its pages belong to 首頁, except 決策紀錄, which is a
+ *  row of 「更多」. */
+export function railSection(section: Section, view: Route['view'], pins: readonly Category[]): Section {
+  return section === 'work' && !pins.includes('work') && view !== 'decisions' && view !== 'decision' ? 'home' : section;
+}
+
 export type ClickCounts = Partial<Record<Category, number>>;
 export function readClicks(store = storage()): ClickCounts {
   try {
@@ -139,4 +154,33 @@ export function forgetNav(store = storage()) {
   dropLocalPins(store);
   clearClicks(store);
   try { store?.removeItem(foldedKey); } catch { /* nothing kept */ }
+  try { store?.removeItem(chatLastKey); } catch { /* nothing kept */ }
+}
+
+// ---- where 「訊息」 opens --------------------------------------------------------------------------------------------
+
+export interface ChatPlace { view: 'channel' | 'dm'; id: string }
+/** The channel or DM last opened, kept across reloads (only which one, never a topic or a message). */
+export function rememberChat(route: Route, store = storage()) {
+  if (route.view !== 'channel' && route.view !== 'dm') return;
+  try { store?.setItem(chatLastKey, JSON.stringify({ view: route.view, id: route.id })); } catch { /* not kept */ }
+}
+export function lastChat(store = storage()): ChatPlace | undefined {
+  try {
+    const saved: unknown = JSON.parse(store?.getItem(chatLastKey) ?? 'null');
+    if (!saved || typeof saved !== 'object') return undefined;
+    const { view, id } = saved as Record<string, unknown>;
+    return (view === 'channel' || view === 'dm') && typeof id === 'string' && id ? { view, id } : undefined;
+  } catch { return undefined; }
+}
+/** 「訊息」 opens the conversation last opened while it is still in my list (a closed channel is there only if it is a
+ *  department's or project's), else my first channel as the list shows it (not a closed one), else the page saying
+ *  there is none yet. Decide only once the lists have loaded. */
+export function chatStart(last: ChatPlace | undefined,
+  channels: readonly { id: string; my_role: unknown; archived: boolean; unit: unknown }[], dms: readonly { id: string }[]): Route {
+  const listed = (channel: typeof channels[number]) => channel.my_role !== null && (channel.unit !== null || !channel.archived);
+  if (last?.view === 'channel' && channels.some(channel => channel.id === last.id && listed(channel))) return last;
+  if (last?.view === 'dm' && dms.some(dm => dm.id === last.id)) return last;
+  const first = channels.find(channel => channel.my_role !== null && !channel.archived);
+  return first ? { view: 'channel', id: first.id } : firstRoute.chat;
 }

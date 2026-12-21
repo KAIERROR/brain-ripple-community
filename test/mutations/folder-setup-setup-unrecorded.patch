@@ -1,14 +1,14 @@
 # test: apps/api/test/kb-folder-setup-lock.integration.ts
 # expect-red: a waiting folder is there for nobody, by any way in; once set it opens as it was set
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index 416d78c..e3ca666 100644
+index a048925b..9f5e249c 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -1132,7 +1132,6 @@
-         const saved = await this.saveSpace(tx, session, sourceId, folder, input, options.expectAwaiting === true);
-         if (saved) {
-           await asPerson(tx, session.userId, async () => {
--            await options.record(tx, saved);
-             await this.onHeld?.(tx, session.tenantId, session.userId);
-           });
+@@ -1331,7 +1331,6 @@ export class KbService {
+         for (const asked of batch.folders) {
+           const space = await this.saveSpace(tx, session, sourceId, asked, batch);
+           if (!space) throw new MissingFolder();
+-          await asApp(tx, () => batch.record(tx, space, asked));
+           saved.push(space);
          }
+         await asApp(tx, async () => this.onHeld?.(tx, session.tenantId, session.userId));

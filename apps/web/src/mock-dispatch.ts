@@ -2,9 +2,10 @@
 import { dispatchCancel, dispatchCardDetail, dispatchRedispatch, dispatchReturn, dispatchReview, dispatchSubmit, transferDecide, transferRequestCreate }
   from '@brain-ripple/contracts/dispatch';
 import type { DispatchCardDetail, DispatchStatus } from '@brain-ripple/contracts/dispatch';
+import { taskRemovedLabel } from '@brain-ripple/contracts/dm';
 
 import { ApiFailure } from './api.ts';
-import { isSelfDispatch, maxDispatchFiles, maxRedoNote } from './dispatch-api.ts';
+import { isSelfDispatch, maxDispatchFiles, maxRedoNote, stoppedCardSentence } from './dispatch-api.ts';
 import type { DispatchApi, DispatchChoice, DispatchOutcome, DispatchRollup, RollupLink } from './dispatch-api.ts';
 
 const dispatcher: DispatchChoice = { party: { kind: 'agent', id: 'agt_demo_dispatch' }, name: '交付助理（專案主管）' };
@@ -61,9 +62,15 @@ export function createMockDispatch(me: { id: string; name: string }, rollupOwner
     // 收回 while a transfer waits: an Agent dispatched it, so after 收回 the Agent redispatches.
     ['轉交中也讀不到的合約摘要', 'transfer_pending', { assignee: peer.party, origin_user_id: me.id, handlers: [peer.party],
       data_level: 'confidential', reclaimable: true }],
+    // A core member removed the output of the task that sent them out: the words are gone, the cards are not.
+    [taskRemovedLabel, 'in_progress', { reason: taskRemovedLabel, expected_output: taskRemovedLabel }],
+    [taskRemovedLabel, 'done', { reason: taskRemovedLabel, expected_output: taskRemovedLabel }],
+    // 停止 Agent ends this card just before 確認派工 reaches the server, so the preview can show the refusal.
+    ['示範：確認前已被停止', 'needs_confirm', { assignee: peer.party, origin_user_id: me.id }],
   ];
   const waitingParent = new Set(['dsp_demo_19']);
   const failOnce = new Set(['dsp_demo_20']);
+  const stopsFirst = new Set(['dsp_demo_26']);
   const outcomes = new Map<string, DispatchOutcome>([
     ['dsp_demo_6', { summary: '上週共 9 個問題，6 個已解決，3 個列成待辦。' }],
     ['dsp_demo_8', { summary: '試用成果正常，附上 3 張截圖。', archivedTo: archiveSpace }],
@@ -71,6 +78,7 @@ export function createMockDispatch(me: { id: string; name: string }, rollupOwner
     ['dsp_demo_13', { summary: '12 則訪談整理成 5 個主題，附上原話出處。', askedOrigin: true }],
     ['dsp_demo_16', { summary: '問卷回收 42 份，整理成摘要。' }],
     ['dsp_demo_15', { summary: '本週進度與下週計畫。' }],
+    ['dsp_demo_25', { summary: taskRemovedLabel, archivedTo: archiveSpace }],
   ]);
   const beforeTransfer = new Map<string, 'pending' | 'in_progress'>();
   const cards = new Map(seeds.map(([title, status, extra], index) => {
@@ -151,6 +159,15 @@ export function createMockDispatch(me: { id: string; name: string }, rollupOwner
       const current = get(provided.id);
       if (provided.version !== current.version) throw new ApiFailure(409, undefined, 'CARD_CHANGED');
       if (failOnce.delete(current.id)) throw new ApiFailure(503);
+      if (command.type === 'confirm' && stopsFirst.delete(current.id)) {
+        // What a stop leaves behind (migration 185), and the answer of dispatch-routes.ts to a 確認 after it.
+        const stoppedAt = new Date().toISOString();
+        cards.set(current.id, dispatchCardDetail.parse({ ...current, status: 'stopped', version: current.version + 1, updated_at: stoppedAt,
+          events: [...current.events, { id: 'dce_demo_' + String(++serial), type: 'stopped', actor: viewer.party, return_code: null,
+            note: '停止 Agent 時，這張卡還沒開工，已一起停止。', occurred_at: stoppedAt }] }));
+        throw new ApiFailure(409, undefined, 'NOT_ALLOWED_NOW',
+          { error: { code: 'NOT_ALLOWED_NOW', message: stoppedCardSentence, retryable: false } });
+      }
       const executor = current.assignee.kind === 'user' && current.assignee.id === me.id;
       // dispatch-routes.ts: a person dispatcher decides; with an Agent dispatcher the asker does (even when also the executor).
       const supervisor = current.dispatcher.kind === 'user' ? current.dispatcher.id === me.id : current.origin_user_id === me.id;

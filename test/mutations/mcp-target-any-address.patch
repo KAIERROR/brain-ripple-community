@@ -1,0 +1,15 @@
+# test: apps/api/test/mcp-risk-table.integration.ts
+# expect-red: a row with a target field of its own: only that field, of its kind, says what the call acts on
+diff --git a/apps/api/src/mcp-risk-table.ts b/apps/api/src/mcp-risk-table.ts
+index b387829..b34a5e9 100644
+--- a/apps/api/src/mcp-risk-table.ts
++++ b/apps/api/src/mcp-risk-table.ts
+@@ -120,7 +120,7 @@ const isTargetOfKind = (value: string, kind: TargetKind) => {
+   if (!value.trim()) return false;
+   if (kind !== 'url') return true;
+   try {
+-    return /^https?:$/.test(new URL(value).protocol);
++    return new URL(value).protocol !== '';
+   } catch {
+     return false;
+   }

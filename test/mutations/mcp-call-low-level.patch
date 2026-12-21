@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: s own name, the tool and the arguments, bound to exactly this call
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+index 937997c..5df574a 100644
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -158,7 +158,7 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
+   }
+   if (detail.length > approvalDetailMax) return { allow: false, reason: userMcpTooLongText };
+   const held = { takenOver: false };
+-  const ok = await requestAction({ type: 'action_request', level: 'A3', action: mcpAction(found), detail,
++  const ok = await requestAction({ type: 'action_request', level: 'A2', action: mcpAction(found), detail,
+     mcp: { server_key, tool, schema_hash, args_sha256, args_json, ...(accepted_id && { accepted_id }) } }, () => { held.takenOver = true; });
+   const turnedOff = ok && await off();
+   if (taken()) return await refusedAfter();

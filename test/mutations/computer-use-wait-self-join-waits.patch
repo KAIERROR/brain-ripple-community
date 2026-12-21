@@ -1,0 +1,15 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: while Computer Use may run, schedules, prompts, skills, levels, members and pairing that open access wait
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+index 08e9000..d690cc0 100644
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -424,7 +424,7 @@ export async function requirePlainAdd(tx: DbTransaction, session: DbSession, cha
+ /** Adds one person to a channel. 201 when they are new: the caller then flushes the channel after the commit. */
+ export async function addChannelMember(tx: DbTransaction, session: DbSession, { audit, sync }: { audit: Audit; sync: AuthzSync },
+   channelId: string, userId: string, { plain = false }: { plain?: boolean } = {}) {
+-  if (userId !== session.userId) await refuseWhileComputerUse(tx, session);
++  await refuseWhileComputerUse(tx, session);
+   const access = await channelSeen(tx, session, channelId);
+   const unitChannel = access && (await sql<{ unit_id: string | null }>`select unit_id from channels
+     where tenant_id = ${session.tenantId} and id = ${channelId}`.execute(tx)).rows.at(0);

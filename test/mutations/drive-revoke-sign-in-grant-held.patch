@@ -1,0 +1,15 @@
+# test: apps/api/test/auth.integration.ts
+# expect-red: disconnecting Google Drive asks Google to revoke that grant only; the session and signing in again still work
+diff --git a/apps/api/src/auth.ts b/apps/api/src/auth.ts
+index 159e54f7..7e1f576b 100644
+--- a/apps/api/src/auth.ts
++++ b/apps/api/src/auth.ts
+@@ -151,7 +151,7 @@ export function makeAuth(
+     },
+     databaseHooks: {
+       account: {
+-        create: { before: (account) => Promise.resolve({ data: { ...account, ...clearTokens } }) },
++        create: { before: (account) => Promise.resolve({ data: { ...account } }) },
+         update: {
+           before: (account) => keepOnlyDriveGrant(account, !('scope' in account)),
+           after: (account) => {

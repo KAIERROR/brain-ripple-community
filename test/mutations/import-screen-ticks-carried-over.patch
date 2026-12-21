@@ -1,0 +1,15 @@
+# test: apps/web/e2e/kb-folder-setup.spec.ts
+# expect-red: an expired preview says so and keeps what was chosen; a new preview starts unticked and has to be ticked again
+diff --git a/apps/web/src/kb-setup.tsx b/apps/web/src/kb-setup.tsx
+index 7d75450e..4e7b736f 100644
+--- a/apps/web/src/kb-setup.tsx
++++ b/apps/web/src/kb-setup.tsx
+@@ -300,7 +300,7 @@ function FolderEditor({ api, importApi, space, choices, me, onSaved, onCancel }:
+       setError(next.error);
+     };
+     return (
+-      <ImportPreviewCard key={preview.preview_id} preview={preview} outcome={outcomeText(input, choices, me)} working={working}
++      <ImportPreviewCard preview={preview} outcome={outcomeText(input, choices, me)} working={working}
+         error={error} closed={shown.closed} again={shown.again}
+         onApply={confirmed => {
+           if (working) return;

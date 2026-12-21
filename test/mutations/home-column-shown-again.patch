@@ -1,0 +1,14 @@
+# test: apps/web/src/sidebar.test.tsx
+# expect-red: the home page has no column
+diff --git a/apps/web/src/sidebar.tsx b/apps/web/src/sidebar.tsx
+index 6debdfca..135260ad 100644
+--- a/apps/web/src/sidebar.tsx
++++ b/apps/web/src/sidebar.tsx
+@@ -101,7 +101,6 @@ export function Sidebar({
+     </button>
+   );
+   // The home page has no second column: its board takes the width, and messages are searched from 「訊息」.
+-  if (shown === 'home') return null;
+   let body: React.ReactNode;
+   if (shown === 'agents') {
+     body = <>

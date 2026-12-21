@@ -1,4 +1,4 @@
-# test: apps/api/test/wo-71a-takeover-payment.integration.ts
+# test: apps/api/test/takeover-payment.integration.ts
 # expect-red: verify refuses a card not approved yet, and an expired one
 diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
 index 8d340ff..9bd8114 100644

@@ -1,0 +1,15 @@
+# test: apps/web/src/channel-agent-settings.test.tsx
+# expect-red: anyone else sees the value read-only with no buttons
+diff --git a/apps/web/src/channel-agent-settings.tsx b/apps/web/src/channel-agent-settings.tsx
+index 8f644ad8..73b9078b 100644
+--- a/apps/web/src/channel-agent-settings.tsx
++++ b/apps/web/src/channel-agent-settings.tsx
+@@ -133,7 +133,7 @@ export function ChannelAgentSettingsView(props: ChannelAgentSettingsViewProps) {
+       {enabled ? (
+         <>
+           <label className="switch-row">
+-            <input type="checkbox" role="switch" checked disabled={!owner || busy} aria-describedby="auto-speak-note" onChange={props.onTurnOff} />
++            <input type="checkbox" role="switch" checked disabled={busy} aria-describedby="auto-speak-note" onChange={props.onTurnOff} />
+             <span>{autoSpeakLabel}</span>
+             <span className="muted">已開</span>
+           </label>

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { workItemRecord } from '@brain-ripple/contracts/work-graph';
 import { dmOpen, dmRecord, memberList } from '@brain-ripple/contracts/chat';
-import { fromMore } from './nav.ts';
+import { category, fromMore, rail } from './nav.ts';
 
 test('模擬登入、建立並完成工作項、決定提案、登出', async ({ page }) => {
   const suffix = String(Date.now());
@@ -9,7 +9,8 @@ test('模擬登入、建立並完成工作項、決定提案、登出', async ({
   const decisionTitle = '確定試用日期 ' + suffix;
   await page.goto('/');
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
+  await page.getByRole('link', { name: '全部工作項和決策' }).click();
   await page.getByRole('button', { name: '新增工作項' }).click();
   const workForm = page.getByRole('form', { name: '新增工作項' });
   await workForm.getByLabel('標題').fill(workTitle);
@@ -49,6 +50,7 @@ test('實際 API 的 409 與 401 會顯示狀態衝突與重新登入提示', as
   const title = '衝突驗證 ' + String(Date.now());
   await page.goto('/');
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
+  await page.getByRole('link', { name: '全部工作項和決策' }).click();
   await page.getByRole('button', { name: '新增工作項' }).click();
   await page.getByRole('form').getByLabel('標題').fill(title);
   const [created] = await Promise.all([
@@ -80,26 +82,25 @@ test('實際 API 的 409 與 401 會顯示狀態衝突與重新登入提示', as
 test('換到別的頁面照常多一步：按上一頁回到上一頁，不是離開工作區', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   const home = await page.evaluate(() => location.hash);
   const steps = await page.evaluate(() => history.length);
-  await fromMore(page, '工作');
-  await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/work-items');
-  const work = '#/work-items';
+  await fromMore(page, '排程');
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/schedules');
   // One more step, not the same one with another address.
   expect(await page.evaluate(() => history.length)).toBe(steps + 1);
 
   await page.goBack();
   await expect.poll(() => page.evaluate(() => location.hash)).toBe(home);
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   await page.goForward();
-  await expect.poll(() => page.evaluate(() => location.hash)).toBe(work);
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/schedules');
 });
 
 test('群組私訊的網址直接打開：標題列出其他人和人數，重新整理後一樣', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   const headers = { origin: new URL(page.url()).origin };
   const members = memberList.parse(await (await page.request.get('/api/members', { headers })).json()).items;
   const pick = ['Alice', 'Bob'].map(name => members.find(member => member.name === name)?.id ?? '');
@@ -122,7 +123,7 @@ test('工作圖要先登入，登入後可從工作項目切到工作圖', async
   await expect(graphHeading).toHaveCount(0);
 
   await signIn.click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   await page.goto('/#/work-items');
   await page.getByRole('button', { name: '工作圖檢視', exact: true }).click();
   await expect(page).toHaveURL(/#\/graph$/);
@@ -132,7 +133,7 @@ test('工作圖要先登入，登入後可從工作項目切到工作圖', async
 test('Agent 欄點一列打開它的私訊，多一步；按上一頁回到原本的頁面', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   const name = '上一頁測試 ' + crypto.randomUUID().slice(0, 6);
   const created = await page.request.post('/api/agents', { headers: { origin: new URL(page.url()).origin }, data: {
     kind: 'personal', name, system_prompt: '假資料', runtime: 'bridge', model: { engine: 'claude', model: '' },
@@ -141,7 +142,8 @@ test('Agent 欄點一列打開它的私訊，多一步；按上一頁回到原�
   expect(created.ok(), 'POST /api/agents ' + String(created.status())).toBe(true);
   const { id } = await created.json() as { id: string };
   await page.reload();
-  await page.getByRole('group', { name: '大類' }).getByRole('button', { name: 'Agent' }).click();
+  // The rail's 「停止 Agent 工作」 shows while the page still reads who this is: name the category exactly.
+  await category(page, 'Agent');
   const before = await page.evaluate(() => location.hash);
   const steps = await page.evaluate(() => history.length);
   await page.getByRole('navigation', { name: '工作區' }).getByTitle(name, { exact: true }).click();

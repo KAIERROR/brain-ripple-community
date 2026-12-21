@@ -1,0 +1,14 @@
+# test: apps/bridge/test/dispatch-tools.test.ts
+# expect-red: each tool comes with what it needs
+diff --git a/apps/bridge/src/dispatch-tools.ts b/apps/bridge/src/dispatch-tools.ts
+--- a/apps/bridge/src/dispatch-tools.ts
++++ b/apps/bridge/src/dispatch-tools.ts
+@@ -89,7 +89,7 @@ export function dispatchRun(task: Task, tools: Pick<Run['tools'], 'emit' | 'onDi
+   const agent = (id: string) => ({ kind: 'agent' as const, id });
+ 
+   return {
+-    has: { card: own !== undefined, targets: targets !== undefined, sent: () => cards.size > 0, note: parent !== undefined },
++    has: { card: own !== undefined, targets: true, sent: () => cards.size > 0, note: parent !== undefined },
+     targets,
+     sent: () => [...cards].map(([id, card]) => ({ card, news: news.get(id) })),
+     seen: () => { news.clear(); },

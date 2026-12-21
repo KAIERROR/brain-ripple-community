@@ -1,0 +1,16 @@
+# test: apps/api/test/kb.integration.ts
+# expect-red: a source update or sync waiting behind a tier change takes the membership lock before the source and answers 403
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1345,8 +1345,9 @@ export class KbService {
+   /** Membership is checked before any source or folder rows are locked. */
+   private withCoreWrite<T>(session: DbSession, write: (tx: DbTransaction) => Promise<T>) {
+     return this.withWriteLimits(session, async (tx) => {
++      const written = await write(tx);
+       await this.requireCoreNow(tx, session);
+-      return write(tx);
++      return written;
+     });
+   }
+ 

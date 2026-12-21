@@ -1,0 +1,15 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: accepts only the list the person was shown, as a new decision
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index 88cda48..10a7d1c 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -196,7 +196,7 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles }: Exte
+       seen.set(entry.id, { status: 'error', tools: known });
+       return now.state;
+     }
+-    if (!sameTools(tools, known)) {
++    if (tools.length > 99 && !sameTools(tools, known)) {
+       seen.set(entry.id, { status: 'tools_changed', tools });
+       return now.state;
+     }

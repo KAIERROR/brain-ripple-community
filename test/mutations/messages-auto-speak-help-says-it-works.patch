@@ -1,0 +1,14 @@
+# test: apps/web/src/conversation-header.test.tsx
+# expect-red: says what 「Agent 自動發言」 being on or off means here
+diff --git a/apps/web/src/conversation-header.tsx b/apps/web/src/conversation-header.tsx
+--- a/apps/web/src/conversation-header.tsx
++++ b/apps/web/src/conversation-header.tsx
+@@ -115,7 +115,7 @@ const autoSpeakState = (autoSpeak: AutoSpeak) =>
+   (autoSpeak === 'on' ? autoSpeakOn : 'Agent 自動發言') + '：' + autoSpeakWords[autoSpeak];
+ 
+ const autoSpeakHelp: Record<AutoSpeak, string> = {
+-  on: '這個功能還沒開放，Agent 只在被 @ 時回覆。要關掉請到頻道設定。',
++  on: 'Agent 會讀這個頻道，可能自己回覆。要關掉請到頻道設定。',
+   off: 'Agent 只在被 @ 時回覆。',
+   loading: '還在讀這個頻道的設定。',
+   unknown: '讀不到這個頻道的設定，請重新載入。',

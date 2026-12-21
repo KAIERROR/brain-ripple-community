@@ -1,0 +1,15 @@
+# test: apps/web/e2e/agent-channel-messages.spec.ts
+# expect-red: 回覆連回原訊息（假資料）
+diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
+index 7bc92391..a4566647 100644
+--- a/apps/web/src/conversation.tsx
++++ b/apps/web/src/conversation.tsx
+@@ -791,7 +791,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
+   // 「↩ 回覆 小研 的訊息」 names the message only when it is loaded; otherwise the line says 「較早的訊息」.
+   const authorOf = (messageId: string | undefined) => {
+     const replied = messageId === undefined ? undefined : lines.find(item => item.id === messageId);
+-    return replied && speaker(replied);
++    return replied && undefined;
+   };
+   /** In a row while ticking: the checkbox; the whole row ticks too (a phone), except on a link or a button. */
+   const pickBox = (line: Line) => ticked && !promoting && pickable(line) && (

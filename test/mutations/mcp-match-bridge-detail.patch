@@ -1,0 +1,15 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: an MCP card says what the server read from the call, never what the Bridge wrote
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 18b550ea..d56e18af 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -985,7 +985,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
+ 
+   /** What an approval has to be for to cover this request. The checks before the locks and the decision after them both ask it. */
+   const matchOf = (raw: Extract<BridgeEvent, { type: 'action_request' }>) =>
+-    approvalMatch(tokenPepper, raw.action, raw.mcp ? mcpMatchText(raw.mcp, mcpArgsText(raw.mcp)) : raw.detail);
++    approvalMatch(tokenPepper, raw.action, raw.mcp ? mcpMatchText(raw.mcp, raw.detail) : raw.detail);
+   const eventChecks = async (tx: DbTransaction, session: DbSession, task: TaskRow, events: z.infer<typeof eventsRequest>['events'],
+     raws: z.infer<typeof eventsRequest>['events']) => {
+     const stamp = await o.authzStamp(tx, session);

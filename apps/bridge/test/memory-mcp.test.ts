@@ -112,9 +112,10 @@ const done = { type: 'result', subtype: 'success', is_error: false, result: '好
 /** One Claude run whose "model" is `play`; an assertion that fails inside it fails the test. */
 async function runClaude(work: Task, with_: Tools, play: (model: Model) => Promise<void> = () => Promise.resolve(),
   local?: Parameters<typeof executeWithEngines>[2]) {
-  const seen: { options?: Options; error?: Error; files?: string[] } = {};
-  const query = (({ options }: { options: Options }) => {
+  const seen: { options?: Options; prompt?: unknown; error?: Error; files?: string[] } = {};
+  const query = (({ prompt, options }: { prompt: unknown; options: Options }) => {
     seen.options = options;
+    seen.prompt = prompt;
     return (async function* () {
       try { await play(modelOf(options)); } catch (error) { seen.error = error instanceof Error ? error : new Error(String(error)); }
       if (local) {
@@ -128,7 +129,7 @@ async function runClaude(work: Task, with_: Tools, play: (model: Model) => Promi
   }) as unknown as Parameters<typeof claudeEngine>[1];
   const result = await executeWithEngines([claudeEngine(fakeClaude, query, engineOptions)], new Map(), local)(work, with_);
   if (seen.error !== undefined) throw seen.error;
-  return { result, options: seen.options ?? {} };
+  return { result, options: seen.options ?? {}, prompt: seen.prompt };
 }
 const serversOf = (options: Options) => Object.keys(options['mcpServers'] ?? {}).sort();
 
@@ -187,6 +188,44 @@ describe('memory tools in a Claude run', () => {
     }, local);
     expect(continued.options['resume']).toBe('ses_138b');
     expect(saves).toEqual([{ body: note, toolsUsed: ['Read', 'mcp__memory__memory_save'] }]);
+  });
+
+  // What the Agent that did a card wrote may come from outside, so a note saved after reading it waits for the owner.
+  const words = '假資料：對方寫的交件說明';
+  const claimedAgain = task({ ...withMemory, action_level: 'A1', dispatched: [{ card_id: 'dsp_sent', status: 'submitted', version: 3,
+    title: '整理名單', assignee: { kind: 'agent', id: 'agt_helper' }, return_code: null, note: words, redo_count: 0 }] });
+
+  it('a task claimed again: what is written on its cards reaches the model only through dispatch_list, which is in the record', async () => {
+    const { saves, memory } = recorder();
+    const { prompt } = await runClaude(claimedAgain, tools(memory), async (model) => {
+      const servers = model.options['mcpServers'] as Record<string, { instance: McpServer }>;
+      const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+      await servers['dispatch']?.instance.connect(serverSide);
+      const client = new Client({ name: 'dispatch-test', version: '1.0.0' });
+      await client.connect(clientSide);
+      const given = JSON.stringify([model.options['systemPrompt'], client.getInstructions(), await client.listTools()]);
+      expect(given).toContain('dispatch_list');
+      expect(given).not.toContain(words);
+      expect(await model.hook('mcp__dispatch__dispatch_list')).toBe('allow');
+      expect(JSON.stringify(await client.callTool({ name: 'dispatch_list', arguments: {} }))).toContain(words);
+      await model.memory('memory_save', { text: note });
+    });
+    expect(prompt).toContain('整理需求');
+    expect(prompt).not.toContain(words);
+    expect(saves).toEqual([{ body: note, toolsUsed: ['mcp__dispatch__dispatch_list', 'mcp__memory__memory_save'] }]);
+  });
+
+  it('resumes a local session with the prior dispatch_list in the tool record', async () => {
+    const local = localMemorySetup('dispatched');
+    const { saves, memory } = recorder();
+    await runClaude(claimedAgain, tools(memory), async (model) => {
+      expect(await model.hook('mcp__dispatch__dispatch_list')).toBe('allow');
+    }, local);
+    const continued = await runClaude(task({ ...withMemory, action_level: 'A1' }), tools(memory), async (model) => {
+      await model.memory('memory_save', { text: note });
+    }, local);
+    expect(continued.options['resume']).toBe('ses_138b');
+    expect(saves).toEqual([{ body: note, toolsUsed: ['mcp__dispatch__dispatch_list', 'mcp__memory__memory_save'] }]);
   });
 
   it('A-1 omits the tool record when resuming an older local session without provenance', async () => {
@@ -253,6 +292,16 @@ describe('memory tools in a Claude run', () => {
       answer = await model.memory('memory_save', { text: '密碼是 hunter2-假資料' });
     });
     expect(answer).toBe(memoryRefusalMessages.secret);
+    expect(result.status).toBe('succeeded');
+  });
+
+  it('(6) a note that is too long is refused with the limit in the answer', async () => {
+    const { memory } = recorder([], { outcome: 'refused', reason: 'body_too_long' });
+    let answer = '';
+    const { result } = await runClaude(task(withMemory), tools(memory), async (model) => {
+      answer = await model.memory('memory_save', { text: note });
+    });
+    expect(answer).toBe('每則記憶最多 500 字。');
     expect(result.status).toBe('succeeded');
   });
 
@@ -352,6 +401,15 @@ describe('memory calls through the Bridge transport', () => {
     await fake.waitFor(completed('tsk_mem_refused'));
     expect(fake.completions.get('tsk_mem_refused')?.body.status).toBe('succeeded');
     expect(textOf('tsk_mem_refused')).toContain('假引擎記憶：' + memoryRefusalMessages.secret);
+  });
+
+  it('a note with a card number is not kept, and the answer says why', async () => {
+    start();
+    fake.push({ task_id: 'tsk_mem_card', prompt: '[記住:客戶的卡是 4111 1111 1111 1111]', ...withMemory });
+    await fake.waitFor(completed('tsk_mem_card'));
+    expect(fake.completions.get('tsk_mem_card')?.body.status).toBe('succeeded');
+    expect(textOf('tsk_mem_card')).toContain('假引擎記憶：' + memoryRefusalMessages.payment_card);
+    expect(fake.memoryNotes).toEqual([]);
   });
 
   it('(6) 503: the save is retried and goes through', async () => {

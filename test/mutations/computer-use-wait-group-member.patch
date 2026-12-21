@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: while Computer Use may run, groups, units, an Agent's lists and AI exclude rules that let more in wait
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+index 1874d69..161efb6 100644
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -974,7 +974,6 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
+       if ((await readGroups(tx, session, groupId)).length === 0) throw new ApiError('NOT_FOUND');
+       if (add) {
+         await memberCheck(tx, session, [userId]);
+-        await refuseWhileComputerUse(tx, session);
+       } else if (await groupIsExcluded(tx, session, groupId)) {
+         await refuseWhileComputerUse(tx, session);
+       }

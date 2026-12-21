@@ -1,0 +1,15 @@
+# test: apps/api/test/drive.integration.ts
+# expect-red: the Google client sends a token to revoke in the body only, and never along a redirect
+diff --git a/apps/api/src/drive.ts b/apps/api/src/drive.ts
+index cc0e484f..05052ac5 100644
+--- a/apps/api/src/drive.ts
++++ b/apps/api/src/drive.ts
+@@ -301,7 +301,7 @@ export function googleDriveClient(options: GoogleDriveOptions = {}): DriveClient
+     async revoke(token, signal) {
+       // The token goes in the body, never in the address: addresses end up in logs.
+       const answer = await (options.fetch ?? fetch)(googleRevokeUrl,
+-        { method: 'POST', body: new URLSearchParams({ token }), redirect: 'error', signal });
++        { method: 'POST', body: new URLSearchParams({ token }), redirect: 'follow', signal });
+       await answer.body?.cancel();
+       return answer.ok;
+     },

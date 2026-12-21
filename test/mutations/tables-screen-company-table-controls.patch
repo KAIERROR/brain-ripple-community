@@ -1,0 +1,15 @@
+# test: apps/web/src/data-tables-api.test.ts
+# expect-red: a company table changes only for its creator and the core tier
+diff --git a/apps/web/src/data-tables-api.ts b/apps/web/src/data-tables-api.ts
+index 9952f20..d38df02 100644
+--- a/apps/web/src/data-tables-api.ts
++++ b/apps/web/src/data-tables-api.ts
+@@ -126,7 +126,7 @@ type Place = Pick<TableSummary, 'scope' | 'owner_id' | 'channel_id'>;
+ export const canCreate = ({ tier }: Viewer) => tier !== undefined && tier !== 'guest';
+ /** A company table is changed by its creator and the core tier; other readable tables by everyone but guests. */
+ export const canWrite = (table: Place, viewer: Viewer) =>
+-  canCreate(viewer) && (table.scope !== 'tenant' || table.owner_id === viewer.userId || viewer.tier === 'core');
++  canCreate(viewer);
+ /** Archiving, changing the level and removing a column: the table's creator, an owner of its channel, or the core tier. */
+ export const canManage = (table: Place, viewer: Viewer, channels: readonly TableChannel[]) =>
+   canWrite(table, viewer) && (table.owner_id === viewer.userId || viewer.tier === 'core'

@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-folder-setup-lock.integration.ts
+# expect-red: a max_level above the owner's tier does not raise a personal space's ceiling; a lower one still lowers it
+diff --git a/apps/api/migrations/198-kb-level-ceiling.sql b/apps/api/migrations/198-kb-level-ceiling.sql
+index d65c9ca0..44a0af73 100644
+--- a/apps/api/migrations/198-kb-level-ceiling.sql
++++ b/apps/api/migrations/198-kb-level-ceiling.sql
+@@ -22,7 +22,7 @@
+   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+   AS $$
+     SELECT CASE WHEN sp.kind IN ('unit', 'personal') THEN
+-      CASE WHEN sp.max_level IS NOT NULL AND br_kb_level_rank(sp.max_level) < br_kb_level_rank(cap.level)
++      CASE WHEN sp.max_level IS NOT NULL AND (sp.kind = 'personal' OR br_kb_level_rank(sp.max_level) < br_kb_level_rank(cap.level))
+         THEN sp.max_level ELSE cap.level END
+     ELSE coalesce(sp.max_level, CASE sp.kind WHEN 'channel' THEN 'confidential' WHEN 'tenant' THEN 'secret' END) END
+       FROM kb_spaces sp

@@ -1,0 +1,19 @@
+# test: apps/web/e2e/messages-header.spec.ts
+# expect-red: 主題清單打開時外框在畫面內（320、390、720、1120 寬，假資料）
+diff --git a/apps/web/src/style.css b/apps/web/src/style.css
+index b0b30e8e..cb83ffdb 100644
+--- a/apps/web/src/style.css
++++ b/apps/web/src/style.css
+@@ -186,12 +186,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
+ .topic-menu-list button { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; border-color: transparent; background: transparent; }
+ .topic-menu-list button:hover { background: var(--c-hover); }
+ .topic-menu-list [aria-current] { font-weight: 650; }
+-/* On a phone the list opens from the left edge of the title row: from a button further right it would run past the screen. */
+-@media (max-width: 740px) {
+-  .conversation-header { position: relative; }
+-  .topic-menu { position: static; }
+-  .topic-menu-list { top: auto; margin-top: 4px; }
+-}
+ /* Wider, the list opens under its button: a long channel name ends in 「…」 early enough to leave the list its 280px and the gap. */
+ @media (min-width: 741px) {
+   .conversation-header h1:has(+ .topic-menu) { max-width: calc(100% - 292px); }

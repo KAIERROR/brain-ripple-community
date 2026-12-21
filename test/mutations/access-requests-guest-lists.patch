@@ -1,0 +1,14 @@
+# test: apps/api/test/access-requests.integration.ts
+# expect-red: a guest asks for nothing, and the answer does not tell whether the channel or document exists
+diff --git a/apps/api/src/access-requests.ts b/apps/api/src/access-requests.ts
+index 44a15b2..a8945be 100644
+--- a/apps/api/src/access-requests.ts
++++ b/apps/api/src/access-requests.ts
+@@ -162,7 +162,6 @@ export function accessRequestRoutes(db: Db, audit: Audit, { sync, changes, limit
+     const items = await withSession(db, session, async (tx) => {
+       // A guest gets the answer of a list that does not exist, as for requests to raise a tier.
+       const tier = (await sql<{ tier: string | null }>`select br_tier() as tier`.execute(tx)).rows.at(0)?.tier;
+-      if (!tier || tier === 'guest') throw new ApiError('NOT_FOUND');
+       return view === 'mine'
+         ? (await readOwn(tx, null, before ?? null)).map(own)
+         : (await readToMe(tx, session, null, before ?? null)).map(review);

@@ -51,7 +51,7 @@ test('only the author edits or deletes; a deletion is a tombstone without text o
   const removed = await changes.remove(withFile.id);
   expect(dmMessageRecord.parse(removed)).toMatchObject({ body: '', files: [], deleted_by: 'author' });
   expect(deletedLabel(removed)).toBe('已刪除');
-  expect(deletedLabel({ deleted_by: 'admin' })).toBe('已由核心圈移除');
+  expect(deletedLabel({ deleted_by: 'admin' })).toBe('已由管理員移除');
   // Deleting again returns the same tombstone; editing it is refused.
   expect(await changes.remove(withFile.id)).toEqual(removed);
   await expect(changes.edit(withFile.id, '復活')).rejects.toMatchObject({ status: 409 });
@@ -111,7 +111,7 @@ test('the DM composer offers files only when the API supports them; the real API
   const { changes, dm } = await setup();
   const props = { kind: 'dm' as const, draftKey: 'dm:test', members: [], defaultTopic: '一般', onSend: vi.fn() };
   expect(renderToStaticMarkup(<Composer {...props} />)).not.toContain('附加檔案');
-  const html = renderToStaticMarkup(<Composer {...props} files={{ upload: file => changes.upload(dm.id, file), discard: fileId => changes.discard(dm.id, fileId) }} />);
+  const html = renderToStaticMarkup(<Composer {...props} files={{ seenBy: 'other', upload: file => changes.upload(dm.id, file), discard: fileId => changes.discard(dm.id, fileId) }} />);
   expect(html).toContain('aria-label="附加檔案"');
   expect(html).toContain('accept=".txt,.md,.markdown,.pdf,.png,.jpg,.jpeg,.gif,.webp"');
   const { httpChatApi } = await import('./chat-api.ts');
@@ -121,7 +121,7 @@ test('the DM composer offers files only when the API supports them; the real API
 test(' a DM never lists a 幕僚 in its @ menu, even my own', () => {
   const time = '2026-12-11T01:00:00.000Z';
   const agent = (id: string, name: string, kind: Agent['kind']): Agent => ({
-    id, tenant_id: 'tnt_x', kind, name, avatar: null, owner_id: me.id, runtime: 'bridge', model: { engine: 'claude', model: '' },
+    id, tenant_id: 'tnt_x', kind, name, avatar: null, title: null, owner_id: me.id, runtime: 'bridge', model: { engine: 'claude', model: '' },
     scope: { space_ids: [], channel_ids: [], tools: [] }, capability: { summary: name, skills: [], examples: [] },
     home_channel_id: null, status: 'idle', template_id: null, created_at: time, updated_at: time, my_use: 'approve',
   });
@@ -149,9 +149,9 @@ async function channelView(closed?: string) {
   if (!channel) throw new Error('mock has a channel');
   const send = vi.spyOn(api, 'sendMessage');
   const chat: ChatState = {
-    me: me.id, members: [], memberMap: new Map(), channels: [channel], dms: [], unread: new Map(), status: 'open',
+    me: me.id, members: [], memberMap: new Map(), channels: [channel], dms: [], listed: true, unread: new Map(), status: 'open',
     resync: 0, error: '', setError: vi.fn(), fail: vi.fn(), subscribe: () => () => undefined, refresh: vi.fn(),
-    markRead: vi.fn(), addChannel: vi.fn(), addDm: vi.fn(),
+    markRead: vi.fn(), addChannel: vi.fn(), changeChannel: vi.fn(), addDm: vi.fn(),
   };
   const html = renderToStaticMarkup(<Conversation api={api} chat={chat} kind="channel" id={channel.id} title={channel.name}
     onTopic={vi.fn()} closed={closed} headerExtra={<a href="#/org-unit/unit_demo">專案頁</a>} />);
@@ -181,7 +181,7 @@ test('(S5b1-F1) without closed the channel is as before: no 已封存, and the m
 test(' the channel composer passes my own 幕僚 to the notice; the same text in a DM shows none', () => {
   const time = '2026-12-11T01:00:00.000Z';
   const agent = (id: string, name: string, kind: Agent['kind']): Agent => ({
-    id, tenant_id: 'tnt_x', kind, name, avatar: null, owner_id: me.id, runtime: 'bridge', model: { engine: 'claude', model: '' },
+    id, tenant_id: 'tnt_x', kind, name, avatar: null, title: null, owner_id: me.id, runtime: 'bridge', model: { engine: 'claude', model: '' },
     scope: { space_ids: [], channel_ids: [], tools: [] }, capability: { summary: name, skills: [], examples: [] },
     home_channel_id: null, status: 'idle', template_id: null, created_at: time, updated_at: time, my_use: 'approve',
   });
@@ -204,14 +204,20 @@ function dmView(dm: Dm, here: readonly string[]) {
   const members = here.map(id => ({ id, name: id, image: null }));
   const chat: ChatState = {
     me: me.id, members, memberMap: new Map(members.map(member => [member.id, member])), channels: [], dms: [dm],
-    unread: new Map(), status: 'open', resync: 0, error: '', setError: vi.fn(), fail: vi.fn(),
-    subscribe: () => () => undefined, refresh: vi.fn(), markRead: vi.fn(), addChannel: vi.fn(), addDm: vi.fn(),
+    listed: true, unread: new Map(), status: 'open', resync: 0, error: '', setError: vi.fn(), fail: vi.fn(),
+    subscribe: () => () => undefined, refresh: vi.fn(), markRead: vi.fn(), addChannel: vi.fn(), changeChannel: vi.fn(), addDm: vi.fn(),
   };
   return renderToStaticMarkup(<Conversation api={api} chat={chat} kind="dm" id={dm.id} title="私訊" onTopic={vi.fn()} />);
 }
 const twoPeople: Dm = { id: 'dm_two', tenant_id: 'ten_demo', kind: 'pair', member_ids: ['usr_bob', me.id], created_at: '2026-12-01T00:00:00.000Z', last_message_at: null };
 const threePeople: Dm = { ...twoPeople, id: 'dm_three', kind: 'group', member_ids: ['usr_bob', 'usr_carol', me.id] };
 const messageBox = 'aria-label="發送訊息"';
+
+test('a title cut for room still has its whole name in the tooltip, in a channel and in a DM', async () => {
+  const { html } = await channelView();
+  expect(html).toMatch(/<h1 title="([^"]+)">\1<\/h1>/);
+  expect(dmView(twoPeople, [me.id, 'usr_bob'])).toContain('<h1 title="私訊">私訊</h1>');
+});
 
 test(' a group DM whose every other person left says so in group words and has no message box', () => {
   const html = dmView({ ...threePeople, peer_left: true }, [me.id]);

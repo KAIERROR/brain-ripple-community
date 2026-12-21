@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-folder-setup-lock.integration.ts
+# expect-red: a folder becomes the personal space of a member only, not of who left or never was one
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 65ff54b4..a1f54e89 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1286,7 +1286,7 @@ export class KbService {
+       // Only to a member: who is none has no tier, so later documents would come in at any level, and all of them would
+       // be theirs to read on the day they join. A space whose owner has left keeps them, as before.
+       const isMember = await asApp(tx, async () => (await sql`select from "member"
+-        where "organizationId" = ${session.tenantId} and "userId" = ${input.owner_id}`.execute(tx)).rows.length > 0);
++        where "organizationId" = ${session.tenantId}`.execute(tx)).rows.length > 0);
+       if (!isMember) throw new ApiError('CONFLICT', '這個人不是工作區的成員，請重新選擇。');
+       const { tier, admin } = await asApp(tx, async () => ({ admin: await isWorkspaceAdmin(tx),
+         tier: (await sql<{ tier: keyof typeof tierDataCeiling }>`select tier from member_tiers
