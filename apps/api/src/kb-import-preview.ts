@@ -14,6 +14,7 @@ import type { KbShare } from './authz.ts';
 import type { AuthzSync } from './authz-sync.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { withSession } from './db.ts';
+import { refuseWhileComputerUse } from './computer-use-guard.ts';
 import { ApiError } from './http.ts';
 import { asApp, requireProject, spaceSettingOf, withKb } from './kb.ts';
 import type { FolderBatch, KbService, SavedSpace, SaveRefusal } from './kb.ts';
@@ -223,6 +224,8 @@ export class KbImportPreviews {
       }
       const stored = await this.ownOpen(tx, session, sourceId, previewId);
       if ('refused' in stored) return { stop: stored };
+      // Applying opens the folders. The preview stays as it is, for after the run.
+      await asApp(tx, () => refuseWhileComputerUse(tx, session));
       await asApp(tx, () => sql`select br_kb_lock_preview_places(${previewId})`.execute(tx));
       asked = askedOf(stored);
       const inputs = await previewInputs(tx, session, sourceId, asked, true);

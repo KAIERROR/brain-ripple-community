@@ -615,7 +615,7 @@ function knowledgePaths() {
     '/api/kb/sources/{id}/import-previews/{previewId}': { get: { summary: 'Count your own open preview again (core only)',
       parameters: [pathId, previewId], responses: { 200: ok(kbImportPreview), ...errors, ...previewLimit, 409: closed } } },
     '/api/kb/sources/{id}/import-previews/{previewId}/apply': { post: {
-      summary: 'Set up every folder of your own preview, or none (core only)', parameters: [pathId, previewId],
+      summary: 'Set up every folder of your own preview, or none (core only; 400 while your Computer Use may run: nothing was changed and the preview stays open)', parameters: [pathId, previewId],
       requestBody: body(kbImportPreviewApply), responses: { 200: ok(kbSpaceList), ...errors, ...previewLimit, 409: closed,
         422: { ...ok(kbImportUnconfirmed), description: 'Items are not confirmed; nothing was changed and the preview stays open' } } } },
     '/api/kb/tree': { get: { summary: 'List readable documents', parameters: [source], responses: { 200: ok(kbTree), ...errors } } },

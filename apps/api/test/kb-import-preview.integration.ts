@@ -2,15 +2,17 @@ import assert from 'node:assert/strict';
 import { createHash, createHmac } from 'node:crypto';
 import { test } from 'node:test';
 import { sql } from 'kysely';
+import { computerUseRunningText } from '@brain-ripple/contracts/desktop';
 import { kbImportPreview } from '@brain-ripple/contracts/kb';
 import type { KbImportPreview } from '@brain-ripple/contracts/kb';
 import { dataLevelRank } from '@brain-ripple/contracts/policy';
 import { withSession } from '../src/db.ts';
 import { sourceEmailHmac } from '../src/kb-source-acl.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
+import { mayRunComputerUse } from './computer-use-run.ts';
 import { fakeSourceEmailKey, openSpaces } from './kb-space-fixture.ts';
 import {
-  addToChannel, addToUnit, admin, apply, appWith, as, askedFor, auditsOf, batches, call, channel, companyDomain, db, everyone, group, hex,
+  addDoc, addToChannel, addToUnit, admin, apply, appWith, as, askedFor, auditsOf, batches, call, channel, companyDomain, db, everyone, group, hex,
   itemsOf, kb, kindsOf, leaveChannel, listsEveryone, missingOf, moveTo, namesOf, needsFga, people, plain, preview, projectChannel, push,
   putBack, quiet, readersOf, refusedPreview, remove, said, sees, sourceWith, staleOf, stateOf, stored, storedTuples, sync, tenantId,
   tenantObject, tierRow, unit, waiting,
@@ -393,6 +395,37 @@ void test('one item not confirmed applies nothing, and the preview stays open', 
   }
   assert.equal((await apply(source, made)).status, 200);
   assert.deepEqual(await waiting(source), [false, false]);
+});
+
+void test('applying a preview waits while Computer Use may run, and the preview stays open; closing one does not wait', async () => {
+  const [source, other] = [await sourceWith([{}]), await sourceWith([{}])];
+  const [made, outdated] = [await preview(source), await preview(other)];
+  const waits = async () => {
+    const answer = await apply(source, made);
+    assert.equal(said(answer), '400 BAD_REQUEST');
+    assert.ok(answer.text.includes(computerUseRunningText), answer.text);
+    assert.deepEqual(await waiting(source), [true]);
+    assert.equal(await stateOf(made), 'open');
+  };
+  const run = await mayRunComputerUse(admin, tenantId, people.alice.id);
+  try {
+    await waits();
+    // Making, reading and closing a preview open nothing to anyone.
+    await preview(source);
+    assert.equal((await call('alice', pathOf(source, made))).status, 200);
+    await addDoc(other, other.folders[0], {});
+    assert.deepEqual(staleOf(await call('alice', pathOf(other, outdated))), ['409 PREVIEW_STALE', 'stale']);
+    assert.equal(await stateOf(outdated), 'void stale');
+    // A stopped run counts for 10 seconds more.
+    await run.stop('1 second');
+    await waits();
+  } finally {
+    await run.stop('11 seconds');
+  }
+  assert.equal((await apply(source, made)).status, 200);
+  assert.deepEqual(await waiting(source), [false]);
+  assert.deepEqual((await auditsOf(made.preview_id)).map(({ action }) => action),
+    ['kb.import_preview_created', 'kb.import_preview_applied'], 'a refused apply leaves no record');
 });
 
 void test('the items to confirm are the server\'s, not the page\'s', async () => {
