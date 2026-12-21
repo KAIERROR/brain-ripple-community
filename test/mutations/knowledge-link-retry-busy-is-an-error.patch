@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-link-repairs-retry.integration.ts
+# expect-red: while somebody else works in the source or on a document it says busy and has changed nothing
+diff --git a/apps/api/src/kb-link-repairs.ts b/apps/api/src/kb-link-repairs.ts
+index 82c30a1b..78bacce2 100644
+--- a/apps/api/src/kb-link-repairs.ts
++++ b/apps/api/src/kb-link-repairs.ts
+@@ -123,7 +123,6 @@
+       return { ...same, rev, changed: true };
+     });
+   } catch (error) {
+-    if (isLocked(error)) return { status: 'busy' };
+     throw error;
+   }
+   if (!written) return { status: 'not_found' };

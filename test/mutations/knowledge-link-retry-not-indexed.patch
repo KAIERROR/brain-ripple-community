@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-link-repairs-retry.integration.ts
+# expect-red: the old name becomes the new one in one more version, and the document goes off the list
+diff --git a/apps/api/src/kb-link-repairs.ts b/apps/api/src/kb-link-repairs.ts
+index 82c30a1b..5985ba3b 100644
+--- a/apps/api/src/kb-link-repairs.ts
++++ b/apps/api/src/kb-link-repairs.ts
+@@ -128,7 +128,6 @@
+   }
+   if (!written) return { status: 'not_found' };
+   const { changed, sourceId, tooLarge } = written;
+-  if (changed) await kb.queueVectors(tenantId, sourceId);
+ 
+   try {
+     await withKbSync(kb.db, tenantId, async (tx) => {

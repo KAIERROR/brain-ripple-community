@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-link-repairs-retry.integration.ts
+# expect-red: the old name becomes the new one in one more version, and the document goes off the list
+diff --git a/apps/api/src/kb-link-repairs.ts b/apps/api/src/kb-link-repairs.ts
+index 82c30a1b..8b8e108c 100644
+--- a/apps/api/src/kb-link-repairs.ts
++++ b/apps/api/src/kb-link-repairs.ts
+@@ -119,7 +119,6 @@
+       const rev = await kb.writeRenamed(tx, session, doc, doc.path, body, 'rename',
+         'kbo_' + randomUUID().replaceAll('-', '').slice(0, 24));
+       // Last: it holds the tenant's audit lock until the commit.
+-      await audit.record(tx, { tenantId, actorId: userId, action: 'kb.link_repairs_written', objectId: docId, metadata: { rev } });
+       return { ...same, rev, changed: true };
+     });
+   } catch (error) {

@@ -1,0 +1,17 @@
+# test: apps/api/test/kb-link-repairs-retry.integration.ts
+# expect-red: a document renamed twice is linked by the name it has now, from both of its old names
+diff --git a/apps/api/src/kb-link-repairs.ts b/apps/api/src/kb-link-repairs.ts
+index 82c30a1b..7ab338b4 100644
+--- a/apps/api/src/kb-link-repairs.ts
++++ b/apps/api/src/kb-link-repairs.ts
+@@ -77,8 +77,8 @@
+  *  they are: nobody can tell which one was meant. Null when the text would get too long. */
+ async function withNewNames(tx: DbTransaction, tenantId: string, body: string, renames: readonly Rename[],
+   pathBefore: (one: Rename) => string | undefined) {
+-  const now = new Map((await sql<{ id: string; path: string }>`select id, path from kb_docs where tenant_id = ${tenantId}
+-    and id = any(${renames.map((one) => one.target)}::text[])`.execute(tx)).rows.map((row) => [row.id, row.path]));
++  const now = new Map((await sql<{ id: string; path: string }>`select doc_id as id, path from kb_revisions where tenant_id = ${tenantId}
++    and doc_id = any(${renames.map((one) => one.target)}::text[]) and rev = ${(renames.at(0)?.rev ?? 0) + 1}`.execute(tx)).rows.map((row) => [row.id, row.path]));
+   // A version that was not there at the first look has no path here, and waits for the next try.
+   const moves = renames.flatMap((one) => {
+     const [from, to] = [pathBefore(one), now.get(one.target)];

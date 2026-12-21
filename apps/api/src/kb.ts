@@ -348,7 +348,7 @@ function renamedText(row: { path: string; title: string; body: string }, path: s
 }
 /** A readable document that links to the one being renamed or moved, and whether the caller may edit it. */
 interface KbLinker { id: string; path: string; can_edit: boolean }
-interface KbLockedDoc { id: string; space_id: string; path: string; rev: number; title: string; body: string }
+export interface KbLockedDoc { id: string; space_id: string; path: string; rev: number; title: string; body: string }
 type KbNotUpdated = { doc_id: string; path: string }[];
 
 // ---- Rows -------------------------------------------------------------------------------------
@@ -393,6 +393,25 @@ function revisionSummary(row: RevisionRow) {
     authored_at: row.authored_at.toISOString(), commit: row.commit };
 }
 
+/**
+ * Works out the links of one document from its text, in a transaction of the sync writer. The source is locked before the
+ * document, as in everything that writes the lists of 193, so no rename in it comes in between.
+ */
+export async function rebuildLinks(tx: DbTransaction, tenantId: string, docId: string) {
+  const { source } = (await sql<{ source: string | null }>`select br_kb_link_lock(${docId}) as source`.execute(tx)).rows[0];
+  if (source === null) return;
+  const doc = (await sql<{ path: string; body: string; rev: number; links_rev: number }>`select path, body, rev, links_rev
+    from kb_docs where tenant_id = ${tenantId} and id = ${docId} for update`.execute(tx)).rows.at(0);
+  // Another reader or the save itself rebuilt them in the meantime.
+  if (!doc || doc.links_rev >= doc.rev) return;
+  const { links } = parseDoc(doc.path, '---\n---\n' + doc.body);
+  await sql`delete from kb_links where tenant_id = ${tenantId} and from_doc_id = ${docId}`.execute(tx);
+  const docs = (await sql<{ id: string; path: string }>`select id, path from kb_docs
+    where tenant_id = ${tenantId} and source_id = ${source}`.execute(tx)).rows;
+  await insertLinks(tx, tenantId, linksFrom(docId, links, await linkTargets(docs)));
+  await sql`update kb_docs set links_rev = ${doc.rev} where tenant_id = ${tenantId} and id = ${docId}`.execute(tx);
+}
+
 // ---- Service -----------------------------------------------------------------------------------
 export const kbRetryMinutes = { network: 5, other: 15 } as const;
 
@@ -417,7 +436,7 @@ const syncPushMs = 5000;
 export class KbService {
   readonly db: Db;
   readonly sync: AuthzSync;
-  private readonly log: Log;
+  readonly log: Log;
   private timer: NodeJS.Timeout | undefined;
   onUnresolvedShares: ((tenantId: string, items: readonly KbUnresolvedShares[]) => Promise<void>) | undefined;
   onSynced: ((tenantId: string, sourceId: string) => Promise<void>) | undefined;
@@ -433,7 +452,7 @@ export class KbService {
    * Document ids OpenFGA (fail closed) allows; row reads re-check the identical RLS rule. For the AI, minus the files
    * it must never read.
    */
-  private async readableIds(session: DbSession, reader: KbReader): Promise<Set<string>> {
+  async readableIds(session: DbSession, reader: KbReader): Promise<Set<string>> {
     const allowed = await this.sync.authz.listReadableKbDocs(session.tenantId, session.userId);
     if (allowed.length === 0) return new Set();
     const patterns = reader === 'ai' ? await this.patterns(session) : [];
@@ -860,7 +879,7 @@ export class KbService {
     return result;
   }
 
-  private async queueVectors(tenantId: string, changedSource: string | null) {
+  async queueVectors(tenantId: string, changedSource: string | null) {
     if (changedSource === null || !this.onSynced) return;
     try { await this.onSynced(tenantId, changedSource); } catch {
       this.log('[kb] queueing the vector index after an edit failed; the next edit or sync queues it again');
@@ -1136,7 +1155,7 @@ export class KbService {
   }
 
   /** A locked document's next version under `path` with `body`, signed by the caller as part of one operation. */
-  private async writeRenamed(tx: DbTransaction, session: DbSession, row: KbLockedDoc, path: string, body: string,
+  async writeRenamed(tx: DbTransaction, session: DbSession, row: KbLockedDoc, path: string, body: string,
     origin: 'rename' | 'move', operationId: string) {
     const parsed = renamedText(row, path, body);
     const rev = row.rev + 1;
@@ -1253,25 +1272,7 @@ export class KbService {
   }
 
   private async relinkDoc(tenantId: string, docId: string) {
-    await withKbSync(this.db, tenantId, async (tx) => {
-      const doc = (await sql<{ source_id: string; path: string; body: string; rev: number; links_rev: number }>`
-        select source_id, path, body, rev, links_rev from kb_docs
-        where tenant_id = ${tenantId} and id = ${docId} for update`.execute(tx)).rows.at(0);
-      // Another reader or the save itself rebuilt it in the meantime.
-      if (!doc || doc.links_rev >= doc.rev) return;
-      const parsed = parseDoc(doc.path, '---\n---\n' + doc.body);
-      await sql`delete from kb_links where tenant_id = ${tenantId} and from_doc_id = ${docId}`.execute(tx);
-      const docs = (await sql<{ id: string; path: string }>`select id, path from kb_docs
-        where tenant_id = ${tenantId} and source_id = ${doc.source_id}`.execute(tx)).rows;
-      let ord = 0;
-      for (const link of parsed.links) {
-        const candidates = docs.filter((candidate) => fileKey(candidate.path) === fileKey(link.target));
-        await sql`insert into kb_links (tenant_id, from_doc_id, ord, raw, target, target_key, anchor, to_doc_id)
-          values (${tenantId}, ${docId}, ${ord++}, ${link.raw}, ${link.target}, ${fileKey(link.target)},
-          ${link.anchor}, ${candidates.length === 1 ? candidates[0].id : null})`.execute(tx);
-      }
-      await sql`update kb_docs set links_rev = ${doc.rev} where tenant_id = ${tenantId} and id = ${docId}`.execute(tx);
-    });
+    await withKbSync(this.db, tenantId, (tx) => rebuildLinks(tx, tenantId, docId));
   }
 
   async search(session: DbSession, reader: KbReader, query: string, sourceId: string | undefined, limit: number) {

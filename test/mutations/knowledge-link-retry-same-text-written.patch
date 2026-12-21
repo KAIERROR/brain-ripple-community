@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-repairs-retry.integration.ts
+# expect-red: with nothing left to write there is no other version, no record and no indexing
+diff --git a/apps/api/src/kb-link-repairs.ts b/apps/api/src/kb-link-repairs.ts
+index 82c30a1b..8afe1124 100644
+--- a/apps/api/src/kb-link-repairs.ts
++++ b/apps/api/src/kb-link-repairs.ts
+@@ -115,7 +115,7 @@
+         from kb_docs where tenant_id = ${tenantId} and id = ${docId}`.execute(tx)).rows[0];
+       const body = await withNewNames(tx, tenantId, doc.body, renamesIn(repairs, readable), pathBefore);
+       const same = { rev: doc.rev, sourceId: doc.source_id, changed: false, tooLarge: body === null };
+-      if (body === null || body === doc.body) return same;
++      if (body === null) return same;
+       const rev = await kb.writeRenamed(tx, session, doc, doc.path, body, 'rename',
+         'kbo_' + randomUUID().replaceAll('-', '').slice(0, 24));
+       // Last: it holds the tenant's audit lock until the commit.

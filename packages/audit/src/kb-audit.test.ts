@@ -1,7 +1,7 @@
 // Copyright (c) 2026 貝爾科技有限公司
 // A move or rename record counts the documents whose links it rewrote and never names one: updated_doc_count is a
 // whole number of 0 or more, optional on a move (only a move under a new file name has it) and always on a rename. The
-// record of confirmed links counts what was closed and names nothing either.
+// record of confirmed links counts what was closed and names nothing either, nor does the one of links that were put right.
 import { describe, expect, it } from 'vitest';
 import { parseAuditInput } from './schema.ts';
 
@@ -54,6 +54,21 @@ describe('audit record of a person who confirmed the links of a document', () =>
   it('never names a file or a target', () => {
     for (const extra of [{ path: '原處/舊名.md' }, { name: '舊名' }, { target_id: 'kbd_faketarget' }, { targets: ['kbd_faketarget'] }]) {
       expect(confirmed({ closed_repair_count: 1, ...extra }), JSON.stringify(extra)).toThrow();
+    }
+  });
+});
+
+describe('audit record of a person who put the links of a document right', () => {
+  const written = (metadata: object) => () => parseAuditInput({ ...base, action: 'kb.link_repairs_written', metadata });
+
+  it('has the version that was written', () => {
+    expect(written({ rev: 3 })).not.toThrow();
+    for (const rev of [0, 1.5, '3', null]) expect(written({ rev }), JSON.stringify(rev)).toThrow();
+  });
+
+  it('says neither which name it was, nor which target, nor why', () => {
+    for (const extra of [{ path: '原處/舊名.md' }, { name: '舊名' }, { target_id: 'kbd_faketarget' }, { reason: '舊名' }]) {
+      expect(written({ rev: 3, ...extra }), JSON.stringify(extra)).toThrow();
     }
   });
 });

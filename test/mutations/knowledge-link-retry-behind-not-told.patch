@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-repairs-retry.integration.ts
+# expect-red: links that cannot be worked out right away are behind, and the next try finishes them
+diff --git a/apps/api/src/kb-link-repairs.ts b/apps/api/src/kb-link-repairs.ts
+index 82c30a1b..55771128 100644
+--- a/apps/api/src/kb-link-repairs.ts
++++ b/apps/api/src/kb-link-repairs.ts
+@@ -145,7 +145,7 @@
+       if (!open) return { status: 'not_found' };
+       const doc = (await sql<{ rev: number; behind: boolean }>`select rev, links_rev < rev as behind from kb_docs
+         where tenant_id = ${tenantId} and id = ${docId}`.execute(tx)).rows[0];
+-      const status = tooLarge ? 'too_large' : doc.behind ? 'behind' : open.length > 0 ? 'manual' : 'done';
++      const status = tooLarge ? 'too_large' : open.length > 0 ? 'manual' : 'done';
+       return { status, rev: doc.rev, changed };
+     });
+   } catch (error) {

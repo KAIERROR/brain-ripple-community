@@ -5,7 +5,7 @@ index 143899b..e51e31f 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
 @@ -304,9 +304,9 @@ export class KbService {
-   private async readableIds(session: DbSession, reader: KbReader): Promise<Set<string>> {
+   async readableIds(session: DbSession, reader: KbReader): Promise<Set<string>> {
      const allowed = await this.sync.authz.listReadableKbDocs(session.tenantId, session.userId);
      if (allowed.length === 0) return new Set();
 -    const patterns = reader === 'ai' ? await this.patterns(session) : [];
