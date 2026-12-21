@@ -18,7 +18,13 @@ void test('the report names a call that is still open after the caller gave up',
   const inner = memoryAuthz();
   let answer: () => void = () => undefined;
   inner.ensureStore = () => new Promise<void>((resolve) => { answer = resolve; });
-  await assert.rejects(withTimeout(trouble.authz(inner), 50).ensureStore('tnt_x'), AuthzUnavailable);
+  // The timer of withTimeout does not keep Node running, and nothing else here waits.
+  const running = setInterval(() => undefined, 1000);
+  try {
+    await assert.rejects(withTimeout(trouble.authz(inner), 50).ensureStore('tnt_x'), AuthzUnavailable);
+  } finally {
+    clearInterval(running);
+  }
   assert.match(trouble.report(), /permission service ensureStore still open after \d+ ms/);
   answer();
   await delay(0);
