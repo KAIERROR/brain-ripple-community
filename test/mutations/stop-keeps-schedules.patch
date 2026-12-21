@@ -4,10 +4,9 @@
 # expect-red: a paused cron schedule fires nothing
 # expect-red: a paused webhook schedule answers 401
 diff --git a/apps/api/src/emergency-stop.ts b/apps/api/src/emergency-stop.ts
-index 726ebc7..8d8e885 100644
 --- a/apps/api/src/emergency-stop.ts
 +++ b/apps/api/src/emergency-stop.ts
-@@ -95,9 +95,7 @@ function stopOnce(o: Orchestrator, audit: Audit, session: DbSession, scope: Stop
+@@ -116,9 +116,7 @@
    return o.run(session, async (tx) => {
      const core = (await sql<{ core: boolean }>`select br_is_admin() as core`.execute(tx)).rows.at(0)?.core === true;
      if (!core) throw new ApiError('FORBIDDEN');
@@ -16,5 +15,5 @@ index 726ebc7..8d8e885 100644
 -    const paused = await pauseSchedules(tx, scope);
 +    const paused: string[] = [];
      // Before the plans: a plan whose task is stopped here never becomes a card, one that ended before is a card by now.
-     const stopped: Stopped = { tasks: await stopTasks(tx, scope), plans: [] };
-     let complete = true;
+     const stopped: Stopped = { tasks: await stopTasks(tx, scope), plans: [], cards: [] };
+     let plansDone = true;

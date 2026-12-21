@@ -210,6 +210,9 @@ export default [
       br_stop_takeovers: 'cancels waiting takeover cards of finished tasks; the asker can only finish their own',
       br_stop_tenant: 'picks every open task of the company for a core member\'s emergency stop, then writes stopped; ' +
         'a task its asker marked finished is not open any more',
+      br_stop_waiting_cards: 'a core member\'s stop: it stops a waiting card that still has an open task, and ' +
+        'through br_dispatch_task_next one whose Agent would get a task now; an asker finishing their own task only ' +
+        'changes whether their own card is stopped or left for its next task, which the guard still checks',
       br_sweep_bridge_tasks: 'picks stale Bridge tasks (running, awaiting_approval, awaiting_decision, queued) and puts ' +
         'them back in the queue; only the asker\'s own tasks move',
       br_takeover_begin: takeoverJudges('decides the case from status (failed, waiting_bridge, open, ' +
@@ -242,6 +245,8 @@ export default [
         'not this column',
       br_stop_mine: stopWrites('br_stop_mine'),
       br_stop_tenant: stopWrites('br_stop_tenant'),
+      br_stop_waiting_cards: 'through br_dispatch_task_next, whether a cancelled or stopped task ended after the ' +
+        'work was sent back; only the asker\'s own task, for their own card, whose next task the guard still checks',
       br_sweep_bridge_tasks: 'sets updated_at when it puts a stale Bridge task back in the queue; writes, does not ' +
         'read it',
       br_takeover_begin: takeoverStops,
