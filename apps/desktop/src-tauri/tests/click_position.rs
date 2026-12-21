@@ -6,6 +6,7 @@
 //! macOS opens windows on the main thread only, so this brings its own main function. It prints "✓ name" or "✖ name" for
 //! each check, also to the file WINDOW_TEST_REPORT names (scripts/mutation-check.mjs reads that one). "✖" says only that the
 //! two sides differ or that the click check refused. When a check could not be made, the run stops without that file.
+//! Not covered: full screen.
 
 #[cfg(not(target_os = "macos"))]
 fn main() {}
@@ -382,7 +383,7 @@ tell('ready');
                     let &[detail, x, y, left, top, width, height, ..] = numbers.as_slice() else {
                         return Err(format!("the page told {numbers:?}"));
                     };
-                    // macOS may send a mouse move of its own during the press, and the app then forgets the press.
+                    // Not comparable: the app has no place for this press.
                     let Some(click) = macos::take_click() else {
                         println!("    {clicked} at {at:?}: the app has no press, once more");
                         continue;
