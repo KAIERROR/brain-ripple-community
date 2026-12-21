@@ -1,0 +1,15 @@
+# test: apps/web/src/channel-archived.test.ts
+# expect-red: posting, uploading and editing in an archived channel say that it is archived
+diff --git a/apps/web/src/chat-api.ts b/apps/web/src/chat-api.ts
+index b192875c..cb439cad 100644
+--- a/apps/web/src/chat-api.ts
++++ b/apps/web/src/chat-api.ts
+@@ -71,7 +71,7 @@ export interface ChatApi {
+ const chatMessages = { 404: '找不到這個對話，或你沒有權限。', 429: '發太快了，請稍等幾秒。' };
+ const send = (path: string, body?: object, method?: string) => request(path, body, method, chatMessages);
+ // A channel's 409 is the server's own sentence, e.g. that the channel is archived.
+-const write = (path: string, body: object, method = 'POST') => request(path, body, method, chatMessages, [409]);
++const write = (path: string, body: object, method = 'POST') => request(path, body, method, chatMessages);
+ const groupMessages = { ...chatMessages, 400: '群組私訊要 3 到 9 人（含你）。', 404: '名單裡有人不能加進群組私訊（可能已離開工作區），請重新選。' };
+ const id = (value: string) => encodeURIComponent(value);
+ 

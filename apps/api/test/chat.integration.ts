@@ -777,6 +777,25 @@ void test('DM files are typed by content, sent once, readable by both people onl
   assert.ok(!everything.includes('notes.txt') && !everything.includes('meeting notes'));
 });
 
+void test('an archived channel takes no post; its members still send, edit, attach and read in their DM', async () => {
+  assert.ok(admin, 'DATABASE_ADMIN_TEST_URL is required');
+  const channel = await createChannel('a', 'private', [people.b.id]);
+  const dm = dmRecord.parse((await call('a', '/dms', { user_id: people.b.id })).json);
+  await sql`update channels set archived = true where tenant_id = ${tenantId} and id = ${channel.id}`.execute(admin);
+  await expectError(call('b', '/channels/' + channel.id + '/messages', { topic: 'general', body: 'late' }), 409, 'CHANNEL_ARCHIVED');
+
+  const unreadBefore = await dmUnread('b', dm.id);
+  const file = await ready('a', dm.id, 'still here ' + run, 'still.txt', 'text/plain');
+  const sent = await call('a', '/dms/' + dm.id + '/messages', { body: 'still talking', file_ids: [file.id] });
+  assert.equal(sent.status, 201, JSON.stringify(sent.json));
+  const message = dmMessageRecord.parse(sent.json);
+  assert.equal(await dmUnread('b', dm.id), unreadBefore + 1);
+  const edited = await call('a', '/dm-messages/' + message.id, { body: 'still talking, edited' }, 'PATCH');
+  assert.equal(edited.status, 200, JSON.stringify(edited.json));
+  const seen = dmMessagePage.parse((await call('b', '/dms/' + dm.id + '/messages')).json).items.find((item) => item.id === message.id);
+  assert.deepEqual([seen?.body, seen?.files.map((item) => item.id)], ['still talking, edited', [file.id]]);
+});
+
 void test('a DM file whose download cannot be recorded is not given: 500 and no bytes', async () => {
   const dm = dmRecord.parse((await call('a', '/dms', { user_id: people.b.id })).json);
   const secret = 'unrecorded-' + run;
