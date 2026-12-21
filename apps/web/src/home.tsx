@@ -29,6 +29,7 @@ import type { Reviews } from './dispatch-review-list.tsx';
 import type { Inbox } from './cards/use-inbox.ts';
 import type { PromotionRequests } from './cards/use-promotions.ts';
 import { pressedByHuman } from './human-press.ts';
+import { LinedText } from './lined-text.tsx';
 import { isAsker } from './request-groups.ts';
 import { routeHash } from './route.ts';
 import type { Route } from './route.ts';
@@ -424,7 +425,7 @@ export function Home({ user, members, onUnauthorized, only }: {
               {items.length === 0 && <tr><td colSpan={6} className="empty">
                 {list && !filter ? list.empty : '這個狀態目前沒有工作項。'}</td></tr>}
               {items.map(item => <tr key={item.id}>
-                <td><strong>{item.title}</strong>{item.description && <small>{item.description}</small>}</td>
+                <td><strong>{item.title}</strong>{item.description && <small><LinedText text={item.description} /></small>}</td>
                 <td>{memberName(item.owner_id)}</td>
                 <td><span className={`state ${item.status}`}>{workNames[item.status]}</span></td>
                 <td><span className="nowrap">{item.due_at ? dateOnly.format(new Date(item.due_at)) : '—'}</span></td>
@@ -446,7 +447,7 @@ export function Home({ user, members, onUnauthorized, only }: {
               const replacements = data.decisions.filter(other => other.id !== item.id && other.status === 'decided');
               const reload = async () => { updateDecision(await reloadDecision(item.id), false); };
               return <tr key={item.id}>
-                <td><strong>{item.title}</strong>{item.context && <small>{item.context}</small>}</td>
+                <td><strong>{item.title}</strong>{item.context && <small><LinedText text={item.context} /></small>}</td>
                 <td>{item.decision}</td>
                 <td>{memberName(item.decided_by)}</td>
                 <td><span className={`state ${item.status}`}>{decisionNames[item.status]}</span></td>
