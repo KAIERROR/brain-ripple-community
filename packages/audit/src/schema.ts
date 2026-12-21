@@ -47,6 +47,7 @@ export const auditActions = [
   'workspace.admin_transferred', 'member.left',
   'task.engine_changed',
   'kb.source_created', 'kb.source_updated', 'kb.sync_triggered', 'kb.import_requested', 'kb.space_updated',
+  'kb.import_preview_created', 'kb.import_preview_applied', 'kb.import_preview_void',
   'kb.doc_shared_to_company',
   'kb.doc_edited', 'kb.doc_restored',
   'kb.personal_space_purged',
@@ -127,6 +128,8 @@ const kbRepo = z.string().regex(/^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/
 const tier = z.enum(['core', 'inner', 'outer', 'guest']);
 const dataLevel = z.enum(['public', 'internal', 'confidential', 'secret']);
 const objectId = z.string().regex(/^[a-z]+_[A-Za-z0-9_-]{4,64}$/);
+const importPreviewId = z.string().regex(/^kip_[0-9a-f]{32}$/);
+const importItemCount = z.number().int().nonnegative().max(50);
 const sha256 = z.string().regex(/^[0-9a-f]{64}$/);
 const webOrigin = z.string().max(300).regex(/^https:\/\/[a-z0-9.-]+(?::[0-9]{1,5})?$/);
 const currency = z.string().regex(/^[A-Z]{3}$/);
@@ -272,7 +275,17 @@ const metadata = z.union([
   z.strictObject({ kind: state, classification: z.enum(['public', 'internal', 'confidential', 'secret']).nullable(),
     max_level: z.enum(['public', 'internal', 'confidential', 'secret']).nullable().optional(),
     first_setup: z.literal(true).optional(), looks_personal: z.boolean().optional(),
-    above_owner_level: z.literal(true).optional() }),
+    above_owner_level: z.literal(true).optional(), preview_id: importPreviewId.optional() }),
+  // An import preview: numbers when it is made; who would newly read something, by id, when it is applied.
+  z.strictObject({ preview_id: importPreviewId, source_id: objectId, folder_count: z.number().int().min(1).max(50),
+    new_readers: importItemCount, below_suggestion: importItemCount, source_unreadable: importItemCount }),
+  z.strictObject({ preview_id: importPreviewId,
+    confirmed: z.strictObject({ item_id: z.string().regex(/^ksp_[0-9a-f]{24}:[a-z_]{1,32}$/),
+      kind: z.enum(['new_readers', 'below_suggestion', 'source_unreadable']) }).array().max(150),
+    space_ids: z.string().regex(/^ksp_[0-9a-f]{24}$/).array().min(1).max(50),
+    new_reader_ids: objectId.array(), hidden_readers: z.number().int().nonnegative(),
+    hidden_new_readers: z.number().int().nonnegative() }),
+  z.strictObject({ preview_id: importPreviewId, reason: z.enum(['stale', 'tier_changed', 'expired']) }),
   z.strictObject({ rev: z.number().int().positive(), from_rev: z.number().int().positive().optional() }),
   z.strictObject({ space_id: z.string().regex(/^ksp_[0-9a-f]{24}$/), doc_count: z.number().int().positive() }),
   z.strictObject({ doc_count: z.number().int().nonnegative(), bytes: z.number().int().positive() }),

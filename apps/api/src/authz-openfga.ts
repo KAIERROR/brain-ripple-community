@@ -125,6 +125,13 @@ export function openFgaAuthz(options: AuthzOptions): Authz {
     async listReadableKbDocs(tenantId, userId) {
       return confirmed(async () => (await store(tenantId)).listReadableKbDocs(userId));
     },
+    async previewKbReaders(tenantId, userIds, space, docs) {
+      try {
+        return await confirmed(async () => (await store(tenantId)).previewKbReaders(userIds, space, docs));
+      } catch {
+        throw new AuthzUnavailable();
+      }
+    },
   };
 }
 

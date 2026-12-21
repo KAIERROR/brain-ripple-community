@@ -21,6 +21,7 @@ import { withSession } from '../src/db.ts';
 import {
   admin, agent, api, bridgeCall, call, claim, db, expectError, fixtures, people, personal, run, send, sync, tenantId, unique,
 } from './dm-world.ts';
+import { openSpaces, setUpFolder } from './kb-space-fixture.ts';
 
 const refused = (promise: ReturnType<typeof call>) => expectError(promise, 400, computerUseRunningText);
 const ok = async (promise: ReturnType<typeof call>, status = 200) => {
@@ -378,9 +379,11 @@ void test('while Computer Use may run, a DM upgrade, a knowledge space, a share 
     values (${source}, ${tenantId}, 'Computer Use fixture', ${'fixture/cu-' + run}, 'main', ${people.alice.id}, 60, ${people.alice.id})`.execute(admin);
   const folder = async (name: string, kind: 'channel' | 'personal') => {
     const id = 'ksp_' + randomBytes(12).toString('hex');
-    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, channel_id, owner_id, classification, max_level)
+    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, channel_id, owner_id, classification, max_level,
+        awaiting_setup)
       values (${id}, ${tenantId}, ${source}, ${name}, ${kind}, ${kind === 'channel' ? room.id : null},
-        ${kind === 'personal' ? people.alice.id : null}, 'internal', ${kind === 'channel' ? 'secret' : null})`.execute(admin);
+        ${kind === 'personal' ? people.alice.id : null}, 'internal', ${kind === 'channel' ? 'secret' : null}, true)`.execute(admin);
+    await openSpaces(admin, tenantId, [id]);
     await sync.markPendingCommitted(tenantId, { type: 'kb_space', id });
     assert.equal(await sync.flush(tenantId, [{ type: 'kb_space', id }]), true);
     return id;
@@ -478,7 +481,9 @@ void test('while Computer Use may run, a DM upgrade, a knowledge space, a share 
 
   await ok(call('alice', api(promotionApiPaths.accept(waiting)), {}));
   await ok(space('頻道', { kind: 'tenant', classification: 'internal', max_level: 'secret' }));
-  await ok(space(fresh, { kind: 'tenant', classification: 'secret', expect_awaiting: true }));
+  // The first setting goes through a preview; kb-import-preview.integration.ts has the applying refused during a run.
+  await ok(setUpFolder((path, body, method) => call('alice', path, body, method), source,
+    { folder: fresh, kind: 'tenant', classification: 'secret' }));
   assert.deepEqual(await setUp(), { awaiting: false, audited: 1, told: 1 });
   await ok(share());
   // The dropped row keeps its (agent, kind, subject) key; a fresh one replaces it.
@@ -495,8 +500,9 @@ void test('while Computer Use may run, a document keeps its space and stays in t
   t.after(() => sql`delete from kb_sources where id = ${source}`.execute(admin));
   const folder = async (name: string, kind: 'personal' | 'tenant') => {
     const id = 'ksp_' + randomBytes(12).toString('hex');
-    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id, classification)
-      values (${id}, ${tenantId}, ${source}, ${name}, ${kind}, ${kind === 'personal' ? people.alice.id : null}, 'internal')`.execute(admin);
+    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id, classification, awaiting_setup)
+      values (${id}, ${tenantId}, ${source}, ${name}, ${kind}, ${kind === 'personal' ? people.alice.id : null}, 'internal', true)`.execute(admin);
+    await openSpaces(admin, tenantId, [id]);
     await sync.markPendingCommitted(tenantId, { type: 'kb_space', id });
     assert.equal(await sync.flush(tenantId, [{ type: 'kb_space', id }]), true);
     return id;

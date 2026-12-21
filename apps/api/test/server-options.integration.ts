@@ -100,10 +100,11 @@ void test('TAKEOVER_APPROVAL_WAIT_MS reaches the app options, unset or blank is 
   }
 });
 
-void test('the auth secret, the Bridge token pepper, the Google, GitHub and OpenFGA secrets and the database passwords are masked, short ones are not', () => {
+void test('the auth secret, the Bridge token pepper, the source email key, the Google, GitHub and OpenFGA secrets and the database passwords are masked, short ones are not', () => {
   const env = {
     BETTER_AUTH_SECRET: 'FAKE-auth-secret-0123456789abcdef',
     BRIDGE_TOKEN_PEPPER: 'FAKE-env-pepper-0123456789',
+    KB_SOURCE_EMAIL_HMAC_KEY: 'FAKE-source-email-key-0123456789',
     DATABASE_URL: 'postgres://app:FAKE%2Fdb-password-123@localhost:5432/app',
     GOOGLE_CLIENT_SECRET: 'GOCSPX-FAKEclientSecret0123456789', OPENFGA_API_TOKEN: 'FAKE-openfga-token-0123456789',
     GITHUB_CLIENT_SECRET: 'FAKE-github-client-secret-0123456789',
@@ -112,8 +113,9 @@ void test('the auth secret, the Bridge token pepper, the Google, GitHub and Open
   };
   const options = serverAppOptions(env, { ...parts, bridgeTokenPepper: 'FAKE-derived-pepper-0123456789' });
   assert.deepEqual(options.serverSecrets, [env.BETTER_AUTH_SECRET, env.BRIDGE_TOKEN_PEPPER,
-    'FAKE-derived-pepper-0123456789', env.GOOGLE_CLIENT_SECRET, env.GITHUB_CLIENT_SECRET, env.OPENFGA_API_TOKEN, 'FAKE/db-password-123',
+    'FAKE-derived-pepper-0123456789', env.KB_SOURCE_EMAIL_HMAC_KEY, env.GOOGLE_CLIENT_SECRET, env.GITHUB_CLIENT_SECRET, env.OPENFGA_API_TOKEN, 'FAKE/db-password-123',
     'FAKE-migration-password-1', 'FAKE-sync-password-012345']);
+  assert.equal(options.sourceEmailHmacKey, env.KB_SOURCE_EMAIL_HMAC_KEY, 'the folder previews get the key');
   // Unset, short (under 16 characters) or an unreadable URL: nothing to mask, nothing thrown.
   assert.deepEqual(serverAppOptions({ BETTER_AUTH_SECRET: 'short', DATABASE_URL: 'postgres://app:pw@localhost/app' },
     { ...parts, bridgeTokenPepper: 'short-pepper' }).serverSecrets, []);

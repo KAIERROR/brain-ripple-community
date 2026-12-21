@@ -11,11 +11,11 @@ import { channelList, channelRecord } from '@brain-ripple/contracts/chat';
 import type { Tier } from '@brain-ripple/contracts/members';
 import { orgUnitDetail, orgUnitList, orgUnitNameOnly } from '@brain-ripple/contracts/org-units';
 import { createApp } from '../src/app.ts';
-import { memoryAuthz } from '../src/authz.ts';
 import { openFgaAuthz } from '../src/authz-openfga.ts';
 import { openDb, withSession } from '../src/db.ts';
 import { sharesUnit } from '../src/org-unit-routes.ts';
 import { TestAuthzSync } from './fga-test.ts';
+import { fakeSourceEmailKey, previewingMemoryAuthz, saveSpace } from './kb-space-fixture.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -23,14 +23,14 @@ if (!url || !adminUrl) throw new Error('Set the local migrated fixture database 
 const db = openDb(url);
 const admin = openDb(adminUrl);
 const fgaUrl = process.env.OPENFGA_TEST_URL;
-const sync = new TestAuthzSync(db, fgaUrl ? openFgaAuthz({ apiUrl: fgaUrl, apiToken: process.env.OPENFGA_TEST_TOKEN }) : memoryAuthz(),
+const sync = new TestAuthzSync(db, fgaUrl ? openFgaAuthz({ apiUrl: fgaUrl, apiToken: process.env.OPENFGA_TEST_TOKEN }) : previewingMemoryAuthz(),
   () => undefined);
 const tenantOf = new Map<string, string>();
 const app = createApp(db, (request) => {
   const userId = request.headers.get('cookie') ?? '';
   const tenantId = tenantOf.get(userId);
   return Promise.resolve(tenantId ? { tenantId, userId } : null);
-}, audit, { authzSync: sync, bridgeTokenPepper: 'test-pepper-' + randomUUID() });
+}, audit, { authzSync: sync, sourceEmailHmacKey: fakeSourceEmailKey, bridgeTokenPepper: 'test-pepper-' + randomUUID() });
 let server: Server;
 let base = '';
 
@@ -451,7 +451,8 @@ void test('(15) a knowledge space is bound to a project, never to a department',
   const source = (created.json as { id: string }).id;
   const space = async (folder: string) => {
     const id = 'ksp_' + randomUUID().replaceAll('-', '').slice(0, 24);
-    await sql`insert into kb_spaces (id, tenant_id, source_id, folder) values (${id}, ${f.tenantId}, ${source}, ${folder})`.execute(admin);
+    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, awaiting_setup)
+      values (${id}, ${f.tenantId}, ${source}, ${folder}, true)`.execute(admin);
     return id;
   };
   const folder = 'p-' + randomUUID().slice(0, 6);
@@ -462,15 +463,16 @@ void test('(15) a knowledge space is bound to a project, never to a department',
   assert.equal((await sql<{ kind: string }>`select kind from kb_spaces where id = ${spaceId}`.execute(admin)).rows[0].kind, 'tenant', 'nothing was written');
   assert.equal((await f.call('alice', '/kb/sources/' + source + '/spaces', { folder, kind: 'unit', unit_id: 'ou_' + '0'.repeat(24) }, 'PUT')).status, 404);
   assert.equal((await f.call('ivy', '/kb/sources/' + source + '/spaces', { folder, kind: 'unit', unit_id: project.id }, 'PUT')).status, 403, 'core only');
-  const bound = await f.call('alice', '/kb/sources/' + source + '/spaces', { folder, kind: 'unit', unit_id: project.id }, 'PUT');
+  const bound = await saveSpace((path, body, method) => f.call('alice', path, body, method), source,
+    { folder, kind: 'unit', unit_id: project.id });
   assert.equal(bound.status, 200, bound.text);
   assert.equal((await f.call('ivy', '/org-units/' + project.id)).status, 200);
   assert.equal(orgUnitDetail.parse((await f.call('ivy', '/org-units/' + project.id)).json).space_id, spaceId);
   assert.equal(orgUnitDetail.parse((await f.call('alice', '/org-units/' + dept.id)).json).space_id, null, 'a department has no space');
   // The database refuses the same from any other path (the owner role included).
   const other = await space('d-' + randomUUID().slice(0, 6));
-  const insert = async () => dbCode(() => sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, unit_id)
-    values (${'ksp_' + randomUUID().replaceAll('-', '').slice(0, 24)}, ${f.tenantId}, ${source}, ${'x-' + randomUUID().slice(0, 6)}, 'unit', ${dept.id})`.execute(admin));
+  const insert = async () => dbCode(() => sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, unit_id, awaiting_setup)
+    values (${'ksp_' + randomUUID().replaceAll('-', '').slice(0, 24)}, ${f.tenantId}, ${source}, ${'x-' + randomUUID().slice(0, 6)}, 'unit', ${dept.id}, true)`.execute(admin));
   assert.equal(await insert(), '23514', 'insert bound to a department');
   assert.equal(await dbCode(() => sql`update kb_spaces set kind = 'unit', unit_id = ${dept.id} where id = ${other}`.execute(admin)), '23514', 'update bound to a department');
   assert.equal(await dbCode(() => sql`update org_units set kind = 'department', due_on = null where id = ${project.id}`.execute(admin)), '23514', 'a project never turns into a department');
@@ -575,7 +577,8 @@ void test('(18) a project knowledge space opens to the project\'s people only: n
   const source = (created.json as { id: string }).id;
   const folder = 'p-' + randomUUID().slice(0, 6);
   const spaceId = 'ksp_' + randomUUID().replaceAll('-', '').slice(0, 24);
-  await sql`insert into kb_spaces (id, tenant_id, source_id, folder) values (${spaceId}, ${f.tenantId}, ${source}, ${folder})`.execute(admin);
+  await sql`insert into kb_spaces (id, tenant_id, source_id, folder, awaiting_setup)
+    values (${spaceId}, ${f.tenantId}, ${source}, ${folder}, true)`.execute(admin);
   const doc = async (level: string) => {
     const id = 'kbd_s5b101_' + randomUUID().replaceAll('-', '').slice(0, 16);
     await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit)
@@ -585,7 +588,8 @@ void test('(18) a project knowledge space opens to the project\'s people only: n
   const internal = await doc('internal');
   const confidential = await doc('confidential');
   // Binding the folder to the project pushes the space and its documents to OpenFGA.
-  const bound = await f.call('alice', '/kb/sources/' + source + '/spaces', { folder, kind: 'unit', unit_id: project.id }, 'PUT');
+  const bound = await saveSpace((path, body, method) => f.call('alice', path, body, method), source,
+    { folder, kind: 'unit', unit_id: project.id });
   assert.equal(bound.status, 200, bound.text);
   // The API keeps what both OpenFGA and RLS allow; the database alone (RLS on kb_docs, br_kb_can_read) must hold too.
   const viaApi = async (who: string, id: string) => (await f.call(who, '/kb/docs/' + id)).status;

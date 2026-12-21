@@ -5,6 +5,7 @@ import { kbApiPaths } from '@brain-ripple/contracts/kb';
 import { fromMore, sidebar, signInHere } from './nav.ts';
 import { readSynced } from './synced-read.ts';
 import { seed } from './kb-folder-seed.ts';
+import { saveFolder } from './kb-folder-preview.ts';
 import { closeContexts } from './close-contexts.ts';
 
 const contexts: BrowserContext[] = [];
@@ -28,7 +29,7 @@ async function setUp(browser: Browser) {
   const alice = await signIn(browser, 'alice');
   const seeded = await seed(alice);
   const put = async (folder: string, data: object) => {
-    expect((await alice.request.put(kbApiPaths.sourceSpaces(seeded.sourceId), { data: { ...data, folder } })).status()).toBe(200);
+    expect(await saveFolder(alice, seeded.sourceId, { ...data, folder })).toBe(200);
   };
   await put('營運', { kind: 'tenant', classification: 'internal', expect_awaiting: true });
   await put('合約', { kind: 'personal', owner_id: bobId, classification: null, expect_awaiting: true });

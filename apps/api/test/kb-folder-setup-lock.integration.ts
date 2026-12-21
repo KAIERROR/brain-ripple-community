@@ -9,13 +9,15 @@ import { kbSpaceList } from '@brain-ripple/contracts/kb';
 import type { Tier } from '@brain-ripple/contracts/members';
 import { AgentAccess } from '../src/agents.ts';
 import { createApp } from '../src/app.ts';
-import { openFgaAuthz } from '../src/authz-openfga.ts';
-import { AuthzUnavailable, memoryAuthz } from '../src/authz.ts';
+import { AuthzUnavailable } from '../src/authz.ts';
 import { openDb, withSession } from '../src/db.ts';
 import type { DbTransaction } from '../src/db.ts';
 import { KbService, withKb } from '../src/kb.ts';
 import { Orchestrator } from '../src/orchestration.ts';
+import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { TestAuthzSync } from './fga-test.ts';
+import { fakeSourceEmailKey, openSpaces, previewingMemoryAuthz, saveSpace } from './kb-space-fixture.ts';
+import { patientFga, pushed, trouble } from './patient-fga.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -24,22 +26,9 @@ const db = openDb(url);
 const admin = openDb(adminUrl);
 const fgaUrl = process.env.OPENFGA_TEST_URL;
 
-// A permission call that fails is answered like a denial, so a red test needs to show which of the two it was. The client
-// keeps only the text of a network error, not its code, and that text can hold an address: print nothing but these words.
-const knownReasons = ['ECONNRESET', 'ECONNREFUSED', 'ECONNABORTED', 'EPIPE', 'ETIMEDOUT', 'EADDRNOTAVAIL', 'EMFILE', 'ENOTFOUND',
-  'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'socket hang up', 'stream has been aborted', 'timed out', 'timeout'];
-
-function printAuthzFailure(operation: string, error: unknown) {
-  const layers = [error, error instanceof Error ? error.cause : undefined].filter((layer) => layer instanceof Error);
-  const status = layers.map((layer) => 'statusCode' in layer ? layer.statusCode : undefined).find((value) => typeof value === 'number');
-  const reason = knownReasons.find((known) => layers.some((layer) => layer.message.includes(known))) ?? 'no known code';
-  console.log('authz call failed: ' + operation + ', ' + layers.map((layer) => layer.name).join(' < ') + ', '
-    + (status === undefined ? reason : 'HTTP ' + String(status)));
-}
-
 const sync = new TestAuthzSync(db, fgaUrl
-  ? openFgaAuthz({ apiUrl: fgaUrl, apiToken: process.env.OPENFGA_TEST_TOKEN, onError: printAuthzFailure })
-  : memoryAuthz(), () => undefined);
+  ? patientFga({ apiUrl: fgaUrl, apiToken: process.env.OPENFGA_TEST_TOKEN })
+  : previewingMemoryAuthz(), (message) => { trouble.note(message); });
 
 const run = randomUUID().slice(0, 8);
 const tenantId = 'tnt_kblock_' + run;
@@ -58,7 +47,8 @@ const kb = new KbService(db, sync, () => undefined);
 const app = createApp(db, (request) => {
   const userId = request.headers.get('cookie') ?? '';
   return Promise.resolve(Object.values(people).some((person) => person.id === userId) ? { tenantId, userId } : null);
-}, audit, { authzSync: sync, kb, bridgeTokenPepper: 'test-pepper-' + run,
+}, audit, { authzSync: sync, kb, bridgeTokenPepper: 'test-pepper-' + run, sourceEmailHmacKey: fakeSourceEmailKey,
+  rateLimits: { importPreview: slidingWindowLimiter(1000, 1000) },
   orchestrator: new Orchestrator(db, audit, new AgentAccess(sync), { log: () => undefined }) });
 
 async function call(who: Who, path: string, body?: object, method = body ? 'PUT' : 'GET') {
@@ -95,8 +85,7 @@ after(async () => {
 });
 
 async function push(objects: Parameters<typeof sync.flush>[1] & object) {
-  for (const object of objects) await sync.markPendingCommitted(tenantId, object);
-  assert.equal(await sync.flush(tenantId, objects), true);
+  assert.equal(await pushed(sync, tenantId, objects), true);
 }
 
 interface Folder { folder: string; spaceId: string; docId: string; title: string; word: string }
@@ -110,7 +99,8 @@ async function folderWith(folder: string, waiting = true): Promise<Folder> {
   const commit = 'a'.repeat(40);
   await admin.transaction().execute(async (tx) => {
     await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, classification, awaiting_setup)
-      values (${made.spaceId}, ${tenantId}, ${sourceId}, ${folder}, 'tenant', ${waiting ? 'secret' : null}, ${waiting})`.execute(tx);
+      values (${made.spaceId}, ${tenantId}, ${sourceId}, ${folder}, 'tenant', ${waiting ? 'secret' : null}, true)`.execute(tx);
+    if (!waiting) await openSpaces(tx, tenantId, [made.spaceId]);
     await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit, rev,
         links_rev)
       values (${made.docId}, ${tenantId}, ${sourceId}, ${made.spaceId}, ${path}, ${made.title}, ${made.word}, 'public', ${level},
@@ -129,8 +119,11 @@ async function folderWith(folder: string, waiting = true): Promise<Folder> {
   await push([{ type: 'kb_space', id: made.spaceId }, { type: 'kb_doc', id: made.docId }]);
   return made;
 }
-const setup = (who: Who, target: Folder, setting: object) =>
-  call(who, '/kb/sources/' + sourceId + '/spaces', { ...setting, folder: target.folder });
+/** Saves a setting; the first one of a waiting folder is previewed, confirmed and applied. */
+const setup = (who: Who, target: Folder, setting: object) => saveSpace(async (path, body, method) => {
+  const answer = await call(who, path, body, method);
+  return { ...answer, json: JSON.parse(answer.text) as unknown };
+}, sourceId, { ...setting, folder: target.folder });
 
 /** Every way to the document that answers `who`, by name; [] = it is not there for them at all. */
 async function waysIn(who: Who, target: Folder) {
@@ -169,8 +162,13 @@ const allWays = [...apiWays, ...permissionChecks];
 
 const spaceRow = async (target: Folder) => (await sql<{ kind: string; owner_id: string | null; awaiting_setup: boolean }>`
   select kind, owner_id, awaiting_setup from kb_spaces where tenant_id = ${tenantId} and id = ${target.spaceId}`.execute(admin)).rows[0];
+/** What was recorded about the folder's setting. A first setting also names the preview it was applied from, others none. */
 const auditsOf = async (target: Folder) => (await sql<{ metadata: Record<string, unknown> }>`select metadata from audit_records
-  where tenant_id = ${tenantId} and action = 'kb.space_updated' and object_id = ${target.spaceId} order by seq`.execute(admin)).rows.map((row) => row.metadata);
+  where tenant_id = ${tenantId} and action = 'kb.space_updated' and object_id = ${target.spaceId} order by seq`.execute(admin)).rows
+  .map(({ metadata: { preview_id: preview, ...setting } }) => {
+    assert.equal(typeof preview, setting.first_setup === true ? 'string' : 'undefined');
+    return setting;
+  });
 /** Who got a staff notice that names the folder, sorted. */
 const told = async (target: Folder) => {
   const owners = (await sql<{ owner_id: string }>`select owner_id from staff_messages where tenant_id = ${tenantId}
@@ -238,6 +236,35 @@ void test('of two who set one folder at the same time one is told; nothing they 
   assert.deepEqual(answers.map((answer) => answer.status).sort(), [200, 409]);
   assert.equal((await spaceRow(target)).kind, answers[0].status === 200 ? 'tenant' : 'personal');
   assert.equal((await auditsOf(target)).length, 1);
+});
+
+// Asked of the PUT itself: whoever goes through a preview is already refused there, before the folder is looked at.
+void test('a first setting asked for a folder that is set by then is refused; the setting and its record stay', async () => {
+  const target = await folderWith('晚到的設定-' + run);
+  const first = await setup('alice', target, { kind: 'tenant', classification: 'internal' });
+  assert.equal(first.status, 200, first.text);
+  const now = async () => ({
+    space: (await sql<{ row: unknown }>`select to_jsonb(s) as row from kb_spaces s where s.tenant_id = ${tenantId}
+      and s.id = ${target.spaceId}`.execute(admin)).rows,
+    doc: (await sql<{ data_level: string }>`select data_level from kb_docs where tenant_id = ${tenantId}
+      and id = ${target.docId}`.execute(admin)).rows,
+    audits: await auditsOf(target), told: await told(target),
+  });
+  const set = await now();
+  assert.deepEqual([set.doc, set.audits], [[{ data_level: 'internal' }],
+    [{ kind: 'tenant', classification: 'internal', first_setup: true, looks_personal: false }]]);
+
+  const put = (more: object) => call('boss', '/kb/sources/' + sourceId + '/spaces',
+    { folder: target.folder, kind: 'personal', owner_id: people.boss.id, ...more });
+  const late = await put({ expect_awaiting: true });
+  assert.equal(late.status, 409, late.text);
+  assert.deepEqual(JSON.parse(late.text), { error: { code: 'CONFLICT', message: '這個資料夾剛剛已經有人設定好了，請重新整理再看。', retryable: false } });
+  assert.deepEqual(await now(), set);
+
+  // Nothing else refused it: the same change goes through when it does not say the folder is still waiting.
+  const meant = await put({});
+  assert.equal(meant.status, 200, meant.text);
+  assert.deepEqual(await spaceRow(target), { kind: 'personal', owner_id: people.boss.id, awaiting_setup: false });
 });
 
 /** Runs `request` while `change` to the members is under way: it is let in with the members as they were, and by the time
@@ -608,8 +635,9 @@ async function personalSource(owner: string | null, maxLevel: string | null = nu
       values (${vault}, ${tenantId}, 'FAKE personal', ${'example/fake-personal-' + hex.slice(0, 16)}, 'main', ${people.alice.id}, 60,
         ${people.boss.id})`.execute(tx);
     await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id, max_level, awaiting_setup)
-      values (${spaceId}, ${tenantId}, ${vault}, ${folder}, ${ownerId === null ? 'tenant' : 'personal'}, ${ownerId}, ${maxLevel}, false)`
+      values (${spaceId}, ${tenantId}, ${vault}, ${folder}, ${ownerId === null ? 'tenant' : 'personal'}, ${ownerId}, ${maxLevel}, true)`
       .execute(tx);
+    await openSpaces(tx, tenantId, [spaceId]);
   });
   await push([{ type: 'kb_space', id: spaceId }]);
   // A name with a folder of its own is a file outside the personal space.
@@ -794,8 +822,10 @@ void test('a file moved from another space into a personal one above the owner\'
   const shared = '公司-' + randomUUID().slice(0, 8);
   await carols.sync({ [shared + '/公司的頁']: { level: 'internal', share: ['ming'] } });
   const doc = await carols.docId(shared + '/公司的頁');
-  const space = (await sql<{ id: string }>`update kb_spaces set awaiting_setup = false, classification = null
-    where tenant_id = ${tenantId} and folder = ${shared} returning id`.execute(admin)).rows[0].id;
+  const space = (await sql<{ id: string }>`select id from kb_spaces where tenant_id = ${tenantId} and folder = ${shared}`
+    .execute(admin)).rows[0].id;
+  await openSpaces(admin, tenantId, [space]);
+  await sql`update kb_spaces set classification = null where tenant_id = ${tenantId} and id = ${space}`.execute(admin);
   await sql`update kb_docs set data_level = declared_level where tenant_id = ${tenantId} and id = ${doc}`.execute(admin);
   await push([{ type: 'kb_space', id: space }, { type: 'kb_doc', id: doc }]);
   assert.deepEqual(await readersOf(doc), only(...everyone), 'control: the whole company reads it');
@@ -951,6 +981,9 @@ const readsPastTheRules = [
   'br_kb_can_read', 'br_kb_can_read_revision', 'br_kb_docs_organize_guard', 'br_kb_due_personal_spaces',
   'br_kb_frozen_personal_spaces', 'br_kb_move_revision_space', 'br_kb_personal_purge_tenants', 'br_kb_purge',
   'br_kb_purge_personal_space', 'br_kb_revision_level', 'br_kb_revision_level_raise', 'br_kb_set_share_links',
+  // A preview of a first setting: numbers and hashes about a waiting folder, for the core tier only; and the locks of
+  // applying one, which answer nothing.
+  'br_kb_lock_preview_places', 'br_kb_setup_preview_acls', 'br_kb_setup_preview_docs', 'br_kb_setup_preview_people',
   'br_kb_setup_folders', 'br_kb_share_on_mention', 'br_kb_share_revoke', 'br_kb_share_to_company',
   'br_kb_user_can_read', 'br_remove_member_rows',
 ];
@@ -1072,9 +1105,10 @@ void test('a share name that matches nobody in a waiting folder is told to nobod
       values (${vault}, ${tenantId}, 'FAKE shares', 'example/fake-shares', 'main', ${people.boss.id}, 60, ${people.boss.id})`.execute(tx);
     for (const [folder, owner, waiting] of [[company, null, false], [personal, people.ming.id, false],
       [personalWaiting, people.ming.id, true]] as const) {
+      const spaceId = 'ksp_' + randomUUID().replaceAll('-', '').slice(0, 24);
       await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id, awaiting_setup)
-        values (${'ksp_' + randomUUID().replaceAll('-', '').slice(0, 24)}, ${tenantId}, ${vault}, ${folder},
-          ${owner ? 'personal' : 'tenant'}, ${owner}, ${waiting})`.execute(tx);
+        values (${spaceId}, ${tenantId}, ${vault}, ${folder}, ${owner ? 'personal' : 'tenant'}, ${owner}, true)`.execute(tx);
+      if (!waiting) await openSpaces(tx, tenantId, [spaceId]);
     }
     await sql`insert into kb_sync_runs (id, tenant_id, source_id, trigger, status)
       values (${'kbr_kbshare_' + run}, ${tenantId}, ${vault}, 'manual', 'queued')`.execute(tx);

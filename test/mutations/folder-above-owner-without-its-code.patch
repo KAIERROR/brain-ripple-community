@@ -3,12 +3,12 @@
 diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
 --- a/apps/api/src/kb-routes.ts
 +++ b/apps/api/src/kb-routes.ts
-@@ -203,7 +203,7 @@
-     if (!applied) throw new ApiError('NOT_FOUND');
-     if (applied === 'already_set_up') throw new ApiError('CONFLICT', '這個資料夾剛剛已經有人設定好了，請重新整理再看。');
-     // Not which level, which document or how many.
--    if (applied === 'above_owner_level') throw new ApiError('ABOVE_OWNER_LEVEL');
-+    if (applied === 'above_owner_level') throw new ApiError('CONFLICT', '裡面有超過對方上限的內容。');
-     if (applied === 'level_above_space') {
-       throw new ApiError('CONFLICT', '空間裡已有文件（含封存和垃圾桶裡的）或空間的最低等級高於這個上限，請選更高的上限。');
-     }
+@@ -94,7 +94,7 @@
+   if (refusal === 'already_set_up') return new ApiError('CONFLICT', '這個資料夾剛剛已經有人設定好了，請重新整理再看。');
+   if (refusal === 'preview_required') return new ApiError('PREVIEW_REQUIRED');
+   // Not which level, which document or how many.
+-  if (refusal === 'above_owner_level') return new ApiError('ABOVE_OWNER_LEVEL');
++  if (refusal === 'above_owner_level') return new ApiError('CONFLICT', '裡面有超過對方上限的內容。');
+   return new ApiError('CONFLICT', '空間裡已有文件（含封存和垃圾桶裡的）或空間的最低等級高於這個上限，請選更高的上限。');
+ }
+ 

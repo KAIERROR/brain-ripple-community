@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-import-preview-database.integration.ts
+# expect-red: a re-sync replaces the whole source list, and a list no document uses is deleted with the last one
+diff --git a/apps/api/src/kb-source-acl.ts b/apps/api/src/kb-source-acl.ts
+index 399db9ad..22328f74 100644
+--- a/apps/api/src/kb-source-acl.ts
++++ b/apps/api/src/kb-source-acl.ts
+@@ -30,7 +30,6 @@ export interface SourceAcl {
+  *  first, so no older version stays. */
+ export async function replaceSourceAcls(tx: DbTransaction, tenantId: string, sourceId: string, acls: readonly SourceAcl[],
+   key: string) {
+-  await sql`delete from kb_source_acls where tenant_id = ${tenantId} and source_id = ${sourceId}`.execute(tx);
+   for (const { complete, entries, docIds } of acls) {
+     if (docIds.length === 0) continue;
+     const stored = JSON.stringify(entries.map((entry) => entry.type === 'user'

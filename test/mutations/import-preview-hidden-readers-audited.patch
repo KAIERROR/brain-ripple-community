@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-import-preview.integration.ts
+# expect-red: the applied audit names (a) by member id and gives hidden readers as a count only
+diff --git a/apps/api/src/kb-import-preview.ts b/apps/api/src/kb-import-preview.ts
+index d3ab5ad3..d7ca5786 100644
+--- a/apps/api/src/kb-import-preview.ts
++++ b/apps/api/src/kb-import-preview.ts
+@@ -306,7 +306,7 @@ export class KbImportPreviews {
+     });
+     if (!inputs) return undefined;
+     const { newReaders, hidden, hiddenNew } = await this.count(session, inputs, key);
+-    return { version: inputs.version, newReaderIds: [...newReaders].sort(byText), hidden: hidden.size, hiddenNew: hiddenNew.size };
++    return { version: inputs.version, newReaderIds: [...newReaders, ...hidden].sort(byText), hidden: hidden.size, hiddenNew: hiddenNew.size };
+   }
+ 
+   /** Asks OpenFGA about every folder, outside any transaction, and puts the answers beside what the source says. */

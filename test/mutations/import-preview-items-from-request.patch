@@ -1,0 +1,18 @@
+# test: apps/api/test/kb-import-preview.integration.ts
+# expect-red: the items to confirm are the server's, not the page's
+diff --git a/apps/api/src/kb-import-preview.ts b/apps/api/src/kb-import-preview.ts
+index d3ab5ad3..2493b503 100644
+--- a/apps/api/src/kb-import-preview.ts
++++ b/apps/api/src/kb-import-preview.ts
+@@ -229,8 +229,9 @@ export class KbImportPreviews {
+       if (inputs.version !== stored.version) return { stop: await this.close(tx, session, previewId, 'stale') };
+       // Only the page is old: the preview it should have shown can still be applied.
+       if (input.version !== stored.version) return { stop: { refused: 'PREVIEW_STALE', reason: 'stale' } };
+-      const missing = stored.required_items.filter((item) => !input.confirmed.includes(item));
+-      if (missing.length > 0 || input.confirmed.some((item) => !stored.required_items.includes(item))) {
++      const required = input.confirmed;
++      const missing = required.filter((item) => !input.confirmed.includes(item));
++      if (missing.length > 0 || input.confirmed.some((item) => !required.includes(item))) {
+         return { stop: { refused: 'UNCONFIRMED', missing } };
+       }
+       if (readers?.version !== stored.version) throw syncing();

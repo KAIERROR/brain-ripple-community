@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-import-preview.integration.ts
+# expect-red: a preview waits for pending permission changes and refuses while they last
+diff --git a/apps/api/src/kb-import-preview.ts b/apps/api/src/kb-import-preview.ts
+index d3ab5ad3..2b456886 100644
+--- a/apps/api/src/kb-import-preview.ts
++++ b/apps/api/src/kb-import-preview.ts
+@@ -166,7 +166,6 @@ export class KbImportPreviews {
+       return previewInputs(tx, session, sourceId, asked, false);
+     });
+     if (inputs.folders.some(({ space }) => !space?.awaiting)) return { refused: 'NOT_AWAITING' };
+-    if (inputs.mark.pending) throw syncing();
+     const counted = await this.count(session, inputs, key);
+     const items = counted.folders.flatMap((folder) => folder.items);
+     const previewId = 'kip_' + randomUUID().replaceAll('-', '');

@@ -24,6 +24,7 @@ import { errorBody } from '../src/http.ts';
 import { KbService } from '../src/kb.ts';
 import { openApi } from '../src/openapi.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
+import { openSpaces } from './kb-space-fixture.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -301,11 +302,13 @@ before(async () => {
     }
     for (const who of people) {
       const { tenantId: tenant, userId } = sessions[who];
-      await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id)
-        values (${spaces[who]}, ${tenant}, ${sources[tenant]}, ${'p-' + who}, 'personal', ${userId})`.execute(tx);
+      await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id, awaiting_setup)
+        values (${spaces[who]}, ${tenant}, ${sources[tenant]}, ${'p-' + who}, 'personal', ${userId}, true)`.execute(tx);
     }
-    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, classification)
-      values (${spaces.company}, ${tenantId}, ${sources[tenantId]}, 'company', 'tenant', 'internal')`.execute(tx);
+    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, classification, awaiting_setup)
+      values (${spaces.company}, ${tenantId}, ${sources[tenantId]}, 'company', 'tenant', 'internal', true)`.execute(tx);
+    await openSpaces(tx, tenantId, [spaces.alice, spaces.bob, spaces.company]);
+    await openSpaces(tx, otherTenant, [spaces.dave]);
   });
   for (const id of [tenantId, otherTenant]) {
     const own = id === otherTenant ? [spaces.dave] : [spaces.alice, spaces.bob, spaces.company];

@@ -13,6 +13,7 @@ export function serverAppOptions(env: NodeJS.ProcessEnv, parts: ServerParts): Ap
   return { ...parts, attachmentRetentionDays: attachmentRetentionDays(env.ATTACHMENT_RETENTION_DAYS),
     memberRequestKeep: memberRequestKeep(env),
     serverSecrets: serverSecrets(env, parts.bridgeTokenPepper),
+    sourceEmailHmacKey: env.KB_SOURCE_EMAIL_HMAC_KEY,
     orchestration: { staffAiPlan: staffAiPlan(env.STAFF_AI_PLAN),
       takeoverApprovalWaitMs: takeoverApprovalWaitSetting(env.TAKEOVER_APPROVAL_WAIT_MS),
       limitBridgeRequests: onOrOff('BRIDGE_REQUEST_LIMIT', env.BRIDGE_REQUEST_LIMIT) } };
@@ -38,7 +39,7 @@ export function serverSecrets(env: NodeJS.ProcessEnv, bridgeTokenPepper?: string
   const password = (value: string | undefined) => {
     try { return value ? decodeURIComponent(new URL(value).password) : ''; } catch { return ''; }
   };
-  const values = [env.BETTER_AUTH_SECRET, env.BRIDGE_TOKEN_PEPPER, bridgeTokenPepper, env.GOOGLE_CLIENT_SECRET,
+  const values = [env.BETTER_AUTH_SECRET, env.BRIDGE_TOKEN_PEPPER, bridgeTokenPepper, env.KB_SOURCE_EMAIL_HMAC_KEY, env.GOOGLE_CLIENT_SECRET,
     env.GITHUB_CLIENT_SECRET, env.OPENFGA_API_TOKEN, ...databaseUrlSettings.map((name) => password(env[name]))];
   return [...new Set(values.filter((value): value is string => typeof value === 'string' && value.length >= minExactLength))];
 }

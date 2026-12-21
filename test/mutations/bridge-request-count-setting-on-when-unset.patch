@@ -3,8 +3,8 @@
 diff --git a/apps/api/src/server-options.ts b/apps/api/src/server-options.ts
 --- a/apps/api/src/server-options.ts
 +++ b/apps/api/src/server-options.ts
-@@ -12,7 +12,7 @@
-     serverSecrets: serverSecrets(env, parts.bridgeTokenPepper),
+@@ -16,7 +16,7 @@
+     sourceEmailHmacKey: env.KB_SOURCE_EMAIL_HMAC_KEY,
      orchestration: { staffAiPlan: staffAiPlan(env.STAFF_AI_PLAN),
        takeoverApprovalWaitMs: takeoverApprovalWaitSetting(env.TAKEOVER_APPROVAL_WAIT_MS),
 -      limitBridgeRequests: onOrOff('BRIDGE_REQUEST_LIMIT', env.BRIDGE_REQUEST_LIMIT) } };
