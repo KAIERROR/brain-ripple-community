@@ -1750,31 +1750,83 @@ void test('document share roles control organization outside the document channe
     assert.equal(res.status, 200, what + ' ' + JSON.stringify(res.json));
   };
 
-  for (const [what, body] of [
+  const changes = [
     ['archive', { archived: true }],
     ['rename', { path: '頻道/分享改名.md' }],
     ['trash', {}],
-  ] as const) {
-    await t.test('a view-only recipient can read but cannot ' + what, async () => {
-      const stored = async () => withKbSync(db, tenantId, async (tx) => (await sql`
-        select to_jsonb(d) as document, (select jsonb_agg(to_jsonb(r) order by r.rev) from kb_revisions r
-          where r.tenant_id = d.tenant_id and r.doc_id = d.id) as revisions
-        from kb_docs d where d.tenant_id = ${tenantId} and d.id = ${first.id}`.execute(tx)).rows);
-      const read = await call('bob', at);
-      assert.equal(read.status, 200, JSON.stringify(read.json));
-      const doc = kbDocDetail.parse(read.json);
-      assert.equal(doc.editable, false);
-      assert.equal(typeof doc.rev, 'number');
-      const before = await stored();
-      assert.equal(before.length, 1);
-      const auditCount = audited.length;
-      const denied = await call('bob', at + '/' + what, { base_rev: doc.rev, ...body });
-      assert.equal(denied.status, 403, JSON.stringify(denied.json));
-      assert.equal(chatApiError.parse(denied.json).error.code, 'FORBIDDEN');
-      assert.deepEqual(await stored(), before);
-      assert.equal(audited.length, auditCount);
-    });
+  ] as const;
+  /** Bob reads the document, is refused the change, and nothing is written. */
+  const readsOnly = async (what: string, body: object) => {
+    const stored = async () => withKbSync(db, tenantId, async (tx) => (await sql`
+      select to_jsonb(d) as document, (select jsonb_agg(to_jsonb(r) order by r.rev) from kb_revisions r
+        where r.tenant_id = d.tenant_id and r.doc_id = d.id) as revisions
+      from kb_docs d where d.tenant_id = ${tenantId} and d.id = ${first.id}`.execute(tx)).rows);
+    const read = await call('bob', at);
+    assert.equal(read.status, 200, JSON.stringify(read.json));
+    const doc = kbDocDetail.parse(read.json);
+    assert.equal(doc.editable, false);
+    assert.equal(typeof doc.rev, 'number');
+    const before = await stored();
+    assert.equal(before.length, 1);
+    const auditCount = audited.length;
+    const denied = await call('bob', at + '/' + what, { base_rev: doc.rev, ...body });
+    assert.equal(denied.status, 403, JSON.stringify(denied.json));
+    assert.equal(chatApiError.parse(denied.json).error.code, 'FORBIDDEN');
+    assert.deepEqual(await stored(), before);
+    assert.equal(audited.length, auditCount);
+  };
+  for (const [what, body] of changes) {
+    await t.test('a view-only recipient can read but cannot ' + what, () => readsOnly(what, body));
   }
+
+  // The same through a group and through another channel, with Bob as a member of both.
+  const grouped = await call('alice', '/groups', { name: 's5k04 readers ' + run, member_ids: [people.bob.id] });
+  assert.equal(grouped.status, 201, JSON.stringify(grouped.json));
+  const groupId = (grouped.json as { id: string }).id;
+  const room = await call('alice', '/channels', { name: 's5k04 readers ' + run, visibility: 'private', member_ids: [people.bob.id] });
+  assert.equal(room.status, 201, JSON.stringify(room.json));
+  const roomId = (room.json as { id: string }).id;
+  /** These shares, and no other, reach Bob. */
+  const shareWithBob = async (...shares: ['user' | 'group' | 'channel', string, 'view' | 'edit'][]) => {
+    await withKbSync(db, tenantId, async (tx) => {
+      await sql`delete from kb_doc_shares where tenant_id = ${tenantId} and doc_id = ${first.id}
+        and subject_id in (${people.bob.id}, ${groupId}, ${roomId})`.execute(tx);
+      for (const [subject, subjectId, role] of shares) {
+        await sql`insert into kb_doc_shares (tenant_id, doc_id, subject, subject_id, role)
+          values (${tenantId}, ${first.id}, ${subject}, ${subjectId}, ${role})`.execute(tx);
+      }
+    });
+    await kb.pushSettings(tenantId, [{ type: 'kb_doc', id: first.id }]);
+  };
+  await t.test('a view share through a group lets its members read, not organize', async () => {
+    await shareWithBob(['group', groupId, 'view']);
+    for (const [what, body] of changes) await readsOnly(what, body);
+  });
+  await t.test('a view share through a channel lets its members read, not organize', async () => {
+    await shareWithBob(['channel', roomId, 'view']);
+    for (const [what, body] of changes) await readsOnly(what, body);
+  });
+  const organizes = async () => {
+    const read = await call('bob', at);
+    assert.equal(read.status, 200, JSON.stringify(read.json));
+    assert.equal(kbDocDetail.parse(read.json).editable, true);
+    await act('bob', 'archive', { archived: true });
+    await act('bob', 'archive', { archived: false });
+  };
+  await t.test('an edit share through a group counts next to a view share to the same person', async () => {
+    await shareWithBob(['user', people.bob.id, 'view'], ['group', groupId, 'edit']);
+    await organizes();
+  });
+  await t.test('an edit share through a channel counts next to a view share to the same person', async () => {
+    await shareWithBob(['user', people.bob.id, 'view'], ['channel', roomId, 'edit']);
+    await organizes();
+  });
+  await t.test('a document share takes no role but view and edit', async () => {
+    await assert.rejects(withKbSync(db, tenantId, (tx) => sql`insert into kb_doc_shares (tenant_id, doc_id, subject,
+      subject_id, role) values (${tenantId}, ${first.id}, 'user', ${people.dave.id}, 'owner')`.execute(tx)),
+    { code: '23514', constraint: 'kb_doc_shares_role_check' });
+  });
+  await shareWithBob(['user', people.bob.id, 'view']);
 
   // Alice's channel membership grants its own management rights even with a view share.
   await act('alice', 'archive', { archived: true });
