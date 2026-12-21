@@ -2024,11 +2024,13 @@ const shutOut = async (who: Who, id: string, rev: number) => {
   assert.deepEqual(await storedFor(who, id), []);
 };
 let roadmapProject = '';
+let projectDoc = '';
 
 void test('someone outside the project reads no version of its document and saves nothing', async () => {
   roadmapProject = await bindProject('專案', 'bob');
   await bindProject('內部', 'alice');
   const { id, rev } = await kbDoc('專案/路線圖.md');
+  projectDoc = id;
   assert.deepEqual(kbDocSaved.parse((await saveAs('bob', id, '專案裡寫的', rev)).json), { rev: rev + 1, changed: true });
   assert.deepEqual(await storedFor('bob', id), upTo(rev + 1), 'the lead reads every version');
   await shutOut('alice', id, rev + 1);
@@ -2040,6 +2042,16 @@ void test('someone outside the project reads no version of its document and save
     title, body, origin, author_id, authored_at) values (${tenantId}, ${id}, 900, '專案/路線圖.md', 'x', 'x', 'edit',
     ${people.alice.id}, now())`.execute(tx)), /row-level security/);
   assert.equal((await kbDoc('專案/路線圖.md')).rev, rev + 1);
+});
+
+void test('a member of the project edits its document without a share', async () => {
+  const reaching = await withKbSync(db, tenantId, async (tx) => (await sql`select subject, subject_id from kb_doc_shares
+    where tenant_id = ${tenantId} and doc_id = ${projectDoc} and (subject <> 'user' or subject_id = ${people.bob.id})`
+    .execute(tx)).rows);
+  assert.deepEqual(reaching, [], 'no share reaches Bob');
+  const read = await call('bob', '/kb/docs/' + projectDoc);
+  assert.equal(read.status, 200, JSON.stringify(read.json));
+  assert.equal(kbDocDetail.parse(read.json).editable, true);
 });
 
 void test('taken out of the project, a person reads none of its versions, not even the one they wrote', async () => {
