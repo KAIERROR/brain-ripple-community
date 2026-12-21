@@ -231,7 +231,7 @@ void test('a preview over 50 checks, or over 100 contextual tuples in total, is 
   const made = await preview(source, settings);
   assert.deepEqual(batches.asked.map(({ checks }) => checks).sort((a, b) => a - b), [22, 50]);
   assert.ok(batches.asked.some(({ tuples }) => tuples > 100), 'more than one check may carry');
-  assert.deepEqual(countsOf(only(made).readers_after), { alice: 9, bob: 3, carol: 2 }, 'the three secret ones are held');
+  assert.deepEqual(countsOf(only(made).readers_after), { alice: 9, bob: 3, carol: 2 });
 });
 
 // ---- While permissions are on their way ------------------------------------------------------------------------------
