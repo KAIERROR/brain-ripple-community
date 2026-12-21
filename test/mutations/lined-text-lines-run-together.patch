@@ -1,0 +1,13 @@
+# test: apps/web/src/lined-text.test.tsx
+# expect-red: every line is a block of its own
+diff --git a/apps/web/src/lined-text.tsx b/apps/web/src/lined-text.tsx
+--- a/apps/web/src/lined-text.tsx
++++ b/apps/web/src/lined-text.tsx
+@@ -1,6 +1,6 @@
+ /** Text that keeps its lines. A line too long for its place goes on further in, so only the start of a line is at the left edge. */
+ export function LinedText({ text }: { text: string }) {
+-  const lines = text.split('\n');
++  const lines = [text];
+   // The line end stays in the page: it gives an empty line its height, and a copy of the text keeps its lines.
+   return <span className="lined-text">{lines.map((line, index) => (
+     <span key={index}>{index < lines.length - 1 ? line + '\n' : line}</span>
