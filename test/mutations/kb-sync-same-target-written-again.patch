@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-import-batches.integration.ts
+# expect-red: a sync does not write a link again whose page stays the same
+diff --git a/apps/api/src/kb-links.ts b/apps/api/src/kb-links.ts
+index 5622ede1..d59d7f42 100644
+--- a/apps/api/src/kb-links.ts
++++ b/apps/api/src/kb-links.ts
+@@ -75,7 +75,7 @@ export async function retargetLinks(tx: DbTransaction, tenantId: string,
+   const moved = function* () {
+     for (const link of links) {
+       const to = targetOf(link.target_key);
+-      yield to === link.to_doc_id ? undefined : { doc: link.from_doc_id, ord: link.ord, to };
++      yield { doc: link.from_doc_id, ord: link.ord, to };
+     }
+   };
+   for await (const rows of pieces(moved(), () => 0)) {
