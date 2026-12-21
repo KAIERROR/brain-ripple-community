@@ -665,3 +665,35 @@ test('「訊息」打開對話：清單讀到前等著，第一次開清單最�
   await expect(erin.getByText('從側欄選一個頻道或私訊；要找舊訊息，在側欄的搜尋框輸入關鍵字。')).toBeVisible();
   await expect(searchForm).toHaveCount(0);
 });
+
+test('a new direct message picked just as the lists come in stays open: no channel opens over it', async ({ browser }) => {
+  const erin = await signIn(browser, 'erin');
+  const room = 'Just now ' + Math.random().toString(36).slice(2, 8);
+  expect((await erin.request.post('/api/channels', { data: channelCreate.parse({ name: room, visibility: 'private', member_ids: [] }) })).status()).toBe(201);
+  let release = () => { /* set below */ };
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await erin.route('**/api/channels', async route => {
+    if (route.request().method() === 'GET') await held;
+    await route.continue();
+  });
+  await erin.reload();
+  await category(erin, '訊息');
+  await expect(erin).toHaveURL(/#\/search$/);
+  const pick = (await messageAdd(erin)).getByRole('button', { name: '新私訊' });
+  // The click comes with the change that draws the lists, before the page has chosen a conversation to open.
+  await pick.evaluate(button => {
+    const lists = new MutationObserver(() => {
+      if (!document.querySelector('[data-section="channels"] .message-row')) return;
+      lists.disconnect();
+      (button as HTMLElement).click();
+    });
+    lists.observe(document.body, { childList: true, subtree: true });
+  });
+  release();
+  await expect(sidebar(erin).getByTitle('# ' + room, { exact: true })).toBeVisible();
+  await expect(erin.getByRole('button', { name: '傳私訊給 Grace' })).toBeVisible();
+  await expect(erin).toHaveURL(/#\/new-dm$/);
+  await expect(sidebar(erin).locator('.message-row[aria-current="page"]')).toHaveCount(0);
+  await erin.screenshot({ path: test.info().outputPath('new-direct-message-stays-open.png') });
+  await erin.unrouteAll({ behavior: 'wait' });
+});
