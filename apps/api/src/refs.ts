@@ -10,6 +10,7 @@ import type { AuthzSync } from './authz-sync.ts';
 import { withSession } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { ApiError, readBody } from './http.ts';
+import { refuseWhileComputerUse } from './computer-use-guard.ts';
 import type { KbService } from './kb.ts';
 import type { RateLimiter } from './rate-limit.ts';
 
@@ -142,6 +143,7 @@ export function refRoutes(db: Db, { audit, sync, kb, searchLimiter, postLimiter 
     if (!input.success) throw new ApiError('BAD_REQUEST');
     const { conversation, doc_id } = input.data;
     const result = await withSession(db, session, async (tx) => {
+      await refuseWhileComputerUse(tx, session);
       let row: { shared: number; skipped: number } | undefined;
       try {
         row = (await sql<{ shared: number; skipped: number }>`select shared, skipped

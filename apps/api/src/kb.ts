@@ -17,6 +17,7 @@ import type { AuthzSync } from './authz-sync.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { withSession } from './db.ts';
 import { excludePatterns, withoutExcludedDocs } from './ai-exclude.ts';
+import { refuseWhileComputerUse } from './computer-use-guard.ts';
 import { type FolderMember, folderOwner } from './kb-folder-owner.ts';
 import { isWorkspaceAdmin, lockMembership } from './members.ts';
 import { retryDeadlockOnce } from './message-removal.ts';
@@ -306,7 +307,7 @@ function renamedText(row: { path: string; title: string; body: string }, path: s
 }
 /** A readable document that links to the one being renamed or moved, and whether the caller may edit it. */
 interface KbLinker { id: string; path: string; can_edit: boolean }
-interface KbLockedDoc { id: string; path: string; rev: number; title: string; body: string }
+interface KbLockedDoc { id: string; space_id: string; path: string; rev: number; title: string; body: string }
 type KbNotUpdated = { doc_id: string; path: string }[];
 
 // ---- Rows -------------------------------------------------------------------------------------
@@ -359,6 +360,15 @@ export interface KbShareResult {
 }
 export interface KbShareConflict { status: 'conflict'; revision: number; modified_at: Date }
 export interface KbUnresolvedShares { doc_id: string; path: string; names: string[]; owner_id: string | null; new: boolean }
+
+/**
+ * A new path that takes a file out of the 「AI 不讀」 list lets the AI read it: that opens access, so it waits while the
+ * caller's Computer Use may run. Staying in the list, or going into it, does not wait. Call it under the row lock.
+ */
+async function refuseLeavingAiExcludeWhileComputerUse(tx: DbTransaction, session: DbSession, from: string, to: string) {
+  const patterns = await excludePatterns(tx, session.tenantId);
+  if (isAiExcluded(from, patterns) && !isAiExcluded(to, patterns)) await refuseWhileComputerUse(tx, session);
+}
 
 /** How long the last request of a sync or an import goes on pushing its documents to OpenFGA. */
 const syncPushMs = 5000;
@@ -645,6 +655,7 @@ export class KbService {
     let changedSource: string | null = null;
     try {
       copy = await withSession(this.db, session, async (tx) => {
+        await refuseWhileComputerUse(tx, session);
         const row = (await sql<{ copy_id: string; copy_rev: number; copy_level: DataLevel; created: boolean;
           changed: boolean; copy_path: string; copy_source: string; original_path: string; original_body: string;
           conflict: boolean; modified_at: Date | null }>`
@@ -839,6 +850,7 @@ export class KbService {
       const already = input.action === 'archive' ? doc.archived : input.action === 'unarchive' ? !doc.archived
         : input.action === 'trash' ? doc.trashed : !doc.trashed;
       if (already) return { status: 'saved' as const, rev: doc.rev, changed: false };
+      if (input.action === 'untrash') await refuseWhileComputerUse(tx, session);
       const rev = doc.rev + 1;
       await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, author_id, authored_at)
         values (${session.tenantId}, ${docId}, ${rev}, ${doc.path}, ${doc.title}, ${doc.body}, ${input.action},
@@ -935,6 +947,8 @@ export class KbService {
         const row = rows.find((locked) => locked.id === docId);
         if (!row) return { status: 'forbidden' as const };
         if (row.rev !== input.base_rev) return { status: 'conflict' as const, reason: 'stale' as const, rev: row.rev };
+        if (space.id !== row.space_id) await refuseWhileComputerUse(tx, session);
+        await refuseLeavingAiExcludeWhileComputerUse(tx, session, row.path, path);
         const rev = row.rev + 1;
         // Under a new name the document's own links to itself follow it in the same version, as in a rename.
         let text: ReturnType<typeof renamedText> | null = null;
@@ -1025,6 +1039,7 @@ export class KbService {
         const self = rows.find((row) => row.id === docId);
         if (!self) return { status: 'forbidden' as const };
         if (self.rev !== input.base_rev) return { status: 'conflict' as const, reason: 'stale' as const, rev: self.rev };
+        await refuseLeavingAiExcludeWhileComputerUse(tx, session, self.path, input.path);
         // The renamed document's own links to itself follow the new name in the same version.
         const own = rewriteLinksTo(self.body, doc.path, input.path, kbMaxFileBytes);
         if (own.body === null) return { status: 'too_large' as const };
@@ -1074,7 +1089,7 @@ export class KbService {
    */
   private async lockForRelink(tx: DbTransaction, tenantId: string, docId: string, linkers: KbLinker[]): Promise<KbLockedDoc[]> {
     const ids = [docId, ...linkers.filter((row) => row.can_edit).map((row) => row.id)];
-    return (await sql<KbLockedDoc>`select d.id, d.path, d.rev, d.title, d.body from kb_docs d
+    return (await sql<KbLockedDoc>`select d.id, d.space_id, d.path, d.rev, d.title, d.body from kb_docs d
       where d.tenant_id = ${tenantId} and d.id = any(${ids}::text[])
       order by d.id for update of d`.execute(tx)).rows;
   }

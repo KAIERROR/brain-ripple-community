@@ -3,7 +3,7 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { sql } from 'kysely';
 import type { TaskStatus } from '@brain-ripple/contracts/a2a';
-import { useAllows } from '@brain-ripple/contracts/policy';
+import { actionLevelRank, useAllows } from '@brain-ripple/contracts/policy';
 import type { ActionLevel, DataLevel } from '@brain-ripple/contracts/policy';
 import {
   ScheduleId, scheduleApiPaths, scheduleCreate, scheduleList, scheduleRecord, scheduleRun, scheduleRunList, scheduleUpdate,
@@ -15,6 +15,7 @@ import { cutText } from '@brain-ripple/contracts/text';
 import type { z } from 'zod';
 import type { Audit } from './audit-port.ts';
 import { AuthzUnavailable } from './authz.ts';
+import { refuseWhileComputerUse } from './computer-use-guard.ts';
 import { sharedSyncDb, withSession, withSystemTenant } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { ApiError, errorBody, readBody } from './http.ts';
@@ -287,6 +288,7 @@ export class ScheduleService {
     const id = 'sch_' + randomUUID();
     const row = await withSession(this.db, session, async (tx) => {
       const { company } = await this.checkAgent(tx, session, input.agent_id, input.action_level);
+      if (actionLevelRank[input.action_level] > 0) await refuseWhileComputerUse(tx, session);
       await sql`insert into schedules (id, tenant_id, owner_id, agent_id, company, title, instructions, trigger, completion,
           action_level, data_level, enabled, event_cursor)
         values (${id}, ${session.tenantId}, ${session.userId}, ${input.agent_id}, ${company}, ${input.title},
@@ -328,6 +330,10 @@ export class ScheduleService {
       }
       const actionLevel = input.action_level ?? before.action_level;
       await this.checkAgent(tx, session, before.agent_id, actionLevel);
+      const harmless = (Object.keys(input) as (keyof typeof input)[]).every((key) => input[key] === undefined || key === 'title'
+        || (key === 'enabled' && input.enabled === false)
+        || (key === 'action_level' && actionLevelRank[actionLevel] <= actionLevelRank[before.action_level]));
+      if (!harmless && actionLevelRank[actionLevel] > 0) await refuseWhileComputerUse(tx, session);
       const trigger = input.trigger ?? before.trigger;
       // Turning a completed schedule back on starts a new round.
       const reopen = input.enabled === true && before.completed_at !== null;
@@ -423,6 +429,7 @@ export class ScheduleService {
       if (!row) throw new ApiError('NOT_FOUND');
       if (row.owner_id !== session.userId) throw new ApiError('FORBIDDEN');
       if (row.trigger.kind !== 'webhook') throw new ApiError('CONFLICT');
+      if (actionLevelRank[row.action_level] > 0) await refuseWhileComputerUse(tx, session);
       await sql`update schedules set webhook_token_hash = ${hashWebhookToken(token)}, updated_at = now()
         where tenant_id = ${session.tenantId} and id = ${id}`.execute(tx);
       await this.audit.record(tx, { tenantId: session.tenantId, actorId: session.userId,
@@ -436,6 +443,10 @@ export class ScheduleService {
     const schedule = await this.get(session, id);
     if (schedule.owner_id !== session.userId) throw new ApiError('FORBIDDEN');
     if (schedule.disabled_reason === 'emergency_stop') throw pausedByStop();
+    // Also when it is off or completed: a test run would use again what its owner took back or what is done.
+    if (actionLevelRank[schedule.action_level] > 0) {
+      await withSession(this.db, session, (tx) => refuseWhileComputerUse(tx, session));
+    }
     const run = await this.fire(session.tenantId, id, 'test');
     if (!run) throw new ApiError('NOT_FOUND');
     return run;

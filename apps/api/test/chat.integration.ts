@@ -14,6 +14,7 @@ import { attachmentMaxBytes, attachmentUploadMaxBytes } from '@brain-ripple/cont
 import { agentApiPaths, staffRequestResult, taskRecord } from '@brain-ripple/contracts/a2a';
 import { agentDetail } from '@brain-ripple/contracts/agents';
 import { bridgePairResult, claimResponse, eventsResponse } from '@brain-ripple/contracts/bridge';
+import { computerUseRunningText } from '@brain-ripple/contracts/desktop';
 import type { Tier } from '@brain-ripple/contracts/members';
 import { createApp } from '../src/app.ts';
 import { AgentAccess } from '../src/agents.ts';
@@ -26,6 +27,7 @@ import { openDb, withSession, withSystemTenant } from '../src/db.ts';
 import type { DbTransaction } from '../src/db.ts';
 import { Orchestrator, readTaskRow } from '../src/orchestration.ts';
 import { contextNoteText } from '../src/task-levels.ts';
+import { mayRunComputerUse } from './computer-use-run.ts';
 import { fgaTestOptions, settled, TestAuthzSync } from './fga-test.ts';
 import { joinAsFixture } from './fixture-member.ts';
 
@@ -562,6 +564,31 @@ void test('events, audit records and notifications never contain message text', 
   } finally {
     await listener.close();
   }
+});
+
+void test('while Computer Use may run, adding someone else to a channel waits; joining, posting and a DM do not', async () => {
+  assert.ok(admin);
+  await withSession(db, { tenantId, userId: people.b.id }, (tx) => sql`select br_create_staff(${tenantId}, ${people.b.id})`.execute(tx));
+  const own = await createChannel('b', 'private');
+  const open = await createChannel('a', 'public');
+  const add = () => call('b', '/channels/' + own.id + '/members', { user_id: people.c.id });
+  const work = await mayRunComputerUse(admin, tenantId, people.b.id);
+  try {
+    const waits = await add();
+    assert.equal(waits.status, 400);
+    assert.equal(chatApiError.parse(waits.json).error.message, computerUseRunningText);
+    assert.equal((await call('c', '/channels/' + own.id)).status, 404, 'nobody was added');
+    // What opens nothing to anybody else goes on.
+    assert.equal((await call('b', '/channels/' + open.id + '/members', { user_id: people.b.id })).status, 201);
+    await post('b', open.id, '邊跑邊聊');
+    const dm = dmRecord.parse((await call('b', '/dms', { user_id: people.c.id })).json);
+    assert.equal((await call('b', '/dms/' + dm.id + '/messages', { body: '私訊照樣送出' })).status, 201);
+    // The run is b's own: it holds up nobody else.
+    assert.equal((await call('a', '/channels/' + open.id + '/members', { user_id: people.c.id })).status, 201);
+  } finally {
+    await work.stop();
+  }
+  assert.equal((await add()).status, 201);
 });
 
 

@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: while Computer Use may run, a DM upgrade, a knowledge space, a share and an access review wait
+diff --git a/apps/api/src/refs.ts b/apps/api/src/refs.ts
+index 42481d5..3986c12 100644
+--- a/apps/api/src/refs.ts
++++ b/apps/api/src/refs.ts
+@@ -143,7 +143,6 @@ export function refRoutes(db: Db, { audit, sync, kb, searchLimiter, postLimiter
+     if (!input.success) throw new ApiError('BAD_REQUEST');
+     const { conversation, doc_id } = input.data;
+     const result = await withSession(db, session, async (tx) => {
+-      await refuseWhileComputerUse(tx, session);
+       let row: { shared: number; skipped: number } | undefined;
+       try {
+         row = (await sql<{ shared: number; skipped: number }>`select shared, skipped

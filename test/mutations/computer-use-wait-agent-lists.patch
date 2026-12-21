@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: while Computer Use may run, groups, units, an Agent's lists and AI exclude rules that let more in wait
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+index 1874d69..1cf0122 100644
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -738,7 +738,6 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
+         if (input.excluded) await replaceExclusions(tx, session, agentId, input.excluded);
+         const listsAfter = await accessLists(tx, session, agentId);
+         // Thrown here, the whole change rolls back, whatever else it held.
+-        if (listsBefore && opensAccess(listsBefore, listsAfter)) await refuseWhileComputerUse(tx, session);
+         const guestAskChanged = listsBefore !== null && listsBefore.guestAsk !== listsAfter.guestAsk;
+         await audit.record(tx, {
+           tenantId: session.tenantId, actorId: session.userId, action: 'agent.grants_changed', objectId: agentId,

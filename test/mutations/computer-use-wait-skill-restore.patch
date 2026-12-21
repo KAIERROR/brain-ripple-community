@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: while Computer Use may run, schedules, prompts, skills, levels, members and pairing that open access wait
+diff --git a/apps/api/src/skills.ts b/apps/api/src/skills.ts
+index 5f5c9de..abc76b7 100644
+--- a/apps/api/src/skills.ts
++++ b/apps/api/src/skills.ts
+@@ -278,7 +278,6 @@ export function skillRoutes(db: Db, audit: Audit, { limiter }: SkillRouteOptions
+         where tenant_id = ${session.tenantId} and skill_id = ${skillId} and version = ${version}`.execute(tx)).rows.at(0);
+       if (!old) throw new ApiError('NOT_FOUND');
+       const skill = { name: old.name, description: old.description, body: old.body };
+-      await refuseForInstalled(tx, session, skillId);
+       const next = await writeVersion(tx, session, row, skill);
+       await audit.record(tx, {
+         tenantId: session.tenantId, actorId: session.userId, action: 'skill.restored', objectId: skillId,

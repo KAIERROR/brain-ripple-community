@@ -1,0 +1,16 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: a run that was just stopped still counts for 10 seconds, then a new Mac pairs; one that ended by itself does not
+diff --git a/apps/api/src/computer-use-guard.ts b/apps/api/src/computer-use-guard.ts
+index 5a10f4e..2989168 100644
+--- a/apps/api/src/computer-use-guard.ts
++++ b/apps/api/src/computer-use-guard.ts
+@@ -18,8 +18,7 @@ const stoppedRunCountsMs = emergencyStopDeadlineMs;
+  */
+ export async function computerUseMayRun(tx: DbTransaction, session: DbSession) {
+   return (await sql<{ found: boolean }>`select exists (select from agent_tasks where tenant_id = ${session.tenantId}
+-    and origin_user_id = ${session.userId} and computer_use_seen and (status <> all(${finalTaskStatuses}::text[])
+-      or (status in ('cancelled', 'stopped') and finished_at > clock_timestamp() - make_interval(secs => ${stoppedRunCountsMs / 1000}))))
++    and origin_user_id = ${session.userId} and computer_use_seen and status <> all(${finalTaskStatuses}::text[]))
+     as found`.execute(tx)).rows[0].found;
+ }
+ 

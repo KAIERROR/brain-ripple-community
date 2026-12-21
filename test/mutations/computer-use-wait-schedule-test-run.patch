@@ -1,0 +1,17 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: while Computer Use may run, a schedule above A0 is not test-run, on, off or completed; one at A0 is
+diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts
+index 0369e18..0838c3f 100644
+--- a/apps/api/src/schedules.ts
++++ b/apps/api/src/schedules.ts
+@@ -419,10 +419,6 @@ export class ScheduleService {
+     const schedule = await this.get(session, id);
+     if (schedule.owner_id !== session.userId) throw new ApiError('FORBIDDEN');
+     if (schedule.disabled_reason === 'emergency_stop') throw pausedByStop();
+-    // Also when it is off or completed: a test run would use again what its owner took back or what is done.
+-    if (actionLevelRank[schedule.action_level] > 0) {
+-      await withSession(this.db, session, (tx) => refuseWhileComputerUse(tx, session));
+-    }
+     const run = await this.fire(session.tenantId, id, 'test');
+     if (!run) throw new ApiError('NOT_FOUND');
+     return run;

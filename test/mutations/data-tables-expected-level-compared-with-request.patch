@@ -1,10 +1,10 @@
 # test: apps/api/test/rls-data-tables-api.integration.ts
 # expect-red: expected level: an update that expects another level than the table has is 409 level_changed and saves nothing
 diff --git a/apps/api/src/tables.ts b/apps/api/src/tables.ts
-index 2a0a3ccc..b0e6389d 100644
+index de96482f..b8eb4bd1 100644
 --- a/apps/api/src/tables.ts
 +++ b/apps/api/src/tables.ts
-@@ -447,7 +447,7 @@ export function tableRoutes(options: TableRouteOptions) {
+@@ -449,7 +449,7 @@ export function tableRoutes(options: TableRouteOptions) {
      const { table, pushed } = await run(session, async (tx) => {
        const before = await writable(tx, session, id, true);
        // With the table locked, so a concurrent edit is either seen here or waits for this one.
@@ -12,4 +12,4 @@ index 2a0a3ccc..b0e6389d 100644
 +      if (input.expected_data_level !== undefined && input.expected_data_level !== input.data_level) {
          throw new TableRefused('level_changed');
        }
-       const columns = await columnsOf(tx, session, id);
+       // A lower level lets more Agents read the table, so it waits while Computer Use may run; a higher one does not.

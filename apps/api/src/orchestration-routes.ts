@@ -17,7 +17,7 @@ import {
 import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
 import { bridgeNotMemberError, bridgeTask } from '@brain-ripple/contracts/bridge';
 import { asksEachTime } from '@brain-ripple/contracts/desktop';
-import { dataLevelRank, emergencyStopDeadlineMs, useAllows } from '@brain-ripple/contracts/policy';
+import { actionLevelRank, dataLevelRank, defaultActionCeiling, emergencyStopDeadlineMs, useAllows } from '@brain-ripple/contracts/policy';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 import {
   bridgeTakeoverState, paymentAction, paymentDetail, paymentVerifyRequest, paymentVerifyResponse, takeoverList,
@@ -29,6 +29,7 @@ import { readFallbackModels } from './agents.ts';
 import { attended } from './attended.ts';
 import { AuthzUnavailable } from './authz.ts';
 import type { Audit } from './audit-port.ts';
+import { bridgeOnlineMs, refuseWhileComputerUse } from './computer-use-guard.ts';
 import {
   endGrants, grantMade, grantsEnded, makeGrant, makeMcpGrant, requireCardProof, requireDesktopProof,
 } from './computer-use.ts';
@@ -42,7 +43,7 @@ import { recordDocsOpened, recordPassagesDelivered } from './kb-delivery-audit.t
 import { kbBridgePaths, kbChangesRoute } from './kb-routes.ts';
 import { heartbeatLocalKey, localClaim, localKey } from './local-scope.ts';
 import {
-  bridgeOnlineMs, approvalSelect, lockTaskChannels, maxData, readApprovalRow, readTaskRow, staffMessageSelect, toApproval,
+  approvalSelect, lockTaskChannels, maxData, readApprovalRow, readTaskRow, staffMessageSelect, toApproval,
   toStaffMessage, toTask,
 } from './orchestration.ts';
 import type { AgentMemory } from './memory-routes.ts';
@@ -180,6 +181,9 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
     takeSlot(session);
     const input = await parse(c.req.raw, staffRequest);
     const { result, cloudStarts } = await o.run(session, async (tx) => {
+      if (input.action_level && actionLevelRank[input.action_level] > actionLevelRank[defaultActionCeiling.staff]) {
+        await refuseWhileComputerUse(tx, session);
+      }
       const requestId = 'req_' + randomUUID();
       const said = await o.staffSay(tx, session, 'user', input.body, { request_id: requestId });
       const routed = await staffConversationRequest(o, tx, session, {
@@ -541,6 +545,8 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
     const token = randomBytes(32).toString('base64url');
     const id = 'brg_' + randomUUID();
     const bridge = await o.run(session, async (tx) => {
+      // With or without a desktop key: a second pairing would take this person's local work to another computer.
+      await refuseWhileComputerUse(tx, session);
       const row = (await sql<BridgeRow>`insert into bridges (id, tenant_id, owner_id, device_name, token_hash, desktop_key)
         values (${id}, ${session.tenantId}, ${session.userId}, ${deviceName}, ${bridgeTokenHash(tokenPepper, token)}, ${desktopKey ?? null})
         returning *`.execute(tx)).rows.at(0);
