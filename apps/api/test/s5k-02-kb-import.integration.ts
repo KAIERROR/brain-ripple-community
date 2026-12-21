@@ -1937,7 +1937,7 @@ void test('existing document shares keep their edit role after the database upgr
       await sql`insert into tenants (id, name) values ('tnt_old', 'Share upgrade fixture')`.execute(tx);
       await sql`insert into kb_sources (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by)
         values ('kbs_old', 'tnt_old', 'Notes', 'example/notes', 'main', 'usr_owner', 60, 'usr_owner')`.execute(tx);
-      await sql`insert into kb_spaces (id, tenant_id, source_id, folder) values (${space}, 'tnt_old', 'kbs_old', 'Notes')`.execute(tx);
+      await sql`insert into kb_spaces (id, tenant_id, source_id, folder, awaiting_setup) values (${space}, 'tnt_old', 'kbs_old', 'Notes', true)`.execute(tx);
       await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit)
         values ('kbd_old', 'tnt_old', 'kbs_old', ${space}, 'Notes/sample.md', 'Sample', 'Fixture text', 'internal', 'internal',
           ${'a'.repeat(40)})`.execute(tx);

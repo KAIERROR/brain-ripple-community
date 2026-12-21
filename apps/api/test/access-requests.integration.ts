@@ -331,7 +331,7 @@ void test('while the owner\'s Computer Use may run, a yes waits and the request 
   await waits(toPaper);
   await run.stop('11 seconds');
   for (const id of [toPaper, toRoom]) assert.equal((await f.decide('ian', id, 'grant')).status, 200);
-  assert.deepEqual(await f.shares(paper, 'ivy'), ['request']);
+  assert.deepEqual(await f.shares(paper, 'ivy'), ['request edit']);
   assert.equal(await f.inChannel(room, 'ivy'), 1);
   assert.deepEqual((await f.records()).map((row) => row.action).filter((action) => action !== 'access_request.created'),
     ['access_request.declined', 'access_request.granted', 'access_request.granted'], 'a waiting yes leaves no record');
