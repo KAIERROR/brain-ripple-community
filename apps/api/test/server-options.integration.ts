@@ -138,7 +138,8 @@ void test('the production entry uses chat.ts defaultRateLimits: it passes no rat
   assert.equal('rateLimits' in serverAppOptions({}, parts), false);
   const server = readFileSync(new URL('../src/server.ts', import.meta.url), 'utf8');
   assert.doesNotMatch(server, /rateLimits|RateLimiter|slidingWindowLimiter|fixture-rate-limits/);
-  assert.match(server, /createAuthenticated\(db, \{[\s\S]*?\}, audit, \{ \.\.\.appOptions, authzSyncDb, authzPendingWait \}\);/);
+  assert.match(server, /createAuthenticated\(db, \{[\s\S]*?\}, audit, \{ \.\.\.appOptions, authzSyncDb, authzPendingWait, signInDb \}\);/);
+  assert.match(server, /^const signInDb = openSignInDb\(url\);$/m, 'sign-ins never fall back to the main pool');
 });
 
 void test('in src/, rateLimits is only read, falling back to defaultRateLimits, and nothing loads the fixture limits', () => {

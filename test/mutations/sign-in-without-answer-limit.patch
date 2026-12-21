@@ -1,0 +1,25 @@
+# test: apps/api/test/sign-in-connections.integration.ts
+# expect-red: a sign-in that Google keeps waiting answers 503 within 5 seconds and makes no session when Google answers after all
+diff --git a/apps/api/src/sign-in-db.ts b/apps/api/src/sign-in-db.ts
+index 0ed9286a..4177edb5 100644
+--- a/apps/api/src/sign-in-db.ts
++++ b/apps/api/src/sign-in-db.ts
+@@ -54,17 +54,5 @@ export async function signInTransaction<T>(
+     if (connected) throw error;
+     throw new ApiError('UNAVAILABLE');
+   });
+-  let timer: NodeJS.Timeout | undefined;
+-  const late = new Promise<never>((_, reject) => {
+-    timer = setTimeout(() => {
+-      if (committing) return;
+-      answered = true;
+-      reject(new ApiError('UNAVAILABLE'));
+-    }, signInTimeLeft(startedAt));
+-  });
+-  try {
+-    return await Promise.race([signIn, late]);
+-  } finally {
+-    clearTimeout(timer);
+-  }
++  return signIn;
+ }

@@ -1,0 +1,15 @@
+# test: apps/api/test/sign-in-connections.integration.ts
+# expect-red: the desktop app's sign-in waits on the same connections, and gets 503 without a cookie
+diff --git a/apps/api/src/auth.ts b/apps/api/src/auth.ts
+index 27f8e832..5b0ec628 100644
+--- a/apps/api/src/auth.ts
++++ b/apps/api/src/auth.ts
+@@ -277,7 +277,7 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
+     const desktop = desktopUser !== undefined;
+     const startedAt = performance.now();
+     // These two make a session, which waits for the membership lock: on connections of their own, never on the main pool's.
+-    const inTransaction = <T>(work: (tx: DbTransaction) => Promise<T>) => callback || desktop
++    const inTransaction = <T>(work: (tx: DbTransaction) => Promise<T>) => callback
+       ? signInTransaction(options.signInDb ?? db, bellTech, startedAt, work) : withSystemTenant(db, bellTech, work);
+     try {
+       const membership = { joined: false };

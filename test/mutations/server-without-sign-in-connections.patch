@@ -1,0 +1,15 @@
+# test: apps/api/test/server-options.integration.ts
+# expect-red: the production entry uses chat.ts defaultRateLimits: it passes no rateLimits, whatever the environment
+diff --git a/apps/api/src/server.ts b/apps/api/src/server.ts
+index 2a9816ef..f4eb1d82 100644
+--- a/apps/api/src/server.ts
++++ b/apps/api/src/server.ts
+@@ -96,7 +96,7 @@ const { app, resolveSession, trustedOrigins, agentAccess, authzSync, orchestrato
+   secret,
+   google: clientId && clientSecret ? { clientId, clientSecret } : undefined,
+   github: githubClientId && githubClientSecret ? { clientId: githubClientId, clientSecret: githubClientSecret } : undefined,
+-}, audit, { ...appOptions, authzSyncDb, authzPendingWait, signInDb });
++}, audit, { ...appOptions, authzSyncDb, authzPendingWait });
+ if (authzMode !== 'none') authzSync.start(['tnt_belltech']);
+ const purgeTaskEvents = () => orchestrator.purgeTaskEvents().catch(() => { warn('[orchestration] task event cleanup failed'); });
+ const purgeUnanswered = () => orchestrator.purgeUnansweredQuestions().catch(() => { warn('[kb] unanswered question cleanup failed'); });

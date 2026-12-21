@@ -1,0 +1,14 @@
+# test: apps/api/test/sign-in-connections.integration.ts
+# expect-red: a sign-in that Google keeps waiting answers 503 within 5 seconds and makes no session when Google answers after all
+diff --git a/apps/api/src/sign-in-db.ts b/apps/api/src/sign-in-db.ts
+index 0ed9286a..a9aa7f0a 100644
+--- a/apps/api/src/sign-in-db.ts
++++ b/apps/api/src/sign-in-db.ts
+@@ -46,7 +46,6 @@ export async function signInTransaction<T>(
+   const signIn = withSystemTenant(db, tenantId, async (tx) => {
+     connected = true;
+     const result = await work(tx);
+-    if (answered || signInTimeLeft(startedAt) === 0) throw new ApiError('UNAVAILABLE');
+     // From here on the answer is what the database says.
+     committing = true;
+     return result;

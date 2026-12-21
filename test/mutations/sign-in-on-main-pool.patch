@@ -1,0 +1,15 @@
+# test: apps/api/test/sign-in-connections.integration.ts
+# expect-red: while something holds the membership lock, 12 sign-ins and more wait on their own connections and the rest of the API goes on
+diff --git a/apps/api/src/auth.ts b/apps/api/src/auth.ts
+index 27f8e832..18ee04cc 100644
+--- a/apps/api/src/auth.ts
++++ b/apps/api/src/auth.ts
+@@ -278,7 +278,7 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
+     const startedAt = performance.now();
+     // These two make a session, which waits for the membership lock: on connections of their own, never on the main pool's.
+     const inTransaction = <T>(work: (tx: DbTransaction) => Promise<T>) => callback || desktop
+-      ? signInTransaction(options.signInDb ?? db, bellTech, startedAt, work) : withSystemTenant(db, bellTech, work);
++      ? signInTransaction(db, bellTech, startedAt, work) : withSystemTenant(db, bellTech, work);
+     try {
+       const membership = { joined: false };
+       const response = await inTransaction(async (tx: DbTransaction) => {

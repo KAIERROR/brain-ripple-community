@@ -27,6 +27,7 @@ import { attachRealtime, createPgRealtimeBus } from './realtime.ts';
 import { Scheduler } from './scheduler.ts';
 import { SessionRetention } from './session-retention.ts';
 import { ScheduleService } from './schedules.ts';
+import { openSignInDb } from './sign-in-db.ts';
 import { serverAppOptions } from './server-options.ts';
 
 const warn = (message: string) => { console.warn(message); };
@@ -63,6 +64,7 @@ const authzPendingWait = {
   pendingWaitMs: pendingSetting('AUTHZ_PENDING_WAIT_MS'), stalePendingMs: pendingSetting('AUTHZ_PENDING_STALE_MS'),
   maxWaiters: pendingSetting('AUTHZ_PENDING_MAX_WAITERS'),
 };
+const signInDb = openSignInDb(url);
 attachmentRetentionDays(process.env.ATTACHMENT_RETENTION_DAYS);
 memberRequestKeep(process.env);
 const clientId = process.env.GOOGLE_CLIENT_ID;
@@ -95,7 +97,7 @@ const { app, resolveSession, trustedOrigins, agentAccess, authzSync, orchestrato
   secret,
   google: clientId && clientSecret ? { clientId, clientSecret } : undefined,
   github: githubClientId && githubClientSecret ? { clientId: githubClientId, clientSecret: githubClientSecret } : undefined,
-}, audit, { ...appOptions, authzSyncDb, authzPendingWait });
+}, audit, { ...appOptions, authzSyncDb, authzPendingWait, signInDb });
 if (authzMode !== 'none') authzSync.start(['tnt_belltech']);
 const purgeTaskEvents = () => orchestrator.purgeTaskEvents().catch(() => { warn('[orchestration] task event cleanup failed'); });
 const purgeUnanswered = () => orchestrator.purgeUnansweredQuestions().catch(() => { warn('[kb] unanswered question cleanup failed'); });
@@ -150,6 +152,7 @@ async function shutdown() {
   await authzSync.stop();
   await bus.close();
   await db.destroy();
+  await signInDb.destroy();
   await authzSyncDb.destroy();
   process.exit(0);
 }

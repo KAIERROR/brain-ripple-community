@@ -1,0 +1,11 @@
+# test: apps/api/test/sign-in-connections.integration.ts
+# expect-red: with every sign-in connection taken a sign-in answers 503 in time, uses no other, and the same callback works later
+diff --git a/apps/api/src/sign-in-db.ts b/apps/api/src/sign-in-db.ts
+index 0ed9286a..f1bc50fc 100644
+--- a/apps/api/src/sign-in-db.ts
++++ b/apps/api/src/sign-in-db.ts
+@@ -27,3 +27,3 @@ export function openSignInDb(connectionString: string, log?: (message: string) =
+   return openDb(connectionString, log, { max: signInLimits.connections, name: 'sign-in pool',
+-    applicationName: signInApplication, connectionWaitMs: signInLimits.connectionWaitMs });
++    applicationName: signInApplication });
+ }

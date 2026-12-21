@@ -15,6 +15,7 @@ import type { FixtureDriveFile } from '../src/drive.ts';
 import { driveScope } from '@brain-ripple/contracts/drive';
 import { TierChanges } from '../src/members.ts';
 import { attachRealtime, createPgRealtimeBus } from '../src/realtime.ts';
+import { openSignInDb } from '../src/sign-in-db.ts';
 import { fixtureRateLimits, userOfKey } from './fixture-rate-limits.ts';
 import { fakeSourceEmailKey, previewingMemoryAuthz } from './kb-space-fixture.ts';
 
@@ -140,6 +141,7 @@ const syncDatabase = new URL(database.toString());
 syncDatabase.username = 'brain_ripple_sync';
 syncDatabase.password = 'brain_ripple_sync';
 const authzSyncDb = openDb(syncDatabase.toString(), undefined, { max: 2, name: 'authz sync pool' });
+const signInDb = openSignInDb(database.toString());
 // dev:demo passes OPENFGA_API_URL (real OpenFGA). Without it (the CI e2e job) the fixture runs the same model
 // in memory, rebuilt from Postgres at startup. Alice is the demo's tenant admin; everyone else is a member.
 const { app, resolveSession, trustedOrigins, agentAccess, authzSync, orchestrator, kb } = createAuthenticated(db, {
@@ -154,6 +156,7 @@ const { app, resolveSession, trustedOrigins, agentAccess, authzSync, orchestrato
   driveClient: fixtureDriveClient(driveFiles),
   sourceEmailHmacKey: fakeSourceEmailKey,
   authzSyncDb,
+  signInDb,
   notice: { preaccepted: allowedEmails },
   rateLimits: fixtureRateLimits((key) => strictUsers.has(userOfKey(key))),
 });
@@ -232,7 +235,7 @@ const bus = createPgRealtimeBus(database.toString());
 const gateway = attachRealtime(server as Server, { db, bus, resolveSession, trustedOrigins, agents: agentAccess });
 function stop() {
   void gateway.close().then(() => {
-    server.close(() => { void authzSync.stop().then(() => bus.close()).then(() => db.destroy()).then(() => authzSyncDb.destroy()); });
+    server.close(() => { void authzSync.stop().then(() => bus.close()).then(() => db.destroy()).then(() => signInDb.destroy()).then(() => authzSyncDb.destroy()); });
   });
 }
 process.once('SIGINT', stop);

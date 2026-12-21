@@ -137,16 +137,21 @@ void test('mocked Google callback, session tenant, denied email, logout and audi
   }
 
   assert.equal((await request('/api/work-items')).status, 401);
+  let busyMs = 0;
   const busy = await admin.transaction().execute(async (tx) => {
     await lockMembership(tx, 'tnt_belltech');
     const watchdog = new AbortController();
+    const start = performance.now();
     try {
       return await Promise.race([login(allowed), delay(10_000, undefined, { signal: watchdog.signal })]);
     } finally {
+      busyMs = performance.now() - start;
       watchdog.abort();
     }
   });
   assert.ok(busy, 'sign-in answers while the membership lock is still held');
+  // The lock is waited for 2 seconds. The limit on the whole answer gives the same 503, but only after 4.8.
+  assert.ok(busyMs < 3500, 'the wait for the membership lock has its own limit: ' + String(busyMs));
   // Kept before its body is read below: a body that was read cannot be copied.
   await keepAnswer(busy);
   assert.equal(busy.status, 503);

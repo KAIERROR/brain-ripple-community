@@ -100,6 +100,8 @@ export interface AppOptions extends ChatOptions {
   tierChanges?: TierChanges;
   authz?: Authz; authzSync?: AuthzSync; agentAccess?: AgentAccess;
   authzSyncDb?: ReturnType<typeof openDb>;
+  /** openSignInDb(): the sign-ins' own connections. The server always passes them; a test without them signs in on `db`. */
+  signInDb?: ReturnType<typeof openDb>;
   authzPendingWait?: PendingWaitOptions;
   orchestrator?: Orchestrator; orchestration?: OrchestrationOptions; bridgeTokenPepper?: string; claimWaitMs?: number;
   serverSecrets?: readonly string[];

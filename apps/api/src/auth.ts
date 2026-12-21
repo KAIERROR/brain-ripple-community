@@ -7,6 +7,7 @@ import {
   driveApiPaths, driveDefaultReturn, driveLinkRequest, driveLinkStart, driveReturnPath, driveScope, driveStatus,
 } from '@brain-ripple/contracts/drive';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { betterAuth } from 'better-auth';
 import { APIError, createAuthEndpoint } from 'better-auth/api';
 import { setSessionCookie } from 'better-auth/cookies';
@@ -32,6 +33,7 @@ import type { Audit, AuditInput } from './audit-port.ts';
 import { sql } from 'kysely';
 import { assertTierVisible, lockMembership, notifyCoreChange, requireWorkspaceAdmin, workspaceAdmin } from './members.ts';
 import { withSession, withSystemTenant } from './db.ts';
+import { signInTimeLeft, signInTransaction } from './sign-in-db.ts';
 import { defaultRateLimits } from './chat.ts';
 import { ApiError, closeAfterTooLarge, errorBody, errorBodyOf, errors, readBody } from './http.ts';
 import { refuseWhileComputerUse } from './computer-use-guard.ts';
@@ -277,9 +279,13 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
     const callback = path === '/api/auth/callback/google' || path === '/api/auth/callback/github';
     const starting = path === '/api/auth/sign-in/social';
     const desktop = desktopUser !== undefined;
+    const startedAt = performance.now();
+    // These two make a session, which waits for the membership lock: on connections of their own, never on the main pool's.
+    const inTransaction = <T>(work: (tx: DbTransaction) => Promise<T>) => callback || desktop
+      ? signInTransaction(options.signInDb ?? db, bellTech, startedAt, work) : withSystemTenant(db, bellTech, work);
     try {
       const membership = { joined: false };
-      const response = await withSystemTenant(db, bellTech, async (tx: DbTransaction) => {
+      const response = await inTransaction(async (tx: DbTransaction) => {
         let loggedInUser: string | undefined;
         let driveLinked: string | undefined;
         let membershipBusy = false;
@@ -340,8 +346,12 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
         }
         return response;
       });
-      // New member: confirm the tenant roles in OpenFGA (role-based use lists). Retried by the reconciler.
-      if (membership.joined) await sync.flush(bellTech, [{ type: 'tenant', id: bellTech }]);
+      // New member: confirm the tenant roles in OpenFGA (role-based use lists). Retried by the reconciler, so the answer
+      // does not wait for it past the sign-in's time.
+      if (membership.joined) {
+        await Promise.race([sync.flush(bellTech, [{ type: 'tenant', id: bellTech }]),
+          delay(signInTimeLeft(startedAt), undefined, { ref: false })]);
+      }
       return response;
     } catch (error) {
       if (!(error instanceof AuthRollback)) throw error;
