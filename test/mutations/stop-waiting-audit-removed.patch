@@ -1,0 +1,14 @@
+# test: apps/api/test/stop-waiting-cards.integration.ts
+# expect-red: each stopped card has one audit record with its earlier status and a second stop adds none
+# expect-red: a waiting card whose parent task ended before the stop stops too
+diff --git a/apps/api/src/emergency-stop.ts b/apps/api/src/emergency-stop.ts
+--- a/apps/api/src/emergency-stop.ts
++++ b/apps/api/src/emergency-stop.ts
+@@ -91,7 +91,6 @@
+   // Lock order: the workspace's audit lock comes with the first record, after every row lock above.
+   await o.cardsStopped(tx, session, cards, 'emergency_stop');
+   await auditDispatchStopped(audit, tx, session, dispatched);
+-  await auditWaitingStopped(audit, tx, session, waiting);
+   await grantsEnded(tx, session, audit, grants);
+   for (const plan of plans) {
+     await o.auditStaffPlan(tx, session, 'staff_plan.cancelled', plan.plan_id, { from: 'proposed', to: 'cancelled', reason: 'emergency_stop' });

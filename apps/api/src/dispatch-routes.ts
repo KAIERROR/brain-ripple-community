@@ -385,24 +385,37 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
 
   /**
    * One write on one card: lock it, compare the version, run the change, answer the card as it is now. `counted`: the
-   * route already took this request from the rate limit. Once committed, the card's Agent gets its task or loses it, for the
-   * card's asker; a failure there leaves the change standing and the sweep tries again.
+   * route already took this request from the rate limit. `before`: a check of the locked card that answers ahead of the
+   * version. Once committed, the card's Agent gets its task or loses it, for the card's asker; a failure there leaves the
+   * change standing and the sweep tries again.
    */
   const write = async <B extends { expected_version?: number }>(
     c: Context<{ Variables: { session: DbSession } }>, body: B,
     change: (tx: DbTransaction, session: DbSession, card: CardRow, body: B) => Promise<void>, counted = false,
+    before?: (session: DbSession, card: CardRow) => void,
   ) => {
     const session = c.get('session');
     if (!counted && !limiter.take(session.tenantId + ':' + session.userId)) throw new ApiError('RATE_LIMITED');
     const id = cardId(c.req.param('id'));
     const { record, asker } = await guarded(() => withSession(db, session, async (tx) => {
       const card = await readCard(tx, session, sync, id, true);
+      before?.(session, card);
       if (body.expected_version !== undefined && body.expected_version !== card.version) throw new ApiError('CARD_CHANGED');
       await change(tx, session, card, body);
       return { record: await respond(tx, session, id), asker: card.origin_user_id };
     }));
     await deps.tasks.settle({ tenantId: session.tenantId, userId: asker }, id);
     return record;
+  };
+
+  /**
+   * A stop changes the card's version, so its asker, the only one who confirms, is told why ahead of the version: the
+   * card is stopped for good. Anyone else gets the usual answers.
+   */
+  const stoppedBeforeConfirm = (session: DbSession, card: CardRow) => {
+    if (card.origin_user_id === session.userId && card.status === 'stopped') {
+      throw new ApiError('NOT_ALLOWED_NOW', '這張卡已停止，不能再確認。需要的話請重新派一張。');
+    }
   };
 
   const isExecutor = (session: DbSession, card: CardRow) => card.assignee_kind === 'user' && card.assignee_id === session.userId;
@@ -570,7 +583,7 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
       await sql`update dispatch_cards set status = 'pending', auto = false
         where tenant_id = ${card.tenant_id} and id = ${card.id}`.execute(tx);
       await event(tx, session, card, 'confirmed');
-    }))));
+    }, false, stoppedBeforeConfirm))));
 
   routes.post('/dispatch-cards/:id/redispatch', async (c) => c.json(dispatchCardRecord.parse(
     await write(c, await parse(c.req.raw, dispatchRedispatch), (tx, session, card, input) =>
