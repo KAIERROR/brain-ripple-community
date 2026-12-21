@@ -1,0 +1,14 @@
+# test: apps/api/test/rls-archived-channel.integration.ts
+# expect-red: an upload made while the channel is being archived is refused and leaves no file
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+index 8c44067c..3e4ccf34 100644
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -1080,7 +1080,6 @@ export function chatRoutes(db: Db, audit: Audit, {
+       const access = await channelAccess(tx, session, channelId);
+       if (!access.role) throw new ApiError('NOT_FOUND');
+       // The row lock orders this upload and an archive: no file is stored that nobody can send.
+-      await lockChannels(tx, session, [channelId]);
+       if (await channelArchivedFor(tx, session, channelId)) throw new ApiError('CHANNEL_ARCHIVED');
+       const rejected = (rejection: 'too_large' | 'type' | 'empty') => dmFileUpload.parse({
+         status: 'rejected', name: file.name, mime_type: cutText(file.type, 100), size: bytes.length, rejection,
