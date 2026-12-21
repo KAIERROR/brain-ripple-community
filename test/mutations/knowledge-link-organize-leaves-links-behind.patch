@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-links-behind.integration.ts
+# expect-red: a document that comes out of the archive has its links, and is among the backlinks again
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index ee2d4da8..0a24d718 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -931,7 +931,6 @@
+       return { status: 'saved' as const, rev, changed: true };
+     }));
+     // The same text, but links count for one version only (094 links_rev).
+-    if (changedSource !== null) await this.relinkDocs(session.tenantId, [docId], 'after an organize change');
+     if (changedSource !== null && this.onSynced) {
+       try { await this.onSynced(session.tenantId, changedSource); } catch {
+         this.log('[kb] queueing the vector index after an organize change failed; the next edit or sync queues it again');

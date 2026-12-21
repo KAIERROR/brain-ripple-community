@@ -2,10 +2,10 @@
 # expect-red: a record that cannot be written undoes the change; the same request then goes through
 # expect-red: the change and its record are one transaction, the record last
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index f748207..61446d3 100644
+index ee2d4da8..56a31be8 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -1018,7 +1018,6 @@ export class KbService {
+@@ -1109,7 +1109,6 @@
          const { updated, not_updated } = await this.relinkLinkers(tx, session,
            { linkers: found.from, rows, from: doc.path, to: input.path, origin: 'rename', operationId });
          const change = { rev, from_path: doc.path, operation_id: operationId, updated };
@@ -13,12 +13,12 @@ index f748207..61446d3 100644
          return { status: 'saved' as const, changed: true, ...change, not_updated };
        }));
      } catch (error) {
-@@ -1027,6 +1026,8 @@ export class KbService {
+@@ -1118,6 +1117,8 @@
        throw error;
      }
      if (result.status !== 'saved') return result;
 +    const { rev, from_path, updated } = result;
 +    await withSession(this.db, session, (tx) => record(tx, { rev, from_path, updated, operation_id: operationId }));
-     for (const changed of [docId, ...result.updated]) {
-       try { await this.relinkDoc(session.tenantId, changed); } catch {
-         this.log('[kb] rebuilding the links after a rename failed; the next read of this document rebuilds them');
+     await this.relinkDocs(session.tenantId, [docId, ...result.updated], 'after a rename');
+     // Links not rewritten (documents the caller may not edit or read) still name the old file: they no longer
+     // resolve here. Links naming the new file elsewhere may now resolve here. Both are derived data (system writer).

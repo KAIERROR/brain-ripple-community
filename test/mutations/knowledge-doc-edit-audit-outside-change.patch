@@ -1,10 +1,10 @@
 # test: apps/api/test/kb-organize-audit.integration.ts
 # expect-red: a document edit stores its version and audit together and queues indexing once
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index 657a905c..b6e8f85c 100644
+index ee2d4da8..69ae9ac0 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -765,10 +765,13 @@ export class KbService {
+@@ -874,10 +874,13 @@
        await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, author_id, authored_at)
          values (${session.tenantId}, ${docId}, ${rev}, ${doc.path}, ${parsed.title}, ${parsed.body}, ${origin},
            ${session.userId}, now())`.execute(tx);
@@ -16,6 +16,6 @@ index 657a905c..b6e8f85c 100644
 +    if (result.status === 'saved' && result.changed && origin === 'edit') {
 +      await withSession(this.db, session, (tx) => record(tx, { rev: result.rev, origin }));
 +    }
-     if (changedSource !== null) {
-       try { await this.relinkDoc(session.tenantId, docId); } catch {
-         this.log('[kb] rebuilding the links after an edit failed; the next read of this document rebuilds them');
+     if (changedSource !== null) await this.relinkDocs(session.tenantId, [docId], 'after an edit');
+     await this.queueVectors(session.tenantId, changedSource);
+     return result;

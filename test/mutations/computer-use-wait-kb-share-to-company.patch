@@ -1,14 +1,14 @@
 # test: apps/api/test/computer-use-guard.integration.ts
 # expect-red: while Computer Use may run, a document keeps its space and stays in the trash; a rename and the archive do not wait
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index 025f7f6..1c0f762 100644
+index ee2d4da8..10ef33f5 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -589,7 +589,6 @@ export class KbService {
+@@ -718,7 +718,6 @@
      let changedSource: string | null = null;
      try {
        copy = await withSession(this.db, session, async (tx) => {
 -        await refuseWhileComputerUse(tx, session);
-         const row = (await sql<{ copy_id: string; copy_rev: number; copy_level: DataLevel; created: boolean;
-           changed: boolean; copy_path: string; copy_source: string; original_path: string; original_body: string;
-           conflict: boolean; modified_at: Date | null }>`
+         // Before any document, as in everything that writes links: no other change of links or names in the company's
+         // source comes in between. A person may not lock the source, so the system does.
+         await asKnowledge(tx, () => asKbWriter(tx, session.userId, () => sql`select from kb_sources s

@@ -630,15 +630,16 @@ export class KbService {
     const state = (await withKb(this.db, session, (tx) => sql<{ rev: number; links_rev: number }>`
       select rev, links_rev from kb_docs where tenant_id = ${session.tenantId} and id = ${docId}`.execute(tx))).rows.at(0);
     if (!state) return null;
-    if (state.links_rev < state.rev) await this.relinkDoc(session.tenantId, docId);
+    if (state.links_rev < state.rev) await this.relinkDocs(session.tenantId, [docId], 'on opening a document');
     return withKb(this.db, session, async (tx) => {
-      const row = (await sql<KbRow & { repo: string; branch: string; rev: number }>`
-      select ${docColumns('d')}, d.rev, sp.folder as space_folder, sp.awaiting_setup, s.repo, s.branch
+      const row = (await sql<KbRow & { repo: string; branch: string; rev: number; links_pending: boolean }>`
+      select ${docColumns('d')}, d.rev, d.links_rev < d.rev as links_pending, sp.folder as space_folder, sp.awaiting_setup, s.repo, s.branch
       from kb_docs d join kb_spaces sp on sp.tenant_id = d.tenant_id and sp.id = d.space_id
       join kb_sources s on s.tenant_id = d.tenant_id and s.id = d.source_id
       where d.tenant_id = ${session.tenantId} and d.id = ${docId}`.execute(tx)).rows.at(0);
       if (!row) return null;
-      const linkRows = (await sql<{ raw: string; anchor: string | null; to_doc_id: string | null;
+      // Links that are behind belong to an earlier text: neither this document nor the ones they lead to show them.
+      const linkRows = row.links_pending ? [] : (await sql<{ raw: string; anchor: string | null; to_doc_id: string | null;
       to_level: DataLevel | null }>`
       select l.raw, l.anchor, l.to_doc_id, t.data_level as to_level from kb_links l
       left join kb_docs t on t.tenant_id = l.tenant_id and t.id = l.to_doc_id
@@ -648,7 +649,8 @@ export class KbService {
         sp.awaiting_setup
       from kb_links l join kb_docs d on d.tenant_id = l.tenant_id and d.id = l.from_doc_id
       join kb_spaces sp on sp.tenant_id = d.tenant_id and sp.id = d.space_id
-      where l.tenant_id = ${session.tenantId} and l.to_doc_id = ${docId} and not d.archived`.execute(tx)).rows;
+      where l.tenant_id = ${session.tenantId} and l.to_doc_id = ${docId} and not d.archived and d.links_rev >= d.rev`
+        .execute(tx)).rows;
       const copyRows = (await sql<{ id: string; space_id: string; space_folder: string;
         origin_revision_id: number | null; rev: number; archived: boolean }>`
         select c.id, c.space_id, csp.folder as space_folder, c.origin_revision_id, d.rev, c.archived
@@ -686,6 +688,7 @@ export class KbService {
           })),
         } : {}),
         rev: row.rev,
+        links_pending: row.links_pending,
         editable,
       };
     });
@@ -716,6 +719,11 @@ export class KbService {
     try {
       copy = await withSession(this.db, session, async (tx) => {
         await refuseWhileComputerUse(tx, session);
+        // Before any document, as in everything that writes links: no other change of links or names in the company's
+        // source comes in between. A person may not lock the source, so the system does.
+        await asKnowledge(tx, () => asKbWriter(tx, session.userId, () => sql`select from kb_sources s
+          join kb_spaces sp on sp.tenant_id = s.tenant_id and sp.source_id = s.id
+          where sp.tenant_id = ${session.tenantId} and sp.id = ${input.space_id} for no key update of s`.execute(tx)));
         const row = (await sql<{ copy_id: string; copy_rev: number; copy_level: DataLevel; created: boolean;
           changed: boolean; copy_path: string; copy_source: string; original_path: string; original_body: string;
           conflict: boolean; modified_at: Date | null }>`
@@ -870,11 +878,7 @@ export class KbService {
       changedSource = doc.source_id;
       return { status: 'saved' as const, rev, changed: true, origin };
     }));
-    if (changedSource !== null) {
-      try { await this.relinkDoc(session.tenantId, docId); } catch {
-        this.log('[kb] rebuilding the links after an edit failed; the next read of this document rebuilds them');
-      }
-    }
+    if (changedSource !== null) await this.relinkDocs(session.tenantId, [docId], 'after an edit');
     await this.queueVectors(session.tenantId, changedSource);
     return result;
   }
@@ -926,6 +930,8 @@ export class KbService {
       changedSource = doc.source_id;
       return { status: 'saved' as const, rev, changed: true };
     }));
+    // The same text, but links count for one version only (094 links_rev).
+    if (changedSource !== null) await this.relinkDocs(session.tenantId, [docId], 'after an organize change');
     if (changedSource !== null && this.onSynced) {
       try { await this.onSynced(session.tenantId, changedSource); } catch {
         this.log('[kb] queueing the vector index after an organize change failed; the next edit or sync queues it again');
@@ -1043,11 +1049,7 @@ export class KbService {
       throw error;
     }
     if (result.status !== 'saved') return result;
-    for (const changed of [docId, ...(result.updated ?? [])]) {
-      try { await this.relinkDoc(session.tenantId, changed); } catch {
-        this.log('[kb] rebuilding the links after a move failed; the next read of this document rebuilds them');
-      }
-    }
+    await this.relinkDocs(session.tenantId, [docId, ...(result.updated ?? [])], 'after a move');
     if (renamed) {
       // As after a rename: links nobody rewrote stop resolving here, links naming the new file may start to.
       try { await this.resolveFileKeys(session.tenantId, doc.source_id, [fileKey(doc.path), fileKey(path)]); } catch {
@@ -1116,11 +1118,7 @@ export class KbService {
       throw error;
     }
     if (result.status !== 'saved') return result;
-    for (const changed of [docId, ...result.updated]) {
-      try { await this.relinkDoc(session.tenantId, changed); } catch {
-        this.log('[kb] rebuilding the links after a rename failed; the next read of this document rebuilds them');
-      }
-    }
+    await this.relinkDocs(session.tenantId, [docId, ...result.updated], 'after a rename');
     // Links not rewritten (documents the caller may not edit or read) still name the old file: they no longer
     // resolve here. Links naming the new file elsewhere may now resolve here. Both are derived data (system writer).
     try { await this.resolveFileKeys(session.tenantId, doc.source_id, [fileKey(doc.path), fileKey(input.path)]); } catch {
@@ -1271,8 +1269,21 @@ export class KbService {
     return result;
   }
 
-  private async relinkDoc(tenantId: string, docId: string) {
-    await withKbSync(this.db, tenantId, (tx) => rebuildLinks(tx, tenantId, docId));
+  /** Works out the links of documents one by one, while a person waits. So it does not wait itself: it ends at the first
+   *  lock that somebody else has. A document that is left keeps its links behind; nobody is shown them, and the next read
+   *  of it tries again. */
+  private async relinkDocs(tenantId: string, docIds: readonly string[], when: string) {
+    for (const docId of docIds) {
+      try {
+        await withKbSync(this.db, tenantId, async (tx) => {
+          await sql`set local lock_timeout = '50ms'`.execute(tx);
+          await rebuildLinks(tx, tenantId, docId);
+        });
+      } catch (error) {
+        if (errorCode(error) === '55P03') return;
+        this.log(`[kb] rebuilding the links ${when} failed; the next read of this document rebuilds them`);
+      }
+    }
   }
 
   async search(session: DbSession, reader: KbReader, query: string, sourceId: string | undefined, limit: number) {

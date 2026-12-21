@@ -3,10 +3,10 @@
 # expect-red: the change and its record are one transaction, the record last
 # expect-red: a move under a new name points the link at it in its own transaction, before the record; a failed one leaves the link
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index f748207..d22e247 100644
+index ee2d4da8..0d6bed70 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -946,7 +946,6 @@ export class KbService {
+@@ -1040,7 +1040,6 @@
            ? await this.relinkLinkers(tx, session, { linkers, rows, from: doc.path, to: path, origin: 'move', operationId }) : null;
          const change = { rev, from_space_id: doc.space_id, from_level: doc.data_level, to_level: level, operation_id: operationId,
            ...(relinked ? { updated: relinked.updated } : {}) };
@@ -14,12 +14,12 @@ index f748207..d22e247 100644
          return { status: 'saved' as const, changed: true, ...change, ...(relinked ? { not_updated: relinked.not_updated } : {}) };
        }));
      } catch (error) {
-@@ -955,6 +954,8 @@ export class KbService {
+@@ -1049,6 +1048,8 @@
        throw error;
      }
      if (result.status !== 'saved') return result;
 +    const { status: _status, changed: _changed, not_updated: _notUpdated, ...change } = result;
 +    await withSession(this.db, session, (tx) => record(tx, { ...change, operation_id: operationId }));
-     for (const changed of [docId, ...(result.updated ?? [])]) {
-       try { await this.relinkDoc(session.tenantId, changed); } catch {
-         this.log('[kb] rebuilding the links after a move failed; the next read of this document rebuilds them');
+     await this.relinkDocs(session.tenantId, [docId, ...(result.updated ?? [])], 'after a move');
+     if (renamed) {
+       // As after a rename: links nobody rewrote stop resolving here, links naming the new file may start to.
