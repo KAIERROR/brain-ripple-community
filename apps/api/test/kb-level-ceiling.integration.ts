@@ -1021,15 +1021,15 @@ void test('an import preview counts nobody as a reader of a document that would 
 });
 
 void test('an import preview is out of date once the project of its folder has another level', async () => {
-  const unit = await project('confidential', boss);
+  const unit = await project('internal', boss);
   const where = await space(await source(), { waiting: true });
-  await doc(where, 'confidential');
+  await doc(where, 'internal');
   await settled(admin, tenantId);
   const path = '/kb/sources/' + where.sourceId + '/import-previews';
   const made = await call(alice, path, { folders: [{ folder: where.folder, setting: { kind: 'unit', unit_id: unit } }] }, 'POST');
   assert.equal(made.status, 201, made.text);
   const preview = JSON.parse(made.text) as { preview_id: string; preview_version: string; folders: { items: { item_id: string }[] }[] };
-  await sql`update org_units set data_level = 'internal' where tenant_id = ${tenantId} and id = ${unit}`.execute(admin);
+  await sql`update org_units set data_level = 'confidential' where tenant_id = ${tenantId} and id = ${unit}`.execute(admin);
   const applied = await call(alice, path + '/' + preview.preview_id + '/apply', { preview_version: preview.preview_version,
     confirmed: preview.folders.flatMap(({ items }) => items.map((item) => item.item_id)) }, 'POST');
   assert.equal(applied.status, 409, applied.text);
