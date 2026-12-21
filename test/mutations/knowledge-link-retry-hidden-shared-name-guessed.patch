@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-link-repairs-retry.integration.ts
+# expect-red: a name that a document they may not read once had is left alone, with the answer they get for one they may read
+diff --git a/apps/api/src/kb-link-repairs.ts b/apps/api/src/kb-link-repairs.ts
+index d2e5d1a6..26a11fe0 100644
+--- a/apps/api/src/kb-link-repairs.ts
++++ b/apps/api/src/kb-link-repairs.ts
+@@ -78,6 +78,7 @@
+       from unnest(${before.map((one) => one.target)}::text[], ${before.map((one) => fileKey(one.path))}::text[]) n (target, key)
+       join kb_docs t on t.tenant_id = ${tenantId} and t.id = n.target
+       join kb_docs d on d.tenant_id = t.tenant_id and d.source_id = t.source_id and d.id <> t.id
++        and d.id = any(${renames.map((one) => one.target)}::text[])
+       cross join lateral (select d.path union select v.path from kb_revisions v where v.tenant_id = d.tenant_id and v.doc_id = d.id) o
+       where strpos(translate(lower(o.path collate "und-x-icu"), 'ς', 'σ'), translate(lower(n.key collate "und-x-icu"), 'ς', 'σ')) > 0`
+       .execute(tx)).rows;

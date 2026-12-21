@@ -1,24 +1,22 @@
 # test: apps/api/test/kb-link-repairs-retry.integration.ts
 # expect-red: an old name in a version that the person may not read is put right all the same
 diff --git a/apps/api/src/kb-link-repairs.ts b/apps/api/src/kb-link-repairs.ts
-index 82c30a1b..a6c33433 100644
+index d2e5d1a6..355050e6 100644
 --- a/apps/api/src/kb-link-repairs.ts
 +++ b/apps/api/src/kb-link-repairs.ts
-@@ -66,10 +66,10 @@
- 
- /** The path each target had before it was renamed. The system reads it: who may read a document now may not read a version
-  *  of it that was in another folder or at a higher level. It is only looked for in the text and never given to anybody. */
+@@ -68,8 +68,9 @@
+  *  name, because nobody can tell then which one a link meant. The system reads it: who may read a document now may not read
+  *  a version of it that was in another folder or at a higher level, nor every document that shared its name. Nothing of it
+  *  is given to anybody. The versions of a document that was deleted for good are gone, so its name is not seen here. */
 -async function pathsBefore(kb: KbService, tenantId: string, renames: readonly Rename[]) {
--  const rows = (await withKbSync(kb.db, tenantId, (tx) => sql<Rename & { path: string }>`select v.doc_id as target, v.rev, v.path
+-  const { before, others } = await withKbSync(kb.db, tenantId, async (tx) => {
 +async function pathsBefore(kb: KbService, session: DbSession, renames: readonly Rename[]) {
-+  const rows = (await withSession(kb.db, session, (tx) => sql<Rename & { path: string }>`select v.doc_id as target, v.rev, v.path
-     from kb_revisions v join unnest(${renames.map((one) => one.target)}::text[], ${renames.map((one) => one.rev)}::int[]) r (target, rev)
--      on r.target = v.doc_id and r.rev = v.rev where v.tenant_id = ${tenantId}`.execute(tx))).rows;
-+      on r.target = v.doc_id and r.rev = v.rev where v.tenant_id = ${session.tenantId}`.execute(tx))).rows;
-   return (one: Rename) => rows.find((row) => row.target === one.target && row.rev === one.rev)?.path;
- }
- 
-@@ -107,7 +107,7 @@
++  const { tenantId } = session;
++  const { before, others } = await withSession(kb.db, session, async (tx) => {
+     const before = (await sql<Rename & { path: string }>`select v.doc_id as target, v.rev, v.path
+       from kb_revisions v join unnest(${renames.map((one) => one.target)}::text[], ${renames.map((one) => one.rev)}::int[]) r (target, rev)
+         on r.target = v.doc_id and r.rev = v.rev where v.tenant_id = ${tenantId}`.execute(tx)).rows;
+@@ -122,7 +123,7 @@
      // Two looks at the list: no second connection is opened while the first one holds the locks.
      const first = await inTurn(kb, session, (tx) => repairsOf(tx, docId));
      if (!first) return { status: 'not_found' };

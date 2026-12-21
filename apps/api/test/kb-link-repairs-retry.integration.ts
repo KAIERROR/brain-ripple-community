@@ -154,6 +154,47 @@ void test('a name that two documents had is left alone, as nobody can tell which
   assert.equal(await bodyOf(given), 'FAKE text [[Old name]]');
 });
 
+void test('a name that a document they may not read once had is left alone, with the answer they get for one they may read', async () => {
+  const answers: unknown[] = [];
+  for (const [kind, who] of [['tenant', 'boss'], ['channel', 'dave']] as const) {
+    source = await newSource();
+    const other = await doc(await folder(source, kind, ['dave']), { name: 'Old name', caughtUp: true });
+    // Before anything was passed over, so no repair names it.
+    await rename(who, other, 'Another name');
+    const { given } = await passedOver();
+    assert.equal((await as('bob')((tx) => sql`select from kb_docs where tenant_id = ${tenantId} and id = ${other}`.execute(tx))).rows.length,
+      kind === 'tenant' ? 1 : 0);
+    answers.push(await again('bob', given));
+    assert.equal(await bodyOf(given), 'FAKE text [[Old name]]');
+    assert.equal((await repairs(source)).length, 1, 'it is still on the list');
+  }
+  assert.deepEqual(answers, [{ status: 'manual', rev: 2, changed: false }, { status: 'manual', rev: 2, changed: false }]);
+});
+
+void test('a longer name that has the old one in it is another name', async () => {
+  await company('My Old name');
+  const { given } = await passedOver();
+  assert.deepEqual(await again('bob', given), { status: 'done', rev: 3, changed: true });
+});
+
+void test('a rename that comes between the two looks at the list waits for the next try', async () => {
+  const target = await company('Old name');
+  const given = await givenUp(await folder(source, 'channel', ['bob']), ['Old name', 'Second name']);
+  await rename('boss', target, 'Second name');
+  // The transactions of a try: what the person may read, the first look, the names before, and the second look that writes.
+  let begun = 0;
+  const between = { transaction: () => ({ execute: async <T>(operation: (tx: DbTransaction) => Promise<T>) => {
+    if (++begun === 4) await rename('boss', target, 'Third name');
+    return db.transaction().execute(operation);
+  } }) } as unknown as typeof db;
+  const other = new KbService(between, kb.sync, (message) => { logged.push(message); });
+  assert.deepEqual(await retryLinkRepairs(other, audit, session('bob'), given), { status: 'manual', rev: 3, changed: true });
+  assert.equal(await bodyOf(given), 'FAKE text [[Third name]] [[Second name]]');
+  assert.deepEqual((await repairs(source)).map((repair) => repair.target_rev_before), [3]);
+  assert.deepEqual(await again('bob', given), { status: 'done', rev: 4, changed: true });
+  assert.equal(await bodyOf(given), 'FAKE text [[Third name]] [[Third name]]');
+});
+
 void test('a text that would get too long is not written, not even the part that would fit', async () => {
   const [shorter, longer] = [await company('Old name'), await company('Second name')];
   const links = ' [[Old name]] [[Second name]]';

@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-repairs-retry.integration.ts
+# expect-red: a name that two documents had is left alone, as nobody can tell which one was meant
+diff --git a/apps/api/src/kb-link-repairs.ts b/apps/api/src/kb-link-repairs.ts
+index d2e5d1a6..c3c37157 100644
+--- a/apps/api/src/kb-link-repairs.ts
++++ b/apps/api/src/kb-link-repairs.ts
+@@ -78,7 +78,7 @@
+       from unnest(${before.map((one) => one.target)}::text[], ${before.map((one) => fileKey(one.path))}::text[]) n (target, key)
+       join kb_docs t on t.tenant_id = ${tenantId} and t.id = n.target
+       join kb_docs d on d.tenant_id = t.tenant_id and d.source_id = t.source_id and d.id <> t.id
+-      cross join lateral (select d.path union select v.path from kb_revisions v where v.tenant_id = d.tenant_id and v.doc_id = d.id) o
++      cross join lateral (select d.path) o
+       where strpos(translate(lower(o.path collate "und-x-icu"), 'ς', 'σ'), translate(lower(n.key collate "und-x-icu"), 'ς', 'σ')) > 0`
+       .execute(tx)).rows;
+     return { before, others };

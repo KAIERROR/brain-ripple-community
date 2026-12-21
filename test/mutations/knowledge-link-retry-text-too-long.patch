@@ -1,13 +1,13 @@
 # test: apps/api/test/kb-link-repairs-retry.integration.ts
 # expect-red: a text that would get too long is not written, not even the part that would fit
 diff --git a/apps/api/src/kb-link-repairs.ts b/apps/api/src/kb-link-repairs.ts
-index 82c30a1b..96693632 100644
+index d2e5d1a6..d832bcbc 100644
 --- a/apps/api/src/kb-link-repairs.ts
 +++ b/apps/api/src/kb-link-repairs.ts
-@@ -87,7 +87,7 @@
+@@ -102,7 +102,7 @@
+   });
    let text = body;
-   for (const { target, from, to } of moves) {
-     if (moves.some((other) => other.target !== target && fileKey(other.from) === fileKey(from))) continue;
+   for (const { from, to } of moves) {
 -    const next = rewriteLinksTo(text, from, to, kbMaxFileBytes);
 +    const next = rewriteLinksTo(text, from, to, Infinity);
      if (next.body === null) return null;
