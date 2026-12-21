@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
+import type { Browser, BrowserContext, Locator, Page, Request } from '@playwright/test';
 import { agentApiPaths, taskList } from '@brain-ripple/contracts/a2a';
 import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
 import { meView } from '@brain-ripple/contracts/auth';
@@ -98,6 +98,40 @@ async function fits(page: Page, shown: Locator) {
   })).toBe(true);
 }
 
+/** Follows the channel list reads of the page that the next reload opens. Nothing the page before it asked counts, however late the answer. */
+function listReadsAfterReload(page: Page, channelId: string) {
+  const list = 'GET /api/channels';
+  const mark = 'POST /api/channels/' + encodeURIComponent(channelId) + '/read';
+  const what = (request: Request) => request.method() + ' ' + new URL(request.url()).pathname;
+  const open = new Set<Request>();
+  let [leaving, opened, connected, marked] = [false, false, false, false];
+  let reads = 0;
+  // The address may also change within a page, so the new page starts at the navigation that follows a request for one.
+  page.on('framenavigated', frame => { opened ||= leaving && frame === page.mainFrame(); });
+  page.on('request', request => {
+    leaving ||= request.isNavigationRequest() && request.frame() === page.mainFrame();
+    if (opened && [list, mark].includes(what(request))) open.add(request);
+  });
+  page.on('response', response => {
+    if (!open.has(response.request()) || response.status() !== 200) return;
+    if (what(response.request()) === list) reads += 1;
+    else marked = true;
+  });
+  page.on('requestfinished', request => { open.delete(request); });
+  page.on('requestfailed', request => { open.delete(request); });
+  page.on('websocket', socket => {
+    if (opened) socket.on('framereceived', frame => { connected ||= String(frame.payload).includes('"type":"hello"'); });
+  });
+  /** How many reads are answered, or 0 while another one may still follow. */
+  return async () => {
+    const settled = () => connected && marked && open.size === 0;
+    const before = settled();
+    // The page asks again as soon as it has the answer or the greeting, so after a turn of its own that request is in `open`.
+    await page.evaluate(() => new Promise<void>(done => { setTimeout(done, 0); }));
+    return before && settled() ? reads : 0;
+  };
+}
+
 const picture = (page: Page, name: string, size: Size) => page.screenshot({ path: test.info().outputPath(`${name}-${size}.png`) });
 
 async function takesNothing(browser: Browser, size: Size) {
@@ -114,14 +148,16 @@ async function takesNothing(browser: Browser, size: Size) {
   const edit = list.getByRole('button', { name: '編輯', exact: true });
   const takeOver = list.getByRole('button', { name: '改由我接手', exact: true });
   await alice.goto('/#/channel/' + encodeURIComponent(channelId) + '/' + encodeURIComponent(topic));
+  const listReads = listReadsAfterReload(alice, channelId);
   await alice.reload();
   await expect(mine).toContainText(before, slow);
   await closeColumn(alice);
   await expect(work).toHaveCount(1);
   await expect(takeOver).toHaveCount(1);
   await expect(edit).toHaveCount(1);
-  // Opening a conversation may read the channel list a second time; that read must not be the one that finds it archived.
-  await alice.waitForLoadState('networkidle');
+  // The page reads the channel list when it opens, again once it is connected, and once more when marking the conversation
+  // read overlaps one of those. None of them may be the one that finds the channel archived.
+  await expect.poll(listReads, slow).toBeGreaterThanOrEqual(2);
 
   // The edit form and the message box are open when the channel is archived.
   await edit.click();
