@@ -1,13 +1,12 @@
 # test: apps/api/test/promotions.integration.ts
 # expect-red: the copy says an Agent wrote what an Agent wrote, and who asked it
 diff --git a/apps/api/src/promotions.ts b/apps/api/src/promotions.ts
-index c873c6bf..acca559e 100644
 --- a/apps/api/src/promotions.ts
 +++ b/apps/api/src/promotions.ts
-@@ -69,7 +69,7 @@ function withFileNote(message: CopiedMessage & { has_files: boolean }): CopiedMe
-  * the Agent and says who asked; an unknown Agent name never leaves that person alone on the line.
-  */
- export function channelAuthor(message: { kind: string; author: string | null; agent_name: string | null }) {
+@@ -79,7 +79,7 @@ export function channelAuthor(message: {
+   if (message.kind === 'agent_summary') {
+     return (message.author ?? '不明的人') + (message.origin === 'direct' ? ' 直接交辦' : ' 的幕僚');
+   }
 -  if (message.kind !== 'agent_message') return message.author;
 +  if (message.kind !== 'never') return message.author;
    const askedBy = (message.author ?? '不明的人') + ' 交辦';

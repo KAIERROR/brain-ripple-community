@@ -3,6 +3,7 @@ import type { DecisionStatus } from '@brain-ripple/contracts/work-graph';
 
 import { errorMessage } from './home.tsx';
 import { useLoad } from './hooks/use-resource.ts';
+import { LinedText } from './lined-text.tsx';
 import type { Route } from './route.ts';
 import { notOpenYet } from './s5a-api.ts';
 import type { DecisionDetail, DecisionView, S5aApi } from './s5a-api.ts';
@@ -122,7 +123,7 @@ export function DecisionPage({ api, id, memberName, onOpen }: {
       {decision.status === 'withdrawn' && <p className="notice" role="note">這筆決策已撤回，不再適用。</p>}
       <dl className="facts">
         <div><dt>決定內容</dt><dd>{decision.decision}</dd></div>
-        {decision.context && <div><dt>背景</dt><dd>{decision.context}</dd></div>}
+        {decision.context && <div><dt>背景</dt><dd><LinedText text={decision.context} /></dd></div>}
         <div><dt>決定人</dt><dd>{memberName(decision.decided_by)}</dd></div>
         <div><dt>決定時間</dt><dd>{decision.decided_at ? when(decision.decided_at) : '還沒決定'}</dd></div>
       </dl>
