@@ -64,29 +64,44 @@ async function repairsOf(tx: DbTransaction, docId: string) {
 const renamesIn = (repairs: readonly Repair[], readable: ReadonlySet<string>): Rename[] => repairs.flatMap(({ target, rev_before: rev }) =>
   target !== null && rev !== null && readable.has(target) ? [{ target, rev }] : []);
 
-/** The path each target had before it was renamed. The system reads it: who may read a document now may not read a version
- *  of it that was in another folder or at a higher level. It is only looked for in the text and never given to anybody. */
+/** The path each target had before it was renamed; undefined when another document of the source has or ever had that file
+ *  name, because nobody can tell then which one a link meant. The system reads it: who may read a document now may not read
+ *  a version of it that was in another folder or at a higher level, nor every document that shared its name. Nothing of it
+ *  is given to anybody. The versions of a document that was deleted for good are gone, so its name is not seen here. */
 async function pathsBefore(kb: KbService, tenantId: string, renames: readonly Rename[]) {
-  const rows = (await withKbSync(kb.db, tenantId, (tx) => sql<Rename & { path: string }>`select v.doc_id as target, v.rev, v.path
-    from kb_revisions v join unnest(${renames.map((one) => one.target)}::text[], ${renames.map((one) => one.rev)}::int[]) r (target, rev)
-      on r.target = v.doc_id and r.rev = v.rev where v.tenant_id = ${tenantId}`.execute(tx))).rows;
-  return (one: Rename) => rows.find((row) => row.target === one.target && row.rev === one.rev)?.path;
+  const { before, others } = await withKbSync(kb.db, tenantId, async (tx) => {
+    const before = (await sql<Rename & { path: string }>`select v.doc_id as target, v.rev, v.path
+      from kb_revisions v join unnest(${renames.map((one) => one.target)}::text[], ${renames.map((one) => one.rev)}::int[]) r (target, rev)
+        on r.target = v.doc_id and r.rev = v.rev where v.tenant_id = ${tenantId}`.execute(tx)).rows;
+    // More than are meant: the database only looks for the name somewhere in the path, and fileKey says whether it is the same.
+    const others = (await sql<{ target: string; path: string }>`select distinct n.target, o.path
+      from unnest(${before.map((one) => one.target)}::text[], ${before.map((one) => fileKey(one.path))}::text[]) n (target, key)
+      join kb_docs t on t.tenant_id = ${tenantId} and t.id = n.target
+      join kb_docs d on d.tenant_id = t.tenant_id and d.source_id = t.source_id and d.id <> t.id
+      cross join lateral (select d.path union select v.path from kb_revisions v where v.tenant_id = d.tenant_id and v.doc_id = d.id) o
+      where strpos(translate(lower(o.path collate "und-x-icu"), 'ς', 'σ'), translate(lower(n.key collate "und-x-icu"), 'ς', 'σ')) > 0`
+      .execute(tx)).rows;
+    return { before, others };
+  });
+  return (one: Rename) => {
+    const path = before.find((row) => row.target === one.target && row.rev === one.rev)?.path;
+    return path !== undefined && others.some((other) => other.target === one.target && fileKey(other.path) === fileKey(path)) ? undefined : path;
+  };
 }
 
-/** Points the links of `body` at the names that the targets have now. Two targets that had the same name leave its links as
- *  they are: nobody can tell which one was meant. Null when the text would get too long. */
+/** Points the links of `body` at the names that the targets have now. The links to a name without a path before stay as they
+ *  are. Null when the text would get too long. */
 async function withNewNames(tx: DbTransaction, tenantId: string, body: string, renames: readonly Rename[],
   pathBefore: (one: Rename) => string | undefined) {
   const now = new Map((await sql<{ id: string; path: string }>`select id, path from kb_docs where tenant_id = ${tenantId}
     and id = any(${renames.map((one) => one.target)}::text[])`.execute(tx)).rows.map((row) => [row.id, row.path]));
-  // A version that was not there at the first look has no path here, and waits for the next try.
+  // A rename that came after the first look has no path here either, and waits for the next try.
   const moves = renames.flatMap((one) => {
     const [from, to] = [pathBefore(one), now.get(one.target)];
-    return from === undefined || to === undefined ? [] : [{ target: one.target, from, to }];
+    return from === undefined || to === undefined ? [] : [{ from, to }];
   });
   let text = body;
-  for (const { target, from, to } of moves) {
-    if (moves.some((other) => other.target !== target && fileKey(other.from) === fileKey(from))) continue;
+  for (const { from, to } of moves) {
     const next = rewriteLinksTo(text, from, to, kbMaxFileBytes);
     if (next.body === null) return null;
     text = next.body;
