@@ -4,16 +4,16 @@
 # expect-red: the main window resized: the app and the page see the same place
 # expect-red: the page zoomed: the app and the page see the same place
 diff --git a/apps/desktop/src-tauri/src/macos.rs b/apps/desktop/src-tauri/src/macos.rs
-index 2b5c28059..01836d372 100644
+index ca8fc94e3..43e195d60 100644
 --- a/apps/desktop/src-tauri/src/macos.rs
 +++ b/apps/desktop/src-tauri/src/macos.rs
-@@ -144,7 +144,8 @@ fn page_point(event: &NSEvent) -> Point {
-         };
+@@ -146,7 +146,8 @@
+         return nowhere;
      }
      let location = event.locationInWindow();
 -    let page: NSRect = unsafe { msg_send![window, contentLayoutRect] };
 +    let view: *mut AnyObject = unsafe { msg_send![window, contentView] };
 +    let page: NSRect = unsafe { msg_send![view, frame] };
-     Point {
-         x: location.x - page.origin.x,
-         y: page.origin.y + page.size.height - location.y,
+     if page.size.width <= 0.0 || page.size.height <= 0.0 {
+         return nowhere;
+     }

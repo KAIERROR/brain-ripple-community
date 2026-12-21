@@ -4,7 +4,8 @@
 //! touched.
 //!
 //! macOS opens windows on the main thread only, so this brings its own main function. It prints "✓ name" or "✖ name" for
-//! each check, also to the file WINDOW_TEST_REPORT names (scripts/mutation-check.mjs reads that one).
+//! each check, also to the file WINDOW_TEST_REPORT names (scripts/mutation-check.mjs reads that one). "✖" says only that the
+//! two sides differ or that the click check refused. When a check could not be made, the run stops without that file.
 
 #[cfg(not(target_os = "macos"))]
 fn main() {}
@@ -46,9 +47,7 @@ mod real_windows {
         http::{Request, Response},
         LogicalSize, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry,
     };
-    use tauri_nspanel::{
-        tauri_panel, CollectionBehavior, PanelBuilder, PanelHandle, PanelLevel, StyleMask,
-    };
+    use tauri_nspanel::{CollectionBehavior, PanelBuilder, PanelHandle, PanelLevel, StyleMask};
 
     const MAIN: &str = "main";
     const NOTCH: &str = "notch";
@@ -72,23 +71,39 @@ document.querySelector('button').addEventListener('click', event => {
 tell('ready');
 </script>"#;
 
-    // As in src/notch_panel.rs.
-    tauri_panel! {
-        panel!(TestPanel {
-            config: {
-                can_become_key_window: false,
-                can_become_main_window: false,
-                is_floating_panel: true
-            }
-        })
+    // As in src/notch_panel.rs. In its own module: the macro imports names that this one imports too.
+    mod test_panel {
+        tauri_nspanel::tauri_panel! {
+            panel!(TestPanel {
+                config: {
+                    can_become_key_window: false,
+                    can_become_main_window: false,
+                    is_floating_panel: true
+                }
+            })
+        }
     }
+    use test_panel::TestPanel;
 
     /// The panel must stay alive while its window is used.
     static PANEL: Mutex<Option<PanelHandle<Wry>>> = Mutex::new(None);
 
     /// What a page told: "/main/click" and its numbers.
     type Told = (String, Vec<f64>);
-    type Checked = Result<(), String>;
+    type Checked = Result<(), Bad>;
+
+    enum Bad {
+        /// The app and the page saw different places, or the click check refused.
+        Differs(String),
+        /// Nothing was compared: a page did not load, a window did not settle, a press did not arrive.
+        NotChecked(String),
+    }
+
+    impl From<String> for Bad {
+        fn from(why: String) -> Self {
+            Bad::NotChecked(why)
+        }
+    }
 
     fn text(error: impl Display) -> String {
         error.to_string()
@@ -134,7 +149,10 @@ tell('ready');
                 let notch = notch_window(app.handle())?;
                 macos::watch_clicks();
                 std::thread::spawn(move || {
-                    let failed = all(&main, &notch, &told);
+                    let failed = all(&main, &notch, &told).unwrap_or_else(|why| {
+                        println!("click_position: stopped, {why}");
+                        true
+                    });
                     std::process::exit(i32::from(failed));
                 });
                 Ok(())
@@ -179,74 +197,79 @@ tell('ready');
         Ok(window)
     }
 
-    /// Runs every check, also after one failed, and says whether one did.
-    fn all(main: &WebviewWindow, notch: &WebviewWindow, told: &Receiver<Told>) -> bool {
+    /// Runs every check, also after two sides differed, and says whether any did. Stops when a check could not be made.
+    fn all(
+        main: &WebviewWindow,
+        notch: &WebviewWindow,
+        told: &Receiver<Told>,
+    ) -> Result<bool, String> {
         let mut lines = Vec::new();
+        let mut failed = false;
         let mut check = |name: &str, result: Checked| {
-            let mark = if result.is_ok() { "✓" } else { "✖" };
+            let mark = match result {
+                Ok(()) => "✓",
+                Err(Bad::Differs(why)) => {
+                    println!("    {why}");
+                    failed = true;
+                    "✖"
+                }
+                Err(Bad::NotChecked(why)) => return Err(format!("{name}: {why}")),
+            };
             println!("{mark} {name}");
-            if let Err(why) = &result {
-                println!("    {why}");
-            }
             lines.push(format!("{mark} {name}\n"));
-            result.is_err()
+            Ok(())
         };
-        let mut failed = check("both pages load", both_load(told));
-        failed |= check(
-            "the main window's content view also covers its title bar",
-            title_bar(main),
-        );
-        failed |= check(
+        both_load(told)?;
+        title_bar(main)?;
+        check(
             "the main window: the app and the page see the same place",
             same_place(main, told, 1.0),
-        );
-        failed |= check(
+        )?;
+        check(
             "the main window: a press on the button passes the click check",
             passes(main, told),
-        );
-        failed |= check(
+        )?;
+        main.set_size(LogicalSize::new(900.0, 620.0))
+            .map_err(text)?;
+        settle(main)?;
+        check(
             "the main window resized: the app and the page see the same place",
-            main.set_size(LogicalSize::new(900.0, 620.0))
-                .map_err(text)
-                .and_then(|()| settle(main))
-                .and_then(|()| same_place(main, told, 1.0)),
-        );
-        failed |= check(
+            same_place(main, told, 1.0),
+        )?;
+        main.set_zoom(1.2).map_err(text)?;
+        settle(main)?;
+        check(
             "the page zoomed: the app and the page see the same place",
-            main.set_zoom(1.2)
-                .map_err(text)
-                .and_then(|()| settle(main))
-                .and_then(|()| same_place(main, told, 1.2)),
-        );
-        failed |= check(
+            same_place(main, told, 1.2),
+        )?;
+        check(
             "the notch panel: the app and the page see the same place",
             same_place(notch, told, 1.0),
-        );
-        failed |= check(
+        )?;
+        check(
             "the notch panel: a press on the button passes the click check",
             passes(notch, told),
-        );
-        failed |= check(
+        )?;
+        main.set_zoom(1.0).map_err(text)?;
+        full_screen(main)?;
+        check(
             "full screen: the app and the page see the same place",
-            main.set_zoom(1.0)
-                .map_err(text)
-                .and_then(|()| full_screen(main))
-                .and_then(|()| same_place(main, told, 1.0)),
-        );
+            same_place(main, told, 1.0),
+        )?;
         if let Some(report) = std::env::var_os("WINDOW_TEST_REPORT") {
-            std::fs::write(report, lines.concat()).unwrap();
+            std::fs::write(report, lines.concat()).map_err(text)?;
         }
-        failed
+        Ok(failed)
     }
 
-    fn both_load(told: &Receiver<Told>) -> Checked {
+    fn both_load(told: &Receiver<Told>) -> Result<(), String> {
         let mut ready = [false, false];
         let until = Instant::now() + Duration::from_secs(30);
         while ready != [true, true] {
             let left = until.saturating_duration_since(Instant::now());
             let (path, _) = told
                 .recv_timeout(left)
-                .map_err(|_| format!("main and notch: {ready:?}"))?;
+                .map_err(|_| format!("the pages did not load, main and notch: {ready:?}"))?;
             ready[0] |= path == "/main/ready";
             ready[1] |= path == "/notch/ready";
         }
@@ -285,19 +308,19 @@ tell('ready');
     }
 
     /// Without this the test would pass on a window that never had the problem.
-    fn title_bar(window: &WebviewWindow) -> Checked {
+    fn title_bar(window: &WebviewWindow) -> Result<(), String> {
         let (whole, free) = areas(window)?;
         if whole.1 - free.1 > notch::SAME_SPOT {
             Ok(())
         } else {
             Err(format!(
-                "content view {whole:?}, without title bar {free:?}"
+                "the title bar does not cover the content view: {whole:?}, without title bar {free:?}"
             ))
         }
     }
 
     /// Waits until the window has kept one size for half a second.
-    fn settle(window: &WebviewWindow) -> Checked {
+    fn settle(window: &WebviewWindow) -> Result<(), String> {
         let mut before = areas(window)?;
         for _ in 0..40 {
             sleep(Duration::from_millis(500));
@@ -310,7 +333,7 @@ tell('ready');
         Err("the window keeps changing its size".into())
     }
 
-    fn full_screen(window: &WebviewWindow) -> Checked {
+    fn full_screen(window: &WebviewWindow) -> Result<(), String> {
         window.set_fullscreen(true).map_err(text)?;
         let until = Instant::now() + Duration::from_secs(20);
         while !window.is_fullscreen().map_err(text)? {
@@ -325,7 +348,7 @@ tell('ready');
     }
 
     /// Posts one half of a press to this window: `at` is in points from its bottom-left corner.
-    fn post(window: &WebviewWindow, kind: usize, at: (f64, f64)) -> Checked {
+    fn post(window: &WebviewWindow, kind: usize, at: (f64, f64)) -> Result<(), String> {
         with_window(window, move |window| unsafe {
             let number: isize = msg_send![window, windowNumber];
             let info: *mut AnyObject = msg_send![class!(NSProcessInfo), processInfo];
@@ -400,7 +423,9 @@ tell('ready');
             let page = (page.x * zoom, page.y * zoom);
             for app in [app.down, app.up] {
                 if !((app.x - page.0).abs() < SAME * zoom && (app.y - page.1).abs() < SAME * zoom) {
-                    return Err(format!("the app saw {app:?}, the page {page:?}"));
+                    return Err(Bad::Differs(format!(
+                        "the app saw {app:?}, the page {page:?}"
+                    )));
                 }
             }
         }
@@ -423,7 +448,11 @@ tell('ready');
             human: true,
             ..click
         };
-        notch::check_action(Action::Approve, &surface, Some(click), &page, click.at)
-            .map_err(|refusal| format!("{refusal:?}: {:?}", notch::Gaps::of(Some(click), &page)))
+        notch::check_action(Action::Approve, &surface, Some(click), &page, click.at).map_err(
+            |refusal| {
+                let gaps = notch::Gaps::of(Some(click), &page);
+                Bad::Differs(format!("{refusal:?}: {gaps:?}"))
+            },
+        )
     }
 }
