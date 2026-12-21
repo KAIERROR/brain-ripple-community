@@ -10,7 +10,7 @@ import { errorCode } from './attachment-retention.ts';
 import { uploadLimitOf } from './attachment-limits.ts';
 import { ApiError } from './http.ts';
 import { type ImportedDoc, shareNames, sharesOf, type StoredDoc, storedDocs, writeImported } from './kb-import.ts';
-import { fileKey, insertLinks, linkRow, type LinkRow, linksFrom, linkTargets, retargetLinks } from './kb-links.ts';
+import { fileKey, insertLinks, linkRow, linksFrom, linkTargets, retargetLinks } from './kb-links.ts';
 import { markdownLinkSpans, markdownLinkTargets, wikiLinkSpans, wikiLinks } from './kb-parse.ts';
 import type { KbSpace as PortKbSpace } from './authz.ts';
 import type { AuthzSync } from './authz-sync.ts';
@@ -147,6 +147,11 @@ async function asKbWriter<T>(tx: DbTransaction, userId: string, operation: () =>
   await sql`select set_config('app.user_id', ${userId}, true), set_config('app.kb_sync', '', true)`.execute(tx);
   return result;
 }
+
+/** For a transaction of the system that deletes documents for good, before it locks anything else: links that are being worked
+ *  out in these sources must not come to point at a document that goes meanwhile. */
+export const lockSources = (tx: DbTransaction, tenantId: string) => asKnowledge(tx, () => asKbWriter(tx, '', () =>
+  sql`select from kb_sources where tenant_id = ${tenantId} order by id for no key update`.execute(tx)));
 
 /** Whether this transaction is the one in which the caller applied the preview, and the folder is one of the preview's. */
 const appliedHere = async (tx: DbTransaction, session: DbSession, sourceId: string, folder: string, previewId: string | null) =>
@@ -1266,6 +1271,8 @@ export class KbService {
       const check = (await sql<{ can_purge: boolean }>`select br_kb_can_purge(${session.tenantId}, ${docId}) as can_purge`
         .execute(tx)).rows[0];
       if (!check.can_purge) return { status: 'forbidden' as const };
+      // The source first: links that are being worked out in it must not come to point at a document that goes meanwhile.
+      await sql`select br_kb_link_lock(${docId})`.execute(tx);
       // The purge right includes the manage right, so kb_organize_app lets this caller lock the row.
       const doc = (await sql<{ space_id: string; rev: number; trashed: boolean }>`select d.space_id, d.rev,
           d.trashed_at is not null as trashed
@@ -1832,7 +1839,6 @@ export class KbService {
     };
     const waiting: ImportedDoc[] = [];
     let waitingChars = 0;
-    const linksOf = new Map<string, KbLink[]>();
     const foldersWritten = new Set<string>();
     const writeWaiting = async () => {
       if (waiting.length === 0) return;
@@ -1915,7 +1921,6 @@ export class KbService {
         waiting.push({ id: doc, isNew: !existing, rev: (existing?.rev ?? 0) + 1, path: change.path, space, level, parsed, missing,
           shares: resolved, author: change.author ?? null, authoredAt: change.authored_at ?? null });
         waitingChars += change.content.length;
-        linksOf.set(doc, parsed.links);
         continue;
       }
       await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level,
@@ -1934,9 +1939,10 @@ export class KbService {
           values (${session.tenantId}, ${doc}, ${rev}, ${change.path}, ${parsed.title}, ${parsed.body},
             'sync', ${change.author ?? null}, ${change.authored_at ?? sql`now()`}, ${headCommit})`
           .execute(tx);
-        // The links below are built from this text in the same transaction (094 links_rev).
-        await sql`update kb_docs set rev = ${rev}, links_rev = ${rev} where tenant_id = ${session.tenantId} and id = ${doc}`
-          .execute(tx);
+        // The links are those of this text only: the old ones go now, and LinkBackfill works out the new ones. A file with
+        // the text it had keeps its links, because without a new version nothing would work them out again.
+        await sql`update kb_docs set rev = ${rev} where tenant_id = ${session.tenantId} and id = ${doc}`.execute(tx);
+        await sql`delete from kb_links where tenant_id = ${session.tenantId} and from_doc_id = ${doc}`.execute(tx);
       }
       await addFolders(change.path, space);
       await sql`delete from kb_doc_shares where tenant_id = ${session.tenantId} and doc_id = ${doc} and via = 'sync'`.execute(tx);
@@ -1944,11 +1950,9 @@ export class KbService {
         await sql`insert into kb_doc_shares (tenant_id, doc_id, subject, subject_id)
           values (${session.tenantId}, ${doc}, ${row.subject}, ${row.subject_id}) on conflict do nothing`.execute(tx);
       }
-      await sql`delete from kb_links where tenant_id = ${session.tenantId} and from_doc_id = ${doc}`.execute(tx);
-      await insertLinks(tx, session.tenantId, linksFrom(doc, parsed.links, () => null));
     }
     await writeWaiting();
-    // Re-resolve links that point at renamed, created or deleted files (by file-name key).
+    // Re-resolve links that point at renamed, created or deleted files (by file-name key), in the documents that keep theirs.
     const docs = (await sql<{ id: string; path: string }>`select id, path from kb_docs
       where tenant_id = ${session.tenantId} and source_id = ${run.source_id}`.execute(tx)).rows;
     const targetOf = await linkTargets(docs);
@@ -1958,11 +1962,6 @@ export class KbService {
       where l.tenant_id = ${session.tenantId} and d.source_id = ${run.source_id}
         and (l.to_doc_id is null or l.target_key = any(${[...affectedKeys]}::text[]))`.execute(tx)).rows;
     await retargetLinks(tx, session.tenantId, openLinks, targetOf);
-    // An import's own links are written here, once and with their targets. A document it removed again has none.
-    const importedLinks = function* (): Generator<LinkRow> {
-      for (const { id: doc } of docs) yield* linksFrom(doc, linksOf.get(doc) ?? [], targetOf);
-    };
-    await insertLinks(tx, session.tenantId, importedLinks());
     const forCore = unresolved.slice(0, 200).map((item) => ({ doc_id: item.doc_id, path: item.path, names: item.names }));
     await sql`update kb_sync_runs set upserted = ${upserted}, deleted = ${deleted},
       renamed = ${renamed}, unresolved_shares = ${unresolvedShares}, unresolved_share_list = ${JSON.stringify(forCore)}::jsonb,

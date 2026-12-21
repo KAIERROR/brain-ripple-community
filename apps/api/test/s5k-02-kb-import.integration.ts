@@ -32,6 +32,7 @@ import { openDb, withSession, withSystemTenant } from '../src/db.ts';
 import { syncDatabaseUrl } from '../src/deployment-guard.ts';
 import type { DbSession, DbTransaction } from '../src/db.ts';
 import { KbService, withKb, withKbSync } from '../src/kb.ts';
+import { LinkBackfill } from '../src/kb-link-backfill.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { fgaTestOptions, TestAuthzSync } from './fga-test.ts';
 import { type FixtureTier, joinAsFixture } from './fixture-member.ts';
@@ -153,8 +154,10 @@ const beat = () => fetch('http://' + base + '/api/bridge/heartbeat', {
   method: 'POST', headers: { authorization: 'Bearer ' + aliceBridge.token, 'content-type': 'application/json' },
   body: JSON.stringify({ accounts: [], running_task_ids: [] }),
 });
+/** One sync, and then the links of what it brought, as the server works them out by itself. */
 async function syncOnce() {
   assert.equal(await syncKnowledgeOnce('http://' + base, aliceBridge.token, AbortSignal.timeout(10_000), vault), true);
+  await new LinkBackfill(db, syncDb, () => undefined).round();
 }
 async function source() {
   const list = kbSourceList.parse((await call('alice', '/kb/sources')).json);

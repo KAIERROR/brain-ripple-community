@@ -7,6 +7,7 @@ import type { Server } from 'node:http';
 import { assertAttachmentLimits, attachmentLimits } from './attachment-limits.ts';
 import { AttachmentRetention, attachmentRetentionDays } from './attachment-retention.ts';
 import { KbImportPreviewRetention } from './kb-import-preview-retention.ts';
+import { LinkBackfill } from './kb-link-backfill.ts';
 import { KbPersonalRetention } from './kb-retention.ts';
 import { createAuthenticated } from './auth.ts';
 import { bridgeSlotLimits } from './bridge-slots.ts';
@@ -108,6 +109,9 @@ void purgeUnanswered();
 // Work whose Bridge went offline or was revoked shows as waiting for a Bridge.
 const stopBridgeSweep = orchestrator.startBridgeSweep();
 kb.start();
+// The links of documents that a sync or an import brought.
+const linkBackfill = new LinkBackfill(db, authzSyncDb, warn);
+linkBackfill.start();
 if (scheduler) {
   await scheduler.start();
   await schedules.start();
@@ -142,6 +146,7 @@ async function shutdown() {
   clearInterval(eventRetentionTimer);
   stopBridgeSweep();
   kb.stop();
+  await linkBackfill.stop();
   await scheduler?.stop();
   await gateway.close();
   await new Promise((resolve) => { server.close(resolve); });

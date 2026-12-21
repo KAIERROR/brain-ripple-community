@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-link-backfill.integration.ts
+# expect-red: a document that failed three times stays on the list after a new name until its links are right
+diff --git a/apps/api/src/kb-link-backfill.ts b/apps/api/src/kb-link-backfill.ts
+index 84edc3cc..a4ba8af2 100644
+--- a/apps/api/src/kb-link-backfill.ts
++++ b/apps/api/src/kb-link-backfill.ts
+@@ -173,7 +173,6 @@
+         await sql`delete from kb_links where tenant_id = ${tenant} and from_doc_id = ${doc.id}`.execute(tx);
+         await insertLinks(tx, tenant, linksFrom(doc.id, links, targetOf));
+         await sql`update kb_docs set links_rev = ${doc.rev} where tenant_id = ${tenant} and id = ${doc.id}`.execute(tx);
+-        await sql`select br_kb_link_settle(${doc.id})`.execute(tx);
+         await sql`release savepoint one_document`.execute(tx);
+       } catch (error) {
+         if (inTheWay(error)) throw error;

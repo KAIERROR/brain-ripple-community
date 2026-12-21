@@ -30,10 +30,11 @@ import { fgaTestOptions, settled, TestAuthzSync } from './fga-test.ts';
 import type { Authz } from '../src/authz.ts';
 import { openFgaAuthz } from '../src/authz-openfga.ts';
 import type { RateBucket } from '../src/chat.ts';
-import { openDb, withSession, withSystemTenant } from '../src/db.ts';
+import { openDb, sharedSyncDb, withSession, withSystemTenant } from '../src/db.ts';
 import type { DbSession } from '../src/db.ts';
 import { ExtractorRegistry, kbExtractor, urlExtractor } from '../src/extractors.ts';
 import { KbService, kbRetryMinutes } from '../src/kb.ts';
+import { LinkBackfill } from '../src/kb-link-backfill.ts';
 import { taskToolCallLimit } from '../src/kb-routes.ts';
 import { lockMembership } from '../src/members.ts';
 import { kbEmptyAudienceNotice, kbPendingNotice, Orchestrator, readTaskRow } from '../src/orchestration.ts';
@@ -285,7 +286,8 @@ const syncLimitMs = 60_000;
 const bridgeSync = (token: string, fixture: string | undefined) => explained('knowledge sync', 10_000, () =>
   syncKnowledgeOnce('http://' + base, token, AbortSignal.timeout(syncLimitMs), fixture));
 
-/** Runs one sync round as the sync user's Bridge: claim → post the vault diff → complete. */
+/** Runs one sync round as the sync user's Bridge: claim → post the vault diff → complete. Then the links are worked out, as
+ *  the server does by itself. */
 async function syncOnce() {
   const alice = bridges.alice;
   const bob = bridges.bob;
@@ -293,6 +295,7 @@ async function syncOnce() {
   const other = await bridgeCall(bob.token, '/kb/claim', {});
   assert.deepEqual(other.json, { job: null }, 'another Bridge must not claim this run');
   assert.equal(await bridgeSync(alice.token, vault), true);
+  await new LinkBackfill(db, sharedSyncDb(), () => undefined).round();
 }
 
 /** A team Agent Alice creates and lets Bob ask; dispatchDirect refuses a staff Agent. */

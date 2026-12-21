@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-link-backfill.integration.ts
+# expect-red: while another process is at it, nothing is done and nothing it has begun is counted
+diff --git a/apps/api/src/kb-link-backfill.ts b/apps/api/src/kb-link-backfill.ts
+index 84edc3cc..1869d511 100644
+--- a/apps/api/src/kb-link-backfill.ts
++++ b/apps/api/src/kb-link-backfill.ts
+@@ -88,7 +88,6 @@
+         if (holder === undefined) {
+           const { tenant } = places[0];
+           const taken = await withKbSync(own, tenant, (tx) => sql<{ ok: boolean }>`select br_kb_link_runner_take() as ok`.execute(tx));
+-          if (!taken.rows[0].ok) return;
+           holder = tenant;
+         }
+         // One batch of each source in turn, so that a large one keeps no other waiting.

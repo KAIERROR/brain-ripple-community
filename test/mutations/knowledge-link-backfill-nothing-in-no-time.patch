@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-backfill.integration.ts
+# expect-red: a batch ends when its time is over but not before one document, and a round goes on until all are done
+diff --git a/apps/api/src/kb-link-backfill.ts b/apps/api/src/kb-link-backfill.ts
+index 84edc3cc..1386cce1 100644
+--- a/apps/api/src/kb-link-backfill.ts
++++ b/apps/api/src/kb-link-backfill.ts
+@@ -163,7 +163,7 @@
+       where tenant_id = ${tenant} and source_id = ${source}`.execute(tx)).rows);
+     tried.clear();
+     for (const doc of docs) {
+-      if (tried.size > 0 && (this.stopped() || performance.now() - began >= this.batchMs)) break;
++      if ((this.stopped() || performance.now() - began >= this.batchMs)) break;
+       tried.add(doc.id);
+       await sql`savepoint one_document`.execute(tx);
+       let step: Failure = 'parse_failed';

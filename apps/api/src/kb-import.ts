@@ -50,7 +50,8 @@ export function sharesOf(share: readonly string[], names: ReadonlyMap<string, Re
 }
 
 /**
- * Writes these files of an import with their versions, folders and shares, and takes away the links that were in them.
+ * Writes these files of an import with their versions, folders and shares, and takes away the links that were in them. The
+ * new links come later (LinkBackfill), so links_rev stays behind.
  * No path may be there twice. A document is written before its version, which takes its level and space from it; the
  * version number of one that was there follows by itself, because a document that changes its space together with its
  * version number is a move (098).
@@ -65,7 +66,7 @@ export async function writeImported(tx: DbTransaction, run: ImportRun, docs: rea
       headings, share, commit, seen_run, unresolved_share, rev, links_rev)
     select d.id, ${run.tenantId}, ${run.sourceId}, d.space_id, d.path, d.title, d.body, d.declared_level, d.data_level, d.archived,
       d.headings::jsonb, d.share::jsonb, ${run.headCommit}, ${run.runId},
-      array(select jsonb_array_elements_text(d.missing::jsonb)), 1, 1
+      array(select jsonb_array_elements_text(d.missing::jsonb)), 1, 0
     from unnest(${ids}::text[], ${docs.map((doc) => doc.space)}::text[], ${paths}::text[], ${titles}::text[], ${bodies}::text[],
       ${docs.map((doc) => doc.parsed.declared)}::text[], ${docs.map((doc) => doc.level)}::text[],
       ${docs.map((doc) => doc.parsed.archived)}::boolean[], ${docs.map((doc) => JSON.stringify(doc.parsed.headings))}::text[],
@@ -84,7 +85,7 @@ export async function writeImported(tx: DbTransaction, run: ImportRun, docs: rea
       as v(doc_id, rev, path, title, body, author, authored_at)`.execute(tx);
   const kept = docs.filter((doc) => !doc.isNew), keptIds = kept.map((doc) => doc.id);
   if (kept.length > 0) {
-    await sql`update kb_docs d set rev = v.rev, links_rev = v.rev
+    await sql`update kb_docs d set rev = v.rev
       from unnest(${keptIds}::text[], ${kept.map((doc) => doc.rev)}::int[]) as v(id, rev)
       where d.tenant_id = ${run.tenantId} and d.id = v.id`.execute(tx);
   }

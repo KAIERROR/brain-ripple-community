@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-link-backfill.integration.ts
+# expect-red: deleting a document for good waits for the links of its source before it locks the document
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index d6a5a913..27a5a929 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1272,7 +1272,6 @@
+         .execute(tx)).rows[0];
+       if (!check.can_purge) return { status: 'forbidden' as const };
+       // The source first: links that are being worked out in it must not come to point at a document that goes meanwhile.
+-      await sql`select br_kb_link_lock(${docId})`.execute(tx);
+       // The purge right includes the manage right, so kb_organize_app lets this caller lock the row.
+       const doc = (await sql<{ space_id: string; rev: number; trashed: boolean }>`select d.space_id, d.rev,
+           d.trashed_at is not null as trashed

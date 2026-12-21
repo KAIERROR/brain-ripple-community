@@ -5,7 +5,7 @@ import { meView } from '@brain-ripple/contracts/auth';
 import { bridgePairResult, bridgePaths } from '@brain-ripple/contracts/bridge';
 import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import {
-  aiExcludeApiPath, aiExcludeSettings, kbApiPaths, kbBridgePaths, kbClaimResponse, kbSearchResult, kbSourceRecord,
+  aiExcludeApiPath, aiExcludeSettings, kbApiPaths, kbBridgePaths, kbClaimResponse, kbDocDetail, kbSearchResult, kbSourceRecord,
 } from '@brain-ripple/contracts/kb';
 import { readSynced } from './synced-read.ts';
 import { saveFolder } from './kb-folder-preview.ts';
@@ -148,6 +148,12 @@ test('文件頁：讀不到的連結看起來跟不存在一樣，反向連結�
     const roadmap = kbSearchResult.parse(await (await alice.request.get(kbApiPaths.search + '?q=' + encodeURIComponent(word))).json())
       .items.find(hit => hit.doc.title === '路線圖 ' + tag);
     if (!roadmap) throw new Error('roadmap not indexed');
+    const manual = kbSearchResult.parse(await (await alice.request.get(kbApiPaths.search + '?q=' + encodeURIComponent(word))).json())
+      .items.find(hit => hit.doc.title === '操作手冊 ' + tag);
+    if (!manual) throw new Error('manual not indexed');
+    // The server works the links out a few seconds after the sync, and the page asks for them only once.
+    await expect.poll(async () => kbDocDetail.parse(await (await alice.request.get(kbApiPaths.doc(manual.doc.id))).json()).backlinks.length,
+      { timeout: 20_000 }).toBe(2);
     // Alice: the manual lists both documents that link to it.
     let results = await search(alice, word, 3);
     await results.getByRole('link', { name: '操作手冊 ' + tag }).click();

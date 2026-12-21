@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-backfill.integration.ts
+# expect-red: a document that somebody has open for a change is left for later, without a failure
+diff --git a/apps/api/src/kb-link-backfill.ts b/apps/api/src/kb-link-backfill.ts
+index 84edc3cc..6941cfaa 100644
+--- a/apps/api/src/kb-link-backfill.ts
++++ b/apps/api/src/kb-link-backfill.ts
+@@ -156,7 +156,7 @@
+     // One that somebody else has locked is left for the next batch.
+     const docs = (await sql<{ id: string; path: string; body: string; rev: number }>`select id, path, body, rev from kb_docs
+       where tenant_id = ${tenant} and source_id = ${source} and id = any(${[...tried]}::text[]) and links_rev < rev
+-        and trashed_at is null order by id for update skip locked`.execute(tx)).rows;
++        and trashed_at is null order by id for update`.execute(tx)).rows;
+     tried.clear();
+     for (const doc of docs) tried.add(doc.id);
+     const targetOf = await linkTargets((await sql<{ id: string; path: string }>`select id, path from kb_docs

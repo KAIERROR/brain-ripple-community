@@ -6,8 +6,9 @@ import type { KbChange } from '@brain-ripple/contracts/kb';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 import { openFgaAuthz } from '../src/authz-openfga.ts';
 import { AuthzUnavailable, memoryAuthz } from '../src/authz.ts';
-import { openDb } from '../src/db.ts';
+import { openDb, sharedSyncDb } from '../src/db.ts';
 import { KbService } from '../src/kb.ts';
+import { LinkBackfill } from '../src/kb-link-backfill.ts';
 import { settled, TestAuthzSync } from './fga-test.ts';
 import { openSpaces } from './kb-space-fixture.ts';
 
@@ -22,10 +23,13 @@ const authz = fgaUrl ? openFgaAuthz({ apiUrl: fgaUrl, apiToken: process.env.OPEN
 const sync = new TestAuthzSync(db, authz, () => undefined);
 const kb = new KbService(db, sync, () => undefined);
 let statements = 0;
-const countingKb = new KbService(db.withPlugin({
+const countingDb = db.withPlugin({
   transformQuery: ({ node }) => { statements += 1; return node; },
   transformResult: ({ result }) => Promise.resolve(result),
-}), sync, () => undefined);
+});
+const countingKb = new KbService(countingDb, sync, () => undefined);
+/** What the server does by itself after a sync or an import: works out the links of every new text. */
+const workOutLinks = (own = db) => new LinkBackfill(own, sharedSyncDb(), () => undefined).round();
 
 const run = randomUUID().slice(0, 8);
 const tenantId = 'tnt_kbbatch_' + run;
@@ -135,8 +139,9 @@ const linksOf = async (sourceId: string) => (await sql<{ path: string; ord: numb
 /** The same requests once as a sync and once as an import, each into a new source. */
 async function bothWays(spaces: Record<string, DataLevel | null>, requests: readonly (readonly KbChange[])[]) {
   const synced = await newSource(spaces), imported = await newSource(spaces);
-  const bySync = await leftBehind(synced.id, await synced.bring('schedule', requests));
-  const byImport = await leftBehind(imported.id, await imported.bring('import', requests));
+  const syncRun = await synced.bring('schedule', requests), importRun = await imported.bring('import', requests);
+  await workOutLinks();
+  const bySync = await leftBehind(synced.id, syncRun), byImport = await leftBehind(imported.id, importRun);
   assert.deepEqual(byImport, bySync);
   return { sourceId: imported.id, left: byImport };
 }
@@ -231,6 +236,8 @@ void test('an import into a source that was synced before: new versions, files t
     upsert('產品/不見了.md', '# 不見了\n\n[[留著]]\n'),
     upsert('產品/舊的/兩份.md', '# 舊的那份\n'),
   ]]);
+  await workOutLinks();
+  assert.equal((await linksOf(source.id)).length, 4, 'control: the links of the sync are there');
   const first = new Map((await source.docs()).map((doc) => [doc.path, doc.id]));
   const keptId = first.get('產品/留著.md') ?? '';
   await sql`insert into kb_doc_shares (tenant_id, doc_id, subject, subject_id, via)
@@ -245,13 +252,16 @@ void test('an import into a source that was synced before: new versions, files t
     upsert('產品/後來才有.md', '# 後來才有\n'),
   ]]);
   assert.deepEqual((await source.docs()).map((doc) => [doc.path, doc.id === first.get(doc.path), doc.rev, doc.links_rev]),
-    [['產品/後來才有.md', false, 1, 1], ['產品/新的/兩份.md', false, 1, 1], ['產品/留著.md', true, 2, 2]]);
+    [['產品/後來才有.md', false, 1, 0], ['產品/新的/兩份.md', false, 1, 0], ['產品/留著.md', true, 2, 1]]);
+  assert.deepEqual(await linksOf(source.id), [], 'the links of the texts before the import are gone with them');
   const origins = (await sql<{ origin: string }>`select origin from kb_revisions where tenant_id = ${tenantId} and doc_id = ${keptId}
     order by rev`.execute(admin)).rows.map((row) => row.origin);
   assert.deepEqual(origins, ['sync', 'import']);
-  // Two files had the name when the links were worked out, so that link stays open although one of them is gone now.
+  // Two files had the name during the import. One of them is gone by the time the links are worked out.
+  await workOutLinks();
+  assert.deepEqual((await source.docs()).map((doc) => [doc.rev, doc.links_rev]), [[1, 1], [1, 1], [2, 2]]);
   assert.deepEqual((await linksOf(source.id)).map((link) => [link.path, link.target, link.leads_to]),
-    [['產品/留著.md', '兩份', null], ['產品/留著.md', '不見了', null], ['產品/留著.md', '後來才有', '產品/後來才有.md']]);
+    [['產品/留著.md', '兩份', '產品/新的/兩份.md'], ['產品/留著.md', '不見了', null], ['產品/留著.md', '後來才有', '產品/後來才有.md']]);
   // The share the file no longer has is gone; one that a mention gave is not the file's to take.
   assert.deepEqual(await sharesOfKept(), [{ subject_id: people.boss.id, via: 'mention' }]);
 });
@@ -274,6 +284,7 @@ void test('files that arrive after the import was read and before it has its loc
     return { answer };
   });
   assert.equal(await finished.answer, true);
+  await workOutLinks();
   assert.deepEqual((await linksOf(source.id)).map((link) => [link.path, link.leads_to]), [['資料/先到.md', '資料/後到.md']]);
   assert.equal((await source.docs()).length, 2);
 });
@@ -302,12 +313,17 @@ void test('more files in an import are not more statements, whether they are new
   }
 });
 
-void test('more links in a sync are not more statements, when they are written and when their page arrives', async () => {
+void test('more links in a document are not more statements, when they are written and when their page arrives', async () => {
   const written: number[] = [], resolved: number[] = [];
+  // Those of the tests before would be counted along.
+  await workOutLinks();
   for (const links of [5, 50]) {
     const source = await newSource();
     const text = Array.from({ length: links }, (_, n) => '[[還沒有|' + String(n) + ']]').join(' ');
-    written.push(await statementsOf(source, 'schedule', [upsert('頁/一.md', text + '\n')]));
+    await source.bring('schedule', [[upsert('頁/一.md', text + '\n')]]);
+    statements = 0;
+    await workOutLinks(countingDb);
+    written.push(statements);
     resolved.push(await statementsOf(source, 'schedule', [upsert('頁/還沒有.md', '# 有了\n')]));
     const found = await linksOf(source.id);
     assert.deepEqual([found.length, new Set(found.map((link) => link.leads_to))], [links, new Set(['頁/還沒有.md'])]);
@@ -319,6 +335,7 @@ void test('more links in a sync are not more statements, when they are written a
 void test('a sync does not write a link again whose page stays the same', async () => {
   const source = await newSource();
   await source.bring('schedule', [[upsert('頁/一.md', '[[二]] [[三]]\n'), upsert('頁/二.md', '# 二\n')]]);
+  await workOutLinks();
   const rows = async () => (await sql<{ ord: number; place: string }>`select l.ord, l.ctid::text || ' ' || l.xmin::text as place from kb_links l
     join kb_docs d on d.tenant_id = l.tenant_id and d.id = l.from_doc_id
     where d.tenant_id = ${tenantId} and d.source_id = ${source.id} order by l.ord`.execute(admin)).rows.map((row) => row.place);
@@ -455,6 +472,7 @@ void test('the links of a sync and of an import are those that a page gets when 
     const source = await newSource({ 頁: null });
     await source.bring(trigger, [files]);
     await settled(admin, tenantId);
+    await workOutLinks();
     const together = await linksOf(source.id);
     const from = together.filter((link) => link.path === '頁/從.md');
     assert.deepEqual(from.map((link) => link.ord), from.map((_, index) => index), trigger);
@@ -480,6 +498,7 @@ void test('every link to a page follows it when it arrives and when its name is 
     return [...new Set(links.map((link) => link.leads_to))];
   };
   await source.bring('schedule', [[upsert('頁/從.md', open(numbered.map((n) => '[[後來#' + n + ']]').join(' ')))]]);
+  await workOutLinks();
   assert.deepEqual(await leads(), [null]);
   await source.bring('schedule', [[upsert('頁/後來.md', open('# 後來'))]]);
   assert.deepEqual(await leads(), ['頁/後來.md']);
@@ -489,9 +508,11 @@ void test('every link to a page follows it when it arrives and when its name is 
 
 void test('a sync and an import let other requests go first every few steps', async (t) => {
   let time = performance.now();
-  for (const [trigger, steps] of [['schedule', 400], ['import', 500]] as const) {
+  await workOutLinks();
+  for (const [trigger, steps] of [['schedule', 200], ['import', 400], ['links', 200]] as const) {
     const source = await newSource();
-    const sent = await source.send(trigger, [pages(100, 1)], refusing);
+    const sent = await source.send(trigger === 'import' ? 'import' : 'schedule', [pages(100, 1)], refusing);
+    if (trigger === 'links') assert.equal(await sent.finish(), true);
     await sync.withRetryPaused(async () => {
       // On this clock a millisecond goes by each time it is looked at, so what counts is steps and not how fast they are.
       time = Math.max(time, performance.now());
@@ -509,7 +530,8 @@ void test('a sync and an import let other requests go first every few steps', as
       };
       setImmediate(others);
       try {
-        assert.equal(await sent.finish(), true);
+        if (trigger === 'links') await workOutLinks();
+        else assert.equal(await sent.finish(), true);
       } finally {
         finished = true;
         clock.mock.restore();

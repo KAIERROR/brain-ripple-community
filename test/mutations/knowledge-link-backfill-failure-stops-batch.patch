@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-link-backfill.integration.ts
+# expect-red: one document that fails keeps no other from its links, and is tried three times with a wait in between
+diff --git a/apps/api/src/kb-link-backfill.ts b/apps/api/src/kb-link-backfill.ts
+index 84edc3cc..a0eae7bd 100644
+--- a/apps/api/src/kb-link-backfill.ts
++++ b/apps/api/src/kb-link-backfill.ts
+@@ -177,7 +177,6 @@
+         await sql`release savepoint one_document`.execute(tx);
+       } catch (error) {
+         if (inTheWay(error)) throw error;
+-        await sql`rollback to savepoint one_document`.execute(tx);
+         const failure = failureOf(error, step);
+         const { count } = (await sql<{ count: number | null }>`select br_kb_link_failed(${doc.id}, 'link', ${doc.rev}, ${failure},
+           ${waits}::interval[]) as count`.execute(tx)).rows[0];

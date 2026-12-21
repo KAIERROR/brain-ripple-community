@@ -25,8 +25,9 @@ import { openFgaAuthz } from '../src/authz-openfga.ts';
 import { TestAuthzSync } from './fga-test.ts';
 import { fakeSourceEmailKey, openSpaces, previewingMemoryAuthz, saveSpace } from './kb-space-fixture.ts';
 import type { RateBucket } from '../src/chat.ts';
-import { openDb, withSession, withSystemTenant } from '../src/db.ts';
+import { openDb, sharedSyncDb, withSession, withSystemTenant } from '../src/db.ts';
 import { KbService } from '../src/kb.ts';
+import { LinkBackfill } from '../src/kb-link-backfill.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 
 const url = process.env.DATABASE_URL;
@@ -132,11 +133,12 @@ let syncToken = '';
 const bridges = new Map<Who, string>();
 const agents = new Map<Who, { id: string; name: string }>();
 
-/** One sync as Alice's own Bridge: trigger, then claim, send and complete. */
+/** One sync as Alice's own Bridge: trigger, then claim, send and complete. Then the links, as the server works them out. */
 async function syncOnce() {
   await beat(syncToken);
   await ok(call('alice', '/kb/sources/' + sourceId + '/sync', undefined, 'POST'), 202);
   assert.equal(await syncKnowledgeOnce('http://' + base, syncToken, AbortSignal.timeout(15_000), vault), true);
+  await new LinkBackfill(db, sharedSyncDb(), () => undefined).round();
 }
 async function setSpace(folder: string, setting: object) {
   await ok(saveSpace((path, body, method) => call('alice', path, body, method), sourceId, { ...setting, folder }), 200);
