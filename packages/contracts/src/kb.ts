@@ -361,6 +361,59 @@ export const kbTree = z.object({
     docs: kbDocSummary.array() }).array(),
 });
 
+// ---- Links that a rename passed over ----------------------------------------
+/**
+ * retryable: trying again can write the new name. name_reused: another document that the caller may read has the old
+ * name now. unconfirmed: it is not known which name was meant. manual: a person has to look; no reason is given, and
+ * every target the caller may not read looks like this, whatever happened to it.
+ */
+export const kbLinkRepairStatus = z.enum(['retryable', 'name_reused', 'unconfirmed', 'manual']);
+export type KbLinkRepairStatus = z.infer<typeof kbLinkRepairStatus>;
+export const kbLinkRepairDoc = z.strictObject({
+  id: KbDocId,
+  path: kbPath,
+  title: z.string(),
+  /** Shown, but it takes no change until it leaves the archive. */
+  archived: z.boolean(),
+  can_retry: z.boolean(),
+  /** Go back unchanged with kbLinkConfirm: what the caller was looking at. null: there is nothing to confirm. */
+  rev: z.int().min(0),
+  seen_at: timestamp.nullable(),
+  /** Its links failed three times; nobody tries again by itself. */
+  link_failed: z.boolean(),
+  /** Its search index failed three times: the AI cannot cite it. */
+  index_failed: z.boolean(),
+  /** Without repetition; how many places need a person is not said. */
+  repairs: z.strictObject({
+    status: kbLinkRepairStatus,
+    target: z.strictObject({ id: KbDocId, path: kbPath, title: z.string() }).nullable(),
+  }).array(),
+});
+export type KbLinkRepairDoc = z.infer<typeof kbLinkRepairDoc>;
+/** `elsewhere` of the `documents` are in a channel or a project whose documents the caller does not read. */
+export const kbLinkRepairCount = z.strictObject({ documents: z.int().positive(), elsewhere: z.int().nonnegative() });
+export const kbLinkRepairSource = z.strictObject({
+  source_id: KbSourceId,
+  outdated: z.boolean(),
+  /** Core tier only. Personal spaces are not in it. */
+  counts: z.strictObject({ link: kbLinkRepairCount.optional(), index: kbLinkRepairCount.optional() }).optional(),
+  docs: kbLinkRepairDoc.array(),
+});
+export type KbLinkRepairSource = z.infer<typeof kbLinkRepairSource>;
+/** Only sources the caller has something to be told about: with nothing wrong, and with nothing they may know, it is empty. */
+export const kbLinkRepairList = z.strictObject({ items: kbLinkRepairSource.array() });
+export type KbLinkRepairList = z.infer<typeof kbLinkRepairList>;
+/** done: nothing is left to repair. behind: not worked out yet, it can be tried again. too_large: the new name would push
+ *  the text past the limit, nothing was changed. manual: a person has to look, without a reason. */
+export const kbLinkRetried = z.strictObject({
+  status: z.enum(['done', 'behind', 'too_large', 'manual']), rev: z.int().min(0), changed: z.boolean(),
+});
+export type KbLinkRetried = z.infer<typeof kbLinkRetried>;
+/** 「內容沒錯，不用改」: rev and seen_at as kbLinkRepairDoc gave them. */
+export const kbLinkConfirm = z.strictObject({ rev: z.int().min(0), seen_at: timestamp });
+export const kbLinkConfirmed = z.strictObject({ confirmed: z.literal(true) });
+export const kbIndexRetried = z.strictObject({ queued: z.literal(true) });
+
 export const kbSearchQuery = z.strictObject({
   q: z.string().trim().min(1).max(100),
   source_id: KbSourceId.optional(),
@@ -409,6 +462,14 @@ export const kbApiPaths = {
   docUntrash: (id: string) => `/api/kb/docs/${id}/untrash`,
   docMove: (id: string) => `/api/kb/docs/${id}/move`,
   docRename: (id: string) => `/api/kb/docs/${id}/rename`,
+  // GET → kbLinkRepairList: what the caller may know, the same empty list for everybody else.
+  linkRepairs: '/api/kb/link-repairs',
+  // The three below answer the same 404 for a document that is missing, not readable or not the caller's to repair.
+  // POST, no body → kbLinkRetried; 409 while the source is held by a sync, an import or a rename (nothing was changed).
+  docLinksRetry: (id: string) => `/api/kb/docs/${id}/links/retry`,
+  // POST kbLinkConfirm → kbLinkConfirmed; 409 when the document changed since, or its links are not worked out yet.
+  docLinksConfirm: (id: string) => `/api/kb/docs/${id}/links/confirm`,
+  docIndexRetry: (id: string) => `/api/kb/docs/${id}/index/retry`, // POST, no body → kbIndexRetried: queued, not done
   trash: '/api/kb/trash',
   search: '/api/kb/search', // GET kbSearchQuery → kbSearchResult
   unanswered: '/api/kb/unanswered',

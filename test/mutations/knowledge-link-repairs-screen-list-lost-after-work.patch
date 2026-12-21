@@ -1,0 +1,15 @@
+# test: apps/web/src/kb-link-repairs.test.tsx
+# expect-red: when the list cannot be read again, what was done is still told
+diff --git a/apps/web/src/kb-link-repairs.tsx b/apps/web/src/kb-link-repairs.tsx
+index 84cdb590..108d9e62 100644
+--- a/apps/web/src/kb-link-repairs.tsx
++++ b/apps/web/src/kb-link-repairs.tsx
+@@ -132,7 +132,7 @@ export async function actThenRead(api: LinkRepairsApi, action: RepairAction, doc
+ Promise<{ note: string; error: string; list?: KbLinkRepairList }> {
+   const said = await run(api, action, doc).then(note => ({ note: `「${doc.title}」：${note}`, error: '' }),
+     (problem: unknown) => ({ note: '', error: `「${doc.title}」：` + errorText(problem) }));
+-  return api.list().then(list => ({ ...said, list }), (problem: unknown) => ({ ...said, error: said.error || errorText(problem) }));
++  return api.list().then(list => ({ ...said, list }), (problem: unknown) => ({ note: '', error: errorText(problem) }));
+ }
+ 
+ /** For everybody who reads the knowledge base; the server decides what there is to tell them. */

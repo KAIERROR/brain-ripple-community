@@ -54,6 +54,7 @@ import {
   kbRevision, kbRevisionList,
   kbSearchResult, kbShareLevelSuggestion, kbShareConflict, kbShareSpaceList, kbShareToCompanyRequest, kbShareToCompanyResult,
   kbSourceCreate, kbSourceList, kbSourceRecord, kbSourceUpdate, kbSpaceList, kbSpaceRecord, kbSpaceUpdate,
+  kbIndexRetried, kbLinkConfirm, kbLinkConfirmed, kbLinkRepairList, kbLinkRetried,
   kbSyncRun, kbSyncRunList, kbTree, kbUnansweredReport, kbFrozenPersonalSpaces, departedTenants, aiExcludeSettings, aiExcludeUpdate,
 } from '@brain-ripple/contracts/kb';
 import {
@@ -579,7 +580,7 @@ function knowledgePaths() {
   const errors = { ...failure, 403: error('Core tier required'), 503: error('Authorization temporarily unavailable') };
   const documentLimited = {
     422: error('UPLOAD_LIMIT_MEMBER or UPLOAD_LIMIT_WORKSPACE: no room for another version, nothing was stored (no usage is returned)'),
-    429: error('More than 30 document changes in 60 seconds (save, restore, archive, trash, move, rename and share combined)'),
+    429: error('More than 30 document changes in 60 seconds (save, restore, archive, trash, move, rename, share and link repair combined)'),
   };
   const ok = (schema: z.ZodType) => ({ description: 'OK', content: json(z.toJSONSchema(schema, { io: 'output' })) });
   const body = (schema: z.ZodType) => ({ required: true, content: json(z.toJSONSchema(schema, { io: 'input' })) });
@@ -648,6 +649,16 @@ function knowledgePaths() {
       parameters: [pathId], requestBody: body(kbDocMove), responses: { 200: ok(kbDocMoved), ...errors, ...documentLimited } } },
     '/api/kb/docs/{id}/rename': { post: { summary: 'Rename inside the space; links in documents the caller may edit follow',
       parameters: [pathId], requestBody: body(kbDocRename), responses: { 200: ok(kbDocRenamed), ...errors, ...documentLimited } } },
+    '/api/kb/link-repairs': { get: { summary: 'Documents whose links or search index were not updated, as far as the caller may know',
+      responses: { 200: ok(kbLinkRepairList), ...errors } } },
+    '/api/kb/docs/{id}/links/retry': { post: { summary: 'Write the new names into the links of one document and work its links out again',
+      parameters: [pathId], responses: { 200: ok(kbLinkRetried), ...errors, ...documentLimited,
+        409: error('The source is held by a sync, an import or a rename; nothing was changed') } } },
+    '/api/kb/docs/{id}/links/confirm': { post: { summary: 'Say that the text is right as it is; closes the repairs the caller was looking at',
+      parameters: [pathId], requestBody: body(kbLinkConfirm), responses: { 200: ok(kbLinkConfirmed), ...errors,
+        409: error('The document changed since, or its links are not worked out yet; nothing was closed') } } },
+    '/api/kb/docs/{id}/index/retry': { post: { summary: 'Queue the search index of one document again',
+      parameters: [pathId], responses: { 200: ok(kbIndexRetried), ...errors } } },
     '/api/kb/trash': { get: { summary: 'Trashed documents the caller may manage, newest first',
       parameters: [source], responses: { 200: ok(kbTrashList), ...errors } } },
     '/api/kb/search': { get: { summary: 'Search readable documents', parameters: [

@@ -1,0 +1,15 @@
+# test: apps/web/e2e/kb-link-repairs.spec.ts
+# expect-red: the list is what the server says afterwards
+diff --git a/apps/web/src/kb-link-repairs.tsx b/apps/web/src/kb-link-repairs.tsx
+index 84cdb590..69365a7f 100644
+--- a/apps/web/src/kb-link-repairs.tsx
++++ b/apps/web/src/kb-link-repairs.tsx
+@@ -151,7 +151,7 @@ export function LinkRepairs({ sources, onOpen, api = httpLinkRepairsApi }: {
+   return <LinkRepairsView list={list} sources={sources} {...said} busy={busy} onOpen={onOpen} onAct={(action, doc) => {
+     setBusy(true);
+     void actThenRead(api, action, doc).then(({ list: next, ...answer }) => {
+-      if (next) setList(next);
++      if (next?.items.length === 0) setList(next);
+       setSaid(answer);
+     }).finally(() => { setBusy(false); });
+   }} />;

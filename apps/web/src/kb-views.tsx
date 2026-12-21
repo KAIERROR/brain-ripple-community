@@ -5,6 +5,7 @@ import type {
   KbApi, KbDocDetail, KbDocSummary, KbRevision, KbRevisionSummary, KbSearchResult, KbSource, KbSyncRun, KbTree,
 } from './kb-api.ts';
 import { levelNames, spaceName } from './kb-api.ts';
+import { LinkRepairs } from './kb-link-repairs.tsx';
 import { FolderSetup } from './kb-setup.tsx';
 import { SetFolders } from './kb-space-edit.tsx';
 import type { FolderSetupContext } from './kb-setup.tsx';
@@ -314,6 +315,7 @@ export function KnowledgePage({ api, onOpen, setup }: {
       )}</p>}
       {searched ? <SearchResults result={searched.result} query={searched.query} onOpen={onOpen} />
         : tree ? <KbTreeView tree={tree} onOpen={onOpen} /> : !error && <p className="muted">載入中…</p>}
+      {tree && <LinkRepairs sources={sources ?? []} onOpen={onOpen} />}
       {sources && <SourcesPanel api={api} sources={sources} setup={setup} onChanged={() => { setVersion(current => current + 1); }} />}
     </section>
   );

@@ -1,0 +1,15 @@
+# test: apps/web/src/kb-link-repairs.test.tsx
+# expect-red: the core reads its own number
+diff --git a/apps/web/src/kb-link-repairs.tsx b/apps/web/src/kb-link-repairs.tsx
+index 84cdb590..cc5ae26c 100644
+--- a/apps/web/src/kb-link-repairs.tsx
++++ b/apps/web/src/kb-link-repairs.tsx
+@@ -85,7 +85,7 @@ function RepairDoc({ doc, busy, onAct, onOpen }: { doc: KbLinkRepairDoc } & Hand
+ }
+ 
+ const countText = (what: string, count: { documents: number; elsewhere: number }) =>
+-  `${what}${String(count.documents - count.elsewhere)} 份`
++  `${what}${String(count.documents)} 份`
+   + (count.elsewhere > 0 ? `，另有 ${String(count.elsewhere)} 份在你沒加入的頻道或專案` : '');
+ 
+ function RepairSource({ source, name, ...handling }: { source: KbLinkRepairSource; name: string | undefined } & Handling) {

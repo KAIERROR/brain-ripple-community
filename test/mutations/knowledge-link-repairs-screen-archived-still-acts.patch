@@ -1,0 +1,16 @@
+# test: apps/web/src/kb-link-repairs.test.tsx
+# expect-red: listed with the way out and has no buttons
+diff --git a/apps/web/src/kb-link-repairs.tsx b/apps/web/src/kb-link-repairs.tsx
+index 84cdb590..d1a69e2f 100644
+--- a/apps/web/src/kb-link-repairs.tsx
++++ b/apps/web/src/kb-link-repairs.tsx
+@@ -73,7 +73,8 @@ function RepairDoc({ doc, busy, onAct, onOpen }: { doc: KbLinkRepairDoc } & Hand
+           {target && <>「{open(target.id, target.title)}」改名後：</>}{repairText[status]}。</li>)}
+         {doc.index_failed && <li>搜尋資料沒有建好，AI 引用不到這份文件。</li>}
+       </ul>
+-      {doc.archived ? <p className="muted">已封存，取消封存後才能重試。</p> : doc.can_retry && (
++      {doc.archived && <p className="muted">已封存，取消封存後才能重試。</p>}
++      {(
+         <div className="kb-repair-actions">
+           {links && button('links', '重試連結')}
+           {confirmable && button('confirm', '內容沒錯，不用改')}

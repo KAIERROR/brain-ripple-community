@@ -1,0 +1,15 @@
+# test: apps/web/src/kb-link-repairs.test.tsx
+# expect-red: each kind of repair says what a person can do
+diff --git a/apps/web/src/kb-link-repairs.tsx b/apps/web/src/kb-link-repairs.tsx
+index 84cdb590..e58f1b59 100644
+--- a/apps/web/src/kb-link-repairs.tsx
++++ b/apps/web/src/kb-link-repairs.tsx
+@@ -48,7 +48,7 @@ const repairText: Record<KbLinkRepairDoc['repairs'][number]['status'], string> =
+   retryable: '連結還是舊名，可以重試',
+   name_reused: '舊名已經是另一份文件的名稱，需要人工修正',
+   unconfirmed: '無法確認原本連的是哪個名稱，需要人工修正',
+-  manual: '需要人工修正',
++  manual: '目標讀不到，需要人工修正',
+ };
+ 
+ export type RepairAction = 'links' | 'index' | 'confirm';
