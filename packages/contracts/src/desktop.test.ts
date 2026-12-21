@@ -144,6 +144,8 @@ describe('desktop settings contract', () => {
     expect(desktopConfirm.safeParse({ fields, click }).success).toBe(false);
     expect(desktopProofMessage(desktopProofFields.parse({ ...fields, kind: 'takeover', id: 'tko_1', answer: 'done', scope: 'once' })))
       .toBe(['brain-ripple/desktop-confirm/v1', 'takeover', 'tko_1', 'done', 'once', 'brg_1', 'tnt_1', 'usr_1', at].join('\n'));
+    expect(desktopProofMessage(desktopProofFields.parse({ ...fields, kind: 'approval', scope: 'conversation_tool' })))
+      .toBe(['brain-ripple/desktop-confirm/v1', 'approval', 'apr_1', 'approve', 'conversation_tool', 'brg_1', 'tnt_1', 'usr_1', at].join('\n'));
     // An MCP change also signs the content the person read. It is never left out, and never in another kind's proof.
     const change = { ...fields, kind: 'mcp_change', id: 'mcc_1', answer: 'accept', scope: 'once' };
     const fingerprint = '0a'.repeat(32);

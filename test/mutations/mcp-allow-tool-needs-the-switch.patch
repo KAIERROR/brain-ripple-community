@@ -1,15 +1,14 @@
 # test: apps/api/test/computer-use.integration.ts
 # expect-red: a tool allowed for the conversation runs again without a card, Computer Use off
 diff --git a/apps/api/src/computer-use.ts b/apps/api/src/computer-use.ts
-index cfb89d7f4..1f41df77e 100644
 --- a/apps/api/src/computer-use.ts
 +++ b/apps/api/src/computer-use.ts
-@@ -41,7 +41,7 @@ export async function requireCardProof(tx: DbTransaction, session: DbSession,
-   card: { id: string; requested_by_bridge: string | null; created_at: Date }, scope: DesktopProofFields['scope'], proof: string | undefined) {
+@@ -49,7 +49,7 @@
+   if (!cardScopes.get(kind)?.includes(scope)) throw new ApiError('BAD_REQUEST', computerUseElsewhereText);
    const mac = (await sql<{ id: string; desktop_key: string }>`select id, desktop_key from bridges where tenant_id = ${session.tenantId}
      and id = ${card.requested_by_bridge} and owner_id = ${session.userId} and revoked_at is null and desktop_key is not null
--    and not desktop_key_mismatch and (computer_use_enabled or ${scope === 'conversation_tool'}) for update`.execute(tx)).rows.at(0);
+-    and not desktop_key_mismatch and (computer_use_enabled or ${kind === 'approval'}) for update`.execute(tx)).rows.at(0);
 +    and not desktop_key_mismatch and computer_use_enabled for update`.execute(tx)).rows.at(0);
-   if (!mac || !desktopProofValid(mac.desktop_key, { kind: scope === 'conversation_tool' ? 'approval' : 'computer_use_step', id: card.id,
+   if (!mac || !desktopProofValid(mac.desktop_key, { kind, id: card.id,
      answer: 'approve', scope, bridge_id: mac.id, tenant_id: session.tenantId, user_id: session.userId,
      issued_at: card.created_at.toISOString() }, proof)) {
