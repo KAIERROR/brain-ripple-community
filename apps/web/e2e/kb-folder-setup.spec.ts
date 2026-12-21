@@ -59,7 +59,9 @@ async function confirmAll(card: Locator) {
   const boxes = card.getByRole('checkbox');
   // The seeded documents come with no list from the source, so there is always something to confirm.
   await expect(boxes).not.toHaveCount(0);
-  for (const box of await boxes.all()) {
+  const listed = await boxes.all();
+  expect(listed.length, 'the card is still on screen').toBeGreaterThan(0);
+  for (const box of listed) {
     await expect(box).not.toBeChecked();
     await expect(apply).toBeDisabled();
     await box.check();
@@ -314,6 +316,8 @@ test('超過對方上限的資料夾：管理員先看到警告、按了確認�
     await expect(form.getByLabel('哪一位')).toHaveValue(bobId);
     expect((await spaces()).find(space => space.folder === '合約')?.awaiting_setup).toBe(true);
     await confirmAll(await preview(folders, '合約', form.getByRole('button', { name: '下一步' })));
+    // The refused card stays on screen until the warning replaces it; looked for sooner, it would pass for the next one.
+    await expect(warning).toBeVisible();
     // Said yes: the confirmed setting is previewed and confirmed again before it is applied.
     await confirmAll(await preview(folders, '合約', warning.getByRole('button', { name: '確定交給Bob' })));
     await expect(folders.getByRole('status')).toHaveText('已設定「合約」。');
