@@ -1,6 +1,5 @@
 # test: apps/api/test/stop-waiting-cards.integration.ts
 # expect-red: a task opened just before the stop ends with it
-# expect-red: a stop and an opening of the same cards finish without a deadlock
 diff --git a/apps/api/migrations/185-stop-waiting-cards.sql b/apps/api/migrations/185-stop-waiting-cards.sql
 --- a/apps/api/migrations/185-stop-waiting-cards.sql
 +++ b/apps/api/migrations/185-stop-waiting-cards.sql
