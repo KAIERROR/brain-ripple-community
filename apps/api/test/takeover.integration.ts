@@ -423,6 +423,35 @@ void test('2: the message pressed through another channel\'s path: the same 409,
   await takeOver('bob', line);
 });
 
+void test('in an archived channel nobody takes over: A\'s task goes on, its line stays, and the refusal is recorded once', async () => {
+  const { task: old } = await ask('archived-' + suffix);
+  const line = await lineOf(old);
+  const archive = (on: boolean) => sql`update channels set archived = ${on} where tenant_id = ${tenantId}
+    and id = ${room}`.execute(admin);
+  const lineNow = async () => (await sql<{ body: string; edited_at: Date | null }>`select body, edited_at from messages
+    where tenant_id = ${tenantId} and id = ${line}`.execute(admin)).rows;
+  const tasks = async () => (await sql<{ n: number }>`select count(*)::int as n from agent_tasks
+    where tenant_id = ${tenantId}`.execute(admin)).rows[0]?.n;
+  // Eve is not in the private channel.
+  const outside = await refused('eve', line);
+  const [was, count] = [await lineNow(), await tasks()];
+  await archive(true);
+  try {
+    assert.deepEqual(await refused('bob', line), outside, 'the answer of every refusal');
+    const after = await row(old);
+    assert.deepEqual([after.status, after.taken_over_by, after.taken_over_task_id], ['waiting_bridge', null, null]);
+    assert.equal(await tasks(), count, 'no new task');
+    assert.deepEqual(await lineNow(), was, 'A\'s line is as it was');
+    assert.deepEqual((await audits('task.takeover_refused', line)).filter((item) => item.actor_id === people.bob)
+      .map((item) => item.metadata), [{ reason: 'not_allowed' }]);
+    assert.deepEqual(await refused('eve', line), outside, 'someone outside gets the answer she got before');
+  } finally {
+    await archive(false);
+  }
+  // Open again, the same press goes through: nothing else was in the way.
+  await takeOver('bob', line);
+});
+
 void test('鎖順序：a takeover cancelled for a deadlock is tried once more; a second one answers 503',
   async () => {
     const once = await lineOf((await ask('retry-once-' + suffix)).task);

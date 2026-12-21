@@ -1,0 +1,14 @@
+# test: apps/api/test/rls-archived-channel.integration.ts
+# expect-red: archived while its work waits: the work ends, its line stays as it was and its page says why once
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index e214db5e..37bf8f00 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1108,7 +1108,6 @@ export class Orchestrator {
+     }
+     const own = stage === 'result' ? await this.statusMessageAt(tx, session, task.id) : undefined;
+     if (own) {
+-      if (await this.lineFrozen(tx, session, task.id, own.channel_id)) return;
+       if (own.last) {
+         if (agentSummary) {
+           await sql`insert into agent_summary_details (tenant_id, message_id, agent_id, body, task_id)
