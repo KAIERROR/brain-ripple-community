@@ -75,9 +75,10 @@ const google: typeof fetch = async (input, init) => {
   }
 };
 
+const googleClient = googleDriveClient({ fetch: google });
 const { app } = createAuthenticated(db, config, recordingAudit, {
   authzSync: sync, notice: { gate: false },
-  driveClient: { ...fixtureDriveClient([]), revoke: googleDriveClient({ fetch: google }).revoke },
+  driveClient: { ...fixtureDriveClient([]), revoke: (token, signal) => googleClient.revoke(token, signal) },
 });
 
 // ---- People ------------------------------------------------------------------------------
