@@ -1,12 +1,12 @@
 # test: apps/api/test/kb-level-ceiling.integration.ts
 # expect-red: each function of the migration may be run by the roles that need it, and never by everyone
-diff --git a/apps/api/migrations/166-kb-level-ceiling.sql b/apps/api/migrations/166-kb-level-ceiling.sql
-index df4b08c..2a86720 100644
---- a/apps/api/migrations/166-kb-level-ceiling.sql
-+++ b/apps/api/migrations/166-kb-level-ceiling.sql
-@@ -124,7 +124,6 @@ CREATE FUNCTION br_kb_recheck_space(p_tenant text, p_space text) RETURNS void
+diff --git a/apps/api/migrations/198-kb-level-ceiling.sql b/apps/api/migrations/198-kb-level-ceiling.sql
+index d65c9ca0..207e3577 100644
+--- a/apps/api/migrations/198-kb-level-ceiling.sql
++++ b/apps/api/migrations/198-kb-level-ceiling.sql
+@@ -187,7 +187,6 @@
        WHERE d.tenant_id = p_tenant AND d.space_id = p_space AND s.tenant_id = d.tenant_id AND s.id = d.space_id
-         AND s.frozen_at IS NULL AND d.held IS DISTINCT FROM br_kb_above_limit(d.tenant_id, d.space_id, d.data_level);
+         AND s.frozen_at IS NULL AND d.held IS DISTINCT FROM br_kb_above_limit(d.tenant_id, d.space_id, d.id, d.data_level);
    END $$;
 -REVOKE ALL ON FUNCTION br_kb_recheck_space(text, text) FROM PUBLIC;
  

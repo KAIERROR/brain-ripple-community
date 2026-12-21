@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: only the workspace admin allows an owner more, for what that admin confirmed in the same transaction
+diff --git a/apps/api/migrations/198-kb-level-ceiling.sql b/apps/api/migrations/198-kb-level-ceiling.sql
+index d65c9ca0..eaf69105 100644
+--- a/apps/api/migrations/198-kb-level-ceiling.sql
++++ b/apps/api/migrations/198-kb-level-ceiling.sql
+@@ -76,6 +76,7 @@
+ ALTER TABLE kb_owner_allowance_ends ENABLE ROW LEVEL SECURITY;
+ ALTER TABLE kb_owner_allowance_ends FORCE ROW LEVEL SECURITY;
+ REVOKE ALL ON kb_owner_allowances, kb_owner_allowance_ends FROM PUBLIC;
++GRANT SELECT, INSERT, UPDATE, DELETE ON kb_owner_allowances TO brain_ripple_knowledge;
+ 
+ -- Whether a document of this level may not be read in this space. A space without a ceiling takes no level at all. In a
+ -- personal space the owner's tier has to be enough for every version made there, unless the document is allowed; a lower

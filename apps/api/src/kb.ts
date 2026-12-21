@@ -1801,10 +1801,6 @@ export class KbService {
 
   private async indexCommit(tx: DbTransaction, session: DbSession, runId: string, run: { source_id: string; trigger: string },
     headCommit: string, changes: readonly KbChange[]) {
-    // Every folder of the source, in id order, before the first document: a change of a folder's settings or of its
-    // owner's tier waits for this sync, or this sync for it, and they never wait for each other.
-    await sql`select id from kb_spaces where tenant_id = ${session.tenantId} and source_id = ${run.source_id}
-      order by id for update`.execute(tx);
     const pending: { type: 'kb_space' | 'kb_doc'; id: string }[] = [];
     let upserted = 0, deleted = 0, renamed = 0, unresolvedShares = 0;
     const unresolved: KbUnresolvedShares[] = [];
@@ -1837,10 +1833,11 @@ export class KbService {
       if (change.op === 'rename') affectedKeys.add(fileKey(change.from));
       affectedKeys.add(fileKey(path));
     }
-    // Locked until commit, in id order and before any document, as saveSpace does: whose space it is and its ceiling, read
-    // below, are those the files are written under.
+    // Every folder of the source is locked until commit, in id order and before any document, as saveSpace does: whose
+    // space it is and its ceiling, read below, are those the files are written under. A change of a folder's settings or of
+    // its owner's tier waits for this sync, or this sync for it, and they never wait for each other.
     const spaceIds = new Map((await sql<{ id: string; folder: string }>`select id, folder from kb_spaces
-      where tenant_id = ${session.tenantId} and source_id = ${run.source_id} and folder = any(${[...folders]}::text[])
+      where tenant_id = ${session.tenantId} and source_id = ${run.source_id}
       order by id for share`.execute(tx)).rows.map((row) => [row.folder, row.id]));
     for (const folder of folders) {
       if (!spaceIds.has(folder)) {

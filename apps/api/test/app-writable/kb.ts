@@ -96,6 +96,8 @@ export default [
       br_kb_own_held: counted + 'by level, about their own personal space',
       br_kb_newly_held: 'returns the level of the documents this transaction has just held, for their audit rows; the ' +
         'level is the one the organize guard accepted',
+      br_kb_allow_owner: 'the level a document has now, or the highest of its versions, is what its owner may read from here ' +
+        'on; the workspace admin only, for a setting they applied in the same transaction. Raising it later ends that',
       br_kb_setup_preview_people: 'the data_level it names is channels.data_level; it reads no level of a document',
       br_kb_share_to_company: 'the existing copy\'s level is a floor for the next share (never lowered) and must ' +
         'stay within the caller\'s tier, the channel and the ceiling; the trigger pins it to max(declared, space floor)',
@@ -140,6 +142,8 @@ export default [
       br_kb_docs_hold: 'trigger: finds the new space and its ceiling; ' + heldMark + 'a new space_id passed br_kb_can_add',
       br_kb_recheck_space: 'finds the documents of the space whose ceiling changed and only sets the held mark, by the ' +
         'comparison the trigger makes',
+      br_kb_allow_owner: 'finds the documents that are in the folder while the workspace admin hands it over, each allowed ' +
+        'for that space only; a document that leaves it is allowed no more, and a new space_id never names a waiting folder',
       br_kb_held_counts: counted + 'for each folder, if they are core; a new space_id passed br_kb_can_add',
       br_kb_held_paths: 'finds the folder of each held document, which br_kb_can_see_space must open to the core caller; ' +
         'a new space_id passed br_kb_can_add',

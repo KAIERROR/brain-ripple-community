@@ -1,10 +1,10 @@
 # test: apps/api/test/kb-level-ceiling.integration.ts
 # expect-red: who comes back while another change has their tier: the folder is locked after the tier, so neither waits for the other
-diff --git a/apps/api/migrations/166-kb-level-ceiling.sql b/apps/api/migrations/166-kb-level-ceiling.sql
-index 1d81b27..f60285f 100644
---- a/apps/api/migrations/166-kb-level-ceiling.sql
-+++ b/apps/api/migrations/166-kb-level-ceiling.sql
-@@ -189,7 +189,6 @@
+diff --git a/apps/api/migrations/198-kb-level-ceiling.sql b/apps/api/migrations/198-kb-level-ceiling.sql
+index d65c9ca0..38256b5e 100644
+--- a/apps/api/migrations/198-kb-level-ceiling.sql
++++ b/apps/api/migrations/198-kb-level-ceiling.sql
+@@ -329,7 +329,6 @@
    DECLARE v_space text;
    BEGIN
      IF EXISTS (SELECT FROM "member" m WHERE m."organizationId" = OLD.tenant_id AND m."userId" = OLD.user_id) THEN

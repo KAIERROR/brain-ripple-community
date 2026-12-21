@@ -1,10 +1,10 @@
 # test: apps/api/test/kb-level-ceiling.integration.ts
 # expect-red: every place that reads the knowledge tables as the sync writer is known
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index 416d78c..5fd07e9 100644
+index 2fbb635c..02b5d0e7 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -1309,6 +1309,11 @@
+@@ -1644,6 +1644,11 @@
        where d.tenant_id = ${tenantId} and d.id = done.id and d.index_due_at = done.due::timestamptz`.execute(tx));
    }
  
@@ -13,6 +13,6 @@ index 416d78c..5fd07e9 100644
 +      where tenant_id = ${session.tenantId} order by id`.execute(tx)).rows);
 +  }
 +
-   async triggerSync(session: DbSession, sourceId: string, trigger: 'manual' | 'import' = 'manual'):
-     Promise<'queued' | 'waiting_bridge' | 'busy' | 'imported' | null> {
-     const created = await withKbSync(this.db, session.tenantId, async (tx) => {
+   async triggerSync(session: DbSession, sourceId: string, trigger: 'manual' | 'import',
+     record: RecordChange<'queued' | 'waiting_bridge'>): Promise<'queued' | 'waiting_bridge' | 'busy' | 'imported' | null> {
+     return this.withCoreWrite(session, async (tx) => {

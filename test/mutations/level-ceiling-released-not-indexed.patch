@@ -1,10 +1,10 @@
 # test: apps/api/test/kb-vectors-held.integration.ts
 # expect-red: a held document loses its vectors at once and its text never reaches the embedder; released, it is indexed again
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index 416d78c..b2ad4b3 100644
+index 2fbb635c..186bf4ab 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -1292,7 +1292,6 @@
+@@ -1627,7 +1627,6 @@
            and r.status in ('queued', 'waiting_bridge', 'running'))`.execute(tx)).rows;
      });
      if (touched.length > 0) await this.refreshSourceStatus(tenantId, touched.map((row) => row.id));
