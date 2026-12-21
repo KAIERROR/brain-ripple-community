@@ -81,9 +81,14 @@ export class TestAuthzSync extends AuthzSync {
     return super.markPendingCommitted(tenantId, object);
   }
 
-  override flush(tenantId: string, objects: readonly AuthzObject[]) {
+  override markAllPending(tx: DbTransaction, tenantId: string, objects: readonly AuthzObject[]) {
     this.retryTenants.add(tenantId);
-    return super.flush(tenantId, objects);
+    return super.markAllPending(tx, tenantId, objects);
+  }
+
+  override flush(tenantId: string, objects: readonly AuthzObject[], limitMs?: number) {
+    this.retryTenants.add(tenantId);
+    return super.flush(tenantId, objects, limitMs);
   }
 }
 
