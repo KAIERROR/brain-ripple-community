@@ -185,6 +185,7 @@ mod tests {
             tenant_id: "tnt_a".into(),
             user_id: "usr_a".into(),
             issued_at: "2026-12-16T08:00:00.000Z".into(),
+            fingerprint: (kind == Kind::McpChange).then(|| "a".repeat(64)),
         }
     }
 
@@ -344,6 +345,16 @@ mod tests {
                     ..fields(Kind::McpChange, Scope::Once)
                 };
                 assert!(change.valid(), "{answer}");
+                // A page cannot send what the person read, so what it sends is not even a change.
+                let sent = Fields {
+                    fingerprint: None,
+                    ..change.clone()
+                };
+                let on_page = Mac {
+                    page: page.clone(),
+                    ..mac()
+                };
+                assert_eq!(run(on_page, &sent), (Err("invalid"), vec![]), "{answer}");
                 for press in [Ok(()), Err("not_mouse")] {
                     let now = Mac {
                         page: page.clone(),

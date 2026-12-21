@@ -542,10 +542,26 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
   assert.deepEqual(pressed, await ask(theirs.ids.ben, c(takeOverRoute, ['chn_' + hex().slice(0, 24), 'msg_' + hex()], {})),
     'our message answers another company unlike a made-up one');
 
+  // Turning an own MCP server off only reaches the person's own rows: the answer is the same as for one that is not there.
+  const ourServer = hex();
+  await sql`insert into mcp_servers (tenant_id, user_id, server_key, name, transport, target_norm)
+    values (${ours.tenantId}, ${ours.ids.ann}, ${ourServer}, 'FAKE ours', 'http', 'https://mcp.example.test:443/ours')`.execute(world.admin);
+  const ourServersOn = () => ours.count(sql`select count(*) as n from mcp_servers where tenant_id = ${ours.tenantId}
+    and server_key = ${ourServer} and enabled`);
+  const offRoute = 'POST /api/mcp/servers/:key/off';
+  const offCase = c(offRoute, [ourServer], {});
+  const turnedOff = await ask(theirs.ids.ben, offCase);
+  const madeUp = await ask(theirs.ids.ben, c(offRoute, ['f'.repeat(32)], {}));
+  assert.equal(turnedOff.status, 200, turnedOff.text);
+  assert.deepEqual({ ...turnedOff, text: turnedOff.text.replace(ourServer, '') }, { ...madeUp, text: madeUp.text.replace('f'.repeat(32), '') });
+  assert.equal(await ourServersOn(), 1, 'ours is still on');
+  assert.equal((await ask(ours.ids.ann, offCase)).status, 200);
+  assert.equal(await ourServersOn(), 0, 'control: its own person turns it off');
+
   assert.equal(await ours.count(sql`select count(*) as n from kb_sync_runs where tenant_id = ${ours.tenantId}`) > 0, true);
   assert.equal(await ours.count(sql`select count(*) as n from kb_spaces where tenant_id = ${ours.tenantId}`) > 0, true);
 
-  const covered = new Set([...[...cases, ...bridgeCases, ...runCases(syncRun), hookCase, takeoverCase].map((item) => item.route),
+  const covered = new Set([...[...cases, ...bridgeCases, ...runCases(syncRun), hookCase, takeoverCase, offCase].map((item) => item.route),
     'POST /api/dms/:id/files', 'POST /api/channels/:id/files', 'POST /api/agents/:agentId/attachments',
     'DELETE /api/agent-folders/agents/:agentId', ...Object.keys(coveredElsewhere)]);
   assert.deepEqual(routes.filter((route) => route.includes(':') && !covered.has(route)), [], 'routes with an id and no case');

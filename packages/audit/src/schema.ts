@@ -32,7 +32,7 @@ export const auditActions = [
   // a grant of one MCP tool made from an approved card (object = the grant); its end is computer_use.grant_ended.
   'mcp.grant_made',
   'mcp.call_allowed_by_mark',
-  'mcp.server_accepted', 'mcp.tool_marked', 'mcp.mark_revoked',
+  'mcp.server_accepted', 'mcp.server_off', 'mcp.tool_marked', 'mcp.mark_revoked',
   'member.tier_changed', 'member.revoked', 'tenant.tiers_display_changed', 'tenant.admin_designee_changed',
   'member.tier_change_requested', 'member.tier_change_cooling', 'member.tier_change_confirmed',
   'member.tier_change_rejected', 'member.tier_change_withdrawn', 'member.tier_change_expired', 'member.tier_change_void',
@@ -150,6 +150,7 @@ const metadata = z.union([
   // MCP changes the person confirmed on their Mac: what server and tool, never a target nor an argument.
   z.strictObject({ server_key: z.string().regex(/^[0-9a-f]{32}$/), tool_count: z.number().int().nonnegative().max(500),
     turned_off: z.number().int().nonnegative().max(500) }),
+  z.strictObject({ server_key: z.string().regex(/^[0-9a-f]{32}$/), turned_off: z.number().int().nonnegative().max(500) }),
   z.strictObject({ server_key: z.string().regex(/^[0-9a-f]{32}$/), tool: z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/),
     mark_id: objectId }),
   z.strictObject({ server_key: z.string().regex(/^[0-9a-f]{32}$/), tool: z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/),

@@ -1,0 +1,14 @@
+# test: packages/contracts/src/desktop.test.ts
+# expect-red: an MCP server is turned off with extension_set and on only with the four steps of mcp_change
+diff --git a/packages/contracts/src/desktop.ts b/packages/contracts/src/desktop.ts
+--- a/packages/contracts/src/desktop.ts
++++ b/packages/contracts/src/desktop.ts
+@@ -336,7 +336,7 @@
+    * said yes, so it is written as on. Asked again within 5 minutes after an error, ask gives the same answer at once.
+    */
+   mcp_change_ask: { input: z.strictObject({ id: LocalId, ...signedInAs }), output: mcpPrepared },
+-  mcp_change_sign: { input: z.strictObject({ id: LocalId, change_id: McpChangeId, issued_at: timestamp, ...signedInAs }),
++  mcp_change_sign: { input: z.object({ id: LocalId, change_id: McpChangeId, issued_at: timestamp, ...signedInAs }),
+     output: z.object({ proof: desktopProof, bridge_id: BridgeId }) },
+   mcp_change_done: { input: z.strictObject({ id: LocalId }), output: localExtensions },
+   /** The server was told that this one is off: it is no longer in offs_waiting. */

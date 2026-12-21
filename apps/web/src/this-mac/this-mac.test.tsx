@@ -6,8 +6,10 @@ import { describe, expect, test } from 'vitest';
 
 import { DesktopFailure } from './desktop-api.ts';
 import { ExtensionLists, extensionProblem } from './extensions.tsx';
+import type { McpActions } from './extensions.tsx';
 import { AddFolder, FolderLog } from './folders.tsx';
 import { createMockGrants } from './grants-api.ts';
+import { mockMe } from './mcp-switch.ts';
 import { createMockDesktop } from './mock-desktop.ts';
 import { MacPermissions } from './computer-use.tsx';
 import { ThisMacSettings } from './this-mac.tsx';
@@ -19,6 +21,7 @@ const failure = async (work: Promise<unknown>) => {
   return (problem as DesktopFailure).code;
 };
 
+const idle: McpActions = { busy: false, turnOn: () => undefined, turnOff: () => undefined, sendAgain: () => undefined };
 const click = { detail: 1, x: 20, y: 10, rect: { left: 0, top: 0, width: 80, height: 24 } };
 
 describe('FAKE desktop (mock-desktop.ts)', () => {
@@ -110,10 +113,18 @@ describe('FAKE desktop (mock-desktop.ts)', () => {
     const listed = await desktop.call('extensions_list', {});
     expect(listed.claude_md.enabled).toBe(false);
     expect((await desktop.call('extension_set', { kind: 'claude_md', enabled: true })).claude_md.enabled).toBe(true);
-    const changed = await desktop.call('extension_set', { kind: 'mcp_server', id: 'mcp_mock_files', enabled: true });
-    expect(changed.mcp_servers.find(server => server.id === 'mcp_mock_files')?.status).toBe('tools_changed');
-    const accepted = await desktop.call('mcp_accept_tools', { id: 'mcp_mock_files' });
-    expect(accepted.mcp_servers.find(server => server.id === 'mcp_mock_files')?.status).toBe('ok');
+    const files = { id: 'mcp_mock_files' };
+    expect(listed.mcp_servers.find(server => server.id === files.id)?.status).toBe('tools_changed');
+    expect((await desktop.call('mcp_change_ask', { ...files, ...mockMe })).tools.map(one => one.tool)).toEqual(['read_file', 'write_file', 'delete_file']);
+    expect(await failure(desktop.call('mcp_change_done', files))).toBe('refused');
+    await desktop.call('mcp_change_sign', { ...files, change_id: 'mcc_1', issued_at: new Date().toISOString(), ...mockMe });
+    const accepted = await desktop.call('mcp_change_done', files);
+    expect(accepted.mcp_servers.find(server => server.id === files.id)?.status).toBe('ok');
+    const off = await desktop.call('extension_set', { kind: 'mcp_server', ...files, enabled: false });
+    expect(off.offs_waiting?.map(one => one.name)).toEqual(['local-files']);
+    expect(await failure(desktop.call('mcp_change_ask', { ...files, ...mockMe }))).toBe('off_waiting');
+    expect((await desktop.call('mcp_off_sent', { server_key: off.offs_waiting?.[0]?.server_key ?? '' })).offs_waiting).toBeUndefined();
+    expect(await failure(desktop.call('extension_set', { kind: 'mcp_server', ...files, enabled: true }))).toBe('invalid');
     expect(await failure(desktop.call('extension_set', { kind: 'skill', id: 'lsk_nope', enabled: true }))).toBe('not_found');
   });
 
@@ -139,21 +150,45 @@ describe('screens', () => {
     const [first] = listed.mcp_servers;
     if (!first) throw new Error('no server');
     const screen = (found: typeof listed) =>
-      renderToStaticMarkup(<ExtensionLists found={found} desktop={desktop} apply={() => Promise.resolve()} />);
+      renderToStaticMarkup(<ExtensionLists mcp={idle} found={found} desktop={desktop} apply={() => Promise.resolve()} />);
     const calm = screen({ ...listed, mcp_servers: [first] });
     expect(calm).toContain('未啟用');
     expect(calm).not.toContain('設定改過');
     expect(calm).not.toContain('金鑰沒有刪掉');
     expect(screen({ ...listed, mcp_servers: [{ ...first, changed: true }] })).toContain('設定改過，要重新打開');
+    // Off since an update of the App: its settings did not change, so the page does not say that they did.
+    for (const changed of [false, true]) {
+      const old = screen({ ...listed, mcp_servers: [{ ...first, changed, reopen: true }] });
+      expect(old).toContain('App 更新了，請看過它的工具再打開');
+      expect(old).not.toContain('設定改過');
+    }
     // Turning it on again was tried and did not work: that is what the person needs to know.
     expect(screen({ ...listed, mcp_servers: [{ ...first, changed: true, status: 'error' }] })).toContain('連不上');
     expect(screen({ ...listed, keys_left: ['old-crm', 'notes'] })).toContain('金鑰沒有刪掉：old-crm、notes。');
   });
 
+  test('MCP: turning on and off says what it does, an off the server has not got is named, one question at a time', async () => {
+    const desktop = createMockDesktop();
+    const listed = await desktop.call('extensions_list', {});
+    const screen = (found: typeof listed, mcp = idle) =>
+      renderToStaticMarkup(<ExtensionLists mcp={mcp} found={found} desktop={desktop} apply={() => Promise.resolve()} />);
+    expect(screen(listed)).toContain('關掉一個 MCP，你的每一台 Mac 都會停。');
+    expect(screen(listed)).not.toContain('伺服器還沒停用');
+    const waiting = { ...listed, offs_waiting: ['crm-fake', 'notes'].map(name => ({ server_key: 'a1'.repeat(16), name, ...mockMe })) };
+    expect(screen(waiting)).toContain('這台 Mac 已關掉，伺服器還沒停用：crm-fake、notes。');
+    expect(screen(waiting)).toContain('>再試一次</button>');
+    const disabled = (html: string) => html.match(/<(?:button|input)[^>]*disabled=""[^>]*>/g) ?? [];
+    expect(disabled(screen(listed))).toEqual([]);
+    // While a server is being turned on no other can be; one that is on can still be turned off.
+    const busy = disabled(screen(listed, { ...idle, busy: true }));
+    expect(busy.filter(one => one.startsWith('<input'))).toEqual([expect.stringContaining('啟用 notion')]);
+    expect(busy.filter(one => one.startsWith('<button'))).toHaveLength(1);
+  });
+
   test('CLAUDE.md and skills the Bridge does not read yet are not called missing', async () => {
     const desktop = createMockDesktop();
     const listed = await desktop.call('extensions_list', {});
-    const lists = (path: string) => renderToStaticMarkup(<ExtensionLists desktop={desktop} apply={() => Promise.resolve()}
+    const lists = (path: string) => renderToStaticMarkup(<ExtensionLists mcp={idle} desktop={desktop} apply={() => Promise.resolve()}
       found={{ ...listed, claude_md: { found: false, path, chars: 0, enabled: false }, skills: [] }} />);
     expect(lists('').match(/這個版本還不支援/g)).toHaveLength(2);
     expect(lists('')).not.toContain('沒有找到');
@@ -163,7 +198,7 @@ describe('screens', () => {
   test('a Bridge that looked for CLAUDE.md and skills and found none says so', async () => {
     const desktop = createMockDesktop();
     const listed = await desktop.call('extensions_list', {});
-    const html = renderToStaticMarkup(<ExtensionLists desktop={desktop} apply={() => Promise.resolve()}
+    const html = renderToStaticMarkup(<ExtensionLists mcp={idle} desktop={desktop} apply={() => Promise.resolve()}
       found={{ ...listed, claude_md: { found: false, path: '', chars: 0, enabled: false, changed: false }, skills: [] }} />);
     expect(html).toContain('沒有找到 ~/.claude/CLAUDE.md。');
     expect(html).toContain('~/.claude/skills 裡沒有 skill。');
@@ -175,7 +210,7 @@ describe('screens', () => {
     const path = '~/.claude/CLAUDE.md';
     const skill = { id: 'skill_fake1', name: '週報', description: '假資料', path: '~/.claude/skills/weekly/SKILL.md' };
     const screen = (state: { enabled: boolean; changed?: boolean; refused?: string }) => {
-      const html = renderToStaticMarkup(<ExtensionLists desktop={desktop} apply={() => Promise.resolve()}
+      const html = renderToStaticMarkup(<ExtensionLists mcp={idle} desktop={desktop} apply={() => Promise.resolve()}
         found={localExtensions.parse({ claude_md: { found: true, path, chars: 10, ...state }, skills: [{ ...skill, ...state }], mcp_servers: [] })} />);
       return {
         changed: html.match(/檔案改過，要重新打開/g)?.length ?? 0,
@@ -195,6 +230,10 @@ describe('screens', () => {
     expect(extensionProblem(new DesktopFailure('no_permission'))).toContain('讀不到你的 Claude 設定檔');
     expect(extensionProblem(new DesktopFailure('unsupported'))).toBe('這個版本還不支援。');
     expect(extensionProblem(new DesktopFailure('computer_use_running'))).toContain('Agent 正在操作這台 Mac');
+    for (const [code, text] of [['off_waiting', '還沒有收到上次的關掉'], ['too_many_tools', '工具太多'], ['not_paired', '還沒有配對'],
+      ['other_account', '另一個帳號']] as const) {
+      expect(extensionProblem(new DesktopFailure(code))).toContain(text);
+    }
   });
 
   test('an ordinary browser only says to use the desktop app', () => {

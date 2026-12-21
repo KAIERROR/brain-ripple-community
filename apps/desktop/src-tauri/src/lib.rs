@@ -12,6 +12,7 @@ mod folders;
 mod login;
 #[cfg(target_os = "macos")]
 mod macos;
+mod mcp_change;
 mod notch;
 #[cfg(target_os = "macos")]
 mod notch_panel;
@@ -619,7 +620,13 @@ async fn set_server_url(
             &current,
             &origin,
             bridge_address_from_env(),
-        )
+        )?;
+        // Also when the Bridge stays on its server: the window's pages are another server's now.
+        handle
+            .state::<computer_use_app::ComputerUse>()
+            .mcp_change
+            .forget();
+        Ok(())
     })
     .await
     .map_err(|_| "無法設定伺服器。")??;
@@ -745,6 +752,9 @@ fn desktop_signed_out(app: AppHandle) {
 
 /// On its own thread: a browser that hangs takes seconds to end, and the window must not wait for it.
 fn end_agent_browser(app: AppHandle) {
+    app.state::<computer_use_app::ComputerUse>()
+        .mcp_change
+        .forget();
     thread::spawn(move || {
         app.state::<computer_use_app::ComputerUse>()
             .agent_browser
@@ -1312,7 +1322,10 @@ pub fn run() {
             folders::folder_log,
             extensions::extensions_list,
             extensions::extension_set,
-            extensions::mcp_accept_tools,
+            extensions::mcp_change_ask,
+            extensions::mcp_change_sign,
+            extensions::mcp_change_done,
+            extensions::mcp_off_sent,
             computer_use_app::computer_use_get,
             computer_use_app::computer_use_set,
             computer_use_app::open_system_settings,
@@ -1917,6 +1930,27 @@ mod tests {
             .unwrap();
         assert!(switch
             .contains("fnrestart_bridge(&mutself){self.desktop.bridge.restart_without_keys();}"));
+    }
+
+    #[test]
+    fn another_account_server_or_pairing_forgets_the_accepted_tools() {
+        for command in ["set_server_url", "end_agent_browser"] {
+            let body = command_body(command);
+            assert!(body.contains(".mcp_change.forget();"), "{body}");
+        }
+        assert!(command_body("desktop_signed_out").contains("end_agent_browser(app);"));
+        let source: String = include_str!("computer_use_app.rs")
+            .split_whitespace()
+            .collect();
+        for change in [
+            "fnpaired(&self,pairing:Option<desktop_key::Pairing>)",
+            "fnunpaired(&self)",
+        ] {
+            let start = format!(
+                "{change}->Result<(),&'staticstr>{{self.agent_browser.stop();self.ensure_loaded();self.mcp_change.forget();"
+            );
+            assert!(source.contains(&start), "{change}");
+        }
     }
 
     #[test]

@@ -10,6 +10,7 @@ import { ExtensionSettings } from './extensions.tsx';
 import { FolderSettings } from './folders.tsx';
 import { currentGrants } from './grants-api.ts';
 import type { GrantsApi } from './grants-api.ts';
+import { currentMcp } from './mcp-switch.ts';
 import { WorkLimitsSettings } from './work-limits.tsx';
 
 const tabs = [
@@ -23,6 +24,7 @@ type Tab = (typeof tabs)[number]['key'];
 export function ThisMacSettings({ desktop: given, grants: givenGrants }: { desktop?: DesktopApi | undefined; grants?: GrantsApi | undefined }) {
   const [desktop] = useState(() => given ?? currentDesktop());
   const [grants] = useState(() => givenGrants ?? currentGrants());
+  const [mcp] = useState(currentMcp);
   const [tab, setTab] = useState<Tab>('folders');
   return (
     <section aria-label="這台 Mac" className="this-mac">
@@ -38,7 +40,7 @@ export function ThisMacSettings({ desktop: given, grants: givenGrants }: { deskt
           </nav>
           {tab === 'folders' && <FolderSettings desktop={desktop} />}
           {tab === 'computer' && <ComputerUseSettings desktop={desktop} grants={grants} />}
-          {tab === 'extensions' && <ExtensionSettings desktop={desktop} />}
+          {tab === 'extensions' && <ExtensionSettings desktop={desktop} server={mcp} />}
           {tab === 'limits' && <WorkLimitsSettings desktop={desktop} />}
         </>
       )}

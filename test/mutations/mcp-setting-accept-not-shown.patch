@@ -1,15 +1,14 @@
 # test: apps/bridge/test/extensions.test.ts
-# expect-red: accepts only the list the person was shown, as a new decision
+# expect-red: anything else the server says yes to stays off, and the server is told
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
-index 88cda48..10a7d1c 100644
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -196,7 +196,7 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles }: Exte
-       seen.set(entry.id, { status: 'error', tools: known });
-       return now.state;
+@@ -257,7 +257,7 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
      }
--    if (!sameTools(tools, known)) {
-+    if (tools.length > 99 && !sameTools(tools, known)) {
-       seen.set(entry.id, { status: 'tools_changed', tools });
-       return now.state;
-     }
+     const copy = prepared.get(id);
+     const address = source?.launch()?.address;
+-    if (entry && address && copy?.fingerprint === fingerprint && copy.server_key === entry.server_key && copy.address === codeOf('', address)) {
++    if (entry && address && copy?.server_key === entry.server_key && copy.address === codeOf('', address)) {
+       prepared.delete(id);
+       const named = { ...now.state, keys_left: [...now.state.keys_left.filter(item => item.id !== id), { id, name: entry.name }] };
+       const on: McpEntry = { ...entry, changed: false, reopen: undefined,

@@ -1,10 +1,9 @@
 # test: packages/contracts/src/desktop.test.ts
 # expect-red: MCP grants are a list of their own, and a server from before them sends none
 diff --git a/packages/contracts/src/a2a.ts b/packages/contracts/src/a2a.ts
-index 219fd915..054410ba 100644
 --- a/packages/contracts/src/a2a.ts
 +++ b/packages/contracts/src/a2a.ts
-@@ -444,7 +444,7 @@ export const computerUseGrant = z.object({
+@@ -452,7 +452,7 @@
  export const mcpGrant = computerUseGrant.omit({ app: true }).extend({
    mcp: z.object({ server_key: z.string().regex(/^[0-9a-f]{32}$/), tool: z.string().min(1).max(128) }),
  });
@@ -12,4 +11,4 @@ index 219fd915..054410ba 100644
 +export const computerUseGrantList = z.object({ items: computerUseGrant.array(), mcp_items: mcpGrant.array() });
  
  // ---- Accepting MCP tools and marking one read only (asked first, then confirmed with a desktop proof) --------------
- const mcpServerKeyField = z.string().regex(/^[0-9a-f]{32}$/);
+ /**

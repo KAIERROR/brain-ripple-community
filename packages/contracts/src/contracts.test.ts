@@ -135,3 +135,21 @@ test('the refusal of a folder above its new owner\'s limit has its own code, and
     expect(chatApiError.safeParse({ error, ...extra }).success, JSON.stringify(extra)).toBe(false);
   }
 });
+
+// The Agent API's side of it: what the App asks about, the Bridge reads and the server keeps is one shape.
+test('an MCP change names every tool once with its format, and turning a server off can only say off', async () => {
+  const { agentApiPaths, mcpChangeRequest, mcpServerOffResult } = await import('./a2a.ts');
+  const { mcpAcceptChange } = await import('./desktop.ts');
+  const tool = { tool: 'search', schema_hash: 'a'.repeat(64) };
+  const accept = { op: 'accept', server: { name: 'notes', transport: 'http', target: 'https://mcp.example.test:443/' }, tools: [tool] };
+  const mark = { op: 'mark_readonly', server_key: 'b'.repeat(32), ...tool };
+  expect(mcpChangeRequest.parse(accept)).toEqual(mcpAcceptChange.parse(accept));
+  expect(mcpChangeRequest.parse(mark)).toEqual(mark);
+  for (const refused of [{ ...accept, tools: [tool, tool] }, { ...accept, tools: [{ ...tool, tool: 'a__b' }] }, { ...accept, tools: [{ tool: 'search' }] },
+    { ...accept, server_key: mark.server_key }, { ...accept, fingerprint: 'a'.repeat(64) }, { ...mark, server_key: 'notes' }, { ...mark, risk: 'A0' }]) {
+    expect(mcpChangeRequest.safeParse(refused).success, JSON.stringify(refused)).toBe(false);
+  }
+  expect(agentApiPaths.mcpServerOff(mark.server_key)).toBe('/api/mcp/servers/' + mark.server_key + '/off');
+  expect(mcpServerOffResult.safeParse({ server_key: mark.server_key, enabled: false }).success).toBe(true);
+  expect(mcpServerOffResult.safeParse({ server_key: mark.server_key, enabled: true }).success).toBe(false);
+});
