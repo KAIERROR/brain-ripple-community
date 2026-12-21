@@ -286,9 +286,11 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
   useEffect(() => {
     if (!chatStarting.current || !chat.listed) return;
     chatStarting.current = false;
-    // Only if the person is still waiting on that page, not after moving on.
-    if (route.view === 'search' && route.query === '') navigate(chatStart(lastChat(), chat.channels, chat.dms), true);
-  }, [chat.listed, chat.channels, chat.dms, route, navigate]);
+    // Only if the person is still waiting on that page, not after moving on. The address says so at once; `route` here
+    // is still the page before when they click just as the lists come in.
+    const here = parseRoute(window.location.hash);
+    if (here.view === 'search' && here.query === '') navigate(chatStart(lastChat(), chat.channels, chat.dms), true);
+  }, [chat.listed, chat.channels, chat.dms, navigate]);
   /** The column stays as it is when the page opened from it can be shown beside it (a search from 「Agent」 stays there). */
   const navigateFromColumn = (target: typeof route) => { setPicked(section); navigate(target); };
   const openCategory = (key: Category) => { countClick(key); openSection(key); };
