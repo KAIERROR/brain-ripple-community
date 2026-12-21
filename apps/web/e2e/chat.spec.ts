@@ -108,63 +108,65 @@ test('不在允許清單的 Mallory 無法登入', async ({ page }) => {
   await expect(page.getByRole('alert')).toContainText('登入未完成。請確認帳號已獲准加入 Bell Tech。');
 });
 
+// Mina, in the tests that count unread messages: 「訊息」 opens a person's first channel and so reads it, and other tests
+// that run at the same time open it as Bob.
 test('只看單一主題時，其他主題的未讀保留，左側欄數字與 @ 跟伺服器一致；看全部主題才全部歸零', async ({ browser }) => {
   const suffix = Math.random().toString(36).slice(2, 8);
   const channelName = '主題已讀 ' + suffix;
-  const [grace, bob] = await Promise.all(['grace', 'bob'].map(who => signIn(browser, who)));
-  if (!grace || !bob) throw new Error('sign-in failed');
-  for (const page of [grace, bob]) await category(page, '訊息');
+  const [grace, mina] = await Promise.all(['grace', 'mina'].map(who => signIn(browser, who)));
+  if (!grace || !mina) throw new Error('sign-in failed');
+  for (const page of [grace, mina]) await category(page, '訊息');
   await (await messageAdd(grace)).getByRole('button', { name: '建立頻道' }).click();
   await grace.getByLabel('名稱').fill(channelName);
   await grace.getByRole('button', { name: '建立頻道', exact: true }).click();
   await expect(grace.getByRole('heading', { name: '# ' + channelName })).toBeVisible();
   const channelHash = new URL(grace.url()).hash;
   const channelId = channelHash.split('/')[2] ?? '';
-  await (await messageAdd(bob)).getByRole('button', { name: '瀏覽公開頻道' }).click();
-  await bob.getByRole('button', { name: '加入 ' + channelName }).click();
+  await (await messageAdd(mina)).getByRole('button', { name: '瀏覽公開頻道' }).click();
+  await mina.getByRole('button', { name: '加入 ' + channelName }).click();
   // The join handler opens the channel when its request returns. Leaving for 首頁 before that lets the late
-  // navigation put Bob back in the channel, so Grace's posts are read on arrival ([0,0] instead of [3,1]).
-  await expect(bob.getByRole('heading', { name: '# ' + channelName })).toBeVisible();
-  await (await messageAdd(bob)).getByRole('button', { name: '新私訊' }).click();
-  await expect(bob.getByRole('heading', { name: '# ' + channelName })).toHaveCount(0);
+  // navigation put Mina back in the channel, so Grace's posts are read on arrival ([0,0] instead of [3,1]).
+  await expect(mina.getByRole('heading', { name: '# ' + channelName })).toBeVisible();
+  await (await messageAdd(mina)).getByRole('button', { name: '新私訊' }).click();
+  await expect(mina.getByRole('heading', { name: '# ' + channelName })).toHaveCount(0);
 
-  const post = async (topic: string, body: string, mentionBob = false) => {
+  const post = async (topic: string, body: string, mentionMina = false) => {
     await newTopic(grace, topic);
     const box = grace.getByRole('textbox', { name: '訊息' });
-    if (mentionBob) {
-      await box.pressSequentially('@Bo');
-      await grace.getByRole('option', { name: 'Bob' }).click();
+    if (mentionMina) {
+      await box.pressSequentially('@Mi');
+      await grace.getByRole('option', { name: 'Mina' }).click();
     }
     await box.pressSequentially(body);
     await box.press('Enter');
     await expect(messages(grace).getByText(body)).toBeVisible();
   };
   const channelButton = (page: Page) => sidebar(page).getByRole('button', { name: new RegExp('# ' + channelName) });
-  const bobChannel = channelButton(bob);
-  const bobRequest = bob.request;
-  const bobOtherTab = await bob.context().newPage();
+  const minaChannel = channelButton(mina);
+  const minaRequest = mina.request;
+  const minaOtherTab = await mina.context().newPage();
   let otherSocket: WebSocketRoute | undefined;
   let suppressOtherUnreadEvents = false;
-  await bobOtherTab.routeWebSocket('**/api/realtime', socket => {
+  await minaOtherTab.routeWebSocket('**/api/realtime', socket => {
     otherSocket = socket;
     socket.connectToServer().onMessage(message => {
       if (!suppressOtherUnreadEvents || !String(message).includes('"type":"unread.changed"')) socket.send(message);
     });
   });
-  await bobOtherTab.goto('/#/new-dm');
-  const otherChannel = channelButton(bobOtherTab);
-  // Sidebar must show exactly what GET /api/unread reports for Bob.
+  await minaOtherTab.goto('/#/new-dm');
+  const otherChannel = channelButton(minaOtherTab);
+  // Sidebar must show exactly what GET /api/unread reports for Mina.
   async function matchesServer(unread: number, mentions: number) {
     await expect.poll(async () => {
-      const response = await bobRequest.get('/api/unread');
+      const response = await minaRequest.get('/api/unread');
       if (!response.ok()) return null;
       const body = await response.json() as { items: { conversation_id: string; unread_count: number; mention_count: number }[] };
       const item = body.items.find(entry => entry.conversation_id === channelId);
       return [item?.unread_count, item?.mention_count];
     }).toEqual([unread, mentions]);
-    if (unread > 0) await expect(bobChannel.getByLabel(`${String(unread)} 則未讀`)).toBeVisible();
-    else await expect(bobChannel.locator('.badge')).toHaveCount(0);
-    await expect(bobChannel.locator('.mention-badge')).toHaveCount(unread > 0 && mentions > 0 ? 1 : 0);
+    if (unread > 0) await expect(minaChannel.getByLabel(`${String(unread)} 則未讀`)).toBeVisible();
+    else await expect(minaChannel.locator('.badge')).toHaveCount(0);
+    await expect(minaChannel.locator('.mention-badge')).toHaveCount(unread > 0 && mentions > 0 ? 1 : 0);
   }
 
   await post('X', 'X 第一則 ' + suffix);
@@ -178,43 +180,43 @@ test('只看單一主題時，其他主題的未讀保留，左側欄數字與 @
   let releaseRead: (() => void) | undefined;
   const delayedRead = new Promise<void>(resolve => { releaseRead = resolve; });
   const readPath = '**/api/channels/' + channelId + '/read';
-  await bob.route(readPath, async route => {
+  await mina.route(readPath, async route => {
     const response = await route.fetch();
     await delayedRead;
     await route.fulfill({ response });
   }, { times: 1 });
 
   // Open only topic Y (same page, so the realtime connection stays up): @ goes away, X keeps 2.
-  await bob.evaluate(hash => { window.location.hash = hash; }, channelHash + '/Y');
-  await expect(messages(bob).getByText('Y 第一則 ' + suffix)).toBeVisible();
+  await mina.evaluate(hash => { window.location.hash = hash; }, channelHash + '/Y');
+  await expect(messages(mina).getByText('Y 第一則 ' + suffix)).toBeVisible();
   await matchesServer(2, 0);
   await expect(otherChannel.getByLabel('2 則未讀')).toBeVisible();
   await expect(otherChannel.locator('.mention-badge')).toHaveCount(0);
-  await expect((await topicList(bob)).getByRole('button', { name: /^X/ }).getByLabel('2 則未讀')).toBeVisible();
-  await expect((await topicList(bob)).getByRole('button', { name: /^Y/ }).locator('.badge')).toHaveCount(0);
+  await expect((await topicList(mina)).getByRole('button', { name: /^X/ }).getByLabel('2 則未讀')).toBeVisible();
+  await expect((await topicList(mina)).getByRole('button', { name: /^Y/ }).locator('.badge')).toHaveCount(0);
   // The title says the same for the topics not shown.
-  await expect(bob.getByRole('button', { name: /^主題：Y/ }).getByLabel('其他主題 2 則未讀')).toBeVisible();
+  await expect(mina.getByRole('button', { name: /^主題：Y/ }).getByLabel('其他主題 2 則未讀')).toBeVisible();
 
   // A new message in another topic adds one before the old HTTP read answer gets back.
   await post('X', 'X 第三則 ' + suffix);
   await matchesServer(3, 0);
-  await expect((await topicList(bob)).getByRole('button', { name: /^X/ }).getByLabel('3 則未讀')).toBeVisible();
-  const topicsRefreshed = bob.waitForResponse('**/api/channels/' + channelId + '/topics');
+  await expect((await topicList(mina)).getByRole('button', { name: /^X/ }).getByLabel('3 則未讀')).toBeVisible();
+  const topicsRefreshed = mina.waitForResponse('**/api/channels/' + channelId + '/topics');
   if (!releaseRead) throw new Error('read response gate was not initialized');
   releaseRead();
   await topicsRefreshed;
   await matchesServer(3, 0);
 
-  // A new message in the topic Bob is looking at is read at once: the count stays at 3.
+  // A new message in the topic Mina is looking at is read at once: the count stays at 3.
   await post('Y', 'Y 第二則 ' + suffix);
-  await expect(messages(bob).getByText('Y 第二則 ' + suffix)).toBeVisible(live);
+  await expect(messages(mina).getByText('Y 第二則 ' + suffix)).toBeVisible(live);
   await matchesServer(3, 0);
 
   async function holdReconnectSnapshot(count: number) {
     let releaseSnapshot: (() => void) | undefined;
     const delayedSnapshot = new Promise<void>(resolve => { releaseSnapshot = resolve; });
     let snapshotCount: number | undefined;
-    await bobOtherTab.route('**/api/unread', async route => {
+    await minaOtherTab.route('**/api/unread', async route => {
       const response = await route.fetch();
       const body = await response.json() as { items: { conversation_id: string; unread_count: number }[] };
       snapshotCount = body.items.find(entry => entry.conversation_id === channelId)?.unread_count;
@@ -226,12 +228,12 @@ test('只看單一主題時，其他主題的未讀保留，左側欄數字與 @
     await expect.poll(() => snapshotCount).toBe(count);
 
     return async () => {
-      const snapshotDelivered = bobOtherTab.waitForResponse('**/api/unread');
+      const snapshotDelivered = minaOtherTab.waitForResponse('**/api/unread');
       if (!releaseSnapshot) throw new Error('unread response gate was not initialized');
       releaseSnapshot();
       await (await snapshotDelivered).finished();
       // Let the fetch handler and React commit the refresh before asserting the badge.
-      await bobOtherTab.evaluate(() => new Promise<void>(resolve => {
+      await minaOtherTab.evaluate(() => new Promise<void>(resolve => {
         requestAnimationFrame(() => { requestAnimationFrame(() => { resolve(); }); });
       }));
     };
@@ -254,20 +256,20 @@ test('只看單一主題時，其他主題的未讀保留，左側欄數字與 @
   await deliverBeforeRead();
   await expect(otherChannel.locator('.badge')).toHaveCount(0);
 
-  await pickTopic(bob, '全部主題');
-  await expect(messages(bob).getByText('X 第一則 ' + suffix)).toBeVisible();
-  await expect((await topicList(bob)).locator('.badge')).toHaveCount(0);
+  await pickTopic(mina, '全部主題');
+  await expect(messages(mina).getByText('X 第一則 ' + suffix)).toBeVisible();
+  await expect((await topicList(mina)).locator('.badge')).toHaveCount(0);
   await matchesServer(0, 0);
   await expect(otherChannel.locator('.badge')).toHaveCount(0);
-  await bob.reload();
-  await expect(sidebar(bob).getByRole('button', { name: new RegExp('# ' + channelName) }).locator('.badge')).toHaveCount(0);
+  await mina.reload();
+  await expect(sidebar(mina).getByRole('button', { name: new RegExp('# ' + channelName) }).locator('.badge')).toHaveCount(0);
 });
 
 for (const order of ['依序', '逆序'] as const) {
   test(`切換主題的兩筆已讀回應${order}抵達時，兩個分頁都和伺服器一致`, async ({ browser }) => {
     const channelName = '切換主題 ' + Math.random().toString(36).slice(2, 8);
-    const [grace, bob] = await Promise.all([signIn(browser, 'grace'), signIn(browser, 'bob')]);
-    for (const page of [grace, bob]) await category(page, '訊息');
+    const [grace, mina] = await Promise.all([signIn(browser, 'grace'), signIn(browser, 'mina')]);
+    for (const page of [grace, mina]) await category(page, '訊息');
     await (await messageAdd(grace)).getByRole('button', { name: '建立頻道' }).click();
     await grace.getByLabel('名稱').fill(channelName);
     await grace.getByRole('button', { name: '建立頻道', exact: true }).click();
@@ -276,13 +278,13 @@ for (const order of ['依序', '逆序'] as const) {
     const channelId = channelHash.split('/')[2];
     if (!channelId) throw new Error('created channel has no ID in the route');
     const channelPath = '/api/channels/' + channelId;
-    await (await messageAdd(bob)).getByRole('button', { name: '瀏覽公開頻道' }).click();
-    await bob.getByRole('button', { name: '加入 ' + channelName }).click();
-    await expect(bob.getByRole('heading', { name: '# ' + channelName })).toBeVisible();
-    await (await messageAdd(bob)).getByRole('button', { name: '新私訊' }).click();
+    await (await messageAdd(mina)).getByRole('button', { name: '瀏覽公開頻道' }).click();
+    await mina.getByRole('button', { name: '加入 ' + channelName }).click();
+    await expect(mina.getByRole('heading', { name: '# ' + channelName })).toBeVisible();
+    await (await messageAdd(mina)).getByRole('button', { name: '新私訊' }).click();
 
     const channelButton = (page: Page) => sidebar(page).getByRole('button', { name: new RegExp('# ' + channelName) });
-    const other = await bob.context().newPage();
+    const other = await mina.context().newPage();
     let suppressUnread = false;
     let connected = false;
     let suppressed = 0;
@@ -349,13 +351,13 @@ for (const order of ['依序', '逆序'] as const) {
     await pickTopic(other, /^Y/);
     await expect(messages(other).getByText('Y 未讀')).toBeVisible();
     await readY.fetched();
-    await expect(channelButton(bob).getByLabel(/則未讀/)).toHaveCount(0);
+    await expect(channelButton(mina).getByLabel(/則未讀/)).toHaveCount(0);
     await expect.poll(() => suppressed).toBeGreaterThan(0);
 
     const responses = order === '依序' ? [readX, readY] : [readY, readX];
     for (const response of responses) await response.deliver();
 
-    const snapshot = await bob.request.get('/api/unread');
+    const snapshot = await mina.request.get('/api/unread');
     const entry = unreadSummary.parse(await snapshot.json()).items.find(item => item.conversation_id === channelId);
     expect([entry?.unread_count, entry?.mention_count]).toEqual([0, 0]);
     await expect(channelButton(other).locator('.badge')).toHaveCount(0);
