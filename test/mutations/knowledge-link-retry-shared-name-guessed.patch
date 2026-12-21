@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-link-repairs-retry.integration.ts
+# expect-red: a name that two documents had is left alone, as nobody can tell which one was meant
+diff --git a/apps/api/src/kb-link-repairs.ts b/apps/api/src/kb-link-repairs.ts
+index 82c30a1b..7d101462 100644
+--- a/apps/api/src/kb-link-repairs.ts
++++ b/apps/api/src/kb-link-repairs.ts
+@@ -86,7 +86,6 @@
+   });
+   let text = body;
+   for (const { target, from, to } of moves) {
+-    if (moves.some((other) => other.target !== target && fileKey(other.from) === fileKey(from))) continue;
+     const next = rewriteLinksTo(text, from, to, kbMaxFileBytes);
+     if (next.body === null) return null;
+     text = next.body;

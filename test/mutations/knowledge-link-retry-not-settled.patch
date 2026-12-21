@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-link-repairs-retry.integration.ts
+# expect-red: the old name becomes the new one in one more version, and the document goes off the list
+diff --git a/apps/api/src/kb-link-repairs.ts b/apps/api/src/kb-link-repairs.ts
+index 82c30a1b..347869b4 100644
+--- a/apps/api/src/kb-link-repairs.ts
++++ b/apps/api/src/kb-link-repairs.ts
+@@ -140,7 +140,6 @@
+   }
+   try {
+     return await inTurn(kb, session, async (tx): Promise<RetriedLinks> => {
+-      await sql`select br_kb_link_settle(${docId})`.execute(tx);
+       const open = await repairsOf(tx, docId);
+       if (!open) return { status: 'not_found' };
+       const doc = (await sql<{ rev: number; behind: boolean }>`select rev, links_rev < rev as behind from kb_docs

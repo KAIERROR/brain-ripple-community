@@ -1,0 +1,19 @@
+# test: apps/api/test/kb-link-repairs-retry.integration.ts
+# expect-red: two transactions in each others way are tried once more, and leave one version and one record
+diff --git a/apps/api/src/kb-link-repairs.ts b/apps/api/src/kb-link-repairs.ts
+index 82c30a1b..3d9800ee 100644
+--- a/apps/api/src/kb-link-repairs.ts
++++ b/apps/api/src/kb-link-repairs.ts
+@@ -51,10 +51,10 @@
+ 
+ /** A transaction of the person that waits two seconds at most for each lock, and that runs once more after a deadlock. */
+ const inTurn = <T>(kb: KbService, session: DbSession, operation: (tx: DbTransaction) => Promise<T>) =>
+-  retryDeadlockOnce(() => withSession(kb.db, session, async (tx) => {
++  withSession(kb.db, session, async (tx) => {
+     await sql`set local lock_timeout = '2s'`.execute(tx);
+     return operation(tx);
+-  }));
++  });
+ 
+ /** Locks the source and the documents, and lists the repairs of the document; null when it is not theirs to repair. */
+ async function repairsOf(tx: DbTransaction, docId: string) {

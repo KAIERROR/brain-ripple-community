@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-link-repairs-retry.integration.ts
+# expect-red: links that cannot be worked out right away are behind, and the next try finishes them
+diff --git a/apps/api/src/kb-link-repairs.ts b/apps/api/src/kb-link-repairs.ts
+index 82c30a1b..95f6918d 100644
+--- a/apps/api/src/kb-link-repairs.ts
++++ b/apps/api/src/kb-link-repairs.ts
+@@ -132,7 +132,6 @@
+ 
+   try {
+     await withKbSync(kb.db, tenantId, async (tx) => {
+-      await sql`set local lock_timeout = '2s'`.execute(tx);
+       await rebuildLinks(tx, tenantId, docId);
+     });
+   } catch {

@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-repairs-retry.integration.ts
+# expect-red: a document renamed twice is linked by the name it has now, from both of its old names
+diff --git a/apps/api/src/kb-link-repairs.ts b/apps/api/src/kb-link-repairs.ts
+index 82c30a1b..7b8acac2 100644
+--- a/apps/api/src/kb-link-repairs.ts
++++ b/apps/api/src/kb-link-repairs.ts
+@@ -85,7 +85,7 @@
+     return from === undefined || to === undefined ? [] : [{ target: one.target, from, to }];
+   });
+   let text = body;
+-  for (const { target, from, to } of moves) {
++  for (const { target, from, to } of moves.slice(0, 1)) {
+     if (moves.some((other) => other.target !== target && fileKey(other.from) === fileKey(from))) continue;
+     const next = rewriteLinksTo(text, from, to, kbMaxFileBytes);
+     if (next.body === null) return null;

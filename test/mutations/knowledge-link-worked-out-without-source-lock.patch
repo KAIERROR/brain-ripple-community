@@ -1,0 +1,16 @@
+# test: apps/api/test/kb-link-repairs-retry.integration.ts
+# expect-red: the links of a document are worked out with its source locked, and before the document is
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 6cf50489..95ddf295 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -398,7 +398,8 @@
+  * document, as in everything that writes the lists of 193, so no rename in it comes in between.
+  */
+ export async function rebuildLinks(tx: DbTransaction, tenantId: string, docId: string) {
+-  const { source } = (await sql<{ source: string | null }>`select br_kb_link_lock(${docId}) as source`.execute(tx)).rows[0];
++  const { source } = (await sql<{ source: string | null }>`select source_id as source from kb_docs
++    where tenant_id = ${tenantId} and id = ${docId}`.execute(tx)).rows[0];
+   if (source === null) return;
+   const doc = (await sql<{ path: string; body: string; rev: number; links_rev: number }>`select path, body, rev, links_rev
+     from kb_docs where tenant_id = ${tenantId} and id = ${docId} for update`.execute(tx)).rows.at(0);
