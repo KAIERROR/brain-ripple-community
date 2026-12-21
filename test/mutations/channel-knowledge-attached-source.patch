@@ -5,15 +5,14 @@
 # expect-red: in a private channel an attached source gives nothing and no source is listed while the members cannot be checked
 # expect-red: in a private channel the attached source and the source list keep to the answering Agent's level
 diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
-index b490c945..f3b58b13 100644
 --- a/apps/api/src/orchestration-routes.ts
 +++ b/apps/api/src/orchestration-routes.ts
-@@ -902,7 +902,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
+@@ -926,7 +926,7 @@
          const audience = allowedContext.source_ids.length > 0 ? await o.channelAudience(tx, session, row) : null;
-         const read: { docs: string[]; channels: string[] } = { docs: [], channels: [] };
+         const read: { docs: SourceDoc[]; channels: string[] } = { docs: [], channels: [] };
          const compiled = await o.compilePrompt(tx, session, row,
 -          await o.assembleContext(tx, session, allowedContext, row.created_at, threadAgentId, audience, read), threadAgentId);
 +          await o.assembleContext(tx, session, allowedContext, row.created_at, threadAgentId, undefined, read), threadAgentId);
          const knowledge = await o.knowledgeContext(tx, session, row, 100 - compiled.context.length);
-         const levels = o.contextLevels(summaryLevel(row), access, Boolean(row.thread_level));
-         const other = maxData(levels.other, knowledge.level);
+         // The knowledge documents of the sources in the context.
+         const given = new Set(compiled.context.map((item) => item.ref));
