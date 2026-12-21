@@ -140,12 +140,15 @@ tell('ready');
             .plugin(tauri_nspanel::init())
             .register_uri_scheme_protocol("clicktest", move |_, request| answer(&sender, &request))
             .setup(move |app| {
-                // The app's own window settings; only the page is another one.
+                // The app's own window settings; only the page is another one, and the page also takes a press while the
+                // window is behind others: nobody brings this process to the front.
                 let windows = &app.config().app.windows;
                 let main = windows.iter().find(|window| window.label == MAIN);
                 let mut main = main.cloned().ok_or("tauri.conf.json has no main window")?;
                 main.url = page(MAIN);
-                let main = WebviewWindowBuilder::from_config(app, &main)?.build()?;
+                let main = WebviewWindowBuilder::from_config(app, &main)?
+                    .accept_first_mouse(true)
+                    .build()?;
                 let notch = notch_window(app.handle())?;
                 macos::watch_clicks();
                 std::thread::spawn(move || {
@@ -370,8 +373,7 @@ tell('ready');
         })
     }
 
-    /// One press: what the app saw and what the page told. A window that is not in front yet may keep the first press to
-    /// itself, so a press the page did not see is made again. One it saw never is.
+    /// One press: what the app saw and what the page told. A press the page did not see is made again; one it saw never is.
     fn press(
         window: &WebviewWindow,
         told: &Receiver<Told>,
@@ -404,7 +406,10 @@ tell('ready');
                     return Ok((click, DomClick { detail, x, y, rect }));
                 }
                 Ok(other) => return Err(format!("the page told {other:?}")),
-                Err(_) => println!("    {clicked} at {at:?}: no answer, once more"),
+                Err(_) => println!(
+                    "    {clicked} at {at:?}: no answer, the app saw {:?}, once more",
+                    macos::take_click().map(|click| click.up)
+                ),
             }
         }
         Err(format!("the page saw no press at {at:?}"))
