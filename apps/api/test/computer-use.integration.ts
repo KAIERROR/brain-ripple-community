@@ -18,6 +18,7 @@ import { mcpCallLevel } from '../src/mcp-accepted.ts';
 import { mcpToolBridges } from '../src/mcp-calls.ts';
 import { riskIndex } from '../src/mcp-risk-table.ts';
 import { withSession } from '../src/db.ts';
+import type { DbTransaction } from '../src/db.ts';
 import { readTaskRow, toTask } from '../src/orchestration.ts';
 import {
   admin, agent, api, audited, bridgeCall, call, card, claim, complete, completeOk, connect, db, events, expectError, fixtures,
@@ -99,6 +100,22 @@ async function granted(t: TestContext, on: Mac) {
   assert.equal(row.end_reason, null);
   assert.equal((await one(on, running.id, step())).outcome, 'allowed');
   return { ...running, grant: row.id, approval: asked.id };
+}
+
+/**
+ * What `read` finds while `on`, a Mac of Alice's, is revoked. Revoking is final, so it is rolled back here: after this the
+ * Mac is paired as before. A list, so that a `read` that never ran is not taken for one that found nothing.
+ */
+async function whileRevoked<T>(connection: typeof db, on: Mac, read: (tx: DbTransaction) => Promise<T>) {
+  const found: T[] = [];
+  const undo = new Error('undo');
+  await assert.rejects(withSession(connection, { tenantId, userId: people.alice.id }, async (tx) => {
+    const { rows } = await sql`update bridges set revoked_at = now() where id = ${on.id} and revoked_at is null returning id`.execute(tx);
+    assert.equal(rows.length, 1, 'it was paired');
+    found.push(await read(tx));
+    throw undo;
+  }), undo);
+  return found;
 }
 
 // ---- Steps and their card ------------------------------------------------------------------------------------------
@@ -757,12 +774,13 @@ void test('an MCP grant counts only for its person, Agent, conversation and Mac,
 
 void test('an MCP grant needs its Mac paired with a matching key, not the Computer Use switch', async (t) => {
   const here = await mac(t, 'alice');
-  const { mcp, letsThrough } = await mcpGranted(t, here);
+  const { id, tool, mcp, letsThrough } = await mcpGranted(t, here);
   const macSet = (change: ReturnType<typeof sql>) => sql`update bridges set ${change} where id = ${here.id}`.execute(admin);
   await macSet(sql`computer_use_enabled = false`);
   assert.equal(await letsThrough(), mcp, 'MCP is not Computer Use');
-  for (const [what, wrong, right] of [['revoked', sql`revoked_at = now()`, sql`revoked_at = null`],
-    ['another key', sql`desktop_key_mismatch = true`, sql`desktop_key_mismatch = false`],
+  assert.deepEqual(await whileRevoked(db, here, (tx) => mcpGrantFor(tx, id, tool)), [null], 'revoked');
+  assert.equal(await letsThrough(), mcp, 'revoked, put back');
+  for (const [what, wrong, right] of [['another key', sql`desktop_key_mismatch = true`, sql`desktop_key_mismatch = false`],
     ['another person\'s', sql`owner_id = ${people.bob.id}`, sql`owner_id = ${people.alice.id}`]] as const) {
     await macSet(wrong);
     assert.equal(await letsThrough(), null, what);
@@ -1407,7 +1425,6 @@ void test('each thing that keeps a tool from being allowed takes the Mac off its
     ['the task is in no conversation of theirs on a Mac', () => taskIs(false), () => taskIs(true)],
     ['no Mac asked', () => cardIs(sql`requested_by_bridge = null`), () => cardIs(sql`requested_by_bridge = ${here.id}`)],
     ['the Mac of somebody else', () => macIs(sql`owner_id = ${people.bob.id}`), () => macIs(sql`owner_id = ${people.alice.id}`)],
-    ['the Mac is gone', () => macIs(sql`revoked_at = now()`), () => macIs(sql`revoked_at = null`)],
     ['the Mac has another key', () => macIs(sql`desktop_key_mismatch = true`), () => macIs(sql`desktop_key_mismatch = false`)],
   ] as const) {
     await wrong();
@@ -1415,6 +1432,10 @@ void test('each thing that keeps a tool from being allowed takes the Mac off its
     await right();
     assert.equal(await names(), here.id, what + ', put back');
   }
+  const asAlice = { tenantId, userId: people.alice.id };
+  assert.deepEqual(await whileRevoked(admin, here, async (tx) => (await mcpToolBridges(tx, asAlice)).get(asked.id)), [undefined],
+    'the Mac is gone');
+  assert.equal(await names(), here.id, 'the Mac is gone, put back');
   await macIs(sql`desktop_key = null`);
   assert.equal(await names(), undefined, 'the Mac has no key');
 });
@@ -1534,7 +1555,6 @@ void test('the database makes a grant only from the person\'s own approved card,
     ['stopped', 'approvals', asked, sql`status = 'stopped'`, sql`status = 'approved'`],
     ['for one call', 'approvals', asked, sql`scope = 'once'`, sql`scope = ${pickTool}`],
     ['the Mac of somebody else', 'bridges', here.id, sql`owner_id = ${people.bob.id}`, sql`owner_id = ${people.alice.id}`],
-    ['the Mac is gone', 'bridges', here.id, sql`revoked_at = now()`, sql`revoked_at = null`],
     ['the Mac has another key', 'bridges', here.id, sql`desktop_key_mismatch = true`, sql`desktop_key_mismatch = false`],
   ] as const) {
     const set = (change: ReturnType<typeof sql>) => sql`update ${sql.table(table)} set ${change} where id = ${key}`.execute(admin);
@@ -1543,6 +1563,9 @@ void test('the database makes a grant only from the person\'s own approved card,
     await set(right);
     assert.equal(await makes(), 1, what + ', put back');
   }
+  assert.deepEqual(await whileRevoked(db, here, async (tx) =>
+    (await sql`select * from br_make_mcp_grant(${asked})`.execute(tx)).rows.length), [0], 'the Mac is gone');
+  assert.equal(await makes(), 1, 'the Mac is gone, put back');
   await sql`update bridges set desktop_key = null where id = ${here.id}`.execute(admin);
   assert.equal(await makes(), 0, 'the Mac has no key');
 });
