@@ -142,7 +142,8 @@ export const kbImportSetting = z.discriminatedUnion('kind', [
 ]);
 export type KbImportSetting = z.infer<typeof kbImportSetting>;
 export const kbImportPreviewCreate = z.strictObject({
-  folders: z.strictObject({ folder: kbFolder, setting: kbImportSetting }).array().min(1),
+  // The limit is kbImportMaxFolders (50): the server answers 413 PAYLOAD_TOO_LARGE above it. max(100) only bounds the body.
+  folders: z.strictObject({ folder: kbFolder, setting: kbImportSetting }).array().min(1).max(100),
 }).refine(({ folders }) => new Set(folders.map(({ folder }) => folder)).size === folders.length,
   { message: 'each folder once' });
 
