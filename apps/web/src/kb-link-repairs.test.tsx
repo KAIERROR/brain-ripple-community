@@ -102,6 +102,12 @@ test('only an answer that nothing is left says that the links are up to date', a
   }
 });
 
+test('where a person has to look, the answer says what to do next and gives no reason', async () => {
+  serving([200, { status: 'manual', rev: 4, changed: false }], [200, listOf()]);
+  const { note } = await actThenRead(httpLinkRepairsApi, 'links', doc());
+  expect(note).toBe('「週報」：還有連結需要人工修正。請打開文件改好內文，再按一次「重試連結」。');
+});
+
 test('an index that is back in the queue is not called done', async () => {
   serving([200, { queued: true }], [200, listOf()]);
   const { note } = await actThenRead(httpLinkRepairsApi, 'index', doc());

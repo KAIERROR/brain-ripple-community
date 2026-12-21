@@ -1,7 +1,7 @@
 # test: apps/web/src/kb-link-repairs.test.tsx
 # expect-red: a refusal is told in the words of the server
 diff --git a/apps/web/src/kb-link-repairs.tsx b/apps/web/src/kb-link-repairs.tsx
-index 83f252ff..7d7d678a 100644
+index 84cdb590..baa58fe2 100644
 --- a/apps/web/src/kb-link-repairs.tsx
 +++ b/apps/web/src/kb-link-repairs.tsx
 @@ -12,7 +12,7 @@ import type { Route } from './route.ts';

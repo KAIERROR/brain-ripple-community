@@ -1,7 +1,7 @@
 # test: apps/web/src/kb-link-repairs.test.tsx
 # expect-red: with nothing to tell this person the page has no such part
 diff --git a/apps/web/src/kb-link-repairs.tsx b/apps/web/src/kb-link-repairs.tsx
-index 83f252ff..0a409070 100644
+index 84cdb590..86b9b582 100644
 --- a/apps/web/src/kb-link-repairs.tsx
 +++ b/apps/web/src/kb-link-repairs.tsx
 @@ -105,7 +105,6 @@ function RepairSource({ source, name, ...handling }: { source: KbLinkRepairSourc

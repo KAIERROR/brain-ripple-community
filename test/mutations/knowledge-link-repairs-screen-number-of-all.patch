@@ -1,7 +1,7 @@
 # test: apps/web/src/kb-link-repairs.test.tsx
 # expect-red: the core reads its own number
 diff --git a/apps/web/src/kb-link-repairs.tsx b/apps/web/src/kb-link-repairs.tsx
-index 83f252ff..afdd29b5 100644
+index 84cdb590..cc5ae26c 100644
 --- a/apps/web/src/kb-link-repairs.tsx
 +++ b/apps/web/src/kb-link-repairs.tsx
 @@ -85,7 +85,7 @@ function RepairDoc({ doc, busy, onAct, onOpen }: { doc: KbLinkRepairDoc } & Hand

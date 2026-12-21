@@ -1,7 +1,7 @@
 # test: apps/web/src/kb-link-repairs.test.tsx
 # expect-red: that the text is right is not offered where trying again
 diff --git a/apps/web/src/kb-link-repairs.tsx b/apps/web/src/kb-link-repairs.tsx
-index 83f252ff..e6547028 100644
+index 84cdb590..7d8424eb 100644
 --- a/apps/web/src/kb-link-repairs.tsx
 +++ b/apps/web/src/kb-link-repairs.tsx
 @@ -63,7 +63,7 @@ function RepairDoc({ doc, busy, onAct, onOpen }: { doc: KbLinkRepairDoc } & Hand

@@ -39,7 +39,7 @@ export const retriedText: Record<KbLinkRetried['status'], string> = {
   done: '連結都更新好了。',
   behind: '連結還沒整理好，請稍後再重試一次。',
   too_large: '換成新檔名後，內容會超過 1 MiB 的上限，所以沒有改。',
-  manual: '需要人工修正。',
+  manual: '還有連結需要人工修正。請打開文件改好內文，再按一次「重試連結」。',
 };
 export const queuedText = '已重新排入處理，做好後這裡就不再列出。';
 export const confirmedText = '記下了，看過的這些不用改。';

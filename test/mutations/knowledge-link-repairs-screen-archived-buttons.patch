@@ -1,7 +1,7 @@
 # test: apps/web/src/kb-link-repairs.test.tsx
 # expect-red: an archived document is listed with the way out
 diff --git a/apps/web/src/kb-link-repairs.tsx b/apps/web/src/kb-link-repairs.tsx
-index 83f252ff..5eb740fb 100644
+index 84cdb590..85b9f120 100644
 --- a/apps/web/src/kb-link-repairs.tsx
 +++ b/apps/web/src/kb-link-repairs.tsx
 @@ -73,7 +73,7 @@ function RepairDoc({ doc, busy, onAct, onOpen }: { doc: KbLinkRepairDoc } & Hand

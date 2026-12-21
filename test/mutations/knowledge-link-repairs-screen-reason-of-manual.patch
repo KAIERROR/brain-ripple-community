@@ -1,7 +1,7 @@
 # test: apps/web/src/kb-link-repairs.test.tsx
 # expect-red: each kind of repair says what a person can do
 diff --git a/apps/web/src/kb-link-repairs.tsx b/apps/web/src/kb-link-repairs.tsx
-index 83f252ff..ce1e7c3a 100644
+index 84cdb590..e58f1b59 100644
 --- a/apps/web/src/kb-link-repairs.tsx
 +++ b/apps/web/src/kb-link-repairs.tsx
 @@ -48,7 +48,7 @@ const repairText: Record<KbLinkRepairDoc['repairs'][number]['status'], string> =
