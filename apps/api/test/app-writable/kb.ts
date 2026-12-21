@@ -136,8 +136,10 @@ export default [
         'only by its owner, br_kb_can_add), and the copy to update is the one now in the target space',
       br_authz_kb_doc: 'pushes the space to OpenFGA; the move marks the document pending first, so OpenFGA answers ' +
         'about it are ignored until the push lands',
-      br_kb_can_manage: 'finds the document\'s space (personal owner or the tier rule); a new space_id passed the ' +
-        'trigger\'s br_kb_can_add for that space',
+      br_kb_can_manage: 'finds the document\'s space: in a personal one only its owner manages; in any other, a caller ' +
+        'at least at the outer tier when the space is open to the whole company, belongs to a channel or a unit they ' +
+        'are a member of, or a share with the edit role reaches them; a new space_id passed the trigger\'s ' +
+        'br_kb_can_add for that space',
       br_kb_can_place: 'compares the old space with the target space; a move requires br_kb_can_add',
       br_kb_can_purge: '2.6: finds the document\'s space to tell a personal one (its owner purges) from the ' +
         'rest (core only), on top of br_kb_can_manage; a new space_id passed the trigger\'s br_kb_can_add',

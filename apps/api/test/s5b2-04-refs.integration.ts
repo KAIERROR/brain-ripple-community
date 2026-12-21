@@ -243,9 +243,9 @@ void test('@ shares: checked first, only a personal document of the owner, a too
   const shared = refShareResult.parse(await s.ours.ok(s.ours.call('ann', '/refs/share', { conversation, doc_id: s.annNotes }), 200));
   // Cat (guest) is below internal: skipped, never shared with.
   assert.deepEqual(shared, { shared: 1, skipped: 1 });
-  assert.deepEqual((await sql<{ subject_id: string; via: string }>`select subject_id, via from kb_doc_shares
+  assert.deepEqual((await sql<{ subject_id: string; via: string; role: string }>`select subject_id, via, role from kb_doc_shares
     where tenant_id = ${s.ours.tenantId} and doc_id in (${s.annNotes}, ${s.secret})`.execute(world.admin)).rows,
-  [{ subject_id: s.ours.ids.bob, via: 'mention' }]);
+  [{ subject_id: s.ours.ids.bob, via: 'mention', role: 'edit' }]);
   assert.equal((await page(s.ours, 'bob', s.room.id))[0]?.refs[0]?.visible, true);
   assert.equal((await s.ours.call('bob', '/kb/docs/' + s.annNotes)).status, 200, 'the permission service has it too');
   assert.equal((await s.ours.call('cat', '/kb/docs/' + s.annNotes)).status, 404);
