@@ -1,0 +1,14 @@
+# test: scripts/link-repairs-confirm.test.mjs
+# expect-red: only kb-link-repairs.ts closes the repairs of a document, and it does so in one place
+diff --git a/apps/api/src/sign-in-db.ts b/apps/api/src/sign-in-db.ts
+index 0ed9286a..07af1e06 100644
+--- a/apps/api/src/sign-in-db.ts
++++ b/apps/api/src/sign-in-db.ts
+@@ -18,6 +18,7 @@ export const signInLimits = {
+ 
+ /** What pg_stat_activity shows for these connections. Nothing but sign-ins may use it. */
+ export const signInApplication = 'brain_ripple_sign_in';
++export const confirmRepairs = 'select * from br_kb_link_confirm($1, $2, $3)';
+ 
+ /**
+  * Connections only for the sign-in steps that can wait for the membership lock, so that those never use up the ones every

@@ -1,0 +1,16 @@
+# test: apps/api/test/kb-link-repairs.integration.ts
+# expect-red: a target that a sync deletes stays on the list as gone
+diff --git a/apps/api/migrations/193-kb-link-repairs.sql b/apps/api/migrations/193-kb-link-repairs.sql
+index 2518c1f4..ab276ede 100644
+--- a/apps/api/migrations/193-kb-link-repairs.sql
++++ b/apps/api/migrations/193-kb-link-repairs.sql
+@@ -388,6 +388,9 @@ CREATE FUNCTION br_kb_link_settle(p_doc text) RETURNS void
+ CREATE FUNCTION br_kb_link_target_gone() RETURNS trigger
+   LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+   AS $$ BEGIN
++    IF br_kb_writer() THEN
++      RETURN NULL;
++    END IF;
+     UPDATE kb_link_repairs r SET status = 'target_gone', updated_at = now() FROM gone g
+       WHERE r.tenant_id = g.tenant_id AND r.target_id = g.id AND r.status <> 'target_gone';
+     RETURN NULL;

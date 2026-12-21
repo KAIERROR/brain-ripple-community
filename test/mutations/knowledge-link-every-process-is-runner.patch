@@ -1,0 +1,17 @@
+# test: apps/api/test/kb-link-attempts.integration.ts
+# expect-red: while one process is at work, a second one neither starts nor takes its marks for left behind
+diff --git a/apps/api/migrations/193-kb-link-repairs.sql b/apps/api/migrations/193-kb-link-repairs.sql
+index 2518c1f4..87729a11 100644
+--- a/apps/api/migrations/193-kb-link-repairs.sql
++++ b/apps/api/migrations/193-kb-link-repairs.sql
+@@ -95,9 +95,7 @@ CREATE POLICY kb_read ON kb_link_repairs FOR SELECT TO brain_ripple_knowledge
+ -- that ends loses its connection and with it the lock, so whoever gets it next knows that every mark was left behind.
+ -- The lock is made of two numbers, and no other lock of the API has 193 as the first one.
+ CREATE FUNCTION br_kb_link_runner() RETURNS boolean LANGUAGE sql VOLATILE
+-  AS $$ SELECT EXISTS (SELECT FROM pg_locks l WHERE l.locktype = 'advisory' AND l.pid = pg_backend_pid() AND l.granted
+-    AND l.database = (SELECT b.oid FROM pg_database b WHERE b.datname = current_database())
+-    AND l.classid = 193 AND l.objid = 1 AND l.objsubid = 2) $$;
++  AS $$ SELECT true $$;
+ 
+ -- False when another connection is the runner. Asking again keeps one lock, so one release gives it back.
+ CREATE FUNCTION br_kb_link_runner_take() RETURNS boolean LANGUAGE plpgsql VOLATILE

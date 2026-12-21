@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-repairs-access.integration.ts
+# expect-red: a repair is not closed by somebody who may not try it again
+diff --git a/apps/api/migrations/193-kb-link-repairs.sql b/apps/api/migrations/193-kb-link-repairs.sql
+index 2518c1f4..5c2d72e8 100644
+--- a/apps/api/migrations/193-kb-link-repairs.sql
++++ b/apps/api/migrations/193-kb-link-repairs.sql
+@@ -351,7 +351,7 @@ CREATE FUNCTION br_kb_link_settle(p_doc text) RETURNS void
+     PERFORM FROM kb_docs d WHERE d.tenant_id = br_tenant() AND d.id = p_doc FOR SHARE;
+     IF br_kb_writer() THEN
+       PERFORM br_kb_link_runner_check();
+-    ELSIF NOT (br_kb_can_edit(br_tenant(), p_doc) AND br_kb_link_place(br_tenant(), p_doc)) THEN
++    ELSIF NOT br_kb_can_edit(br_tenant(), p_doc) THEN
+       RETURN;
+     END IF;
+     IF NOT EXISTS (SELECT FROM kb_docs d

@@ -51,7 +51,7 @@ const tablesByCopy = {
     'dispatch_card_events', 'dispatch_cards', 'dispatch_results', 'dispatch_rollups', 'dispatch_transfer_requests',
     'dm_conversations', 'dm_files', 'dm_members', 'dm_messages', 'events', 'goals', 'group_members', 'groups',
     'invitation', 'kb_chunks', 'kb_doc_shares', 'kb_doc_source_acls', 'kb_docs', 'kb_folders', 'kb_import_previews',
-    'kb_links', 'kb_revisions', 'kb_source_acls', 'kb_sources',
+    'kb_link_attempts', 'kb_link_repairs', 'kb_links', 'kb_revisions', 'kb_source_acls', 'kb_sources',
     'kb_spaces', 'kb_sync_batches', 'kb_sync_runs', 'mcp_changes', 'mcp_servers', 'mcp_tool_marks', 'mcp_tools_accepted',
     'member', 'member_change_comments', 'member_change_requests', 'member_change_snoozes', 'member_tiers',
     'message_mentions',

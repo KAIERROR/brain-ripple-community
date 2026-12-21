@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-repairs-access.integration.ts
+# expect-red: an archived document is not counted, and is again once it is back
+diff --git a/apps/api/migrations/193-kb-link-repairs.sql b/apps/api/migrations/193-kb-link-repairs.sql
+index 2518c1f4..2ca4e19b 100644
+--- a/apps/api/migrations/193-kb-link-repairs.sql
++++ b/apps/api/migrations/193-kb-link-repairs.sql
+@@ -407,7 +407,7 @@ CREATE FUNCTION br_kb_link_listed(p_source text) RETURNS TABLE (doc_id text, kin
+         WHERE a.tenant_id = br_tenant() AND a.failures = 3 AND a.rev = t.rev) w
+     JOIN kb_docs d ON d.tenant_id = br_tenant() AND d.id = w.doc_id
+     JOIN kb_spaces sp ON sp.tenant_id = d.tenant_id AND sp.id = d.space_id
+-    WHERE d.source_id = p_source AND NOT d.archived AND d.trashed_at IS NULL AND NOT sp.awaiting_setup $$;
++    WHERE d.source_id = p_source AND d.trashed_at IS NULL AND NOT sp.awaiting_setup $$;
+ 
+ -- For the core: how many documents of a source need somebody, and how many of them are in a channel or a project whose
+ -- documents this person does not read. Personal spaces are not counted, and nobody else gets a number.

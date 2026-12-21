@@ -1,0 +1,16 @@
+# test: apps/api/test/kb-link-repairs-access.integration.ts
+# expect-red: no yes or no says that somebody else has repairs in a personal space
+diff --git a/apps/api/migrations/193-kb-link-repairs.sql b/apps/api/migrations/193-kb-link-repairs.sql
+index 82165178..f17adf2b 100644
+--- a/apps/api/migrations/193-kb-link-repairs.sql
++++ b/apps/api/migrations/193-kb-link-repairs.sql
+@@ -435,8 +435,7 @@ CREATE FUNCTION br_kb_link_counts(p_source text) RETURNS TABLE (kind text, docum
+ CREATE FUNCTION br_kb_links_outdated(p_source text) RETURNS boolean
+   LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+   AS $$ BEGIN
+-    RETURN br_user() IS NOT NULL AND EXISTS (SELECT FROM br_kb_link_listed(p_source) w WHERE w.kind = 'link'
+-      AND (w.space_kind <> 'personal' OR br_kb_can_manage(br_tenant(), w.doc_id)))
++    RETURN br_user() IS NOT NULL AND EXISTS (SELECT FROM br_kb_link_listed(p_source) w WHERE w.kind = 'link')
+       AND (br_kb_is_core(br_user()) OR EXISTS (SELECT FROM kb_docs d WHERE d.tenant_id = br_tenant()
+         AND d.source_id = p_source AND d.trashed_at IS NULL AND br_kb_can_read(d.tenant_id, d.id)));
+   END $$;

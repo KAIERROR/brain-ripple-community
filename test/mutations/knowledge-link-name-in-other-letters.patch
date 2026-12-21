@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-repairs.integration.ts
+# expect-red: a file name has the same key in the database as in the API, whatever its letters are
+diff --git a/apps/api/migrations/193-kb-link-repairs.sql b/apps/api/migrations/193-kb-link-repairs.sql
+index 82165178..86df52e9 100644
+--- a/apps/api/migrations/193-kb-link-repairs.sql
++++ b/apps/api/migrations/193-kb-link-repairs.sql
+@@ -156,7 +156,7 @@ CREATE FUNCTION br_kb_link_lock(p_doc text) RETURNS text
+ 
+ -- The key kb_links.target_key has for this file: the name without its folders and .md, in lower case as the API does.
+ CREATE FUNCTION br_kb_link_key(p_path text) RETURNS text LANGUAGE sql IMMUTABLE
+-  AS $$ SELECT lower(regexp_replace(regexp_replace(p_path, '^.*/', ''), '\.md$', '', 'i') COLLATE "und-x-icu") $$;
++  AS $$ SELECT lower(regexp_replace(regexp_replace(p_path, '^.*/', ''), '\.md$', '', 'i') COLLATE "C") $$;
+ 
+ -- The key a target had in one of its versions; nothing when that version is not there.
+ CREATE FUNCTION br_kb_link_key_at(p_tenant text, p_target text, p_rev integer) RETURNS text LANGUAGE sql STABLE

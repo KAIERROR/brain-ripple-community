@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-repairs.integration.ts
+# expect-red: where the old name is not known, a link that is not worked out keeps the repair as well
+diff --git a/apps/api/migrations/193-kb-link-repairs.sql b/apps/api/migrations/193-kb-link-repairs.sql
+index d7332568..7cc2e81b 100644
+--- a/apps/api/migrations/193-kb-link-repairs.sql
++++ b/apps/api/migrations/193-kb-link-repairs.sql
+@@ -404,7 +404,7 @@ CREATE FUNCTION br_kb_link_settle(p_doc text) RETURNS void
+               AND br_kb_link_key(t.path) = v_key));
+       ELSE
+         v_open := EXISTS (SELECT FROM kb_docs d WHERE d.tenant_id = br_tenant() AND d.id = p_doc
+-          AND d.body ~* '\[\[|\]\(|\]:|href|://');
++          AND d.body ~* '\[\[|\]:|href|://');
+       END IF;
+       IF NOT v_open THEN
+         DELETE FROM kb_link_repairs r WHERE r.tenant_id = br_tenant() AND r.doc_id = p_doc

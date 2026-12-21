@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-repairs.integration.ts
+# expect-red: a rename written earlier does not let anybody list documents
+diff --git a/apps/api/migrations/193-kb-link-repairs.sql b/apps/api/migrations/193-kb-link-repairs.sql
+index 2518c1f4..a6f38b62 100644
+--- a/apps/api/migrations/193-kb-link-repairs.sql
++++ b/apps/api/migrations/193-kb-link-repairs.sql
+@@ -314,7 +314,7 @@ CREATE FUNCTION br_kb_link_passed_over(p_target text) RETURNS void
+     SELECT d.rev, br_kb_link_key(d.path) INTO v_rev, v_new FROM kb_docs d
+       JOIN kb_revisions v ON v.tenant_id = d.tenant_id AND v.doc_id = d.id AND v.rev = d.rev
+       WHERE d.tenant_id = br_tenant() AND d.id = p_target AND v.origin IN ('rename', 'move')
+-        AND v.author_id = br_user() AND v.created_at = now();
++        AND v.author_id = br_user();
+     IF v_rev IS NULL THEN
+       RAISE EXCEPTION 'link repairs: rename the document first' USING ERRCODE = 'insufficient_privilege';
+     END IF;

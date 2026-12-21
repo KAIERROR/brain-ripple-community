@@ -1,0 +1,15 @@
+# test: packages/audit/src/kb-audit.test.ts
+# expect-red: never names a file or a target
+diff --git a/packages/audit/src/schema.ts b/packages/audit/src/schema.ts
+index 18cf9413..4e56aa9c 100644
+--- a/packages/audit/src/schema.ts
++++ b/packages/audit/src/schema.ts
+@@ -300,7 +300,7 @@ const metadata = z.union([
+     updated_doc_count: z.number().int().min(0) }),
+   z.strictObject({ doc_id: objectId, space_id: objectId, revision_count: z.number().int().min(0) }),
+   // kb.link_repairs_confirmed: how many, never which file or document they were about.
+-  z.strictObject({ closed_repair_count: z.number().int().positive() }),
++  z.object({ closed_repair_count: z.number().int().positive() }),
+   z.strictObject({ admin_user_id: objectId.nullable() }),
+   z.strictObject({ drive_file_id: z.string().regex(/^[A-Za-z0-9_-]{1,200}$/) }),
+   z.strictObject({

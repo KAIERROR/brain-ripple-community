@@ -1,0 +1,16 @@
+# test: apps/api/test/kb-link-repairs-access.integration.ts
+# expect-red: the background work is not for a person, not even for the core
+diff --git a/apps/api/migrations/193-kb-link-repairs.sql b/apps/api/migrations/193-kb-link-repairs.sql
+index 2518c1f4..4aeb4f2a 100644
+--- a/apps/api/migrations/193-kb-link-repairs.sql
++++ b/apps/api/migrations/193-kb-link-repairs.sql
+@@ -117,9 +117,6 @@ CREATE FUNCTION br_kb_link_runner_release() RETURNS void LANGUAGE plpgsql VOLATI
+ 
+ CREATE FUNCTION br_kb_link_runner_check() RETURNS void LANGUAGE plpgsql VOLATILE
+   AS $$ BEGIN
+-    IF NOT br_kb_writer() THEN
+-      RAISE EXCEPTION 'link runner: the sync writer only' USING ERRCODE = 'insufficient_privilege';
+-    END IF;
+     IF NOT br_kb_link_runner() THEN
+       RAISE EXCEPTION 'link runner: another connection may be at work'
+         USING ERRCODE = 'object_not_in_prerequisite_state';

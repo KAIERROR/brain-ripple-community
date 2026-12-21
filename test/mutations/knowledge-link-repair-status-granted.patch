@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-repairs-access.integration.ts
+# expect-red: the target of a repair, what happened to it and the state of the work are read by no role
+diff --git a/apps/api/migrations/193-kb-link-repairs.sql b/apps/api/migrations/193-kb-link-repairs.sql
+index d7332568..737f8668 100644
+--- a/apps/api/migrations/193-kb-link-repairs.sql
++++ b/apps/api/migrations/193-kb-link-repairs.sql
+@@ -76,7 +76,7 @@ REVOKE ALL ON kb_link_attempts, kb_link_repairs FROM PUBLIC;
+ -- it out. The failures say nothing about any target.
+ GRANT SELECT (tenant_id, doc_id, kind, rev, failures, error_code, next_try_at, updated_at) ON kb_link_attempts
+   TO brain_ripple_app, brain_ripple_knowledge;
+-GRANT SELECT (tenant_id, source_id, doc_id) ON kb_link_repairs
++GRANT SELECT (tenant_id, source_id, doc_id, status) ON kb_link_repairs
+   TO brain_ripple_app, brain_ripple_knowledge;
+ -- The policies of kb_docs show a manager what is in the trash, so each of these leaves it out itself.
+ CREATE POLICY kb_read_app ON kb_link_attempts FOR SELECT TO brain_ripple_app

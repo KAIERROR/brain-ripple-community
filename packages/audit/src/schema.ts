@@ -56,6 +56,7 @@ export const auditActions = [
   'kb.doc_moved',
   'kb.doc_renamed',
   'kb.doc_purged',
+  'kb.link_repairs_confirmed',
   'drive.linked', 'drive.unlinked', 'drive.file_read',
   'agent.position_changed', 'agent.position_change_requested', 'agent.position_change_confirmed',
   'agent.position_change_rejected', 'agent.position_change_withdrawn', 'agent.position_change_expired',
@@ -298,6 +299,8 @@ const metadata = z.union([
     to_path_hash: z.string().regex(/^[0-9a-f]{64}$/), operation_id: z.string().regex(/^kbo_[0-9a-f]{24}$/),
     updated_doc_count: z.number().int().min(0) }),
   z.strictObject({ doc_id: objectId, space_id: objectId, revision_count: z.number().int().min(0) }),
+  // kb.link_repairs_confirmed: how many, never which file or document they were about.
+  z.strictObject({ closed_repair_count: z.number().int().positive() }),
   z.strictObject({ admin_user_id: objectId.nullable() }),
   z.strictObject({ drive_file_id: z.string().regex(/^[A-Za-z0-9_-]{1,200}$/) }),
   z.strictObject({

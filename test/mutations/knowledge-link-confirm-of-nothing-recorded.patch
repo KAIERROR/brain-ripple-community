@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-repairs-confirm.integration.ts
+# expect-red: who confirmed which document and how many repairs that closed is recorded once, and nothing else
+diff --git a/apps/api/src/kb-link-repairs.ts b/apps/api/src/kb-link-repairs.ts
+index 74810ec7..1c3c8253 100644
+--- a/apps/api/src/kb-link-repairs.ts
++++ b/apps/api/src/kb-link-repairs.ts
+@@ -23,7 +23,7 @@ export function confirmLinkRepairs(db: Kysely<Database>, audit: Audit, session:
+       from br_kb_link_confirm(${docId}, ${rev}, ${seenAt})`.execute(tx)).rows.at(0);
+     if (!said) return { status: 'not_found' };
+     if (said.answer !== 'confirmed') return { status: said.answer };
+-    if (said.closed > 0) await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId,
++    if (said.closed >= 0) await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId,
+       action: 'kb.link_repairs_confirmed', objectId: docId, metadata: { closed_repair_count: said.closed } });
+     return { status: 'confirmed', closed: said.closed };
+   }));

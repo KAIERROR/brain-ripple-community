@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-repairs.integration.ts
+# expect-red: a second rename adds its own row, and the name before the first one stays known
+diff --git a/apps/api/migrations/193-kb-link-repairs.sql b/apps/api/migrations/193-kb-link-repairs.sql
+index d7332568..b3b32a70 100644
+--- a/apps/api/migrations/193-kb-link-repairs.sql
++++ b/apps/api/migrations/193-kb-link-repairs.sql
+@@ -44,7 +44,7 @@ CREATE TABLE kb_link_repairs (
+   status text NOT NULL CHECK (status IN ('retryable', 'name_reused', 'target_gone', 'unconfirmed')),
+   created_at timestamptz NOT NULL DEFAULT now(),
+   updated_at timestamptz NOT NULL DEFAULT now(),
+-  PRIMARY KEY (tenant_id, doc_id, target_id, target_rev_after),
++  PRIMARY KEY (tenant_id, doc_id, target_id),
+   FOREIGN KEY (tenant_id, source_id) REFERENCES kb_sources (tenant_id, id) ON DELETE CASCADE,
+   FOREIGN KEY (tenant_id, doc_id) REFERENCES kb_docs (tenant_id, id) ON DELETE CASCADE,
+   CHECK ((target_rev_before IS NULL) = (old_name_hash IS NULL))

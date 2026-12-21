@@ -33,6 +33,12 @@ const sameAsNow = 'compared with the new version only when the workspace is full
   'passes if it is the document as it is now (184). That spares this version the workspace total, never the ' +
   'person\'s 24 hours; who may add a version is up to policy kb_edit_app on kb_revisions';
 
+const repairRow = 'finds the document of a failure or a repair by its version, for the background work only (br_kb_writer ' +
+  'and the lock of the runner); a new version makes the count start over, and nobody gains a right by that';
+const repairListed = 'leaves the document out of the core\'s number and of the yes or no about links that were not ' +
+  'updated; whoever may change it could as well repair the document, and no right depends on it';
+const repairTime = 'only the updated_at of kb_link_attempts or kb_link_repairs, which no role may write; never that of a document';
+
 export default [
   {
     table: 'kb_docs', columns: ['body'],
@@ -43,6 +49,10 @@ export default [
       br_kb_docs_organize_guard: 'compares NEW.body with OLD.body only to tell a text edit (needs the edit right) ' +
         'from leaving the archive or trash; never copies it',
       br_document_limit: sameAsNow,
+      br_kb_link_passed_over: 'looks for the old name of a document that this person renamed in this transaction, in the ' +
+        'texts whose links failed three times; it lists the id of such a document and answers nothing about it',
+      br_kb_link_settle: 'only looks whether the text still has a link, to keep the repair of a target whose old name is ' +
+        'not known; the caller may edit the document, and it answers nothing about the text',
     },
     why: edit,
   },
@@ -78,6 +88,9 @@ export default [
         'unarchiving needs br_kb_can_manage, which does not read archived',
       br_kb_docs_organize_guard: 'compares NEW with OLD to tell which change this is (it needs the edit right on the old row); archiving needs br_kb_can_edit, leaving the archive only the policy\'s ' +
         'br_kb_can_manage',
+      br_kb_link_counts: repairListed, br_kb_links_outdated: repairListed,
+      br_kb_link_details: 'shows it to who may manage the document, next to br_kb_can_edit, which says no to trying again ' +
+        'while the document is archived',
     },
     why: organize,
   },
@@ -116,6 +129,14 @@ export default [
       br_kb_docs_organize_guard: 'checks the new path\'s first folder is the new space\'s folder; the unique ' +
         '(tenant_id, source_id, path) gives 409 on a clash',
       br_document_limit: sameAsNow,
+      br_kb_link_passed_over: 'compares the file name before and after the rename that this person has just written, and ' +
+        'looks whether another document has the old one; who may rename is up to the trigger and kb_edit_app on kb_revisions',
+      br_kb_link_settle: 'a repair is closed when the target has back the file name that the text still links to; the caller ' +
+        'may edit the document of the repair, and closing changes no text and no right',
+      br_kb_link_details: 'says that another document has the old file name of a target only to somebody who may read one ' +
+        'that has it (br_kb_can_read); a new name only changes the reason they are told, never what they may read',
+      br_kb_link_retry: 'a file name that another document has now makes the repair one for a person instead of the ' +
+        'program; it only ever stops a rewrite, and it says so without a reason',
     },
     why: organize,
   },
@@ -163,6 +184,12 @@ export default [
       br_kb_docs_organize_guard: 'reads the new space to check the folder, the level and br_kb_can_add',
       br_remove_member_rows: 'finds the removed member\'s personal-space documents to drop their shares; a document ' +
         'moves into a personal space only by its owner (br_kb_can_add)',
+      br_kb_link_place: 'finds the kind of the document\'s space: a document of the whole company is repaired by the core ' +
+        'only, on top of br_kb_can_manage; a new space_id passed the trigger\'s br_kb_can_add',
+      br_kb_link_counts: 'finds the kind of the space, to count no personal document; a document moves into a personal ' +
+        'space only by its owner (br_kb_can_add)',
+      br_kb_links_outdated: 'finds the kind of the space, so a personal document makes it yes for its owner only; a ' +
+        'document moves into a personal space only by its owner (br_kb_can_add)',
     },
     why: organize,
   },
@@ -182,6 +209,15 @@ export default [
       br_document_limit: 'read only when the workspace is full and a new version goes to the trash: it must be NULL, so a ' +
         'document already in the trash gets no further version past the workspace total (184); the person\'s 24 hours ' +
         'still count it, and who may add a version is up to policy kb_edit_app on kb_revisions',
+      br_kb_link_counts: repairListed, br_kb_links_outdated: repairListed,
+      br_kb_link_begin: 'does not start with a trashed document that waits to be tried alone, so the others go on; for the ' +
+        'background work only',
+      br_kb_link_details: 'shows neither the repairs of a trashed document nor the id of a trashed target, and does not say ' +
+        'that a trashed one has the old name; leaving the trash needs br_kb_can_manage (trigger)',
+      br_kb_link_retry: 'a trashed target is not offered for a rewrite; whether the document itself may be tried again is ' +
+        'up to br_kb_can_edit, which says no in the trash',
+      br_kb_link_confirm: 'closes a repair whose target is in the trash like one whose target the person may not read; the ' +
+        'document itself has to pass br_kb_can_edit, and closing changes no text and no right',
     },
     why: organize,
   },
@@ -204,6 +240,20 @@ export default [
         'kb_revisions either way. No permission depends on it',
       br_kb_set_share_links: 'sets links_rev = rev on the copy the caller shared in this transaction, so a read ' +
         'does not build its links again; no permission depends on it',
+      br_kb_link_begin: repairRow, br_kb_link_failed: repairRow, br_kb_link_recover: repairRow,
+      br_kb_link_counts: 'counts a failure of the present version only; a new version is tried again by the background ' +
+        'work, and no permission depends on it',
+      br_kb_links_outdated: 'answers yes for a failure of the present version only; a new version is tried again by the ' +
+        'background work, and no permission depends on it',
+      br_kb_link_details: 'shows a failure of the present version only, and the number of the version, to who may manage ' +
+        'the document',
+      br_kb_link_confirm: 'refuses a confirmation of another version than the present one, under the lock of the document, ' +
+        'or while links_rev is behind it; so a new version only ever keeps repairs open',
+      br_kb_link_passed_over: 'finds the version that this transaction wrote, signed by this person, and the one before it; ' +
+        'any other version is refused',
+      br_kb_link_settle: 'closes a repair only while links_rev has caught up with it; the caller may edit the document',
+      br_kb_link_retry: 'only finds the versions of the target that the repair names in kb_revisions; the number of the ' +
+        'document is not read',
     },
     why: edit + '; kb.ts compares rev with the base the editor started from under the row lock (409 if it moved)',
   },
@@ -212,6 +262,9 @@ export default [
     readBy: {
       br_departed_export: exported,
       br_kb_share_to_company: 'only writes updated_at = now() on the copy; never reads it',
+      br_kb_link_begin: repairTime, br_kb_link_end: repairTime, br_kb_link_failed: repairTime,
+      br_kb_link_recover: repairTime, br_kb_link_retry: repairTime,
+      br_kb_link_target_gone: repairTime, br_kb_index_retry: repairTime,
     },
     why: edit,
   },

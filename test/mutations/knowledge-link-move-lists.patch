@@ -1,0 +1,17 @@
+# test: apps/api/test/kb-link-repairs.integration.ts
+# expect-red: a move that keeps the name lists nobody
+diff --git a/apps/api/migrations/193-kb-link-repairs.sql b/apps/api/migrations/193-kb-link-repairs.sql
+index d7332568..4d8ad5f7 100644
+--- a/apps/api/migrations/193-kb-link-repairs.sql
++++ b/apps/api/migrations/193-kb-link-repairs.sql
+@@ -341,10 +341,6 @@ CREATE FUNCTION br_kb_link_passed_over(p_target text) RETURNS void
+       RAISE EXCEPTION 'link repairs: rename the document first' USING ERRCODE = 'insufficient_privilege';
+     END IF;
+     v_old := br_kb_link_key_at(br_tenant(), p_target, v_rev - 1);
+-    -- Links name a file without its folder, so a move that keeps the name leaves every text right.
+-    IF v_old = v_new THEN
+-      RETURN;
+-    END IF;
+     v_status := CASE WHEN v_old IS NULL THEN 'unconfirmed'
+       WHEN br_kb_link_key_taken(br_tenant(), v_source, v_old, p_target) THEN 'name_reused' ELSE 'retryable' END;
+     -- The time is taken here, with the lock on the source, and not when the transaction began: a rename that had to wait

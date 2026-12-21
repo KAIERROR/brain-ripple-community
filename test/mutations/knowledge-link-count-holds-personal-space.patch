@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-repairs.integration.ts
+# expect-red: the personal space of somebody who left takes the repairs and the counts in it along
+diff --git a/apps/api/migrations/193-kb-link-repairs.sql b/apps/api/migrations/193-kb-link-repairs.sql
+index 2518c1f4..f8156f2c 100644
+--- a/apps/api/migrations/193-kb-link-repairs.sql
++++ b/apps/api/migrations/193-kb-link-repairs.sql
+@@ -20,7 +20,7 @@ CREATE TABLE kb_link_attempts (
+   next_try_at timestamptz,
+   updated_at timestamptz NOT NULL DEFAULT now(),
+   PRIMARY KEY (tenant_id, doc_id, kind),
+-  FOREIGN KEY (tenant_id, doc_id) REFERENCES kb_docs (tenant_id, id) ON DELETE CASCADE,
++  FOREIGN KEY (tenant_id, doc_id) REFERENCES kb_docs (tenant_id, id),
+   CHECK ((failures = 0) = (error_code IS NULL)),
+   CHECK ((failures IN (1, 2)) = (next_try_at IS NOT NULL))
+ );
