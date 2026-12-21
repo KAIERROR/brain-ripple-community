@@ -35,6 +35,7 @@ import { inAudience } from './kb-answer.ts';
 import { recordPassagesDelivered } from './kb-delivery-audit.ts';
 import type { DeliveredDoc } from './kb-delivery-audit.ts';
 import { raiseTaskLevel } from './task-levels.ts';
+import { refuseWhileComputerUse } from './computer-use-guard.ts';
 import type { LevelRaiseCause } from './task-levels.ts';
 import type { RateLimiter } from './rate-limit.ts';
 import { customExcludes, excludePatterns, filterSyncChanges } from './ai-exclude.ts';
@@ -215,6 +216,17 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
       await withSession(db, session, (tx) => requireProject(tx, session, unitId));
     }
     const setting = spaceSettingOf(input.data);
+    const current = (await kb.listSpaces(session, c.req.param('id'))).find((space) => space.folder === folder);
+    const rank = (level: DataLevel | null) => level === null ? -1 : dataLevelRank[level];
+    const ceilingKept = (from: DataLevel | null, to: DataLevel | null | undefined) => to === undefined || to === from
+      || (from !== null && to !== null && dataLevelRank[to] < dataLevelRank[from]);
+    // A folder nobody has set up yet is closed to everyone, whatever its row says: the first setting always opens it.
+    if (current && (current.awaiting_setup || !(current.kind === setting.kind && current.channel_id === setting.channel_id
+      && current.owner_id === setting.owner_id && current.unit_id === (setting.unit_id ?? null)
+      && rank(setting.classification ?? null) >= rank(current.classification)
+      && ceilingKept(current.max_level, setting.max_level)))) {
+      await withSession(db, session, (tx) => refuseWhileComputerUse(tx, session));
+    }
     const applied = await kb.updateSpace(session, c.req.param('id'), folder, setting, {
       expectAwaiting: input.data.expect_awaiting,
       confirmAboveOwner: input.data.kind === 'personal' && input.data.confirm_above_owner,
@@ -477,6 +489,7 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
     await withSession(db, session, async (tx) => {
       await sync.require(tx, session, 'manage_knowledge');
       const before = await customExcludes(tx, session.tenantId);
+      if (before.some((pattern) => !next.includes(pattern))) await refuseWhileComputerUse(tx, session);
       await sql`insert into tenant_settings (tenant_id, ai_exclude) values (${session.tenantId}, ${next}::text[])
         on conflict (tenant_id) do update set ai_exclude = excluded.ai_exclude, updated_at = now()`.execute(tx);
       await audit.record(tx, {

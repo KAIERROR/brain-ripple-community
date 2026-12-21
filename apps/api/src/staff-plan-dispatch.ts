@@ -1,11 +1,12 @@
 import { finalTaskStatuses, hiddenAgentId, hiddenTaskInstructions, staffPlanRecord } from '@brain-ripple/contracts/a2a';
 import type { StaffPlanRecord } from '@brain-ripple/contracts/a2a';
 import type { ActionLevel } from '@brain-ripple/contracts/policy';
-import { actionLevelRank, maxFanOut, maxHops, maxTasksPerRequest, useAllows } from '@brain-ripple/contracts/policy';
+import { actionLevelRank, defaultActionCeiling, maxFanOut, maxHops, maxTasksPerRequest, useAllows } from '@brain-ripple/contracts/policy';
 import { sql } from 'kysely';
 import { agentIdMention, agentRefs, redactAgents } from './agents.ts';
 import type { AgentAccess } from './agents.ts';
 import { lockChannels } from './chat.ts';
+import { refuseWhileComputerUse } from './computer-use-guard.ts';
 import type { DbSession, DbTransaction } from './db.ts';
 import { ApiError } from './http.ts';
 import { readTaskRow } from './orchestration.ts';
@@ -193,6 +194,8 @@ export async function confirmStaffPlan(o: Orchestrator, tx: DbTransaction, sessi
   if (wanted && above(wanted, plan.level)) throw new ApiError('BAD_REQUEST', '確認的等級不能比卡上的高。');
   const confirmedLevel = wanted ?? plan.level;
   const items = plan.items ?? [];
+  // The same as asking for that level now (POST /staff/requests). At the level a request gets by itself nothing waits.
+  if (above(confirmedLevel, defaultActionCeiling.staff)) await refuseWhileComputerUse(tx, session);
   const kept: (Checked & { item: PlanItem })[] = [];
   for (const item of items) {
     const checked = await recheck(o, tx, session, plan, item.agent_id, lower(item.level, confirmedLevel), true);

@@ -1,5 +1,5 @@
 import { attachmentLimitMessages } from '@brain-ripple/contracts/attachments';
-import { dmPeerLeftMessage } from '@brain-ripple/contracts/chat';
+import { channelArchivedMessage, dmPeerLeftMessage } from '@brain-ripple/contracts/chat';
 import type { ChatErrorCode } from '@brain-ripple/contracts/chat';
 import type { MiddlewareHandler } from 'hono';
 
@@ -16,6 +16,7 @@ export const errors = {
   UNAVAILABLE: [503, '服務暫時無法使用，請稍後再試。'],
   SUCCESSOR_CHANGED: [409, '接手的主要管理員已經換人，請重新確認後再離開。'],
   DM_PEER_LEFT: [409, dmPeerLeftMessage],
+  CHANNEL_ARCHIVED: [409, channelArchivedMessage],
   guest_present: [409, '頻道有訪客，無法開啟 Agent 自動發言。'],
   NO_TARGET: [422, '你目前不能用這些 Agent，沒有派出。'],
   INVITATION_CHANNEL_LEVEL: [400, '有頻道的等級高過受邀職等，請拿掉後再邀請；對方加入後，請主要管理員用例外加入這個頻道。'],

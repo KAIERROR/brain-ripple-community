@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: while Computer Use may run, schedules, prompts, skills, levels, members and pairing that open access wait
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index e16dc4d..f9395e3 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -163,7 +163,6 @@ export function orchestrationRoutes({ orchestrator: o, audit, limiter, tokenPepp
+     const input = await parse(c.req.raw, staffRequest);
+     const { result, cloudStarts } = await o.run(session, async (tx) => {
+       if (input.action_level && actionLevelRank[input.action_level] > actionLevelRank[defaultActionCeiling.staff]) {
+-        await refuseWhileComputerUse(tx, session);
+       }
+       const requestId = 'req_' + randomUUID();
+       const said = await o.staffSay(tx, session, 'user', input.body, { request_id: requestId });

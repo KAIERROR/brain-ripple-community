@@ -1,0 +1,15 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: while Computer Use may run, turning automatic speech on in a channel waits; turning it off does not
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+index de9e30d..59a241a 100644
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -478,7 +478,7 @@ export function chatRoutes(db: Db, audit: Audit, {
+     const channel = await run(session, async (tx) => {
+       const access = await channelAccess(tx, session, channelId);
+       if (access.role !== 'owner') throw new ApiError('FORBIDDEN');
+-      if (enabled) await refuseWhileComputerUse(tx, session);
++      await refuseWhileComputerUse(tx, session);
+       const { outcome } = (await sql<{ outcome: string }>`select br_set_channel_agent_auto_speak(${channelId}, ${enabled}) as outcome`
+         .execute(tx)).rows[0];
+       if (outcome === 'forbidden') throw new ApiError('FORBIDDEN');

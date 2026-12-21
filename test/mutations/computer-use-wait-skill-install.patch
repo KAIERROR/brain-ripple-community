@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: while Computer Use may run, schedules, prompts, skills, levels, members and pairing that open access wait
+diff --git a/apps/api/src/skills.ts b/apps/api/src/skills.ts
+index 5f5c9de..2bb209d 100644
+--- a/apps/api/src/skills.ts
++++ b/apps/api/src/skills.ts
+@@ -304,7 +304,6 @@ export function skillRoutes(db: Db, audit: Audit, { limiter }: SkillRouteOptions
+       const current = new Set((await installedAgentIds(tx, session, [skillId])).get(skillId) ?? []);
+       const added = agents.filter((agent) => !current.has(agent.id));
+       const removed = [...current].filter((id) => !wanted.includes(id));
+-      await refusePromptWhileComputerUse(tx, session, [...added.map((agent) => agent.id), ...removed]);
+       for (const agentId of removed) {
+         const kind = (await sql<{ kind: 'staff' | 'personal' }>`select kind from agents where tenant_id = ${session.tenantId}
+           and id = ${agentId}`.execute(tx)).rows.at(0)?.kind;

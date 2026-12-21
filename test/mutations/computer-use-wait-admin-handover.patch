@@ -1,0 +1,14 @@
+# test: apps/api/test/tier-changes.integration.ts
+# expect-red: the only core member's Agent level, its channel scope, core and the admin wait while Computer Use may run
+diff --git a/apps/api/src/members.ts b/apps/api/src/members.ts
+index b352ca5..4118f46 100644
+--- a/apps/api/src/members.ts
++++ b/apps/api/src/members.ts
+@@ -515,7 +515,6 @@ export class TierChanges {
+       const member = (await sql<{ tier: Tier }>`select tier from br_authz_tiers_for_core() where user_id = ${to}`.execute(tx)).rows.at(0);
+       if (!member) throw new ApiError('NOT_FOUND');
+       if (member.tier !== 'core') throw new ApiError('BAD_REQUEST');
+-      await refuseWhileComputerUse(tx, session);
+       await this.handOver(tx, session, to, 'handover');
+       return workspaceAdminResult.parse({ admin_user_id: to });
+     });

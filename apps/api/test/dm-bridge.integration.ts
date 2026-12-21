@@ -142,7 +142,11 @@ void test('in a DM the asker reads that their running task may control their Mac
   assert.equal(beat.status, 200, JSON.stringify(beat.json));
 
   const sent = await send('carol', fixtures.carolsOwn.id, '整理備忘錄');
-  t.after(() => call('carol', api(dmApiPaths.stop(sent.task.id)), {}));
+  t.after(async () => {
+    await call('carol', api(dmApiPaths.stop(sent.task.id)), {});
+    // A stopped run holds up a new pairing for 10 more seconds; the tests after this one pair at once.
+    await sql`update agent_tasks set finished_at = finished_at - interval '11 seconds' where id = ${sent.task.id}`.execute(admin);
+  });
   assert.equal(sent.task.computer_use_possible, false, 'the answer to the message: it has not started');
   await claim(token, sent.task.id);
   assert.equal((await task('carol', sent.task.id)).computer_use_possible, true);
@@ -180,6 +184,8 @@ void test('in a DM a takeover request opens a card for the asker; in work anothe
     assert.deepEqual([result.outcome, result.reason, 'takeover_id' in result], [outcome, reason, made === 1], work);
     assert.equal(await takeovers(id), made, work);
     assert.equal((await call('carol', '/tasks/' + id + '/cancel', {})).status, 200);
+    // A cancelled run holds up a new pairing for 10 more seconds; the tests after this one pair at once.
+    await sql`update agent_tasks set finished_at = finished_at - interval '11 seconds' where id = ${id}`.execute(admin);
   }
 });
 

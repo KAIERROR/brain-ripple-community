@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: while Computer Use may run, schedules, prompts, skills, levels, members and pairing that open access wait
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+index d3c1b67c..4b92b853 100644
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -723,7 +723,6 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
+       if (input.system_prompt !== undefined && before.kind !== 'team') {
+         await assertInstructionsFit(tx, session, before, { systemPrompt: input.system_prompt });
+       }
+-      if (input.system_prompt !== undefined) await refusePromptWhileComputerUse(tx, session, [agentId]);
+       // Turning it on lets other people's Agents ask this one: that opens access, so it waits. Turning it off does not.
+       if (input.accept_agent_questions === true && !before.accept_agent_questions) await refuseWhileComputerUse(tx, session);
+       const grants = input.grants?.map(toTuple);

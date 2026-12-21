@@ -25,9 +25,11 @@ import type { routeStaffRequest, staffTargets } from './staff.ts';
 import type { AgentAccess } from './agents.ts';
 import type { AuthzSync } from './authz-sync.ts';
 import { checkUploadRoom } from './attachment-limits.ts';
+import { channelArchivedFor } from './channel-archived.ts';
 import { withSession } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { ApiError, readBody } from './http.ts';
+import { refuseWhileComputerUse } from './computer-use-guard.ts';
 import { slidingWindowLimiter } from './rate-limit.ts';
 import { checkRefs, withRefs, writeRefs } from './refs.ts';
 import type { RateLimiter } from './rate-limit.ts';
@@ -429,6 +431,7 @@ export async function requirePlainAdd(tx: DbTransaction, session: DbSession, cha
 /** Adds one person to a channel. 201 when they are new: the caller then flushes the channel after the commit. */
 export async function addChannelMember(tx: DbTransaction, session: DbSession, { audit, sync }: { audit: Audit; sync: AuthzSync },
   channelId: string, userId: string, { plain = false }: { plain?: boolean } = {}) {
+  if (userId !== session.userId) await refuseWhileComputerUse(tx, session);
   const access = await channelSeen(tx, session, channelId);
   const unitChannel = access && (await sql<{ unit_id: string | null }>`select unit_id from channels
     where tenant_id = ${session.tenantId} and id = ${channelId}`.execute(tx)).rows.at(0);
@@ -559,6 +562,7 @@ export function chatRoutes(db: Db, audit: Audit, {
     const channel = await run(session, async (tx) => {
       const access = await channelAccess(tx, session, channelId);
       if (access.role !== 'owner') throw new ApiError('FORBIDDEN');
+      if (enabled) await refuseWhileComputerUse(tx, session);
       const { outcome } = (await sql<{ outcome: string }>`select br_set_channel_agent_auto_speak(${channelId}, ${enabled}) as outcome`
         .execute(tx)).rows[0];
       if (outcome === 'forbidden') throw new ApiError('FORBIDDEN');
@@ -748,6 +752,7 @@ export function chatRoutes(db: Db, audit: Audit, {
       before.body = locked.body;
       const access = await channelAccess(tx, session, before.channel_id);
       if (!access.role) throw new ApiError('FORBIDDEN');
+      if (await channelArchivedFor(tx, session, before.channel_id)) throw new ApiError('CHANNEL_ARCHIVED');
       await sql`insert into message_edits (tenant_id, message_id, channel_id, previous_body, editor_id)
         values (${session.tenantId}, ${messageId}, ${before.channel_id}, ${before.body}, ${session.userId})`.execute(tx);
       await sql`update messages set body = ${body}, edited_at = now()
@@ -1079,6 +1084,9 @@ export function chatRoutes(db: Db, audit: Audit, {
     const upload = await run(session, async (tx): Promise<DmFileUpload> => {
       const access = await channelAccess(tx, session, channelId);
       if (!access.role) throw new ApiError('NOT_FOUND');
+      // The row lock orders this upload and an archive: no file is stored that nobody can send.
+      await lockChannels(tx, session, [channelId]);
+      if (await channelArchivedFor(tx, session, channelId)) throw new ApiError('CHANNEL_ARCHIVED');
       const rejected = (rejection: 'too_large' | 'type' | 'empty') => dmFileUpload.parse({
         status: 'rejected', name: file.name, mime_type: cutText(file.type, 100), size: bytes.length, rejection,
       });
@@ -1181,6 +1189,7 @@ export async function lockChannels(tx: DbTransaction, session: DbSession, ids: r
     order by id for no key update`.execute(tx);
 }
 
+/** Posts in a channel. The update that numbers the message matches only a channel that is not archived. */
 export async function insertChannelMessage(tx: DbTransaction, session: DbSession, audit: Audit, input: {
   channelId: string; topic: string; body: string; kind?: 'user' | 'agent_summary';
   fileCount?: number;
@@ -1190,8 +1199,9 @@ export async function insertChannelMessage(tx: DbTransaction, session: DbSession
   const { channelId } = input;
   const id = 'msg_' + randomUUID();
   const { seq } = (await sql<{ seq: string }>`update channels set last_seq = last_seq + 1
-    where tenant_id = ${session.tenantId} and id = ${channelId} returning last_seq as seq`.execute(tx)).rows[0] ?? {};
-  if (!seq) throw new ApiError('NOT_FOUND');
+    where tenant_id = ${session.tenantId} and id = ${channelId} and not archived
+    returning last_seq as seq`.execute(tx)).rows[0] ?? {};
+  if (!seq) throw new ApiError(await channelArchivedFor(tx, session, channelId) ? 'CHANNEL_ARCHIVED' : 'NOT_FOUND');
   await sql`insert into messages (id, tenant_id, channel_id, seq, topic, body, author_id, kind, origin)
     values (${id}, ${session.tenantId}, ${channelId}, ${seq}, ${input.topic}, ${input.body}, ${session.userId},
       ${input.kind ?? 'user'}, ${input.kind === 'agent_summary' ? input.origin ?? null : null})`.execute(tx);

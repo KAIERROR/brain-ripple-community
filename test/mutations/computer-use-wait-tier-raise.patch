@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: while Computer Use may run, schedules, prompts, skills, levels, members and pairing that open access wait
+diff --git a/apps/api/src/members.ts b/apps/api/src/members.ts
+index f16e348..e2c2c1d 100644
+--- a/apps/api/src/members.ts
++++ b/apps/api/src/members.ts
+@@ -460,7 +460,6 @@ export class TierChanges {
+     await assertTierVisible(tx, session.tenantId, to);
+     const core = before.tier === 'core' || to === 'core';
+     if (core) await requireWorkspaceAdmin(tx);
+-    if (before.tier !== to && tierAtLeast(to, before.tier)) await refuseWhileComputerUse(tx, session);
+     const work = before.tier === to ? undefined
+       : core ? await this.changeCore(tx, session, target, before.tier, to)
+         : await this.applyMember(tx, session, target, before.tier, to);

@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: while Computer Use may run, groups, units, an Agent's lists and AI exclude rules that let more in wait
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+index 9cafa07..30d1f22 100644
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -427,7 +427,6 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit }:
+     await withSession(db, session, async (tx) => {
+       await sync.require(tx, session, 'manage_knowledge');
+       const before = await customExcludes(tx, session.tenantId);
+-      if (before.some((pattern) => !next.includes(pattern))) await refuseWhileComputerUse(tx, session);
+       await sql`insert into tenant_settings (tenant_id, ai_exclude) values (${session.tenantId}, ${next}::text[])
+         on conflict (tenant_id) do update set ai_exclude = excluded.ai_exclude, updated_at = now()`.execute(tx);
+       await audit.record(tx, {
