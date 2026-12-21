@@ -1,0 +1,16 @@
+# test: apps/api/test/s5k-02-kb-import.integration.ts
+# expect-red: a view share through a channel lets its members read, not organize
+# expect-red: a view share through a channel shows its members the document as read-only
+diff --git a/apps/api/migrations/187-kb-document-share-roles.sql b/apps/api/migrations/187-kb-document-share-roles.sql
+index bfe0117..8db4453 100644
+--- a/apps/api/migrations/187-kb-document-share-roles.sql
++++ b/apps/api/migrations/187-kb-document-share-roles.sql
+@@ -18,7 +18,7 @@ CREATE OR REPLACE FUNCTION br_kb_can_manage(p_tenant text, p_doc text) RETURNS b
+                     WHERE m.tenant_id = p_tenant AND m.unit_id = sp.unit_id
+                       AND m.member_kind = 'user' AND m.member_id = br_user()))
+               OR EXISTS (SELECT FROM kb_doc_shares x WHERE x.tenant_id = p_tenant AND x.doc_id = d.id
+-                    AND x.role = 'edit' AND (
++                    AND (x.role = 'edit' OR x.subject = 'channel') AND (
+                       (x.subject = 'user' AND x.subject_id = br_user())
+                       OR (x.subject = 'group' AND EXISTS (SELECT FROM group_members g WHERE g.tenant_id = p_tenant
+                             AND g.group_id = x.subject_id AND g.user_id = br_user()))
