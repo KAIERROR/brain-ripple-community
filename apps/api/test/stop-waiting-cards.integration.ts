@@ -323,6 +323,30 @@ async function waitsFor(holder: number, like: string) {
   }
 }
 
+/** Starts `first`, then `second`, each once the one before is seen waiting for `held`; lets go and gives both results. */
+async function inTurn<A, B>(held: Awaited<ReturnType<typeof hold>>, first: () => Promise<A>, firstWaits: string,
+  second: () => Promise<B>, secondWaits: string): Promise<[A, B]> {
+  const started: Promise<unknown>[] = [];
+  const start = <T>(work: () => Promise<T>) => {
+    const running = work();
+    // Its error is thrown below; until then, and when a wait fails first, it is not an unhandled one.
+    running.catch(() => undefined);
+    started.push(running);
+    return running;
+  };
+  try {
+    const one = start(first);
+    await waitsFor(held.pid, firstWaits);
+    const two = start(second);
+    await waitsFor(held.pid, secondWaits);
+    await held.release();
+    return await Promise.all([one, two]);
+  } finally {
+    await held.release();
+    await Promise.allSettled(started);
+  }
+}
+
 async function until(check: () => boolean, what: string) {
   const end = Date.now() + 10_000;
   while (!check()) {
@@ -352,7 +376,7 @@ async function copyCards(f: Fixture, template: string, count: number, status: (n
 async function copyTasks(f: Fixture, taskId: string, cards: readonly string[], status: string) {
   const ids = cards.map(() => 'tsk_copy_' + randomUUID().replaceAll('-', '').slice(0, 16));
   await sql`insert into agent_tasks select (jsonb_populate_record(null::agent_tasks, to_jsonb(t) || jsonb_build_object(
-      'id', (${ids}::text[])[n], 'dispatch_card_id', (${cards}::text[])[n], 'status', ${status}, 'status_message_id', null,
+      'id', (${ids}::text[])[n], 'dispatch_card_id', (${cards}::text[])[n], 'status', ${status}::text, 'status_message_id', null,
       'result_message_id', null, 'claimed_by_bridge', null, 'lease_until', null, 'finished_at', now()))).*
     from agent_tasks t, generate_series(1, ${cards.length}::int) n where t.tenant_id = ${f.tenantId} and t.id = ${taskId}`.execute(admin);
   return ids;
@@ -587,7 +611,7 @@ void test('a stopped transfer is withdrawn and has one audit record', async () =
   assert.equal(offered?.status, 'pending');
   const [row] = await f.stopWaiting('boss');
   assert.deepEqual(row, { card_id: id, origin_user_id: f.ids.boss, previous_status: 'transfer_pending', transfer_withdrawn: true });
-  assert.deepEqual(await f.transferOf(id), { id: offered?.id, status: 'withdrawn' });
+  assert.deepEqual(await f.transferOf(id), { id: offered.id, status: 'withdrawn' });
   const card = await f.card(id);
   assert.deepEqual([card.status, card.status_before_request], ['stopped', null]);
 
@@ -628,19 +652,11 @@ void test('a card confirmed while the stop waits for it stops too', async () => 
   const from = await f.task(lead, 'boss');
   const id = await overCap(f, from, bot(worker));
   await f.finish('boss', from);
-  const records = await holdAudit(f);
-  // The confirmation holds the card and waits to write its audit record.
   const version = (await f.card(id)).version;
-  const confirming = f.call('boss', '/dispatch-cards/' + id + '/confirm', { expected_version: version });
-  let stopping: ReturnType<typeof f.stopWaiting> = Promise.resolve([]);
-  try {
-    await waitsFor(records.pid, '%pg_advisory_xact_lock(hashtextextended(%');
-    stopping = f.stopWaiting('boss');
-    await waitsFor(records.pid, '%br_stop_waiting_cards%');
-  } finally {
-    await records.release();
-  }
-  const [confirmed, rows] = await Promise.all([confirming, stopping]);
+  // The confirmation holds the card and waits to write its audit record.
+  const [confirmed, rows] = await inTurn(await holdAudit(f),
+    () => f.call('boss', '/dispatch-cards/' + id + '/confirm', { expected_version: version }), '%pg_advisory_xact_lock(hashtextextended(%',
+    () => f.stopWaiting('boss'), '%br_stop_waiting_cards%');
   assert.equal(confirmed.status, 200, confirmed.text);
   assert.deepEqual(rows.filter((row) => row.card_id === id).map((row) => row.previous_status), ['pending']);
   assert.equal((await f.card(id)).status, 'stopped');
@@ -651,19 +667,12 @@ void test('a transfer rejected while the stop waits for the card stops too', asy
   const f = await fixture(['boss', 'doer'], { boss: 'core' });
   const { id } = await offeredAfterRedo(f);
   const offered = await f.transferOf(id);
-  const records = await holdAudit(f);
   const version = (await f.card(id)).version;
-  const rejecting = f.call('boss', '/dispatch-cards/' + id + '/transfer-requests/' + (offered?.id ?? '') + '/decide',
-    { expected_version: version, approve: false });
-  let stopping: ReturnType<typeof f.stopWaiting> = Promise.resolve([]);
-  try {
-    await waitsFor(records.pid, '%pg_advisory_xact_lock(hashtextextended(%');
-    stopping = f.stopWaiting('boss');
-    await waitsFor(records.pid, '%br_stop_waiting_cards%');
-  } finally {
-    await records.release();
-  }
-  const [rejected, rows] = await Promise.all([rejecting, stopping]);
+  // The rejection holds the card and waits to write its audit record.
+  const [rejected, rows] = await inTurn(await holdAudit(f),
+    () => f.call('boss', '/dispatch-cards/' + id + '/transfer-requests/' + (offered?.id ?? '') + '/decide',
+      { expected_version: version, approve: false }), '%pg_advisory_xact_lock(hashtextextended(%',
+    () => f.stopWaiting('boss'), '%br_stop_waiting_cards%');
   assert.equal(rejected.status, 200, rejected.text);
   assert.deepEqual(rows.filter((row) => row.card_id === id).map((row) => [row.previous_status, row.transfer_withdrawn]),
     [['in_progress', false]]);
