@@ -265,16 +265,19 @@ void test('a document in the trash is on the list of nobody, its managers includ
 });
 
 // ---- The two roles, other companies and the functions --------------------------------------------------------------
-void test('both roles of the API read the same rows, by the same right', async () => {
+void test('a person reads the rows through the API\'s role by the manage right, and none through the knowledge role', async () => {
   const { given } = await passedOver(await folder(source, 'channel', ['bob', 'gina']), 'public');
-  for (const role of [as, asReader]) {
-    const manage = role('bob')(async (tx) => (await sql<{ ok: boolean }>`select br_kb_can_manage(${tenantId}, ${given}) as ok`.execute(tx)).rows);
-    await assert.doesNotReject(manage, 'the role may ask for the right');
-    assert.deepEqual(await manage, [{ ok: true }]);
-    assert.deepEqual(await rowsFor(role('bob'), source), { attempts: [given], repairs: [given] });
-    assert.deepEqual(await rowsFor(role('gina'), source), nothing);
-    assert.deepEqual(await rowsFor(role('alice'), source), nothing);
+  const manage = as('bob')(async (tx) =>
+    (await sql<{ ok: boolean }>`select br_kb_can_manage(${tenantId}, ${given}) as ok`.execute(tx)).rows);
+  assert.deepEqual(await manage, [{ ok: true }]);
+  assert.deepEqual(await rowsFor(as('bob'), source), { attempts: [given], repairs: [given] });
+  assert.deepEqual(await rowsFor(as('gina'), source), nothing);
+  assert.deepEqual(await rowsFor(as('alice'), source), nothing);
+  // The knowledge role is not given the two rights that the API's role reads the rows by.
+  for (const right of [sql`br_kb_can_manage`, sql`br_kb_link_place`]) {
+    await assert.rejects(asReader('bob')((tx) => sql`select ${right}(${tenantId}, ${given})`.execute(tx)), denied);
   }
+  for (const who of ['bob', 'gina', 'alice'] as const) assert.deepEqual(await rowsFor(asReader(who), source), nothing, who);
   assert.deepEqual(await rowsFor(asWriter, source), { attempts: [given], repairs: [given] }, 'the background work reads every row');
 });
 
@@ -357,7 +360,7 @@ void test('each function is for the role that needs it, and for nobody else', as
   assert.deepEqual(await allowed('brain_ripple_app'), ['br_kb_index_retry', 'br_kb_link_confirm', 'br_kb_link_counts', 'br_kb_link_details',
     'br_kb_link_lock', 'br_kb_link_passed_over', 'br_kb_link_place', 'br_kb_link_retry', 'br_kb_link_settle', 'br_kb_links_outdated']);
   assert.deepEqual(await allowed('brain_ripple_knowledge'), ['br_kb_link_begin', 'br_kb_link_end', 'br_kb_link_failed', 'br_kb_link_lock',
-    'br_kb_link_place', 'br_kb_link_recover', 'br_kb_link_runner', 'br_kb_link_runner_release', 'br_kb_link_runner_take', 'br_kb_link_settle']);
+    'br_kb_link_recover', 'br_kb_link_runner', 'br_kb_link_runner_release', 'br_kb_link_runner_take', 'br_kb_link_settle']);
 });
 
 void test('the two tables hold ids, versions, counts, codes, times and the hash of a name, and no text of a document or an error', async () => {

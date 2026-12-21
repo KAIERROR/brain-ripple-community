@@ -90,6 +90,20 @@ of another table uses the app role's read functions (br_can_read_channel and the
     'br_kb_can_see_space(text,text)',
     'br_kb_is_core(text)',
     'br_kb_is_member(text)',
+    // The background work of 193, as the sync writer only (br_kb_link_runner_check or br_kb_writer() in each). begin
+    // answers with ids of the documents the caller named, end and recover answer nothing, failed with a count. The
+    // three runner functions run with the caller's rights and read nothing but this connection's own advisory lock.
+    'br_kb_link_begin(text,text,text[])',
+    'br_kb_link_end(text,text)',
+    'br_kb_link_failed(text,text,integer,text,interval[])',
+    // The source id of one document, for the sync writer or for a person who may manage it (br_kb_can_manage), and
+    // nothing otherwise; settle answers nothing and closes repairs only for the writer or for who may edit the document.
+    'br_kb_link_lock(text)',
+    'br_kb_link_recover(text,text,interval[])',
+    'br_kb_link_runner()',
+    'br_kb_link_runner_release()',
+    'br_kb_link_runner_take()',
+    'br_kb_link_settle(text)',
     'br_kb_resolve_share(text[])',
   ], `Functions the knowledge role may call changed (S6p-167). Revoke a new definer function from PUBLIC and grant it to the
 app role; add it here only when the knowledge base itself calls it, and say in the pull request what it lets the role read.`);

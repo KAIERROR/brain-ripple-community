@@ -1,10 +1,10 @@
 # test: apps/api/test/kb-link-repairs-access.integration.ts
 # expect-red: a personal document shared with the core shows its text there and not its repairs
 diff --git a/apps/api/migrations/193-kb-link-repairs.sql b/apps/api/migrations/193-kb-link-repairs.sql
-index 2518c1f4..eace13b3 100644
+index f22dc2dc..5e62cfd3 100644
 --- a/apps/api/migrations/193-kb-link-repairs.sql
 +++ b/apps/api/migrations/193-kb-link-repairs.sql
-@@ -76,7 +76,7 @@ CREATE POLICY kb_read_app ON kb_link_attempts FOR SELECT TO brain_ripple_app
+@@ -83,7 +83,7 @@ CREATE POLICY kb_read_app ON kb_link_attempts FOR SELECT TO brain_ripple_app
      AND EXISTS (SELECT FROM kb_docs d WHERE d.tenant_id = kb_link_attempts.tenant_id AND d.id = kb_link_attempts.doc_id
        AND d.trashed_at IS NULL));
  CREATE POLICY kb_read_app ON kb_link_repairs FOR SELECT TO brain_ripple_app
@@ -12,4 +12,4 @@ index 2518c1f4..eace13b3 100644
 +  USING (tenant_id = br_tenant() AND br_kb_can_read(tenant_id, doc_id) AND br_kb_link_place(tenant_id, doc_id)
      AND EXISTS (SELECT FROM kb_docs d WHERE d.tenant_id = kb_link_repairs.tenant_id AND d.id = kb_link_repairs.doc_id
        AND d.trashed_at IS NULL));
- CREATE POLICY kb_read ON kb_link_attempts FOR SELECT TO brain_ripple_knowledge
+ -- The knowledge role reads them as the sync writer only, for the background work. A person reads them through the API's
