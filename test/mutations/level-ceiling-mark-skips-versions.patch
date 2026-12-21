@@ -1,5 +1,6 @@
 # test: apps/api/test/kb-level-ceiling.integration.ts
 # expect-red: an owner who loses a tier keeps nothing that was confirmed, not even after getting the tier back
+# expect-red: a document held because of the tier of its owner stays held when the source lowers it: its older versions keep their level
 diff --git a/apps/api/migrations/198-kb-level-ceiling.sql b/apps/api/migrations/198-kb-level-ceiling.sql
 index d65c9ca0..2809cd2b 100644
 --- a/apps/api/migrations/198-kb-level-ceiling.sql

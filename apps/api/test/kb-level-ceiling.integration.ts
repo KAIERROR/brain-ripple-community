@@ -438,6 +438,27 @@ void test('a sync stores a document above the ceiling as declared and holds it; 
   assert.equal(await docAt(sourceId, fits), undefined);
 });
 
+void test('a document held because of the tier of its owner stays held when the source lowers it: its older versions keep their level', async () => {
+  const sourceId = await source('github');
+  const owner = await person('inner');
+  const own = await space(sourceId, { owner });
+  const path = own.folder + '/報告.md';
+  await syncOnce(sourceId, [{ path, level: 'confidential' }]);
+  await settled(admin, tenantId);
+  const report = await found(sourceId, path);
+  assert.deepEqual(await reads(owner, report), [true, true]);
+  await syncOnce(sourceId, [{ path, level: 'secret' }]);
+  await settled(admin, tenantId);
+  await closed(owner, [report], 'raised above the tier of its owner');
+  // The same text, now at a level that this tier reads.
+  await syncOnce(sourceId, [{ path, level: 'internal' }]);
+  await settled(admin, tenantId);
+  assert.equal((await docAt(sourceId, path))?.data_level, 'internal', 'the level is what the source says');
+  await closed(owner, [report], 'lowered at the source');
+  await setTier(owner, 'core');
+  assert.deepEqual(await reads(owner, report), [true, true], 'a higher tier gives it back');
+});
+
 void test('a wrong share name in a held document is told to nobody: the notice would name its path', async () => {
   const sourceId = await source('github');
   const shared = await space(sourceId, { max: 'internal' });
@@ -839,6 +860,82 @@ void test('a confirmed document is held in another space of the same owner, and 
   }
   assert.deepEqual(await endsIn(where), [{ reason: 'space_changed', doc_count: 1 }]);
   assert.deepEqual(await allowedIn(where), allowed([notes.archived, notes.trashed, notes.older]));
+});
+
+/** Asks for a move of a document that has two versions, as the page does. */
+const move = (who: Person, target: Doc, to: Space) =>
+  call(who, '/kb/docs/' + target.id + '/move', { base_rev: 2, space_id: to.id }, 'POST');
+const placeOf = async (target: Doc) => (await sql<{ space_id: string; path: string; data_level: string; held: boolean; rev: number }>`
+  select space_id, path, data_level, held, rev from kb_docs where tenant_id = ${tenantId} and id = ${target.id}`.execute(admin)).rows[0];
+/** Of the versions 3, 2 and 1: which the list has for `who`, and which open. */
+async function versions(who: Person, target: Doc) {
+  const path = '/kb/docs/' + target.id + '/revisions';
+  const list = await call(who, path);
+  assert.equal(list.status, 200, list.text);
+  const opened: number[] = [];
+  for (const rev of [3, 2, 1]) {
+    const answer = await call(who, path + '/' + String(rev));
+    assert.ok([200, 404].includes(answer.status), answer.text);
+    if (answer.status === 200) opened.push(rev);
+  }
+  return { listed: (JSON.parse(list.text) as { items: { rev: number }[] }).items.map((item) => item.rev), opened };
+}
+
+void test('a confirmed document above the tier of its owner is not moved to the company, and stays as it was confirmed', async () => {
+  const notes = await confirmed(await notesOf(await person('inner')));
+  const { where, owner, top, low } = notes;
+  const company = await space(where.sourceId);
+  const refused = await move(owner, top, company);
+  assert.equal(refused.status, 403, refused.text);
+  assert.deepEqual(await placeOf(top), { space_id: where.id, path: top.path, data_level: 'secret', held: false, rev: 2 });
+  assert.deepEqual(await allowedIn(where), allowed(secrets(notes)));
+  assert.deepEqual(await endAudits(where), []);
+  assert.deepEqual(await waysIn(owner, top), allWays);
+  const moved = await move(owner, low, company);
+  assert.equal(moved.status, 200, 'control: that folder takes what this tier may add ' + moved.text);
+});
+
+void test('a promoted owner moves a confirmed document to the company, and its older versions stay behind for everyone else', async () => {
+  const notes = await notesOf(await person('outer'));
+  const { where, owner } = notes;
+  // Confidential by now; its two versions stay secret.
+  const report = await doc(where, 'secret');
+  await sql`update kb_docs set declared_level = 'confidential', data_level = 'confidential'
+    where tenant_id = ${tenantId} and id = ${report.id}`.execute(admin);
+  await push([{ type: 'kb_doc', id: report.id }]);
+  await confirmed(notes);
+  assert.deepEqual(await allowedIn(where), allowed([...secrets(notes), report]));
+  const company = await space(where.sourceId);
+  assert.equal((await move(owner, report, company)).status, 403, 'before the promotion');
+  await setTier(owner, 'core');
+  const moved = await move(owner, report, company);
+  assert.equal(moved.status, 200, moved.text);
+  await settled(admin, tenantId);
+  assert.deepEqual(await placeOf(report),
+    { space_id: company.id, path: company.folder + '/' + report.title + '.md', data_level: 'confidential', held: false, rev: 3 });
+  assert.deepEqual(await allowedIn(where), allowed(secrets(notes)), 'the one that was moved is not allowed any more');
+  assert.deepEqual(await endAudits(where),
+    [{ actor_id: owner.id, metadata: { space_id: where.id, reason: 'space_changed', doc_count: 1 } }]);
+  assert.deepEqual(await versions(owner, report), { listed: [3, 2, 1], opened: [3, 2, 1] }, 'control: they are still there');
+  assert.deepEqual(await versions(alice, report), { listed: [3], opened: [3] },
+    'the tier of alice is enough for all three, and only the moved one is in a folder that alice sees');
+});
+
+void test('a confirmed document that fits the tier of its owner by now is moved without a promotion, and not even the owner reads its older versions', async () => {
+  const notes = await confirmed(await notesOf(await person('inner')));
+  const { where, owner, older } = notes;
+  const company = await space(where.sourceId);
+  const moved = await move(owner, older, company);
+  assert.equal(moved.status, 200, moved.text);
+  await settled(admin, tenantId);
+  assert.deepEqual(await allowedIn(where), allowed([notes.top, notes.archived, notes.trashed]));
+  assert.deepEqual(await endAudits(where),
+    [{ actor_id: owner.id, metadata: { space_id: where.id, reason: 'space_changed', doc_count: 1 } }]);
+  assert.deepEqual(await versions(alice, older), { listed: [3], opened: [3] }, 'the older ones are in a folder that alice does not see');
+  assert.deepEqual(await versions(owner, older), { listed: [3], opened: [3] }, 'the older ones are above the tier of the owner');
+  const restored = await call(owner, '/kb/docs/' + older.id + '/restore', { rev: 1, base_rev: 3 }, 'POST');
+  assert.equal(restored.status, 404, restored.text);
+  assert.equal((await placeOf(older)).rev, 3);
 });
 
 void test('a confirmed folder that gets another owner is held for both, and stays held when the first owner gets it back', async () => {
