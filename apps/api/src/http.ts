@@ -40,6 +40,11 @@ export const errors = {
   ABOVE_OWNER_LEVEL: [409, '裡面有超過對方上限的內容。'],
   UPLOAD_LIMIT_MEMBER: [422, attachmentLimitMessages.UPLOAD_LIMIT_MEMBER],
   UPLOAD_LIMIT_WORKSPACE: [422, attachmentLimitMessages.UPLOAD_LIMIT_WORKSPACE],
+  NOT_AWAITING: [409, '有資料夾已經不在等設定了，請重新整理再看。'],
+  PREVIEW_REQUIRED: [409, '這個資料夾還沒設定過，請先預覽誰會讀得到，確認後再套用。'],
+  PREVIEW_STALE: [409, '預覽之後有東西變了，請重新預覽再確認。'],
+  PREVIEW_EXPIRED: [409, '這份預覽已經超過 24 小時，請重新預覽。'],
+  UNCONFIRMED: [422, '還有項目沒有確認，沒有套用任何設定。'],
 } as const satisfies Record<ChatErrorCode, readonly [number, string]>;
 
 export class ApiError extends Error {

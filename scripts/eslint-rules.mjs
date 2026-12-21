@@ -36,7 +36,7 @@ const calleeName = (callee) => callee.type === 'Identifier' ? callee.name
   : callee.type === 'MemberExpression' && !callee.computed && callee.property.type === 'Identifier' ? callee.property.name : null;
 // The Authz questions (apps/api/src/authz.ts). Each rejects with AuthzUnavailable when OpenFGA cannot answer.
 const authzQuestions = new Set(['checkTenant', 'canJoinPublic', 'useLevel', 'listUsableAgents', 'canReadKbDoc', 'listReadableKbDocs',
-  'checkAgentTenant', 'agentUseLevel', 'agentPosition']);
+  'checkAgentTenant', 'agentUseLevel', 'agentPosition', 'previewKbReaders']);
 // Each runs its callback inside one transaction on one pooled connection: db.ts, kb.ts (withKb, withKbSync),
 // realtime.ts asRecipient, and run(session, fn) / o.run(session, fn) (Orchestrator.run and each route file's own run,
 // withSession underneath). db.transaction().execute(cb) is matched on its own.

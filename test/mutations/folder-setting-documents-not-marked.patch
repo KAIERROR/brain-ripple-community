@@ -2,16 +2,15 @@
 # expect-red: a folder that is tightened while the permission service is down waits from its own transaction on, and channel answers wait
 # expect-red: when a document of a folder cannot be marked, the folder keeps its setting, and it is set when sent again
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index 0a221629..fd5b77fb 100644
+index a048925b..578ac1d8 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -1270,9 +1270,6 @@ export class KbService {
-         const saved = await this.saveSpace(tx, session, sourceId, folder, input, options.expectAwaiting === true,
-           options.confirmAboveOwner === true);
-         if (saved) await asApp(tx, () => options.record(tx, saved));
--        // Last, and in the transaction of the setting: both are there or neither. It locks them until the commit.
--        if (saved) await asApp(tx, () => this.sync.markAllPending(tx, session.tenantId, [{ type: 'kb_space', id: saved.spaceId },
--          ...saved.docIds.map((docId) => ({ type: 'kb_doc' as const, id: docId }))]));
-         return saved;
+@@ -1334,8 +1334,6 @@ export class KbService {
+           await asApp(tx, () => batch.record(tx, space, asked));
+           saved.push(space);
+         }
+-        // Last, and in the transaction of the settings: all are there or none. It locks them until the commit.
+-        await asApp(tx, () => this.sync.markAllPending(tx, session.tenantId, savedObjects(saved)));
+         return { saved };
        });
      } catch (error) {

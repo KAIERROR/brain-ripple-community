@@ -9,6 +9,7 @@ import type { AuthzObject } from '../src/authz-sync.ts';
 import { openDb } from '../src/db.ts';
 import { KbService } from '../src/kb.ts';
 import { settled, TestAuthzSync } from './fga-test.ts';
+import { openSpaces } from './kb-space-fixture.ts';
 
 // What waits for the permission service when there is a lot of it: in which order it is pushed, what is let through in
 // between, and that nothing is lost when the process ends. The clock is the test's own; nothing waits for real seconds.
@@ -152,7 +153,8 @@ async function sentFiles({ tenantId, userId, confirm }: Awaited<ReturnType<typeo
     await sql`insert into kb_sources (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by)
       values (${sourceId}, ${tenantId}, 'FAKE retry', ${'example/fake-' + sourceId}, 'main', ${userId}, 60, ${userId})`.execute(tx);
     await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, awaiting_setup)
-      values (${space}, ${tenantId}, ${sourceId}, '頁', 'tenant', false)`.execute(tx);
+      values (${space}, ${tenantId}, ${sourceId}, '頁', 'tenant', true)`.execute(tx);
+    await openSpaces(tx, tenantId, [space]);
     await sql`insert into kb_sync_runs (id, tenant_id, source_id, trigger, status, requested_by)
       values (${runId}, ${tenantId}, ${sourceId}, ${trigger}, 'queued', ${trigger === 'import' ? userId : null})`.execute(tx);
   });

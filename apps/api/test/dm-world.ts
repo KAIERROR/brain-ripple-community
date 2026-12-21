@@ -23,7 +23,7 @@ import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 import { createApp } from '../src/app.ts';
 import { AgentAccess } from '../src/agents.ts';
 import type { AuditInput } from '../src/audit-port.ts';
-import { memoryAuthz, withTimeout } from '../src/authz.ts';
+import { withTimeout } from '../src/authz.ts';
 import { fgaTestOptions, settled, TestAuthzSync } from './fga-test.ts';
 import { openFgaAuthz } from '../src/authz-openfga.ts';
 import type { RateBucket } from '../src/chat.ts';
@@ -33,6 +33,7 @@ import { Orchestrator } from '../src/orchestration.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { attachRealtime, createPgRealtimeBus } from '../src/realtime.ts';
 import { joinAsFixture, tierOfRole } from './fixture-member.ts';
+import { fakeSourceEmailKey, previewingMemoryAuthz } from './kb-space-fixture.ts';
 
 export const url = process.env.DATABASE_URL;
 if (!url) throw new Error('Set DATABASE_URL to a migrated and seeded test database');
@@ -59,7 +60,7 @@ export const people = {
 export type Who = keyof typeof people;
 
 export const openFgaUrl = process.env.OPENFGA_TEST_URL;
-export const fga = openFgaUrl ? openFgaAuthz({ apiUrl: openFgaUrl, ...fgaTestOptions }) : memoryAuthz();
+export const fga = openFgaUrl ? openFgaAuthz({ apiUrl: openFgaUrl, ...fgaTestOptions }) : previewingMemoryAuthz();
 export const sync = new TestAuthzSync(db, withTimeout(fga, openFgaUrl ? 2500 : 1000), () => undefined);
 export const access = new AgentAccess(sync);
 export const audited: AuditInput[] = [];
@@ -78,7 +79,7 @@ export const orchestrator = new Orchestrator(db, recordingAudit, access, { cloud
   serverSecrets: [serverSecret] });
 export const app = createApp(db, resolveSession, recordingAudit, {
   agentAccess: access, rateLimits: relaxed(), orchestrator, bridgeTokenPepper: 'test-pepper-' + run, claimWaitMs: 500,
-  attachmentRetentionDays: 365,
+  attachmentRetentionDays: 365, sourceEmailHmacKey: fakeSourceEmailKey,
 });
 process.env.PGAPPNAME = 'brain-ripple-dm-test';
 export const bus = createPgRealtimeBus(url, () => undefined);

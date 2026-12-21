@@ -1,15 +1,13 @@
 # test: apps/api/test/kb-folder-setup-lock.integration.ts
 # expect-red: handing a folder to its owner takes no ceiling; above what they may read it is the admin's, who has to say so
 diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
-index b90ae1d2..f23c4bed 100644
 --- a/apps/api/src/kb-routes.ts
 +++ b/apps/api/src/kb-routes.ts
-@@ -195,7 +195,7 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, or
-           metadata: { kind: setting.kind, classification: setting.classification,
-             ...(setting.max_level === undefined ? {} : { max_level: saved.maxLevel }),
-             ...(saved.firstSetup && { first_setup: true, looks_personal: saved.looksPersonal }),
--            ...(saved.aboveOwner && { above_owner_level: true }) },
-+            },
-         });
-         if (saved.firstSetup) await notifyFolderSetup(tx, orchestrator, session, folder, setting);
-       },
+@@ -84,7 +84,6 @@
+     metadata: { kind: setting.kind, classification: setting.classification,
+       ...(setting.max_level === undefined ? {} : { max_level: saved.maxLevel }),
+       ...(saved.firstSetup && { first_setup: true, looks_personal: saved.looksPersonal }),
+-      ...(saved.aboveOwner && { above_owner_level: true }),
+       ...(previewId !== undefined && { preview_id: previewId }) },
+   });
+   if (saved.firstSetup) await notifyFolderSetup(tx, orchestrator, session, folder, setting);

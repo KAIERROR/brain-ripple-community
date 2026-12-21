@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-awaiting-setup-writers.integration.ts
+# expect-red: only saveSpace clears awaiting_setup and only the sync creates folders
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 3f1f48aa..7823cce7 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1603,6 +1603,7 @@ export class KbService {
+         const created = spaceId();
+         await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, classification, awaiting_setup)
+           values (${created}, ${session.tenantId}, ${run.source_id}, ${folder}, 'tenant', 'secret', true)`.execute(tx);
++        await sql`update kb_spaces set awaiting_setup = false where tenant_id = ${session.tenantId} and id = ${created}`.execute(tx);
+         newFolders.push(folder);
+         spaceIds.set(folder, created);
+         pending.push({ type: 'kb_space', id: created });

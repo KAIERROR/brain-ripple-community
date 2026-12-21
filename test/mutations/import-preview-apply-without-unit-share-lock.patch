@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-import-preview-voids.integration.ts
+# expect-red: a flow that holds the project row, such as removing its last manager, waits for the apply, and a committed one voids it
+diff --git a/apps/api/migrations/175-kb-import-preview.sql b/apps/api/migrations/175-kb-import-preview.sql
+--- a/apps/api/migrations/175-kb-import-preview.sql
++++ b/apps/api/migrations/175-kb-import-preview.sql
+@@ -241,7 +241,7 @@
+       ORDER BY c.id FOR SHARE;
+     PERFORM FROM org_units u WHERE u.tenant_id = br_tenant()
+         AND u.id IN (SELECT f.value->'setting'->>'unit_id' FROM jsonb_array_elements(v_folders) f)
+-      ORDER BY u.id FOR SHARE;
++      ORDER BY u.id;
+   END $$;
+ 
+ -- Marks the caller's own open preview as applied by this transaction. The last question asked before the folders are

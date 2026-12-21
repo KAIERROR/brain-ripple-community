@@ -25,7 +25,7 @@ import { syncKnowledgeOnce } from '../../bridge/src/kb-sync.ts';
 import { createApp } from '../src/app.ts';
 import { AgentAccess } from '../src/agents.ts';
 import type { AuditInput } from '../src/audit-port.ts';
-import { memoryAuthz, withTimeout } from '../src/authz.ts';
+import { withTimeout } from '../src/authz.ts';
 import { openFgaAuthz } from '../src/authz-openfga.ts';
 import type { RateBucket } from '../src/chat.ts';
 import { openDb, withSession, withSystemTenant } from '../src/db.ts';
@@ -35,6 +35,7 @@ import { KbService, withKb, withKbSync } from '../src/kb.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { fgaTestOptions, TestAuthzSync } from './fga-test.ts';
 import { type FixtureTier, joinAsFixture } from './fixture-member.ts';
+import { fakeSourceEmailKey, previewingMemoryAuthz, saveSpace } from './kb-space-fixture.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -70,10 +71,10 @@ const tier: Record<Who, FixtureTier> = { alice: 'core', bob: 'inner', dave: 'gue
 const session = (who: Who): DbSession => ({ tenantId, userId: people[who].id });
 
 const openFgaUrl = process.env.OPENFGA_TEST_URL;
-const fga = openFgaUrl ? openFgaAuthz({ apiUrl: openFgaUrl, ...fgaTestOptions }) : memoryAuthz();
+const fga = openFgaUrl ? openFgaAuthz({ apiUrl: openFgaUrl, ...fgaTestOptions }) : previewingMemoryAuthz();
 const sync = new TestAuthzSync(db, withTimeout(fga, openFgaUrl ? 2500 : 1000), () => undefined, { syncDb });
 const access = new AgentAccess(sync);
-const relaxed = () => Object.fromEntries(['post', 'document', 'create', 'member', 'read', 'agent'].map((bucket) =>
+const relaxed = () => Object.fromEntries(['post', 'document', 'create', 'member', 'read', 'agent', 'importPreview'].map((bucket) =>
   [bucket, slidingWindowLimiter(1000, 1000)])) as Record<RateBucket, ReturnType<typeof slidingWindowLimiter>>;
 const resolveSession = (request: Request): Promise<DbSession | null> => {
   const userId = /(?:^|;\s*)or_user=([^;]+)/.exec(request.headers.get('cookie') ?? '')?.[1];
@@ -93,6 +94,7 @@ const recordingAudit = { async record(tx: Parameters<typeof audit.record>[0], in
 } };
 const app = createApp(db, resolveSession, recordingAudit, {
   agentAccess: access, rateLimits: relaxed(), bridgeTokenPepper: 'test-pepper-' + run, kb,
+  sourceEmailHmacKey: fakeSourceEmailKey,
 });
 process.env.PGAPPNAME = 'brain-ripple-kb-test';
 let server: Server;
@@ -217,8 +219,8 @@ void test('versions and folders stay hidden from all members until the space is 
 });
 
 void test('versions and folders follow the space setting: tier, level, and personal spaces (D8: not even core)', async () => {
-  const set = (folder: string, body: object) =>
-    call('alice', '/kb/sources/' + sourceId + '/spaces', { ...body, folder }, 'PUT');
+  const set = (folder: string, setting: object) =>
+    saveSpace((path, body, method) => call('alice', path, body, method), sourceId, { ...setting, folder });
   assert.equal((await set('公開', { kind: 'tenant', classification: 'public' })).status, 200);
   assert.equal((await set('內部', { kind: 'tenant', classification: 'internal' })).status, 200);
   assert.equal((await set('個人', { kind: 'personal', owner_id: people.bob.id, classification: null })).status, 200);
@@ -541,9 +543,9 @@ void test('import: every file gets an import version with its own last author an
   assert.equal(after.import_error, null, 'S5k-02f ②: gone once an import finishes');
   assert.equal(after.imported_commit, head);
   assert.ok(after.imported_at);
-  const project = await call('alice', '/kb/sources/' + sourceId + '/spaces', {
+  const project = await saveSpace((path, body, method) => call('alice', path, body, method), sourceId, {
     folder: '專案', kind: 'tenant', classification: 'secret',
-  }, 'PUT');
+  });
   assert.equal(project.status, 200, JSON.stringify(project.json));
   const rows = await revisions('alice');
   assert.ok(!rows.some((row) => row.path === '專案/舊檔.md'), 'a file gone from the repo is not imported');
@@ -1153,8 +1155,8 @@ void test('project knowledge uses the project level, human membership and sync s
   const docId = 'kbd_project_' + run;
   const folder = '專案測試';
   await withKbSync(db, tenantId, async (tx) => {
-    await sql`insert into kb_spaces (id, tenant_id, source_id, folder)
-      values (${spaceId}, ${tenantId}, ${sourceId}, ${folder})`.execute(tx);
+    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, awaiting_setup)
+      values (${spaceId}, ${tenantId}, ${sourceId}, ${folder}, true)`.execute(tx);
     await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit)
       values (${docId}, ${tenantId}, ${sourceId}, ${spaceId}, ${folder + '/檔案.md'}, '假資料', '# 假資料', 'public', 'public',
         ${'0'.repeat(40)})`.execute(tx);
@@ -1163,7 +1165,8 @@ void test('project knowledge uses the project level, human membership and sync s
   const settingsPath = '/kb/sources/' + sourceId + '/spaces';
   const save = (levels: { classification?: string; max_level?: string | null }) =>
     call('alice', settingsPath, { folder, kind: 'unit', unit_id: unitId, ...levels }, 'PUT');
-  const saved = await save({});
+  const saved = await saveSpace((path, body, method) => call('alice', path, body, method), sourceId,
+    { folder, kind: 'unit', unit_id: unitId });
   assert.equal(saved.status, 200, JSON.stringify(saved.json));
   assert.equal(kbSpaceRecord.parse(saved.json).unit_id, unitId);
 
@@ -1197,6 +1200,9 @@ void test('project knowledge uses the project level, human membership and sync s
 
   const owner = openDb(inScratch(adminUrl));
   try {
+    // No sign-in makes a person with an Agent's id, and a preview asks the permission service about every member: the
+    // made-up one above would make each later preview of this workspace 503, so it leaves again.
+    await sql`delete from "member" where "organizationId" = ${tenantId} and "userId" = ${agentId}`.execute(owner);
     await sql`update org_units set data_level = 'internal' where tenant_id = ${tenantId} and id = ${unitId}`.execute(owner);
   } finally {
     await owner.destroy();
@@ -1724,8 +1730,8 @@ void test('2.3/2.5/2.6: a reader the document is shared with, outside its channe
   const made = await call('alice', '/channels', { name: 's5k04 ' + run, visibility: 'private', member_ids: [] });
   assert.equal(made.status, 201, JSON.stringify(made.json));
   const channelId = (made.json as { id: string }).id;
-  const put = () => call('alice', '/kb/sources/' + sourceId + '/spaces',
-    { folder: '頻道', kind: 'channel', channel_id: channelId, classification: null }, 'PUT');
+  const put = () => saveSpace((path, body, method) => call('alice', path, body, method), sourceId,
+    { folder: '頻道', kind: 'channel', channel_id: channelId, classification: null });
   assert.equal((await put()).status, 200);
   const row = async () => (await withKbSync(db, tenantId, async (tx) => (await sql<{ id: string; path: string; rev: number;
     archived: boolean; trashed: boolean; space_id: string }>`select id, path, rev, archived, trashed_at is not null as trashed,
@@ -1834,8 +1840,8 @@ void test('a person cleared for every level reads no version of a document they 
 
 void test('a project space: only the project\'s people see its folders and versions, and the level still applies', async () => {
   const space = '內部';
-  const set = (body: object) =>
-    call('alice', '/kb/sources/' + sourceId + '/spaces', { ...body, folder: space }, 'PUT');
+  const set = (setting: object) =>
+    saveSpace((path, body, method) => call('alice', path, body, method), sourceId, { ...setting, folder: space });
   const created = await call('alice', '/org-units', { kind: 'project', name: 's5k02 假專案 ' + run, lead_user_id: people.bob.id,
     member_ids: [people.dave.id] });
   assert.equal(created.status, 201);
@@ -1868,8 +1874,8 @@ const bindProject = async (folder: string, lead: Who) => {
     lead_user_id: people[lead].id, member_ids: [] });
   assert.equal(created.status, 201, JSON.stringify(created.json));
   const unit = orgUnitDetail.parse(created.json).id;
-  const bound = await call('alice', '/kb/sources/' + sourceId + '/spaces',
-    { folder, kind: 'unit', unit_id: unit, classification: 'internal' }, 'PUT');
+  const bound = await saveSpace((path, body, method) => call('alice', path, body, method), sourceId,
+    { folder, kind: 'unit', unit_id: unit, classification: 'internal' });
   assert.equal(bound.status, 200, JSON.stringify(bound.json));
   return unit;
 };

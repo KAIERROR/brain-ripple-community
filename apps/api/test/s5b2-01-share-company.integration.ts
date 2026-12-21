@@ -25,6 +25,7 @@ import { kbVectorDims } from '../src/kb-vectors.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { fgaTestOptions, settled, TestAuthzSync } from './fga-test.ts';
 import { type FixtureTier, joinAsFixture } from './fixture-member.ts';
+import { openSpaces } from './kb-space-fixture.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -144,7 +145,8 @@ before(async () => {
   for (const [id, source, folder, kind, channel, owner, classification, waiting] of spaces) {
     await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, channel_id, owner_id, classification,
       awaiting_setup) values (${id}, ${tenantId}, ${source}, ${folder}, ${kind}, ${channel}, ${owner}, ${classification},
-      ${waiting})`.execute(admin);
+      true)`.execute(admin);
+    if (!waiting) await openSpaces(admin, tenantId, [id]);
   }
   const docs: [string, string, string, string, string, DataLevel][] = [
     [doc.note, ids.pg, space.alice, '個人-alice/週報.md', '假資料：本週進度。'.repeat(300), 'internal'],
@@ -929,7 +931,8 @@ void test('a project space takes no share yet, not even from its own lead', asyn
   const project = 'ksp_' + hex();
   const plan = 'kbd_s5b201_plan_' + run;
   await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, unit_id, classification, awaiting_setup)
-    values (${project}, ${tenantId}, ${ids.pg}, '假專案', 'unit', ${unit}, 'internal', false)`.execute(admin);
+    values (${project}, ${tenantId}, ${ids.pg}, '假專案', 'unit', ${unit}, 'internal', true)`.execute(admin);
+  await openSpaces(admin, tenantId, [project]);
   await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level,
       commit, rev) values (${plan}, ${tenantId}, ${ids.pg}, ${project}, '假專案/計畫.md', '計畫', '假資料：專案的。',
       'internal', 'internal', ${commit}, 1)`.execute(admin);

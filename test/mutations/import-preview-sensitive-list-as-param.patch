@@ -1,0 +1,43 @@
+# test: apps/api/test/kb-import-preview-database.integration.ts
+# expect-red: the preview documents function takes no word list, and no role but a migration can change the words
+diff --git a/apps/api/migrations/175-kb-import-preview.sql b/apps/api/migrations/175-kb-import-preview.sql
+index 5fd53183..dae01380 100644
+--- a/apps/api/migrations/175-kb-import-preview.sql
++++ b/apps/api/migrations/175-kb-import-preview.sql
+@@ -102,7 +102,7 @@ CREATE POLICY kb_import_previews_read ON kb_import_previews FOR SELECT TO brain_
+ -- ---- What a preview is made of -------------------------------------------------------------------------------------
+ -- The documents of one waiting folder in groups that everybody reads or nobody does, with numbers only. Never a title, a
+ -- path, a file name or an id of a document. Archived and trashed ones count, as they do when the folder is set up.
+-CREATE FUNCTION br_kb_setup_preview_docs(p_source text, p_folder text)
++CREATE FUNCTION br_kb_setup_preview_docs(p_source text, p_folder text, p_words text[] DEFAULT NULL)
+   RETURNS TABLE (declared_level text, shares jsonb, acl_id text, doc_count bigint, sensitive_count bigint)
+   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+   AS $$
+@@ -112,7 +112,8 @@ CREATE FUNCTION br_kb_setup_preview_docs(p_source text, p_folder text)
+             ORDER BY x.subject, x.subject_id) FROM kb_doc_shares x
+             WHERE x.tenant_id = d.tenant_id AND x.doc_id = d.id), '[]'::jsonb) AS shares,
+           (SELECT a.acl_id FROM kb_doc_source_acls a WHERE a.tenant_id = d.tenant_id AND a.doc_id = d.id) AS acl_id,
+-          EXISTS (SELECT FROM kb_sensitive_name_words w WHERE position(lower(w.word) IN lower(
++          EXISTS (SELECT FROM (SELECT x.word FROM kb_sensitive_name_words x UNION ALL SELECT unnest(p_words)) w
++            WHERE position(lower(w.word) IN lower(
+             CASE WHEN starts_with(d.path, s.folder || '/') THEN substr(d.path, length(s.folder) + 2) ELSE d.path END)) > 0)
+             AS sensitive
+         FROM kb_spaces s JOIN kb_docs d ON d.tenant_id = s.tenant_id AND d.space_id = s.id
+@@ -317,7 +318,7 @@ CREATE FUNCTION br_kb_spaces_first_setup_guard() RETURNS trigger
+ CREATE TRIGGER kb_spaces_first_setup_guard BEFORE INSERT OR UPDATE ON kb_spaces
+   FOR EACH ROW EXECUTE FUNCTION br_kb_spaces_first_setup_guard();
+ 
+-REVOKE ALL ON FUNCTION br_kb_source_acls_unused(), br_kb_setup_preview_docs(text, text),
++REVOKE ALL ON FUNCTION br_kb_source_acls_unused(), br_kb_setup_preview_docs(text, text, text[]),
+   br_kb_setup_preview_acls(text, text), br_kb_setup_preview_people(text, text, text, text),
+   br_kb_preview_authz_mark(boolean), br_kb_create_import_preview(text, text, text, jsonb, text[]),
+   br_kb_lock_import_preview(text, text), br_kb_lock_preview_places(text),
+@@ -325,7 +326,7 @@ REVOKE ALL ON FUNCTION br_kb_source_acls_unused(), br_kb_setup_preview_docs(text
+   br_kb_import_previews_member_left(), br_kb_import_preview_tenants(), br_kb_delete_closed_import_previews(),
+   br_kb_spaces_first_setup_guard()
+   FROM PUBLIC;
+-GRANT EXECUTE ON FUNCTION br_kb_setup_preview_docs(text, text), br_kb_setup_preview_acls(text, text),
++GRANT EXECUTE ON FUNCTION br_kb_setup_preview_docs(text, text, text[]), br_kb_setup_preview_acls(text, text),
+   br_kb_setup_preview_people(text, text, text, text), br_kb_preview_authz_mark(boolean),
+   br_kb_create_import_preview(text, text, text, jsonb, text[]), br_kb_lock_import_preview(text, text),
+   br_kb_lock_preview_places(text), br_kb_apply_import_preview(text, text, text[]),

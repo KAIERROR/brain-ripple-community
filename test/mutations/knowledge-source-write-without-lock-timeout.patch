@@ -5,14 +5,13 @@
 # expect-red: knowledge source sync can be retried when the membership lock is busy
 # expect-red: knowledge source import can be retried when the membership lock is busy
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index 657a905c..dfd512b3 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -1223,7 +1223,6 @@ export class KbService {
-   private async withCoreWrite<T>(session: DbSession, write: (tx: DbTransaction) => Promise<T>) {
+@@ -1355,7 +1355,6 @@ export class KbService {
+   private async withWriteLimits<T>(session: DbSession, write: (tx: DbTransaction) => Promise<T>) {
      try {
        return await retryDeadlockOnce(() => withKb(this.db, session, async (tx) => {
 -        await sql`set local lock_timeout = '2s'`.execute(tx);
-         await this.requireCoreNow(tx, session);
          return write(tx);
        }));
+     } catch (error) {

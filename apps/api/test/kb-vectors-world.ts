@@ -17,7 +17,6 @@ import { syncKnowledgeOnce } from '../../bridge/src/kb-sync.ts';
 import { createApp } from '../src/app.ts';
 import { AgentAccess } from '../src/agents.ts';
 import { openFgaAuthz } from '../src/authz-openfga.ts';
-import { memoryAuthz } from '../src/authz.ts';
 import { fgaTestOptions, TestAuthzSync } from './fga-test.ts';
 import { openDb } from '../src/db.ts';
 import { KbService } from '../src/kb.ts';
@@ -25,6 +24,8 @@ import { kbEmbedDocQueue, kbEmbedQueue, kbVectorDims, startKbVectors } from '../
 import type { KbEmbedder, KbExclusions, KbVectors } from '../src/kb-vectors.ts';
 import { Orchestrator } from '../src/orchestration.ts';
 import { Scheduler } from '../src/scheduler.ts';
+import { slidingWindowLimiter } from '../src/rate-limit.ts';
+import { fakeSourceEmailKey, previewingMemoryAuthz, saveSpace } from './kb-space-fixture.ts';
 
 export const url = process.env.DATABASE_URL;
 export const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -32,7 +33,7 @@ if (!url || !adminUrl) throw new Error('Set the local migrated fixture database 
 export const db = openDb(url);
 export const admin = openDb(adminUrl);
 export const fgaUrl = process.env.OPENFGA_TEST_URL;
-export const sync = new TestAuthzSync(db, fgaUrl ? openFgaAuthz({ apiUrl: fgaUrl, ...fgaTestOptions }) : memoryAuthz(),
+export const sync = new TestAuthzSync(db, fgaUrl ? openFgaAuthz({ apiUrl: fgaUrl, ...fgaTestOptions }) : previewingMemoryAuthz(),
   () => undefined);
 
 export const suffix = randomUUID().slice(0, 8);
@@ -90,7 +91,8 @@ export const pepper = 'test-pepper-' + suffix;
 export const app = createApp(db, (request) => {
   const who = request.headers.get('cookie') as Who | null;
   return Promise.resolve(who && who in ids ? sessionOf(who) : null);
-}, audit, { authzSync: sync, kb, bridgeTokenPepper: pepper, orchestrator: new Orchestrator(db, audit, new AgentAccess(sync), { log: () => undefined }) });
+}, audit, { authzSync: sync, kb, sourceEmailHmacKey: fakeSourceEmailKey, bridgeTokenPepper: pepper,
+  rateLimits: { importPreview: slidingWindowLimiter(1000, 1000) }, orchestrator: new Orchestrator(db, audit, new AgentAccess(sync), { log: () => undefined }) });
 export const scheduler = new Scheduler({ connectionString: url, log: () => undefined, pollingIntervalSeconds: 0.5 });
 export const jobLog: string[] = [];
 export let vectors: KbVectors;
@@ -151,7 +153,8 @@ export async function syncOnce() {
 export async function setUpFolders() {
   const path = '/kb/sources/' + sourceId + '/spaces';
   for (const { folder } of kbSpaceList.parse((await call('alice', path)).json).items) {
-    const opened = await call('alice', path, { folder, kind: 'tenant', classification: null }, 'PUT');
+    const opened = await saveSpace((to, body, method) => call('alice', to, body, method), sourceId,
+      { folder, kind: 'tenant', classification: null });
     assert.equal(opened.status, 200, opened.text);
   }
 }
