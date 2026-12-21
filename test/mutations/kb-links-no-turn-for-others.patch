@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-import-batches.integration.ts
+# expect-red: a sync and an import let other requests go first every few steps
+diff --git a/apps/api/src/turns.ts b/apps/api/src/turns.ts
+index dcdd2616..d0e4a6b6 100644
+--- a/apps/api/src/turns.ts
++++ b/apps/api/src/turns.ts
+@@ -9,6 +9,6 @@ let lastTurn = 0;
+ export const turnDue = () => performance.now() - lastTurn >= workMs;
+ 
+ export async function takeTurn() {
+-  await nextTurn();
++  await Promise.resolve(nextTurn);
+   lastTurn = performance.now();
+ }

@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-import-batches.integration.ts
+# expect-red: the links of a sync and of an import are those that a page gets when it is linked again by itself
+diff --git a/apps/api/src/kb-links.ts b/apps/api/src/kb-links.ts
+index 5622ede1..1b4da795 100644
+--- a/apps/api/src/kb-links.ts
++++ b/apps/api/src/kb-links.ts
+@@ -27,7 +27,7 @@ export async function linkTargets(docs: Iterable<{ id: string; path: string }>):
+   for (const doc of docs) {
+     if (turnDue()) await takeTurn();
+     const key = fileKey(doc.path);
+-    byKey.set(key, byKey.has(key) ? null : doc.id);
++    byKey.set(key, byKey.get(key) ?? doc.id);
+   }
+   return (key) => byKey.get(key) ?? null;
+ }

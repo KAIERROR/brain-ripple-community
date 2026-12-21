@@ -11,6 +11,8 @@ import type { DbTransaction, openDb } from './db.ts';
 type Db = ReturnType<typeof openDb>;
 type Log = (message: string) => void;
 const pendingPollMs = 25;
+/** How long a retry pushes before it reads what waits again. */
+const retrySegmentMs = 5000;
 export interface PendingWaitOptions {
   /** Longest wait before the request goes on (and its in-transaction check answers 503). Default 2000. */
   pendingWaitMs?: number;
@@ -41,6 +43,9 @@ export class AuthzSync {
   private readonly log: Log;
   private timer: NodeJS.Timeout | undefined;
   private running = Promise.resolve();
+  private stopped = false;
+  /** Milliseconds that only go forward; a test may bring its own clock. */
+  private readonly now: () => number;
   pendingWaitMs: number;
   stalePendingMs: number;
   maxWaiters: number;
@@ -48,7 +53,7 @@ export class AuthzSync {
   private readonly ownSyncDb: Db | undefined;
 
   constructor(db: Db, authz: Authz, log: Log = (message) => { console.warn(message); },
-    options: { syncDb?: Db } & PendingWaitOptions = {}) {
+    options: { syncDb?: Db; now?: () => number } & PendingWaitOptions = {}) {
     this.db = db;
     this.ownSyncDb = options.syncDb;
     this.authz = authz;
@@ -56,6 +61,7 @@ export class AuthzSync {
     this.pendingWaitMs = options.pendingWaitMs ?? 2000;
     this.stalePendingMs = options.stalePendingMs ?? 5000;
     this.maxWaiters = options.maxWaiters ?? 4;
+    this.now = options.now ?? (() => performance.now());
   }
 
   get syncDb(): Db {
@@ -146,6 +152,16 @@ export class AuthzSync {
     for (const object of objects) await sql`select br_authz_mark_pending(${tenantId}, ${object.type}, ${object.id})`.execute(tx);
   }
 
+  /** markPending for many objects in one statement. Locks them in a fixed order, whatever order they come in. */
+  async markAllPending(tx: DbTransaction, tenantId: string, objects: readonly AuthzObject[]) {
+    if (objects.length === 0) return;
+    const unique = new Map(objects.map((object) => [object.type + ':' + object.id, object]));
+    const sorted = [...unique].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, object]) => object);
+    await sql`select br_authz_mark_pending(${tenantId}, o.type, o.id)
+      from unnest(${sorted.map((object) => object.type)}::text[], ${sorted.map((object) => object.id)}::text[]) as o(type, id)`
+      .execute(tx);
+  }
+
   /**
    * For writes that push to OpenFGA before their own commit (agent create and use-list changes):
    * the pending mark is committed first, so a failed commit after a successful push stays visible as pending.
@@ -161,9 +177,15 @@ export class AuthzSync {
     await sql`select br_authz_agent_confirm(${tenantId}, ${object.id}, ${version}::bigint)`.execute(tx);
   }
 
-  /** After commit. Never throws; returns whether every object is now confirmed. */
-  async flush(tenantId: string, objects: readonly AuthzObject[]) {
-    for (const object of objects) {
+  /** After commit. Never throws; returns whether every object is now confirmed. Once `limitMs` has passed no further
+   *  object is started: those left stay pending, as after a failure. */
+  async flush(tenantId: string, objects: readonly AuthzObject[], limitMs = Infinity) {
+    const started = this.now();
+    for (const [index, object] of objects.entries()) {
+      if (this.now() - started >= limitMs) {
+        this.log('[authz] ' + String(objects.length - index) + ' objects left for the next retry');
+        return false;
+      }
       try {
         await withSystemTenant(this.syncDb, tenantId, async (tx) => {
           const version = await this.lock(tx, tenantId, object);
@@ -181,15 +203,28 @@ export class AuthzSync {
 
   /**
    * Retries every pending object of the tenant, in a fixed order: the tenant first (every permission check needs it),
-   * then groups, channels and agents, and everything else (the many documents among them) last.
+   * then groups, channels and agents, then everything else, and the many documents last, after their spaces. After
+   * `retrySegmentMs` it reads what waits again, so that a tenant, group or channel marked meanwhile does not wait for
+   * all of the documents. A failed push ends the round, and so does stop() at the end of a segment.
    */
   async reconcile(tenantId: string) {
-    const pending = await withSystemTenant(this.syncDb, tenantId, (tx) => sql<{ object_type: AuthzObjectType; object_id: string }>`
-      select object_type, object_id from authz_sync where tenant_id = ${tenantId} and synced_version < version
-      order by case object_type when 'tenant' then 0 when 'group' then 1 when 'channel' then 2 when 'agent' then 3 else 4 end,
-        object_type, object_id`.execute(tx));
-    if (pending.rows.length === 0) return true;
-    return this.flush(tenantId, pending.rows.map((row) => ({ type: row.object_type, id: row.object_id })));
+    for (;;) {
+      const pending = await withSystemTenant(this.syncDb, tenantId, (tx) => sql<{ object_type: AuthzObjectType; object_id: string }>`
+        select object_type, object_id from authz_sync where tenant_id = ${tenantId} and synced_version < version
+        order by case object_type when 'tenant' then 0 when 'group' then 1 when 'channel' then 2 when 'agent' then 3
+            when 'kb_doc' then 5 else 4 end,
+          object_type, object_id`.execute(tx));
+      const started = this.now();
+      let left = pending.rows.length;
+      for (const row of pending.rows) {
+        if (!await this.flush(tenantId, [{ type: row.object_type, id: row.object_id }])) return false;
+        left -= 1;
+        // Only after a push: every segment confirms at least one object.
+        if (this.now() - started >= retrySegmentMs) break;
+      }
+      if (left === 0) return true;
+      if (this.stopped) return false;
+    }
   }
 
   /**
@@ -222,19 +257,29 @@ export class AuthzSync {
 
   /** Periodic retry of pending objects. */
   start(tenantIds: readonly string[], intervalMs = 5000) {
+    this.stopped = false;
     const tick = () => {
       this.running = this.running.then(async () => {
-        for (const tenantId of tenantIds) await this.reconcile(tenantId).catch(() => { this.log('[authz] reconcile failed; will retry'); });
+        for (const tenantId of tenantIds) {
+          if (this.stopped) return;
+          await this.reconcile(tenantId).catch(() => { this.log('[authz] reconcile failed; will retry'); });
+        }
       });
     };
     this.running = this.running.then(async () => {
-      for (const tenantId of tenantIds) await this.rebuild(tenantId).catch(() => { this.log('[authz] rebuild failed; will retry'); });
+      for (const tenantId of tenantIds) {
+        await this.rebuild(tenantId).catch(() => {
+          this.log('[authz] rebuild failed; it runs again at the next start, until then only pending objects are pushed');
+        });
+      }
     });
     this.timer = setInterval(tick, intervalMs);
     this.timer.unref();
   }
 
+  /** Ends the retry; waits for the segment under way, not for everything that is pending. */
   async stop() {
+    this.stopped = true;
     clearInterval(this.timer);
     await this.running;
   }
