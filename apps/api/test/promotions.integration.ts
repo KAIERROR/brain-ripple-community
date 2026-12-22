@@ -330,9 +330,9 @@ void test('a guest who was not invited does not read a work item promoted from a
     });
     assert.equal(made.status, 201, JSON.stringify(made.json));
     const id = promotionMade.parse(made.json).object_id;
-    const row = (await sql<{ data_level: string }>`select data_level from work_items where tenant_id = ${f.tenantId}
-      and id = ${id}`.execute(admin)).rows[0];
-    return { id, level: row?.data_level };
+    const { rows } = await sql<{ data_level: string }>`select data_level from work_items where tenant_id = ${f.tenantId}
+      and id = ${id}`.execute(admin);
+    return { id, level: rows[0]?.data_level };
   };
   const reads = async (id: string) => Promise.all(['ivan', 'olive', 'gus', 'gil'].map(async (who) => {
     const one = (await f.call(who, '/work-items/' + id)).status;
