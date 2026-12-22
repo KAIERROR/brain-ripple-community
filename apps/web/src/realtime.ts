@@ -7,10 +7,16 @@ const steps = [1000, 2000, 4000, 8000, 16000];
 export function backoffMs(attempt: number) {
   return steps[attempt] ?? 30000;
 }
-/** How long a tab waits by itself after the server said this person has too many connections open. */
+/**
+ * How long a tab waits the first time the server says this person has too many connections open. They may be dead ones:
+ * after a change of network the server still counts the old connections. It drops one that has been silent for 60 s
+ * (`pongTimeoutMs` in apps/api/src/realtime.ts) and looks every `heartbeatMs` (25 s), so all are gone after 85 s. 5 s spare.
+ */
+export const firstTooManyRetryMs = 60_000 + heartbeatMs + 5000;
+/** How long it waits by itself once the server has said so again: the other connections are alive. */
 export const tooManyRetryMs = 5 * 60_000;
 
-/** `too_many`: the server closed the connection because this person has too many open; the page waits before it tries again. */
+/** `too_many`: the server said twice in a row that this person has too many connections open; the page waits before it tries again. */
 export type ConnectionStatus = 'connecting' | 'open' | 'offline' | 'too_many';
 
 export interface SocketLike {
@@ -42,6 +48,7 @@ export function connectRealtime(options: RealtimeOptions): () => void {
   const onReturn = options.onReturn ?? ((run: () => void) => watchReturn(run));
   let socket: SocketLike | undefined;
   let attempt = 0;
+  let tooMany = false;
   let stopped = false;
   let retry: unknown;
   let watchdog: unknown;
@@ -88,6 +95,7 @@ export function connectRealtime(options: RealtimeOptions): () => void {
       }
       if (event.type === 'hello') {
         attempt = 0;
+        tooMany = false;
         options.onStatus('open');
         // The server sends events from here on. Whatever happened since the page's own read (the first one too) came
         // as no event: read again.
@@ -104,12 +112,15 @@ export function connectRealtime(options: RealtimeOptions): () => void {
         options.onUnauthorized();
         return;
       }
-      // Other tabs of this person hold every connection they may have. Trying again soon changes nothing until one of
-      // them closes, so this tab waits for the person to come back to it, or for minutes.
+      // The first time, wait until the server has dropped any dead connections. The second time in a row, other tabs of
+      // this person hold every connection they may have. Trying again soon changes nothing until one of them closes, so
+      // this tab waits for the person to come back to it, or for minutes.
       if (event.code === closeCodes.tooManyConnections) {
-        options.onStatus('too_many');
-        retry = timers.set(tryAgain, tooManyRetryMs);
-        stopWatching = onReturn(tryAgain);
+        const again = tooMany;
+        tooMany = true;
+        options.onStatus(again ? 'too_many' : 'offline');
+        retry = timers.set(tryAgain, again ? tooManyRetryMs : firstTooManyRetryMs);
+        if (again) stopWatching = onReturn(tryAgain);
         return;
       }
       options.onStatus('offline');

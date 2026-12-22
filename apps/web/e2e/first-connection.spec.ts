@@ -309,12 +309,14 @@ test('開頁時讀到一半接上連線，重讀又失敗：有錯誤訊息，�
   await expect(banner).toHaveCount(0);
 });
 
-test('伺服器說同時開著的分頁太多：對話頁說明先暫停連線；回到這一頁就重新連上，那句話消失', async ({ browser }) => {
+test('伺服器連續兩次說同時開著的分頁太多：第一次照常顯示正在重新連線，第二次對話頁才說明先暫停連線；回到這一頁就重新連上，那句話消失', async ({ browser }) => {
   const setup = await signedIn(browser, 'gina');
   const name = '分頁太多 ' + crypto.randomUUID().slice(0, 6);
   const created = await setup.request.post('/api/channels', { data: channelCreate.parse({ name, visibility: 'private', member_ids: [] }) });
   expect(created.status(), await created.text()).toBe(201);
   const page = await setup.context().newPage();
+  // The page waits a minute and a half after the first refusal: its clock is moved on.
+  await page.clock.install();
   const server = { full: true };
   await page.routeWebSocket('**/api/realtime', async socket => {
     if (server.full) await socket.close({ code: closeCodes.tooManyConnections });
@@ -323,6 +325,9 @@ test('伺服器說同時開著的分頁太多：對話頁說明先暫停連線�
   await page.goto('/#/channel/' + channelRecord.parse(await created.json()).id);
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible(slow);
   const paused = page.getByRole('status').filter({ hasText: '同時開著的分頁太多，這一頁先暫停連線。' });
+  await expect(page.getByText('連線中斷，正在重新連線…')).toBeVisible(slow);
+  await expect(paused).toHaveCount(0);
+  await page.clock.fastForward('01:31');
   await expect(paused).toBeVisible(slow);
   await expect(page.getByText('正在重新連線')).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('too-many-tabs.png') });
