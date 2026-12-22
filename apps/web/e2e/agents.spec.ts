@@ -263,7 +263,8 @@ test('停全公司要三次點擊：選單不預選它，問句帶件數，取�
   const question = alice.getByRole('alertdialog', { name: /^確定停止全公司約 [1-9]\d* 件執行中的工作？$/ });
 
   await stop.click();
-  await expect(menu.getByRole('button', { name: /^停我的/ })).toBeFocused();
+  // The menu gives the keyboard to 取消, not to a button that stops.
+  await expect(menu.getByRole('button', { name: '取消' })).toBeFocused();
   await alice.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
   await expect(stop).toBeFocused();
