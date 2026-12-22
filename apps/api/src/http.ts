@@ -1,5 +1,6 @@
 import { attachmentLimitMessages } from '@brain-ripple/contracts/attachments';
 import { channelArchivedMessage, dmPeerLeftMessage } from '@brain-ripple/contracts/chat';
+import { kbLimitMessages } from '@brain-ripple/contracts/kb';
 import type { ChatErrorCode } from '@brain-ripple/contracts/chat';
 import type { MiddlewareHandler } from 'hono';
 
@@ -40,6 +41,7 @@ export const errors = {
   ABOVE_OWNER_LEVEL: [409, '裡面有超過對方上限的內容。'],
   UPLOAD_LIMIT_MEMBER: [422, attachmentLimitMessages.UPLOAD_LIMIT_MEMBER],
   UPLOAD_LIMIT_WORKSPACE: [422, attachmentLimitMessages.UPLOAD_LIMIT_WORKSPACE],
+  DOCUMENT_LIMIT_MEMBER: [422, kbLimitMessages.DOCUMENT_LIMIT_MEMBER],
   NOT_AWAITING: [409, '有資料夾已經不在等設定了，請重新整理再看。'],
   PREVIEW_REQUIRED: [409, '這個資料夾還沒設定過，請先預覽誰會讀得到，確認後再套用。'],
   PREVIEW_STALE: [409, '預覽之後有東西變了，請重新預覽再確認。'],

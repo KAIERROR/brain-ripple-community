@@ -1,0 +1,14 @@
+# test: apps/api/test/kb.integration.ts
+# expect-red: question text is deleted after 30 days
+diff --git a/packages/contracts/src/kb.ts b/packages/contracts/src/kb.ts
+--- a/packages/contracts/src/kb.ts
++++ b/packages/contracts/src/kb.ts
+@@ -432,7 +432,7 @@ export const kbUnansweredReport = z.strictObject({
+ export type KbUnansweredReport = z.infer<typeof kbUnansweredReport>;
+ /** Questions without a source: the admin list shows the last `shown` days; br_purge_kb_unanswered (037) deletes the
+  *  text after `kept` days. The join notice and the list's own sentence are built from these two numbers. */
+-export const kbUnansweredDays = { shown: 7, kept: 30 } as const;
++export const kbUnansweredDays = { shown: 7, kept: 31 } as const;
+ 
+ export const kbPersonalSpaceKeepDays = 30;
+ export const personalSpaceExportGraceDays = 14;

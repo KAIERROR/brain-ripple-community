@@ -509,7 +509,7 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
       'br_set_task_status_message', 'br_set_task_status_message_id', 'br_shares_unit', 'br_snooze_member_change', 'br_space_all_done',
       'br_stale_core_invitation_tenants', 'br_stale_invitation_tenants', 'br_stop_approvals', 'br_stop_decision_cards',
       'br_stop_level_raises', 'br_stop_mine', 'br_stop_schedules', 'br_stop_schedules_apply', 'br_stop_takeovers',
-      'br_stop_tenant', 'br_stop_waiting_cards', 'br_sweep_access_requests', 'br_sweep_bridge_tasks',
+      'br_stop_tenant', 'br_stop_waiting_cards', 'br_storage_usage', 'br_sweep_access_requests', 'br_sweep_bridge_tasks',
       'br_sweep_member_changes', 'br_synced_document_limit',
       'br_takeover_begin', 'br_takeover_link', 'br_takeover_notice', 'br_task_is_scheduled', 'br_task_wait_enter',
       'br_tier', 'br_tier_change_agent', 'br_tier_lowered_channels', 'br_transfer_workspace_admin', 'br_unit_add_ok',

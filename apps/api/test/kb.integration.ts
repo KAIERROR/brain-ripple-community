@@ -19,7 +19,7 @@ import { bridgePairResult, claimResponse, eventsResponse } from '@brain-ripple/c
 import { chatApiError } from '@brain-ripple/contracts/chat';
 import {
   aiExcludeSettings, kbAnswerStyles, kbDocDetail, kbPath, kbSearchResult, kbSourceList, kbSourceRecord, kbSpaceList, kbSyncRunList, kbTree,
-  kbUnansweredReport,
+  kbUnansweredDays, kbUnansweredReport,
 } from '@brain-ripple/contracts/kb';
 import { tableDetail, tableQaPage } from '@brain-ripple/contracts/tables';
 import { createApp } from '../src/app.ts';
@@ -2295,10 +2295,17 @@ void test('a key across the 200th character, half an emoji at the cut, Webhook d
 void test('question text is deleted after 30 days, and at once when the asker is removed', async () => {
   const old = (await answerAs('三十天前的題目 ' + run, '查不到，不能承諾。'))[0]?.objectId ?? '';
   const fresh = (await answerAs('今天的題目 ' + run, '查不到，不能承諾。'))[0]?.objectId ?? '';
-  await sql`update kb_unanswered_questions set asked_at = now() - interval '31 days'
-    where tenant_id = ${tenantId} and task_id = ${old}`.execute(admin);
+  const lastDay = (await answerAs('快滿保存期限的題目 ' + run, '查不到，不能承諾。'))[0]?.objectId ?? '';
+  // The join notice says kbUnansweredDays.kept days: the purge in the database has to keep the same number.
+  const agedBy = async (taskId: string, days: number) => {
+    await sql`update kb_unanswered_questions set asked_at = now() - make_interval(days => ${days}::int)
+      where tenant_id = ${tenantId} and task_id = ${taskId}`.execute(admin);
+  };
+  await agedBy(old, kbUnansweredDays.kept + 1);
+  await agedBy(lastDay, kbUnansweredDays.kept - 1);
   await new Orchestrator(db, recordingAudit, access, { log: () => undefined }).purgeUnansweredQuestions();
-  assert.deepEqual(await storedQuestions(old), [], 'older than 30 days: gone');
+  assert.deepEqual(await storedQuestions(old), [], 'older than the days in the notice: gone');
+  assert.equal((await storedQuestions(lastDay)).length, 1, 'a day before the days in the notice: kept');
   assert.equal((await storedQuestions(fresh)).length, 1, 'newer: kept');
 
   // A member who leaves takes their question text along (the audit hash stays, it holds no text).
@@ -2337,6 +2344,8 @@ void test('the admin list has the last 7 days of questions without a source, mer
   const listed = await call('alice', '/kb/unanswered');
   assert.equal(listed.status, 200, JSON.stringify(listed.json));
   const report = kbUnansweredReport.parse(listed.json);
+  assert.equal(Date.parse(report.until) - Date.parse(report.since), kbUnansweredDays.shown * 86_400_000,
+    'the window is the days the notice gives');
   const mars = report.items.find((item) => item.question.toLowerCase() === ('可以答應客戶在火星上用衛星電話嗎 ' + run).toLowerCase());
   assert.equal(mars?.count, 2, 'identical questions merged (case aside)');
   assert.ok(report.items.some((item) => item.question === '公司公告 公告'));
