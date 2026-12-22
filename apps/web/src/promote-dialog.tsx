@@ -38,8 +38,8 @@ const readers: Readonly<Record<DataLevel, readonly Tier[]>> = {
 };
 
 /**
- * Who can read the copy. A DM's copy is 機密, and so is every decision, whatever the channel (migration 107: data_level
- * defaults to confidential, and the person who made it reads it too).
+ * Who can read the copy. A DM's copy is 機密, and so is a decision when no level is named, whatever the channel (migration
+ * 107: data_level defaults to confidential). A decision is read by its level alone, also by the person who made it.
  */
 export function whoReads(source: PromoteSource, target: PromotionTargetKind, count: number, tierName: (tier: Tier) => string) {
   const copied = `這 ${String(count)} 則訊息會複製成一筆${promotionTargetLabels[target]}，`;
@@ -48,8 +48,7 @@ export function whoReads(source: PromoteSource, target: PromotionTargetKind, cou
   if (level === 'public') return `${copied}全公司都看得到，包含${tierName('guest')}。`;
   const names = readers[level].map(tierName);
   const who = names.length > 1 ? names.slice(0, -1).join('、') + '和' + String(names.at(-1)) : names.join('');
-  const also = target === 'decision' ? '你自己也看得到' : `不只這個${source.kind === 'dm' ? '私訊裡的人' : '頻道的成員'}`;
-  return `${copied}資料等級是「${levelNames[level]}」，${who}看得到，${also}。`;
+  return `${copied}資料等級是「${levelNames[level]}」，${who}看得到，不只這個${source.kind === 'dm' ? '私訊裡的人' : '頻道的成員'}。`;
 }
 
 /** Why 決策 cannot be picked here, if so: the server's two rules (promotions.ts: 403 for a guest, 409 for the level).
