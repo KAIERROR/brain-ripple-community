@@ -901,6 +901,25 @@ void test('work sent back with words from a run that used local files is a run w
   assert.deepEqual([await touched(from), await touched(told)], [false, true]);
 });
 
+void test('a run that used local files dispatches no card, and a run given words of one dispatches a card that keeps the mark', async () => {
+  const f = await fixture(['boss']);
+  // Both the asker's own Agents: a run given words of a local run dispatches only among them.
+  const [lead, worker] = [await f.agent('boss', 'inner', 'personal'), await f.agent('boss', 'inner', 'personal')];
+  const asked = { title: '演練改到第三週' };
+  assert.deepEqual(await f.said('boss', await f.task(lead, 'boss', { localTouched: true }), request(bot(worker), asked)),
+    ['denied', 'local_only'], 'not even to an Agent of the asker');
+  const given = await f.task(lead, 'boss');
+  await sql`update agent_tasks set local_notes_read = true where tenant_id = ${f.tenantId} and id = ${given}`.execute(admin);
+  const card = await f.dispatch('boss', given, bot(worker), asked);
+  const { rows } = await sql<{ type: string; from_local: boolean; from_local_notes: boolean }>`select type, from_local,
+    from_local_notes from dispatch_card_events where tenant_id = ${f.tenantId} and card_id = ${card}`.execute(admin);
+  assert.deepEqual(rows, [{ type: 'created', from_local: false, from_local_notes: true }]);
+  const item = (await sql<{ title: string }>`select title from work_items where tenant_id = ${f.tenantId}
+    and id = ${(await f.card(card)).work_item_id}`.execute(admin)).rows;
+  assert.deepEqual(item, [{ title: '派工內容' }], 'the work item of the card has a fixed title');
+  assert.equal((await f.cardTasks(card)).length, 1, 'the card opens its task');
+});
+
 /** A running task of `agentId` for `boss` that was given words of a run that used local files. */
 const givenLocalWords = async (f: Awaited<ReturnType<typeof fixture>>, agentId: string) => {
   const id = await f.task(agentId, 'boss');
