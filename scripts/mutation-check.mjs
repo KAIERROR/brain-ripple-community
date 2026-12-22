@@ -16,8 +16,8 @@
 //
 // A name is a test's title, its full path ('suite > title'), or a part of the title that fits one test only. The plan
 // already refuses a name that no test the file declares can have (checkNames). A patch may only change files that the
-// branch changes, unless main already has the same patch and the branch changes only its header, for example the name
-// of a test that was renamed. The plan prints a header-only line with the patch name below such a patch.
+// branch changes, unless main already has the same patch and the branch changes only its expect-red lines, for example
+// the name of a test that was renamed. The plan prints a header-only line with the patch name below such a patch.
 // The header holds no command: the runner builds it from where the test file is, and never goes through a shell.
 //
 //   node scripts/mutation-check.mjs plan --base <commit> --from <changes or list>                check it all, split it into groups
@@ -458,10 +458,13 @@ function cost(root, test) {
   return { env, seconds: seconds(statSync(path.join(root, test)).size / 1024) };
 }
 
-/** The changes of a patch as the commit the branch starts from has them, or undefined. */
-function bodyAtStart(branch, name) {
+/**
+ * A patch as the commit the branch starts from has it, or undefined. That commit is the merge base with --base: main
+ * for the check of a pull request, origin/main for a check/ branch.
+ */
+function patchAtStart(branch, name) {
   try {
-    return parseHeader(git(branch.root, ['cat-file', 'blob', `${branch.from}:${name}`])).body;
+    return parseHeader(git(branch.root, ['cat-file', 'blob', `${branch.from}:${name}`]));
   } catch {
     return undefined;
   }
@@ -480,8 +483,10 @@ export function checkPatch(branch, name, { anyFile = false } = {}) {
   checkSections(body);
   const entries = filesChangedBy(branch, name);
   if (!entries.length) throw new Error('it changes nothing');
-  // A patch that the branch changes only in its header already stood on main with these changes, so it may keep them.
-  const known = anyFile || bodyAtStart(branch, name) === body;
+  // A patch whose test file and changes the branch leaves alone, so that only its expect-red lines differ, already stood
+  // on main with these changes, so it may keep them.
+  const start = patchAtStart(branch, name);
+  const known = anyFile || (start?.test === test && start.body === body);
   const kept = !anyFile && entries.some(({ file }) => !branch.changed.has(file));
   // test.sh writes the report a Swift test is judged by, so a patch for one may change Swift sources only. One for a Rust
   // test may change Rust sources only.

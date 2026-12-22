@@ -251,6 +251,11 @@ describe('what a patch may change', () => {
       repo.add('known.patch', header(guardTest, 'the label is right') + changed);
       expect(why(repo)).toContain(`only change files this branch changes, not "${other}"`);
     });
+    test('refuses the file again when the branch also changes the test file of the patch', () => {
+      const repo = project({ 'test/mutations/known.patch': header() + changes, [apiTest]: "import { test } from 'node:test';\nvoid test('outer', () => {});\n" });
+      repo.add('known.patch', header(apiTest, 'outer') + changes);
+      expect(why(repo)).toContain(`only change files this branch changes, not "${other}"`);
+    });
     test('refuses it as a new patch under another name', () => {
       const repo = project({ 'test/mutations/known.patch': header() + changes });
       repo.add('copy.patch', header() + changes);
