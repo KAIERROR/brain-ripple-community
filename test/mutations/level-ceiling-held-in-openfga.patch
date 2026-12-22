@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: OpenFGA keeps no relation of a held document, not even a share
+diff --git a/apps/api/migrations/198-kb-level-ceiling.sql b/apps/api/migrations/198-kb-level-ceiling.sql
+index d65c9ca0..b4b6baf0 100644
+--- a/apps/api/migrations/198-kb-level-ceiling.sql
++++ b/apps/api/migrations/198-kb-level-ceiling.sql
+@@ -411,7 +411,7 @@
+             ORDER BY x.subject, x.subject_id) FROM kb_doc_shares x WHERE x.tenant_id = d.tenant_id AND x.doc_id = d.id
+               AND NOT EXISTS (SELECT FROM kb_spaces s WHERE s.tenant_id = d.tenant_id AND s.id = d.space_id
+                 AND s.awaiting_setup)), '[]'::jsonb))
+-        FROM kb_docs d WHERE d.tenant_id = br_tenant() AND d.id = p_doc AND NOT d.held $$;
++        FROM kb_docs d WHERE d.tenant_id = br_tenant() AND d.id = p_doc $$;
+ REVOKE ALL ON FUNCTION br_kb_can_read(text, text), br_kb_user_can_read(text, text, text), br_authz_kb_doc(text) FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION br_kb_can_read(text, text) TO brain_ripple_app, brain_ripple_knowledge;
+ GRANT EXECUTE ON FUNCTION br_authz_kb_doc(text) TO brain_ripple_sync;

@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: the owner of a personal space who loses a tier no longer reads what is above the new one; a promotion gives it back
+diff --git a/apps/api/src/members.ts b/apps/api/src/members.ts
+index 51b9291..a60e7c2 100644
+--- a/apps/api/src/members.ts
++++ b/apps/api/src/members.ts
+@@ -388,7 +388,6 @@
+       objects = [{ type: 'tenant', id: tenantId }, ...leaving.map((row) => ({ type: 'channel' as const, id: row.channel_id }))];
+       await this.audit.record(tx, { tenantId, actorId: userId, action: 'member.tier_changed', objectId: target,
+         metadata: { before, after: to, ...(options.succession ? { succession: true as const } : {}) } });
+-      await auditHeld(tx, this.audit, tenantId, userId);
+       await this.auditUnitsLeftWithoutLead(tx, session, led, target);
+       await this.auditInviterCancellations(tx, tenantId, userId, target, 'inviter_demoted');
+       await this.leaveChannelsAboveTier(tx, session, target, leaving);

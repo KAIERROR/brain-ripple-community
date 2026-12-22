@@ -1,10 +1,10 @@
 # test: apps/api/test/s5k-02-kb-import.integration.ts
 # expect-red: 2.3: a move under a new file name points the links at it like a rename; hidden ones are not named or counted
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index f580e51..fc118d8 100644
+index 06e962d8..7dcd5ff1 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -882,6 +882,10 @@ export class KbService {
+@@ -1010,6 +1010,10 @@
      const renamed = splitPath(path).name !== splitPath(doc.path).name;
      if (renamed && !linkableName(doc.path, path)) return { status: 'bad_name' };
      const linkers = renamed ? await withSession(this.db, session, (tx) => this.linkersOf(tx, session.tenantId, docId, readable)) : [];
@@ -15,10 +15,10 @@ index f580e51..fc118d8 100644
      const operationId = 'kbo_' + randomUUID().replaceAll('-', '').slice(0, 24);
      let result: Awaited<ReturnType<KbService['moveDoc']>>;
      try {
-@@ -916,7 +920,7 @@ export class KbService {
-         const change = { rev, from_space_id: doc.space_id, from_level: doc.data_level, to_level: level, operation_id: operationId,
-           ...(relinked ? { updated: relinked.updated } : {}) };
-         await record(tx, change); // last: it holds the tenant's audit lock until the commit
+@@ -1056,7 +1060,7 @@
+         // The audit rows last: they hold the tenant's audit lock until the commit.
+         await this.onHeld?.(tx, session.tenantId, session.userId);
+         await record(tx, change);
 -        return { status: 'saved' as const, changed: true, ...change, ...(relinked ? { not_updated: relinked.not_updated } : {}) };
 +        return { status: 'saved' as const, changed: true, ...change, ...(relinked ? { not_updated: [...relinked.not_updated, ...linking.map((row) => ({ doc_id: row.id, path: row.path }))] } : {}) };
        }));

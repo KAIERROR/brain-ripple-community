@@ -1,0 +1,15 @@
+# test: apps/desktop/src-tauri/tests/keyboard_stop.rs
+# expect-red: a key a program sent never stops without Touch ID
+diff --git a/apps/desktop/src-tauri/src/notch.rs b/apps/desktop/src-tauri/src/notch.rs
+index 41716c7f..e7d9a4ed 100644
+--- a/apps/desktop/src-tauri/src/notch.rs
++++ b/apps/desktop/src-tauri/src/notch.rs
+@@ -227,7 +227,7 @@ impl ClickTracker {
+                     self.click = None;
+                 }
+                 let presses = matches!((key, up), (Key::Return, false) | (Key::Space, true));
+-                if !human {
++                if false {
+                     self.key = None;
+                 } else if presses && !repeat {
+                     self.key = Some(KeyPress { window, at: now });

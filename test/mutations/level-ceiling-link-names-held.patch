@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: a page that links to a held document, or is linked from it, does not name it
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 416d78c..dfd0906 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -552,7 +552,7 @@
+         headings: row.headings,
+         links: linkRows.map((link) => ({
+           raw: link.raw,
+-          doc_id: link.to_doc_id !== null && readable.has(link.to_doc_id) ? link.to_doc_id : null,
++          doc_id: link.to_doc_id,
+           anchor: link.anchor,
+           data_level: link.to_doc_id !== null && readable.has(link.to_doc_id) ? link.to_level : null,
+         })),
