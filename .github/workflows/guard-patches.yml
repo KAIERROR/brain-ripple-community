@@ -1,0 +1,27 @@
+name: Guard patches
+
+# Every pull request: each guard it adds (a SECURITY DEFINER function and its company checks, a row policy, a FORBIDDEN
+# refusal of the API) needs a patch in test/mutations/ that breaks it (scripts/mutation-check.mjs). Only the plan: no
+# patch is applied and no test runs, so there is no install and no database. The Mutations workflow runs the patches.
+# On every pull request and not only on some paths, so that its one result can be required.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: guard-patches-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guards:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # The merge of the pull request into its base: HEAD^1 is the base.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 2 }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .nvmrc, package-manager-cache: false }
+      - run: node scripts/mutation-check.mjs plan --base HEAD^1 --from changes

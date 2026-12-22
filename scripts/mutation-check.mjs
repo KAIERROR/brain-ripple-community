@@ -518,7 +518,8 @@ function checkListedTest(branch, test) {
 // Limits, left to review: a FORBIDDEN refusal written another way (a 403 response, another error class, an imported
 // alias of ApiError, a subclass, NOT_FOUND to hide what exists), a policy's own conditions beyond being changed at all,
 // ENABLE / DISABLE / FORCE ROW LEVEL SECURITY, DROP POLICY and DROP FUNCTION, a company check that is not a call of
-// br_tenant(), and SQL or TypeScript that builds these at run time other than the forms named above.
+// br_tenant(), GRANT and REVOKE, the SQL in scripts/postgres/, and SQL or TypeScript that builds these at run time other
+// than the forms named above. .github/workflows/guard-patches.yml runs this plan on every pull request.
 
 const migrationFile = /^(?:apps|packages)\/[^/]+\/migrations\/[^/]+\.sql$/;
 const routeFile = (file) => /^apps\/api\/src\/.+\.ts$/.test(file) && !notProduct.test(file);
@@ -1363,6 +1364,12 @@ async function main([command, ...rest]) {
   const root = git(process.cwd(), ['rev-parse', '--show-toplevel']).trim();
   const { items, problems, guards } = plan(root, base, from);
   for (const line of guards.exempt) console.log('EXEMPT ' + safe(line, 600));
+  // In CI the exemptions also go to the job's summary, where they are seen without opening the log. As an indented code
+  // block, so that a reason shows as plain text and never as Markdown.
+  if (command === 'plan' && process.env.GITHUB_STEP_SUMMARY && guards.exempt.length) {
+    const lines = guards.exempt.map((line) => '    ' + safe(line, 600) + '\n').join('');
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Guards exempted from a mutation patch\n\n${lines}\n`);
+  }
   for (const { name, why } of problems) console.log(`FAIL ${quote(name)}: ${safe(why, 600)}`);
   for (const line of guards.failures) console.log('FAIL ' + safe(line, 600));
   if (problems.length || guards.failures.length) return 1;

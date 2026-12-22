@@ -711,7 +711,7 @@ describe('groups and the one result', () => {
     const result = spawnSync(process.execPath, [script, 'plan', '--base', 'main', '--from', 'changes'], { cwd: repo.root, encoding: 'utf8', env: { ...env, GITHUB_OUTPUT: output } });
     expect([result.status, result.stdout, readFileSync(output, 'utf8')]).toEqual([0, 'no patches\n', `count=0\ngroups=[]\nmacos=[]\nbase=${repo.git('rev-parse', 'main')}`]);
   });
-  test.each(['mutations.yml', 'listed-checks.yml'])('%s asks for nothing it does not need', (file) => {
+  test.each(['mutations.yml', 'listed-checks.yml', 'guard-patches.yml'])('%s asks for nothing it does not need', (file) => {
     const used = workflow(file);
     expect(used).not.toMatch(/secrets[.:]|actions\/cache|upload-artifact|pull_request_target|github\.(?:event|head_ref|actor)|self-hosted/);
     expect(used.match(/^permissions:\n(?: .*\n)+/m)?.[0]).toBe('permissions:\n  contents: read\n');
@@ -837,6 +837,12 @@ describe('every guard the branch adds has a patch that breaks it', () => {
     repo.commit();
     expect(guards(repo).failures).toEqual([missing('function br_room_holder', `${migration}:1`, 'one check in br_room_holder')]);
   });
+  test('a patch that takes the whole function out does not count', () => {
+    const repo = guarded({ [migration]: ownerCheck() + '-- The end.\n' });
+    // Its test would turn red because the function is missing, not because a check in it is gone.
+    repo.add('room-owner-gone.patch', patchOf(repo, migration, ownerCheck(), ''));
+    expect(guards(repo).failures).toEqual([missing('function br_room_owner', `${migration}:1`, 'one check in br_room_owner')]);
+  });
   test('two new functions in one migration need a patch each', () => {
     const repo = guarded({ [migration]: ownerCheck('br_room_owner') + ownerCheck('br_room_keeper') });
     repo.add('room-owner-anyone.patch', patchOf(repo, migration, ' AND r.owner_id = br_user()', ''));
@@ -906,8 +912,22 @@ describe('every guard the branch adds has a patch that breaks it', () => {
   });
   test('the plan prints each exemption and each guard without a patch, and fails', () => {
     const repo = guarded({ [migration]: '-- no mutation patch: the room tests call it directly\n' + ownerCheck(), [routeSource]: routeCode });
-    const result = spawnSync(process.execPath, [script, 'plan', '--base', 'main', '--from', 'changes'], { cwd: repo.root, encoding: 'utf8', env });
+    const result = spawnSync(process.execPath, [script, 'plan', '--base', 'main', '--from', 'changes'], { cwd: repo.root, encoding: 'utf8', env: { ...env, GITHUB_STEP_SUMMARY: undefined } });
     expect([result.status, result.stdout]).toEqual([1, `EXEMPT function br_room_owner (${migration}:2): the room tests call it directly\n`
       + `FAIL ${missing(route, `${routeSource}:7`, 'this check (its condition or its throw)')}\n`]);
+  });
+  test('in CI the plan also writes each exemption to the summary of the job, as plain text', () => {
+    const repo = guarded({ [migration]: '-- no mutation patch: the room tests call it **directly**\n' + ownerCheck() });
+    const summary = path.join(repo.root, 'summary.md');
+    const result = spawnSync(process.execPath, [script, 'plan', '--base', 'main', '--from', 'changes'], { cwd: repo.root, encoding: 'utf8', env: { ...env, GITHUB_STEP_SUMMARY: summary } });
+    expect(result.status).toBe(0);
+    expect(readFileSync(summary, 'utf8')).toBe('### Guards exempted from a mutation patch\n\n'
+      + `    function br_room_owner (${migration}:2): the room tests call it **directly**\n\n`);
+  });
+  test('the guard workflow runs only the plan, on every pull request', () => {
+    const used = readFileSync(path.join(repository, '.github/workflows/guard-patches.yml'), 'utf8').replace(/^\s*#.*$/gm, '');
+    expect(used).toContain('on:\n  pull_request:\n\n');
+    expect(used).not.toContain('paths');
+    expect([...used.matchAll(/run: (.*)/g)].map((match) => match[1])).toEqual(['node scripts/mutation-check.mjs plan --base HEAD^1 --from changes']);
   });
 });
