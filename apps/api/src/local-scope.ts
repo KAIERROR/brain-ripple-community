@@ -97,7 +97,7 @@ export type LocalTarget =
   | { kind: 'agent'; agent: { kind: string; owner_id: string } }
   | { kind: 'channel' }
   | { kind: 'person'; userId: string };
-export type LocalRefusal = 'handoff_other_agent' | 'channel' | 'other_person';
+export type LocalRefusal = 'handoff_other_agent' | 'handoff_other_agent_notes' | 'channel' | 'other_person';
 
 /** Where a local_touched task's result may not go. Null = allowed (the asker's own agents, the asker). */
 export function localTouchedRefusal(task: { local_touched?: boolean; origin_user_id: string }, target: LocalTarget): LocalRefusal | null {
@@ -106,6 +106,20 @@ export function localTouchedRefusal(task: { local_touched?: boolean; origin_user
   if (target.kind === 'person') return target.userId === task.origin_user_id ? null : 'other_person';
   const own = (target.agent.kind === 'personal' || target.agent.kind === 'staff') && target.agent.owner_id === task.origin_user_id;
   return own ? null : 'handoff_other_agent';
+}
+
+/**
+ * May this task be handed to this Agent? As for a local_touched task, only to the asker's own, also when it was given words
+ * of such a task: a note, an earlier message or a card (local_notes_read). With that mark, a task also shows a general
+ * status only in a channel (channelSummary) and writes to the asker's personal tables only (tables-agent refuseWider). It
+ * writes no note on a parent work item, and the work item of a card it makes has a fixed title (dispatch-bridge).
+ */
+export function localHandoffRefusal(task: { local_touched?: boolean; local_notes_read?: boolean; origin_user_id: string },
+  agent: { kind: string; owner_id: string }): LocalRefusal | null {
+  const refused = localTouchedRefusal(task, { kind: 'agent', agent });
+  if (refused || !task.local_notes_read) return refused;
+  const run = { local_touched: true, origin_user_id: task.origin_user_id };
+  return localTouchedRefusal(run, { kind: 'agent', agent }) === null ? null : 'handoff_other_agent_notes';
 }
 
 /** Is this reader (`user:…` or `agent:…`) the asker, or an Agent of theirs alone? An Agent the session cannot see is not. */

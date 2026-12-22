@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: only the workspace admin allows an owner more, for what that admin confirmed in the same transaction
+diff --git a/apps/api/migrations/198-kb-level-ceiling.sql b/apps/api/migrations/198-kb-level-ceiling.sql
+index d65c9ca0..723104b9 100644
+--- a/apps/api/migrations/198-kb-level-ceiling.sql
++++ b/apps/api/migrations/198-kb-level-ceiling.sql
+@@ -241,7 +241,7 @@
+       AND EXISTS (SELECT FROM "member" m WHERE m."organizationId" = t.tenant_id AND m."userId" = t.user_id);
+     IF v_tier IS NULL OR NOT EXISTS (
+         SELECT FROM kb_import_previews p CROSS JOIN LATERAL jsonb_array_elements(p.folders) f
+-          WHERE p.tenant_id = br_tenant() AND p.source_id = v_space.source_id AND p.status = 'applied'
++          WHERE p.tenant_id = br_tenant() AND p.status = 'applied'
+             AND p.created_by = br_user() AND p.decided_xid = pg_current_xact_id()
+             AND f.value->>'folder' = v_space.folder AND f.value->'setting'->>'kind' = 'personal'
+             AND f.value->'setting'->>'owner_id' = v_space.owner_id

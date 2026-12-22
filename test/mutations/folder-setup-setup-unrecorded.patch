@@ -11,4 +11,4 @@ index a048925b..9f5e249c 100644
 -          await asApp(tx, () => batch.record(tx, space, asked));
            saved.push(space);
          }
-         // Last, and in the transaction of the settings: all are there or none. It locks them until the commit.
+         await asApp(tx, async () => this.onHeld?.(tx, session.tenantId, session.userId));
