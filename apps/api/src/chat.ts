@@ -32,6 +32,7 @@ import { withSession } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { ApiError, readBody } from './http.ts';
 import { refuseWhileComputerUse } from './computer-use-guard.ts';
+import { retryDeadlockOnce } from './message-removal.ts';
 import { slidingWindowLimiter } from './rate-limit.ts';
 import { checkRefs, withRefs, writeRefs } from './refs.ts';
 import type { RateLimiter } from './rate-limit.ts';
@@ -638,7 +639,9 @@ export function chatRoutes(db: Db, audit: Audit, {
     takeSlot('member', session);
     const channelId = param(c.req.param('id'));
     const { user_id: userId } = await parse(c.req.raw, channelMemberAdd);
-    const [status, member] = await run(session, (tx) => addChannelMember(tx, session, { audit, sync }, channelId, userId));
+    // When Postgres ends the transaction for a deadlock, nothing of it is left: it runs once more from the start.
+    const [status, member] = await retryDeadlockOnce(() =>
+      run(session, (tx) => addChannelMember(tx, session, { audit, sync }, channelId, userId)));
     if (status === 201) await sync.flush(session.tenantId, [{ type: 'channel', id: channelId }]);
     return c.json(member, status);
   });

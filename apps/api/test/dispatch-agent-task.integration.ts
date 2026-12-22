@@ -1018,6 +1018,20 @@ void test('a card with words of a task given words of a local run is sent back o
   assert.deepEqual(await redispatch(plain, user(f.ids.mate)), ['allowed', undefined], 'a card from a task that was given nothing');
 });
 
+void test('a card sent back for changes by a task given words of a local run is not sent out again to a colleague', async () => {
+  const f = await fixture(['boss', 'mate']);
+  const sentOut = async (marked: boolean) => {
+    const { from, id, lead, worker, work, redo } = await handedIn(f, 'personal');
+    await f.finish('boss', work);
+    await redo('少了第三週', marked ? await givenLocalWords(f, lead) : from);
+    // Every other task was given nothing: only the reason for the changes has the mark.
+    assert.deepEqual(await f.said('boss', await f.task(worker, 'boss'),
+      on('dispatch_return', await f.card(id), { return_code: 'other', reason: '做不完' })), ['allowed', undefined]);
+    return f.said('boss', from, on('dispatch_redispatch', await f.card(id), { to: user(f.ids.mate) }));
+  };
+  assert.deepEqual([await sentOut(false), await sentOut(true)], [['allowed', undefined], ['denied', 'local_only']]);
+});
+
 void test('a card sent on and sent back counts once for the Agent that does it', async () => {
   const f = await fixture(['boss']);
   const [lead, first, second] = [await f.agent('boss'), await f.agent('boss'), await f.agent('boss')];
