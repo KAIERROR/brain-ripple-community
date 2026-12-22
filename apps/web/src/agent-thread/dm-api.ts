@@ -24,8 +24,8 @@ export interface DmApi {
   decideLevelRaise(raiseId: string, decision: 'approve' | 'reject', proof?: string): Promise<LevelRaise>;
   skills?(agentId: string): Promise<{ id: string; name: string }[]>;
   pastAgents?(): Promise<DmPastAgent[]>;
-  /** via 'reaction' (✅ / ❌): A3 approval cards refuse it with 400. */
-  decideApproval(approvalId: string, decision: 'approve' | 'reject' | 'keep_draft', via?: 'button' | 'reaction', proof?: string): Promise<Approval>;
+  /** Always as a button press: an approval card has no ✅ / ❌. `proof`: the desktop app's signature of an approve. */
+  decideApproval(approvalId: string, decision: 'approve' | 'reject' | 'keep_draft', proof?: string): Promise<Approval>;
   /** Stream and card events (task.step, task.text_delta, task.level_raise_*). */
   listen(onEvent: (event: ServerEvent) => void): () => void;
 }
@@ -97,7 +97,7 @@ export function httpDmApi(api: Pick<AgentsApi, 'decide'>, subscribe: (onEvent: (
       const page = skillList.parse(await request(skillApiPaths.list));
       return page.items.filter(skill => skill.installed_agent_ids.includes(agentId)).map(({ id: skillId, name }) => ({ id: skillId, name }));
     },
-    decideApproval: (approvalId, decision, via, proof) => api.decide(approvalId, decision, via, proof),
+    decideApproval: (approvalId, decision, proof) => api.decide(approvalId, decision, 'button', proof),
     listen: subscribe,
   };
 }

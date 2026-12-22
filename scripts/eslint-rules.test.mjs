@@ -646,7 +646,8 @@ describe('rule 7: work given words of a local run is decided on with both local 
     for (const file of files) expect(await marks('apps/api/src/' + file, real[file]), file).toEqual([]);
     const channel = real['orchestration.ts'].replaceAll("localChannelRefusal(task, 'status')", "localTouchedRefusal(task, { kind: 'channel' })");
     expect(await marks('apps/api/src/orchestration.ts', channel)).toEqual(Array(3).fill(expect.stringContaining(filesOnly)));
-    const card = real['dispatch-bridge.ts'].replaceAll('localCardLimit(task)', 'task.local_touched');
+    // The card made (localCardLimit) and the words written on a card (touchedLocal), each put back to local_touched alone.
+    const card = real['dispatch-bridge.ts'].replaceAll('localCardLimit(task)', 'task.local_touched').replaceAll('touchedLocal(task)', 'task.local_touched');
     expect(await marks('apps/api/src/dispatch-bridge.ts', card)).toEqual(Array(2).fill(expect.stringContaining(markOnly)));
     // The writer that ends early when the task is marked already: a post put before the mark is reported.
     const early = real['orchestration-routes.ts'].replace('  if (row.local_touched) return;\n', '  if (row.local_touched) return;\n  await notify(row);\n');

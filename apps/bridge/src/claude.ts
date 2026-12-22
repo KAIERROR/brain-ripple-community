@@ -47,9 +47,28 @@ import { companyLimits, sessionInScope } from './local-scope.ts';
 import type { LocalRun } from './local-scope.ts';
 import { isCredentialPath, noSandboxWarning, probeSandbox, sandboxSettings } from './sandbox.ts';
 import type { SandboxProbe } from './sandbox.ts';
-import { cliDetectTimeoutMs, execPath } from './exec.ts';
+import { cliDetectTimeoutMs, execPath, finder } from './exec.ts';
 
 const capture = execPath;
+const gitPath = finder('git');
+
+/** The user's global git setting `key` (read here, outside the sandbox), or '' when it is not set or git is missing. */
+async function globalGitValue(key: string) {
+  try {
+    const { stdout } = await capture(await gitPath(), ['config', '--global', '--get', key], { env: engineEnv(), timeout: cliDetectTimeoutMs });
+    return stdout.trim();
+  } catch {
+    return '';
+  }
+}
+
+/** Sandboxed commands may not read the user's git settings in the home folder, and git stops when a settings file is
+ *  there but may not be read. So their git reads no global settings file. The user's email goes in EMAIL, which git
+ *  uses only when no git settings give one, so a repository's own name and email still come first. */
+export async function commandGitEnv(read = globalGitValue): Promise<Record<string, string>> {
+  const email = await read('user.email');
+  return { GIT_CONFIG_GLOBAL: '/dev/null', ...(email && { EMAIL: email }) };
+}
 export const claudeModelDefault = 'sonnet';
 
 const authShape = z.object({
@@ -652,11 +671,13 @@ export async function claudeOptions(input: Run, abortController: AbortController
   const commands = claudeTools(input.task.action_level).includes('Bash');
   const { local } = input;
   const limits = local?.limits ?? companyLimits;
-  const env = { ...engineEnv(), ...(local?.configDir && { CLAUDE_CONFIG_DIR: local.configDir }),
+  const env = { ...engineEnv(), ...(commands && input.sandbox && await commandGitEnv()),
+    ...(local?.configDir && { CLAUDE_CONFIG_DIR: local.configDir }),
     ...((!local || input.task.memory?.tools === true) && { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' }) };
   const raise = canRaise(input) ? input.tools.requestLevelRaise : undefined;
   const decide = input.tools.requestDecision;
   const { computerUse } = input;
+  const usable = local?.folders ? await usableFolders(local.folders) : [];
   const ask = input.tools.requestTakeover;
   const takeover: TakeoverRequest | undefined = ask && { ask, signal: input.tools.signal };
   const servers = {
@@ -682,14 +703,14 @@ export async function claudeOptions(input: Run, abortController: AbortController
     // Flag settings: only the helper command, never the key itself.
     ...(input.apiKeyHelper && { settings: { apiKeyHelper: input.apiKeyHelper } }),
     ...(commands && input.sandbox && { sandbox: await sandboxSettings({
-      writable: [input.cwd, ...await localWritable(local)], readOnly: await localReadOnly(local),
+      writable: [input.cwd, ...await localWritable(local)], readable: usable, readOnly: await localReadOnly(local),
       closed: local?.folders ? closedToAgent(local.folders.list, local.folders.agent) : [], allowedDomains: input.allowedDomains,
       probe: input.sandbox, denied: input.denied,
     }) }),
     model: input.model || claudeModelDefault,
     ...(input.effort && { effort: input.effort }),
     cwd: input.cwd,
-    additionalDirectories: local?.folders ? await usableFolders(local.folders) : [],
+    additionalDirectories: usable,
     env,
     settingSources: [],
     // A task that may be raised lists the tools of the highest level it can reach; the gate (decideTool) still

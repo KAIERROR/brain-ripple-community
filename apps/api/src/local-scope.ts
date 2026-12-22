@@ -160,10 +160,10 @@ export function localChannelRefusal(task: LocalMarks, what: 'words' | 'status'):
 }
 
 /**
- * Is this task held back on dispatch cards (dispatch-bridge)? A task that used files on the asker's computer makes none,
- * and writes on one only when all its readers are the asker's own. A task given words of such a run (local_notes_read) is
- * not: the people its work is given to read the card, the card keeps the mark for a run given these words later, and the
- * work item, listed to more people, has a fixed title.
+ * Does this task make no dispatch card at all (dispatch-bridge)? Only after files on the asker's computer. A task given
+ * words of such a run (local_notes_read) makes one, but only when the card's readers are the asker and the asker's own
+ * Agents (dispatch-bridge asks onlyAskers for it); the card keeps the mark for a run given these words later, and the work
+ * item, listed to more people, has a fixed title. Writing on a card is decided on both marks (touchedLocal).
  */
 export function localCardLimit(task: LocalMarks) {
   return task.local_touched ?? false;
