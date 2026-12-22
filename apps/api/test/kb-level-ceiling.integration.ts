@@ -558,6 +558,22 @@ void test('a sync stores a document above the ceiling as declared and holds it; 
   assert.equal(await docAt(sourceId, fits), undefined);
 });
 
+void test('a sync into the folder of an owner who is back while it is still frozen leaves out what is above their tier', async () => {
+  const sourceId = await source('github');
+  const outer = await person('outer');
+  const own = await space(sourceId, { owner: outer });
+  // A departure whose member row and tier are there already: the folder is frozen, and its owner is a member.
+  await sql`insert into member_departures (tenant_id, user_id, left_at) values (${tenantId}, ${outer.id}, now())`.execute(admin);
+  assert.ok(await frozenAt(own));
+  const note = own.folder + '/筆記.md';
+  await syncOnce(sourceId, [{ path: note, level: 'confidential', text: '筆記' + run }]);
+  await settled(admin, tenantId);
+  assert.equal(await docAt(sourceId, note), undefined, 'measured by their tier, not stored and held');
+  assert.deepEqual((await sql`select status, error_kind, skipped from kb_sync_runs
+    where tenant_id = ${tenantId} and source_id = ${sourceId}`.execute(admin)).rows,
+  [{ status: 'succeeded', error_kind: 'above_owner_level', skipped: 1 }]);
+});
+
 void test('a document held because of the tier of its owner stays held when the source lowers it: its older versions keep their level', async () => {
   const sourceId = await source('github');
   const owner = await person('inner');
