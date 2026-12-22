@@ -45,7 +45,7 @@ struct AgentLaunch {
     }
 
     /// A private pipe and no TCP port. `--use-mock-keychain`: no Keychain window; the folder is the protection.
-    /// Everything through the proxy, also what Chrome would open by itself: this Mac (`<-loopback>`), QUIC, and what a call between browsers uses.
+    /// Everything through the proxy, also what Chrome would open by itself: this Mac (`<-loopback>`), QUIC, and what a call between browsers uses (see `settings`).
     static func arguments(folder: String, proxy: UInt16) -> [String] {
         ["--remote-debugging-pipe", "--user-data-dir=" + folder, "--use-mock-keychain", "--no-first-run", "--no-default-browser-check",
          "--no-startup-window", "--disable-sync", "--disable-extensions", "--disable-component-extensions-with-background-pages",
@@ -145,6 +145,9 @@ struct AgentLaunch {
                                                        "midi_sysex": 2, "window_placement": 2, "local_fonts": 2, "idle_detection": 2, "sensors": 2]] as [String: Any],
         "autofill": ["enabled": false, "profile_enabled": false, "credit_card_enabled": false],
         "session": ["restore_on_startup": 5], "signin": ["allowed": false],
+        // Calls between browsers send no UDP of their own: UDP does not go through the proxy.
+        // Chrome takes this only from its settings: `--force-webrtc-ip-handling-policy` is read by the content shell alone (Chromium source).
+        "webrtc": ["ip_handling_policy": "disable_non_proxied_udp"],
     ]
 
     private static func merge(_ old: [String: Any], _ new: [String: Any]) -> [String: Any] {

@@ -76,7 +76,9 @@ private struct AgentLaunchTests {
         let preferences = profile.appendingPathComponent("Preferences")
         func read() throws -> [String: Any] { try JSONSerialization.jsonObject(with: Data(contentsOf: preferences)) as! [String: Any] }
         check(try read()["credentials_enable_service"] as? Bool == false && mode(preferences) == 0o600, "Chrome's password manager is off")
-        try Data("{\"credentials_enable_service\":true,\"profile\":{\"name\":\"Mine\",\"password_manager_enabled\":true}}".utf8).write(to: preferences)
+        func calls() throws -> String? { (try read()["webrtc"] as? [String: Any])?["ip_handling_policy"] as? String }
+        check(try calls() == "disable_non_proxied_udp", "a call between browsers sends no UDP past the proxy")
+        try Data("{\"credentials_enable_service\":true,\"profile\":{\"name\":\"Mine\",\"password_manager_enabled\":true},\"webrtc\":{\"ip_handling_policy\":\"default\"}}".utf8).write(to: preferences)
         chmod(sessions.path, 0o700)
         try Data("typed".utf8).write(to: sessions.appendingPathComponent("Tabs_1"))
         chmod(folder.path, 0o755)
@@ -84,6 +86,7 @@ private struct AgentLaunchTests {
         let again = try read(), kept = again["profile"] as? [String: Any]
         check(again["credentials_enable_service"] as? Bool == false && kept?["password_manager_enabled"] as? Bool == false && kept?["name"] as? String == "Mine",
               "settings that were changed are set back, others stay")
+        check(try calls() == "disable_non_proxied_udp", "and so is how a call between browsers goes out")
         check(try files.contentsOfDirectory(atPath: sessions.path).isEmpty && mode(sessions) == 0o500, "what earlier tabs left is removed")
         check(AgentLaunch.keepsNothing(folder), "the folder keeps nothing")
         chmod(sessions.path, 0o700)
