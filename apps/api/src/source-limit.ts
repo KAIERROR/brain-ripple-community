@@ -2,6 +2,7 @@ import { isIP } from 'node:net';
 import type { MiddlewareHandler } from 'hono';
 import { errorBody } from './http.ts';
 import type { RateLimiter } from './rate-limit.ts';
+import { slidingWindowLimiter } from './rate-limit.ts';
 
 /**
  * Where a request comes from: the address the proxy in front of the API saw. Caddy, as it comes, drops an
@@ -71,4 +72,12 @@ export class BridgeTokenGate {
 
   /** A token just issued by a pairing. */
   remember(hash: string) { this.#known.add(hash); }
+}
+
+/** Slots for WebSocket upgrades per source: take one before the handshake, give it back when the socket ends signed in. */
+export interface UpgradeSlots { take(source: string): boolean; undo(source: string): boolean }
+
+/** The realtime gateway's default: 60 upgrades a minute per source that do not end signed in. */
+export function upgradeSlots(): UpgradeSlots {
+  return slidingWindowLimiter(60, 60_000);
 }
