@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { after, afterEach, test } from 'node:test';
 import { sql } from 'kysely';
 import { audit } from '@brain-ripple/audit';
 import type { Tier } from '@brain-ripple/contracts/members';
 import { createApp } from '../src/app.ts';
 import { openFgaAuthz } from '../src/authz-openfga.ts';
-import type { PendingWaitOptions } from '../src/authz-sync.ts';
+import type { AuthzObject, PendingWaitOptions } from '../src/authz-sync.ts';
 import { AuthzUnavailable, memoryAuthz, withFaults, withTimeout } from '../src/authz.ts';
+import type { Authz } from '../src/authz.ts';
 import { openDb, withSession } from '../src/db.ts';
 import { syncDatabaseUrl } from '../src/deployment-guard.ts';
 import { lockMembership } from '../src/members.ts';
@@ -310,3 +311,179 @@ void test('a member removal that lands after a write passed its wait answers tha
   assert.equal((await send('bob', 'POST', '/api/agents', agent)).status, 201);
   assert.equal((await written())?.agents, 1);
 });
+
+/** Runs `between` once, right after the next agent mark is committed: before the change's own transaction locks it, as
+ *  a retry that comes in just then would. */
+class RetryBetween extends TestAuthzSync {
+  private between: ((tenantId: string, agentId: string) => Promise<void>) | undefined;
+  once(between: (tenantId: string, agentId: string) => Promise<void>) {
+    this.between = between;
+  }
+  override async markPendingCommitted(tenantId: string, object: AuthzObject) {
+    await super.markPendingCommitted(tenantId, object);
+    const between = this.between;
+    if (object.type !== 'agent' || !between) return;
+    this.between = undefined;
+    await between(tenantId, object.id);
+  }
+}
+
+/** The same value whatever the order of its lists and keys. */
+const sorted = (value: unknown): unknown => {
+  if (Array.isArray(value)) {
+    return value.map((item) => sorted(item)).sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1));
+  }
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, inner]) => [key, sorted(inner)]));
+  }
+  return value;
+};
+const canon = (value: unknown) => JSON.stringify(sorted(value));
+
+/** An agent change of one of the five kinds that push from their own transaction (a position change by each of its
+ *  three ways), on a fixture where Alice is the only core member and an admin (so each widening is applied at once). Every agent write that lands is kept in `landed`; with `cutOff`
+ *  set, a write lands and then fails, and the permission service stays down after it. */
+type AgentChange = 'create' | 'scope' | 'use list' | 'position' | 'position down' | 'position to core' | 'review';
+async function agentWrites(kind: AgentChange) {
+  const landed = new Map<string, string[]>();
+  let cutOff = false;
+  const recording: Authz = {
+    ...timed,
+    async writeAgentGrants(...args) {
+      await timed.writeAgentGrants(...args);
+      const [, agentId, ownerId, grants, policy] = args;
+      landed.set(agentId, [...landed.get(agentId) ?? [], canon([ownerId, grants, policy ?? null])]);
+      if (!cutOff) return;
+      fga.failWrites = true;
+      throw new AuthzUnavailable();
+    },
+  };
+  const s = new RetryBetween(db, recording, log, { syncDb, retry: keepPending });
+  const f = await fixture({ alice: 'core', bob: 'inner' }, s);
+  const send = async (method: 'POST' | 'PATCH' | 'PUT', path: string, body: object) => f.app.request(path, {
+    method, headers: { cookie: 'alice', 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const made = await send('POST', '/api/channels', { name: 'agent writes ' + f.tenantId.slice(-8), visibility: 'public', member_ids: [] });
+  assert.equal(made.status, 201);
+  const channelId = (await made.json() as { id: string }).id;
+  const body = {
+    kind: 'team', name: 'Fixture agent', system_prompt: 'fixture', runtime: 'bridge', model: { engine: 'claude', model: '' },
+    scope: { space_ids: [], channel_ids: [], tools: [] }, capability: { summary: 'fixture', skills: [], examples: [] },
+    home_channel_id: channelId, position: 'outer',
+  };
+  const create = async (extra: object = {}) => {
+    const response = await send('POST', '/api/agents', { ...body, ...extra });
+    assert.equal(response.status, 201, await response.clone().text());
+    return (await response.json() as { id: string }).id;
+  };
+  let change: () => Promise<Response>;
+  let ok = 200;
+  let agentId: string | undefined; // the changed agent, made before the change (all kinds but create)
+  if (kind === 'create') {
+    change = () => send('POST', '/api/agents', body);
+    ok = 201;
+  } else if (kind === 'scope') {
+    const id = agentId = await create({ channel_scope_id: channelId });
+    change = () => send('PATCH', '/api/agents/' + id, { channel_scope_id: null });
+  } else if (kind === 'use list') {
+    const id = agentId = await create();
+    change = () => send('PATCH', '/api/agents/' + id, { excluded: [{ subject: 'user', user_id: f.ids.bob }] });
+  } else if (kind === 'position') {
+    const id = agentId = await create();
+    change = () => send('PUT', '/api/agents/' + id + '/position', { position: 'inner' });
+  } else if (kind === 'position down') {
+    const id = agentId = await create({ position: 'inner' });
+    change = () => send('PUT', '/api/agents/' + id + '/position', { position: 'outer' });
+  } else if (kind === 'position to core') {
+    const id = agentId = await create();
+    change = () => send('PUT', '/api/agents/' + id + '/position', { position: 'core' });
+  } else {
+    const id = agentId = await create();
+    const reviewId = 'rvw_' + randomBytes(16).toString('hex');
+    await sql`insert into d1_review (id, tenant_id, agent_id, kind, subject, subject_id, level)
+      values (${reviewId}, ${f.tenantId}, ${id}, 'approve_grant', 'user', ${f.ids.bob}, 'approve')`.execute(admin);
+    change = () => send('POST', '/api/authz/d1-review/' + reviewId, { decision: 'confirm' });
+  }
+  const pending = async (agentId: string) => (await sql<{ pending: boolean }>`select synced_version < version as pending
+    from authz_sync where tenant_id = ${f.tenantId} and object_type = 'agent' and object_id = ${agentId}`.execute(admin)).rows.at(0)?.pending;
+  return {
+    f, s, change, ok, pending, agentId,
+    landed: (agentId: string) => landed.get(agentId) ?? [],
+    cut: (on: boolean) => { cutOff = on; },
+  };
+}
+
+for (const kind of ['create', 'scope', 'use list', 'position', 'position down', 'position to core', 'review'] as const) {
+  void test('agent ' + kind + ': a retry that confirms the mark just before the change, then a write that lands and fails, ends on the agent\'s old grants', { timeout: 30_000 }, async () => {
+    const w = await agentWrites(kind);
+    let agentId = '';
+    let old = '';
+    w.s.once(async (tenantId, id) => {
+      agentId = id;
+      assert.equal(await w.s.flush(tenantId, [{ type: 'agent', id }]), true, 'the retry pushed the state from before the change');
+      old = w.landed(id).at(-1) ?? '';
+      w.cut(true);
+    });
+    const response = await w.change();
+    assert.equal(response.status, 503, await response.clone().text());
+    assert.ok(agentId !== '' && old !== '', 'the retry ran between the mark and the change');
+    assert.ok(w.landed(agentId).some((write) => write !== old), 'the change did land before it failed');
+    assert.equal(await w.pending(agentId), true, 'the agent is still marked, so the next retry sets it right');
+    w.cut(false);
+    fga.failWrites = false;
+    assert.equal(await w.s.reconcile(w.f.tenantId), true);
+    assert.equal(w.landed(agentId).at(-1), old, 'back on the old grants');
+    assert.equal(await w.pending(agentId), false);
+  });
+
+  void test('agent ' + kind + ': a retry that confirms the mark just before the change does not stop the change; it is marked again and goes through', { timeout: 30_000 }, async () => {
+    const w = await agentWrites(kind);
+    let agentId = '';
+    let old = '';
+    w.s.once(async (tenantId, id) => {
+      agentId = id;
+      assert.equal(await w.s.flush(tenantId, [{ type: 'agent', id }]), true);
+      old = w.landed(id).at(-1) ?? '';
+    });
+    const response = await w.change();
+    assert.equal(response.status, w.ok, await response.clone().text());
+    const now = w.landed(agentId).at(-1);
+    assert.ok(now && now !== old, 'the change landed');
+    // Pushed again from the database: the same as what the change left.
+    await w.s.markPendingCommitted(w.f.tenantId, { type: 'agent', id: agentId });
+    assert.equal(await w.s.flush(w.f.tenantId, [{ type: 'agent', id: agentId }]), true);
+    assert.equal(w.landed(agentId).at(-1), now);
+  });
+}
+
+/** Waits until a statement is waiting for a lock that this connection holds. */
+async function waitedOnBy(pid: number) {
+  for (let tries = 0; tries < 200; tries += 1) {
+    const waiting = (await sql<{ n: number }>`select count(*)::int as n from pg_locks
+      where not granted and ${pid}::int = any(pg_blocking_pids(pid))`.execute(admin)).rows[0]?.n ?? 0;
+    if (waiting > 0) return;
+    await sleep(25);
+  }
+  assert.fail('the change never waited on the audit lock');
+}
+
+for (const kind of ['scope', 'use list', 'position', 'position down', 'position to core', 'review'] as const) {
+  void test('agent ' + kind + ': a member change that writes its audit and then marks the agent runs alongside it without a deadlock', { timeout: 30_000 }, async () => {
+    const w = await agentWrites(kind);
+    const agentId = w.agentId;
+    assert.ok(agentId);
+    const started: { response?: Promise<Response> } = {};
+    // The order a member removal takes: the company's audit lock, then the agent's sync row.
+    await admin.transaction().execute(async (tx) => {
+      const pid = (await sql<{ pid: number }>`select pg_backend_pid() as pid`.execute(tx)).rows.at(0)?.pid ?? 0;
+      await sql`select set_config('app.tenant_id', ${w.f.tenantId}, true)`.execute(tx); // the mark writes this workspace only
+      await sql`select pg_advisory_xact_lock(hashtextextended(${'brain_ripple.audit:' + w.f.tenantId}, 0))`.execute(tx);
+      started.response = w.change();
+      await waitedOnBy(pid);
+      await sql`select br_authz_mark_pending(${w.f.tenantId}, 'agent', ${agentId})`.execute(tx);
+    });
+    assert.ok(started.response);
+    const done = await started.response;
+    assert.equal(done.status, w.ok, await done.clone().text());
+  });
+}
