@@ -220,7 +220,7 @@ export const workspaceApiPaths = {
   admin: '/api/workspace/admin', leave: '/api/workspace/leave',
   aboveTierRows: '/api/workspace/above-tier-rows', aboveTierResolve: '/api/workspace/above-tier-rows/resolve',
 } as const;
-export const workspaceLeaveRefusal = '要離開只能解散工作空間。';
+export const workspaceLeaveRefusal = '要離開只能解散工作區。';
 
 export const memberApiPaths = {
   members: '/api/members', // GET → memberTierList
