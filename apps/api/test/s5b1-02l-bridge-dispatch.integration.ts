@@ -321,6 +321,8 @@ void test('an outer or guest owner neither hangs a card under their own work nor
   const note = (parent: string) => ({ type: 'dispatch_rollup_note', parent_work_item_id: parent, expected_version: 1, note: '進度' });
   const rollup = async (parent: string) => (await sql<{ note: string | null; version: number }>`select note, version from dispatch_rollups
     where tenant_id = ${f.tenantId} and parent_work_item_id = ${parent}`.execute(admin)).rows[0];
+  /** How many audit records say a work item, and a card, was opened. */
+  const opened = async () => [(await f.audits('work_item.created')).length, (await f.audits('dispatch.created')).length];
   /** `who`'s own work at `level`, a card their Agent hung under it while they were inner, and its rollup. */
   const ownWork = async (who: string, level: Level) => {
     const agent = await f.agent(who, 'inner', 'personal');
@@ -333,10 +335,11 @@ void test('an outer or guest owner neither hangs a card under their own work nor
   for (const [who, tier, level] of [['owen', 'outer', 'internal'], ['gwen', 'guest', 'public']] as const) {
     const { agent, parent } = await ownWork(who, level);
     await f.tier(who, tier);
-    const before = await f.total();
+    const [before, audited] = [await f.total(), await opened()];
     assert.deepEqual(await f.said(who, await f.task(agent, who, { level, workItem: parent }), request(user(f.ids[who]))),
       ['denied', 'parent_not_allowed'], who + ': a card under it');
     assert.equal(await f.total(), before, who + ': no work item and no card');
+    assert.deepEqual(await opened(), audited, who + ': no audit record of either');
     assert.deepEqual(await f.said(who, await f.task(agent, who, { level }), note(parent)), ['denied', 'parent_not_allowed'], who + ': its note');
     assert.deepEqual(await rollup(parent), { note: null, version: 1 }, who + ': the note is as it was');
   }
@@ -347,6 +350,17 @@ void test('an outer or guest owner neither hangs a card under their own work nor
   assert.equal(card.parent_work_item_id, parent);
   assert.deepEqual(await f.said('ivan', await f.task(agent, 'ivan'), note(parent)), ['allowed', undefined]);
   assert.deepEqual(await rollup(parent), { note: '進度', version: 2 });
+});
+
+void test('an outer or guest asker still opens a card from a task without a work item', async () => {
+  const f = await fixture(['owen', 'gwen', 'doer'], { owen: 'outer', gwen: 'guest' });
+  for (const [who, level] of [['owen', 'internal'], ['gwen', 'public']] as const) {
+    const agent = await f.agent(who, 'inner', 'personal');
+    const task = await f.task(agent, who, { level });
+    const card = await f.card(await f.dispatch(who, task, user(f.ids.doer)));
+    assert.deepEqual([card.status, card.dispatcher_id, card.assignee_id, card.origin_user_id, card.parent_task_id, card.parent_work_item_id,
+      card.data_level], ['pending', agent, f.ids.doer, f.ids[who], task, null, level], who);
+  }
 });
 
 void test('over an automatic cap the card waits for the asker', async () => {
