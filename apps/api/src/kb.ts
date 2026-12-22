@@ -253,6 +253,9 @@ function decodeOrKeep(text: string) {
   }
 }
 
+/** parseDoc looks level names up here; a name that is not in it counts as confidential. */
+const levelByName: ReadonlyMap<string, DataLevel> = new Map(Object.entries(levelNames));
+
 export function parseDoc(path: string, raw: string): ParsedDoc {
   const fields = parseFrontmatter(raw);
   const lines = raw.split(/\r?\n/);
@@ -262,7 +265,7 @@ export function parseDoc(path: string, raw: string): ParsedDoc {
     body = close > 0 ? lines.slice(close + 1).join('\n') : '';
   }
   body = body.replace(/^\r?\n/, '');
-  const declared = levelNames[String(fields.classification).trim()] ?? 'confidential';
+  const declared = levelByName.get(String(fields.classification).trim()) ?? 'confidential';
   const share = (Array.isArray(fields.share) ? fields.share : fields.share ? [fields.share] : [])
     .map((entry) => entry.trim()).filter(Boolean);
   const headings: KbHeading[] = [];
