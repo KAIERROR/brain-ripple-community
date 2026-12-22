@@ -14,7 +14,8 @@ export async function desktopApp(browser: Browser, contexts: BrowserContext[], f
   await asDesktopApp(context, fake);
   await page.goto('/?as=bob#/settings');
   await page.reload();
-  await expect(page.getByRole('heading', { name: '設定', exact: true })).toBeVisible();
+  // Level 1: the side panel's own section title says 設定 too.
+  await expect(page.getByRole('heading', { name: '設定', exact: true, level: 1 })).toBeVisible();
   return page;
 }
 
