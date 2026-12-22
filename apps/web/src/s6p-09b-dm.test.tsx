@@ -194,7 +194,7 @@ test(' the channel composer passes my own 幕僚 to the notice; the same text in
     draftStore.set(draftKey, '');
     return html;
   };
-  expect(composer('channel')).toContain('交給在 Brain Bridge 上執行的 Agent 時，');
+  expect(composer('channel')).toContain('交給在你自己的電腦上執行的 Agent 時，');
   expect(composer('channel')).toContain(channelThreadText);
   expect(composer('dm')).not.toContain(channelThreadText);
 });

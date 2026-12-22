@@ -56,7 +56,7 @@ test('Agent 私訊：之前的工作一件也沒載入，仍照伺服器標「�
   await expect(ivan.getByRole('list', { name: 'Agent 私訊' }).getByText('第 5 輪 ' + tag)).toBeVisible();
   await expect.poll(() => blocked.length).toBeGreaterThan(0);
   await expect(form).toContainText('自動判斷：資料等級最高到「機密」');
-  await expect(notice).toHaveText('將送到你的個人 AI 帳號：這則機密資料會由你電腦上的 Brain Bridge，用你自己登入的 AI 帳號處理。');
+  await expect(notice).toHaveText('將送到你的個人 AI 帳號：這則機密資料會送到你自己的電腦，用你自己登入的 AI 帳號處理。');
   await form.screenshot({ path: test.info().outputPath('1-dm-history-not-loaded-confidential.png') });
 
   const isLimits = (response: { url(): string; request(): { method(): string } }) =>

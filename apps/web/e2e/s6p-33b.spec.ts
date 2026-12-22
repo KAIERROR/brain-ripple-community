@@ -68,7 +68,7 @@ test('機密背景頻道高於進階選的公開：送出前和工作卡都標�
   await expect(notice).toHaveCount(0);
   await form.getByRole('button', { name: '加入內容' }).click();
   await form.getByLabel('背景頻道').selectOption({ label: '# ' + channel.name });
-  await expect(notice).toHaveText('交給在 Brain Bridge 上執行的 Agent 時，將送到你的個人 AI 帳號：這則機密資料會由你電腦上的 Brain Bridge，用你自己登入的 AI 帳號處理。');
+  await expect(notice).toHaveText('交給在你自己的電腦上執行的 Agent 時，將送到你的個人 AI 帳號：這則機密資料會送到你自己的電腦，用你自己登入的 AI 帳號處理。');
   await expect(notice).toBeVisible();
 
   await bob.getByRole('textbox', { name: '給幕僚的訊息' }).fill(`@[${agent.name}](${agent.id}) 依背景頻道整理`);

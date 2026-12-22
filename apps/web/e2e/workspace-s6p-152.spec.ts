@@ -53,7 +53,7 @@ test(' Carol 登入後，頻道 @ 選單只有她自己的幕僚，沒有 Alice 
   await expect(input.locator('.mention')).toHaveAttribute('data-id', mine.id);
   await expect(input.locator('.mention')).toHaveText('@幕僚');
   const notice = page.locator('.composer .channel-thread');
-  await expect(notice).toHaveText('交給在 Brain Bridge 上執行的 Agent 時，將送到你的個人 AI 帳號：這個主題最近的訊息（含這一則，最多 20 則）會交給你電腦上的 Brain Bridge，用你自己登入的 AI 帳號處理。');
+  await expect(notice).toHaveText('交給在你自己的電腦上執行的 Agent 時，將送到你的個人 AI 帳號：這個主題最近的訊息（含這一則，最多 20 則）會送到你自己的電腦，用你自己登入的 AI 帳號處理。');
   await page.screenshot({ path: test.info().outputPath('s6p-196-staff-mention-notice.png') });
   // On a phone the whole sentence wraps inside the window and can be read above the bar at the bottom.
   await page.setViewportSize({ width: 390, height: 844 });
