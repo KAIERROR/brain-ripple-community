@@ -1,0 +1,17 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: a confirmed document that fits the tier of its owner by now is moved without a promotion, and not even the owner reads its older versions
+diff --git a/apps/api/migrations/198-kb-level-ceiling.sql b/apps/api/migrations/198-kb-level-ceiling.sql
+index d65c9ca0..0a8a47cd 100644
+--- a/apps/api/migrations/198-kb-level-ceiling.sql
++++ b/apps/api/migrations/198-kb-level-ceiling.sql
+@@ -580,6 +580,10 @@
+   END $$;
+ REVOKE ALL ON FUNCTION br_kb_share_to_company(text, text, text, text, int, boolean) FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION br_kb_share_to_company(text, text, text, text, int, boolean) TO brain_ripple_app;
++DO $$ BEGIN
++  EXECUTE replace(pg_get_functiondef('br_kb_can_read_revision(text, text, text, text)'::regprocedure),
++    '>= br_kb_tier_rank(br_kb_level_tier(p_level))', '>= 0');
++END $$;
+ 
+ -- 115's, without the held documents; how many there are is told beside it, and nothing else about them.
+ CREATE OR REPLACE FUNCTION br_departed_export(p_tenant text)

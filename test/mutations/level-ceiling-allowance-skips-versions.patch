@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: a folder of notes above its owner's tier is handed over only when the workspace admin confirms it, and then to that owner alone
+diff --git a/apps/api/migrations/198-kb-level-ceiling.sql b/apps/api/migrations/198-kb-level-ceiling.sql
+index d65c9ca0..46f4326e 100644
+--- a/apps/api/migrations/198-kb-level-ceiling.sql
++++ b/apps/api/migrations/198-kb-level-ceiling.sql
+@@ -253,7 +253,7 @@
+       SELECT d.tenant_id, d.id, d.space_id, v_space.owner_id,
+           (ARRAY['public', 'internal', 'confidential', 'secret'])[k.rank + 1]
+         FROM kb_docs d
+-        CROSS JOIN LATERAL (SELECT br_kb_kept_rank(d.tenant_id, d.space_id, d.id, d.data_level) AS rank) k
++        CROSS JOIN LATERAL (SELECT br_kb_level_rank(d.data_level) AS rank) k
+         WHERE d.tenant_id = br_tenant() AND d.space_id = p_space AND k.rank > br_kb_tier_rank(v_tier);
+     GET DIAGNOSTICS v_count = ROW_COUNT;
+     RETURN v_count;

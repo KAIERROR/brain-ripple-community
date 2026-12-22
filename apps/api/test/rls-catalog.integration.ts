@@ -19,7 +19,7 @@ after(() => admin.destroy());
 // grants pinned below (E-2). Add RLS and FORCE to them before a second real company joins.
 const withoutRls = ['account', 'brain_ripple_migrations', 'invitation', 'member', 'organization', 'session', 'user', 'verification'];
 const ownerOnly = ['attachment_limits', 'attachment_upload_locks', 'attachment_uploads', 'first_core_invitations',
-  'kb_sensitive_name_words', 'member_departures'];
+  'kb_owner_allowance_ends', 'kb_owner_allowances', 'kb_sensitive_name_words', 'member_departures'];
 // The roles the API runs as. brain_ripple (the migration owner) is not one of them.
 const appRoles = ['brain_ripple_app', 'brain_ripple_knowledge'];
 

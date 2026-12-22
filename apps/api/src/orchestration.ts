@@ -1,5 +1,6 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
+import type { RawBuilder } from 'kysely';
 import {
   approvalDetailMax, approvalRecord, finalTaskStatuses, handoff as handoffSchema, staffMessageRecord, taskRecord,
 } from '@brain-ripple/contracts/a2a';
@@ -44,7 +45,7 @@ import { AuthzUnavailable } from './authz.ts';
 import type { SyncedType } from './authz.ts';
 import { ApiError } from './http.ts';
 import { tierNames } from './tier-names.ts';
-import { askersOwn, localTouchedRefusal } from './local-scope.ts';
+import { askersOwn, localHandoffRefusal, localTouchedRefusal } from './local-scope.ts';
 import type { LocalRefusal } from './local-scope.ts';
 import { sendNotification } from './notifications.ts';
 import { sweepStaffPlans } from './staff-plan.ts';
@@ -71,7 +72,7 @@ export interface ChainRefusal { agentId: string; reason: 'position_mismatch' | '
 type FoundAgent = Awaited<ReturnType<AgentAccess['confirmedLevelOf']>>;
 export interface ActionChecks {
   found: FoundAgent;
-  /** approve_high_risk, for an A3 the asker's use level allows; null when not asked. */
+  /** mayApprove, for an A3 the asker's use level allows; null when not asked. */
   highRisk: boolean | null;
   /** A resubmitted card's approval: who approved it (read without a lock) and whether they still may. */
   approver: { approvalId: string; decidedBy: string; still: boolean } | null;
@@ -114,6 +115,8 @@ export interface OrchestrationOptions {
 }
 
 export const takeoverApprovalWaitDefaultMs = 3_600_000;
+/** The longest the database may take to say whether someone may approve a high-risk action. Slower is a no. */
+export const approveCheckMs = 2_000;
 const takeoverApprovalWaitRange = { min: 15 * 60_000, max: 23 * 3_600_000 } as const;
 export function takeoverApprovalWait(ms: number | undefined) {
   const value = ms ?? takeoverApprovalWaitDefaultMs;
@@ -141,6 +144,12 @@ export interface TaskRow {
    * channel that is not public), or words from a run that was: what it writes stays with the asker.
    */
   limited_touched?: boolean;
+  /**
+   * It was given words of a run that used local files, by way of a note, an earlier direct message or a dispatch card: it
+   * is handed to the asker's own Agents only, its channel line shows a general status only, and it writes no table that
+   * others may open and no note on a parent work item. Not local_touched, which limits more.
+   */
+  local_notes_read?: boolean;
   claimed_local?: boolean; local_touched?: boolean; computer_use_seen?: boolean;
   origin?: TaskOrigin;
   work_origin?: WorkOrigin;
@@ -343,6 +352,8 @@ export const levelWords: Record<string, string> = { ask: '只能提問（A0）',
 
 type Context = Handoff['context'];
 
+/** The longest the database may take to check a channel's documents for all its members. Slower leaves no document. */
+export const channelReadersMs = 2_000;
 export const audienceTtlMs = 15_000;
 const audienceBatch = 8;
 /** Every kind of object that decides who may read a document. */
@@ -1034,8 +1045,9 @@ export class Orchestrator {
   }
 
   /**
-   * Channel summary on the asker's behalf. Confidential and secret work, and work with the limited mark, shows a general
-   * status only, without title, result or agent; the limited one also says to look on the card.
+   * Channel summary on the asker's behalf. Confidential and secret work, and work that was given limited words or words
+   * of a run that used local files, shows a general status only, without title, result or agent; for either kind of words
+   * it also says to look on the card.
    * Other work stores a separate detail for readers who can use its Agent.
    */
   async localRefused(tx: DbTransaction, session: DbSession, taskId: string, reason: LocalRefusal) {
@@ -1096,9 +1108,10 @@ export class Orchestrator {
     const { asker, byStaff, subject } = await this.summaryActor(tx, session, task);
     // limited_touched is the one mark of what only some people may read: a limited document, a private channel, a file
     // sent to the Agent, and a note or card words written by a run with the mark, inherited by sub-tasks. Such work
-    // shows no title or result here, whatever its level, since the channel's members are not those people.
+    // shows no title or result here, whatever its level, since the channel's members are not those people. The same goes
+    // for local_notes_read, the mark of words from the asker's own computer.
     // local_touched was refused above; Drive and knowledge reads raise summary_level, which `general` already reads.
-    const limited = task.limited_touched ?? false;
+    const limited = (task.limited_touched ?? false) || (task.local_notes_read ?? false);
     const general = limited || dataLevelRank[summaryLevel(task)] >= dataLevelRank.confidential;
     const status = outcomeWords[task.status] ?? '已結束';
     const actor = byStaff ? asker + ' 的幕僚' : asker;
@@ -1343,7 +1356,7 @@ export class Orchestrator {
     const denied = { granted: null, refusal: null };
     const found = await this.access.confirmedLevelOf(tx, session, task.agent_id);
     if (!found || !useAllows(found.level, task.handoff.action_level)) return denied;
-    if (task.handoff.action_level === 'A3' && !await this.access.sync.check(tx, session, 'approve_high_risk')) return denied;
+    if (task.handoff.action_level === 'A3' && !await this.mayApprove(tx, session, task.agent_id)) return denied;
     if (task.kb_level && !await this.access.sync.check(tx, session, `read_${task.kb_level}`)) return denied;
     if (task.drive_touched && !await this.access.sync.check(tx, session, 'read_confidential')) return denied;
     const refusal = await this.chainRefusal(tx, session, {
@@ -1403,7 +1416,8 @@ export class Orchestrator {
     summaryLevel?: DataLevel | null; threadLevel?: DataLevel | null; contextNote?: ContextNote | null;
     origin?: TaskOrigin;
     workOrigin: WorkOrigin;
-    inherit?: { kbLevel: DataLevel | null; kbRead: boolean; driveTouched: boolean; localTouched?: boolean; limitedTouched?: boolean };
+    inherit?: { kbLevel: DataLevel | null; kbRead: boolean; driveTouched: boolean; localTouched?: boolean; limitedTouched?: boolean;
+      localNotesRead?: boolean };
     actionLevelChosen?: boolean;
     guarded?: boolean;
     statusLater?: boolean;
@@ -1434,7 +1448,7 @@ export class Orchestrator {
     if (waitChannel) await lockChannels(tx, session, [waitChannel]);
     await sql`insert into agent_tasks (id, tenant_id, handoff_id, agent_id, origin_user_id, status, runtime, data_level, request_id,
         summary_level, thread_level, context_note, kb_level, kb_read, drive_touched, local_touched, limited_touched, origin,
-        work_origin, action_level_chosen, error_kind, error_message, dispatch_card_id)
+        work_origin, action_level_chosen, error_kind, error_message, dispatch_card_id, local_notes_read)
       values (${taskId}, ${session.tenantId}, ${handoffId}, ${input.toAgentId}, ${session.userId}, ${status},
         ${input.runtime}, ${input.dataLevel}, ${input.requestId}, ${input.summaryLevel ?? null}, ${input.threadLevel ?? null},
         ${input.contextNote ?? null}, ${input.inherit?.kbLevel ?? null}, ${input.inherit?.kbRead ?? false},
@@ -1443,7 +1457,7 @@ export class Orchestrator {
         ${input.workOrigin}, ${input.actionLevelChosen ?? false},
         ${refusal ? 'permission' : null},
         ${refusal ? chainRefusalMessages((await tierNames(tx, session.tenantId)).core)[refusal.reason] : null},
-        ${input.dispatchCardId ?? null})`.execute(tx);
+        ${input.dispatchCardId ?? null}, ${input.inherit?.localNotesRead ?? false})`.execute(tx);
     await sql`select br_refresh_agent_status(${input.toAgentId})`.execute(tx);
     await this.waitEntered(tx, session, { id: taskId, origin_user_id: session.userId }, status);
     if (refusal) await this.refuseChain(tx, session, refusal, input.parentTaskId ? 'handoff' : 'assign');
@@ -1480,12 +1494,14 @@ export class Orchestrator {
       ...context].slice(0, 100);
       // Words on the card from a run that used local files or read limited documents go out with this run: so does
       // the mark, read in the same statement as the words and set before the claim hands them over (sub-tasks too).
-      if (card.local || card.limited) {
+      if (card.local || card.limited || card.localNotes) {
         await sql`update agent_tasks set local_touched = local_touched or ${card.local},
-            limited_touched = limited_touched or ${card.limited}
+            limited_touched = limited_touched or ${card.limited},
+            local_notes_read = local_notes_read or ${card.localNotes}
           where tenant_id = ${session.tenantId} and id = ${task.id}`.execute(tx);
         task.local_touched = (task.local_touched ?? false) || card.local;
         task.limited_touched = (task.limited_touched ?? false) || card.limited;
+        task.local_notes_read = (task.local_notes_read ?? false) || card.localNotes;
       }
     }
     // The 幕僚's dispatch (no parent task) carries the asker's own request; anything later came from an agent.
@@ -1511,10 +1527,12 @@ export class Orchestrator {
   /**
    * The dispatch card of a task, its text as it is now (the asker's, under row security), and whether any of its events
    * came from a run that used local files (`local`) or read limited documents (`limited`), in the same statement.
+   * `localNotes`: from one that was given words of a run that used local files.
    */
   private async dispatchCard(tx: DbTransaction, session: DbSession, cardId: string) {
     return (await sql<{ id: string; version: number; title: string; reason: string; expected_output: string; due_at: Date | null;
       redo_count: number; redo_note: string | null; local: boolean; limited: boolean; origin_user_id: string; readers: string[];
+      localNotes: boolean;
       level: DataLevel; item_level: DataLevel }>`
       select c.id, c.version, w.title, c.reason, c.expected_output, c.due_at, c.redo_count,
         (select e.note from dispatch_card_events e where e.tenant_id = c.tenant_id and e.card_id = c.id and e.type = 'redo'
@@ -1523,6 +1541,8 @@ export class Orchestrator {
           false) as local,
         coalesce((select bool_or(e.from_limited) from dispatch_card_events e where e.tenant_id = c.tenant_id and e.card_id = c.id),
           false) as limited,
+        coalesce((select bool_or(e.from_local_notes) from dispatch_card_events e where e.tenant_id = c.tenant_id and e.card_id = c.id),
+          false) as "localNotes",
         c.origin_user_id, array_prepend(c.dispatcher_kind || ':' || c.dispatcher_id, c.handler_ids) as readers, c.data_level as level,
         w.data_level as item_level
       from dispatch_cards c
@@ -1573,6 +1593,34 @@ export class Orchestrator {
       where d.tenant_id = ${session.tenantId} and d.id = any(${[...ids]}::text[]) and s.kind = 'tenant'`.execute(tx)).rows;
     await sql`set local role none`.execute(tx);
     return new Set(rows.map((row) => row.id));
+  }
+
+  /**
+   * Of the given documents, the ones the database also lets every member of the channel read, the asker among them.
+   * Only what the permission service and the database both allow is used: when this check fails or takes too long, no
+   * document is, never the permission service's answer alone.
+   */
+  private async everyMemberReads(tx: DbTransaction, channelId: string, ids: Set<string>) {
+    // Outside the try: when even this fails, the whole request fails and no answer is given.
+    await sql`savepoint channel_readers`.execute(tx);
+    try {
+      const usual = (await sql<{ value: string }>`select current_setting('statement_timeout') as value`.execute(tx)).rows.at(0)?.value ?? '0';
+      await sql`select set_config('statement_timeout', ${String(channelReadersMs)}::text, true)`.execute(tx);
+      const rows = (await sql<{ id: string | null }>`select br_kb_channel_readable(${channelId}, ${[...ids]}::text[]) as id`
+        .execute(tx)).rows;
+      await sql`select set_config('statement_timeout', ${usual}::text, true)`.execute(tx);
+      await sql`release savepoint channel_readers`.execute(tx);
+      return new Set(rows.flatMap((row) => row.id && ids.has(row.id) ? [row.id] : []));
+    } catch (error) {
+      // Also undoes the shorter time limit.
+      await sql`rollback to savepoint channel_readers`.execute(tx);
+      await sql`release savepoint channel_readers`.execute(tx);
+      // Without the channel or the documents: only how often an answer goes without them, and why.
+      const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
+      const why = code === '57014' ? 'took longer than ' + String(channelReadersMs) + ' ms' : 'failed';
+      this.log('[orchestration] channel document check ' + why + ': ' + String(ids.size) + ' documents left out');
+      return new Set<string>();
+    }
   }
 
   /**
@@ -1660,6 +1708,7 @@ export class Orchestrator {
         if (docs?.size === 0) break;
       }
       if (docs?.size && channel.visibility !== 'private') docs = await this.companyDocs(tx, session, docs);
+      if (docs?.size) docs = await this.everyMemberReads(tx, channelId, docs);
     }
     if (stamp !== await this.readersStamp(tx, session)) throw new AuthzUnavailable();
     const audience = { docs: docs ?? new Set<string>(), maxLevel };
@@ -1726,7 +1775,7 @@ export class Orchestrator {
       same?: { action: string; match: string } }): Promise<ActionChecks> {
     const found = await this.access.confirmedLevelOf(tx, session, task.agent_id);
     const highRisk = request.level === 'A3' && found && useAllows(found.level, request.level)
-      ? await this.access.sync.check(tx, session, 'approve_high_risk') : null;
+      ? await this.mayApprove(tx, session, task.agent_id) : null;
     let approver: ActionChecks['approver'] = null;
     const approvalId = highRisk ? request.approval_id ?? (request.same && await this.adoptable(tx, session, task, request.same)) : undefined;
     if (approvalId !== undefined) {
@@ -1735,7 +1784,7 @@ export class Orchestrator {
           and consumed_at is null`.execute(tx)).rows.at(0);
       if (card?.decided_by) {
         approver = { approvalId, decidedBy: card.decided_by,
-          still: await this.approverMay(tx, session, task.agent_id, card.decided_by) };
+          still: await this.approverMay(tx, session, { id: approvalId, agent_id: task.agent_id, decided_by: card.decided_by }) };
       }
     }
     return { found, highRisk, approver };
@@ -1765,7 +1814,7 @@ export class Orchestrator {
     const lost: string[] = [];
     for (const card of cards) {
       try {
-        const still = card.decided_by !== null && await this.approverMay(tx, session, card.agent_id, card.decided_by);
+        const still = card.decided_by !== null && await this.approverMay(tx, session, { ...card, decided_by: card.decided_by });
         (still ? may : lost).push(card.id);
       } catch (error) {
         if (!(error instanceof AuthzUnavailable)) throw error;
@@ -1774,15 +1823,49 @@ export class Orchestrator {
     return { may, lost };
   }
 
-  private async approverMay(tx: DbTransaction, session: DbSession, agentId: string, decidedBy: string) {
-    const approver = { tenantId: session.tenantId, userId: decidedBy };
+  /** Whether whoever approved this card of the caller's may still approve it. The database is asked as the caller. */
+  private async approverMay(tx: DbTransaction, session: DbSession, card: { id: string; agent_id: string; decided_by: string }) {
+    const approver = { tenantId: session.tenantId, userId: card.decided_by };
     const other = approver.userId !== session.userId;
     if (other) await sql`select set_config('app.user_id', ${approver.userId}, true)`.execute(tx);
+    let may: boolean;
     try {
-      const found = await this.access.confirmedLevelOf(tx, approver, agentId);
-      return found?.level === 'approve' && await this.access.sync.check(tx, approver, 'approve_high_risk');
+      const found = await this.access.confirmedLevelOf(tx, approver, card.agent_id);
+      may = found?.level === 'approve' && await this.access.sync.check(tx, approver, 'approve_high_risk');
     } finally {
       if (other) await sql`select set_config('app.user_id', ${session.userId}, true)`.execute(tx);
+    }
+    return may && await this.databaseSaysYes(tx, sql<{ yes: boolean | null }>`select br_approval_approver_may(${card.id}) as yes`);
+  }
+
+  /**
+   * Whether the caller may approve high-risk actions of this agent. The use level is checked apart; this is the permission
+   * service's approve_high_risk and the database's own reading of who may approve (migration 207): both must say yes.
+   */
+  async mayApprove(tx: DbTransaction, session: DbSession, agentId: string) {
+    return await this.access.sync.check(tx, session, 'approve_high_risk')
+      && await this.databaseSaysYes(tx, sql<{ yes: boolean | null }>`select br_agent_may_approve(${agentId}) as yes`);
+  }
+
+  /**
+   * A yes from the database within approveCheckMs. An error, a slower answer or no answer is a no, never the permission
+   * service's answer alone.
+   */
+  private async databaseSaysYes(tx: DbTransaction, question: RawBuilder<{ yes: boolean | null }>) {
+    // Outside the try: when even this fails, the whole request fails and nothing is approved.
+    await sql`savepoint approve_check`.execute(tx);
+    try {
+      const usual = (await sql<{ value: string }>`select current_setting('statement_timeout') as value`.execute(tx)).rows.at(0)?.value ?? '0';
+      await sql`select set_config('statement_timeout', ${String(approveCheckMs)}::text, true)`.execute(tx);
+      const yes = (await question.execute(tx)).rows.at(0)?.yes === true;
+      await sql`select set_config('statement_timeout', ${usual}::text, true)`.execute(tx);
+      await sql`release savepoint approve_check`.execute(tx);
+      return yes;
+    } catch {
+      // Also undoes the shorter time limit.
+      await sql`rollback to savepoint approve_check`.execute(tx);
+      await sql`release savepoint approve_check`.execute(tx);
+      return false;
     }
   }
 
@@ -1929,7 +2012,7 @@ export class Orchestrator {
         || !useAllows(found.level, request.action_level)) {
       return { outcome: 'denied', error_kind: 'permission' } as const;
     }
-    const local = localTouchedRefusal(parent, { kind: 'agent', agent: found.row });
+    const local = localHandoffRefusal(parent, found.row);
     if (local) {
       await this.localRefused(tx, session, parent.id, local);
       return { outcome: 'denied', error_kind: 'permission' } as const;
@@ -1956,7 +2039,8 @@ export class Orchestrator {
       context, parentTaskId: parent.id, runtime: found.row.runtime, requestId: parent.request_id, entry: parent.handoff.entry,
       origin: parent.origin ?? 'person', workOrigin: ownChain ? 'handoff' : 'a2a',
       inherit: { kbLevel: parent.kb_level ?? null, kbRead: parent.kb_read ?? false, driveTouched: parent.drive_touched ?? false,
-        localTouched: parent.local_touched ?? false, limitedTouched: parent.limited_touched ?? false },
+        localTouched: parent.local_touched ?? false, limitedTouched: parent.limited_touched ?? false,
+        localNotesRead: parent.local_notes_read ?? false },
     });
     return { outcome: 'allowed' as const, task, placement };
   }

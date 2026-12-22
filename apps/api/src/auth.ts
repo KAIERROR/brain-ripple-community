@@ -31,6 +31,7 @@ import { AuthzSync } from './authz-sync.ts';
 import type { Audit, AuditInput } from './audit-port.ts';
 import { sql } from 'kysely';
 import { assertTierVisible, lockMembership, notifyCoreChange, requireWorkspaceAdmin, workspaceAdmin } from './members.ts';
+import { auditHeld } from './kb-held.ts';
 import { withSession, withSystemTenant } from './db.ts';
 import { defaultRateLimits } from './chat.ts';
 import { ApiError, closeAfterTooLarge, errorBody, errorBodyOf, errors, readBody } from './http.ts';
@@ -595,6 +596,7 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
           await audit.record(tx, { tenantId: bellTech, actorId: userId, action: 'invitation.accepted', objectId: id,
             metadata: { tier: invite.tier, channel_count: added.length, skipped_channel_count: skipped,
               ...firstCore && { first_core: true } } });
+          await auditHeld(tx, audit, bellTech, userId);
           if (invite.tier === 'core') {
             const name = (await sql<{ name: string }>`select name from "user" where id = ${userId}`.execute(tx)).rows.at(0)?.name ?? '';
             const { core } = await tierNames(tx, bellTech);

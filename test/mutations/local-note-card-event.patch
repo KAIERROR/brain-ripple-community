@@ -1,0 +1,16 @@
+# test: apps/api/test/local-note-marks.integration.ts
+# expect-red: a run given words of a local run dispatches to the asker or their own Agent, and the card keeps the mark
+# expect-red: what a run given words of a local run writes on a card keeps the mark
+diff --git a/apps/api/src/dispatch-routes.ts b/apps/api/src/dispatch-routes.ts
+index fe4fb79..a24fae6 100644
+--- a/apps/api/src/dispatch-routes.ts
++++ b/apps/api/src/dispatch-routes.ts
+@@ -172,7 +172,7 @@ export function dispatchCards(audit: Audit, { sync, access, orchestrator }: Disp
+         from_limited, from_local_notes)
+       values (${eventId}, ${session.tenantId}, ${card.id}, ${type}, ${actor.kind}, ${actor.id},
+         ${extra.returnCode ?? null}, ${extra.note ?? null}, ${extra.words?.local ?? false}, ${extra.words?.limited ?? false},
+-        ${extra.words?.localNotes ?? false})`.execute(tx);
++        ${false})`.execute(tx);
+     if (extra.notify !== false) {
+       await notifyDispatchEvent(tx, session, orchestrator, card.id, { eventId, type, actor, before: card });
+     }

@@ -90,6 +90,8 @@ of another table uses the app role's read functions (br_can_read_channel and the
     'br_kb_can_see_space(text,text)',
     'br_kb_is_core(text)',
     'br_kb_is_member(text)',
+    'br_kb_lock_owner_tier(text)',
+    'br_kb_recheck_held(text)',
     'br_kb_resolve_share(text[])',
   ], `Functions the knowledge role may call changed (S6p-167). Revoke a new definer function from PUBLIC and grant it to the
 app role; add it here only when the knowledge base itself calls it, and say in the pull request what it lets the role read.`);

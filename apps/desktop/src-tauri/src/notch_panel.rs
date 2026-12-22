@@ -344,6 +344,7 @@ pub fn check_click(
     };
     let in_notch = surface.notch.is_some();
     let taken = macos::take_click();
+    let key = macos::take_key();
     let now = Instant::now();
     let running = action.waits_for_computer_use()
         && app
@@ -352,7 +353,7 @@ pub fn check_click(
     if running {
         Err(notch::Refusal::ComputerUseRunning)
     } else {
-        notch::check_action(action, &surface, taken, click, now)
+        notch::check_press(action, &surface, taken, key, click, now)
     }
     .map_err(|refusal| {
         audit_refusal(
