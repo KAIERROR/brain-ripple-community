@@ -50,7 +50,7 @@ const secret = randomUUID() + randomUUID();
 const pepper = 'test-pepper-' + randomUUID();
 const appWith = (staffChangeDrafts: boolean) => createAuthenticatedApp(db, { baseURL, webOrigin, secret }, recorder,
   { authzSync: sync, bridgeTokenPepper: pepper, staffChangeDrafts, notice: { gate: false } });
-const apps = { on: appWith(true), off: appWith(false) };
+const apps = { on: appWith(true), disabled: appWith(false) };
 
 after(async () => {
   await sync.stopRetry();
@@ -110,7 +110,7 @@ export async function company(tiers: Record<string, Tier>, names: Partial<Record
 
   const session = (who: string): DbSession => ({ tenantId, userId: ids[who] });
   async function send(headers: Record<string, string>, resource: string, method: string, body: object | undefined, on: boolean): Promise<Answer> {
-    const response = await (on ? apps.on : apps.off).request(baseURL + '/api' + resource, {
+    const response = await (on ? apps.on : apps.disabled).request(baseURL + '/api' + resource, {
       method, headers: { ...headers, 'content-type': 'application/json' }, ...(body && { body: JSON.stringify(body) }),
     });
     const text = await response.text();
