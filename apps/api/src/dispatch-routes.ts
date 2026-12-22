@@ -197,10 +197,13 @@ export function dispatchCards(audit: Audit, { sync, access, orchestrator }: Disp
     return targetHolds(tx, { tenantId: session.tenantId, userId: card.origin_user_id }, level, target);
   };
 
-  /** Words from a local run, or one that read limited documents, stay with the asker and their own Agents: `to` reads next. */
+  /**
+   * Words from a local run, one that read limited documents, or one given words of a local run (`localNotes`) stay with the
+   * asker and their own Agents: `to` reads next.
+   */
   const passOn = async (tx: DbTransaction, session: DbSession, card: CardRow, to: DispatchParty, actor?: CardActor) => {
     const words = await cardWords(tx, session, card.id);
-    if (!actor?.local && !actor?.limited && !words.local && !words.limited) return;
+    if (!actor?.local && !actor?.limited && !actor?.localNotes && !words.local && !words.limited && !words.localNotes) return;
     if (!await askersOwn(tx, session.tenantId, card.origin_user_id, partyKey(to))) throw new ApiError('CARD_WORDS_LIMITED');
   };
 
