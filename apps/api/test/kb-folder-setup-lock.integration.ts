@@ -1001,6 +1001,8 @@ const readsPastTheRules = [
   'br_kb_due_personal_spaces', 'br_kb_frozen_personal_spaces', 'br_kb_held_counts', 'br_kb_held_paths',
   'br_kb_move_revision_space', 'br_kb_newly_held', 'br_kb_own_held', 'br_kb_personal_purge_tenants', 'br_kb_purge',
   'br_kb_purge_personal_space', 'br_kb_recheck_space', 'br_kb_revision_level', 'br_kb_revision_level_raise', 'br_kb_set_share_links',
+  // A move into a channel's folder: the guard reads only the row being written and answers with a refusal.
+  'br_kb_docs_move_channel_guard',
   // A preview of a first setting: numbers and hashes about a waiting folder, for the core tier only; and the locks of
   // applying one, which answer nothing.
   'br_kb_lock_preview_places', 'br_kb_setup_preview_acls', 'br_kb_setup_preview_docs', 'br_kb_setup_preview_people',

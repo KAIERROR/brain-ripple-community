@@ -1,7 +1,7 @@
 -- A document moved into a channel's folder follows the channel's own rules, as a share to the company does
 -- (br_kb_can_share_to, 158): nothing goes in while the channel is archived, and nothing above the channel's own level.
 -- Any other space answers true here; br_kb_can_add and the space's ceiling still apply to every space.
--- A channel folder without its channel (a space waiting for its setting) takes nothing.
+-- A channel folder whose channel is not found takes nothing.
 CREATE FUNCTION br_kb_channel_takes(p_tenant text, p_space text, p_level text) RETURNS boolean
   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
   AS $$

@@ -1,16 +1,15 @@
 # test: apps/api/test/kb.integration.ts
 # expect-red: a document moves into a channel
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index c647c39a..2d7582a3 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -1020,8 +1020,7 @@ export class KbService {
-             and classification is not distinct from ${space.classification}::text as same
-           from kb_spaces where tenant_id = ${session.tenantId} and id = ${space.id} for share`.execute(tx)).rows.at(0)?.same));
-         // A channel's folder also takes nothing while the channel is archived or above the channel's own level (210).
--        const canAdd = (await sql<{ ok: boolean }>`select br_kb_can_add(${session.tenantId}, ${space.id}, ${level})
--            and br_kb_channel_takes(${session.tenantId}, ${space.id}, ${level}) as ok`.execute(tx)).rows[0].ok;
-+        const canAdd = (await sql<{ ok: boolean }>`select br_kb_can_add(${session.tenantId}, ${space.id}, ${level}) as ok`.execute(tx)).rows[0].ok;
-         if (same !== true || !canAdd) return { status: 'forbidden' as const };
-         const rows = await this.lockForRelink(tx, session.tenantId, docId, linkers);
-         const row = rows.find((locked) => locked.id === docId);
+@@ -996,9 +996,6 @@
+       return { status: 'conflict', reason: 'level_above_space', rev: -1 };
+     }
+     if (!target.can_add) return { status: 'forbidden' };
+-    // A channel's folder also takes nothing while the channel is archived or above the channel's own level (210);
+-    // the database refuses the same move on its own (kb_docs_move_channel_guard).
+-    if (!target.channel_takes) return { status: 'forbidden' };
+     const fileName = doc.path.includes('/') ? doc.path.slice(doc.path.indexOf('/') + 1) : doc.path;
+     const path = input.path ?? (space.folder === '' ? fileName : space.folder + '/' + fileName);
+     const firstFolder = path.includes('/') ? path.slice(0, path.indexOf('/')) : '';
