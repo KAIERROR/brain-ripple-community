@@ -98,8 +98,8 @@ const grantRow = async (approvalId: string) => (await sql<{ id: string; end_reas
 const records = (action: string, objectId: string) => audited.filter((entry) => entry.action === action && entry.objectId === objectId)
   .map((entry) => entry.metadata);
 /** A live grant for Notes in a new conversation, and its running task. */
-async function granted(t: TestContext, on: Mac) {
-  const running = await work(t, on, fixtures.alicesOwn.id, { conversation: 'new' });
+async function granted(t: TestContext, on: Mac, agentId = fixtures.alicesOwn.id) {
+  const running = await work(t, on, agentId, { conversation: 'new' });
   const asked = await cardFor(on, running.id);
   await approve(on, asked, 'conversation_app');
   const row = await grantRow(asked.id);
@@ -722,8 +722,8 @@ void test('an emergency stop ends MCP grants too', async (t) => {
 
 
 /** A running task of Alice's on `on` whose conversation allows one MCP tool, and what lets a call through. */
-async function mcpGranted(t: TestContext, on: Mac) {
-  const running = await granted(t, on);
+async function mcpGranted(t: TestContext, on: Mac, agentId?: string) {
+  const running = await granted(t, on, agentId);
   const target = mcpTool();
   const tool = { server_key: target.server_key ?? '', tool: target.tool ?? '', schema_hash: target.schema_hash ?? '',
     accepted_id: target.accepted_id ?? '' };
@@ -786,7 +786,15 @@ void test('an MCP grant lets no other server, tool or schema through', async (t)
 void test('an MCP grant counts only for its person, Agent, conversation and Mac, within its time', async (t) => {
   const here = await mac(t, 'alice');
   const second = await mac(t, 'alice');
-  const { mcp, tool, letsThrough } = await mcpGranted(t, here);
+  // Alice's own Agents, so that each column below is the only thing that keeps the grant from counting.
+  const mine = await agent('alice', 'personal');
+  const other = await agent('alice', 'personal');
+  const ownerSet = (owner: string) =>
+    sql`update agents set owner_id = ${owner} where tenant_id = ${tenantId} and id = ${mine.id}`.execute(admin);
+  t.after(async () => {
+    await ownerSet(people.alice.id);
+  });
+  const { mcp, tool, letsThrough } = await mcpGranted(t, here, mine.id);
   // Bob accepted the same tool too, before the grant was made: then only whose grant it is tells his from hers.
   await acceptMcpTool(admin, { tenantId, userId: people.bob.id }, tool);
   await sql`update computer_use_grants set created_at = clock_timestamp() where id = ${mcp}`.execute(admin);
@@ -795,8 +803,15 @@ void test('an MCP grant counts only for its person, Agent, conversation and Mac,
     sql`update computer_use_grants set ${sql.ref(column)} = ${value} where id = ${mcp}`.execute(admin);
   // One column of the grant at a time is someone or something else's; put back, it counts again.
   const past = new Date(Date.now() - 1000).toISOString();
-  for (const [what, column, value] of [['another person', 'user_id', people.bob.id], ['another Agent', 'agent_id', 'agt_other'],
-    ['a DM with another Agent', 'dm_agent_id', 'agt_other'], ['another conversation', 'conversation_start_id', 'dmm_other'],
+  // Another person's grant, on an Agent that person owns: only whose grant it is keeps it from Alice's task.
+  await ownerSet(people.bob.id);
+  await grantSet('user_id', people.bob.id);
+  assert.equal(await letsThrough(), null, 'another person');
+  await grantSet('user_id', people.alice.id);
+  await ownerSet(people.alice.id);
+  assert.equal(await letsThrough(), mcp, 'another person, put back');
+  for (const [what, column, value] of [['another Agent', 'agent_id', other.id],
+    ['a DM with another Agent', 'dm_agent_id', other.id], ['another conversation', 'conversation_start_id', 'dmm_other'],
     ['another Mac', 'bridge_id', second.id], ['past its time', 'expires_at', past]] as const) {
     const before = (await sql<{ value: string }>`select ${sql.ref(column)}::text as value from computer_use_grants where id = ${mcp}`
       .execute(admin)).rows[0]?.value ?? '';
