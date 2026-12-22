@@ -125,6 +125,10 @@ export default [
         'on the request without telling it; a request grants nothing, and nobody changes their own tier (tier_change)',
       br_void_stale_member_changes: 'ends open member requests whose subject or requester now has another tier than ' +
         'recorded; a changed tier can only end a request, never open or apply one',
+      br_agent_may_approve: 'through plain helper br_agent_approver_ok, reads the caller\'s own tier (at least ' +
+        'inner, and the agent\'s position) to answer whether they may approve; a tier only changes through tier_change',
+      br_approval_approver_may: 'the same helper for whoever approved the caller\'s own card; it returns only yes or ' +
+        'no, and a tier only changes through tier_change (admins, not their own row)',
     },
     why: tierChange + '; trigger member_tiers_keep_workspace_admin keeps the workspace admin core, and ' +
       'member_tiers_first_core_admin names the first core member admin',

@@ -649,6 +649,8 @@ void test('the Mac that asked hears no once the database says its approver may n
 });
 
 /** Takes the app role's right to run `fn` while `run` runs: the database cannot answer. */
+// It changes the database for every connection: this relies on no other test using this database meanwhile
+// (tests run one at a time, --test-concurrency=1, and each file gets its own database copy in CI).
 async function unanswerable<T>(fn: 'br_agent_may_approve' | 'br_approval_approver_may', run: () => Promise<T>) {
   await sql`revoke execute on function ${sql.raw(fn)}(text) from brain_ripple_app`.execute(admin);
   try {
@@ -687,6 +689,7 @@ void test('a database slower than approveCheckMs is a no, and the request goes o
   let timer: ReturnType<typeof setTimeout> | undefined;
   // Another connection holds a table the rule reads; the permission service still answers at once.
   const { slow, answer } = await admin.transaction().execute(async (tx) => {
+    // Blocks every connection: relies on tests running one at a time (see unanswerable above).
     await sql`lock table member_tiers in access exclusive mode`.execute(tx);
     const asked = ask();
     const late = new Promise<'late'>((resolve) => { timer = setTimeout(resolve, 4 * approveCheckMs, 'late'); });
