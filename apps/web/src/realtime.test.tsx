@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest';
 
-import { backoffMs, connectRealtime } from './realtime.ts';
+import { backoffMs, connectRealtime, tooManyRetryMs } from './realtime.ts';
 import type { SocketLike } from './realtime.ts';
 
 class FakeSocket implements SocketLike {
@@ -16,6 +16,7 @@ class FakeSocket implements SocketLike {
 function setup() {
   const sockets: FakeSocket[] = [];
   const timers: { run: () => void; ms: number }[] = [];
+  const watching = new Set<() => void>();
   const events: string[] = [];
   const onResync = vi.fn();
   const onUnauthorized = vi.fn();
@@ -27,9 +28,12 @@ function setup() {
       const index = timers.indexOf(handle as never);
       if (index >= 0) timers.splice(index, 1);
     } },
+    onReturn: run => { watching.add(run); return () => { watching.delete(run); }; },
     onEvent: event => { events.push(event.type); }, onResync, onUnauthorized, onStatus: vi.fn(),
   });
-  return { sockets, timers, events, onResync, onUnauthorized, warn, stop };
+  /** The person comes back to the tab. */
+  const comeBack = () => { for (const run of [...watching]) run(); };
+  return { sockets, timers, watching, comeBack, events, onResync, onUnauthorized, warn, stop };
 }
 const hello = { type: 'hello', user_id: 'usr_alice', server_time: '2026-12-04T01:00:00.000Z' };
 
@@ -72,4 +76,54 @@ test('stops on 4401 and asks the user to sign in again', () => {
   sockets[0]?.close(4401);
   expect(onUnauthorized).toHaveBeenCalledOnce();
   expect(timers.filter(timer => timer.ms <= 30000)).toHaveLength(0);
+});
+
+test('after 4429 it waits minutes before it tries again by itself, once each time', () => {
+  const { sockets, timers, watching } = setup();
+  sockets[0]?.close(4429);
+  expect(tooManyRetryMs).toBeGreaterThanOrEqual(3 * 60_000);
+  expect(timers.map(timer => timer.ms)).toEqual([tooManyRetryMs]);
+  timers[0]?.run();
+  expect(sockets).toHaveLength(2);
+  expect([timers.length, watching.size]).toEqual([0, 0]);
+  sockets[1]?.close(4429);
+  expect(timers.map(timer => timer.ms)).toEqual([tooManyRetryMs]);
+  expect(sockets).toHaveLength(2);
+});
+
+test('after 4429 it tries again once when the person comes back to the tab', () => {
+  const { sockets, timers, comeBack, onResync } = setup();
+  sockets[0]?.close(4429);
+  comeBack();
+  expect(sockets).toHaveLength(2);
+  // The timer it waited for is gone, and coming back again while it connects opens nothing more.
+  expect(timers).toHaveLength(0);
+  comeBack();
+  expect(sockets).toHaveLength(2);
+  sockets[1]?.receive(hello);
+  expect(onResync).toHaveBeenCalledTimes(1);
+});
+
+test('any other close keeps the usual backoff, after 4429 too, and does not wait for the person', () => {
+  const { sockets, timers, watching, comeBack } = setup();
+  sockets[0]?.close(4429);
+  comeBack();
+  for (const [index, code] of [1006, 1011, 4403].entries()) {
+    sockets[index + 1]?.close(code);
+    const next = timers.find(timer => timer.ms === backoffMs(index));
+    expect(next, String(code)).toBeDefined();
+    expect(watching.size, String(code)).toBe(0);
+    timers.splice(0);
+    next?.run();
+  }
+  expect(sockets).toHaveLength(5);
+});
+
+test('a page that is left while it waits after 4429 does not connect again', () => {
+  const { sockets, timers, watching, comeBack, stop } = setup();
+  sockets[0]?.close(4429);
+  stop();
+  expect([timers.length, watching.size]).toEqual([0, 0]);
+  comeBack();
+  expect(sockets).toHaveLength(1);
 });

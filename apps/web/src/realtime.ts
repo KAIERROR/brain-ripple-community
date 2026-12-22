@@ -1,10 +1,14 @@
 import { closeCodes, heartbeatMs, serverEvent } from '@brain-ripple/contracts/realtime';
 import type { ClientEvent, ServerEvent } from '@brain-ripple/contracts/realtime';
 
+import { watchReturn } from './hooks/core.ts';
+
 const steps = [1000, 2000, 4000, 8000, 16000];
 export function backoffMs(attempt: number) {
   return steps[attempt] ?? 30000;
 }
+/** How long a tab waits by itself after the server said this person has too many connections open. */
+export const tooManyRetryMs = 5 * 60_000;
 
 export interface SocketLike {
   onopen: ((event: Event) => void) | null;
@@ -22,6 +26,8 @@ export interface RealtimeOptions {
   onUnauthorized: () => void;
   createSocket?: (url: string) => SocketLike;
   timers?: { set: (run: () => void, ms: number) => unknown; clear: (handle: unknown) => void };
+  /** Calls `run` when the person comes back to this tab, until the returned function is called. */
+  onReturn?: (run: () => void) => () => void;
 }
 
 export function connectRealtime(options: RealtimeOptions): () => void {
@@ -30,16 +36,26 @@ export function connectRealtime(options: RealtimeOptions): () => void {
     set: (run: () => void, ms: number) => setTimeout(run, ms),
     clear: (handle: unknown) => { clearTimeout(handle as ReturnType<typeof setTimeout>); },
   };
+  const onReturn = options.onReturn ?? ((run: () => void) => watchReturn(run));
   let socket: SocketLike | undefined;
   let attempt = 0;
   let stopped = false;
   let retry: unknown;
   let watchdog: unknown;
+  let stopWatching: (() => void) | undefined;
 
   // The server pings every 25 s; if nothing arrives for well over that, treat the socket as dead.
   function armWatchdog() {
     timers.clear(watchdog);
     watchdog = timers.set(() => { socket?.close(4000); }, heartbeatMs * 2 + 5000);
+  }
+
+  // Whichever comes first, the timer or the person, ends the other: one try each time.
+  function tryAgain() {
+    timers.clear(retry);
+    stopWatching?.();
+    stopWatching = undefined;
+    open();
   }
 
   function open() {
@@ -86,6 +102,13 @@ export function connectRealtime(options: RealtimeOptions): () => void {
         return;
       }
       options.onStatus('offline');
+      // Other tabs of this person hold every connection they may have. Trying again soon changes nothing until one of
+      // them closes, so this tab waits for the person to come back to it, or for minutes.
+      if (event.code === closeCodes.tooManyConnections) {
+        retry = timers.set(tryAgain, tooManyRetryMs);
+        stopWatching = onReturn(tryAgain);
+        return;
+      }
       retry = timers.set(open, backoffMs(attempt));
       attempt += 1;
     };
@@ -96,6 +119,7 @@ export function connectRealtime(options: RealtimeOptions): () => void {
     stopped = true;
     timers.clear(retry);
     timers.clear(watchdog);
+    stopWatching?.();
     socket?.close(1000);
     socket = undefined;
   };

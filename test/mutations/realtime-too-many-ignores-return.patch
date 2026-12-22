@@ -1,0 +1,14 @@
+# test: apps/web/src/realtime.test.tsx
+# expect-red: after 4429 it tries again once when the person comes back to the tab
+diff --git a/apps/web/src/realtime.ts b/apps/web/src/realtime.ts
+index e09bc988..7de2f15e 100644
+--- a/apps/web/src/realtime.ts
++++ b/apps/web/src/realtime.ts
+@@ -106,7 +106,6 @@ export function connectRealtime(options: RealtimeOptions): () => void {
+       // them closes, so this tab waits for the person to come back to it, or for minutes.
+       if (event.code === closeCodes.tooManyConnections) {
+         retry = timers.set(tryAgain, tooManyRetryMs);
+-        stopWatching = onReturn(tryAgain);
+         return;
+       }
+       retry = timers.set(open, backoffMs(attempt));
