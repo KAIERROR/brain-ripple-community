@@ -15,9 +15,10 @@ export const defaultTimeoutMs = 2000;
 const modelPath = new URL('../../../authz/model.fga', import.meta.url);
 // OpenFGA accepts at most 100 tuple changes per write request; two are the mark's (SyncFence).
 const maxChangesPerWrite = 98;
-/** What OpenFGA accepts: checks in one batch, and contextual tuples in one check. More is refused as a whole. */
-export const checkLimits = { checksPerBatch: 50, contextualTuplesPerCheck: 100 } as const;
-const previewBatchesAtOnce = 8;
+/** What OpenFGA accepts: contextual tuples in one check. More is refused as a whole. */
+export const checkLimits = { contextualTuplesPerCheck: 100 } as const;
+/** How many checks the previews of this process have in flight at most, all clients and workspaces together. */
+const previewChecksInFlight = 5;
 
 export class AuthzError extends Error {
   constructor(message: string, options?: ErrorOptions) {
@@ -169,8 +170,9 @@ export interface TenantAuthz {
   /** Document ids the user may read. [] on failure (fail closed). */
   listReadableKbDocs(userId: string): Promise<string[]>;
   /** Who of `userIds` could read each of `docs` if a space had this setting, in the order of `docs`. The space and the
-   *  documents go with the question and are not stored. Throws unless every single answer is a clear yes or no. */
-  previewKbReaders(userIds: readonly string[], space: KbSpace, docs: readonly KbPreviewDocs[]): Promise<string[][]>;
+   *  documents go with the question and are not stored. Throws unless every single answer is a clear yes or no.
+   *  Waits its turn among the previews of this process, and asks nothing more once `signal` is aborted. */
+  previewKbReaders(userIds: readonly string[], space: KbSpace, docs: readonly KbPreviewDocs[], signal?: AbortSignal): Promise<string[][]>;
 }
 
 export interface Authz {
@@ -352,6 +354,17 @@ export function storeName(tenantId: string, namespace?: string) {
 }
 
 // ---- Client ------------------------------------------------------------------
+let lastPreviewBatch = Promise.resolve();
+/** Waits for the end of every batch that asked for a turn earlier. The answer says that the batch of this turn has ended.
+ *  A batch may be as large as the limit, so one is out at a time, and previews that wait take turns batch by batch. */
+async function previewTurn(): Promise<() => void> {
+  const earlier = lastPreviewBatch;
+  let end: () => void = () => undefined;
+  lastPreviewBatch = new Promise<void>(resolve => { end = resolve; });
+  await earlier;
+  return end;
+}
+
 function withDeadline<T>(promise: Promise<T>, ms: number, operation: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const deadline = new Promise<never>((_, reject) => {
@@ -655,7 +668,7 @@ export function createAuthz(options: AuthzOptions): Authz {
           return [];
         }
       },
-      async previewKbReaders(userIds, space, docs) {
+      async previewKbReaders(userIds, space, docs, signal) {
         const questions = docs.flatMap((doc, index) => {
           const previewId = `preview_${randomUUID()}`;
           const tuples = kbPreviewTuples(tenantId, previewId, space, doc);
@@ -666,23 +679,25 @@ export function createAuthz(options: AuthzOptions): Authz {
         });
         const readers = docs.map((): string[] => []);
         const ask = async (batch: typeof questions) => {
+          const end = await previewTurn();
+          if (signal?.aborted) {
+            end();
+            throw new AuthzError('previewKbReaders: the caller gave up');
+          }
+          // The turn ends with the request itself, which is cut off at the deadline however slowly an answer arrives.
           const { result } = await call('previewKbReaders', () => plainApi.batchCheck(storeId, {
             checks: batch.map(({ item }, at) => ({ ...item, correlation_id: String(at) })),
             authorization_model_id: modelId, consistency,
-          }));
+          }, { signal: AbortSignal.timeout(timeoutMs) }).finally(end));
           batch.forEach(({ index, userId }, at) => {
             const allowed = result?.[String(at)]?.allowed;
             if (typeof allowed !== 'boolean') throw new AuthzError('previewKbReaders: a check without an answer');
             if (allowed) readers[index]?.push(userId);
           });
         };
-        const batches: (typeof questions)[] = [];
-        for (let at = 0; at < questions.length; at += checkLimits.checksPerBatch) {
-          batches.push(questions.slice(at, at + checkLimits.checksPerBatch));
-        }
         try {
-          for (let at = 0; at < batches.length; at += previewBatchesAtOnce) {
-            await Promise.all(batches.slice(at, at + previewBatchesAtOnce).map(ask));
+          for (let at = 0; at < questions.length; at += previewChecksInFlight) {
+            await ask(questions.slice(at, at + previewChecksInFlight));
           }
         } catch (error) {
           report('previewKbReaders', error);

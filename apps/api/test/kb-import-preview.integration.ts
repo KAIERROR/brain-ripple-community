@@ -197,8 +197,8 @@ void test('a permission service error gives 503, never fewer readers', needsFga,
   assert.deepEqual(await waiting(source), [true]);
 });
 
-/** Twelve kinds of document, each a question about six people: two batches. */
-const twoBatches = async () => {
+/** Twelve kinds of document, each a question about six people: 72 checks, in 14 batches of five and one of two. */
+const manyBatches = async () => {
   const place = await channel(['alice']);
   const source = await sourceWith([{ docs: (['public', 'internal', 'confidential', 'secret'] as const).flatMap((level) => [{ level },
     ...(['bob', 'carol'] as const).map((who) => ({ level, shares: [{ subject: 'user' as const, subject_id: people[who].id }] }))]) }]);
@@ -206,11 +206,11 @@ const twoBatches = async () => {
 };
 
 void test('one failed or unanswered batch of permission checks makes the whole preview 503 and stores nothing', needsFga, async () => {
-  const { source, settings } = await twoBatches();
+  const { source, settings } = await manyBatches();
   for (const fault of ['fail', 'drop'] as const) {
     let faults = 0;
     batches.fault = ({ checks }) => {
-      if (checks.length === 50) return Promise.resolve(undefined);
+      if (checks.length === 5) return Promise.resolve(undefined);
       faults += 1;
       return Promise.resolve(fault);
     };
@@ -219,19 +219,25 @@ void test('one failed or unanswered batch of permission checks makes the whole p
     } finally {
       batches.fault = undefined;
     }
-    assert.equal(faults, 1, 'one batch of the two');
+    assert.equal(faults, 1, 'one batch of them all');
   }
   assert.equal(await stored(source), 0);
 });
 
 void test('a preview over 50 checks, or over 100 contextual tuples in total, is split into batches and still answers', needsFga, async () => {
-  const { source, settings } = await twoBatches();
+  const { source, settings } = await manyBatches();
   await quiet();
   batches.asked = [];
   const made = await preview(source, settings);
-  assert.deepEqual(batches.asked.map(({ checks }) => checks).sort((a, b) => a - b), [22, 50]);
-  assert.ok(batches.asked.some(({ tuples }) => tuples > 100), 'more than one check may carry');
+  assert.deepEqual(batches.asked.map(({ checks }) => checks), [...Array.from({ length: 14 }, () => 5), 2]);
   assert.deepEqual(countsOf(only(made).readers_after), { alice: 9, bob: 3, carol: 2 });
+
+  const wide = await sourceWith([{ docs: [{ shares: Array.from({ length: 40 }, (_, index) =>
+    ({ subject: 'user' as const, subject_id: 'usr_nobody_' + String(index) })) }] }]);
+  batches.asked = [];
+  await preview(wide);
+  assert.deepEqual(batches.asked.map(({ checks }) => checks), [5, 1]);
+  assert.ok(batches.asked.some(({ tuples }) => tuples > 100), 'more than one check may carry');
 });
 
 // ---- While permissions are on their way ------------------------------------------------------------------------------
