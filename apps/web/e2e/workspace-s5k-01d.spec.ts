@@ -11,7 +11,8 @@ const signInButton = (page: Page) => page.getByRole('button', { name: '用 Googl
 const form = (page: Page) => page.getByRole('form', { name: '升級訊息' });
 const bar = (page: Page) => page.getByRole('group', { name: '選取要升級的訊息' });
 const decision = (page: Page) => form(page).getByRole('radio', { name: '決策' });
-const guestReason = `你的身分是「${defaultTierLabels.guest}」，不能建立決策，只能升級成工作項。`;
+const workItem = (page: Page) => form(page).getByRole('radio', { name: '工作項' });
+const guestReason = `從這個頻道升級的工作項，資料等級是「內部」，你的身分「${defaultTierLabels.guest}」讀不到。請找能讀的成員代升。`;
 const unknownReason = '還在確認你的身分，暫時不能選決策。可以先升級成工作項。';
 
 /** Dave signs in on `page`; Alice, in her own browser, makes a 公開 channel with him in it (更外圈 may not make one). */
@@ -48,7 +49,7 @@ async function openForm(page: Page, text: string) {
   await bar(page).getByRole('button', { name: '下一步' }).click();
 }
 
-test(' 更外圈不能選決策並看到原因；升級表單填到一半登出馬上消失，換人登入也看不到', async ({ page, browser }) => {
+test(' 更外圈不能升級頻道訊息，表單請他找能讀的成員代升；升級表單填到一半登出馬上消失，換人登入也看不到', async ({ page, browser }) => {
   test.setTimeout(90_000); // Two people's browsers.
   const id = crypto.randomUUID().slice(0, 8);
   const title = '填到一半的標題（假資料）' + id;
@@ -62,9 +63,11 @@ test(' 更外圈不能選決策並看到原因；升級表單填到一半登出�
   await openForm(page, text);
 
   await expect(decision(page)).toBeDisabled();
+  await expect(workItem(page)).toBeDisabled();
   await expect(form(page)).toContainText(guestReason);
   await form(page).getByRole('textbox', { name: '標題' }).fill(title);
   await form(page).getByRole('textbox', { name: /^補充/ }).fill(note);
+  await expect(form(page).getByRole('button', { name: '建立工作項' })).toBeDisabled();
   await page.screenshot({ path: test.info().outputPath('s5k-01d-guest-form.png') });
   const size = page.viewportSize();
   await page.setViewportSize({ width: 390, height: 780 });
@@ -93,7 +96,7 @@ test(' 更外圈不能選決策並看到原因；升級表單填到一半登出�
   await expect(page.getByText(note)).toHaveCount(0);
 });
 
-test(' 身分還沒讀到時決策不能選；Agent 清單讀取失敗時，更外圈照樣不能選決策', async ({ page, browser }) => {
+test(' 身分還沒讀到時決策不能選；Agent 清單讀取失敗時，更外圈照樣不能升級', async ({ page, browser }) => {
   test.setTimeout(90_000); // Two people's browsers.
   const id = crypto.randomUUID().slice(0, 8);
   const text = '週五一起吃麵（假資料）' + id;
@@ -115,9 +118,10 @@ test(' 身分還沒讀到時決策不能選；Agent 清單讀取失敗時，更�
 
   await expect(decision(page)).toBeDisabled();
   await expect(form(page)).toContainText(unknownReason);
+  await expect(workItem(page)).toBeEnabled();
   expect(failed).toBeGreaterThan(0);
   release();
   await expect(form(page)).toContainText(guestReason);
   await expect(decision(page)).toBeDisabled();
-  await expect(form(page).getByRole('radio', { name: '工作項' })).toBeEnabled();
+  await expect(workItem(page)).toBeDisabled();
 });

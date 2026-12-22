@@ -1,0 +1,15 @@
+# test: apps/web/src/promote.test.tsx
+# expect-red: a picked level is sent for a channel; no level is sent without a choice, and never for a DM
+diff --git a/apps/web/src/promote-dialog.tsx b/apps/web/src/promote-dialog.tsx
+index 845965e3e..1e5220e96 100644
+--- a/apps/web/src/promote-dialog.tsx
++++ b/apps/web/src/promote-dialog.tsx
+@@ -121,7 +121,7 @@ export function promoteInput(from: { kind: 'channel' | 'dm'; id: string }, messa
+   const rest = { message_ids: messageIds, title: draft.title, ...(draft.note.trim() && { note: draft.note }) };
+   if (from.kind === 'dm') return { source_kind: 'dm', dm_id: from.id, target_kind: 'work_item', ...rest };
+   return { source_kind: 'channel', channel_id: from.id, target_kind: draft.target_kind,
+-    ...(draft.data_level && { data_level: draft.data_level }), ...rest };
++    ...rest };
+ }
+ 
+ /** The level menu; a wide level says who else will read the copy. */

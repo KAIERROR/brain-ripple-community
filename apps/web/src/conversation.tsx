@@ -18,7 +18,7 @@ import type { MessageRemovalApi, RemovalDecision } from './message-removal.tsx';
 import { AutoSpeakWords, autoSpeakOf, ChannelMoreMenu, startedTopic, startTopic, TopicMenu } from './conversation-header.tsx';
 import { MessageMenu } from './message-menu.tsx';
 import type { MessageAction } from './message-menu.tsx';
-import { PromoteBar, PromoteForm, promoteLabel, PromoteResult, promoteSource, togglePick } from './promote-dialog.tsx';
+import { PromoteBar, PromoteForm, promoteInput, promoteLabel, PromoteResult, promoteSource, togglePick } from './promote-dialog.tsx';
 import type { PromoteDraft } from './promote-dialog.tsx';
 import { DmPromotions } from './cards/promotion-card.tsx';
 import type { PromotionRequests } from './cards/use-promotions.ts';
@@ -781,10 +781,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
     if (!api.promotions) return;
     setPromoteBusy(true);
     setPromoteError('');
-    const { note, title: promotedTitle } = draft;
-    const rest = { message_ids: pickedIds, title: promotedTitle, ...(note.trim() && { note }) };
-    api.promotions.promote(kind === 'dm' ? { source_kind: 'dm', dm_id: id, target_kind: 'work_item', ...rest }
-      : { source_kind: 'channel', channel_id: id, target_kind: draft.target_kind, ...rest })
+    api.promotions.promote(promoteInput({ kind, id }, pickedIds, draft))
       .then(answer => { stopPicking(); setPromoted(answer); }, (problem: unknown) => { setPromoteError(failureText(problem)); })
       .finally(() => { setPromoteBusy(false); });
   };
