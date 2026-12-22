@@ -1,0 +1,13 @@
+# test: apps/api/test/authz-pending.integration.ts
+# expect-red: agent scope: a retry that confirms the mark just before the change, then a write that lands and fails, ends on the agent's old grants
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -705,7 +705,6 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
+           if (await changes.soleCore(tx, session)) {
+             await refuseWhileComputerUse(tx, session);
+             // After soleCore: the membership lock before the sync row, as a member change takes them.
+-            await sync.lockAgentMark(tx, session.tenantId, agentId);
+             await changes.applyAgentScope(tx, session, agentId, scopeTo, true);
+             await pushOrUnavailable(tx, session.tenantId, { type: 'agent', id: agentId });
+             return { agent: await detail(tx, session, agentId) };

@@ -337,10 +337,11 @@ const sorted = (value: unknown): unknown => {
 };
 const canon = (value: unknown) => JSON.stringify(sorted(value));
 
-/** An agent change of one of the five kinds that push from their own transaction, on a fixture where Alice is the only
- *  core member (so each widening is applied at once). Every agent write that lands is kept in `landed`; with `cutOff`
+/** An agent change of one of the five kinds that push from their own transaction (a position change by each of its
+ *  three ways), on a fixture where Alice is the only core member and an admin (so each widening is applied at once). Every agent write that lands is kept in `landed`; with `cutOff`
  *  set, a write lands and then fails, and the permission service stays down after it. */
-async function agentWrites(kind: 'create' | 'scope' | 'use list' | 'position' | 'review') {
+type AgentChange = 'create' | 'scope' | 'use list' | 'position' | 'position down' | 'position to core' | 'review';
+async function agentWrites(kind: AgentChange) {
   const landed = new Map<string, string[]>();
   let cutOff = false;
   const recording: Authz = {
@@ -386,6 +387,12 @@ async function agentWrites(kind: 'create' | 'scope' | 'use list' | 'position' | 
   } else if (kind === 'position') {
     const id = await create();
     change = () => send('PUT', '/api/agents/' + id + '/position', { position: 'inner' });
+  } else if (kind === 'position down') {
+    const id = await create({ position: 'inner' });
+    change = () => send('PUT', '/api/agents/' + id + '/position', { position: 'outer' });
+  } else if (kind === 'position to core') {
+    const id = await create();
+    change = () => send('PUT', '/api/agents/' + id + '/position', { position: 'core' });
   } else {
     const id = await create();
     const reviewId = 'rvw_' + randomBytes(16).toString('hex');
@@ -402,7 +409,7 @@ async function agentWrites(kind: 'create' | 'scope' | 'use list' | 'position' | 
   };
 }
 
-for (const kind of ['create', 'scope', 'use list', 'position', 'review'] as const) {
+for (const kind of ['create', 'scope', 'use list', 'position', 'position down', 'position to core', 'review'] as const) {
   void test('agent ' + kind + ': a retry that confirms the mark just before the change, then a write that lands and fails, ends on the agent\'s old grants', { timeout: 30_000 }, async () => {
     const w = await agentWrites(kind);
     let agentId = '';

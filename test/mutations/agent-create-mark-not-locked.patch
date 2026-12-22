@@ -1,0 +1,13 @@
+# test: apps/api/test/authz-pending.integration.ts
+# expect-red: agent create: a retry that confirms the mark just before the change, then a write that lands and fails, ends on the agent's old grants
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -624,7 +624,6 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
+       let grants: GrantTuple[] = [];
+       if (team) {
+         await sync.require(tx, session, 'manage_team_agents');
+-        await sync.lockAgentMark(tx, session.tenantId, id);
+         const homeId = input.home_channel_id ?? '';
+         const home = (await sql<{ role: string | null }>`select br_channel_role(tenant_id, id) as role from channels
+           where tenant_id = ${session.tenantId} and id = ${homeId}`.execute(tx)).rows.at(0);

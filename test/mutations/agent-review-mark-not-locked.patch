@@ -1,0 +1,13 @@
+# test: apps/api/test/authz-pending.integration.ts
+# expect-red: agent review: a retry that confirms the mark just before the change, then a write that lands and fails, ends on the agent's old grants
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -909,7 +909,6 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
+       if (!row) throw new ApiError('NOT_FOUND');
+       if (row.status !== 'pending') throw new ApiError('CONFLICT');
+       // The sync row last, after the rows this change locks.
+-      await sync.lockAgentMark(tx, session.tenantId, target);
+       // Before --apply (no position yet) decisions are recorded only; the migration reads them.
+       const migrated = agent.position_tier !== null;
+       if (row.kind === 'widened') {
