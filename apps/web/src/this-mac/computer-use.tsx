@@ -44,7 +44,11 @@ export function MacPermissions({ settings, onOpen }: { settings: Settings; onOpe
   );
 }
 
-export function ComputerUseSettings({ desktop, grants }: { desktop: DesktopApi; grants: GrantsApi }) {
+/** The desktop app's own page cannot reach the server's API, so there the list is left to the server's page. */
+export const grantsOnServerText = '「這次對話都允許」的清單在伺服器網頁的「設定 › 這台 Mac」，要收回請到那裡。';
+
+/** Without `grants` (the desktop app's own page) the server's list is not read; a sentence says where it is. */
+export function ComputerUseSettings({ desktop, grants }: { desktop: DesktopApi; grants?: GrantsApi | undefined }) {
   const [settings, setSettings] = useState<Settings>();
   const [error, setError] = useState('');
   const [grantList, setGrantList] = useState<Grant[]>();
@@ -52,9 +56,11 @@ export function ComputerUseSettings({ desktop, grants }: { desktop: DesktopApi; 
   const [widen, setWiden] = useState<Widen>();
   const [revoking, setRevoking] = useState(false);
   useLoad('computer_use_get', () => desktop.call('computer_use_get', {}), setSettings, problem => { setError(said(problem)); });
-  useLoad('grants', () => grants.list(), setGrantList, problem => { setGrantError(said(problem)); });
+  useLoad(grants ? 'grants' : null, () => grants ? grants.list() : Promise.resolve([]), setGrantList,
+    problem => { setGrantError(said(problem)); });
 
   async function revoke(id: string) {
+    if (!grants) return;
     setGrantError('');
     setRevoking(true);
     const result = await revokeThenReload(grants, id);
@@ -142,7 +148,8 @@ export function ComputerUseSettings({ desktop, grants }: { desktop: DesktopApi; 
         </>
       )}
 
-      <GrantList items={grantList} error={grantError} busy={revoking} onRevoke={id => { void revoke(id); }} />
+      {grants ? <GrantList items={grantList} error={grantError} busy={revoking} onRevoke={id => { void revoke(id); }} />
+        : <p className="muted">{grantsOnServerText}</p>}
     </section>
   );
 }

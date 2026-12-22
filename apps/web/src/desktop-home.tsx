@@ -5,6 +5,8 @@ import { z } from 'zod';
 import { desktopSignInText } from './api.ts';
 import { builtInBridgeText, DesktopBehaviorSettings, readBuiltInBridge } from './desktop-settings.tsx';
 import type { BuiltInBridge } from './desktop-settings.tsx';
+import { ComputerUseSettings } from './this-mac/computer-use.tsx';
+import { tauriDesktop } from './this-mac/desktop-api.ts';
 
 export const serverConnection = z.object({
   url: z.string().nullable(),
@@ -160,6 +162,9 @@ export function DesktopHome() {
   const [bridge, setBridge] = useState<BuiltInBridge>();
   const [bridgeError, setBridgeError] = useState('');
   const [question, setQuestion] = useState<KeptQuestion>();
+  // The app answers the Computer Use commands only on this page. Made once, so the poll below, which renders the page
+  // again every second, hands the settings the same desktop.
+  const [desktop] = useState(tauriDesktop);
   useEffect(() => {
     let active = true;
     const poll = () => {
@@ -186,6 +191,8 @@ export function DesktopHome() {
   return (
     <main className="desktop-home">
       <h1>Brain Ripple</h1>
+      {/* Above everything the poll changes: a widening button must not move between the press and the app's check. */}
+      <ComputerUseSettings desktop={desktop} />
       {question && <KeptDataQuestion end={question.end} kept={question.kept}
         onConfirm={() => { end(question.end); }} onCancel={() => { setQuestion(undefined); }} />}
       {connection && <ServerForm key={connection.url ?? ''} connection={connection} error={error}
