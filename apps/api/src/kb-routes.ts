@@ -104,6 +104,7 @@ export async function recordFolderSetting(tx: DbTransaction, { audit, orchestrat
       ...(setting.max_level === undefined ? {} : { max_level: saved.maxLevel }),
       ...(saved.firstSetup && { first_setup: true, looks_personal: saved.looksPersonal }),
       ...(saved.aboveOwner && { above_owner_level: true }),
+      // owner_left: the folder was frozen (its owner left, or is a member again and it is not unfrozen yet).
       ...(saved.ownerLeft && { owner_left: true }),
       ...(previewId !== undefined && { preview_id: previewId }) },
   });

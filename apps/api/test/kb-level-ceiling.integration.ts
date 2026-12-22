@@ -548,6 +548,25 @@ void test('an owner who is back before their folder is unfrozen may not hand it 
   assert.ok(await frozenAt(own), 'and it stays frozen');
 });
 
+void test('the workspace admin may not hand on the frozen folder of someone who left: it is refused as anyone else\'s personal folder', async () => {
+  const owner = await person('core');
+  const heir = await person('core');
+  const own = await space(await source(), { owner });
+  await remove(owner);
+  const frozen = await frozenAt(own);
+  assert.ok(frozen);
+  const ownerOf = async () => (await sql<{ owner_id: string | null }>`select owner_id from kb_spaces
+    where tenant_id = ${tenantId} and id = ${own.id}`.execute(admin)).rows[0].owner_id;
+  for (const setting of [{ kind: 'personal', owner_id: heir.id }, { kind: 'tenant', classification: null }]) {
+    const refused = await save(boss, own, setting);
+    assert.equal(refused.status, 403, JSON.stringify(setting) + ' ' + refused.text);
+  }
+  assert.equal(await ownerOf(), owner.id);
+  assert.deepEqual(await frozenAt(own), frozen);
+  assert.deepEqual(await spaceRow(own), { kind: 'personal', unit_id: null, max_level: null });
+  assert.deepEqual(await settingAudits(own), []);
+});
+
 /** A folder of `owner`'s that is frozen while they are a member: a departure whose member row and tier are there already. */
 async function frozenWhileBack(owner: Person) {
   const own = await space(await source(), { owner });

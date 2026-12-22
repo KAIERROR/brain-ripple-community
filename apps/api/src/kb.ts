@@ -1487,8 +1487,9 @@ export class KbService {
     const maxLevel = input.max_level === undefined ? space.max_level : input.max_level;
     const becomesOthersPersonal = space.awaiting_setup && input.kind === 'personal' && input.owner_id !== session.userId;
     if ((othersPersonal || becomesOthersPersonal) && maxLevel !== space.max_level) throw new ApiError('FORBIDDEN');
-    // A frozen folder keeps its kind and its owner, also for its owner and the workspace admin: unfreezing looks for the
-    // folders of the owner who comes back, so one handed on would stay frozen for good. Unfrozen, it is handed on as any.
+    // A frozen folder keeps its kind and its owner: unfreezing looks for the folders of the owner who comes back, so one
+    // handed on would stay frozen for good. Its owner, back as a member, gets a conflict here; anyone else, the workspace
+    // admin too, is refused above (othersPersonal). Unfrozen, it is handed on as any.
     if (space.frozen_at !== null && (input.kind !== space.kind || input.owner_id !== space.owner_id)) {
       throw new ApiError('CONFLICT', '這個資料夾已凍結（主人離開或正在恢復成員資格），凍結期間不能轉手。');
     }
@@ -1563,7 +1564,7 @@ export class KbService {
     // which is then not in the owner's export any more, and the save stands. Whether the owner is a member again is not
     // asked: a frozen space has no reader, as br_kb_can_read and br_kb_user_can_read ask for frozen_at is null. The kind
     // and the owner are: othersPersonal above lets anyone else through only with both unchanged. A frozen space is not
-    // handed to someone else (refused above with a conflict); once unfrozen, handing it on is measured as any other save.
+    // handed to someone else (refused above: its owner with a conflict); once unfrozen, handing it on is any other save.
     // The kind is asked too, though only a personal space has an owner (kb_spaces_check): it stays as a guard of its own.
     // The sync (indexCommit) does ask whether the owner is a member again, because there it measures files by their tier.
     const ownerLeft = input.kind === 'personal' && sameOwner && space.frozen_at !== null;

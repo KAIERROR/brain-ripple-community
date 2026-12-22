@@ -41,3 +41,18 @@ describe('knowledge move and rename audit records', () => {
     }
   });
 });
+
+// A folder setting record says that the folder was frozen with owner_left: true, and with nothing else.
+const setting = (metadata: object) => () => parseAuditInput({ ...base, objectId: 'ksp_fakekbaudit', action: 'kb.space_updated',
+  metadata: { kind: 'personal', classification: 'confidential', ...metadata } });
+
+describe('knowledge folder setting audit records', () => {
+  it('a setting of a frozen folder passes with owner_left: true, and one of any folder without it', () => {
+    expect(setting({ owner_left: true })).not.toThrow();
+    expect(setting({})).not.toThrow();
+  });
+
+  it('owner_left takes true only', () => {
+    for (const value of [false, 'true', 1, null]) expect(setting({ owner_left: value }), JSON.stringify(value)).toThrow();
+  });
+});
