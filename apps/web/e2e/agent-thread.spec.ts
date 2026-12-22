@@ -496,22 +496,38 @@ test('排入的指示：離開私訊再回來還在，完成後送出；自動�
   await expect(page.getByRole('list', { name: '排入的指示' })).toHaveCount(0);
 });
 
-test('表情：A3 核准卡按 ✅ 被拒、卡片還在；放寬卡（A2）按 ✅ 等於同意', async ({ page }) => {
+test('表情：等決定的核准卡（A3）和放寬卡（A2）下面都沒有 ✅／❌，寬窄視窗都一樣，用按鈕決定', async ({ page }) => {
   const input = await openDm(page, '研究助理');
   await input.fill('[A3] 寄驗收摘要給客戶');
   await input.press('Enter');
   const card = page.getByRole('region', { name: '核准卡：對外寄出郵件（假資料）' });
   await expect(card).toBeVisible(slow);
-  await card.getByRole('button', { name: '按 ✅（同意）' }).click();
-  await expect(card.getByRole('alert')).toContainText('表情不算核准');
-  await expect(card.getByRole('button', { name: '核准這一次' })).toBeEnabled();
+  for (const [name, width] of [['wide', 1280], ['narrow', 390]] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await card.scrollIntoViewIfNeeded();
+    await expect(card.getByRole('button', { name: '核准這一次' })).toBeEnabled();
+    await expect(card.getByRole('button', { name: '拒絕', exact: true })).toBeEnabled();
+    await expect(card.getByRole('group', { name: '表情回應' })).toHaveCount(0);
+    await expect(card.getByRole('button', { name: /^按 [✅❌]/ })).toHaveCount(0);
+    await page.screenshot({ path: test.info().outputPath(`approval-card-no-reactions-${name}.png`) });
+  }
   await card.getByRole('button', { name: '拒絕', exact: true }).click();
+  await expect(page.getByRole('status', { name: '核准卡：對外寄出郵件（假資料）' })).toContainText('已拒絕');
 
   await input.fill('[放寬] 發到頻道');
   await input.press('Enter');
   const raise = page.getByRole('region', { name: /^放寬卡：/ });
   await expect(raise).toBeVisible(slow);
-  await raise.getByRole('button', { name: '按 ✅（同意）' }).click();
+  for (const [name, width] of [['wide', 1280], ['narrow', 390]] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await raise.scrollIntoViewIfNeeded();
+    await expect(raise.getByRole('button', { name: '只放寬這件工作' })).toBeEnabled();
+    await expect(raise.getByRole('button', { name: '不放寬' })).toBeEnabled();
+    await expect(raise.getByRole('group', { name: '表情回應' })).toHaveCount(0);
+    await expect(raise.getByRole('button', { name: /^按 [✅❌]/ })).toHaveCount(0);
+    await page.screenshot({ path: test.info().outputPath(`raise-card-no-reactions-${name}.png`) });
+  }
+  await raise.getByRole('button', { name: '只放寬這件工作' }).click();
   await expect(page.getByRole('status', { name: /^放寬卡：/ })).toContainText('已同意');
 });
 
