@@ -905,10 +905,11 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
     });
     const review = await marked(session.tenantId, target, () => run(session, async (tx) => {
       const agent = await managedAgent(tx, session, target, true);
-      await sync.lockAgentMark(tx, session.tenantId, target);
       const row = (await lockedRows(tx, session, sql`r.id = ${reviewId}`)).at(0);
       if (!row) throw new ApiError('NOT_FOUND');
       if (row.status !== 'pending') throw new ApiError('CONFLICT');
+      // The sync row last, after the rows this change locks.
+      await sync.lockAgentMark(tx, session.tenantId, target);
       // Before --apply (no position yet) decisions are recorded only; the migration reads them.
       const migrated = agent.position_tier !== null;
       if (row.kind === 'widened') {
