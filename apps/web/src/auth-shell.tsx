@@ -11,6 +11,7 @@ import { SignInButtons } from './sign-in-buttons.tsx';
 import { BrainRippleLogo } from './brand/brain-ripple-logo.tsx';
 import { desktopSignedOut } from './desktop-ipc.tsx';
 import { errorMessage } from './home.tsx';
+import { setSigner } from './human-press.ts';
 import { invitationIn, rememberInvitationLink, takeInvitationLink } from './invitation-link.ts';
 import type { MembersApi } from './members-api.ts';
 import { AcceptInvite } from './members-views.tsx';
@@ -33,9 +34,15 @@ export interface AuthSession {
 
 interface Drafts { clear: () => void; claim: (user: string) => void }
 
+/** Who signs an approval once the session is known (exported for its test): nobody without a person and a workspace. */
+export function signAs(session: { id: string } | undefined, tenantId: string | undefined) {
+  setSigner(session && tenantId ? { user_id: session.id, tenant_id: tenantId } : undefined);
+}
+
 /** The state after a 401 (exported for its test): no user, so the sign-in page shows, with the reason. */
 export function expire(drafts: Pick<Drafts, 'clear'>, store?: NavStore) {
   drafts.clear();
+  setSigner(undefined);
   forgetNav(store);
   desktopSignedOut();
   return { user: undefined, error: expiredText };
@@ -44,6 +51,7 @@ export function expire(drafts: Pick<Drafts, 'clear'>, store?: NavStore) {
 /** The state after signing out: no user and no message. */
 export function signedOut(drafts: Pick<Drafts, 'clear'>, store?: NavStore) {
   drafts.clear();
+  setSigner(undefined);
   forgetNav(store);
   desktopSignedOut();
   return { user: undefined, error: '' };
@@ -159,7 +167,7 @@ export function AuthShell({ inviteApi, drafts = draftStore, children }: {
     let active = true;
     async function load() {
       try {
-        const { user: session, signedIn: hasSession } = await getSession();
+        const { user: session, signedIn: hasSession, tenantId } = await getSession();
         if (!active) return;
         // Signed in on the home page with an invitation still pending in this tab: go on to it once.
         const kept = !invitation && !session && hasSession ? takeInvitationLink() : undefined;
@@ -168,6 +176,7 @@ export function AuthShell({ inviteApi, drafts = draftStore, children }: {
           return;
         }
         setSignedIn(hasSession);
+        signAs(session, tenantId);
         setUser(session);
         const callbackError = new URLSearchParams(window.location.search).get('error');
         if (callbackError && !session) {

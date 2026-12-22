@@ -1,0 +1,15 @@
+# test: apps/web/src/sign-cards.test.tsx
+# expect-red: 對話裡的核准卡：送出的內容帶證明，簽的是這張卡、這個答案、卡片建立的時間
+diff --git a/apps/web/src/agent-thread/inline-decision.tsx b/apps/web/src/agent-thread/inline-decision.tsx
+index 83f712d..ba5baff 100644
+--- a/apps/web/src/agent-thread/inline-decision.tsx
++++ b/apps/web/src/agent-thread/inline-decision.tsx
+@@ -82,7 +82,7 @@ export function InlineDecision({ kind, card, title, caption, detail, detailLabel
+             disabled={!canDecide || busy} title={choice.description}
+             onClick={event => {
+               const human = choice.value === 'approve'
+-                ? signedByHuman('approve', approveOf(card), event)
++                ? pressedByHuman('approve', event)
+                 : pressedByHuman(choice.value === 'reject' ? 'reject' : 'decide', event);
+               press(choice.value, human, proof => onDecide(choice.value, proof));
+             }}>{choice.label}</button>

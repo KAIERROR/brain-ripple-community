@@ -276,7 +276,13 @@ const REFUSAL_LOG: &str = "k5-refusals.jsonl";
 /// Past this size the file moves to `.1` (one old copy kept).
 const REFUSAL_LOG_MAX: u64 = 1024 * 1024;
 
-fn audit_refusal(app: &AppHandle, action: Action, refusal: notch::Refusal, in_notch: bool) {
+fn audit_refusal(
+    app: &AppHandle,
+    action: Action,
+    refusal: notch::Refusal,
+    in_notch: bool,
+    gaps: notch::Gaps,
+) {
     use std::io::Write;
     let Ok(dir) = app.path().app_log_dir() else {
         return;
@@ -299,7 +305,7 @@ fn audit_refusal(app: &AppHandle, action: Action, refusal: notch::Refusal, in_no
         let _ = writeln!(
             out,
             "{}",
-            notch::refusal_line(at, action, refusal, in_notch)
+            notch::refusal_line(at, action, refusal, in_notch, gaps)
         );
     }
 }
@@ -349,7 +355,13 @@ pub fn check_click(
         notch::check_action(action, &surface, taken, click, now)
     }
     .map_err(|refusal| {
-        audit_refusal(app, action, refusal, in_notch);
+        audit_refusal(
+            app,
+            action,
+            refusal,
+            in_notch,
+            notch::Gaps::of(taken, click),
+        );
         Refused {
             code: refusal.code(),
             message: refusal.message(),
@@ -366,17 +378,10 @@ pub async fn confirm_with_touch_id(app: AppHandle, action: Action, subject: Stri
     {
         return false;
     }
-    use std::sync::atomic::{AtomicBool, Ordering};
-    static PROMPTING: AtomicBool = AtomicBool::new(false);
-    if PROMPTING.swap(true, Ordering::SeqCst) {
-        return false;
-    }
     let reason = notch::touch_id_prompt(action, &subject);
-    let passed = tauri::async_runtime::spawn_blocking(move || macos::touch_id(&reason))
+    tauri::async_runtime::spawn_blocking(move || crate::person::touch_id(&reason))
         .await
-        .unwrap_or(false);
-    PROMPTING.store(false, Ordering::SeqCst);
-    passed
+        .unwrap_or(false)
 }
 
 /// 「在 App 中看」: bring the main window forward and fold the panel back.

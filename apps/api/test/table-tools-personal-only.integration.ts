@@ -8,10 +8,11 @@ import { startWorld } from './s6p-08-world.ts';
 
 /**
  * A task that has read something not open to the whole company is marked (agent_tasks.limited_touched), and so is one that
- * runs on the asker's computer or took over from such a run (agent_tasks.local_touched). Tables follow the rule of
- * documents and cards: naming or reading a narrower table sets the first mark, and a task with either mark writes only to
- * the asker's own personal tables. Each test has one mark at a time, so neither can stand in for the other. A note that an
- * Agent saves in a marked run marks each later run that gets it, by a search or pinned. All data is FAKE.
+ * runs on the asker's computer or took over from such a run (agent_tasks.local_touched), and one that was given words of
+ * such a run (agent_tasks.local_notes_read). Naming or reading a narrower table sets the first mark, and a task with any of
+ * them writes only to the asker's own personal tables. The tests of one mark have a task with that mark alone, so none can
+ * stand in for another. A note that an Agent saves in a marked run marks each later run that gets it, by a search or
+ * pinned. All data is FAKE.
  */
 
 const world = await startWorld('table-personal-only');
@@ -101,6 +102,12 @@ async function setup(visibility: 'public' | 'private' = 'private') {
     assert.deepEqual(await ann.marks(), { local: false, limited: marked });
     return ann;
   }
+  /** The task `id` is given words of a run on Ann's computer. */
+  const give = (id: string) => sql`update agent_tasks set local_notes_read = true where tenant_id = ${t.tenantId} and id = ${id}`
+    .execute(world.admin);
+  /** Whether it was given such words. */
+  const given = async (id: string) => (await sql<{ local_notes_read: boolean }>`select local_notes_read from agent_tasks
+    where tenant_id = ${t.tenantId} and id = ${id}`.execute(world.admin)).rows[0].local_notes_read;
   /** A task of Ann's personal agent on her computer. Its mark comes from the claim. */
   async function localTask() {
     const id = await asked(own.id);
@@ -190,8 +197,8 @@ async function setup(visibility: 'public' | 'private' = 'private') {
     assert.deepEqual(await stored(t.tenantId), before, what + ': something was written');
     return answer.text;
   }
-  return { table, changeByAnn, task, localTask, channelTask, handedOver, savedNote, confirm, pin, writtenByAnn, scheduled, refused,
-    snapshot: () => stored(t.tenantId) };
+  return { table, changeByAnn, task, give, given, localTask, channelTask, handedOver, savedNote, confirm, pin, writtenByAnn, scheduled,
+    refused, snapshot: () => stored(t.tenantId) };
 }
 
 void test('table_list: naming a table that not the whole company reads marks the task', async () => {
@@ -350,6 +357,36 @@ void test('a task that took over from one on the computer of its asker writes to
   assert.deepEqual(await child.marks(), { local: true, limited: false }, 'taken over from the task before it, and nothing else');
   const own = await child.insert(tables.personal);
   assert.equal(own.status, 201, own.text);
+});
+
+void test('a task given words of a run on local files writes to the personal tables of the asker only', async () => {
+  const { table, task, give, given, refused } = await setup();
+  const tables = { tenant: await table('tenant'), channel: await table('channel'), personal: await table('personal') };
+  const ann = await task(false);
+  // The same writes before it is given them: nothing but the mark is in their way after it.
+  for (const scope of ['tenant', 'channel'] as const) {
+    for (const [what, write] of [
+      ['create', () => ann.create(scope, 'FAKE 新表 ' + scope)], ['insert', () => ann.insert(tables[scope])],
+    ] as const) {
+      const before = await write();
+      assert.equal(before.status, 201, 'without a mark, ' + what + ', ' + scope + ': ' + before.text);
+    }
+  }
+  assert.equal(await given(ann.id), false);
+  await give(ann.id);
+  for (const scope of ['tenant', 'channel'] as const) {
+    await refused(() => ann.create(scope, 'FAKE 另一張新表'), 'create, ' + scope);
+    await refused(() => ann.insert(tables[scope]), 'insert, ' + scope);
+    await refused(() => ann.update(tables[scope]), 'update, ' + scope);
+  }
+  assert.deepEqual([await ann.marks(), await given(ann.id)], [{ local: false, limited: false }, true], 'it has that mark alone');
+  const made = await ann.create('personal', 'FAKE 自己的表');
+  assert.equal(made.status, 201, made.text);
+  assert.equal(tableDetail.parse(made.json).scope, 'personal');
+  const added = await ann.insert(tables.personal);
+  assert.equal(added.status, 201, added.text);
+  const changed = await ann.update(tables.personal);
+  assert.equal(changed.status, 200, changed.text);
 });
 
 void test('table tools in a channel: create, insert and update', async () => {

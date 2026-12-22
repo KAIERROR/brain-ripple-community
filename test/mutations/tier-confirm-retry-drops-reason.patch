@@ -1,0 +1,15 @@
+# test: apps/web/src/members-retry.test.tsx
+# expect-red: confirm: a 400 after the retry still says what the server said
+diff --git a/apps/web/src/members-api.ts b/apps/web/src/members-api.ts
+index d48ad31..4d92f25 100644
+--- a/apps/web/src/members-api.ts
++++ b/apps/web/src/members-api.ts
+@@ -43,7 +43,7 @@ async function sendChange(path: string, body: object | undefined, method: string
+   } catch (problem) {
+     if (!(problem instanceof ApiFailure) || problem.status !== 503) throw problem;
+     await tierRetry.wait(1000);
+-    return request(path, body, method, texts, spoken);
++    return request(path, body, method, texts);
+   }
+ }
+ 
