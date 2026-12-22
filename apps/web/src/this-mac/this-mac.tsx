@@ -25,7 +25,7 @@ const tabs = [
 ] as const;
 type Tab = (typeof tabs)[number]['key'];
 
-export const serverPageComputerUseText = '這個頁面是伺服器的網頁，不能改 Computer Use 的設定。';
+export const serverPageComputerUseText = '這個頁面是伺服器的網頁，不能改「讓 AI 操作電腦」的設定。';
 
 /** Inside the desktop app, but on the server's site rather than the app's own page. */
 export const serverPageInApp = () => isTauri() && !isDesktopHome();
@@ -49,7 +49,7 @@ function ServerPageComputerUse({ grants }: { grants: GrantsApi }) {
   }
 
   return (
-    <section aria-label="Computer Use 和瀏覽器" className="this-mac-section">
+    <section aria-label="讓 AI 操作電腦和瀏覽器" className="this-mac-section">
       <p className="muted">{serverPageComputerUseText}</p>
       <GrantList items={items} error={error} busy={revoking} onRevoke={id => { void revoke(id); }} />
     </section>

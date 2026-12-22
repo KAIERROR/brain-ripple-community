@@ -207,7 +207,7 @@ describe('screens', () => {
     const desktop = createMockDesktop();
     const grants = createMockGrants();
     const server = renderToStaticMarkup(<ThisMacSettings desktop={desktop} grants={grants} serverPage />);
-    for (const label of ['授權資料夾', 'Computer Use', 'Skills 與 MCP', '長時間工作']) expect(server).toContain(`>${label}</button>`);
+    for (const label of ['授權資料夾', '讓 AI 操作電腦', '擴充工具（進階）', '長時間工作']) expect(server).toContain(`>${label}</button>`);
   });
 
   test('on a server page the Computer Use tab keeps the grant list and leaves out the settings', () => {
@@ -215,11 +215,11 @@ describe('screens', () => {
     const grants = createMockGrants();
     const server = renderToStaticMarkup(<ThisMacSettings desktop={desktop} grants={grants} serverPage firstTab="computer" />);
     expect(server).toContain('<h4>「這次對話都允許」</h4>');
-    expect(server).not.toContain('<h3>Computer Use 和瀏覽器</h3>');
+    expect(server).not.toContain('<h3>讓 AI 操作電腦和瀏覽器</h3>');
 
     const own = renderToStaticMarkup(<ThisMacSettings desktop={desktop} grants={grants} serverPage={false} firstTab="computer" />);
     expect(own).toContain('<h4>「這次對話都允許」</h4>');
-    expect(own).toContain('<h3>Computer Use 和瀏覽器</h3>');
+    expect(own).toContain('<h3>讓 AI 操作電腦和瀏覽器</h3>');
   });
 
   test('on a server page the Computer Use tab says that its settings cannot be changed there', () => {
