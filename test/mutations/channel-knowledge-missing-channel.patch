@@ -3,8 +3,8 @@
 diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
 --- a/apps/api/src/orchestration.ts
 +++ b/apps/api/src/orchestration.ts
-@@ -1569,7 +1569,7 @@
-       if (docs?.size && channel.visibility !== 'private') docs = await this.companyDocs(tx, session, docs);
+@@ -1704,7 +1704,7 @@
+       if (docs?.size) docs = await this.everyMemberReads(tx, channelId, docs);
      }
      if (stamp !== await this.readersStamp(tx, session)) throw new AuthzUnavailable();
 -    const audience = { docs: docs ?? new Set<string>(), maxLevel };
