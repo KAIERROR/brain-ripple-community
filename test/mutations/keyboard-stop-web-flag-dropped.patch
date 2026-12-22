@@ -1,0 +1,15 @@
+# test: apps/web/src/human-press.test.tsx
+# expect-red: own Return or Space on this very button tells the app so
+diff --git a/apps/web/src/notch.tsx b/apps/web/src/notch.tsx
+index d7b56f4c..20a0c7fe 100644
+--- a/apps/web/src/notch.tsx
++++ b/apps/web/src/notch.tsx
+@@ -47,7 +47,7 @@ export async function confirmHumanClick(action: HumanAction, event: ButtonClick,
+   const { left, top, width, height } = event.currentTarget.getBoundingClientRect();
+   const click = { detail: event.detail, x: event.clientX, y: event.clientY, rect: { left, top, width, height } };
+   try {
+-    await invoke('confirm_human_click', { action, click: keyboard ? { ...click, keyboard } : click });
++    await invoke('confirm_human_click', { action, click });
+     return { ok: true };
+   } catch (error) {
+     if (error instanceof DesktopMismatch) return { ok: false, code: 'desktop_mismatch', message: error.message };

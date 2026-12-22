@@ -38,3 +38,24 @@ test('the 幕僚 raise card is the DM\'s card: only the asker can press the butt
   expect(off(asker)).not.toContain(true);
   expect(off(other)).toEqual([true, true]);
 });
+
+test('a waiting raise card has no ✅ / ❌ under it; the asker decides with its own buttons', () => {
+  const raise: LevelRaise = {
+    id: 'lvr_1', task_id: 'tsk_1', agent_id: 'agt_pm', origin_user_id: 'usr_alice', from_level: 'A1', to_level: 'A2',
+    abilities: [], reason: '我需要發到頻道。', status: 'pending', decided_at: null, created_at: '2026-12-11T01:00:00.000Z',
+  };
+  const dm = { decideLevelRaise: vi.fn() } as unknown as Parameters<typeof RaiseCard>[0]['dm'];
+  const waiting = renderToStaticMarkup(<RaiseCard raise={raise} me="usr_alice" dm={dm} />);
+  expect(waiting).not.toContain('表情回應');
+  expect(waiting).not.toContain('✅');
+  expect(waiting).not.toContain('❌');
+  // Real buttons with their words as names, not disabled: a keyboard or a screen reader reaches them.
+  expect(waiting).toMatch(/<button type="button"(?![^>]*disabled)[^>]*>只放寬這件工作<\/button>/);
+  expect(waiting).toMatch(/<button type="button"(?![^>]*disabled)[^>]*>不放寬<\/button>/);
+  // A decided card is one line with no buttons at all (it never had reactions): these lines only guard that.
+  const decided = renderToStaticMarkup(<RaiseCard raise={{ ...raise, status: 'approved', decided_at: '2026-12-11T01:01:00.000Z' }}
+    me="usr_alice" dm={dm} />);
+  expect(decided).toContain('放寬卡：從 A1 放寬到 A2');
+  expect(decided).not.toContain('表情回應');
+  expect(decided).not.toContain('✅');
+});
