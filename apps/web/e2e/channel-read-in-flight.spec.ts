@@ -88,3 +88,47 @@ test('私訊：回報已讀還在路上時離開再回來，畫面停在最新�
   gate.resolve();
   await expect(row.getByLabel(/ 則未讀$/)).toHaveCount(0, slow);
 });
+
+test('頻道（窄畫面）：回報已讀還在路上時離開再回來，畫面停在最新的訊息，不是最上面', async ({ browser }) => {
+  const [alice, bob] = await Promise.all([signIn(browser, 'alice'), signIn(browser, 'bob')]);
+  await bob.setViewportSize({ width: 390, height: 844 });
+  const channel = await room(alice, bob);
+  const tag = tagged();
+  const topic = '窄畫面還沒回報完-' + tag;
+  // More lines than the list shows at once.
+  for (let line = 0; line < 14; line += 1) await post(alice, channel.id, topic, '第 ' + String(line) + ' 則 ' + tag);
+  // Every read the reader reports here stays on its way till the end of the test.
+  const gate = signal();
+  const reported = signal();
+  let open = false;
+  await bob.route(url => url.pathname === '/api/channels/' + channel.id + '/read', async route => {
+    if (open || route.request().method() !== 'POST') return route.fallback();
+    reported.resolve();
+    await gate.promise;
+    await route.continue();
+  });
+
+  // At this width the list lies over the page; picking the channel in it closes the list.
+  await category(bob, '訊息');
+  const row = sidebar(bob).getByRole('button', { name: new RegExp('# ' + channel.name) });
+  await expect(row.getByLabel(/ 則未讀$/)).toBeVisible(slow);
+  await row.click();
+  await expect(thread(bob).getByText('第 13 則 ' + tag)).toBeVisible(slow);
+  await reported.promise;
+  await go(bob, '#/');
+  await expect(thread(bob)).toHaveCount(0);
+
+  await category(bob, '訊息');
+  // The list still has the count from before the read: the answer has not come.
+  await expect(row.getByLabel(/ 則未讀$/)).toBeVisible(slow);
+  await row.click();
+  await expect(row).toBeHidden();
+  await expect(thread(bob)).toHaveAttribute('aria-busy', 'false', slow);
+  await expect(thread(bob).getByText('第 13 則 ' + tag)).toBeInViewport();
+  await expect(thread(bob).getByText('第 0 則 ' + tag)).not.toBeInViewport();
+  await bob.screenshot({ path: test.info().outputPath('channel-read-in-flight-narrow.png') });
+
+  open = true;
+  gate.resolve();
+  await expect(row.getByLabel(/ 則未讀$/)).toHaveCount(0, slow);
+});
