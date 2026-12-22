@@ -3,7 +3,7 @@
 diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
 --- a/apps/api/src/authz-sync.ts
 +++ b/apps/api/src/authz-sync.ts
-@@ -219,9 +219,7 @@ export class AuthzSync {
+@@ -224,9 +224,7 @@ export class AuthzSync {
      for (;;) {
        const pending = await withSystemTenant(this.syncDb, tenantId, (tx) => sql<{ object_type: AuthzObjectType; object_id: string }>`
          select object_type, object_id from authz_sync where tenant_id = ${tenantId} and synced_version < version
@@ -13,4 +13,4 @@ diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
 +        order by object_type, object_id`.execute(tx));
        const started = this.now();
        const rows = pending.rows.filter((row) => !passed.has(row.object_type + ':' + row.object_id));
-       let left = rows.length;
+       // What ended an earlier round goes last; the sort keeps the order of the rest.

@@ -267,12 +267,19 @@ void test('while Computer Use may run, groups, units, an Agent\'s lists and AI e
     assert.equal(madeGroup.rows.length, 0, 'the refused group was not written');
     await ok(call('alice', '/groups', { name: unique('組'), member_ids: [] }), 201);
     await refused(call('alice', api(orgUnitRoutes.members(unit.id)), { member_kind: 'user', member_id: people.carol.id }));
-    // A new unit with a company Agent in it: its Agents may pass work to each other. One with people only passes.
-    const withAgent = unique('專案');
+    // A new unit with a company Agent in it: its Agents may pass work to each other. One with someone else in it, as a
+    // member or as its lead, puts them in the unit's new private channel, the same as a new room. Only herself passes.
+    const withAgent = unique('專案'), withCarol = unique('專案'), ledByCarol = unique('專案');
     await refused(call('alice', '/org-units', { kind: 'project', name: withAgent, agent_ids: [team.id] }));
-    const made = await sql`select 1 from org_units where tenant_id = ${tenantId} and name = ${withAgent}`.execute(admin);
-    assert.equal(made.rows.length, 0, 'the refused unit was not written');
-    await ok(call('alice', '/org-units', { kind: 'project', name: unique('專案'), member_ids: [people.carol.id] }), 201);
+    await refused(call('alice', '/org-units', { kind: 'project', name: withCarol, member_ids: [people.carol.id] }));
+    await refused(call('alice', '/org-units', { kind: 'project', name: ledByCarol, lead_user_id: people.carol.id }));
+    const made = await sql`select name from org_units where tenant_id = ${tenantId}
+      and name in (${withAgent}, ${withCarol}, ${ledByCarol})`.execute(admin);
+    assert.equal(made.rows.length, 0, 'the refused units were not written');
+    const rooms = await sql`select name from channels where tenant_id = ${tenantId}
+      and name in (${withAgent}, ${withCarol}, ${ledByCarol})`.execute(admin);
+    assert.equal(rooms.rows.length, 0, 'nor their channels');
+    await ok(call('alice', '/org-units', { kind: 'project', name: unique('專案'), member_ids: [people.alice.id] }), 201);
     // Back from the archive, the Agents of a unit may pass work to each other again. A rename, an archive and a unit with
     // people only pass.
     await refused(patchUnit(shelved, { archived: false }));
@@ -302,6 +309,8 @@ void test('while Computer Use may run, groups, units, an Agent\'s lists and AI e
   await ok(call('alice', '/groups/' + group.id + '/members', { user_id: people.carol.id }), 201);
   await ok(call('alice', '/groups', { name: unique('組'), member_ids: [people.carol.id] }), 201);
   await ok(call('alice', '/org-units', { kind: 'project', name: unique('專案'), agent_ids: [team.id] }), 201);
+  await ok(call('alice', '/org-units', { kind: 'project', name: unique('專案'), member_ids: [people.carol.id] }), 201);
+  await ok(call('alice', '/org-units', { kind: 'project', name: unique('專案'), lead_user_id: people.carol.id }), 201);
   await ok(patchUnit(shelved, { archived: false }));
   assert.deepEqual(await unitState(shelved), { archived: false, records: 1 });
   await ok(lists({ excluded: [] }));

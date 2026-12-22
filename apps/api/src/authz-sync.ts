@@ -46,6 +46,8 @@ export class AuthzSync {
   private stopped = false;
   /** Rounds in a row an object was passed over by reconcile; gone once it is confirmed. */
   private readonly refusals = new Map<string, number>();
+  /** Objects that ended a reconcile round as the second failed push in a row; they go last until one is confirmed. */
+  private readonly deferred = new Set<string>();
   /** Milliseconds that only go forward; a test may bring its own clock. */
   private readonly now: () => number;
   pendingWaitMs: number;
@@ -212,6 +214,9 @@ export class AuthzSync {
    * this round when the next push goes through. Two failed pushes in a row are taken as the service being down and end
    * the round, and so does stop() at the end of a segment. What was passed over stays pending, so nobody is let in by
    * it, and it is tried again in the next round.
+   * Two objects in a row that the service never takes would end every round in the same place. So the one that ended a
+   * round goes last, behind the documents, in every round after it until it is confirmed: the first of the two is then
+   * passed over and the rest go on. The tenant is first and never the second of two, so it never goes last.
    */
   async reconcile(tenantId: string) {
     const passed = new Set<string>();
@@ -224,17 +229,25 @@ export class AuthzSync {
           object_type, object_id`.execute(tx));
       const started = this.now();
       const rows = pending.rows.filter((row) => !passed.has(row.object_type + ':' + row.object_id));
+      // What ended an earlier round goes last; the sort keeps the order of the rest.
+      rows.sort((a, b) => Number(this.deferred.has(tenantId + ' ' + a.object_type + ':' + a.object_id))
+        - Number(this.deferred.has(tenantId + ' ' + b.object_type + ':' + b.object_id)));
       let left = rows.length;
       for (const row of rows) {
         const object: AuthzObject = { type: row.object_type, id: row.object_id };
+        const key = tenantId + ' ' + object.type + ':' + object.id;
         left -= 1;
         if (!await this.flush(tenantId, [object])) {
-          if (failed) return false;
+          if (failed) {
+            this.deferred.add(key);
+            return false;
+          }
           failed = object;
           passed.add(object.type + ':' + object.id);
           continue;
         }
-        this.refusals.delete(tenantId + ' ' + object.type + ':' + object.id);
+        this.deferred.delete(key);
+        this.refusals.delete(key);
         if (failed) this.passedOver(tenantId, failed);
         failed = undefined;
         // Only after a push: every segment confirms at least one object.

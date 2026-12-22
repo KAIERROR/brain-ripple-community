@@ -3,11 +3,11 @@
 diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
 --- a/apps/api/src/authz-sync.ts
 +++ b/apps/api/src/authz-sync.ts
-@@ -234,7 +234,6 @@ export class AuthzSync {
-           passed.add(object.type + ':' + object.id);
+@@ -247,7 +247,6 @@ export class AuthzSync {
            continue;
          }
--        this.refusals.delete(tenantId + ' ' + object.type + ':' + object.id);
+         this.deferred.delete(key);
+-        this.refusals.delete(key);
          if (failed) this.passedOver(tenantId, failed);
          failed = undefined;
          // Only after a push: every segment confirms at least one object.

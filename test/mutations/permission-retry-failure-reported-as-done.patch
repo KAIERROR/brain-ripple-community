@@ -3,12 +3,12 @@
 diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
 --- a/apps/api/src/authz-sync.ts
 +++ b/apps/api/src/authz-sync.ts
-@@ -229,7 +229,7 @@ export class AuthzSync {
-         const object: AuthzObject = { type: row.object_type, id: row.object_id };
-         left -= 1;
+@@ -240,7 +240,7 @@ export class AuthzSync {
          if (!await this.flush(tenantId, [object])) {
--          if (failed) return false;
-+          if (failed) return true;
+           if (failed) {
+             this.deferred.add(key);
+-            return false;
++            return true;
+           }
            failed = object;
            passed.add(object.type + ':' + object.id);
-           continue;

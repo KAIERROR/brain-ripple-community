@@ -3,7 +3,7 @@
 diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
 --- a/apps/api/src/authz-sync.ts
 +++ b/apps/api/src/authz-sync.ts
-@@ -240,7 +240,7 @@ export class AuthzSync {
+@@ -253,7 +253,7 @@ export class AuthzSync {
          // Only after a push: every segment confirms at least one object.
          if (this.now() - started >= retrySegmentMs) break;
        }

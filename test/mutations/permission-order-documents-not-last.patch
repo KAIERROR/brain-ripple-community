@@ -3,7 +3,7 @@
 diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
 --- a/apps/api/src/authz-sync.ts
 +++ b/apps/api/src/authz-sync.ts
-@@ -220,7 +220,7 @@ export class AuthzSync {
+@@ -225,7 +225,7 @@ export class AuthzSync {
        const pending = await withSystemTenant(this.syncDb, tenantId, (tx) => sql<{ object_type: AuthzObjectType; object_id: string }>`
          select object_type, object_id from authz_sync where tenant_id = ${tenantId} and synced_version < version
          order by case object_type when 'tenant' then 0 when 'group' then 1 when 'channel' then 2 when 'agent' then 3
