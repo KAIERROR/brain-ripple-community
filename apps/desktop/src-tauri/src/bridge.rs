@@ -653,18 +653,19 @@ impl Supervisor {
         }
     }
 
-    /// Waits this long, or until the app wakes the loop. False when the app quits.
-    fn wait(&self, timeout: Option<Duration>) -> bool {
-        self.wait_woken(timeout);
+    /// Waits this long, or until the app wakes the loop. False when the app quits. A restart the app asks for (a new
+    /// pairing, a changed setting) comes at once, and the waits after failed starts begin again.
+    fn wait(&self, restarts: &mut Restarts, timeout: Option<Duration>) -> bool {
+        if self.wait_woken(timeout) {
+            *restarts = Restarts::default();
+        }
         !self.lock().stopping
     }
 
-    /// Waits before the Bridge is started again, longer after each failed start. A restart the app asks for (a new
-    /// pairing, a changed setting) comes at once, and the waits begin again.
+    /// Waits before the Bridge is started again, longer after each failed start.
     fn wait_to_restart(&self, restarts: &mut Restarts, ran: Duration) {
-        if self.wait_woken(Some(restarts.wait_after(ran))) {
-            *restarts = Restarts::default();
-        }
+        let timeout = restarts.wait_after(ran);
+        self.wait(restarts, Some(timeout));
     }
 
     /// True when the app woke the loop.
@@ -726,7 +727,7 @@ impl Supervisor {
                         self.forget_keys(&entry, debug, script_pin, false);
                     }
                     self.set(Phase::NotPaired, Some(0));
-                    if !self.wait(None) {
+                    if !self.wait(&mut restarts, None) {
                         break;
                     }
                     continue;
@@ -736,7 +737,7 @@ impl Supervisor {
                     drop(credentials);
                     let (phase, retry) = problem.phase();
                     self.set(phase, Some(0));
-                    if !self.wait(retry) {
+                    if !self.wait(&mut restarts, retry) {
                         break;
                     }
                     continue;
@@ -761,7 +762,7 @@ impl Supervisor {
             ) else {
                 drop(credentials);
                 self.set(Phase::NoNode, Some(0));
-                if !self.wait(Some(Duration::from_secs(60))) {
+                if !self.wait(&mut restarts, Some(Duration::from_secs(60))) {
                     break;
                 }
                 continue;
@@ -879,7 +880,7 @@ impl Supervisor {
                 };
                 self.lock().kept = paths;
                 self.set(phase, Some(0));
-                if !self.wait(None) {
+                if !self.wait(&mut restarts, None) {
                     break;
                 }
                 restarts = Restarts::default();
@@ -2028,6 +2029,7 @@ esac
     /// `starts(n)` waits for start number n.
     struct EndsAtOnce {
         dir: PathBuf,
+        store: Arc<MemoryStore>,
         supervisor: Arc<Supervisor>,
         runner: std::thread::JoinHandle<()>,
     }
@@ -2044,7 +2046,7 @@ esac
                 ),
             );
             let store = Arc::new(MemoryStore::new(Some(&"t".repeat(43)), true));
-            let supervisor = Supervisor::new(Arc::new(|_| {}), store, Arc::new(|_| {}));
+            let supervisor = Supervisor::new(Arc::new(|_| {}), store.clone(), Arc::new(|_| {}));
             let entry = Entry {
                 script: "/app/bridge/bridge.mjs".into(),
                 strip_types: false,
@@ -2058,6 +2060,7 @@ esac
             };
             Self {
                 dir,
+                store,
                 supervisor,
                 runner,
             }
@@ -2099,6 +2102,32 @@ esac
         bridge.starts(3);
         // The third Bridge has ended by now or is about to; the wait after it is 4 s, the one after the next would be 8 s.
         std::thread::sleep(Duration::from_millis(500));
+        let asked = Instant::now();
+        bridge.supervisor.restart();
+        let waited = bridge.starts(5) - asked;
+        bridge.end();
+        assert!(
+            waited < backoff(3),
+            "two starts after asking took {waited:?}"
+        );
+    }
+
+    /// The same while the loop waits for something else, here for a locked keychain.
+    #[test]
+    fn a_restart_the_app_asks_for_while_the_keychain_is_locked_begins_the_waits_again() {
+        let bridge = EndsAtOnce::new("asked-locked");
+        bridge.starts(3);
+        // The third Bridge has its token already. The loop reads it again after 4 s; the next wait would be 8 s.
+        bridge.store.locked.store(true, Ordering::SeqCst);
+        let began = Instant::now();
+        while bridge.supervisor.status().phase != Phase::KeychainUnreadable {
+            assert!(
+                began.elapsed() < Duration::from_secs(30),
+                "the locked keychain was not noticed"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        bridge.store.locked.store(false, Ordering::SeqCst);
         let asked = Instant::now();
         bridge.supervisor.restart();
         let waited = bridge.starts(5) - asked;
