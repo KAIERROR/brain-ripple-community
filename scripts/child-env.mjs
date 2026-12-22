@@ -1,9 +1,9 @@
 // The environment of the Bridges that `pnpm dev:demo` starts (scripts/dev.mjs): only the names listed here, and
 // never a value that names a PostgreSQL database, whatever its name.
 
-/** postgres://, postgresql:// or jdbc:postgresql://, in any case, after any spaces. apps/bridge/src/engine.ts holds
- *  the same pattern for what a Bridge passes on. */
-export const databaseUrlValue = /^\s*(?:jdbc:)?postgres(?:ql)?:\/\//i;
+/** postgres://, postgresql:// or jdbc:postgresql://, also with a driver (postgresql+asyncpg://), in any case, after any
+ *  spaces. apps/bridge/src/engine.ts holds the same pattern for what a Bridge passes on. */
+export const databaseUrlValue = /^\s*(?:jdbc:)?postgres(?:ql)?(?:\+[a-z0-9]+)?:\/\//i;
 
 /** What pnpm, node and a Bridge need: the nine names of the Bridge's engineEnv, what pnpm reads, and the names
  *  the Bridge's vcsEnv hands to git and gh. Whole names only. */

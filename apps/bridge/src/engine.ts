@@ -109,9 +109,10 @@ export const failureMessages: Readonly<Record<FailureKind | 'provider' | 'acted'
 export const localNeedsClaudeText = '這件工作會用到這台電腦上的資料夾，目前只能由 Claude 執行（Codex 還不能限制在授權的資料夾內），'
   + '但這次 Claude 沒能接手。請確認這台電腦的 Claude 已登入、額度還沒用完，或把這個 Agent 的主要模型改成 Claude。';
 
-/** A value that names a PostgreSQL database: postgres://, postgresql:// or jdbc:postgresql://, in any case, after any
- *  spaces. Such a value is never passed on, whatever its name. scripts/child-env.mjs holds the same pattern. */
-export const databaseUrlValue = /^\s*(?:jdbc:)?postgres(?:ql)?:\/\//i;
+/** A value that names a PostgreSQL database: postgres://, postgresql:// or jdbc:postgresql://, also with a driver
+ *  (postgresql+asyncpg://), in any case, after any spaces. Such a value is never passed on, whatever its name.
+ *  scripts/child-env.mjs holds the same pattern. */
+export const databaseUrlValue = /^\s*(?:jdbc:)?postgres(?:ql)?(?:\+[a-z0-9]+)?:\/\//i;
 /** The variables of `names` that this process has, without a database address. */
 const passed = (names: readonly string[]): Record<string, string> => Object.fromEntries(names.flatMap((key) => {
   const value = process.env[key];

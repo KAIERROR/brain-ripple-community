@@ -11,6 +11,8 @@ const databaseAddresses = [
   '\tPostgreSQL://member:fixture@db.example/app\n',
   'jdbc:postgresql://db.example:5432/app?user=member&password=fixture',
   ' JDBC:POSTGRESQL://db.example/app',
+  'postgresql+asyncpg://member:fixture@db.example/app',
+  'POSTGRESQL+PSYCOPG2://member:fixture@db.example/app',
 ];
 const otherValues = ['https://proxy.example:8080', '', 'http://postgres.example:5432', 'postgres'];
 
