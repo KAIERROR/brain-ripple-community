@@ -1,0 +1,16 @@
+# test: apps/api/test/kb-channel-readers.integration.ts
+# expect-red: more than 1,000 documents at once give none
+diff --git a/apps/api/migrations/206-kb-channel-readers.sql b/apps/api/migrations/206-kb-channel-readers.sql
+index dec513b5..da3abf38 100644
+--- a/apps/api/migrations/206-kb-channel-readers.sql
++++ b/apps/api/migrations/206-kb-channel-readers.sql
+@@ -11,8 +11,7 @@ CREATE FUNCTION br_kb_channel_readable(p_channel text, p_docs text[]) RETURNS SE
+     WITH people AS (SELECT m.user_id FROM channel_members m
+                      WHERE m.tenant_id = br_tenant() AND m.channel_id = p_channel)
+     SELECT d.doc FROM (SELECT DISTINCT x.doc FROM unnest(p_docs) AS x(doc) WHERE x.doc IS NOT NULL) d
+-     WHERE cardinality(p_docs) <= 1000
+-       AND EXISTS (SELECT FROM people p WHERE p.user_id = br_user())
++     WHERE EXISTS (SELECT FROM people p WHERE p.user_id = br_user())
+        AND NOT EXISTS (SELECT FROM people p WHERE NOT br_kb_user_can_read(br_tenant(), d.doc, p.user_id)) $$;
+ REVOKE ALL ON FUNCTION br_kb_channel_readable(text, text[]) FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION br_kb_channel_readable(text, text[]) TO brain_ripple_app;

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { category, messageAdd, rail } from './nav.ts';
+import { category, messageAdd, signInHere } from './nav.ts';
 import { joinNoticePaths, joinNoticeRequired, joinNoticeVersion, joinNoticeView } from '@brain-ripple/contracts/auth';
 import { invitationCreated, memberApiPaths } from '@brain-ripple/contracts/members';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
@@ -18,8 +18,7 @@ async function page(browser: Browser) {
 async function signIn(browser: Browser, who: string) {
   const opened = await page(browser);
   await opened.goto(`/?as=${who}`);
-  await opened.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(rail(opened)).toBeVisible();
+  await signInHere(opened);
   return opened;
 }
 const notice = (opened: Page) => opened.getByRole('region', { name: '加入 Bell Tech 工作區前請先閱讀' });

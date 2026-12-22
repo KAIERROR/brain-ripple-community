@@ -15,6 +15,7 @@ import {
 import { defaultTierLabels, tierChangeApiPaths, tierChangeList, tierChangeRecord } from '@brain-ripple/contracts/members';
 import { meView } from '@brain-ripple/contracts/auth';
 import { channelRecord, chatApiError, messagePage, messageRecord } from '@brain-ripple/contracts/chat';
+import { computerUseRunningText } from '@brain-ripple/contracts/desktop';
 import { realtimePath, serverEvent } from '@brain-ripple/contracts/realtime';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 import { createApp } from '../src/app.ts';
@@ -29,6 +30,7 @@ import { openDb, withSession, withSystemTenant } from '../src/db.ts';
 import type { DbSession } from '../src/db.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { attachRealtime, createPgRealtimeBus } from '../src/realtime.ts';
+import { mayRunComputerUse } from './computer-use-run.ts';
 import { joinAsFixture, tierOfRole } from './fixture-member.ts';
 
 const url = process.env.DATABASE_URL;
@@ -516,6 +518,26 @@ void test('groups: admins only; adding Bob raises him to assign, removing him re
   assert.equal((await listIds('bob')).find((item) => item.id === agent.id)?.my_use, 'ask');
   assert.equal(agentDetail.parse((await call('bob', '/agents/' + agent.id)).json).my_use, 'ask');
   assert.ok(audited.some((input) => input.action === 'group.member_removed' && input.objectId === group.id));
+});
+
+void test('while Computer Use may run, a new group with members waits, also with only its creator in it; an empty one does not', async () => {
+  // A group lets its members use the Agents it is given to, so any member at all counts, the creator too.
+  const make = (name: string, members: Who[]) => call('dave', '/groups', { name, member_ids: members.map((key) => people[key].id) });
+  const withBob = unique('reviewers'), ownOnly = unique('editors');
+  const work = await mayRunComputerUse(admin, tenantId, people.dave.id);
+  try {
+    for (const [name, members] of [[withBob, ['bob']], [ownOnly, ['dave']]] as const) {
+      const waits = await make(name, [...members]);
+      assert.equal(waits.status, 400, waits.text);
+      assert.equal(chatApiError.parse(waits.json).error.message, computerUseRunningText);
+    }
+    const written = await sql`select 1 from groups where tenant_id = ${tenantId} and name in (${withBob}, ${ownOnly})`.execute(admin);
+    assert.equal(written.rows.length, 0, 'the groups that waited were not written');
+    assert.equal((await make(unique('empty'), [])).status, 201);
+  } finally {
+    await work.stop();
+  }
+  assert.equal((await make(withBob, ['bob'])).status, 201);
 });
 
 void test('revocation while OpenFGA still allows: the affected agent stays hidden until both sides are reconciled', async () => {
@@ -1074,4 +1096,38 @@ void test('four tiers drive channel creation, Agent use and exclusions, data rea
   assert.equal(settings.status, 200, settings.text);
   await expectError(call('alice', '/tier-settings', { hidden_tiers: ['guest'] }, 'PUT'), 409);
   await expectError(call('bob', '/tier-settings', { hidden_tiers: ['guest'] }, 'PUT'), 403);
+});
+
+void test('a use list change whose mark a retry confirms before each of its two tries answers 503 retryable and changes nothing', async () => {
+  const home = await channel('alice', 'public');
+  const created = await call('alice', '/agents', teamInput(home.id));
+  assert.equal(created.status, 201, created.text);
+  const agent = agentDetail.parse(created.json);
+  // Pushes the agent and confirms its mark right after every mark, before the change's own transaction locks it.
+  let between = 0;
+  class RetryAfterEveryMark extends TestAuthzSync {
+    override async markPendingCommitted(tenant: string, object: Parameters<TestAuthzSync['markPendingCommitted']>[1]) {
+      await super.markPendingCommitted(tenant, object);
+      if (object.type !== 'agent') return;
+      between += 1;
+      assert.equal(await this.flush(tenant, [object]), true);
+    }
+  }
+  const retrying = new RetryAfterEveryMark(db, withTimeout(fga, timeoutMs), () => undefined,
+    { retry: { off: 'its only push is the one after every mark' } });
+  const busy = createApp(db, resolveSession, recordingAudit, { authzSync: retrying, rateLimits: relaxed() });
+  const change = { excluded: [{ subject: 'user', user_id: people.bob.id }] };
+  const response = await busy.request('/api/agents/' + agent.id, {
+    method: 'PATCH', headers: { cookie: 'ag_user=' + people.alice.id, 'content-type': 'application/json' }, body: JSON.stringify(change),
+  });
+  const body = await response.json() as { error?: { code: string; retryable?: boolean } };
+  assert.equal(response.status, 503, JSON.stringify(body));
+  assert.deepEqual([body.error?.code, body.error?.retryable], ['UNAVAILABLE', true]);
+  assert.equal(between, 2, 'marked and tried twice');
+  const after = agentDetail.parse((await call('alice', '/agents/' + agent.id)).json);
+  assert.deepEqual(after.excluded ?? [], agent.excluded ?? [], 'nothing changed');
+  // Without a retry in between, the same change goes through.
+  const done = await call('alice', '/agents/' + agent.id, change, 'PATCH');
+  assert.equal(done.status, 200, done.text);
+  assert.deepEqual(agentDetail.parse(done.json).excluded, change.excluded);
 });

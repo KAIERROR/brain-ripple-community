@@ -124,7 +124,7 @@ test('管理員：人員頁標「主要管理員」，升為核心圈先說「�
   await expect(alice.getByRole('dialog', { name: 'Carol 的身分' }).getByRole('radio', { name: new RegExp(`^${defaultTierLabels.core}`) })).toBeDisabled();
 });
 
-test('離開工作區：成員按了就登出；管理員看到會交給誰，沒人能接手時說「要離開只能解散工作空間」', async ({ browser }, testInfo) => {
+test('離開工作區：成員按了就登出；管理員看到會交給誰，沒人能接手時說「要離開只能解散工作區」', async ({ browser }, testInfo) => {
   const alice = await signIn(browser, 'alice');
   // Bob signs in so there is an inner member to take over (fixture people exist once they have signed in).
   await signIn(browser, 'bob');
@@ -182,7 +182,7 @@ test('離開工作區：成員按了就登出；管理員看到會交給誰，�
   successor = null;
   await alice.reload();
   await alice.getByRole('button', { name: '設定', exact: true }).click();
-  await expect(mine.getByRole('note')).toContainText('要離開只能解散工作空間。');
+  await expect(mine.getByRole('note')).toContainText('要離開只能解散工作區。');
   await expect(mine.getByRole('button', { name: '離開工作區' })).toBeDisabled();
 
   await alice.route('**' + memberApiPaths.members, route => route.fulfill({ status: 500, json: { error: { code: 'INTERNAL', message: 'x', retryable: true } } }));

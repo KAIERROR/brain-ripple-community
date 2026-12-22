@@ -13,7 +13,7 @@ import {
 import {
   aboveTierResolve, aboveTierRow, aboveTierRowList, invitationAccepted, invitationCreate, invitationCreated, invitationList,
   memberDetailList, memberTierList, memberWithTier, tierChangeConfirm, tierChangeList, tierChangeRecord, tierSettings, tierSettingsUpdate, tierUpdate,
-  workspaceAdminResult, workspaceAdminTransfer, workspaceLeave,
+  lateChanges, workspaceAdminResult, workspaceAdminTransfer, workspaceLeave,
 } from '@brain-ripple/contracts/members';
 import {
   memberRequestApply, memberRequestChannelPreview, memberRequestComment, memberRequestCommentCreate, memberRequestCreate,
@@ -266,6 +266,8 @@ function chatPaths() {
       requestBody: body(aboveTierResolve), responses: { 200: ok(aboveTierRow), ...chatFailure } } },
     '/api/workspace/storage-usage': { get: { summary: 'Who uses the workspace\'s room, as files and as document versions (the core tier only; bytes per person, no file or document names; user_id null for versions from a sync or an import). Personal data: names and ids of members',
       responses: { 200: ok(storageUsage), ...chatFailure } } },
+    '/api/workspace/late-changes': { get: { summary: 'How many permission changes the permission service has not taken for more than five minutes, and since when (the workspace admin only)',
+      responses: { 200: ok(lateChanges), ...chatFailure } } },
     '/api/workspace/leave': { post: { summary: 'Leave the workspace (the admin hands over first; 409 when nobody can take over; 409 SUCCESSOR_CHANGED when expected_successor_id is not the one chosen now)',
       requestBody: { ...body(workspaceLeave), required: false }, responses: { 204: { description: 'Left' }, ...chatFailure } } },
     '/api/tier-changes': { get: { summary: 'List open company-agent position and scope changes, the workspace admin, and (admin only) who would take over on leaving',
@@ -569,7 +571,7 @@ function orchestrationPaths() {
     responses: { 200: ok(taskStreamPage), ...failure } } },
     [dmApiPaths.levelRaises]: { get: { summary: 'My level raise cards', parameters: [scalarQuery('status', { type: 'string',
       enum: ['pending', 'approved', 'rejected', 'expired'] })], responses: { 200: ok(levelRaiseList), ...failure } } },
-    [dmApiPaths.decideLevelRaise('{id}')]: { post: { summary: 'Decide a level raise (original asker only, button or ✅/❌ reaction); approve re-checks access and the run (else 409)',
+    [dmApiPaths.decideLevelRaise('{id}')]: { post: { summary: 'Decide a level raise (original asker only, card buttons only; via reaction is 400); approve re-checks access and the run (else 409)',
       parameters: [pathId], requestBody: body(levelRaiseDecision), responses: { 200: ok(levelRaiseRecord), ...failure } } },
     '/api/bridge/tasks/{id}/attachments/{attachmentId}': { get: { ...bridge, summary: 'Attachment bytes of a task this Bridge is running',
       parameters: [pathId, { name: 'attachmentId', in: 'path', required: true, schema: string }],

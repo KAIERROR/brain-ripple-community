@@ -12,6 +12,7 @@ import { createAuthenticated } from './auth.ts';
 import { bridgeSlotLimits } from './bridge-slots.ts';
 import { memoryAuthz, unavailableAuthz, withTimeout } from './authz.ts';
 import { openFgaFromEnv } from './authz-openfga.ts';
+import { serverDbTimeouts } from './db-timeouts.ts';
 import { openDb } from './db.ts';
 import { DispatchAutoAccept } from './dispatch-auto-accept.ts';
 import { DispatchTasks } from './dispatch-tasks.ts';
@@ -48,7 +49,7 @@ const syncUrl = syncDatabaseUrl(process.env);
 if (!syncUrl) throw new Error('DATABASE_SYNC_URL is required');
 const uploadLimits = attachmentLimits(process.env);
 
-const db = openDb(url);
+const db = openDb(url, undefined, serverDbTimeouts(process.env));
 await assertDefinerOwnersBypassRls(db);
 await assertAttachmentLimits(db, uploadLimits);
 const authzSyncDb = openDb(syncUrl, undefined, { max: 2, name: 'authz sync pool' });
