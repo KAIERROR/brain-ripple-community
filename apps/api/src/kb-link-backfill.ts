@@ -27,6 +27,7 @@ const due = (tenant: string) => sql`d.tenant_id = ${tenant} and d.links_rev < d.
     and a.rev = d.rev and (a.failures = 3 or a.next_try_at > now()))`;
 
 /** The next batch, by id. The length is asked for in bytes, which the database knows without reading the text. */
+// br-allow-summary-details: body is kb_docs.body (due() is a filter the rule cannot read); only its length is used, ids go out
 const nextOf = async (tx: DbTransaction, { tenant, source }: Place) => (await sql<{ id: string }>`select id from (
     select id, row_number() over (order by id) as place, sum(octet_length(body)) over (order by id) as bytes
     from (select d.id, d.body from kb_docs d where ${due(tenant)} and d.source_id = ${source} order by d.id limit ${batchDocs}) first

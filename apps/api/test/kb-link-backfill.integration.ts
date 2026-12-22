@@ -58,9 +58,24 @@ const failures = async (id: string) => (await sql<{ rev: number; failures: numbe
   where tenant_id = ${tenantId} and doc_id = ${id}`.execute(admin)).rows;
 const waitIsOver = (id: string) => sql`update kb_link_attempts set next_try_at = now() - interval '1 second'
   where tenant_id = ${tenantId} and doc_id = ${id}`.execute(admin);
-/** The transactions that wrote the links of these documents. */
-const writers = async (ids: readonly string[]) => (await sql<{ writer: string }>`select distinct xmin::text as writer from kb_links
-  where tenant_id = ${tenantId} and from_doc_id = any(${[...ids]}::text[])`.execute(admin)).rows.length;
+/** A database on which the documents of each batch that is begun (193 br_kb_link_begin) are written down, and how many of
+ *  those batches had any of `ids`. Not the xmin of the links: each document is written under a savepoint of its own, which
+ *  gives its rows an id of their own, so that counts documents and not batches. */
+function batches() {
+  const begun: string[][] = [];
+  const asked = new Set<QueryId>();
+  const own = db.withPlugin({
+    transformQuery: ({ node, queryId }) => {
+      if (RawNode.is(node) && node.sqlFragments.some((part) => part.includes('br_kb_link_begin'))) asked.add(queryId);
+      return node;
+    },
+    transformResult: ({ result, queryId }) => {
+      if (asked.delete(queryId)) begun.push((result.rows as { doc: string }[]).map((row) => row.doc));
+      return Promise.resolve(result);
+    },
+  });
+  return { own, of: (ids: readonly string[]) => begun.filter((docs) => docs.some((doc) => ids.includes(doc))).length };
+}
 
 /** While `run` runs, the links of these documents cannot be written; with `late`, that shows only at the commit. */
 async function withFault(ids: readonly string[], run: () => Promise<unknown>, { code = 'P0001', late = false } = {}) {
@@ -125,9 +140,10 @@ const asAdmin = <T>(operation: (tx: DbTransaction) => Promise<T>) => admin.trans
 void test('texts get their links, documents in the trash wait, and the lock of the only process is given back', async () => {
   const late = await behind(3), [thrown] = await behind(1);
   await trash('boss', thrown, true);
-  await work().round();
+  const batch = batches();
+  await work(batch.own).round();
   assert.deepEqual([await state(late), await state([thrown])], [[worked(), worked(), worked()], [waiting]]);
-  assert.equal(await writers(late), 1, 'small documents are one batch');
+  assert.equal(batch.of(late), 1, 'small documents are one batch');
   assert.deepEqual([await attempts([...late, thrown]), logged], [[], []]);
   assert.equal(await runner.take(), true, 'another process can go on');
   await runner.release();
@@ -158,9 +174,10 @@ void test('what a process that is gone had begun is tried one by one, and counts
   const late = await behind(2);
   await runner.take();
   assert.deepEqual(await abandoned(late), [false, false]);
-  await work().round();
+  const batch = batches();
+  await work(batch.own).round();
   assert.deepEqual([await state(late), await attempts(late), logged], [[worked(), worked()], [], []]);
-  assert.equal(await writers(late), 2, 'each one by itself');
+  assert.equal(batch.of(late), 2, 'each one by itself');
 });
 
 void test('a document that took a process down while it was tried alone is a failure, and the others go on without it', async () => {
@@ -218,17 +235,19 @@ void test('a statement that takes too long is told apart, and a lock of somebody
 
 void test('a batch ends when its time is over but not before one document, and a round goes on until all are done', async () => {
   const late = await behind(3);
-  await work(db, { batchMs: 0 }).round();
+  const batch = batches();
+  await work(batch.own, { batchMs: 0 }).round();
   assert.deepEqual(await state(late), [worked(), worked(), worked()]);
-  assert.equal(await writers(late), 3);
+  assert.equal(batch.of(late), 3);
 });
 
 void test('a batch ends before a million bytes of text, but a longer document gets its turn', async () => {
   const text = (length: number) => 'FAKE [[Old name]] ' + 'x'.repeat(length);
   const long = [...await behind(2, text(600_000)), ...await behind(1, text(1_100_000))];
-  await work(db, { batchMs: 60_000 }).round();
+  const batch = batches();
+  await work(batch.own, { batchMs: 60_000 }).round();
   assert.deepEqual(await state(long), [worked(), worked(), worked()]);
-  assert.equal(await writers(long), 3);
+  assert.equal(batch.of(long), 3);
 });
 
 void test('a stop lets the document at hand be finished, and what is left counts as no failure', async () => {

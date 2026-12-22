@@ -325,9 +325,9 @@ void test('more files in an import are not more statements, whether they are new
 
 void test('more links in a document are not more statements, when they are written and when their page arrives', async () => {
   const written: number[] = [], resolved: number[] = [];
-  // Those of the tests before would be counted along.
-  await workOutLinks();
   for (const links of [5, 50]) {
+    // Those of the tests before would be counted along, and so would the page that the last time round brought.
+    await workOutLinks();
     const source = await newSource();
     const text = Array.from({ length: links }, (_, n) => '[[還沒有|' + String(n) + ']]').join(' ');
     await source.bring('schedule', [[upsert('頁/一.md', text + '\n')]]);
