@@ -22,6 +22,13 @@ async function expectOnPage(part: Locator) {
   expect(edges.right).toBeLessThanOrEqual(edges.page);
 }
 
+/** The page with the whole card in it, between the bars a phone has at the top and the bottom. */
+async function picture(page: Page, card: Locator, name: string) {
+  await card.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
+  await expect(card).toBeInViewport({ ratio: 0.99 });
+  await page.screenshot({ path: test.info().outputPath(name + '.png') });
+}
+
 test('派工卡：含本機內容的卡不能改派給別人，會說明原因，交給自己的 Agent 可以（預覽資料）', async ({ page }) => {
   test.skip(process.env['PLAYWRIGHT_USE_DEMO'] === '1', '派工卡的假資料只在本機預覽供應。');
   const inbox = await openCards(page);
@@ -41,12 +48,12 @@ test('派工卡：含本機內容的卡不能改派給別人，會說明原因�
   await redispatch.getByLabel('新的接手人').selectOption({ label: '小陳' });
   const only = redispatch.getByText('這張卡含你的本機內容，只能派給你自己的 Agent。', { exact: true });
   for (const [name, width] of widths) {
-    await page.setViewportSize({ width, height: 844 });
+    await page.setViewportSize({ width, height: 1300 });
     await expectOnPage(card.getByText('含你的本機內容 2 項', { exact: true }));
     await expectOnPage(only);
     await expectOnPage(redispatch.getByRole('button', { name: '確認改派' }));
     await expect(redispatch.getByRole('button', { name: '確認改派' })).toBeDisabled();
-    await card.screenshot({ path: test.info().outputPath(`dispatch-local-content-only-own-${name}.png`) });
+    await picture(page, card, `dispatch-local-content-only-own-${name}`);
   }
   await expect(card).toContainText('已退回');
   await expect(card).toContainText('你收回了這項工作。這張卡含你的本機內容，只能改派給你自己的 Agent；不能再派給退回過的人。');
@@ -69,7 +76,7 @@ test('派工卡：收回含本機內容的卡，會先問要不要交回給派�
   const ask = form.getByRole('alertdialog', { name: '交出本機內容' });
 
   for (const [name, width] of widths) {
-    await page.setViewportSize({ width, height: 844 });
+    await page.setViewportSize({ width, height: 1300 });
     await form.getByRole('button', { name: '確認收回' }).click();
     await expectOnPage(card.getByText('含你的本機內容 3 項', { exact: true }));
     await expectOnPage(ask.getByText('這張卡含你的本機內容 3 項。收回後會交回給交付助理（專案主管），'
@@ -78,7 +85,7 @@ test('派工卡：收回含本機內容的卡，會先問要不要交回給派�
     await expectOnPage(ask.getByRole('button', { name: '先不要' }));
     // One way to send it: the usual button is not there next to the question.
     await expect(form.getByRole('button', { name: '確認收回' })).toHaveCount(0);
-    await card.screenshot({ path: test.info().outputPath(`dispatch-local-content-ask-${name}.png`) });
+    await picture(page, card, `dispatch-local-content-ask-${name}`);
     // 先不要 sends nothing: the card is still with 小林.
     await ask.getByRole('button', { name: '先不要' }).click();
     await expect(ask).toHaveCount(0);
