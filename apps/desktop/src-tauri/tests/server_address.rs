@@ -32,6 +32,16 @@ const HTTPS_WRONG_PORT: &[&str] = &[
     "https://brain.example.test:0",
     "https://brain.example.test:99999",
 ];
+const HTTPS_OTHER_CHARACTERS: &[&str] = &[
+    "https://user@brain.example.test",
+    "https://brain.example.test/?x=1",
+    "https://brain.example.test/a b",
+];
+const HTTP_OTHER_CHARACTERS: &[&str] = &[
+    "http://localhost:4310/?x=1",
+    "http://127.0.0.1/user@host",
+    "http://localhost/a b",
+];
 
 /// Every one of these addresses must get this answer.
 fn all(answer: bool, addresses: &[&str]) -> Result<(), String> {
@@ -65,6 +75,14 @@ fn checks() -> Vec<(&'static str, Result<(), String>)> {
         (
             "https with a wrong port is refused",
             all(false, HTTPS_WRONG_PORT),
+        ),
+        (
+            "https with other characters is refused",
+            all(false, HTTPS_OTHER_CHARACTERS),
+        ),
+        (
+            "http to this Mac with other characters is refused",
+            all(false, HTTP_OTHER_CHARACTERS),
         ),
         (
             "a release build leaves out plain http to another machine",
