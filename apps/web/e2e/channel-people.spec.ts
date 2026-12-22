@@ -166,3 +166,28 @@ test('頻道成員名單：「移出」要等問句出現後再按一次，連�
   expect(await members()).toBe(1);
   await Promise.all([alice, bob].map(page => page.context().close()));
 });
+
+test('頻道成員名單：一般成員只看到自己的「退出頻道」，看不到別人的「移出」', async ({ browser }) => {
+  const name = '誰能移出 ' + Math.random().toString(36).slice(2, 8);
+  const alice = await signIn(browser, 'alice');
+  await (await messageAdd(alice)).getByRole('button', { name: '建立頻道' }).click();
+  await alice.getByLabel('名稱').fill(name);
+  await alice.getByRole('button', { name: '建立頻道', exact: true }).click();
+  await expect(alice.getByRole('heading', { name: '# ' + name })).toBeVisible();
+  const join = async (who: string) => {
+    const page = await signIn(browser, who);
+    await (await messageAdd(page)).getByRole('button', { name: '瀏覽公開頻道' }).click();
+    await page.getByRole('button', { name: '加入 ' + name }).click();
+    await expect(page.getByText(/^\d+ 人$/)).toBeVisible();
+    return page;
+  };
+  const bob = await join('bob');
+  const carol = await join('carol');
+  // The list is read when it opens, so bob sees carol too.
+  await bob.getByRole('button', { name: /^\d+ 人$/ }).click();
+  const list = bob.getByRole('region', { name: '頻道成員' }).getByRole('list', { name: '成員名單' });
+  await expect(list.getByRole('listitem')).toHaveCount(3);
+  await expect(list.getByRole('button', { name: '退出頻道', exact: true })).toHaveCount(1);
+  await expect(list.getByRole('button', { name: /^移出 / })).toHaveCount(0);
+  await Promise.all([alice, bob, carol].map(page => page.context().close()));
+});

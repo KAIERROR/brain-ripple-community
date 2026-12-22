@@ -401,6 +401,28 @@ void test('a person taken out of a private channel gets it removed from the side
   await Promise.all([a, b].map((client) => client.closed));
 });
 
+void test('a person taken out of a public channel keeps it in the sidebar as one they are not in', async () => {
+  const [a, b] = [await online('a'), await online('b')];
+  const room = channelRecord.parse(await rest('a', '/channels', { name: 'rt-open-' + run, visibility: 'public', member_ids: [users.b] }));
+  const still = channelRecord.parse(await rest('a', '/channels', { name: 'rt-open-still-' + run, visibility: 'private', member_ids: [users.b] }));
+  await rest('a', '/channels/' + still.id + '/messages', { body: 'open-barrier-' + run, topic: 't' });
+  const first = (await b.next('message.created')).event;
+  assert.equal(first.type === 'message.created' && first.message.channel_id, still.id);
+  b.frames.splice(0, b.frames.length);
+  const out = await fetch('http://' + base + '/api/channels/' + room.id + '/members/' + users.b,
+    { method: 'DELETE', headers: { cookie: 'rt_user=' + users.a, 'content-type': 'application/json' }, body: '{}' });
+  assert.equal(out.status, 204);
+  // The notices go out in commit order, so once the later message arrives, what the removal sent is in the frames.
+  await rest('a', '/channels/' + still.id + '/messages', { body: 'open-barrier-again-' + run, topic: 't' });
+  const next = (await b.next('message.created')).event;
+  assert.equal(next.type === 'message.created' && next.message.channel_id, still.id);
+  const sidebar = b.frames.filter((frame) => frame.type === 'channel.joined' || frame.type === 'channel.left')
+    .map((frame) => frame.type === 'channel.joined' ? [frame.type, frame.channel.id, frame.channel.my_role] : [frame.type, frame.channel_id]);
+  assert.deepEqual(sidebar, [['channel.joined', room.id, null]], 'still readable, no longer in it');
+  for (const client of [a, b]) client.socket.close();
+  await Promise.all([a, b].map((client) => client.closed));
+});
+
 void test('clients may only send pong; anything else closes with 1008', async () => {
   const pong = await online('a');
   pong.socket.send(JSON.stringify({ type: 'pong' }));

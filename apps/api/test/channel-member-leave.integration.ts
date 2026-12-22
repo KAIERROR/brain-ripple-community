@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { sql } from 'kysely';
 import { staffRequestResult } from '@brain-ripple/contracts/a2a';
 import { channelRecord, mentionToken, messageRecord, unreadSummary } from '@brain-ripple/contracts/chat';
@@ -130,6 +131,75 @@ void test('the only owner cannot leave, an owner is not taken out by another, an
   const left = await remove(f, 'boss', channel, 'boss');
   assert.equal(left.status, 204, left.text);
   assert.deepEqual((await inRoom(f, channel)).map(([name]) => name).toSorted(), ['lead', 'mate']);
+});
+
+void test('two owners leaving at the same moment: one goes, the other is refused, so the channel keeps an owner', async () => {
+  const f = await world(people);
+  const channel = await room(f, ['mate']);
+  await member(f, channel, 'lead', 'owner');
+  await pushChannel(f, channel);
+  /** The sessions that wait for `holder`, other than `except`. */
+  const waitingOn = async (holder: number, except = 0) => (await sql<{ pid: number }>`select pid from pg_stat_activity
+    where pid <> ${except}::int and ${holder}::int = any(pg_blocking_pids(pid))`.execute(admin)).rows.map((row) => row.pid);
+  const until = async (what: string, found: () => Promise<number | undefined>) => {
+    for (let i = 0; i < 250; i++) {
+      const pid = await found();
+      if (pid !== undefined) return pid;
+      await delay(20);
+    }
+    return assert.fail(what);
+  };
+  // The channel's permission row is held, so the first leave stops at its last step, after its delete and before its
+  // commit. The second leave starts then: it waits for the first one, or (when nothing orders them) gets past its own
+  // owner count and delete and stops at the same row. Either way it has decided before the row is let go.
+  const [first, second] = await sync.withRetryPaused(() => admin.transaction().execute(async (tx) => {
+    const { pid } = (await sql<{ pid: number }>`select pg_backend_pid() as pid`.execute(tx)).rows[0];
+    await sql`select from authz_sync where tenant_id = ${f.tenantId} and object_type = 'channel' and object_id = ${channel}
+      for update`.execute(tx);
+    const byBoss = remove(f, 'boss', channel, 'boss');
+    const boss = await until('the first leave did not reach its last step', async () => (await waitingOn(pid)).at(0));
+    const byLead = remove(f, 'lead', channel, 'lead');
+    await until('the second leave neither waited for the first nor reached its last step',
+      async () => [...await waitingOn(pid, boss), ...await waitingOn(boss)].at(0));
+    return [byBoss, byLead] as const;
+  }));
+  const [left, refused] = await Promise.all([first, second]);
+  assert.equal(left.status, 204, left.text);
+  assert.deepEqual([refused.status, refused.code, (refused.json as { error?: { message?: string } } | null)?.error?.message],
+    [409, 'CONFLICT', lastOwner]);
+  assert.deepEqual((await inRoom(f, channel)).filter(([, role]) => role === 'owner'), [['lead', 'owner']]);
+});
+
+void test('the creator of a private channel who leaves it reads it no more', async () => {
+  const f = await world(people);
+  const channel = await room(f, ['mate']);
+  const words = '燈塔夜間值班表';
+  const sent = await f.call('boss', '/channels/' + channel + '/messages', { topic: '值班', body: words });
+  assert.equal(sent.status, 201, sent.text);
+  const paths = ['', '/messages', '/members'];
+  const statuses = () => Promise.all(paths.map(async (path) => (await f.call('boss', '/channels/' + channel + path)).status));
+  const found = async () => messageSearchResult.parse((await f.call('boss', '/search/messages?q=' + encodeURIComponent(words))).json)
+    .items.filter((hit) => hit.kind === 'channel' && hit.channel_id === channel).length;
+  const listed = async () => ((await f.call('boss', '/channels')).json as { items: { id: string }[] }).items
+    .some((item) => item.id === channel);
+  const reads = (who: string, id: string) => f.as(who, async (tx) => (await sql<{ ok: boolean }>`select
+    br_can_read_channel(${f.tenantId}, ${id}) as ok`.execute(tx)).rows[0].ok);
+  assert.deepEqual([await statuses(), await found(), await listed(), await reads('boss', channel)], [[200, 200, 200], 1, true, true]);
+
+  await member(f, channel, 'lead', 'owner');
+  await pushChannel(f, channel);
+  const left = await remove(f, 'boss', channel, 'boss');
+  assert.equal(left.status, 204, left.text);
+  assert.equal((await sql<{ created_by: string }>`select created_by from channels where tenant_id = ${f.tenantId}
+    and id = ${channel}`.execute(admin)).rows[0].created_by, f.ids.boss, 'boss still made the channel');
+  assert.deepEqual([await statuses(), await found(), await listed(), await reads('boss', channel)], [[404, 404, 404], 0, false, false]);
+  assert.equal(await reads('mate', channel), true, 'the members still read it');
+
+  // A channel nobody is in yet is its creator's: that is the moment it is made, before the creator's own owner row.
+  const fresh = 'chn_' + randomUUID();
+  await sql`insert into channels (id, tenant_id, name, description, visibility, created_by)
+    values (${fresh}, ${f.tenantId}, ${'room-' + fresh.slice(4, 12)}, '', 'private', ${f.ids.boss})`.execute(admin);
+  assert.deepEqual([await reads('boss', fresh), await reads('mate', fresh)], [true, false]);
 });
 
 void test('a person taken out reads nothing of the channel: not by search, a mention, an Agent or its knowledge', async () => {
