@@ -39,7 +39,9 @@ export async function desktopHome(browser: Browser, contexts: BrowserContext[], 
 export const desktopCalls = (page: Page) =>
   page.evaluate(() => (window as unknown as { __desktopCalls: { command: string; args: unknown }[] }).__desktopCalls);
 
-export interface Fake { phase?: string; keysLeft?: boolean; refuse?: string; login?: string; server?: string; kept?: string[] }
+export interface Fake { phase?: string; keysLeft?: boolean; refuse?: string; login?: string; server?: string; kept?: string[];
+  /** The Agent's own browser on this Mac; pressing its buttons moves it on, or fails with refusePress. */
+  agentBrowser?: 'agent' | 'stopped' | 'person'; refusePress?: string }
 
 /** Every page this context opens from now on is inside the faked app, of the same protocol version as the page. */
 export const asDesktopApp = (context: BrowserContext, fake: Fake) =>
@@ -51,6 +53,7 @@ function fakeApp(fake: Fake & { protocol: number }) {
   const calls: { command: string; args: unknown }[] = [];
   let phase = fake.phase ?? 'not_paired';
   let server = fake.server;
+  let agentBrowser = fake.agentBrowser;
   const connection = () => Promise.resolve(server
     ? { url: server, host: new URL(server).host, phase: 'connected' } : { url: null, host: null, phase: 'none' });
   Object.assign(window, {
@@ -71,6 +74,13 @@ function fakeApp(fake: Fake & { protocol: number }) {
           server = (args as { url: string }).url;
           phase = 'not_paired';
           return connection();
+        }
+        if (command === 'agent_browser_state' && agentBrowser) return Promise.resolve({ state: agentBrowser });
+        if (command === 'agent_browser_press' && agentBrowser) {
+          // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+          if (fake.refusePress) return Promise.reject(fake.refusePress);
+          agentBrowser = (args as { input: { op: string } }).input.op === 'take_over' ? 'person' : 'agent';
+          return Promise.resolve({ state: agentBrowser });
         }
         if (command === 'desktop_key_new') return Promise.resolve({ desktop_key: 'K'.repeat(43) });
         // Tauri rejects with the command's Err value, a plain string (bridge.rs, lib.rs).

@@ -441,6 +441,24 @@ describe('the gate', () => {
     expect(agentBrowserStep('open_tab', { url: login }, context(browser))).toMatchObject({ kind: 'step', request: { act: 'navigate', target: login } });
   });
 
+  it('opens the public network only, whatever way the address is written', async () => {
+    const { helper, browser } = await atLogin();
+    for (const host of ['10.0.0.8', '100.64.0.1', '169.254.169.254', '172.31.255.1', '192.168.1.1', '192.168.257', '0xc0a80101', '3232235777', '198.18.0.1', '224.0.0.1', '255.255.255.255',
+      '0', '127.1', '[::1]', '[::]', '[::ffff:192.168.1.1]', '[fe80::1]', '[fd00::1]', '[ff02::1]', '[2001:db8::1]', '[2002:c0a8:101::1]', '[64:ff9b::c0a8:101]',
+      'router', 'printer.local', 'PRINTER.LOCAL.', 'db.internal', 'nas.home.arpa', 'app.localhost']) {
+      const url = `http://${host}/x`;
+      expect(agentBrowserStep('open_tab', { url }, context(browser)), url).toEqual({ kind: 'refused', reason: 'This address may not be opened with Computer Use.' });
+      expect(agentBrowserStep('navigate', { tab_id: 'T1', url }, context(browser)), url).toMatchObject({ kind: 'refused' });
+    }
+    for (const host of ['172.32.0.1', '93.184.216.34', '[2606:4700::1111]', 'local.example.com', 'internal-tools.example.com', 'mylocal.example.com']) {
+      expect(agentBrowserStep('open_tab', { url: `https://${host}/x` }, context(browser)), host).toMatchObject({ kind: 'step' });
+    }
+    // A link can lead there without a tool call that names it.
+    helper.tell({ event: 'document', tabId: 'T1', docId: 2, url: 'http://192.168.1.1/admin', title: 'x' });
+    expect(agentBrowserStep('read_page', { tab_id: 'T1' }, context(browser))).toEqual({ kind: 'refused', reason: 'Computer Use may not act on this page.' });
+    expect(agentBrowserStep('navigate', { tab_id: 'T1', url: login }, context(browser)).kind).toBe('step');
+  });
+
   it('nothing is done on a blocked page but leaving it', async () => {
     const { helper, browser } = await atLogin();
     helper.tell({ event: 'document', tabId: 'T1', docId: 2, url: 'http://127.0.0.1:8080/', title: 'x' });
