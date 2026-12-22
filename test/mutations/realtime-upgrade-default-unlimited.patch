@@ -1,0 +1,13 @@
+# test: apps/api/test/realtime.integration.ts
+# expect-red: by default a source has 60 upgrades a minute that do not end signed in
+diff --git a/apps/api/src/source-limit.ts b/apps/api/src/source-limit.ts
+index 79a188d5..6893af05 100644
+--- a/apps/api/src/source-limit.ts
++++ b/apps/api/src/source-limit.ts
+@@ -79,5 +79,5 @@ export interface UpgradeSlots { take(source: string): boolean; undo(source: stri
+ 
+ /** The realtime gateway's default: 60 upgrades a minute per source that do not end signed in. */
+ export function upgradeSlots(): UpgradeSlots {
+-  return slidingWindowLimiter(60, 60_000);
++  return slidingWindowLimiter(1_000_000, 60_000);
+ }
