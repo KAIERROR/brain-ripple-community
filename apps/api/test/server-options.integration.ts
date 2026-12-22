@@ -8,6 +8,7 @@ import { attachmentRetentionDefaultDays } from '@brain-ripple/contracts/attachme
 import { memoryAuthz } from '../src/authz.ts';
 import { databaseUrlSettings } from '../src/deployment-guard.ts';
 import { attachmentLimits } from '../src/attachment-limits.ts';
+import { defaultConnectionWaitMs, defaultStatementTimeoutMs, serverDbTimeouts } from '../src/db-timeouts.ts';
 import { serverAppOptions } from '../src/server-options.ts';
 import type { ServerParts } from '../src/server-options.ts';
 
@@ -170,5 +171,26 @@ void test('with the scheduler on, the server starts the daily expired session cl
   const started = /^if \(scheduler\) \{\n([\s\S]*?)^\}$/m.exec(server)?.[1] ?? '';
   assert.match(started, /^ {2}await new SessionRetention\(db, \{ log: warn \}\)\.start\(scheduler\);$/m);
   assert.equal(server.match(/\bSessionRetention\(/g)?.length, 1, 'started in that block only');
-  assert.match(server, /^const db = openDb\(url\);$/m, 'as the app role');
+  assert.match(server, /^const db = openDb\(url, undefined, serverDbTimeouts\(process\.env\)\);$/m, 'as the app role');
+});
+
+void test('the request pool has database limits unless the environment turns one off; a wrong value stops the server', () => {
+  assert.deepEqual([defaultStatementTimeoutMs, defaultConnectionWaitMs], [60_000, 30_000]);
+  assert.deepEqual(serverDbTimeouts({}), { statementTimeoutMs: 60_000, connectionWaitMs: 30_000 });
+  assert.deepEqual(serverDbTimeouts({ DATABASE_STATEMENT_TIMEOUT_MS: '', DATABASE_CONNECTION_WAIT_MS: ' ' }),
+    { statementTimeoutMs: 60_000, connectionWaitMs: 30_000 });
+  assert.deepEqual(serverDbTimeouts({ DATABASE_STATEMENT_TIMEOUT_MS: '0', DATABASE_CONNECTION_WAIT_MS: '5000' }),
+    { statementTimeoutMs: 0, connectionWaitMs: 5000 });
+  for (const value of ['-1', '1.5', '60s', 'off']) {
+    assert.throws(() => serverDbTimeouts({ DATABASE_STATEMENT_TIMEOUT_MS: value }), /DATABASE_STATEMENT_TIMEOUT_MS/);
+    assert.throws(() => serverDbTimeouts({ DATABASE_CONNECTION_WAIT_MS: value }), /DATABASE_CONNECTION_WAIT_MS/);
+  }
+});
+
+void test('only the request pool gets the database limits; the authz sync pool keeps none', () => {
+  // The authz sync pool runs the sweeps, which may take longer statements.
+  const server = readFileSync(new URL('../src/server.ts', import.meta.url), 'utf8');
+  assert.equal(server.match(/serverDbTimeouts\(/g)?.length, 1);
+  assert.match(server, /^const db = openDb\(url, undefined, serverDbTimeouts\(process\.env\)\);$/m);
+  assert.match(server, /^const authzSyncDb = openDb\(syncUrl, undefined, \{ max: 2, name: 'authz sync pool' \}\);$/m);
 });

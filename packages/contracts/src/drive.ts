@@ -59,7 +59,7 @@ export const driveUnavailable = z.object({
 export const driveMessages: Record<DriveUnavailableReason, string> = {
   channel: '頻道裡不能用 Drive，請改私訊 Agent。',
   not_linked: '需要先在設定頁連結 Google Drive。',
-  tier: '你的職等不能讀取機密資料，Drive 的內容一律視為機密，所以不能使用 Drive。',
+  tier: '你的身分不能讀取機密資料，Drive 的內容一律視為機密，所以不能使用 Drive。',
   unsupported: '這個檔案格式不支援。只能讀 Google 文件、簡報、試算表，Word、Excel、PowerPoint、PDF，純文字和 Markdown。',
   too_large: '檔案太大，無法讀取。',
   not_found: '找不到這個檔案，或你的 Google 帳號沒有權限開啟。',
