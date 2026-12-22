@@ -1,0 +1,15 @@
+# test: apps/web/src/sign-cards.test.tsx
+# expect-red: 職等確認：送出的內容帶證明，簽的是這張卡、這個答案、卡片建立的時間
+diff --git a/apps/web/src/people-advanced.tsx b/apps/web/src/people-advanced.tsx
+index 6241ec3..3538e43 100644
+--- a/apps/web/src/people-advanced.tsx
++++ b/apps/web/src/people-advanced.tsx
+@@ -96,7 +96,7 @@ export function PeopleAdvanced({ api, me, settings, changes, changesProblem, onC
+   const onAction = (kind: 'confirm' | 'reject' | 'withdraw', change: TierChange, human: Promise<string | undefined>) => {
+     void changing.run(async () => {
+       const proof = await human;
+-      if (kind === 'confirm') await api.confirmTierChange(change.id, proof);
++      if (kind === 'confirm') await api.confirmTierChange(change.id, proof && undefined);
+       else if (kind === 'reject') await api.rejectTierChange(change.id);
+       else await api.withdrawTierChange(change.id);
+     }).then(onChanges);

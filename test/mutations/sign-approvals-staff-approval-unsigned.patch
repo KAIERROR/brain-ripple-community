@@ -1,0 +1,15 @@
+# test: apps/web/src/sign-cards.test.tsx
+# expect-red: Agent 頁的核准卡：送出的內容帶證明，簽的是這張卡、這個答案、卡片建立的時間
+diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
+index f736c7e..e6d97b0 100644
+--- a/apps/web/src/agents-views.tsx
++++ b/apps/web/src/agents-views.tsx
+@@ -237,7 +237,7 @@ export function ApprovalCard({ approval, agentName, me, busy, onDecide, onCancel
+       {open && fillNotice(approval) && <p className="muted">{fillNotice(approval)}</p>}
+       <div className="form-actions">
+         <button className="primary" disabled={!enabled || !hasApprovableDetail(approval)} onClick={event => {
+-          const human = signedByHuman('approve', approveOf(approval), event);
++          const human = pressedByHuman('approve', event);
+           onDecide('approve', human);
+         }}>核准</button>
+         <button disabled={!enabled} onClick={event => {
