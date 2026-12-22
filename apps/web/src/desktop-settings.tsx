@@ -128,16 +128,14 @@ function Toggle({ label, hint, checked, disabled = false, onChange }: {
   );
 }
 
-export function DesktopBehaviorForm({ settings, onChange, readOnly = false }: {
-  settings: DesktopSettings; onChange: (next: DesktopSettings) => void; readOnly?: boolean;
-}) {
+export function DesktopBehaviorForm({ settings, onChange }: { settings: DesktopSettings; onChange: (next: DesktopSettings) => void }) {
   const set = (patch: Partial<DesktopSettings>) => { onChange({ ...settings, ...patch }); };
   const setNotch = (patch: Partial<DesktopSettings['notch']>) => { set({ notch: { ...settings.notch, ...patch } }); };
   return (
     <section aria-label="應用行為">
-      <fieldset className="setting-group" disabled={readOnly}>
+      <fieldset className="setting-group">
       <h2>應用行為</h2>
-      <p className="muted">只影響這台 Mac。{readOnly && desktopMenuHint}</p>
+      <p className="muted">只影響這台 Mac。</p>
       <h3>啟動和退出</h3>
       <Toggle label="登入 Mac 時自動啟動" hint="開機登入後在背景開啟，不搶畫面" checked={settings.launch_at_login}
         onChange={value => { set({ launch_at_login: value }); }} />
@@ -202,17 +200,14 @@ export function KeepAwakeSuggestion({ hasSchedules }: { hasSchedules: boolean })
   return <KeepAwakeSuggestionView />;
 }
 
-/** editable: only on the app's own page (desktop-home.tsx); the server's page shows them read-only. */
-export function DesktopBehaviorSettings({ editable = false }: { editable?: boolean }) {
+/** The built-in Bridge's state and any keys left behind by unpairing. Shown on the settings page and, above the form,
+ *  on the app's own page; nothing outside the desktop app. */
+export function BuiltInBridgeStatus() {
   const ready = useDesktopReady();
-  const [settings, setSettings] = useState<DesktopSettings>();
   const [bridge, setBridge] = useState<BuiltInBridge>();
-  const [error, setError] = useState('');
   useEffect(() => {
     if (ready !== 'ready') return;
     let active = true;
-    void desktopInvoke('desktop_settings').then(value => { if (active) setSettings(desktopSettings.parse(value)); },
-      () => { if (active) setError('無法讀取桌面設定。'); });
     const poll = () => { void readBuiltInBridge().then(value => { if (active) setBridge(value); }, () => undefined); };
     poll();
     const timer = setInterval(poll, 5000);
@@ -224,9 +219,28 @@ export function DesktopBehaviorSettings({ editable = false }: { editable?: boole
       <DesktopMismatchNotice ready={ready} />
       {bridge && <p role="status">{builtInBridgeText(bridge)}</p>}
       <KeysLeft bridge={bridge} />
+    </>
+  );
+}
+
+/** Only on the app's own page (desktop-home.tsx): the settings page shows the Bridge's state alone. */
+export function DesktopBehaviorSettings() {
+  const ready = useDesktopReady();
+  const [settings, setSettings] = useState<DesktopSettings>();
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (ready !== 'ready') return;
+    let active = true;
+    void desktopInvoke('desktop_settings').then(value => { if (active) setSettings(desktopSettings.parse(value)); },
+      () => { if (active) setError('無法讀取桌面設定。'); });
+    return () => { active = false; };
+  }, [ready]);
+  if (!isTauri()) return null;
+  return (
+    <>
+      <BuiltInBridgeStatus />
       {error && <p className="error" role="alert">{error}</p>}
-      {settings && <DesktopBehaviorForm settings={settings} readOnly={!editable} onChange={next => {
-        if (!editable) return;
+      {settings && <DesktopBehaviorForm settings={settings} onChange={next => {
         setError('');
         void desktopInvoke('set_desktop_settings', { settings: next }).then(
           value => { setSettings(desktopSettings.parse(value)); },

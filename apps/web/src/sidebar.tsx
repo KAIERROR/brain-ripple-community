@@ -111,11 +111,6 @@ export function MessageAdd({ route, items, onPick }: {
   );
 }
 
-/** A section further down the page that a settings item scrolls to. */
-const jumpTo = (id: string) => {
-  requestAnimationFrame(() => { document.getElementById(id)?.scrollIntoView({ block: 'start' }); });
-};
-
 export function Sidebar({
   route, section, me, channels, dms, members, unread, myAgents = [], companyAgents, pastAgents = [], staffAttention = 0,
   staffAgent, agentFolders, agentConversations, messageSource, canCreateTeam = false, canCreateChannel = true, canBrowsePublic = true,
@@ -124,14 +119,13 @@ export function Sidebar({
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const fold = (key: string) => { setFolded(current => { const next = new Set(current); if (!next.delete(key)) next.add(key); return next; }); };
   const shown = section ?? sectionsOf(route)[0] ?? 'home';
-  const go = (target: Route, jump?: 'nav-clicks') => {
+  const go = (target: Route) => {
     onNavigate(target);
-    if (jump) jumpTo(jump);
     onPicked?.();
   };
-  const item = (target: Route, label: string, extra?: React.ReactNode, jump?: 'nav-clicks') => (
-    <button type="button" className="nav-item" title={label} aria-current={!jump && sameRoute(route, target) ? 'page' : undefined}
-      onClick={() => { go(target, jump); }}>
+  const item = (target: Route, label: string, extra?: React.ReactNode) => (
+    <button type="button" className="nav-item" title={label} aria-current={sameRoute(route, target) ? 'page' : undefined}
+      onClick={() => { go(target); }}>
       <span className="label">{label}</span>{extra}
     </button>
   );
@@ -219,7 +213,6 @@ export function Sidebar({
       <section data-section="settings-mine" aria-labelledby="nav-settings-mine">
         <h2 id="nav-settings-mine">我的</h2>
         {item({ view: 'settings' }, 'Bridge 與 AI 帳號')}
-        {item({ view: 'settings' }, '側欄點擊次數', undefined, 'nav-clicks')}
       </section>
       {(canManageMembers || canInvite) && (
         <section data-section="settings-workspace" aria-labelledby="nav-settings-workspace">

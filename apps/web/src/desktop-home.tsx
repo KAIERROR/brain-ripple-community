@@ -193,7 +193,7 @@ export function DesktopHome() {
         onRetry={() => { update(invoke('connect_retry')); }} />}
       <BrowserSignIn connected={connection?.phase === 'connected'} onStart={() => invoke('desktop_login_start')} />
       <BridgePairing bridge={bridge} error={bridgeError} onDisconnect={() => { ask({ action: 'disconnect' }); }} />
-      <DesktopBehaviorSettings editable />
+      <DesktopBehaviorSettings />
     </main>
   );
 }

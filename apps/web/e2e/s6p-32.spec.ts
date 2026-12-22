@@ -85,6 +85,8 @@ test('桌面版：解除配對後鑰匙圈沒刪掉 MCP 金鑰，設定頁會說
   const told = page.getByRole('status').filter({ hasText: '金鑰沒有刪掉' });
   await expect(told).toContainText('下次啟動時會再刪一次');
   await expect(page.getByText('這台電腦的內建 Bridge 尚未配對。')).toBeVisible();
+  // The state stays on the settings page; the app's own settings form is only on the app's own page.
+  await expect(page.getByRole('region', { name: '應用行為' })).toHaveCount(0);
   await page.getByLabel('裝置名稱').fill(unique('金鑰沒刪掉'));
   await expect(page.getByRole('button', { name: '配對這台電腦的 Brain Bridge' })).toBeEnabled();
   await told.scrollIntoViewIfNeeded();

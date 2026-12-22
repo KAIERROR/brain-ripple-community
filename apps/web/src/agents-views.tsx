@@ -1,6 +1,6 @@
 import { AgentA2aSettings, showsA2aSettings } from './agent-a2a-settings.tsx';
 import { AiSettings } from './ai-settings.tsx';
-import { BuiltInBridgeRefused, DesktopBehaviorSettings, pairThisComputer } from './desktop-settings.tsx';
+import { BuiltInBridgeRefused, BuiltInBridgeStatus, pairThisComputer } from './desktop-settings.tsx';
 import { DesktopMismatch } from './desktop-ipc.tsx';
 import { DriveSettings } from './drive-settings.tsx';
 import { ThisMacSettings } from './this-mac/this-mac.tsx';
@@ -1067,7 +1067,7 @@ export function BridgeSettings({ agents }: { agents: AgentsState }) {
         </form>
       )}
       <AiSettings />
-      <DesktopBehaviorSettings />
+      <BuiltInBridgeStatus />
       <DriveSettings />
       <ThisMacSettings />
       <KbUnansweredSettings />
