@@ -3,7 +3,7 @@
 diff --git a/apps/api/migrations/203-channel-member-leave.sql b/apps/api/migrations/203-channel-member-leave.sql
 --- a/apps/api/migrations/203-channel-member-leave.sql
 +++ b/apps/api/migrations/203-channel-member-leave.sql
-@@ -13,6 +13,6 @@
+@@ -17,6 +17,6 @@ GRANT EXECUTE ON FUNCTION br_channel_has_other_owner(text,text) TO brain_ripple_
  -- members change through the department or project.
  CREATE POLICY channel_member_leave ON channel_members FOR DELETE TO brain_ripple_app
    USING (tenant_id = br_tenant() AND EXISTS (SELECT FROM channels c WHERE c.tenant_id = channel_members.tenant_id

@@ -4,7 +4,7 @@
 diff --git a/apps/api/migrations/204-channel-creator-reads-as-member.sql b/apps/api/migrations/204-channel-creator-reads-as-member.sql
 --- a/apps/api/migrations/204-channel-creator-reads-as-member.sql
 +++ b/apps/api/migrations/204-channel-creator-reads-as-member.sql
-@@ -43,7 +43,6 @@ CREATE OR REPLACE FUNCTION br_can_add_member(p_tenant text, p_channel text, p_us
+@@ -44,7 +44,6 @@ CREATE OR REPLACE FUNCTION br_can_add_member(p_tenant text, p_channel text, p_us
              br_channel_role(p_tenant, p_channel) = 'owner'
              OR EXISTS (SELECT FROM channels c WHERE c.tenant_id = p_tenant AND c.id = p_channel AND (
                (c.created_by = br_user() AND p_user = br_user() AND p_role = 'owner'
