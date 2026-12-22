@@ -551,10 +551,15 @@ pub async fn agent_browser_press(
     window: WebviewWindow,
     input: BrowserPressInput,
 ) -> Result<BrowserState, &'static str> {
+    // 接手 is checked as a stop, and a stop may count a key press without Touch ID when the page says it saw one.
+    // The app does not take the page's word here: a key press on these buttons always asks Touch ID.
     let steps = Signing {
         app: app.clone(),
         window,
-        click: input.click,
+        click: DomClick {
+            keyboard: false,
+            ..input.click
+        },
         fields: None,
     };
     signing::browser_button(&steps, input.op).await?;
@@ -636,6 +641,8 @@ mod tests {
                 "agent_browser_press(",
                 "signing::browser_button(&steps, input.op).await?;",
             ),
+            // A key press on 接手 or 交還 always asks Touch ID (tests/keyboard_stop.rs).
+            ("agent_browser_press(", "keyboard: false,"),
         ] {
             let command = &source[source.find(&format!("pub async fn {command}")).unwrap()..];
             let command = &command[..command.find("\n}\n").unwrap()];
