@@ -1,4 +1,4 @@
-# test: apps/web/e2e/claim-list-by-permission.spec.ts
+# test: apps/web/e2e/members-claim-list.spec.ts
 # expect-red: 可領取的工作項：內圈看得到；外圈的側欄沒有這一頁，直接打開也不列工作
 diff --git a/apps/web/src/app.tsx b/apps/web/src/app.tsx
 index 1c8c4af2..259ac9bb 100644
