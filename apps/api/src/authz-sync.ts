@@ -37,6 +37,11 @@ interface AgentSnapshot {
   excluded: { subject: 'user' | 'group'; subject_id: string }[];
 }
 
+/** The agent's mark, committed before its change, was confirmed by another push before the change locked it. */
+export class AgentMarkCleared extends AuthzUnavailable {}
+
+const isDeadlock = (error: unknown) => typeof error === 'object' && error !== null && 'code' in error && error.code === '40P01';
+
 export class AuthzSync {
   readonly authz: Authz;
   private readonly db: Db;
@@ -170,6 +175,21 @@ export class AuthzSync {
     await withSystemTenant(this.db, tenantId, (tx) => this.markPending(tx, tenantId, [object]));
   }
 
+  /**
+   * In a transaction that pushes an agent (pushInTransaction), after the agent row is locked and before anything is
+   * changed or marked in it: locks the agent's sync row and checks that the mark committed before the transaction is
+   * still pending. A retry may have pushed and confirmed it in between; a push of this transaction that then writes and
+   * still fails (cut off midway, or given up on after it wrote) would leave nothing pending to set it right.
+   * AgentMarkCleared then: mark again (committed) and run the change once more.
+   */
+  async lockAgentMark(tx: DbTransaction, tenantId: string, agentId: string) {
+    const version = (await sql<{ version: string }>`select br_authz_agent_lock(${tenantId}, ${agentId}) as version`.execute(tx)).rows[0]?.version;
+    if (!version) throw new Error('authz_sync row missing');
+    const pending = (await sql<{ pending: boolean }>`select synced_version < version as pending from authz_sync
+      where tenant_id = ${tenantId} and object_type = 'agent' and object_id = ${agentId}`.execute(tx)).rows.at(0)?.pending;
+    if (pending !== true) throw new AgentMarkCleared();
+  }
+
   async pushInTransaction(tx: DbTransaction, tenantId: string, object: AuthzObject & { type: 'agent' }) {
     const version = (await sql<{ version: string }>`select br_authz_agent_lock(${tenantId}, ${object.id}) as version`.execute(tx)).rows[0]?.version;
     if (!version) throw new Error('authz_sync row missing');
@@ -232,20 +252,31 @@ export class AuthzSync {
    * empty in-memory store and repairs any drift in OpenFGA. Team agents stay hidden until it completes.
    */
   async rebuild(tenantId: string) {
-    await withSystemTenant(this.syncDb, tenantId, async (tx) => {
+    const markAll = () => withSystemTenant(this.syncDb, tenantId, async (tx) => {
       const objects: AuthzObject[] = [{ type: 'tenant', id: tenantId }];
-      for (const row of (await sql<{ id: string }>`select id from groups where tenant_id = ${tenantId}`.execute(tx)).rows) {
+      for (const row of (await sql<{ id: string }>`select id from groups where tenant_id = ${tenantId} order by id collate "C"`.execute(tx)).rows) {
         objects.push({ type: 'group', id: row.id });
       }
       // Channels and team agents are not readable without a user; list them through the sync rows plus the
-      // definer helper that reports use-list subjects.
+      // definer helper that reports use-list subjects. In a fixed order, departments first (a department change
+      // marks the department before its channels), so two rebuilds, or a rebuild and a large write, lock alike.
       for (const row of (await sql<{ object_type: AuthzObjectType; object_id: string }>`select object_type, object_id
           from authz_sync where tenant_id = ${tenantId}
-          and object_type in ('agent', 'channel', 'kb_space', 'kb_doc', 'org_unit', 'data_table')`.execute(tx)).rows) {
+          and object_type in ('agent', 'channel', 'kb_space', 'kb_doc', 'org_unit', 'data_table')
+          order by case object_type when 'org_unit' then 0 else 1 end, object_type, object_id collate "C"`.execute(tx)).rows) {
         objects.push({ type: row.object_type, id: row.object_id });
       }
       await this.markPending(tx, tenantId, objects);
     });
+    // Marking everything can still meet a write that locks some of the same rows in another order; Postgres then rolls
+    // one of the two back. The rebuild runs once more rather than wait for the next start.
+    try {
+      await markAll();
+    } catch (error) {
+      if (!isDeadlock(error)) throw error;
+      this.log('[authz] rebuild met a deadlock; marking again');
+      await markAll();
+    }
     try {
       await this.authz.ensureStore(tenantId);
     } catch {
