@@ -30,7 +30,7 @@ import { Orchestrator } from '../src/orchestration.ts';
 import { attachRealtime, createPgRealtimeBus } from '../src/realtime.ts';
 import {
   channelAuthor, copyTooLongMessage, decidedMessage, declinedAgainMessage, decisionLevelMessage, expiredMessage, levelBelowSourceMessage,
-  levelPickMessage, levelUnreadMessage, privateChannelMessage, removedMessageMessage, staleMessage, sweepPromotions,
+  guestWorkItemMessage, levelPickMessage, levelUnreadMessage, privateChannelMessage, removedMessageMessage, staleMessage, sweepPromotions,
 } from '../src/promotions.ts';
 
 const url = process.env.DATABASE_URL;
@@ -350,9 +350,15 @@ void test('a guest who was not invited does not read a work item promoted from a
   await f.expectError(f.call('olive', '/promotions', {
     source_kind: 'channel', channel_id: open.id, message_ids: [said.id], target_kind: 'work_item', title: 'FAKE', data_level: 'public',
   }), 403, 'FORBIDDEN', levelPickMessage);
+
+  // A work item that is already public stays public: nothing rewrites existing rows.
+  const earlier = 'wi_' + randomUUID().replaceAll('-', '').slice(0, 20);
+  await sql`insert into work_items (id, tenant_id, title, description, owner_id, status, created_by, data_level)
+    values (${earlier}, ${f.tenantId}, 'FAKE earlier', 'FAKE', ${f.ids.alice}, 'open', ${f.ids.alice}, 'public')`.execute(admin);
+  assert.deepEqual(await reads(earlier), [[200, true], [200, true], [200, true], [200, true]]);
 });
 
-void test('a guest cannot promote a public channel message into a decision (403, nothing made); an outer member can', async () => {
+void test('a guest cannot promote a public channel message into a decision or a work item they would not read (403, nothing made); an outer member can', async () => {
   const f = await fixture({ alice: 'core', olive: 'outer', gus: 'guest' });
   // A guest reads a public channel only as a member of it (014), so gus is invited.
   const open = await f.channel('alice', 'public', 'public', ['gus']);
@@ -365,11 +371,17 @@ void test('a guest cannot promote a public channel message into a decision (403,
   assert.deepEqual(await counts(), [0, 0]);
   assert.equal((await f.auditRows()).filter((row) => row.action === 'promotion.accepted').length, 0);
 
+  // A guest's work item from a public channel would be internal, which a guest does not read: a member promotes it.
+  await f.expectError(promote('gus', 'work_item'), 403, 'FORBIDDEN', guestWorkItemMessage);
+  assert.deepEqual(await counts(), [0, 0]);
+  assert.equal(await count('work_items', f.tenantId), 0);
+
   const outer = await promote('olive', 'decision');
   assert.equal(outer.status, 201, JSON.stringify(outer.json));
-  const item = await promote('gus', 'work_item');
+  const item = await promote('olive', 'work_item');
   assert.equal(item.status, 201, JSON.stringify(item.json));
   assert.deepEqual(await counts(), [1, 2]);
+  assert.equal(await count('work_items', f.tenantId), 1);
 });
 
 void test('a channel promotion is read by its asker and by readers of its result; others, a guest included, get 404', async () => {
