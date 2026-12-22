@@ -1,0 +1,14 @@
+# test: apps/web/e2e/channel-people.spec.ts
+# expect-red: 頻道成員名單：「移出」要等問句出現後再按一次，連按兩下、按住 Enter、取消都不會把人移出；自己可以退出頻道
+diff --git a/apps/web/src/style.css b/apps/web/src/style.css
+--- a/apps/web/src/style.css
++++ b/apps/web/src/style.css
+@@ -991,7 +991,7 @@
+ .channel-members { position: absolute; right: 0; top: calc(100% + 4px); z-index: 6; width: min(380px, 90vw); max-height: 60vh; overflow: auto; padding: 6px 10px; border: 1px solid var(--c-line-strong); border-radius: 8px; background: var(--c-raised); box-shadow: 0 8px 24px var(--c-shadow); }
+ .channel-members ul { list-style: none; padding: 0; margin: 0; }
+ /* The last column has a fixed width: opening the question must not move the red button under the pointer. */
+-.channel-member { display: grid; grid-template-columns: minmax(0, 1fr) auto 176px; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--c-line, rgba(127, 127, 127, .2)); }
++.channel-member { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--c-line, rgba(127, 127, 127, .2)); }
+ .channel-member-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ .channel-member-action { display: flex; gap: 6px; justify-content: flex-start; }
+ .channel-member-problem, .channel-members-note { grid-column: 1 / -1; margin: 4px 0; color: var(--c-text-2); font-size: .85rem; }

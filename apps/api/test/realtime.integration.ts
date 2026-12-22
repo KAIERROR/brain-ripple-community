@@ -374,6 +374,33 @@ void test('leaving the workspace refreshes the private channel member lists, lik
   await Promise.all([a, b].map((client) => client.closed));
 });
 
+void test('a person taken out of a private channel gets it removed from the sidebar and none of its messages after', async () => {
+  const [a, b] = [await online('a'), await online('b')];
+  const room = channelRecord.parse(await rest('a', '/channels', { name: 'rt-out-' + run, visibility: 'private', member_ids: [users.b] }));
+  const still = channelRecord.parse(await rest('a', '/channels', { name: 'rt-still-' + run, visibility: 'private', member_ids: [users.b] }));
+  await rest('a', '/channels/' + room.id + '/messages', { body: 'before-' + run, topic: 't' });
+  const before = (await b.next('message.created')).event;
+  assert.equal(before.type === 'message.created' && before.message.channel_id, room.id);
+  // A message in the other channel arrives after everything sent before it (one notification channel, commit order):
+  // once b has it, the earlier frames can be dropped.
+  await rest('a', '/channels/' + still.id + '/messages', { body: 'barrier-' + run, topic: 't' });
+  const first = (await b.next('message.created')).event;
+  assert.equal(first.type === 'message.created' && first.message.channel_id, still.id);
+  b.frames.splice(0, b.frames.length);
+  const out = await fetch('http://' + base + '/api/channels/' + room.id + '/members/' + users.b,
+    { method: 'DELETE', headers: { cookie: 'rt_user=' + users.a, 'content-type': 'application/json' }, body: '{}' });
+  assert.equal(out.status, 204);
+  await rest('a', '/channels/' + room.id + '/messages', { body: 'after-' + run, topic: 't' });
+  await rest('a', '/channels/' + still.id + '/messages', { body: 'barrier-again-' + run, topic: 't' });
+  const next = (await b.next('message.created')).event;
+  assert.equal(next.type === 'message.created' && next.message.channel_id, still.id, 'nothing of the channel after the removal');
+  assert.deepEqual(b.frames.filter((frame) => frame.type === 'channel.left'), [{ type: 'channel.left', channel_id: room.id }]);
+  assert.equal(b.frames.some((frame) => frame.type === 'channel.joined'
+    || (frame.type === 'unread.changed' && frame.entry.conversation_id === room.id)), false);
+  for (const client of [a, b]) client.socket.close();
+  await Promise.all([a, b].map((client) => client.closed));
+});
+
 void test('clients may only send pong; anything else closes with 1008', async () => {
   const pong = await online('a');
   pong.socket.send(JSON.stringify({ type: 'pong' }));

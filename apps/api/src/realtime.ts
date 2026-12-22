@@ -331,10 +331,13 @@ export function attachRealtime(server: Server, options: GatewayOptions) {
       const added = notice.kind === 'channel.member_added';
       membership.set(notice.tenant_id + '|' + notice.conversation_id + '|' + notice.user_id, added);
       const targets = recipients.get(notice.user_id);
-      if (added && targets) {
+      if (targets) {
         const session = { tenantId: notice.tenant_id, userId: notice.user_id };
         const channel = (await asRecipient(session, (tx) => readChannels(tx, session, notice.conversation_id))).at(0);
+        // The person's sidebar follows: a channel they joined, or one they still read without being in it (public, so
+        // my_role changes), is put in again; one they no longer read goes.
         if (channel) sendAll(targets, [{ type: 'channel.joined', channel }]);
+        else if (!added) sendAll(targets, [{ type: 'channel.left', channel_id: notice.conversation_id }]);
       }
       await membersChanged(notice, recipients);
       return;

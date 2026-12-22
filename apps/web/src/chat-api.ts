@@ -60,11 +60,20 @@ export interface ChatApi {
   dmChanges?: DmChangesApi | undefined;
   promotions?: PromotionsApi | undefined;
   channelFiles?: ChannelFilesApi | undefined;
+  // A channel's member list with roles, 「移出」 and 「退出頻道」. Without it, the count beside the title is only a count.
+  channelPeople?: ChannelPeopleApi | undefined;
   attachmentRetention?: (() => Promise<AttachmentRetention>) | undefined;
   // 「允許 Agent 自動發言」 and the channel's paused Agents. Only the made-up data has it; without it a channel has no
   // 「頻道設定」.
   channelAgentSettings?: ChannelAgentSettingsApi | undefined;
   takeOver?: ((channelId: string, messageId: string) => Promise<{ id: string }>) | undefined;
+}
+
+export interface ChannelPerson { user_id: string; role: 'owner' | 'member' }
+export interface ChannelPeopleApi {
+  list(channelId: string): Promise<ChannelPerson[]>;
+  // The person leaves (their own id) or the owner takes out a plain member. A 403 or 409 is the server's own sentence.
+  remove(channelId: string, userId: string): Promise<void>;
 }
 
 // Unreadable conversations answer 404 by design, so say so without revealing that they exist.
@@ -140,6 +149,15 @@ export const httpChatApi: ChatApi = {
   dmChanges: httpDmChanges,
   promotions: httpPromotions,
   channelFiles: httpChannelFiles,
+  channelPeople: {
+    async list(channelId) {
+      return channelMemberList.parse(await send(`/api/channels/${id(channelId)}/members`)).items
+        .map(({ user_id: userId, role }) => ({ user_id: userId, role }));
+    },
+    async remove(channelId, userId) {
+      await request(`/api/channels/${id(channelId)}/members/${id(userId)}`, undefined, 'DELETE', chatMessages, [403, 409]);
+    },
+  },
   attachmentRetention: httpAttachmentRetention,
   connect(handlers) {
     const scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:';

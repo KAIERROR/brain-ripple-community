@@ -30,6 +30,7 @@ import { withSession } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { ApiError, readBody } from './http.ts';
 import { refuseWhileComputerUse } from './computer-use-guard.ts';
+import { notifyPeople, staffNoticePlain } from './members.ts';
 import { slidingWindowLimiter } from './rate-limit.ts';
 import { checkRefs, withRefs, writeRefs } from './refs.ts';
 import type { RateLimiter } from './rate-limit.ts';
@@ -480,6 +481,53 @@ export async function addChannelMember(tx: DbTransaction, session: DbSession, { 
   })] as const;
 }
 
+/**
+ * Takes one person out of a plain channel: the person leaves, or the owner takes out a plain member. A department or
+ * project channel changes through its unit (UNIT_CHANNEL). The last owner cannot leave. Policy channel_member_leave
+ * (203) holds the same rule in the database: a delete it refuses removes no row, which is a 403 here. The caller
+ * flushes the channel after the commit, so the person's reads end with it.
+ */
+export async function removeChannelMember(tx: DbTransaction, session: DbSession,
+  { audit, sync, orchestrator }: { audit: Audit; sync: AuthzSync; orchestrator?: Orchestrator },
+  channelId: string, userId: string) {
+  const access = await channelAccess(tx, session, channelId);
+  const channel = (await sql<{ name: string; unit_id: string | null }>`select name, unit_id from channels
+    where tenant_id = ${session.tenantId} and id = ${channelId}`.execute(tx)).rows.at(0);
+  if (!channel) throw new ApiError('NOT_FOUND');
+  if (channel.unit_id) throw new ApiError('UNIT_CHANNEL');
+  const self = userId === session.userId;
+  // Removal only narrows access, so it does not wait for Computer Use (refuseWhileComputerUse guards changes that open it).
+  if (!self && access.role !== 'owner') throw new ApiError('FORBIDDEN', '只有頻道擁有者可以把人移出這個頻道。');
+  // One change to a channel's members at a time, so two owners leaving together cannot leave it without one.
+  await sql`select pg_advisory_xact_lock(hashtextextended(${'channel-members:' + session.tenantId + ':' + channelId}, 0))`
+    .execute(tx);
+  const target = (await sql<{ role: 'owner' | 'member' }>`select role from channel_members
+    where tenant_id = ${session.tenantId} and channel_id = ${channelId} and user_id = ${userId}`.execute(tx)).rows.at(0);
+  if (!target) throw new ApiError('NOT_FOUND');
+  if (!self && target.role !== 'member') throw new ApiError('FORBIDDEN', '頻道擁有者不能被別人移出。');
+  if (self && target.role === 'owner') {
+    const owners = (await sql<{ n: string }>`select count(*) as n from channel_members where tenant_id = ${session.tenantId}
+      and channel_id = ${channelId} and role = 'owner'`.execute(tx)).rows.at(0);
+    if (Number(owners?.n ?? 0) <= 1) {
+      throw new ApiError('CONFLICT', '你是這個頻道唯一的擁有者，不能直接退出。頻道要先有另一位擁有者，你才能退出。');
+    }
+  }
+  const removed = (await sql<{ user_id: string }>`delete from channel_members where tenant_id = ${session.tenantId}
+    and channel_id = ${channelId} and user_id = ${userId} returning user_id`.execute(tx)).rows.at(0);
+  if (!removed) throw new ApiError('FORBIDDEN');
+  await audit.record(tx, {
+    tenantId: session.tenantId, actorId: session.userId, action: 'channel.member_removed', objectId: channelId,
+    metadata: { conversation_id: channelId, member_id: userId },
+  });
+  await notify(tx, { tenant_id: session.tenantId, scope: 'channel', conversation_id: channelId, kind: 'channel.member_removed', user_id: userId });
+  if (!self) {
+    const text = `你已被移出頻道「${channel.name}」，之後不會再收到這個頻道的訊息。`;
+    if (orchestrator) await notifyPeople(tx, orchestrator, session, [userId], text);
+    else await staffNoticePlain(tx, session.tenantId, [userId], text, session.userId);
+  }
+  await sync.markPending(tx, session.tenantId, [{ type: 'channel', id: channelId }]);
+}
+
 export function chatRoutes(db: Db, audit: Audit, {
   agents, sync, orchestrator, pepper, staff, staffTargets: targetsOf, readLimiter, uploadLimiter, withDenialAudit,
 }: ChatServices, options: ChatOptions = {}) {
@@ -605,6 +653,16 @@ export function chatRoutes(db: Db, audit: Audit, {
     const [status, member] = await run(session, (tx) => addChannelMember(tx, session, { audit, sync }, channelId, userId));
     if (status === 201) await sync.flush(session.tenantId, [{ type: 'channel', id: channelId }]);
     return c.json(member, status);
+  });
+
+  chat.delete('/channels/:id/members/:userId', async (c) => {
+    const session = c.get('session');
+    takeSlot('member', session);
+    const channelId = param(c.req.param('id'));
+    const userId = param(c.req.param('userId'));
+    await run(session, (tx) => removeChannelMember(tx, session, { audit, sync, orchestrator }, channelId, userId));
+    await sync.flush(session.tenantId, [{ type: 'channel', id: channelId }]);
+    return c.body(null, 204);
   });
 
   chat.get('/channels/:id/topics', async (c) => {
