@@ -1,0 +1,13 @@
+# test: apps/api/test/authz-pending.integration.ts
+# expect-red: agent use list: a retry that confirms the mark just before the change, then a write that lands and fails, ends on the agent's old grants
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -733,7 +733,6 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
+         for update`.execute(tx)).rows.at(0);
+       if (!before) throw new ApiError('NOT_FOUND');
+       if (before.kind === 'team') await sync.require(tx, session, 'manage_team_agents');
+-      if (regrant) sync.expectAgentMark(tx, session.tenantId, agentId);
+       // A scope set meanwhile: changing it now would widen without the second core member.
+       if (scopeTo !== undefined && before.channel_scope_id !== null && before.channel_scope_id !== scopeTo) {
+         throw new ApiError('CONFLICT');

@@ -21,6 +21,8 @@ import { agentConversations, conversationOfMessage } from './agent-conversations
 import { readLevelRaise, readStreamEvent } from './dm.ts';
 import { readDecisionCard } from './decisions.ts';
 import { readStaffPlanRecord } from './staff-plan-dispatch.ts';
+import { sourceOf, upgradeSlots } from './source-limit.ts';
+import type { UpgradeSlots } from './source-limit.ts';
 
 type Db = ReturnType<typeof openDb>;
 type Log = (message: string) => void;
@@ -147,6 +149,8 @@ export interface GatewayOptions {
   heartbeatMs?: number;
   pongTimeoutMs?: number;
   maxConnectionsPerUser?: number;
+  /** Upgrades per source (sourceOf) that do not end signed in. Default 60 a minute. */
+  upgradeLimit?: UpgradeSlots;
   log?: Log;
   agents?: AgentAccess;
 }
@@ -172,7 +176,7 @@ function requestHeaders(request: IncomingMessage) {
 export function attachRealtime(server: Server, options: GatewayOptions) {
   const {
     db, bus, resolveSession, trustedOrigins, heartbeatMs = defaultHeartbeatMs, pongTimeoutMs = 60_000,
-    maxConnectionsPerUser = 5, log = (message: string) => { console.warn(message); },
+    maxConnectionsPerUser = 5, upgradeLimit = upgradeSlots(), log = (message: string) => { console.warn(message); },
   } = options;
   const agents = options.agents ?? new AgentAccess(new AuthzSync(db, unavailableAuthz, log));
   const wss = new WebSocketServer({ noServer: true, maxPayload: maxFrameBytes });
@@ -194,11 +198,17 @@ export function attachRealtime(server: Server, options: GatewayOptions) {
       socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
       return;
     }
-    wss.handleUpgrade(request, socket, head, (ws) => { void accept(ws, request); });
+    // Every upgrade takes a slot of its source before the handshake; one that ends signed in gives it back in accept().
+    const source = sourceOf(requestHeaders(request));
+    if (!upgradeLimit.take(source)) {
+      socket.end('HTTP/1.1 429 Too Many Requests\r\nRetry-After: 60\r\nConnection: close\r\n\r\n');
+      return;
+    }
+    wss.handleUpgrade(request, socket, head, (ws) => { void accept(ws, request, source); });
   };
   server.on('upgrade', onUpgrade);
 
-  async function accept(socket: WebSocket, request: IncomingMessage) {
+  async function accept(socket: WebSocket, request: IncomingMessage, source: string) {
     const state: { connection?: Connection } = {};
     socket.on('error', () => undefined);
     socket.on('message', (data: RawData, isBinary: boolean) => {
@@ -245,6 +255,7 @@ export function attachRealtime(server: Server, options: GatewayOptions) {
       socket.close(closeCodes.unauthorized, 'unauthorized');
       return;
     }
+    upgradeLimit.undo(source);
     const key = userKey(session);
     const set = connections.get(key) ?? new Set<Connection>();
     if (set.size >= maxConnectionsPerUser) {
