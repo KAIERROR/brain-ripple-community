@@ -782,8 +782,8 @@ const leftHere = async (who: Who, docId: string) => (await sql<{ frozen: boolean
 void test('the list of documents to export leaves out the personal documents the same person has in another workspace', async () => {
   const { own, control, givenThere, drop } = await inTwoWorkspaces('owen', 'left');
   try {
-    assert.deepEqual(await givenThere(), control, 'the other workspace gives its own, and only that');
     assert.deepEqual((await asDeparted('owen', exportIndex)).map((row) => row.id), [own]);
+    assert.deepEqual(await givenThere(), control, 'the other workspace gives its own, and only that');
   } finally {
     await drop();
   }
@@ -792,9 +792,9 @@ void test('the list of documents to export leaves out the personal documents the
 void test('the documents read for an export leave out a personal document the same person has in another workspace', async () => {
   const { own, elsewhere, heldThere, control, givenThere, drop } = await inTwoWorkspaces('pia', 'left');
   try {
-    assert.deepEqual(await givenThere(), control, 'the other workspace gives its own, and only that');
     const docs = await asDeparted('pia', (tx) => exportDocs(tx, [own, elsewhere, heldThere]));
     assert.deepEqual(docs.map((row) => row.path), ['personal-pia-' + run + '/mine.md']);
+    assert.deepEqual(await givenThere(), control, 'the other workspace gives its own, and only that');
   } finally {
     await drop();
   }
