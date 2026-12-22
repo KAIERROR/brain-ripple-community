@@ -82,6 +82,8 @@ test('幕僚準備好的變更畫成確認卡：先看到會多看到什麼，�
   // The eye reads 確認 first, the keyboard reaches 取消 first.
   const [yes, no] = await Promise.all(['確認', '取消'].map(async label => (await join.getByRole('button', { name: label }).boundingBox())?.x ?? 0));
   expect(yes).toBeLessThan(no ?? 0);
+  // 確認 opens a moment after the card is drawn; until then Tab passes over it.
+  await expect(join.getByRole('button', { name: '確認' })).toBeEnabled();
   await join.getByRole('button', { name: '取消' }).focus();
   await page.keyboard.press('Tab');
   await expect(join.getByRole('button', { name: '確認' })).toBeFocused();
