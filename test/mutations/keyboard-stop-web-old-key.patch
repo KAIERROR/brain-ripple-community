@@ -1,0 +1,15 @@
+# test: apps/web/src/human-press.test.tsx
+# expect-red: a key older than half a second tells the app of no key
+diff --git a/apps/web/src/human-press.ts b/apps/web/src/human-press.ts
+index 7297e9ff..4e734ebb 100644
+--- a/apps/web/src/human-press.ts
++++ b/apps/web/src/human-press.ts
+@@ -43,7 +43,7 @@ if (typeof document !== 'undefined') {
+ function keyedOn(target: unknown) {
+   const key = lastKey;
+   lastKey = undefined;
+-  return key !== undefined && key.target === target && Date.now() - key.at <= KEY_FRESH_MS;
++  return key !== undefined && key.target === target;
+ }
+ 
+ /** Resolves when the desktop app confirmed this press as the person's own; rejects with the words to show

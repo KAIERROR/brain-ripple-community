@@ -164,7 +164,8 @@ test('寬窄螢幕：停止的選單和確認框不被蓋住，取消和停我�
     const stop = page.getByRole('button', { name: '停止 Agent 工作' });
     await stop.click();
     const menu = page.getByRole('dialog', { name: '要停哪些 Agent 工作？' });
-    await expect(menu.getByRole('button', { name: /^停我的/ })).toBeFocused();
+    // Not 停我的: Return or Space on it stops without Touch ID.
+    await expect(menu.getByRole('button', { name: '取消' })).toBeFocused();
     await page.screenshot({ path: test.info().outputPath(`stop-menu-${String(width)}.png`) });
     // Plain clicks, so Playwright fails if anything covers the button.
     await menu.getByRole('button', { name: /^停全公司/ }).click();

@@ -1,0 +1,15 @@
+# test: apps/desktop/src-tauri/tests/keyboard_stop.rs
+# expect-red: a held key that repeats does not stop
+diff --git a/apps/desktop/src-tauri/src/notch.rs b/apps/desktop/src-tauri/src/notch.rs
+index 41716c7f..21f5fb5a 100644
+--- a/apps/desktop/src-tauri/src/notch.rs
++++ b/apps/desktop/src-tauri/src/notch.rs
+@@ -229,7 +229,7 @@ impl ClickTracker {
+                 let presses = matches!((key, up), (Key::Return, false) | (Key::Space, true));
+                 if !human {
+                     self.key = None;
+-                } else if presses && !repeat {
++                } else if presses {
+                     self.key = Some(KeyPress { window, at: now });
+                 }
+             }
