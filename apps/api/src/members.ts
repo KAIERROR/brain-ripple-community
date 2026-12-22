@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import { sql } from 'kysely';
 import {
-  aboveTierResolve, aboveTierRow, aboveTierRowList, defaultTierLabels, memberApiPaths, memberDetailList, memberTierList, memberWithTier, ownTierLabels, repeatsTierName, soleAdminDuty, tierChangeConfirm, tierChangeList, tierChangeRecord, tierNameTaken, tierSettings, tierSettingsUpdate, tierUpdate,
+  aboveTierResolve, aboveTierRow, aboveTierRowList, defaultTierLabels, lateChanges, memberApiPaths, memberDetailList, memberTierList, memberWithTier, ownTierLabels, repeatsTierName, soleAdminDuty, tierChangeConfirm, tierChangeList, tierChangeRecord, tierNameTaken, tierSettings, tierSettingsUpdate, tierUpdate,
   workspaceAdminResult, workspaceAdminTransfer, workspaceApiPaths, workspaceLeave, workspaceLeaveRefusal,
 } from '@brain-ripple/contracts/members';
 import { tierAtLeast } from '@brain-ripple/contracts/members';
@@ -785,6 +785,14 @@ export function memberRoutes(db: Db, audit: Audit, sync: AuthzSync, changes: Tie
     const input = aboveTierResolve.safeParse(await readBody(c.req.raw));
     if (!input.success) throw new ApiError('BAD_REQUEST');
     return c.json(await changes.resolveAboveTier(c.get('session'), input.data));
+  });
+
+  // Who asks is read from Postgres alone: this must answer when the permission service does not.
+  routes.get(workspaceApiPaths.lateChanges.replace(/^\/api/, ''), async (c) => {
+    const session = c.get('session');
+    await withSession(db, session, (tx) => requireWorkspaceAdmin(tx));
+    const { count, since } = sync.late.late(session.tenantId);
+    return c.json(lateChanges.parse({ count, since: since?.toISOString() ?? null }));
   });
 
   routes.get('/tier-changes', async (c) => c.json(await changes.list(c.get('session'))));

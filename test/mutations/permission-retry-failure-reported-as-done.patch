@@ -1,15 +1,14 @@
 # test: apps/api/test/authz-reconcile.integration.ts
-# expect-red: a push that fails ends the round: it is not tried again at once, also when the time is up
+# expect-red: an object the permission service refuses stays pending and keeps no other object from it
 diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
-index d81002dd..fb6c9806 100644
 --- a/apps/api/src/authz-sync.ts
 +++ b/apps/api/src/authz-sync.ts
-@@ -217,7 +217,7 @@ export class AuthzSync {
-       const started = this.now();
-       let left = pending.rows.length;
-       for (const row of pending.rows) {
--        if (!await this.flush(tenantId, [{ type: row.object_type, id: row.object_id }])) return false;
-+        if (!await this.flush(tenantId, [{ type: row.object_type, id: row.object_id }])) return true;
-         left -= 1;
-         // Only after a push: every segment confirms at least one object.
+@@ -249,7 +249,7 @@
          if (this.now() - started >= retrySegmentMs) break;
+       }
+       if (failed.length > 0) this.log('[authz] sync pending; will retry: ' + countsOf(failed));
+-      if (left === 0) return failed.length === 0 && leftOut.size === 0;
++      if (left === 0) return leftOut.size === 0;
+       if (confirmed > 0) leftOut.clear();
+       else for (const object of failed) leftOut.add(nameOf(object));
+       if (this.stopped) return false;

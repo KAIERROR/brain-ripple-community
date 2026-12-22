@@ -142,6 +142,9 @@ export function createApp(
   const app = new Hono<{ Variables: { session: Session } }>();
   app.use('*', closeAfterTooLarge);
   app.get('/health', (c) => c.json({ status: 'ok' }));
+  // For the operator, on the server itself: a proxy hands on /api/ and /health only. Late permission changes do not make the
+  // server unhealthy: a restart would not help, and documents stay closed meanwhile.
+  app.get('/health/permissions', (c) => c.json({ permissions: sync.late.health() }));
   app.get('/openapi.json', (c) => c.json(openApi()));
   app.onError((error, c) => {
     if (error instanceof SkillRefused) {

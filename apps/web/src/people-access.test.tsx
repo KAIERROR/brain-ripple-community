@@ -5,7 +5,7 @@ import { defaultTierLabels, invitationRecord } from '@brain-ripple/contracts/mem
 
 import { mayChangeMember, tierChoices } from './members-api.ts';
 import type { MemberDetail, MembersApi } from './members-api.ts';
-import { departmentsOf, firstPeople, memberLine, PeopleAccessPage, PeopleGroup, peopleGroups, TierDialog, tierEffect, tierMeans } from './people-access.tsx';
+import { departmentsOf, firstPeople, lateText, memberLine, PeopleAccessPage, PeopleGroup, peopleGroups, TierDialog, tierEffect, tierMeans } from './people-access.tsx';
 
 const nothing = () => { /* Rendering only. */ };
 const person = (name: string, tier: MemberDetail['tier'], extra: Partial<MemberDetail> = {}): MemberDetail => ({ id: 'usr_' + name.toLowerCase(),
@@ -118,6 +118,15 @@ test('a long group starts short and says how many are left; a search shows every
   expect(group(many)).toContain('還有 3 人');
   expect(group(many, true).match(/data-member=/g)?.length).toBe(firstPeople + 3);
   expect(group(many, true)).not.toContain('全部顯示');
+});
+
+test('late permission changes: how many, since when and what to do; nothing is said when none is late', () => {
+  expect(lateText({ count: 0, since: null })).toBeUndefined();
+  const text = lateText({ count: 3, since: new Date(2026, 11, 21, 14, 5).toISOString() });
+  expect(text).toContain('有 3 筆權限變更還沒生效');
+  expect(text).toMatch(/最早的一筆從 12\/21 .*2:05 等到現在/);
+  expect(text).toContain('系統會一直重試');
+  expect(text).toContain('請找負責主機的人');
 });
 
 test('without the permission to manage tiers the page shows no one and asks the server for nothing', () => {

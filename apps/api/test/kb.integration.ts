@@ -3174,6 +3174,28 @@ void test('a document a member lost is not used at claim before the permission s
     await next.complete('確認後的答案');
   })));
 
+void test('a group the permission service refuses holds up no other change, and until it is taken an answer in the channel uses no document', () => withRetrieval(() =>
+  withGroupReader(async ({ room, refuseGroups, leave, confirm }) => {
+    const { docs } = await scopeFixture();
+    await refuseGroups();
+    await leave();
+    await sync.withRetryPaused(async () => {
+      await sync.markPendingCommitted(tenantId, { type: 'kb_doc', id: docs.company.id });
+      assert.deepEqual((await unconfirmed()).map((row) => row.object_type), ['group', 'kb_doc'], 'control: both wait');
+      assert.equal(await sync.reconcile(tenantId), false, 'the group is not confirmed');
+      await assertStillListed();
+    });
+    const waiting = await askScope({ request: room });
+    assert.deepEqual(waiting.excerpts, [], 'excerpts: also not the document that is confirmed');
+    assert.deepEqual(waiting.attached, [], 'the attached source');
+    assert.deepEqual(await waiting.complete('等待確認時的答案'), [], 'the sources under the answer');
+    await confirm();
+    const next = await askScope({ request: room });
+    assert.deepEqual(next.excerpts, ['company'], 'once the group is taken: what every member still reads');
+    assert.deepEqual(next.attached, ['company']);
+    await next.complete('確認後的答案');
+  })));
+
 void test('while a change waits for its confirmation the Agent is told to have the question asked again later', () => withRetrieval(() =>
   withGroupReader(async ({ room, refuseGroups, leave, confirm }) => {
     const before = await askScope({ request: room });

@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-reconcile.integration.ts
+# expect-red: objects that fail slowly do not use up the time of the others
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -249,7 +249,7 @@
+         if (this.now() - started >= retrySegmentMs) break;
+       }
+       if (failed.length > 0) this.log('[authz] sync pending; will retry: ' + countsOf(failed));
+-      if (left === 0) return failed.length === 0 && leftOut.size === 0;
++      if (left === 0) return failed.length === 0;
+       if (confirmed > 0) leftOut.clear();
+       else for (const object of failed) leftOut.add(nameOf(object));
+       if (this.stopped) return false;

@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-reconcile.integration.ts
+# expect-red: an object the permission service refuses stays pending and keeps no other object from it
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -244,7 +244,7 @@
+         else if (object.type === 'tenant') {
+           this.log('[authz] tenant sync pending; will retry');
+           return false;
+-        } else failed.push(object);
++        } else return false;
+         // Only after a push: every segment has tried at least one object.
+         if (this.now() - started >= retrySegmentMs) break;
+       }

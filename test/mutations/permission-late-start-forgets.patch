@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-late.integration.ts
+# expect-red: a start remembers how long a change has waited, though it marks everything again
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -302,8 +302,6 @@
+       return this.looking;
+     };
+     this.running = this.running.then(async () => {
+-      // Before the rebuild, which marks everything again: what was late before the start still is.
+-      await look();
+       for (const tenantId of tenantIds) {
+         await this.rebuild(tenantId).catch(() => {
+           this.log('[authz] rebuild failed; it runs again at the next start, until then only pending objects are pushed');
