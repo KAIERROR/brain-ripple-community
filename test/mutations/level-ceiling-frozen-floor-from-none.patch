@@ -1,7 +1,7 @@
 # test: apps/api/test/kb-level-ceiling.integration.ts
 # expect-red: a core member who is not the workspace admin may not raise the lowest level of the folder of someone who left; nothing changes
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index e54c3526..a3b44516 100644
+index 92ffa919..9c1af8da 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
 @@ -1495,7 +1495,7 @@ export class KbService {

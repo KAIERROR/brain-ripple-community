@@ -1,7 +1,7 @@
 # test: apps/api/test/kb-level-ceiling.integration.ts
 # expect-red: the same or a lower lowest level for the folder of someone who left is any core member's: recorded and told to nobody
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index e54c3526..0effe581 100644
+index 92ffa919..432229eb 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
 @@ -1495,7 +1495,7 @@ export class KbService {

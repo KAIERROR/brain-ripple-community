@@ -1,7 +1,7 @@
 # test: apps/api/test/kb-level-ceiling.integration.ts
 # expect-red: a higher lowest level for the folder of an owner who is still here is any core member's when it holds nothing they read
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index e54c3526..7aba7551 100644
+index 92ffa919..2e03e686 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
 @@ -1494,7 +1494,7 @@ export class KbService {

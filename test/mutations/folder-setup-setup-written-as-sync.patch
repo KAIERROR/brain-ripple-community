@@ -1,7 +1,7 @@
 # test: apps/api/test/kb-folder-setup-lock.integration.ts
 # expect-red: the setting is written as the person who makes it, not as the sync
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index e54c3526..ab33a509 100644
+index 92ffa919..4ba97de3 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
 @@ -1501,11 +1501,11 @@ export class KbService {

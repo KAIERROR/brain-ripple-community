@@ -21,7 +21,7 @@ index d65c9ca0..a1f09652 100644
      UPDATE kb_docs d SET held = NOT d.held
        FROM kb_spaces s
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index e54c3526..552396d2 100644
+index 92ffa919..f09c1433 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
 @@ -1462,7 +1462,7 @@ export class KbService {
@@ -33,7 +33,7 @@ index e54c3526..552396d2 100644
        .execute(tx)).rows.at(0);
      if (!space) return null;
      if (expectAwaiting && !space.awaiting_setup) throw new AlreadySetUp();
-@@ -1866,7 +1866,7 @@ export class KbService {
+@@ -1867,7 +1867,7 @@ export class KbService {
      // its owner's tier waits for this sync, or this sync for it, and they never wait for each other.
      const spaceIds = new Map((await sql<{ id: string; folder: string }>`select id, folder from kb_spaces
        where tenant_id = ${session.tenantId} and source_id = ${run.source_id}
