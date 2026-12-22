@@ -2995,7 +2995,8 @@ void test('when the database cannot check the members in time, or at all, an ans
   await settled(admin, tenantId);
   const all = scopeKinds.map((kind) => docs[kind].id).sort();
   assert.deepEqual((await look()).sort(), all, 'control: both members read all three');
-  assert.deepEqual(logged, [], 'control: nothing logged');
+  // Checked by length: a deepEqual with [] would narrow the list to never[] for the lines below.
+  assert.equal(logged.length, 0, 'control: nothing logged: ' + logged.join('\n'));
   // Too slow: the documents' shares stay locked for longer than the check may take.
   let release: () => void = () => undefined;
   const released = new Promise<void>((resolve) => { release = resolve; });
