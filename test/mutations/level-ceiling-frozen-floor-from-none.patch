@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: a core member who is not the workspace admin may not raise the lowest level of the folder of someone who left; nothing changes
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index e54c3526..a3b44516 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1495,7 +1495,7 @@ export class KbService {
+     // A higher lowest level for a frozen folder holds what it raises, with nobody to undo it: the workspace admin's only,
+     // its owner's too. The same level or a lower one is anyone's who may save the folder (no level means public).
+     const raisesFrozenFloor = space.kind === 'personal' && space.frozen_at !== null
+-      && dataLevelRank[input.classification ?? 'public'] > dataLevelRank[space.classification ?? 'public'];
++      && space.classification !== null && dataLevelRank[input.classification ?? 'public'] > dataLevelRank[space.classification];
+     if (raisesFrozenFloor && !await asApp(tx, () => isWorkspaceAdmin(tx))) {
+       throw new ApiError('FORBIDDEN', '只有工作區管理員能調高已離開成員資料夾的最低等級。');
+     }

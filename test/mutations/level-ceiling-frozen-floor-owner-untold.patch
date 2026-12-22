@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: a higher lowest level for a frozen folder whose owner is a member again is told to that owner too
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+index 3d43fbf6..0b0e12f2 100644
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -89,7 +89,7 @@ async function notifyFrozenFloor(tx: DbTransaction, orchestrator: Orchestrator,
+   setting: KbSpaceSetting, ownerBack: boolean) {
+   const name = folder === '' ? '最上層（不在資料夾裡的文件）' : folder;
+   const owner = ownerBack && setting.owner_id !== null ? [setting.owner_id] : [];
+-  const others = [...await coreMemberIds(tx), ...owner].filter((id) => id !== session.userId);
++  const others = [...await coreMemberIds(tx)].filter((id) => id !== session.userId);
+   await notifyPeople(tx, orchestrator, session, others,
+     `知識庫的資料夾「${name}」凍結中，工作區管理員把它的最低等級調高為${levelWords[setting.classification ?? 'public']}。`);
+ }

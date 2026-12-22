@@ -1,13 +1,13 @@
 # test: apps/api/test/kb-folder-setup-lock.integration.ts
 # expect-red: the setting is written as the person who makes it, not as the sync
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index 2e5d6d6..8b9fc71 100644
+index e54c3526..ab33a509 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -1211,11 +1211,11 @@ export class KbService {
-     const maxLevel = input.max_level === undefined ? space.max_level : input.max_level;
-     const becomesOthersPersonal = space.awaiting_setup && input.kind === 'personal' && input.owner_id !== session.userId;
-     if ((othersPersonal || becomesOthersPersonal) && maxLevel !== space.max_level) throw new ApiError('FORBIDDEN');
+@@ -1501,11 +1501,11 @@ export class KbService {
+     }
+     const ownerBack = raisesFrozenFloor && await asApp(tx, async () => (await sql`select from "member"
+       where "organizationId" = ${session.tenantId} and "userId" = ${space.owner_id}`.execute(tx)).rows.length > 0);
 -    await sql`update kb_spaces set kind = ${input.kind}, channel_id = ${input.channel_id},
 +    await asKbWriter(tx, session.userId, () => sql`update kb_spaces set kind = ${input.kind}, channel_id = ${input.channel_id},
        owner_id = ${input.owner_id}, unit_id = ${input.kind === 'unit' ? input.unit_id ?? null : null},
