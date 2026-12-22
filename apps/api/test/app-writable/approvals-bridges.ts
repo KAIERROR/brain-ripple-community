@@ -35,6 +35,10 @@ export default [
       br_stop_approvals: 'only writes decided_by = br_user() when it stops an approval; never reads it',
       br_takeover_begin: 'same as br_stop_approvals, through br_stop_approval_rows: decided_by is the colleague who ' +
         'took the task over',
+      br_approval_approver_may: 'reads who approved the caller\'s own card (tenant = br_tenant(), origin_user_id = ' +
+        'br_user()) to ask whether that person may still approve. The API needs this yes and the permission ' +
+        'service\'s yes for the same person, so a changed decided_by cannot widen who may approve (the database does ' +
+        'not stop the app role writing it); the answer is only yes or no',
     },
     why: approvalOwn,
   },

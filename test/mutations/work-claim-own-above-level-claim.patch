@@ -1,0 +1,15 @@
+# test: apps/api/test/work-claim.integration.ts
+# expect-red: (15) outer and guest do not see their own work above their level, made or owned by them: read, list, status, claim and release
+diff --git a/apps/api/src/work-claims.ts b/apps/api/src/work-claims.ts
+index e3db7b9b..fe0ef636 100644
+--- a/apps/api/src/work-claims.ts
++++ b/apps/api/src/work-claims.ts
+@@ -84,7 +84,7 @@ export function workClaimRoutes(db: ReturnType<typeof openDb>, audit: Audit, dep
+     const row = (await sql<ClaimRow>`select id, status, owner_id, data_level, claimed_by_user_id, claimed_agent_id
+       from work_items where tenant_id = ${session.tenantId} and id = ${id}
+       ${lock ? sql`for update` : sql``}`.execute(tx)).rows.at(0);
+-    if (!row || !await mayReadLevel(sync, tx, session, row.data_level)) throw new ApiError('NOT_FOUND');
++    if (!row) throw new ApiError('NOT_FOUND');
+     return row;
+   };
+ 

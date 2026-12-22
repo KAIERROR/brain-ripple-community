@@ -1,0 +1,14 @@
+# test: apps/api/test/agent-approve-check.integration.ts
+# expect-red: an Agent of another company, or none, is a no
+diff --git a/apps/api/migrations/207-agent-approve-check.sql b/apps/api/migrations/207-agent-approve-check.sql
+--- a/apps/api/migrations/207-agent-approve-check.sql
++++ b/apps/api/migrations/207-agent-approve-check.sql
+@@ -25,7 +25,7 @@
+              ELSE a.owner_id = p_user END
+         FROM agents a
+         JOIN member_tiers t ON t.tenant_id = a.tenant_id AND t.user_id = p_user
+-       WHERE a.tenant_id = p_tenant AND a.id = p_agent), false) $$;
++       WHERE a.id = p_agent), false) $$;
+ REVOKE ALL ON FUNCTION br_agent_approver_ok(text, text, text) FROM PUBLIC;
+ 
+ CREATE FUNCTION br_agent_may_approve(p_agent text) RETURNS boolean
