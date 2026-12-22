@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-late.integration.ts
+# expect-red: a change is late after five minutes and until the permission service takes it; the log says both once
+diff --git a/apps/api/src/authz-late.ts b/apps/api/src/authz-late.ts
+--- a/apps/api/src/authz-late.ts
++++ b/apps/api/src/authz-late.ts
+@@ -73,7 +73,7 @@
+   /** One line when changes become late and one when none is any more. */
+   private tell(tenantId: string) {
+     const late = this.lateOf(tenantId), isLate = late.length > 0;
+-    if (isLate === this.told.has(tenantId)) return;
++    if (!isLate && !this.told.has(tenantId)) return;
+     if (!isLate) {
+       this.told.delete(tenantId);
+       this.log('[authz] no permission change is late any more');
