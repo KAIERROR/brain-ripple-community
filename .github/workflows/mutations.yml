@@ -126,7 +126,7 @@ jobs:
           GROUP: ${{ matrix.group }}
           DATABASE_URL: postgresql://brain_ripple_app:brain_ripple_app@${{ env.E2E_DATABASE }}
           DATABASE_MIGRATION_URL: postgresql://brain_ripple:brain_ripple@${{ env.E2E_DATABASE }}
-          WO6_TEST_DATABASE_URL: postgresql://brain_ripple_app:brain_ripple_app@${{ env.E2E_DATABASE }}
+          E2E_APP_DATABASE_URL: postgresql://brain_ripple_app:brain_ripple_app@${{ env.E2E_DATABASE }}
         run: node scripts/mutation-check.mjs run --base "$BASE" --from "$FROM" --group "$GROUP"
 
   # The groups of the tests that only build on macOS: the vault helper's Swift tests and the desktop app's tests with real
