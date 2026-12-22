@@ -1,0 +1,14 @@
+# test: apps/web/src/human-press.test.tsx
+# expect-red: one key press backs one stop only
+diff --git a/apps/web/src/human-press.ts b/apps/web/src/human-press.ts
+index 7297e9ff..f73a15c1 100644
+--- a/apps/web/src/human-press.ts
++++ b/apps/web/src/human-press.ts
+@@ -42,7 +42,6 @@ if (typeof document !== 'undefined') {
+ /** Whether the last key pressed this very button just now. Used up: one key press backs one stop. */
+ function keyedOn(target: unknown) {
+   const key = lastKey;
+-  lastKey = undefined;
+   return key !== undefined && key.target === target && Date.now() - key.at <= KEY_FRESH_MS;
+ }
+ 

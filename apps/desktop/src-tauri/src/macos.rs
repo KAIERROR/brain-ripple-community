@@ -1,4 +1,4 @@
-use crate::notch::{Click, ClickTracker, Input, Point, Rect, Screen};
+use crate::notch::{Click, ClickTracker, Input, Key, KeyPress, Point, Rect, Screen};
 use objc2::{msg_send, rc::Retained, runtime::AnyObject, MainThreadMarker};
 use objc2_app_kit::{NSEvent, NSEventMask, NSEventType, NSScreen};
 use objc2_foundation::{NSDictionary, NSNumber, NSPoint, NSRect, NSSize, NSString};
@@ -132,6 +132,20 @@ pub fn take_click() -> Option<Click> {
     with_tracker(ClickTracker::take)
 }
 
+/// The person's last Return or Space, used up: one key press backs one stop.
+pub fn take_key() -> Option<KeyPress> {
+    with_tracker(ClickTracker::take_key)
+}
+
+/// Return and keypad Enter (kVK_Return, kVK_ANSI_KeypadEnter) and Space (kVK_Space).
+fn key_of(code: u16) -> Key {
+    match code {
+        36 | 76 => Key::Return,
+        49 => Key::Space,
+        _ => Key::Other,
+    }
+}
+
 /// Where the event happened, in points from the top-left of the page: its clientX/clientY. The main window's content
 /// view also covers the title bar, and the page starts below it, so this measures from the area the title bar leaves free.
 /// tests/click_position.rs compares this with a real page.
@@ -181,8 +195,15 @@ pub fn watch_clicks() {
                 at: page_point(event_ref),
                 human,
             }
-        } else if kind == NSEventType::KeyDown {
-            Input::Key
+        } else if kind == NSEventType::KeyDown || kind == NSEventType::KeyUp {
+            let up = kind == NSEventType::KeyUp;
+            Input::Key {
+                window: event_ref.windowNumber(),
+                key: key_of(event_ref.keyCode()),
+                up,
+                repeat: !up && event_ref.isARepeat(),
+                human,
+            }
         } else {
             Input::Mouse { human }
         };
@@ -192,6 +213,7 @@ pub fn watch_clicks() {
     let mask = NSEventMask::LeftMouseDown
         | NSEventMask::LeftMouseUp
         | NSEventMask::KeyDown
+        | NSEventMask::KeyUp
         | NSEventMask::RightMouseDown
         | NSEventMask::RightMouseUp
         | NSEventMask::OtherMouseDown
