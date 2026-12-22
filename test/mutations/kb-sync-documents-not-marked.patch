@@ -2,13 +2,13 @@
 # expect-red: a sync and an import mark their documents in the transaction that writes them
 # expect-red: when a document cannot be marked, nothing of the sync or the import is written, and it goes through when sent again
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index 0a221629..77eeec71 100644
+index 06e962d8..af6ce5ad 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -1905,9 +1905,6 @@ export class KbService {
-       await sql`delete from kb_sync_batches where tenant_id = ${session.tenantId} and run_id = ${runId}`.execute(tx);
-       await sql`update kb_sync_runs set status = ${outcome}, head_commit = ${headCommit}, error_kind = ${kind},
-         skipped = ${left}, finished_at = now() where tenant_id = ${session.tenantId} and id = ${runId}`.execute(tx);
+@@ -2087,9 +2087,6 @@
+       if (onHeld && outcome === 'succeeded') {
+         await asPerson(tx, session.userId, () => onHeld(tx, session.tenantId, session.userId));
+       }
 -      // Last, and in the transaction of the documents: both are there or neither. It locks every touched object until
 -      // the commit.
 -      await asApp(tx, () => this.sync.markAllPending(tx, session.tenantId, pending));
