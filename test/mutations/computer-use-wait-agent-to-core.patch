@@ -8,6 +8,6 @@ diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
        if (position === 'core') {
          await requireWorkspaceAdmin(tx);
 -        await refuseWhileComputerUse(tx, session);
-         await sync.lockAgentMark(tx, session.tenantId, agentId);
+         sync.expectAgentMark(tx, session.tenantId, agentId);
          await changes.applyAgentPosition(tx, session, agentId, before, position);
          await notifyAgentCore(tx, session, row.name, before);

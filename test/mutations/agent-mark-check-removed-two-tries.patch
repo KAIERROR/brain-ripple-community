@@ -3,10 +3,10 @@
 diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
 --- a/apps/api/src/authz-sync.ts
 +++ b/apps/api/src/authz-sync.ts
-@@ -187,7 +187,6 @@ export class AuthzSync {
+@@ -203,7 +203,6 @@ export class AuthzSync {
      if (!version) throw new Error('authz_sync row missing');
      const pending = (await sql<{ pending: boolean }>`select synced_version < version as pending from authz_sync
-       where tenant_id = ${tenantId} and object_type = 'agent' and object_id = ${agentId}`.execute(tx)).rows.at(0)?.pending;
+       where tenant_id = ${tenantId} and object_type = 'agent' and object_id = ${object.id}`.execute(tx)).rows.at(0)?.pending;
 -    if (pending !== true) throw new AgentMarkCleared();
    }
  

@@ -7,7 +7,7 @@ diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
        let grants: GrantTuple[] = [];
        if (team) {
          await sync.require(tx, session, 'manage_team_agents');
--        await sync.lockAgentMark(tx, session.tenantId, id);
+-        sync.expectAgentMark(tx, session.tenantId, id);
          const homeId = input.home_channel_id ?? '';
          const home = (await sql<{ role: string | null }>`select br_channel_role(tenant_id, id) as role from channels
            where tenant_id = ${session.tenantId} and id = ${homeId}`.execute(tx)).rows.at(0);

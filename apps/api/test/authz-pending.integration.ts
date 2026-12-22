@@ -375,26 +375,27 @@ async function agentWrites(kind: AgentChange) {
   };
   let change: () => Promise<Response>;
   let ok = 200;
+  let agentId: string | undefined; // the changed agent, made before the change (all kinds but create)
   if (kind === 'create') {
     change = () => send('POST', '/api/agents', body);
     ok = 201;
   } else if (kind === 'scope') {
-    const id = await create({ channel_scope_id: channelId });
+    const id = agentId = await create({ channel_scope_id: channelId });
     change = () => send('PATCH', '/api/agents/' + id, { channel_scope_id: null });
   } else if (kind === 'use list') {
-    const id = await create();
+    const id = agentId = await create();
     change = () => send('PATCH', '/api/agents/' + id, { excluded: [{ subject: 'user', user_id: f.ids.bob }] });
   } else if (kind === 'position') {
-    const id = await create();
+    const id = agentId = await create();
     change = () => send('PUT', '/api/agents/' + id + '/position', { position: 'inner' });
   } else if (kind === 'position down') {
-    const id = await create({ position: 'inner' });
+    const id = agentId = await create({ position: 'inner' });
     change = () => send('PUT', '/api/agents/' + id + '/position', { position: 'outer' });
   } else if (kind === 'position to core') {
-    const id = await create();
+    const id = agentId = await create();
     change = () => send('PUT', '/api/agents/' + id + '/position', { position: 'core' });
   } else {
-    const id = await create();
+    const id = agentId = await create();
     const reviewId = 'rvw_' + randomBytes(16).toString('hex');
     await sql`insert into d1_review (id, tenant_id, agent_id, kind, subject, subject_id, level)
       values (${reviewId}, ${f.tenantId}, ${id}, 'approve_grant', 'user', ${f.ids.bob}, 'approve')`.execute(admin);
@@ -403,7 +404,7 @@ async function agentWrites(kind: AgentChange) {
   const pending = async (agentId: string) => (await sql<{ pending: boolean }>`select synced_version < version as pending
     from authz_sync where tenant_id = ${f.tenantId} and object_type = 'agent' and object_id = ${agentId}`.execute(admin)).rows.at(0)?.pending;
   return {
-    f, s, change, ok, pending,
+    f, s, change, ok, pending, agentId,
     landed: (agentId: string) => landed.get(agentId) ?? [],
     cut: (on: boolean) => { cutOff = on; },
   };
@@ -449,5 +450,36 @@ for (const kind of ['create', 'scope', 'use list', 'position', 'position down', 
     await w.s.markPendingCommitted(w.f.tenantId, { type: 'agent', id: agentId });
     assert.equal(await w.s.flush(w.f.tenantId, [{ type: 'agent', id: agentId }]), true);
     assert.equal(w.landed(agentId).at(-1), now);
+  });
+}
+
+/** Waits until a statement is waiting for a lock that this connection holds. */
+async function waitedOnBy(pid: number) {
+  for (let tries = 0; tries < 200; tries += 1) {
+    const waiting = (await sql<{ n: number }>`select count(*)::int as n from pg_locks
+      where not granted and ${pid}::int = any(pg_blocking_pids(pid))`.execute(admin)).rows[0]?.n ?? 0;
+    if (waiting > 0) return;
+    await sleep(25);
+  }
+  assert.fail('the change never waited on the audit lock');
+}
+
+for (const kind of ['scope', 'use list', 'position', 'position down', 'position to core', 'review'] as const) {
+  void test('agent ' + kind + ': a member change that writes its audit and then marks the agent runs alongside it without a deadlock', { timeout: 30_000 }, async () => {
+    const w = await agentWrites(kind);
+    const agentId = w.agentId;
+    assert.ok(agentId);
+    const started: { response?: Promise<Response> } = {};
+    // The order a member removal takes: the company's audit lock, then the agent's sync row.
+    await admin.transaction().execute(async (tx) => {
+      const pid = (await sql<{ pid: number }>`select pg_backend_pid() as pid`.execute(tx)).rows.at(0)?.pid ?? 0;
+      await sql`select pg_advisory_xact_lock(hashtextextended(${'brain_ripple.audit:' + w.f.tenantId}, 0))`.execute(tx);
+      started.response = w.change();
+      await waitedOnBy(pid);
+      await sql`select br_authz_mark_pending(${w.f.tenantId}, 'agent', ${agentId})`.execute(tx);
+    });
+    assert.ok(started.response);
+    const done = await started.response;
+    assert.equal(done.status, w.ok, await done.clone().text());
   });
 }

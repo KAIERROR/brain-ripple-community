@@ -7,7 +7,7 @@ diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
        }
        if (await changes.soleCore(tx, session)) {
          await refuseWhileComputerUse(tx, session);
--        await sync.lockAgentMark(tx, session.tenantId, agentId);
+-        sync.expectAgentMark(tx, session.tenantId, agentId);
          await changes.applyAgentPosition(tx, session, agentId, before, position, session.userId, true);
          await pushOrUnavailable(tx, session.tenantId, { type: 'agent', id: agentId });
          return { agent: await managedView(tx, session, agentId) };
