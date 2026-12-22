@@ -168,7 +168,7 @@ test('誰看得到 follows the picked level, and tells someone who will not read
   expect(whoReads(internal, 'decision', 1, tierName, { tier: 'outer' })).toContain(`「機密」，${defaultTierLabels.core}和${defaultTierLabels.inner}看得到，建立後你自己看不到。`);
 });
 
-test('a picked level is sent for a channel; no level is sent without a choice, and never for a DM', () => {
+test('a picked level is sent for a channel; no level is sent without a choice', () => {
   const draft = { target_kind: 'decision' as const, title: '週會結論', note: ' ' };
   const channel = { kind: 'channel' as const, id: 'chn_1' };
   expect(promoteInput(channel, ['msg_1'], { ...draft, data_level: 'internal' })).toEqual({
@@ -177,7 +177,10 @@ test('a picked level is sent for a channel; no level is sent without a choice, a
   expect(promoteInput(channel, ['msg_1'], { ...draft, note: '補充' })).toEqual({
     source_kind: 'channel', channel_id: 'chn_1', message_ids: ['msg_1'], target_kind: 'decision', title: '週會結論', note: '補充',
   });
-  expect(promoteInput({ kind: 'dm', id: 'dm_1' }, ['dmm_1'], { ...draft, data_level: 'public' })).toEqual({
+});
+
+test('no level is sent for a DM, even when the draft holds one', () => {
+  expect(promoteInput({ kind: 'dm', id: 'dm_1' }, ['dmm_1'], { target_kind: 'work_item', title: '週會結論', note: '', data_level: 'public' })).toEqual({
     source_kind: 'dm', dm_id: 'dm_1', message_ids: ['dmm_1'], target_kind: 'work_item', title: '週會結論',
   });
 });

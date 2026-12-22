@@ -1,5 +1,5 @@
 # test: apps/web/src/promote.test.tsx
-# expect-red: a picked level is sent for a channel; no level is sent without a choice, and never for a DM
+# expect-red: a picked level is sent for a channel; no level is sent without a choice
 diff --git a/apps/web/src/promote-dialog.tsx b/apps/web/src/promote-dialog.tsx
 index 845965e3e..1e5220e96 100644
 --- a/apps/web/src/promote-dialog.tsx
