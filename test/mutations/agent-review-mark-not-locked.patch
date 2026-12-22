@@ -6,8 +6,8 @@ diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
 @@ -909,7 +909,6 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
        if (!row) throw new ApiError('NOT_FOUND');
        if (row.status !== 'pending') throw new ApiError('CONFLICT');
-       // The sync row last, after the rows this change locks.
--      await sync.lockAgentMark(tx, session.tenantId, target);
+       // Checked only when it pushes: the sync row last, after the rows and audit this change writes.
+-      sync.expectAgentMark(tx, session.tenantId, target);
        // Before --apply (no position yet) decisions are recorded only; the migration reads them.
        const migrated = agent.position_tier !== null;
        if (row.kind === 'widened') {

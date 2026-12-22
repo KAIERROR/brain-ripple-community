@@ -10,7 +10,7 @@ diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
 --- a/apps/api/src/agents.ts
 +++ b/apps/api/src/agents.ts
 @@ -499,7 +499,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
-    * (lockAgentMark). A retry that confirmed it in between: marked again and run once more, then 503.
+    * the agent (expectAgentMark). A retry that confirmed it in between: marked again and run once more, then 503.
     */
    const marked = async <T>(tenantId: string, agentId: string, change: () => Promise<T>): Promise<T> => {
 -    for (let left = 2; ; left -= 1) {

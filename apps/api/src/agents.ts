@@ -480,7 +480,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
     try {
       await sync.pushInTransaction(tx, tenantId, object);
     } catch (error) {
-      if (error instanceof AuthzUnavailable) throw new ApiError('UNAVAILABLE');
+      if (error instanceof AuthzUnavailable && !(error instanceof AgentMarkCleared)) throw new ApiError('UNAVAILABLE');
       throw error;
     }
   };
@@ -495,8 +495,8 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
   };
   /**
    * A change that pushes the agent from its own transaction: the mark is committed first, so a push that lands before
-   * a failed commit stays visible as pending, and the transaction checks it is still there before it changes anything
-   * (lockAgentMark). A retry that confirmed it in between: marked again and run once more, then 503.
+   * a failed commit stays visible as pending, and the transaction checks it is still there when it first marks or pushes
+   * the agent (expectAgentMark). A retry that confirmed it in between: marked again and run once more, then 503.
    */
   const marked = async <T>(tenantId: string, agentId: string, change: () => Promise<T>): Promise<T> => {
     for (let left = 2; ; left -= 1) {
@@ -624,7 +624,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
       let grants: GrantTuple[] = [];
       if (team) {
         await sync.require(tx, session, 'manage_team_agents');
-        await sync.lockAgentMark(tx, session.tenantId, id);
+        sync.expectAgentMark(tx, session.tenantId, id);
         const homeId = input.home_channel_id ?? '';
         const home = (await sql<{ role: string | null }>`select br_channel_role(tenant_id, id) as role from channels
           where tenant_id = ${session.tenantId} and id = ${homeId}`.execute(tx)).rows.at(0);
@@ -705,7 +705,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
           if (await changes.soleCore(tx, session)) {
             await refuseWhileComputerUse(tx, session);
             // After soleCore: the membership lock before the sync row, as a member change takes them.
-            await sync.lockAgentMark(tx, session.tenantId, agentId);
+            sync.expectAgentMark(tx, session.tenantId, agentId);
             await changes.applyAgentScope(tx, session, agentId, scopeTo, true);
             await pushOrUnavailable(tx, session.tenantId, { type: 'agent', id: agentId });
             return { agent: await detail(tx, session, agentId) };
@@ -733,7 +733,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
         for update`.execute(tx)).rows.at(0);
       if (!before) throw new ApiError('NOT_FOUND');
       if (before.kind === 'team') await sync.require(tx, session, 'manage_team_agents');
-      if (regrant) await sync.lockAgentMark(tx, session.tenantId, agentId);
+      if (regrant) sync.expectAgentMark(tx, session.tenantId, agentId);
       // A scope set meanwhile: changing it now would widen without the second core member.
       if (scopeTo !== undefined && before.channel_scope_id !== null && before.channel_scope_id !== scopeTo) {
         throw new ApiError('CONFLICT');
@@ -814,7 +814,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
       const before = row.position_tier;
       if (before === position) return { agent: await managedView(tx, session, agentId) };
       if (before !== null && !tierAtLeast(position, before)) {
-        await sync.lockAgentMark(tx, session.tenantId, agentId);
+        sync.expectAgentMark(tx, session.tenantId, agentId);
         await changes.applyAgentPosition(tx, session, agentId, before, position);
         await pushOrUnavailable(tx, session.tenantId, { type: 'agent', id: agentId });
         return { agent: await managedView(tx, session, agentId) };
@@ -823,7 +823,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
       if (position === 'core') {
         await requireWorkspaceAdmin(tx);
         await refuseWhileComputerUse(tx, session);
-        await sync.lockAgentMark(tx, session.tenantId, agentId);
+        sync.expectAgentMark(tx, session.tenantId, agentId);
         await changes.applyAgentPosition(tx, session, agentId, before, position);
         await notifyAgentCore(tx, session, row.name, before);
         await pushOrUnavailable(tx, session.tenantId, { type: 'agent', id: agentId });
@@ -831,7 +831,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
       }
       if (await changes.soleCore(tx, session)) {
         await refuseWhileComputerUse(tx, session);
-        await sync.lockAgentMark(tx, session.tenantId, agentId);
+        sync.expectAgentMark(tx, session.tenantId, agentId);
         await changes.applyAgentPosition(tx, session, agentId, before, position, session.userId, true);
         await pushOrUnavailable(tx, session.tenantId, { type: 'agent', id: agentId });
         return { agent: await managedView(tx, session, agentId) };
@@ -908,8 +908,8 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
       const row = (await lockedRows(tx, session, sql`r.id = ${reviewId}`)).at(0);
       if (!row) throw new ApiError('NOT_FOUND');
       if (row.status !== 'pending') throw new ApiError('CONFLICT');
-      // The sync row last, after the rows this change locks.
-      await sync.lockAgentMark(tx, session.tenantId, target);
+      // Checked only when it pushes: the sync row last, after the rows and audit this change writes.
+      sync.expectAgentMark(tx, session.tenantId, target);
       // Before --apply (no position yet) decisions are recorded only; the migration reads them.
       const migrated = agent.position_tier !== null;
       if (row.kind === 'widened') {

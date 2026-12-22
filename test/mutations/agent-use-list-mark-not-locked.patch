@@ -7,7 +7,7 @@ diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
          for update`.execute(tx)).rows.at(0);
        if (!before) throw new ApiError('NOT_FOUND');
        if (before.kind === 'team') await sync.require(tx, session, 'manage_team_agents');
--      if (regrant) await sync.lockAgentMark(tx, session.tenantId, agentId);
+-      if (regrant) sync.expectAgentMark(tx, session.tenantId, agentId);
        // A scope set meanwhile: changing it now would widen without the second core member.
        if (scopeTo !== undefined && before.channel_scope_id !== null && before.channel_scope_id !== scopeTo) {
          throw new ApiError('CONFLICT');

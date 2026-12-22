@@ -40,6 +40,9 @@ interface AgentSnapshot {
 /** The agent's mark, committed before its change, was confirmed by another push before the change locked it. */
 export class AgentMarkCleared extends AuthzUnavailable {}
 
+/** Per transaction: the agents whose committed mark is checked when the transaction first marks or pushes them. */
+const marksToCheck = new WeakMap<DbTransaction, Set<string>>();
+
 const isDeadlock = (error: unknown) => typeof error === 'object' && error !== null && 'code' in error && error.code === '40P01';
 
 export class AuthzSync {
@@ -154,7 +157,10 @@ export class AuthzSync {
 
   /** In the transaction that changes the object. Locks the sync row until commit. */
   async markPending(tx: DbTransaction, tenantId: string, objects: readonly AuthzObject[]) {
-    for (const object of objects) await sql`select br_authz_mark_pending(${tenantId}, ${object.type}, ${object.id})`.execute(tx);
+    for (const object of objects) {
+      await this.checkExpectedMark(tx, tenantId, object);
+      await sql`select br_authz_mark_pending(${tenantId}, ${object.type}, ${object.id})`.execute(tx);
+    }
   }
 
   /** markPending for many objects in one statement. Locks them in a fixed order, whatever order they come in. */
@@ -162,6 +168,7 @@ export class AuthzSync {
     if (objects.length === 0) return;
     const unique = new Map(objects.map((object) => [object.type + ':' + object.id, object]));
     const sorted = [...unique].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, object]) => object);
+    for (const object of sorted) await this.checkExpectedMark(tx, tenantId, object);
     await sql`select br_authz_mark_pending(${tenantId}, o.type, o.id)
       from unnest(${sorted.map((object) => object.type)}::text[], ${sorted.map((object) => object.id)}::text[]) as o(type, id)`
       .execute(tx);
@@ -176,21 +183,31 @@ export class AuthzSync {
   }
 
   /**
-   * In a transaction that pushes an agent (pushInTransaction), after the agent row is locked and before anything is
-   * changed or marked in it: locks the agent's sync row and checks that the mark committed before the transaction is
-   * still pending, so that a push of this transaction that writes and then fails always leaves the agent pending for
-   * the next retry. When a retry pushed and confirmed the mark in between: AgentMarkCleared, and the caller marks again
-   * (committed) and runs the change once more.
+   * In a transaction that pushes an agent (pushInTransaction), after the agent row is locked: the mark committed before
+   * the transaction is checked when this transaction first marks or pushes the agent, so that a push of this transaction
+   * that writes and then fails always leaves the agent pending for the next retry. The sync row is locked only then,
+   * after the rows and audit the change writes first, the same order as every other change that marks an agent.
    */
-  async lockAgentMark(tx: DbTransaction, tenantId: string, agentId: string) {
-    const version = (await sql<{ version: string }>`select br_authz_agent_lock(${tenantId}, ${agentId}) as version`.execute(tx)).rows[0]?.version;
+  expectAgentMark(tx: DbTransaction, tenantId: string, agentId: string) {
+    const expected = marksToCheck.get(tx) ?? new Set<string>();
+    expected.add(tenantId + ':' + agentId);
+    marksToCheck.set(tx, expected);
+  }
+
+  /** Locks the agent's sync row and checks that the committed mark is still pending. When a retry pushed and confirmed
+   *  it in between: AgentMarkCleared, and the caller marks again (committed) and runs the change once more. */
+  private async checkExpectedMark(tx: DbTransaction, tenantId: string, object: AuthzObject) {
+    const expected = marksToCheck.get(tx);
+    if (object.type !== 'agent' || !expected?.delete(tenantId + ':' + object.id)) return;
+    const version = (await sql<{ version: string }>`select br_authz_agent_lock(${tenantId}, ${object.id}) as version`.execute(tx)).rows[0]?.version;
     if (!version) throw new Error('authz_sync row missing');
     const pending = (await sql<{ pending: boolean }>`select synced_version < version as pending from authz_sync
-      where tenant_id = ${tenantId} and object_type = 'agent' and object_id = ${agentId}`.execute(tx)).rows.at(0)?.pending;
+      where tenant_id = ${tenantId} and object_type = 'agent' and object_id = ${object.id}`.execute(tx)).rows.at(0)?.pending;
     if (pending !== true) throw new AgentMarkCleared();
   }
 
   async pushInTransaction(tx: DbTransaction, tenantId: string, object: AuthzObject & { type: 'agent' }) {
+    await this.checkExpectedMark(tx, tenantId, object);
     const version = (await sql<{ version: string }>`select br_authz_agent_lock(${tenantId}, ${object.id}) as version`.execute(tx)).rows[0]?.version;
     if (!version) throw new Error('authz_sync row missing');
     await this.push(tx, tenantId, object, 'br_authz_agent_for_admin');

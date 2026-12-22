@@ -9,5 +9,5 @@ diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
            if (await changes.soleCore(tx, session)) {
 -            await refuseWhileComputerUse(tx, session);
              // After soleCore: the membership lock before the sync row, as a member change takes them.
-             await sync.lockAgentMark(tx, session.tenantId, agentId);
+             sync.expectAgentMark(tx, session.tenantId, agentId);
              await changes.applyAgentScope(tx, session, agentId, scopeTo, true);
