@@ -5,6 +5,7 @@ const COMMANDS: &[&str] = &[
     "connect_retry",
     "desktop_login_start",
     "desktop_signed_out",
+    "desktop_signed_in",
     "engine_status",
     "engine_login",
     "engine_models",
@@ -40,6 +41,8 @@ const COMMANDS: &[&str] = &[
     "this_bridge",
     "desktop_key_new",
     "desktop_confirm",
+    "agent_browser_state",
+    "agent_browser_press",
     "work_limits_get",
     "work_limits_set",
 ];
