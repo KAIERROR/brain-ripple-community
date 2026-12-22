@@ -43,7 +43,7 @@ private struct AgentLaunchTests {
         for flag in ["--proxy-server=http://127.0.0.1:4711", "--proxy-bypass-list=<-loopback>", "--disable-quic", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"] {
             check(arguments.contains(flag), "has one way out: \(flag)")
         }
-        check(arguments.filter { $0.contains("proxy") }.count == 3 && !arguments.contains { $0.contains("resolver") }, "and nothing that opens another")
+        check(arguments.filter { $0.contains("proxy") } == ["--proxy-server=http://127.0.0.1:4711", "--proxy-bypass-list=<-loopback>"] && !arguments.contains { $0.contains("resolver") || $0.contains("pac-url") }, "and nothing that opens another")
         check(AgentLaunch.folder(owner("tnt_belltech", "usr_1")).path == NSHomeDirectory() + "/Library/Application Support/Brain Ripple/AgentBrowser/tnt_belltech.usr_1" && AgentLaunch.apps == ["/Applications/Google Chrome.app", NSHomeDirectory() + "/Applications/Google Chrome.app"], "the program and the folder are fixed")
 
         // One folder for each person in each workspace.
