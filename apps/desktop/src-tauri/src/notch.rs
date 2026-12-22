@@ -806,6 +806,68 @@ mod tests {
     }
 
     #[test]
+    fn only_a_stop_takes_the_persons_own_fresh_key_on_that_button_instead_of_a_click() {
+        let now = Instant::now();
+        let main = main_window();
+        let on_button = DomClick {
+            detail: 0,
+            keyboard: true,
+            ..DOM
+        };
+        let mut tracker = ClickTracker::default();
+        tracker.record(
+            Input::Key {
+                window: 7,
+                key: Key::Return,
+                up: false,
+                repeat: false,
+                human: true,
+            },
+            now,
+        );
+        let key = tracker.take_key();
+        assert_eq!(key, Some(KeyPress { window: 7, at: now }));
+        assert_eq!(tracker.take_key(), None, "one key press backs one stop");
+        assert_eq!(
+            check_press(Action::Stop, &main, None, key, &on_button, now),
+            Ok(())
+        );
+        for action in [
+            Action::StopAll,
+            Action::Approve,
+            Action::Reject,
+            Action::Decide,
+        ] {
+            assert_eq!(
+                check_press(action, &main, None, key, &on_button, now),
+                Err(Refusal::NotMouse),
+                "{action:?}"
+            );
+        }
+        let unseen = DomClick {
+            keyboard: false,
+            ..on_button
+        };
+        let elsewhere = Some(KeyPress { window: 8, at: now });
+        let old = Some(KeyPress {
+            window: 7,
+            at: now - CLICK_FRESH - Duration::from_millis(1),
+        });
+        for (why, key, dom) in [
+            ("the page did not see it", key, &unseen),
+            ("another window", elsewhere, &on_button),
+            ("too old", old, &on_button),
+            ("no key", None, &on_button),
+        ] {
+            assert_eq!(
+                check_press(Action::Stop, &main, None, key, dom, now),
+                Err(Refusal::NotMouse),
+                "{why}"
+            );
+        }
+    }
+
+    #[test]
     fn the_page_click_must_be_where_the_mouse_went_down_and_up() {
         let now = Instant::now();
         let main = main_window();
@@ -1088,6 +1150,10 @@ mod tests {
         assert_eq!(
             touch_id_prompt(Action::Stop, ""),
             "Brain Ripple：停止這項工作"
+        );
+        assert_eq!(
+            touch_id_prompt(Action::StopAll, "任何字"),
+            "Brain Ripple：停止全公司的 Agent 工作"
         );
         assert_eq!(
             touch_id_prompt(Action::Decide, " \u{200B} "),
