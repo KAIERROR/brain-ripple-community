@@ -564,6 +564,8 @@ export function chatRoutes(db: Db, audit: Audit, {
       const extra = [...new Set(input.member_ids)].filter((userId) => userId !== session.userId);
       const known = await tenantMembers(tx, session.tenantId, extra);
       if (extra.some((userId) => !known.has(userId))) throw new ApiError('BAD_REQUEST');
+      // The same rule as addChannelMember: someone else put in waits while the caller's Computer Use may run.
+      if (extra.length > 0) await refuseWhileComputerUse(tx, session);
       await sql`insert into channels (id, tenant_id, name, description, visibility, data_level, created_by)
         values (${id}, ${session.tenantId}, ${input.name}, ${input.description}, ${input.visibility}, ${input.data_level},
           ${session.userId})`
