@@ -18,6 +18,7 @@ import { createApp } from '../src/app.ts';
 import { openDb, withSystemTenant } from '../src/db.ts';
 import type { DbSession } from '../src/db.ts';
 import { attachRealtime, createPgRealtimeBus } from '../src/realtime.ts';
+import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { notify } from '../src/chat.ts';
 import { joinAsFixture } from './fixture-member.ts';
 
@@ -41,7 +42,9 @@ const resolveSession = (request: Request): Promise<DbSession | null> => {
   return Promise.resolve(userId && Object.values(users).includes(userId) ? { tenantId, userId } : null);
 };
 const authzSync = new AuthzSync(db, memoryAuthz());
-const app = createApp(db, resolveSession, audit, { authzSync });
+// Only a core member may make channels here (outer may not), so a makes every channel and direct message in this file:
+// more than the 10 a minute one person may. Only that limit is widened for this file; the others stay as in production.
+const app = createApp(db, resolveSession, audit, { authzSync, rateLimits: { create: slidingWindowLimiter(100, 60_000) } });
 const bus = createPgRealtimeBus(url, (message) => warnings.push(message));
 let server: Server;
 let gateway: ReturnType<typeof attachRealtime>;
