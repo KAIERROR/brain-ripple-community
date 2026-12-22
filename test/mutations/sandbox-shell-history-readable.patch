@@ -1,0 +1,14 @@
+# test: apps/bridge/test/sandbox-more-paths.test.ts
+# expect-red: command-line history files are closed to commands and file tools
+diff --git a/apps/bridge/src/sandbox.ts b/apps/bridge/src/sandbox.ts
+index dcbbb89b8..c726645b6 100644
+--- a/apps/bridge/src/sandbox.ts
++++ b/apps/bridge/src/sandbox.ts
+@@ -23,7 +23,6 @@ export function credentialLocations(home = homedir(), extra: readonly string[] =
+     join(home, '.kube'), join(home, '.config', 'gh'), join(home, '.config', 'gcloud'), join(home, '.azure'),
+     join(home, '.password-store'), join(home, '.npmrc'), join(home, '.pypirc'), join(home, '.git-credentials'),
+     ...toolCredentials(home),
+-    ...shellHistory(home),
+     // Claude Code and Codex settings and sign-ins.
+     join(home, '.claude'), join(home, '.claude.json'), join(home, '.codex'),
+     // Keychains and password managers.

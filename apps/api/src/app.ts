@@ -72,6 +72,7 @@ import { routeStaffRequest, staffTargets } from './staff.ts';
 import { mayReadLevel, readableLevels, workClaimRoutes } from './work-claims.ts';
 
 import { TierChanges } from './members.ts';
+import { changesWork, mustChangeWork } from './work-claims.ts';
 import { ScheduleService, scheduleRoutes, webhookRoutes } from './schedules.ts';
 
 export interface Session { tenantId: string; userId: string }
@@ -231,7 +232,11 @@ export function createApp(
           select = select.where('data_level', 'in', levels);
         }
         if (resource === 'work-items') {
-          if (claimable) select = select.where('status', '=', 'open').where(sql<boolean>`claimed_by_user_id is null`);
+          if (claimable) {
+            // Only inner and core claim work (the claim route refuses the others), so nobody else is offered any.
+            if (!await changesWork(tx)) return [];
+            select = select.where('status', '=', 'open').where(sql<boolean>`claimed_by_user_id is null`);
+          }
         }
         if (status !== undefined) select = select.where('status', '=', status);
         if (ownerId && ownerColumn) select = select.where(ownerColumn, '=', ownerId);
@@ -317,10 +322,7 @@ export function createApp(
               .executeTakeFirst();
           if (!row || !await mayReadLevel(sync, tx, c.get('session'), row.data_level as DataLevel)) throw new ApiError('NOT_FOUND');
         }
-        if (!(await sql<{ ok: boolean }>`select coalesce(br_read_rank() >= 3, false) as ok`.execute(tx)).rows[0].ok) {
-          const { outer, guest } = await tierNames(tx, tenantId);
-          throw new ApiError('FORBIDDEN', `${outer}和${guest}不能改工作資料的狀態。`);
-        }
+        await mustChangeWork(tx, tenantId);
         if (resource === 'goals' || resource === 'decisions') {
           const owner = resource === 'goals' ? 'owner_id' : 'decided_by';
           const mine = await sql<{ ok: boolean }>`select coalesce(br_read_rank() >= 4 or created_by = ${userId}

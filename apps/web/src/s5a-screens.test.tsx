@@ -363,13 +363,14 @@ describe('skills: the install picker offers only my own agents', () => {
 describe('kept drafts and ended tasks on the page', () => {
   const inline = (canDecide: boolean) => renderToStaticMarkup(<InlineDecision kind="approval" card={approval()} title="mail.send" caption="A3"
     status="pending" canDecide={canDecide} choices={[{ value: 'approve', label: '核准這一次', description: '只核准這一個動作' }]}
-    onDecide={() => Promise.resolve()} onReact={() => Promise.resolve()} />);
+    onDecide={() => Promise.resolve()} />);
 
-  test('✅ / ❌ are not there at all for someone who cannot decide; the asker has them', () => {
-    expect(inline(false)).not.toContain('表情回應');
-    expect(inline(false)).not.toContain('✅');
-    expect(inline(true)).toContain('表情回應');
-    expect(inline(true)).toContain('✅');
+  test('✅ / ❌ are not there for anyone, the asker included: only the buttons decide', () => {
+    for (const canDecide of [false, true]) {
+      expect(inline(canDecide)).not.toContain('表情回應');
+      expect(inline(canDecide)).not.toContain('✅');
+      expect(inline(canDecide)).not.toContain('❌');
+    }
   });
 
   test('a cancel answered 409 means the task already ended (the page drops the card and says so); nothing else does', () => {
