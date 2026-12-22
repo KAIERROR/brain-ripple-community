@@ -1,15 +1,15 @@
 # test: apps/api/test/kb-level-ceiling.integration.ts
 # expect-red: the same or a lower lowest level for the folder of someone who left is any core member's: recorded and told to nobody
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index 92ffa919..a6198884 100644
+index 2736b441..83375c5f 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -1494,8 +1494,7 @@ export class KbService {
-     }
-     // A higher lowest level for a frozen folder holds what it raises, with nobody to undo it: the workspace admin's only,
-     // its owner's too. The same level or a lower one is anyone's who may save the folder (no level means public).
+@@ -1498,8 +1498,7 @@ export class KbService {
+     // Its own query: level-ceiling-setting-passes-a-sync.patch names the select above line by line. That one locked the row.
+     const floor = (await sql<{ classification: DataLevel | null }>`select classification from kb_spaces
+       where tenant_id = ${session.tenantId} and id = ${space.id}`.execute(tx)).rows.at(0)?.classification;
 -    const raisesFrozenFloor = space.kind === 'personal' && space.frozen_at !== null
--      && dataLevelRank[input.classification ?? 'public'] > dataLevelRank[space.classification ?? 'public'];
+-      && dataLevelRank[input.classification ?? 'public'] > dataLevelRank[floor ?? 'public'];
 +    const raisesFrozenFloor = space.kind === 'personal' && space.frozen_at !== null;
      if (raisesFrozenFloor && !await asApp(tx, () => isWorkspaceAdmin(tx))) {
        throw new ApiError('FORBIDDEN', '只有工作區管理員能調高已離開成員資料夾的最低等級。');

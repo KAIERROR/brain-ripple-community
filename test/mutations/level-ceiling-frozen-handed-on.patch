@@ -1,7 +1,7 @@
 # test: apps/api/test/kb-level-ceiling.integration.ts
 # expect-red: an owner who is back before their folder is unfrozen may not hand it on with a ceiling below its documents, nor without one
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index b4cd84e9..b68e1399 100644
+index 2736b441..4194b0c9 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
 @@ -1490,9 +1490,6 @@ export class KbService {
@@ -13,4 +13,4 @@ index b4cd84e9..b68e1399 100644
 -    }
      // A higher lowest level for a frozen folder holds what it raises, with nobody to undo it: the workspace admin's only,
      // its owner's too. The same level or a lower one is anyone's who may save the folder (no level means public).
-     const raisesFrozenFloor = space.kind === 'personal' && space.frozen_at !== null
+     // Its own query: level-ceiling-setting-passes-a-sync.patch names the select above line by line. That one locked the row.

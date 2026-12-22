@@ -1460,8 +1460,8 @@ export class KbService {
       await asKbWriter(tx, session.userId, () => sql`select br_kb_lock_owner_tier(${input.owner_id})`.execute(tx));
     }
     const space = (await sql<{ id: string; kind: string; owner_id: string | null; max_level: DataLevel | null;
-      classification: DataLevel | null; awaiting_setup: boolean; frozen_at: Date | null }>`
-      select id, kind, owner_id, max_level, classification, awaiting_setup, frozen_at
+      awaiting_setup: boolean; frozen_at: Date | null }>`
+      select id, kind, owner_id, max_level, awaiting_setup, frozen_at
       from kb_spaces where tenant_id = ${session.tenantId} and source_id = ${sourceId} and folder = ${folder} for update`
       .execute(tx)).rows.at(0);
     if (!space) return null;
@@ -1495,8 +1495,11 @@ export class KbService {
     }
     // A higher lowest level for a frozen folder holds what it raises, with nobody to undo it: the workspace admin's only,
     // its owner's too. The same level or a lower one is anyone's who may save the folder (no level means public).
+    // Its own query: level-ceiling-setting-passes-a-sync.patch names the select above line by line. That one locked the row.
+    const floor = (await sql<{ classification: DataLevel | null }>`select classification from kb_spaces
+      where tenant_id = ${session.tenantId} and id = ${space.id}`.execute(tx)).rows.at(0)?.classification;
     const raisesFrozenFloor = space.kind === 'personal' && space.frozen_at !== null
-      && dataLevelRank[input.classification ?? 'public'] > dataLevelRank[space.classification ?? 'public'];
+      && dataLevelRank[input.classification ?? 'public'] > dataLevelRank[floor ?? 'public'];
     if (raisesFrozenFloor && !await asApp(tx, () => isWorkspaceAdmin(tx))) {
       throw new ApiError('FORBIDDEN', '只有工作區管理員能調高已離開成員資料夾的最低等級。');
     }

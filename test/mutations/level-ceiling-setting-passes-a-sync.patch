@@ -4,7 +4,7 @@ diff --git a/apps/api/migrations/198-kb-level-ceiling.sql b/apps/api/migrations/
 index d65c9ca0..a1f09652 100644
 --- a/apps/api/migrations/198-kb-level-ceiling.sql
 +++ b/apps/api/migrations/198-kb-level-ceiling.sql
-@@ -121,7 +121,6 @@ CREATE FUNCTION br_kb_docs_hold() RETURNS trigger
+@@ -121,7 +121,6 @@
    AS $$
    DECLARE v_frozen boolean;
    BEGIN
@@ -12,7 +12,7 @@ index d65c9ca0..a1f09652 100644
      SELECT s.frozen_at IS NOT NULL INTO v_frozen FROM kb_spaces s WHERE s.tenant_id = NEW.tenant_id AND s.id = NEW.space_id;
      IF TG_OP = 'UPDATE' THEN
        WITH ended AS (DELETE FROM kb_owner_allowances a WHERE a.tenant_id = NEW.tenant_id AND a.doc_id = NEW.id
-@@ -180,7 +179,6 @@ CREATE TRIGGER kb_docs_held_update AFTER UPDATE ON kb_docs
+@@ -180,7 +179,6 @@
  CREATE FUNCTION br_kb_recheck_space(p_tenant text, p_space text) RETURNS void
    LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
    AS $$ BEGIN
@@ -21,19 +21,19 @@ index d65c9ca0..a1f09652 100644
      UPDATE kb_docs d SET held = NOT d.held
        FROM kb_spaces s
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index 92ffa919..f09c1433 100644
+index 21530cda..c9725e29 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -1462,7 +1462,7 @@ export class KbService {
+@@ -1458,7 +1458,7 @@
      const space = (await sql<{ id: string; kind: string; owner_id: string | null; max_level: DataLevel | null;
-       classification: DataLevel | null; awaiting_setup: boolean; frozen_at: Date | null }>`
-       select id, kind, owner_id, max_level, classification, awaiting_setup, frozen_at
+       awaiting_setup: boolean; frozen_at: Date | null }>`
+       select id, kind, owner_id, max_level, awaiting_setup, frozen_at
 -      from kb_spaces where tenant_id = ${session.tenantId} and source_id = ${sourceId} and folder = ${folder} for update`
 +      from kb_spaces where tenant_id = ${session.tenantId} and source_id = ${sourceId} and folder = ${folder}`
        .execute(tx)).rows.at(0);
      if (!space) return null;
      if (expectAwaiting && !space.awaiting_setup) throw new AlreadySetUp();
-@@ -1867,7 +1867,7 @@ export class KbService {
+@@ -1841,7 +1841,7 @@
      // its owner's tier waits for this sync, or this sync for it, and they never wait for each other.
      const spaceIds = new Map((await sql<{ id: string; folder: string }>`select id, folder from kb_spaces
        where tenant_id = ${session.tenantId} and source_id = ${run.source_id}
