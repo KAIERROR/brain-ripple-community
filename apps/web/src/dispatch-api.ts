@@ -48,12 +48,15 @@ export function isSelfDispatch(card: DispatchCardDetail, me: string) {
 
 /**
  * The card holds results from the asker's local files or local notes (has_local_content: the asker alone gets it), and it
- * would go to someone who is neither the asker nor one of the asker's own Agents: ask before it goes.
+ * would go to someone who is neither the asker nor one of the asker's own Agents. 改派 cannot send it there (the server answers
+ * 422 CARD_WORDS_LIMITED); 收回 asks the asker first.
  */
 export function sharesLocalContent(card: DispatchCardDetail, me: string, to: DispatchParty, api: Pick<DispatchApi, 'ownAgent'>) {
   if (card.has_local_content !== true) return false;
   return to.kind === 'user' ? to.id !== me : api.ownAgent?.(to) !== true;
 }
+
+export const localContentSentence = '這張卡含你的本機內容，只能派給你自己的 Agent。';
 
 /** 409 CARD_CHANGED, or NOT_SUBMITTED when 自動驗收 got there first: the card changed under you, so reload it. */
 export function changedUnderYou(failure: unknown) {
@@ -99,7 +102,7 @@ export interface DispatchApi {
   saveRollupNote?(workItemId: string, expectedVersion: number, note: string): Promise<DispatchRollup>;
   list(): Promise<DispatchCardDetail[]>;
   candidates(id: string): Promise<DispatchChoice[]>;
-  /** An Agent of the person signed in: a card with their local content may go to it without asking first. */
+  /** An Agent of the person signed in: a card with their local content may go to it. Left unset, no Agent counts as theirs. */
   ownAgent?(party: DispatchParty): boolean;
   act(card: DispatchCardDetail, command: DispatchCommand): Promise<DispatchCardDetail>;
 }
