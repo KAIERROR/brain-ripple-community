@@ -106,7 +106,7 @@ export default [
       br_kb_can_place: 'compares the old data level with the proposed one; a change requires br_kb_can_add',
       br_kb_can_read: 'compares it with the reader\'s tier; the trigger only accepts max(declared_level, space ' +
         'classification), the sync\'s own value, and br_kb_can_add requires the mover to read that level',
-      br_kb_user_can_read: 'the rule of br_kb_can_read for another person of the company (p_user\'s tier against the ' +
+      br_kb_users_can_read: 'the rule of br_kb_can_read for other people of the company (each one\'s tier against the ' +
         'level); the level is held by the same trigger',
       br_kb_share_on_mention: 'skips people below the level of the caller\'s own personal document; the trigger only ' +
         'accepts max(declared_level, space classification), so lowering it here is not possible',
@@ -172,7 +172,7 @@ export default [
         'rest (core only), on top of br_kb_can_manage; a new space_id passed the trigger\'s br_kb_can_add',
       br_kb_can_read: 'finds the document\'s space (members, channel, personal owner); a new space_id needs ' +
         'br_kb_can_add (add right there, the mover reads the level, level under the ceiling) in the trigger',
-      br_kb_user_can_read: 'the rule of br_kb_can_read for another person of the company; a new space_id passed the ' +
+      br_kb_users_can_read: 'the rule of br_kb_can_read for other people of the company; a new space_id passed the ' +
         'trigger\'s br_kb_can_add',
       br_kb_share_on_mention: 'shares only from the caller\'s own personal space; a document moves into a personal ' +
         'space only by its owner (br_kb_can_add)',
@@ -209,7 +209,7 @@ export default [
         'clears trashed_by when it is NULL',
       br_kb_purge: '2.6: deletes only a trashed document; putting one in the trash needs the edit right ' +
         '(trigger) and the purge right is checked as well, so a person can only purge what they may already trash',
-      br_kb_user_can_read: 'a trashed document is readable to no one, so it is never shared by @; leaving the trash ' +
+      br_kb_users_can_read: 'a trashed document is readable to no one, so it is never shared by @; leaving the trash ' +
         'needs br_kb_can_manage (trigger)',
       br_document_limit: 'read only when the workspace is full and a new version goes to the trash: it must be NULL, so a ' +
         'document already in the trash gets no further version past the workspace total (184); the person\'s 24 hours ' +
