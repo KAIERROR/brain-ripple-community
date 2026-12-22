@@ -312,7 +312,7 @@ async function demo() {
     WEB_PORT: String(web),
     DATABASE_URL: appUrl,
     DATABASE_MIGRATION_URL: `postgresql://brain_ripple:brain_ripple@${database}`,
-    WO6_TEST_DATABASE_URL: appUrl,
+    E2E_APP_DATABASE_URL: appUrl,
   };
   process.env.DEMO_POSTGRES_PORT = String(postgres);
   process.env.OPENFGA_PORT = String(openfga);
@@ -329,7 +329,7 @@ async function demo() {
       : 'Mock Bridges: none (DEMO_BRIDGES is empty).');
     // Bridges get only what they need: no database URLs or OpenFGA token.
     const bridgeEnv = Object.fromEntries(Object.entries(process.env)
-      .filter(([key]) => !/^(DATABASE_|WO6_|OPENFGA_|BETTER_AUTH|GOOGLE_)/.test(key)));
+      .filter(([key]) => !/^(?:DATABASE_|OPENFGA_|BETTER_AUTH|GOOGLE_)|^E2E_APP_DATABASE_URL$/.test(key)));
     await superviseApps([
       {
         label: 'fixture API',

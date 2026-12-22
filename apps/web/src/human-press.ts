@@ -17,12 +17,46 @@ export class HumanPressRefused extends Error {
   override name = 'HumanPressRefused';
 }
 
+/** A key event, as noteKey reads it (a DOM KeyboardEvent fits). */
+export interface KeyNote {
+  type: string; key: string; repeat: boolean; isTrusted: boolean; isComposing: boolean; keyCode: number; target: unknown;
+}
+
+/** As long as the app keeps a key (notch.rs CLICK_FRESH). */
+const KEY_FRESH_MS = 500;
+let lastKey: { target: unknown; at: number } | undefined;
+
+/** Notes the person's own key that presses the focused button, as the browser does: Return on the way down, Space on
+ * the way back up. Not a key a page script made (isTrusted), a held key's repeats, or an input method's choice
+ * (isComposing; keyCode 229 in Safari and Tauri's WebKit, as mentions.tsx imeComposing). Any other key going down
+ * forgets it. Exported for the tests; the page listens with it below. */
+export function noteKey(event: KeyNote) {
+  const presses = (event.type === 'keydown' && event.key === 'Enter') || (event.type === 'keyup' && event.key === ' ');
+  const own = event.isTrusted && !event.repeat && !event.isComposing && event.keyCode !== 229;
+  if (presses && own) lastKey = { target: event.target, at: Date.now() };
+  else if (event.type === 'keydown') lastKey = undefined;
+}
+if (typeof document !== 'undefined') {
+  document.addEventListener('keydown', noteKey, true);
+  document.addEventListener('keyup', noteKey, true);
+}
+
+/** Whether the last key pressed this very button just now. Used up: one key press backs one stop. */
+function keyedOn(target: unknown) {
+  const key = lastKey;
+  lastKey = undefined;
+  return key !== undefined && key.target === target && Date.now() - key.at <= KEY_FRESH_MS;
+}
+
 /** Resolves when the desktop app confirmed this press as the person's own; rejects with the words to show
  * otherwise. Call it first thing in the button's onClick and send only after it resolves:
- *   onClick={event => { const human = pressedByHuman('approve', event); act(() => human.then(send)); }} */
+ *   onClick={event => { const human = pressedByHuman('approve', event); act(() => human.then(send)); }}
+ * A stop of one's own work by the person's own Return or Space on this button needs no Touch ID when the app agrees
+ * (it checks the key too); every other press without a mouse asks Touch ID. */
 export function pressedByHuman(action: HumanAction, event: ButtonClick): Promise<undefined> {
   if (!isTauri()) return Promise.resolve(undefined);
-  const click = confirmHumanClick(action, event);
+  const keyboard = action === 'stop' && event.detail === 0 && keyedOn(event.currentTarget);
+  const click = confirmHumanClick(action, event, keyboard);
   return click.then(async result => {
     if (result.ok) return undefined;
     if (result.code !== 'not_mouse') throw new HumanPressRefused(result.message);

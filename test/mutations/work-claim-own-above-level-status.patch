@@ -1,0 +1,23 @@
+# test: apps/api/test/work-claim.integration.ts
+# expect-red: (15) outer and guest do not see their own work above their level, made or owned by them: read, list, status, claim and release
+diff --git a/apps/api/src/app.ts b/apps/api/src/app.ts
+index c828358f..0848ec4a 100644
+--- a/apps/api/src/app.ts
++++ b/apps/api/src/app.ts
+@@ -306,7 +306,7 @@ export function createApp(
+         if (resource === 'work-items') {
+           const row = await tx.selectFrom('work_items').select('data_level')
+             .where('tenant_id', '=', tenantId).where('id', '=', id).executeTakeFirst();
+-          if (!row || !await mayReadLevel(sync, tx, c.get('session'), row.data_level as DataLevel)) throw new ApiError('NOT_FOUND');
++          if (!row) throw new ApiError('NOT_FOUND');
+         }
+         await mustChangeWork(tx, tenantId);
+         if (resource === 'goals' || resource === 'decisions') {
+@@ -323,7 +323,6 @@ export function createApp(
+           .where('id', '=', id).forUpdate().executeTakeFirst();
+         if (!before) throw new ApiError('NOT_FOUND');
+         if (resource === 'work-items') {
+-          if (!await mayReadLevel(sync, tx, c.get('session'), before.data_level as DataLevel)) throw new ApiError('NOT_FOUND');
+           const targets = workItemTransitions[before.status as keyof typeof workItemTransitions] as readonly string[];
+           if (!targets.includes(status)) throw new ApiError('CONFLICT');
+         } else if (resource === 'decisions') {

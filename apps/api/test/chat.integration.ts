@@ -455,8 +455,9 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
   assert.deepEqual(helpers.rows.map((row) => row.proname),
     ['br_a2a_target', 'br_access_request_owners', 'br_access_request_tenants', 'br_access_requests_member_left',
       'br_access_requests_to_me', 'br_access_target_owned', 'br_admin_add_channel_exception', 'br_admin_channel_rows_above_tier',
-      'br_admin_resolve_channel_row', 'br_admin_successor', 'br_agent_core_by_admin',
-      'br_agent_positions', 'br_apply_first_core_invitation', 'br_apply_invitation', 'br_approval_data_level',
+      'br_admin_resolve_channel_row', 'br_admin_successor', 'br_agent_core_by_admin', 'br_agent_may_approve',
+      'br_agent_positions', 'br_apply_first_core_invitation', 'br_apply_invitation', 'br_approval_approver_may',
+      'br_approval_data_level',
       'br_attachment_limit', 'br_attachment_limit_settings', 'br_attachment_refusal', 'br_attachment_room',
       'br_attachment_sweep_tenants', 'br_authz_agent', 'br_authz_agent_confirm', 'br_authz_agent_for_admin',
       'br_authz_agent_lock', 'br_authz_channel_members', 'br_authz_channel_members_for_admin', 'br_authz_data_table',
@@ -480,7 +481,7 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
       'br_invitation_inviter_may_invite', 'br_is_admin', 'br_is_dm_member', 'br_is_first_core_invitation',
       'br_is_workspace_admin', 'br_join_as_fixture', 'br_kb_above_limit', 'br_kb_allow_owner', 'br_kb_apply_import_preview',
       'br_kb_bridge_online', 'br_kb_can_add', 'br_kb_can_edit', 'br_kb_can_manage', 'br_kb_can_place', 'br_kb_can_purge', 'br_kb_can_read', 'br_kb_can_read_revision',
-      'br_kb_can_see_space', 'br_kb_can_share_to', 'br_kb_close_import_preview', 'br_kb_create_import_preview',
+      'br_kb_can_see_space', 'br_kb_can_share_to', 'br_kb_channel_readable', 'br_kb_close_import_preview', 'br_kb_create_import_preview',
       'br_kb_delete_closed_import_previews', 'br_kb_docs_held_changed', 'br_kb_docs_hold', 'br_kb_docs_organize_guard',
       'br_kb_due_personal_spaces', 'br_kb_freeze_departed_personal_spaces', 'br_kb_frozen_personal_spaces',
       'br_kb_held_counts', 'br_kb_held_paths', 'br_kb_import_preview_tenants', 'br_kb_import_previews_member_left',
@@ -597,6 +598,28 @@ void test('while Computer Use may run, adding someone else to a channel waits; j
     await work.stop();
   }
   assert.equal((await add()).status, 201);
+});
+
+void test('while Computer Use may run, a new channel with someone else in it waits; one with only its creator does not', async () => {
+  assert.ok(admin);
+  await withSession(db, { tenantId, userId: people.b.id }, (tx) => sql`select br_create_staff(${tenantId}, ${people.b.id})`.execute(tx));
+  const make = (name: string, memberIds: string[]) => call('b', '/channels', { name, visibility: 'private', member_ids: memberIds });
+  const shared = channelName('shared');
+  const work = await mayRunComputerUse(admin, tenantId, people.b.id);
+  try {
+    // The same as adding Carol to a channel that exists.
+    const waits = await make(shared, [people.c.id]);
+    assert.equal(waits.status, 400, JSON.stringify(waits.json));
+    assert.equal(chatApiError.parse(waits.json).error.message, computerUseRunningText);
+    const written = await sql`select 1 from channels where tenant_id = ${tenantId} and name = ${shared}`.execute(admin);
+    assert.equal(written.rows.length, 0, 'the channel that waited was not written');
+    // Only its creator in it opens nothing to anybody else.
+    assert.equal((await make(channelName('own'), [people.b.id])).status, 201);
+    assert.equal((await make(channelName('own'), [])).status, 201);
+  } finally {
+    await work.stop();
+  }
+  assert.equal((await make(shared, [people.c.id])).status, 201);
 });
 
 

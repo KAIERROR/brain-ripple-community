@@ -95,14 +95,35 @@ export async function mcpGrantFor(tx: DbTransaction, taskId: string, tool: Omit<
 
 interface MadeGrant { grant_id: string; ended_id: string | null; ended_reason: EndedGrant['reason'] | null }
 
+/** The database's refusal (205) of a conversation grant for an Agent that is not the signer's own staff or personal one. */
+export const notOwnAgentGrant = 'conversation grant: own staff or personal agent only';
+
+/** That one refusal becomes FORBIDDEN with the default message (no Agent id, kind or owner); any other error, even
+ *  another 42501, goes up unchanged. The whole decision rolls back, so the card stays pending. */
+function refuseNotOwnAgent(error: unknown): never {
+  if (error instanceof Error && 'code' in error && error.code === '42501' && error.message.includes(notOwnAgentGrant)) {
+    throw new ApiError('FORBIDDEN');
+  }
+  throw error;
+}
+
 /** Makes the grant of a card just approved with scope conversation_app. The caller audits the result (grantMade). */
 export async function makeGrant(tx: DbTransaction, approvalId: string) {
-  return (await sql<MadeGrant>`select * from br_make_computer_use_grant(${approvalId})`.execute(tx)).rows.at(0);
+  try {
+    return (await sql<MadeGrant>`select * from br_make_computer_use_grant(${approvalId})`.execute(tx)).rows.at(0);
+  } catch (error) {
+    return refuseNotOwnAgent(error);
+  }
 }
 
 /** Makes the grant of a card just approved with scope conversation_tool; refused whole when the database makes none. */
 export async function makeMcpGrant(tx: DbTransaction, approvalId: string) {
-  const made = (await sql<MadeGrant>`select * from br_make_mcp_grant(${approvalId})`.execute(tx)).rows.at(0);
+  let made: MadeGrant | undefined;
+  try {
+    made = (await sql<MadeGrant>`select * from br_make_mcp_grant(${approvalId})`.execute(tx)).rows.at(0);
+  } catch (error) {
+    return refuseNotOwnAgent(error);
+  }
   if (!made) throw new ApiError('BAD_REQUEST');
   return made;
 }
