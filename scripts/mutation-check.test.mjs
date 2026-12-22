@@ -230,7 +230,18 @@ describe('what a patch may change', () => {
       if (from === 'list') list(repo, 'test/mutations/known.patch\n');
       const { items, problems } = plan(repo.root, 'main', from);
       expect(problems).toEqual([]);
-      expect(items.map(({ name, expect: names, files }) => [name, names, files])).toEqual([['test/mutations/known.patch', ['the label is right'], [other]]]);
+      expect(items.map(({ name, expect: names, files, kept }) => [name, names, files, kept])).toEqual([['test/mutations/known.patch', ['the label is right'], [other], true]]);
+    });
+    test('says so in the plan, and not for a patch of a file this branch changes', () => {
+      const repo = project({ 'test/mutations/known.patch': header() + changes });
+      repo.add('known.patch', header(guardTest, 'the label is right') + changes);
+      repo.add('a.patch', header() + change(repo, guard, without(noGuard)));
+      expect(plan(repo.root, 'main', 'changes').items.find(({ name }) => name === 'test/mutations/a.patch')).not.toHaveProperty('kept');
+      const result = spawnSync(process.execPath, [script, 'plan', '--base', 'main', '--from', 'changes'], { cwd: repo.root, encoding: 'utf8', env });
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain('  test/mutations/known.patch -> packages/demo/src/guard.test.mjs\n'
+        + '    only its header changed: main has the same changes, so it may change files this branch leaves alone\n');
+      expect(result.stdout.match(/only its header changed/g)).toHaveLength(1);
     });
     test('refuses the file again when the branch also changes what the patch does', () => {
       const repo = project({ 'test/mutations/known.patch': header() + changes });

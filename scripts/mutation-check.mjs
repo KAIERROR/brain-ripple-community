@@ -17,7 +17,7 @@
 // A name is a test's title, its full path ('suite > title'), or a part of the title that fits one test only. The plan
 // already refuses a name that no test the file declares can have (checkNames). A patch may only change files that the
 // branch changes, unless main already has the same patch and the branch changes only its header, for example the name
-// of a test that was renamed.
+// of a test that was renamed. The plan says so below such a patch.
 // The header holds no command: the runner builds it from where the test file is, and never goes through a shell.
 //
 //   node scripts/mutation-check.mjs plan --base <commit> --from <changes or list>                check it all, split it into groups
@@ -467,7 +467,10 @@ function bodyAtStart(branch, name) {
   }
 }
 
-/** One patch, checked: { name, test, expect, files, env, seconds }. Throws the first reason to refuse it. */
+/**
+ * One patch, checked: { name, test, expect, files, env, seconds }, and kept: true when only its header changed and it
+ * changes files this branch leaves alone. Throws the first reason to refuse it.
+ */
 export function checkPatch(branch, name, { anyFile = false } = {}) {
   if (!patchName.test(name)) throw new Error(`only lower-case *.patch files go directly in ${folder}`);
   if (branch.modes.get(name) !== '100644') throw new Error('it is not a regular file');
@@ -479,6 +482,7 @@ export function checkPatch(branch, name, { anyFile = false } = {}) {
   if (!entries.length) throw new Error('it changes nothing');
   // A patch that the branch changes only in its header already stood on main with these changes, so it may keep them.
   const known = anyFile || bodyAtStart(branch, name) === body;
+  const kept = !anyFile && entries.some(({ file }) => !branch.changed.has(file));
   // test.sh writes the report a Swift test is judged by, so a patch for one may change Swift sources only. One for a Rust
   // test may change Rust sources only.
   const only = !onMacos.has(kindOf(test)?.env) ? undefined : test.endsWith('.rs') ? { kind: 'Rust', end: '.rs' } : { kind: 'Swift', end: '.swift' };
@@ -488,7 +492,7 @@ export function checkPatch(branch, name, { anyFile = false } = {}) {
     if (only && !file.endsWith(only.end)) throw new Error(`a patch for a ${only.kind} test may only change ${only.kind} files, not ${quote(file)}`);
     if (!known && !branch.changed.has(file)) throw new Error(`it may only change files this branch changes, not ${quote(file)}`);
   }
-  return { name, test, expect, files: entries.map(({ file }) => file), ...cost(branch.root, test) };
+  return { name, test, expect, files: entries.map(({ file }) => file), ...cost(branch.root, test), ...(kept ? { kept } : {}) };
 }
 
 /** The lines of the list this branch brings. Each is checked after this like any other name; none is ever a command. */
@@ -883,7 +887,10 @@ async function main([command, ...rest]) {
   if (command === 'plan') {
     for (const { group, env, seconds, items: list } of groups) {
       console.log(`group ${String(group)} (${env}): ${String(list.length)} checks, about ${String(Math.ceil(seconds / 60))} min`);
-      for (const { name, test } of list) console.log(name === test ? `  ${test}` : `  ${name} -> ${test}`);
+      for (const { name, test, kept } of list) {
+        console.log(name === test ? `  ${test}` : `  ${name} -> ${test}`);
+        if (kept) console.log('    only its header changed: main has the same changes, so it may change files this branch leaves alone');
+      }
     }
     console.log(items.length ? `${String(items.length)} checks` : 'no patches');
     if (problems.length) console.log(`${String(problems.length)} more cannot run, and count as failed`);
