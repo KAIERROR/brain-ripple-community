@@ -3752,3 +3752,20 @@ void test('a real Bridge import of more than 7 MiB still succeeds, one batch aft
   assert.equal(await stored(), files.length);
   assert.equal(kbSourceRecord.parse((await call('alice', '/kb/sources/' + sourceId)).json).head_commit, git(['rev-parse', 'HEAD']));
 });
+
+void test('documents with an unlisted level name sync as confidential, next to a document with a listed one', async () => {
+  const written = [['constructor', 'confidential'], ['toString', 'confidential'], ['__proto__', 'confidential'], ['內部', 'internal']] as const;
+  const pathOf = (name: string) => `專案/等級名稱-${name}.md`;
+  for (const [name] of written) {
+    writeFileSync(join(vault, pathOf(name)), `---\nclassification: ${name}\n---\n\n# 等級名稱 ${name}\n\n假資料。\n`);
+  }
+  git(['add', '-A']);
+  git(['commit', '-m', 'kb test: level names']);
+  assert.equal((await requestSync(sourceId)).status, 202);
+  await syncOnce();
+  const source = kbSourceRecord.parse((await call('alice', '/kb/sources/' + sourceId)).json);
+  assert.deepEqual([source.status, source.head_commit], ['idle', git(['rev-parse', 'HEAD'])]);
+  const rows = (await sql<{ path: string; declared_level: string }>`select path, declared_level from kb_docs
+    where tenant_id = ${tenantId} and source_id = ${sourceId} and path like '專案/等級名稱-%'`.execute(admin)).rows;
+  assert.deepEqual(new Map(rows.map((row) => [row.path, row.declared_level])), new Map(written.map(([name, level]) => [pathOf(name), level])));
+});
