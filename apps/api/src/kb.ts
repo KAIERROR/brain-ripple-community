@@ -1542,7 +1542,12 @@ export class KbService {
     // A setting that would hold a document people read now is refused. A folder that waited had no reader yet: its
     // documents above the ceiling are held, and the save stands. Outside personal spaces the floor stays within the ceiling.
     // A personal space that is frozen because its owner left has no reader either: a higher floor holds what it raises,
-    // which is then not in the owner's export any more, and the save stands.
+    // which is then not in the owner's export any more, and the save stands. Its owner is not there to save it, and
+    // othersPersonal above lets anyone else through only with the same kind and owner, so those two asked here always hold
+    // when frozen_at is set; they stay so that this line alone never lets another space through. Only frozen_at is asked:
+    // a frozen space has no reader, as br_kb_can_read and br_kb_user_can_read ask for frozen_at is null. The sync
+    // (indexCommit) asks whether the owner is a member again too, because there it chooses to measure files by the
+    // owner's tier: an owner who is back before their space is unfrozen is measured all the same.
     const ownerLeft = input.kind === 'personal' && sameOwner && space.frozen_at !== null;
     if ((!space.awaiting_setup && !ownerLeft && marked.docs.some((doc) => doc.newly_held)) || (input.kind !== 'personal'
       && (marked.ceiling === null || dataLevelRank[input.classification ?? 'public'] > dataLevelRank[marked.ceiling]))) {
@@ -1810,6 +1815,8 @@ export class KbService {
     const newFolders: string[] = [];
     const spaceInfo = new Map<string, { kind: string; owner_id: string | null; frozen: boolean }>();
     // Frozen: its owner has left. A member who has no tier now is not that; their space takes no file above its ceiling.
+    // Unlike saveSpace, which asks frozen_at alone (nobody reads a frozen space), this asks for membership too: an owner
+    // who is back while frozen_at is still set is measured by their tier, the safer of the two.
     const infoOf = async (space: string) => {
       const known = spaceInfo.get(space);
       if (known) return known;

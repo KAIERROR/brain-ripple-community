@@ -483,7 +483,21 @@ void test('a lowest level above the tier of an owner who is still here is refuse
   }
 });
 
-void test('the folder of someone who left still takes no lowest level above its own ceiling', async () => {
+void test('the folder of someone who left with no ceiling of its own takes secret as its lowest level', async () => {
+  const owner = await person('core');
+  const own = await space(await source(), { owner });
+  const low = await doc(own, 'internal');
+  await remove(owner);
+  assert.ok(await frozenAt(own));
+  assert.equal((await spaceRow(own)).max_level, null);
+  assert.equal(await floorSaved(own, owner, 'secret'), 1, 'what it raises is held');
+  assert.equal(await floorOf(own), 'secret');
+  assert.equal((await spaceRow(own)).max_level, null, 'and it still has no ceiling of its own');
+  assert.deepEqual(await marksOf([low]), [['secret', true]]);
+  assert.deepEqual(await exported(owner), { paths: [], held: 1 });
+});
+
+void test('the folder of someone who left with a ceiling of its own still takes no lowest level above that ceiling', async () => {
   const owner = await person('core');
   const own = await space(await source(), { owner, max: 'confidential' });
   const low = await doc(own, 'internal');
