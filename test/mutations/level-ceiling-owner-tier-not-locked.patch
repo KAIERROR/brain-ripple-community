@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: a folder that is handed over while its owner is being demoted waits, and is measured by the new tier
+diff --git a/apps/api/migrations/198-kb-level-ceiling.sql b/apps/api/migrations/198-kb-level-ceiling.sql
+index d65c9ca0..9a9f9599 100644
+--- a/apps/api/migrations/198-kb-level-ceiling.sql
++++ b/apps/api/migrations/198-kb-level-ceiling.sql
+@@ -208,7 +208,6 @@
+     IF br_tenant() IS NULL OR NOT br_kb_writer() THEN
+       RAISE EXCEPTION 'only the knowledge writer locks an owner' USING ERRCODE = '42501';
+     END IF;
+-    PERFORM FROM member_tiers t WHERE t.tenant_id = br_tenant() AND t.user_id = p_user FOR SHARE;
+   END $$;
+ REVOKE ALL ON FUNCTION br_kb_recheck_held(text), br_kb_lock_owner_tier(text) FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION br_kb_recheck_held(text), br_kb_lock_owner_tier(text) TO brain_ripple_knowledge;

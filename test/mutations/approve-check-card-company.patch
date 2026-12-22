@@ -1,0 +1,13 @@
+# test: apps/api/test/agent-approve-check.integration.ts
+# expect-red: whoever approved a card: asked only about the caller's own cards, in the caller's company
+diff --git a/apps/api/migrations/207-agent-approve-check.sql b/apps/api/migrations/207-agent-approve-check.sql
+--- a/apps/api/migrations/207-agent-approve-check.sql
++++ b/apps/api/migrations/207-agent-approve-check.sql
+@@ -38,6 +38,6 @@
+ CREATE FUNCTION br_approval_approver_may(p_approval text) RETURNS boolean
+   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+   AS $$ SELECT COALESCE((SELECT br_agent_approver_ok(a.tenant_id, a.agent_id, a.decided_by) FROM approvals a
+-                          WHERE a.tenant_id = br_tenant() AND a.id = p_approval AND a.origin_user_id = br_user()), false) $$;
++                          WHERE a.id = p_approval AND a.origin_user_id = br_user()), false) $$;
+ REVOKE ALL ON FUNCTION br_approval_approver_may(text) FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION br_approval_approver_may(text) TO brain_ripple_app;

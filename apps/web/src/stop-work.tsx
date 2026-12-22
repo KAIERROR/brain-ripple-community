@@ -124,13 +124,14 @@ export function StopWorkView({ state, isCore, onAction, onSend, tooSoon, trigger
       {menu && (
         <div key="menu" className="stop-panel" role="dialog" aria-labelledby="stop-panel-title" onKeyDown={ignoreHeldEnter}>
           <strong id="stop-panel-title">要停哪些 Agent 工作？</strong>
-          <button type="button" className="stop-choice danger" autoFocus disabled={busy} onClick={event => {
+          <button type="button" className="stop-choice danger" disabled={busy} onClick={event => {
             const human = pressedByHuman('stop', event);
             onSend('mine', human);
           }}>{busy ? '停止中…' : '停我的'}<small>我所有執行中的工作，也暫停我和我 Agent 的排程</small></button>
           <button type="button" className="stop-choice danger outline" disabled={busy}
             onClick={() => { onAction({ type: 'ask-everyone' }); }}>停全公司<small>每個人的 Agent 工作都停</small></button>
-          <button type="button" disabled={busy} onClick={() => { onAction({ type: 'close' }); }}>取消</button>
+          {/* Not 停我的: it also pauses schedules, and Return or Space stops it without Touch ID. */}
+          <button type="button" autoFocus disabled={busy} onClick={() => { onAction({ type: 'close' }); }}>取消</button>
         </div>
       )}
       {question && (
@@ -140,7 +141,7 @@ export function StopWorkView({ state, isCore, onAction, onSend, tooSoon, trigger
           <p id="stop-panel-note">包含同事的工作，停掉後要重新交辦。{schedulesPausedNote}<br />{question.note}</p>
           <button type="button" className="stop-choice danger outline" disabled={busy} onClick={event => {
             if (tooSoon(event)) return;
-            const human = pressedByHuman('stop', event);
+            const human = pressedByHuman('stop_all', event);
             onSend('tenant', human);
           }}>{busy ? '停止中…' : '確定停全公司'}</button>
           <button type="button" autoFocus disabled={busy} onClick={() => { onAction({ type: 'close' }); }}>取消</button>

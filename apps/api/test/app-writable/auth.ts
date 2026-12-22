@@ -80,14 +80,14 @@ export default [
         'and work items; never reads "user"',
       br_dispatch_party: 'only mentions the word user (dispatcher_kind = \'user\', \'user:\' handler keys) and ' +
         'id of cards and agents; never reads "user"',
-      br_make_computer_use_grant: 'only mentions id of approvals, bridges and grants and the word user in ' +
-        'br_user() and user_id; never reads "user"',
-      br_make_mcp_grant: 'only mentions id of approvals, tasks, bridges and grants and the word user in br_user() ' +
-        'and user_id; never reads "user"',
-      br_use_computer_use_grant: 'only mentions id of tasks, bridges and grants and the word user in br_user() ' +
-        'and user_id; never reads "user"',
-      br_use_mcp_grant: 'only mentions id of tasks, bridges and grants and the word user in br_user() and ' +
-        'user_id; never reads "user"',
+      br_make_computer_use_grant: 'only mentions id of approvals, bridges, grants and agents (br_own_agent) and the ' +
+        'word user in br_user() and user_id; never reads "user"',
+      br_make_mcp_grant: 'only mentions id of approvals, tasks, bridges, grants and agents (br_own_agent) and the ' +
+        'word user in br_user() and user_id; never reads "user"',
+      br_use_computer_use_grant: 'only mentions id of tasks, bridges, grants and agents (br_own_agent) and the word ' +
+        'user in br_user() and user_id; never reads "user"',
+      br_use_mcp_grant: 'only mentions id of tasks, bridges, grants and agents (br_own_agent) and the word user ' +
+        'in br_user() and user_id; never reads "user"',
       br_dispatch_rollup_reader: 'only mentions the word user (dispatcher_kind = \'user\', br_user()) and id ' +
         'of work items, cards and agents; never reads "user"',
       br_dispatch_task_due: 'only mentions the word user (actor_kind = \'user\') and id of cards and tasks; ' +
@@ -159,6 +159,10 @@ export default [
         'has an UPDATE grant',
       br_takeover_notice: 'joins b.id = t.taken_over_by (the caller, who took the task over) for the name in the ' +
         'asker\'s notice line; taken_over_by has no UPDATE grant',
+      br_agent_may_approve: 'through plain helper br_agent_approver_ok, only mentions id of agents and the word ' +
+        'user in br_user(), user_id and subject = \'user\'; never reads "user"',
+      br_approval_approver_may: 'only mentions id of approvals, the same helper and the word user in br_user() and ' +
+        'origin_user_id; never reads "user"',
     },
     why: noRls('user', userWriter) + '; primary key usr_<uuid>; foreign keys from "member", member_tiers, "session" ' +
       'and "account" have no ON UPDATE CASCADE, so changing a referenced id fails',

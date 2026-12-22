@@ -195,21 +195,24 @@ void test('a stuck sync answers 503 at once, never fills the request pool, and c
 
 void test('inside a transaction (here one holding the membership lock) a pending check answers 503 without waiting', async () => {
   const f = await fixture({ alice: 'core', bob: 'inner', carol: 'outer' });
-  fga.writeDelayMs = 300;
+  fga.writeDelayMs = 600;
   await f.setTier('carol', 'inner');
-  const flushing = f.flush();
   const session = { tenantId: f.tenantId, userId: f.ids.bob };
-  const started = Date.now();
-  const locked = await withSession(db, session, async (tx) => {
+  // What comes first says whether the check waited; the elapsed time only says how busy the machine is. The
+  // confirmation starts right before the check and comes well within the 2 s a request may wait, so a check that
+  // waited would see it first.
+  const order: string[] = [];
+  const [locked, flushing] = await withSession(db, session, async (tx) => {
     await lockMembership(tx, f.tenantId);
-    return sync.check(tx, session, 'read_confidential').then(() => 'answered', (error: unknown) => {
+    const confirming = f.flush().finally(() => { order.push('confirmed'); });
+    const answer = await sync.check(tx, session, 'read_confidential').then(() => 'answered', (error: unknown) => {
       if (error instanceof AuthzUnavailable) return 'unavailable';
       throw error;
-    });
+    }).finally(() => { order.push('checked'); });
+    return [answer, confirming] as const;
   });
-  const ms = Date.now() - started;
+  assert.equal(order[0], 'checked', 'the check waited for the confirmation: ' + order.join(', '));
   assert.equal(locked, 'unavailable');
-  assert.ok(ms < 250, 'did not wait (' + String(ms) + ' ms)');
   // A request waits before its transaction instead, and then answers.
   assert.equal(await f.holds('bob', 'read_confidential'), true);
   assert.equal(await flushing, true);

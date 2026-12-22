@@ -134,6 +134,7 @@ mod tests {
                 width: 80.0,
                 height: 24.0,
             },
+            keyboard: false,
         }
     }
 

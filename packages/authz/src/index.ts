@@ -36,7 +36,8 @@ export interface AuthzOptions {
   /** Deadline for each call that finds or creates a workspace's store and model (once per workspace and process).
    *  Default: timeoutMs. Tests set a short timeoutMs with a long setupTimeoutMs, so the setup never races the clock. */
   setupTimeoutMs?: number;
-  /** Called when a check fails closed or a write fails. Never receives the token. */
+  /** Called when a check fails closed, a read or write fails, or a workspace's store or model cannot be opened.
+   *  `operation` is a fixed name. Never receives the token. */
   onError?: (operation: string, error: unknown) => void;
   /** Override the model (tests only). Default: authz/model.fga. */
   modelDsl?: string;
@@ -389,28 +390,39 @@ export function createAuthz(options: AuthzOptions): Authz {
     });
   }
 
+  // A failed setup is reported under a fixed name, like every other failure: no tenant, store or model id goes along.
   async function findOrCreateStore(tenantId: string) {
     const name = storeName(tenantId, options.storeNamespace);
-    const found = [];
-    let continuationToken: string | undefined;
-    do {
-      const page = await call('listStores', () => root.listStores({ name, pageSize: 100, ...(continuationToken ? { continuationToken } : {}) }), setupTimeoutMs);
-      found.push(...page.stores.filter(store => store.name === name && !store.deleted_at));
-      continuationToken = page.continuation_token || undefined;
-    } while (continuationToken);
-    // If two processes raced, every process settles on the oldest store.
-    found.sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
-    if (found[0]) return found[0].id;
-    return (await call('createStore', () => root.createStore({ name }), setupTimeoutMs)).id;
+    try {
+      const found = [];
+      let continuationToken: string | undefined;
+      do {
+        const page = await call('listStores', () => root.listStores({ name, pageSize: 100, ...(continuationToken ? { continuationToken } : {}) }), setupTimeoutMs);
+        found.push(...page.stores.filter(store => store.name === name && !store.deleted_at));
+        continuationToken = page.continuation_token || undefined;
+      } while (continuationToken);
+      // If two processes raced, every process settles on the oldest store.
+      found.sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+      if (found[0]) return found[0].id;
+      return (await call('createStore', () => root.createStore({ name }), setupTimeoutMs)).id;
+    } catch (error) {
+      report('openStore', error);
+      throw error;
+    }
   }
 
   async function ensureModel(storeId: string) {
-    const client = baseClient(storeId, undefined, setupTimeoutMs);
-    const latest = await call('readLatestAuthorizationModel', () => client.readLatestAuthorizationModel(), setupTimeoutMs);
-    const current = latest.authorization_model;
-    if (current && sameModel(current, model)) return current.id;
-    const written = await call('writeAuthorizationModel', () => client.writeAuthorizationModel(model), setupTimeoutMs);
-    return written.authorization_model_id;
+    try {
+      const client = baseClient(storeId, undefined, setupTimeoutMs);
+      const latest = await call('readLatestAuthorizationModel', () => client.readLatestAuthorizationModel(), setupTimeoutMs);
+      const current = latest.authorization_model;
+      if (current && sameModel(current, model)) return current.id;
+      const written = await call('writeAuthorizationModel', () => client.writeAuthorizationModel(model), setupTimeoutMs);
+      return written.authorization_model_id;
+    } catch (error) {
+      report('openModel', error);
+      throw error;
+    }
   }
 
   async function open(tenantId: string): Promise<TenantAuthz> {
@@ -563,8 +575,13 @@ export function createAuthz(options: AuthzOptions): Authz {
         }
       },
       async readAgentPosition(agentId) {
-        const { object, subject } = await readAgentPosition(agentId);
-        return { object, subject };
+        try {
+          const { object, subject } = await readAgentPosition(agentId);
+          return { object, subject };
+        } catch (error) {
+          report('readAgentPosition', error);
+          throw error;
+        }
       },
       async deleteLegacyAgentTuples(agentId, fence) {
         await replace('deleteLegacyAgentTuples', agentRef(agentId), legacyAgentRelations, [], fence);
