@@ -1,0 +1,15 @@
+# test: apps/bridge/test/sandbox-read-allowlist.test.ts
+# expect-red: inProtectedMetadata counts protected files in folders below, in any case
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+index f040b827..80c486fd 100644
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -64,7 +64,7 @@ export function inProtectedMetadata(root: string, real: string) {
+   const parts = relative(root, real).toLowerCase().split(sep);
+   return protectedMetadata.some(name => {
+     const names = name.split('/');
+-    return parts.some((_, start) => names.every((each, index) => parts[start + index] === each));
++    return names.every((each, index) => parts[index] === each);
+   });
+ }
+ 
