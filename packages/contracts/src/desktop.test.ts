@@ -93,17 +93,19 @@ describe('desktop settings contract', () => {
 
   test('desktop proof: fixed fields in a fixed order; the app adds its own Bridge', () => {
     const fields = {
-      kind: 'approval', id: 'apr_1', answer: 'approve', scope: 'conversation_app', bridge_id: 'brg_1', tenant_id: 'tnt_1',
+      kind: 'computer_use_step', id: 'apr_1', answer: 'approve', scope: 'conversation_app', bridge_id: 'brg_1', tenant_id: 'tnt_1',
       user_id: 'usr_1', issued_at: at,
     } as const;
     expect(desktopProofMessage(desktopProofFields.parse(fields)))
-      .toBe(['brain-ripple/desktop-confirm/v1', 'approval', 'apr_1', 'approve', 'conversation_app', 'brg_1', 'tnt_1', 'usr_1', at].join('\n'));
+      .toBe(['brain-ripple/desktop-confirm/v1', 'computer_use_step', 'apr_1', 'approve', 'conversation_app', 'brg_1', 'tnt_1', 'usr_1', at].join('\n'));
     const click = { detail: 1, x: 30, y: 12, rect: { left: 10, top: 5, width: 80, height: 24 } };
-    const fromPage = { kind: 'approval', id: 'apr_1', answer: 'approve', scope: 'conversation_app', tenant_id: 'tnt_1', user_id: 'usr_1', issued_at: at };
+    const fromPage = { kind: 'computer_use_step', id: 'apr_1', answer: 'approve', scope: 'conversation_app', tenant_id: 'tnt_1', user_id: 'usr_1', issued_at: at };
     expect(desktopConfirm.parse({ fields: fromPage, click }).fields).not.toHaveProperty('bridge_id');
     expect(desktopConfirm.safeParse({ fields, click }).success).toBe(false);
     expect(desktopProofMessage(desktopProofFields.parse({ ...fields, kind: 'takeover', id: 'tko_1', answer: 'done', scope: 'once' })))
       .toBe(['brain-ripple/desktop-confirm/v1', 'takeover', 'tko_1', 'done', 'once', 'brg_1', 'tnt_1', 'usr_1', at].join('\n'));
+    expect(desktopProofMessage(desktopProofFields.parse({ ...fields, kind: 'approval', scope: 'conversation_tool' })))
+      .toBe(['brain-ripple/desktop-confirm/v1', 'approval', 'apr_1', 'approve', 'conversation_tool', 'brg_1', 'tnt_1', 'usr_1', at].join('\n'));
     expect(desktopProofFields.safeParse({ ...fields, answer: 'Approve!' }).success).toBe(false);
     expect(desktopProofFields.safeParse({ ...fields, id: 'apr_1\napprove' }).success).toBe(false);
     expect(desktopCommands.desktop_confirm.output.safeParse({ proof: 'A'.repeat(43), bridge_id: 'brg_1' }).success).toBe(false);

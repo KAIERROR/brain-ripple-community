@@ -1,7 +1,7 @@
 # test: apps/web/e2e/people-advanced.spec.ts
 # expect-red: 人員與權限：讀變更或讀人員被拒時、回到視窗時，都重讀我的權限；權限沒了就整頁說沒有權限
 diff --git a/apps/web/src/people-advanced.tsx b/apps/web/src/people-advanced.tsx
-index c631b404..d3153b2a 100644
+index 6241ec3..ed2a671 100644
 --- a/apps/web/src/people-advanced.tsx
 +++ b/apps/web/src/people-advanced.tsx
 @@ -91,7 +91,7 @@ export function PeopleAdvanced({ api, me, settings, changes, changesProblem, onC
@@ -11,5 +11,5 @@ index c631b404..d3153b2a 100644
 -  useRereadOnReturn(useCallback(() => { onStale(); void reload(); }, [onStale, reload]));
 +  useRereadOnReturn(useCallback(() => { void reload(); }, [reload]));
  
-   const onAction = (kind: 'confirm' | 'reject' | 'withdraw', change: TierChange, human: Promise<void>) => {
+   const onAction = (kind: 'confirm' | 'reject' | 'withdraw', change: TierChange, human: Promise<string | undefined>) => {
      void changing.run(async () => {

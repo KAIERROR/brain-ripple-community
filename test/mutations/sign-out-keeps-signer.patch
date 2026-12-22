@@ -1,0 +1,14 @@
+# test: apps/web/src/auth-shell.test.tsx
+# expect-red: approvals are signed as the signed-in person in their workspace, and as nobody after a 401 or a sign-out
+diff --git a/apps/web/src/auth-shell.tsx b/apps/web/src/auth-shell.tsx
+index 04334ed..e67a9de 100644
+--- a/apps/web/src/auth-shell.tsx
++++ b/apps/web/src/auth-shell.tsx
+@@ -51,7 +51,6 @@ export function expire(drafts: Pick<Drafts, 'clear'>, store?: NavStore) {
+ /** The state after signing out: no user and no message. */
+ export function signedOut(drafts: Pick<Drafts, 'clear'>, store?: NavStore) {
+   drafts.clear();
+-  setSigner(undefined);
+   forgetNav(store);
+   desktopSignedOut();
+   return { user: undefined, error: '' };

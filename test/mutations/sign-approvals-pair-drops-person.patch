@@ -1,0 +1,15 @@
+# test: apps/web/src/desktop-settings.test.tsx
+# expect-red: pairing in the desktop app registers a new key and hands token, device and person to the app, not the screen
+diff --git a/apps/web/src/desktop-settings.tsx b/apps/web/src/desktop-settings.tsx
+index 61d307d..7cc18f2 100644
+--- a/apps/web/src/desktop-settings.tsx
++++ b/apps/web/src/desktop-settings.tsx
+@@ -76,7 +76,7 @@ export async function pairThisComputer(
+   });
+   const result = await api.pairBridge(deviceName, desktop_key);
+   try {
+-    await desktopInvoke('bridge_connect', { token: result.token, bridge_id: result.bridge.id, ...who });
++    await desktopInvoke('bridge_connect', { token: result.token, bridge_id: result.bridge.id });
+   } catch (problem) {
+     const revoked = await api.revokeBridge(result.bridge.id).then(() => true, () => false);
+     const reason = typeof problem === 'string' && problem ? problem : undefined;

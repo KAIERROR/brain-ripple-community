@@ -115,7 +115,7 @@ async function stepCard(on: Mac, taskId: string) {
 }
 async function approve(on: Mac, asked: { id: string; issued_at: string }, scope: 'once' | 'conversation_app' = 'once') {
   const response = await call(on.who, '/approvals/' + asked.id, { decision: 'approve', scope,
-    desktop_proof: on.prove({ kind: 'approval', id: asked.id, answer: 'approve', scope, issued_at: asked.issued_at }) });
+    desktop_proof: on.prove({ kind: 'computer_use_step', id: asked.id, answer: 'approve', scope, issued_at: asked.issued_at }) });
   assert.equal(response.status, 200, JSON.stringify(response.json));
 }
 /** A payment card of this task, approved; returns what the Bridge asks right before paying. */

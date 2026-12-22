@@ -1,0 +1,15 @@
+# test: apps/web/src/sign-cards.test.tsx
+# expect-red: 職等確認：送出的內容帶證明，簽的是這張卡、這個答案、卡片建立的時間
+diff --git a/apps/web/src/members-views.tsx b/apps/web/src/members-views.tsx
+index dcc4c25..abb94a4 100644
+--- a/apps/web/src/members-views.tsx
++++ b/apps/web/src/members-views.tsx
+@@ -105,7 +105,7 @@ export function TierChangeList({ changes, me, settings, onConfirm, onReject, onW
+             </div>
+             <div className="actions">
+               {canConfirm && <button type="button" className="primary" onClick={event => {
+-                const human = signedByHuman('approve', { kind: 'tier_change', id: change.id, answer: 'confirm', issued_at: change.created_at }, event);
++                const human = pressedByHuman('approve', event);
+                 onConfirm(change, human);
+               }}>確認</button>}
+               {canConfirm && <button type="button" className="danger outline" onClick={event => {
