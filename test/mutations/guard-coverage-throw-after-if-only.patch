@@ -1,0 +1,15 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: a FORBIDDEN refusal thrown in the block of an if is a guard too
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index cf269a6..c188224 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -986,7 +986,7 @@ function readRoutes(source) {
+     let close;
+     if (literal !== undefined && wordOf(list[made - 1]) === 'throw') {
+       const block = nest.parent[made - 1];
+-      close = isPunct(list[made - 2], ')') ? made - 2 : isPunct(list[block], '{') && isPunct(list[block - 1], ')') ? block - 1 : undefined;
++      close = isPunct(list[made - 2], ')') ? made - 2 : undefined;
+     }
+     const open = close === undefined ? undefined : nest.opener.get(close);
+     if (open === undefined || wordOf(list[open - 1]) !== 'if' || open + 1 >= close) {

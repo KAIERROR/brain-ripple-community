@@ -506,8 +506,9 @@ function checkListedTest(branch, test) {
 //     keep the policy.
 //   - a refusal in the source of an app or a package (apps/*/src, packages/*/src; .ts, .mts, .cts, .js, .mjs, .cjs):
 //     `if (<condition>) throw new ApiError('FORBIDDEN', ...)`, or that throw anywhere directly in the block of the if.
-//     ApiError may be named through its module (errors.ApiError) or by a name it is imported or kept as in the same
-//     file. A patch must change the condition or the throw.
+//     ApiError may be named through its module (errors.ApiError) or by a name it has in the same file: import
+//     { ApiError as X }, const X = ApiError, const X = errors.ApiError, const { ApiError: X } = <anything> (also nested,
+//     or in for ... of), and those names through one another. A patch must change the condition or the throw.
 //
 // Each guard is counted where it is: n guards that read the same, also n equal row filters in one function, are n
 // guards. A patch counts for a guard only when it changes the code of that guard itself (a change elsewhere in the file,
@@ -523,15 +524,21 @@ function checkListedTest(branch, test) {
 // guard: its run, red for the named test, is what shows that a test catches it (a patch that only reorders a condition
 // counts here, and its run is what refuses it).
 //
-// A call of a method of ApiError (ApiError.forbidden()) and a class that extends ApiError cannot be read, and fail.
+// These cannot be read, and fail: a call of a method of ApiError (ApiError.forbidden()), a class that extends ApiError,
+// ApiError given to a name in another way (X = ApiError after X is declared, let X: T = ApiError, a default value,
+// a class field, ({ ApiError: a.b } = errors)), and ApiError given out by return.
 //
 // Limits, left to review: a FORBIDDEN refusal written another way (a 403 response, another error class, a function
-// that makes or throws the error, ApiError under a name given in another file, NOT_FOUND to hide what exists), a source
-// file that does not name ApiError (it is not read), .tsx and .jsx files, source outside apps/*/src and
-// packages/*/src, a policy's own conditions beyond being changed at all, ENABLE / DISABLE / FORCE ROW LEVEL SECURITY,
-// DROP POLICY and DROP FUNCTION, a company check that is not a call of br_tenant() (another function, or a quoted name
-// in another case), GRANT and REVOKE, the SQL in scripts/postgres/, and SQL or TypeScript that builds these at run time
-// other than the forms named above.
+// that makes or throws the error, NOT_FOUND to hide what exists); ApiError under a name this does not follow: given in
+// another file (export default, a re-export under another name, a module of its own), taken out in the parameters of a
+// function (({ ApiError: X }) => ...), out of an array, or by errors['ApiError'], or handed on as a value (an argument
+// of a call, an element of an array, a value in an object, a branch of ?: or of ||, the body of an arrow function), and
+// a method of it kept apart from the call (const make = ApiError.forbidden); a source file that does not name ApiError
+// (it is not read); .tsx and .jsx files; source outside apps/*/src and packages/*/src; a policy's own conditions
+// beyond being changed at all; ENABLE / DISABLE / FORCE ROW LEVEL SECURITY; DROP POLICY and DROP FUNCTION; a company
+// check that is not a call of br_tenant() (another function, or a quoted name in another case); GRANT and REVOKE; the
+// SQL in scripts/postgres/; and SQL or TypeScript that builds these at run time other than the forms named above.
+// Code outside a function is read too: its owner is "(top level)".
 // .github/workflows/guard-patches.yml runs this plan on every pull request.
 
 const migrationFile = /^(?:apps|packages)\/[^/]+\/migrations\/[^/]+\.sql$/;
@@ -897,12 +904,52 @@ function readRoutes(source) {
   pairBrackets(list);
   const nest = nesting(list);
   const guards = [];
-  // The names ApiError goes by in this file: its own, and those it is imported as or kept in.
+  const declares = (token) => ['const', 'let', 'var'].includes(wordOf(token));
+  // An "=" that gives a value: not ==, ===, !=, <=, >= or =>.
+  const assigns = (j) => isPunct(list[j], '=') && !isPunct(list[j + 1], '=') && !isPunct(list[j + 1], '>')
+    && !(list[j - 1]?.type === 'punct' && '=!<>'.includes(list[j - 1].value) && list[j - 1].at + 1 === list[j].at);
+  // A { } that takes values out of an object: after const, let or var, before "=", or as a value in one.
+  const pattern = (b) => isPunct(list[b], '{')
+    && (declares(list[b - 1]) || assigns(list[b].close + 1) || (isPunct(list[b - 1], ':') && pattern(nest.parent[b])));
+  const keep = 'keep it as const <name> = ApiError, const <name> = <module>.ApiError, const { ApiError: <name> } = <module>, or import { ApiError as <name> }';
+  /**
+   * Where the ApiError named at `k` goes on to another name in this file: { name } for one this follows, { lost } (the
+   * tokens, what it is) for one it cannot, or undefined when it does not go on.
+   */
+  const follow = (k) => {
+    const token = list[k];
+    if (token.type !== 'word' || isPunct(list[k + 1], '.')) return undefined;
+    const b = nest.parent[k];
+    if (token.value === 'ApiError' && pattern(b) && (isPunct(list[k - 1], '{') || isPunct(list[k - 1], ','))) {
+      // const { ApiError: X } = errors: X is ApiError too. const { ApiError } = errors keeps its name.
+      if (!isPunct(list[k + 1], ':')) return undefined;
+      if (list[k + 2]?.type === 'word' && [',', '}', '='].some((mark) => isPunct(list[k + 3], mark))) return { name: list[k + 2].value };
+      return { lost: [k, list[k + 2]?.close ?? k + 2, 'ApiError taken out of an object into a name this cannot follow'] };
+    }
+    let start = k;
+    while (isPunct(list[start - 1], '.') && list[start - 2]?.type === 'word') start -= 2;
+    if (start === k ? !names.has(token.value) : token.value !== 'ApiError') return undefined;
+    const shownName = list.slice(start, k + 1).map(({ value }) => value).join('');
+    if (assigns(start - 1)) {
+      // const X = ApiError, const X = errors.ApiError. A type of that name (type X = ApiError) is no value.
+      if (list[start - 2]?.type === 'word' && declares(list[start - 3])) return { name: list[start - 2].value };
+      if (list[start - 2]?.type === 'word' && wordOf(list[start - 3]) === 'type') return undefined;
+      return { lost: [Math.max(start - 2, 0), k, `${shownName} kept under a name this cannot follow`] };
+    }
+    if (wordOf(list[start - 1]) === 'return') return { lost: [start - 1, k, `${shownName} given out by return`] };
+    // import { ApiError as X }
+    if (token.value === 'ApiError' && wordOf(list[k + 1]) === 'as' && list[k + 2]?.type === 'word') return { name: list[k + 2].value };
+    return undefined;
+  };
+  // The names ApiError goes by in this file: its own, and those it is imported as, kept in or taken out as, also
+  // through one another (const A = ApiError; const B = A).
   const names = new Set(['ApiError']);
-  for (const [k, token] of list.entries()) {
-    if (token.type !== 'word' || token.value !== 'ApiError') continue;
-    if (wordOf(list[k + 1]) === 'as' && list[k + 2]?.type === 'word') names.add(list[k + 2].value);
-    if (isPunct(list[k - 1], '=') && list[k - 2]?.type === 'word' && ['const', 'let', 'var'].includes(wordOf(list[k - 3])) && !isPunct(list[k + 1], '.')) names.add(list[k - 2].value);
+  for (let size = 0; size !== names.size;) {
+    size = names.size;
+    for (const k of list.keys()) {
+      const name = follow(k)?.name;
+      if (name !== undefined) names.add(name);
+    }
   }
   const how = "write each refusal as if (<condition>) throw new ApiError('FORBIDDEN', ...)";
   const unreadable = (i, from, to, what, fix) => {
@@ -911,6 +958,11 @@ function readRoutes(source) {
   };
   for (const [i, token] of list.entries()) {
     if (token.type !== 'word' || !names.has(token.value)) continue;
+    const lost = follow(i)?.lost;
+    if (lost) {
+      unreadable(i, lost[0], lost[1], lost[2], keep);
+      continue;
+    }
     // ApiError or errors.ApiError: `start` is where its name starts.
     let start = i;
     while (isPunct(list[start - 1], '.') && list[start - 2]?.type === 'word') start -= 2;
@@ -1145,7 +1197,7 @@ function checkGuards(branch) {
       const mark = exemptionMark(file);
       const reason = guard.whole ? undefined : exemptionAbove(lines, line, mark, added);
       if (reason !== undefined && !enoughReason(reason)) {
-        report.push(`exemption too short to say why: ${guard.label} (${place}) — write after "${mark} no mutation patch:" why no patch can break it, in at least 10 letters or digits, or add a patch that breaks it`);
+        report.push(`exemption too short to say why: ${guard.label} (${place}) — write after "${mark} no mutation patch:" why no patch can break this guard, in at least 10 letters or digits`);
       } else if (reason !== undefined) {
         exempt.push(`${guard.label} (${place}): ${reason}`);
       } else if (guard.kind === 'unreadable') {

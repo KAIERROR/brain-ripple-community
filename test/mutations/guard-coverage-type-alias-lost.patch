@@ -1,0 +1,14 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: a type, a comparison, a key, an export or instanceof that names ApiError is no guard
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index cf269a6..aeb0acb 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -933,7 +933,6 @@ function readRoutes(source) {
+     if (assigns(start - 1)) {
+       // const X = ApiError, const X = errors.ApiError. A type of that name (type X = ApiError) is no value.
+       if (list[start - 2]?.type === 'word' && declares(list[start - 3])) return { name: list[start - 2].value };
+-      if (list[start - 2]?.type === 'word' && wordOf(list[start - 3]) === 'type') return undefined;
+       return { lost: [Math.max(start - 2, 0), k, `${shownName} kept under a name this cannot follow`] };
+     }
+     if (wordOf(list[start - 1]) === 'return') return { lost: [start - 1, k, `${shownName} given out by return`] };

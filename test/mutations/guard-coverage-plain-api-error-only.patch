@@ -1,22 +1,25 @@
 # test: scripts/mutation-check.test.mjs
 # expect-red: a FORBIDDEN refusal through the module of ApiError is a guard too
 # expect-red: a FORBIDDEN refusal under another name of ApiError is a guard too
+# expect-red: a FORBIDDEN refusal under a name kept as const X = errors.ApiError is a guard too
+# expect-red: a FORBIDDEN refusal under a name kept as const { ApiError: X } = errors is a guard too
+# expect-red: a FORBIDDEN refusal under a name kept as const { ApiError: X } = await import(...) is a guard too
+# expect-red: a FORBIDDEN refusal under a name kept as const X = Y, with Y named further down is a guard too
 # expect-red: a method of ApiError, or a class that extends it, cannot be read and fails the plan
 diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
-index 76f3cb4..4099291 100644
+index cf269a6..924f379 100644
 --- a/scripts/mutation-check.mjs
 +++ b/scripts/mutation-check.mjs
-@@ -901,8 +901,6 @@ function readRoutes(source) {
-   const names = new Set(['ApiError']);
-   for (const [k, token] of list.entries()) {
-     if (token.type !== 'word' || token.value !== 'ApiError') continue;
--    if (wordOf(list[k + 1]) === 'as' && list[k + 2]?.type === 'word') names.add(list[k + 2].value);
--    if (isPunct(list[k - 1], '=') && list[k - 2]?.type === 'word' && ['const', 'let', 'var'].includes(wordOf(list[k - 3])) && !isPunct(list[k + 1], '.')) names.add(list[k - 2].value);
+@@ -948,7 +948,6 @@ function readRoutes(source) {
+     size = names.size;
+     for (const k of list.keys()) {
+       const name = follow(k)?.name;
+-      if (name !== undefined) names.add(name);
+     }
    }
    const how = "write each refusal as if (<condition>) throw new ApiError('FORBIDDEN', ...)";
-   const unreadable = (i, from, to, what, fix) => {
-@@ -913,15 +911,6 @@ function readRoutes(source) {
-     if (token.type !== 'word' || !names.has(token.value)) continue;
+@@ -965,15 +964,6 @@ function readRoutes(source) {
+     }
      // ApiError or errors.ApiError: `start` is where its name starts.
      let start = i;
 -    while (isPunct(list[start - 1], '.') && list[start - 2]?.type === 'word') start -= 2;

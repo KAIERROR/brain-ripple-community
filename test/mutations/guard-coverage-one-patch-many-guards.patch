@@ -1,11 +1,12 @@
 # test: scripts/mutation-check.test.mjs
 # expect-red: one patch counts for one guard only, also when it breaks a function and its company check
 # expect-red: a patch that takes out two company checks that read the same counts for one of them
+# expect-red: one patch that breaks guards in two files counts for one of them
 diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
-index 76f3cb4..d18a209 100644
+index cf269a6..4c27fb1 100644
 --- a/scripts/mutation-check.mjs
 +++ b/scripts/mutation-check.mjs
-@@ -1166,7 +1166,6 @@ function checkGuards(branch) {
+@@ -1218,7 +1218,6 @@ function checkGuards(branch) {
      if (seen.has(name)) return false;
      seen.add(name);
      const other = holder.get(name);

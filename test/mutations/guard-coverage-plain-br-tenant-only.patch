@@ -2,10 +2,10 @@
 # expect-red: a company check that calls br_tenant through its schema is a guard of its own
 # expect-red: a company check that calls br_tenant by a quoted name is a guard of its own
 diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
-index 76f3cb4..f6053a8 100644
+index cf269a6..d7696e1 100644
 --- a/scripts/mutation-check.mjs
 +++ b/scripts/mutation-check.mjs
-@@ -666,13 +666,12 @@ function inner(source, token) {
+@@ -673,13 +673,12 @@ function inner(source, token) {
  const operand = (token) => ['word', 'quoted', 'param', 'text', 'number'].includes(token?.type);
  const symmetric = new Set(['=', '<>', '!=']);
  // br_tenant, BR_TENANT or "br_tenant": a quoted name keeps its case, so "BR_TENANT" is another function.

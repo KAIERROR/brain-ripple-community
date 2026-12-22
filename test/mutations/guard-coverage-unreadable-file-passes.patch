@@ -1,0 +1,15 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: a source file that cannot be read at all fails the plan
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index cf269a6..04c6e30 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -1011,7 +1011,7 @@ function guardsOf(file, source) {
+   try {
+     return migrationFile.test(file) ? readSql(source) : readRoutes(source);
+   } catch (error) {
+-    return [{ kind: 'unreadable', key: 'file\0' + file, at: 0, label: `${file}, which this cannot read (${error.message})`, how: 'write it so that it can be read', whole: true }];
++    return [];
+   }
+ }
+ 

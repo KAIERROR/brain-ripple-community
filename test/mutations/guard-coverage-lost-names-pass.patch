@@ -1,0 +1,20 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: ApiError given to a name after it is declared cannot be followed and fails the plan
+# expect-red: ApiError taken out of an object into a property cannot be followed and fails the plan
+# expect-red: ApiError given out by return cannot be followed and fails the plan
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index cf269a6..c99a5f2 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -958,11 +958,6 @@ function readRoutes(source) {
+   };
+   for (const [i, token] of list.entries()) {
+     if (token.type !== 'word' || !names.has(token.value)) continue;
+-    const lost = follow(i)?.lost;
+-    if (lost) {
+-      unreadable(i, lost[0], lost[1], lost[2], keep);
+-      continue;
+-    }
+     // ApiError or errors.ApiError: `start` is where its name starts.
+     let start = i;
+     while (isPunct(list[start - 1], '.') && list[start - 2]?.type === 'word') start -= 2;
