@@ -240,17 +240,26 @@ describe('what a patch may change', () => {
       const result = spawnSync(process.execPath, [script, 'plan', '--base', 'main', '--from', 'changes'], { cwd: repo.root, encoding: 'utf8', env });
       expect(result.status).toBe(0);
       expect(result.stdout).toContain('  test/mutations/known.patch -> packages/demo/src/guard.test.mjs\n'
-        + '    only its header changed: main has the same changes, so it may change files this branch leaves alone\n');
-      expect(result.stdout.match(/only its header changed/g)).toHaveLength(1);
+        + '    header-only: test/mutations/known.patch may change files this branch leaves alone, because main has the same changes\n');
+      expect(result.stdout.match(/header-only/g)).toHaveLength(1);
     });
-    test('refuses the file again when the branch also changes what the patch does', () => {
+    test.each([
+      ['what the patch does', changes.replace('= 2', '= 3')],
+      ['only white space at the end of a line', changes.replace('= 2;\n', '= 2; \n')],
+    ])('refuses the file again when the branch also changes %s', (_, changed) => {
       const repo = project({ 'test/mutations/known.patch': header() + changes });
-      repo.add('known.patch', header(guardTest, 'the label is right') + changes.replace('= 2', '= 3'));
+      repo.add('known.patch', header(guardTest, 'the label is right') + changed);
       expect(why(repo)).toContain(`only change files this branch changes, not "${other}"`);
     });
     test('refuses it as a new patch under another name', () => {
       const repo = project({ 'test/mutations/known.patch': header() + changes });
       repo.add('copy.patch', header() + changes);
+      expect(why(repo)).toContain(`only change files this branch changes, not "${other}"`);
+    });
+    test('refuses it when the branch renames it', () => {
+      const repo = project({ 'test/mutations/known.patch': header() + changes });
+      repo.git('mv', 'test/mutations/known.patch', 'test/mutations/renamed.patch');
+      repo.commit();
       expect(why(repo)).toContain(`only change files this branch changes, not "${other}"`);
     });
   });

@@ -17,7 +17,7 @@
 // A name is a test's title, its full path ('suite > title'), or a part of the title that fits one test only. The plan
 // already refuses a name that no test the file declares can have (checkNames). A patch may only change files that the
 // branch changes, unless main already has the same patch and the branch changes only its header, for example the name
-// of a test that was renamed. The plan says so below such a patch.
+// of a test that was renamed. The plan prints a header-only line with the patch name below such a patch.
 // The header holds no command: the runner builds it from where the test file is, and never goes through a shell.
 //
 //   node scripts/mutation-check.mjs plan --base <commit> --from <changes or list>                check it all, split it into groups
@@ -889,7 +889,7 @@ async function main([command, ...rest]) {
       console.log(`group ${String(group)} (${env}): ${String(list.length)} checks, about ${String(Math.ceil(seconds / 60))} min`);
       for (const { name, test, kept } of list) {
         console.log(name === test ? `  ${test}` : `  ${name} -> ${test}`);
-        if (kept) console.log('    only its header changed: main has the same changes, so it may change files this branch leaves alone');
+        if (kept) console.log(`    header-only: ${name} may change files this branch leaves alone, because main has the same changes`);
       }
     }
     console.log(items.length ? `${String(items.length)} checks` : 'no patches');
