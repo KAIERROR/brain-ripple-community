@@ -525,7 +525,7 @@ void test('the folder of someone who left with a ceiling of its own still takes 
   assert.equal(await floorSaved(boss, own, owner, 'confidential'), 1, 'up to the ceiling it is saved');
 });
 
-void test('an owner who is back before their folder is unfrozen may not hand it on with a ceiling that holds its documents, nor without one', async () => {
+void test('an owner who is back before their folder is unfrozen may not hand it on with a ceiling below its documents, nor without one', async () => {
   const owner = await person('core');
   const heir = await person('core');
   const own = await space(await source(), { owner });

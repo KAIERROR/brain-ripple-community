@@ -1562,7 +1562,7 @@ export class KbService {
     // documents above the ceiling are held, and the save stands. Outside personal spaces the floor stays within the ceiling.
     // A personal space that is frozen because its owner left has no reader either: a higher floor holds what it raises,
     // which is then not in the owner's export any more, and the save stands. Whether the owner is a member again is not
-    // asked: a frozen space has no reader, as br_kb_can_read and br_kb_user_can_read ask for frozen_at is null. The kind
+    // asked here: a frozen space has no reader, as br_kb_can_read and br_kb_user_can_read ask for frozen_at is null. The kind
     // and the owner are: othersPersonal above lets anyone else through only with both unchanged. A frozen space is not
     // handed to someone else (refused above: its owner with a conflict); once unfrozen, handing it on is any other save.
     // The kind is asked too, though only a personal space has an owner (kb_spaces_check): it stays as a guard of its own.
@@ -1835,8 +1835,8 @@ export class KbService {
     const newFolders: string[] = [];
     const spaceInfo = new Map<string, { kind: string; owner_id: string | null; frozen: boolean }>();
     // Frozen: its owner has left. A member who has no tier now is not that; their space takes no file above its ceiling.
-    // Unlike saveSpace, which does not ask whether the owner is a member again (nobody reads a frozen space), this does:
-    // an owner who is back while frozen_at is still set is measured by their tier, the safer of the two.
+    // Unlike saveSpace, which asks whether the owner is a member again only to know whom to tell, this measures files by
+    // it: an owner who is back while frozen_at is still set is measured by their tier, the safer of the two.
     const infoOf = async (space: string) => {
       const known = spaceInfo.get(space);
       if (known) return known;

@@ -1,5 +1,5 @@
 # test: apps/api/test/kb-level-ceiling.integration.ts
-# expect-red: an owner who is back before their folder is unfrozen may not hand it on with a ceiling that holds its documents, nor without one
+# expect-red: an owner who is back before their folder is unfrozen may not hand it on with a ceiling below its documents, nor without one
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
 index b4cd84e9..1ee1a821 100644
 --- a/apps/api/src/kb.ts
