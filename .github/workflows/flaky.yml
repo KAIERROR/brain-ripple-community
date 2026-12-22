@@ -131,7 +131,7 @@ jobs:
           RUN: ${{ matrix.number }}
           DATABASE_URL: postgresql://brain_ripple_app:brain_ripple_app@${{ env.E2E_DATABASE }}
           DATABASE_MIGRATION_URL: postgresql://brain_ripple:brain_ripple@${{ env.E2E_DATABASE }}
-          WO6_TEST_DATABASE_URL: postgresql://brain_ripple_app:brain_ripple_app@${{ env.E2E_DATABASE }}
+          E2E_APP_DATABASE_URL: postgresql://brain_ripple_app:brain_ripple_app@${{ env.E2E_DATABASE }}
         run: node scripts/flaky-check.mjs run --test "$TEST" --run "$RUN"
 
   # The report, in the summary of this run: red only when no run left a result.
