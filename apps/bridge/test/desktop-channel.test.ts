@@ -286,7 +286,7 @@ describe('readStdinStart (stdin protocol, ruling 2026-12-12)', () => {
   it('2: empty lines 2 and 3 mean no Computer Use; the folder command on line 5 still works', async () => {
     const { lines } = pulled(token + '\n\n\n' + lineKey + '\n' + listLine + '\n');
     const start = await readStdinStart(lines, true, vi.fn());
-    expect(start).toEqual({ token, desktop: undefined, cua: undefined, channel: true });
+    expect(start).toEqual({ token, desktop: undefined, cua: undefined, lineKey, channel: true });
     const { value, spy, replies } = channel();
     await serveDesktop(lines, value);
     expect(spy).toHaveBeenCalledTimes(1);
@@ -297,7 +297,7 @@ describe('readStdinStart (stdin protocol, ruling 2026-12-12)', () => {
     // Line 3 and line 5 hold an identity (line 3 is not its line either), line 6 a socket.
     const { lines } = pulled([token, '', JSON.stringify(identity), lineKey, JSON.stringify(identity), JSON.stringify(cua), ''].join('\n'));
     const start = await readStdinStart(lines, true, vi.fn());
-    expect(start).toEqual({ token, desktop: undefined, cua: undefined, channel: true });
+    expect(start).toEqual({ token, desktop: undefined, cua: undefined, lineKey, channel: true });
     const { value, spy, replies, logged } = channel();
     await serveDesktop(lines, value);
     expect(spy).not.toHaveBeenCalled();
@@ -310,7 +310,7 @@ describe('readStdinStart (stdin protocol, ruling 2026-12-12)', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const { lines } = pulled([token, JSON.stringify(cua), JSON.stringify(identity), lineKey, ''].join('\n'));
     const start = await readStdinStart(lines, true, vi.fn());
-    expect(start).toEqual({ token, desktop: undefined, cua: undefined, channel: true });
+    expect(start).toEqual({ token, desktop: undefined, cua: undefined, lineKey, channel: true });
     expect(warn.mock.calls.flat().join(' ')).not.toContain(cua.token);
     warn.mockRestore();
   });
@@ -341,7 +341,7 @@ describe('readStdinStart (stdin protocol, ruling 2026-12-12)', () => {
     for (const second of ['', '{"desktop_public_key":"short"}']) {
       const { lines } = pulled([token, second, JSON.stringify(cua), lineKey, listLine, ''].join('\n'));
       const start = await readStdinStart(lines, true, vi.fn());
-      expect(start).toEqual({ token, desktop: undefined, cua: undefined, channel: true });
+      expect(start).toEqual({ token, desktop: undefined, cua: undefined, lineKey, channel: true });
       const { value, replies } = channel();
       await serveDesktop(lines, value);
       expect(replies()).toEqual([answered]);
@@ -355,7 +355,7 @@ describe('readStdinStart (stdin protocol, ruling 2026-12-12)', () => {
     for (const third of [JSON.stringify({ ...cua, extra: 1 }), JSON.stringify(cua).slice(0, -1), cua.token]) {
       const { lines } = pulled([token, JSON.stringify(identity), third, lineKey, listLine, ''].join('\n'));
       const start = await readStdinStart(lines, true, vi.fn());
-      expect(start).toEqual({ token, desktop: identity, cua: undefined, channel: true });
+      expect(start).toEqual({ token, desktop: identity, cua: undefined, lineKey, channel: true });
       const { value, replies } = channel();
       await serveDesktop(lines, value);
       expect(replies()).toEqual([answered]);
@@ -371,7 +371,7 @@ describe('readStdinStart (stdin protocol, ruling 2026-12-12)', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const { lines } = pulled(token + '\n{"desktop_public_key":"secret-looking"}\n\n' + lineKey + '\n');
     const start = await readStdinStart(lines, true, vi.fn());
-    expect(start).toEqual({ token, desktop: undefined, cua: undefined, channel: true });
+    expect(start).toEqual({ token, desktop: undefined, cua: undefined, lineKey, channel: true });
     expect(warn.mock.calls.flat().join(' ')).not.toContain('secret-looking');
     warn.mockRestore();
   });
