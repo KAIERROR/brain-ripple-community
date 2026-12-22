@@ -1075,3 +1075,37 @@ void test('four tiers drive channel creation, Agent use and exclusions, data rea
   await expectError(call('alice', '/tier-settings', { hidden_tiers: ['guest'] }, 'PUT'), 409);
   await expectError(call('bob', '/tier-settings', { hidden_tiers: ['guest'] }, 'PUT'), 403);
 });
+
+void test('a use list change whose mark a retry confirms before each of its two tries answers 503 retryable and changes nothing', async () => {
+  const home = await channel('alice', 'public');
+  const created = await call('alice', '/agents', teamInput(home.id));
+  assert.equal(created.status, 201, created.text);
+  const agent = agentDetail.parse(created.json);
+  // Pushes the agent and confirms its mark right after every mark, before the change's own transaction locks it.
+  let between = 0;
+  class RetryAfterEveryMark extends TestAuthzSync {
+    override async markPendingCommitted(tenant: string, object: Parameters<TestAuthzSync['markPendingCommitted']>[1]) {
+      await super.markPendingCommitted(tenant, object);
+      if (object.type !== 'agent') return;
+      between += 1;
+      assert.equal(await this.flush(tenant, [object]), true);
+    }
+  }
+  const retrying = new RetryAfterEveryMark(db, withTimeout(fga, timeoutMs), () => undefined,
+    { retry: { off: 'its only push is the one after every mark' } });
+  const busy = createApp(db, resolveSession, recordingAudit, { authzSync: retrying, rateLimits: relaxed() });
+  const change = { excluded: [{ subject: 'user', user_id: people.bob.id }] };
+  const response = await busy.request('/api/agents/' + agent.id, {
+    method: 'PATCH', headers: { cookie: 'ag_user=' + people.alice.id, 'content-type': 'application/json' }, body: JSON.stringify(change),
+  });
+  const body = await response.json() as { error?: { code: string; retryable?: boolean } };
+  assert.equal(response.status, 503, JSON.stringify(body));
+  assert.deepEqual([body.error?.code, body.error?.retryable], ['UNAVAILABLE', true]);
+  assert.equal(between, 2, 'marked and tried twice');
+  const after = agentDetail.parse((await call('alice', '/agents/' + agent.id)).json);
+  assert.deepEqual(after.excluded ?? [], agent.excluded ?? [], 'nothing changed');
+  // Without a retry in between, the same change goes through.
+  const done = await call('alice', '/agents/' + agent.id, change, 'PATCH');
+  assert.equal(done.status, 200, done.text);
+  assert.deepEqual(agentDetail.parse(done.json).excluded, change.excluded);
+});
