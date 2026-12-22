@@ -248,7 +248,7 @@ test.each(places)('$name：純瀏覽器不帶證明；伺服器不收時卡片�
   expect(settled).not.toHaveBeenCalled();
 });
 
-test.each(places)('$name：伺服器說現在不用證明，就不叫 App 簽（App 每次簽都問 Touch ID）；照舊確認同一次點擊，不帶證明送出', async ({ tree, button, body }) => {
+test.each(places)('$name：伺服器說現在不用證明，就不叫 App 簽（App 每次簽都問 Touch ID）；照舊確認同一次點擊，不帶證明送出', async ({ tree, button, about, body }) => {
   proofs.needed = false;
   await refreshProofNeeded();
   pressButton(tree(), button);
@@ -256,7 +256,9 @@ test.each(places)('$name：伺服器說現在不用證明，就不叫 App 簽（
   expect(sent[0]?.body).toMatchObject(body);
   expect(sent[0]?.body).not.toHaveProperty('desktop_proof');
   expect(asked('desktop_confirm')).toEqual([]);
-  expect(asked('confirm_human_click')).toEqual([{ action: 'approve', click }]);
+  // A decision card is pressed as a choice, every other card as an approve.
+  const action = 'kind' in about && about.kind === 'decision' ? 'decide' : 'approve';
+  expect(asked('confirm_human_click')).toEqual([{ action, click }]);
 });
 
 test('每按一次就再問伺服器要不要證明，下一次照新的答案；問不到就請 App 簽', async () => {
