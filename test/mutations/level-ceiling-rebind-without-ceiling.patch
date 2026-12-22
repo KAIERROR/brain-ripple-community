@@ -1,12 +1,12 @@
 # test: apps/api/test/kb-level-ceiling.integration.ts
 # expect-red: a folder is not bound to a project below one of its documents, also when no ceiling is set; nothing changes
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index 21530cda..09bb6037 100644
+index edb59435..eefdb82f 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -1544,8 +1544,8 @@
-     // A personal space that is frozen because its owner left has no reader either: a higher floor holds what it raises,
-     // which is then not in the owner's export any more, and the save stands.
+@@ -1549,8 +1549,8 @@ export class KbService {
+     // (indexCommit) asks whether the owner is a member again too, because there it chooses to measure files by the
+     // owner's tier: an owner who is back before their space is unfrozen is measured all the same.
      const ownerLeft = input.kind === 'personal' && sameOwner && space.frozen_at !== null;
 -    if ((!space.awaiting_setup && !ownerLeft && marked.docs.some((doc) => doc.newly_held)) || (input.kind !== 'personal'
 -      && (marked.ceiling === null || dataLevelRank[input.classification ?? 'public'] > dataLevelRank[marked.ceiling]))) {
