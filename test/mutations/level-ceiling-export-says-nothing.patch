@@ -1,0 +1,14 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: a document above their level is left out of the export, which says how many and nothing else about them
+diff --git a/apps/api/src/departed.ts b/apps/api/src/departed.ts
+index 7e2b8d86..31a68a37 100644
+--- a/apps/api/src/departed.ts
++++ b/apps/api/src/departed.ts
+@@ -89,7 +89,6 @@
+         return { name, data: markdown(row), modified: row.updated_at };
+       });
+       // Documents above their level are left out; only how many there are is told. Every other name here ends in .md.
+-      if (held > 0) files.push({ name: heldNoteName, data: Buffer.from(heldNote(held), 'utf8'), modified: new Date() });
+       const archive = zipFiles(files);
+       // The audit row needs the workspace, and names the session's own person (103), who stays set: from here on the
+       // transaction runs nothing but the audit write.
