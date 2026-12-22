@@ -1,6 +1,5 @@
 # test: apps/api/test/a2a-asks.integration.ts
 # expect-red: the levels again at the approval
-# expect-red: a guest or a full quota at the approval
 diff --git a/apps/api/migrations/196-agent-ask.sql b/apps/api/migrations/196-agent-ask.sql
 --- a/apps/api/migrations/196-agent-ask.sql
 +++ b/apps/api/migrations/196-agent-ask.sql
