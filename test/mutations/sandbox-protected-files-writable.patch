@@ -1,0 +1,17 @@
+# test: apps/bridge/test/sandbox-more-paths.test.ts
+# expect-red: commands cannot write the added protected files of a writable folder
+# expect-red: Write and Edit treat the added files as protected metadata
+diff --git a/apps/bridge/src/sandbox.ts b/apps/bridge/src/sandbox.ts
+index dcbbb89b8..df0ca9923 100644
+--- a/apps/bridge/src/sandbox.ts
++++ b/apps/bridge/src/sandbox.ts
+@@ -128,8 +128,7 @@ function inAppSessionStore(path: string, home: string) {
+  *  the agent's own settings for the next run. It also covers the files other tools run or load from a folder: MCP
+  *  server settings (.mcp.json), editor tasks and settings (.vscode), git hooks kept in the folder (.husky), direnv
+  *  (.envrc), git's per-repository excludes and attributes (.git/info) and submodule sources (.gitmodules). */
+-export const protectedMetadata = ['.git/hooks', '.git/config', '.claude', '.codex',
+-  '.mcp.json', '.vscode', '.husky', '.envrc', '.git/info', '.gitmodules'];
++export const protectedMetadata = ['.git/hooks', '.git/config', '.claude', '.codex'];
+ 
+ /** Each path as written and as its real path (symlinks resolved), so neither spelling gets through. */
+ export async function withRealPaths(paths: readonly string[]) {
