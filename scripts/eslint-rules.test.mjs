@@ -509,3 +509,149 @@ describe('rule 6: Agent answer details stay with the reader', () => {
     expect(await rule6(reverted)).toEqual([expect.stringContaining(details), expect.stringContaining(details)]);
   }, typedTimeout);
 });
+
+describe('rule 7: work given words of a local run is decided on with both local marks', () => {
+  const filesOnly = 'localTouchedRefusal 只看 local_touched';
+  const markOnly = '只看 local_touched 決定';
+  const columnOnly = '用字串欄位名 local_touched 篩選';
+  // A snippet that does not parse shows up here too, so a passing case cannot pass unread.
+  const marks = async (file, code) => (await eslint.lintText(code, { filePath: file }))[0].messages
+    .filter((message) => message.ruleId === 'br/local-marks' || message.fatal).map((message) => message.message);
+  // [name, code, how many reports, which message]
+  const blocked = [
+    ['the files-only refusal asked for a channel', "if (localTouchedRefusal(task, { kind: 'channel' })) return { outcome: 'denied' };", 1, filesOnly],
+    ['the files-only refusal kept as a yes or no', "const local = localTouchedRefusal(task, { kind: 'channel' }) !== null;", 1, filesOnly],
+    ['the files-only refusal imported', "import { localTouchedRefusal } from './local-scope.ts';", 1, filesOnly],
+    ['the files-only refusal imported under another name', "import { localTouchedRefusal as refuse } from './local-scope.ts';", 1, filesOnly],
+    ['the files-only refusal through a namespace import', "import * as scope from './local-scope.ts';\nif (scope.localTouchedRefusal(task, target)) return;", 1, filesOnly],
+    ['the files-only refusal by a written name', "import * as scope from './local-scope.ts';\nconst refused = scope['localTouchedRefusal'](task, target);", 1, filesOnly],
+    ['an early return on local_touched after reading the marks again',
+      'const marks = (await read(tx, task.id)).rows.at(0);\nObject.assign(task, marks);\nif (task.local_touched) return undefined;', 1, markOnly],
+    ['a refusal on local_touched and another mark', "if (task.local_touched || task.limited_touched) throw new Refused('local_only');", 1, markOnly],
+    ['local_touched written as a string key', "if (task['local_touched']) return null;", 1, markOnly],
+    ['local_touched kept in a name, then a ?: decides',
+      'const local = task.local_touched ?? false;\nconst speech = channelId && !local ? await approved(channelId, body) : null;', 1, markOnly],
+    ['local_touched taken out of the task, then an if posts', 'const { local_touched: used } = task;\nif (!used) await post(channelId, body);', 1, markOnly],
+    ['local_touched taken out with a default', 'const { local_touched = false } = task;\nwhile (!local_touched) await post(channelId, body);', 1, markOnly],
+    ['a name for a name', 'const local = task.local_touched;\nconst quiet = local;\nif (quiet) return;', 1, markOnly],
+    ['a predicate', 'const ownOnly = (task) => task.local_touched === true;', 1, markOnly],
+    ['a returned answer', "export function asks(task) { return !task.local_touched && task.origin === 'person'; }", 1, markOnly],
+    ['local_touched handed to a call', 'await askOthers(task.local_touched, body);', 1, markOnly],
+    ['an optional read in a ?: test', "const role = task?.local_touched ? undefined : 'ask';", 1, markOnly],
+    ['an if that posts, next to one that records the mark',
+      'async function mark(row) { row.local_touched = true; }\nif (task.local_touched) await post(channelId, body);', 1, markOnly],
+    ['an early return on one object in a function that marks another',
+      'function markChild(task, child) { if (task.local_touched) return; child.local_touched = true; }', 1, markOnly],
+    ['an early return with a value in a function that marks the same object',
+      'function markRow(row) { if (row.local_touched) return false; row.local_touched = true; return true; }', 1, markOnly],
+    ['an if that records the mark and also posts',
+      'async function mark(row) { row.local_touched = true; }\nif (input.local_touched) { await mark(row); await post(channelId, body); }', 1, markOnly],
+    ['a short circuit on its own line', 'task.local_touched || await post(channelId, body);', 1, markOnly],
+    ['a negated short circuit on its own line', '!task.local_touched && await post(channelId, body);', 1, markOnly],
+    ['an && short circuit on its own line', 'task.local_touched && await post(channelId, body);', 1, markOnly],
+    ['a switch on the mark', 'switch (task.local_touched) {\n  case false: await post(channelId, body); break;\n  default: return;\n}', 1, markOnly],
+    ['a case on the mark', 'switch (true) {\n  case task.local_touched: return;\n  default: await post(channelId, body);\n}', 1, markOnly],
+    ['the mark put in a name declared before', 'let local;\nlocal = task.local_touched;\nif (!local) await post(channelId, body);', 1, markOnly],
+    ['the mark or-assigned to a name', 'let local = false;\nlocal ||= task.local_touched;\nif (!local) await post(channelId, body);', 1, markOnly],
+    ['the mark put in a field of another name', 'state.quiet = task.local_touched;\nif (!state.quiet) await post(channelId, body);', 1, markOnly],
+    ['the mark kept in a let name', 'let local = task.local_touched ?? false;\nif (!local || task.local_notes_read) return;', 1, markOnly],
+    ['the mark put in an array', 'const [local] = [task.local_touched];\nif (!local) await post(channelId, body);', 1, markOnly],
+    ['local_touched written as a template key', 'if (!task[`local_touched`]) await post(channelId, body);', 1, markOnly],
+    ['local_touched next to local_notes_read of another object', 'if (task.local_touched || other.local_notes_read) return;', 1, markOnly],
+    ['the two marks taken out of two objects',
+      'const { local_touched } = task;\nconst { local_notes_read } = other;\nif (local_touched || local_notes_read) return;', 1, markOnly],
+    ['local_notes_read left out on purpose', "if (task.local_touched && !task.local_notes_read) throw new Refused('local_only');", 1, markOnly],
+    ['both marks needed at once', 'if (task.local_touched && task.local_notes_read) return;', 1, markOnly],
+    ['local_touched compared with false', 'if (task.local_touched === false || task.local_notes_read === false) await post(channelId, body);', 1, markOnly],
+    ['a name four names away', 'const a = task.local_touched;\nconst b = a;\nconst c = b;\nconst d = c;\nif (d || task.local_notes_read) return;', 1, markOnly],
+    ['an exported name', 'export const local = task.local_touched;', 1, markOnly],
+    ['an early return in a writer that posts before it marks',
+      'async function markLocalTouched(tx, row) {\n  if (row.local_touched) return;\n  await post(channelId, body);\n  await sql`update agent_tasks set local_touched = true where id = ${row.id}`.execute(tx);\n  row.local_touched = true;\n}', 1, markOnly],
+    ['an early return in a writer not named mark',
+      'async function saveLocal(tx, row) {\n  if (row.local_touched) return;\n  await sql`update agent_tasks set local_touched = true where id = ${row.id}`.execute(tx);\n  row.local_touched = true;\n}', 1, markOnly],
+    ['a column named in a where', "const open = await db.selectFrom('agent_tasks').select('id').where('local_touched', '=', false).execute();", 1, columnOnly],
+    ['a column with its table in a where', "const open = await db.selectFrom('agent_tasks as t').select('t.id').where('t.local_touched', '=', false).execute();", 1, columnOnly],
+    ['a column in backquotes', "const open = await db.selectFrom('agent_tasks').select('id').where(`local_touched`, '=', false).execute();", 1, columnOnly],
+    ['a column in an expression', "const open = await db.selectFrom('agent_tasks').select('id').where((eb) => eb('local_touched', '=', false)).execute();", 1, columnOnly],
+    ['the two columns in two wheres',
+      "const open = await db.selectFrom('agent_tasks').select('id').where('local_touched', '=', false).where('local_notes_read', '=', false).execute();", 1, columnOnly],
+    ['a column in a function next to one naming the other column',
+      "const open = (eb) => eb('local_touched', '=', false);\nconst given = (eb) => eb('local_notes_read', '=', false);\nawait db.selectFrom('agent_tasks').where((eb) => eb.and([open(eb), given(eb)])).execute();", 1, columnOnly],
+  ];
+  for (const [name, code, count, message] of blocked) {
+    test('blocked: ' + name, async () => {
+      expect(await marks('apps/api/src/x.ts', code)).toEqual(Array(count).fill(expect.stringContaining(message)));
+    });
+  }
+
+  test('blocked: the message says which local-scope.ts question to ask', async () => {
+    const [column] = await marks('apps/api/src/x.ts', "await db.selectFrom('agent_tasks').where('local_touched', '=', false).execute();");
+    expect(column).toContain("eb('local_notes_read', '=', true)");
+    const [refusal] = await marks('apps/api/src/x.ts', "if (localTouchedRefusal(task, { kind: 'channel' })) return;");
+    expect(refusal).toContain("localChannelRefusal(task, 'words')");
+    expect(refusal).toContain('localHandoffRefusal(task, agent)');
+    const [decision] = await marks('apps/api/src/x.ts', 'if (task.local_touched) return;');
+    expect(decision).toContain('touchedLocal(task)');
+  });
+
+  const passed = [
+    ['both marks in one condition', "if (task.local_touched || task.local_notes_read) throw new Refused('local_only');"],
+    ['both marks, one kept in a name', 'const local = task.local_touched ?? false;\nif (local || task.local_notes_read) return;'],
+    ['both marks taken out together', 'const { local_touched, local_notes_read } = task;\nif (local_touched || local_notes_read) return;'],
+    ['the local-scope.ts questions', "if (touchedLocal(task)) return undefined;\nconst refused = localChannelRefusal(task, 'words');\nconst handed = localHandoffRefusal(task, agent);"],
+    ['a fixed status line', "if (!channelId || localChannelRefusal(task, 'status')) return;"],
+    ['a card question of local-scope.ts', "if (localCardLimit(task)) throw new Refused('local_only');"],
+    ['the marks carried to a sub-task', 'const inherit = { localTouched: (parent?.local_touched ?? false) || words.local, localNotesRead: parent.local_notes_read ?? false };'],
+    ['the marks carried to a step', 'await step(tx, locked, { party: agent, local: task.local_touched, limited: task.limited_touched, localNotes: task.local_notes_read });'],
+    ['the mark set again from a card', 'task.local_touched = (task.local_touched ?? false) || card.local;'],
+    ['the mark as a value in a SQL statement', 'await sql`insert into memories (limited) values (${(task.limited_touched ?? false) || (task.local_touched ?? false)})`.execute(tx);'],
+    ['recording the mark the Bridge reports',
+      'async function markLocalTouched(tx, row) {\n  if (row.local_touched) return;\n  await sql`update agent_tasks set local_touched = true where id = ${row.id}`.execute(tx);\n  row.local_touched = true;\n}\n'
+      + 'const localTouched = parsed.local_touched;\nif (localTouched) await markLocalTouched(tx, row);\nif (input.local_touched) await markLocalTouched(tx, row);'],
+    ['setting the mark in a branch', 'if (input.local_touched) row.local_touched = true;'],
+    ['types and object keys', "interface Row { local_touched?: boolean }\ntype Marks = Pick<Row, 'local_touched'>;\nconst row = { local_touched: true };"],
+    ['other names', 'if (task.limited_touched || task.local_notes_read || card.local) return;'],
+    ['both marks on their own line', '!task.local_touched && !task.local_notes_read && await post(channelId, body);'],
+    ['a switch on both marks', 'switch (task.local_touched || task.local_notes_read) {\n  case false: await post(channelId, body); break;\n  default: return;\n}'],
+    ['both marks read with ?. and a string key', "if (task?.local_touched || task['local_notes_read']) return;"],
+    ['both marks compared with true', 'if (task.local_touched === true || task.local_notes_read === true) return;'],
+    ['both marks taken out of one parameter', 'function quiet({ local_touched, local_notes_read }) { return !(local_touched || local_notes_read); }'],
+    ['a name three names away', 'const a = task.local_touched;\nconst b = a;\nconst c = b;\nif (c || task.local_notes_read) return;'],
+    ['both columns in one expression',
+      "const open = await db.selectFrom('agent_tasks').select('id').where((eb) => eb.or([eb('local_touched', '=', true), eb('t.local_notes_read', '=', true)])).execute();"],
+    ['the columns read in a select list', "const row = await db.selectFrom('agent_tasks').select(['id', 'local_touched']).returning('local_touched').executeTakeFirst();"],
+    ['other strings', "const id = await db.selectFrom('agent_tasks').select('id').where('local_touched_at', '<', since).where('kind', '=', 'local touched').execute();"],
+    ['a writer that marks after a writer call', 'async function mark(row) { row.local_touched = true; }\n'
+      + 'async function markBoth(tx, row) {\n  if (row.local_touched) return;\n  await mark(row);\n  row.local_touched = true;\n}'],
+  ];
+  for (const [name, code] of passed) {
+    test('passes: ' + name, async () => {
+      expect(await marks('apps/api/src/x.ts', code)).toEqual([]);
+    });
+  }
+
+  test('passes: local-scope.ts itself, tests and other apps', async () => {
+    const code = "function localTouchedRefusal(task, target) { if (!task.local_touched) return null; return 'channel'; }\n"
+      + 'if (task.local_touched) return;';
+    for (const file of ['apps/api/src/local-scope.ts', 'apps/api/src/x.test.ts', 'apps/api/test/x.integration.ts', 'apps/bridge/src/x.ts', 'apps/web/src/x.ts']) {
+      expect(await marks(file, code), file).toEqual([]);
+    }
+  });
+
+  test('the real API files pass, and fail again with the files-only checks put back', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const root = fileURLToPath(new URL('..', import.meta.url));
+    const files = ['orchestration.ts', 'orchestration-routes.ts', 'dispatch-bridge.ts', 'dispatch-tasks.ts', 'memory-routes.ts', 'kb-routes.ts', 'dm.ts'];
+    const real = Object.fromEntries(await Promise.all(files.map(async (file) => [file, await readFile(root + 'apps/api/src/' + file, 'utf8')])));
+    for (const file of files) expect(await marks('apps/api/src/' + file, real[file]), file).toEqual([]);
+    const channel = real['orchestration.ts'].replaceAll("localChannelRefusal(task, 'status')", "localTouchedRefusal(task, { kind: 'channel' })");
+    expect(await marks('apps/api/src/orchestration.ts', channel)).toEqual(Array(3).fill(expect.stringContaining(filesOnly)));
+    // The card made (localCardLimit) and the words written on a card (touchedLocal), each put back to local_touched alone.
+    const card = real['dispatch-bridge.ts'].replaceAll('localCardLimit(task)', 'task.local_touched').replaceAll('touchedLocal(task)', 'task.local_touched');
+    expect(await marks('apps/api/src/dispatch-bridge.ts', card)).toEqual(Array(2).fill(expect.stringContaining(markOnly)));
+    // The writer that ends early when the task is marked already: a post put before the mark is reported.
+    const early = real['orchestration-routes.ts'].replace('  if (row.local_touched) return;\n', '  if (row.local_touched) return;\n  await notify(row);\n');
+    expect(early).not.toBe(real['orchestration-routes.ts']);
+    expect(await marks('apps/api/src/orchestration-routes.ts', early)).toEqual([expect.stringContaining(markOnly)]);
+  }, typedTimeout);
+});

@@ -22,6 +22,7 @@ import type { AuditInput } from '../src/audit-port.ts';
 import { openFgaAuthz } from '../src/authz-openfga.ts';
 import { memoryAuthz } from '../src/authz.ts';
 import type { RateBucket } from '../src/chat.ts';
+import { localChannelRefusal, touchedLocal } from '../src/local-scope.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { openDb, withSession, withSystemTenant } from '../src/db.ts';
 import type { DbTransaction } from '../src/db.ts';
@@ -573,6 +574,71 @@ void test('events, audit records and notifications never contain message text', 
   } finally {
     await listener.close();
   }
+});
+
+/** The first `times` transactions of `userId` that mark `channelId` for the permission sync end with a deadlock error, at
+ *  the place where one was seen: after the audit record. A sequence counts them, so the count outlives the rollback. */
+async function deadlockWhenMarked(testDb: NonNullable<typeof admin>, channelId: string, userId: string, times: number) {
+  const name = 'join_fault_' + randomUUID().slice(0, 8);
+  await sql.raw(`create sequence ${name}_seq;
+    create function ${name}() returns trigger language plpgsql security definer as $f$ begin
+      if new.object_id = '${channelId}' and br_user() = '${userId}' then
+        if nextval('${name}_seq') <= ${String(times)} then
+          raise exception 'deadlock set by the test' using errcode = '40P01';
+        end if;
+      end if;
+      return new; end $f$;
+    create trigger ${name} before insert on authz_sync for each row execute function ${name}();`).execute(testDb);
+  return {
+    attempts: async () => Number((await sql<{ n: string }>`select last_value as n from ${sql.table(name + '_seq')}`.execute(testDb)).rows[0]?.n),
+    remove: () => sql.raw(`drop trigger ${name} on authz_sync; drop function ${name}(); drop sequence ${name}_seq`).execute(testDb),
+  };
+}
+
+/** What adding `userId` to the public `channelId` left behind: member rows, events and audit records. Read as that person,
+ *  who sees the member rows before and after joining; without a signed-in person no member row is ever returned. */
+const joinTraces = (channelId: string, userId: string) => withSession(db, { tenantId, userId }, async (tx) => ({
+  members: (await sql`select 1 from channel_members where channel_id = ${channelId} and user_id = ${userId}`.execute(tx)).rows.length,
+  events: (await sql`select 1 from events where object_id = ${channelId} and object_type = 'channel_member'
+    and payload->>'user_id' = ${userId}`.execute(tx)).rows.length,
+  audit: (await sql`select 1 from audit_records where object_id = ${channelId} and action = 'channel.member_added'
+    and metadata->>'member_id' = ${userId}`.execute(tx)).rows.length,
+}));
+
+void test('joining a channel starts over once after a deadlock and leaves one member, one audit record and one notice', async () => {
+  assert.ok(admin);
+  const channel = await createChannel('a', 'public');
+  const listener = await openListener();
+  const fault = await deadlockWhenMarked(admin, channel.id, people.b.id, 1);
+  try {
+    const joined = await call('b', '/channels/' + channel.id + '/members', { user_id: people.b.id });
+    assert.equal(joined.status, 201, JSON.stringify(joined.json));
+    assert.equal(await fault.attempts(), 2);
+    assert.deepEqual(await joinTraces(channel.id, people.b.id), { members: 1, events: 1, audit: 1 });
+    assert.equal((await listener.drain(1, (notice) => notice.conversation_id === channel.id)).length, 1);
+    await post('b', channel.id, 'joined');
+  } finally {
+    await fault.remove();
+    await listener.close();
+  }
+});
+
+void test('joining a channel answers 503 after a second deadlock and leaves nothing behind', async () => {
+  assert.ok(admin);
+  const channel = await createChannel('a', 'public');
+  const join = () => call('b', '/channels/' + channel.id + '/members', { user_id: people.b.id });
+  const fault = await deadlockWhenMarked(admin, channel.id, people.b.id, 1000);
+  try {
+    const failed = await join();
+    assert.equal(failed.status, 503, JSON.stringify(failed.json));
+    assert.deepEqual(chatApiError.parse(failed.json).error,
+      { code: 'UNAVAILABLE', message: '服務暫時無法使用，請稍後再試。', retryable: true });
+    assert.equal(await fault.attempts(), 2);
+    assert.deepEqual(await joinTraces(channel.id, people.b.id), { members: 0, events: 0, audit: 0 });
+  } finally {
+    await fault.remove();
+  }
+  assert.equal((await join()).status, 201);
 });
 
 void test('while Computer Use may run, adding someone else to a channel waits; joining, posting and a DM do not', async () => {
@@ -1292,7 +1358,7 @@ void test('an asker whose tier cannot read 機密 gets only the @ message; the c
   assert.deepEqual(created.handoff.context.message_ids, []);
   assert.equal(created.handoff.data_level, 'internal');
   assert.notEqual(created.status, 'blocked_policy');
-  assert.equal(created.context_note, '這次只帶了你這一則訊息，沒有帶前面的討論（你的職等讀不到機密資料）。');
+  assert.equal(created.context_note, '這次只帶了你這一則訊息，沒有帶前面的討論（你的身分讀不到機密資料）。');
 });
 
 void test('in a channel made with the default level (內部), an outer Agent gets the thread and no level note', async () => {
@@ -1417,4 +1483,16 @@ void test('(a): summary_level is never above data_level, only with a thread, and
   const dmTask = staffRequestResult.parse(dm.json).task?.id ?? '';
   await assert.rejects(attempt(sql`update agent_tasks set summary_level = data_level where tenant_id = ${f.tenantId} and id = ${dmTask}`),
     /agent_tasks_summary_level_threaded/);
+});
+
+// What a task may put in a channel, decided on both local marks (local-scope.ts): its own words (a question, an answer, a
+// title, a result), or a line of fixed words. This asks the functions only; the lines a channel shows are in dm-bridge.
+void test('touchedLocal and localChannelRefusal answer on both local marks what a task may put in a channel', () => {
+  const asked = (marks: { local_touched?: boolean; local_notes_read?: boolean }) =>
+    [touchedLocal(marks), localChannelRefusal(marks, 'words'), localChannelRefusal(marks, 'status')];
+  assert.deepEqual(asked({ local_touched: false, local_notes_read: true }), [true, 'channel', null], 'given words of such a run: a fixed status line only');
+  assert.deepEqual(asked({ local_touched: true, local_notes_read: false }), [true, 'channel', 'channel'], 'used local files: nothing');
+  assert.deepEqual(asked({ local_touched: true, local_notes_read: true }), [true, 'channel', 'channel'], 'both: nothing');
+  assert.deepEqual(asked({ local_touched: false, local_notes_read: false }), [false, null, null], 'neither');
+  assert.deepEqual(asked({}), [false, null, null], 'marks not read');
 });

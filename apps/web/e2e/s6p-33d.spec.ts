@@ -32,7 +32,7 @@ test('Agent 私訊選了背景頻道：送出前標「將送到你的個人 AI �
   await form.getByRole('button', { name: '加入內容' }).click();
   await form.getByLabel('背景頻道').selectOption({ label: '# ' + channel.name });
   await expect(form).toContainText('自動判斷：資料等級最高到「機密」');
-  await expect(notice).toHaveText('將送到你的個人 AI 帳號：這則機密資料會由你電腦上的 Brain Bridge，用你自己登入的 AI 帳號處理。');
+  await expect(notice).toHaveText('將送到你的個人 AI 帳號：這則機密資料會送到你自己的電腦，用你自己登入的 AI 帳號處理。');
   await form.screenshot({ path: test.info().outputPath('1-dm-background-channel-notice.png') });
 
   await frank.getByRole('textbox', { name: '給 Agent 的訊息' }).fill('依背景頻道整理 ' + tag);

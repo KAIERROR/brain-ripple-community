@@ -30,6 +30,7 @@ import { withSession } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { ApiError, readBody } from './http.ts';
 import { refuseWhileComputerUse } from './computer-use-guard.ts';
+import { retryDeadlockOnce } from './message-removal.ts';
 import { slidingWindowLimiter } from './rate-limit.ts';
 import { checkRefs, withRefs, writeRefs } from './refs.ts';
 import type { RateLimiter } from './rate-limit.ts';
@@ -404,7 +405,7 @@ export interface ChatServices {
 }
 
 export async function memberException(tx: DbTransaction, session: DbSession, channelId: string, userId: string,
-  refusal = '對方的職等讀不到這個頻道的等級；要加入，請主要管理員用例外加入。') {
+  refusal = '對方的身分讀不到這個頻道的等級；要加入，請主要管理員用例外加入。') {
   const fits = (await sql<{ ok: boolean }>`select br_channel_member_level_ok(${session.tenantId}, ${channelId},
     ${userId}, false) as ok`.execute(tx)).rows.at(0)?.ok === true;
   if (fits) return false;
@@ -428,7 +429,7 @@ export async function requirePlainAdd(tx: DbTransaction, session: DbSession, cha
     and user_id = ${userId}`.execute(tx)).rows.length > 0) throw new ApiError('CONFLICT', '對方已經在這個頻道裡。');
   const fits = (await sql<{ ok: boolean }>`select br_channel_member_level_ok(${session.tenantId}, ${channelId},
     ${userId}, false) as ok`.execute(tx)).rows.at(0)?.ok === true;
-  if (!fits) throw new ApiError('FORBIDDEN', '對方的職等讀不到這個頻道的等級。');
+  if (!fits) throw new ApiError('FORBIDDEN', '對方的身分讀不到這個頻道的等級。');
 }
 
 /** Adds one person to a channel. 201 when they are new: the caller then flushes the channel after the commit. */
@@ -607,7 +608,9 @@ export function chatRoutes(db: Db, audit: Audit, {
     takeSlot('member', session);
     const channelId = param(c.req.param('id'));
     const { user_id: userId } = await parse(c.req.raw, channelMemberAdd);
-    const [status, member] = await run(session, (tx) => addChannelMember(tx, session, { audit, sync }, channelId, userId));
+    // When Postgres ends the transaction for a deadlock, nothing of it is left: it runs once more from the start.
+    const [status, member] = await retryDeadlockOnce(() =>
+      run(session, (tx) => addChannelMember(tx, session, { audit, sync }, channelId, userId)));
     if (status === 201) await sync.flush(session.tenantId, [{ type: 'channel', id: channelId }]);
     return c.json(member, status);
   });
