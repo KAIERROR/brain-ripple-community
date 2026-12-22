@@ -1,0 +1,14 @@
+# test: apps/api/test/chat.integration.ts
+# expect-red: while Computer Use may run, a new DM or group DM waits; one that exists already opens again
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -349,7 +349,7 @@ async function openGroupDm(tx: DbTransaction, session: DbSession, audit: Audit,
+   if (!opened) throw new Error('Group DM was not opened');
+   // The same rule as a new channel: a new conversation with others in it waits while the caller's Computer Use may run.
+   // The refusal rolls back the rows just written; one that existed already opens nothing new.
+-  if (opened.created) await refuseWhileComputerUse(tx, session);
++  await refuseWhileComputerUse(tx, session);
+   if (opened.created) {
+     await recordEvent(tx, session, 'dm', opened.dm_id, 'created', {});
+     await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'dm.created', objectId: opened.dm_id });

@@ -9,6 +9,7 @@ import {
   dmApiPaths, dmDefaultAction, dmLimits, dmMaxRaise, dmMessageDataLevel, dmPastAgentList, dmPastAgentMax, dmRefusalMessages,
   dmSend, dmSendResult,
   dmThreadPage, instructionResult, levelRaiseAbilities, levelRaiseDecision, levelRaiseList, levelRaiseRecord, lowerData,
+  raiseNeedsButton,
   taskInstruction, taskStreamPage, taskStreamQuery,
 } from '@brain-ripple/contracts/dm';
 import type { Attachment, DmLimits, LevelRaise, TaskStreamEvent } from '@brain-ripple/contracts/dm';
@@ -507,6 +508,8 @@ export class AgentDm {
       and origin_user_id = ${session.userId} for update`.execute(tx)).rows.at(0);
     if (!card) throw new ApiError('NOT_FOUND');
     if (card.status !== 'pending') throw new ApiError('CONFLICT');
+    // A raise is decided with the card's buttons only; a reaction decides nothing either way.
+    if (via !== 'button') throw new ApiError('BAD_REQUEST', raiseNeedsButton);
     if (decision === 'approve') {
       await requireDesktopProof(tx, session, { kind: 'approval', id, answer: 'approve', issuedAt: card.created_at }, proof);
     }

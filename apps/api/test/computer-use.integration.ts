@@ -7,7 +7,7 @@ import type { DatabaseConnection } from 'kysely';
 import { agentApiPaths, approvalRecord, computerUseGrantList } from '@brain-ripple/contracts/a2a';
 import type { Approval } from '@brain-ripple/contracts/a2a';
 import { bridgePairResult, heartbeatResponse } from '@brain-ripple/contracts/bridge';
-import { dmApiPaths, levelRaiseList } from '@brain-ripple/contracts/dm';
+import { dmApiPaths, levelRaiseList, raiseNeedsButton } from '@brain-ripple/contracts/dm';
 import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
 import { computerUseElsewhereText, desktopOnlyApproveText, desktopProofFields, desktopProofMessage } from '@brain-ripple/contracts/desktop';
 import type { DesktopProofFields } from '@brain-ripple/contracts/desktop';
@@ -493,18 +493,19 @@ void test('while Computer Use may run, a level raise is approved only with a pro
   const decideRaise = (body: object) => call('alice', api(dmApiPaths.decideLevelRaise(raise.id)), { decision: 'approve', ...body });
   const fields = { kind: 'approval', id: raise.id, answer: 'approve', issued_at: raise.created_at } as const;
   await expectError(decideRaise({}), 400, desktopOnlyApproveText);
-  await expectError(decideRaise({ via: 'reaction' }), 400, desktopOnlyApproveText);
+  await expectError(decideRaise({ via: 'reaction' }), 400, raiseNeedsButton);
   await expectError(decideRaise({ desktop_proof: here.prove({ ...fields, user_id: people.bob.id }) }), 400, desktopOnlyApproveText);
   assert.equal((await task('alice', id)).action_ceiling, 'A1', 'a refused approve raises nothing');
   assert.equal((await decideRaise({ desktop_proof: other.prove(fields) })).status, 200);
   assert.equal((await task('alice', id)).action_ceiling, 'A2');
-  // Rejecting raises nothing, so it needs no proof, also by a reaction.
+  // Rejecting raises nothing, so it needs no proof; a reaction still decides nothing.
   const second = (await work(t, here)).id;
   assert.deepEqual(await one(here, second, { type: 'level_raise_request', to_level: 'A2', reason: '要改檔' }), { index: 0, outcome: 'pending' });
   const rejected = levelRaiseList.parse((await call('alice', api(dmApiPaths.levelRaises) + '?status=pending')).json).items
     .find((item) => item.task_id === second);
   assert.ok(rejected);
-  const reject = await call('alice', api(dmApiPaths.decideLevelRaise(rejected.id)), { decision: 'reject', via: 'reaction' });
+  await expectError(call('alice', api(dmApiPaths.decideLevelRaise(rejected.id)), { decision: 'reject', via: 'reaction' }), 400, raiseNeedsButton);
+  const reject = await call('alice', api(dmApiPaths.decideLevelRaise(rejected.id)), { decision: 'reject' });
   assert.equal(reject.status, 200, JSON.stringify(reject.json));
   assert.equal((await task('alice', second)).action_ceiling, 'A1');
 });

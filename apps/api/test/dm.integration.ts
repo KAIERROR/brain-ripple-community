@@ -7,7 +7,7 @@ import type { audit } from '@brain-ripple/audit';
 import { staffRequestResult } from '@brain-ripple/contracts/a2a';
 import { channelRecord, chatApiError, messageRecord, messageRemovalRecord } from '@brain-ripple/contracts/chat';
 import {
-  attachmentMaxBytes, attachmentRecord, attachmentRetention, dmApiPaths, dmLimits, dmRefusalMessages, levelRaiseList, levelRaiseRecord, taskStreamPage,
+  attachmentMaxBytes, attachmentRecord, attachmentRetention, dmApiPaths, dmLimits, dmRefusalMessages, levelRaiseList, levelRaiseRecord, raiseNeedsButton, taskStreamPage,
 } from '@brain-ripple/contracts/dm';
 import { skillApiPaths, skillRecord } from '@brain-ripple/contracts/skills';
 import {
@@ -95,7 +95,7 @@ void test('typing and sending makes a task; outer and guest default limits come 
 
 // ---- 執行中放寬 ---------------------------------------------------------------------------
 
-void test('level raise: above A2 is refused; only the asker decides (button or ✅), others get 404 and nothing is audited', async () => {
+void test('level raise: above A2 is refused; only the asker decides, with the card buttons only (a reaction decides nothing); others get 404 and nothing is audited', async () => {
   const { team } = fixtures;
   const bridge = await rawBridge('carol');
   const sent = await send('carol', team.id, '[放寬] 幫我改檔案');
@@ -134,12 +134,21 @@ void test('level raise: above A2 is refused; only the asker decides (button or �
   assert.ok(!owner.frames.some((frame) => frame.type === 'task.level_raise_requested'), 'the owner gets no card');
   await expectError(call('carol', api(dmApiPaths.decideLevelRaise(pending.id)), { decision: 'approve', via: 'thumbs' }), 400);
 
-  // The asker approves with ✅ (via reaction).
-  const decided = await call('carol', api(dmApiPaths.decideLevelRaise(pending.id)), { decision: 'approve', via: 'reaction' });
+  // A reaction from the asker decides nothing, approve or reject: the card stays pending and nothing is audited.
+  for (const decision of ['approve', 'reject'] as const) {
+    await expectError(call('carol', api(dmApiPaths.decideLevelRaise(pending.id)), { decision, via: 'reaction' }), 400, raiseNeedsButton);
+  }
+  assert.equal(auditFor(pending.id).length, before, 'nothing audited for a reaction');
+  assert.ok(levelRaiseList.parse((await call('carol', api(dmApiPaths.levelRaises) + '?status=pending')).json).items
+    .some((item) => item.id === pending.id), 'still pending after a reaction');
+  assert.equal((await task('carol', sent.task.id)).action_ceiling, 'A1', 'a reaction raises nothing');
+
+  // The asker approves with the card's button.
+  const decided = await call('carol', api(dmApiPaths.decideLevelRaise(pending.id)), { decision: 'approve' });
   assert.equal(decided.status, 200, JSON.stringify(decided.json));
   assert.equal(levelRaiseRecord.parse(decided.json).status, 'approved');
   assert.deepEqual(auditFor(pending.id).find((entry) => entry.action === 'level_raise.decided')?.metadata,
-    { task_id: sent.task.id, from_level: 'A1', to_level: 'A2', status: 'approved', via: 'reaction' });
+    { task_id: sent.task.id, from_level: 'A1', to_level: 'A2', status: 'approved', via: 'button' });
   await expectError(call('carol', api(dmApiPaths.decideLevelRaise(pending.id)), { decision: 'approve' }), 409);
   const beat = await heartbeat(bridge.token, [sent.task.id]);
   assert.deepEqual(beat.level_raises, [{ task_id: sent.task.id, decision: 'approve', action_ceiling: 'A2' }]);

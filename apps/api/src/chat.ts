@@ -378,6 +378,9 @@ async function openGroupDm(tx: DbTransaction, session: DbSession, audit: Audit, 
   const opened = (await sql<{ dm_id: string; created: boolean }>`select dm_id, created
     from br_dm_group_open(${others}::text[])`.execute(tx)).rows.at(0);
   if (!opened) throw new Error('Group DM was not opened');
+  // The same rule as a new channel: a new conversation with others in it waits while the caller's Computer Use may run.
+  // The refusal rolls back the rows just written; one that existed already opens nothing new.
+  if (opened.created) await refuseWhileComputerUse(tx, session);
   if (opened.created) {
     await recordEvent(tx, session, 'dm', opened.dm_id, 'created', {});
     await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'dm.created', objectId: opened.dm_id });
@@ -861,6 +864,8 @@ export function chatRoutes(db: Db, audit: Audit, {
       // No RETURNING: dm_read checks dm_members, which the AFTER INSERT trigger fills only once the row is in (087).
       const inserted = (await sql`insert into dm_conversations (id, tenant_id, user_a, user_b)
         values (${id}, ${session.tenantId}, ${userA}, ${userB}) on conflict do nothing`.execute(tx)).numAffectedRows === 1n;
+      // As for a group DM: a new one waits while the caller's Computer Use may run, and the refusal rolls back the insert.
+      if (inserted) await refuseWhileComputerUse(tx, session);
       if (inserted) {
         await recordEvent(tx, session, 'dm', id, 'created', {});
         await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'dm.created', objectId: id });

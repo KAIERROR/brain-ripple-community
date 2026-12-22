@@ -21,6 +21,15 @@ export interface PendingWaitOptions {
   /** Most requests of this API process waiting at once; the rest go on at once (503 if they check). Default 4. */
   maxWaiters?: number;
 }
+export interface PassedOverOptions {
+  /** Rounds in a row an object may be passed over before `alert` is told, once. Default 10. */
+  alertAfterRounds?: number;
+  /** Most objects whose rounds in a row are counted; past it the one passed over longest ago is dropped. Default 1000. */
+  maxRefusals?: number;
+  /** Where the on-call notice goes; it holds only the tenant id and the object type and id, no names. Default
+   *  console.error. */
+  alert?: Log;
+}
 export type AuthzObjectType = SyncedType;
 export interface AuthzObject { type: AuthzObjectType; id: string }
 
@@ -37,15 +46,29 @@ interface AgentSnapshot {
   excluded: { subject: 'user' | 'group'; subject_id: string }[];
 }
 
+/** The agent's mark, committed before its change, was confirmed by another push before the change locked it. */
+export class AgentMarkCleared extends AuthzUnavailable {}
+
+/** Per transaction: the agents whose committed mark is checked when the transaction first marks or pushes them. */
+const marksToCheck = new WeakMap<DbTransaction, Set<string>>();
+
+const isDeadlock = (error: unknown) => typeof error === 'object' && error !== null && 'code' in error && error.code === '40P01';
+
 export class AuthzSync {
   readonly authz: Authz;
   private readonly db: Db;
   private readonly log: Log;
+  private readonly alert: Log;
+  private readonly alertAfterRounds: number;
+  private readonly maxRefusals: number;
   private timer: NodeJS.Timeout | undefined;
   private running = Promise.resolve();
   private stopped = false;
-  /** Rounds in a row an object was passed over by reconcile; gone once it is confirmed. */
+  /** Rounds in a row an object was passed over by reconcile; gone once it is confirmed. The one passed over longest
+   *  ago comes first, and is dropped past `maxRefusals`. */
   private readonly refusals = new Map<string, number>();
+  /** Whether `alert` was told that more than `maxRefusals` are passed over; told again once fewer are counted. */
+  private refusalsFullTold = false;
   /** Objects that ended a reconcile round as the second failed push in a row; they go last until one is confirmed. */
   private readonly deferred = new Set<string>();
   /** Milliseconds that only go forward; a test may bring its own clock. */
@@ -57,11 +80,17 @@ export class AuthzSync {
   private readonly ownSyncDb: Db | undefined;
 
   constructor(db: Db, authz: Authz, log: Log = (message) => { console.warn(message); },
-    options: { syncDb?: Db; now?: () => number } & PendingWaitOptions = {}) {
+    options: { syncDb?: Db; now?: () => number } & PendingWaitOptions & PassedOverOptions = {}) {
     this.db = db;
     this.ownSyncDb = options.syncDb;
     this.authz = authz;
     this.log = log;
+    this.alert = options.alert ?? ((message) => { console.error(message); });
+    this.alertAfterRounds = options.alertAfterRounds ?? 10;
+    this.maxRefusals = options.maxRefusals ?? 1000;
+    for (const [name, value] of [['alertAfterRounds', this.alertAfterRounds], ['maxRefusals', this.maxRefusals]] as const) {
+      if (!Number.isInteger(value) || value < 1) throw new Error(name + ' must be a whole number of 1 or more');
+    }
     this.pendingWaitMs = options.pendingWaitMs ?? 2000;
     this.stalePendingMs = options.stalePendingMs ?? 5000;
     this.maxWaiters = options.maxWaiters ?? 4;
@@ -153,7 +182,10 @@ export class AuthzSync {
 
   /** In the transaction that changes the object. Locks the sync row until commit. */
   async markPending(tx: DbTransaction, tenantId: string, objects: readonly AuthzObject[]) {
-    for (const object of objects) await sql`select br_authz_mark_pending(${tenantId}, ${object.type}, ${object.id})`.execute(tx);
+    for (const object of objects) {
+      await this.checkExpectedMark(tx, tenantId, object);
+      await sql`select br_authz_mark_pending(${tenantId}, ${object.type}, ${object.id})`.execute(tx);
+    }
   }
 
   /** markPending for many objects in one statement. Locks them in a fixed order, whatever order they come in. */
@@ -161,6 +193,7 @@ export class AuthzSync {
     if (objects.length === 0) return;
     const unique = new Map(objects.map((object) => [object.type + ':' + object.id, object]));
     const sorted = [...unique].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, object]) => object);
+    for (const object of sorted) await this.checkExpectedMark(tx, tenantId, object);
     await sql`select br_authz_mark_pending(${tenantId}, o.type, o.id)
       from unnest(${sorted.map((object) => object.type)}::text[], ${sorted.map((object) => object.id)}::text[]) as o(type, id)`
       .execute(tx);
@@ -174,7 +207,32 @@ export class AuthzSync {
     await withSystemTenant(this.db, tenantId, (tx) => this.markPending(tx, tenantId, [object]));
   }
 
+  /**
+   * In a transaction that pushes an agent (pushInTransaction), after the agent row is locked: the mark committed before
+   * the transaction is checked when this transaction first marks or pushes the agent, so that a push of this transaction
+   * that writes and then fails always leaves the agent pending for the next retry. The sync row is locked only then,
+   * after the rows and audit the change writes first, the same order as every other change that marks an agent.
+   */
+  expectAgentMark(tx: DbTransaction, tenantId: string, agentId: string) {
+    const expected = marksToCheck.get(tx) ?? new Set<string>();
+    expected.add(tenantId + ':' + agentId);
+    marksToCheck.set(tx, expected);
+  }
+
+  /** Locks the agent's sync row and checks that the committed mark is still pending. When a retry pushed and confirmed
+   *  it in between: AgentMarkCleared, and the caller marks again (committed) and runs the change once more. */
+  private async checkExpectedMark(tx: DbTransaction, tenantId: string, object: AuthzObject) {
+    const expected = marksToCheck.get(tx);
+    if (object.type !== 'agent' || !expected?.delete(tenantId + ':' + object.id)) return;
+    const version = (await sql<{ version: string }>`select br_authz_agent_lock(${tenantId}, ${object.id}) as version`.execute(tx)).rows[0]?.version;
+    if (!version) throw new Error('authz_sync row missing');
+    const pending = (await sql<{ pending: boolean }>`select synced_version < version as pending from authz_sync
+      where tenant_id = ${tenantId} and object_type = 'agent' and object_id = ${object.id}`.execute(tx)).rows.at(0)?.pending;
+    if (pending !== true) throw new AgentMarkCleared();
+  }
+
   async pushInTransaction(tx: DbTransaction, tenantId: string, object: AuthzObject & { type: 'agent' }) {
+    await this.checkExpectedMark(tx, tenantId, object);
     const version = (await sql<{ version: string }>`select br_authz_agent_lock(${tenantId}, ${object.id}) as version`.execute(tx)).rows[0]?.version;
     if (!version) throw new Error('authz_sync row missing');
     await this.push(tx, tenantId, object, 'br_authz_agent_for_admin');
@@ -258,13 +316,39 @@ export class AuthzSync {
     }
   }
 
-  /** Counts the rounds in a row in which `object` failed while the service took the next one, and says so. */
+  /** Counts the rounds in a row in which `object` failed while the service took the next one, and says so; at
+   *  `alertAfterRounds` it also tells on-call, and once when more than `maxRefusals` are passed over. */
   private passedOver(tenantId: string, object: AuthzObject) {
     const key = tenantId + ' ' + object.type + ':' + object.id;
     const rounds = (this.refusals.get(key) ?? 0) + 1;
+    if (this.refusals.size < this.maxRefusals) this.refusalsFullTold = false;
+    // Set last, so that the first one is the one passed over longest ago.
+    this.refusals.delete(key);
     this.refusals.set(key, rounds);
+    if (this.refusals.size > this.maxRefusals) {
+      const oldest = this.refusals.keys().next();
+      if (!oldest.done) this.refusals.delete(oldest.value);
+      if (!this.refusalsFullTold) {
+        this.refusalsFullTold = true;
+        this.tellOnCall('[authz] alert: more than ' + String(this.maxRefusals) + ' objects are passed over at once; the one '
+          + 'passed over longest ago counts its rounds in a row from one again');
+      }
+    }
     this.log('[authz] ' + object.type + ' ' + object.id + ' failed ' + String(rounds) + ' rounds in a row while the next one '
       + 'went through; it stays pending and the rest go on');
+    if (rounds === this.alertAfterRounds) {
+      this.tellOnCall('[authz] alert: ' + object.type + ' ' + object.id + ' of ' + tenantId + ' failed ' + String(rounds)
+        + ' rounds in a row while the next one went through; it stays pending until the permission service takes it');
+    }
+  }
+
+  /** Tells on-call; when `alert` throws, the message goes to the log and the retry goes on. */
+  private tellOnCall(message: string) {
+    try {
+      this.alert(message);
+    } catch {
+      this.log(message + ' (the on-call notice could not be sent)');
+    }
   }
 
   /**
@@ -272,20 +356,31 @@ export class AuthzSync {
    * empty in-memory store and repairs any drift in OpenFGA. Team agents stay hidden until it completes.
    */
   async rebuild(tenantId: string) {
-    await withSystemTenant(this.syncDb, tenantId, async (tx) => {
+    const markAll = () => withSystemTenant(this.syncDb, tenantId, async (tx) => {
       const objects: AuthzObject[] = [{ type: 'tenant', id: tenantId }];
-      for (const row of (await sql<{ id: string }>`select id from groups where tenant_id = ${tenantId}`.execute(tx)).rows) {
+      for (const row of (await sql<{ id: string }>`select id from groups where tenant_id = ${tenantId} order by id collate "C"`.execute(tx)).rows) {
         objects.push({ type: 'group', id: row.id });
       }
       // Channels and team agents are not readable without a user; list them through the sync rows plus the
-      // definer helper that reports use-list subjects.
+      // definer helper that reports use-list subjects. In a fixed order, departments first (a department change
+      // marks the department before its channels), so two rebuilds, or a rebuild and a large write, lock alike.
       for (const row of (await sql<{ object_type: AuthzObjectType; object_id: string }>`select object_type, object_id
           from authz_sync where tenant_id = ${tenantId}
-          and object_type in ('agent', 'channel', 'kb_space', 'kb_doc', 'org_unit', 'data_table')`.execute(tx)).rows) {
+          and object_type in ('agent', 'channel', 'kb_space', 'kb_doc', 'org_unit', 'data_table')
+          order by case object_type when 'org_unit' then 0 else 1 end, object_type, object_id collate "C"`.execute(tx)).rows) {
         objects.push({ type: row.object_type, id: row.object_id });
       }
       await this.markPending(tx, tenantId, objects);
     });
+    // Marking everything can still meet a write that locks some of the same rows in another order; Postgres then rolls
+    // one of the two back. The rebuild runs once more rather than wait for the next start.
+    try {
+      await markAll();
+    } catch (error) {
+      if (!isDeadlock(error)) throw error;
+      this.log('[authz] rebuild met a deadlock; marking again');
+      await markAll();
+    }
     try {
       await this.authz.ensureStore(tenantId);
     } catch {
