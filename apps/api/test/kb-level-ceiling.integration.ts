@@ -514,7 +514,9 @@ void test('the folder of someone who left with a ceiling of its own still takes 
 // saveSpace does not ask whether the owner of a frozen folder is a member again: a frozen folder has no reader, as
 // br_kb_can_read and br_kb_user_can_read ask for frozen_at is null. It asks for the kind and the owner, so an owner who is
 // back before their folder is unfrozen saves it as its owner, and handing it to someone else is measured as any other save.
-void test('an owner who is back before their folder is unfrozen may not hand it on with a ceiling that holds its documents', async () => {
+// A lower ceiling marks nothing in a frozen folder (br_kb_recheck_space leaves it as it is); a higher lowest level raises
+// the documents themselves, and holds them, so that is what such a save is measured by.
+void test('an owner who is back before their folder is unfrozen may not hand it on with a lowest level that holds its documents', async () => {
   const owner = await person('core');
   const heir = await person('core');
   const own = await space(await source(), { owner });
@@ -524,7 +526,7 @@ void test('an owner who is back before their folder is unfrozen may not hand it 
   assert.ok(await frozenAt(own));
   const ownerOf = async () => (await sql<{ owner_id: string | null }>`select owner_id from kb_spaces
     where tenant_id = ${tenantId} and id = ${own.id}`.execute(admin)).rows[0].owner_id;
-  const refused = await save(owner, own, { kind: 'personal', owner_id: heir.id, max_level: 'public' });
+  const refused = await save(owner, own, { kind: 'personal', owner_id: heir.id, classification: 'confidential' });
   assert.equal(refused.status, 409, refused.text);
   assert.equal(await ownerOf(), owner.id);
   assert.deepEqual(await spaceRow(own), { kind: 'personal', unit_id: null, max_level: null });
@@ -532,7 +534,7 @@ void test('an owner who is back before their folder is unfrozen may not hand it 
   assert.deepEqual(await heldAudits(low.id), []);
   assert.ok(await frozenAt(own), 'the refused save leaves the folder frozen');
   const handed = await save(owner, own, { kind: 'personal', owner_id: heir.id });
-  assert.equal(handed.status, 200, 'without the lower ceiling it is handed on: ' + handed.text);
+  assert.equal(handed.status, 200, 'without the higher lowest level it is handed on: ' + handed.text);
   assert.equal(await ownerOf(), heir.id);
 });
 
