@@ -465,7 +465,10 @@ td select { max-width: 165px; min-width: 105px; padding: .35rem .45rem; }
 .board-column .task-card:has(> .task-stop) > .work-row > summary { margin-right: -8px; }
 .board-column > footer { display: grid; justify-items: start; gap: 4px; padding-top: 6px; border-top: 1px solid var(--c-line); }
 .board-column > footer > a, .board-column > footer > .link { display: inline-flex; align-items: center; min-height: 40px; padding: 0; font-size: .84rem; }
-.work-card-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.lined-text { display: block; }
+/* A phone's table gives its first column next to nothing; the table scrolls sideways instead. */
+td .lined-text { min-width: 14rem; }
+.lined-text > span { display: block; padding-inline-start: 2em; text-indent: -2em; white-space: pre-wrap; overflow-wrap: anywhere; }
 .raise-ask, .card-with-stop { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .stop-work-line { display: grid; justify-items: end; gap: 4px; }
 .stop-work-line p { margin: 0; }

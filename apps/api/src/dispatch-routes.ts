@@ -109,10 +109,14 @@ export async function loadCard(tx: DbTransaction, session: DbSession, id: string
     where c.tenant_id = ${session.tenantId} and c.id = ${id} ${lock ? sql`for update of c` : sql``}`.execute(tx)).rows.at(0);
 }
 
-/** Has a run that used local files, or read documents not open to the whole company, written on this card? */
+/**
+ * Has a run that used local files, or read documents not open to the whole company, written on this card? `localNotes`: one
+ * that was given words of a run that used local files.
+ */
 export async function cardWords(tx: DbTransaction, session: DbSession, cardId: string) {
-  return (await sql<{ local: boolean; limited: boolean }>`select coalesce(bool_or(e.from_local), false) as local,
-      coalesce(bool_or(e.from_limited), false) as limited from dispatch_card_events e
+  return (await sql<{ local: boolean; limited: boolean; localNotes: boolean }>`select coalesce(bool_or(e.from_local), false) as local,
+      coalesce(bool_or(e.from_limited), false) as limited,
+      coalesce(bool_or(e.from_local_notes), false) as "localNotes" from dispatch_card_events e
     where e.tenant_id = ${session.tenantId} and e.card_id = ${cardId}`.execute(tx)).rows[0];
 }
 
@@ -150,22 +154,25 @@ export async function guarded<T>(work: () => Promise<T>): Promise<T> {
 
 export interface DispatchDeps { sync: AuthzSync; access: AgentAccess; orchestrator: Orchestrator }
 
-/** `local`: its words come from a run that used local files (K-2); `limited`: from one that read limited documents. */
-export interface CardActor { party: DispatchParty; ownerId: string; local?: boolean; limited?: boolean }
+/** `local`: its words come from a run that used local files (K-2); `limited`: from one that read limited documents;
+ *  `localNotes`: from one that was given words of a run that used local files. */
+export interface CardActor { party: DispatchParty; ownerId: string; local?: boolean; limited?: boolean; localNotes?: boolean }
 const personActor = (session: DbSession): CardActor => ({ party: party('user', session.userId), ownerId: session.userId });
 
 /** Each step of a card, for the person's routes and the Bridge alike: who may, when, what is written, event and audit. */
 export function dispatchCards(audit: Audit, { sync, access, orchestrator }: DispatchDeps) {
   const event = async (tx: DbTransaction, session: DbSession, card: CardRow, type: DispatchEventType,
-    extra: { actor?: DispatchParty; returnCode?: ReturnCode; note?: string | null; words?: Pick<CardActor, 'local' | 'limited'>; byRule?: true;
+    extra: { actor?: DispatchParty; returnCode?: ReturnCode; note?: string | null; words?: Pick<CardActor, 'local' | 'limited' | 'localNotes'>;
+      byRule?: true;
       accepted?: boolean;
       reclaimed?: { transferWithdrawn: boolean }; notify?: false } = {}) => {
     const actor = extra.actor ?? party('user', session.userId);
     const eventId = 'dce_' + randomUUID();
     await sql`insert into dispatch_card_events (id, tenant_id, card_id, type, actor_kind, actor_id, return_code, note, from_local,
-        from_limited)
+        from_limited, from_local_notes)
       values (${eventId}, ${session.tenantId}, ${card.id}, ${type}, ${actor.kind}, ${actor.id},
-        ${extra.returnCode ?? null}, ${extra.note ?? null}, ${extra.words?.local ?? false}, ${extra.words?.limited ?? false})`.execute(tx);
+        ${extra.returnCode ?? null}, ${extra.note ?? null}, ${extra.words?.local ?? false}, ${extra.words?.limited ?? false},
+        ${extra.words?.localNotes ?? false})`.execute(tx);
     if (extra.notify !== false) {
       await notifyDispatchEvent(tx, session, orchestrator, card.id, { eventId, type, actor, before: card });
     }

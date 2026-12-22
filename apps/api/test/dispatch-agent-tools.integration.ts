@@ -366,6 +366,26 @@ void test('a task claimed again inherits local-file and restricted-document prot
   }
 });
 
+void test('a task claimed again is marked when a card it reads has words given by a local run', async () => {
+  const f = await fixture(['boss']);
+  const [lead, worker] = [await f.agent('boss', { kind: 'personal' }), await f.agent('boss', { kind: 'personal' })];
+  const marks = async (id: string) => (await sql<{ local_touched: boolean; local_notes_read: boolean }>`
+    select local_touched, local_notes_read from agent_tasks where id = ${id}`.execute(admin)).rows[0];
+  for (const marked of [false, true]) {
+    const parent = await f.task(lead, 'boss');
+    await f.claim('boss', parent);
+    const sent = await f.sendCard('boss', parent, worker);
+    const work = await f.cardTask('boss', sent);
+    await sql`update agent_tasks set local_notes_read = ${marked} where id = ${work.task_id}`.execute(admin);
+    await f.does('boss', work.task_id, { type: 'dispatch_accept', card_id: sent, expected_version: 1 });
+    await f.does('boss', work.task_id, { type: 'dispatch_submit', card_id: sent, expected_version: 2, summary: '筆記裡的內容' });
+    await f.release(parent);
+    assert.deepEqual(await marks(parent), { local_touched: false, local_notes_read: false }, 'told nothing yet');
+    assert.equal((await f.claim('boss', parent)).dispatched?.[0].note, '筆記裡的內容');
+    assert.deepEqual(await marks(parent), { local_touched: false, local_notes_read: marked });
+  }
+});
+
 void test('the asker no longer reads a card\'s level: the task claimed again is not told about it', async () => {
   const f = await fixture(['boss']);
   const [lead, worker] = [await f.agent('boss', { kind: 'personal' }), await f.agent('boss', { kind: 'personal' })];

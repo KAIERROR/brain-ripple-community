@@ -1,0 +1,14 @@
+# test: apps/web/e2e/lined-text.spec.ts
+# expect-red: wide: a decision keeps the lines of its background in the list, on its page and in the graph
+diff --git a/apps/web/src/home.tsx b/apps/web/src/home.tsx
+--- a/apps/web/src/home.tsx
++++ b/apps/web/src/home.tsx
+@@ -447,7 +447,7 @@
+               const replacements = data.decisions.filter(other => other.id !== item.id && other.status === 'decided');
+               const reload = async () => { updateDecision(await reloadDecision(item.id), false); };
+               return <tr key={item.id}>
+-                <td><strong>{item.title}</strong>{item.context && <small><LinedText text={item.context} /></small>}</td>
++                <td><strong>{item.title}</strong>{item.context && <small>{item.context}</small>}</td>
+                 <td>{item.decision}</td>
+                 <td>{memberName(item.decided_by)}</td>
+                 <td><span className={`state ${item.status}`}>{decisionNames[item.status]}</span></td>

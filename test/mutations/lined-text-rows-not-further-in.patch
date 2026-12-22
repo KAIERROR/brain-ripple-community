@@ -1,0 +1,14 @@
+# test: apps/web/e2e/lined-text.spec.ts
+# expect-red: wide: a work item keeps its lines on the home page, in the list and in the graph
+diff --git a/apps/web/src/style.css b/apps/web/src/style.css
+--- a/apps/web/src/style.css
++++ b/apps/web/src/style.css
+@@ -468,7 +468,7 @@
+ .lined-text { display: block; }
+ /* A phone's table gives its first column next to nothing; the table scrolls sideways instead. */
+ td .lined-text { min-width: 14rem; }
+-.lined-text > span { display: block; padding-inline-start: 2em; text-indent: -2em; white-space: pre-wrap; overflow-wrap: anywhere; }
++.lined-text > span { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+ .raise-ask, .card-with-stop { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+ .stop-work-line { display: grid; justify-items: end; gap: 4px; }
+ .stop-work-line p { margin: 0; }

@@ -739,6 +739,9 @@ void test('a sync stores a document above the ceiling as declared and holds it; 
   assert.equal(await docAt(sourceId, fits), undefined);
 });
 
+// saveSpace asks whether the owner of a frozen folder is a member again only to know whom to tell. The sync (indexCommit)
+// measures files by it: the files of an owner who is back while frozen_at is still set are measured by their tier, the
+// safer of the two.
 void test('a sync into the folder of an owner who is back while it is still frozen leaves out what is above their tier', async () => {
   const sourceId = await source('github');
   const outer = await person('outer');

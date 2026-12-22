@@ -631,6 +631,44 @@ void test('a folder becomes the personal space of a member only, not of who left
   }
 });
 
+// saveSpace lets no save of a frozen folder change its kind or its owner, whatever else the save sets. An owner who is back
+// before their folder is unfrozen is still its owner, so they are the one who gets this conflict, with a higher lowest level
+// (which raises the documents themselves, and would hold them) and without one.
+void test('an owner who is back before their folder is unfrozen may not hand it on with a lowest level that holds its documents, nor without one', async () => {
+  const target = await folderWith('回來的人-' + run, false);
+  const own = await setup('alice', target, { kind: 'personal', owner_id: people.alice.id });
+  assert.equal(own.status, 200, own.text);
+  const frozen = async () => (await sql<{ frozen: boolean }>`select frozen_at is not null as frozen from kb_spaces
+    where tenant_id = ${tenantId} and id = ${target.spaceId}`.execute(admin)).rows[0].frozen;
+  const state = async () => ({
+    space: await spaceRow(target),
+    audits: await auditsOf(target),
+    doc: (await sql`select data_level, held from kb_docs where tenant_id = ${tenantId} and id = ${target.docId}`.execute(admin)).rows,
+    heldAudits: (await sql`select from audit_records where tenant_id = ${tenantId} and action = 'kb.doc_held'
+      and object_id = ${target.docId}`.execute(admin)).rows.length,
+  });
+  try {
+    // A departure whose member row and tier are there already: the folder is frozen, and its owner saves it as its owner.
+    await sql`insert into member_departures (tenant_id, user_id, left_at)
+      values (${tenantId}, ${people.alice.id}, now())`.execute(admin);
+    assert.equal(await frozen(), true);
+    const before = await state();
+    assert.deepEqual([before.space, before.doc, before.heldAudits], [
+      { kind: 'personal', owner_id: people.alice.id, awaiting_setup: false }, [{ data_level: 'public', held: false }], 0]);
+    const toBoss = { kind: 'personal', owner_id: people.boss.id };
+    const refused = await setup('alice', target, { ...toBoss, classification: 'confidential' });
+    assert.equal(refused.status, 409, refused.text);
+    assert.deepEqual(await state(), before, 'the refused save changes nothing');
+    assert.equal(await frozen(), true, 'the refused save leaves the folder frozen');
+    const kept = await setup('alice', target, toBoss);
+    assert.equal(kept.status, 409, 'without the higher lowest level it is not handed on either: ' + kept.text);
+    assert.deepEqual(await state(), before, 'and that changes nothing either');
+    assert.equal(await frozen(), true, 'and it stays frozen');
+  } finally {
+    await backToCore('alice');
+  }
+});
+
 type Level = 'public' | 'internal' | 'confidential' | 'secret';
 interface SentFile { level: Level; share?: Who[]; archived?: boolean; text?: string; heading?: string; from?: string }
 /** A source of its own that Alice's Bridge syncs from GitHub, whose one folder is already the personal space of `owner`

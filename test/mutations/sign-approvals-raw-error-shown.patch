@@ -1,0 +1,15 @@
+# test: apps/web/src/sign-cards.test.tsx
+# expect-red: App 拒絕簽：說原因，什麼都不送；Touch ID 由 App 自己問，網頁不再問一次
+diff --git a/apps/web/src/human-press.ts b/apps/web/src/human-press.ts
+index 5d0ce21..89618a1 100644
+--- a/apps/web/src/human-press.ts
++++ b/apps/web/src/human-press.ts
+@@ -69,7 +69,7 @@ export function signedByHuman(action: HumanAction, about: SignedAnswer, event: B
+ 
+ function whyNotSigned(problem: unknown) {
+   // The app's own sentence (bridge.rs try_credentials). Tauri's errors are strings too, but in English: not for the person.
+-  if (typeof problem === 'string' && /^\p{Script=Han}/u.test(problem)) return problem;
++  if (typeof problem === 'string' && problem) return problem;
+   if (problem instanceof DesktopMismatch) return problem.message; // says which side to update
+   if (!(problem instanceof DesktopFailure) || problem.code === 'refused' || problem.code === 'invalid') return notSignedText;
+   return problem.code === 'not_mouse' ? touchIdFailedText : problem.message;

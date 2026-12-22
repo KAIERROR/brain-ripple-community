@@ -93,10 +93,10 @@ export function PeopleAdvanced({ api, me, settings, changes, changesProblem, onC
   useEffect(() => { void reload(); }, [reload]);
   useRereadOnReturn(useCallback(() => { onStale(); void reload(); }, [onStale, reload]));
 
-  const onAction = (kind: 'confirm' | 'reject' | 'withdraw', change: TierChange, human: Promise<void>) => {
+  const onAction = (kind: 'confirm' | 'reject' | 'withdraw', change: TierChange, human: Promise<string | undefined>) => {
     void changing.run(async () => {
-      await human;
-      if (kind === 'confirm') await api.confirmTierChange(change.id);
+      const proof = await human;
+      if (kind === 'confirm') await api.confirmTierChange(change.id, proof);
       else if (kind === 'reject') await api.rejectTierChange(change.id);
       else await api.withdrawTierChange(change.id);
     }).then(onChanges);

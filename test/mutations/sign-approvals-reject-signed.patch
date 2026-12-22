@@ -1,0 +1,15 @@
+# test: apps/web/src/sign-cards.test.tsx
+# expect-red: 首頁的核准卡「拒絕」不簽，也不帶證明
+diff --git a/apps/web/src/cards/approval-card.tsx b/apps/web/src/cards/approval-card.tsx
+index 21867d7..8274194 100644
+--- a/apps/web/src/cards/approval-card.tsx
++++ b/apps/web/src/cards/approval-card.tsx
+@@ -54,7 +54,7 @@ export function ApprovalCardView({ approval, agentName, me, onDecide, onResubmit
+   const payment = paymentRows(approval);
+   const fill = fillRows(approval);
+   const press = (kind: HumanAction, action: () => Promise<void>) => (event: ButtonClick) => {
+-    const human = pressedByHuman(kind, event);
++    const human = signedByHuman(kind, { kind: 'approval', id: approval.id, answer: 'approve', issued_at: approval.created_at }, event);
+     act(human, () => action());
+   };
+   const approve = (event: ButtonClick) => {

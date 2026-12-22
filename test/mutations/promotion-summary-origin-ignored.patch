@@ -1,0 +1,14 @@
+# test: apps/api/test/promotions.integration.ts
+# expect-red: a copied summary says whose
+diff --git a/apps/api/src/promotions.ts b/apps/api/src/promotions.ts
+--- a/apps/api/src/promotions.ts
++++ b/apps/api/src/promotions.ts
+@@ -77,7 +77,7 @@ export function channelAuthor(message: {
+   kind: string; origin: string | null; author: string | null; agent_name: string | null;
+ }) {
+   if (message.kind === 'agent_summary') {
+-    return (message.author ?? '不明的人') + (message.origin === 'direct' ? ' 直接交辦' : ' 的幕僚');
++    return (message.author ?? '不明的人') + (message.origin === 'never' ? ' 直接交辦' : ' 的幕僚');
+   }
+   if (message.kind !== 'agent_message') return message.author;
+   const askedBy = (message.author ?? '不明的人') + ' 交辦';

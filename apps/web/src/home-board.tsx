@@ -25,6 +25,7 @@ import { CompanyFolderCard, CompanyInvitations } from './home-company.tsx';
 import type { CompanyCards } from './home-company.tsx';
 import { conflictMessage, dateOnly, errorMessage, NeedsMe, workNames } from './home.tsx';
 import { useFocusRefetch } from './hooks/use-resource.ts';
+import { LinedText } from './lined-text.tsx';
 import { MemberRequestDialog, MyRequests, RequestsToDecide } from './member-requests.tsx';
 import type { MemberRequests, OpenRequest } from './member-requests.tsx';
 import { groupByRequest } from './request-groups.ts';
@@ -94,7 +95,7 @@ export function WorkCard({ item, busy, onChange }: { item: WorkItem; busy: boole
     <article className="task-card work-card" aria-label={'工作項：' + item.title} data-work={item.id}>
       <WorkRow title={item.title} meta={<>工作項・<span className={'state ' + item.status}>{workNames[item.status]}</span>
         {item.due_at && <>・期限 {dateOnly.format(new Date(item.due_at))}</>}</>}>
-        {item.description && <p className="work-card-text">{item.description}</p>}
+        {item.description && <p><LinedText text={item.description} /></p>}
         <div><StatusSelect key={item.status} id={'home-' + item.id} label={`變更狀態：${item.title}`} options={workItemTransitions[item.status]}
           names={workNames} disabled={busy} onChange={onChange} /></div>
       </WorkRow>

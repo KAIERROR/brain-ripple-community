@@ -10,6 +10,15 @@ publish = false
 name = "brain_ripple_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+# opens real windows, which macOS allows on the main thread only, so it brings its own main function.
+[[test]]
+name = "click_position"
+harness = false
+
+[[test]]
+name = "keyboard_stop"
+harness = false
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 sha2 = "0.11"
@@ -32,10 +41,8 @@ getrandom = "0.3"
 sha2 = "0.11"
 # Keep the Mac awake while the owner wants schedules to run (IOPM assertion; MIT).
 keepawake = "0.6"
-# the desktop proof key pair (Ed25519; ed25519-dalek BSD-3-Clause, random seed from getrandom above) and its
-# keychain item, created in-process so only this app may read it (security-framework, MIT OR Apache-2.0).
+# the desktop proof key pair (Ed25519; BSD-3-Clause, random seed from getrandom above).
 ed25519-dalek = "2"
-security-framework = "3"
 # end the login shell's whole process group (kill(-pgid)). MIT OR Apache-2.0.
 libc = "0.2"
 
@@ -47,6 +54,9 @@ objc2 = "0.6"
 objc2-app-kit = { version = "0.3", features = ["NSEvent", "NSScreen", "NSGraphics", "NSResponder", "NSView", "NSWindow", "block2"] }
 objc2-foundation = { version = "0.3", features = ["NSDictionary", "NSGeometry", "NSString", "NSValue"] }
 block2 = "0.6"
+# the desktop proof key pair's keychain item, created in-process so only this app may read it, and the check of who
+# runs the app (MIT OR Apache-2.0).
+security-framework = "3"
 # CFData for the audit token handed to SecCodeCopyGuestWithAttributes (MIT OR Apache-2.0; already used by
 # security-framework).
 core-foundation = "0.10"

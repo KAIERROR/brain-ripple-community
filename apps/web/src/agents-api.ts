@@ -20,7 +20,7 @@ import type { z } from 'zod';
 
 import type { DmApi } from './agent-thread/dm-api.ts';
 import type { MemoryApi } from './agent-thread/memory-api.ts';
-import { ApiFailure, request } from './api.ts';
+import { ApiFailure, approveRefusals, request } from './api.ts';
 import { httpRemoveWork } from './work-removal-api.ts';
 import type { RemoveWork } from './work-removal-api.ts';
 import { tierName } from './tier-names.ts';
@@ -58,12 +58,12 @@ export interface AgentsApi {
   removeWork?: RemoveWork;
   taskTimeline?(id: string): Promise<TaskTimeline>;
   approvals(): Promise<Approval[]>;
-  decide(id: string, decision: 'approve' | 'reject' | 'keep_draft', via?: 'button' | 'reaction'): Promise<Approval>;
+  decide(id: string, decision: 'approve' | 'reject' | 'keep_draft', via?: 'button' | 'reaction', proof?: string): Promise<Approval>;
   stop(scope: 'mine' | 'tenant'): Promise<StopResult>;
   /** How many tasks `stop('tenant')` would stop now. Core tier only. */
   stopCount(): Promise<number>;
   bridges(): Promise<Bridge[]>;
-  pairBridge(deviceName: string): Promise<BridgePairResult>;
+  pairBridge(deviceName: string, desktopKey?: string): Promise<BridgePairResult>;
   revokeBridge(id: string): Promise<void>;
   // Only the fake API pushes its own events; the real ones arrive on the chat WebSocket.
   listen?(onEvent: (event: ServerEvent) => void): () => void;
@@ -173,18 +173,18 @@ export const httpAgentsApi: AgentsApi = {
   removeWork: httpRemoveWork,
   async taskTimeline(taskId) { return taskTimeline.parse(await send(agentApiPaths.taskTimeline(id(taskId)))); },
   async approvals() { return approvalList.parse(await send(`${agentApiPaths.approvals}?status=pending`)).items; },
-  async decide(approvalId, decision, via = 'button') {
-    return approvalRecord.parse(await request(agentApiPaths.decideApproval(id(approvalId)), approvalDecision.parse({ decision, via }),
+  async decide(approvalId, decision, via = 'button', proof) {
+    return approvalRecord.parse(await request(agentApiPaths.decideApproval(id(approvalId)), approvalDecision.parse({ decision, via, desktop_proof: proof }),
       'POST', {
         ...messages, 404: '找不到這張核准卡，或你不能決定它。', 409: '這張核准卡已經處理過或過期了。',
         ...(via === 'reaction' && { 400: reactionRefused }),
-      }));
+      }, approveRefusals));
   },
   async stop(scope) { return stopResult.parse(await send(agentApiPaths.stop, stopRequest.parse({ scope }))); },
   async stopCount() { return stopCount.parse(await send(agentApiPaths.stopCount)).count; },
   async bridges() { return bridgeList.parse(await send(bridgePaths.pair)).items; },
-  async pairBridge(deviceName) {
-    return bridgePairResult.parse(await send(bridgePaths.pair, bridgePair.parse({ device_name: deviceName })));
+  async pairBridge(deviceName, desktopKey) {
+    return bridgePairResult.parse(await send(bridgePaths.pair, bridgePair.parse({ device_name: deviceName, desktop_key: desktopKey })));
   },
   async revokeBridge(bridgeId) { await send(`${bridgePaths.pair}/${id(bridgeId)}`, undefined, 'DELETE'); },
 };
