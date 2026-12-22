@@ -21,6 +21,15 @@ export interface PendingWaitOptions {
   /** Most requests of this API process waiting at once; the rest go on at once (503 if they check). Default 4. */
   maxWaiters?: number;
 }
+export interface PassedOverOptions {
+  /** Rounds in a row an object may be passed over before `alert` is told, once. Default 10. */
+  alertAfterRounds?: number;
+  /** Most objects whose rounds in a row are counted; past it the one passed over longest ago is dropped. Default 1000. */
+  maxRefusals?: number;
+  /** Where the on-call notice goes; it holds only the tenant id and the object type and id, no names. Default
+   *  console.error. */
+  alert?: Log;
+}
 export type AuthzObjectType = SyncedType;
 export interface AuthzObject { type: AuthzObjectType; id: string }
 
@@ -41,9 +50,19 @@ export class AuthzSync {
   readonly authz: Authz;
   private readonly db: Db;
   private readonly log: Log;
+  private readonly alert: Log;
+  private readonly alertAfterRounds: number;
+  private readonly maxRefusals: number;
   private timer: NodeJS.Timeout | undefined;
   private running = Promise.resolve();
   private stopped = false;
+  /** Rounds in a row an object was passed over by reconcile; gone once it is confirmed. The one passed over longest
+   *  ago comes first, and is dropped past `maxRefusals`. */
+  private readonly refusals = new Map<string, number>();
+  /** Whether `alert` was told that more than `maxRefusals` are passed over; told again once fewer are counted. */
+  private refusalsFullTold = false;
+  /** Objects that ended a reconcile round as the second failed push in a row; they go last until one is confirmed. */
+  private readonly deferred = new Set<string>();
   /** Milliseconds that only go forward; a test may bring its own clock. */
   private readonly now: () => number;
   pendingWaitMs: number;
@@ -53,11 +72,17 @@ export class AuthzSync {
   private readonly ownSyncDb: Db | undefined;
 
   constructor(db: Db, authz: Authz, log: Log = (message) => { console.warn(message); },
-    options: { syncDb?: Db; now?: () => number } & PendingWaitOptions = {}) {
+    options: { syncDb?: Db; now?: () => number } & PendingWaitOptions & PassedOverOptions = {}) {
     this.db = db;
     this.ownSyncDb = options.syncDb;
     this.authz = authz;
     this.log = log;
+    this.alert = options.alert ?? ((message) => { console.error(message); });
+    this.alertAfterRounds = options.alertAfterRounds ?? 10;
+    this.maxRefusals = options.maxRefusals ?? 1000;
+    for (const [name, value] of [['alertAfterRounds', this.alertAfterRounds], ['maxRefusals', this.maxRefusals]] as const) {
+      if (!Number.isInteger(value) || value < 1) throw new Error(name + ' must be a whole number of 1 or more');
+    }
     this.pendingWaitMs = options.pendingWaitMs ?? 2000;
     this.stalePendingMs = options.stalePendingMs ?? 5000;
     this.maxWaiters = options.maxWaiters ?? 4;
@@ -205,9 +230,18 @@ export class AuthzSync {
    * Retries every pending object of the tenant, in a fixed order: the tenant first (every permission check needs it),
    * then groups, channels and agents, then everything else, and the many documents last, after their spaces. After
    * `retrySegmentMs` it reads what waits again, so that a tenant, group or channel marked meanwhile does not wait for
-   * all of the documents. A failed push ends the round, and so does stop() at the end of a segment.
+   * all of the documents.
+   * One object the service will not take must not hold back every object behind it: a failed push is passed over for
+   * this round when the next push goes through. Two failed pushes in a row are taken as the service being down and end
+   * the round, and so does stop() at the end of a segment. What was passed over stays pending, so nobody is let in by
+   * it, and it is tried again in the next round.
+   * Two objects in a row that the service never takes would end every round in the same place. So the one that ended a
+   * round goes last, behind the documents, in every round after it until it is confirmed: the first of the two is then
+   * passed over and the rest go on. The tenant is first and never the second of two, so it never goes last.
    */
   async reconcile(tenantId: string) {
+    const passed = new Set<string>();
+    let failed: AuthzObject | undefined;
     for (;;) {
       const pending = await withSystemTenant(this.syncDb, tenantId, (tx) => sql<{ object_type: AuthzObjectType; object_id: string }>`
         select object_type, object_id from authz_sync where tenant_id = ${tenantId} and synced_version < version
@@ -215,15 +249,68 @@ export class AuthzSync {
             when 'kb_doc' then 5 else 4 end,
           object_type, object_id`.execute(tx));
       const started = this.now();
-      let left = pending.rows.length;
-      for (const row of pending.rows) {
-        if (!await this.flush(tenantId, [{ type: row.object_type, id: row.object_id }])) return false;
+      const rows = pending.rows.filter((row) => !passed.has(row.object_type + ':' + row.object_id));
+      // What ended an earlier round goes last; the sort keeps the order of the rest.
+      rows.sort((a, b) => Number(this.deferred.has(tenantId + ' ' + a.object_type + ':' + a.object_id))
+        - Number(this.deferred.has(tenantId + ' ' + b.object_type + ':' + b.object_id)));
+      let left = rows.length;
+      for (const row of rows) {
+        const object: AuthzObject = { type: row.object_type, id: row.object_id };
+        const key = tenantId + ' ' + object.type + ':' + object.id;
         left -= 1;
+        if (!await this.flush(tenantId, [object])) {
+          if (failed) {
+            this.deferred.add(key);
+            return false;
+          }
+          failed = object;
+          passed.add(object.type + ':' + object.id);
+          continue;
+        }
+        this.deferred.delete(key);
+        this.refusals.delete(key);
+        if (failed) this.passedOver(tenantId, failed);
+        failed = undefined;
         // Only after a push: every segment confirms at least one object.
         if (this.now() - started >= retrySegmentMs) break;
       }
-      if (left === 0) return true;
+      if (left === 0) return passed.size === 0;
       if (this.stopped) return false;
+    }
+  }
+
+  /** Counts the rounds in a row in which `object` failed while the service took the next one, and says so; at
+   *  `alertAfterRounds` it also tells on-call, and once when more than `maxRefusals` are passed over. */
+  private passedOver(tenantId: string, object: AuthzObject) {
+    const key = tenantId + ' ' + object.type + ':' + object.id;
+    const rounds = (this.refusals.get(key) ?? 0) + 1;
+    if (this.refusals.size < this.maxRefusals) this.refusalsFullTold = false;
+    // Set last, so that the first one is the one passed over longest ago.
+    this.refusals.delete(key);
+    this.refusals.set(key, rounds);
+    if (this.refusals.size > this.maxRefusals) {
+      const oldest = this.refusals.keys().next();
+      if (!oldest.done) this.refusals.delete(oldest.value);
+      if (!this.refusalsFullTold) {
+        this.refusalsFullTold = true;
+        this.tellOnCall('[authz] alert: more than ' + String(this.maxRefusals) + ' objects are passed over at once; the one '
+          + 'passed over longest ago counts its rounds in a row from one again');
+      }
+    }
+    this.log('[authz] ' + object.type + ' ' + object.id + ' failed ' + String(rounds) + ' rounds in a row while the next one '
+      + 'went through; it stays pending and the rest go on');
+    if (rounds === this.alertAfterRounds) {
+      this.tellOnCall('[authz] alert: ' + object.type + ' ' + object.id + ' of ' + tenantId + ' failed ' + String(rounds)
+        + ' rounds in a row while the next one went through; it stays pending until the permission service takes it');
+    }
+  }
+
+  /** Tells on-call; when `alert` throws, the message goes to the log and the retry goes on. */
+  private tellOnCall(message: string) {
+    try {
+      this.alert(message);
+    } catch {
+      this.log(message + ' (the on-call notice could not be sent)');
     }
   }
 

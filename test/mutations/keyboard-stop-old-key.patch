@@ -1,0 +1,16 @@
+# test: apps/desktop/src-tauri/tests/keyboard_stop.rs
+# expect-red: a key older than half a second does not stop
+diff --git a/apps/desktop/src-tauri/src/notch.rs b/apps/desktop/src-tauri/src/notch.rs
+index 41716c7f..c33c99b1 100644
+--- a/apps/desktop/src-tauri/src/notch.rs
++++ b/apps/desktop/src-tauri/src/notch.rs
+@@ -558,9 +558,6 @@ pub fn check_press(
+     if key.window != surface.window {
+         return Err(Refusal::NotMouse);
+     }
+-    if now.saturating_duration_since(key.at) > CLICK_FRESH {
+-        return Err(Refusal::NotMouse);
+-    }
+     Ok(())
+ }
+ 

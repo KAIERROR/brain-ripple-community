@@ -1,0 +1,15 @@
+# test: packages/authz/src/authz.test.ts
+# expect-red: names no workspace, Agent, store or model in what it reports
+diff --git a/packages/authz/src/index.ts b/packages/authz/src/index.ts
+index a48d909e..07b6da8d 100644
+--- a/packages/authz/src/index.ts
++++ b/packages/authz/src/index.ts
+@@ -579,7 +579,7 @@ export function createAuthz(options: AuthzOptions): Authz {
+           const { object, subject } = await readAgentPosition(agentId);
+           return { object, subject };
+         } catch (error) {
+-          report('readAgentPosition', error);
++          report(`readAgentPosition ${agentId}`, error);
+           throw error;
+         }
+       },

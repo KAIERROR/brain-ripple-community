@@ -1,0 +1,14 @@
+# test: apps/api/test/rls-computer-use-grants.integration.ts
+# expect-red: the app role may not ask whose Agent it is
+diff --git a/apps/api/migrations/205-conversation-grants-own-agents.sql b/apps/api/migrations/205-conversation-grants-own-agents.sql
+index 364961aa..01aae1df 100644
+--- a/apps/api/migrations/205-conversation-grants-own-agents.sql
++++ b/apps/api/migrations/205-conversation-grants-own-agents.sql
+@@ -14,6 +14,7 @@ CREATE FUNCTION br_own_agent(p_agent text, p_user text) RETURNS boolean
+       AND a.kind IN ('staff', 'personal'))
+   $$;
+ REVOKE ALL ON FUNCTION br_own_agent(text, text) FROM PUBLIC;
++GRANT EXECUTE ON FUNCTION br_own_agent(text, text) TO brain_ripple_app;
+ 
+ CREATE OR REPLACE FUNCTION br_make_computer_use_grant(p_approval text) RETURNS TABLE (grant_id text, ended_id text, ended_reason text)
+   LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp

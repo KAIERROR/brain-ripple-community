@@ -63,7 +63,8 @@ describe('the Agent browser’s folder and the command sandbox', () => {
       expect([free.stdout, connections]).toEqual(['canary-helper', 1]);
       await SandboxManager.initialize({
         network: { allowedDomains: [], deniedDomains: [], strictAllowlist: true },
-        filesystem: { denyRead: filesystem?.denyRead ?? [], allowWrite: filesystem?.allowWrite ?? [], denyWrite: filesystem?.denyWrite ?? [] },
+        filesystem: { denyRead: filesystem?.denyRead ?? [], allowRead: filesystem?.allowRead ?? [],
+          allowWrite: filesystem?.allowWrite ?? [], denyWrite: filesystem?.denyWrite ?? [] },
       });
       try {
         const { stdout } = await promisify(execFile)('/bin/bash', ['-c', await SandboxManager.wrapWithSandbox(command)], { env: engineEnv() });

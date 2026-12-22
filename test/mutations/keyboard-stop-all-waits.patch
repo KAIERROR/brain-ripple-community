@@ -1,0 +1,15 @@
+# test: apps/desktop/src-tauri/tests/keyboard_stop.rs
+# expect-red: stopping everyone still works while Computer Use runs
+diff --git a/apps/desktop/src-tauri/src/notch.rs b/apps/desktop/src-tauri/src/notch.rs
+index 41716c7f..a90a3ed2 100644
+--- a/apps/desktop/src-tauri/src/notch.rs
++++ b/apps/desktop/src-tauri/src/notch.rs
+@@ -357,7 +357,7 @@ impl Refusal {
+ 
+ impl Action {
+     pub fn waits_for_computer_use(self) -> bool {
+-        matches!(self, Action::Approve | Action::Decide)
++        matches!(self, Action::Approve | Action::Decide | Action::StopAll)
+     }
+ }
+ 
