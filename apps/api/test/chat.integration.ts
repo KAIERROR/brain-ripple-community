@@ -594,8 +594,9 @@ async function deadlockWhenMarked(testDb: NonNullable<typeof admin>, channelId: 
   };
 }
 
-/** What adding `userId` to `channelId` left behind: member rows, events and audit records. */
-const joinTraces = (channelId: string, userId: string) => withSystemTenant(db, tenantId, async (tx) => ({
+/** What adding `userId` to the public `channelId` left behind: member rows, events and audit records. Read as that person,
+ *  who sees the member rows before and after joining; without a signed-in person no member row is ever returned. */
+const joinTraces = (channelId: string, userId: string) => withSession(db, { tenantId, userId }, async (tx) => ({
   members: (await sql`select 1 from channel_members where channel_id = ${channelId} and user_id = ${userId}`.execute(tx)).rows.length,
   events: (await sql`select 1 from events where object_id = ${channelId} and object_type = 'channel_member'
     and payload->>'user_id' = ${userId}`.execute(tx)).rows.length,
