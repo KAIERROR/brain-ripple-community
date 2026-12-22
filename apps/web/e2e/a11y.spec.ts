@@ -86,7 +86,7 @@ test('兩排側欄：預設順序、更多裡釘選與排序，不記點擊次�
   expect(await page.evaluate(() => localStorage.getItem('br-nav-clicks'))).toBeNull();
 
   await category(page, '設定');
-  await expect(sidebar(page).getByRole('button', { name: 'Bridge 與 AI 帳號' })).toBeVisible();
+  await expect(sidebar(page).getByRole('button', { name: '電腦與 AI 帳號' })).toBeVisible();
   await expect(sidebar(page).getByRole('button', { name: '側欄點擊次數' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: '側欄點擊次數' })).toHaveCount(0);
 });

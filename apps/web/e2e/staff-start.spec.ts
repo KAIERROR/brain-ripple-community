@@ -115,7 +115,7 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
     // Choosing a subscription opens what already exists, with the reason it does not answer yet.
     await now.getByRole('button', { name: '用 Claude／Codex 訂閱' }).click();
     await expect(now.getByRole('heading', { name: '連接我的 AI' })).toBeVisible();
-    await expect(now).toContainText('還沒有配對電腦。');
+    await expect(now).toContainText('還沒有連接電腦。');
     await expect(now.locator('input, textarea')).toHaveCount(0);
     facts.bridges = [laptop({ online: false })];
     await now.getByRole('button', { name: '重新檢查連線' }).click();

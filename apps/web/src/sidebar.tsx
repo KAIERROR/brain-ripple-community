@@ -212,11 +212,11 @@ export function Sidebar({
     body = <>
       <section data-section="settings-mine" aria-labelledby="nav-settings-mine">
         <h2 id="nav-settings-mine">我的</h2>
-        {item({ view: 'settings' }, 'Bridge 與 AI 帳號')}
+        {item({ view: 'settings' }, '電腦與 AI 帳號')}
       </section>
       {(canManageMembers || canInvite) && (
         <section data-section="settings-workspace" aria-labelledby="nav-settings-workspace">
-          <h2 id="nav-settings-workspace">工作空間</h2>
+          <h2 id="nav-settings-workspace">工作區</h2>
           {canManageMembers && item({ view: 'people' }, '人員與權限')}
           {!canManageMembers && item({ view: 'invites' }, '邀請')}
         </section>

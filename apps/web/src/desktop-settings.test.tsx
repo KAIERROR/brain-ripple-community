@@ -51,7 +51,7 @@ test('the web (outside the desktop app) shows nothing', () => {
 });
 
 test('describes the built-in Bridge', () => {
-  expect(builtInBridgeText({ phase: 'running', running: 2 })).toBe('內建 Bridge 在線，2 件工作進行中。');
+  expect(builtInBridgeText({ phase: 'running', running: 2 })).toBe('這台電腦已連線，2 件工作進行中。');
   expect(builtInBridgeText({ phase: 'no_node', running: 0 })).toContain('Node 22');
   for (const phase of ['member_left', 'member_left_data_kept'] as const) {
     expect(bridgeStatus.parse({ phase, running: 0 }).phase).toBe(phase);
@@ -64,9 +64,15 @@ test('describes the built-in Bridge', () => {
 test('unpairing that left keys in the keychain says so, next to the state of the Bridge', () => {
   const said = (status: unknown) => renderToStaticMarkup(<KeysLeft bridge={bridgeStatus.parse(status)} />);
   const told = said({ phase: 'not_paired', running: 0, keys_left: true });
-  expect(told).toContain('金鑰沒有刪掉');
-  expect(told).toContain('下次啟動時會再刪一次');
-  expect(told).toContain('「Brain Ripple MCP」');
+  expect(told).toContain('金鑰還沒刪掉');
+  expect(told).toContain('下次開啟 Brain Ripple 時會自動再刪一次');
+  expect(told).toContain('替擴充工具保管的金鑰');
+  expect(told).toContain('你的電腦上');
+  // Extensions, never MCP, on settings screens; and not "this" computer, which can point at the wrong device.
+  expect(told).not.toContain('MCP');
+  expect(told).not.toContain('這台');
+  // Only the app can open the place it keeps them in: the Keychain Access app does not show them.
+  expect(told).not.toContain('鑰匙圈存取');
   expect(said({ phase: 'not_paired', running: 0, keys_left: false })).toBe('');
   // An app from before this field.
   expect(said({ phase: 'not_paired', running: 0 })).toBe('');

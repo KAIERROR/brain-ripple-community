@@ -59,7 +59,7 @@ export function ServerForm({ connection, error, onSave, onRetry }: {
             <input type="url" inputMode="url" autoComplete="url" required placeholder="https://brain.bell-tech.com"
               value={url} onChange={event => { setUrl(event.currentTarget.value); }} />
           </label>
-          <p className="muted">只接受 https；這台 Mac 上的測試伺服器（localhost，只給開發用）可以用 http。變更後要在新伺服器重新配對 Bridge。</p>
+          <p className="muted">只接受 https；這台 Mac 上的測試伺服器（localhost，只給開發用）可以用 http。變更後要在新伺服器重新連接這台電腦。</p>
           <div className="form-actions">
             <button type="submit" disabled={checking}>連線</button>
             {connection.url && <button type="button" onClick={() => { setEditing(false); setUrl(connection.url ?? ''); }}>取消</button>}
@@ -129,7 +129,7 @@ export function BridgePairing({ bridge, error, onDisconnect }: {
   if (bridge.phase === 'keychain_unreadable') {
     return (
       <section aria-labelledby="desktop-bridge">
-        <h2 id="desktop-bridge">Bridge 配對</h2>
+        <h2 id="desktop-bridge">電腦連線</h2>
         <p className="muted">{builtInBridgeText(bridge)}</p>
       </section>
     );
@@ -137,8 +137,8 @@ export function BridgePairing({ bridge, error, onDisconnect }: {
   if (bridge.phase === 'token_damaged') {
     return (
       <section aria-labelledby="desktop-bridge">
-        <h2 id="desktop-bridge">Bridge 配對</h2>
-        <p className="muted">這台 Mac 存的配對權杖壞了，內建 Bridge 沒辦法連線，解鎖鑰匙圈也沒有用。先在這裡清除，再到伺服器的「設定：Brain Bridge」重新配對。</p>
+        <h2 id="desktop-bridge">電腦連線</h2>
+        <p className="muted">這台 Mac 存的配對權杖壞了，這台電腦沒辦法連線，解鎖鑰匙圈也沒有用。先在這裡清除，再到伺服器的「設定」重新連接這台電腦。</p>
         {error && <p className="error" role="alert">{error}</p>}
         <button type="button" onClick={onDisconnect}>清除權杖</button>
       </section>
@@ -146,8 +146,8 @@ export function BridgePairing({ bridge, error, onDisconnect }: {
   }
   return (
     <section aria-labelledby="desktop-bridge">
-      <h2 id="desktop-bridge">Bridge 配對</h2>
-      <p className="muted">要把這台 Mac 配對到別的帳號，先在這裡中斷，再到伺服器的「設定：Brain Bridge」重新配對。</p>
+      <h2 id="desktop-bridge">電腦連線</h2>
+      <p className="muted">要把這台 Mac 連接到別的帳號，先在這裡中斷，再到伺服器的「設定」重新連接這台電腦。</p>
       {error && <p className="error" role="alert">{error}</p>}
       <button type="button" onClick={onDisconnect}>中斷配對</button>
     </section>

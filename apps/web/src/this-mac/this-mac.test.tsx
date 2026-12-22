@@ -166,7 +166,7 @@ describe('screens', () => {
     const html = renderToStaticMarkup(<ExtensionLists desktop={desktop} apply={() => Promise.resolve()}
       found={{ ...listed, claude_md: { found: false, path: '', chars: 0, enabled: false, changed: false }, skills: [] }} />);
     expect(html).toContain('沒有找到 ~/.claude/CLAUDE.md。');
-    expect(html).toContain('~/.claude/skills 裡沒有 skill。');
+    expect(html).toContain('~/.claude/skills 裡沒有擴充工具。');
     expect(html).not.toContain('這個版本還不支援');
   });
 

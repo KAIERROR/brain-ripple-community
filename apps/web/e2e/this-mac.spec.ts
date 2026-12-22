@@ -80,9 +80,9 @@ test.describe('mock page', () => {
 
   test('Computer Use：兩項權限都開才能打開總開關；放寬要按確認鈕、不是真人的點擊不生效；密碼 App 固定不開放；我的瀏覽器要警告；收回「這次對話都允許」', async ({ browser }) => {
     const mac = await settings(browser, 'mockUrl');
-    await tab(mac, 'Computer Use').click();
-    const cu = mac.getByRole('region', { name: 'Computer Use 和瀏覽器' });
-    const main = cu.getByRole('switch', { name: /允許 Computer Use/ });
+    await tab(mac, '讓 AI 操作電腦').click();
+    const cu = mac.getByRole('region', { name: '讓 AI 操作電腦和瀏覽器' });
+    const main = cu.getByRole('switch', { name: /允許 AI 操作電腦/ });
     await expect(main).toBeDisabled();
     await cu.screenshot({ path: test.info().outputPath('s6p-38a-computer-use.png') });
     await cu.getByRole('list', { name: 'macOS 權限' }).getByRole('button', { name: '打開系統設定' }).click();
@@ -90,7 +90,7 @@ test.describe('mock page', () => {
     const widen = cu.getByRole('alertdialog', { name: '確認放寬' });
     const refused = cu.getByRole('alert').filter({ hasText: '這個點擊不是真人操作，已拒絕。' });
     await main.click();
-    await expect(widen).toContainText('打開 Computer Use？');
+    await expect(widen).toContainText('允許 AI 操作電腦？');
     await expect(main).not.toBeChecked();
     await widen.getByRole('button', { name: '確定打開' }).dispatchEvent('click');
     await expect(refused).toBeVisible();
@@ -134,16 +134,16 @@ test.describe('mock page', () => {
     const grants = cu.getByRole('list', { name: '這次對話都允許' });
     await grants.getByRole('listitem').filter({ hasText: '研究助理（假資料） · Safari' }).getByRole('button', { name: '收回' }).click();
     await expect(grants.getByRole('listitem')).toHaveCount(1);
-    await expect(grants).toContainText('研究助理（假資料） · MCP 工具 search_docs');
-    await expect(grants).toContainText('MCP 代號 0a1b0a1b。');
+    await expect(grants).toContainText('研究助理（假資料） · 擴充工具 search_docs');
+    await expect(grants).toContainText('擴充工具代號 0a1b0a1b。');
     await grants.getByRole('button', { name: '收回' }).click();
     await expect(cu).toContainText('目前沒有。');
   });
 
   test('Skills 與 MCP：逐項打開；MCP 工具清單變動要先確認', async ({ browser }) => {
     const mac = await settings(browser, 'mockUrl');
-    await tab(mac, 'Skills 與 MCP').click();
-    const ext = mac.getByRole('region', { name: '我的 skills、CLAUDE.md、MCP' });
+    await tab(mac, '擴充工具（進階）').click();
+    const ext = mac.getByRole('region', { name: '我的擴充工具' });
     const claudeMd = ext.getByRole('switch', { name: /載入我的 CLAUDE.md/ });
     await expect(claudeMd).not.toBeChecked();
     await ext.screenshot({ path: test.info().outputPath('s6p-38a-extensions.png') });

@@ -194,10 +194,10 @@ export function KbTreeView({ tree, onOpen }: { tree: KbTree; onOpen: (route: Rou
 
 
 const sourceStatus: Record<KbSource['status'], string> = {
-  idle: '已同步', queued: '排隊中', waiting_bridge: '等同步負責人的 Bridge 上線', syncing: '同步中', failed: '同步失敗',
+  idle: '已同步', queued: '排隊中', waiting_bridge: '等同步負責人的電腦上線', syncing: '同步中', failed: '同步失敗',
 };
 const errorKinds = { auth: 'GitHub 登入失效', not_found: '找不到 repo 或分支', network: '網路問題', too_large: '檔案太大', other: '其他錯誤',
-  import_incomplete: '有檔案超過 1 MiB 或是捷徑（symlink），匯入沒有完成，仍以 GitHub 為準；檔名寫在同步那台電腦的 Bridge 紀錄',
+  import_incomplete: '有檔案超過 1 MiB 或是捷徑（symlink），匯入沒有完成，仍以 GitHub 為準；檔名寫在同步那台電腦的連線紀錄',
   import_empty: '分支裡沒有可匯入的 Markdown 檔（沒有 .md，或全在「不給 AI 用」清單裡），匯入沒有完成，仍以 GitHub 為準',
   above_owner_level: '有檔案的等級高於個人空間擁有者能看的等級，這些檔案沒有同步進來，其他照常同步',
   import_above_owner_level: '有檔案的等級高於個人空間擁有者能看的等級，匯入沒有完成，仍以 GitHub 為準',
@@ -219,7 +219,7 @@ export function SourcesPanel({ api, sources, onChanged, setup }: {
   return (
     <section aria-labelledby="kb-sources" className="kb-sources">
       <h2 id="kb-sources">來源</h2>
-      <p className="muted">在 Obsidian 寫、推上 GitHub；由指定的{tierName('core')}用自己電腦上的 Bridge 同步，誰能讀由 Brain Ripple 判斷。</p>
+      <p className="muted">在 Obsidian 寫、推上 GitHub；由指定的{tierName('core')}用自己的電腦同步，誰能讀由 Brain Ripple 判斷。</p>
       {error && <p className="error" role="alert">{error}</p>}
       {sources.length === 0 ? <p className="muted">還沒有設定知識來源。</p> : (
         <ul className="kb-source-list">

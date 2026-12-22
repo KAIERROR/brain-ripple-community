@@ -41,8 +41,8 @@ export function aiReason({ state, device = '' }: AiLink): string {
   switch (state) {
     case 'loading': return '正在檢查連線…';
     case 'failed': return '讀不到連線狀態。請再檢查一次，或先跳過。';
-    case 'unpaired': return '還沒有配對電腦。登入 Claude 或 Codex 後，到設定配對這台電腦。';
-    case 'offline': return `已配對「${device}」，但它現在離線。在那台電腦開啟 Brain Bridge，再檢查一次。`;
+    case 'unpaired': return '還沒有連接電腦。登入 Claude 或 Codex 後，到設定連接這台電腦。';
+    case 'offline': return `已連接「${device}」，但它現在離線。讓那台電腦連上線，再檢查一次。`;
     case 'no_account': return `「${device}」已連上，但還沒有可用的 AI 帳號。在那台電腦登入 Claude 或 Codex，再檢查一次。`;
     case 'connected': return '已接好。';
   }
@@ -212,7 +212,7 @@ export function StaffStart({ start, agent, onOpen }: { start: StartState; agent:
                   <AiSettings />
                   <p role="status">{aiReason(link)}</p>
                   <div className="start-actions">
-                    <button type="button" onClick={() => { onOpen({ view: 'settings' }); }}>到設定配對電腦</button>
+                    <button type="button" onClick={() => { onOpen({ view: 'settings' }); }}>到設定連接這台電腦</button>
                     <button type="button" onClick={check}>重新檢查連線</button>
                   </div>
                 </div>}

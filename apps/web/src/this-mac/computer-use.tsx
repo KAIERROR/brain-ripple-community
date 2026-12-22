@@ -22,7 +22,7 @@ const panes = [
 ] as const;
 
 export function MacPermissions({ settings, onOpen }: { settings: Settings; onOpen: (pane: typeof panes[number]['key']) => void }) {
-  if (!settings.status.supported) return <p className="muted" role="note">Computer Use：{computerUseUnsupportedText}。</p>;
+  if (!settings.status.supported) return <p className="muted" role="note">讓 AI 操作電腦：{computerUseUnsupportedText}。</p>;
   return (
     <>
       <h4>macOS 權限</h4>
@@ -84,8 +84,8 @@ export function ComputerUseSettings({ desktop, grants }: { desktop: DesktopApi; 
 
   const ready = settings?.status.screen_recording === 'granted' && settings.status.accessibility === 'granted';
   return (
-    <section aria-label="Computer Use 和瀏覽器" className="this-mac-section">
-      <h3>Computer Use 和瀏覽器</h3>
+    <section aria-label="讓 AI 操作電腦和瀏覽器" className="this-mac-section">
+      <h3>讓 AI 操作電腦和瀏覽器</h3>
       <p className="muted">讓你的幕僚和個人 Agent 看畫面、點選、輸入。每個動作都會問你，或在核准卡上選「這次對話都允許」。A3 的動作一律逐次核准。</p>
       {error && <p className="error" role="alert">{error}</p>}
       {settings && (
@@ -95,11 +95,11 @@ export function ComputerUseSettings({ desktop, grants }: { desktop: DesktopApi; 
             return desktop.call('computer_use_get', {});
           }); }} />
           {settings.status.supported && <label className="setting-row">
-            <span><strong>允許 Computer Use</strong><small>{ready ? '總開關' : '兩項權限都開啟後才能打開'}</small></span>
+            <span><strong>允許 AI 操作電腦</strong><small>{ready ? '總開關' : '兩項權限都開啟後才能打開'}</small></span>
             <input type="checkbox" role="switch" checked={settings.status.enabled} disabled={!ready && !settings.status.enabled}
               onChange={event => {
                 if (!event.currentTarget.checked) { setWiden(undefined); void set({ enabled: false }); return; }
-                ask({ where: 'switch', change: { enabled: true }, question: '打開 Computer Use？Agent 會能看畫面、點選、輸入，每個動作仍會問你。', yes: '確定打開' });
+                ask({ where: 'switch', change: { enabled: true }, question: '允許 AI 操作電腦？Agent 會能看畫面、點選、輸入，每個動作仍會問你。', yes: '確定打開' });
               }} />
           </label>}
           {confirm('switch')}
@@ -161,8 +161,8 @@ export function GrantList({ items, error, busy, onRevoke }: {
         <ul className="card-list grant-list" aria-label="這次對話都允許">
           {items.map(grant => (
             <li key={grant.id}>
-              <div><strong>{grant.agent_name} · {'app' in grant ? grant.app.name : `MCP 工具 ${grant.mcp.tool}`}</strong>
-                <small className="muted">{'mcp' in grant && `MCP 代號 ${grant.mcp.server_key.slice(0, 8)}。`}只在這段對話有效；對話結束、停止工作或改了授權就失效。</small></div>
+              <div><strong>{grant.agent_name} · {'app' in grant ? grant.app.name : `擴充工具 ${grant.mcp.tool}`}</strong>
+                <small className="muted">{'mcp' in grant && `擴充工具代號 ${grant.mcp.server_key.slice(0, 8)}。`}只在這段對話有效；對話結束、停止工作或改了授權就失效。</small></div>
               <button type="button" disabled={busy} onClick={() => { onRevoke(grant.id); }}>收回</button>
             </li>
           ))}

@@ -77,7 +77,7 @@ test('Alice 邀請更外圈的新成員並綁定頻道，對方接受後只看�
   await openInvites(alice);
   const form = alice.getByRole('form', { name: '邀請成員' });
   await form.getByLabel('Email').fill(`invitee-${id}@example.test`);
-  await form.getByLabel('職等').selectOption({ label: defaultTierLabels.guest });
+  await form.getByLabel('身分').selectOption({ label: defaultTierLabels.guest });
   await expect(form.getByRole('button', { name: '建立邀請' })).toBeDisabled();
   await form.getByRole('checkbox', { name: '# 受邀 ' + id }).check();
   await form.getByRole('button', { name: '建立邀請' }).click();
@@ -159,7 +159,7 @@ test('內圈只能邀外圈和更外圈；外圈看不到人員與權限，直�
   await category(bob, '設定');
   await expect(sidebar(bob).getByRole('button', { name: '人員與權限', exact: true })).toHaveCount(0);
   await sidebar(bob).getByRole('button', { name: '邀請', exact: true }).click();
-  const options = await bob.getByRole('form', { name: '邀請成員' }).getByLabel('職等').locator('option').allTextContents();
+  const options = await bob.getByRole('form', { name: '邀請成員' }).getByLabel('身分').locator('option').allTextContents();
   expect(options).toEqual([defaultTierLabels.outer, defaultTierLabels.guest]);
   expect((await bob.request.post(memberApiPaths.invitations, {
     data: { email: `invitee-${suffix()}@example.test`, tier: 'inner' },
@@ -251,7 +251,7 @@ test('身分名稱：改名後畫面一律顯示新名稱；核心圈和還有�
     await search(alice).fill('Carol');
     await expect(alice.getByRole('button', { name: `Carol 的身分：${name}` })).toBeVisible();
     await alice.getByRole('button', { name: '＋ 邀請同事' }).click();
-    await expect(alice.getByRole('form', { name: '邀請成員' }).getByLabel('職等').locator('option', { hasText: name })).toHaveCount(1);
+    await expect(alice.getByRole('form', { name: '邀請成員' }).getByLabel('身分').locator('option', { hasText: name })).toHaveCount(1);
   } finally {
     await openAdvanced(alice);
     await form.getByLabel(`${defaultTierLabels.outer}的名稱`, { exact: true }).fill(defaultTierLabels.outer);

@@ -36,20 +36,20 @@ export const bridgeStatus = z.object({
 export type BuiltInBridge = z.infer<typeof bridgeStatus>;
 
 export const builtInBridgeText = (status: BuiltInBridge) => ({
-  not_paired: '這台電腦的內建 Bridge 尚未配對。',
-  keychain_unreadable: '讀不到鑰匙圈，內建 Bridge 還沒連線。請先解鎖鑰匙圈，大約半分鐘內會自動再試。',
-  token_damaged: '這台 Mac 存的配對權杖壞了，內建 Bridge 沒辦法連線。請從選單「Brain Ripple → 伺服器與桌面設定…」按「清除權杖」，再重新配對。',
-  no_node: '內建 Bridge 需要 Node 22 以上，請先安裝 Node。',
-  starting: '內建 Bridge 連線中…',
-  restarting: '內建 Bridge 重新連線中…',
-  stopped: '內建 Bridge 已停止。',
-  member_left: '你已離開這個工作空間，這台電腦上的工作資料已刪除，內建 Bridge 停止接工作。',
-  member_left_data_kept: '你已離開這個工作空間，內建 Bridge 停止接工作。有本機工作資料沒刪掉，下次開啟 App 會再試一次（中斷配對或變更伺服器之後就不會再自動刪除）。',
-  running: status.running ? `內建 Bridge 在線，${String(status.running)} 件工作進行中。` : '內建 Bridge 在線。',
+  not_paired: '這台電腦還沒有連線。',
+  keychain_unreadable: '讀不到鑰匙圈，這台電腦還沒連線。請先解鎖鑰匙圈，大約半分鐘內會自動再試。',
+  token_damaged: '這台 Mac 存的配對權杖壞了，這台電腦沒辦法連線。請從選單「Brain Ripple → 伺服器與桌面設定…」按「清除權杖」，再重新連接。',
+  no_node: '電腦連線需要 Node 22 以上，請先安裝 Node。',
+  starting: '這台電腦連線中…',
+  restarting: '這台電腦重新連線中…',
+  stopped: '這台電腦的連線已停止。',
+  member_left: '你已離開這個工作區，這台電腦上的工作資料已刪除，這台電腦停止接工作。',
+  member_left_data_kept: '你已離開這個工作區，這台電腦停止接工作。有本機工作資料沒刪掉，下次開啟 App 會再試一次（中斷配對或變更伺服器之後就不會再自動刪除）。',
+  running: status.running ? `這台電腦已連線，${String(status.running)} 件工作進行中。` : '這台電腦已連線。',
 })[status.phase];
 
 export const KeysLeft = ({ bridge }: { bridge: BuiltInBridge | undefined }) => bridge?.keys_left
-  ? <p className="warning" role="status">金鑰沒有刪掉：鑰匙圈裡可能還有你的 MCP 金鑰。Brain Ripple 下次啟動時會再刪一次，也可以自己在「鑰匙圈存取」App 裡刪除名稱是「Brain Ripple MCP」的項目。</p>
+  ? <p className="warning" role="status">金鑰還沒刪掉：Brain Ripple 替擴充工具保管的金鑰可能還留在你的電腦上。下次開啟 Brain Ripple 時會自動再刪一次。</p>
   : null;
 
 export class BuiltInBridgeRefused extends Error {
@@ -57,7 +57,7 @@ export class BuiltInBridgeRefused extends Error {
 }
 
 export const leftBehindText = (device: string) =>
-  `剛建立的裝置「${device}」也沒能自動撤銷（伺服器連不上或回了錯誤）。請到網頁版設定頁的「已配對的 Bridge」手動撤銷這台電腦。`;
+  `剛建立的裝置「${device}」也沒能自動撤銷（伺服器連不上或回了錯誤）。請到網頁版設定頁的「已連線的電腦」手動撤銷這台電腦。`;
 
 /** Same words as bridge.rs may_pair. */
 export const alreadyPairedText = '這台 Mac 已經配對。要換帳號，請先從選單「Brain Ripple → 伺服器與桌面設定…」中斷配對。';
