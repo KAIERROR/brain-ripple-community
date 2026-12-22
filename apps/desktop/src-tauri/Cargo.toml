@@ -15,6 +15,10 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 name = "click_position"
 harness = false
 
+[[test]]
+name = "keyboard_stop"
+harness = false
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 sha2 = "0.11"

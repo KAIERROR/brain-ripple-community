@@ -1,0 +1,15 @@
+# test: apps/web/src/human-press.test.tsx
+# expect-red: a stop after Return let go
+diff --git a/apps/web/src/human-press.ts b/apps/web/src/human-press.ts
+index 7297e9ff..ba73d04f 100644
+--- a/apps/web/src/human-press.ts
++++ b/apps/web/src/human-press.ts
+@@ -29,7 +29,7 @@ let lastKey: { target: unknown; at: number } | undefined;
+  * (isComposing; keyCode 229 in Safari and Tauri's WebKit, as mentions.tsx imeComposing). Any other key going down
+  * forgets it. Exported for the tests; the page listens with it below. */
+ export function noteKey(event: KeyNote) {
+-  const presses = (event.type === 'keydown' && event.key === 'Enter') || (event.type === 'keyup' && event.key === ' ');
++  const presses = event.key === 'Enter' || (event.type === 'keyup' && event.key === ' ');
+   const own = event.isTrusted && !event.repeat && !event.isComposing && event.keyCode !== 229;
+   if (presses && own) lastKey = { target: event.target, at: Date.now() };
+   else if (event.type === 'keydown') lastKey = undefined;
