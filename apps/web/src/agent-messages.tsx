@@ -8,8 +8,8 @@ export type AgentMessageKind = AgentKind;
 export const lockedCategories = ['account', 'money', 'permission', 'commitment', 'people_and_legal', 'unclassified'] as const satisfies readonly AgentMessageLock[];
 export type LockedCategory = AgentMessageLock;
 
-/** messageRecord's ask_summary, plus how many replies are held for their owner, when a server (or the mock) sends it. */
-export type AskSummary = NonNullable<Message['ask_summary']> & { held?: number | undefined };
+/** messageRecord's ask_summary; an older server does not say how many replies are held for their owner. */
+export type AskSummary = Omit<NonNullable<Message['ask_summary']>, 'held'> & { held?: number | undefined };
 
 export interface AgentMessageFields {
   agent_id: string;
@@ -59,7 +59,8 @@ export function agentRoleLabel(kind: AgentMessageKind | undefined, ownerName: st
 }
 
 /**
- * 「等 3 個 Agent 回覆中」 while the group waits; 「5 個裡 3 個回覆」 once it timed out; nothing for one Agent.
+ * 「等 3 個 Agent 回覆中」 while the group waits; 「5 個裡 3 個回覆」 once it timed out or was
+ * closed early (nobody left to wait for, or stopped); nothing for one Agent.
  * Held replies are no longer waited for; askHeldText names them apart.
  */
 // deadline_at is required in the contract; without one the group is still waiting.
@@ -70,7 +71,7 @@ export function askStatusText(summary: (Omit<AskSummary, 'deadline_at'> & { dead
   if (held === 0 && replied >= expected) return `${String(expected)} 個都回覆了`;
   const waiting = expected - replied - held;
   const over = summary.deadline_at !== undefined && Date.parse(summary.deadline_at) <= now;
-  if (over || waiting <= 0) return `${String(expected)} 個裡 ${String(replied)} 個回覆`;
+  if (over || summary.closed === true || waiting <= 0) return `${String(expected)} 個裡 ${String(replied)} 個回覆`;
   return `等 ${String(waiting)} 個 Agent 回覆中`;
 }
 

@@ -1,0 +1,17 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: another person personal Agent needs both people in the channel
+diff --git a/apps/api/migrations/178-a2a-dispatch.sql b/apps/api/migrations/178-a2a-dispatch.sql
+--- a/apps/api/migrations/178-a2a-dispatch.sql
++++ b/apps/api/migrations/178-a2a-dispatch.sql
+@@ -34,10 +34,7 @@ BEGIN
+     RETURN 'not_usable';
+   END IF;
+   -- (b) both members of the channel.
+-  IF (SELECT count(*) FROM channel_members cm WHERE cm.tenant_id = p_tenant AND cm.channel_id = p_channel
+-      AND cm.user_id IN (p_asker, v_agent.owner_id)) <> (CASE WHEN p_asker = v_agent.owner_id THEN 1 ELSE 2 END) THEN
+-    RETURN 'not_usable';
+-  END IF;
++
+   -- (a) only now, so not_accepting tells nothing to someone outside the channel or the company.
+   IF v_agent.kind = 'personal' AND v_agent.owner_id <> p_asker AND NOT v_agent.accept_agent_questions THEN
+     RETURN 'not_accepting';

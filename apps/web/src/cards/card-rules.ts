@@ -148,6 +148,18 @@ export const taskEndedNotice = '這件工作已經結束了。';
 export const taskAlreadyEnded = (problem: unknown) =>
   typeof problem === 'object' && problem !== null && 'status' in problem && problem.status === 409;
 
+/** why 核准 did not go out now (the server checked again; the card stays until the owner tries again or drops it). */
+const heldReleaseRefusals: Partial<Record<string, string>> = {
+  guest_present: '頻道裡有訪客，現在不能發出這則回覆。',
+  auto_speak_off: '頻道關閉了 Agent 自動發言，現在不能發出。',
+  agent_paused: 'Agent 已暫停，先恢復再核准。',
+  level: '頻道或成員的資料等級不允許發出這則回覆。',
+  not_usable: '頻道或成員的資料等級不允許發出這則回覆。',
+  not_accepting: '提問的 Agent 現在不收回覆。',
+  reply_closed: '這則回覆已經處理過了。',
+};
+export const heldReleaseRefusalWords = (reason: string) => heldReleaseRefusals[reason] ?? '你現在不能發出這則回覆。';
+
 // ---- payment approval and 「請你接手」 ---------------------------------------------------------------------
 
 /** One row of a payment card, read from the server-built detail (contracts paymentDetail): label and value. */

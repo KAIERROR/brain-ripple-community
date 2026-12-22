@@ -89,6 +89,7 @@ const schedules = new ScheduleService(db, audit, { scheduler, baseUrl: publicApi
 const appOptions = serverAppOptions(process.env, { authz, bridgeTokenPepper, schedules });
 warn('[bridge] BRIDGE_REQUEST_LIMIT is ' + (appOptions.orchestration?.limitBridgeRequests
   ? 'on: one Bridge may have ' + String(bridgeSlotLimits.requests) + ' requests with content at the same time' : 'off'));
+warn('[bridge] AGENT_QUESTIONS is ' + (appOptions.orchestration?.agentQuestions ? 'on' : 'off'));
 const { app, resolveSession, trustedOrigins, agentAccess, authzSync, orchestrator, kb } = createAuthenticated(db, {
   baseURL: process.env.BETTER_AUTH_URL ?? 'http://localhost:' + String(apiPort),
   webOrigin,

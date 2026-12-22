@@ -1,0 +1,24 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: an archived channel gets no fixed question and no answer to one, and nothing is counted
+diff --git a/apps/api/migrations/196-agent-ask.sql b/apps/api/migrations/196-agent-ask.sql
+--- a/apps/api/migrations/196-agent-ask.sql
++++ b/apps/api/migrations/196-agent-ask.sql
+@@ -214,9 +214,6 @@
+   -- Held to the end: the block below gives back the locks it takes, and two asks in one thread must count in turn.
+   -- An archive that commits first is seen here.
+   SELECT c.archived INTO v_archived FROM channels c WHERE c.tenant_id = v_tenant AND c.id = v_channel FOR NO KEY UPDATE;
+-  IF coalesce(v_archived, true) THEN
+-    RETURN jsonb_build_object('refused', 'channel_archived');
+-  END IF;
+ 
+   -- Every rule of br_post_agent_message (switch, guests, pauses, thread limit, quotas) asked of itself, then taken back whole:
+   -- what it wrote goes with the block, its answer stays in the variable. The text is never seen by anyone.
+@@ -389,3 +386,8 @@
+   br_release_agent_ask(text, text, integer, text[]), br_a2a_reply_started(text) FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION br_link_agent_message(text, text), br_post_agent_ask(text, text, text, text[], text[]),
+   br_release_agent_ask(text, text, integer, text[]), br_a2a_reply_started(text) TO brain_ripple_app;
++
++DO $weaken$ BEGIN
++  EXECUTE replace(pg_get_functiondef('br_post_agent_message'::regproc), $was$IF coalesce(v_archived, true) THEN$was$,
++    $now$IF false THEN$now$);
++END $weaken$;

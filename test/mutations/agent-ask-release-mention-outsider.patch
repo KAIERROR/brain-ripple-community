@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: the edited text: no @所有人
+diff --git a/apps/api/src/a2a-speech.ts b/apps/api/src/a2a-speech.ts
+--- a/apps/api/src/a2a-speech.ts
++++ b/apps/api/src/a2a-speech.ts
+@@ -123,7 +123,7 @@
+   const members = new Map(rows.map((row) => [row.id, row]));
+   const text = body.replace(mentionPattern, (_token, _name, id: string) => {
+     const member = members.get(id);
+-    return member ? mentionToken(member) : '';
++    return member ? mentionToken(member) : _token;
+   }).trim();
+   return { body: text, mentions: rows.map(({ id }) => id) };
+ }

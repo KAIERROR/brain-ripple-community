@@ -24,8 +24,11 @@ if (!url || !adminUrl) throw new Error('Set the local migrated fixture database 
 const db = openDb(url);
 const admin = openDb(adminUrl);
 const fgaUrl = process.env.OPENFGA_TEST_URL;
-const sync = new TestAuthzSync(db, fgaUrl ? openFgaAuthz({ apiUrl: fgaUrl, apiToken: process.env.OPENFGA_TEST_TOKEN }) : memoryAuthz(),
-  () => undefined);
+/** What the permission service failed, for the message of a push that never got through. */
+const fgaErrors: string[] = [];
+const sync = new TestAuthzSync(db, fgaUrl ? openFgaAuthz({ apiUrl: fgaUrl, apiToken: process.env.OPENFGA_TEST_TOKEN,
+  onError: (operation, error) => { fgaErrors.push(operation + ': ' + (error instanceof Error ? error.message : String(error)).slice(0, 200)); },
+}) : memoryAuthz(), () => undefined);
 const pepper = 'test-pepper-' + randomUUID();
 const tenantOf = new Map<string, string>();
 const access = new AgentAccess(sync);
@@ -77,9 +80,18 @@ async function fixture(names: string[], tiers: Record<string, Tier> = {}) {
           '{"space_ids":[],"channel_ids":[],"tools":[]}', '{"summary":"test","skills":[],"examples":[]}')`.execute(tx);
     }
   });
+  // A push the permission service fails (each of its calls has 2 s) leaves the object pending, as in the app, and it is
+  // pushed again. Each test goes on only once the object is confirmed there, as before.
   const push = async (object: { type: 'tenant' | 'agent'; id: string }) => {
     await sync.markPendingCommitted(tenantId, object);
-    assert.equal(await sync.flush(tenantId, [object]), true);
+    const [failed, deadline] = [fgaErrors.length, Date.now() + 15_000];
+    let pushes = 1;
+    while (!await sync.flush(tenantId, [object])) {
+      assert.ok(Date.now() < deadline, object.type + ' still pending after ' + String(pushes) + ' pushes: ' + fgaErrors.slice(failed).join('; '));
+      pushes += 1;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    if (pushes > 1) console.log('[fixture] ' + object.type + ' confirmed on push ' + String(pushes) + ': ' + fgaErrors.slice(failed).join('; '));
   };
   await push({ type: 'tenant', id: tenantId });
   const tier = async (name: string, to: Tier) => {

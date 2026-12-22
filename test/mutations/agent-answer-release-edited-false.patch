@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: held reply: the fixed sentence takes the one reply
+diff --git a/apps/api/src/decisions.ts b/apps/api/src/decisions.ts
+--- a/apps/api/src/decisions.ts
++++ b/apps/api/src/decisions.ts
+@@ -224,7 +224,7 @@
+     if ((row.held_message_id === null && row.ask_agent_ids === null) || row.speech_draft === null) throw new ApiError('CONFLICT');
+     if (row.status !== 'pending' || row.due || task?.status !== 'awaiting_decision') throw new ApiError('CONFLICT');
+     await refuseWhileComputerUse(tx, session);
+-    const edited = body !== row.speech_draft.trim();
++    const edited = false as boolean;
+     const result = row.held_message_id !== null
+       ? await this.releaseHeld(tx, session, task, row.held_message_id, body, edited)
+       : await this.o.releaseAgentAsk(tx, session, task, id, row.ask_agent_ids ?? [], body, edited, companyAllowed,

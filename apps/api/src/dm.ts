@@ -387,7 +387,8 @@ export class AgentDm {
 
 
   async claimExtras(tx: DbTransaction, session: DbSession, task: TaskRow, level: DataLevel) {
-    const dm = task.handoff.entry?.kind === 'agent_dm';
+    // N-2: a reply task (origin a2a) never carries its owner's DM history, whatever its entry says.
+    const dm = task.handoff.entry?.kind === 'agent_dm' && task.origin !== 'a2a';
     // History only for the message that started the task (handoff children have none).
     let history: { role: 'user' | 'agent'; text: string }[] = [];
     if (dm && task.message_id && !task.handoff.parent_task_id) {

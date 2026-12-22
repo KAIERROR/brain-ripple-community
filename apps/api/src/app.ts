@@ -9,6 +9,7 @@ import type { DataLevel } from '@brain-ripple/contracts/policy';
 import {
   decisionTransitions, graphListQuery, graphStatusPatch, workGraph, workItemTransitions,
 } from '@brain-ripple/contracts/work-graph';
+import { gateA2aChannelMessage } from './a2a-speech.ts';
 import { agentLimitRoutes } from './agent-limits.ts';
 import { AgentAccess, agentRoutes } from './agents.ts';
 import { uploadLimitCode } from './attachment-limits.ts';
@@ -54,6 +55,7 @@ import { Orchestrator } from './orchestration.ts';
 import { bridgeTokenHash } from './orchestration-routes.ts';
 import type { OrchestrationOptions } from './orchestration.ts';
 import { bridgeRoutes, orchestrationRoutes } from './orchestration-routes.ts';
+import type { OrchestrationRouteOptions } from './orchestration-routes.ts';
 import { AgentDm, dmRoutes } from './dm.ts';
 import { AgentMemory, memoryBridgeRoutes, memoryRoutes } from './memory-routes.ts';
 import { hiddenAgentId, hiddenUserId } from '@brain-ripple/contracts/a2a';
@@ -98,6 +100,8 @@ const structural = new Set<keyof typeof tables>(['goals', 'spaces', 'decisions']
 
 export interface AppOptions extends ChatOptions {
   tierChanges?: TierChanges;
+  /** Tests only: another speech check for agent_message. Unset (the server): gateA2aChannelMessage. */
+  agentSpeechGate?: OrchestrationRouteOptions['agentSpeechGate'];
   authz?: Authz; authzSync?: AuthzSync; agentAccess?: AgentAccess;
   authzSyncDb?: ReturnType<typeof openDb>;
   authzPendingWait?: PendingWaitOptions;
@@ -411,7 +415,9 @@ export function createApp(
   graph.route('/', scheduleRoutes(schedules));
   app.route('/api/departed', departedRoutes({ db, audit, resolveUser: options.resolveUser ?? (() => Promise.resolve(null)) }));
   app.route('/api/hooks', webhookRoutes(schedules, options.rateLimits?.webhook ?? defaultRateLimits().webhook));
-  app.route('/api/bridge', bridgeRoutes(routeOptions));
+  app.route('/api/bridge', bridgeRoutes({ ...routeOptions, agentSpeechGate: options.agentSpeechGate
+    ?? ((tx, session, task, body, kind, askAgentIds) =>
+      gateA2aChannelMessage(tx, session, task, body, cards, kind, askAgentIds)) }));
   const kbBridge = kbBridgeRoutes({ db, kb, tokenLookup: async (token) => {
     const row = (await sql<{ id: string; tenant_id: string; owner_id: string }>`select * from br_bridge_by_token(
       ${bridgeTokenHash(routeOptions.tokenPepper, token)})`.execute(db)).rows.at(0);

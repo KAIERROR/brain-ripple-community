@@ -139,7 +139,7 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
     // You own 產品 (on) and 工程, which has a guest, so the server refuses to turn it on there.
     Object.assign(product, { agent_auto_speak: true, my_role: 'owner' });
     Object.assign(engineering, { agent_auto_speak: false, agent_auto_speak_blocked: true, my_role: 'owner' });
-    const say = (author: string, body: string, fields: AgentMessageFields) => {
+    const say = (author: string, body: string, fields: AgentMessageFields & Pick<Message, 'ask_summary'>) => {
       const message: AgentChannelMessage = {
         id: next('msg'), channel_id: product.id, topic: 'Agent 互傳', body, author_id: author, mentions: [], refs: [], files: [], created_at: now(),
         edited_at: null, via_agent_id: null, deleted_at: null, deleted_by: null, kind: 'agent_message', ...fields,

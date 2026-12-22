@@ -30,7 +30,11 @@ export default [
   {
     table: 'agents', columns: ['accept_agent_questions'],
     readBy: {
+      br_a2a_recheck: 'through br_a2a_w1, (a) of W-1 at the reply\'s claim; set by the Agent\'s owner, and false ' +
+        'only refuses (not_accepting)',
       br_a2a_target: a2aTarget + '; false only refuses questions (not_accepting), so a wrong value never opens access',
+      br_post_agent_message: 'through br_a2a_w1, (a) of W-1: whether another person\'s personal Agent takes the ' +
+        'question; the owner\'s own setting through agent_update, and only asked after (b) and (c) hold (N-3)',
     },
     why: update + '; default true; grant in migration 119',
   },
@@ -55,6 +59,8 @@ export default [
   {
     table: 'agents', columns: ['name'],
     readBy: {
+      br_post_agent_ask: 'only the word name in a comment (the answer never holds one); from agents it ' +
+        'reads kind and owner_id',
       br_a2a_target: a2aTarget + '; display only (the asked Agent\'s name on the message)',
       br_takeover_begin: 'joins agents only for a.kind of the pressed task\'s Agent (a.id = t.agent_id); the names it ' +
         'reads are "user".name through br_task_status_text (u.name, b.name), never agents.name',
@@ -91,6 +97,13 @@ export default [
   {
     table: 'agents', columns: ['status'],
     readBy: {
+      br_post_agent_ask: 'only names agent_tasks.status and work_items.status, never this column',
+      br_release_agent_ask: 'only names decision_cards.status and agent_tasks.status, never this ' +
+        'column',
+      br_stop_mine: 'only names agent_tasks.status; agents is a word in its comment and the table br_owns_agent ' +
+        'reads owner_id from; never reads agents.status',
+      br_post_agent_message: 'only calls br_refresh_agent_status for each asked Agent that got a reply task and ' +
+        'reads agent_tasks.status of the asking task; never reads this column',
       br_count_agent_mentions: 'only names agent_tasks.status (k.status), not this column',
       br_dispatch_party: 'only names dispatch_cards.status (c.status <> needs_confirm) and agents a.id and ' +
         'a.owner_id; never reads agents.status',
@@ -114,8 +127,19 @@ export default [
     why: update + '; CHECK keeps status one of idle, busy, waiting, stopped',
   },
   {
+    table: 'agents', columns: ['title'],
+    readBy: {
+      br_post_agent_message: 'writes a fixed title in the reply handoff JSON; never reads agents.title',
+    },
+    why: update,
+  },
+  {
     table: 'agents', columns: ['updated_at'],
     readBy: {
+      br_post_agent_ask: 'through plain helper br_agent_ask_item, work_items.updated_at only, never ' +
+        'this column',
+      br_stop_mine: 'only writes agent_tasks.updated_at and agent_message_targets.updated_at; never reads ' +
+        'agents.updated_at',
       br_org_unit_agent_gone: 'trigger agents_org_unit_gone (AFTER DELETE OR UPDATE OF kind): only names ' +
         'authz_sync.updated_at (SET updated_at = now()); it never reads agents.updated_at',
       br_takeover_begin: 'only writes agent_tasks.updated_at = now() on the tasks it stops; never reads ' +
@@ -125,7 +149,7 @@ export default [
   },
   {
     table: 'agents', columns: ['avatar', 'capability', 'fallback_models', 'model', 'reasoning_effort', 'scope',
-      'system_prompt', 'title'], readBy: {},
+      'system_prompt'], readBy: {},
     why: update + '; no definer mentions these columns (cross-check above)',
   },
 ] satisfies AppWritable[];
