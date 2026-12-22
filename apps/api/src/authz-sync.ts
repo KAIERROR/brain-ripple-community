@@ -178,9 +178,9 @@ export class AuthzSync {
   /**
    * In a transaction that pushes an agent (pushInTransaction), after the agent row is locked and before anything is
    * changed or marked in it: locks the agent's sync row and checks that the mark committed before the transaction is
-   * still pending. A retry may have pushed and confirmed it in between; a push of this transaction that then writes and
-   * still fails (cut off midway, or given up on after it wrote) would leave nothing pending to set it right.
-   * AgentMarkCleared then: mark again (committed) and run the change once more.
+   * still pending, so that a push of this transaction that writes and then fails always leaves the agent pending for
+   * the next retry. When a retry pushed and confirmed the mark in between: AgentMarkCleared, and the caller marks again
+   * (committed) and runs the change once more.
    */
   async lockAgentMark(tx: DbTransaction, tenantId: string, agentId: string) {
     const version = (await sql<{ version: string }>`select br_authz_agent_lock(${tenantId}, ${agentId}) as version`.execute(tx)).rows[0]?.version;
