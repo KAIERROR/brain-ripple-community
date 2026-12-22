@@ -206,6 +206,98 @@ void test('two objects in a row the service will not take do not hold back those
   assert.deepEqual(sent, names([stuck[1], some[0]]));
 });
 
+/** A permission service that will not take the objects named in `refused`; what the retry says and alerts is kept. */
+function refusing(authz: Authz, refused: Set<string>, options: { alertAfterRounds?: number; maxRefusals?: number } = {}) {
+  const said: string[] = [], alerts: string[] = [];
+  const sync = new TestAuthzSync(db, {
+    ...authz,
+    syncFence: async (tenantId, type, id) => {
+      if (refused.has(type + ' ' + id)) throw new AuthzUnavailable();
+      return authz.syncFence(tenantId, type, id);
+    },
+  }, (message) => { said.push(message); }, { ...options, alert: (message) => { alerts.push(message); }, retry });
+  return { sync, said, alerts };
+}
+
+void test('an object passed over the set number of rounds in a row tells on-call once; ten rounds by default', { timeout: 60_000 }, async () => {
+  const authz = memoryAuthz();
+  const { tenantId, mark, waiting } = await workspace(authz);
+  const [stuck, next] = docs(2);
+  await mark(stuck);
+  for (const alertAfterRounds of [3, undefined]) {
+    const { sync, alerts } = refusing(authz, new Set(names([stuck])), alertAfterRounds ? { alertAfterRounds } : {});
+    const rounds = alertAfterRounds ?? 10;
+    for (let round = 1; round <= rounds + 2; round += 1) {
+      // The one behind it goes through every round, so the refused one is passed over every round.
+      await mark(next);
+      assert.equal(await sync.reconcile(tenantId), false);
+      assert.equal(alerts.length, round < rounds ? 0 : 1, 'round ' + String(round) + ' of ' + String(rounds) + ': ' + JSON.stringify(alerts));
+    }
+    assert.ok(alerts[0].includes('kb_doc ' + stuck.id + ' of ' + tenantId + ' failed ' + String(rounds) + ' rounds in a row'), alerts[0]);
+    assert.deepEqual(await waiting(), names([stuck]), 'it stays pending');
+  }
+});
+
+void test('an object passed over fewer rounds than the set number, or taken in between, does not tell on-call', { timeout: 60_000 }, async () => {
+  const authz = memoryAuthz();
+  const { tenantId, mark, waiting } = await workspace(authz);
+  const [stuck, next] = docs(2);
+  const refused = new Set(names([stuck]));
+  const { sync, said, alerts } = refusing(authz, refused, { alertAfterRounds: 3 });
+  const round = async (taken: boolean) => {
+    await mark(stuck, next);
+    assert.equal(await sync.reconcile(tenantId), taken);
+  };
+  await round(false);
+  await round(false);
+  refused.clear();
+  await round(true);
+  assert.deepEqual(await waiting(), []);
+  refused.add(names([stuck])[0]);
+  await round(false);
+  await round(false);
+  assert.ok(said.some((line) => line.includes('kb_doc ' + stuck.id + ' failed 2 rounds in a row')), JSON.stringify(said));
+  assert.ok(!said.some((line) => line.includes('failed 3 rounds in a row')), JSON.stringify(said));
+  assert.deepEqual(alerts, [], 'counted from one again after it was taken');
+});
+
+void test('past the most objects counted, the one passed over longest ago is dropped and counts from one again', { timeout: 60_000 }, async () => {
+  const authz = memoryAuthz();
+  const { tenantId, mark } = await workspace(authz);
+  // In order: each refused one has one the service takes behind it, so each is passed over.
+  const all = docs(6), [first, middle, last] = [all[0], all[2], all[4]];
+  const refused = new Set(names([first, middle, last]));
+  const { sync, said } = refusing(authz, refused, { maxRefusals: 2 });
+  await mark(...all);
+  assert.equal(await sync.reconcile(tenantId), false);
+  for (const object of [first, middle, last]) {
+    assert.ok(said.some((line) => line.includes('kb_doc ' + object.id + ' failed 1 rounds in a row')), object.id);
+  }
+  // The middle one is taken in the next round; the first was dropped when the last came, the last was not.
+  refused.delete(names([middle])[0]);
+  said.length = 0;
+  await mark(all[1], all[3], all[5]);
+  assert.equal(await sync.reconcile(tenantId), false);
+  assert.ok(said.some((line) => line.includes('kb_doc ' + first.id + ' failed 1 rounds in a row')), JSON.stringify(said));
+  assert.ok(said.some((line) => line.includes('kb_doc ' + last.id + ' failed 2 rounds in a row')), JSON.stringify(said));
+});
+
+void test('up to the most objects counted, every one passed over keeps its rounds in a row', { timeout: 60_000 }, async () => {
+  const authz = memoryAuthz();
+  const { tenantId, mark } = await workspace(authz);
+  const all = docs(6), [first, middle, last] = [all[0], all[2], all[4]];
+  const refused = new Set(names([first, middle, last]));
+  const { sync, said } = refusing(authz, refused, { maxRefusals: 3 });
+  await mark(...all);
+  assert.equal(await sync.reconcile(tenantId), false);
+  said.length = 0;
+  await mark(all[1], all[3], all[5]);
+  assert.equal(await sync.reconcile(tenantId), false);
+  for (const object of [first, middle, last]) {
+    assert.ok(said.some((line) => line.includes('kb_doc ' + object.id + ' failed 2 rounds in a row')), JSON.stringify(said));
+  }
+});
+
 void test('the retry can be stopped while many documents wait; they are pushed after the next start', { timeout: 60_000 }, async () => {
   const authz = memoryAuthz();
   const { tenantId, mark, waiting } = await workspace(authz);
