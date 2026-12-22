@@ -76,16 +76,17 @@ async function fixture(names: string[], tiers: Record<string, Tier> = {}) {
     const json = text ? JSON.parse(text) as { error?: { code: string } } : null;
     return { status: response.status, json, code: json?.error?.code };
   };
-  /** A team Agent owned by `owner` (only to stand as a dispatcher). */
-  const agent = async (owner: string) => {
-    const channel = 'chn_' + randomUUID();
+  /** An Agent owned by `owner` (only to stand as a dispatcher): a team Agent, or one of the owner's alone. */
+  const agent = async (owner: string, kind: 'team' | 'personal' = 'team') => {
+    const channel = kind === 'team' ? 'chn_' + randomUUID() : null;
     const id = 'agt_' + randomUUID();
-    await sql`insert into channels (id, tenant_id, name, description, visibility, created_by)
+    if (channel) await sql`insert into channels (id, tenant_id, name, description, visibility, created_by)
       values (${channel}, ${tenantId}, ${'agent-home-' + id.slice(4, 12)}, '', 'private', ${ids[owner]})`.execute(admin);
     await sql`insert into agents (id, tenant_id, kind, name, owner_id, system_prompt, runtime, model, scope, capability,
         home_channel_id, position_tier)
-      values (${id}, ${tenantId}, 'team', ${'派工 ' + id.slice(4, 12)}, ${ids[owner]}, 'test', 'bridge', '{"engine":"claude","model":""}',
-        '{"space_ids":[],"channel_ids":[],"tools":[]}', '{"summary":"test","skills":[],"examples":[]}', ${channel}, 'inner')`
+      values (${id}, ${tenantId}, ${kind}, ${'派工 ' + id.slice(4, 12)}, ${ids[owner]}, 'test', 'bridge', '{"engine":"claude","model":""}',
+        '{"space_ids":[],"channel_ids":[],"tools":[]}', '{"summary":"test","skills":[],"examples":[]}', ${channel},
+        ${kind === 'team' ? 'inner' : null})`
       .execute(admin);
     return id;
   };
@@ -1741,7 +1742,7 @@ void test('only the asker learns that a card holds results from their local file
 
 void test("the asker's local content goes back to a colleague who dispatched the card only after the asker says yes", async () => {
   const f = await fixture(['asker', 'lead', 'doer']);
-  const mine = await f.agent('asker');
+  const mine = await f.agent('asker', 'personal');
   const mark = (id: string, marks: ReturnType<typeof sql>) => sql`insert into dispatch_card_events (id, tenant_id, card_id, type,
       actor_kind, actor_id, from_local, from_local_notes)
     values (${'dce_' + randomUUID().slice(0, 12)}, ${f.tenantId}, ${id}, 'accepted', 'user', ${f.ids.doer}, ${marks})`.execute(admin);
@@ -1776,4 +1777,35 @@ void test("the asker's local content goes back to a colleague who dispatched the
   }
   // No local content, or no one else who gets it back: no question.
   for (const id of [plain, own, agents]) assert.deepEqual(await reclaim('asker', id), [200, undefined, 'returned']);
+});
+
+void test("the asker's local content goes back to a team Agent that dispatched the card only after the asker says yes", async () => {
+  const f = await fixture(['asker', 'lead', 'doer']);
+  // A colleague's team Agent, and one the asker owns: others use a team Agent too, so neither is the asker's alone.
+  const pairs = [];
+  for (const owner of ['lead', 'asker']) {
+    const byAgent = await f.agent(owner);
+    const card = () => f.card('asker', 'doer', { byAgent, level: 'confidential', itemLevel: 'confidential' });
+    pairs.push({ owner, local: await card(), plain: await card() });
+  }
+  for (const { local } of pairs) {
+    await sql`insert into dispatch_card_events (id, tenant_id, card_id, type, actor_kind, actor_id, from_local, from_local_notes)
+      values (${'dce_' + randomUUID().slice(0, 12)}, ${f.tenantId}, ${local}, 'accepted', 'user', ${f.ids.doer}, true, false)`
+      .execute(admin);
+  }
+  await demote(f, 'doer', 'outer');
+  const reclaim = async (id: string, more: object = {}) => {
+    const answer = await f.call('asker', '/dispatch-cards/' + id + '/reclaim', { expected_version: (await f.row(id)).version, ...more });
+    return [answer.status, answer.code, (await f.row(id)).status];
+  };
+  for (const { owner, local, plain } of pairs) {
+    const before = await f.row(local);
+    const events = (await view(f, 'asker', local)).events.length;
+    assert.deepEqual(await reclaim(local), [409, 'LOCAL_CONTENT_CONFIRM', 'pending'], owner);
+    assert.deepEqual(await f.row(local), before, owner);
+    assert.equal((await view(f, 'asker', local)).events.length, events, owner);
+    assert.deepEqual(await reclaim(local, { share_local_content: true }), [200, undefined, 'returned'], owner);
+    // Without local content there is nothing to ask.
+    assert.deepEqual(await reclaim(plain), [200, undefined, 'returned'], owner);
+  }
 });

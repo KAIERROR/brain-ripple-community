@@ -37,3 +37,45 @@ test('派工卡：含本機內容的卡不能改派給別人，會說明原因�
   await expect(card.getByRole('alertdialog')).toHaveCount(0);
   await expect(card.getByRole('form', { name: '改派' })).toHaveCount(0);
 });
+
+test('派工卡：收回含本機內容的卡，會先問要不要交回給派工的 Agent，寬窄畫面都看得到（預覽資料）', async ({ page }) => {
+  test.skip(process.env['PLAYWRIGHT_USE_DEMO'] === '1', '派工卡的假資料只在本機預覽供應。');
+  await page.goto('/?as=bob');
+  await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
+  await expect(rail(page)).toBeVisible();
+  await page.goto(String(test.info().config.metadata['mockUrl']));
+  const card = page.getByRole('region', { name: '派工卡' }).getByRole('article', { name: '比對舊版合約的條文', exact: true });
+  await expect(card).toContainText('含你的本機內容 3 項');
+  await expect(card).toContainText('小林現在的權限看不到這項工作，沒辦法繼續做。你可以收回，之後只能再派給你自己的 Agent。');
+  await card.getByRole('button', { name: '收回並改派' }).click();
+  const form = card.getByRole('form', { name: '收回並改派' });
+  const box = form.getByRole('alertdialog', { name: '交出本機內容' });
+
+  for (const [name, width] of [['wide', 1280], ['narrow', 390]] as const) {
+    await page.setViewportSize({ width, height: 844 });
+    await form.getByRole('button', { name: '確認收回' }).click();
+    await expect(box.getByText('這張卡含你的本機內容 3 項。收回後會交回給交付助理（專案主管），'
+      + '交付助理（專案主管）看得到這些內容；之後這張卡只能派給你自己的 Agent。', { exact: true })).toBeVisible();
+    // One way to send it: the usual button is not there next to the question.
+    await expect(form.getByRole('button', { name: '確認收回' })).toHaveCount(0);
+    await expect(box.getByRole('button', { name: '仍要收回' })).toBeVisible();
+    await box.scrollIntoViewIfNeeded();
+    const edges = await box.evaluate(element => {
+      const { left, right } = element.getBoundingClientRect();
+      return { left, right, page: document.documentElement.clientWidth };
+    });
+    expect(edges.left).toBeGreaterThanOrEqual(0);
+    expect(edges.right).toBeLessThanOrEqual(edges.page);
+    await card.screenshot({ path: test.info().outputPath(`dispatch-local-content-ask-${name}.png`) });
+    // 先不要 sends nothing: the card is still with 小林.
+    await box.getByRole('button', { name: '先不要' }).click();
+    await expect(box).toHaveCount(0);
+    await expect(card).toContainText('進行中');
+  }
+
+  await form.getByRole('button', { name: '確認收回' }).click();
+  await box.getByRole('button', { name: '仍要收回' }).click();
+  await expect(card).toContainText('已退回給交付助理（專案主管），由它改派。');
+  await expect(box).toHaveCount(0);
+  await expect(card.getByRole('button', { name: '收回並改派' })).toHaveCount(0);
+});

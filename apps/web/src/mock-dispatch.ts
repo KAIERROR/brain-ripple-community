@@ -75,6 +75,9 @@ export function createMockDispatch(me: { id: string; name: string }, rollupOwner
     // Results on it came from runs on the asker's local files; the asker is asked before it goes to someone else.
     ['含本機內容的報價比較', 'in_progress', { dispatcher: viewer.party, assignee: peer.party, origin_user_id: me.id, handlers: [peer.party],
       data_level: 'confidential', reclaimable: true, has_local_content: true, local_content_count: 2 }],
+    // The same, but an Agent that is not the asker's own dispatched it: 收回 gives it back to that Agent, so it asks first.
+    ['比對舊版合約的條文', 'in_progress', { assignee: peer.party, origin_user_id: me.id, handlers: [peer.party],
+      data_level: 'confidential', reclaimable: true, has_local_content: true, local_content_count: 3 }],
   ];
   const waitingParent = new Set(['dsp_demo_19']);
   const failOnce = new Set(['dsp_demo_20']);

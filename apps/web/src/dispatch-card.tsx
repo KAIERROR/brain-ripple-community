@@ -177,6 +177,8 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
   const keepsLocal = form === 'redispatch' && candidate !== undefined && sharesLocalContent(card, me, candidate.party, api);
   // 收回 gives the card back to the dispatcher (the asker when they dispatched it): someone else gets it only after a yes.
   const asksLocal = form === 'reclaim' && sharesLocalContent(card, me, card.dispatcher, api);
+  // The question belongs to the 收回 form: a card that can no longer be taken back shows it in no other form.
+  const asking = form === 'reclaim' && askLocal;
   const localCount = card.local_content_count ?? 0;
   const formAvailable = form === 'return' ? choices.return
     : form === 'transfer' ? choices.transfer && !choices.capped
@@ -292,8 +294,8 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
             }
             if (form === 'reclaim') {
               // Local content goes back only after the asker says so in the box below; 先不要 sends nothing.
-              if (asksLocal && !askLocal) setAskLocal(true);
-              else void act({ type: 'reclaim', ...(askLocal ? { shareLocal: true } : {}) });
+              if (asksLocal && !asking) setAskLocal(true);
+              else void act({ type: 'reclaim', ...(asking ? { shareLocal: true } : {}) });
               return;
             }
             if (!reason.trim()) return;
@@ -345,7 +347,7 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
                 onClick={() => { setFiles(current => current.filter(item => item !== file)); }}>移除</button></li>)}</ul>}
             <p className="muted">示範資料：只記下檔名，不會上傳檔案。</p>
           </div>}
-          {askLocal && <div role="alertdialog" aria-label="交出本機內容" className="notice">
+          {asking && <div role="alertdialog" aria-label="交出本機內容" className="notice">
             <p>{`這張卡含你的本機內容${localCount > 0 ? ` ${String(localCount)} 項` : ''}。收回後會交回給${name(card.dispatcher)}，`
               + `${name(card.dispatcher)}看得到這些內容；之後這張卡只能派給你自己的 Agent。`}</p>
             <div className="form-actions">
@@ -353,7 +355,7 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
               <button type="button" disabled={busy} onClick={() => { setAskLocal(false); }}>先不要</button>
             </div>
           </div>}
-          {!askLocal && <div className="form-actions">
+          {!asking && <div className="form-actions">
             <button type="submit" className="primary"
               disabled={busy || (needsText && !reason.trim()) || ((form === 'transfer' || form === 'redispatch') && !candidate) || keepsLocal}>
               {form === 'return' ? '確認退回' : form === 'decline' ? '確認不同意' : form === 'transfer' ? '送出申請'
