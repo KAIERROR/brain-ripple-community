@@ -1,0 +1,16 @@
+# test: apps/api/test/kb.integration.ts
+# expect-red: an answer in a private channel uses only the documents the database also lets every member read
+# expect-red: an answer in a public channel with a guest uses only what the database lets the guest read too
+# expect-red: when the database cannot check the members in time, or at all, an answer in a channel uses no document
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index ceb4d2cb..67ced938 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1700,7 +1700,6 @@ export class Orchestrator {
+         if (docs?.size === 0) break;
+       }
+       if (docs?.size && channel.visibility !== 'private') docs = await this.companyDocs(tx, session, docs);
+-      if (docs?.size) docs = await this.everyMemberReads(tx, channelId, docs);
+     }
+     if (stamp !== await this.readersStamp(tx, session)) throw new AuthzUnavailable();
+     const audience = { docs: docs ?? new Set<string>(), maxLevel };

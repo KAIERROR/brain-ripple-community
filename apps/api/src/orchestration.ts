@@ -352,6 +352,8 @@ export const levelWords: Record<string, string> = { ask: '只能提問（A0）',
 
 type Context = Handoff['context'];
 
+/** The longest the database may take to check a channel's documents for all its members. Slower leaves no document. */
+export const channelReadersMs = 2_000;
 export const audienceTtlMs = 15_000;
 const audienceBatch = 8;
 /** Every kind of object that decides who may read a document. */
@@ -1594,6 +1596,34 @@ export class Orchestrator {
   }
 
   /**
+   * Of the given documents, the ones the database also lets every member of the channel read, the asker among them.
+   * Only what the permission service and the database both allow is used: when this check fails or takes too long, no
+   * document is, never the permission service's answer alone.
+   */
+  private async everyMemberReads(tx: DbTransaction, channelId: string, ids: Set<string>) {
+    // Outside the try: when even this fails, the whole request fails and no answer is given.
+    await sql`savepoint channel_readers`.execute(tx);
+    try {
+      const usual = (await sql<{ value: string }>`select current_setting('statement_timeout') as value`.execute(tx)).rows.at(0)?.value ?? '0';
+      await sql`select set_config('statement_timeout', ${String(channelReadersMs)}::text, true)`.execute(tx);
+      const rows = (await sql<{ id: string | null }>`select br_kb_channel_readable(${channelId}, ${[...ids]}::text[]) as id`
+        .execute(tx)).rows;
+      await sql`select set_config('statement_timeout', ${usual}::text, true)`.execute(tx);
+      await sql`release savepoint channel_readers`.execute(tx);
+      return new Set(rows.flatMap((row) => row.id && ids.has(row.id) ? [row.id] : []));
+    } catch (error) {
+      // Also undoes the shorter time limit.
+      await sql`rollback to savepoint channel_readers`.execute(tx);
+      await sql`release savepoint channel_readers`.execute(tx);
+      // Without the channel or the documents: only how often an answer goes without them, and why.
+      const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
+      const why = code === '57014' ? 'took longer than ' + String(channelReadersMs) + ' ms' : 'failed';
+      this.log('[orchestration] channel document check ' + why + ': ' + String(ids.size) + ' documents left out');
+      return new Set<string>();
+    }
+  }
+
+  /**
    * The version of everything that decides who may read a document. Refuses while the permission service has not
    * confirmed all of it: its lists for the members of a channel could still hold a right that was taken away.
    */
@@ -1678,6 +1708,7 @@ export class Orchestrator {
         if (docs?.size === 0) break;
       }
       if (docs?.size && channel.visibility !== 'private') docs = await this.companyDocs(tx, session, docs);
+      if (docs?.size) docs = await this.everyMemberReads(tx, channelId, docs);
     }
     if (stamp !== await this.readersStamp(tx, session)) throw new AuthzUnavailable();
     const audience = { docs: docs ?? new Set<string>(), maxLevel };
