@@ -31,7 +31,7 @@ import {
   refSearchResult, refShare, refShareCheck, refShareCheckResult, refShareResult, refShareRevokeResult,
 } from '@brain-ripple/contracts/refs';
 import {
-  agentApiPaths, agentLimitsMe, agentPauseCreate, agentPauseCreated, agentPauseList, approvalDecision, approvalList, approvalRecord, computerUseGrantList, mcpChangeConfirm, mcpChangeRecord, mcpChangeRequest, mcpChangeResult, decisionCardAnswer, decisionCardList, decisionCardRecord,
+  agentApiPaths, agentLimitsMe, agentPauseCreate, agentPauseCreated, agentPauseList, approvalDecision, approvalList, approvalRecord, computerUseGrantList, desktopProofNeeded, mcpChangeConfirm, mcpChangeRecord, mcpChangeRequest, mcpChangeResult, decisionCardAnswer, decisionCardList, decisionCardRecord,
   staffMessagePage, staffPlanCancelResult, staffPlanConfirm, staffPlanConfirmResult, staffPlanList, staffPlanRecord,
   staffRequest, staffRequestResult, stopCount, stopRequest, stopResult,
   taskList, taskListQuery, taskRecord, taskTimeline,
@@ -493,6 +493,8 @@ function orchestrationPaths() {
       parameters: [pathId], requestBody: body(decisionCardAnswer), responses: { 200: ok(decisionCardRecord), ...failure } } },
     [agentApiPaths.computerUseGrants]: { get: { summary: 'My live grants: one agent, conversation and app or own MCP tool each; 24 hours',
       responses: { 200: ok(computerUseGrantList), ...failure } } },
+    [agentApiPaths.computerUseProofNeeded]: { get: { summary: 'Whether my approves need a desktop proof now: while my Computer Use may run',
+      responses: { 200: ok(desktopProofNeeded), ...failure } } },
     [agentApiPaths.computerUseGrant('{id}')]: { delete: { summary: 'Take back one of my live grants (an app or an MCP tool)',
       parameters: [pathId], responses: { 204: { description: 'Ended' }, ...failure } } },
     [agentApiPaths.mcpChanges]: { post: { summary: 'Ask to accept my MCP server\'s tools, or to mark one read only; confirmed on my Mac within 5 minutes',
