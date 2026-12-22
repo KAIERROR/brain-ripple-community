@@ -1,7 +1,7 @@
 -- Who of some people of the company may read which of some documents, asked once for all of them. The read rule for
 -- another person lives here only: br_kb_user_can_read (one document, one person) asks this function, and so does
--- br_kb_channel_readable (206) for every member of a channel at once. The rule is 198's br_kb_user_can_read word for
--- word: a document that is there, not in the trash, not held, in a space that is set up and not frozen, whose OpenFGA
+-- br_kb_channel_readable (206) for every member of a channel at once. The rule is the same as 198's br_kb_user_can_read:
+-- a document that is there, not in the trash, not held, in a space that is set up and not frozen, whose OpenFGA
 -- change is confirmed; read by its owner in a personal space, or by whoever the space or a share reaches when their
 -- tier reads the level. Each person's tier and each document's level are read once instead of once per pair.
 -- Only other functions run it: a caller could otherwise ask about anyone of the company.
