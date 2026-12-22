@@ -2,7 +2,6 @@ import { isIP } from 'node:net';
 import type { MiddlewareHandler } from 'hono';
 import { errorBody } from './http.ts';
 import type { RateLimiter } from './rate-limit.ts';
-import { slidingWindowLimiter } from './rate-limit.ts';
 
 /**
  * Where a request comes from: the address the proxy in front of the API saw. Caddy, as it comes, drops an
@@ -74,10 +73,39 @@ export class BridgeTokenGate {
   remember(hash: string) { this.#known.add(hash); }
 }
 
-/** Slots for WebSocket upgrades per source: take one before the handshake, give it back when the socket ends signed in. */
-export interface UpgradeSlots { take(source: string): boolean; undo(source: string): boolean }
+/** One slot that was taken. giveBack() frees this slot and no other; false when it is no longer held. */
+export interface UpgradeSlot { giveBack(): boolean }
 
-/** The realtime gateway's default: 60 upgrades a minute per source that do not end signed in. */
-export function upgradeSlots(): UpgradeSlots {
-  return slidingWindowLimiter(60, 60_000);
+/** Slots for WebSocket upgrades per bucket: take one before the handshake; null when the bucket has none left. */
+export interface UpgradeSlots { take(bucket: string): UpgradeSlot | null }
+
+/** The realtime gateway's default: 60 slots a minute per bucket. A source has two buckets, so 120 in all. */
+export function upgradeSlots(limit = 60, windowMs = 60_000, now: () => number = Date.now): UpgradeSlots {
+  const held = new Map<string, { at: number }[]>();
+  let swept = 0;
+  return {
+    take(bucket) {
+      const current = now();
+      const slots = (held.get(bucket) ?? []).filter(({ at }) => current - at < windowMs);
+      held.set(bucket, slots);
+      if (slots.length >= limit) return null;
+      const slot = { at: current };
+      slots.push(slot);
+      if (held.size > 10_000 && Math.abs(current - swept) >= 1000) {
+        swept = current;
+        for (const [stale, all] of held) if (all.every(({ at }) => current - at >= windowMs)) held.delete(stale);
+      }
+      return {
+        giveBack() {
+          const still = held.get(bucket) ?? [];
+          const index = still.indexOf(slot);
+          if (index < 0) return false;
+          if (now() - slot.at >= windowMs) return false;
+          still.splice(index, 1);
+          if (still.length === 0) held.delete(bucket);
+          return true;
+        },
+      };
+    },
+  };
 }
