@@ -34,8 +34,25 @@ test('in the Agent DM only the asker presses the A3 card; someone with approve o
   const forBob = renderToStaticMarkup(<ApprovalInline approval={card} agents={agents} me="usr_bob" dm={dm} onDecided={vi.fn()} />);
   expect(forBob).toContain('只有原始提問人可以決定');
   expect(forBob.match(/disabled=""/g)).toHaveLength(3);
+});
+
+test('a waiting approval card has no ✅ / ❌ under it, for the asker or anyone else; the asker decides with its own buttons', () => {
+  const waiting = renderToStaticMarkup(<ApprovalInline approval={card} agents={agents} me="usr_alice" dm={dm} onDecided={vi.fn()} />);
+  expect(waiting).not.toContain('表情回應');
+  expect(waiting).not.toContain('✅');
+  expect(waiting).not.toContain('❌');
+  // Real buttons with their words as names, not disabled: a keyboard or a screen reader reaches them.
+  expect(waiting).toMatch(/<button type="button"(?![^>]*disabled)[^>]*>核准這一次<\/button>/);
+  expect(waiting).toMatch(/<button type="button"(?![^>]*disabled)[^>]*>拒絕<\/button>/);
+  const forBob = renderToStaticMarkup(<ApprovalInline approval={card} agents={agents} me="usr_bob" dm={dm} onDecided={vi.fn()} />);
   expect(forBob).not.toContain('表情回應');
-  expect(forAlice).toContain('表情回應');
+  expect(forBob).not.toContain('✅');
+  // A decided card is one line with no buttons at all (it never had reactions): these lines only guard that.
+  const decided = renderToStaticMarkup(<ApprovalInline agents={agents} me="usr_alice" dm={dm} onDecided={vi.fn()}
+    approval={{ ...card, status: 'approved', decided_by: 'usr_alice', decided_at: '2026-12-07T00:01:00.000Z' }} />);
+  expect(decided).toContain('核准卡：對外寄出郵件');
+  expect(decided).not.toContain('表情回應');
+  expect(decided).not.toContain('✅');
 });
 
 test('the card that fills a login keeps the name\'s writing direction inside the name and reads it as plain text', () => {
