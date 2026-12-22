@@ -117,14 +117,14 @@ describe('the workflows', () => {
     for (const name of [...jobs, ...names]) expect(taken).not.toContain(name);
     expect(text).not.toMatch(/^ {4}name: \$\{\{/m);
   });
-  test('the nightly run starts five times between 04:00 and 09:00 in Taipei, each time with one part of every patch', () => {
+  test('the nightly run starts seven times between 03:00 and 10:00 in Taipei, each time with one part of every patch', () => {
     const text = plain('nightly.yml');
     const crons = [...text.matchAll(/^ {4}- cron: '([^']+)'$/gm)].map((match) => match[1]);
-    expect(crons).toHaveLength(5);
-    for (const cron of crons) expect([20, 21, 22, 23, 0]).toContain(Number(cron.split(' ')[1]));
+    expect(crons).toHaveLength(7);
+    for (const cron of crons) expect([19, 20, 21, 22, 23, 0, 1]).toContain(Number(cron.split(' ')[1]));
     const parts = crons.map((cron) => new RegExp(`'${cron.replaceAll('*', '\\*')}'\\) PART=(\\d)`).exec(text)?.[1]);
-    expect(parts).toEqual(['1', '2', '3', '4', '5']);
-    expect(text).toContain("[1-5]) PART=\"$PART/5\"");
+    expect(parts).toEqual(['1', '2', '3', '4', '5', '6', '7']);
+    expect(text).toContain("[1-7]) PART=\"$PART/7\"");
     expect(text).toContain('uses: ./.github/workflows/mutations.yml');
     expect(text).toContain('listed: false\n      part: ${{ needs.choose.outputs.part }}\n');
     expect(sources.all.groups).toBe(8);
