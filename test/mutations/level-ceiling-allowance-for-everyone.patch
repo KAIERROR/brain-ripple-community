@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: only the workspace admin allows an owner more, for what that admin confirmed in the same transaction
+# expect-red: each function of the migration may be run by the roles that need it, and never by everyone
+diff --git a/apps/api/migrations/198-kb-level-ceiling.sql b/apps/api/migrations/198-kb-level-ceiling.sql
+index d65c9ca0..9bfc4b9c 100644
+--- a/apps/api/migrations/198-kb-level-ceiling.sql
++++ b/apps/api/migrations/198-kb-level-ceiling.sql
+@@ -258,7 +258,6 @@
+     GET DIAGNOSTICS v_count = ROW_COUNT;
+     RETURN v_count;
+   END $$;
+-REVOKE ALL ON FUNCTION br_kb_allow_owner(text) FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION br_kb_allow_owner(text) TO brain_ripple_app;
+ 
+ -- A space that gets another owner, or stops being personal, allows nothing any more. Before the new setting is confirmed:

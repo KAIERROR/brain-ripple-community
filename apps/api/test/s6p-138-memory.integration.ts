@@ -355,8 +355,12 @@ void test('MM-4: a task claimed in local mode is judged by tools_used only', asy
 
 void test("a note saved in a run on the asker's computer is marked, also after the owner confirms, edits and pins it", async () => {
   const mine = await agent('carol', 'personal');
-  const marked = async (id: string) => (await sql<{ from_limited: boolean }>`select from_limited from agent_memories
-    where tenant_id = ${tenantId} and id = ${id}`.execute(admin)).rows[0]?.from_limited;
+  const marked = async (id: string) => {
+    const [note] = (await sql<{ from_limited: boolean; from_local: boolean }>`select from_limited, from_local from agent_memories
+      where tenant_id = ${tenantId} and id = ${id}`.execute(admin)).rows;
+    assert.equal(note.from_local, note.from_limited, 'both marks: it is a local run');
+    return note.from_limited;
+  };
   const { bridge, taskId } = await running('carol', mine.id, '幫我記住週報的格式');
   // The run has the one mark only: it has read nothing that is not open to the whole company.
   assert.deepEqual((await sql<{ local_touched: boolean; limited_touched: boolean }>`select local_touched, limited_touched

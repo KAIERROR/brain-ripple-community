@@ -21,6 +21,7 @@ mod runtime;
 mod server;
 mod settings;
 mod shell_path;
+mod signing;
 mod spawn;
 #[cfg(all(target_os = "macos", feature = "tcc-self-test"))]
 mod tcc_self_test;
@@ -366,37 +367,91 @@ async fn bridge_connect(
     user_id: Option<String>,
 ) -> Result<(), &'static str> {
     tauri::async_runtime::spawn_blocking(move || {
-        let desktop = app.state::<Desktop>();
-        let _credentials = desktop.bridge.try_credentials()?;
-        let computer_use = app.state::<computer_use_app::ComputerUse>();
-        let local = main_page(&window);
-        let supplied_identity = bridge_id.is_some() || tenant_id.is_some() || user_id.is_some();
-        if !local
-            && (supplied_identity || !current_server_page(&window, desktop.server().as_deref()))
-        {
-            return Err("請在主視窗配對。");
-        }
-        let has_new_key = computer_use.pending_key().is_some();
-        if !local && has_new_key {
-            return Err("請在 App 內完成配對。");
-        }
-        let pairing = pairing_of(bridge_id, tenant_id, user_id, has_new_key)?;
-        bridge::may_pair(
-            bridge::read_token(desktop.bridge.store()),
-            desktop.bridge.status().phase,
-        )?;
-        computer_use
-            .paired(pairing)
-            .map_err(|_| "無法存進鑰匙圈。")?;
-        if let Err(error) = bridge::save_token(desktop.bridge.store(), &token) {
-            let _ = computer_use.unpaired();
-            return Err(error);
-        }
-        desktop.bridge.restart();
-        Ok(())
+        signing::pair(&Pairing {
+            app,
+            window,
+            token,
+            bridge_id,
+            tenant_id,
+            user_id,
+        })
     })
     .await
     .map_err(|_| "無法存進鑰匙圈。")?
+}
+
+/// The real app behind `signing::pair`.
+struct Pairing {
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    token: String,
+    bridge_id: Option<String>,
+    tenant_id: Option<String>,
+    user_id: Option<String>,
+}
+
+impl signing::PairSteps for Pairing {
+    fn page(&self) -> Option<TrustedPage> {
+        trusted_page(&self.window)
+    }
+
+    fn complete(&self) -> bool {
+        let computer_use = self.app.state::<computer_use_app::ComputerUse>();
+        let has_new_key = computer_use.pending_key().is_some();
+        has_new_key && matches!(self.identity(has_new_key), Ok(Some(_)))
+    }
+
+    fn may_pair(&self) -> Result<(), &'static str> {
+        let desktop = self.app.state::<Desktop>();
+        bridge::may_pair(
+            bridge::read_token(desktop.bridge.store()),
+            desktop.bridge.status().phase,
+        )
+    }
+
+    fn touch_id(&self, server: &str) -> bool {
+        person::touch_id(&format!("Brain Ripple：讓這台 Mac 和 {server} 配對"))
+    }
+
+    fn locked(&self, then: impl FnOnce() -> Result<(), &'static str>) -> Result<(), &'static str> {
+        let desktop = self.app.state::<Desktop>();
+        let _credentials = desktop.bridge.try_credentials()?;
+        then()
+    }
+
+    fn store(&self) -> Result<(), &'static str> {
+        let desktop = self.app.state::<Desktop>();
+        let computer_use = self.app.state::<computer_use_app::ComputerUse>();
+        let has_new_key = computer_use.pending_key().is_some();
+        let saved = computer_use
+            .paired(self.identity(has_new_key)?)
+            .map_err(|_| "無法存進鑰匙圈。")
+            .and_then(|()| bridge::save_token(desktop.bridge.store(), &self.token));
+        if saved.is_err() {
+            let _ = computer_use.unpaired(); // a half-written pairing must not stay
+            return saved;
+        }
+        desktop.bridge.restart();
+        Ok(())
+    }
+
+    fn forget_new_key(&self) {
+        self.app
+            .state::<computer_use_app::ComputerUse>()
+            .pending_key()
+            .take();
+    }
+}
+
+impl Pairing {
+    fn identity(&self, has_new_key: bool) -> Result<Option<desktop_key::Pairing>, &'static str> {
+        pairing_of(
+            self.bridge_id.clone(),
+            self.tenant_id.clone(),
+            self.user_id.clone(),
+            has_new_key,
+        )
+    }
 }
 
 fn pairing_of(
@@ -1291,8 +1346,39 @@ pub(crate) fn main_page(window: &tauri::WebviewWindow) -> bool {
             .is_ok_and(|url| own_page(&url, window.config().build.dev_url.as_ref()))
 }
 
-fn current_server_page(window: &tauri::WebviewWindow, server: Option<&str>) -> bool {
-    window.label() == MAIN && window.url().is_ok_and(|url| server_page(&url, server))
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum TrustedPage {
+    /// The app's own page (`main_page`).
+    Own,
+    /// The page of the server this app is on now, by origin.
+    Server(String),
+}
+
+/// The main window's page when it is the app's own or the current server's; None for the notch, an old server's page
+/// and anything else.
+pub(crate) fn trusted_page(window: &tauri::WebviewWindow) -> Option<TrustedPage> {
+    let server = window.state::<Desktop>().server();
+    trusted(
+        window.label(),
+        &window.url().ok()?,
+        window.config().build.dev_url.as_ref(),
+        server.as_deref(),
+    )
+}
+
+fn trusted(
+    label: &str,
+    url: &tauri::Url,
+    dev_url: Option<&tauri::Url>,
+    server: Option<&str>,
+) -> Option<TrustedPage> {
+    if label != MAIN {
+        return None;
+    }
+    if own_page(url, dev_url) {
+        return Some(TrustedPage::Own);
+    }
+    server_page(url, server).then(|| TrustedPage::Server(url.origin().ascii_serialization()))
 }
 
 /// A page of the server the app is on now: after a switch, the old server's page no longer is.
@@ -1716,15 +1802,67 @@ mod tests {
         let computer_use = include_str!("computer_use_app.rs");
         for (source, name) in [
             (lib, "set_server_url"),
-            (lib, "bridge_connect"),
             (lib, "bridge_disconnect"),
             (computer_use, "desktop_key_new"),
-            (computer_use, "desktop_confirm"),
         ] {
             assert!(
                 body(source, name).contains("try_credentials()?"),
                 "{name} must wait for a server switch"
             );
+        }
+        // bridge_connect and desktop_confirm wait inside `locked` (signing.rs).
+        for (source, steps) in [
+            (lib, "impl signing::PairSteps for Pairing"),
+            (computer_use, "impl signing::Steps for Signing"),
+        ] {
+            let start = source.find(steps).unwrap_or_else(|| panic!("{steps}"));
+            let steps_body = &source[start..start + source[start..].find("\n}\n").unwrap()];
+            let locked = &steps_body[steps_body.find("fn locked").unwrap()..];
+            assert!(
+                locked[..locked.find("\n    }\n").unwrap()].contains(
+                    "let _credentials = desktop.bridge.try_credentials()?;\n        then()"
+                ),
+                "{steps} must wait for a server switch"
+            );
+        }
+    }
+
+    #[test]
+    fn only_the_main_windows_own_or_current_server_page_is_trusted() {
+        let url = |text: &str| text.parse::<tauri::Url>().unwrap();
+        let on = |label: &str, page: &str, server| trusted(label, &url(page), None, server);
+        let settings = format!("{NEW}/settings/desktop");
+        assert_eq!(
+            on("main", "tauri://localhost/index.html", Some(NEW)),
+            Some(TrustedPage::Own)
+        );
+        assert_eq!(
+            on("main", &settings, Some(NEW)),
+            Some(TrustedPage::Server(NEW.into()))
+        );
+        assert_eq!(on("notch", &settings, Some(NEW)), None);
+        assert_eq!(on("notch", "tauri://localhost/notch.html", Some(NEW)), None);
+        assert_eq!(on("main", &format!("{OLD}/settings"), Some(NEW)), None);
+        assert_eq!(on("main", &settings, None), None);
+        assert_eq!(on("main", "https://evil.example/", Some(NEW)), None);
+    }
+
+    /// The real pairing steps ask the app's own checks (signing.rs is tested with a pretend app).
+    #[test]
+    fn the_real_pairing_steps_ask_the_apps_own_checks() {
+        let source = include_str!("lib.rs");
+        let start = source.find("impl signing::PairSteps for Pairing").unwrap();
+        let end = source[start..].find("\n}\n").unwrap();
+        let steps: String = source[start..start + end].split_whitespace().collect();
+        for step in [
+            "fnpage(&self)->Option<TrustedPage>{trusted_page(&self.window)}",
+            "has_new_key&&matches!(self.identity(has_new_key),Ok(Some(_)))",
+            "bridge::may_pair(bridge::read_token(desktop.bridge.store()),desktop.bridge.status().phase,)}",
+            "{person::touch_id(&format!(\"BrainRipple：讓這台Mac和{server}配對\"))}",
+            "ifsaved.is_err(){let_=computer_use.unpaired();",
+            ".pending_key().take();",
+        ] {
+            assert!(steps.contains(step), "{step}");
         }
     }
 

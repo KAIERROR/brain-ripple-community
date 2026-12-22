@@ -4,11 +4,12 @@ import type { TakeoverCard } from '@brain-ripple/contracts/takeover-payment';
 
 import { AgentText } from '../agent-text.tsx';
 import { takeoverActions, takeoverStateText, timeLeft, when } from './card-rules.ts';
+import { signedByHuman } from '../human-press.ts';
 import { useNow } from './use-now.ts';
 
 export function TakeoverCardView({ card, onResolve, onReopen, now: fixedNow }: {
   card: TakeoverCard;
-  onResolve: (result: 'done' | 'cancel') => Promise<void>;
+  onResolve: (result: 'done' | 'cancel', proof?: string) => Promise<void>;
   onReopen?: () => Promise<void>;
   now?: number | undefined;
 }) {
@@ -48,7 +49,10 @@ export function TakeoverCardView({ card, onResolve, onReopen, now: fixedNow }: {
         <p className="muted hint">時間到後工作會暫停。你可以重新開始。</p>
       </>}
       <div className="form-actions">
-        {actions.done && <button type="button" className="primary" disabled={busy} onClick={() => { act(() => onResolve('done')); }}>完成了，繼續</button>}
+        {actions.done && <button type="button" className="primary" disabled={busy} onClick={event => {
+          const human = signedByHuman('approve', { kind: 'takeover', id: card.id, answer: 'done', issued_at: card.created_at }, event);
+          act(() => human.then(proof => onResolve('done', proof)));
+        }}>完成了，繼續</button>}
         {actions.cancel && <button type="button" disabled={busy} onClick={() => { act(() => onResolve('cancel')); }}>不做了</button>}
         {canReopen && <button type="button" disabled={busy} onClick={() => { act(canReopen); }}>重新開始</button>}
       </div>

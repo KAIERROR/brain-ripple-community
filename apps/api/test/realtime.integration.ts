@@ -102,7 +102,7 @@ function connect(who: Who | null, headers: Record<string, string> = { origin }):
   const closed = new Promise<number>((resolve) => { socket.on('close', (code) => { resolve(code); }); });
   return {
     socket, frames, closed,
-    async next(type, timeoutMs = 1000) {
+    async next(type, timeoutMs = 10_000) {
       const started = performance.now();
       const seen = new Set<ServerEvent>();
       while (performance.now() - started < timeoutMs) {
@@ -116,9 +116,16 @@ function connect(who: Who | null, headers: Record<string, string> = { origin }):
           setTimeout(resolve, 20);
         });
       }
-      throw new Error('Timed out waiting for ' + type);
+      throw new Error('Timed out waiting for ' + type + ': it never arrived in ' + String(timeoutMs) + ' ms; arrived: '
+        + (frames.map((frame) => frame.type).join() || 'nothing'));
     },
   };
+}
+
+/** Lost and late are two failures. next() waits long enough for a busy machine and says when an event never arrived;
+ *  this holds an event that did arrive to the one second a push may take. */
+function withinASecond({ event, ms }: { event: ServerEvent; ms: number }) {
+  assert.ok(ms < 1000, event.type + ' arrived, but late: ' + ms.toFixed(0) + ' ms (at most 1000)');
 }
 
 async function online(who: Who) {
@@ -152,7 +159,7 @@ void test('channel messages reach readable members within a second and nobody el
   const posted = messageRecord.parse(await rest('a', '/channels/' + channel.id + '/messages', { topic: 'live', body: 'hello ' + run }));
 
   const created = await b.next('message.created');
-  assert.ok(created.ms < 1000, 'latency ' + String(created.ms));
+  withinASecond(created);
   t.diagnostic('channel push latency ms ' + created.ms.toFixed(1));
   const unread = await b.next('unread.changed');
   const fromRest = messagePage.parse(await rest('b', '/channels/' + channel.id + '/messages')).items.at(-1);
@@ -210,7 +217,7 @@ void test('a removal pushes the tombstone (no text) to channel members and nobod
       const types = client.frames.map((frame) => frame.type);
       assert.ok(types.includes('topic.renamed') && types.indexOf('topic.renamed') < types.indexOf('message.deleted'), types.join());
       const removed = await client.next('message.deleted');
-      assert.ok(removed.ms < 1000);
+      withinASecond(removed);
       assert.ok(removed.event.type === 'message.deleted');
       assert.deepEqual([removed.event.message.id, removed.event.message.body, removed.event.message.deleted_by], [message.id, '', 'admin']);
       const renamed = '已由管理員移除 · ' + createHash('sha256').update(message.id).digest('hex').slice(0, 6);
@@ -239,7 +246,7 @@ void test('direct messages reach only the two participants', async (t) => {
   assert.equal(opened.event.type === 'dm.created' && opened.event.dm.id, dm.id);
   await rest('a', '/dms/' + dm.id + '/messages', { body: 'private ' + run });
   const received = await b.next('dm_message.created');
-  assert.ok(received.ms < 1000);
+  withinASecond(received);
   t.diagnostic('dm push latency ms ' + received.ms.toFixed(1));
   const fromRest = dmMessagePage.parse(await rest('b', '/dms/' + dm.id + '/messages')).items.at(-1);
   assert.deepEqual(received.event.type === 'dm_message.created' && received.event.message, fromRest);

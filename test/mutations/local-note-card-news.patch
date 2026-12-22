@@ -1,0 +1,15 @@
+# test: apps/api/test/local-note-marks.integration.ts
+# expect-red: news of a card marks the task that dispatched it when a run given words of a local run wrote the news
+diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
+index 82e6bfb6..7a376097 100644
+--- a/apps/api/src/dispatch-bridge.ts
++++ b/apps/api/src/dispatch-bridge.ts
+@@ -471,8 +471,6 @@ export class DispatchBridge {
+         and id = ${row.task_id} and not local_touched`.execute(tx);
+       if (row.from_limited) await sql`update agent_tasks set limited_touched = true where tenant_id = ${session.tenantId}
+         and id = ${row.task_id} and not limited_touched`.execute(tx);
+-      if (row.from_local_notes) await sql`update agent_tasks set local_notes_read = true where tenant_id = ${session.tenantId}
+-        and id = ${row.task_id} and not local_notes_read`.execute(tx);
+       out.push({
+         task_id: row.task_id, card_id: row.card_id, kind: row.type === 'submitted' ? 'review_needed' : row.type as 'returned',
+         status: row.status, version: row.version, title: row.title, assignee: party(row.assignee_kind, row.assignee_id),

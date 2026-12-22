@@ -1,18 +1,18 @@
 # test: apps/api/test/limited-knowledge-cards.integration.ts
 # expect-red: a card sent back by a run that fetched a file of a direct message marks the runs after it
 diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index 08deb060..448f5e75 100644
 --- a/apps/api/src/orchestration.ts
 +++ b/apps/api/src/orchestration.ts
-@@ -1399,11 +1399,9 @@
-       // Words on the card from a run that used local files or read limited documents go out with this run: so does
+@@ -1491,11 +1491,9 @@ export class Orchestrator {
        // the mark, read in the same statement as the words and set before the claim hands them over (sub-tasks too).
-       if (card.local || card.limited) {
--        await sql`update agent_tasks set local_touched = local_touched or ${card.local},
--            limited_touched = limited_touched or ${card.limited}
-+        await sql`update agent_tasks set local_touched = local_touched or ${card.local}
+       if (card.local || card.limited || card.localNotes) {
+         await sql`update agent_tasks set local_touched = local_touched or ${card.local},
+-            limited_touched = limited_touched or ${card.limited},
+             local_notes_read = local_notes_read or ${card.localNotes}
            where tenant_id = ${session.tenantId} and id = ${task.id}`.execute(tx);
          task.local_touched = (task.local_touched ?? false) || card.local;
 -        task.limited_touched = (task.limited_touched ?? false) || card.limited;
+         task.local_notes_read = (task.local_notes_read ?? false) || card.localNotes;
        }
      }
-     // The 幕僚's dispatch (no parent task) carries the asker's own request; anything later came from an agent.
