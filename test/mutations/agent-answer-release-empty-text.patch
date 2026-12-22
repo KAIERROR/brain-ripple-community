@@ -1,5 +1,5 @@
 # test: apps/api/test/a2a-replies.integration.ts
-# expect-red: an approved answer calls no audience
+# expect-red: an approved answer calls no audience, in the draft or added by the edit
 diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
 --- a/apps/api/src/orchestration.ts
 +++ b/apps/api/src/orchestration.ts
