@@ -7,7 +7,7 @@ index 0b5b27d..5dfdfe4 100644
 --- a/apps/api/src/dispatch-bridge.ts
 +++ b/apps/api/src/dispatch-bridge.ts
 @@ -233,7 +233,6 @@ export class DispatchBridge {
-         if (task.local_touched) throw new Refused('local_only');
+         if (localCardLimit(task)) throw new Refused('local_only');
          const limited = task.limited_touched ?? false;
          // Also for a card that waits for its confirmation: these are its readers after it.
 -        if (limited) await this.onlyAskers(tx, task, [partyKey(self), partyKey(input.to)]);

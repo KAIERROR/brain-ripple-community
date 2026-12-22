@@ -8,8 +8,8 @@ index 7eae393..78c4359 100644
      return {
        cap: true,
        run: async (tx, task) => {
--        if (task.local_touched) throw new Refused('local_only');
-+        if (task.local_touched || task.local_notes_read) throw new Refused('local_only');
+-        if (localCardLimit(task)) throw new Refused('local_only');
++        if (localCardLimit(task) || task.local_notes_read) throw new Refused('local_only');
          const limited = task.limited_touched ?? false;
          // Also for a card that waits for its confirmation: these are its readers after it.
          if (limited) await this.onlyAskers(tx, task, [partyKey(self), partyKey(input.to)]);

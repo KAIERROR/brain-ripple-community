@@ -8,8 +8,8 @@ index 82e6bfb6..be576b64 100644
     */
    private async mayWrite(tx: DbTransaction, task: TaskRow, card: CardRow, level: DataLevel) {
      if (above(levelOf(task), level)) throw new Refused('level_above_card');
--    if (!task.local_touched && !task.limited_touched) return;
-+    if (!task.local_touched && !task.limited_touched && !task.local_notes_read) return;
+-    if (!localCardLimit(task) && !task.limited_touched) return;
++    if (!localCardLimit(task) && !task.limited_touched && !task.local_notes_read) return;
      await this.onlyAskers(tx, task, [partyKey(party(card.dispatcher_kind, card.dispatcher_id)), ...card.handler_ids]);
    }
  

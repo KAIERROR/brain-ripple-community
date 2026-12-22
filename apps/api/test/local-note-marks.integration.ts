@@ -8,6 +8,7 @@ import { memoryBridgeSaveResult, memoryBridgeSearchResult } from '@brain-ripple/
 import { admin, bot, request, user, world } from './limited-knowledge-world.ts';
 import type { World } from './limited-knowledge-world.ts';
 import type { DbTransaction } from '../src/db.ts';
+import { localChannelRefusal, touchedLocal } from '../src/local-scope.ts';
 
 /**
  * What a run that used the asker's own computer wrote, given to a later run: by a note, by the next direct message or by a
@@ -544,4 +545,14 @@ void test('the tables themselves let rows already stored be marked, and then kee
   assert.notEqual(card, otherCard);
   assert.deepEqual(seen, [[[], [], []], marked, marked], 'before, after, and after the mark is taken back');
   assert.deepEqual(await flags(f, later), none, 'the transaction is rolled back');
+});
+
+void test('work given words of a run on local files puts none of its own words in a channel', () => {
+  const asked = (marks: { local_touched?: boolean; local_notes_read?: boolean }) =>
+    [touchedLocal(marks), localChannelRefusal(marks, 'words'), localChannelRefusal(marks, 'status')];
+  assert.deepEqual(asked({ local_touched: false, local_notes_read: true }), [true, 'channel', null], 'given words of such a run: a fixed status line only');
+  assert.deepEqual(asked({ local_touched: true, local_notes_read: false }), [true, 'channel', 'channel'], 'used local files: nothing');
+  assert.deepEqual(asked({ local_touched: true, local_notes_read: true }), [true, 'channel', 'channel'], 'both: nothing');
+  assert.deepEqual(asked({ local_touched: false, local_notes_read: false }), [false, null, null], 'neither');
+  assert.deepEqual(asked({}), [false, null, null], 'marks not read');
 });

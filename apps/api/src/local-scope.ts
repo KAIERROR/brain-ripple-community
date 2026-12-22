@@ -95,14 +95,15 @@ async function belowConversation(tx: DbTransaction, session: DbSession, task: Lo
 
 export type LocalTarget =
   | { kind: 'agent'; agent: { kind: string; owner_id: string } }
-  | { kind: 'channel' }
   | { kind: 'person'; userId: string };
 export type LocalRefusal = 'handoff_other_agent' | 'handoff_other_agent_notes' | 'channel' | 'other_person';
 
-/** Where a local_touched task's result may not go. Null = allowed (the asker's own agents, the asker). */
-export function localTouchedRefusal(task: { local_touched?: boolean; origin_user_id: string }, target: LocalTarget): LocalRefusal | null {
+/**
+ * Which Agent or person a local_touched task's result may not go to. Null = allowed (the asker's own agents, the asker).
+ * It reads local_touched only, so it stays in this file: elsewhere use localHandoffRefusal, localChannelRefusal or touchedLocal.
+ */
+function localTouchedRefusal(task: { local_touched?: boolean; origin_user_id: string }, target: LocalTarget): LocalRefusal | null {
   if (!task.local_touched) return null;
-  if (target.kind === 'channel') return 'channel';
   if (target.kind === 'person') return target.userId === task.origin_user_id ? null : 'other_person';
   const own = (target.agent.kind === 'personal' || target.agent.kind === 'staff') && target.agent.owner_id === task.origin_user_id;
   return own ? null : 'handoff_other_agent';
@@ -130,4 +131,37 @@ export async function askersOwn(tx: DbTransaction, tenantId: string, asker: stri
   const agent = (await sql<{ kind: string; owner_id: string }>`select kind, owner_id from agents where tenant_id = ${tenantId}
     and id = ${id}`.execute(tx)).rows.at(0);
   return agent !== undefined && localTouchedRefusal(run, { kind: 'agent', agent }) === null;
+}
+
+/** The two marks of what a task had from the asker's own computer (agent_tasks). */
+interface LocalMarks { local_touched?: boolean; local_notes_read?: boolean }
+
+/**
+ * Did this task use files on the asker's computer (local_touched), or was it given words of a run that did: a note, an
+ * earlier message or a card (local_notes_read)? Either way, its own words go to the asker and the asker's own Agents only.
+ * Decisions on these marks are made in this file, each saying what it does with both (ESLint br/local-marks).
+ */
+export function touchedLocal(task: LocalMarks) {
+  return (task.local_touched ?? false) || (task.local_notes_read ?? false);
+}
+
+/**
+ * May this task put something in a channel? 'channel' = no. Its own words ('words': a question, an answer, a title, a
+ * result) never after touchedLocal. A line of fixed words ('status': waiting, done, where to look) only not after files on
+ * the asker's computer: a task given words of such a run shows such a line, and the caller shows it nothing else
+ * (Orchestrator.channelSummary).
+ */
+export function localChannelRefusal(task: LocalMarks, what: 'words' | 'status'): 'channel' | null {
+  if (what === 'status') return task.local_touched ? 'channel' : null;
+  return touchedLocal(task) ? 'channel' : null;
+}
+
+/**
+ * Is this task held back on dispatch cards (dispatch-bridge)? A task that used files on the asker's computer makes none,
+ * and writes on one only when all its readers are the asker's own. A task given words of such a run (local_notes_read) is
+ * not: the people its work is given to read the card, the card keeps the mark for a run given these words later, and the
+ * work item, listed to more people, has a fixed title.
+ */
+export function localCardLimit(task: LocalMarks) {
+  return task.local_touched ?? false;
 }
