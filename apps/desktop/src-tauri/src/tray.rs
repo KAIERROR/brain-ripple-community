@@ -12,18 +12,18 @@ pub const QUIT: &str = "tray-quit";
 
 pub fn status_text(status: BridgeStatus) -> String {
     match status.phase {
-        Phase::NotPaired => "Bridge：尚未配對".to_string(),
-        Phase::KeychainUnreadable => "Bridge：讀不到鑰匙圈，請先解鎖".to_string(),
-        Phase::TokenDamaged => "Bridge：配對權杖壞了，請清除後重新配對".to_string(),
-        Phase::NoNode => "Bridge：找不到 Node 22，請先安裝".to_string(),
-        Phase::Starting | Phase::Restarting => "Bridge：連線中…".to_string(),
-        Phase::Stopped => "Bridge：已停止".to_string(),
-        Phase::MemberLeft => "Bridge：你已離開這個工作空間，本機工作資料已刪除".to_string(),
+        Phase::NotPaired => "電腦連線：尚未配對".to_string(),
+        Phase::KeychainUnreadable => "電腦連線：讀不到鑰匙圈，請先解鎖".to_string(),
+        Phase::TokenDamaged => "電腦連線：配對權杖壞了，請清除後重新配對".to_string(),
+        Phase::NoNode => "電腦連線：找不到 Node 22，請先安裝".to_string(),
+        Phase::Starting | Phase::Restarting => "電腦連線：連線中…".to_string(),
+        Phase::Stopped => "電腦連線：已停止".to_string(),
+        Phase::MemberLeft => "電腦連線：你已離開這個工作區，本機工作資料已刪除".to_string(),
         Phase::MemberLeftDataKept => {
-            "Bridge：你已離開這個工作空間，有本機工作資料沒刪掉，下次開啟 App 會再試".to_string()
+            "電腦連線：你已離開這個工作區，有本機工作資料沒刪掉，下次開啟 App 會再試".to_string()
         }
-        Phase::Running if status.running == 0 => "Bridge：在線，沒有進行中的工作".to_string(),
-        Phase::Running => format!("Bridge：在線，{} 件工作進行中", status.running),
+        Phase::Running if status.running == 0 => "電腦連線：在線，沒有進行中的工作".to_string(),
+        Phase::Running => format!("電腦連線：在線，{} 件工作進行中", status.running),
     }
 }
 
@@ -105,25 +105,25 @@ mod tests {
                 keys_left: false,
             })
         };
-        assert_eq!(at(Phase::Running, 2), "Bridge：在線，2 件工作進行中");
-        assert_eq!(at(Phase::Running, 0), "Bridge：在線，沒有進行中的工作");
-        assert_eq!(at(Phase::NotPaired, 0), "Bridge：尚未配對");
+        assert_eq!(at(Phase::Running, 2), "電腦連線：在線，2 件工作進行中");
+        assert_eq!(at(Phase::Running, 0), "電腦連線：在線，沒有進行中的工作");
+        assert_eq!(at(Phase::NotPaired, 0), "電腦連線：尚未配對");
         assert_eq!(
             at(Phase::KeychainUnreadable, 0),
-            "Bridge：讀不到鑰匙圈，請先解鎖"
+            "電腦連線：讀不到鑰匙圈，請先解鎖"
         );
         assert_eq!(
             at(Phase::TokenDamaged, 0),
-            "Bridge：配對權杖壞了，請清除後重新配對"
+            "電腦連線：配對權杖壞了，請清除後重新配對"
         );
-        assert_eq!(at(Phase::NoNode, 0), "Bridge：找不到 Node 22，請先安裝");
+        assert_eq!(at(Phase::NoNode, 0), "電腦連線：找不到 Node 22，請先安裝");
         assert_eq!(
             at(Phase::MemberLeft, 0),
-            "Bridge：你已離開這個工作空間，本機工作資料已刪除"
+            "電腦連線：你已離開這個工作區，本機工作資料已刪除"
         );
         assert_eq!(
             at(Phase::MemberLeftDataKept, 0),
-            "Bridge：你已離開這個工作空間，有本機工作資料沒刪掉，下次開啟 App 會再試"
+            "電腦連線：你已離開這個工作區，有本機工作資料沒刪掉，下次開啟 App 會再試"
         );
     }
 }
