@@ -57,7 +57,7 @@ import {
   kbSyncRun, kbSyncRunList, kbTree, kbUnansweredReport, kbFrozenPersonalSpaces, departedTenants, aiExcludeSettings, aiExcludeUpdate,
 } from '@brain-ripple/contracts/kb';
 import {
-  driveLinkRequest, driveLinkStart, driveReadResult, driveSearchRequest, driveSearchResult, driveStatus,
+  driveLinkRequest, driveLinkStart, driveReadResult, driveSearchRequest, driveSearchResult, driveStatus, driveUnlinked,
 } from '@brain-ripple/contracts/drive';
 
 import {
@@ -680,7 +680,8 @@ function knowledgePaths() {
     '/api/drive/link': {
       post: { summary: 'Start linking Google Drive (drive.readonly)', requestBody: body(driveLinkRequest),
         responses: { 200: ok(driveLinkStart), ...errors } },
-      delete: { summary: 'Unlink Google Drive and delete the stored tokens', responses: { 204: { description: 'Unlinked' }, ...errors } },
+      delete: { summary: 'Unlink Google Drive and delete the stored tokens; 200 when Google did not confirm the revocation',
+        responses: { 200: ok(driveUnlinked), 204: { description: 'Unlinked' }, ...errors } },
     },
     '/api/bridge/tasks/{id}/drive/search': { post: { ...bridge, summary: 'Search the asker\'s Drive (Agent DM tasks only)',
       parameters: [pathId], requestBody: body(driveSearchRequest), responses: { 200: ok(driveSearchResult), ...errors, ...tooBusy } } },

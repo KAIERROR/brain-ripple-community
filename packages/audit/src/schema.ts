@@ -57,7 +57,7 @@ export const auditActions = [
   'kb.doc_renamed',
   'kb.doc_purged',
   'kb.doc_held', 'kb.owner_allowance_ended',
-  'drive.linked', 'drive.unlinked', 'drive.file_read',
+  'drive.linked', 'drive.unlinked', 'drive.revoke_failed', 'drive.file_read',
   'agent.position_changed', 'agent.position_change_requested', 'agent.position_change_confirmed',
   'agent.position_change_rejected', 'agent.position_change_withdrawn', 'agent.position_change_expired',
   'agent.position_change_void',
