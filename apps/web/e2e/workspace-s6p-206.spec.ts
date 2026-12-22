@@ -9,16 +9,7 @@ import { agentConversationList, agentConversationRecord, sidebarApiPaths } from 
 import { answered, category, moreList, named, rail, showAgents, sidebar, signInHere } from './nav.ts';
 import { stored } from './stored.ts';
 import { asBridge } from './synced-read.ts';
-
-/** Posts as the page's person, waiting out the per-minute limits of the shared demo (as agents.spec.ts does). */
-async function post(page: Page, path: string, data: unknown) {
-  for (let waited = 0; ; waited += 2000) {
-    const response = await page.request.post(path, { data });
-    if (response.status() !== 429 || waited >= 70_000) return response;
-    if (waited === 0) test.info().setTimeout(test.info().timeout + 75_000);
-    await page.waitForTimeout(2000);
-  }
-}
+import { postWaiting as post } from './waits.ts';
 
 /** The page's person's Brain Bridge, as fake: `answer` claims their next task and ends it with that text. */
 async function pairBridge(page: Page, name: string) {

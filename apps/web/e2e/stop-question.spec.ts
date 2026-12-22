@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { agentApiPaths } from '@brain-ripple/contracts/a2a';
 import { category, signInHere } from './nav.ts';
+import { pageSettled, questionSettled } from './waits.ts';
 
 // A page left open keeps Alice's live connection, and the service allows each person five: the next tests would get none.
 const contexts: BrowserContext[] = [];
@@ -37,7 +38,7 @@ test('停全公司的件數讀不到時照實說，不寫成 0 件，仍然可�
   const { question, confirm, sent } = await askEveryone(alice);
   await expect(question).toContainText('現在讀不到件數，仍然可以停止。');
   await expect(question).not.toContainText(/\d/);
-  await alice.waitForTimeout(700);
+  await questionSettled(alice);
   await confirm.click();
   await expect(alice.getByRole('status').filter({ hasText: '已停止 0 件' })).toBeVisible();
   expect(sent).toEqual(['POST']);
@@ -53,7 +54,7 @@ test('件數讀到、問句變長的那一刻按下去不算，等一下再按�
   });
   const { question, confirm, sent } = await askEveryone(alice);
   await expect(question).toContainText('正在讀取件數');
-  await alice.waitForTimeout(700);
+  await questionSettled(alice);
   // Presses the button in the moment the number appears, as a finger already on its way would.
   await question.evaluate(panel => {
     new MutationObserver((_, observer) => {
@@ -66,8 +67,10 @@ test('件數讀到、問句變長的那一刻按下去不算，等一下再按�
   });
   answer();
   await expect(alice.locator('body')).toHaveAttribute('data-pressed', '確定停全公司');
-  await alice.waitForTimeout(700);
+  await pageSettled(alice);
   expect(sent).toEqual([]);
+  // The longer question is a new one: its own half second.
+  await questionSettled(alice);
   await confirm.click();
   await expect(alice.getByRole('status').filter({ hasText: '已停止 0 件' })).toBeVisible();
   expect(sent).toEqual(['POST']);

@@ -8,6 +8,7 @@ import { bridgeList, bridgePairResult, bridgePaths, claimResponse, eventsRespons
 import { channelCreate, channelRecord, messagePage } from '@brain-ripple/contracts/chat';
 import { serverEvent } from '@brain-ripple/contracts/realtime';
 import { asBridge } from './synced-read.ts';
+import { pageSettled, postWaiting, questionSettled } from './waits.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -31,18 +32,6 @@ const staff = (page: Page) => ({ click: async () => {
 const composer = (page: Page) => page.getByRole('textbox', { name: '給幕僚的訊息' });
 const taskCard = (page: Page, id: string) => page.locator('[data-task="' + id + '"]');
 const live = { timeout: 10_000 };
-
-/** POSTs, waiting out the API's per-person limits when it answers 429 (chat.ts defaultRateLimits: 10 new channels
- * and 30 agent writes a minute). Alice sets up a channel and agents in almost every test here; against the built
- * web app the tests run fast enough to reach the limits. The wait is added to the test's time limit. */
-async function postWaiting(page: Page, path: string, data: unknown) {
-  for (let waited = 0; ; waited += 2000) {
-    const response = await page.request.post(path, { data });
-    if (response.status() !== 429 || waited >= 70_000) return response;
-    if (waited === 0) test.info().setTimeout(test.info().timeout + 75_000);
-    await page.waitForTimeout(2000);
-  }
-}
 
 async function createAgent(page: Page, name: string, channel?: string, runtime: 'bridge' | 'cloud' = 'bridge',
   hidden?: string) {
@@ -289,7 +278,7 @@ test('停全公司要三次點擊：選單不預選它，問句帶件數，取�
   await menu.getByRole('button', { name: /^停全公司/ }).click();
   await expect(question).toBeVisible();
   // A press in the first half second of the question does not count.
-  await alice.waitForTimeout(700);
+  await questionSettled(alice);
   await question.getByRole('button', { name: '確定停全公司' }).click();
   await expect(alice.getByRole('status').filter({ hasText: /^已停止 [1-9]\d* 件$/ })).toBeVisible(live);
   await expect(taskCard(alice, task.id).first()).toHaveClass(/status-stopped/, live);
@@ -687,7 +676,7 @@ test('(a) 主題頁換到新主題後送出：輸入框清空，再按 Enter 不
   await expect(alice.getByRole('list', { name: '訊息', exact: true }).getByText(text)).toBeVisible(live);
   await expect(input).toHaveText('');
   await input.press('Enter');
-  await alice.waitForTimeout(500);
+  await pageSettled(alice);
   expect(posts).toHaveLength(1);
   const page = messagePage.parse(await (await alice.request.get('/api/channels/' + channel.id + '/messages')).json());
   expect(page.items.filter(item => item.body === text)).toHaveLength(1);
@@ -714,7 +703,7 @@ test('(b) 頻道送出中切到首頁再切回：輸入框清空，只有 1 則�
   await expect(input).toHaveText('');
   await expect(alice.getByRole('list', { name: '訊息', exact: true }).getByText(text)).toBeVisible(live);
   await input.press('Enter');
-  await alice.waitForTimeout(500);
+  await pageSettled(alice);
   expect(posts).toHaveLength(1);
   const page = messagePage.parse(await (await alice.request.get(path)).json());
   expect(page.items.filter(item => item.body === text)).toHaveLength(1);
@@ -746,7 +735,7 @@ test('(c) Agent 私訊送出中切走再切回：輸入框清空，只建立 1 �
   await expect(input).toHaveText('');
   expect((await answered).status()).toBe(201);
   await input.press('Enter');
-  await alice.waitForTimeout(500);
+  await pageSettled(alice);
   expect(posts).toHaveLength(1);
   const tasks = taskList.parse(await (await alice.request.get(agentApiPaths.tasks + '?agent_id=' + agent.id)).json());
   expect(tasks.items).toHaveLength(1);

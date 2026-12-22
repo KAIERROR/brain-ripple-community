@@ -1,11 +1,11 @@
 import { expect, test } from '@playwright/test';
-import { channelCreate, channelRecord } from '@brain-ripple/contracts/chat';
+import { channelCreate, channelRecord, messageRecord } from '@brain-ripple/contracts/chat';
 import { defaultTierLabels, invitationCreated, memberApiPaths, memberTierList, tierChangeApiPaths, workspaceApiPaths } from '@brain-ripple/contracts/members';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { category, questionAtBothWidths, rail } from './nav.ts';
 import { readSynced } from './synced-read.ts';
 import { closeContexts } from './close-contexts.ts';
-
+import { messageArrived, pageSettled, postWaiting, recordEvents } from './waits.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(() => closeContexts(contexts));
@@ -14,6 +14,7 @@ async function signIn(browser: Browser, who: string) {
   const context = await browser.newContext();
   contexts.push(context);
   const page = await context.newPage();
+  recordEvents(page);
   await page.goto(`/?as=${who}`);
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
   await expect(rail(page)).toBeVisible();
@@ -223,18 +224,20 @@ test('畫面過期：交接後舊管理員按了被拒（403），人員頁自�
   const meAfterFocus = alice.waitForResponse(response => new URL(response.url()).pathname === '/api/me');
   await alice.evaluate(() => { window.dispatchEvent(new Event('focus')); });
   await meAfterFocus;
-  await alice.waitForTimeout(1000);
+  await expect.poll(() => listed).toHaveLength(1);
+  await pageSettled(alice);
   expect(listed).toHaveLength(1);
 
   const meAfter403 = alice.waitForResponse(response => new URL(response.url()).pathname === '/api/me');
+  const listAfter403 = alice.waitForResponse(response => new URL(response.url()).pathname === memberApiPaths.memberDetails);
   await row(alice, carol.id).getByRole('button', { name: /^Carol 的身分：/ }).click();
   const dialog = alice.getByRole('dialog', { name: 'Carol 的身分' });
   await dialog.getByRole('radio', { name: new RegExp(`^${defaultTierLabels.inner}`) }).check();
   await dialog.getByRole('button', { name: `確定改成${defaultTierLabels.inner}` }).click();
   await expect(dialog.getByRole('alert')).toContainText('沒有完成：你可能已經不是主要管理員');
   // The reload that follows the 403 (my permissions, the list) does not clear the explanation just shown.
-  await meAfter403;
-  await alice.waitForTimeout(1000);
+  await Promise.all([meAfter403, listAfter403]);
+  await pageSettled(alice);
   await expect(dialog.getByRole('alert')).toContainText('沒有完成：你可能已經不是主要管理員');
   await expect(dialog.getByRole('radio', { name: new RegExp(`^${defaultTierLabels.core}`) })).toBeDisabled();
   await expect(dialog).toContainText(`只有主要管理員（Bob）能調整${defaultTierLabels.core}`);
@@ -255,15 +258,6 @@ test('畫面過期：交接後舊管理員按了被拒（403），人員頁自�
   await expect(form.getByRole('option', { name: defaultTierLabels.core })).toHaveCount(0);
 });
 
-async function postWaiting(page: Page, path: string, data: unknown) {
-  for (let waited = 0; ; waited += 2000) {
-    const response = await page.request.post(path, { data });
-    if (response.status() !== 429 || waited >= 70_000) return response;
-    if (waited === 0) test.info().setTimeout(test.info().timeout + 75_000);
-    await page.waitForTimeout(2000);
-  }
-}
-
 test('人員頁開著時，無關的即時事件（聊天訊息）不重抓人員和身分變更；剛出現的錯誤訊息也不會被洗掉（#255 第三輪）', async ({ browser }) => {
   const alice = await signIn(browser, 'alice');
   await signIn(browser, 'bob');
@@ -276,25 +270,27 @@ test('人員頁開著時，無關的即時事件（聊天訊息）不重抓人�
   }));
   expect(created.status()).toBe(201);
   const channel = channelRecord.parse(await created.json());
+  /** Posts and waits till Alice's page has the message's realtime event and has handled it. */
   const post = async (body: string) => {
-    expect((await postWaiting(alice, '/api/channels/' + channel.id + '/messages', { topic: '一般', body })).status()).toBe(201);
+    const response = await postWaiting(alice, '/api/channels/' + channel.id + '/messages', { topic: '一般', body });
+    expect(response.status()).toBe(201);
+    await messageArrived(alice, messageRecord.parse(await response.json()).id);
   };
 
+  const opened = [memberApiPaths.memberDetails, tierChangeApiPaths.list].map(path =>
+    alice.waitForResponse(response => new URL(response.url()).pathname === path && response.request().method() === 'GET'));
   await openPeople(alice);
   await search(alice).fill('Carol');
   await expect(row(alice, carol.id).getByRole('button', { name: /^Carol 的身分：/ })).toBeVisible();
+  // The page's own first reads are back.
+  await Promise.all(opened);
+  await pageSettled(alice);
   const reads: string[] = [];
   alice.on('request', request => {
     const path = new URL(request.url()).pathname;
     if (request.method() === 'GET' && (path === memberApiPaths.memberDetails || path === tierChangeApiPaths.list)) reads.push(path);
   });
-  await alice.waitForTimeout(1000);
-  reads.length = 0;
-  for (let index = 0; index < 6; index += 1) {
-    await post('成員頁無關訊息 ' + String(index));
-    await alice.waitForTimeout(300);
-  }
-  await alice.waitForTimeout(1500);
+  for (let index = 0; index < 6; index += 1) await post('成員頁無關訊息 ' + String(index));
   expect(reads).toEqual([]);
 
   // A change that failed (500, not a 403): the alert stays when the next unrelated event arrives.
@@ -303,15 +299,16 @@ test('人員頁開著時，無關的即時事件（聊天訊息）不重抓人�
   await row(alice, carol.id).getByRole('button', { name: /^Carol 的身分：/ }).click();
   const dialog = alice.getByRole('dialog', { name: 'Carol 的身分' });
   await dialog.getByRole('radio', { name: new RegExp(`^${defaultTierLabels.inner}`) }).check();
+  const reread = alice.waitForResponse(response => new URL(response.url()).pathname === memberApiPaths.memberDetails);
   await dialog.getByRole('button', { name: `確定改成${defaultTierLabels.inner}` }).click();
   const alert = dialog.getByRole('alert');
   await expect(alert).toBeVisible();
   const shown = await alert.innerText();
   // The failed change rereads the list once, right away; the unrelated message after it reads nothing.
-  await alice.waitForTimeout(1000);
+  await reread;
+  await pageSettled(alice);
   reads.length = 0;
   await post('錯誤之後的無關訊息');
-  await alice.waitForTimeout(1500);
   await expect(dialog.getByRole('alert')).toHaveText(shown);
   expect(reads).toEqual([]);
 

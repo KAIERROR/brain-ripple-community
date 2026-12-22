@@ -4,6 +4,7 @@ import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 
 import { answered, category, fromMore, messageAdd, moreList, openWork, rail, sidebar, signInHere } from './nav.ts';
+import { questionSettled } from './waits.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -230,7 +231,8 @@ test('快速點兩下停全公司不送出停止：問句留著，等一下再�
       expect(sent, `${String(width)} wide, click count ${String(clickCount)}`).toBe(0);
       if (clickCount === 2) await question.getByRole('button', { name: '取消' }).click();
     }
-    await alice.waitForTimeout(700);
+    await expect(question).toBeVisible();
+    await questionSettled(alice);
     await confirm.click();
     await expect(alice.getByRole('status').filter({ hasText: '已停止 0 件' })).toBeVisible();
     expect(sent).toBe(1);

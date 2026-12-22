@@ -8,6 +8,7 @@ import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import { readSynced } from './synced-read.ts';
 import { closeContexts } from './close-contexts.ts';
 import { inTopics, rail } from './nav.ts';
+import { postWaiting } from './waits.ts';
 
 
 const contexts: BrowserContext[] = [];
@@ -30,16 +31,9 @@ const userId = async (page: Page) => meView.parse(await readSynced(page, '/api/m
 let shared: Promise<string> | undefined;
 async function createShared(alice: Page, bob: Page) {
   const data = { name: '移除 ' + Math.random().toString(36).slice(2, 8), visibility: 'private', member_ids: [await userId(bob)] };
-  for (let waited = 0; ; waited += 2000) {
-    const created = await alice.request.post('/api/channels', { data });
-    if (created.status() === 429 && waited < 70_000) {
-      if (waited === 0) test.info().setTimeout(test.info().timeout + 75_000);
-      await alice.waitForTimeout(2000);
-      continue;
-    }
-    expect(created.status()).toBe(201);
-    return channelRecord.parse(await created.json()).id;
-  }
+  const created = await postWaiting(alice, '/api/channels', data);
+  expect(created.status()).toBe(201);
+  return channelRecord.parse(await created.json()).id;
 }
 async function room(alice: Page, bob: Page) {
   shared ??= createShared(alice, bob).catch((problem: unknown) => { shared = undefined; throw problem; });

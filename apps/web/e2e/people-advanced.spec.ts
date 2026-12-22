@@ -1,9 +1,10 @@
 import { expect, test } from '@playwright/test';
-import type { Browser, BrowserContext, Page, TestInfo } from '@playwright/test';
+import type { Browser, BrowserContext, Page, Request, TestInfo } from '@playwright/test';
 import { defaultTierLabels, memberApiPaths, tierChangeApiPaths } from '@brain-ripple/contracts/members';
 
 import { category, sidebar, signInHere } from './nav.ts';
 import { closeContexts } from './close-contexts.ts';
+import { pageSettled } from './waits.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(() => closeContexts(contexts));
@@ -109,6 +110,13 @@ test('人員與權限：讀變更或讀人員被拒時、回到視窗時，都�
   alice.on('request', request => {
     if (request.method() === 'GET' && new URL(request.url()).pathname === '/api/me') meReads += 1;
   });
+  // The reads of the member list that have gone out and are not back yet.
+  // Kept as requests, not a count: one sent before these listeners can still come back after them.
+  const membersReading = new Set<Request>();
+  const membersRead = (request: Request) => request.method() === 'GET' && new URL(request.url()).pathname === memberApiPaths.members;
+  alice.on('request', request => { if (membersRead(request)) membersReading.add(request); });
+  alice.on('requestfinished', request => { membersReading.delete(request); });
+  alice.on('requestfailed', request => { membersReading.delete(request); });
   // From the first refused read on, my permissions no longer include managing tiers (answered by route).
   let refused = false;
   await alice.route('**/api/me', async route => {
@@ -124,7 +132,6 @@ test('人員與權限：讀變更或讀人員被拒時、回到視窗時，都�
 
   // The changes are read for the whole page: refused, my permissions are read again.
   await alice.route('**' + tierChangeApiPaths.list, route => { refused = true; return route.fulfill(forbidden); });
-  await alice.waitForTimeout(1500);
   await open();
   await lost();
 
@@ -135,16 +142,20 @@ test('人員與權限：讀變更或讀人員被拒時、回到視窗時，都�
   await tabs(alice).getByRole('button', { name: /^進階/ }).click();
   await expect(alice.getByRole('region', { name: '交接主要管理員' })).toBeVisible();
 
-  // Coming back to the window on 進階 reads my permissions again.
-  await alice.waitForTimeout(1500);
+  // Coming back to the window on 進階 reads my permissions again. It rereads at most once a second, so the window
+  // comes back until it has.
   const before = meReads;
-  await alice.evaluate(() => { window.dispatchEvent(new Event('focus')); });
-  await expect.poll(() => meReads).toBeGreaterThan(before);
+  await expect.poll(async () => {
+    await alice.evaluate(() => { window.dispatchEvent(new Event('focus')); });
+    return meReads;
+  }).toBeGreaterThan(before);
 
   // 進階 reading the people, refused: my permissions are read again.
   await tabs(alice).getByRole('button', { name: '人員', exact: true }).click();
   await expect(tabs(alice).getByRole('button', { name: '人員', exact: true })).toHaveAttribute('aria-current', 'page');
-  await alice.waitForTimeout(1500);
+  // Only 進階's own read is refused: the reads already on their way are back first.
+  await pageSettled(alice);
+  await expect.poll(() => membersReading.size).toBe(0);
   await alice.route('**' + memberApiPaths.members, route => { refused = true; return route.fulfill(forbidden); });
   await tabs(alice).getByRole('button', { name: /^進階/ }).click();
   await lost();

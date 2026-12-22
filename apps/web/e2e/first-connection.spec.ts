@@ -9,6 +9,7 @@ import type { Browser, BrowserContext, Page, Request } from '@playwright/test';
 import { category, sidebar, signInHere } from './nav.ts';
 import { readSynced } from './synced-read.ts';
 import { closeContexts } from './close-contexts.ts';
+import { untilNotBusy } from './waits.ts';
 
 // The page reads its lists first and the server sends events only once the realtime connection is there. These tests
 // hold that connection back, so that something can happen in between.
@@ -142,14 +143,10 @@ test('跳到較早的一則訊息後連線才接上：畫面留在那一則，�
   expect(created.status(), await created.text()).toBe(201);
   const channel = channelRecord.parse(await created.json());
   const post = async (from: Page, body: string) => {
-    for (;;) {
-      const response = await from.request.post(`/api/channels/${channel.id}/messages`, { data: messageCreate.parse({ topic: '一般', body }) });
-      if (response.status() !== 429) {
-        expect(response.status()).toBe(201);
-        return messageRecord.parse(await response.json());
-      }
-      await from.waitForTimeout(1000);
-    }
+    const data = messageCreate.parse({ topic: '一般', body });
+    const response = await untilNotBusy(() => from.request.post(`/api/channels/${channel.id}/messages`, { data }), 1000, 30_000, 30_000);
+    expect(response.status()).toBe(201);
+    return messageRecord.parse(await response.json());
   };
   const target = await post(grace, '要找的那一則 ' + tag);
   // 52 newer ones: the target is not on the newest page (50).

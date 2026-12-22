@@ -3,6 +3,7 @@ import { category, rail } from './nav.ts';
 import type { BrowserContext, Page } from '@playwright/test';
 import { agentApiPaths, staffRequestResult, taskTimeline } from '@brain-ripple/contracts/a2a';
 import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
+import { untilNotBusy } from './waits.ts';
 
 
 const contexts: BrowserContext[] = [];
@@ -14,15 +15,13 @@ const live = { timeout: 15_000 };
 const labeled = (name: string) => `${name}-${crypto.randomUUID().slice(0, 8)}`;
 
 async function createAgent(page: Page, name: string) {
-  for (let waited = 0; ; waited += 2000) {
-    const response = await page.request.post('/api/agents', { data: agentCreate.parse({
-      name, kind: 'personal', runtime: 'cloud', model: { engine: 'claude', model: '' },
-      system_prompt: '本機測試用。', capability: { summary: '本機測試' }, scope: {},
-    }) });
-    if (response.status() === 429 && waited < 60_000) { await page.waitForTimeout(2000); continue; }
-    expect(response.status()).toBe(201);
-    return agentDetail.parse(await response.json());
-  }
+  const data = agentCreate.parse({
+    name, kind: 'personal', runtime: 'cloud', model: { engine: 'claude', model: '' },
+    system_prompt: '本機測試用。', capability: { summary: '本機測試' }, scope: {},
+  });
+  const response = await untilNotBusy(() => page.request.post('/api/agents', { data }), 2000, 60_000, 0);
+  expect(response.status()).toBe(201);
+  return agentDetail.parse(await response.json());
 }
 
 test('工作卡的「派工經過」：你 → 幕僚 → 寫手 → 校對，依序顯示狀態和一句摘要；看不到的 Agent 不露名稱', async ({ browser }) => {

@@ -8,6 +8,7 @@ import { attachmentRecord, dmApiPaths, dmSend } from '@brain-ripple/contracts/dm
 import { defaultTierLabels } from '@brain-ripple/contracts/members';
 
 import { rail, signInHere } from './nav.ts';
+import { postWaiting } from './waits.ts';
 
 const link = '/#/work-removal/output/tsk_example1';
 const signInButton = (page: Page) => page.getByRole('button', { name: '用 Google 帳號登入' });
@@ -87,16 +88,6 @@ test('頻道裡的 Agent 摘要含有被移除的成果：讀作「已由管理�
   await page.unrouteAll({ behavior: 'wait' });
   await context.close();
 });
-
-/** POSTs, waiting out the per-person limits (429); the wait is added to the test's limit. */
-async function postWaiting(page: Page, path: string, data: unknown) {
-  for (let waited = 0; ; waited += 2000) {
-    const response = await page.request.post(path, { data });
-    if (response.status() !== 429 || waited >= 70_000) return response;
-    if (waited === 0) test.info().setTimeout(test.info().timeout + 75_000);
-    await page.waitForTimeout(2000);
-  }
-}
 
 test('已無法使用的 Agent：舊私訊的附檔也能複製移除連結；核心圈移除後，開著的頁面自己換成「已由管理員移除」', async ({ browser }) => {
   const open = async (who: string) => {

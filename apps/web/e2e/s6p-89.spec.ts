@@ -3,6 +3,7 @@ import { agentDetail } from '@brain-ripple/contracts/agents';
 import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
 import { category, sidebar, signInHere } from './nav.ts';
 import { closeContexts } from './close-contexts.ts';
+import { pageSettled, untilNotBusy } from './waits.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(() => closeContexts(contexts));
@@ -17,6 +18,12 @@ async function signIn(browser: Browser, who: string) {
 }
 
 const picture = (code: string) => `.agent-avatar[data-avatar="${code}"]`;
+/** Creates a personal Agent through the API, waiting out the per-person limit on Agent writes (at most 60 s). */
+const newAgent = (bob: Page, name: string) => {
+  const data = { name, kind: 'personal', runtime: 'cloud', model: { engine: 'claude', model: '' }, system_prompt: '本機測試用。',
+    capability: { summary: '本機測試' }, scope: {} };
+  return untilNotBusy(() => bob.request.post('/api/agents', { data }), 2000, 60_000, 0);
+};
 const stored = async (page: Page, agentId: string) =>
   agentDetail.parse(await (await page.request.get('/api/agents/' + agentId)).json()).avatar;
 
@@ -26,11 +33,14 @@ async function press(bob: Page, form: Locator) {
   const create = form.getByRole('button', { name: '建立', exact: true });
   await create.click();
   const created = () => bob.url().includes('#/agent/');
-  for (let waited = 0; waited < 70_000 && !created(); waited += 2000) {
-    if (waited === 0 && await bob.getByRole('alert').count() > 0) test.info().setTimeout(test.info().timeout + 75_000);
-    await bob.waitForTimeout(2000);
-    if (!created() && await create.isEnabled()) await create.click();
-  }
+  if (!created() && await bob.getByRole('alert').count() > 0) test.info().setTimeout(test.info().timeout + 75_000);
+  // Every 2 s, a press again while the page is still on the form and 建立 can be pressed; the first look only looks.
+  let looked = false;
+  await expect.poll(async () => {
+    if (looked && !created() && await create.isEnabled()) await create.click();
+    looked = true;
+    return created();
+  }, { intervals: [2000], timeout: 70_000 }).toBe(true).catch(() => undefined);
   await expect(bob).toHaveURL(/#\/agent\/agt_/);
   return new URL(bob.url()).hash.split('/').at(-1) ?? '';
 }
@@ -161,13 +171,7 @@ test('建立時 Agent 清單還在讀：晚到的舊清單不會把剛建立的 
 test('所有 Agent 都忙碌時，首頁和側欄清單裡的頭像一個都不動', async ({ browser }) => {
   const bob = await signIn(browser, 'bob');
   const name = '忙碌清單 ' + crypto.randomUUID().slice(0, 6);
-  for (let waited = 0; ; waited += 2000) {
-    const response = await bob.request.post('/api/agents', { data: { name, kind: 'personal', runtime: 'cloud',
-      model: { engine: 'claude', model: '' }, system_prompt: '本機測試用。', capability: { summary: '本機測試' }, scope: {} } });
-    if (response.status() === 429 && waited < 60_000) { await bob.waitForTimeout(2000); continue; }
-    expect(response.status()).toBe(201);
-    break;
-  }
+  expect((await newAgent(bob, name)).status()).toBe(201);
   await bob.route(url => url.pathname === '/api/agents', async route => {
     if (route.request().method() !== 'GET') { await route.continue(); return; }
     const body = await (await route.fetch()).json() as { items: { status: string }[] };
@@ -187,15 +191,9 @@ test('所有 Agent 都忙碌時，首頁和側欄清單裡的頭像一個都不�
 test('伺服器給了不認得的形象代號：顯示預設；進「更換形象」沒換就不能儲存，也不會送出任何寫入', async ({ browser }) => {
   const bob = await signIn(browser, 'bob');
   const name = '未知形象 ' + crypto.randomUUID().slice(0, 6);
-  let agentId = '';
-  for (let waited = 0; ; waited += 2000) {
-    const response = await bob.request.post('/api/agents', { data: { name, kind: 'personal', runtime: 'cloud',
-      model: { engine: 'claude', model: '' }, system_prompt: '本機測試用。', capability: { summary: '本機測試' }, scope: {} } });
-    if (response.status() === 429 && waited < 60_000) { await bob.waitForTimeout(2000); continue; }
-    expect(response.status()).toBe(201);
-    agentId = agentDetail.parse(await response.json()).id;
-    break;
-  }
+  const response = await newAgent(bob, name);
+  expect(response.status()).toBe(201);
+  const agentId = agentDetail.parse(await response.json()).id;
   const unknown = (agent: object) => ({ ...agent, avatar: 'av13' });
   await bob.route(url => url.pathname === '/api/agents/' + agentId, async route => {
     if (route.request().method() !== 'GET') { await route.continue(); return; }
@@ -216,7 +214,7 @@ test('伺服器給了不認得的形象代號：顯示預設；進「更換形�
   await expect(edit.getByRole('button', { name: '儲存' })).toBeDisabled();
   // Even a submit that bypasses the disabled button (Enter in the form) sends nothing.
   await edit.evaluate(form => { (form as HTMLFormElement).requestSubmit(); });
-  await bob.waitForTimeout(1000);
+  await pageSettled(bob);
   expect(writes).toEqual([]);
   await expect(edit).toBeVisible();
 });

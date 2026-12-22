@@ -5,6 +5,7 @@ import { meView } from '@brain-ripple/contracts/auth';
 import { channelCreate, channelMemberList, channelRecord, markRead, unreadEntry, unreadSummary } from '@brain-ripple/contracts/chat';
 import type { Browser, BrowserContext, Page, WebSocketRoute } from '@playwright/test';
 import { closeContexts } from './close-contexts.ts';
+import { untilNotBusy } from './waits.ts';
 
 
 // Contexts from browser.newContext() outlive the test; close them so repeated runs do not pile up sockets.
@@ -570,12 +571,9 @@ test('移除開主題那則後，開著的畫面換成新主題名稱：主題�
   await expect(bob.getByRole('heading', { name: '# ' + name })).toBeVisible();
   // Through the API, waiting out the posting limit (20 per 10 s per person) when the long topic reaches it.
   const post = async (page: Page, topic: string, body: string) => {
-    for (;;) {
-      const response = await page.request.post(`/api/channels/${id}/messages`, { data: { topic, body } });
-      if (response.status() === 429) { await page.waitForTimeout(Number(response.headers()['retry-after'] ?? 2) * 1000); continue; }
-      expect(response.status(), await response.text()).toBe(201);
-      return (await response.json() as { id: string }).id;
-    }
+    const response = await untilNotBusy(() => page.request.post(`/api/channels/${id}/messages`, { data: { topic, body } }), 1000, 30_000, 30_000);
+    expect(response.status(), await response.text()).toBe(201);
+    return (await response.json() as { id: string }).id;
   };
   const remove = async (messageId: string) => {
     const response = await alice.request.post(`/api/messages/${messageId}/removal`, { data: { reason: 'credential' } });

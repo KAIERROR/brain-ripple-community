@@ -5,6 +5,7 @@ import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
 import { meView } from '@brain-ripple/contracts/auth';
 import { channelCreate, channelRecord, messagePage } from '@brain-ripple/contracts/chat';
 import { category, newTopic, rail } from './nav.ts';
+import { postWaiting } from './waits.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -22,15 +23,6 @@ async function signIn(browser: Browser, who: 'alice' | 'carol') {
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
   await expect(rail(page)).toBeVisible();
   return page;
-}
-
-async function postWaiting(page: Page, path: string, data: unknown) {
-  for (let waited = 0; ; waited += 2000) {
-    const response = await page.request.post(path, { data });
-    if (response.status() !== 429 || waited >= 70_000) return response;
-    if (waited === 0) test.info().setTimeout(test.info().timeout + 75_000);
-    await page.waitForTimeout(2000);
-  }
 }
 
 async function setUp(alice: Page, carol: Page, position: 'inner' | 'outer', runtime: 'bridge' | 'cloud' = 'bridge',
