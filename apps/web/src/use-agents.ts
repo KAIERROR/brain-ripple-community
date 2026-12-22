@@ -117,6 +117,7 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
       setStaff(current => [...page.items, ...current.filter(message => message.agent_id)]);
     } catch (problem) {
       applyAgents();
+      if (turn < shown.current) return;
       setOpenTasksRead('failed');
       report(problem);
     } finally {

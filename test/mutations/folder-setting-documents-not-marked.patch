@@ -2,13 +2,13 @@
 # expect-red: a folder that is tightened while the permission service is down waits from its own transaction on, and channel answers wait
 # expect-red: when a document of a folder cannot be marked, the folder keeps its setting, and it is set when sent again
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index a048925b..578ac1d8 100644
+index 06e962d8..5a9396a5 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -1334,8 +1334,6 @@ export class KbService {
-           await asApp(tx, () => batch.record(tx, space, asked));
+@@ -1390,8 +1390,6 @@
            saved.push(space);
          }
+         await asApp(tx, async () => this.onHeld?.(tx, session.tenantId, session.userId));
 -        // Last, and in the transaction of the settings: all are there or none. It locks them until the commit.
 -        await asApp(tx, () => this.sync.markAllPending(tx, session.tenantId, savedObjects(saved)));
          return { saved };

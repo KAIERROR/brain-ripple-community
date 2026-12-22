@@ -16,7 +16,6 @@ export function RaiseCard({ raise, me, dm }: { raise: LevelRaise; me: string; dm
         { value: 'approve', label: '只放寬這件工作', description: '之後的工作和排入的指示不受影響' },
         { value: 'reject', label: '不放寬', description: 'Agent 只能在目前上限內完成' },
       ]}
-      onDecide={async (decision, proof) => { if (decision !== 'keep_draft') await dm.decideLevelRaise(raise.id, decision, proof); }}
-      onReact={async decision => { await dm.decideLevelRaise(raise.id, decision); }} />
+      onDecide={async (decision, proof) => { if (decision !== 'keep_draft') await dm.decideLevelRaise(raise.id, decision, proof); }} />
   );
 }

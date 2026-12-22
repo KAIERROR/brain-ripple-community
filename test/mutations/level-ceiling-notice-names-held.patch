@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: a wrong share name in a held document is told to nobody: the notice would name its path
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 2fbb635c..af7a3103 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -2014,7 +2014,7 @@
+     const held = new Set(unresolved.length === 0 ? [] : (await sql<{ id: string }>`select id from kb_docs
+       where tenant_id = ${session.tenantId} and held and id = any(${unresolved.map((item) => item.doc_id)}::text[])`.execute(tx)).rows
+       .map((row) => row.id));
+-    const told = unresolved.filter((item) => !held.has(item.doc_id));
++    const told = unresolved;
+     const forCore = told.slice(0, 200).map((item) => ({ doc_id: item.doc_id, path: item.path, names: item.names }));
+     await sql`update kb_sync_runs set upserted = ${upserted}, deleted = ${deleted},
+       renamed = ${renamed}, unresolved_shares = ${unresolvedShares}, unresolved_share_list = ${JSON.stringify(forCore)}::jsonb,
