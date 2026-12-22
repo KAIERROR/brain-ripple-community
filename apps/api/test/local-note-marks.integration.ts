@@ -11,10 +11,11 @@ import type { DbTransaction } from '../src/db.ts';
 
 /**
  * What a run that used the asker's own computer wrote, given to a later run: by a note, by the next direct message or by a
- * dispatch card. The later run is marked: it hands work on only to the asker's own Agents, gives work and writes on a card
- * only among the asker and their own Agents, and writes no note on a parent work item. What it writes on a dispatch card
- * keeps the mark, and the work item of a card it makes has a fixed title. Its line in a channel is in private-channels, the
- * tables it writes are in table-tools-personal-only, and the cards it may not make or write on are in dispatch-agent-task.
+ * dispatch card. The later run is marked: it hands work on only to the asker's own Agents, gives work, writes on a card and
+ * passes a card on only among the asker and their own Agents, and writes no note on a parent work item. What it writes on a
+ * dispatch card keeps the mark, and the work item of a card it makes has a fixed title. Its line in a channel is in
+ * private-channels, the tables it writes are in table-tools-personal-only, and the cards it may not make, write on or pass
+ * on are in dispatch-agent-task.
  */
 const people = ['boss', 'mate'];
 const allowed = ['allowed', undefined];

@@ -943,6 +943,50 @@ void test('a task given words of a local run sends no work back to a colleague, 
   assert.deepEqual(await review(await f.task(lead, 'boss')), ['allowed', undefined], 'a task that was given nothing');
 });
 
+void test('a task given words of a local run passes no card on to a colleague, nor does a card with its words', async () => {
+  const f = await fixture(['boss', 'mate']);
+  const [lead, own] = [await f.agent('boss', 'inner', 'personal'), await f.agent('boss', 'inner', 'personal')];
+  const transfer = { to: user(f.ids.mate), reason: '同事比較熟' };
+  // The card has no marked words: only the run that asks for the transfer has the mark.
+  const plain = await f.dispatch('boss', await f.task(lead, 'boss'), bot(own));
+  const work = await f.start('boss', plain);
+  await sql`update agent_tasks set local_notes_read = true where tenant_id = ${f.tenantId} and id = ${work}`.execute(admin);
+  assert.deepEqual(await f.said('boss', work, on('dispatch_transfer', await f.card(plain), transfer)), ['denied', 'local_only']);
+  assert.deepEqual([(await f.card(plain)).status, (await f.card(plain)).assignee_id], ['pending', own]);
+  assert.deepEqual(await f.said('boss', await f.task(own, 'boss'), on('dispatch_transfer', await f.card(plain), transfer)),
+    ['allowed', undefined], 'a task of the same Agent that was given nothing asks for it');
+  // Marked words come on the card while the transfer waits: the asker cannot approve it.
+  await sql`insert into dispatch_card_events (id, tenant_id, card_id, type, actor_kind, actor_id, note, from_local_notes)
+    values (${'dce_' + randomUUID()}, ${f.tenantId}, ${plain}, 'submitted', 'agent', ${own}, '之前寫的內容', true)`.execute(admin);
+  const { rows: [asked] } = await sql<{ id: string }>`select id from dispatch_transfer_requests
+    where tenant_id = ${f.tenantId} and card_id = ${plain} and status = 'pending'`.execute(admin);
+  const decide = await f.call('boss', '/dispatch-cards/' + plain + '/transfer-requests/' + asked.id + '/decide',
+    { expected_version: (await f.card(plain)).version, approve: true });
+  assert.deepEqual([decide.status, (JSON.parse(decide.text) as { error?: { code: string } }).error?.code, (await f.card(plain)).assignee_id],
+    [422, 'CARD_WORDS_LIMITED', own]);
+});
+
+void test('a card with words of a task given words of a local run is sent back out only to the asker or their own', async () => {
+  const f = await fixture(['boss', 'mate']);
+  const [lead, own] = [await f.agent('boss', 'inner', 'personal'), await f.agent('boss', 'inner', 'personal')];
+  const returned = async (run: string) => {
+    const id = await f.dispatch('boss', run, bot(own));
+    assert.deepEqual(await f.said('boss', await f.start('boss', id),
+      on('dispatch_return', await f.card(id), { return_code: 'other', reason: '做不完' })), ['allowed', undefined]);
+    return id;
+  };
+  const id = await returned(await givenLocalWords(f, lead));
+  // The task that sends it out again was given nothing: only the card's words have the mark.
+  const plainRun = await f.task(lead, 'boss');
+  const redispatch = async (card: string, to: { kind: string; id: string }) =>
+    f.said('boss', plainRun, on('dispatch_redispatch', await f.card(card), { to }));
+  assert.deepEqual(await redispatch(id, user(f.ids.mate)), ['denied', 'local_only']);
+  assert.deepEqual([(await f.card(id)).status, (await f.card(id)).assignee_id], ['returned', own]);
+  assert.deepEqual(await redispatch(id, user(f.ids.boss)), ['allowed', undefined]);
+  const plain = await returned(plainRun);
+  assert.deepEqual(await redispatch(plain, user(f.ids.mate)), ['allowed', undefined], 'a card from a task that was given nothing');
+});
+
 void test('a card sent on and sent back counts once for the Agent that does it', async () => {
   const f = await fixture(['boss']);
   const [lead, first, second] = [await f.agent('boss'), await f.agent('boss'), await f.agent('boss')];
