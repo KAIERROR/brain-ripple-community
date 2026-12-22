@@ -630,11 +630,9 @@ void test('a folder becomes the personal space of a member only, not of who left
 });
 
 // saveSpace does not ask whether the owner of a frozen folder is a member again: a frozen folder has no reader, as
-// br_kb_can_read and br_kb_user_can_read ask for frozen_at is null. It asks for the kind and the owner, so an owner who is
-// back before their folder is unfrozen saves it as its owner, and handing it to someone else is measured as any other save.
-// A lower ceiling marks nothing in a frozen folder (br_kb_recheck_space leaves it as it is); a higher lowest level raises
-// the documents themselves, and holds them, so that is what such a save is measured by.
-void test('an owner who is back before their folder is unfrozen may not hand it on with a lowest level that holds its documents', async () => {
+// br_kb_can_read and br_kb_user_can_read ask for frozen_at is null. It asks for the owner: an owner who is back before
+// their folder is unfrozen saves it as its owner, and hands it on only once it is unfrozen.
+void test('an owner who is back may hand their folder on only once it is unfrozen', async () => {
   const target = await folderWith('回來的人-' + run, false);
   const own = await setup('alice', target, { kind: 'personal', owner_id: people.alice.id });
   assert.equal(own.status, 200, own.text);
@@ -656,12 +654,17 @@ void test('an owner who is back before their folder is unfrozen may not hand it 
     assert.deepEqual([before.space, before.doc, before.heldAudits], [
       { kind: 'personal', owner_id: people.alice.id, awaiting_setup: false }, [{ data_level: 'public', held: false }], 0]);
     const toBoss = { kind: 'personal', owner_id: people.boss.id };
-    const refused = await setup('alice', target, { ...toBoss, classification: 'confidential' });
-    assert.equal(refused.status, 409, refused.text);
-    assert.deepEqual(await state(), before, 'the refused save changes nothing');
-    assert.equal(await frozen(), true, 'the refused save leaves the folder frozen');
+    for (const setting of [toBoss, { ...toBoss, classification: 'confidential' }]) {
+      const refused = await setup('alice', target, setting);
+      assert.equal(refused.status, 403, refused.text);
+      assert.equal(refused.text.includes('凍結'), false, 'the answer does not say the folder is frozen');
+      assert.deepEqual(await state(), before, 'the refused save changes nothing');
+      assert.equal(await frozen(), true, 'the refused save leaves the folder frozen');
+    }
+    await backToCore('alice');
+    assert.equal(await frozen(), false);
     const handed = await setup('alice', target, toBoss);
-    assert.equal(handed.status, 200, 'without the higher lowest level it is handed on: ' + handed.text);
+    assert.equal(handed.status, 200, 'once unfrozen it is handed on: ' + handed.text);
     assert.equal((await spaceRow(target)).owner_id, people.boss.id);
   } finally {
     await backToCore('alice');
