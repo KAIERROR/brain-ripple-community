@@ -221,6 +221,28 @@ describe('what a patch may change', () => {
     repo.add('a.patch', header() + change(repo, file, (text) => text + '// more\n'));
     expect(why(repo)).toContain(reason);
   });
+  describe('a patch that main already has', () => {
+    const other = 'packages/demo/src/other.mjs';
+    const changes = `diff --git a/${other} b/${other}\n--- a/${other}\n+++ b/${other}\n@@ -1 +1 @@\n-export const other = 1;\n+export const other = 2;\n`;
+    test.each(['changes', 'list'])('keeps a file this branch leaves alone when only its header changes (--from %s)', (from) => {
+      const repo = project({ 'test/mutations/known.patch': header() + changes });
+      repo.add('known.patch', header(guardTest, 'the label is right') + changes);
+      if (from === 'list') list(repo, 'test/mutations/known.patch\n');
+      const { items, problems } = plan(repo.root, 'main', from);
+      expect(problems).toEqual([]);
+      expect(items.map(({ name, expect: names, files }) => [name, names, files])).toEqual([['test/mutations/known.patch', ['the label is right'], [other]]]);
+    });
+    test('refuses the file again when the branch also changes what the patch does', () => {
+      const repo = project({ 'test/mutations/known.patch': header() + changes });
+      repo.add('known.patch', header(guardTest, 'the label is right') + changes.replace('= 2', '= 3'));
+      expect(why(repo)).toContain(`only change files this branch changes, not "${other}"`);
+    });
+    test('refuses it as a new patch under another name', () => {
+      const repo = project({ 'test/mutations/known.patch': header() + changes });
+      repo.add('copy.patch', header() + changes);
+      expect(why(repo)).toContain(`only change files this branch changes, not "${other}"`);
+    });
+  });
   test.each([
     ['a new file', () => `diff --git a/packages/demo/src/new.mjs b/packages/demo/src/new.mjs\nnew file mode 100644\n--- /dev/null\n${add}`, 'unexpected "new file mode 100644"'],
     ['a deleted file', (repo) => { repo.git('rm', '-q', guard); const text = repo.git('diff', 'HEAD'); repo.git('reset', '-q', '--hard'); return text; }, 'unexpected "deleted file mode 100644"'],

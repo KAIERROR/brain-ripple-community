@@ -15,7 +15,9 @@
 //   # expect-red: <the name of a test that must fail>     (one line per test, at least one)
 //
 // A name is a test's title, its full path ('suite > title'), or a part of the title that fits one test only. The plan
-// already refuses a name that no test the file declares can have (checkNames).
+// already refuses a name that no test the file declares can have (checkNames). A patch may only change files that the
+// branch changes, unless main already has the same patch and the branch changes only its header, for example the name
+// of a test that was renamed.
 // The header holds no command: the runner builds it from where the test file is, and never goes through a shell.
 //
 //   node scripts/mutation-check.mjs plan --base <commit> --from <changes or list>                check it all, split it into groups
@@ -141,7 +143,7 @@ function readBranch(root, base) {
     const tab = line.indexOf('\t');
     return [line.slice(tab + 1), line.slice(0, 6)];
   }));
-  return { root, modes, changes, changed: new Set(changes.filter(({ status }) => status !== 'D').map(({ file }) => file)) };
+  return { root, from, modes, changes, changed: new Set(changes.filter(({ status }) => status !== 'D').map(({ file }) => file)) };
 }
 
 /** The header of a patch: { test, expect, body }. Throws at the first line that is not one of the two fields. */
@@ -456,6 +458,15 @@ function cost(root, test) {
   return { env, seconds: seconds(statSync(path.join(root, test)).size / 1024) };
 }
 
+/** The changes of a patch as the commit the branch starts from has them, or undefined. */
+function bodyAtStart(branch, name) {
+  try {
+    return parseHeader(git(branch.root, ['cat-file', 'blob', `${branch.from}:${name}`])).body;
+  } catch {
+    return undefined;
+  }
+}
+
 /** One patch, checked: { name, test, expect, files, env, seconds }. Throws the first reason to refuse it. */
 export function checkPatch(branch, name, { anyFile = false } = {}) {
   if (!patchName.test(name)) throw new Error(`only lower-case *.patch files go directly in ${folder}`);
@@ -466,6 +477,8 @@ export function checkPatch(branch, name, { anyFile = false } = {}) {
   checkSections(body);
   const entries = filesChangedBy(branch, name);
   if (!entries.length) throw new Error('it changes nothing');
+  // A patch that the branch changes only in its header already stood on main with these changes, so it may keep them.
+  const known = anyFile || bodyAtStart(branch, name) === body;
   // test.sh writes the report a Swift test is judged by, so a patch for one may change Swift sources only. One for a Rust
   // test may change Rust sources only.
   const only = !onMacos.has(kindOf(test)?.env) ? undefined : test.endsWith('.rs') ? { kind: 'Rust', end: '.rs' } : { kind: 'Swift', end: '.swift' };
@@ -473,7 +486,7 @@ export function checkPatch(branch, name, { anyFile = false } = {}) {
     if (status !== 'M' || before !== after || !regular(after)) throw new Error(`it may only change lines of existing files; ${quote(file)} is added, deleted or of another type`);
     if (!product.test(file) || notProduct.test(file)) throw new Error(`it may only change product code, not ${quote(file)}`);
     if (only && !file.endsWith(only.end)) throw new Error(`a patch for a ${only.kind} test may only change ${only.kind} files, not ${quote(file)}`);
-    if (!anyFile && !branch.changed.has(file)) throw new Error(`it may only change files this branch changes, not ${quote(file)}`);
+    if (!known && !branch.changed.has(file)) throw new Error(`it may only change files this branch changes, not ${quote(file)}`);
   }
   return { name, test, expect, files: entries.map(({ file }) => file), ...cost(branch.root, test) };
 }
