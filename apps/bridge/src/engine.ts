@@ -12,7 +12,7 @@ import type { z } from 'zod';
 
 import { dispatchRun } from './dispatch-tools.ts';
 import type { DispatchRun } from './dispatch-tools.ts';
-import { folderLog, folderStore, pruneVersions } from './folders.ts';
+import { folderLog, folderStore, pruneVersions, writableFolders } from './folders.ts';
 import type { FolderLogNote, StoredFolder } from './folders.ts';
 import { githubContext, runGh } from './github.ts';
 import type { RunGh } from './github.ts';
@@ -187,8 +187,9 @@ async function attachmentBytes(task: Task, tools: Tools) {
 
 export interface LocalSetup {
   scopeOf: (task: Task) => LocalScope | undefined;
-  /** The user's own limits (Bridge settings file, next to allowedDomains); read for every task. */
-  limits?: () => Promise<RunLimits>;
+  /** The user's own limits (Bridge settings file, next to allowedDomains); read for every task, with the folders the
+   *  run may write. */
+  limits?: (writable: readonly string[]) => Promise<RunLimits>;
   roots?: ScopeRoots;
   /** Option (a): each key gets its own CLAUDE_CONFIG_DIR (needs `claude auth login` per key). Default (b). */
   scopedConfig?: boolean;
@@ -329,7 +330,9 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
           console.warn('[bridge] ' + task.task_id + ': local working folder ' + problem);
           return { status: 'failed', text: failureMessages.blocked, summary: '', error_kind: 'blocked', ...lastAttempt };
         }
-        const limits = await (localSetup?.limits ?? (() => Promise.resolve(unlimited)))();
+        // Where the run's commands may write: the task folder, its writable folders and the sandbox's TMPDIR.
+        const writable = [paths.cwd, ...await writableFolders(folders, scope.agent), '/tmp/claude'];
+        const limits = await (localSetup?.limits ?? (() => Promise.resolve(unlimited)))(writable);
         try {
           await pruneScope(scope, limits.keep_days, { ...localSetup?.roots, scopedConfig: localSetup?.scopedConfig });
           await pruneVersions(join(paths.root, 'versions'));
