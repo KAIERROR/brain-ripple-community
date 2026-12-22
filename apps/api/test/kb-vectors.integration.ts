@@ -29,12 +29,44 @@ void test('chunks: one per heading section, led by title and heading; long text 
   assert.equal(longHeading.map((chunk) => chunk.text.slice(chunk.text.indexOf('\n') + 1)).join(''), '字'.repeat(1200));
 });
 
-void test('#196 E-1: heading lines parse in linear time and keep the old results', () => {
-  const started = Date.now();
+/**
+ * How many times a cost grows on 4 times the input: about 4 when it grows with the input, about 16 when it grows with
+ * its square. A limit in milliseconds also measures how busy the machine is; here the two sizes run in turn, best of 5
+ * each, so a busy machine slows both alike. While the smaller size costs under `enoughMs`, too little to measure, both
+ * sizes double, up to `largest`.
+ */
+async function growth(cost: (size: number) => number | Promise<number>, size: number, enoughMs = 0, largest = size) {
+  for (;;) {
+    let [least, most] = [Infinity, Infinity];
+    for (let round = 0; round < 5; round += 1) {
+      least = Math.min(least, await cost(size));
+      most = Math.min(most, await cost(size * 4));
+    }
+    if (least >= enoughMs || size * 2 > largest) {
+      return { ratio: most / least, text: String(size) + ': ' + least.toFixed(3) + ' ms, ' + String(size * 4) + ': ' + most.toFixed(3) + ' ms' };
+    }
+    size *= 2;
+  }
+}
+
+void test('#196 E-1: heading lines parse in linear time and keep the old results', async () => {
+  const lines = (spaces: string) => '# ' + spaces + 'x' + spaces + '\n## ' + spaces + '\n#' + spaces + '#' + spaces + 'y';
+  // The CPU time of one parse, not the wall clock; a short parse repeats until it has used 20 ms. Few spaces: the old
+  // pattern below takes time cubic in them.
+  const parsing = await growth((size) => {
+    const spaces = ' '.repeat(size);
+    const from = process.cpuUsage();
+    for (let runs = 1; ; runs += 1) {
+      parseDoc('長空白.md', lines(spaces));
+      chunkDoc('長空白', '## ' + spaces + 'x' + spaces + '#' + spaces + '\n內容。');
+      const { user, system } = process.cpuUsage(from);
+      if (user + system >= 20_000) return (user + system) / 1000 / runs;
+    }
+  }, 250);
+  assert.ok(parsing.ratio < 8, 'heading parsing grows faster than its input: ' + parsing.text);
   const spaces = ' '.repeat(20000);
-  const parsed = parseDoc('長空白.md', '# ' + spaces + 'x' + spaces + '\n## ' + spaces + '\n#' + spaces + '#' + spaces + 'y');
+  const parsed = parseDoc('長空白.md', lines(spaces));
   chunkDoc('長空白', '## ' + spaces + 'x' + spaces + '#' + spaces + '\n內容。');
-  assert.ok(Date.now() - started < 1000, 'heading parsing took ' + String(Date.now() - started) + ' ms');
   assert.deepEqual(parsed.headings.map((heading) => heading.text), ['x', '#' + spaces + 'y']);
   // Same answer as the old pattern on short lines, where it is still fast.
   const old = (line: string) => {
@@ -220,10 +252,16 @@ void test('br_kb_bigrams is linear and gives the same pairs as before (migration
     const differ = (await sql<{ t: string }>`select t from unnest(${samples}::text[]) as s(t)
       where br_kb_bigrams(t) is distinct from pg_temp.old_bigrams(t)`.execute(tx)).rows.map((row) => row.t);
     assert.deepEqual(differ, []);
-    const started = Date.now();
-    const long = (await sql<{ n: number }>`select cardinality(br_kb_bigrams(repeat('負載測試的假資料內容', 4000))) as n`.execute(tx))
-      .rows.map((row) => row.n);
-    assert.deepEqual(long, [10]);
-    assert.ok(Date.now() - started < 1000, 'br_kb_bigrams on 40,000 characters took ' + String(Date.now() - started) + ' ms');
+    // One call on 10,000 and on 40,000 characters, timed from here; both sizes double while the smaller one takes
+    // under 10 ms. Every call still gives the same 10 pairs.
+    const pairs = await growth(async (size) => {
+      const started = performance.now();
+      const long = (await sql<{ n: number }>`select cardinality(br_kb_bigrams(repeat('負載測試的假資料內容', ${size / 10}::int))) as n`
+        .execute(tx)).rows.map((row) => row.n);
+      const ms = performance.now() - started;
+      assert.deepEqual(long, [10]);
+      return ms;
+    }, 10_000, 10, 160_000);
+    assert.ok(pairs.ratio < 8, 'br_kb_bigrams grows faster than its input: ' + pairs.text);
   });
 });

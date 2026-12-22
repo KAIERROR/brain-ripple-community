@@ -351,7 +351,7 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
       const card = await readApprovalRow(tx, session, approvalId);
       if (card?.origin_user_id !== session.userId) throw new ApiError('NOT_FOUND');
       const found = await o.access.confirmedLevelOf(tx, session, card.agent_id);
-      if (found?.level !== 'approve' || !await o.access.sync.check(tx, session, 'approve_high_risk')) {
+      if (found?.level !== 'approve' || !await o.mayApprove(tx, session, card.agent_id)) {
         throw new ApiError('NOT_FOUND');
       }
       if (via === 'reaction') {
@@ -477,7 +477,7 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
       if (!card.holds) throw new ApiError('CONFLICT');
       // Checked like a new A3 request: the caller still asks this agent at A3 and may approve high-risk actions.
       const found = await o.access.confirmedLevelOf(tx, session, card.agent_id);
-      if (!found || !useAllows(found.level, 'A3') || !await o.access.sync.check(tx, session, 'approve_high_risk')) {
+      if (!found || !useAllows(found.level, 'A3') || !await o.mayApprove(tx, session, card.agent_id)) {
         throw new ApiError('FORBIDDEN');
       }
       const turned = (await sql`update approvals set status = 'resubmitted' where tenant_id = ${session.tenantId}
@@ -655,7 +655,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
         .execute(o.db)).rows.at(0);
       if (left) {
         return c.json(bridgeNotMemberError.parse({
-          error: { code: 'BRIDGE_NOT_MEMBER', message: '你已不是這個工作空間的成員。', retryable: false },
+          error: { code: 'BRIDGE_NOT_MEMBER', message: '你已不是這個工作區的成員。', retryable: false },
           local_key: localKey(tokenPepper, left.tenant_id, left.owner_id),
         }), 401);
       }

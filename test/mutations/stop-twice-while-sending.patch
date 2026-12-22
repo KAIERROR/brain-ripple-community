@@ -1,15 +1,15 @@
 # test: apps/web/src/stop-work.test.tsx
 # expect-red: every button that sends is off while the request is on its way
 diff --git a/apps/web/src/stop-work.tsx b/apps/web/src/stop-work.tsx
-index bdf78ae..6aab35c 100644
+index e42f605a..78ea755d 100644
 --- a/apps/web/src/stop-work.tsx
 +++ b/apps/web/src/stop-work.tsx
-@@ -119,7 +119,7 @@ export function StopWorkView({ state, isCore, onAction, onSend, tooSoon, trigger
+@@ -139,7 +139,7 @@ export function StopWorkView({ state, isCore, onAction, onSend, tooSoon, trigger
            onKeyDown={ignoreHeldEnter}>
            <strong id="stop-panel-title">{question.title}</strong>
            <p id="stop-panel-note">包含同事的工作，停掉後要重新交辦。{schedulesPausedNote}<br />{question.note}</p>
 -          <button type="button" className="stop-choice danger outline" disabled={busy} onClick={event => {
 +          <button type="button" className="stop-choice danger outline" disabled={false} onClick={event => {
              if (tooSoon(event)) return;
-             const human = pressedByHuman('stop', event);
+             const human = pressedByHuman('stop_all', event);
              onSend('tenant', human);

@@ -92,8 +92,8 @@ describe('the panels', () => {
     }
   });
 
-  test('the menu gives the keyboard to 停我的, the question gives it to 取消', () => {
-    expect(focused(html({ step: 'menu' }))).toEqual(['停我的']);
+  test('the menu and the question give the keyboard to 取消, never to a button that stops', () => {
+    expect(focused(html({ step: 'menu' }))).toEqual(['取消']);
     expect(focused(html({ step: 'confirm', count: 4 }))).toEqual(['取消']);
   });
 
@@ -158,15 +158,15 @@ describe('the panels', () => {
   });
 
   test('both sending buttons hand on the app\'s refusal, never a press that is let through', async () => {
-    for (const [state, name, scope] of [
-      [{ step: 'menu' }, '停我的', 'mine'], [{ step: 'confirm', count: 4 }, '確定停全公司', 'tenant'],
+    for (const [state, name, scope, action] of [
+      [{ step: 'menu' }, '停我的', 'mine', 'stop'], [{ step: 'confirm', count: 4 }, '確定停全公司', 'tenant', 'stop_all'],
     ] as const) {
       const { tree, onSend } = view(state);
       button(tree, name)?.onClick?.(press);
       expect(onSend, name).toHaveBeenCalledOnce();
       expect(onSend.mock.calls[0]?.[0]).toBe(scope);
       await expect(onSend.mock.calls[0]?.[1]).rejects.toBeInstanceOf(HumanPressRefused);
-      expect(tauri.invoke).toHaveBeenCalledWith('confirm_human_click', expect.objectContaining({ action: 'stop' }));
+      expect(tauri.invoke).toHaveBeenCalledWith('confirm_human_click', expect.objectContaining({ action }));
       tauri.invoke.mockClear();
     }
   });

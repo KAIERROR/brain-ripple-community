@@ -216,11 +216,15 @@ export type AboveTierRow = z.infer<typeof aboveTierRow>;
 export const aboveTierRowList = z.object({ items: aboveTierRow.array() });
 export const aboveTierResolve = z.strictObject({ channel_id: ChannelId, member_id: UserId, action: z.enum(['remove', 'keep']) });
 export type AboveTierResolve = z.infer<typeof aboveTierResolve>;
+/** Permission changes the permission service has not taken for more than five minutes; `since` is the oldest of them. */
+export const lateChanges = z.object({ count: z.int().nonnegative(), since: timestamp.nullable() });
+export type LateChanges = z.infer<typeof lateChanges>;
 export const workspaceApiPaths = {
   admin: '/api/workspace/admin', leave: '/api/workspace/leave',
   aboveTierRows: '/api/workspace/above-tier-rows', aboveTierResolve: '/api/workspace/above-tier-rows/resolve',
+  lateChanges: '/api/workspace/late-changes', // GET → lateChanges (the workspace admin only)
 } as const;
-export const workspaceLeaveRefusal = '要離開只能解散工作空間。';
+export const workspaceLeaveRefusal = '要離開只能解散工作區。';
 
 export const memberApiPaths = {
   members: '/api/members', // GET → memberTierList
