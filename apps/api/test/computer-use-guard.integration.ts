@@ -260,24 +260,26 @@ void test('while Computer Use may run, groups, units, an Agent\'s lists and AI e
   try {
     // Someone new in a group or a unit.
     await refused(call('alice', '/groups/' + group.id + '/members', { user_id: people.carol.id }));
-    // A new group with someone in it, the same as putting them into one. An empty one passes.
-    const crowded = unique('組');
+    // A new group with someone in it, the same as putting them into one, also with only herself: a group lets its members
+    // use the Agents it is given to. An empty one passes.
+    const crowded = unique('組'), herOwn = unique('組');
     await refused(call('alice', '/groups', { name: crowded, member_ids: [people.carol.id] }));
-    const madeGroup = await sql`select 1 from groups where tenant_id = ${tenantId} and name = ${crowded}`.execute(admin);
-    assert.equal(madeGroup.rows.length, 0, 'the refused group was not written');
+    await refused(call('alice', '/groups', { name: herOwn, member_ids: [people.alice.id] }));
+    const madeGroup = await sql`select 1 from groups where tenant_id = ${tenantId} and name in (${crowded}, ${herOwn})`.execute(admin);
+    assert.equal(madeGroup.rows.length, 0, 'the refused groups were not written');
     await ok(call('alice', '/groups', { name: unique('組'), member_ids: [] }), 201);
     await refused(call('alice', api(orgUnitRoutes.members(unit.id)), { member_kind: 'user', member_id: people.carol.id }));
-    // A new unit with a company Agent in it: its Agents may pass work to each other. One with someone else in it, as a
-    // member or as its lead, puts them in the unit's new private channel, the same as a new room. Only herself passes.
-    const withAgent = unique('專案'), withCarol = unique('專案'), ledByCarol = unique('專案');
+    // A new unit with a company Agent in it: its Agents may pass work to each other. One with someone else in it as a
+    // member puts them in the unit's new private channel, the same as a new room. Only herself passes. (Someone else as
+    // its lead: the next test.)
+    const withAgent = unique('專案'), withCarol = unique('專案');
     await refused(call('alice', '/org-units', { kind: 'project', name: withAgent, agent_ids: [team.id] }));
     await refused(call('alice', '/org-units', { kind: 'project', name: withCarol, member_ids: [people.carol.id] }));
-    await refused(call('alice', '/org-units', { kind: 'project', name: ledByCarol, lead_user_id: people.carol.id }));
     const made = await sql`select name from org_units where tenant_id = ${tenantId}
-      and name in (${withAgent}, ${withCarol}, ${ledByCarol})`.execute(admin);
+      and name in (${withAgent}, ${withCarol})`.execute(admin);
     assert.equal(made.rows.length, 0, 'the refused units were not written');
     const rooms = await sql`select name from channels where tenant_id = ${tenantId}
-      and name in (${withAgent}, ${withCarol}, ${ledByCarol})`.execute(admin);
+      and name in (${withAgent}, ${withCarol})`.execute(admin);
     assert.equal(rooms.rows.length, 0, 'nor their channels');
     await ok(call('alice', '/org-units', { kind: 'project', name: unique('專案'), member_ids: [people.alice.id] }), 201);
     // Back from the archive, the Agents of a unit may pass work to each other again. A rename, an archive and a unit with
@@ -310,10 +312,33 @@ void test('while Computer Use may run, groups, units, an Agent\'s lists and AI e
   await ok(call('alice', '/groups', { name: unique('組'), member_ids: [people.carol.id] }), 201);
   await ok(call('alice', '/org-units', { kind: 'project', name: unique('專案'), agent_ids: [team.id] }), 201);
   await ok(call('alice', '/org-units', { kind: 'project', name: unique('專案'), member_ids: [people.carol.id] }), 201);
-  await ok(call('alice', '/org-units', { kind: 'project', name: unique('專案'), lead_user_id: people.carol.id }), 201);
   await ok(patchUnit(shelved, { archived: false }));
   assert.deepEqual(await unitState(shelved), { archived: false, records: 1 });
   await ok(lists({ excluded: [] }));
+});
+
+void test('while Computer Use may run, a new unit led by someone else waits, also with nobody else in it; one she leads herself does not', async (t) => {
+  // The lead is put in the unit's new private channel like a member: who counts is everyone but the caller, not everyone
+  // but the lead.
+  const units = async (...names: string[]) => (await sql`select name from org_units where tenant_id = ${tenantId}
+    and name in (${sql.join(names)})`.execute(admin)).rows.length;
+  const rooms = async (...names: string[]) => (await sql`select name from channels where tenant_id = ${tenantId}
+    and name in (${sql.join(names)})`.execute(admin)).rows.length;
+  const ledByCarol = unique('專案'), ledByCarolWithAlice = unique('專案');
+  const work = await running(t);
+  try {
+    await refused(call('alice', '/org-units', { kind: 'project', name: ledByCarol, lead_user_id: people.carol.id }));
+    await refused(call('alice', '/org-units', { kind: 'project', name: ledByCarolWithAlice, lead_user_id: people.carol.id,
+      member_ids: [people.alice.id] }));
+    assert.equal(await units(ledByCarol, ledByCarolWithAlice), 0, 'the refused units were not written');
+    assert.equal(await rooms(ledByCarol, ledByCarolWithAlice), 0, 'nor their channels');
+    await ok(call('alice', '/org-units', { kind: 'project', name: unique('專案'), lead_user_id: people.alice.id }), 201);
+  } finally {
+    await work.stop();
+  }
+
+  await ok(call('alice', '/org-units', { kind: 'project', name: ledByCarol, lead_user_id: people.carol.id }), 201);
+  assert.equal(await units(ledByCarol), 1);
 });
 
 /** Runs `write` in a transaction of its own and `request` behind it: the commit comes once the request waits for the row. */

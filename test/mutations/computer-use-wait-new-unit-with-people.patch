@@ -1,4 +1,5 @@
 # test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: while Computer Use may run, a new unit led by someone else waits, also with nobody else in it; one she leads herself does not
 # expect-red: while Computer Use may run, groups, units, an Agent's lists and AI exclude rules that let more in wait
 diff --git a/apps/api/src/org-unit-routes.ts b/apps/api/src/org-unit-routes.ts
 --- a/apps/api/src/org-unit-routes.ts
