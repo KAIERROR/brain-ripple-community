@@ -369,9 +369,12 @@ function summaryUse(text) {
 // message, a card). A decision on the first alone lets work with the second through, so such decisions are made in
 // local-scope.ts, which says for each what it does with both; that file is not checked.
 // Elsewhere a read of local_touched passes only where it is carried on as a value (an object property's value, the right
-// side of `x.y = …`, a value in a template or SQL text), where it is decided on together with local_notes_read of the same
-// object and both count alike (as touchedLocal does), or where it records the mark. Any other place is reported, so a way
-// of writing it this rule does not know is reported too.
+// side of `x.local_touched = …`, a value in a template or SQL text), where it is decided on together with local_notes_read
+// of the same object and both count alike (as touchedLocal does), or where it records the mark. Any other place is
+// reported, so a way of writing it this rule does not know is reported too.
+// The column named by a string in a call (kysely's `.where('local_touched', …)`) is reported unless a call around it, in the
+// same function, has a string naming local_notes_read in its arguments too; a select list only carries it on. How the two
+// are joined there (`or`, `and`) is not read.
 // Not seen: SQL text (`where not local_touched`), and the mark carried under another name ({ local: task.local_touched })
 // and decided on there; tables-agent and the dispatch steps take both marks that way and read both.
 const filesOnlyRefusal = 'localTouchedRefusal';
@@ -394,13 +397,25 @@ function yesNo(node) {
   }
   return at;
 }
-/** `whole` is carried on as a value: an object property's value, the right side of `x.y = …`, a value in a template or SQL text. */
+/**
+ * `whole` is carried on as a value: an object property's value, the right side of `x.local_touched = …` (the mark set
+ * again), a value in a template or SQL text. The right side of any other assignment is not.
+ */
 const carried = (whole) => {
   const up = whole.parent;
   return (up.type === 'Property' && up.parent.type === 'ObjectExpression' && up.value === whole)
-    || (up.type === 'AssignmentExpression' && up.operator === '=' && up.right === whole && up.left.type === 'MemberExpression')
+    || (up.type === 'AssignmentExpression' && up.operator === '=' && up.right === whole && memberName(up.left) === 'local_touched')
     || (up.type === 'TemplateLiteral' && up.expressions.includes(whole));
 };
+/** The mark a string names as a column ('local_touched', 't.local_notes_read', in quotes or backquotes); else null. */
+const columnMark = (node) => {
+  const text = node.type === 'Literal' && typeof node.value === 'string' ? node.value
+    : node.type === 'TemplateLiteral' && node.expressions.length === 0 ? node.quasis[0].value.cooked : null;
+  return /^(?:\w+\.)?(local_touched|local_notes_read)$/.exec(text ?? '')?.[1] ?? null;
+};
+/** Calls that list columns to read (kysely), so a column named there is carried on, not decided on. */
+const columnLists = new Set(['select', 'returning']);
+const within = (node, outer) => node.range[0] >= outer.range[0] && node.range[1] <= outer.range[1];
 const unwrapped = new Set(['ChainExpression', 'TSNonNullExpression', 'TSAsExpression', 'TSSatisfiesExpression']);
 const enclosingFunction = (node) => {
   let up = node.parent;
@@ -604,9 +619,12 @@ export const plugin = {
           markOnly: '只看 local_touched 決定這份工作能做什麼，會放過拿到「用過本機檔案的那次工作」文字的工作（local_notes_read）。'
             + '請改用 apps/api/src/local-scope.ts 的 touchedLocal(task)（兩個標記都看）；要進頻道用 localChannelRefusal(task, \'words\')，'
             + '交給 Agent 用 localHandoffRefusal(task, agent)。自己寫條件時，兩個標記要從同一個物件讀，而且一樣看待'
-            + '（例如 task.local_touched || task.local_notes_read）。只當作值往下帶時，放在物件屬性、x.y = 的右邊或 SQL 的值裡。'
+            + '（例如 task.local_touched || task.local_notes_read）。只當作值往下帶時，放在物件屬性、x.local_touched = 的右邊或 SQL 的值裡。'
             + '真的只該看本機檔案時（包括 local_touched && !local_notes_read），在 local-scope.ts 加一個函式，'
             + '在註解寫明 local_notes_read 為什麼不算（例如 localCardLimit）。',
+          columnOnly: '用字串欄位名 local_touched 篩選（例如 kysely 的 .where(\'local_touched\', …)），會放過拿到「用過本機檔案的那次工作」文字的工作'
+            + '（local_notes_read）。請在同一個呼叫裡連 local_notes_read 一起看（例如 eb.or([eb(\'local_touched\', \'=\', true), '
+            + 'eb(\'local_notes_read\', \'=\', true)])），或把判斷放進 apps/api/src/local-scope.ts 的函式。只讀出欄位時用 select。',
         },
       },
       create(context) {
@@ -779,7 +797,25 @@ export const plugin = {
         const namedAlone = (id, from, depth) => (variableOf(id)?.references ?? [])
           .some((reference) => reference.isRead() && reference.identifier !== id && decidesAlone(reference.identifier, from, depth));
         const refusal = (node) => context.report({ node, messageId: 'filesOnly' });
+        // Strings naming a mark's column that a call is given, alone or in an array: { node, mark, call }.
+        const columns = [];
+        const column = (node) => {
+          const mark = columnMark(node);
+          const at = node.parent.type === 'ArrayExpression' ? node.parent : node;
+          if (mark && at.parent.type === 'CallExpression' && at.parent.arguments.includes(at)) columns.push({ node, mark, call: at.parent });
+        };
+        /** Is there a call around `node`, in the same function, with local_notes_read named in its arguments too? */
+        const withNotes = (node, call) => {
+          for (let up = call; up && !/Function/.test(up.type); up = up.parent) {
+            if (up.type !== 'CallExpression') continue;
+            const holds = (part) => up.arguments.some((argument) => within(part, argument));
+            if (holds(node) && columns.some((other) => other.mark === 'local_notes_read' && holds(other.node))) return true;
+          }
+          return false;
+        };
         return {
+          Literal: column,
+          TemplateLiteral: column,
           ImportSpecifier(node) {
             const name = node.imported.type === 'Identifier' ? node.imported.name : node.imported.value;
             if (name === filesOnlyRefusal) refusal(node);
@@ -807,6 +843,11 @@ export const plugin = {
           },
           'Program:exit'() {
             for (const { node, alone } of reads) if (alone()) context.report({ node, messageId: 'markOnly' });
+            for (const { node, mark, call } of columns) {
+              if (mark === 'local_touched' && !columnLists.has(calleeName(call.callee) ?? '') && !withNotes(node, call)) {
+                context.report({ node, messageId: 'columnOnly' });
+              }
+            }
           },
         };
       },

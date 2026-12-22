@@ -513,6 +513,7 @@ describe('rule 6: Agent answer details stay with the reader', () => {
 describe('rule 7: work given words of a local run is decided on with both local marks', () => {
   const filesOnly = 'localTouchedRefusal 只看 local_touched';
   const markOnly = '只看 local_touched 決定';
+  const columnOnly = '用字串欄位名 local_touched 篩選';
   // A snippet that does not parse shows up here too, so a passing case cannot pass unread.
   const marks = async (file, code) => (await eslint.lintText(code, { filePath: file }))[0].messages
     .filter((message) => message.ruleId === 'br/local-marks' || message.fatal).map((message) => message.message);
@@ -547,9 +548,12 @@ describe('rule 7: work given words of a local run is decided on with both local 
       'async function mark(row) { row.local_touched = true; }\nif (input.local_touched) { await mark(row); await post(channelId, body); }', 1, markOnly],
     ['a short circuit on its own line', 'task.local_touched || await post(channelId, body);', 1, markOnly],
     ['a negated short circuit on its own line', '!task.local_touched && await post(channelId, body);', 1, markOnly],
+    ['an && short circuit on its own line', 'task.local_touched && await post(channelId, body);', 1, markOnly],
     ['a switch on the mark', 'switch (task.local_touched) {\n  case false: await post(channelId, body); break;\n  default: return;\n}', 1, markOnly],
     ['a case on the mark', 'switch (true) {\n  case task.local_touched: return;\n  default: await post(channelId, body);\n}', 1, markOnly],
     ['the mark put in a name declared before', 'let local;\nlocal = task.local_touched;\nif (!local) await post(channelId, body);', 1, markOnly],
+    ['the mark or-assigned to a name', 'let local = false;\nlocal ||= task.local_touched;\nif (!local) await post(channelId, body);', 1, markOnly],
+    ['the mark put in a field of another name', 'state.quiet = task.local_touched;\nif (!state.quiet) await post(channelId, body);', 1, markOnly],
     ['the mark kept in a let name', 'let local = task.local_touched ?? false;\nif (!local || task.local_notes_read) return;', 1, markOnly],
     ['the mark put in an array', 'const [local] = [task.local_touched];\nif (!local) await post(channelId, body);', 1, markOnly],
     ['local_touched written as a template key', 'if (!task[`local_touched`]) await post(channelId, body);', 1, markOnly],
@@ -565,6 +569,14 @@ describe('rule 7: work given words of a local run is decided on with both local 
       'async function markLocalTouched(tx, row) {\n  if (row.local_touched) return;\n  await post(channelId, body);\n  await sql`update agent_tasks set local_touched = true where id = ${row.id}`.execute(tx);\n  row.local_touched = true;\n}', 1, markOnly],
     ['an early return in a writer not named mark',
       'async function saveLocal(tx, row) {\n  if (row.local_touched) return;\n  await sql`update agent_tasks set local_touched = true where id = ${row.id}`.execute(tx);\n  row.local_touched = true;\n}', 1, markOnly],
+    ['a column named in a where', "const open = await db.selectFrom('agent_tasks').select('id').where('local_touched', '=', false).execute();", 1, columnOnly],
+    ['a column with its table in a where', "const open = await db.selectFrom('agent_tasks as t').select('t.id').where('t.local_touched', '=', false).execute();", 1, columnOnly],
+    ['a column in backquotes', "const open = await db.selectFrom('agent_tasks').select('id').where(`local_touched`, '=', false).execute();", 1, columnOnly],
+    ['a column in an expression', "const open = await db.selectFrom('agent_tasks').select('id').where((eb) => eb('local_touched', '=', false)).execute();", 1, columnOnly],
+    ['the two columns in two wheres',
+      "const open = await db.selectFrom('agent_tasks').select('id').where('local_touched', '=', false).where('local_notes_read', '=', false).execute();", 1, columnOnly],
+    ['a column in a function next to one naming the other column',
+      "const open = (eb) => eb('local_touched', '=', false);\nconst given = (eb) => eb('local_notes_read', '=', false);\nawait db.selectFrom('agent_tasks').where((eb) => eb.and([open(eb), given(eb)])).execute();", 1, columnOnly],
   ];
   for (const [name, code, count, message] of blocked) {
     test('blocked: ' + name, async () => {
@@ -573,6 +585,8 @@ describe('rule 7: work given words of a local run is decided on with both local 
   }
 
   test('blocked: the message says which local-scope.ts question to ask', async () => {
+    const [column] = await marks('apps/api/src/x.ts', "await db.selectFrom('agent_tasks').where('local_touched', '=', false).execute();");
+    expect(column).toContain("eb('local_notes_read', '=', true)");
     const [refusal] = await marks('apps/api/src/x.ts', "if (localTouchedRefusal(task, { kind: 'channel' })) return;");
     expect(refusal).toContain("localChannelRefusal(task, 'words')");
     expect(refusal).toContain('localHandoffRefusal(task, agent)');
@@ -603,6 +617,10 @@ describe('rule 7: work given words of a local run is decided on with both local 
     ['both marks compared with true', 'if (task.local_touched === true || task.local_notes_read === true) return;'],
     ['both marks taken out of one parameter', 'function quiet({ local_touched, local_notes_read }) { return !(local_touched || local_notes_read); }'],
     ['a name three names away', 'const a = task.local_touched;\nconst b = a;\nconst c = b;\nif (c || task.local_notes_read) return;'],
+    ['both columns in one expression',
+      "const open = await db.selectFrom('agent_tasks').select('id').where((eb) => eb.or([eb('local_touched', '=', true), eb('t.local_notes_read', '=', true)])).execute();"],
+    ['the columns read in a select list', "const row = await db.selectFrom('agent_tasks').select(['id', 'local_touched']).returning('local_touched').executeTakeFirst();"],
+    ['other strings', "const id = await db.selectFrom('agent_tasks').select('id').where('local_touched_at', '<', since).where('kind', '=', 'local touched').execute();"],
     ['a writer that marks after a writer call', 'async function mark(row) { row.local_touched = true; }\n'
       + 'async function markBoth(tx, row) {\n  if (row.local_touched) return;\n  await mark(row);\n  row.local_touched = true;\n}'],
   ];

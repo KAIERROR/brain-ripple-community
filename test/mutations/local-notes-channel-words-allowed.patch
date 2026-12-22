@@ -1,5 +1,5 @@
 # test: apps/api/test/chat.integration.ts
-# expect-red: work given words of a run on local files puts none of its own words in a channel
+# expect-red: touchedLocal and localChannelRefusal answer on both local marks what a task may put in a channel
 diff --git a/apps/api/src/local-scope.ts b/apps/api/src/local-scope.ts
 index 76cda02..d381016 100644
 --- a/apps/api/src/local-scope.ts

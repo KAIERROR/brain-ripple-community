@@ -1365,8 +1365,8 @@ void test('(a): summary_level is never above data_level, only with a thread, and
 });
 
 // What a task may put in a channel, decided on both local marks (local-scope.ts): its own words (a question, an answer, a
-// title, a result), or a line of fixed words.
-void test('work given words of a run on local files puts none of its own words in a channel', () => {
+// title, a result), or a line of fixed words. This asks the functions only; the lines a channel shows are in dm-bridge.
+void test('touchedLocal and localChannelRefusal answer on both local marks what a task may put in a channel', () => {
   const asked = (marks: { local_touched?: boolean; local_notes_read?: boolean }) =>
     [touchedLocal(marks), localChannelRefusal(marks, 'words'), localChannelRefusal(marks, 'status')];
   assert.deepEqual(asked({ local_touched: false, local_notes_read: true }), [true, 'channel', null], 'given words of such a run: a fixed status line only');
