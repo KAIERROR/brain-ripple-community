@@ -224,7 +224,7 @@ export const workspaceApiPaths = {
   aboveTierRows: '/api/workspace/above-tier-rows', aboveTierResolve: '/api/workspace/above-tier-rows/resolve',
   lateChanges: '/api/workspace/late-changes', // GET → lateChanges (the workspace admin only)
 } as const;
-export const workspaceLeaveRefusal = '要離開只能解散工作空間。';
+export const workspaceLeaveRefusal = '要離開只能解散工作區。';
 
 export const memberApiPaths = {
   members: '/api/members', // GET → memberTierList
