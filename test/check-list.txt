@@ -4,6 +4,7 @@ apps/api/test/agents.integration.ts
 test/mutations/agent-create-mark-not-locked.patch
 test/mutations/agent-mark-check-removed-two-tries.patch
 test/mutations/agent-mark-check-removed.patch
+test/mutations/agent-mark-locked-before-audit.patch
 test/mutations/agent-mark-no-second-try.patch
 test/mutations/agent-position-down-mark-not-locked.patch
 test/mutations/agent-position-mark-not-locked.patch
