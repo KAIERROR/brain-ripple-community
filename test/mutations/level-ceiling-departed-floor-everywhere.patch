@@ -2,11 +2,11 @@
 # expect-red: a lowest level above the tier of an owner who is still here is refused, and so is one for an owner without a recorded departure
 # expect-red: a folder is not bound to a project below one of its documents, also when no ceiling is set; nothing changes
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index c6385ffd..1c0f38b6 100644
+index b4cd84e9..921ceff0 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -1566,7 +1566,7 @@ export class KbService {
-     // handed to someone else (refused above with a conflict); once unfrozen, handing it on is measured as any other save.
+@@ -1567,7 +1567,7 @@ export class KbService {
+     // handed to someone else (refused above: its owner with a conflict); once unfrozen, handing it on is any other save.
      // The kind is asked too, though only a personal space has an owner (kb_spaces_check): it stays as a guard of its own.
      // The sync (indexCommit) does ask whether the owner is a member again, because there it measures files by their tier.
 -    const ownerLeft = input.kind === 'personal' && sameOwner && space.frozen_at !== null;

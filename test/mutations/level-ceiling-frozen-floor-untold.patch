@@ -1,14 +1,10 @@
 # test: apps/api/test/kb-level-ceiling.integration.ts
 # expect-red: the workspace admin raises the lowest level of the folder of someone who left: recorded, and told to the other core members without what it holds
 diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
-index 3d43fbf6..090af975 100644
+index 28b8ece1..9c1d0df9 100644
 --- a/apps/api/src/kb-routes.ts
 +++ b/apps/api/src/kb-routes.ts
-@@ -108,7 +108,6 @@ export async function recordFolderSetting(tx: DbTransaction, { audit, orchestrat
-       ...(previewId !== undefined && { preview_id: previewId }) },
-   });
+@@ -111,3 +111,2 @@ export async function recordFolderSetting(tx: DbTransaction, { audit, orchestrat
    if (saved.firstSetup) await notifyFolderSetup(tx, orchestrator, session, folder, setting);
 -  if (saved.raisedFrozenFloor) await notifyFrozenFloor(tx, orchestrator, session, folder, setting, saved.raisedFrozenFloor.ownerBack);
  }
- 
- export function folderSettingRefused(refusal: SaveRefusal) {

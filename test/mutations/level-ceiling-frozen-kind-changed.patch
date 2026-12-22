@@ -1,13 +1,13 @@
 # test: apps/api/test/kb-level-ceiling.integration.ts
 # expect-red: a frozen folder does not become another kind: it is refused, not an error
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index 92ffa919..60a1b536 100644
+index b4cd84e9..8babe96e 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -1489,7 +1489,7 @@ export class KbService {
-     if ((othersPersonal || becomesOthersPersonal) && maxLevel !== space.max_level) throw new ApiError('FORBIDDEN');
-     // A frozen folder keeps its kind and its owner, also for its owner and the workspace admin: unfreezing looks for the
-     // folders of the owner who comes back, so one handed on would stay frozen for good. Unfrozen, it is handed on as any.
+@@ -1490,7 +1490,7 @@ export class KbService {
+     // A frozen folder keeps its kind and its owner: unfreezing looks for the folders of the owner who comes back, so one
+     // handed on would stay frozen for good. Its owner, back as a member, gets a conflict here; anyone else, the workspace
+     // admin too, is refused above (othersPersonal). Unfrozen, it is handed on as any.
 -    if (space.frozen_at !== null && (input.kind !== space.kind || input.owner_id !== space.owner_id)) {
 +    if (space.frozen_at !== null && input.owner_id !== space.owner_id) {
        throw new ApiError('CONFLICT', '這個資料夾已凍結（主人離開或正在恢復成員資格），凍結期間不能轉手。');
