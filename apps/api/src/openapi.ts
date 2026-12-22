@@ -566,7 +566,7 @@ function orchestrationPaths() {
     responses: { 200: ok(taskStreamPage), ...failure } } },
     [dmApiPaths.levelRaises]: { get: { summary: 'My level raise cards', parameters: [scalarQuery('status', { type: 'string',
       enum: ['pending', 'approved', 'rejected', 'expired'] })], responses: { 200: ok(levelRaiseList), ...failure } } },
-    [dmApiPaths.decideLevelRaise('{id}')]: { post: { summary: 'Decide a level raise (original asker only, button or ✅/❌ reaction); approve re-checks access and the run (else 409)',
+    [dmApiPaths.decideLevelRaise('{id}')]: { post: { summary: 'Decide a level raise (original asker only, card buttons only; via reaction is 400); approve re-checks access and the run (else 409)',
       parameters: [pathId], requestBody: body(levelRaiseDecision), responses: { 200: ok(levelRaiseRecord), ...failure } } },
     '/api/bridge/tasks/{id}/attachments/{attachmentId}': { get: { ...bridge, summary: 'Attachment bytes of a task this Bridge is running',
       parameters: [pathId, { name: 'attachmentId', in: 'path', required: true, schema: string }],

@@ -268,7 +268,10 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
   const scrollMode = useRef<{ kind: 'bottom' } | { kind: 'keep'; height: number; top: number } | { kind: 'divider' } | { kind: 'focus' } | null>(null);
   const lastRead = useRef<string | null>(null);
   // Freeze the read position at open time so the divider does not jump while reading.
+  // A read reported before leaving may still be on its way: the list does not have it yet, so start from that line.
   const [snapshot] = useState(() => {
+    const sent = chat.readInFlight(id, topic);
+    if (sent) return { lastRead: sent, count: 0 };
     const entry = chat.unread.get(id);
     return { lastRead: entry?.last_read_message_id ?? null, count: entry?.unread_count ?? 0 };
   });
@@ -558,8 +561,8 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
       const readId = newest.id;
       lastRead.current = readId;
       // The workspace handles overlapping reads even when changing topics remounts this view.
-      void markRead(id, () => kind === 'channel' ? api.markChannelRead(id, readId, topic) : api.markDmRead(id, readId))
-        .then(loadTopics, handle);
+      void markRead(id, () => kind === 'channel' ? api.markChannelRead(id, readId, topic) : api.markDmRead(id, readId),
+        { messageId: readId, topic }).then(loadTopics, handle);
     }
     send();
     document.addEventListener('visibilitychange', send);
