@@ -1,0 +1,14 @@
+# test: apps/desktop/vault-helper/AgentLaunchTests.swift
+# expect-red: has one way out
+diff --git a/apps/desktop/vault-helper/AgentLaunch.swift b/apps/desktop/vault-helper/AgentLaunch.swift
+--- a/apps/desktop/vault-helper/AgentLaunch.swift
++++ b/apps/desktop/vault-helper/AgentLaunch.swift
+@@ -52,7 +52,7 @@
+          "--disable-breakpad", "--disable-crash-reporter", "--disable-background-networking", "--disable-component-update",
+          "--disable-back-forward-cache", "--disable-session-crashed-bubble", "--hide-crash-restore-bubble",
+          "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
+-         "--proxy-server=http://127.0.0.1:\(proxy)", "--proxy-bypass-list=<-loopback>", "--disable-quic", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
++         "--proxy-server=http://127.0.0.1:\(proxy)", "--disable-quic", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+          "--disable-features=MediaRouter,DialMediaRouteProvider,AutofillServerCommunication,Prerender2,OptimizationHints,Translate"]
+     }
+ 

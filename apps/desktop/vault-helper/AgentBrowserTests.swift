@@ -24,11 +24,29 @@ private struct Items: VaultItemSource {
     func load(_ id: UUID) -> Data? { id == itemID ? login : nil }
 }
 
+/// Its way out: takes the browser or not, and has an answer for its own question only.
+private final class Wall: AgentWall {
+    var takes = true
+    /// While the browser is checked.
+    var during: () -> Void = {}
+    func holds(_ pipe: AgentPipe) -> Bool {
+        let answered = pipe.call("Test.wall") != nil
+        during()
+        return answered && takes
+    }
+    func answer(_ params: [String: Any]) -> [String: String] {
+        (params["authChallenge"] as? [String: Any])?["source"] as? String == "Proxy" ? ["response": "ProvideCredentials", "password": "wall-canary"] : ["response": "CancelAuth"]
+    }
+    func close() {}
+}
+
 /// A browser of the test's own: answers what a method's entry says, and records everything sent.
 private final class FakeBrowser: AgentProcess {
     typealias Params = [String: Any]
     let pid: Int32 = 4242
     var keepsNothing = true
+    let guarded = Wall()
+    var wall: AgentWall { guarded }
     private let reader = DispatchQueue(label: "fake.browser")
     private let guardian = NSLock()
     private var record: [(method: String, params: Params, session: String?)] = []
@@ -262,6 +280,24 @@ private struct AgentBrowserTests {
             if turn == "R1" { asks.browser.takeOver() }
         }
         check(!asks.told.contains { "\($0)".contains("secret") }, "what a page asked for is not told")
+        // The question of its own way out is answered by that, and is told as little.
+        asks.fake.does { asks.fake.emit("Fetch.authRequired", ["requestId": "R3", "authChallenge": ["source": "Proxy"]]) }
+        check(soon { let last = asks.fake.sent("Fetch.continueWithAuth").last; return last?["requestId"] as? String == "R3" && last?["authChallengeResponse"] as? [String: String] == ["response": "ProvideCredentials", "password": "wall-canary"] }
+              && !asks.told.contains { "\($0)".contains("canary") }, "the browser's own way out gets its password")
+
+        // The way out is checked before there is any page, and its page is nobody's tab.
+        let walled = Bridge()
+        walled.fake.guarded.during = { walled.fake.does { walled.fake.attach("W"); walled.fake.page("W", "LW", "http://check.invalid/") } }
+        check(walled.ask(["op": "open"]) != nil && walled.events.isEmpty, "the page of that check is not told")
+        let order = walled.fake.sent.map(\.method)
+        check(order == ["Browser.setDownloadBehavior", "Fetch.enable", "Test.wall", "Target.setAutoAttach"], "the way out is checked before any other page: \(order)")
+        walled.fake.does { walled.fake.emit("Target.detachedFromTarget", ["sessionId": "S-W"]) }
+        check(walled.ask(["op": "newTab", "url": home])?["tabId"] as? String == "t1" && walled.events.allSatisfy { !$0.contains("t2") }, "the first tab is the first one that was asked for")
+        let open = Bridge()
+        open.fake.guarded.takes = false
+        let wanted = open.send(["op": "open"])
+        check(soon { !open.answers(wanted).isEmpty } && open.answers(wanted)[0]["result"] == nil && "\(open.answers(wanted)[0])".contains("chrome_unusable"), "a browser with another way out is refused")
+        check(soon { open.fake.closed } && open.fake.sent("Target.setAutoAttach").isEmpty && open.fake.sent("Target.createTarget").isEmpty, "and closed before it opened a page")
         // The browser ends.
         bridge.forget()
         fake.close()

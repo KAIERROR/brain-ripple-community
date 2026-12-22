@@ -1,0 +1,13 @@
+# test: apps/desktop/vault-helper/AgentProxyTests.swift
+# expect-red: and before that no name is looked up
+diff --git a/apps/desktop/vault-helper/AgentProxy.swift b/apps/desktop/vault-helper/AgentProxy.swift
+--- a/apps/desktop/vault-helper/AgentProxy.swift
++++ b/apps/desktop/vault-helper/AgentProxy.swift
+@@ -197,7 +197,6 @@
+         guard let (head, rest) = Self.head(client) else { return }
+         guard let request = AgentRequest(head), rest.count <= request.length else { return Self.finish(client, Self.refused) }
+         // Before anything is looked up: a program without the password learns nothing about the network here.
+-        guard isOurs(request.credentials) else { return Self.finish(client, Self.unknown) }
+         lock.withLock { if expected == request.target.host { expected = nil } }
+         // The same words for every reason: a page cannot learn from them what is near this Mac.
+         guard let server = reach(request.target) else { return Self.finish(client, Self.refused) }

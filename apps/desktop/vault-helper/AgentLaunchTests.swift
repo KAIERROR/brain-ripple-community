@@ -10,6 +10,15 @@ private func soon(_ what: () -> Bool) -> Bool {
     return what()
 }
 private func mode(_ url: URL) -> mode_t { var info = stat(); return lstat(url.path, &info) == 0 ? info.st_mode & 0o777 : 0 }
+/// Only says when it was closed.
+private final class Wall: AgentWall {
+    private let guardian = NSLock()
+    private var times = 0
+    var closed: Int { guardian.withLock { times } }
+    func holds(_ pipe: AgentPipe) -> Bool { true }
+    func answer(_ params: [String: Any]) -> [String: String] { [:] }
+    func close() { guardian.withLock { times += 1 } }
+}
 private func owner(_ workspace: String, _ user: String) -> PairedOwner { PairedOwner(workspaceID: workspace, userID: user)! }
 
 @main
@@ -23,7 +32,7 @@ private struct AgentLaunchTests {
         defer { try? files.removeItem(at: base) }
 
         // The arguments.
-        let arguments = AgentLaunch.arguments(folder: "/x y")
+        let arguments = AgentLaunch.arguments(folder: "/x y", proxy: 4711)
         check(arguments.contains("--remote-debugging-pipe") && !arguments.contains { $0.contains("remote-debugging-port") || $0.contains("remote-allow-origins") },
               "the browser listens on no port")
         check(arguments.contains("--user-data-dir=/x y") && !arguments.contains { $0.contains("site-isolation") || $0.contains("no-sandbox") || $0.contains("web-security") },
@@ -31,6 +40,10 @@ private struct AgentLaunchTests {
         for flag in ["--disable-sync", "--disable-extensions", "--disable-breakpad", "--disable-crash-reporter", "--disable-back-forward-cache", "--use-mock-keychain"] {
             check(arguments.contains(flag), "starts with \(flag)")
         }
+        for flag in ["--proxy-server=http://127.0.0.1:4711", "--proxy-bypass-list=<-loopback>", "--disable-quic", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"] {
+            check(arguments.contains(flag), "has one way out: \(flag)")
+        }
+        check(arguments.filter { $0.contains("proxy") }.count == 3 && !arguments.contains { $0.contains("resolver") }, "and nothing that opens another")
         check(AgentLaunch.folder(owner("tnt_belltech", "usr_1")).path == NSHomeDirectory() + "/Library/Application Support/Brain Ripple/AgentBrowser/tnt_belltech.usr_1" && AgentLaunch.apps == ["/Applications/Google Chrome.app", NSHomeDirectory() + "/Applications/Google Chrome.app"], "the program and the folder are fixed")
 
         // One folder for each person in each workspace.
@@ -145,7 +158,8 @@ private struct AgentLaunchTests {
         try Data("#!/bin/sh\n/usr/bin/env > '\(seen.path)'\nls /dev/fd >> '\(seen.path)'\nprintf '{\"method\":\"hello\"}\\0' >&4\nexec /bin/cat <&3 >&4\n".utf8).write(to: script)
         chmod(script.path, 0o700)
         let secret = open(script.path, O_RDONLY) // A file this process has open: it must not go along.
-        let child = AgentChild(program: script.path, arguments: ["--one"], folder: folder)
+        let wall = Wall()
+        let child = AgentChild(program: script.path, arguments: ["--one"], folder: folder, wall: wall)
         check(child != nil, "starts a program")
         guard let child else { exit(1) }
         let guardian = NSLock()
@@ -157,16 +171,18 @@ private struct AgentLaunchTests {
         check(!environment.contains("SSLKEYLOGFILE") && !environment.contains("DYLD") && !environment.contains("\nHOME=") && !environment.hasPrefix("HOME=") && !environment.contains("PATH="), "the environment starts empty")
         check(environment.contains("CFFIXED_USER_HOME=" + AgentLaunch.home(folder).path + "\n"), "the browser's home is the folder that cannot be written")
         check(!environment.split(separator: "\n").contains("\(secret)") || secret < 5, "no other open file goes along")
+        check(wall.closed == 0, "its way out stays open while it runs")
         child.close()
         child.close()
         check(soon { guardian.withLock { ended == 1 } } && kill(child.pid, 0) != 0, "closing the pipe ends it, once")
+        check(wall.closed == 1, "then its way out is closed")
         // One that does not end by itself.
         try Data("#!/bin/sh\ntrap '' TERM HUP\nexec 3<&- 4>&-\nwhile :; do /bin/sleep 1; done\n".utf8).write(to: script)
-        let stubborn = AgentChild(program: script.path, arguments: [], folder: folder)
+        let stubborn = AgentChild(program: script.path, arguments: [], folder: folder, wall: Wall())
         var over = false
         stubborn?.read({ _ in true }, ended: { guardian.withLock { over = true } })
         check(soon { guardian.withLock { over } } && kill(stubborn?.pid ?? 0, 0) != 0, "one that stays is ended after a while")
-        check(AgentChild(program: base.path + "/none", arguments: [], folder: folder) == nil, "a program that is not there does not start")
+        check(AgentChild(program: base.path + "/none", arguments: [], folder: folder, wall: Wall()) == nil, "a program that is not there does not start")
         // /bin/cat is Apple's: the signature of the file was fine once, what runs is of another signer.
         if case .failure(.chromeUnusable) = AgentLaunch.run("/bin/cat", folder: base.appendingPathComponent("other"), signer: AgentLaunch.signer) { check(true, "what runs is checked for its signature too") } else { check(false, "what runs is checked for its signature too") }
         if failures > 0 { print("✖ \(failures) check(s) failed"); exit(1) }
