@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import { category, openAgent, questionAtBothWidths } from './nav.ts';
 import { DESKTOP_PROTOCOL } from '../src/desktop-ipc.tsx';
+import { questionSettled } from './waits.ts';
 
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
 const slow = { timeout: 15_000 };
@@ -170,7 +171,7 @@ test('用鍵盤停自己的工作不問 Touch ID：Return 和 Space 都是；停
   const question = page.getByRole('alertdialog', { name: /^確定停止全公司/ });
   await expect(question).toBeVisible();
   // A press in the first half second of the question does not count.
-  await page.waitForTimeout(700);
+  await questionSettled(page);
   await question.getByRole('button', { name: '確定停全公司' }).focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('alert').filter({ hasText: '沒有通過 Touch ID 或密碼確認，沒有送出。' })).toBeVisible();

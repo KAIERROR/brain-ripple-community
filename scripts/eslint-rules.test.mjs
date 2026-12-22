@@ -111,6 +111,38 @@ describe('rules', () => {
     }
   });
 
+  test('a fixed wait is blocked in the browser tests', async () => {
+    for (const code of [
+      'await page.waitForTimeout(500);',
+      'await alice.waitForTimeout(1_500);',
+      'await pages[0].waitForTimeout(ms);',
+      'await lena.page.waitForTimeout(2000);',
+      'await frame?.waitForTimeout(100);',
+    ]) {
+      for (const file of ['apps/web/e2e/x.spec.ts', 'apps/web/e2e/x.ts', 'apps/web/e2e/x.setup.ts']) {
+        expect(await problems(file, code), file + ' ' + code).toEqual([expect.stringContaining('e2e 不要用固定時間等待')]);
+      }
+    }
+    expect(await problems('apps/web/e2e/x.spec.ts', 'await page.waitForTimeout(500);'))
+      .toEqual([expect.stringContaining('pageSettled')]);
+  });
+
+  test('waiting for a state, a settled page or the clock of a rule passes, and only the browser tests are checked', async () => {
+    for (const [file, code] of [
+      ['apps/web/e2e/x.spec.ts', "await expect(page.getByRole('button', { name: '停止' })).toBeVisible();"],
+      ['apps/web/e2e/x.spec.ts', 'await expect.poll(() => sent).toHaveLength(1);'],
+      ['apps/web/e2e/x.spec.ts', "await page.waitForResponse(response => response.url().endsWith('/api/me'));"],
+      ['apps/web/e2e/x.spec.ts', 'await pageSettled(page); expect(sent).toEqual([]);'],
+      ['apps/web/e2e/x.spec.ts', 'await clockPasses(page, 500);'],
+      ['apps/web/e2e/x.spec.ts', 'test.setTimeout(60_000);'],
+      ['apps/web/e2e/x.spec.ts', "await page.waitForFunction(() => document.title === '首頁');"],
+      ['apps/web/src/x.ts', 'await page.waitForTimeout(500);'],
+      ['scripts/x.mjs', 'await page.waitForTimeout(500);'],
+    ]) {
+      expect(await problems(file, code), file + ' ' + code).toEqual([]);
+    }
+  });
+
   test('running a program by name is blocked in the Bridge and the desktop scripts', async () => {
     for (const code of [
       "await capture('gh', args);",

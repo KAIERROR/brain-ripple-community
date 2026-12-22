@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { channelCreate } from '@brain-ripple/contracts/chat';
 import { category, messageAdd, rail, sidebar } from './nav.ts';
+import { clockPasses } from './waits.ts';
 
 /** chat-refresh.ts catchUpGapMs (the web app's module is not loaded here). */
 const catchUpGapMs = 5_000;
@@ -54,7 +55,8 @@ test('成員名單讀取遇到 503：其他清單照常顯示，私訊一連串�
   for (let index = 1; index <= 3; index += 1) {
     expect((await heidi.request.post(`/api/dms/${dm.id}/messages`, { data: { body: '連發 ' + tag + ' ' + String(index) } })).status()).toBe(201);
     await expect(sidebar(page).getByLabel(String(index) + ' 則未讀')).toBeVisible();
-    await page.waitForTimeout(800);
+    // Spread over time, so the reads allowed (one per catchUpGapMs) are counted from the time gone by.
+    await clockPasses(page, 800);
   }
   const gaps = Math.floor((Date.now() - began) / catchUpGapMs);
   expect(reads - burst).toBeLessThanOrEqual(2 * (1 + gaps));

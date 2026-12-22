@@ -14,6 +14,7 @@ import { dmApiPaths, dmSendResult } from '@brain-ripple/contracts/dm';
 import { memoryApiPaths, memoryBridgeSaveResult, memoryCreate, memoryList, memoryTaskSaveMax } from '@brain-ripple/contracts/memory';
 import type { MemoryBridgeSave } from '@brain-ripple/contracts/memory';
 import { openAgent, signInHere } from './nav.ts';
+import { clockPasses, pageSettled } from './waits.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -68,8 +69,12 @@ async function numberFits(page: Page, text: string) {
   expect(inside.y).toBeGreaterThanOrEqual(button.y);
   expect(await number.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
 }
-/** A press within half a second of arriving at the cards chooses nothing (the second one of a double press). */
-const pastTheGap = (page: Page) => page.waitForTimeout(600);
+/** A press within half a second of arriving at the cards chooses nothing (the second one of a double press;
+ * agent-memory.tsx pressGapMs, counted from an effect after the cards are drawn). */
+const pastTheGap = async (page: Page) => {
+  await pageSettled(page);
+  await clockPasses(page, 500);
+};
 /** The ring that shows where the focus is, as after Tab. */
 const ringAround = async (button: Locator) => {
   await expect(button).toHaveCSS('outline-style', 'solid');

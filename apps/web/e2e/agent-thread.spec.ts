@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { category, openAgent, signInHere } from './nav.ts';
 import type { Page } from '@playwright/test';
 import { showsRefusal, uploadRefusals } from './upload-refusals.ts';
+import { pageSettled } from './waits.ts';
 
 // playwright.config.ts metadata: the main page (the only origin the sign-in fixture trusts) and the mock page.
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
@@ -177,8 +178,8 @@ test('A4 在很忙的電腦上：送出後移到核准鈕，輸入框不會把�
   await expect(page.getByRole('list', { name: '排入的指示' })).toContainText('好');
   const approve = card.getByRole('button', { name: '核准這一次' });
   await approve.focus();
-  // Longer than the late frame: the focus stays on the button.
-  await page.waitForTimeout(800);
+  // After the late frames the page had asked for (each 300 ms here), the focus stays on the button.
+  await pageSettled(page);
   await expect(approve).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('status', { name: '核准卡：對外寄出郵件（假資料）' })).toContainText('已同意');

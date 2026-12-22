@@ -4,6 +4,7 @@ import { channelCreate, channelRecord, messageCreate, messageRecord } from '@bra
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { category, rail } from './nav.ts';
 import { readSynced } from './synced-read.ts';
+import { postWaiting, untilNotBusy } from './waits.ts';
 
 
 const contexts: BrowserContext[] = [];
@@ -23,14 +24,10 @@ async function signIn(browser: Browser, who: string) {
 
 /** Posts through the API, waiting out the per-person post limit (20 per 10 s) when it answers 429. */
 async function post(page: Page, channelId: string, body: string) {
-  for (;;) {
-    const response = await page.request.post(`/api/channels/${channelId}/messages`, { data: messageCreate.parse({ topic: '搜尋驗收', body }) });
-    if (response.status() !== 429) {
-      expect(response.status()).toBe(201);
-      return messageRecord.parse(await response.json());
-    }
-    await page.waitForTimeout(1000);
-  }
+  const data = messageCreate.parse({ topic: '搜尋驗收', body });
+  const response = await untilNotBusy(() => page.request.post(`/api/channels/${channelId}/messages`, { data }), 1000, 30_000, 30_000);
+  expect(response.status()).toBe(201);
+  return messageRecord.parse(await response.json());
 }
 
 test('搜尋：側欄搜尋、關鍵字標出、點結果跳回較早的原訊息；不在頻道的人搜不到', async ({ browser }) => {
@@ -45,12 +42,7 @@ test('搜尋：側欄搜尋、關鍵字標出、點結果跳回較早的原訊�
   });
   // Creating is limited to 10 a minute per person (chat.ts defaultRateLimits) and the full suite shares Alice: on a
   // 429 this waits for that window, at most 70 s, and the wait is added to the test's time limit.
-  let created = await alice.request.post('/api/channels', { data });
-  for (let waited = 0; created.status() === 429 && waited < 70_000; waited += 2000) {
-    if (waited === 0) test.info().setTimeout(test.info().timeout + 75_000);
-    await alice.waitForTimeout(2000);
-    created = await alice.request.post('/api/channels', { data });
-  }
+  const created = await postWaiting(alice, '/api/channels', data);
   expect(created.status()).toBe(201);
   const channel = channelRecord.parse(await created.json());
   const target = await post(erin, channel.id, `請大家看 ${word} 的初稿，週五前回覆。`);
