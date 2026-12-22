@@ -212,6 +212,8 @@ export function createApp(
     const table = tables[resource];
     const statusSchema = 'status' in entity ? entity.status : undefined;
     const ownerColumn = 'owner' in entity ? entity.owner : undefined;
+    // Read by their level (read_<level>), not by RLS alone, which also lets their maker and owner read them.
+    const leveled = resource === 'work-items' || resource === 'decisions';
 
     graph.get(path, async (c) => {
       const query = graphListQuery.safeParse(c.req.query());
@@ -223,10 +225,12 @@ export function createApp(
       const { tenantId } = c.get('session');
       const items = await withSession(db, c.get('session'), async (tx) => {
         let select = tx.selectFrom(table).selectAll().where('tenant_id', '=', tenantId);
-        if (resource === 'work-items') {
+        if (leveled) {
           const levels = await readableLevels(sync, tx, c.get('session'));
           if (levels.length === 0) return [];
           select = select.where('data_level', 'in', levels);
+        }
+        if (resource === 'work-items') {
           if (claimable) select = select.where('status', '=', 'open').where(sql<boolean>`claimed_by_user_id is null`);
         }
         if (status !== undefined) select = select.where('status', '=', status);
@@ -244,7 +248,7 @@ export function createApp(
       if (!id) throw new ApiError('NOT_FOUND');
       const item = await withSession(db, c.get('session'), async (tx) => {
         const row = await tx.selectFrom(table).selectAll().where('tenant_id', '=', tenantId).where('id', '=', id).executeTakeFirst();
-        if (row && resource === 'work-items' && !await mayReadLevel(sync, tx, c.get('session'), row.data_level as DataLevel)) return undefined;
+        if (row && leveled && !await mayReadLevel(sync, tx, c.get('session'), row.data_level as DataLevel)) return undefined;
         return row;
       });
       if (!item) throw new ApiError('NOT_FOUND');
@@ -262,6 +266,13 @@ export function createApp(
         const parent = 'work_item_id' in input.data ? input.data.work_item_id : undefined;
         if (typeof parent === 'string' && !(await sql<{ ok: boolean }>`select br_reads_work_item(${tenantId}, ${parent}, false)
           as ok`.execute(tx)).rows[0].ok) throw new ApiError('NOT_FOUND');
+        const level = 'data_level' in input.data ? input.data.data_level : undefined;
+        if (level !== undefined) {
+          if (!(await sql<{ ok: boolean }>`select coalesce(br_read_rank() >= 3, false) as ok`.execute(tx)).rows[0].ok) {
+            throw new ApiError('FORBIDDEN', '要自己選資料等級，需要內圈以上。');
+          }
+          if (!await mayReadLevel(sync, tx, c.get('session'), level)) throw new ApiError('FORBIDDEN', '不能選你自己讀不到的資料等級。');
+        }
         const space = 'space_id' in input.data ? input.data.space_id : undefined;
         if (typeof space === 'string' && !(await sql<{ ok: boolean }>`select coalesce(br_reads_space(${tenantId}, ${space}),
           false) as ok`.execute(tx)).rows[0].ok) throw new ApiError('NOT_FOUND');
@@ -298,9 +309,12 @@ export function createApp(
         const readable = await tx.selectFrom(table).select('id').where('tenant_id', '=', tenantId)
           .where('id', '=', id).executeTakeFirst();
         if (!readable) throw new ApiError('NOT_FOUND');
-        if (resource === 'work-items') {
-          const row = await tx.selectFrom('work_items').select('data_level')
-            .where('tenant_id', '=', tenantId).where('id', '=', id).executeTakeFirst();
+        if (leveled) {
+          const row = resource === 'work-items'
+            ? await tx.selectFrom('work_items').select('data_level').where('tenant_id', '=', tenantId).where('id', '=', id)
+              .executeTakeFirst()
+            : await tx.selectFrom('decisions').select('data_level').where('tenant_id', '=', tenantId).where('id', '=', id)
+              .executeTakeFirst();
           if (!row || !await mayReadLevel(sync, tx, c.get('session'), row.data_level as DataLevel)) throw new ApiError('NOT_FOUND');
         }
         if (!(await sql<{ ok: boolean }>`select coalesce(br_read_rank() >= 3, false) as ok`.execute(tx)).rows[0].ok) {
@@ -337,6 +351,10 @@ export function createApp(
                 where chain.depth < 1000)
               select id from chain`.execute(tx);
             if (chain.rows.length === 0) throw new ApiError('CONFLICT');
+            // The newer decision has to be one this person reads, as a missing one would be.
+            const newer = await tx.selectFrom('decisions').select('data_level').where('tenant_id', '=', tenantId)
+              .where('id', '=', replacement).executeTakeFirst();
+            if (!newer || !await mayReadLevel(sync, tx, c.get('session'), newer.data_level as DataLevel)) throw new ApiError('CONFLICT');
             if (chain.rows.some((row) => row.id === id)) throw new ApiError('CONFLICT');
           }
         } else if (before.status === status) {
@@ -395,7 +413,7 @@ export function createApp(
   graph.route('/', memoryRoutes({ memory, orchestrator, limiter: routeOptions.limiter }));
   graph.route('/', computerUseRoutes(db, audit));
   graph.route('/', mcpRoutes(db, audit, { limiter: options.rateLimits?.agent ?? defaultRateLimits().agent }));
-  graph.route('/', decisionRoutes({ cards, orchestrator, limiter: routeOptions.limiter }));
+  graph.route('/', decisionRoutes({ cards, orchestrator, limiter: routeOptions.limiter, sync }));
   graph.route('/', dispatchRoutes(db, audit, { sync, access, orchestrator, limiter: routeOptions.limiter, tasks: dispatchTasks }));
   graph.route('/', promotionRoutes(db, audit, { limiter: routeOptions.limiter, agents: access, sync }));
   graph.route('/', workClaimRoutes(db, audit, { sync, access, orchestrator, limiter: routeOptions.limiter, publicRow: publicGraphRow }));

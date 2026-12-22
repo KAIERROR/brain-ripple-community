@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
 import { ChannelId, DecisionId, DmId, DmMessageId, MessageId, PromotionId, SpaceId, UserId, WorkItemId } from './ids.ts';
+import { dataLevel, dataLevelRank } from './policy.ts';
+import type { DataLevel } from './policy.ts';
 
 const timestamp = z.iso.datetime({ offset: true });
 
@@ -24,6 +26,22 @@ export const promotionStatusLabels: Readonly<Record<PromotionStatus, string>> = 
   pending: '等對方同意', accepted: '已建立', declined: '對方拒絕', withdrawn: '已撤回', expired: '已作廢',
 };
 
+/**
+ * The data levels a channel promotion may take, the default first; apps/api promotions.ts checks the same. A work item
+ * takes the channel's level and a decision is confidential, so neither is wider than its channel by itself. A core or
+ * inner member may name another level, never wider than the channel (409) and only one they read (403). Empty: no
+ * decision comes from a confidential or secret channel (409).
+ */
+export function promotionLevels(target: PromotionTargetKind, channel: DataLevel): readonly DataLevel[] {
+  if (target === 'decision' && dataLevelRank[channel] > dataLevelRank.internal) return [];
+  const usual: DataLevel = target === 'decision' ? 'confidential' : channel;
+  return [usual, ...dataLevel.options.filter((level) => level !== usual && dataLevelRank[level] >= dataLevelRank[channel])];
+}
+/** What the form says before somebody picks one of these levels: who will read it. */
+export const promotionLevelNotes: Readonly<Record<'public' | 'internal', string>> = {
+  public: '訪客也看得到，包含訊息原文', internal: '外圈看得到',
+};
+
 const title = z.string().trim().min(1).max(200);
 const note = z.string().max(2000);
 
@@ -38,6 +56,8 @@ export const promotionCreate = z.discriminatedUnion('source_kind', [
     source_kind: z.literal('channel'), channel_id: ChannelId,
     message_ids: z.array(MessageId).min(1).max(promotionMaxMessages).refine(distinct, { message: '同一則訊息只能選一次' }),
     target_kind: promotionTargetKind, title, note: note.optional(), space_id: SpaceId.optional(),
+    // Omitted: the default of promotionLevels. A DM request names none: its copy is always confidential.
+    data_level: dataLevel.optional(),
   }),
   z.strictObject({
     source_kind: z.literal('dm'), dm_id: DmId,

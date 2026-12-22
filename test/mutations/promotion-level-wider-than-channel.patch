@@ -1,0 +1,13 @@
+# test: apps/api/test/promotions.integration.ts
+# expect-red: only core and inner choose a level
+diff --git a/apps/api/src/promotions.ts b/apps/api/src/promotions.ts
+--- a/apps/api/src/promotions.ts
++++ b/apps/api/src/promotions.ts
+@@ -167,7 +167,6 @@
+   const level = input.data_level ?? levels[0];
+   if (input.data_level !== undefined) {
+     if (rank < 3) throw new ApiError('FORBIDDEN', levelPickMessage);
+-    if (!levels.includes(level)) throw new ApiError('CONFLICT', levelBelowSourceMessage);
+     if (!await mayReadLevel(sync, tx, session, level)) throw new ApiError('FORBIDDEN', levelUnreadMessage);
+   }
+   if (input.space_id) {

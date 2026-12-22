@@ -98,6 +98,8 @@ export function openApi() {
     const state = 'status' in entity ? entity.status.options : undefined;
     const recordProperties = Object.fromEntries(Object.entries(create.properties ?? {}).map(([name, property]) =>
       [name, create.required?.includes(name) ? property : { anyOf: [property, { type: 'null' }] }]));
+    // A work item's level is asked for when it is made, never sent back (app.ts publicGraphRow).
+    delete recordProperties.data_level;
     if (resource === 'decisions') recordProperties.superseded_by = { type: ['string', 'null'] };
     if (state) recordProperties.status = { type: 'string', enum: state };
     if (resource === 'work-items') {
