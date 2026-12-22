@@ -39,7 +39,7 @@ export function credentialLocations(home = homedir(), extra: readonly string[] =
 }
 
 /** Sign-ins and tokens of command-line tools (rclone, 1Password CLI, Stripe CLI, Cargo, RubyGems, Vault,
- *  Terraform), at their default places. A tool pointed elsewhere by its own setting is not covered. */
+ *  Terraform), at their default places. */
 export function toolCredentials(home = homedir()) {
   const config = join(home, '.config');
   return [
@@ -49,8 +49,7 @@ export function toolCredentials(home = homedir()) {
   ];
 }
 
-/** Command-line history files (shells, language and database prompts), at their default names. A history
- *  file moved by HISTFILE or a similar setting is not covered. */
+/** Command-line history files (shells, language and database prompts), at their default names. */
 export function shellHistory(home = homedir()) {
   return [
     ...['.bash_history', '.zsh_history', '.zsh_sessions', '.sh_history', '.history', '.python_history',

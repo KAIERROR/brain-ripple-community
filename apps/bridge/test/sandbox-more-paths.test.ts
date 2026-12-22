@@ -59,7 +59,7 @@ describe('protected files of a writable folder', () => {
     for (const file of protectedFiles) expect(covered(denyRead, join(work, file)), file).toBe(false);
   });
 
-  it('Write and Edit treat the added files as protected metadata, in any case', () => {
+  it('inProtectedMetadata counts the added files, in any case', () => {
     for (const file of protectedTargets) {
       expect(inProtectedMetadata(work, join(work, file)), file).toBe(true);
       expect(inProtectedMetadata(work, join(work, file.toUpperCase())), file.toUpperCase()).toBe(true);
