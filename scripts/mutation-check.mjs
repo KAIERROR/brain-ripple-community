@@ -500,29 +500,42 @@ function checkListedTest(branch, test) {
 // the text of a whole file. Three kinds:
 //
 //   - a SECURITY DEFINER function or procedure in a migration (CREATE [OR REPLACE] FUNCTION | PROCEDURE): a patch must
-//     change its $$ body and keep the function. Each br_tenant() in that body is a company check of its own, and needs a
-//     patch that changes that check.
+//     change its $$ body and keep the function. Each call of br_tenant() in that body (also "br_tenant"() or
+//     <schema>.br_tenant()) is a company check of its own, and needs a patch that changes that check.
 //   - a row policy in a migration (CREATE POLICY, ALTER POLICY other than RENAME): a patch must change the statement and
 //     keep the policy.
-//   - a refusal in apps/api/src: `if (<condition>) throw new ApiError('FORBIDDEN', ...)`, or that throw anywhere directly
-//     in the block of the if. A patch must change the condition or the throw.
+//   - a refusal in the source of an app or a package (apps/*/src, packages/*/src; .ts, .mts, .cts, .js, .mjs, .cjs):
+//     `if (<condition>) throw new ApiError('FORBIDDEN', ...)`, or that throw anywhere directly in the block of the if.
+//     ApiError may be named through its module (errors.ApiError) or by a name it is imported or kept as in the same
+//     file. A patch must change the condition or the throw.
 //
-// Changing only comments or spaces changes nothing here; changing another function, policy or check of the same file
-// does not count; n new guards that read the same need n different patches. A guard counts as already there when the
-// files the branch changes had the same one at --base (so code that moves is not new); a rewrite in a new migration is
-// new, because the old patches name the old file. What this cannot read fails, unless the branch puts a comment
-// "-- no mutation patch: <why>" (SQL) or "// no mutation patch: <why>" (TypeScript) in the comment lines right above it;
-// the plan prints every such exemption. Only --from changes is checked. A patch here only has to change the guard:
-// its run, red for the named test, is what shows that a test catches it.
+// Each guard is counted where it is: n guards that read the same, also n equal row filters in one function, are n
+// guards. A patch counts for a guard only when it changes the code of that guard itself (a change elsewhere in the file,
+// such as the name of the function or the path of the route, does not count), the file then has fewer guards that read
+// like it, and the function or policy it is in is still there. A patch that changes n guards that read the same must
+// take away n of them. One patch counts for one guard only: the plan gives each guard a patch of its own, and fails the
+// guards it cannot. Changing only comments or spaces changes nothing here. A guard counts as already there when the
+// files the branch changes had the same one at --base (so code that moves is not new); of guards that read the same,
+// the ones on lines the branch adds are the new ones. A rewrite in a new migration is new, because the old patches name
+// the old file. What this cannot read fails, unless the branch puts a comment "-- no mutation patch: <why>" (SQL) or
+// "// no mutation patch: <why>" (TypeScript) in the comment lines right above it, with a reason of at least 10 letters
+// or digits; the plan prints every such exemption. Only --from changes is checked. A patch here only has to change the
+// guard: its run, red for the named test, is what shows that a test catches it (a patch that only reorders a condition
+// counts here, and its run is what refuses it).
 //
-// Limits, left to review: a FORBIDDEN refusal written another way (a 403 response, another error class, an imported
-// alias of ApiError, a subclass, NOT_FOUND to hide what exists), a policy's own conditions beyond being changed at all,
-// ENABLE / DISABLE / FORCE ROW LEVEL SECURITY, DROP POLICY and DROP FUNCTION, a company check that is not a call of
-// br_tenant(), GRANT and REVOKE, the SQL in scripts/postgres/, and SQL or TypeScript that builds these at run time other
-// than the forms named above. .github/workflows/guard-patches.yml runs this plan on every pull request.
+// A call of a method of ApiError (ApiError.forbidden()) and a class that extends ApiError cannot be read, and fail.
+//
+// Limits, left to review: a FORBIDDEN refusal written another way (a 403 response, another error class, a function
+// that makes or throws the error, ApiError under a name given in another file, NOT_FOUND to hide what exists), a source
+// file that does not name ApiError (it is not read), .tsx and .jsx files, source outside apps/*/src and
+// packages/*/src, a policy's own conditions beyond being changed at all, ENABLE / DISABLE / FORCE ROW LEVEL SECURITY,
+// DROP POLICY and DROP FUNCTION, a company check that is not a call of br_tenant() (another function, or a quoted name
+// in another case), GRANT and REVOKE, the SQL in scripts/postgres/, and SQL or TypeScript that builds these at run time
+// other than the forms named above.
+// .github/workflows/guard-patches.yml runs this plan on every pull request.
 
 const migrationFile = /^(?:apps|packages)\/[^/]+\/migrations\/[^/]+\.sql$/;
-const routeFile = (file) => /^apps\/api\/src\/.+\.ts$/.test(file) && !notProduct.test(file);
+const routeFile = (file) => /^(?:apps|packages)\/[^/]+\/src\/.+\.[cm]?[jt]s$/.test(file) && !notProduct.test(file);
 const exemptionMark = (file) => (file.endsWith('.sql') ? '--' : '//');
 const guardText = /\bsecurity\s+definer\b|\b(?:create|alter)\s+policy\b/i;
 
@@ -652,10 +665,15 @@ function inner(source, token) {
 
 const operand = (token) => ['word', 'quoted', 'param', 'text', 'number'].includes(token?.type);
 const symmetric = new Set(['=', '<>', '!=']);
+// br_tenant, BR_TENANT or "br_tenant": a quoted name keeps its case, so "BR_TENANT" is another function.
+const isTenant = (token) => isName(token) && token.value === 'br_tenant';
 
-/** The company check of the br_tenant() call at `i` of a body: { text, canon }. */
+/** The company check of the br_tenant() call at `i` of a body: { text, canon, from, to }, from and to where it is. */
 function companyCheck(source, tokens, i) {
-  const call = { first: tokens[i], last: tokens[i + 2] };
+  // <schema>.br_tenant(): the schema is part of the call.
+  let first = i;
+  while (isPunct(tokens[first - 1], '.') && isName(tokens[first - 2])) first -= 2;
+  const call = { first: tokens[first], last: tokens[i + 2] };
   const compared = (op, other) => {
     const [a, b] = [normal(other.slice()), 'br_tenant()'].sort();
     return `${a} ${op === '!=' ? '<>' : op} ${b}`;
@@ -680,7 +698,7 @@ function companyCheck(source, tokens, i) {
     return { op, other: tokens.slice(j, end + 1), first: call.first, last: tokens[end] };
   })();
   const before = (() => {
-    let j = i - 1;
+    let j = first - 1;
     let op;
     if (tokens[j]?.type === 'op' && symmetric.has(tokens[j].value)) { op = tokens[j].value; j -= 1; } else if (wordOf(tokens[j]) === 'from' && wordOf(tokens[j - 1]) === 'distinct') {
       const not = wordOf(tokens[j - 2]) === 'not' ? 1 : 0;
@@ -694,17 +712,23 @@ function companyCheck(source, tokens, i) {
     return { op, other: tokens.slice(start, j + 1), first: tokens[start], last: call.last };
   })();
   const found = before ?? after;
-  if (found) return { text: shown(source, found.first, found.last), canon: found.canon ?? compared(found.op, found.other) };
+  if (found) {
+    return { text: shown(source, found.first, found.last), canon: found.canon ?? compared(found.op, found.other), from: found.first.at, to: found.last.end };
+  }
   // Not a comparison this knows: the tokens around the call stand for it, and its line shows where it is.
-  const around = [tokens[i - 1], ...tokens.slice(i, i + 3), tokens[i + 3]].filter(Boolean);
+  const around = [tokens[first - 1], ...tokens.slice(first, i + 3), tokens[i + 3]].filter(Boolean);
   const start = source.lastIndexOf('\n', call.first.at) + 1;
   const end = source.indexOf('\n', call.first.at);
-  return { text: source.slice(start, end < 0 ? source.length : end).replace(/\s+/g, ' ').trim().slice(0, 100), canon: normal(around) };
+  return {
+    text: source.slice(start, end < 0 ? source.length : end).replace(/\s+/g, ' ').trim().slice(0, 100), canon: normal(around),
+    from: around[0].at, to: around.at(-1).end,
+  };
 }
 
 /**
- * The guards of a migration: [{ kind, identity, key, at, label, ... }]. `identity` names a function or policy, `key` is
- * it with all that a patch could change. Throws when the file cannot be read at all.
+ * The guards of a migration: [{ kind, identity, key, at, spans, label, ... }]. `identity` names a function or policy,
+ * `key` is it with all that a patch could change, `spans` are where its own code is: [[from, to]] in `source`. Throws
+ * when the file cannot be read at all.
  */
 function readSql(source) {
   const tokens = sqlTokens(source);
@@ -761,11 +785,16 @@ function readSql(source) {
         unreadable(statement, `function ${name}, whose body this cannot read (${error.message})`, 'write its body as plain SQL');
         continue;
       }
-      guards.push({ kind: 'function', identity, key: `${identity}\0${normal(inside)}`, at: statement[0].at, name, label: `function ${name}` });
+      guards.push({
+        kind: 'function', identity, key: `${identity}\0${normal(inside)}`, at: statement[0].at, spans: [[body.from, body.to]], name, label: `function ${name}`,
+      });
       for (const [i, token] of inside.entries()) {
-        if (wordOf(token) !== 'br_tenant' || !isPunct(inside[i + 1], '(') || !isPunct(inside[i + 2], ')')) continue;
-        const { text, canon } = companyCheck(source, inside, i);
-        guards.push({ kind: 'company', identity, key: `${identity}\0company\0${canon}`, at: token.at, name, text, label: `company check ${quote(text)} in function ${name}` });
+        if (!isTenant(token) || !isPunct(inside[i + 1], '(') || !isPunct(inside[i + 2], ')')) continue;
+        const { text, canon, from, to } = companyCheck(source, inside, i);
+        guards.push({
+          kind: 'company', identity, key: `${identity}\0company\0${canon}`, at: token.at, spans: [[from, to]], name, text,
+          label: `company check ${quote(text)} in function ${name}`,
+        });
       }
     } else if ((words[0] === 'create' || words[0] === 'alter') && words[1] === 'policy') {
       const named = sqlName(statement, 2);
@@ -776,7 +805,10 @@ function readSql(source) {
       }
       if (words[0] === 'alter' && wordOf(statement[table.next]) === 'rename') continue;
       const identity = `${words[0]} policy\0${named.name}\0${table.name}`;
-      guards.push({ kind: 'policy', identity, key: `${identity}\0${normal(statement)}`, at: statement[0].at, name: named.name, label: `policy ${named.name} on ${table.name}` });
+      guards.push({
+        kind: 'policy', identity, key: `${identity}\0${normal(statement)}`, at: statement[0].at, spans: [[statement[0].at, statement.at(-1).end]],
+        name: named.name, label: `policy ${named.name} on ${table.name}`,
+      });
     } else if (makesGuard(source, statement)) {
       dynamic(statement);
     }
@@ -865,31 +897,56 @@ function readRoutes(source) {
   pairBrackets(list);
   const nest = nesting(list);
   const guards = [];
+  // The names ApiError goes by in this file: its own, and those it is imported as or kept in.
+  const names = new Set(['ApiError']);
+  for (const [k, token] of list.entries()) {
+    if (token.type !== 'word' || token.value !== 'ApiError') continue;
+    if (wordOf(list[k + 1]) === 'as' && list[k + 2]?.type === 'word') names.add(list[k + 2].value);
+    if (isPunct(list[k - 1], '=') && list[k - 2]?.type === 'word' && ['const', 'let', 'var'].includes(wordOf(list[k - 3])) && !isPunct(list[k + 1], '.')) names.add(list[k - 2].value);
+  }
+  const how = "write each refusal as if (<condition>) throw new ApiError('FORBIDDEN', ...)";
+  const unreadable = (i, from, to, what, fix) => {
+    const owner = ownerOf(list, nest, i);
+    guards.push({ kind: 'unreadable', key: `route\0${owner}\0unreadable\0${normalJs(list.slice(from, to + 1))}`, at: list[i].at, label: `${what}, in ${owner}`, how: fix });
+  };
   for (const [i, token] of list.entries()) {
-    if (token.type !== 'word' || token.value !== 'ApiError' || !isPunct(list[i + 1], '(') || list[i - 1]?.value !== 'new' || isPunct(list[i - 2], '.')) continue;
+    if (token.type !== 'word' || !names.has(token.value)) continue;
+    // ApiError or errors.ApiError: `start` is where its name starts.
+    let start = i;
+    while (isPunct(list[start - 1], '.') && list[start - 2]?.type === 'word') start -= 2;
+    if (wordOf(list[start - 1]) === 'extends') {
+      unreadable(i, start - 1, i, `a class that extends ${token.value}`, `throw ${token.value} itself`);
+      continue;
+    }
+    if (isPunct(list[i + 1], '.') && list[i + 2]?.type === 'word' && isPunct(list[i + 3], '(')) {
+      unreadable(i, start, list[i + 3].close, `an ApiError made by ${token.value}.${list[i + 2].value}()`, how);
+      continue;
+    }
+    if (!isPunct(list[i + 1], '(')) continue;
+    // new ApiError(...) or new errors.ApiError(...): `made` is where "new" is.
+    const made = start - 1;
+    if (wordOf(list[made]) !== 'new' || isPunct(list[made - 1], '.')) continue;
     const [code] = argumentsAt(list, i + 1);
     const literal = code?.length === 1 && code[0].type === 'text' && !code[0].parts.includes(hole) ? code[0].parts.join('') : undefined;
     if (literal !== undefined && literal !== 'FORBIDDEN') continue;
     const owner = ownerOf(list, nest, i);
     // The ")" of the if: right before the throw, or before the "{" of the block the throw is directly in.
     let close;
-    if (literal !== undefined && wordOf(list[i - 2]) === 'throw') {
-      const block = nest.parent[i - 2];
-      close = isPunct(list[i - 3], ')') ? i - 3 : isPunct(list[block], '{') && isPunct(list[block - 1], ')') ? block - 1 : undefined;
+    if (literal !== undefined && wordOf(list[made - 1]) === 'throw') {
+      const block = nest.parent[made - 1];
+      close = isPunct(list[made - 2], ')') ? made - 2 : isPunct(list[block], '{') && isPunct(list[block - 1], ')') ? block - 1 : undefined;
     }
     const open = close === undefined ? undefined : nest.opener.get(close);
     if (open === undefined || wordOf(list[open - 1]) !== 'if' || open + 1 >= close) {
-      const what = literal === undefined ? 'an ApiError whose code is not a plain text' : 'a FORBIDDEN refusal that is not directly under an if';
-      guards.push({
-        kind: 'unreadable', key: `route\0${owner}\0unreadable\0${normalJs(list.slice(i - 1, list[i + 1].close + 1))}`, at: token.at,
-        label: `${what}, in ${owner}`, how: "write each refusal as if (<condition>) throw new ApiError('FORBIDDEN', ...)",
-      });
+      unreadable(i, made, list[i + 1].close, literal === undefined ? 'an ApiError whose code is not a plain text' : 'a FORBIDDEN refusal that is not directly under an if', how);
       continue;
     }
     const condition = list.slice(open + 1, close);
     const text = source.slice(condition[0].at, list[close].at).replace(/\s+/g, ' ').trim();
+    // Its own code: the if with its condition, and the throw.
+    const spans = [[list[open - 1].at, list[close].at + 1], [list[made - 1].at, list[list[i + 1].close].at + 1]];
     guards.push({
-      kind: 'route', key: `route\0${owner}\0${normalJs(condition)}`, at: list[open - 1].at, owner, text, label: `route check ${quote(text)} in ${owner}`,
+      kind: 'route', key: `route\0${owner}\0${normalJs(condition)}`, at: list[open - 1].at, spans, owner, text, label: `route check ${quote(text)} in ${owner}`,
     });
   }
   return guards;
@@ -897,6 +954,8 @@ function readRoutes(source) {
 
 /** The guards of a file, or one that says the file cannot be read. */
 function guardsOf(file, source) {
+  // A source file that never names ApiError has no refusal of this kind, and is not read.
+  if (!migrationFile.test(file) && !/\bApiError\b/.test(source)) return [];
   try {
     return migrationFile.test(file) ? readSql(source) : readRoutes(source);
   } catch (error) {
@@ -916,9 +975,53 @@ function counted(guards) {
   return { keys, names };
 }
 
-/** Whether a patched file no longer has a guard, while it still has the function or policy the guard is in. */
-const breaks = (guard, before, after) => (guard.identity === undefined || after.names.get(guard.identity) === before.names.get(guard.identity))
-  && (after.keys.get(guard.key) ?? 0) < (before.keys.get(guard.key) ?? 0);
+/**
+ * Whether a patch breaks this one guard: it changes the guard's own code (`hit`: the guards whose code it changes), the
+ * file then has as many fewer guards that read like it as it changes, and it still has the function or policy the
+ * guard is in. A patch that changes two guards that read the same but takes away one may have broken either.
+ */
+const breaks = (guard, hit, before, after) => {
+  const same = hit.filter(({ key }) => key === guard.key);
+  return same.includes(guard)
+    && (guard.identity === undefined || after.names.get(guard.identity) === before.names.get(guard.identity))
+    && before.keys.get(guard.key) - (after.keys.get(guard.key) ?? 0) === same.length;
+};
+
+/** Where `patched` changes `blob` (whose text is `source`): [{ from, to }] in `source`, `from` equal to `to` where it only adds. */
+function changedRanges(root, source, blob, patched) {
+  const starts = [0];
+  for (let i = source.indexOf('\n'); i >= 0; i = source.indexOf('\n', i + 1)) starts.push(i + 1);
+  const ranges = [];
+  const add = (hunk) => {
+    if (!hunk) return;
+    // Of the lines it takes out and puts in, only what differs: the same text at the start and at the end is left out.
+    const old = hunk.minus.join('\n');
+    const now = hunk.plus.join('\n');
+    const at = hunk.old ? starts[hunk.start - 1] : (starts[hunk.start] ?? source.length);
+    let head = 0;
+    while (head < old.length && head < now.length && old[head] === now[head]) head += 1;
+    let tail = 0;
+    while (tail < old.length - head && tail < now.length - head && old[old.length - 1 - tail] === now[now.length - 1 - tail]) tail += 1;
+    ranges.push({ from: at + head, to: at + old.length - tail });
+  };
+  let hunk;
+  for (const line of git(root, ['diff', '-U0', '--no-color', '--no-ext-diff', '--no-textconv', blob, patched]).split('\n')) {
+    const found = /^@@ -(\d+)(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(line);
+    if (found) {
+      add(hunk);
+      hunk = { start: Number(found[1]), old: Number(found[2] ?? '1'), now: Number(found[3] ?? '1'), minus: [], plus: [] };
+    } else if (hunk && line.startsWith('-') && hunk.minus.length < hunk.old) {
+      hunk.minus.push(line.slice(1));
+    } else if (hunk && line.startsWith('+') && hunk.plus.length < hunk.now) {
+      hunk.plus.push(line.slice(1));
+    }
+  }
+  add(hunk);
+  return ranges;
+}
+
+/** Whether a change ({ from, to }) is in the code [from, to] of a guard; one that only adds counts at its edges too. */
+const touches = (change, [from, to]) => (change.from === change.to ? from <= change.from && change.from <= to : change.from < to && from < change.to);
 
 /** The patches in test/mutations/ that name `file`, the branch's own first. */
 function patchesFor(branch, file) {
@@ -933,10 +1036,12 @@ function patchesFor(branch, file) {
   return names.toSorted((a, b) => Number(branch.changed.has(b)) - Number(branch.changed.has(a)) || a.localeCompare(b));
 }
 
-/** For each key of `needed` ({ key: count }), the names of different patches that break it, at most as many as needed. */
-function patchesBreaking(branch, file, guards, needed) {
-  const found = new Map([...needed.keys()].map((key) => [key, []]));
-  if (!/^[A-Za-z0-9._/-]+$/.test(file)) return found;
+/**
+ * For each new guard of a file ({ guard, patches }), adds to `patches` the names of the patches that break it. Stops
+ * when each has `enough`: as many as there are new guards in all, so that each can still get a patch of its own.
+ */
+function patchesBreaking(branch, file, source, guards, fresh, enough) {
+  if (!/^[A-Za-z0-9._/-]+$/.test(file)) return;
   const before = counted(guards);
   const blob = git(branch.root, ['rev-parse', 'HEAD:' + file]).trim();
   const temp = mkdtempSync(path.join(tmpdir(), 'mutation-guard-'));
@@ -944,7 +1049,7 @@ function patchesBreaking(branch, file, guards, needed) {
     const env = { GIT_INDEX_FILE: path.join(temp, 'index') };
     const patchFile = path.join(temp, 'patch');
     for (const name of patchesFor(branch, file)) {
-      if ([...needed].every(([key, count]) => found.get(key).length >= count)) break;
+      if (fresh.every(({ patches }) => patches.length >= enough)) break;
       writeFileSync(patchFile, git(branch.root, ['cat-file', 'blob', 'HEAD:' + name]));
       git(branch.root, ['update-index', '--add', '--cacheinfo', `${branch.modes.get(file)},${blob},${file}`], env);
       try {
@@ -952,16 +1057,19 @@ function patchesBreaking(branch, file, guards, needed) {
       } catch {
         continue;
       }
-      const after = counted(guardsOf(file, git(branch.root, ['cat-file', 'blob', ':' + file], env)));
-      for (const guard of guards) {
-        const list = found.get(guard.key);
-        if (list && list.length < needed.get(guard.key) && !list.includes(name) && breaks(guard, before, after)) list.push(name);
-      }
+      const patched = git(branch.root, ['rev-parse', ':' + file], env).trim();
+      if (patched === blob) continue;
+      const read = guardsOf(file, git(branch.root, ['cat-file', 'blob', patched]));
+      // A file the patch leaves unreadable says nothing about one guard.
+      if (read.some(({ whole }) => whole)) continue;
+      const after = counted(read);
+      const changes = changedRanges(branch.root, source, blob, patched);
+      const hit = guards.filter(({ spans = [] }) => spans.some((span) => changes.some((change) => touches(change, span))));
+      for (const item of fresh) if (breaks(item.guard, hit, before, after)) item.patches.push(name);
     }
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
-  return found;
 }
 
 /** The lines the branch adds to a file, by number. */
@@ -974,14 +1082,25 @@ function addedLines(branch, file) {
   return lines;
 }
 
+/** The lines the code of a guard is on. */
+function linesOf(source, guard) {
+  return (guard.spans ?? [[guard.at, guard.at]]).flatMap(([from, to]) => {
+    const first = lineOf(source, from);
+    return Array.from({ length: lineOf(source, Math.max(from, to - 1)) - first + 1 }, (_, n) => first + n);
+  });
+}
+
 /** The reason of a "no mutation patch: <why>" comment the branch adds in the comment lines right above `line`. */
 function exemptionAbove(lines, line, mark, added) {
   for (let n = line - 1; n >= 1 && lines[n - 1].trim().startsWith(mark); n -= 1) {
-    const reason = /^(?:--|\/\/)\s*no mutation patch:\s*(\S.*)$/.exec(lines[n - 1].trim())?.[1];
+    const reason = /^(?:--|\/\/)\s*no mutation patch:(.*)$/.exec(lines[n - 1].trim())?.[1].trim();
     if (reason !== undefined && added.has(n)) return reason;
   }
   return undefined;
 }
+
+// A reason says why no patch can break the guard, in at least 10 letters or digits.
+const enoughReason = (reason) => (reason.match(/[\p{L}\p{N}]/gu) ?? []).length >= 10;
 
 const patchAdvice = (what) => `add ${folder}<name>.patch that breaks ${what}, with # test: and # expect-red: of the test that catches it`;
 const advice = {
@@ -991,7 +1110,7 @@ const advice = {
   route: () => patchAdvice('this check (its condition or its throw)'),
 };
 
-/** The guards this branch adds without a patch that breaks them, and those it exempts: { failures, exempt }. */
+/** The guards this branch adds without a patch of their own that breaks them, and those it exempts: { failures, exempt }. */
 function checkGuards(branch) {
   const isGuardFile = (file) => migrationFile.test(file) || routeFile(file);
   const files = branch.changes.filter(({ file }) => isGuardFile(file));
@@ -1000,8 +1119,10 @@ function checkGuards(branch) {
   for (const { file } of files.filter(({ status }) => status === 'M' || status === 'D')) {
     for (const { key } of guardsOf(file, git(branch.root, ['cat-file', 'blob', `${branch.base}:${file}`]))) there.set(key, (there.get(key) ?? 0) + 1);
   }
-  const failures = [];
+  // In the order of the files and of their guards: a failure, or a new guard ({ guard, place, patches }).
+  const report = [];
   const exempt = [];
+  const read = [];
   // Files the branch changes before the ones it adds: what moved into a new file is what is new there.
   const changed = files.filter(({ status }) => status !== 'D').toSorted((a, b) => Number(a.status === 'A') - Number(b.status === 'A'));
   for (const { file } of changed) {
@@ -1009,29 +1130,53 @@ function checkGuards(branch) {
     const guards = guardsOf(file, source);
     const lines = source.split('\n');
     const added = addedLines(branch, file);
+    // Of guards that read the same, the ones on lines the branch adds are the new ones.
+    const isAdded = (guard) => linesOf(source, guard).some((line) => added.has(line));
+    const kept = new Set();
+    for (const guard of guards.toSorted((a, b) => Number(isAdded(a)) - Number(isAdded(b)))) {
+      if ((there.get(guard.key) ?? 0) === 0) continue;
+      there.set(guard.key, there.get(guard.key) - 1);
+      kept.add(guard);
+    }
     const fresh = [];
-    for (const guard of guards) {
-      if ((there.get(guard.key) ?? 0) > 0) {
-        there.set(guard.key, there.get(guard.key) - 1);
-        continue;
-      }
+    for (const guard of guards.filter((one) => !kept.has(one))) {
       const line = lineOf(source, guard.at);
       const place = guard.whole ? file : `${file}:${String(line)}`;
-      const reason = guard.whole ? undefined : exemptionAbove(lines, line, exemptionMark(file), added);
-      if (reason !== undefined) exempt.push(`${guard.label} (${place}): ${reason}`);
-      else if (guard.kind === 'unreadable') failures.push(`guard this cannot read: ${guard.label} (${place}) — ${guard.how}${guard.whole ? '' : `, or put "${exemptionMark(file)} no mutation patch: <why>" on the line above it`}`);
-      else fresh.push({ ...guard, place });
+      const mark = exemptionMark(file);
+      const reason = guard.whole ? undefined : exemptionAbove(lines, line, mark, added);
+      if (reason !== undefined && !enoughReason(reason)) {
+        report.push(`exemption too short to say why: ${guard.label} (${place}) — write after "${mark} no mutation patch:" why no patch can break it, in at least 10 letters or digits, or add a patch that breaks it`);
+      } else if (reason !== undefined) {
+        exempt.push(`${guard.label} (${place}): ${reason}`);
+      } else if (guard.kind === 'unreadable') {
+        report.push(`guard this cannot read: ${guard.label} (${place}) — ${guard.how}${guard.whole ? '' : `, or put "${mark} no mutation patch: <why>" on the line above it`}`);
+      } else {
+        fresh.push({ guard, place, patches: [] });
+        report.push(fresh.at(-1));
+      }
     }
-    if (!fresh.length) continue;
-    const needed = new Map();
-    for (const { key } of fresh) needed.set(key, (needed.get(key) ?? 0) + 1);
-    const found = patchesBreaking(branch, file, guards, needed);
-    const used = new Map();
-    for (const guard of fresh) {
-      const n = used.get(guard.key) ?? 0;
-      used.set(guard.key, n + 1);
-      if (n >= found.get(guard.key).length) failures.push(`guard without a patch: ${guard.label} (${guard.place}) — ${advice[guard.kind](guard)}`);
-    }
+    if (fresh.length) read.push({ file, source, guards, fresh });
+  }
+  const count = read.reduce((sum, { fresh }) => sum + fresh.length, 0);
+  for (const { file, source, guards, fresh } of read) patchesBreaking(branch, file, source, guards, fresh, count);
+  // One patch for one guard. A guard takes a patch that no other has yet, or one whose guard can take another instead;
+  // so as many guards as can each have a patch of their own get one.
+  const holder = new Map();
+  const assign = (item, seen) => item.patches.some((name) => {
+    if (seen.has(name)) return false;
+    seen.add(name);
+    const other = holder.get(name);
+    if (other && !assign(other, seen)) return false;
+    holder.set(name, item);
+    return true;
+  });
+  const covered = new Set();
+  for (const item of report) if (typeof item !== 'string' && assign(item, new Set())) covered.add(item);
+
+  const failures = [];
+  for (const item of report) {
+    if (typeof item === 'string') failures.push(item);
+    else if (!covered.has(item)) failures.push(`guard without a patch: ${item.guard.label} (${item.place}) — ${advice[item.guard.kind](item.guard)}`);
   }
   return { failures, exempt };
 }
