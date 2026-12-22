@@ -22,6 +22,11 @@ test('a picture is saved when what it is about is whole on the screen', async ({
 const refused = [
   { name: 'under-a-sidebar', why: 'is covered', body: button + cover('inset: 0') },
   { name: 'one-side-covered', why: 'is covered', body: button + cover('left: 0; top: 0; width: 110px; height: 844px') },
+  // Each of these lies over one point only, so each point is needed.
+  { name: 'middle-covered', why: 'is covered', body: button + cover('left: 190px; top: 112px; width: 20px; height: 16px') },
+  { name: 'top-covered', why: 'is covered', body: button + cover('left: 190px; top: 96px; width: 20px; height: 10px') },
+  { name: 'bottom-covered', why: 'is covered', body: button + cover('left: 190px; top: 134px; width: 20px; height: 10px') },
+  { name: 'right-covered', why: 'is covered', body: button + cover('left: 290px; top: 112px; width: 20px; height: 16px') },
   { name: 'past-the-window', why: 'toBeInViewport', body: button.replace('left: 100px', 'left: 300px') },
   {
     name: 'cut-by-a-scrolling-box',
