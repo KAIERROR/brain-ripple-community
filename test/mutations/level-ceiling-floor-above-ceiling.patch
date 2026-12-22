@@ -1,11 +1,11 @@
 # test: apps/api/test/kb-level-ceiling.integration.ts
 # expect-red: a folder's own lowest level is never above its ceiling, not even when it is set for the first time
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index ea2c1f62..a8b24668 100644
+index 21530cda..9c814299 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -1549,7 +1549,7 @@ export class KbService {
-     // The sync (indexCommit) does ask whether the owner is a member again, because there it measures files by their tier.
+@@ -1545,7 +1545,7 @@
+     // which is then not in the owner's export any more, and the save stands.
      const ownerLeft = input.kind === 'personal' && sameOwner && space.frozen_at !== null;
      if ((!space.awaiting_setup && !ownerLeft && marked.docs.some((doc) => doc.newly_held)) || (input.kind !== 'personal'
 -      && (marked.ceiling === null || dataLevelRank[input.classification ?? 'public'] > dataLevelRank[marked.ceiling]))) {

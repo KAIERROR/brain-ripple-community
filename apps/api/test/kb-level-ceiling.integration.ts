@@ -511,6 +511,9 @@ void test('the folder of someone who left with a ceiling of its own still takes 
   assert.equal(await floorSaved(own, owner, 'confidential'), 1, 'up to the ceiling it is saved');
 });
 
+// saveSpace does not ask whether the owner of a frozen folder is a member again: a frozen folder has no reader, as
+// br_kb_can_read and br_kb_user_can_read ask for frozen_at is null. It asks for the kind and the owner, so an owner who is
+// back before their folder is unfrozen saves it as its owner, and handing it to someone else is measured as any other save.
 void test('an owner who is back before their folder is unfrozen may not hand it on with a ceiling that holds its documents', async () => {
   const owner = await person('core');
   const heir = await person('core');
@@ -580,6 +583,8 @@ void test('a sync stores a document above the ceiling as declared and holds it; 
   assert.equal(await docAt(sourceId, fits), undefined);
 });
 
+// Unlike saveSpace, the sync (indexCommit) asks whether the owner is a member again, because it measures files by their
+// tier: an owner who is back while frozen_at is still set is measured by that tier, the safer of the two.
 void test('a sync into the folder of an owner who is back while it is still frozen leaves out what is above their tier', async () => {
   const sourceId = await source('github');
   const outer = await person('outer');

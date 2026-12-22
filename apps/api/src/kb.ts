@@ -1542,12 +1542,7 @@ export class KbService {
     // A setting that would hold a document people read now is refused. A folder that waited had no reader yet: its
     // documents above the ceiling are held, and the save stands. Outside personal spaces the floor stays within the ceiling.
     // A personal space that is frozen because its owner left has no reader either: a higher floor holds what it raises,
-    // which is then not in the owner's export any more, and the save stands. Whether the owner is a member again is not
-    // asked: a frozen space has no reader, as br_kb_can_read and br_kb_user_can_read ask for frozen_at is null. The kind
-    // and the owner are: othersPersonal above lets anyone else through only with both unchanged, but an owner who is back
-    // before their space is unfrozen saves it as its owner, and handing it to someone else is measured as any other save.
-    // The kind is asked too, though only a personal space has an owner (kb_spaces_check): it stays as a guard of its own.
-    // The sync (indexCommit) does ask whether the owner is a member again, because there it measures files by their tier.
+    // which is then not in the owner's export any more, and the save stands.
     const ownerLeft = input.kind === 'personal' && sameOwner && space.frozen_at !== null;
     if ((!space.awaiting_setup && !ownerLeft && marked.docs.some((doc) => doc.newly_held)) || (input.kind !== 'personal'
       && (marked.ceiling === null || dataLevelRank[input.classification ?? 'public'] > dataLevelRank[marked.ceiling]))) {
@@ -1815,8 +1810,6 @@ export class KbService {
     const newFolders: string[] = [];
     const spaceInfo = new Map<string, { kind: string; owner_id: string | null; frozen: boolean }>();
     // Frozen: its owner has left. A member who has no tier now is not that; their space takes no file above its ceiling.
-    // Unlike saveSpace, which does not ask whether the owner is a member again (nobody reads a frozen space), this does:
-    // an owner who is back while frozen_at is still set is measured by their tier, the safer of the two.
     const infoOf = async (space: string) => {
       const known = spaceInfo.get(space);
       if (known) return known;
