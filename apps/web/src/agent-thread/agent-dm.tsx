@@ -619,7 +619,7 @@ export function ApprovalInline({ approval, agents, me, dm, onDecided }: {
   // filling a login says which item, field and site.
   const fill = fillRows(approval);
   return (
-    <InlineDecision kind="approval" title={fill ? fillTitle : approval.action}
+    <InlineDecision kind="approval" card={approval} title={fill ? fillTitle : approval.action}
       caption={fillNotice(approval) ?? '這是 A3 對外動作，每次都要你核准。'}
       detail={approval.detail} rows={fill ?? undefined}
       expiresAt={approval.expires_at} status={approval.status} canDecide={mine}
@@ -631,11 +631,10 @@ export function ApprovalInline({ approval, agents, me, dm, onDecided }: {
           ? [] : [{ value: 'keep_draft' as const, label: '保留草稿', description: '工作暫停、內容留著，之後可再送核准或取消' }]),
         { value: 'reject', label: '拒絕', description: '不做這個動作，工作取消' },
       ]}
-      onDecide={async decision => {
-        const result = await dm.decideApproval(approval.id, decision);
+      onDecide={async (decision, proof) => {
+        const result = await dm.decideApproval(approval.id, decision, proof);
         onDecided(result);
         agents.settle(result);
       }} />
   );
 }
-

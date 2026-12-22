@@ -361,7 +361,7 @@ describe('skills: the install picker offers only my own agents', () => {
 });
 
 describe('kept drafts and ended tasks on the page', () => {
-  const inline = (canDecide: boolean) => renderToStaticMarkup(<InlineDecision kind="approval" title="mail.send" caption="A3"
+  const inline = (canDecide: boolean) => renderToStaticMarkup(<InlineDecision kind="approval" card={approval()} title="mail.send" caption="A3"
     status="pending" canDecide={canDecide} choices={[{ value: 'approve', label: '核准這一次', description: '只核准這一個動作' }]}
     onDecide={() => Promise.resolve()} />);
 

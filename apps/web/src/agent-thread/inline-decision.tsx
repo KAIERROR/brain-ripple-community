@@ -8,7 +8,7 @@
 import { Fragment, useState } from 'react';
 
 import { AgentText } from '../agent-text.tsx';
-import { pressedByHuman } from '../human-press.ts';
+import { approveOf, pressedByHuman, signedByHuman } from '../human-press.ts';
 
 export type DecisionValue = 'approve' | 'reject' | 'keep_draft';
 export interface DecisionChoice {
@@ -23,8 +23,9 @@ const said: Record<DecisionStatus, string> = {
 };
 const answeredStatus: Record<DecisionValue, DecisionStatus> = { approve: 'approved', reject: 'rejected', keep_draft: 'kept' };
 
-export function InlineDecision({ kind, title, caption, detail, rows, detailLabel, expiresAt, status, canDecide, cannotReason, choices, onDecide }: {
+export function InlineDecision({ kind, card, title, caption, detail, rows, detailLabel, expiresAt, status, canDecide, cannotReason, choices, onDecide }: {
   kind: 'approval' | 'raise';
+  card: { id: string; created_at: string; kind?: string | undefined };
   title: string;
   caption: string;
   detail?: string | undefined;
@@ -40,7 +41,8 @@ export function InlineDecision({ kind, title, caption, detail, rows, detailLabel
   cannotReason?: string | undefined;
   choices: readonly DecisionChoice[];
   // Only these buttons decide a card: there are no ✅ / ❌ reactions under it.
-  onDecide: (value: DecisionValue) => Promise<void>;
+  /** `proof`: the desktop app's signature of an approve, sent along. */
+  onDecide: (value: DecisionValue, proof?: string) => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -48,7 +50,7 @@ export function InlineDecision({ kind, title, caption, detail, rows, detailLabel
   const label = kind === 'approval' ? '核准卡：' + title : '放寬卡：' + title;
   // The server's answer wins once it arrives (another tab, expiry); until then the press shown here.
   const shown = status === 'pending' && answered ? answeredStatus[answered] : status;
-  const press = (value: DecisionValue, human: Promise<void>, run: () => Promise<void>) => {
+  const press = (value: DecisionValue, human: Promise<string | undefined>, run: (proof?: string) => Promise<void>) => {
     setBusy(true);
     setError('');
     human.then(run).then(() => { setAnswered(value); }, (problem: unknown) => {
@@ -81,8 +83,10 @@ export function InlineDecision({ kind, title, caption, detail, rows, detailLabel
           <button key={choice.value} type="button" className={choice.value === 'approve' ? 'primary' : ''}
             disabled={!canDecide || busy} title={choice.description}
             onClick={event => {
-              const human = pressedByHuman(choice.value === 'approve' ? 'approve' : choice.value === 'reject' ? 'reject' : 'decide', event);
-              press(choice.value, human, () => onDecide(choice.value));
+              const human = choice.value === 'approve'
+                ? signedByHuman('approve', approveOf(card), event)
+                : pressedByHuman(choice.value === 'reject' ? 'reject' : 'decide', event);
+              press(choice.value, human, proof => onDecide(choice.value, proof));
             }}>{choice.label}</button>
         ))}
       </div>

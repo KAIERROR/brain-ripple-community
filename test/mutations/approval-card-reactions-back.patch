@@ -1,10 +1,10 @@
 # test: apps/web/src/agent-thread/agent-dm.test.tsx
 # expect-red: a waiting approval card has no
 diff --git a/apps/web/src/agent-thread/inline-decision.tsx b/apps/web/src/agent-thread/inline-decision.tsx
-index d662a712..f8045a8a 100644
+index 8d9e62f8..e08b5298 100644
 --- a/apps/web/src/agent-thread/inline-decision.tsx
 +++ b/apps/web/src/agent-thread/inline-decision.tsx
-@@ -86,6 +86,14 @@ export function InlineDecision({ kind, title, caption, detail, rows, detailLabel
+@@ -90,6 +90,14 @@ export function InlineDecision({ kind, card, title, caption, detail, rows, detai
              }}>{choice.label}</button>
          ))}
        </div>
