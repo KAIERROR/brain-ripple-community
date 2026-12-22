@@ -1,0 +1,14 @@
+# test: apps/api/test/local-note-marks.integration.ts
+# expect-red: rows already stored are marked unless they are known to have no words of a local run
+diff --git a/apps/api/migrations/191-local-note-marks.sql b/apps/api/migrations/191-local-note-marks.sql
+index d9636a1d..5b78930d 100644
+--- a/apps/api/migrations/191-local-note-marks.sql
++++ b/apps/api/migrations/191-local-note-marks.sql
+@@ -33,6 +33,6 @@ UPDATE agent_tasks t SET local_notes_read = true
+ -- What the Agent of a marked task wrote on a card since that task began.
+ UPDATE dispatch_card_events e SET from_local_notes = true
+   FROM agent_tasks t
+-  WHERE t.local_notes_read AND t.tenant_id = e.tenant_id AND e.actor_kind = 'agent' AND e.actor_id = t.agent_id
++  WHERE t.local_touched AND t.tenant_id = e.tenant_id AND e.actor_kind = 'agent' AND e.actor_id = t.agent_id
+     AND e.occurred_at >= t.created_at AND NOT e.from_local_notes;
+ SET LOCAL row_security = on;

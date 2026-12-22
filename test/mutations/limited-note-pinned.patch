@@ -1,14 +1,16 @@
 # test: apps/api/test/limited-knowledge-reads.integration.ts
 # expect-red: a pinned note with the mark marks each run that starts with it
 diff --git a/apps/api/src/memory-routes.ts b/apps/api/src/memory-routes.ts
-index 764def9..41adcde 100644
+index 6cdf647d..5ca82b09 100644
 --- a/apps/api/src/memory-routes.ts
 +++ b/apps/api/src/memory-routes.ts
-@@ -399,7 +399,6 @@ export class AgentMemory {
+@@ -420,8 +420,7 @@ export class AgentMemory {
        where m.tenant_id = ${session.tenantId} and m.agent_id = ${task.agent_id} and m.status = 'active' and m.pinned
          and m.data_level = any(${levels}::text[]) ${this.scoped(task)}
        order by m.created_at, m.id limit ${memoryAgentMax}`.execute(tx)).rows;
--    await raiseTaskLevel(tx, session, task, { limited: pinned.some((row) => row.from_limited) });
+-    await raiseTaskLevel(tx, session, task, { limited: pinned.some((row) => row.from_limited),
+-      localNotes: pinned.some((row) => row.from_local) });
++    await raiseTaskLevel(tx, session, task, { localNotes: pinned.some((row) => row.from_local) });
      return { tools: true, pinned: pinned.map(({ id, body }) => ({ id, body })) };
    }
  

@@ -1,15 +1,15 @@
 # test: apps/api/test/limited-knowledge-cards.integration.ts
 # expect-red: news of a card marks the task that dispatched it when a limited run wrote the news
 diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
-index 0b5b27d..603de21 100644
+index 82e6bfb6..4b07f1e9 100644
 --- a/apps/api/src/dispatch-bridge.ts
 +++ b/apps/api/src/dispatch-bridge.ts
-@@ -377,8 +377,6 @@ export class DispatchBridge {
+@@ -469,8 +469,6 @@ export class DispatchBridge {
          'dispatch_update', ${JSON.stringify({ event_id: row.event_id, card_id: row.card_id, bridge_id: bridgeId })})`.execute(tx);
        if (row.from_local) await sql`update agent_tasks set local_touched = true where tenant_id = ${session.tenantId}
          and id = ${row.task_id} and not local_touched`.execute(tx);
 -      if (row.from_limited) await sql`update agent_tasks set limited_touched = true where tenant_id = ${session.tenantId}
 -        and id = ${row.task_id} and not limited_touched`.execute(tx);
+       if (row.from_local_notes) await sql`update agent_tasks set local_notes_read = true where tenant_id = ${session.tenantId}
+         and id = ${row.task_id} and not local_notes_read`.execute(tx);
        out.push({
-         task_id: row.task_id, card_id: row.card_id, kind: row.type === 'submitted' ? 'review_needed' : row.type as 'returned',
-         status: row.status, version: row.version, title: row.title, assignee: party(row.assignee_kind, row.assignee_id),
