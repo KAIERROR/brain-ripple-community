@@ -1,0 +1,15 @@
+# test: apps/bridge/test/sandbox-read-allowlist.test.ts
+# expect-red: only the programs and libraries of nvm, the npm global folder and Bun are opened in the home folder
+diff --git a/apps/bridge/src/sandbox.ts b/apps/bridge/src/sandbox.ts
+index 2007ebf..a352575 100644
+--- a/apps/bridge/src/sandbox.ts
++++ b/apps/bridge/src/sandbox.ts
+@@ -125,7 +125,7 @@ export function systemReadPaths(home = homedir()) {
+     // Toolchains in the home folder: only their programs and libraries where the rest is not needed to run them (nvm's
+     // Node versions, npm's global bin and lib, Bun's bin and the global packages its commands link to). rustup, Volta,
+     // pyenv and rbenv read their own settings and scripts from across their folder, so those stay whole.
+-    ...['.local/bin', '.nvm/versions', '.npm-global/bin', '.npm-global/lib', '.bun/bin', '.bun/install/global', '.volta',
++    ...['.local/bin', '.nvm', '.npm-global', '.bun', '.volta',
+       '.cargo/bin', '.rustup', '.pyenv', '.rbenv', '.deno/bin', 'Library/pnpm'].map((name) => join(home, name)),
+   ];
+ }

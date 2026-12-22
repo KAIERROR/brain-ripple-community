@@ -1,0 +1,15 @@
+# test: apps/bridge/test/sandbox-read-allowlist.test.ts
+# expect-red: commands cannot write protected files in a folder below a writable one
+diff --git a/apps/bridge/src/sandbox.ts b/apps/bridge/src/sandbox.ts
+index 82b31af..33a584a 100644
+--- a/apps/bridge/src/sandbox.ts
++++ b/apps/bridge/src/sandbox.ts
+@@ -220,7 +220,7 @@ export async function sandboxSettings(input: CommandSandbox): Promise<SandboxSet
+   const sessions = (await withRealPaths([home])).flatMap((each) => appSessionData(each));
+   const credentials = [...await withRealPaths(credentialLocations(home, input.denied)), ...sessions];
+   // The top of each writable folder, and any folder below it.
+-  const metadata = writable.flatMap((root) => protectedMetadata.flatMap((name) => [join(root, name), join(root, '**', name)]));
++  const metadata = writable.flatMap((root) => protectedMetadata.flatMap((name) => [join(root, name)]));
+   const readOnly = await withRealPaths(input.readOnly ?? []);
+   const closed = await withRealPaths(input.closed ?? []);
+   const systemData = await withRealPaths([...systemDataPaths, ...systemTokenFiles(home)]);
