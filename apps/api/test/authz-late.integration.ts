@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
 import { sql } from 'kysely';
 import { audit } from '@brain-ripple/audit';
-import { lateChanges, memberApiPaths, workspaceApiPaths } from '@brain-ripple/contracts/members';
+import { agentApiPaths } from '@brain-ripple/contracts/a2a';
+import { lateChanges, memberApiPaths, tierSettings, workspaceApiPaths } from '@brain-ripple/contracts/members';
 import { createApp } from '../src/app.ts';
 import { memoryAuthz, withFaults } from '../src/authz.ts';
 import { lateAfterMs } from '../src/authz-late.ts';
@@ -163,6 +164,13 @@ void test('the admin is told how many and since when, also when the permission s
   await sync.late.look(here.tenantId);
   await sync.late.look(there.tenantId);
   assert.equal((await get(memberApiPaths.members, here.boss)).status, 503, 'control: the people list needs the permission service');
+  assert.equal((await get(agentApiPaths.me, here.boss)).status, 503, 'control: so does what I may do');
+  // A page opened now still learns who the admin is, and with that whom to tell.
+  for (const reader of [here.boss, here.other]) {
+    const settings = await get(memberApiPaths.tierSettings, reader);
+    assert.equal(settings.status, 200, JSON.stringify(settings.json));
+    assert.equal(tierSettings.parse(settings.json).admin_user_id, here.boss);
+  }
 
   const told = await get(workspaceApiPaths.lateChanges, here.boss);
   assert.equal(told.status, 200, JSON.stringify(told.json));
