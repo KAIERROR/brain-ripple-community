@@ -1,13 +1,15 @@
 # test: apps/api/test/realtime.integration.ts
-# expect-red: by default a source has 60 upgrades a minute that do not end signed in
+# expect-red: by default a source has at most 120 upgrades a minute that do not end signed in, with or without a cookie
 diff --git a/apps/api/src/source-limit.ts b/apps/api/src/source-limit.ts
-index 79a188d5..6893af05 100644
+index fee79bbf..8d2974b9 100644
 --- a/apps/api/src/source-limit.ts
 +++ b/apps/api/src/source-limit.ts
-@@ -79,5 +79,5 @@ export interface UpgradeSlots { take(source: string): boolean; undo(source: stri
+@@ -80,7 +80,7 @@ export interface UpgradeSlot { giveBack(): boolean }
+ export interface UpgradeSlots { take(bucket: string): UpgradeSlot | null }
  
- /** The realtime gateway's default: 60 upgrades a minute per source that do not end signed in. */
- export function upgradeSlots(): UpgradeSlots {
--  return slidingWindowLimiter(60, 60_000);
-+  return slidingWindowLimiter(1_000_000, 60_000);
- }
+ /** The realtime gateway's default: 60 slots a minute per bucket. A source has two buckets, so 120 in all. */
+-export function upgradeSlots(limit = 60, windowMs = 60_000, now: () => number = Date.now): UpgradeSlots {
++export function upgradeSlots(limit = 1_000_000, windowMs = 60_000, now: () => number = Date.now): UpgradeSlots {
+   const held = new Map<string, { at: number }[]>();
+   let swept = 0;
+   return {
