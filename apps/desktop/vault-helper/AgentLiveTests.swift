@@ -53,15 +53,21 @@ private final class Asking {
     let port: UInt16
     private let guardian = NSLock()
     private var seen: [(path: String, head: String)] = []
+    private var names: [String] = []
     var asked: Set<String> { Set(paths.filter { $0.hasPrefix("/secret") }) }
     var paths: [String] { guardian.withLock { seen.map(\.path) } }
     var heads: [String] { guardian.withLock { seen.map(\.head) } }
+    /// The names the way out looked up. It looks one up only for a request that brought its password.
+    var looked: [String] { guardian.withLock { names } }
 
     /// The network as this test has it. No name is looked up, and a public address leads to this server; so does the near
     /// one, for a way out that forgot to refuse it.
     var network: AgentProxy.Network {
-        let names = ["asks.test": [UInt8]([93, 184, 215, 14]), "asks-elsewhere.test": [93, 184, 215, 15], "near.test": [192, 168, 1, 1]], port = port
-        return AgentProxy.Network(resolve: { names[$0].flatMap { AgentAddress($0) }.map { [$0] } ?? [] }, here: { [] },
+        let names = ["asks.test": [UInt8]([93, 184, 215, 14]), "asks-elsewhere.test": [93, 184, 215, 15], "near.test": [192, 168, 1, 1], "worker.test": [93, 184, 215, 16]], port = port
+        return AgentProxy.Network(resolve: { [self] name in
+                                      guardian.withLock { self.names.append(name) }
+                                      return names[name].flatMap { AgentAddress($0) }.map { [$0] } ?? []
+                                  }, here: { [] },
                                   dial: { address, wanted in
                                       guard names.values.contains(address.bytes) else { return AgentProxy.dial(address, wanted) }
                                       return wanted == 80 ? AgentProxy.dial(AgentAddress([127, 0, 0, 1])!, port) : nil
@@ -84,7 +90,9 @@ private final class Asking {
                 let path = text.split(separator: " ").dropFirst().first.map(String.init) ?? ""
                 let asks = path.hasPrefix("/secret"), likeProxy = path.hasPrefix("/proxy")
                 guardian.withLock { seen.append((path, text)) }
-                let body = asks || likeProxy ? "<title>No entry</title>" : "<title>Open</title><img src='/secret-image'><iframe src='/secret-frame'></iframe><iframe src='http://asks-elsewhere.test/secret-other-site'></iframe><script>fetch('/secret-fetch').then(x => document.title = 'Got ' + x.status)</script>"
+                // A page whose own worker asks this site for something.
+                let worker = "<title>Worker</title><script>const w = new Worker(URL.createObjectURL(new Blob([\"fetch('http://asks.test/worker-fetch').then(x => postMessage('got ' + x.status), () => postMessage('failed'))\"], { type: 'text/javascript' }))); w.onmessage = e => document.title = e.data</script>"
+                let body = path == "/worker" ? worker : asks || likeProxy ? "<title>No entry</title>" : "<title>Open</title><img src='/secret-image'><iframe src='/secret-frame'></iframe><iframe src='http://asks-elsewhere.test/secret-other-site'></iframe><script>fetch('/secret-fetch').then(x => document.title = 'Got ' + x.status)</script>"
                 let status = asks ? "401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"x\"" : likeProxy ? "407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"agent\"" : "200 OK"
                 let answer = "HTTP/1.1 \(status)\r\nContent-Type: text/html\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
                 _ = answer.withCString { Darwin.send(client, $0, strlen($0), 0) }
@@ -203,7 +211,7 @@ private final class Rig: AgentProcess {
     }
     private static func isReal(_ paused: Object) -> Bool {
         let host = URL(string: (paused["request"] as! Object)["url"] as! String)?.host ?? ""
-        return ["127.0.0.1", "localhost", "::1", "[::1]", "asks.test", "asks-elsewhere.test", "near.test"].contains(host) || host.hasSuffix(".invalid")
+        return ["127.0.0.1", "localhost", "::1", "[::1]", "asks.test", "asks-elsewhere.test", "near.test", "worker.test"].contains(host) || host.hasSuffix(".invalid")
     }
     private func serve(_ paused: Object) {
         let request = paused["request"] as! Object, url = request["url"] as! String, id = paused["requestId"]!
@@ -342,6 +350,9 @@ private struct AgentLiveTests {
                 <label>File<input type=file aria-label="File" onclick="window.chose=1"></label>
                 <button onclick="window.count=(window.count||0)+1">Count</button><script>addEventListener('beforeunload',e=>{e.preventDefault()})</script>
                 """)
+            // A page with a service worker that asks another site for something when the page tells it to.
+            case "/sw": return html("<script>navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).then(r => { navigator.serviceWorker.onmessage = e => document.title = e.data; r.active.postMessage('https://worker.test/sw-fetch') }, e => document.title = 'no worker ' + e.name)</script>")
+            case "/sw.js": return (200, ["Content-Type": "text/javascript"], "addEventListener('message', e => fetch(e.data).then(x => 'got ' + x.status, () => 'failed').then(t => e.source.postMessage(t)))")
             case "/file": return (200, ["Content-Type": "application/octet-stream", "Content-Disposition": "attachment; filename=x.bin"], "data")
             case "/refused": return (0, [:], "")
             default: return (204, [:], "")
@@ -349,6 +360,7 @@ private struct AgentLiveTests {
         }
         check(world.ask(["op": "open"]) != nil, "a real browser starts")
         passwordWindows(world)
+        workers(world)
         nearby(world)
         sandboxes(world)
         signIns(world)
@@ -623,6 +635,33 @@ private struct AgentLiveTests {
         world.browser.handBack()
         world.states = [] // The checks that follow count on no turn and no stop before them.
         for event in world.events("tab") { if let id = event["tabId"] as? String { _ = world.ask(["op": "closeTab", "tabId": id]) } }
+    }
+
+    /// E-11 for workers, which never bring a page's question for a password: what their requests do is measured and told,
+    /// and either way no password window shows.
+    static func workers(_ world: World) {
+        let server = world.server, tab = world.open(site + "/home")
+        _ = world.arrives(site + "/home", tab)
+        let session = world.rig.lastSession, before = windowCount(world.rig.pid)
+        func title() -> String { world.rig.script("document.title", session: session) as? String ?? "" }
+        /// The page at `path` is there and its worker has told how its request ended.
+        func done(_ path: String) -> Bool {
+            soon(within: 15) { world.rig.script("location.pathname", session: session) as? String == path && ["got ", "failed", "no worker"].contains { title().hasPrefix($0) } }
+        }
+
+        check(world.go("http://asks.test/worker", tab) && done("/worker"), "a dedicated worker's request ends: \(title())")
+        let dedicated = server.paths.contains("/worker-fetch")
+        check(dedicated ? title() == "got 200" : title() == "failed", "a dedicated worker's request either reaches the site or fails: \(title())")
+
+        check(world.go(site + "/sw", tab) && done("/sw") && !title().hasPrefix("no worker"), "a service worker starts: \(title())")
+        // The way out tells nothing back; it looks the name up only when the password came along, then refuses the port.
+        let service = server.looked.contains("worker.test")
+        check(title() == "failed", "a service worker's request ends in a failure here: \(title())")
+        usleep(700_000) // A window takes a moment to show.
+        let after = windowCount(world.rig.pid)
+        check(after == before, "no password window is there for workers: \(before) before, \(after) after")
+        print("AgentLiveTests: a dedicated worker's request \(dedicated ? "reached the site" : "failed"); a service worker's request \(service ? "came with the password" : "came without the password"); windows \(before) before, \(after) after")
+        _ = world.ask(["op": "closeTab", "tabId": tab])
     }
 
     /// Nothing that is this Mac, or stands next to it, hears anything from a page.
