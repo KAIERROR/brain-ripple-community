@@ -1135,8 +1135,9 @@ void test('what others do later changes nothing for who left before: someone els
 
 void test('every personal folder of the person is given as it was when they left', async () => {
   const [second, folder] = ['ksp_' + hex().slice(0, 24), 'personal-zara-second-' + run];
-  await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id)
-    values (${second}, ${tenantId}, ${sourceId}, ${folder}, 'personal', ${people.zara.id})`.execute(admin);
+  await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id, awaiting_setup)
+    values (${second}, ${tenantId}, ${sourceId}, ${folder}, 'personal', ${people.zara.id}, true)`.execute(admin);
+  await openSpaces(admin, tenantId, [second]);
   const ids = [await personal('zara', 'one.md', 'FAKE one', 'FAKE 一'), await doc(second, folder, 'two.md', 'FAKE two', 'FAKE 二')];
   await remove('zara');
   for (const id of ids) await rewrite(id, { body: 'FAKE LATER' });
