@@ -112,6 +112,17 @@ jobs:
           pnpm db:seed
           pnpm audit:verify
           pnpm --filter @brain-ripple/api test:integration:parallel $files
+      # GitHub prints the PostgreSQL log itself. Only these fields, never what a request asked or got back.
+      - name: Slow or failed OpenFGA requests
+        if: failure()
+        timeout-minutes: 2
+        run: |
+          docker logs openfga 2>&1 | jq -rRn '
+            [inputs | fromjson? | objects | { at: (.timestamp | numbers // 0), level, code: .grpc_code, queries: .datastore_query_count,
+              what: (.grpc_method // .msg), ms: (.query_duration_ms // 0 | tonumber? // 0) }]
+            | "\(length) lines. Errors and requests over 500 ms, at most 200, by the time they ended (UTC):",
+              (map(select(.ms > 500 or .level == "error")) | sort_by(.level != "error", -.ms)[:200] | sort_by(.at)[]
+                | "\(.at | todate[11:19]).\(.at * 1000 % 1000 | tostring | ("00" + .)[-3:]) \(.level) \(.what) \(.ms) ms, code \(.code), queries \(.queries)")' || true
 
   # The check that main requires: red unless every part passed (failed, cancelled and skipped are all red).
   integration:
