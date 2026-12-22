@@ -415,7 +415,7 @@ export class DispatchBridge {
   /**
    * May this run's words go on this card: not from above its level, and from a run that used local files, read documents
    * not open to the whole company, or was given words of a run that used local files (local_notes_read) only among the
-   * asker's own. The event keeps the mark of the last, so that a run given these words later has it too.
+   * asker's own. The event keeps the mark of the last, so that a run given these words afterwards has it too.
    */
   private async mayWrite(tx: DbTransaction, task: TaskRow, card: CardRow, level: DataLevel) {
     if (above(levelOf(task), level)) throw new Refused('level_above_card');
