@@ -1,3 +1,4 @@
+import type { Agent } from '@brain-ripple/contracts/agents';
 import type { DispatchCardDetail, DispatchParty, DispatchStatus, ReturnCode } from '@brain-ripple/contracts/dispatch';
 
 import { ApiFailure } from './api.ts';
@@ -16,7 +17,8 @@ export type DispatchCommand =
   | { type: 'redispatch'; to: DispatchParty }
   /** 驗收 or 退回修改 (note required when not accepted). */
   | { type: 'review'; accept: boolean; note: string }
-  | { type: 'reclaim' }
+  /** `shareLocal`: the asker said yes to their local content going back to who dispatched it (contract dispatchReclaim). */
+  | { type: 'reclaim'; shareLocal?: true }
   | { type: 'cancel'; reason: string };
 
 /** Contract `dispatchCancel`: the reason for 取消這一項 is 1..500 characters. */
@@ -48,11 +50,33 @@ export function isSelfDispatch(card: DispatchCardDetail, me: string) {
 
 /**
  * The card holds results from the asker's local files or local notes (has_local_content: the asker alone gets it), and it
- * would go to someone who is neither the asker nor one of the asker's own Agents: ask before it goes.
+ * would go to someone who is neither the asker nor one of the asker's own Agents. 改派 cannot send it there (the server answers
+ * 422 CARD_WORDS_LIMITED); 收回 asks the asker first.
  */
 export function sharesLocalContent(card: DispatchCardDetail, me: string, to: DispatchParty, api: Pick<DispatchApi, 'ownAgent'>) {
   if (card.has_local_content !== true) return false;
   return to.kind === 'user' ? to.id !== me : api.ownAgent?.(to) !== true;
+}
+
+/** Is this party an Agent of `me` alone: their 幕僚 or a personal one? The server's rule (local-scope.ts askersOwn). */
+export function ownAgentAmong(agents: readonly Pick<Agent, 'id' | 'kind' | 'owner_id'>[], me: string) {
+  return (party: DispatchParty) => party.kind === 'agent' && agents.some(agent => agent.id === party.id && agent.owner_id === me
+    && (agent.kind === 'staff' || agent.kind === 'personal'));
+}
+
+export const localContentSentence = '這張工作有只給提問人看的本機內容，只能派給提問人自己的 Agent。';
+/** For a card that does not say it holds local content: only the asker is told that. */
+const limitedContentSentence = '這張工作有只給部分人看的內容，只能派給提問人自己的 Agent。';
+
+/** 422 CARD_WORDS_LIMITED: why the card cannot go there. Sending it again would not help. */
+export function limitedRefusal(card: DispatchCardDetail, failure: unknown) {
+  if (!(failure instanceof ApiFailure) || failure.status !== 422 || failure.code !== 'CARD_WORDS_LIMITED') return undefined;
+  return card.has_local_content === true ? localContentSentence : limitedContentSentence;
+}
+
+/** 409 LOCAL_CONTENT_CONFIRM: 收回 needs the asker's yes first, which this page did not know. */
+export function asksLocalConfirm(failure: unknown) {
+  return failure instanceof ApiFailure && failure.status === 409 && failure.code === 'LOCAL_CONTENT_CONFIRM';
 }
 
 /** 409 CARD_CHANGED, or NOT_SUBMITTED when 自動驗收 got there first: the card changed under you, so reload it. */
@@ -99,7 +123,7 @@ export interface DispatchApi {
   saveRollupNote?(workItemId: string, expectedVersion: number, note: string): Promise<DispatchRollup>;
   list(): Promise<DispatchCardDetail[]>;
   candidates(id: string): Promise<DispatchChoice[]>;
-  /** An Agent of the person signed in: a card with their local content may go to it without asking first. */
+  /** An Agent of the person signed in: a card with their local content may go to it. Left unset, no Agent counts as theirs. */
   ownAgent?(party: DispatchParty): boolean;
   act(card: DispatchCardDetail, command: DispatchCommand): Promise<DispatchCardDetail>;
 }

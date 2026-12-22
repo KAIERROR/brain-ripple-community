@@ -1738,3 +1738,42 @@ void test('only the asker learns that a card holds results from their local file
     assert.equal('local_content_count' in row, false, who);
   }
 });
+
+void test("the asker's local content goes back to a colleague who dispatched the card only after the asker says yes", async () => {
+  const f = await fixture(['asker', 'lead', 'doer']);
+  const mine = await f.agent('asker');
+  const mark = (id: string, marks: ReturnType<typeof sql>) => sql`insert into dispatch_card_events (id, tenant_id, card_id, type,
+      actor_kind, actor_id, from_local, from_local_notes)
+    values (${'dce_' + randomUUID().slice(0, 12)}, ${f.tenantId}, ${id}, 'accepted', 'user', ${f.ids.doer}, ${marks})`.execute(admin);
+  const card = async (by: { byAgent?: string; lead?: boolean } = {}) => {
+    const id = await f.card('asker', 'doer', { ...(by.byAgent && { byAgent: by.byAgent }), level: 'confidential', itemLevel: 'confidential' });
+    if (by.lead) await sql`update dispatch_cards set dispatcher_id = ${f.ids.lead} where tenant_id = ${f.tenantId} and id = ${id}`.execute(admin);
+    return id;
+  };
+  const local = await card({ lead: true });
+  const notes = await card({ lead: true });
+  const plain = await card({ lead: true });
+  const own = await card();
+  const agents = await card({ byAgent: mine });
+  for (const id of [local, own, agents]) await mark(id, sql`true, false`);
+  await mark(notes, sql`false, true`);
+  await demote(f, 'doer', 'outer');
+  const reclaim = async (who: string, id: string, more: object = {}) => {
+    const answer = await f.call(who, '/dispatch-cards/' + id + '/reclaim', { expected_version: (await f.row(id)).version, ...more });
+    return [answer.status, answer.code, (await f.row(id)).status];
+  };
+
+  for (const id of [local, notes]) {
+    // The colleague who dispatched it cannot take it back, whatever they send.
+    assert.deepEqual(await reclaim('lead', id), [403, 'FORBIDDEN', 'pending']);
+    assert.deepEqual(await reclaim('lead', id, { share_local_content: true }), [403, 'FORBIDDEN', 'pending']);
+    // The asker is asked first: nothing changes, on the card or in its history.
+    const before = (await view(f, 'asker', id)).events.length;
+    assert.deepEqual(await reclaim('asker', id), [409, 'LOCAL_CONTENT_CONFIRM', 'pending']);
+    assert.deepEqual(await reclaim('asker', id, { share_local_content: false }), [400, 'BAD_REQUEST', 'pending']);
+    assert.equal((await view(f, 'asker', id)).events.length, before);
+    assert.deepEqual(await reclaim('asker', id, { share_local_content: true }), [200, undefined, 'returned']);
+  }
+  // No local content, or no one else who gets it back: no question.
+  for (const id of [plain, own, agents]) assert.deepEqual(await reclaim('asker', id), [200, undefined, 'returned']);
+});

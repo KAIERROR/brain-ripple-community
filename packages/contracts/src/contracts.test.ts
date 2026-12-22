@@ -135,3 +135,19 @@ test('the refusal of a folder above its new owner\'s limit has its own code, and
     expect(chatApiError.safeParse({ error, ...extra }).success, JSON.stringify(extra)).toBe(false);
   }
 });
+
+// Taking back a card that holds the asker's local content: only a plain yes counts, and the refusal that asks for it is an
+// error code both the dispatch routes and the web's shared error envelope know.
+test('taking a dispatch card back: the yes to local content is true or left out, and its refusal is a known error', async () => {
+  const { dispatchErrorCode, dispatchReclaim } = await import('./dispatch.ts');
+  const { chatApiError } = await import('./chat.ts');
+  expect(dispatchReclaim.safeParse({ expected_version: 1 }).success).toBe(true);
+  expect(dispatchReclaim.safeParse({ expected_version: 1, share_local_content: true }).success).toBe(true);
+  expect(dispatchReclaim.safeParse({ share_local_content: true }).success).toBe(false);
+  for (const share of [false, null, 'true', 1]) {
+    expect(dispatchReclaim.safeParse({ expected_version: 1, share_local_content: share }).success).toBe(false);
+  }
+  const code = 'LOCAL_CONTENT_CONFIRM';
+  expect(dispatchErrorCode.safeParse(code).success).toBe(true);
+  expect(chatApiError.safeParse({ error: { code, message: '請先確認', retryable: false } }).success).toBe(true);
+});

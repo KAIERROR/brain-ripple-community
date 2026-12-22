@@ -36,6 +36,7 @@ export const errors = {
   RETURNED_BY_TARGET: [409, '這個對象退回過這張卡，請改派別人。'],
   NOT_ALLOWED_NOW: [409, '這張卡現在不能做這個動作。'],
   NOT_SUBMITTED: [409, '這張卡現在沒有在等驗收。'],
+  LOCAL_CONTENT_CONFIRM: [409, '這張卡含你的本機內容，收回後會交回派工的人。請先確認再收回。'],
   TAKEOVER_NOT_ALLOWED: [409, '請交辦的人停止或等交辦的人。'],
   ABOVE_OWNER_LEVEL: [409, '裡面有超過對方上限的內容。'],
   UPLOAD_LIMIT_MEMBER: [422, attachmentLimitMessages.UPLOAD_LIMIT_MEMBER],
