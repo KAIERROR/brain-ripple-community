@@ -39,10 +39,11 @@ test('a card without the field, or without local content, shows no label and goe
   const api = createMockDispatch(me);
   const plain = await find(api, '小林讀不到的報價整理');
   expect(plain).not.toHaveProperty('has_local_content');
-  expect(render(api, plain)).not.toContain('本機內容');
+  // The label, not the words: the title of the second card has them too.
+  expect(render(api, plain)).not.toContain('含你的本機內容');
   expect(sharesLocalContent(plain, me.id, { kind: 'user', id: 'usr_demo_other' }, api)).toBe(false);
   const card = await find(api, '含本機內容的報價比較');
   const none = { ...card, has_local_content: false, local_content_count: 0 };
-  expect(render(api, none)).not.toContain('本機內容');
+  expect(render(api, none)).not.toContain('含你的本機內容');
   expect(sharesLocalContent(none, me.id, { kind: 'user', id: 'usr_demo_other' }, api)).toBe(false);
 });
