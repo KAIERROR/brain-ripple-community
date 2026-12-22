@@ -122,7 +122,11 @@ mod tests {
     #[test]
     fn a_program_that_ends_in_time_gives_its_exit_code_and_output() {
         assert_eq!(
-            run(Path::new("/bin/sh"), &["-c", "printf hello; exit 3"], LIMITS),
+            run(
+                Path::new("/bin/sh"),
+                &["-c", "printf hello; exit 3"],
+                LIMITS
+            ),
             Ok(Ran {
                 code: Some(3),
                 output: b"hello".to_vec(),
