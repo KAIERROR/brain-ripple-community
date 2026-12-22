@@ -32,6 +32,7 @@ const MiB = 1024 * KiB;
 /** Every Bridge route that takes a body. A new one is red here until someone decides its limit. Routes for every method
  *  (ALL: the middleware of each group) are not listed; a handler added with .all() must be added here by hand. */
 const limits: Record<string, number> = {
+  'POST /api/bridge/token': 4 * MiB,
   'POST /api/bridge/heartbeat': 4 * MiB,
   'POST /api/bridge/claim': 4 * MiB,
   'POST /api/bridge/tasks/:id/events': 4 * MiB,
