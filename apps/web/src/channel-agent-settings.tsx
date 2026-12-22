@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 
 import { autoSpeakOn } from './agent-messages.tsx';
-import { ApiFailure } from './api.ts';
 
 /** AgentPauseRecord: agent_id null pauses every Agent in the channel. The record has no name; the screen looks it up. */
 export interface AgentPause { id: string; scope: 'channel'; agent_id: string | null; channel_id: string; paused_by: string; paused_at: string }
@@ -38,7 +37,9 @@ export function pauseCandidatesOf(
 }
 
 export const autoSpeakLabel = '允許 Agent 自動發言';
-export const guestPresentText = '這個頻道有訪客或外部成員，不能開';
+/** Shown in place of the switch while it is off: nothing on this screen turns it on. */
+export const notOpenText = '這個功能還沒開放。Agent 只在被 @ 時回覆。';
+export const stillOnText = '這個功能還沒開放，開著時 Agent 也只在被 @ 時回覆。關掉後不能再打開。';
 export const saveFailedText = '設定沒有存好，請再試一次';
 export const ownerOnlyText = '只有頻道管理者可以改這些設定。';
 export const pausesFailedText = '暫停清單讀不到，請再試一次';
@@ -49,19 +50,10 @@ export function pausedName(item: AgentPause, candidates: readonly PauseCandidate
   if (item.agent_id === null) return allAgentsPausedText;
   return candidates.find(agent => agent.id === item.agent_id)?.name ?? 'Agent';
 }
-export const confirmText = '開啟後，這個頻道裡的 Agent 可以自己發言、互相提問（每個 Agent 每天最多 15 則）。';
-
-export function isGuestPresent(problem: unknown) {
-  return problem instanceof ApiFailure && problem.status === 409 && problem.code === 'guest_present';
-}
-
-export function guestBlocked(channel: object | undefined) {
-  return !!channel && 'agent_auto_speak_blocked' in channel && channel.agent_auto_speak_blocked === true;
-}
 
 /** What the panel shows for a channel: always the row in the channel list, so it follows every later change. */
 export function channelAgentState(channel: (Partial<AutoSpeakChannel> & { my_role?: string | null | undefined }) | undefined) {
-  return { enabled: autoSpeakOn(channel), owner: channel?.my_role === 'owner', blocked: guestBlocked(channel) };
+  return { enabled: autoSpeakOn(channel), owner: channel?.my_role === 'owner' };
 }
 
 export function afterSave(channel: AutoSpeakChannel): AutoSpeakState {
@@ -69,25 +61,17 @@ export function afterSave(channel: AutoSpeakChannel): AutoSpeakState {
   return { agent_auto_speak: channel.agent_auto_speak === true, ...(blocked !== undefined && { agent_auto_speak_blocked: blocked }) };
 }
 
-/** A guest came in before the save: the switch goes off and locks, and the panel says why. Anything else: try again. */
-export function afterFailedSave(problem: unknown): { change?: AutoSpeakState; error: string } {
-  if (isGuestPresent(problem)) return { change: { agent_auto_speak: false, agent_auto_speak_blocked: true }, error: '' };
-  return { error: saveFailedText };
-}
-
 export interface ChannelAgentSettingsProps {
   api: ChannelAgentSettingsApi;
   channelId: string;
   enabled: boolean;
   owner: boolean;
-  blocked: boolean;
   candidates: readonly PauseCandidate[];
   onSaved: (change: AutoSpeakState) => void;
   onClose: () => void;
 }
 
-export function ChannelAgentSettings({ api, channelId, enabled, owner, blocked, candidates, onSaved, onClose }: ChannelAgentSettingsProps) {
-  const [confirming, setConfirming] = useState(false);
+export function ChannelAgentSettings({ api, channelId, enabled, owner, candidates, onSaved, onClose }: ChannelAgentSettingsProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [pauses, setPauses] = useState<AgentPause[] | 'loading' | 'failed'>('loading');
@@ -100,19 +84,6 @@ export function ChannelAgentSettings({ api, channelId, enabled, owner, blocked, 
     return () => { active = false; };
   }, [api, channelId, reloads]);
 
-  const save = (next: boolean) => {
-    setBusy(true);
-    setError('');
-    api.setAutoSpeak(channelId, next).then(channel => {
-      setConfirming(false);
-      onSaved(afterSave(channel));
-    }, (problem: unknown) => {
-      setConfirming(false);
-      const { change: guestJoined, error: text } = afterFailedSave(problem);
-      if (guestJoined) onSaved(guestJoined);
-      setError(text);
-    }).finally(() => { setBusy(false); });
-  };
   const change = (work: () => Promise<void>) => {
     setBusy(true);
     setError('');
@@ -123,10 +94,9 @@ export function ChannelAgentSettings({ api, channelId, enabled, owner, blocked, 
   const pausable = list.some(item => item.agent_id === null) ? [] : candidates.filter(agent => !list.some(item => item.agent_id === agent.id));
 
   return (
-    <ChannelAgentSettingsView enabled={enabled} owner={owner} guest={blocked} busy={busy} confirming={confirming && !blocked} error={error}
+    <ChannelAgentSettingsView enabled={enabled} owner={owner} busy={busy} error={error}
       pauses={pauses} candidates={candidates} pausable={pausable} choice={pausable.some(agent => agent.id === choice) ? choice : pausable[0]?.id ?? ''}
-      onToggle={() => { if (enabled) save(false); else setConfirming(true); }}
-      onConfirm={() => { save(true); }} onCancel={() => { setConfirming(false); }} onChoose={setChoice}
+      onTurnOff={() => { change(async () => { onSaved(afterSave(await api.setAutoSpeak(channelId, false))); }); }} onChoose={setChoice}
       onPause={agentId => { change(async () => { const added = await api.pause(channelId, agentId); setPauses([...list, added]); }); }}
       onResume={pauseId => { change(async () => { await api.resume(pauseId); setPauses(list.filter(item => item.id !== pauseId)); }); }}
       onRetry={() => { setPauses('loading'); setReloads(count => count + 1); }} onClose={onClose} />
@@ -136,17 +106,13 @@ export function ChannelAgentSettings({ api, channelId, enabled, owner, blocked, 
 export interface ChannelAgentSettingsViewProps {
   enabled: boolean;
   owner: boolean;
-  guest: boolean;
   busy: boolean;
-  confirming: boolean;
   error: string;
   pauses: AgentPause[] | 'loading' | 'failed';
   candidates: readonly PauseCandidate[];
   pausable: readonly PauseCandidate[];
   choice: string;
-  onToggle: () => void;
-  onConfirm: () => void;
-  onCancel: () => void;
+  onTurnOff: () => void;
   onChoose: (agentId: string) => void;
   onPause: (agentId: string) => void;
   onResume: (pauseId: string) => void;
@@ -156,9 +122,7 @@ export interface ChannelAgentSettingsViewProps {
 
 /** The panel under the channel's top; a whole page on a phone (style.css). Only the owner gets buttons. */
 export function ChannelAgentSettingsView(props: ChannelAgentSettingsViewProps) {
-  const { enabled, owner, guest, busy, confirming, error, pauses, pausable, choice } = props;
-  // A channel with a guest can still turn it off (the server turns it off by itself, too).
-  const locked = !owner || busy || (guest && !enabled);
+  const { enabled, owner, busy, error, pauses, pausable, choice } = props;
   return (
     <section className="channel-settings" aria-labelledby="channel-settings-heading">
       <div className="channel-settings-head">
@@ -166,24 +130,16 @@ export function ChannelAgentSettingsView(props: ChannelAgentSettingsViewProps) {
         <button type="button" className="link" onClick={props.onClose}>關閉</button>
       </div>
       {!owner && <p className="muted" role="note">{ownerOnlyText}</p>}
-      <label className="switch-row">
-        <input type="checkbox" role="switch" checked={enabled} disabled={locked} aria-describedby="auto-speak-note"
-          onChange={props.onToggle} />
-        <span>{autoSpeakLabel}</span>
-        <span className="muted">{enabled ? '已開' : '已關'}</span>
-      </label>
-      <p id="auto-speak-note" className="muted">
-        {guest ? guestPresentText : '預設關。開了以後，Agent 在這個頻道可以自己發言；沒開時只回應真人交辦的工作。'}
-      </p>
-      {confirming && (
-        <div className="confirm-auto-speak" role="alertdialog" aria-label="確認開啟">
-          <p>{confirmText}</p>
-          <div className="form-actions">
-            <button className="primary" type="button" disabled={busy} onClick={props.onConfirm}>開啟</button>
-            <button type="button" disabled={busy} onClick={props.onCancel}>取消</button>
-          </div>
-        </div>
-      )}
+      {enabled ? (
+        <>
+          <label className="switch-row">
+            <input type="checkbox" role="switch" checked disabled={!owner || busy} aria-describedby="auto-speak-note" onChange={props.onTurnOff} />
+            <span>{autoSpeakLabel}</span>
+            <span className="muted">已開</span>
+          </label>
+          <p id="auto-speak-note" className="muted">{stillOnText}</p>
+        </>
+      ) : <p className="muted">{autoSpeakLabel}：{notOpenText}</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <h3>暫停某個 Agent 在這個頻道</h3>
       {pauses === 'loading' ? <p className="muted" role="status">載入中…</p>

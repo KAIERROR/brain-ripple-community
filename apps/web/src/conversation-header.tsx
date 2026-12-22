@@ -5,7 +5,7 @@ import { limits } from '@brain-ripple/contracts/chat';
 import type { Topic } from './chat-api.ts';
 import { useMenuKeys } from './menu-keys.ts';
 
-/** What is known of a channel's 「Agent 可自動發言」. Not read yet, or not readable, is never taken as off. */
+/** What is known of a channel's 「Agent 自動發言」. Not read yet, or not readable, is never taken as off. */
 export type AutoSpeak = 'on' | 'off' | 'loading' | 'unknown';
 export const autoSpeakWords: Record<AutoSpeak, string> = { on: '開', off: '關', loading: '讀取中', unknown: '讀不到' };
 
@@ -85,25 +85,21 @@ export function TopicMenu({ topics, topic, onTopic }: {
 const unreadOf = (topics: readonly Topic[], topic: string | undefined) =>
   topics.find(item => item.topic === topic)?.unread_count ?? 0;
 
-/** 「⋯」 at the end of a channel's title: what 「Agent 可自動發言」 is (read only), then 邀同事 and 頻道設定. */
+/** 「⋯」 at the end of a channel's title: what 「Agent 自動發言」 is (read only), then 邀同事 and 頻道設定. */
 export function ChannelMoreMenu({ autoSpeak, items }: { autoSpeak: AutoSpeak; items: readonly { label: string; onPick: () => void }[] }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const close = () => { setOpen(false); button.current?.focus(); };
   const onKeyDown = useMenuKeys(open, close, list);
-  const state = 'Agent 可自動發言：' + autoSpeakWords[autoSpeak];
   return (
     <div className="more-menu channel-more" onKeyDown={onKeyDown}
       onBlur={event => { if (open && !event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
       <button ref={button} type="button" className="link" aria-haspopup="true" aria-expanded={open}
-        aria-label={'更多選項，' + state} onClick={() => { setOpen(value => !value); }}>⋯</button>
+        aria-label={'更多選項，' + autoSpeakState(autoSpeak)} onClick={() => { setOpen(value => !value); }}>⋯</button>
       {open && (
         <div ref={list} role="group" aria-label="頻道的更多選項" className="more-menu-list">
-          <p className={'auto-speak-state ' + autoSpeak} role="note">
-            <span aria-hidden="true">● </span>{state}
-            <small>{autoSpeakHelp[autoSpeak]}</small>
-          </p>
+          <AutoSpeakNote autoSpeak={autoSpeak} />
           {items.map(item => (
             <button key={item.label} type="button" onClick={() => { setOpen(false); item.onPick(); }}>{item.label}</button>
           ))}
@@ -113,15 +109,30 @@ export function ChannelMoreMenu({ autoSpeak, items }: { autoSpeak: AutoSpeak; it
   );
 }
 
+/** On has no effect while the feature is not open, so every place that says it is on says that too. */
+const autoSpeakOn = 'Agent 自動發言（還沒開放）';
+const autoSpeakState = (autoSpeak: AutoSpeak) =>
+  (autoSpeak === 'on' ? autoSpeakOn : 'Agent 自動發言') + '：' + autoSpeakWords[autoSpeak];
+
 const autoSpeakHelp: Record<AutoSpeak, string> = {
-  on: '這裡說的話 Agent 會讀，可能自己回覆。要改請到頻道設定。',
-  off: 'Agent 只在被 @ 時回覆。要改請到頻道設定。',
+  on: '這個功能還沒開放，Agent 只在被 @ 時回覆。要關掉請到頻道設定。',
+  off: 'Agent 只在被 @ 時回覆。',
   loading: '還在讀這個頻道的設定。',
   unknown: '讀不到這個頻道的設定，請重新載入。',
 };
 
-/** Beside the people count while 「Agent 可自動發言」 is on: words at every width, shorter below 900 px. */
+/** The first lines of the opened 「⋯」: the state and what it means here. */
+export function AutoSpeakNote({ autoSpeak }: { autoSpeak: AutoSpeak }) {
+  return (
+    <p className={'auto-speak-state ' + autoSpeak} role="note">
+      <span aria-hidden="true">● </span>{autoSpeakState(autoSpeak)}
+      <small>{autoSpeakHelp[autoSpeak]}</small>
+    </p>
+  );
+}
+
+/** Beside the people count while 「Agent 自動發言」 is on: words at every width, shorter below 900 px. */
 export function AutoSpeakWords({ autoSpeak }: { autoSpeak: AutoSpeak }): ReactNode {
   if (autoSpeak !== 'on') return null;
-  return <span className="auto-speak" role="note"><span className="wide">Agent 可自動發言</span><span className="narrow">Agent 自動發言</span></span>;
+  return <span className="auto-speak" role="note"><span className="wide">{autoSpeakOn}</span><span className="narrow">自動發言（還沒開放）</span></span>;
 }

@@ -14,6 +14,7 @@ import { withSession } from '../src/db.ts';
 import { staffPlanFallbackTexts, sweepStaffPlans } from '../src/staff-plan.ts';
 import type { StaffPlanProposalHandler } from '../src/staff-plan.ts';
 import { startWorld } from './s6p-08-world.ts';
+import { saveSpace } from './kb-space-fixture.ts';
 
 const handed: Parameters<StaffPlanProposalHandler>[3][] = [];
 const hook: StaffPlanProposalHandler = (_o, _tx, _session, input) => {
@@ -553,12 +554,13 @@ async function companyDoc(t: Tenant) {
   const folder = 'p-' + randomUUID().slice(0, 6);
   const space = 'ksp_' + randomUUID().replaceAll('-', '').slice(0, 24);
   const id = 'kbd_plan_' + randomUUID().replaceAll('-', '').slice(0, 16);
-  await sql`insert into kb_spaces (id, tenant_id, source_id, folder) values (${space}, ${t.tenantId}, ${source}, ${folder})`
-    .execute(world.admin);
+  await sql`insert into kb_spaces (id, tenant_id, source_id, folder, awaiting_setup)
+    values (${space}, ${t.tenantId}, ${source}, ${folder}, true)`.execute(world.admin);
   await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit)
     values (${id}, ${t.tenantId}, ${source}, ${space}, ${folder + '/活動手冊.md'}, '活動手冊', '假資料：攤位在三樓', 'internal',
       'internal', ${'0'.repeat(40)})`.execute(world.admin);
-  await t.ok(t.call('kai', '/kb/sources/' + source + '/spaces', { folder, kind: 'tenant', classification: 'internal' }, 'PUT'), 200);
+  await t.ok(saveSpace((path, body, method) => t.call('kai', path, body, method), source,
+    { folder, kind: 'tenant', classification: 'internal' }), 200);
   return id;
 }
 

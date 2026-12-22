@@ -72,6 +72,8 @@ export default [
     table: 'user', columns: ['id'],
     readBy: {
       br_departed_may_sign_in: 'joins u.id = member_departures.user_id, which the app cannot write',
+      br_kb_setup_preview_acls: 'only mentions the word user (an entry of a source list, type = \'user\') and id of ' +
+        'lists, spaces and documents; never reads "user"',
       br_dispatch_in_company: 'only mentions the word user (p_kind = \'user\', then "member"."userId") and ' +
         'agents a.id; never reads "user"',
       br_dispatch_confirm_owner: 'only mentions the word user (assignee_kind = \'user\') and id of cards, agents ' +
@@ -128,6 +130,8 @@ export default [
         'message; never reads "user"',
       br_kb_can_add: 'only mentions the word user (member_kind = \'user\' for unit members) and id of ' +
         'kb_spaces and kb_sources (sp.id, src.id); never reads "user"',
+      br_kb_can_manage: 'only mentions the word user for unit members and share subjects, and id of ' +
+        'kb_docs, kb_spaces, and kb_sources; never reads "user"',
       br_kb_can_read: 'only mentions id of kb_docs and kb_spaces (d.id, s.id); never reads "user"',
       br_remove_task_output: 'only mentions the word user (staff_messages.role = \'user\') and id of other ' +
         'tables; never reads "user"',

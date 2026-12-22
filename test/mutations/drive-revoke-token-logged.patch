@@ -1,0 +1,15 @@
+# test: apps/api/test/drive-revoke.integration.ts
+# expect-red: unlinking deletes the tokens and asks Google to revoke them, whatever Google answers
+diff --git a/apps/api/src/drive.ts b/apps/api/src/drive.ts
+index cc0e484f..14901c65 100644
+--- a/apps/api/src/drive.ts
++++ b/apps/api/src/drive.ts
+@@ -496,7 +496,7 @@ export class DriveService {
+       if (!revoked) console.warn('[drive] Google refused to revoke a deleted grant');
+     } catch (problem) {
+       // The name only: a message could quote the request, and with it the token.
+-      console.warn('[drive] revoking a deleted grant failed: ' + (problem instanceof Error ? problem.name : 'unknown'));
++      console.warn('[drive] revoking a deleted grant failed: ' + String(problem));
+     }
+   }
+ 

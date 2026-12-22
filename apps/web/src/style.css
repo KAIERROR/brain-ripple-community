@@ -169,7 +169,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .choices { border: 1px solid var(--c-line-strong); border-radius: 8px; display: grid; gap: 6px; }
 .choices label { display: flex; gap: 8px; align-items: center; }
 .conversation { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 18px clamp(14px, 3vw, 32px) 14px; }
-/* The title row: name, the topic menu (its name gives way first), then people, 「Agent 可自動發言」 and 「⋯」, never wrapped. */
+/* The title row: name, the topic menu (its name gives way first), then people, 「Agent 自動發言」 and 「⋯」, never wrapped. */
 .conversation-header { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px 12px; margin-bottom: 10px; }
 .conversation-header h1 { font-size: 1.35rem; min-width: 0; flex: 0 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .connection { font-size: .8rem; color: var(--c-wait-text); background: var(--c-wait-soft); border-radius: 6px; padding: 3px 8px; }
@@ -465,7 +465,10 @@ td select { max-width: 165px; min-width: 105px; padding: .35rem .45rem; }
 .board-column .task-card:has(> .task-stop) > .work-row > summary { margin-right: -8px; }
 .board-column > footer { display: grid; justify-items: start; gap: 4px; padding-top: 6px; border-top: 1px solid var(--c-line); }
 .board-column > footer > a, .board-column > footer > .link { display: inline-flex; align-items: center; min-height: 40px; padding: 0; font-size: .84rem; }
-.work-card-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.lined-text { display: block; }
+/* A phone's table gives its first column next to nothing; the table scrolls sideways instead. */
+td .lined-text { min-width: 14rem; }
+.lined-text > span { display: block; padding-inline-start: 2em; text-indent: -2em; white-space: pre-wrap; overflow-wrap: anywhere; }
 .raise-ask, .card-with-stop { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .stop-work-line { display: grid; justify-items: end; gap: 4px; }
 .stop-work-line p { margin: 0; }
@@ -588,6 +591,14 @@ button.link { border: 0; background: none; padding: 0 2px; color: var(--c-link);
 .kb-setup-form fieldset legend { padding: 0; margin-bottom: 4px; }
 .kb-setup-form label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .kb-setup-form select { max-width: 100%; }
+.kb-import-card p { margin: 0; overflow-wrap: anywhere; }
+.kb-import-card fieldset { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.kb-import-facts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; font-size: .88rem; }
+.kb-import-facts summary { cursor: pointer; }
+.kb-import-item { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 8px; border: 1px solid var(--c-line); border-radius: 8px; }
+.kb-import-item label { font-weight: 600; }
+.kb-import-card ul { margin: 0; padding-left: 18px; font-size: .86rem; }
+.kb-source-list .kb-setup .kb-import-card li { display: list-item; padding: 0; background: none; overflow-wrap: anywhere; }
 .kb-set-folders > summary { cursor: pointer; }
 .kb-set-folders > section > ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .kb-source-list .kb-set-folders li { display: block; padding: 8px 10px; background: var(--c-raised); }
@@ -916,7 +927,6 @@ fieldset.setting-row > legend { float: left; margin-right: auto; padding: 0; }
 .switch-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .paused-agents { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
 .paused-agents li { display: flex; align-items: center; gap: 8px; }
-.confirm-auto-speak { background: var(--c-wait-soft); border-radius: 8px; padding: 10px; }
 @media (max-width: 640px) {
   .channel-settings { position: fixed; inset: 0; margin: 0; z-index: 30; border-radius: 0; overflow-y: auto; align-content: start; }
 }

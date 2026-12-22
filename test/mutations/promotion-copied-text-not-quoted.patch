@@ -1,0 +1,14 @@
+# test: apps/api/test/promotions.integration.ts
+# expect-red: a DM text is quoted line by line
+diff --git a/apps/api/src/promotions.ts b/apps/api/src/promotions.ts
+--- a/apps/api/src/promotions.ts
++++ b/apps/api/src/promotions.ts
+@@ -89,7 +89,7 @@ const quoteLines = (text: string) => text.split(lineEnd).map((line) => quoteMark
+ 
+ /** Who and when, then the marked text. */
+ function copyBlock(message: CopiedMessage) {
+-  const quoted = message.body === '' ? [] : quoteLines(message.body);
++  const quoted = message.body === '' ? [] : [message.body];
+   return [onOneLine(message.author ?? '（不明）') + ' · ' + new Date(message.created_at).toISOString(), ...quoted,
+     ...(message.has_files ? [fileNote] : [])].join('\n');
+ }

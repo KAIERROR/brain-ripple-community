@@ -27,7 +27,7 @@ import { syncDatabaseUrl } from '../src/deployment-guard.ts';
 import { Orchestrator } from '../src/orchestration.ts';
 import { attachRealtime, createPgRealtimeBus } from '../src/realtime.ts';
 import {
-  decidedMessage, declinedAgainMessage, decisionLevelMessage, expiredMessage, privateChannelMessage, removedMessageMessage,
+  channelAuthor, copyTooLongMessage, decidedMessage, declinedAgainMessage, decisionLevelMessage, expiredMessage, privateChannelMessage, removedMessageMessage,
   staleMessage, sweepPromotions,
 } from '../src/promotions.ts';
 
@@ -389,9 +389,9 @@ async function dmFixture(more: Record<string, Tier> = {}) {
     assert.equal(sent.status, 201, JSON.stringify(sent.json));
     return dmMessageRecord.parse(sent.json);
   };
-  const ask = async (messageIds: string[], title = 'FAKE-DM-TITLE-' + randomUUID()) => {
+  const ask = async (messageIds: string[], title = 'FAKE-DM-TITLE-' + randomUUID(), note = 'FAKE note') => {
     const asked = await f.call('bob', '/promotions', {
-      source_kind: 'dm', dm_id: dm.id, message_ids: messageIds, target_kind: 'work_item', title, note: 'FAKE note',
+      source_kind: 'dm', dm_id: dm.id, message_ids: messageIds, target_kind: 'work_item', title, note,
     });
     assert.equal(asked.status, 201, JSON.stringify(asked.json));
     return promotionResult.parse(asked.json).promotion;
@@ -725,7 +725,9 @@ const attachFile = (table: 'channel_files' | 'dm_files', at: { tenantId: string;
     ? sql`insert into channel_files (id, tenant_id, channel_id, owner_id, name, mime_type, size, content, message_id) ${values}`.execute(admin)
     : sql`insert into dm_files (id, tenant_id, dm_id, owner_id, name, mime_type, size, content, message_id) ${values}`.execute(admin);
 };
-/** The text of each copied block (the line after "author · time"), in order. */
+/** A message's text the way a copy shows it: a mark before every line. */
+const quoted = (body: string) => body.split('\n').map((line) => '> ' + line).join('\n');
+/** The text of each copied block (the lines after "author · time"), in order. */
 const copiedBodies = (description: string) => description.split('\n\n').filter((block) => / · \d{4}-/.test(block))
   .map((block) => block.slice(block.indexOf('\n') + 1));
 
@@ -751,7 +753,7 @@ void test('a channel message with files is copied with a note and no file; files
   const { object_id: objectId } = promotionMade.parse(made.json);
   const description = (await sql<{ description: string }>`select description from work_items
     where tenant_id = ${f.tenantId} and id = ${objectId}`.execute(admin)).rows[0]?.description ?? '';
-  assert.deepEqual(copiedBodies(description), [withText.body + '\n（附件未複製）', '（附件未複製）', plain.body]);
+  assert.deepEqual(copiedBodies(description), [quoted(withText.body) + '\n（附件未複製）', '（附件未複製）', quoted(plain.body)]);
   assert.ok(description.endsWith('\n\n來自 #' + room.name));
   assert.ok(!description.includes('FAKE-hidden-name') && !description.includes('att_s5k01h_'), 'no file name or id');
 });
@@ -770,6 +772,190 @@ void test('a DM message of files only is copied as just the note, with no empty 
   const { object_id: objectId } = promotionMade.parse(accepted.json);
   const description = (await sql<{ description: string }>`select description from work_items
     where tenant_id = ${f.tenantId} and id = ${objectId}`.execute(admin)).rows[0]?.description ?? '';
-  assert.deepEqual(copiedBodies(description), [withText.body + '\n（附件未複製）', '（附件未複製）']);
+  assert.deepEqual(copiedBodies(description), [quoted(withText.body) + '\n（附件未複製）', '（附件未複製）']);
   assert.ok(!description.includes('FAKE-hidden-name') && !description.includes('att_s5k01h_'), 'no file name or id');
+});
+
+/** What an Agent posted in a channel for `asker`, written by the admin role: the app role cannot insert one (119). */
+async function agentPost(at: { tenantId: string; channelId: string; asker: string; owner: string; name: string; body: string }) {
+  const part = randomUUID();
+  const [agentId, handoffId, taskId, id] = ['agt_', 'hnd_', 'tsk_', 'msg_'].map((prefix) => prefix + 's5k01_' + part);
+  await admin.transaction().execute(async (tx) => {
+    await sql`insert into agents (id, tenant_id, kind, name, owner_id, system_prompt, runtime, model, scope, capability)
+      values (${agentId}, ${at.tenantId}, 'personal', ${at.name}, ${at.owner}, 'FAKE', 'bridge',
+        ${JSON.stringify({ engine: 'claude', model: '' })}, ${JSON.stringify({ space_ids: [], channel_ids: [], tools: [] })},
+        ${JSON.stringify({ summary: 'FAKE', skills: [], examples: [] })})`.execute(tx);
+    await sql`insert into handoffs (id, tenant_id, origin_user_id, to_agent_id, hop, body)
+      values (${handoffId}, ${at.tenantId}, ${at.asker}, ${agentId}, 1, '{}'::jsonb)`.execute(tx);
+    await sql`insert into agent_tasks (id, tenant_id, handoff_id, agent_id, origin_user_id, status, runtime, data_level,
+        request_id, finished_at)
+      values (${taskId}, ${at.tenantId}, ${handoffId}, ${agentId}, ${at.asker}, 'succeeded', 'bridge', 'public',
+        ${'req_' + part}, now())`.execute(tx);
+    await sql`with numbered as (update channels set last_seq = last_seq + 1
+        where tenant_id = ${at.tenantId} and id = ${at.channelId} returning last_seq)
+      insert into messages (id, tenant_id, channel_id, seq, topic, body, author_id, kind, agent_id, task_id, expects_reply, depth)
+      select ${id}, ${at.tenantId}, ${at.channelId}, last_seq, 'general', ${at.body}, ${at.asker}, 'agent_message', ${agentId},
+        ${taskId}, false, 1 from numbered`.execute(tx);
+  });
+  return { id, agentId };
+}
+
+/** The author of each copied block (the line above the text, before the time), in order. */
+const copiedAuthors = (copy: string) => copy.split('\n\n').map((block) => / · \d{4}-/.exec(block))
+  .filter((found) => found !== null).map((found) => found.input.slice(0, found.index));
+
+void test('the copy says an Agent wrote what an Agent wrote, and who asked it; people keep their own lines', async () => {
+  const f = await fixture({ alice: 'core', bob: 'inner', carol: 'inner' });
+  const room = await f.channel('alice', 'public', 'public', ['carol']);
+  const at = { tenantId: f.tenantId, channelId: room.id, asker: f.ids.alice, owner: f.ids.alice };
+  const before = await f.post('alice', room.id, 'FAKE by alice ' + randomUUID());
+  const spoken = 'FAKE by the Agent ' + randomUUID();
+  const agent = await agentPost({ ...at, name: 'FAKE 小研', body: spoken });
+  const later = await f.post('carol', room.id, 'FAKE by carol ' + randomUUID());
+  // A held message: its row stores the fixed sentence of the server and never the draft, so that is all there is to copy.
+  const fixed = '這題涉及金額，我不能自動回。已請負責人確認';
+  const held = await agentPost({ ...at, name: 'FAKE 小帳', body: fixed });
+
+  // bob cannot read alice's own Agent, and still gets its name.
+  assert.equal((await f.call('bob', '/agents/' + agent.agentId)).status, 404);
+  const authors = ['Fake alice', 'FAKE 小研（Agent，Fake alice 交辦）', 'Fake carol', 'FAKE 小帳（Agent，Fake alice 交辦）'];
+  for (const [target, table, text] of [['work_item', 'work_items', 'description'], ['decision', 'decisions', 'context']] as const) {
+    const made = await f.call('bob', '/promotions', {
+      source_kind: 'channel', channel_id: room.id, message_ids: [before.id, agent.id, later.id, held.id], target_kind: target,
+      title: 'FAKE-TITLE-' + randomUUID(),
+    });
+    assert.equal(made.status, 201, JSON.stringify(made.json));
+    const copy = (await sql<{ copy: string }>`select ${sql.ref(text)} as copy from ${sql.table(table)}
+      where tenant_id = ${f.tenantId} and id = ${promotionMade.parse(made.json).object_id}`.execute(admin)).rows[0]?.copy ?? '';
+    assert.deepEqual(copiedAuthors(copy), authors, target);
+    assert.deepEqual(copiedBodies(copy), [before.body, spoken, later.body, fixed].map(quoted), target);
+  }
+});
+
+void test('an Agent whose name is not found is still called an Agent, never the person who asked', () => {
+  const line = (kind: string, author: string | null, name: string | null) =>
+    channelAuthor({ kind, origin: null, author, agent_name: name });
+  assert.equal(line('agent_message', 'Fake alice', null), 'Agent（Fake alice 交辦）');
+  assert.equal(line('agent_message', null, null), 'Agent（不明的人 交辦）');
+  assert.equal(line('user', 'Fake alice', null), 'Fake alice');
+  assert.equal(line('user', null, null), null);
+});
+
+const nextLine = 'FAKE next line';
+/** A text with every kind of line end, each before another line. */
+const manyEnds = (marker: string) => ['\n', '\n\n', '\r\n', '\r', '\v', '\f', '\u0085', '\u2028', '\u2029']
+  .reduce((text, end) => text + end + nextLine, 'FAKE ' + marker) + '\nFAKE last';
+/** The same text in the copy: every line has the mark, the empty one too. */
+const manyEndsCopied = (marker: string) => ['FAKE ' + marker, nextLine, '', ...Array<string>(8).fill(nextLine), 'FAKE last']
+  .map((line) => '> ' + line).join('\n');
+const copyOf = async (tenantId: string, objectId: string) => (await sql<{ description: string }>`select description from work_items
+  where tenant_id = ${tenantId} and id = ${objectId}`.execute(admin)).rows[0]?.description ?? '';
+const sentAt = (message: { created_at: string }) => ' · ' + new Date(message.created_at).toISOString();
+
+void test('a channel text is quoted line by line, whatever ends its lines', async () => {
+  const f = await fixture({ alice: 'core', bob: 'inner' });
+  const room = await f.channel('alice', 'public', 'internal', ['bob']);
+  const marker = randomUUID();
+  const message = await f.post('bob', room.id, manyEnds(marker));
+  const made = await f.call('bob', '/promotions', {
+    source_kind: 'channel', channel_id: room.id, message_ids: [message.id], target_kind: 'work_item', title: 'FAKE',
+  });
+  assert.equal(made.status, 201, JSON.stringify(made.json));
+  assert.equal(await copyOf(f.tenantId, promotionMade.parse(made.json).object_id),
+    'Fake bob' + sentAt(message) + '\n' + manyEndsCopied(marker) + '\n\n來自 #' + room.name);
+});
+
+void test('a DM text is quoted line by line, whatever ends its lines', async () => {
+  const f = await dmFixture();
+  const marker = randomUUID();
+  const message = await f.send('bob', manyEnds(marker));
+  const request = await f.ask([message.id]);
+  const accepted = await f.call('alice', '/promotions/' + request.id + '/accept', {});
+  assert.equal(accepted.status, 200, JSON.stringify(accepted.json));
+  assert.equal(await copyOf(f.tenantId, promotionMade.parse(accepted.json).object_id),
+    '備註：\n> FAKE note\n\nFake bob' + sentAt(message) + '\n' + manyEndsCopied(marker) + '\n\n來自私訊（雙方同意）');
+});
+
+void test('a note is quoted line by line, in a channel and in a DM', async () => {
+  const f = await dmFixture();
+  const room = await f.channel('alice', 'public', 'internal', ['bob']);
+  const posted = await f.post('bob', room.id, 'FAKE text');
+  const inChannel = randomUUID();
+  const made = await f.call('bob', '/promotions', {
+    source_kind: 'channel', channel_id: room.id, message_ids: [posted.id], target_kind: 'work_item', title: 'FAKE', note: manyEnds(inChannel),
+  });
+  assert.equal(made.status, 201, JSON.stringify(made.json));
+  assert.equal(await copyOf(f.tenantId, promotionMade.parse(made.json).object_id),
+    '備註：\n' + manyEndsCopied(inChannel) + '\n\nFake bob' + sentAt(posted) + '\n> FAKE text\n\n來自 #' + room.name);
+
+  const sent = await f.send('bob', 'FAKE text');
+  const inDm = randomUUID();
+  const request = await f.ask([sent.id], 'FAKE', manyEnds(inDm));
+  const accepted = await f.call('alice', '/promotions/' + request.id + '/accept', {});
+  assert.equal(accepted.status, 200, JSON.stringify(accepted.json));
+  assert.equal(await copyOf(f.tenantId, promotionMade.parse(accepted.json).object_id),
+    '備註：\n' + manyEndsCopied(inDm) + '\n\nFake bob' + sentAt(sent) + '\n> FAKE text\n\n來自私訊（雙方同意）');
+});
+
+void test('a name in the copy stays on one line and reads in its direction', async () => {
+  const f = await dmFixture();
+  const room = await f.channel('alice', 'public', 'public');
+  const odd = (name: string) => name + '\u2028\u2029\u0085\v\f\u061c\u200e\u200f\u202a\u202e\u2066\u2069  end';
+  const plain = (name: string) => name + ' end';
+  await sql`update "user" set name = ${odd('FAKE bob')} where id = ${f.ids.bob}`.execute(admin);
+  await sql`update channels set name = ${odd(room.name)} where tenant_id = ${f.tenantId} and id = ${room.id}`.execute(admin);
+
+  const agent = await agentPost({ tenantId: f.tenantId, channelId: room.id, asker: f.ids.bob, owner: f.ids.bob,
+    name: odd('FAKE 小研'), body: 'FAKE by the Agent' });
+  const made = await f.call('bob', '/promotions', {
+    source_kind: 'channel', channel_id: room.id, message_ids: [agent.id], target_kind: 'work_item', title: 'FAKE',
+  });
+  assert.equal(made.status, 201, JSON.stringify(made.json));
+  const [author, text, blank, source, ...more] = (await copyOf(f.tenantId, promotionMade.parse(made.json).object_id)).split('\n');
+  assert.ok(author.startsWith(plain('FAKE 小研') + '（Agent，' + plain('FAKE bob') + ' 交辦） · '), JSON.stringify(author));
+  assert.deepEqual([text, blank, source, more], ['> FAKE by the Agent', '', '來自 #' + plain(room.name), []]);
+
+  const message = await f.send('bob', 'FAKE by bob');
+  const request = await f.ask([message.id]);
+  const accepted = await f.call('alice', '/promotions/' + request.id + '/accept', {});
+  assert.equal(accepted.status, 200, JSON.stringify(accepted.json));
+  assert.equal(await copyOf(f.tenantId, promotionMade.parse(accepted.json).object_id),
+    '備註：\n> FAKE note\n\n' + plain('FAKE bob') + sentAt(message) + '\n> FAKE by bob\n\n來自私訊（雙方同意）');
+});
+
+void test('a copied summary says whose 幕僚 or whose direct request it was, the way the channel says it', async () => {
+  const f = await fixture({ alice: 'core', bob: 'inner' });
+  const room = await f.channel('alice', 'public', 'internal');
+  const summary = async (origin: 'staff' | 'direct' | null) => {
+    const id = 'msg_' + randomUUID();
+    await sql`with numbered as (update channels set last_seq = last_seq + 1
+        where tenant_id = ${f.tenantId} and id = ${room.id} returning last_seq)
+      insert into messages (id, tenant_id, channel_id, seq, topic, body, author_id, kind, origin)
+      select ${id}, ${f.tenantId}, ${room.id}, last_seq, 'general', 'FAKE summary', ${f.ids.alice}, 'agent_summary', ${origin}
+      from numbered`.execute(admin);
+    return id;
+  };
+  const ids = [await summary('staff'), await summary('direct'), await summary(null)];
+  const made = await f.call('bob', '/promotions', {
+    source_kind: 'channel', channel_id: room.id, message_ids: ids, target_kind: 'work_item', title: 'FAKE',
+  });
+  assert.equal(made.status, 201, JSON.stringify(made.json));
+  assert.deepEqual(copiedAuthors(await copyOf(f.tenantId, promotionMade.parse(made.json).object_id)),
+    ['Fake alice 的幕僚', 'Fake alice 直接交辦', 'Fake alice 的幕僚']);
+});
+
+void test('the marks count: a text that fits only without them is refused, in a channel and in a DM', async () => {
+  const f = await dmFixture();
+  const room = await f.channel('alice', 'public', 'internal', ['bob']);
+  // 9,999 characters in 5,000 lines: 19,999 with the marks, over the 16,000 a work item takes.
+  const body = Array<string>(5000).fill('F').join('\n');
+  const message = await f.post('bob', room.id, body);
+  await f.expectError(f.call('bob', '/promotions', {
+    source_kind: 'channel', channel_id: room.id, message_ids: [message.id], target_kind: 'work_item', title: 'FAKE',
+  }), 400, 'BAD_REQUEST', copyTooLongMessage);
+  const sent = await f.send('bob', body);
+  await f.expectError(f.call('bob', '/promotions', {
+    source_kind: 'dm', dm_id: f.dm.id, message_ids: [sent.id], target_kind: 'work_item', title: 'FAKE',
+  }), 400, 'BAD_REQUEST', copyTooLongMessage);
+  assert.deepEqual(await f.objects(), [0, 0]);
 });

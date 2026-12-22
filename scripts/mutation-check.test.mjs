@@ -150,8 +150,9 @@ describe('the test file', () => {
     expect([guardTest, 'packages/authz/src/authz.integration.test.ts', apiTest, specFile, 'apps/web/src/a.test.tsx', 'scripts/a.test.mjs'].map((file) => kindOf(file)?.env))
       .toEqual(['unit', 'integration', 'integration', 'e2e', 'unit', 'unit']);
     expect(kindOf('apps/desktop/vault-helper/VaultFillTests.swift')?.env).toBe('macos');
-    expect(['apps/desktop/vault-helper/VaultFill.swift', 'apps/desktop/vault-helper/helper/MainTests.swift', 'apps/desktop/vault-helper/test.sh', 'apps/api/test/run-parallel.ts', 'apps/web/e2e/join.setup.ts'].map(kindOf))
-      .toEqual([undefined, undefined, undefined, undefined, undefined]);
+    expect(kindOf('apps/desktop/src-tauri/tests/click_position.rs')?.env).toBe('macos');
+    expect(['apps/desktop/src-tauri/src/notch.rs', 'apps/desktop/src-tauri/tests/shared/mod.rs', 'apps/desktop/vault-helper/VaultFill.swift', 'apps/desktop/vault-helper/helper/MainTests.swift', 'apps/desktop/vault-helper/test.sh', 'apps/api/test/run-parallel.ts', 'apps/web/e2e/join.setup.ts'].map(kindOf))
+      .toEqual([undefined, undefined, undefined, undefined, undefined, undefined, undefined]);
   });
 });
 
@@ -363,6 +364,32 @@ describe('running the other kinds', () => {
       { title: 'a guest is refused', path: 'a guest is refused', state: 'passed', detail: '' },
       { title: 'an admin is let in', path: 'an admin is let in', state: 'failed', detail: '' },
     ]);
+  });
+  test('Rust: runs the one test file with cargo, and reads the lines it writes to the report', { timeout: slow }, async () => {
+    const rust = 'apps/desktop/src-tauri/src/guard.rs';
+    const rustTest = 'apps/desktop/src-tauri/tests/guard_window.rs';
+    const repo = project({ [rust]: '// guard\n', [rustTest]: '// The checks are in the stand-in for cargo here.\n' });
+    // Stands in for cargo: the "test" passes while its line is in guard.rs. One with "broken" in it does not build.
+    const tools = mkdtempSync(path.join(tmpdir(), 'mutation-check-cargo-'));
+    folders.push(tools);
+    writeFileSync(path.join(tools, 'cargo'), '#!/usr/bin/env bash\nset -euo pipefail\n'
+      + '[[ "$*" == "test --locked --test guard_window" ]] || exit 2\n'
+      + 'if grep -q broken src/guard.rs; then echo "error: does not build"; exit 1; fi\n'
+      + 'if grep -q "// a guest is refused" src/guard.rs; then echo "✓ a guest is refused" > "$WINDOW_TEST_REPORT"; exit 0; fi\n'
+      + 'echo "✖ a guest is refused" > "$WINDOW_TEST_REPORT"; exit 1\n', { mode: 0o755 });
+    repo.write(rust, '// guard\nfn allowed() {} // a guest is refused\nfn label() {}\n');
+    repo.commit();
+    const rustPatch = (edit) => change(repo, rust, edit);
+    repo.add('a-red.patch', header(rustTest) + rustPatch((text) => text.replace(' // a guest is refused', '')));
+    repo.add('b-other.patch', header(rustTest) + rustPatch((text) => text.replace('fn label() {}\n', '')));
+    repo.add('c-build.patch', header(rustTest) + rustPatch((text) => text + '// broken\n'));
+    const { done, log } = await run(repo, { env: { ...env, PATH: tools + path.delimiter + env.PATH } });
+    expect(log).toContain('ok   test/mutations/a-red.patch\n  red: "a guest is refused"');
+    expect(log).toContain('FAIL test/mutations/b-other.patch: "a guest is refused" still passes with the patch');
+    expect(log).toContain('FAIL test/mutations/c-build.patch: the run left no results');
+    expect(done).toBe(1);
+    repo.add('d-js.patch', header(rustTest) + change(repo, guard, without(noGuard)));
+    expect(why(repo)).toBe(`a patch for a Rust test may only change Rust files, not "${guard}"`);
   });
   test('a database that cannot be prepared with the patch proves nothing', { timeout: slow }, async () => {
     const repo = project({ [apiTest]: '', 'apps/api/test/run-parallel.ts': '' });

@@ -852,6 +852,39 @@ void test('the Google client checks the name before fetching any content', async
   assert.equal(calls, 1, 'only the metadata call; the content is never downloaded');
 });
 
+void test('the Google client sends a token to revoke in the body only, and never along a redirect', async (t) => {
+  const asked: string[][] = [];
+  let answer = () => new Response(null, { status: 200 });
+  const google = await new Promise<Server>((resolve) => {
+    const started = serve({ hostname: '127.0.0.1', port: 0, fetch: async (incoming) => {
+      const { pathname, search } = new URL(incoming.url);
+      asked.push([incoming.method, pathname + search, await incoming.text()]);
+      return answer();
+    } }, () => { resolve(started as Server); });
+  });
+  t.after(() => {
+    google.close();
+    google.closeAllConnections();
+  });
+  const origin = 'http://127.0.0.1:' + String((google.address() as AddressInfo).port);
+  // A real request, with everything the client set on it; only the host is another one.
+  const client = googleDriveClient({ fetch: (input, init) => {
+    const address = new URL(input instanceof Request ? input.url : input);
+    return fetch(origin + address.pathname + address.search, init);
+  } });
+  const revoke = () => client.revoke('fixture-refresh', AbortSignal.timeout(5000));
+  const sent = ['POST', '/revoke', 'token=fixture-refresh'];
+
+  assert.equal(await revoke(), true);
+  answer = () => new Response(null, { status: 400 });
+  assert.equal(await revoke(), false, 'Google refused');
+  assert.deepEqual(asked, [sent, sent]);
+  // 307 repeats the method and the body at the new address, so following it would hand the token on.
+  answer = () => new Response(null, { status: 307, headers: { location: origin + '/elsewhere' } });
+  await assert.rejects(revoke());
+  assert.deepEqual(asked, [sent, sent, sent], 'nothing arrives at the other address');
+});
+
 void test('a folder pattern hides Drive files under that folder from search and read; NFD names match', async () => {
   await linkDrive('alice');
   const token = await pair('alice');

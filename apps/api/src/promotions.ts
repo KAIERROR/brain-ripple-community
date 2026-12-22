@@ -54,20 +54,49 @@ export function toPromotionSummary(row: PromotionRow): PromotionSummary {
   });
 }
 
-interface CopiedMessage { id: string; author: string | null; created_at: Date; body: string; deleted_at: Date | null }
-
-const fileNote = '（附件未複製）';
-
-function withFileNote(message: CopiedMessage & { has_files: boolean }): CopiedMessage {
-  const { has_files: hasFiles, ...copied } = message;
-  if (!hasFiles) return copied;
-  return { ...copied, body: copied.body === '' ? fileNote : copied.body + '\n' + fileNote };
+interface CopiedMessage {
+  id: string; author: string | null; created_at: Date; body: string; deleted_at: Date | null; has_files?: boolean;
 }
 
-/** The chosen messages, one block each in seq order (author, time, text), and a last line naming where they came from. */
+const fileNote = '（附件未複製）';
+const quoteMark = '> ';
+/** Every character a reader may see as the end of a line, not only the usual ones. */
+const lineEnd = /\r\n|[\n\v\f\r\u0085\u2028\u2029]/u;
+/** Control characters, line and paragraph separators, and the marks that change the reading direction. */
+const unsafeOnOneLine = /[\p{Cc}\u2028\u2029\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
+
+/** A name in a line the server writes: it stays on that line, reads in its direction, and has one space where it had several. */
+const onOneLine = (name: string) => name.replace(unsafeOnOneLine, ' ').replace(/\s+/gu, ' ');
+
+/**
+ * Who a copied channel message is by. author_id of an Agent's message is the person whose task it is, so the copy names
+ * the Agent and says who asked; an unknown Agent name never leaves that person alone on the line. A summary is said the way
+ * the channel says it (web summaryActor); without an origin it is from before that column, and the channel says 幕僚.
+ */
+export function channelAuthor(message: {
+  kind: string; origin: string | null; author: string | null; agent_name: string | null;
+}) {
+  if (message.kind === 'agent_summary') {
+    return (message.author ?? '不明的人') + (message.origin === 'direct' ? ' 直接交辦' : ' 的幕僚');
+  }
+  if (message.kind !== 'agent_message') return message.author;
+  const askedBy = (message.author ?? '不明的人') + ' 交辦';
+  return message.agent_name === null ? 'Agent（' + askedBy + '）' : message.agent_name + '（Agent，' + askedBy + '）';
+}
+
+/** What a person or an Agent wrote, with a mark before every line of it: a line without the mark is the server's. */
+const quoteLines = (text: string) => text.split(lineEnd).map((line) => quoteMark + line);
+
+/** Who and when, then the marked text. */
+function copyBlock(message: CopiedMessage) {
+  const quoted = message.body === '' ? [] : quoteLines(message.body);
+  return [onOneLine(message.author ?? '（不明）') + ' · ' + new Date(message.created_at).toISOString(), ...quoted,
+    ...(message.has_files ? [fileNote] : [])].join('\n');
+}
+
+/** The chosen messages, one block each in seq order, and a last line naming where they came from. */
 function copyText(messages: readonly CopiedMessage[], from: string) {
-  const blocks = messages.map((message) => (message.author ?? '（不明）') + ' · ' + new Date(message.created_at).toISOString() + '\n' + message.body);
-  const text = blocks.join('\n\n') + '\n\n' + from;
+  const text = [...messages.map(copyBlock), onOneLine(from)].join('\n\n');
   if (text.length > copyMaxLength) throw new ApiError('BAD_REQUEST', copyTooLongMessage);
   return text;
 }
@@ -81,8 +110,9 @@ async function makeObject(tx: DbTransaction, session: DbSession, input: {
     const id = 'wi_' + randomUUID();
     await tx.insertInto('work_items').values({
       id, tenant_id: session.tenantId, created_by: session.userId, status: 'open', title: input.title,
-      description: input.note ? input.note + '\n\n' + input.text : input.text, owner_id: input.ownerId ?? session.userId,
-      space_id: input.spaceId, data_level: input.level,
+      // The note stands in the same field as the copy, so it is marked the same way, under a line of its own.
+      description: input.note ? ['備註：', ...quoteLines(input.note), '', input.text].join('\n') : input.text,
+      owner_id: input.ownerId ?? session.userId, space_id: input.spaceId, data_level: input.level,
     }).execute();
     return id;
   }
@@ -138,17 +168,22 @@ async function promoteChannel(tx: DbTransaction, audit: Audit, session: DbSessio
   }
   await lockMessageCopies(tx, session.tenantId, input.message_ids, 'promotion');
   // has_files under RLS: this reader reads the channel, so it sees the files of its live messages (110 channel_file_read).
-  const messages = (await sql<CopiedMessage & { has_files: boolean }>`select m.id, u.name as author, m.created_at, m.body,
-      m.deleted_at, exists (select from channel_files f where f.tenant_id = m.tenant_id and f.message_id = m.id) as has_files
+  // agent_name: the definer br_a2a_target, because this reader may not read another person's Agent (119).
+  const rows = (await sql<CopiedMessage & { kind: string; origin: string | null; agent_name: string | null }>`select m.id,
+      u.name as author, m.kind, m.origin, m.created_at, m.body, m.deleted_at,
+      case when m.kind = 'agent_message' then (select t.name from br_a2a_target(m.agent_id) t) end as agent_name,
+      exists (select from channel_files f where f.tenant_id = m.tenant_id and f.message_id = m.id) as has_files
     from messages m left join "user" u on u.id = m.author_id
     where m.tenant_id = ${session.tenantId} and m.channel_id = ${input.channel_id} and m.id = any(${input.message_ids}::text[])
     order by m.seq`.execute(tx)).rows;
+  const messages = rows.map(({ kind, origin, agent_name: agentName, ...message }) =>
+    ({ ...message, author: channelAuthor({ kind, origin, author: message.author, agent_name: agentName }) }));
   // A message of another channel, or one this reader cannot see, is not in this source.
   if (messages.length !== input.message_ids.length) throw new ApiError('NOT_FOUND');
   if (messages.some((message) => message.deleted_at !== null)) throw new ApiError('CONFLICT', removedMessageMessage);
   const objectId = await makeObject(tx, session, {
     target: input.target_kind, title: input.title, note: input.note ?? '', spaceId: input.space_id ?? null,
-    text: copyText(messages.map(withFileNote), '來自 #' + channel.name), level: channel.data_level,
+    text: copyText(messages, '來自 #' + channel.name), level: channel.data_level,
   });
   const row = (await sql<PromotionRow>`insert into message_promotions (id, tenant_id, source_kind, channel_id,
       message_ids, target_kind, title, note, space_id, status, result_object_id)
@@ -236,7 +271,7 @@ async function requestDm(tx: DbTransaction, audit: Audit, agents: AgentAccess, s
 }
 
 async function copyDmMessages(tx: DbTransaction, session: DbSession, row: PromotionRow) {
-  const messages = (await sql<CopiedMessage & { edited_at: Date | null; has_files: boolean }>`select m.id,
+  const messages = (await sql<CopiedMessage & { edited_at: Date | null }>`select m.id,
       u.name as author, m.created_at, m.body, m.deleted_at, m.edited_at,
       exists (select from dm_files f where f.tenant_id = m.tenant_id and f.message_id = m.id) as has_files
     from dm_messages m left join "user" u on u.id = m.author_id
@@ -245,7 +280,7 @@ async function copyDmMessages(tx: DbTransaction, session: DbSession, row: Promot
   if (messages.length !== row.message_ids.length) return null;
   if (messages.some((message) => message.deleted_at !== null
     || (message.edited_at !== null && new Date(message.edited_at) > new Date(row.created_at)))) return null;
-  return copyText(messages.map(withFileNote), dmSourceLine);
+  return copyText(messages, dmSourceLine);
 }
 
 async function lockPromotion(tx: DbTransaction, session: DbSession, id: string) {

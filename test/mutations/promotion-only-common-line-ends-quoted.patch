@@ -1,0 +1,14 @@
+# test: apps/api/test/promotions.integration.ts
+# expect-red: a channel text is quoted line by line
+diff --git a/apps/api/src/promotions.ts b/apps/api/src/promotions.ts
+--- a/apps/api/src/promotions.ts
++++ b/apps/api/src/promotions.ts
+@@ -85,7 +85,7 @@ export function channelAuthor(message: {
+ }
+ 
+ /** What a person or an Agent wrote, with a mark before every line of it: a line without the mark is the server's. */
+-const quoteLines = (text: string) => text.split(lineEnd).map((line) => quoteMark + line);
++const quoteLines = (text: string) => text.split('\n').map((line) => quoteMark + line);
+ 
+ /** Who and when, then the marked text. */
+ function copyBlock(message: CopiedMessage) {

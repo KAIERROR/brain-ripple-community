@@ -9,6 +9,7 @@ import { AuthzUnavailable, memoryAuthz } from '../src/authz.ts';
 import { openDb } from '../src/db.ts';
 import { KbService } from '../src/kb.ts';
 import { settled, TestAuthzSync } from './fga-test.ts';
+import { openSpaces } from './kb-space-fixture.ts';
 
 // An import writes many files at a time, a sync file by file. Both must leave the same knowledge base behind.
 const url = process.env.DATABASE_URL;
@@ -69,8 +70,9 @@ async function newSource(spaces: Record<string, DataLevel | null> = {}) {
       values (${id}, ${tenantId}, 'FAKE batches', ${'example/fake-batches-' + hex}, 'main', ${people.alice.id}, 60, ${people.boss.id})`.execute(tx);
     for (const space of made) {
       await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, classification, awaiting_setup)
-        values (${space.id}, ${tenantId}, ${id}, ${space.folder}, 'tenant', ${space.level}, false)`.execute(tx);
+        values (${space.id}, ${tenantId}, ${id}, ${space.folder}, 'tenant', ${space.level}, true)`.execute(tx);
     }
+    if (made.length > 0) await openSpaces(tx, tenantId, made.map((space) => space.id));
   });
   for (const space of made) await sync.markPendingCommitted(tenantId, { type: 'kb_space', id: space.id });
   assert.equal(await sync.flush(tenantId, made.map((space) => ({ type: 'kb_space' as const, id: space.id }))), true);

@@ -409,6 +409,7 @@ export const chatApiError = z.strictObject({
       'TAKEOVER_NOT_ALLOWED',
       'ABOVE_OWNER_LEVEL',
       'UPLOAD_LIMIT_MEMBER', 'UPLOAD_LIMIT_WORKSPACE',
+      'NOT_AWAITING', 'PREVIEW_REQUIRED', 'PREVIEW_STALE', 'PREVIEW_EXPIRED', 'UNCONFIRMED',
     ]),
     message: z.string(),
     retryable: z.boolean(),

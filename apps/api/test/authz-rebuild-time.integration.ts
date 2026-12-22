@@ -9,6 +9,7 @@ import { AuthzUnavailable, memoryAuthz } from '../src/authz.ts';
 import { openFgaAuthz } from '../src/authz-openfga.ts';
 import { openDb, withSession, withSystemTenant } from '../src/db.ts';
 import { fgaTestOptions, TestAuthzSync } from './fga-test.ts';
+import { openSpaces } from './kb-space-fixture.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -40,7 +41,9 @@ async function workspace() {
   await sql`insert into kb_sources (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by)
     values (${source}, ${tenantId}, 'rebuild', 'fixture/vault', 'main', ${userId}, 60, ${userId})`.execute(admin);
   const space = newId('ksp');
-  await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind) values (${space}, ${tenantId}, ${source}, 'rebuild', 'tenant')`.execute(admin);
+  await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, awaiting_setup)
+    values (${space}, ${tenantId}, ${source}, 'rebuild', 'tenant', true)`.execute(admin);
+  await openSpaces(admin, tenantId, [space]);
   const ids = Array.from({ length: documents }, () => newId('kbd'));
   await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit)
     select id, ${tenantId}, ${source}, ${space}, id || '.md', 'rebuild', '假資料', 'internal', 'internal', ${'0'.repeat(40)}

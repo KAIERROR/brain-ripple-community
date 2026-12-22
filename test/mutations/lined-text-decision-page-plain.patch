@@ -1,0 +1,14 @@
+# test: apps/web/e2e/lined-text.spec.ts
+# expect-red: narrow: a decision keeps the lines of its background in the list, on its page and in the graph
+diff --git a/apps/web/src/decisions-views.tsx b/apps/web/src/decisions-views.tsx
+--- a/apps/web/src/decisions-views.tsx
++++ b/apps/web/src/decisions-views.tsx
+@@ -123,7 +123,7 @@
+       {decision.status === 'withdrawn' && <p className="notice" role="note">這筆決策已撤回，不再適用。</p>}
+       <dl className="facts">
+         <div><dt>決定內容</dt><dd>{decision.decision}</dd></div>
+-        {decision.context && <div><dt>背景</dt><dd><LinedText text={decision.context} /></dd></div>}
++        {decision.context && <div><dt>背景</dt><dd>{decision.context}</dd></div>}
+         <div><dt>決定人</dt><dd>{memberName(decision.decided_by)}</dd></div>
+         <div><dt>決定時間</dt><dd>{decision.decided_at ? when(decision.decided_at) : '還沒決定'}</dd></div>
+       </dl>

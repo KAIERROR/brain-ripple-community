@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 
-import { kbApiPaths, kbChange, kbChangesRequest, kbCompleteRequest, kbDocMoved, kbPath, kbSearchQuery, kbSpaceUpdate, kbSyncErrorKind } from './kb.ts';
+import { kbApiPaths, kbChange, kbChangesRequest, kbCompleteRequest, kbDocMoved, kbImportPreviewCreate, kbPath, kbSearchQuery, kbSpaceUpdate, kbSyncErrorKind } from './kb.ts';
 
 test('kb paths stay inside the vault and are Markdown', () => {
   for (const ok of ['README.md', '產品/路線圖.md', 'a/b/c.MD', '.obsidian-free/x.md']) expect(kbPath.safeParse(ok).success, ok).toBe(true);
@@ -15,6 +15,13 @@ test('changes carry a commit and at most 200 files; renames name both paths', ()
   expect(kbChange.safeParse({ op: 'rename', path: 'b.md', content: '' }).success).toBe(false);
   const many = Array.from({ length: 201 }, (_, i) => ({ op: 'delete', path: `${String(i)}.md` }));
   expect(kbChangesRequest.safeParse({ head_commit: head, changes: many }).success).toBe(false);
+});
+
+test('an import preview request holds at most 100 folders; the server refuses more than 50 itself', () => {
+  const asks = (count: number) => kbImportPreviewCreate.safeParse({ folders: Array.from({ length: count }, (_, i) =>
+    ({ folder: 'folder-' + String(i), setting: { kind: 'tenant' } })) });
+  expect(asks(100).success).toBe(true);
+  expect(asks(101).error?.issues.map(({ code, path }) => ({ code, path }))).toEqual([{ code: 'too_big', path: ['folders'] }]);
 });
 
 test('a Bridge reports its own failures only; the ones the server finds are the server\'s to say', () => {

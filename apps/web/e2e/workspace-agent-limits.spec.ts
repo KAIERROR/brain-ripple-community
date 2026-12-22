@@ -100,6 +100,7 @@ test('my own personal Agent: the switch, today\'s use, 「暫停我所有 Agent�
 
     // The switch: saved, and still that way after a reload.
     await expect(toggle).toBeVisible();
+    await expect(area.getByText('這個開關目前還用不到。', { exact: true })).toBeVisible();
     const was = await toggle.isChecked();
     await toggle.click();
     await expect(toggle).toBeChecked({ checked: !was });

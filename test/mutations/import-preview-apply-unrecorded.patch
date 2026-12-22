@@ -1,0 +1,22 @@
+# test: apps/api/test/kb-import-preview.integration.ts
+# expect-red: created, applied and void each write one audit without names or titles
+diff --git a/apps/api/src/kb-import-preview.ts b/apps/api/src/kb-import-preview.ts
+index d3ab5ad3..34c660d8 100644
+--- a/apps/api/src/kb-import-preview.ts
++++ b/apps/api/src/kb-import-preview.ts
+@@ -238,15 +238,6 @@ export class KbImportPreviews {
+         const applied = (await sql<{ ok: boolean }>`select br_kb_apply_import_preview(${previewId}, ${stored.version},
+           ${[...input.confirmed]}::text[]) as ok`.execute(tx)).rows[0].ok;
+         if (!applied) throw new ApiError('CONFLICT');
+-        await this.audit.record(tx, {
+-          tenantId: session.tenantId, actorId: session.userId, action: 'kb.import_preview_applied', objectId: previewId,
+-          metadata: {
+-            preview_id: previewId,
+-            confirmed: stored.required_items.map((item) => ({ item_id: item, kind: item.split(':')[1] })),
+-            space_ids: inputs.folders.flatMap(({ space }) => space ? [space.id] : []),
+-            new_reader_ids: readers.newReaderIds, hidden_readers: readers.hidden, hidden_new_readers: readers.hiddenNew,
+-          },
+-        });
+       });
+       return { folders: asked.map(({ folder, setting }) => ({ folder, setting: spaceSettingOf(setting),
+         confirmAboveOwner: setting.kind === 'personal' && setting.confirm_above_owner === true })),

@@ -1,0 +1,16 @@
+# test: apps/api/test/s5k-02-kb-import.integration.ts
+# expect-red: document share roles control organization outside the document channel
+# expect-red: an outer channel member without a share organizes the document
+diff --git a/apps/api/migrations/187-kb-document-share-roles.sql b/apps/api/migrations/187-kb-document-share-roles.sql
+index bfe0117..d6d7e84 100644
+--- a/apps/api/migrations/187-kb-document-share-roles.sql
++++ b/apps/api/migrations/187-kb-document-share-roles.sql
+@@ -12,8 +12,6 @@ CREATE OR REPLACE FUNCTION br_kb_can_manage(p_tenant text, p_doc text) RETURNS b
+                   WHERE t.tenant_id = p_tenant AND t.user_id = br_user())), 0) >= 1
+             AND (
+               sp.kind = 'tenant'
+-              OR (sp.kind = 'channel' AND EXISTS (SELECT FROM channel_members m
+-                    WHERE m.tenant_id = p_tenant AND m.channel_id = sp.channel_id AND m.user_id = br_user()))
+               OR (sp.kind = 'unit' AND EXISTS (SELECT FROM org_unit_members m
+                     WHERE m.tenant_id = p_tenant AND m.unit_id = sp.unit_id
+                       AND m.member_kind = 'user' AND m.member_id = br_user()))
