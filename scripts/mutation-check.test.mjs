@@ -270,6 +270,16 @@ describe('what a patch may change', () => {
     expect(reasons).toContain('it does not apply');
     expect(reasons.match(/only lower-case \*\.patch files/g)).toHaveLength(2);
   });
+  test("a patch of a script is proved by that script's own test, and by no other", () => {
+    const toolTest = 'scripts/tool.test.mjs';
+    const repo = project({ [toolTest]: "import { expect, test } from 'vitest';\nimport { tool } from './tool.mjs';\ntest('the tool is one', () => { expect(tool).toBe(1); });\n" });
+    const patch = change(repo, 'scripts/tool.mjs', (text) => text.replace('= 1', '= 2'));
+    repo.add('tool-own.patch', header(toolTest, 'the tool is one') + patch);
+    repo.add('tool-other.patch', header() + patch);
+    const { items, problems } = plan(repo.root, 'main');
+    expect(items.map(({ name }) => name)).toEqual(['test/mutations/tool-own.patch']);
+    expect(problems).toEqual([{ name: 'test/mutations/tool-other.patch', why: 'it may only change product code, not "scripts/tool.mjs"' }]);
+  });
 });
 
 describe('running vitest patches', () => {
@@ -729,5 +739,175 @@ describe('groups and the one result', () => {
     expect([...used.matchAll(/needs\.macos\.outputs\.(done_\d+)/g)].map((match) => match[1])).toEqual(all);
     expect(used).toContain('MACOS: ${{ needs.macos.result }}');
     expect(used).toContain('needs: [plan, run, macos]');
+  });
+});
+
+describe('every guard the branch adds has a patch that breaks it', () => {
+  const migration = 'apps/api/migrations/002-rooms.sql';
+  const routeSource = 'apps/api/src/rooms.ts';
+  const ownerCheck = (name = 'br_room_owner') => `CREATE FUNCTION ${name}(p_room text) RETURNS boolean\n`
+    + '  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp\n'
+    + 'AS $$\n  SELECT EXISTS (SELECT FROM rooms r WHERE r.id = p_room AND r.owner_id = br_user())\n$$;\n';
+  // The shape of a function that once shipped with a patch for its body but none for its company check.
+  const otherOwner = 'CREATE FUNCTION br_room_has_other_owner(p_tenant text, p_room text) RETURNS boolean\n'
+    + '  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp\n'
+    + 'AS $$ SELECT p_tenant = br_tenant() AND br_user() IS NOT NULL AND EXISTS (SELECT FROM room_members o\n'
+    + "  WHERE o.tenant_id = p_tenant AND o.room_id = p_room AND o.role = 'owner' AND o.user_id <> br_user()) $$;\n";
+  const leavePolicy = 'CREATE POLICY room_member_leave ON room_members FOR DELETE\n  USING (tenant_id = br_tenant() AND user_id = br_user());\n';
+  const routeCode = "import { Hono } from 'hono';\nimport { ApiError } from './http.ts';\n\nexport const rooms = new Hono();\n"
+    + "rooms.post('/rooms/:id/leave', async (c) => {\n  const member = await findMember(c);\n  if (!member) throw new ApiError('FORBIDDEN');\n"
+    + '  return c.json({ ok: true });\n});\n';
+  const route = "route check \"!member\" in post '/rooms/:id/leave'";
+
+  /** A project whose branch adds or changes `files`; `before` is on the main branch too. */
+  function guarded(files, before = {}) {
+    const repo = project(before);
+    for (const [name, text] of Object.entries(files)) repo.write(name, text);
+    repo.commit();
+    return repo;
+  }
+  const guards = (repo) => plan(repo.root, 'main').guards;
+  const missing = (what, place, breaks) => `guard without a patch: ${what} (${place}) — add test/mutations/<name>.patch that breaks ${breaks}, with # test: and # expect-red: of the test that catches it`;
+  const unreadable = (what, place) => `guard this cannot read: ${what} (${place}) — `;
+  const patchOf = (repo, file, from, to) => header() + change(repo, file, (text) => {
+    if (!text.includes(from)) throw new Error('no such text: ' + from);
+    // A function, so that a $$ in `to` stays as it is.
+    return text.replace(from, () => to);
+  });
+
+  test('a new security definer function without a patch fails the plan', () => {
+    const repo = guarded({ [migration]: ownerCheck() });
+    expect(guards(repo)).toEqual({ failures: [missing('function br_room_owner', `${migration}:1`, 'one check in br_room_owner')], exempt: [] });
+  });
+  test('a new security definer function passes with a patch that breaks its body', () => {
+    const repo = guarded({ [migration]: ownerCheck() });
+    repo.add('room-owner-anyone.patch', patchOf(repo, migration, ' AND r.owner_id = br_user()', ''));
+    expect(guards(repo)).toEqual({ failures: [], exempt: [] });
+  });
+  test('a company check in a new security definer function without a patch of its own fails the plan', () => {
+    const repo = guarded({ [migration]: otherOwner });
+    // It breaks the function, but not its company check.
+    repo.add('room-own-owner-row.patch', patchOf(repo, migration, ' AND o.user_id <> br_user()', ''));
+    expect(guards(repo).failures).toEqual([
+      missing('company check "p_tenant = br_tenant()" in function br_room_has_other_owner', `${migration}:3`, 'this company check in br_room_has_other_owner'),
+    ]);
+  });
+  test('a company check passes with a patch that breaks it', () => {
+    const repo = guarded({ [migration]: otherOwner });
+    repo.add('room-other-company.patch', patchOf(repo, migration, 'p_tenant = br_tenant() AND ', ''));
+    expect(guards(repo)).toEqual({ failures: [], exempt: [] });
+  });
+  test('a new policy without a patch fails the plan', () => {
+    const repo = guarded({ [migration]: leavePolicy });
+    expect(guards(repo).failures).toEqual([missing('policy room_member_leave on room_members', `${migration}:1`, 'one condition of policy room_member_leave')]);
+  });
+  test('a new policy passes with a patch that breaks it', () => {
+    const repo = guarded({ [migration]: leavePolicy });
+    repo.add('room-leave-anyone.patch', patchOf(repo, migration, ' AND user_id = br_user()', ''));
+    expect(guards(repo)).toEqual({ failures: [], exempt: [] });
+  });
+  test('a new FORBIDDEN refusal in a route without a patch fails the plan', () => {
+    const repo = guarded({ [routeSource]: routeCode });
+    expect(guards(repo).failures).toEqual([missing(route, `${routeSource}:7`, 'this check (its condition or its throw)')]);
+  });
+  test('a new FORBIDDEN refusal in a route passes with a patch that breaks its condition', () => {
+    const repo = guarded({ [routeSource]: routeCode });
+    repo.add('room-leave-stranger.patch', patchOf(repo, routeSource, 'if (!member)', 'if (!member && false)'));
+    expect(guards(repo)).toEqual({ failures: [], exempt: [] });
+  });
+
+  test('a patch of another function in the same migration does not count', () => {
+    const repo = guarded({ [migration]: ownerCheck('br_room_owner') + ownerCheck('br_room_keeper') });
+    repo.add('room-keeper-anyone.patch', patchOf(repo, migration, ownerCheck('br_room_keeper'), ownerCheck('br_room_keeper').replace(' AND r.owner_id = br_user()', '')));
+    expect(guards(repo).failures).toEqual([missing('function br_room_owner', `${migration}:1`, 'one check in br_room_owner')]);
+  });
+  test('a patch that only changes comments and spaces does not count', () => {
+    const repo = guarded({ [migration]: ownerCheck(), [routeSource]: routeCode });
+    repo.add('room-owner-comment.patch', patchOf(repo, migration, '  SELECT EXISTS (', '  -- the owner\n    SELECT /* only */ EXISTS  ('));
+    repo.add('room-leave-comment.patch', patchOf(repo, routeSource, 'if (!member)', '// a member\n  if ( !member )'));
+    expect(guards(repo).failures).toEqual([
+      missing('function br_room_owner', `${migration}:1`, 'one check in br_room_owner'),
+      missing(route, `${routeSource}:7`, 'this check (its condition or its throw)'),
+    ]);
+  });
+  test('a patch written for the old name of a renamed function does not count', () => {
+    const repo = guarded({ [migration]: ownerCheck('br_room_owner') });
+    repo.add('room-owner-anyone.patch', patchOf(repo, migration, ' AND r.owner_id = br_user()', ''));
+    repo.write(migration, ownerCheck('br_room_holder'));
+    repo.commit();
+    expect(guards(repo).failures).toEqual([missing('function br_room_holder', `${migration}:1`, 'one check in br_room_holder')]);
+  });
+  test('two new functions in one migration need a patch each', () => {
+    const repo = guarded({ [migration]: ownerCheck('br_room_owner') + ownerCheck('br_room_keeper') });
+    repo.add('room-owner-anyone.patch', patchOf(repo, migration, ' AND r.owner_id = br_user()', ''));
+    expect(guards(repo).failures).toEqual([missing('function br_room_keeper', `${migration}:6`, 'one check in br_room_keeper')]);
+  });
+  test('the same company check twice in one function needs two patches', () => {
+    const seen = 'CREATE FUNCTION br_room_seen(p_tenant text, p_room text) RETURNS boolean\n'
+      + '  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp\n'
+      + 'AS $$ SELECT p_tenant = br_tenant()\n  AND EXISTS (SELECT FROM rooms r WHERE r.id = p_room AND p_tenant = br_tenant()) $$;\n';
+    const repo = guarded({ [migration]: seen });
+    repo.add('room-seen-first.patch', patchOf(repo, migration, 'SELECT p_tenant = br_tenant()\n', 'SELECT true\n'));
+    expect(guards(repo).failures).toEqual([missing('company check "p_tenant = br_tenant()" in function br_room_seen', `${migration}:4`, 'this company check in br_room_seen')]);
+    repo.add('room-seen-second.patch', patchOf(repo, migration, 'r.id = p_room AND p_tenant = br_tenant()', 'r.id = p_room'));
+    expect(guards(repo)).toEqual({ failures: [], exempt: [] });
+  });
+
+  test('a policy made by dynamic SQL cannot be read and fails the plan', () => {
+    const repo = guarded({ [migration]: "DO $$\nBEGIN\n  EXECUTE format('CREATE POLICY %I ON rooms USING (tenant_id = br_tenant())', 'rooms_read');\nEND $$;\n" });
+    expect(guards(repo).failures).toEqual([unreadable('a statement that makes a security definer function or a policy in a way this cannot read', `${migration}:1`)
+      + 'write it as a plain CREATE FUNCTION or CREATE POLICY statement, or put "-- no mutation patch: <why>" on the line above it']);
+  });
+  test('a security definer function without a $$ body cannot be read and fails the plan', () => {
+    const repo = guarded({ [migration]: ownerCheck().replace('AS $$\n', "AS '\n").replace('\n$$;', "\n';") });
+    expect(guards(repo).failures).toEqual([unreadable('function br_room_owner, which has no $$ body', `${migration}:1`)
+      + 'write its body as AS $$ ... $$, or put "-- no mutation patch: <why>" on the line above it']);
+  });
+  test.each([
+    ['whose code is not a plain text', "if (!member) throw new ApiError(member === null ? 'NOT_FOUND' : 'FORBIDDEN');", 'an ApiError whose code is not a plain text'],
+    ['that is not thrown', "if (!member) return Promise.reject(new ApiError('FORBIDDEN'));", 'a FORBIDDEN refusal that is not directly under an if'],
+    ['under a loop', "while (!member) throw new ApiError('FORBIDDEN');", 'a FORBIDDEN refusal that is not directly under an if'],
+  ])('a refusal %s cannot be read and fails the plan', (_, line, what) => {
+    const repo = guarded({ [routeSource]: routeCode.replace("if (!member) throw new ApiError('FORBIDDEN');", line) });
+    expect(guards(repo).failures).toEqual([unreadable(`${what}, in post '/rooms/:id/leave'`, `${routeSource}:7`)
+      + "write each refusal as if (<condition>) throw new ApiError('FORBIDDEN', ...), or put \"// no mutation patch: <why>\" on the line above it"]);
+  });
+
+  test('an exemption the branch writes right above a guard lets it pass, and the plan keeps it', () => {
+    const repo = guarded({
+      [migration]: '-- Rooms.\n-- no mutation patch: the room tests call it directly\n' + ownerCheck(),
+      [routeSource]: routeCode.replace('  if (!member)', '  // no mutation patch: the sign-in refuses first\n  if (!member)'),
+    });
+    expect(guards(repo)).toEqual({ failures: [], exempt: [
+      `function br_room_owner (${migration}:3): the room tests call it directly`,
+      `${route} (${routeSource}:8): the sign-in refuses first`,
+    ] });
+  });
+  test('an exemption from the main branch, or one that is not right above the guard, does not count', () => {
+    const old = '-- no mutation patch: an old reason\n';
+    const repo = guarded({ [migration]: old + ownerCheck(), 'apps/api/migrations/003-more.sql': '-- no mutation patch: a reason\n\n' + leavePolicy }, { [migration]: old });
+    expect(guards(repo)).toEqual({ failures: [
+      missing('function br_room_owner', `${migration}:2`, 'one check in br_room_owner'),
+      missing('policy room_member_leave on room_members', 'apps/api/migrations/003-more.sql:3', 'one condition of policy room_member_leave'),
+    ], exempt: [] });
+  });
+  test('guards already on the main branch need no patch, also when they move to another file', () => {
+    const old = 'apps/api/migrations/001-rooms.sql';
+    const repo = project({ [old]: ownerCheck() + leavePolicy, [routeSource]: routeCode });
+    repo.git('rm', '-q', old);
+    repo.write(migration, leavePolicy + '\n' + ownerCheck());
+    repo.write(routeSource, routeCode + '// more\n');
+    repo.commit();
+    expect(guards(repo)).toEqual({ failures: [], exempt: [] });
+  });
+  test('a rewrite with CREATE OR REPLACE of a function from the main branch needs a patch', () => {
+    const repo = guarded({ [migration]: ownerCheck().replace('CREATE FUNCTION', 'CREATE OR REPLACE FUNCTION') }, { 'apps/api/migrations/001-rooms.sql': ownerCheck() });
+    expect(guards(repo).failures).toEqual([missing('function br_room_owner', `${migration}:1`, 'one check in br_room_owner')]);
+  });
+  test('the plan prints each exemption and each guard without a patch, and fails', () => {
+    const repo = guarded({ [migration]: '-- no mutation patch: the room tests call it directly\n' + ownerCheck(), [routeSource]: routeCode });
+    const result = spawnSync(process.execPath, [script, 'plan', '--base', 'main', '--from', 'changes'], { cwd: repo.root, encoding: 'utf8', env });
+    expect([result.status, result.stdout]).toEqual([1, `EXEMPT function br_room_owner (${migration}:2): the room tests call it directly\n`
+      + `FAIL ${missing(route, `${routeSource}:7`, 'this check (its condition or its throw)')}\n`]);
   });
 });
