@@ -86,6 +86,17 @@ const kinds = [
       cwd: root, file: 'bash', args: ['apps/desktop/vault-helper/test.sh', test], env: { VAULT_HELPER_REPORT: report },
     }),
   },
+  {
+    // The desktop app's tests that open real windows (src-tauri/tests/): each brings its own main function and writes the
+    // same "✓ name" and "✖ name" lines to the report. macOS only. A patch that does not compile leaves no report. A patch
+    // may change Rust files only (checkPatch).
+    match: /^apps\/desktop\/src-tauri\/tests\/[a-z0-9_]+\.rs$/,
+    env: 'macos', seconds: () => 180, timeout: 20 * minute, read: readSwift,
+    command: (root, test, report) => ({
+      cwd: path.join(root, 'apps/desktop/src-tauri'), file: 'cargo', args: ['test', '--locked', '--test', path.basename(test, '.rs')],
+      env: { WINDOW_TEST_REPORT: report },
+    }),
+  },
 ];
 /** The environments whose groups run on macOS; every other one runs on Ubuntu. */
 export const onMacos = new Set(['macos']);
@@ -197,12 +208,13 @@ export function checkPatch(branch, name) {
   checkSections(body);
   const entries = filesChangedBy(branch, name);
   if (!entries.length) throw new Error('it changes nothing');
-  // test.sh writes the report a Swift test is judged by, so a patch for one may change Swift sources only.
-  const swiftOnly = onMacos.has(kindOf(test)?.env);
+  // test.sh writes the report a Swift test is judged by, so a patch for one may change Swift sources only. One for a Rust
+  // test may change Rust sources only.
+  const only = !onMacos.has(kindOf(test)?.env) ? undefined : test.endsWith('.rs') ? { kind: 'Rust', end: '.rs' } : { kind: 'Swift', end: '.swift' };
   for (const { file, status, before, after } of entries) {
     if (status !== 'M' || before !== after || !regular(after)) throw new Error(`it may only change lines of existing files; ${quote(file)} is added, deleted or of another type`);
     if (!product.test(file) || notProduct.test(file)) throw new Error(`it may only change product code, not ${quote(file)}`);
-    if (swiftOnly && !file.endsWith('.swift')) throw new Error(`a patch for a Swift test may only change Swift files, not ${quote(file)}`);
+    if (only && !file.endsWith(only.end)) throw new Error(`a patch for a ${only.kind} test may only change ${only.kind} files, not ${quote(file)}`);
     if (!branch.changed.has(file)) throw new Error(`it may only change files this branch changes, not ${quote(file)}`);
   }
   return { name, test, expect, files: entries.map(({ file }) => file), ...cost(branch.root, test) };
@@ -313,7 +325,7 @@ function readPlaywright(report, root, test) {
   return found.filter(({ file }) => file === path.basename(test));
 }
 
-/** The lines of the Swift tests: "✓ name" passed, "✖ name" failed. Other lines, and the count at the end, are not results. */
+/** The lines of the Swift tests, and of the Rust ones with windows: "✓ name" passed, "✖ name" failed. Other lines, and the count at the end, are not results. */
 export function readSwift(report) {
   return report.split('\n').flatMap((line) => {
     const result = /^([✓✖]) (\S|\S.*\S)$/u.exec(line);
@@ -446,7 +458,7 @@ async function runTests(root, test, { env, timeout, database }) {
 /** A patch that breaks the syntax makes tests fail without showing anything about the guard. */
 async function checkSyntax(root, files) {
   const scripts = files.filter((name) => /\.[cm]?[jt]sx?$/.test(name));
-  // Not loaded for the Swift patches: the macOS job installs no packages.
+  // Not loaded for the Swift and Rust patches: the macOS job installs no packages.
   if (!scripts.length) return;
   const { default: ts } = await import('typescript');
   for (const file of scripts) {

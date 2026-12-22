@@ -10,7 +10,7 @@ import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 import { skillApiPaths, skillList } from '@brain-ripple/contracts/skills';
 
 import type { AgentsApi } from '../agents-api.ts';
-import { apiFailure, fetchWithLimits, knownSentence, request, uploadFailure } from '../api.ts';
+import { apiFailure, approveRefusals, fetchWithLimits, knownSentence, request, uploadFailure } from '../api.ts';
 
 export interface DmApi {
   limits(agentId: string): Promise<DmLimits>;
@@ -20,11 +20,12 @@ export interface DmApi {
   events(taskId: string, after: number): Promise<{ items: TaskStreamEvent[]; has_more: boolean }>;
   /** My own level raise cards, newest 100, ended ones too: the live events are not repeated after a reload. */
   levelRaises(): Promise<LevelRaise[]>;
-  decideLevelRaise(raiseId: string, decision: 'approve' | 'reject'): Promise<LevelRaise>;
+  /** `proof`: the desktop app's signature (human-press.ts signedByHuman); a reaction has none. */
+  decideLevelRaise(raiseId: string, decision: 'approve' | 'reject', proof?: string): Promise<LevelRaise>;
   skills?(agentId: string): Promise<{ id: string; name: string }[]>;
   pastAgents?(): Promise<DmPastAgent[]>;
   /** via 'reaction' (✅ / ❌): A3 approval cards refuse it with 400. */
-  decideApproval(approvalId: string, decision: 'approve' | 'reject' | 'keep_draft', via?: 'button' | 'reaction'): Promise<Approval>;
+  decideApproval(approvalId: string, decision: 'approve' | 'reject' | 'keep_draft', via?: 'button' | 'reaction', proof?: string): Promise<Approval>;
   /** Stream and card events (task.step, task.text_delta, task.level_raise_*). */
   listen(onEvent: (event: ServerEvent) => void): () => void;
 }
@@ -87,16 +88,16 @@ export function httpDmApi(api: Pick<AgentsApi, 'decide'>, subscribe: (onEvent: (
       return taskStreamPage.parse(await request(dmApiPaths.events(id(taskId)) + '?' + search.toString(), undefined, 'GET', dmMessages));
     },
     async levelRaises() { return levelRaiseList.parse(await request(dmApiPaths.levelRaises, undefined, 'GET', dmMessages)).items; },
-    async decideLevelRaise(raiseId, decision) {
-      return levelRaiseRecord.parse(await request(dmApiPaths.decideLevelRaise(id(raiseId)), levelRaiseDecision.parse({ decision }), 'POST', {
+    async decideLevelRaise(raiseId, decision, proof) {
+      return levelRaiseRecord.parse(await request(dmApiPaths.decideLevelRaise(id(raiseId)), levelRaiseDecision.parse({ decision, desktop_proof: proof }), 'POST', {
         ...dmMessages, 409: '這張提高上限的卡已經處理過、過期，或工作已經不在執行中。',
-      }));
+      }, approveRefusals));
     },
     async skills(agentId) {
       const page = skillList.parse(await request(skillApiPaths.list));
       return page.items.filter(skill => skill.installed_agent_ids.includes(agentId)).map(({ id: skillId, name }) => ({ id: skillId, name }));
     },
-    decideApproval: (approvalId, decision, via) => api.decide(approvalId, decision, via),
+    decideApproval: (approvalId, decision, via, proof) => api.decide(approvalId, decision, via, proof),
     listen: subscribe,
   };
 }

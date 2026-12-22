@@ -1,0 +1,14 @@
+# test: apps/web/e2e/k5-human-click.spec.ts
+# expect-red: 首頁的決定卡和核准卡：App 不簽就不送，卡片說原因、還在等你
+diff --git a/apps/web/src/auth-shell.tsx b/apps/web/src/auth-shell.tsx
+index 04334ed..04991e6 100644
+--- a/apps/web/src/auth-shell.tsx
++++ b/apps/web/src/auth-shell.tsx
+@@ -176,7 +176,6 @@ export function AuthShell({ inviteApi, drafts = draftStore, children }: {
+           return;
+         }
+         setSignedIn(hasSession);
+-        signAs(session, tenantId);
+         setUser(session);
+         const callbackError = new URLSearchParams(window.location.search).get('error');
+         if (callbackError && !session) {

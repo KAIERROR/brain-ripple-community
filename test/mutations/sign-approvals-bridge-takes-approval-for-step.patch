@@ -1,0 +1,18 @@
+# test: apps/bridge-mock/test/desktop-proof.test.ts
+# expect-red: a plain approval signed for the same card is no step approval
+diff --git a/apps/bridge-mock/src/desktop-proof.ts b/apps/bridge-mock/src/desktop-proof.ts
+index e7f214e..c1374da 100644
+--- a/apps/bridge-mock/src/desktop-proof.ts
++++ b/apps/bridge-mock/src/desktop-proof.ts
+@@ -26,8 +26,8 @@ export function computerUseApproved(identity: BridgeStdinIdentity, card: Awaited
+   decision: string; scope?: 'once' | 'conversation_app' | undefined; desktop_proof?: string | undefined;
+ }) {
+   if (entry.decision !== 'approve') return false;
+-  return desktopProofValid(identity.desktop_public_key, {
+-    kind: 'computer_use_step', id: card.approval_id, answer: 'approve', scope: entry.scope ?? 'once',
++  return (['computer_use_step', 'approval'] as const).some((kind) => desktopProofValid(identity.desktop_public_key, {
++    kind, id: card.approval_id, answer: 'approve', scope: entry.scope ?? 'once',
+     bridge_id: identity.bridge_id, tenant_id: identity.tenant_id, user_id: identity.user_id, issued_at: card.issued_at,
+-  }, entry.desktop_proof);
++  }, entry.desktop_proof));
+ }

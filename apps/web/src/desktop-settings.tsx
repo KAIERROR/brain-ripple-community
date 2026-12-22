@@ -4,6 +4,8 @@ import { z } from 'zod';
 
 import type { BridgePairResult } from './agents-api.ts';
 import { DesktopMismatch, DesktopMismatchNotice, desktopInvoke, useDesktopReady } from './desktop-ipc.tsx';
+import { signedInAs } from './human-press.ts';
+import { tauriDesktop } from './this-mac/desktop-api.ts';
 
 /** Where the person changes desktop settings and the server (the native menu opens the app's own page). */
 export const desktopMenuHint = '要變更，請從選單「Brain Ripple → 伺服器與桌面設定…」打開。';
@@ -70,19 +72,29 @@ export function pairingRefusal(phase: BuiltInBridge['phase']): string | undefine
   return phase === 'member_left_data_kept' ? memberLeftKeptPairText : alreadyPairedText;
 }
 
+/** The page does not know who is signed in: the pairing could not say whose approvals this Mac signs. */
+export const pairAgainSignedInText = '還沒讀到你的帳號，沒有配對。請重新整理頁面，再試一次。';
+
 export async function pairThisComputer(
-  api: { pairBridge(deviceName: string): Promise<BridgePairResult>; revokeBridge(id: string): Promise<void> },
+  api: { pairBridge(deviceName: string, desktopKey?: string): Promise<BridgePairResult>; revokeBridge(id: string): Promise<void> },
   deviceName: string,
 ): Promise<{ device: string; token?: string }> {
-  if (isTauri()) {
-    // desktopInvoke throws DesktopMismatch first when the versions differ.
-    const status = bridgeStatus.parse(await desktopInvoke('bridge_status'));
-    const refusal = pairingRefusal(status.phase);
-    if (refusal) throw new BuiltInBridgeRefused(refusal);
+  if (!isTauri()) {
+    const { bridge, token } = await api.pairBridge(deviceName);
+    return { device: bridge.device_name, token };
   }
-  const result = await api.pairBridge(deviceName);
+  // desktopInvoke throws DesktopMismatch first when the versions differ.
+  const status = bridgeStatus.parse(await desktopInvoke('bridge_status'));
+  const refusal = pairingRefusal(status.phase);
+  if (refusal) throw new BuiltInBridgeRefused(refusal);
+  const who = signedInAs();
+  if (!who) throw new BuiltInBridgeRefused(pairAgainSignedInText);
+  const { desktop_key } = await tauriDesktop().call('desktop_key_new', {}).catch((problem: unknown) => {
+    throw typeof problem === 'string' && problem ? new BuiltInBridgeRefused(problem) : problem;
+  });
+  const result = await api.pairBridge(deviceName, desktop_key);
   try {
-    if (!await connectBuiltInBridge(result.token)) return { device: result.bridge.device_name, token: result.token };
+    await desktopInvoke('bridge_connect', { token: result.token, bridge_id: result.bridge.id, ...who });
   } catch (problem) {
     const revoked = await api.revokeBridge(result.bridge.id).then(() => true, () => false);
     const reason = typeof problem === 'string' && problem ? problem : undefined;
@@ -90,12 +102,6 @@ export async function pairThisComputer(
     throw reason ? new BuiltInBridgeRefused(reason) : problem;
   }
   return { device: result.bridge.device_name };
-}
-
-export async function connectBuiltInBridge(token: string) {
-  if (!isTauri()) return false;
-  await desktopInvoke('bridge_connect', { token });
-  return true;
 }
 
 export async function readBuiltInBridge() {

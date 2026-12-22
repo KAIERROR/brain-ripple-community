@@ -1,0 +1,15 @@
+# test: apps/web/src/desktop-settings.test.tsx
+# expect-red: Touch ID not passed
+diff --git a/apps/web/src/desktop-settings.tsx b/apps/web/src/desktop-settings.tsx
+index 61d307d..99cb946 100644
+--- a/apps/web/src/desktop-settings.tsx
++++ b/apps/web/src/desktop-settings.tsx
+@@ -78,7 +78,7 @@ export async function pairThisComputer(
+   try {
+     await desktopInvoke('bridge_connect', { token: result.token, bridge_id: result.bridge.id, ...who });
+   } catch (problem) {
+-    const revoked = await api.revokeBridge(result.bridge.id).then(() => true, () => false);
++    const revoked = await Promise.resolve(true);
+     const reason = typeof problem === 'string' && problem ? problem : undefined;
+     if (!revoked) throw new BuiltInBridgeRefused([reason ?? '沒有配對。', leftBehindText(result.bridge.device_name)].join(' '), true);
+     throw reason ? new BuiltInBridgeRefused(reason) : problem;

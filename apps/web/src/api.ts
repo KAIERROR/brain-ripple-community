@@ -1,6 +1,6 @@
 import { attachmentLimitMessages } from '@brain-ripple/contracts/attachments';
 import { googleRedirect, joinNoticeRequired, sessionView } from '@brain-ripple/contracts/auth';
-import { computerUseRunningText } from '@brain-ripple/contracts/desktop';
+import { computerUseElsewhereText, computerUseRunningText, desktopOnlyApproveText } from '@brain-ripple/contracts/desktop';
 import { isTauri } from '@tauri-apps/api/core';
 import { DesktopMismatch, desktopInvoke } from './desktop-ipc.tsx';
 import {
@@ -74,6 +74,8 @@ export async function knownSentence(response: Response, known: ReadonlySet<strin
     return undefined;
   }
 }
+
+export const approveRefusals: readonly string[] = [desktopOnlyApproveText, computerUseElsewhereText];
 
 export async function refusalMessages(response: Response, messages?: Readonly<Record<number, string>>) {
   if (response.status !== 400) return messages;
@@ -155,7 +157,7 @@ async function errorText(response: Response) {
 
 export async function request(
   path: string, body?: object, method = body ? 'POST' : 'GET', messages?: Readonly<Record<number, string>>,
-  worded: readonly number[] = [],
+  worded: readonly (number | string)[] = [],
 ): Promise<unknown> {
   const response = await fetchWithLimits(path, {
     credentials: 'include',
@@ -165,7 +167,8 @@ export async function request(
   });
   if (!response.ok) {
     const known = await refusalMessages(response, messages);
-    const said = worded.includes(response.status) ? await errorText(response) : undefined;
+    const text = worded.length > 0 ? await errorText(response) : undefined;
+    const said = text !== undefined && (worded.includes(response.status) || (response.status === 400 && worded.includes(text))) ? text : undefined;
     const code = await errorCode(response);
     throw apiFailure(response.status, said ? { ...known, [response.status]: said } : known, code, code === undefined ? undefined : await response.json());
   }
@@ -195,7 +198,8 @@ export async function getUser() {
 
 export async function getSession() {
   const view = sessionView.parse(await request('/api/auth/get-session'));
-  return { signedIn: Boolean(view), user: view?.session.activeOrganizationId ? view.user : undefined };
+  const tenantId = view?.session.activeOrganizationId ?? undefined;
+  return { signedIn: Boolean(view), user: tenantId ? view?.user : undefined, tenantId };
 }
 
 export type SignInProvider = 'google' | 'github';

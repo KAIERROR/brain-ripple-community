@@ -9,7 +9,7 @@ import type { AdminSuccessor, MyPermissions } from '@brain-ripple/contracts/memb
 import type { Channel } from '@brain-ripple/contracts/chat';
 
 import { ApiFailure, desktopSignInText, signIn, signInProblem } from './api.ts';
-import { HumanPressRefused, pressedByHuman } from './human-press.ts';
+import { HumanPressRefused, pressedByHuman, signedByHuman } from './human-press.ts';
 import { SignInButtons } from './sign-in-buttons.tsx';
 import type { Invitation, MembersApi, MemberWithTier, Tier, TierChange, TierSettings } from './members-api.ts';
 import { adminOf, confirmAllowed, tierLabel, visibleTiers } from './members-api.ts';
@@ -107,7 +107,7 @@ export function changeSummary(change: TierChange, settings: TierSettings | undef
 /** Changes waiting for a second core member, with confirm / reject / withdraw. Pure so tests can render it. */
 export function TierChangeList({ changes, me, settings, onConfirm, onReject, onWithdraw }: {
   changes: readonly TierChange[]; me: string; settings: TierSettings | undefined;
-  onConfirm: (change: TierChange, human: Promise<void>) => void; onReject: (change: TierChange, human: Promise<void>) => void;
+  onConfirm: (change: TierChange, human: Promise<string | undefined>) => void; onReject: (change: TierChange, human: Promise<void>) => void;
   onWithdraw: (change: TierChange) => void;
 }) {
   const active = changes.filter(change => change.status === 'pending_confirmation');
@@ -131,7 +131,7 @@ export function TierChangeList({ changes, me, settings, onConfirm, onReject, onW
             </div>
             <div className="actions">
               {canConfirm && <button type="button" className="primary" onClick={event => {
-                const human = pressedByHuman('approve', event);
+                const human = signedByHuman('approve', { kind: 'tier_change', id: change.id, answer: 'confirm', issued_at: change.created_at }, event);
                 onConfirm(change, human);
               }}>確認</button>}
               {canConfirm && <button type="button" className="danger outline" onClick={event => {
@@ -151,7 +151,7 @@ export function TierChangeList({ changes, me, settings, onConfirm, onReject, onW
 export function TierChangePanel({ changes, me, settings, error, onAction }: {
   changes: readonly TierChange[] | undefined; me: string; settings: TierSettings | undefined;
   error: string;
-  onAction: (kind: 'confirm' | 'reject' | 'withdraw', change: TierChange, human: Promise<void>) => void;
+  onAction: (kind: 'confirm' | 'reject' | 'withdraw', change: TierChange, human: Promise<string | undefined>) => void;
 }) {
   return (
     <section aria-labelledby="tier-change-heading" className="tier-changes-section">
@@ -160,9 +160,9 @@ export function TierChangePanel({ changes, me, settings, error, onAction }: {
       {error && <p className="error" role="alert">{error}</p>}
       {changes === undefined ? <p className="muted">載入中…</p> : <TierChangeList changes={changes} me={me}
         settings={settings} onConfirm={(change, human) => { onAction('confirm', change, human); }}
-        onReject={(change, human) => { onAction('reject', change, human); }} onWithdraw={change => {
+        onReject={(change, human) => { onAction('reject', change, human.then(() => undefined)); }} onWithdraw={change => {
           // Withdrawing your own request decides nothing for anyone else: no K-5 press check.
-          onAction('withdraw', change, Promise.resolve());
+          onAction('withdraw', change, Promise.resolve(undefined));
         }} />}
     </section>
   );
