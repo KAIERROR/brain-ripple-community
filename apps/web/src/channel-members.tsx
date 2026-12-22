@@ -22,13 +22,13 @@ export function ChannelMembers({ api, channel, chat, count, onLeft }: ChannelMem
   const [open, setOpen] = useState(false);
   const [people, setPeople] = useState<ChannelPerson[]>();
   const [problem, setProblem] = useState('');
-  // Read again each time the list opens; the screen re-renders often, so the sign-out handler is read from a ref.
+  // Read again each time the list opens (the press that opens it clears the last problem); the screen re-renders often,
+  // so the sign-out handler is read from a ref.
   const fail = useRef(chat.fail);
   useEffect(() => { fail.current = chat.fail; });
   useEffect(() => {
     if (!open) return;
     let current = true;
-    setProblem('');
     api.list(channel.id).then(list => { if (current) setPeople(list); }, (failure: unknown) => {
       if (!current) return;
       if (failure instanceof ApiFailure && failure.status === 401) fail.current(failure);
@@ -50,7 +50,10 @@ export function ChannelMembers({ api, channel, chat, count, onLeft }: ChannelMem
   return (
     <span className="channel-people-wrap">
       <button type="button" className="channel-people" aria-expanded={open} aria-controls={'channel-members-' + channel.id}
-        onClick={() => { setOpen(current => !current); }}>{count} 人</button>
+        onClick={() => {
+          if (!open) setProblem('');
+          setOpen(!open);
+        }}>{count} 人</button>
       {open && <section id={'channel-members-' + channel.id} className="channel-members" aria-label="頻道成員">
         {unit && <p className="channel-members-note">部門或專案頻道的成員，請到部門或專案頁面管理。</p>}
         {problem && <p role="alert" className="channel-members-note">{problem}</p>}
