@@ -1,0 +1,14 @@
+# test: apps/bridge/test/agent-browser-tools.test.ts
+# expect-red: opens the public network only, whatever way the address is written
+diff --git a/apps/bridge/src/agent-browser-tools.ts b/apps/bridge/src/agent-browser-tools.ts
+--- a/apps/bridge/src/agent-browser-tools.ts
++++ b/apps/bridge/src/agent-browser-tools.ts
+@@ -54,7 +54,7 @@
+ 
+ const refused = (reason: string): CuaStep => ({ kind: 'refused', reason });
+ /** What Computer Use may not open, and for this browser also everything that is not on the public network. */
+-const closed = (address: string, hosts: readonly string[]) => blockedUrl(address, hosts) || isNear(address);
++const closed = (address: string, hosts: readonly string[]) => blockedUrl(address, hosts);
+ /** http and https only (D-3). */
+ const openable = (address: string, hosts: readonly string[]) => /^https?:\/\//i.test(address) && !closed(address, hosts);
+ 
