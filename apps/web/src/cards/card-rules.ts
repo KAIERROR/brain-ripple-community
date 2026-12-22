@@ -1,5 +1,6 @@
 import { hiddenAgentId } from '@brain-ripple/contracts/a2a';
 import type { AgentTask, Approval, DecisionCard } from '@brain-ripple/contracts/a2a';
+import type { Agent } from '@brain-ripple/contracts/agents';
 import { asksEachTime } from '@brain-ripple/contracts/desktop';
 import { paymentAction, paymentApprovalMinutes } from '@brain-ripple/contracts/takeover-payment';
 import type { TakeoverCard } from '@brain-ripple/contracts/takeover-payment';
@@ -201,6 +202,35 @@ export const fillTitle = '填入登入資料';
 export function fillNotice(approval: Pick<Approval, 'computer_use'>) {
   return approval.computer_use && asksEachTime(approval.computer_use)
     ? '密碼和驗證碼每次都會問你，這次核准只填這一次。網頁換了，這次核准就作廢。' : null;
+}
+
+// ---- allowing an App for the whole conversation -----------------------------------------------------------------
+
+/** The Mac that may offer 「這次對話、這個 App 都允許」 on this card, or null where the card never offers it:
+ *  - a Computer Use step that is still waiting (an ordinary approval card or an MCP card has no App);
+ *  - not one that fills a password or a code: those are asked every time (asksEachTime);
+ *  - the asker's own card, not one for an Agent hidden from them (canDecideApproval);
+ *  - in the DM it belongs to, with the person's own 幕僚 or one of their own personal Agents (never a team Agent);
+ *  - in that DM's current conversation (`current`, inCurrentConversation): a card above the newest 「新對話」 line can
+ *    only be approved once, as the server makes no grant for an older conversation.
+ * The page then shows it only in the app on that Mac (allow-app.tsx). The server checks it all again by itself. */
+export function allowAppMac(
+  approval: Pick<Approval, 'kind' | 'computer_use' | 'bridge_id' | 'status' | 'expires_at' | 'origin_user_id' | 'agent_id' | 'hidden'>,
+  dmAgent: Pick<Agent, 'id' | 'kind' | 'owner_id'>, me: string, current: boolean, now = Date.now(),
+): string | null {
+  const step = approval.kind === 'computer_use' ? approval.computer_use : null;
+  if (!step || asksEachTime(step) || !approval.bridge_id || !current) return null;
+  if (approval.status !== 'pending' || Date.parse(approval.expires_at) <= now || !canDecideApproval(approval, me)) return null;
+  const ownDm = approval.agent_id === dmAgent.id && dmAgent.owner_id === me && (dmAgent.kind === 'staff' || dmAgent.kind === 'personal');
+  return ownDm ? approval.bridge_id : null;
+}
+
+/** Whether the person's message `id` is in the DM's current conversation: none of their later messages in `asked` (the
+ *  DM's own messages, oldest first) started a new one. The message that starts it is in it. Same as the server's
+ *  br_task_conversation: no 「＋ 新對話」 after the message that asked. */
+export function inCurrentConversation(asked: readonly { id: string; context_start?: boolean | undefined }[], id: string): boolean {
+  const at = asked.findIndex(item => item.id === id);
+  return at >= 0 && !asked.slice(at + 1).some(item => item.context_start);
 }
 
 export const paymentBoundNotice = `只付給上面的網站、照上面的總額。付款頁的網址或金額不一樣，這次核准就作廢，會再問你一次。核准後 ${String(paymentApprovalMinutes)} 分鐘內有效，只能用一次。`;
