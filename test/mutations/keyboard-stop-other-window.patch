@@ -1,0 +1,16 @@
+# test: apps/desktop/src-tauri/tests/keyboard_stop.rs
+# expect-red: a key in another window does not stop
+diff --git a/apps/desktop/src-tauri/src/notch.rs b/apps/desktop/src-tauri/src/notch.rs
+index 41716c7f..4eb146f6 100644
+--- a/apps/desktop/src-tauri/src/notch.rs
++++ b/apps/desktop/src-tauri/src/notch.rs
+@@ -555,9 +555,6 @@ pub fn check_press(
+         return checked;
+     }
+     let key = key.ok_or(Refusal::NotMouse)?;
+-    if key.window != surface.window {
+-        return Err(Refusal::NotMouse);
+-    }
+     if now.saturating_duration_since(key.at) > CLICK_FRESH {
+         return Err(Refusal::NotMouse);
+     }

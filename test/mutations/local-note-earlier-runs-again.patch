@@ -1,0 +1,15 @@
+# test: apps/api/test/local-note-marks.integration.ts
+# expect-red: marking rows already stored a second time changes nothing and writes no row
+diff --git a/apps/api/migrations/191-local-note-marks.sql b/apps/api/migrations/191-local-note-marks.sql
+index d9636a1d..489e4be4 100644
+--- a/apps/api/migrations/191-local-note-marks.sql
++++ b/apps/api/migrations/191-local-note-marks.sql
+@@ -27,7 +27,7 @@ UPDATE agent_memories m SET from_local = true
+ -- A task counts with its whole request, since a run hands what it read to the runs below it. A note with from_limited marks
+ -- the task that read it as limited.
+ UPDATE agent_tasks t SET local_notes_read = true
+-  WHERE NOT t.local_notes_read AND EXISTS (SELECT FROM agent_tasks r
++  WHERE EXISTS (SELECT FROM agent_tasks r
+       JOIN agent_memories m ON m.tenant_id = r.tenant_id AND m.agent_id = r.agent_id AND m.from_local
+     WHERE r.tenant_id = t.tenant_id AND r.request_id = t.request_id AND (r.limited_touched OR NOT m.from_limited));
+ -- What the Agent of a marked task wrote on a card since that task began.

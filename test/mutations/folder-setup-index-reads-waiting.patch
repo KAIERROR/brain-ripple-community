@@ -1,15 +1,16 @@
 # test: apps/api/test/kb-vectors-folder-setup.integration.ts
 # expect-red: the text of a waiting folder never reaches the embedder; once it is set up the folder is indexed
 diff --git a/apps/api/src/kb-vectors.ts b/apps/api/src/kb-vectors.ts
-index 7de3747..5efe790 100644
+index 99d2134..2d8507e 100644
 --- a/apps/api/src/kb-vectors.ts
 +++ b/apps/api/src/kb-vectors.ts
-@@ -164,7 +164,7 @@ export class KbVectors {
+@@ -164,8 +164,7 @@
      const patterns = await this.exclusions.patterns(tenantId);
      const docs = await withKbSync(this.db, tenantId, async (tx) => (await sql<{
        id: string; path: string; title: string; body: string; unindexed: boolean;
--    }>`select d.id, d.path, d.title, d.body, d.archived or d.trashed_at is not null or s.awaiting_setup as unindexed
-+    }>`select d.id, d.path, d.title, d.body, d.archived or d.trashed_at is not null as unindexed
+-    }>`select d.id, d.path, d.title, d.body, d.archived or d.trashed_at is not null or d.held
+-          or s.awaiting_setup as unindexed
++    }>`select d.id, d.path, d.title, d.body, d.archived or d.trashed_at is not null or d.held as unindexed
          from kb_docs d join kb_spaces s on s.tenant_id = d.tenant_id and s.id = d.space_id where d.tenant_id = ${tenantId}
          ${sourceId ? sql`and d.source_id = ${sourceId}` : sql``} ${docId ? sql`and d.id = ${docId}` : sql``}
          order by d.id`.execute(tx)).rows);

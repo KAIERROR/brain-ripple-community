@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: a confirmed document is held in another space of the same owner, and stays held when it is moved back
+diff --git a/apps/api/migrations/198-kb-level-ceiling.sql b/apps/api/migrations/198-kb-level-ceiling.sql
+index d65c9ca0..fcd03f33 100644
+--- a/apps/api/migrations/198-kb-level-ceiling.sql
++++ b/apps/api/migrations/198-kb-level-ceiling.sql
+@@ -125,7 +125,7 @@
+     SELECT s.frozen_at IS NOT NULL INTO v_frozen FROM kb_spaces s WHERE s.tenant_id = NEW.tenant_id AND s.id = NEW.space_id;
+     IF TG_OP = 'UPDATE' THEN
+       WITH ended AS (DELETE FROM kb_owner_allowances a WHERE a.tenant_id = NEW.tenant_id AND a.doc_id = NEW.id
+-          AND (a.space_id <> NEW.space_id OR br_kb_level_rank(NEW.data_level) > br_kb_level_rank(a.level))
++          AND br_kb_level_rank(NEW.data_level) > br_kb_level_rank(a.level)
+         RETURNING a.space_id)
+         INSERT INTO kb_owner_allowance_ends (tenant_id, space_id, reason, doc_count)
+           SELECT NEW.tenant_id, e.space_id, CASE WHEN e.space_id <> NEW.space_id THEN 'space_changed' ELSE 'level_raised' END, 1

@@ -1,0 +1,17 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: while Computer Use may run, plain cards need a proof from any of the person
+diff --git a/apps/api/src/computer-use.ts b/apps/api/src/computer-use.ts
+index b681175..79e8a30 100644
+--- a/apps/api/src/computer-use.ts
++++ b/apps/api/src/computer-use.ts
+@@ -25,8 +25,8 @@ export async function requireDesktopProof(tx: DbTransaction, session: DbSession,
+   const macs = (await sql<{ id: string; desktop_key: string }>`select id, desktop_key from bridges where tenant_id = ${session.tenantId}
+     and owner_id = ${session.userId} and revoked_at is null and desktop_key is not null and not desktop_key_mismatch`.execute(tx)).rows;
+   const { issuedAt, ...fields } = about;
+-  if (!macs.some((mac) => desktopProofValid(mac.desktop_key, { ...fields, scope: 'once', bridge_id: mac.id,
+-    tenant_id: session.tenantId, user_id: session.userId, issued_at: issuedAt.toISOString() }, proof))) {
++  if (!macs.some((mac) => [fields.kind, 'computer_use_step' as const].some((kind) => desktopProofValid(mac.desktop_key, { ...fields, kind, scope: 'once', bridge_id: mac.id,
++    tenant_id: session.tenantId, user_id: session.userId, issued_at: issuedAt.toISOString() }, proof)))) {
+     throw new ApiError('BAD_REQUEST', desktopOnlyApproveText);
+   }
+ }

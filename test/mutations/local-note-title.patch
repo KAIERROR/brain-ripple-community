@@ -1,0 +1,15 @@
+# test: apps/api/test/local-note-marks.integration.ts
+# expect-red: a run given words of a local run gives work to the asker under a fixed title, and the card has its own title
+diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
+index e67dd3d7..b410d16c 100644
+--- a/apps/api/src/dispatch-bridge.ts
++++ b/apps/api/src/dispatch-bridge.ts
+@@ -325,7 +325,7 @@ export class DispatchBridge {
+         if (hit !== null && await this.unconfirmed(tx, session) >= maxDispatchUnconfirmed) throw new Refused('too_many_waiting');
+         // A work item is listed to more people than its card. For limited words and words of a run that used local files
+         // (local_notes_read) it therefore has a fixed title, and the Agent's own one is on the card, read only by the asker's own.
+-        const fixedTitle = limited || (task.local_notes_read ?? false);
++        const fixedTitle = limited;
+         const workItem = 'wi_' + randomUUID();
+         await tx.insertInto('work_items').values({
+           id: workItem, tenant_id: session.tenantId, created_by: session.userId, status: 'open',

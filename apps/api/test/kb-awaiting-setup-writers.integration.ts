@@ -7,6 +7,7 @@ import ts from 'typescript';
  * Only saveSpace ends a folder's waiting, and only the sync creates folders. The database refuses the rest when it runs;
  * this says so when it is written. It reads the SQL of the server and of the migrations: every UPDATE of kb_spaces has to
  * name its columns in plain words, and awaiting_setup is written only as the words `true` and `false`.
+ * The same for whose folder it is (owner_id): saveSpace alone sets it, because it also marks the folder's documents again.
  */
 interface Found { writes: string[]; refused: string[] }
 const reasons = {
@@ -16,6 +17,7 @@ const reasons = {
   creates: 'a folder is created outside the sync',
   born: 'a folder is created without the word true for awaiting_setup',
   piece: 'awaiting_setup is set by a piece of SQL without its table',
+  owner: 'owner_id is set outside saveSpace; a new path that changes the owner must compute the held marks again in the same transaction',
   other: 'kb_spaces is written by something other than UPDATE and INSERT',
   composed: 'kb_spaces or awaiting_setup is put together or named outside a sql template',
   guard: 'the trigger that guards the first setting is changed or switched off',
@@ -39,7 +41,7 @@ function parts(text: string) {
 }
 
 /** What one piece of SQL writes to kb_spaces. A value put in by the server reads as `$`. `where` is who writes it. */
-function readSql(sqlText: string, where: string, allowed: { clears: boolean; creates: boolean }, found: Found) {
+function readSql(sqlText: string, where: string, allowed: { clears: boolean; creates: boolean; owner: boolean }, found: Found) {
   const text = plainSql(sqlText);
   const refuse = (reason: keyof typeof reasons) => found.refused.push(where + ': ' + reasons[reason]);
   const updates = [...text.matchAll(new RegExp(String.raw`\bupdate\s+${table}([\s\S]*?)(?=;|$)`, 'gi'))];
@@ -53,7 +55,7 @@ function readSql(sqlText: string, where: string, allowed: { clears: boolean; cre
         if (!/^false$/i.test(value.replace(/\s*(?:\$\w*\$|')$/, ''))) refuse('expression');
         else if (allowed.clears) found.writes.push(where + ' clears');
         else refuse('clears');
-      }
+      } else if (column.toLowerCase() === 'owner_id' && !allowed.owner) refuse('owner');
     }
   }
   const inserts = [...text.matchAll(new RegExp(String.raw`\binsert\s+into\s+${table}([\s\S]*?)(?=;|$)`, 'gi'))];
@@ -61,6 +63,7 @@ function readSql(sqlText: string, where: string, allowed: { clears: boolean; cre
     const [, columns, values] = /^\s*\(([^()]*)\)\s*values\s*\(([^()]*)\)\s*$/i.exec(rest) ?? [];
     const at = columns ? parts(columns).findIndex((column) => /^"?awaiting_setup"?$/i.test(column)) : -1;
     if (at < 0 || !/^true$/i.test(parts(values)[at] ?? '')) refuse('born');
+    else if (parts(columns).some((column) => /^"?owner_id"?$/i.test(column))) refuse('owner');
     else if (allowed.creates) found.writes.push(where + ' creates');
     else refuse('creates');
   }
@@ -106,7 +109,8 @@ function readServer(source: string, name: string): Found {
       const { template } = node;
       const text = ts.isNoSubstitutionTemplateLiteral(template) ? template.text
         : template.head.text + template.templateSpans.map((span) => '$' + span.literal.text).join('');
-      readSql(text, where, { clears: where === 'kb.ts saveSpace', creates: where === 'kb.ts indexCommit' }, found);
+      readSql(text, where, { clears: where === 'kb.ts saveSpace', creates: where === 'kb.ts indexCommit',
+        owner: where === 'kb.ts saveSpace' }, found);
       if (!ts.isNoSubstitutionTemplateLiteral(template)) template.templateSpans.forEach((span) => { visit(span.expression); });
       return;
     }
@@ -131,7 +135,7 @@ function readServer(source: string, name: string): Found {
 function readMigration(source: string, name: string): Found {
   const found: Found = { writes: [], refused: [] };
   const text = plainSql(source).replace(/'\s*\|\|\s*'/g, '');
-  readSql(text, name, { clears: false, creates: false }, found);
+  readSql(text, name, { clears: false, creates: false, owner: false }, found);
   const refuse = (reason: keyof typeof reasons) => found.refused.push(name + ': ' + reasons[reason]);
   if (/\bformat\s*\([^;]*(?<!\w)(?:kb_spaces|awaiting_setup)(?!\w)/i.test(text)) refuse('composed');
   if (/\bsession_replication_role\b/i.test(text)
@@ -139,6 +143,19 @@ function readMigration(source: string, name: string): Found {
     || /\b(?:drop|alter)\s+(?:trigger|function)\s+(?:if\s+exists\s+)?"?(?:br_)?kb_spaces_first_setup_guard/i.test(text)
     || /\bcreate\s+or\s+replace\s+(?:trigger|function)\s+"?(?:br_)?kb_spaces_first_setup_guard/i.test(text)) refuse('guard');
   return found;
+}
+
+/** A trigger of kb_spaces may set a column of the row it is given. Its function can be in another migration than the trigger. */
+function readTriggers(migrations: { name: string; text: string }[]) {
+  const files = migrations.map(({ name, text }) => ({ name, text: plainSql(text) }));
+  const trigger = new RegExp(String.raw`\bcreate\s+(?:or\s+replace\s+)?(?:constraint\s+)?trigger\s[^;]*?\bon\s+${table}[^;]*?\bexecute\s+(?:function|procedure)\s+(?:"?public"?\.)?"?(\w+)`, 'gi');
+  const functions = new Set(files.flatMap(({ text }) => [...text.matchAll(trigger)].map(([, run]) => run.toLowerCase())));
+  const made = /\bcreate\s+(?:or\s+replace\s+)?function\s+(?:"?public"?\.)?"?(\w+)"?\s*\([^;]*?\$(\w*)\$([\s\S]*?)\$\2\$/gi;
+  const assigned = /(?:;|\b(?:begin|then|else|loop)\b)\s*new\."?owner_id"?\s*:?=|\binto\s+(?:strict\s+)?(?:[\w."]+\s*,\s*)*new\."?owner_id"?/i;
+  const refused = files.flatMap(({ name, text }) => [...text.matchAll(made)]
+    .filter(([, run, , body]) => functions.has(run.toLowerCase()) && assigned.test(body))
+    .map(([, run]) => name + ' ' + run + ': ' + reasons.owner));
+  return { functions, refused };
 }
 
 const filesOf = (folder: URL, ending: RegExp) => readdirSync(folder, { recursive: true, encoding: 'utf8' })
@@ -151,6 +168,31 @@ void test('only saveSpace clears awaiting_setup and only the sync creates folder
   const all = [...server, ...migrations];
   assert.deepEqual(all.flatMap(({ refused }) => refused), []);
   assert.deepEqual(all.flatMap(({ writes }) => writes).sort(), ['kb.ts indexCommit creates', 'kb.ts saveSpace clears']);
+});
+
+void test('only saveSpace sets whose folder it is', () => {
+  const server = filesOf(new URL('../src/', import.meta.url), /\.ts$/);
+  const migrations = filesOf(new URL('../migrations/', import.meta.url), /\.sql$/);
+  const triggers = readTriggers(migrations);
+  const refused = [...server.map(({ name, text }) => readServer(text, name)), ...migrations.map(({ name, text }) => readMigration(text, name)), triggers]
+    .flatMap((found) => found.refused).filter((one) => one.endsWith(': ' + reasons.owner));
+  assert.deepEqual(refused, []);
+
+  // It reads the real ones: the same method under another name is refused, and the triggers there are now are found.
+  const service = server.find(({ name }) => name === 'kb.ts')?.text ?? '';
+  assert.deepEqual(readServer(service.replace('async saveSpace(', 'async otherPath('), 'kb.ts').refused.filter((one) => one.endsWith(': ' + reasons.owner)),
+    ['kb.ts otherPath: ' + reasons.owner]);
+  assert.ok(triggers.functions.has('br_kb_spaces_first_setup_guard'));
+
+  // A trigger function in one migration, the trigger in another; and one of another table.
+  const sets = (body: string) => ({ name: '998-function.sql', text: 'CREATE FUNCTION f() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ' + body + ' RETURN NEW; END $$;' });
+  const on = (name: string) => ({ name: '999-trigger.sql', text: 'CREATE TRIGGER t BEFORE UPDATE OF kind ON ' + name + ' FOR EACH ROW WHEN (NEW.kind = \'personal\') EXECUTE FUNCTION f();' });
+  for (const body of ['NEW.owner_id := br_user();', 'IF NEW.owner_id IS NULL THEN new."owner_id" = \'a\'; END IF;', 'SELECT p.id INTO NEW.owner_id FROM people p;']) {
+    assert.deepEqual(readTriggers([sets(body), on('kb_spaces')]).refused, ['998-function.sql f: ' + reasons.owner], body);
+    assert.deepEqual(readTriggers([sets(body), on('data_tables')]).refused, [], body);
+  }
+  assert.deepEqual(readTriggers([sets('IF NEW.owner_id = OLD.owner_id THEN RETURN NEW; END IF; INSERT INTO seen VALUES (NEW.id, NEW.owner_id);'),
+    on('kb_spaces')]).refused, [], 'reading it is fine');
 });
 
 void test('each other way of writing it is refused for its own reason', () => {
@@ -178,6 +220,9 @@ void test('each other way of writing it is refused for its own reason', () => {
     ['a folder already set up', 'born', inServer(tick('insert into kb_spaces (id, awaiting_setup) values (${id}, false)'), 'indexCommit')],
     ['a folder that does not say', 'born', inServer(tick('insert into kb_spaces (id, kind) values (${id}, ${kind})'), 'indexCommit')],
     ['an upsert', 'born', inServer(tick('insert into kb_spaces (id, awaiting_setup) values (${id}, true) on conflict (id) do nothing'), 'indexCommit')],
+    ['an owner in another function', 'owner', inServer(tick('update kb_spaces set owner_id = ${owner}, updated_at = now() where id = ${id}'))],
+    ['an owner in another file', 'owner', inServer(tick('update public.kb_spaces s set kind = \'personal\', "owner_id" = null'), 'saveSpace', 'other.ts')],
+    ['a new folder that has an owner', 'owner', inServer(tick('insert into kb_spaces (id, owner_id, awaiting_setup) values (${id}, ${owner}, true)'), 'indexCommit')],
     ['a merge', 'other', inServer(tick('merge into kb_spaces s using x on x.id = s.id when matched then do nothing'))],
   ];
   const inMigration = (text: string) => readMigration(text, '999-new.sql');
@@ -185,6 +230,9 @@ void test('each other way of writing it is refused for its own reason', () => {
     ['an update', 'clears', inMigration('UPDATE kb_spaces SET awaiting_setup = false WHERE folder = \'a\';')],
     ['an update in a function', 'clears', inMigration('CREATE FUNCTION f() RETURNS void LANGUAGE sql AS $$ UPDATE kb_spaces s SET kind = \'tenant\', awaiting_setup = false $$;')],
     ['an update in joined text', 'clears', inMigration('DO $$ BEGIN EXECUTE \'UPDATE kb_\' || \'spaces SET awaiting_setup = false\'; END $$;')],
+    ['an owner', 'owner', inMigration('UPDATE kb_spaces SET owner_id = NULL WHERE kind = \'personal\';')],
+    ['an owner in a function', 'owner', inMigration('CREATE FUNCTION f(p text) RETURNS void LANGUAGE sql AS $$ UPDATE kb_spaces s SET kind = \'personal\', owner_id = p $$;')],
+    ['an owner in joined text', 'owner', inMigration('DO $$ BEGIN EXECUTE \'UPDATE kb_\' || \'spaces SET owner_id = NULL\'; END $$;')],
     ['an expression', 'expression', inMigration('UPDATE kb_spaces SET awaiting_setup = (kind IS NULL);')],
     ['an insert', 'born', inMigration('INSERT INTO kb_spaces (id, kind) SELECT id, kind FROM old;')],
     ['format', 'composed', inMigration('SELECT format(\'UPDATE %I SET x = 1\', \'kb_spaces\');')],
@@ -204,6 +252,8 @@ void test('each other way of writing it is refused for its own reason', () => {
   assert.deepEqual(inServer(tick('insert into kb_spaces (id, kind, awaiting_setup) values (${id}, \'tenant\', true)'), 'indexCommit'),
     { writes: ['kb.ts indexCommit creates'], refused: [] });
   for (const fine of [inServer(tick('update kb_spaces set classification = ${level} where not awaiting_setup')),
+    inServer(tick('update kb_spaces set kind = \'personal\', owner_id = ${owner} where id = ${id}'), 'saveSpace'),
+    inServer(tick('update kb_spaces set frozen_at = null where owner_id = ${owner}')),
     inServer(tick('select awaiting_setup from kb_spaces where id = ${id} for update')),
     inServer('if (error.constraint === \'kb_spaces_project_level\') return { awaiting_setup: row.awaiting_setup };'),
     inMigration('UPDATE kb_spaces SET frozen_at = NULL WHERE kind = \'personal\'; -- awaiting_setup = false'),

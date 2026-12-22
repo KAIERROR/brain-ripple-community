@@ -126,10 +126,11 @@ jobs:
           GROUP: ${{ matrix.group }}
           DATABASE_URL: postgresql://brain_ripple_app:brain_ripple_app@${{ env.E2E_DATABASE }}
           DATABASE_MIGRATION_URL: postgresql://brain_ripple:brain_ripple@${{ env.E2E_DATABASE }}
-          WO6_TEST_DATABASE_URL: postgresql://brain_ripple_app:brain_ripple_app@${{ env.E2E_DATABASE }}
+          E2E_APP_DATABASE_URL: postgresql://brain_ripple_app:brain_ripple_app@${{ env.E2E_DATABASE }}
         run: node scripts/mutation-check.mjs run --base "$BASE" --from "$FROM" --group "$GROUP"
 
-  # The groups of the vault helper's Swift tests, which only build on macOS. They need no packages, database or browser.
+  # The groups of the tests that only build on macOS: the vault helper's Swift tests and the desktop app's tests with real
+  # windows. They need no packages, database or browser.
   macos:
     needs: plan
     if: needs.plan.outputs.macos != '[]'
@@ -154,6 +155,8 @@ jobs:
         with: { persist-credentials: false, fetch-depth: "${{ inputs.listed && '0' || '2' }}" }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: .nvmrc, package-manager-cache: false }
+      # The same as in macos.yml.
+      - run: rustup toolchain install 1.100.0 --profile minimal && rustup default 1.100.0
       - id: run
         env:
           BASE: ${{ needs.plan.outputs.base }}

@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: a sync into the folder of someone who left changes no mark there; what it adds or raises is held
+diff --git a/apps/api/migrations/198-kb-level-ceiling.sql b/apps/api/migrations/198-kb-level-ceiling.sql
+index d65c9ca0..9fcb9655 100644
+--- a/apps/api/migrations/198-kb-level-ceiling.sql
++++ b/apps/api/migrations/198-kb-level-ceiling.sql
+@@ -131,7 +131,7 @@
+           SELECT NEW.tenant_id, e.space_id, CASE WHEN e.space_id <> NEW.space_id THEN 'space_changed' ELSE 'level_raised' END, 1
+             FROM ended e;
+     END IF;
+-    IF NOT coalesce(v_frozen, false) THEN
++    IF true THEN
+       NEW.held := br_kb_above_limit(NEW.tenant_id, NEW.space_id, NEW.id, NEW.data_level);
+     ELSIF TG_OP = 'INSERT' THEN
+       NEW.held := true;

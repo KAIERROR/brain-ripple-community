@@ -143,10 +143,32 @@ pub enum Input {
         at: Point,
         human: bool,
     },
-    /// Any key press in this app.
-    Key,
+    /// A key going down or (`up`) coming back up in this app. `repeat`: macOS sent it again for a held key.
+    Key {
+        window: isize,
+        key: Key,
+        up: bool,
+        repeat: bool,
+        human: bool,
+    },
     /// Any other mouse event (other buttons, drags, moves, scrolls).
     Mouse { human: bool },
+}
+
+/// The keys that press a focused button: Return on the way down, Space on the way back up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Key {
+    Space,
+    Return,
+    Other,
+}
+
+/// The person's own Return (going down) or Space (coming back up) in one window: what made a focused button click
+/// without a mouse.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct KeyPress {
+    pub window: isize,
+    pub at: Instant,
 }
 
 /// One whole press: the mouse-down and the mouse-up that ended it.
@@ -166,6 +188,7 @@ pub struct Click {
 pub struct ClickTracker {
     down: Option<(isize, Point, bool)>,
     click: Option<Click>,
+    key: Option<KeyPress>,
 }
 
 impl ClickTracker {
@@ -174,6 +197,7 @@ impl ClickTracker {
             Input::Down { window, at, human } => {
                 self.click = None;
                 self.down = Some((window, at, human));
+                self.key = self.key.filter(|_| human);
             }
             Input::Up { window, at, human } => {
                 self.click = self
@@ -187,13 +211,40 @@ impl ClickTracker {
                         at: now,
                         human: down_human && human,
                     });
+                self.key = self.key.filter(|_| human);
             }
-            Input::Key | Input::Mouse { human: false } => {
+            Input::Key {
+                window,
+                key,
+                up,
+                repeat,
+                human,
+            } => {
+                // A key going down voids the mouse press, as does anything a program sends; the person letting a key
+                // go does not.
+                if !up || !human {
+                    self.down = None;
+                    self.click = None;
+                }
+                let presses = matches!((key, up), (Key::Return, false) | (Key::Space, true));
+                if !human {
+                    self.key = None;
+                } else if presses && !repeat {
+                    self.key = Some(KeyPress { window, at: now });
+                }
+            }
+            Input::Mouse { human: false } => {
                 self.down = None;
                 self.click = None;
+                self.key = None;
             }
             Input::Mouse { human: true } => {}
         }
+    }
+
+    /// Used up like a click: one key press backs one stop.
+    pub fn take_key(&mut self) -> Option<KeyPress> {
+        self.key.take()
     }
 
     /// Used up: one press backs one action.
@@ -210,6 +261,10 @@ pub struct DomClick {
     pub x: f64,
     pub y: f64,
     pub rect: DomRect,
+    /// The page saw the person's own Return or Space on this very button just before (a trusted key event, not held,
+    /// not an input method's choice). Only a stop reads it.
+    #[serde(default)]
+    pub keyboard: bool,
 }
 
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -237,6 +292,8 @@ pub enum Action {
     Approve,
     Reject,
     Stop,
+    /// Stop everyone's work in the workspace: never by keyboard alone.
+    StopAll,
     /// Choose an option on a decision card (4-4); it is sent with the next click.
     Decide,
 }
@@ -312,15 +369,53 @@ pub struct Surface<'a> {
     pub notch: Option<(&'a NotchSettings, Content, Option<Duration>)>,
 }
 
-/// One audit line for a refused action: when, which action, where, and the reason code. Nothing the person typed
-/// or saw (no titles, names, points or window numbers).
-pub fn refusal_line(unix_secs: u64, action: Action, refusal: Refusal, in_notch: bool) -> String {
+/// How far apart a press was, in points right and down: from the mouse-down to the mouse-up, and from the mouse-up to
+/// where the page says it was clicked. None: there was no whole press, or a point is not known.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Gaps {
+    pub down_to_up: Option<(f64, f64)>,
+    pub up_to_page: Option<(f64, f64)>,
+}
+
+impl Gaps {
+    pub fn of(click: Option<Click>, dom: &DomClick) -> Self {
+        let between = |from: Point, to: Point| {
+            let gap = (to.x - from.x, to.y - from.y);
+            (gap.0.is_finite() && gap.1.is_finite()).then_some(gap)
+        };
+        let page = Point { x: dom.x, y: dom.y };
+        Self {
+            down_to_up: click.and_then(|click| between(click.down, click.up)),
+            up_to_page: click.and_then(|click| between(click.up, page)),
+        }
+    }
+}
+
+/// One audit line for a refused action: when, which action, where, the reason code, and how far apart the press was
+/// (`Gaps`, to a tenth of a point; "unknown" without one). Nothing the person typed or saw, and not where they pressed
+/// (no titles, names, positions or window numbers).
+pub fn refusal_line(
+    unix_secs: u64,
+    action: Action,
+    refusal: Refusal,
+    in_notch: bool,
+    gaps: Gaps,
+) -> String {
+    let shown = |gap: Option<(f64, f64)>| match gap {
+        Some((right, down)) => {
+            let tenth = |points: f64| (points * 10.0).round() / 10.0;
+            serde_json::json!([tenth(right), tenth(down)])
+        }
+        None => "unknown".into(),
+    };
     serde_json::json!({
         "at": unix_secs,
         "event": "k5.refused",
         "action": action,
         "reason": refusal.code(),
         "surface": if in_notch { "notch" } else { "app" },
+        "down_to_up": shown(gaps.down_to_up),
+        "up_to_page": shown(gaps.up_to_page),
     })
     .to_string()
 }
@@ -366,6 +461,7 @@ pub fn touch_id_prompt(action: Action, subject: &str) -> String {
         Action::Approve => "核准",
         Action::Reject => "退回",
         Action::Stop => "停止",
+        Action::StopAll => return "Brain Ripple：停止全公司的 Agent 工作".to_string(),
         Action::Decide => "送出選擇",
     };
     let mut words = String::new();
@@ -443,6 +539,31 @@ pub fn check_action(
     Ok(())
 }
 
+/// check_action, and one more way for a stop: stopping one's own work by keyboard (Return or Space on the focused
+/// 停止) needs no Touch ID when the person's own key went to this window just now and the page saw it on this button.
+/// Every other action, and a stop without such a key, is refused as NotMouse as before.
+pub fn check_press(
+    action: Action,
+    surface: &Surface<'_>,
+    click: Option<Click>,
+    key: Option<KeyPress>,
+    dom: &DomClick,
+    now: Instant,
+) -> Result<(), Refusal> {
+    let checked = check_action(action, surface, click, dom, now);
+    if checked != Err(Refusal::NotMouse) || action != Action::Stop || !dom.keyboard {
+        return checked;
+    }
+    let key = key.ok_or(Refusal::NotMouse)?;
+    if key.window != surface.window {
+        return Err(Refusal::NotMouse);
+    }
+    if now.saturating_duration_since(key.at) > CLICK_FRESH {
+        return Err(Refusal::NotMouse);
+    }
+    Ok(())
+}
+
 /// Should the panel be on screen at all? Idle shows only when asked; nothing on a locked screen.
 pub fn visible(settings: &NotchSettings, active: bool, content: Content) -> bool {
     settings.show && content != Content::Hidden && (active || settings.show_when_idle)
@@ -474,8 +595,17 @@ mod tests {
             width: 60.0,
             height: 24.0,
         },
+        keyboard: false,
     };
     const AT: Point = Point { x: 100.0, y: 50.0 };
+    /// The person typing a letter in window 7.
+    const TYPED: Input = Input::Key {
+        window: 7,
+        key: Key::Other,
+        up: false,
+        repeat: false,
+        human: true,
+    };
 
     fn press(window: isize, human: bool, at: Instant) -> Click {
         Click {
@@ -668,11 +798,73 @@ mod tests {
             },
             now,
         );
-        tracker.record(Input::Key, now);
+        tracker.record(TYPED, now);
         assert_eq!(
             check_action(Action::Approve, &main_window(), tracker.take(), &DOM, now),
             Err(Refusal::NoClick)
         );
+    }
+
+    #[test]
+    fn only_a_stop_takes_the_persons_own_fresh_key_on_that_button_instead_of_a_click() {
+        let now = Instant::now();
+        let main = main_window();
+        let on_button = DomClick {
+            detail: 0,
+            keyboard: true,
+            ..DOM
+        };
+        let mut tracker = ClickTracker::default();
+        tracker.record(
+            Input::Key {
+                window: 7,
+                key: Key::Return,
+                up: false,
+                repeat: false,
+                human: true,
+            },
+            now,
+        );
+        let key = tracker.take_key();
+        assert_eq!(key, Some(KeyPress { window: 7, at: now }));
+        assert_eq!(tracker.take_key(), None, "one key press backs one stop");
+        assert_eq!(
+            check_press(Action::Stop, &main, None, key, &on_button, now),
+            Ok(())
+        );
+        for action in [
+            Action::StopAll,
+            Action::Approve,
+            Action::Reject,
+            Action::Decide,
+        ] {
+            assert_eq!(
+                check_press(action, &main, None, key, &on_button, now),
+                Err(Refusal::NotMouse),
+                "{action:?}"
+            );
+        }
+        let unseen = DomClick {
+            keyboard: false,
+            ..on_button
+        };
+        let elsewhere = Some(KeyPress { window: 8, at: now });
+        let old = Some(KeyPress {
+            window: 7,
+            at: now - CLICK_FRESH - Duration::from_millis(1),
+        });
+        for (why, key, dom) in [
+            ("the page did not see it", key, &unseen),
+            ("another window", elsewhere, &on_button),
+            ("too old", old, &on_button),
+            ("no key", None, &on_button),
+        ] {
+            assert_eq!(
+                check_press(Action::Stop, &main, None, key, dom, now),
+                Err(Refusal::NotMouse),
+                "{why}"
+            );
+        }
     }
 
     #[test]
@@ -844,7 +1036,7 @@ mod tests {
             );
             tracker
         };
-        for void in [Input::Key, Input::Mouse { human: false }] {
+        for void in [TYPED, Input::Mouse { human: false }] {
             let mut tracker = whole();
             tracker.record(void, now);
             assert_eq!(check(tracker.take()), Err(Refusal::NoClick), "{void:?}");
@@ -881,7 +1073,7 @@ mod tests {
             },
             now,
         );
-        tracker.record(Input::Key, now);
+        tracker.record(TYPED, now);
         tracker.record(
             Input::Up {
                 window: 7,
@@ -894,18 +1086,54 @@ mod tests {
     }
 
     #[test]
-    fn a_refusal_is_audited_with_the_reason_code_only() {
-        let line = refusal_line(1_700_000_000, Action::Approve, Refusal::NotMouse, true);
-        let value: serde_json::Value = serde_json::from_str(&line).unwrap();
-        assert_eq!(
-            value,
+    fn a_refusal_is_audited_with_the_reason_and_how_far_apart_the_press_was() {
+        let line = |refusal, click, dom: &DomClick| -> serde_json::Value {
+            let gaps = Gaps::of(click, dom);
+            let line = refusal_line(1_700_000_000, Action::Approve, refusal, true, gaps);
+            serde_json::from_str(&line).unwrap()
+        };
+        let audited = |reason: &str, down_to_up, up_to_page| {
             serde_json::json!({
                 "at": 1_700_000_000u64,
                 "event": "k5.refused",
                 "action": "approve",
-                "reason": "not_mouse",
+                "reason": reason,
                 "surface": "notch",
+                "down_to_up": down_to_up,
+                "up_to_page": up_to_page,
             })
+        };
+        let unknown = serde_json::json!("unknown");
+        // No mouse behind it: nothing to measure, and it says so.
+        assert_eq!(
+            line(Refusal::NotMouse, None, &DOM),
+            audited("not_mouse", unknown.clone(), unknown.clone())
+        );
+        // The two distances apart: the hand moved 2 right and 1 up, the page is 32 above the mouse-up.
+        let press = Click {
+            down: Point { x: 98.0, y: 83.0 },
+            up: Point { x: 100.0, y: 82.0 },
+            ..press(7, true, Instant::now())
+        };
+        assert_eq!(
+            line(Refusal::Moved, Some(press), &DOM),
+            audited(
+                "moved",
+                serde_json::json!([2.0, -1.0]),
+                serde_json::json!([0.0, -32.0])
+            )
+        );
+        // The app could not tell where the mouse-up was.
+        let lost = Click {
+            up: Point {
+                x: f64::NAN,
+                y: f64::NAN,
+            },
+            ..press
+        };
+        assert_eq!(
+            line(Refusal::Moved, Some(lost), &DOM),
+            audited("moved", unknown.clone(), unknown)
         );
     }
 
@@ -922,6 +1150,10 @@ mod tests {
         assert_eq!(
             touch_id_prompt(Action::Stop, ""),
             "Brain Ripple：停止這項工作"
+        );
+        assert_eq!(
+            touch_id_prompt(Action::StopAll, "任何字"),
+            "Brain Ripple：停止全公司的 Agent 工作"
         );
         assert_eq!(
             touch_id_prompt(Action::Decide, " \u{200B} "),

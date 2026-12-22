@@ -32,18 +32,27 @@ export async function requireDesktopProof(tx: DbTransaction, session: DbSession,
   }
 }
 
+/** What each kind of card that only its own Mac approves may be approved for. */
+const cardScopes = new Map<DesktopProofFields['kind'], readonly DesktopProofFields['scope'][]>([
+  ['computer_use_step', ['once', 'conversation_app']], ['approval', ['conversation_tool']],
+]);
+
 /**
- * Checks the approve of a computer_use card, or of an MCP card allowed for the conversation: only the Mac that asked,
- * still paired, and for a step with its switch on (an MCP tool needs no Computer Use). Locks that Bridge's row, so call
- * it before the task is locked; unpairing or the switch going off waits, or is seen here.
+ * Checks the approve of a computer_use card (kind computer_use_step), or of an MCP card allowed for the conversation
+ * (approval): only the Mac that asked, still paired, and for a step with its switch on (an MCP tool needs no Computer
+ * Use). The caller names the kind from the card, never from the scope the page sent; any other pair is refused. Locks
+ * that Bridge's row, so call it before the task is locked; unpairing or the switch going off waits, or is seen here.
  */
 export async function requireCardProof(tx: DbTransaction, session: DbSession,
-  card: { id: string; requested_by_bridge: string | null; created_at: Date }, scope: DesktopProofFields['scope'], proof: string | undefined) {
+  card: { id: string; requested_by_bridge: string | null; created_at: Date }, kind: DesktopProofFields['kind'],
+  scope: DesktopProofFields['scope'], proof: string | undefined) {
+  if (!cardScopes.get(kind)?.includes(scope)) throw new ApiError('BAD_REQUEST', computerUseElsewhereText);
   const mac = (await sql<{ id: string; desktop_key: string }>`select id, desktop_key from bridges where tenant_id = ${session.tenantId}
     and id = ${card.requested_by_bridge} and owner_id = ${session.userId} and revoked_at is null and desktop_key is not null
-    and not desktop_key_mismatch and (computer_use_enabled or ${scope === 'conversation_tool'}) for update`.execute(tx)).rows.at(0);
-  if (!mac || !desktopProofValid(mac.desktop_key, { kind: 'approval', id: card.id, answer: 'approve', scope, bridge_id: mac.id,
-    tenant_id: session.tenantId, user_id: session.userId, issued_at: card.created_at.toISOString() }, proof)) {
+    and not desktop_key_mismatch and (computer_use_enabled or ${kind === 'approval'}) for update`.execute(tx)).rows.at(0);
+  if (!mac || !desktopProofValid(mac.desktop_key, { kind, id: card.id,
+    answer: 'approve', scope, bridge_id: mac.id, tenant_id: session.tenantId, user_id: session.userId,
+    issued_at: card.created_at.toISOString() }, proof)) {
     throw new ApiError('BAD_REQUEST', computerUseElsewhereText);
   }
 }
@@ -86,14 +95,35 @@ export async function mcpGrantFor(tx: DbTransaction, taskId: string, tool: Omit<
 
 interface MadeGrant { grant_id: string; ended_id: string | null; ended_reason: EndedGrant['reason'] | null }
 
+/** The database's refusal (205) of a conversation grant for an Agent that is not the signer's own staff or personal one. */
+export const notOwnAgentGrant = 'conversation grant: own staff or personal agent only';
+
+/** That one refusal becomes FORBIDDEN with the default message (no Agent id, kind or owner); any other error, even
+ *  another 42501, goes up unchanged. The whole decision rolls back, so the card stays pending. */
+function refuseNotOwnAgent(error: unknown): never {
+  if (error instanceof Error && 'code' in error && error.code === '42501' && error.message.includes(notOwnAgentGrant)) {
+    throw new ApiError('FORBIDDEN');
+  }
+  throw error;
+}
+
 /** Makes the grant of a card just approved with scope conversation_app. The caller audits the result (grantMade). */
 export async function makeGrant(tx: DbTransaction, approvalId: string) {
-  return (await sql<MadeGrant>`select * from br_make_computer_use_grant(${approvalId})`.execute(tx)).rows.at(0);
+  try {
+    return (await sql<MadeGrant>`select * from br_make_computer_use_grant(${approvalId})`.execute(tx)).rows.at(0);
+  } catch (error) {
+    return refuseNotOwnAgent(error);
+  }
 }
 
 /** Makes the grant of a card just approved with scope conversation_tool; refused whole when the database makes none. */
 export async function makeMcpGrant(tx: DbTransaction, approvalId: string) {
-  const made = (await sql<MadeGrant>`select * from br_make_mcp_grant(${approvalId})`.execute(tx)).rows.at(0);
+  let made: MadeGrant | undefined;
+  try {
+    made = (await sql<MadeGrant>`select * from br_make_mcp_grant(${approvalId})`.execute(tx)).rows.at(0);
+  } catch (error) {
+    return refuseNotOwnAgent(error);
+  }
   if (!made) throw new ApiError('BAD_REQUEST');
   return made;
 }

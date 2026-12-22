@@ -1,13 +1,14 @@
 # test: apps/api/test/computer-use.integration.ts
 # expect-red: an MCP grant lets no other server, tool or schema through
-diff --git a/apps/api/migrations/182-make-mcp-grant.sql b/apps/api/migrations/182-make-mcp-grant.sql
---- a/apps/api/migrations/182-make-mcp-grant.sql
-+++ b/apps/api/migrations/182-make-mcp-grant.sql
-@@ -106,7 +106,6 @@ CREATE FUNCTION br_use_mcp_grant(p_task text, p_server_key text, p_tool text, p_
+diff --git a/apps/api/migrations/205-conversation-grants-own-agents.sql b/apps/api/migrations/205-conversation-grants-own-agents.sql
+index d0a307ab..61900bb4 100644
+--- a/apps/api/migrations/205-conversation-grants-own-agents.sql
++++ b/apps/api/migrations/205-conversation-grants-own-agents.sql
+@@ -139,7 +139,6 @@ CREATE OR REPLACE FUNCTION br_use_mcp_grant(p_task text, p_server_key text, p_to
            AND br_mcp_remote(ms.transport, ms.target_norm))
        AND g.server_key = p_server_key
        AND g.tool = p_tool
 -      AND g.schema_hash = p_schema_hash
        AND g.accepted_id = p_accepted_id
        AND g.ended_at IS NULL
-       AND g.expires_at > clock_timestamp()
+       AND br_own_agent(g.agent_id, g.user_id) AND br_own_agent(g.dm_agent_id, g.user_id)

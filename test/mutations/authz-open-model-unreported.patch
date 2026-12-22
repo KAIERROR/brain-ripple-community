@@ -1,0 +1,15 @@
+# test: packages/authz/src/authz.test.ts
+# expect-red: reports a failed model read as openModel and still throws
+# expect-red: reports a failed model write as openModel and still throws
+diff --git a/packages/authz/src/index.ts b/packages/authz/src/index.ts
+index a48d909e..e03e9f78 100644
+--- a/packages/authz/src/index.ts
++++ b/packages/authz/src/index.ts
+@@ -420,7 +420,6 @@ export function createAuthz(options: AuthzOptions): Authz {
+       const written = await call('writeAuthorizationModel', () => client.writeAuthorizationModel(model), setupTimeoutMs);
+       return written.authorization_model_id;
+     } catch (error) {
+-      report('openModel', error);
+       throw error;
+     }
+   }

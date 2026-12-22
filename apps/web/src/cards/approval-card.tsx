@@ -13,7 +13,7 @@ import { isTauri } from '@tauri-apps/api/core';
 
 import { AgentText } from '../agent-text.tsx';
 import { editableFields, notEditableNotice, type EditableDraft } from '../approval-edit.ts';
-import { pressedByHuman } from '../human-press.ts';
+import { approveOf, pressedByHuman, signedByHuman } from '../human-press.ts';
 import type { ButtonClick, HumanAction } from '../notch.tsx';
 import type { ApprovalChoice } from '../s5a-api.ts';
 import { ApprovalEditor } from './approval-edit-view.tsx';
@@ -31,7 +31,7 @@ export function ApprovalCardView({ approval, agentName, work, me, onDecide, onRe
   /** The title of the work it belongs to, when I can see that work. */
   work?: string | undefined;
   me: string;
-  onDecide: (decision: ApprovalChoice) => Promise<void>;
+  onDecide: (decision: ApprovalChoice, proof?: string) => Promise<void>;
   onResubmit: () => Promise<void>;
   onCancelTask: () => Promise<void>;
   edit?: ApprovalEditing | undefined;
@@ -48,7 +48,7 @@ export function ApprovalCardView({ approval, agentName, work, me, onDecide, onRe
   const fields = editableFields(approval);
   const elsewhere = isPaymentApproval(approval) && !desktop;
   const canEdit = edit !== undefined && fields.length > 0 && !isPaymentApproval(approval);
-  const act = (human: Promise<void>, action: () => Promise<void>) => {
+  const act = (human: Promise<string | undefined>, action: (proof?: string) => Promise<void>) => {
     setBusy(true);
     setError('');
     human.then(action).catch((problem: unknown) => {
@@ -61,7 +61,11 @@ export function ApprovalCardView({ approval, agentName, work, me, onDecide, onRe
   const fill = fillRows(approval);
   const press = (kind: HumanAction, action: () => Promise<void>) => (event: ButtonClick) => {
     const human = pressedByHuman(kind, event);
-    act(human, action);
+    act(human, () => action());
+  };
+  const approve = (event: ButtonClick) => {
+    const human = signedByHuman('approve', approveOf(approval), event);
+    act(human, proof => onDecide('approve', proof));
   };
 
   return (
@@ -112,12 +116,11 @@ export function ApprovalCardView({ approval, agentName, work, me, onDecide, onRe
       )}
       <div className="form-actions">
         {actions.state === 'pending' && (editing === null || editing === 'none') && <>
-          {!elsewhere && <button type="button" className="primary" disabled={!actions.approve || busy}
-            onClick={press('approve', () => onDecide('approve'))}>核准</button>}
+          {!elsewhere && <button type="button" className="primary" disabled={!actions.approve || busy} onClick={approve}>核准</button>}
           {edit && canEdit && actions.approve && editing === null && (
             // Opening the editor decides nothing, so it needs no K-5 press; sending the edited version does (below).
             <button type="button" disabled={busy} title="改主旨或內文，送出就核准你改好的那一版"
-              onClick={() => { act(Promise.resolve(), async () => { setEditing((await edit.draft()) ?? 'none'); }); }}>編輯</button>
+              onClick={() => { act(Promise.resolve(undefined), async () => { setEditing((await edit.draft()) ?? 'none'); }); }}>編輯</button>
           )}
           <button type="button" disabled={!actions.reject || busy} onClick={press('reject', () => onDecide('reject'))}>拒絕</button>
           {actions.keepDraft && (

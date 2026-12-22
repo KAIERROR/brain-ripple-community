@@ -72,6 +72,7 @@ function fakeApp(fake: Fake & { protocol: number }) {
           phase = 'not_paired';
           return connection();
         }
+        if (command === 'desktop_key_new') return Promise.resolve({ desktop_key: 'K'.repeat(43) });
         // Tauri rejects with the command's Err value, a plain string (bridge.rs, lib.rs).
         // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
         if (command === 'bridge_connect') return fake.refuse ? Promise.reject(fake.refuse) : Promise.resolve(null);

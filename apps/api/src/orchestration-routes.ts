@@ -351,7 +351,7 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
       const card = await readApprovalRow(tx, session, approvalId);
       if (card?.origin_user_id !== session.userId) throw new ApiError('NOT_FOUND');
       const found = await o.access.confirmedLevelOf(tx, session, card.agent_id);
-      if (found?.level !== 'approve' || !await o.access.sync.check(tx, session, 'approve_high_risk')) {
+      if (found?.level !== 'approve' || !await o.mayApprove(tx, session, card.agent_id)) {
         throw new ApiError('NOT_FOUND');
       }
       if (via === 'reaction') {
@@ -369,7 +369,7 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
       if (scope === 'conversation_tool' && !tool) throw new ApiError('BAD_REQUEST');
       const proven = decision === 'approve' && (step ?? tool) !== null;
       // Its proof, from the Mac that asked. Locks that Bridge's row, so before the task's (Bridge → task).
-      if (proven) await requireCardProof(tx, session, card, scope, proof);
+      if (proven) await requireCardProof(tx, session, card, step ? 'computer_use_step' : 'approval', scope, proof);
       const origin = session;
       const task = await readTaskRow(tx, origin, card.task_id, true);
       if (task) await o.lockDependents(tx, origin, [task.id]);
@@ -477,7 +477,7 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
       if (!card.holds) throw new ApiError('CONFLICT');
       // Checked like a new A3 request: the caller still asks this agent at A3 and may approve high-risk actions.
       const found = await o.access.confirmedLevelOf(tx, session, card.agent_id);
-      if (!found || !useAllows(found.level, 'A3') || !await o.access.sync.check(tx, session, 'approve_high_risk')) {
+      if (!found || !useAllows(found.level, 'A3') || !await o.mayApprove(tx, session, card.agent_id)) {
         throw new ApiError('FORBIDDEN');
       }
       const turned = (await sql`update approvals set status = 'resubmitted' where tenant_id = ${session.tenantId}
