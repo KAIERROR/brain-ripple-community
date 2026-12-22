@@ -95,6 +95,7 @@ const people = {
   lou: { id: 'usr_kbdep_lou_' + run, tier: 'inner' },
   max: { id: 'usr_kbdep_max_' + run, tier: 'inner' },
   nia: { id: 'usr_kbdep_nia_' + run, tier: 'inner' },
+  rita: { id: 'usr_kbdep_rita_' + run, tier: 'inner' },
 } as const;
 type Who = keyof typeof people;
 
@@ -781,7 +782,7 @@ const leftHere = async (who: Who, docId: string) => (await sql<{ frozen: boolean
 void test('the list of documents to export leaves out the personal documents the same person has in another workspace', async () => {
   const { own, control, givenThere, drop } = await inTwoWorkspaces('owen', 'left');
   try {
-    assert.deepEqual(await givenThere(), control, 'control: the other workspace gives its own');
+    assert.deepEqual(await givenThere(), control, 'the other workspace gives its own, and only that');
     assert.deepEqual((await asDeparted('owen', exportIndex)).map((row) => row.id), [own]);
   } finally {
     await drop();
@@ -791,7 +792,7 @@ void test('the list of documents to export leaves out the personal documents the
 void test('the documents read for an export leave out a personal document the same person has in another workspace', async () => {
   const { own, elsewhere, heldThere, control, givenThere, drop } = await inTwoWorkspaces('pia', 'left');
   try {
-    assert.deepEqual(await givenThere(), control, 'control: the other workspace gives its own');
+    assert.deepEqual(await givenThere(), control, 'the other workspace gives its own, and only that');
     const docs = await asDeparted('pia', (tx) => exportDocs(tx, [own, elsewhere, heldThere]));
     assert.deepEqual(docs.map((row) => row.path), ['personal-pia-' + run + '/mine.md']);
   } finally {
@@ -833,6 +834,17 @@ void test('leaving a workspace changes nothing in another one where the same per
     // The 365-day sweep drops the departure row; only someone who is a member of this workspace again gets the folder back.
     await sql`delete from member_departures where tenant_id = ${tenantId} and user_id = ${people.nia.id}`.execute(admin);
     assert.deepEqual(await leftHere('nia', own), { frozen: true, rev: 1 });
+  } finally {
+    await drop();
+  }
+});
+
+void test('the export asks about the workspace it is for: a member of another one still exports here, and nothing there', async () => {
+  const { own, givenThere, drop } = await inTwoWorkspaces('rita', 'member');
+  try {
+    assert.deepEqual((await asDeparted('rita', exportIndex)).map((row) => row.id), [own]);
+    // They left here within the grace; that is no departure from the other one.
+    await assert.rejects(givenThere(), { code: '42501' }, 'still a member there');
   } finally {
     await drop();
   }
