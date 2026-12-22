@@ -15,7 +15,8 @@ const { invoke } = await import('@tauri-apps/api/core');
 const page = installFakeDom();
 const { createRoot } = await import('react-dom/client');
 const { DesktopHome } = await import('./desktop-home.tsx');
-const { grantsOnServerText } = await import('./this-mac/computer-use.tsx');
+const { ComputerUseSettings, grantsOnServerText } = await import('./this-mac/computer-use.tsx');
+const { createMockGrants } = await import('./this-mac/grants-api.ts');
 
 const url = 'https://brain.bell-tech.com';
 let box: FakeElement;
@@ -54,14 +55,15 @@ function above() {
   return nodes.slice(0, settings ? nodes.indexOf(settings) : 0).map(node => node.textContent).join(' | ');
 }
 
-async function open() {
+async function open(screen = <DesktopHome />) {
   box = page.createElement('div');
   page.body.appendChild(box);
   const root = createRoot(box as unknown as Element);
   close = () => { root.unmount(); };
-  act(() => { root.render(<DesktopHome />); });
+  act(() => { root.render(screen); });
   await wait();
 }
+const headings = (inside: FakeElement | undefined, tag: string) => (inside?.all(node => node.tagName === tag) ?? []).map(node => node.textContent);
 
 /** A person's mouse press: one click, inside the button. */
 function mouse(target: FakeElement) {
@@ -117,4 +119,45 @@ test('a widening press on the home page keeps its place through the polls and se
   expect(sent).toEqual([{ enabled: true, click: { detail: 1, x: 20, y: 10, rect: { left: 0, top: 0, width: 80, height: 24 } } }]);
   expect(switchOf()?.checked).toBe(true);
   expect(settingsOf()?.textContent).not.toContain('確定打開');
+});
+
+test('on the home page the settings are an h2 under the h1, and their own headings are h3', async () => {
+  await open();
+  expect(headings(box, 'H1')).toEqual(['Brain Ripple']);
+  expect(headings(settingsOf(), 'H2')).toEqual(['Computer Use 和瀏覽器']);
+  expect(headings(settingsOf(), 'H3')).toEqual(['macOS 權限', '依 App 允許', '瀏覽器']);
+  expect(headings(settingsOf(), 'H4')).toEqual([]);
+});
+
+test('when the app cannot read the settings, the home page says so and offers no switch', async () => {
+  const answer = vi.mocked(invoke).getMockImplementation() ?? (() => Promise.reject(new Error('no answer')));
+  const refused = (command: string, args?: Record<string, unknown>): Promise<unknown> => command === 'computer_use_get'
+    ? Promise.reject(new Error('讀不到這台 Mac 的設定（測試）'))
+    : answer(command, args);
+  vi.mocked(invoke).mockImplementation(refused as typeof invoke);
+  await open();
+  await wait(2000);
+  const settings = settingsOf() as FakeElement;
+  expect(settings.all(node => node.getAttribute('role') === 'alert').map(node => node.textContent)).toEqual(['讀不到這台 Mac 的設定（測試）']);
+  expect(switchOf()).toBeUndefined();
+  expect(settings.textContent).not.toContain('允許 Computer Use');
+  expect(settings.textContent).not.toContain('已開啟');
+  // The way to the server's list is still there.
+  expect(settings.textContent).toContain(grantsOnServerText);
+});
+
+// With the server's list the settings are shown only in the browser preview of this Mac's page (this-mac.tsx); the
+// static tests there do not run the effect that reads the list.
+test('with the server list, the settings read it once shown and take one back', async () => {
+  await open(<ComputerUseSettings desktop={createMockDesktop()} grants={createMockGrants()} />);
+  await wait();
+  const settings = settingsOf() as FakeElement;
+  expect(settings.textContent).not.toContain(grantsOnServerText);
+  const list = () => settings.all(node => node.getAttribute('aria-label') === '這次對話都允許')[0];
+  expect(list()?.textContent).toContain('Safari');
+  expect(list()?.textContent).toContain('MCP 工具 search_docs');
+  press(button(list() as FakeElement, '收回'));
+  await wait();
+  expect(list()?.textContent).not.toContain('Safari');
+  expect(list()?.textContent).toContain('MCP 工具 search_docs');
 });

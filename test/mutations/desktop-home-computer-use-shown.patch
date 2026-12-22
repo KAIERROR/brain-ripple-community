@@ -1,15 +1,15 @@
 # test: apps/web/src/desktop-home-computer-use.test.tsx
 # expect-red: the home page shows the Computer Use settings
 diff --git a/apps/web/src/desktop-home.tsx b/apps/web/src/desktop-home.tsx
-index e7c722122..22f90bea7 100644
+index 2d6ebb45b..0d963b08d 100644
 --- a/apps/web/src/desktop-home.tsx
 +++ b/apps/web/src/desktop-home.tsx
-@@ -191,8 +191,6 @@ export function DesktopHome() {
+@@ -190,8 +190,6 @@ export function DesktopHome() {
    return (
      <main className="desktop-home">
        <h1>Brain Ripple</h1>
 -      {/* Above everything the poll changes: a widening button must not move between the press and the app's check. */}
--      <ComputerUseSettings desktop={desktop} />
+-      <ComputerUseSettings desktop={desktop} heading="h2" />
        {question && <KeptDataQuestion end={question.end} kept={question.kept}
          onConfirm={() => { end(question.end); }} onCancel={() => { setQuestion(undefined); }} />}
        {connection && <ServerForm key={connection.url ?? ''} connection={connection} error={error}

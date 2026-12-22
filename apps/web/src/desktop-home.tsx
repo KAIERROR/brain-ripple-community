@@ -162,8 +162,7 @@ export function DesktopHome() {
   const [bridge, setBridge] = useState<BuiltInBridge>();
   const [bridgeError, setBridgeError] = useState('');
   const [question, setQuestion] = useState<KeptQuestion>();
-  // The app answers the Computer Use commands only on this page. Made once, so the poll below, which renders the page
-  // again every second, hands the settings the same desktop.
+  // The app answers the Computer Use commands only on this page. Made once.
   const [desktop] = useState(tauriDesktop);
   useEffect(() => {
     let active = true;
@@ -192,7 +191,7 @@ export function DesktopHome() {
     <main className="desktop-home">
       <h1>Brain Ripple</h1>
       {/* Above everything the poll changes: a widening button must not move between the press and the app's check. */}
-      <ComputerUseSettings desktop={desktop} />
+      <ComputerUseSettings desktop={desktop} heading="h2" />
       {question && <KeptDataQuestion end={question.end} kept={question.kept}
         onConfirm={() => { end(question.end); }} onCancel={() => { setQuestion(undefined); }} />}
       {connection && <ServerForm key={connection.url ?? ''} connection={connection} error={error}
