@@ -1,0 +1,15 @@
+# test: apps/api/test/local-note-marks.integration.ts
+# expect-red: a run given words of a local run sends no work back to a colleague, and writes nothing on the card
+diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
+index e67dd3d7..94a1fd74 100644
+--- a/apps/api/src/dispatch-bridge.ts
++++ b/apps/api/src/dispatch-bridge.ts
+@@ -419,7 +419,7 @@ export class DispatchBridge {
+    */
+   private async mayWrite(tx: DbTransaction, task: TaskRow, card: CardRow, level: DataLevel) {
+     if (above(levelOf(task), level)) throw new Refused('level_above_card');
+-    if (!task.local_touched && !task.limited_touched && !task.local_notes_read) return;
++    if (!task.local_touched && !task.limited_touched) return;
+     await this.onlyAskers(tx, task, [partyKey(party(card.dispatcher_kind, card.dispatcher_id)), ...card.handler_ids]);
+   }
+ 
