@@ -539,8 +539,8 @@ const signsNobodyIn: Record<string, string> = { origin, cookie: 'rt_user=nobody'
 const noCookie: Record<string, string> = { origin };
 
 /**
- * A gateway of its own with `limit` upgrades a minute per bucket (undefined: the default); every socket here comes from one
- * source. `asked` counts the session lookups.
+ * A gateway of its own with `limit` upgrades a minute per bucket (undefined: the default). Sockets come from one source
+ * unless their headers say otherwise (cameFrom). `asked` counts the session lookups.
  */
 async function limitedGateway(limit: number | undefined, options: Partial<GatewayOptions> = { hasSessionCookie: hasTestCookie }) {
   const limited = await new Promise<Server>((resolve) => {
@@ -561,6 +561,9 @@ async function limitedGateway(limit: number | undefined, options: Partial<Gatewa
     },
   };
 }
+
+/** The headers as the proxy in front of the API passes them on for a client at `address`. */
+const cameFrom = (address: string, headers: Record<string, string>) => ({ ...headers, 'x-forwarded-for': address });
 
 /** How an attempt ended: the close code after a handshake, 'hello' when signed in, or the HTTP status without one. */
 function attempt(at: string, headers: Record<string, string>): Promise<number | 'hello'> {
@@ -629,6 +632,32 @@ void test('with no slot left without a cookie, cookies that sign nobody in are r
     assert.deepEqual(await attempts(limited.base, noCookie, 3), [closeCodes.unauthorized, closeCodes.unauthorized, 429]);
     assert.deepEqual(await attempts(limited.base, signsNobodyIn, 5), [closeCodes.unauthorized, closeCodes.unauthorized, 429, 429, 429]);
     assert.equal(limited.asked.count, 4, 'a refused upgrade looks up no session');
+  } finally {
+    await limited.close();
+  }
+});
+
+void test('a source that used up its slots takes none from another source, with or without a cookie', async () => {
+  const limited = await limitedGateway(2);
+  const [one, other] = ['192.0.2.1', '198.51.100.1'];
+  try {
+    assert.deepEqual(await attempts(limited.base, cameFrom(one, noCookie), 3), [closeCodes.unauthorized, closeCodes.unauthorized, 429]);
+    assert.deepEqual(await attempts(limited.base, cameFrom(one, signsNobodyIn), 3), [closeCodes.unauthorized, closeCodes.unauthorized, 429]);
+    assert.equal(await attempt(limited.base, cameFrom(other, signedIn('a'))), 'hello');
+    assert.deepEqual(await attempts(limited.base, cameFrom(other, noCookie), 3), [closeCodes.unauthorized, closeCodes.unauthorized, 429]);
+  } finally {
+    await limited.close();
+  }
+});
+
+void test('an upgrade whose cookie signs nobody in moves to the bucket without a cookie of its own source', async () => {
+  const limited = await limitedGateway(2);
+  const [one, other] = ['192.0.2.1', '198.51.100.1'];
+  try {
+    assert.deepEqual(await attempts(limited.base, cameFrom(one, noCookie), 3), [closeCodes.unauthorized, closeCodes.unauthorized, 429]);
+    assert.deepEqual(await attempts(limited.base, cameFrom(other, signsNobodyIn), 2), [closeCodes.unauthorized, closeCodes.unauthorized]);
+    assert.equal(await attempt(limited.base, cameFrom(other, noCookie)), 429, 'both moved to the slots of their own source');
+    assert.equal(await attempt(limited.base, cameFrom(other, signedIn('a'))), 'hello', 'and left none behind');
   } finally {
     await limited.close();
   }
@@ -806,4 +835,31 @@ void test('a slot older than the window is not given back, and the others stay',
   assert.ok(slots.take('one'));
   assert.equal(older.giveBack(), false);
   assert.equal(slots.take('one'), null);
+});
+
+/** 10,000 buckets with a slot from time 0 and one ('kept') with a slot from half a minute later; one slot each. */
+function manyBuckets() {
+  const clock = { time: 0 };
+  const held = new Map<string, { at: number }[]>();
+  const slots = upgradeSlots(1, 60_000, () => clock.time, held);
+  for (let n = 0; n < 10_000; n += 1) assert.ok(slots.take('old ' + String(n)));
+  clock.time = 30_000;
+  assert.ok(slots.take('kept'));
+  return { clock, held, slots };
+}
+
+void test('with more than 10,000 buckets, those with only slots older than the window are dropped', () => {
+  const { clock, held, slots } = manyBuckets();
+  clock.time = 60_000;
+  assert.ok(slots.take('new'));
+  assert.equal([...held.keys()].filter((bucket) => bucket.startsWith('old ')).length, 0);
+});
+
+void test('dropping old buckets leaves a bucket with a slot inside the window as full as it was', () => {
+  const { clock, held, slots } = manyBuckets();
+  clock.time = 60_000;
+  assert.ok(slots.take('new'));
+  assert.ok(held.size < 10_000, 'old buckets were dropped');
+  assert.equal(slots.take('kept'), null);
+  assert.equal(slots.take('new'), null);
 });

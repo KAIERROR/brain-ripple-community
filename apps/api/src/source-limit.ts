@@ -79,9 +79,13 @@ export interface UpgradeSlot { giveBack(): boolean }
 /** Slots for WebSocket upgrades per bucket: take one before the handshake; null when the bucket has none left. */
 export interface UpgradeSlots { take(bucket: string): UpgradeSlot | null }
 
-/** The realtime gateway's default: 60 slots a minute per bucket. A source has two buckets, so 120 in all. */
-export function upgradeSlots(limit = 60, windowMs = 60_000, now: () => number = Date.now): UpgradeSlots {
-  const held = new Map<string, { at: number }[]>();
+/**
+ * The realtime gateway's default: 60 slots a minute per bucket. A source has two buckets, so 120 in all.
+ * `held`: the slots of each bucket; a test passes its own map to see which buckets are left.
+ */
+export function upgradeSlots(
+  limit = 60, windowMs = 60_000, now: () => number = Date.now, held = new Map<string, { at: number }[]>(),
+): UpgradeSlots {
   let swept = 0;
   return {
     take(bucket) {
