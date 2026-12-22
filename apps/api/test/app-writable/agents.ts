@@ -44,6 +44,11 @@ export default [
         'answers 503 for those; a changed scope only changes which channel\'s pending push re-queues the agent',
       br_tier_change_agent: 'returned to the tier-change sweep, which voids an open scope change whose starting scope ' +
         'no longer matches (members.ts unusable); every member already reads company agents (policy agent_read)',
+      br_agent_may_approve: 'through plain helper br_agent_approver_ok, answers only whether the caller may approve ' +
+        'a high-risk action of this agent: a company agent with a scope approves only through members of that channel; ' +
+        'the scope must be a channel of the same company (agents_channel_scope_fkey), and a wrong one only narrows',
+      br_approval_approver_may: 'the same helper for whoever approved the caller\'s own card (approval_read rule), ' +
+        'to know whether they still may; it returns only yes or no, and a changed scope only narrows who may',
     },
     why: position,
   },
@@ -85,6 +90,12 @@ export default [
       br_authz_agent: sync + '; core only through the workspace admin (trigger agents_core_by_admin)',
       br_tier_change_agent: 'returned to the tier-change sweep, which voids an open promotion whose starting position ' +
         'no longer matches (members.ts unusable); every member already reads company agents (policy agent_read)',
+      br_agent_may_approve: 'through plain helper br_agent_approver_ok, compares the caller\'s tier with a company ' +
+        'agent\'s position (and any agent needs at least inner); it only answers yes or no about the caller, and a ' +
+        'position changes only by a core member ' +
+        '(core by the workspace admin, trigger agents_core_by_admin)',
+      br_approval_approver_may: 'the same comparison for whoever approved the caller\'s own card (approval_read ' +
+        'rule); it returns only yes or no, and a higher position only narrows who may approve',
     },
     why: position,
   },

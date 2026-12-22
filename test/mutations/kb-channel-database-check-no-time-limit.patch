@@ -1,0 +1,14 @@
+# test: apps/api/test/kb.integration.ts
+# expect-red: when the database cannot check the members in time, or at all, an answer in a channel uses no document
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index ceb4d2cb..643bc30b 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1601,7 +1601,6 @@ export class Orchestrator {
+     await sql`savepoint channel_readers`.execute(tx);
+     try {
+       const usual = (await sql<{ value: string }>`select current_setting('statement_timeout') as value`.execute(tx)).rows.at(0)?.value ?? '0';
+-      await sql`select set_config('statement_timeout', ${String(channelReadersMs)}::text, true)`.execute(tx);
+       const rows = (await sql<{ id: string | null }>`select br_kb_channel_readable(${channelId}, ${[...ids]}::text[]) as id`
+         .execute(tx)).rows;
+       await sql`select set_config('statement_timeout', ${usual}::text, true)`.execute(tx);
