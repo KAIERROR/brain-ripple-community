@@ -3,11 +3,11 @@
 diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
 --- a/apps/api/src/authz-sync.ts
 +++ b/apps/api/src/authz-sync.ts
-@@ -291,7 +291,7 @@ export class AuthzSync {
+@@ -300,7 +300,7 @@ export class AuthzSync {
      this.log('[authz] ' + object.type + ' ' + object.id + ' failed ' + String(rounds) + ' rounds in a row while the next one '
        + 'went through; it stays pending and the rest go on');
      if (rounds === this.alertAfterRounds) {
--      this.alert('[authz] alert: ' + object.type + ' ' + object.id + ' of ' + tenantId + ' failed ' + String(rounds)
+-      this.tellOnCall('[authz] alert: ' + object.type + ' ' + object.id + ' of ' + tenantId + ' failed ' + String(rounds)
 +      this.log('[authz] alert: ' + object.type + ' ' + object.id + ' of ' + tenantId + ' failed ' + String(rounds)
          + ' rounds in a row while the next one went through; it stays pending until the permission service takes it');
      }
