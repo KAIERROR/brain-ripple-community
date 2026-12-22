@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, test } from 'vitest';
-import { findTest, kindOf, mustFail, parseHeader, plan, readSwift, runItems, sources, split, summarize } from './mutation-check.mjs';
+import { findTest, kindOf, mustFail, parseHeader, partOf, plan, readPart, readSwift, runItems, runOnce, sources, split, summarize } from './mutation-check.mjs';
 
 const repository = fileURLToPath(new URL('..', import.meta.url));
 const script = path.join(repository, 'scripts/mutation-check.mjs');
@@ -581,6 +581,62 @@ describe('the list of a check/ branch', () => {
   });
 });
 
+describe('every patch, a part at a time', () => {
+  const other = 'packages/demo/src/other.mjs';
+  const otherTest = 'packages/demo/src/other.test.mjs';
+  const tests = Array.from({ length: 12 }, (_, i) => `apps/api/test/file-${String(i)}.integration.ts`);
+  test('a test file is always in the same part, and every part gets some', () => {
+    expect(tests.map((test) => partOf(test, 3))).toEqual(tests.map((test) => partOf(test, 3)));
+    expect(new Set(tests.map((test) => partOf(test, 3)))).toEqual(new Set([1, 2, 3]));
+    expect(tests.every((test) => partOf(test, 1) === 1)).toBe(true);
+  });
+  test.each(['', '0/5', '6/5', '1/0', '1', '1/5 ', ' 1/5', '10/12', '1/5/5'])('refuses the part "%s"', (part) => {
+    expect(() => readPart(part)).toThrow('not a part');
+  });
+  test('takes the patches of one part, also of files the branch does not change, and every patch is in one part', () => {
+    const repo = project({ [otherTest]: "import { expect, test } from 'vitest';\nimport { other } from './other.mjs';\ntest('one', () => { expect(other).toBe(1); });\n" });
+    repo.add('a.patch', header() + change(repo, guard, without(noGuard)));
+    repo.add('b.patch', header(otherTest, 'one') + change(repo, other, (text) => text.replace('1', '2')));
+    repo.add('c.patch', header(otherTest, 'one') + change(repo, other, (text) => text.replace('1', '3')));
+    const { items, problems } = plan(repo.root, 'HEAD', 'all', '1/1');
+    expect(items.map(({ name }) => name)).toEqual(['test/mutations/a.patch', 'test/mutations/b.patch', 'test/mutations/c.patch']);
+    // The one that came with the project has no header.
+    expect(problems.map(({ name }) => name)).toEqual(['test/mutations/old.patch']);
+    // Only every patch is free of the rule on the files of the branch.
+    expect(why(repo)).toContain('only change files this branch changes');
+    const parts = ['1/2', '2/2'].map((part) => plan(repo.root, 'HEAD', 'all', part));
+    const named = (part) => [...part.items, ...part.problems].map(({ name }) => name);
+    expect(parts.flatMap(named).sort()).toEqual([...items, ...problems].map(({ name }) => name).sort());
+    // The two patches of the other test go together.
+    expect(parts.filter((part) => named(part).includes('test/mutations/b.patch')).map(named).flat()).toContain('test/mutations/c.patch');
+  });
+  test('a patch that cannot run counts as failed, and the others are still planned', () => {
+    const repo = project();
+    repo.add('a.patch', header() + change(repo, guard, without(noGuard)));
+    const output = path.join(repo.root, 'node-output');
+    const result = spawnSync(process.execPath, [script, 'plan', '--base', 'HEAD', '--from', 'all', '--part', '1/1'], { cwd: repo.root, encoding: 'utf8', env: { ...env, GITHUB_OUTPUT: output } });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('FAIL "test/mutations/old.patch"');
+    expect(result.stdout).toContain('1 checks\n1 more cannot run, and count as failed\n');
+    expect(readFileSync(output, 'utf8')).toMatch(/^count=2\ngroups=\[\{"group":1,"env":"unit"\}\]\n/);
+  });
+  test.each([
+    ['every patch without a part', ['--from', 'all']],
+    ['a part of the changes', ['--from', 'changes', '--part', '1/2']],
+    ['a part that is not one', ['--from', 'all', '--part', '3/2']],
+  ])('refuses %s', (_, options) => {
+    const repo = project();
+    const result = spawnSync(process.execPath, [script, 'plan', '--base', 'HEAD', ...options], { cwd: repo.root, encoding: 'utf8', env });
+    expect([result.status, result.stdout]).toEqual([1, expect.stringMatching(/^FAIL (?:usage|not a part)/)]);
+  });
+  test('one run of a test file as it is, for the repeated runs', { timeout: slow }, async () => {
+    const repo = project();
+    const { code, tests } = await runOnce(repo.root, guardTest, { env, database: (root, given, use) => use() });
+    expect(code).toBe(0);
+    expect(tests.map(({ title, state }) => [title, state])).toEqual([['a guest is refused', 'passed'], ['an admin is let in', 'passed'], ['the label is right', 'passed']]);
+  });
+});
+
 describe('groups and the one result', () => {
   const workflow = (file) => readFileSync(path.join(repository, '.github/workflows', file), 'utf8').replace(/^\s*#.*$/gm, '');
   const many = (count, kind, seconds, testFile = kind) => Array.from({ length: count }, (_, i) => ({ name: `${testFile}-${String(i)}`, test: testFile, env: kind, seconds }));
@@ -669,11 +725,11 @@ describe('groups and the one result', () => {
     expect([own, listed].map((text) => /^name: (.*)$/m.exec(text)?.[1])).toEqual(['Mutations', 'Listed checks']);
     expect(listed).toContain("on:\n  push:\n    branches: ['check/**']\n\n");
     expect(own).not.toMatch(/^ {2}push:/m);
-    expect(own).toContain("name: ${{ inputs.listed && 'result' || 'mutations' }}");
+    expect(own).toContain("name: ${{ (inputs.listed || inputs.part) && 'result' || 'mutations' }}");
   });
   test('the workflow passes on the result of as many groups as there can be', () => {
     const used = workflow('mutations.yml');
-    const all = Array.from({ length: Math.max(sources.changes.groups, sources.list.groups) }, (_, i) => 'done_' + String(i + 1));
+    const all = Array.from({ length: Math.max(...Object.values(sources).map(({ groups }) => groups)) }, (_, i) => 'done_' + String(i + 1));
     // Once in the Ubuntu job and once in the macOS job.
     expect([...used.matchAll(/steps\.run\.outputs\.(done_\d+)/g)].map((match) => match[1])).toEqual([...all, ...all]);
     expect([...used.matchAll(/needs\.run\.outputs\.(done_\d+)/g)].map((match) => match[1])).toEqual(all);
