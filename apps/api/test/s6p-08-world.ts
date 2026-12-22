@@ -32,6 +32,7 @@ import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import type { RateLimiter } from '../src/rate-limit.ts';
 import { attachRealtime, createPgRealtimeBus } from '../src/realtime.ts';
 import { fakeSourceEmailKey, previewingMemoryAuthz } from './kb-space-fixture.ts';
+import { confirmedPair } from './pair-confirmed.ts';
 
 const url = process.env.DATABASE_URL ?? '';
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL ?? '';
@@ -229,7 +230,7 @@ export async function startWorld(label: string, options: {
 
     /** A Bridge of `who`, driven by hand: heartbeat, claim, send events, complete. */
     async function bridge(who: Who) {
-      const paired = bridgePairResult.parse(await ok(call(who, '/bridges', { device_name: '測試筆電 ' + randomUUID().slice(0, 6) }), 201));
+      const paired = bridgePairResult.parse(await ok(call(who, '/bridges', await confirmedPair((p, b) => call(who, p, b), { device_name: '測試筆電 ' + randomUUID().slice(0, 6) })), 201));
       /** Any API path and method with this Bridge's token, and no one's sign-in. */
       async function request(method: string, path: string, body?: object) {
         const response = await fetch('http://' + base + '/api' + path, {

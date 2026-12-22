@@ -24,6 +24,7 @@ import type { DbTransaction } from '../src/db.ts';
 import { Orchestrator } from '../src/orchestration.ts';
 import { attachmentRemovedNotice, outputRemovedNotice, taskRemovedMemoriesNotice } from '../src/task-removal.ts';
 import { clearAlreadyRemoved, removeAsBefore, rolledBack, tablesWith } from './removed-text.ts';
+import { confirmedPair } from './pair-confirmed.ts';
 
 const { core } = defaultTierLabels;
 
@@ -88,7 +89,7 @@ async function fixture(tiers: Record<string, Tier>) {
     assert.equal(chatApiError.parse(json).error.code, code);
   }
   async function bridge(who: string) {
-    const paired = await call(who, '/bridges', { device_name: '測試筆電' });
+    const paired = await call(who, '/bridges', await confirmedPair((p, b) => call(who, p, b), { device_name: '測試筆電' }));
     assert.equal(paired.status, 201, paired.text);
     const token = bridgePairResult.parse(paired.json).token;
     const send = async (path: string, body?: object) => {

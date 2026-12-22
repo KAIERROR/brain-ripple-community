@@ -35,6 +35,7 @@ import { SearchView } from './search.tsx';
 import { dmTitle } from './dm-names.ts';
 import { Sidebar } from './sidebar.tsx';
 import { useAgents } from './use-agents.ts';
+import { NewPairingNotice } from './new-pairing-notice.tsx';
 import { WorkRemovalPage } from './work-removal.tsx';
 import type { MembersApi, TierSettings } from './members-api.ts';
 import { httpMembersApi } from './members-api.ts';
@@ -469,6 +470,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
         </nav>
         <div className="main">
           {chat.error && <p className="error banner" role="alert">{chat.error}</p>}
+          <NewPairingNotice api={agentsApi_} />
           {/* The 幕僚 conversation has its own first steps. */}
           {section !== 'settings' && route.view !== 'staff' && <PageHint key={section} me={user.id} page={section} />}
           {main}

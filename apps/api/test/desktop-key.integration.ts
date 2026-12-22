@@ -8,6 +8,7 @@ import { createApp } from '../src/app.ts';
 import { AuthzSync } from '../src/authz-sync.ts';
 import { memoryAuthz } from '../src/authz.ts';
 import { openDb, withSession } from '../src/db.ts';
+import { confirmedPair } from './pair-confirmed.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -21,10 +22,15 @@ const app = createApp(db, (request) => Promise.resolve(request.headers.get('cook
   audit, { authzSync: new AuthzSync(db, memoryAuthz()), bridgeTokenPepper: 'desktop-key-' + suffix });
 const newKey = () => randomBytes(32).toString('base64url');
 
-const pair = async (body: object, status = 201) => {
-  const response = await app.request('/api/bridges', {
-    method: 'POST', headers: { cookie: 'alice', 'content-type': 'application/json' }, body: JSON.stringify({ device_name: 'Mac', ...body }),
-  });
+const post = (path: string, body: object) => app.request('/api' + path, {
+  method: 'POST', headers: { cookie: 'alice', 'content-type': 'application/json' }, body: JSON.stringify(body),
+});
+/** A key that is not one is refused when the pairing is asked for, before anything is confirmed. */
+const pair = async (body: { desktop_key?: string }, status = 201) => {
+  const device = { device_name: 'Mac', ...body };
+  const response = status === 201
+    ? await post('/bridges', await confirmedPair(async (path, asked) => (await post(path, asked)).json(), device))
+    : await post('/bridges/confirmations', device);
   assert.equal(response.status, status, await response.clone().text());
   return response;
 };

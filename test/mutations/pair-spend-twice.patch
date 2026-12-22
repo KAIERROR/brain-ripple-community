@@ -1,0 +1,15 @@
+# test: apps/api/test/pair-confirm.integration.ts
+# expect-red: ask → start → Google → the page names the device → button → POST /bridges pairs once, with a notice
+diff --git a/apps/api/src/pair-confirm.ts b/apps/api/src/pair-confirm.ts
+index 85f18257b..f71e0819d 100644
+--- a/apps/api/src/pair-confirm.ts
++++ b/apps/api/src/pair-confirm.ts
+@@ -129,7 +129,7 @@ export async function confirmPairing(tx: DbTransaction, session: DbSession, id:
+
+ /** One confirmation, one pairing: the row goes in the transaction that adds the Bridge. */
+ export async function spendPairing(tx: DbTransaction, session: DbSession, pair: z.infer<typeof bridgePair>) {
+-  const spent = (await sql`delete from bridge_pair_requests
++  const spent = (await sql`update bridge_pair_requests set expires_at = expires_at
+     where tenant_id = ${session.tenantId} and user_id = ${session.userId} and id = ${pair.confirmation.id}
+       and secret_hash = ${secretHash(pair.confirmation.secret)} and device_name = ${pair.device_name}
+       and desktop_key is not distinct from ${pair.desktop_key ?? null}

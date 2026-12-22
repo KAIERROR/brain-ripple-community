@@ -12,6 +12,7 @@ import { paymentVerifyResponse } from '@brain-ripple/contracts/takeover-payment'
 import {
   admin, agent, bridgeCall, call, claim, complete, events, fixtures, people, personal, send, tenantId, unique,
 } from './dm-world.ts';
+import { confirmedPair } from './pair-confirmed.ts';
 
 const shop = 'https://shop.example.test';
 const pay = 'https://pay.example.test';
@@ -34,7 +35,7 @@ async function mac(t: TestContext) {
     where tenant_id = ${tenantId} and origin_user_id = ${people.alice.id} and status = 'cancelled'`.execute(admin);
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const desktopKey = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('base64url');
-  const paired = await call('alice', '/bridges', { device_name: unique('Mac'), desktop_key: desktopKey });
+  const paired = await call('alice', '/bridges', await confirmedPair((p, b) => call('alice', p, b), { device_name: unique('Mac'), desktop_key: desktopKey }));
   assert.equal(paired.status, 201, JSON.stringify(paired.json));
   const { bridge, token } = bridgePairResult.parse(paired.json);
   t.after(() => call('alice', '/bridges/' + bridge.id, undefined, 'DELETE'));

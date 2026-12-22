@@ -19,6 +19,7 @@ import {
 } from './dm-world.ts';
 import type { Who } from './dm-world.ts';
 import { acceptMcpTool } from './mcp-accepted-world.ts';
+import { confirmedPair } from './pair-confirmed.ts';
 
 type Event<T extends BridgeEvent['type']> = Extract<BridgeEvent, { type: T }>;
 const step = (extra: Partial<Event<'action_request'>> = {}): Event<'action_request'> => ({
@@ -50,7 +51,7 @@ const checkout: Event<'payment_request'> = {
 async function mac(t: TestContext, who: Who, on = true) {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const key = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('base64url');
-  const response = await call(who, '/bridges', { device_name: unique('Mac'), desktop_key: key });
+  const response = await call(who, '/bridges', await confirmedPair((p, b) => call(who, p, b), { device_name: unique('Mac'), desktop_key: key }));
   assert.equal(response.status, 201, JSON.stringify(response.json));
   const { bridge, token } = bridgePairResult.parse(response.json);
   const beat = async (running: string[] = []) => {

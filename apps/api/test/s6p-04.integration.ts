@@ -28,6 +28,7 @@ import { KbService } from '../src/kb.ts';
 import { TierChanges } from '../src/members.ts';
 import { Orchestrator } from '../src/orchestration.ts';
 import { fakeSourceEmailKey, previewingMemoryAuthz, saveSpace } from './kb-space-fixture.ts';
+import { confirmedPair } from './pair-confirmed.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -255,7 +256,7 @@ void test('(4)(5)(7) knowledge base: nobody reads a new folder until it is set; 
     git(['config', 'user.name', 'S6p-04 test']);
     git(['add', '-A']);
     git(['commit', '-m', 'initial']);
-    const paired = await f.call('alice', '/bridges', { device_name: '同步筆電' });
+    const paired = await f.call('alice', '/bridges', await confirmedPair((p, b) => f.call('alice', p, b), { device_name: '同步筆電' }));
     assert.equal(paired.status, 201, paired.text);
     const token = bridgePairResult.parse(paired.json).token;
     const created = await f.call('alice', '/kb/sources', {

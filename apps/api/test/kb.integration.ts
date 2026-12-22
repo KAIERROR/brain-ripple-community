@@ -45,6 +45,7 @@ import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { type FixtureTier, joinAsFixture } from './fixture-member.ts';
 import { fakeSourceEmailKey, openSpaces, previewingMemoryAuthz, saveSpace } from './kb-space-fixture.ts';
 import { RecentTrouble } from './recent-trouble.ts';
+import { confirmedPair } from './pair-confirmed.ts';
 
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error('Set DATABASE_URL to a migrated and seeded test database');
@@ -252,7 +253,7 @@ async function expectError(promise: ReturnType<typeof call>, status: number, cod
 }
 
 async function pair(who: Who) {
-  const { status, json } = await call(who, '/bridges', { device_name: '同步筆電 ' + run });
+  const { status, json } = await call(who, '/bridges', await confirmedPair((p, b) => call(who, p, b), { device_name: '同步筆電 ' + run }));
   assert.equal(status, 201, JSON.stringify(json));
   const paired = bridgePairResult.parse(json);
   bridges[who] = { id: paired.bridge.id, token: paired.token };

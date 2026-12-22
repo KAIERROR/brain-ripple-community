@@ -27,6 +27,7 @@ import { openDb, withSession } from '../src/db.ts';
 import type { DbSession, DbTransaction } from '../src/db.ts';
 import { Orchestrator } from '../src/orchestration.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
+import { confirmedPair } from './pair-confirmed.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -105,7 +106,7 @@ before(async () => {
     capability: { summary: '整理', skills: [], examples: [] },
   })).id };
   await sql`update channels set data_level = 'public' where tenant_id = ${tenantId}`.execute(admin);
-  token = bridgePairResult.parse(await call('carol', '/bridges', { device_name: '卡蘿的筆電' })).token;
+  token = bridgePairResult.parse(await call('carol', '/bridges', await confirmedPair((p, b) => call('carol', p, b), { device_name: '卡蘿的筆電' }))).token;
   await offline();
 });
 

@@ -15,6 +15,7 @@ mod macos;
 mod notch;
 #[cfg(target_os = "macos")]
 mod notch_panel;
+mod pairing_choices;
 mod person;
 mod quit;
 mod runtime;

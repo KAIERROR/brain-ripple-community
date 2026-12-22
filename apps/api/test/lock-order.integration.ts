@@ -14,6 +14,7 @@ import type { RateBucket } from '../src/chat.ts';
 import { openDb, withSession } from '../src/db.ts';
 import { approvalMatch } from '../src/orchestration.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
+import { confirmedPair } from './pair-confirmed.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -88,7 +89,7 @@ before(async () => {
   teamHelper = await agent('alice', { kind: 'team', name: '公司助理', home_channel_id: room, position: 'outer' });
   carolHelper = await agent('carol', { kind: 'personal', name: '卡蘿助理' });
   cloudHelper = await agent('alice', { kind: 'team', name: '雲端助理', runtime: 'cloud', home_channel_id: room, position: 'outer' });
-  const paired = bridgePairResult.parse(await call('alice', '/bridges', { device_name: 'S6p-34 筆電' }));
+  const paired = bridgePairResult.parse(await call('alice', '/bridges', await confirmedPair((p, b) => call('alice', p, b), { device_name: 'S6p-34 筆電' })));
   token = paired.token;
   bridgeId = paired.bridge.id;
   assert.equal((await bridge('/heartbeat', { accounts: company, running_task_ids: [] })).status, 200);
@@ -335,7 +336,7 @@ async function bridgesOffline<T>(work: () => Promise<T>) {
 }
 
 void test('revoking a Bridge (its channel work starts to wait) and a post in that channel: both answer', async () => {
-  const second = bridgePairResult.parse(await call('alice', '/bridges', { device_name: 'S6p-71 第二台' })).bridge.id;
+  const second = bridgePairResult.parse(await call('alice', '/bridges', await confirmedPair((p, b) => call('alice', p, b), { device_name: 'S6p-71 第二台' }))).bridge.id;
   const id = await channelTaskOn('C2', second);
   const [revoked, posted] = await bridgesOffline(() => replay(holdAudit,
     () => send('alice', 'DELETE', '/bridges/' + second),
@@ -657,7 +658,7 @@ void test('a 幕僚 plan made, then falling back, with its channel, and a post i
     method: 'POST', body: JSON.stringify(init.body), headers: { 'content-type': 'application/json',
       ...(init.who ? { cookie: init.who } : { authorization: 'Bearer ' + (init.token ?? '') }) },
   });
-  const paired = bridgePairResult.parse(await (await plan('/bridges', { who: 'dave', body: { device_name: 'S6p-134b 筆電' } })).json());
+  const paired = bridgePairResult.parse(await (await plan('/bridges', { who: 'dave', body: await confirmedPair(async (p, b) => (await plan(p, { who: 'dave', body: b })).json(), { device_name: 'S6p-134b 筆電' }) })).json());
   await expectStatus(await plan('/bridge/heartbeat', { token: paired.token,
     body: { accounts: company, running_task_ids: [], features: ['staff_plan_v1'] } }), 200);
   const [asked, posted] = await replay(holdAudit,

@@ -44,6 +44,7 @@ import { KbService } from '../src/kb.ts';
 import { Orchestrator, readTaskRow } from '../src/orchestration.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { joinAsFixture } from './fixture-member.ts';
+import { confirmedPair } from './pair-confirmed.ts';
 
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error('Set DATABASE_URL to a migrated and seeded test database');
@@ -173,7 +174,7 @@ async function bridgeCall(token: string, path: string, body: object) {
 const accounts = [{ engine: 'claude' as const, account: 'personal' as const, models: ['sonnet'] }];
 
 async function pair(who: Who) {
-  const { status, json } = await call(who, '/bridges', { device_name: 'Drive 測試 ' + run });
+  const { status, json } = await call(who, '/bridges', await confirmedPair((p, b) => call(who, p, b), { device_name: 'Drive 測試 ' + run }));
   assert.equal(status, 201, JSON.stringify(json));
   const paired = bridgePairResult.parse(json);
   assert.equal((await bridgeCall(paired.token, '/heartbeat', { accounts, running_task_ids: [] })).status, 200);

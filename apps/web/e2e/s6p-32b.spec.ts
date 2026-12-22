@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { BrowserContext } from '@playwright/test';
 import { bridgePaths } from '@brain-ripple/contracts/bridge';
 import { asDesktopApp, desktopApp, everyBridge } from './desktop-fake.ts';
+import { confirmShownPairing } from './pair-confirmed.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -49,6 +50,7 @@ test('桌面版：App 拒收權杖、伺服器又撤銷不了剛建的裝置時�
   const device = `Bob 的 MacBook（撤銷失敗 ${String(Date.now())}）`;
   await page.getByLabel('裝置名稱').fill(device);
   await page.getByRole('button', { name: '配對這台電腦的 Brain Bridge' }).click();
+  await confirmShownPairing(page);
   const alert = page.getByRole('alert').filter({ hasText: refuse });
   await expect(alert).toContainText(`剛建立的裝置「${device}」也沒能自動撤銷`);
   await expect(alert).toContainText('手動撤銷這台電腦');

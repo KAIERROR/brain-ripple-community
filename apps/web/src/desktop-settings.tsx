@@ -2,7 +2,7 @@ import { isTauri } from '@tauri-apps/api/core';
 import { useEffect, useState } from 'react';
 import { z } from 'zod';
 
-import type { BridgePairResult } from './agents-api.ts';
+import type { BridgePairAsked, BridgePairConfirmation, BridgePairResult } from './agents-api.ts';
 import { DesktopMismatch, DesktopMismatchNotice, desktopInvoke, useDesktopReady } from './desktop-ipc.tsx';
 import { signedInAs } from './human-press.ts';
 import { tauriDesktop } from './this-mac/desktop-api.ts';
@@ -75,12 +75,56 @@ export function pairingRefusal(phase: BuiltInBridge['phase']): string | undefine
 /** The page does not know who is signed in: the pairing could not say whose approvals this Mac signs. */
 export const pairAgainSignedInText = '還沒讀到你的帳號，沒有配對。請重新整理頁面，再試一次。';
 
-export async function pairThisComputer(
-  api: { pairBridge(deviceName: string, desktopKey?: string): Promise<BridgePairResult>; revokeBridge(id: string): Promise<void> },
-  deviceName: string,
-): Promise<{ device: string; token?: string }> {
+export const pairExpiredText = '這次確認已逾時或已經用過，沒有配對。請再按一次「配對這台電腦的 Brain Bridge」。';
+export const pairCancelledText = '已取消，沒有配對。';
+
+export interface PairingApi {
+  askPairing(deviceName: string, desktopKey?: string): Promise<BridgePairAsked>;
+  pairingState(id: string): Promise<'waiting' | 'confirmed' | 'gone'>;
+  pairBridge(deviceName: string, desktopKey: string | undefined, confirmation: BridgePairConfirmation): Promise<BridgePairResult>;
+  revokeBridge(id: string): Promise<void>;
+}
+/** The browser step: `show` gets the address to open there, then undefined when it is over either way. */
+/** `origin`: where the start address points; this page's own when not given. */
+export interface PairingBrowser { show(url: string | undefined): void; signal?: AbortSignal; pollMs?: number; origin?: string }
+
+function pause(ms: number, signal?: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    const cancelled = () => { clearTimeout(timer); reject(new BuiltInBridgeRefused(pairCancelledText)); };
+    const timer = setTimeout(() => { signal?.removeEventListener('abort', cancelled); resolve(); }, ms);
+    if (signal?.aborted) cancelled();
+    else signal?.addEventListener('abort', cancelled, { once: true });
+  });
+}
+
+/** Waits until the person confirmed in the browser. A failed read is tried again: the person can still cancel. */
+async function confirmedInBrowser(api: PairingApi, id: string, browser: PairingBrowser) {
+  for (;;) {
+    await pause(browser.pollMs ?? 2000, browser.signal);
+    const state = await api.pairingState(id).catch(() => 'waiting' as const);
+    if (state === 'confirmed') return;
+    if (state === 'gone') throw new BuiltInBridgeRefused(pairExpiredText);
+  }
+}
+
+/**
+ * Nothing pairs until the person signs in again in a browser and confirms there: a page or a script that only borrows
+ * this window cannot pair a computer of its own.
+ */
+async function confirmedPairing(api: PairingApi, deviceName: string, desktopKey: string | undefined, browser: PairingBrowser) {
+  const asked = await api.askPairing(deviceName, desktopKey);
+  try {
+    browser.show(new URL(asked.start_path, browser.origin ?? window.location.origin).href);
+    await confirmedInBrowser(api, asked.id, browser);
+  } finally {
+    browser.show(undefined);
+  }
+  return api.pairBridge(deviceName, desktopKey, { id: asked.id, secret: asked.secret });
+}
+
+export async function pairThisComputer(api: PairingApi, deviceName: string, browser: PairingBrowser): Promise<{ device: string; token?: string }> {
   if (!isTauri()) {
-    const { bridge, token } = await api.pairBridge(deviceName);
+    const { bridge, token } = await confirmedPairing(api, deviceName, undefined, browser);
     return { device: bridge.device_name, token };
   }
   // desktopInvoke throws DesktopMismatch first when the versions differ.
@@ -92,7 +136,7 @@ export async function pairThisComputer(
   const { desktop_key } = await tauriDesktop().call('desktop_key_new', {}).catch((problem: unknown) => {
     throw typeof problem === 'string' && problem ? new BuiltInBridgeRefused(problem) : problem;
   });
-  const result = await api.pairBridge(deviceName, desktop_key);
+  const result = await confirmedPairing(api, deviceName, desktop_key, browser);
   try {
     await desktopInvoke('bridge_connect', { token: result.token, bridge_id: result.bridge.id, ...who });
   } catch (problem) {

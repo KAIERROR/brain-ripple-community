@@ -4,11 +4,12 @@ import { meView } from '@brain-ripple/contracts/auth';
 import { bridgePairResult, bridgePaths } from '@brain-ripple/contracts/bridge';
 import { kbApiPaths, kbBridgePaths, kbClaimResponse, kbSourceRecord, kbSpaceList } from '@brain-ripple/contracts/kb';
 import { readSynced } from './synced-read.ts';
+import { pairConfirmed } from './pair-confirmed.ts';
 
 /** Alice adds a source and her own Bridge syncs three folders into it; none is set yet. */
 export async function seed(alice: Page) {
   const tag = crypto.randomUUID().slice(0, 6);
-  const paired = bridgePairResult.parse(await (await alice.request.post(bridgePaths.pair, { data: { device_name: 'e2e 資料夾設定 ' + tag } })).json());
+  const paired = bridgePairResult.parse(await (await pairConfirmed(alice, { device_name: 'e2e 資料夾設定 ' + tag })).json());
   const bearer = { authorization: 'Bearer ' + paired.token };
   expect((await alice.request.post(bridgePaths.heartbeat, { headers: bearer, data: { accounts: [], running_task_ids: [] } })).status()).toBe(200);
   const me = meView.parse(await readSynced(alice, '/api/me'));

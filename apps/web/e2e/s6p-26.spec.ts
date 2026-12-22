@@ -5,6 +5,7 @@ import { bridgePairResult, bridgePaths, claimResponse, completeRequest, eventsRe
 import type { Browser, BrowserContext } from '@playwright/test';
 import { category, rail } from './nav.ts';
 import { asBridge } from './synced-read.ts';
+import { pairConfirmed } from './pair-confirmed.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -81,7 +82,7 @@ test('Bridge 換到備用模型時，幕僚對話說「主模型額度用完，�
   }) });
   expect(created.status()).toBe(201);
   const agent = agentDetail.parse(await created.json());
-  const paired = bridgePairResult.parse(await (await dave.request.post(bridgePaths.pair, { data: { device_name: 'e2e 備用模型 ' + tag } })).json());
+  const paired = bridgePairResult.parse(await (await pairConfirmed(dave, { device_name: 'e2e 備用模型 ' + tag })).json());
   const bearer = { authorization: 'Bearer ' + paired.token };
   // Other tests' invitations and removals leave the workspace mid-sync; the server then answers a retryable 503.
   const bridge = (path: string, data: object) => asBridge(() => dave.request.post(path, { headers: bearer, data }));

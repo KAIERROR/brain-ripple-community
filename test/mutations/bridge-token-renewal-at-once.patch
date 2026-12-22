@@ -1,0 +1,14 @@
+# test: apps/api/test/bridge-token-renewal.integration.ts
+# expect-red: after 7 days a heartbeat asks for the next token, and again only a day later while that one goes unused
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 6088d3ae9..a2f7f6c36 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -668,6 +668,6 @@ async function lockActiveBridge(tx: DbTransaction, { session, bridgeId }: Bridge
+ /** After 7 of its 30 days (200) a token gets a next one, and another a day later when that one was never used. */
+ async function renewalDue(tx: DbTransaction, { session, bridgeId }: BridgeSession) {
+   return (await sql`select from bridges b where b.tenant_id = ${session.tenantId} and b.id = ${bridgeId}
+-    and b.token_issued_at < now() - interval '7 days' and not exists (select from bridge_next_tokens n
++    and not exists (select from bridge_next_tokens n
+       where n.tenant_id = b.tenant_id and n.bridge_id = b.id and n.created_at > now() - interval '1 day')`.execute(tx)).rows.length > 0;
+ }

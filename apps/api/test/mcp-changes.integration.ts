@@ -13,6 +13,7 @@ import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { access, admin, api, audited, base, call, db, orchestrator, people, recordingAudit, relaxed, resolveSession, run, tenantId,
   unique } from './dm-world.ts';
 import type { Who } from './dm-world.ts';
+import { confirmedPair } from './pair-confirmed.ts';
 
 // Notion's hosted server as the risk table names it: notion-fetch is A1 there (markable), notion-create-pages A3.
 const notion = { name: 'Notion', transport: 'http' as const, target: 'https://mcp.notion.com:443/mcp' };
@@ -28,7 +29,7 @@ const search = { tool: 'notion-search', schema_hash: hash('e') };
 async function mac(t: TestContext, who: Who) {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const desktopKey = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('base64url');
-  const response = await call(who, '/bridges', { device_name: unique('Mac'), desktop_key: desktopKey });
+  const response = await call(who, '/bridges', await confirmedPair((p, b) => call(who, p, b), { device_name: unique('Mac'), desktop_key: desktopKey }));
   assert.equal(response.status, 201, JSON.stringify(response.json));
   const { bridge, token } = bridgePairResult.parse(response.json);
   t.after(() => call(who, '/bridges/' + bridge.id, undefined, 'DELETE'));

@@ -45,6 +45,7 @@ export const errors = {
   PREVIEW_STALE: [409, '預覽之後有東西變了，請重新預覽再確認。'],
   PREVIEW_EXPIRED: [409, '這份預覽已經超過 24 小時，請重新預覽。'],
   UNCONFIRMED: [422, '還有項目沒有確認，沒有套用任何設定。'],
+  PAIRING_NOT_CONFIRMED: [403, '這次配對還沒有在瀏覽器確認，或已經過期。請重新配對。'],
 } as const satisfies Record<ChatErrorCode, readonly [number, string]>;
 
 export class ApiError extends Error {

@@ -5,6 +5,7 @@ use crate::{
     computer_use::{self, Active, BridgeLine, Prefs, Settings, Tracker, Update},
     desktop_key,
     notch::{Action, DomClick},
+    pairing_choices,
     person::{self, Needs},
     signing,
 };
@@ -42,6 +43,14 @@ pub struct ComputerUse {
     repair_needed: AtomicBool,
     /// the Agent's browser belongs to the pairing, so a change of that ends it first.
     pub agent_browser: AgentBrowser,
+}
+
+/// Who `pairing` is for, to compare with the next one (pairing_choices.rs).
+fn owner(pairing: &desktop_key::Pairing) -> pairing_choices::Owner<'_> {
+    pairing_choices::Owner {
+        tenant_id: pairing.tenant_id.as_deref(),
+        user_id: pairing.user_id.as_deref(),
+    }
 }
 
 fn guard<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -93,14 +102,23 @@ impl ComputerUse {
     pub fn paired(&self, pairing: Option<desktop_key::Pairing>) -> Result<(), &'static str> {
         self.agent_browser.stop();
         self.ensure_loaded();
+        let before = guard(&self.pairing).clone();
         let seed = self.pending_key().take();
         match &seed {
             Some(seed) => seed.save()?,
             None => desktop_key::delete()?,
         }
         desktop_key::Pairing::save(pairing.as_ref(), seed.as_ref())?;
+        let mut prefs = guard(&self.prefs);
+        // Only this assignment needs the keychain; what it assigns is tested in tests/pairing_choices.rs.
+        *prefs = pairing_choices::choices_after_pairing(
+            before.as_ref().map(owner),
+            pairing.as_ref().map(owner),
+            std::mem::take(&mut *prefs),
+        );
         // The choices were signed with the old key (or not at all): sign them again with the new one.
-        save_prefs(seed.as_ref(), &guard(&self.prefs))?;
+        save_prefs(seed.as_ref(), &prefs)?;
+        drop(prefs);
         *guard(&self.seed) = seed;
         *guard(&self.pairing) = pairing;
         self.repair_needed.store(false, Ordering::SeqCst);

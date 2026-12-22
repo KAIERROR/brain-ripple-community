@@ -3,6 +3,7 @@ import type { BrowserContext, Page } from '@playwright/test';
 import { bridgePaths } from '@brain-ripple/contracts/bridge';
 import { desktopApp, everyBridge } from './desktop-fake.ts';
 import { sidebar } from './nav.ts';
+import { confirmShownPairing } from './pair-confirmed.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -13,9 +14,11 @@ const activeNamed = async (page: Page, device: string) =>
   (await everyBridge(page)).filter(bridge => bridge.revoked_at === null && bridge.device_name === device);
 const unique = (label: string) => `Bob 的 MacBook（${label} ${String(Date.now())}）`;
 const calls = (page: Page) => page.evaluate(() => (window as unknown as { __desktopCalls: { command: string; args: unknown }[] }).__desktopCalls);
-const pair = async (page: Page, device: string) => {
+// The app refuses an already paired Mac before anything is asked; otherwise the person confirms in their browser.
+const pair = async (page: Page, device: string, confirm = true) => {
   await page.getByLabel('裝置名稱').fill(device);
   await page.getByRole('button', { name: '配對這台電腦的 Brain Bridge' }).click();
+  if (confirm) await confirmShownPairing(page);
 };
 // The fake answers only the pairing commands, so the page's other desktop sections show their own alerts: look for
 // the pairing one by its words, and make sure the generic fallback is not what the person reads.
@@ -27,7 +30,7 @@ const pairingSaid = async (page: Page, words: string) => {
 test('桌面版：這台 Mac 已經配對，按配對只說明怎麼中斷，伺服器不多出裝置', async ({ browser }, testInfo) => {
   const page = await desktopApp(browser, contexts, { phase: 'running' });
   const device = unique('已配對');
-  await pair(page, device);
+  await pair(page, device, false);
   await pairingSaid(page, '這台 Mac 已經配對。要換帳號，請先從選單「Brain Ripple → 伺服器與桌面設定…」中斷配對。');
   expect((await everyBridge(page)).filter(bridge => bridge.device_name === device)).toHaveLength(0);
   expect((await calls(page)).map(call => call.command)).not.toContain('bridge_connect');

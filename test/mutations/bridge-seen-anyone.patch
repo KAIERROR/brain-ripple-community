@@ -1,0 +1,27 @@
+# test: apps/api/test/pair-confirm.integration.ts
+# expect-red: ask → start → Google → the page names the device → button → POST /bridges pairs once, with a notice
+diff --git a/apps/api/migrations/200-bridge-pair-confirmation.sql b/apps/api/migrations/200-bridge-pair-confirmation.sql
+index 4fc9830f5..aa0555c90 100644
+--- a/apps/api/migrations/200-bridge-pair-confirmation.sql
++++ b/apps/api/migrations/200-bridge-pair-confirmation.sql
+@@ -34,6 +34,7 @@ CREATE POLICY bridge_pair_request_own ON bridge_pair_requests TO brain_ripple_ap
+ ALTER TABLE bridges ADD COLUMN pairing_seen_at timestamptz;
+ UPDATE bridges SET pairing_seen_at = now();
+ GRANT UPDATE (pairing_seen_at) ON bridges TO brain_ripple_app;
++CREATE POLICY bridge_seen_any ON bridges TO brain_ripple_app USING (tenant_id = br_tenant()) WITH CHECK (tenant_id = br_tenant());
+
+ -- ---- The token of a Bridge ends, and is renewed before that ------------------------------------------
+ -- A token works for 30 days. The API gives a next one after 7 (orchestration-routes.ts), and the old one works until the
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 6088d3ae9..fb862ef0a 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -594,7 +594,7 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
+     const session = c.get('session');
+     const row = await o.run(session, async (tx) => (await sql<BridgeRow>`update bridges
+         set pairing_seen_at = coalesce(pairing_seen_at, now())
+-      where tenant_id = ${session.tenantId} and owner_id = ${session.userId} and id = ${param(c.req.param('id'))}
++      where tenant_id = ${session.tenantId} and id = ${param(c.req.param('id'))}
+       returning *`.execute(tx)).rows.at(0));
+     if (!row) throw new ApiError('NOT_FOUND');
+     return c.json(toBridge(row));

@@ -14,6 +14,7 @@ import { dmApiPaths, dmSendResult } from '@brain-ripple/contracts/dm';
 import { memoryApiPaths, memoryBridgeSaveResult, memoryCreate, memoryList, memoryTaskSaveMax } from '@brain-ripple/contracts/memory';
 import type { MemoryBridgeSave } from '@brain-ripple/contracts/memory';
 import { openAgent, signInHere } from './nav.ts';
+import { pairConfirmed } from './pair-confirmed.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -108,7 +109,7 @@ async function minaBridge(page: Page, tag: string) {
   for (const task of taskList.parse(await open.json()).items) {
     expect([200, 409]).toContain((await page.request.post(agentApiPaths.cancelTask(task.id))).status());
   }
-  const pairing = await page.request.post(bridgePaths.pair, { data: { device_name: 'e2e 記憶 ' + tag } });
+  const pairing = await pairConfirmed(page, { device_name: 'e2e 記憶 ' + tag });
   expect(pairing.status()).toBe(201);
   const paired = bridgePairResult.parse(await pairing.json());
   const headers = { Authorization: 'Bearer ' + paired.token };

@@ -1,9 +1,10 @@
 # test: apps/api/test/s6p-203-bridge-slots.integration.ts
 # expect-red: batches of knowledge changes and all other routes share the request limit, and each request counts once
 diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 6088d3ae9..6d434ff87 100644
 --- a/apps/api/src/orchestration-routes.ts
 +++ b/apps/api/src/orchestration-routes.ts
-@@ -599,7 +599,7 @@
+@@ -707,7 +707,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
    });
    const slots = bridgeSlots(bridgeSlotLimits, o.limitBridgeRequests);
    routes.use('/kb/runs/:id/changes', slots.changes);
@@ -11,4 +12,4 @@ diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-r
 +  routes.use('*', slots.large);
    routes.use('*', except(kbBridgePaths, bridgeLimit));
  
-   routes.post('/heartbeat', async (c) => {
+   routes.post('/token', async (c) => {

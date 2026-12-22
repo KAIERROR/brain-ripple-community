@@ -33,6 +33,7 @@ import type { TaskRow } from '../src/orchestration.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { TestAuthzSync } from './fga-test.ts';
 import { joinAsFixture, tierOfRole } from './fixture-member.ts';
+import { confirmedPair } from './pair-confirmed.ts';
 
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error('Set DATABASE_URL to a migrated and seeded test database');
@@ -148,7 +149,7 @@ const settle = (id: string, statuses: TaskStatus[], timeoutMs = 10_000) => waitU
 const personal: AccountSummary[] = [{ engine: 'claude', account: 'personal', models: ['sonnet'] }];
 
 async function rawBridge(who: Who) {
-  const paired = bridgePairResult.parse(await ok(call(who, '/bridges', { device_name: '測試筆電 ' + run }), 201));
+  const paired = bridgePairResult.parse(await ok(call(who, '/bridges', await confirmedPair((p, b) => call(who, p, b), { device_name: '測試筆電 ' + run })), 201));
   assert.equal((await bridgeCall(paired.token, '/heartbeat', { accounts: personal, running_task_ids: [] })).status, 200);
   return {
     token: paired.token,
@@ -182,7 +183,7 @@ async function complete(token: string, taskId: string, text: string, status = 's
 }
 
 async function mockBridge(who: Who) {
-  const paired = bridgePairResult.parse(await ok(call(who, '/bridges', { device_name: '測試筆電 ' + run }), 201));
+  const paired = bridgePairResult.parse(await ok(call(who, '/bridges', await confirmedPair((p, b) => call(who, p, b), { device_name: '測試筆電 ' + run })), 201));
   const started = startBridge({ apiUrl: 'http://' + base, token: paired.token, accounts: personal, heartbeatMs: 200, log: () => undefined });
   running.push(started);
   await sleep(300);

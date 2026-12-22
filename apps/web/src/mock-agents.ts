@@ -404,10 +404,23 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
       : Promise.resolve(tasks.filter(task => !finalTaskStatuses.includes(task.status)).length),
     // Like GET /api/bridges: revoked Bridges stay in the list (the settings page shows them as 已撤銷).
     bridges: () => Promise.resolve([...bridges]),
+    // The preview has no browser step: every asked pairing counts as confirmed.
+    askPairing: () => {
+      const id = next('bpr');
+      return Promise.resolve({ id, secret: 'fake-secret-' + 'x'.repeat(32), expires_at: new Date(Date.now() + 600_000).toISOString(),
+        start_path: '/api/auth/pair/start?' + new URLSearchParams({ request: id, provider: 'google' }).toString() });
+    },
+    pairingState: () => Promise.resolve('confirmed' as const),
+    seenBridge: bridgeId => {
+      const index = bridges.findIndex(item => item.id === bridgeId);
+      const found = bridges[index];
+      if (found) bridges[index] = { ...found, pairing_unseen: false };
+      return Promise.resolve();
+    },
     pairBridge: deviceName => {
       const stampNow = now();
       const bridge: Bridge = { id: next('brg'), owner_id: me.id, device_name: deviceName, accounts: [], online: false,
-        last_seen_at: null, created_at: stampNow, revoked_at: null };
+        last_seen_at: null, created_at: stampNow, revoked_at: null, pairing_unseen: true };
       bridges.push(bridge);
       // FAKE token for the preview only; the real one comes from the server once.
       return Promise.resolve({ bridge, token: 'fake-token-' + 'x'.repeat(32) });

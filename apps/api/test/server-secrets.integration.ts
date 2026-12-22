@@ -14,6 +14,7 @@ import { createApp } from '../src/app.ts';
 import { AuthzSync } from '../src/authz-sync.ts';
 import { memoryAuthz } from '../src/authz.ts';
 import { openDb, withSession } from '../src/db.ts';
+import { confirmedPair } from './pair-confirmed.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -65,7 +66,7 @@ before(async () => {
     kind: 'personal', name: '部署助理', system_prompt: '假資料。', runtime: 'bridge', model: { engine: 'claude', model: '' },
     scope: { space_ids: [], channel_ids: [], tools: [] }, capability: { summary: '部署', skills: [], examples: [] },
   })).id;
-  const paired = bridgePairResult.parse(await call('/bridges', { device_name: 'S6p-57 筆電' }));
+  const paired = bridgePairResult.parse(await call('/bridges', await confirmedPair((p, b) => call(p, b), { device_name: 'S6p-57 筆電' })));
   token = paired.token;
   bridgeId = paired.bridge.id;
 });

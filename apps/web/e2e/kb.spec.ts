@@ -9,6 +9,7 @@ import {
 } from '@brain-ripple/contracts/kb';
 import { readSynced } from './synced-read.ts';
 import { saveFolder } from './kb-folder-preview.ts';
+import { pairConfirmed } from './pair-confirmed.ts';
 
 type Who = 'alice' | 'bob' | 'carol' | 'dave';
 const contexts: BrowserContext[] = [];
@@ -43,7 +44,7 @@ async function seed(alice: Page, open = true, extra: { path: string; content: st
   const tag = crypto.randomUUID().slice(0, 6);
   const word = '知識' + tag;
   const vault = [...vaultFor(tag, word), ...extra];
-  const paired = bridgePairResult.parse(await (await alice.request.post(bridgePaths.pair, { data: { device_name: 'e2e 知識同步 ' + tag } })).json());
+  const paired = bridgePairResult.parse(await (await pairConfirmed(alice, { device_name: 'e2e 知識同步 ' + tag })).json());
   const bearer = { authorization: 'Bearer ' + paired.token };
   expect((await alice.request.post(bridgePaths.heartbeat, { headers: bearer, data: { accounts: [], running_task_ids: [] } })).status()).toBe(200);
   const me = meView.parse(await readSynced(alice, '/api/me'));

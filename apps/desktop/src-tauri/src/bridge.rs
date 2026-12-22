@@ -38,6 +38,13 @@ pub fn parse_status_line(line: &str) -> Option<usize> {
         .and_then(|running| usize::try_from(running).ok())
 }
 
+/// `BRIDGE_TOKEN <token>`: the service gave this pairing its next token (apps/bridge token-renewal.ts).
+fn next_token_line(line: &str) -> Option<String> {
+    line.strip_prefix("BRIDGE_TOKEN ")
+        .filter(|token| valid_token(token))
+        .map(str::to_owned)
+}
+
 pub fn member_left_line(line: &str) -> Option<Vec<String>> {
     let value = line
         .strip_prefix("BRIDGE_STATUS ")
@@ -675,6 +682,21 @@ impl Supervisor {
         !inner.stopping
     }
 
+    /// The next token replaces only the one that Bridge was given: not after unpairing, and never another pairing's.
+    /// The service takes the old one until the new one is used, so a failed save costs nothing.
+    fn keep_next_token(&self, handed: u64, next: &str) {
+        let _credentials = self
+            .credentials
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !matches!(read_token(self.store()), Ok(Some(now)) if fingerprint(&now) == handed) {
+            return;
+        }
+        if let Err(problem) = save_token(self.store(), next) {
+            eprintln!("brain-ripple: the next Bridge token was not saved: {problem}");
+        }
+    }
+
     /// Runs the Bridge until the app quits. Call once, from its own thread.
     pub fn run(self: Arc<Self>, entry: Entry, launch: ComputerUseLaunch) {
         self.run_with_script_pin(entry, launch, cfg!(debug_assertions), BUNDLED_BRIDGE_SHA256);
@@ -819,10 +841,15 @@ impl Supervisor {
             drop(credentials);
             self.set(Phase::Running, Some(0));
             let mut left: Option<Vec<String>> = None;
+            let mut next: Option<String> = None;
             if let Some(stdout) = stdout {
                 for line in BufReader::new(stdout).lines() {
                     let Ok(line) = line else { break };
                     if self.channel.deliver(&line) {
+                        continue;
+                    }
+                    if let Some(token) = next_token_line(&line) {
+                        next = Some(token);
                         continue;
                     }
                     if let Some(kept) = member_left_line(&line) {
@@ -843,6 +870,10 @@ impl Supervisor {
                 let _ = child.wait();
             }
             drop(cua);
+            // Also when the app quits: the next start uses the next token. Not after the person left (no pairing).
+            if let (Some(next), None) = (next.as_deref(), left.as_ref()) {
+                self.keep_next_token(handed, next);
+            }
             if self.lock().stopping {
                 break;
             }

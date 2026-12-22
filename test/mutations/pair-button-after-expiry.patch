@@ -1,0 +1,15 @@
+# test: apps/api/test/pair-confirm.integration.ts
+# expect-red: a confirmation that has expired pairs nothing, before or after the button
+diff --git a/apps/api/src/pair-confirm.ts b/apps/api/src/pair-confirm.ts
+index 17d38c0c2..c4ccb4fcf 100644
+--- a/apps/api/src/pair-confirm.ts
++++ b/apps/api/src/pair-confirm.ts
+@@ -122,7 +122,7 @@ export async function pairDevice(tx: DbTransaction, session: DbSession, id: stri
+ export async function confirmPairing(tx: DbTransaction, session: DbSession, id: string) {
+   return (await sql`update bridge_pair_requests set confirmed_at = now(), expires_at = now() + make_interval(secs => ${spendSeconds})
+     where tenant_id = ${session.tenantId} and user_id = ${session.userId} and id = ${id}
+-      and signed_in_at is not null and confirmed_at is null and expires_at > now() returning id`.execute(tx)).rows.length === 1;
++      and signed_in_at is not null and confirmed_at is null returning id`.execute(tx)).rows.length === 1;
+ }
+
+ /** One confirmation, one pairing: the row goes in the transaction that adds the Bridge. */
