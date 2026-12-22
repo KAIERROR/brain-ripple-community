@@ -156,8 +156,8 @@ export function NeedsMe({ agents, inbox, api, me, dispatch, meName, members, req
       <div className="card-list">
         {inbox.takeovers.map(card => (
           <TakeoverCardView key={card.id} card={card}
-            onResolve={async result => {
-              try { inbox.updateTakeover(await api.resolveTakeover(card.id, result)); }
+            onResolve={async (result, proof) => {
+              try { inbox.updateTakeover(await api.resolveTakeover(card.id, result, proof)); }
               catch (problem) { void inbox.refreshTakeovers(); throw problem; }
             }}
             onReopen={async () => {
@@ -168,7 +168,7 @@ export function NeedsMe({ agents, inbox, api, me, dispatch, meName, members, req
         {inbox.cards.map(card => (
           <div key={card.id} className="card-with-stop">
             <DecisionCardView card={card} agentName={name(card.agent_id)} work={work(card.task_id)} me={me}
-              onAnswer={async optionId => { inbox.answered(await api.answerDecisionCard(card.id, optionId)); }}
+              onAnswer={async (optionId, proof) => { inbox.answered(await api.answerDecisionCard(card.id, optionId, proof)); }}
               onCancelTask={() => cancel(card.task_id)} />
             {decisionCardState(card) === 'pending' && stop(card.task_id)}
           </div>
@@ -184,8 +184,8 @@ export function NeedsMe({ agents, inbox, api, me, dispatch, meName, members, req
         {agents.approvals.map(approval => (
           <div key={approval.id} className="card-with-stop">
             <ApprovalCardView approval={approval} agentName={name(approval.agent_id)} work={work(approval.task_id)} me={me}
-              onDecide={async decision => {
-                const decided = await api.decideApproval(approval.id, decision);
+              onDecide={async (decision, proof) => {
+                const decided = await api.decideApproval(approval.id, decision, proof);
                 agents.settle(decided);
                 if (decided.status === 'kept') inbox.keep(decided);
               }}

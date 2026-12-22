@@ -312,15 +312,53 @@ pub struct Surface<'a> {
     pub notch: Option<(&'a NotchSettings, Content, Option<Duration>)>,
 }
 
-/// One audit line for a refused action: when, which action, where, and the reason code. Nothing the person typed
-/// or saw (no titles, names, points or window numbers).
-pub fn refusal_line(unix_secs: u64, action: Action, refusal: Refusal, in_notch: bool) -> String {
+/// How far apart a press was, in points right and down: from the mouse-down to the mouse-up, and from the mouse-up to
+/// where the page says it was clicked. None: there was no whole press, or a point is not known.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Gaps {
+    pub down_to_up: Option<(f64, f64)>,
+    pub up_to_page: Option<(f64, f64)>,
+}
+
+impl Gaps {
+    pub fn of(click: Option<Click>, dom: &DomClick) -> Self {
+        let between = |from: Point, to: Point| {
+            let gap = (to.x - from.x, to.y - from.y);
+            (gap.0.is_finite() && gap.1.is_finite()).then_some(gap)
+        };
+        let page = Point { x: dom.x, y: dom.y };
+        Self {
+            down_to_up: click.and_then(|click| between(click.down, click.up)),
+            up_to_page: click.and_then(|click| between(click.up, page)),
+        }
+    }
+}
+
+/// One audit line for a refused action: when, which action, where, the reason code, and how far apart the press was
+/// (`Gaps`, to a tenth of a point; "unknown" without one). Nothing the person typed or saw, and not where they pressed
+/// (no titles, names, positions or window numbers).
+pub fn refusal_line(
+    unix_secs: u64,
+    action: Action,
+    refusal: Refusal,
+    in_notch: bool,
+    gaps: Gaps,
+) -> String {
+    let shown = |gap: Option<(f64, f64)>| match gap {
+        Some((right, down)) => {
+            let tenth = |points: f64| (points * 10.0).round() / 10.0;
+            serde_json::json!([tenth(right), tenth(down)])
+        }
+        None => "unknown".into(),
+    };
     serde_json::json!({
         "at": unix_secs,
         "event": "k5.refused",
         "action": action,
         "reason": refusal.code(),
         "surface": if in_notch { "notch" } else { "app" },
+        "down_to_up": shown(gaps.down_to_up),
+        "up_to_page": shown(gaps.up_to_page),
     })
     .to_string()
 }
@@ -894,18 +932,54 @@ mod tests {
     }
 
     #[test]
-    fn a_refusal_is_audited_with_the_reason_code_only() {
-        let line = refusal_line(1_700_000_000, Action::Approve, Refusal::NotMouse, true);
-        let value: serde_json::Value = serde_json::from_str(&line).unwrap();
-        assert_eq!(
-            value,
+    fn a_refusal_is_audited_with_the_reason_and_how_far_apart_the_press_was() {
+        let line = |refusal, click, dom: &DomClick| -> serde_json::Value {
+            let gaps = Gaps::of(click, dom);
+            let line = refusal_line(1_700_000_000, Action::Approve, refusal, true, gaps);
+            serde_json::from_str(&line).unwrap()
+        };
+        let audited = |reason: &str, down_to_up, up_to_page| {
             serde_json::json!({
                 "at": 1_700_000_000u64,
                 "event": "k5.refused",
                 "action": "approve",
-                "reason": "not_mouse",
+                "reason": reason,
                 "surface": "notch",
+                "down_to_up": down_to_up,
+                "up_to_page": up_to_page,
             })
+        };
+        let unknown = serde_json::json!("unknown");
+        // No mouse behind it: nothing to measure, and it says so.
+        assert_eq!(
+            line(Refusal::NotMouse, None, &DOM),
+            audited("not_mouse", unknown.clone(), unknown.clone())
+        );
+        // The two distances apart: the hand moved 2 right and 1 up, the page is 32 above the mouse-up.
+        let press = Click {
+            down: Point { x: 98.0, y: 83.0 },
+            up: Point { x: 100.0, y: 82.0 },
+            ..press(7, true, Instant::now())
+        };
+        assert_eq!(
+            line(Refusal::Moved, Some(press), &DOM),
+            audited(
+                "moved",
+                serde_json::json!([2.0, -1.0]),
+                serde_json::json!([0.0, -32.0])
+            )
+        );
+        // The app could not tell where the mouse-up was.
+        let lost = Click {
+            up: Point {
+                x: f64::NAN,
+                y: f64::NAN,
+            },
+            ..press
+        };
+        assert_eq!(
+            line(Refusal::Moved, Some(lost), &DOM),
+            audited("moved", unknown.clone(), unknown)
         );
     }
 

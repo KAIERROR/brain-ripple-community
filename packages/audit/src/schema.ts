@@ -351,7 +351,7 @@ const metadata = z.union([
   }),
   z.strictObject({ task_id: objectId, approval_id: objectId }),
   z.strictObject({ task_id: objectId }),
-  z.strictObject({ reason: z.enum(['handoff_other_agent', 'channel', 'other_person']) }),
+  z.strictObject({ reason: z.enum(['handoff_other_agent', 'handoff_other_agent_notes', 'channel', 'other_person']) }),
   z.strictObject({
     has_source: z.boolean(),
     citation_count: z.number().int().nonnegative().max(1000),
