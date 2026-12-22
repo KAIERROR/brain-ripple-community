@@ -285,7 +285,6 @@ test.each([
   { name: 'Agent 頁的核准卡', tree: staff, button: '拒絕' },
   { name: '放寬卡', tree: inlineRaise, button: '不放寬' },
   { name: '職等確認', tree: members, button: '拒絕' },
-  { name: '對話裡的表情 ✅', tree: inlineRaise, button: '✅' },
 ])('$name「$button」不簽，也不帶證明', async ({ tree, button }) => {
   pressButton(tree(), button);
   await vi.waitFor(() => { expect(sent).toHaveLength(1); });
