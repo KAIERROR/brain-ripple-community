@@ -304,11 +304,13 @@ void test('the page and the button are only for the person who asked, in a sign-
   // Once the provider has answered: A's session from before the start, in another browser, is still not this sign-in.
   aOlder.set('br_pair', pairCookie, '/api/auth/pair');
   assert.equal((await s.open(aOlder, '/api/auth/pair/finish')).status, 400, "A's session from before the start is not offered");
-  bJar.set('br_pair', pairCookie, '/api/auth/pair');
-  const bPage = await s.open(bJar, '/api/auth/pair/finish');
+  // B signs in after the start, so only the person is wrong.
+  const bLater = await s.signedIn(b);
+  bLater.set('br_pair', pairCookie, '/api/auth/pair');
+  const bPage = await s.open(bLater, '/api/auth/pair/finish');
   assert.equal(bPage.status, 400, "B is shown no page for A's request");
-  bJar.set('br_pair', pairCookie, '/api/auth/pair');
-  assert.equal((await s.open(bJar, href)).status, 400, "A's button is not B's");
+  bLater.set('br_pair', pairCookie, '/api/auth/pair');
+  assert.equal((await s.open(bLater, href)).status, 400, "A's button is not B's");
   assert.equal(await s.state(aJar, asked.id), 'waiting');
   // A made-up token, and an altered cookie.
   assert.equal((await s.open(aJar, '/api/auth/pair/finish?confirm=' + randomBytes(32).toString('base64url'))).status, 400);
