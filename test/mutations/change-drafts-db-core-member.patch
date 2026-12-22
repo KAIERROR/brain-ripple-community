@@ -1,10 +1,11 @@
 # test: apps/api/test/change-drafts.integration.ts
 # expect-red: nobody has a change of themselves or of a core member prepared
 diff --git a/apps/api/migrations/189-staff-change-drafts.sql b/apps/api/migrations/189-staff-change-drafts.sql
+index 4827608..24ccf3d 100644
 --- a/apps/api/migrations/189-staff-change-drafts.sql
 +++ b/apps/api/migrations/189-staff-change-drafts.sql
-@@ -170,7 +170,7 @@
-       WHERE t.tenant_id = br_tenant() AND t.user_id = p_subject;
+@@ -172,7 +172,7 @@ CREATE FUNCTION br_create_change_draft(p_id text, p_task text, p_kind text, p_su
+     -- inner member prepares no tier change, and whoever owns a channel is already in it. This stays as a second guard.
      IF v_from IS NULL OR p_subject = br_user() THEN RETURN 'not_found'; END IF;
      IF p_kind = 'tier' THEN
 -      IF v_tier <> 'core' OR v_from = 'core' OR v_from = p_to THEN RETURN 'not_found'; END IF;
