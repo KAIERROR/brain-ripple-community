@@ -97,6 +97,15 @@ describe('what commands may read', () => {
       expect(commandMayRead(filesystem, path), path).toBe(false);
     }
   });
+
+  it('commands run the global Bun commands, which link into the Bun global folder', async () => {
+    const { filesystem } = await settings();
+    const global = join(home, '.bun', 'install', 'global');
+    for (const path of [join(home, '.bun', 'bin', 'some-tool'), join(global, 'node_modules', 'some-tool', 'bin', 'cli.js'), join(global, 'package.json')]) {
+      expect(commandMayRead(filesystem, path), path).toBe(true);
+    }
+    expect(commandMayRead(filesystem, join(home, '.bun', 'install', 'cache', 'x'))).toBe(false);
+  });
 });
 
 describe('protected files below a writable folder', () => {

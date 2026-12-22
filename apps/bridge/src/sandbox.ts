@@ -123,10 +123,10 @@ export function systemReadPaths(home = homedir()) {
     // Linux.
     '/lib', '/lib32', '/lib64', '/libx32', '/snap', '/proc', '/sys',
     // Toolchains in the home folder: only their programs and libraries where the rest is not needed to run them (nvm's
-    // Node versions, npm's global bin and lib, Bun's bin). rustup, Volta, pyenv and rbenv read their own settings
-    // and scripts from across their folder, so those stay whole.
-    ...['.local/bin', '.nvm/versions', '.npm-global/bin', '.npm-global/lib', '.bun/bin', '.volta', '.cargo/bin', '.rustup',
-      '.pyenv', '.rbenv', '.deno/bin', 'Library/pnpm'].map((name) => join(home, name)),
+    // Node versions, npm's global bin and lib, Bun's bin and the global packages its commands link to). rustup, Volta,
+    // pyenv and rbenv read their own settings and scripts from across their folder, so those stay whole.
+    ...['.local/bin', '.nvm/versions', '.npm-global/bin', '.npm-global/lib', '.bun/bin', '.bun/install/global', '.volta',
+      '.cargo/bin', '.rustup', '.pyenv', '.rbenv', '.deno/bin', 'Library/pnpm'].map((name) => join(home, name)),
   ];
 }
 
