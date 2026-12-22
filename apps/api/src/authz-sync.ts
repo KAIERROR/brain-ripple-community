@@ -3,6 +3,7 @@ import type { Authz, GrantTuple, KbDoc, KbSpace, RoleTuple, SyncedType, Tier, Ti
 import type { DataTableSnapshot, TenantPermission } from '@brain-ripple/authz';
 import type { UseExclusion } from '@brain-ripple/contracts/agents';
 import { AuthzUnavailable } from './authz.ts';
+import { LateChanges, lateLookMs } from './authz-late.ts';
 import { ApiError } from './http.ts';
 import type { DbSession } from './db.ts';
 import { sharedSyncDb, withSystemTenant } from './db.ts';
@@ -96,12 +97,16 @@ const isDeadlock = (error: unknown) => typeof error === 'object' && error !== nu
 
 export class AuthzSync {
   readonly authz: Authz;
+  /** What has waited for the permission service for too long. */
+  readonly late: LateChanges;
   private readonly db: Db;
   private readonly log: Log;
   private readonly alert: Log;
   private readonly alertAfterRounds: number;
   private readonly maxRefusals: number;
   private timer: NodeJS.Timeout | undefined;
+  private lookTimer: NodeJS.Timeout | undefined;
+  private looking = Promise.resolve();
   private running = Promise.resolve();
   private stopped = false;
   /** Rounds in a row an object was passed over by reconcile; gone once it is confirmed. The one passed over longest
@@ -138,6 +143,7 @@ export class AuthzSync {
     this.stalePendingMs = options.stalePendingMs ?? 5000;
     this.maxWaiters = options.maxWaiters ?? 4;
     this.now = options.now ?? (() => performance.now());
+    this.late = new LateChanges(() => this.syncDb, log, this.now);
   }
 
   get syncDb(): Db {
@@ -465,7 +471,7 @@ export class AuthzSync {
     return this.reconcile(tenantId);
   }
 
-  /** Periodic retry of pending objects. */
+  /** Periodic retry of pending objects. What is late is looked for apart from it, because a round can take long. */
   start(tenantIds: readonly string[], intervalMs = 5000) {
     this.stopped = false;
     const tick = () => {
@@ -476,7 +482,15 @@ export class AuthzSync {
         }
       });
     };
+    const look = () => {
+      this.looking = this.looking.then(async () => {
+        for (const tenantId of tenantIds) if (!this.stopped) await this.late.look(tenantId);
+      });
+      return this.looking;
+    };
     this.running = this.running.then(async () => {
+      // Before the rebuild, which marks everything again: what was late before the start still is.
+      await look();
       for (const tenantId of tenantIds) {
         await this.rebuild(tenantId).catch(() => {
           this.log('[authz] rebuild failed; it runs again at the next start, until then only pending objects are pushed');
@@ -485,13 +499,17 @@ export class AuthzSync {
     });
     this.timer = setInterval(tick, intervalMs);
     this.timer.unref();
+    this.lookTimer = setInterval(() => { void look(); }, lateLookMs);
+    this.lookTimer.unref();
   }
 
   /** Ends the retry; waits for the segment under way, not for everything that is pending. */
   async stop() {
     this.stopped = true;
     clearInterval(this.timer);
+    clearInterval(this.lookTimer);
     await this.running;
+    await this.looking;
   }
 
   private async lock(tx: DbTransaction, tenantId: string, object: AuthzObject) {

@@ -21,7 +21,7 @@ import { ApiError } from './http.ts';
 import { askersOwn } from './local-scope.ts';
 import { maxData } from './orchestration.ts';
 import type { TaskRow } from './orchestration.ts';
-import { agentTakeRefusal, mayReadLevel } from './work-claims.ts';
+import { agentTakeRefusal, changesWork, mayReadLevel } from './work-claims.ts';
 
 /** The title of the work item behind a card whose words are not for everyone who sees the work item. */
 const limitedTitle = '派工內容';
@@ -393,14 +393,15 @@ export class DispatchBridge {
   }
 
   private async parentRow(tx: DbTransaction, session: DbSession, id: string) {
-    return (await sql<{ data_level: DataLevel; changes: boolean }>`select data_level, owner_id = ${session.userId}
-        or coalesce(br_read_rank() >= 3, false) as changes from work_items where tenant_id = ${session.tenantId} and id = ${id}`
-      .execute(tx)).rows.at(0);
+    return (await sql<{ data_level: DataLevel }>`select data_level from work_items where tenant_id = ${session.tenantId}
+        and id = ${id}`.execute(tx)).rows.at(0);
   }
 
+  /** A card hung under the parent, or its note, changes the parent: inner and core only, as a claim or a status change (changesWork). */
   private async parentLevel(tx: DbTransaction, session: DbSession, task: TaskRow, id: string) {
     const item = await this.parentRow(tx, session, id);
-    if (!item?.changes || !await mayReadLevel(this.deps.sync, tx, session, item.data_level)
+    if (!await changesWork(tx)) throw new Refused('parent_not_allowed');
+    if (!item || !await mayReadLevel(this.deps.sync, tx, session, item.data_level)
       || !await this.cards.targetHolds(tx, session, item.data_level, party('agent', task.agent_id))) {
       throw new Refused('parent_not_allowed');
     }
