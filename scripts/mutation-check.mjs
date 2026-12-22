@@ -526,7 +526,15 @@ function checkListedTest(branch, test) {
 //
 // These cannot be read, and fail: a call of a method of ApiError (ApiError.forbidden()), a class that extends ApiError,
 // ApiError given to a name in another way (X = ApiError after X is declared, let X: T = ApiError, a default value,
-// a class field, ({ ApiError: a.b } = errors)), and ApiError given out by return.
+// a class field, ({ ApiError: a.b } = errors)), ApiError given out by return, and ApiError taken out of what a call or
+// brackets give (require('./http').ApiError, (await import('./http')).ApiError, errors?.ApiError).
+//
+// A type that names ApiError is no guard: type X = ApiError, type X<T> = ApiError, the type a parameter of a type has
+// when none is given (in type, interface, class, function and arrow function: <E = ApiError>), the type of a const, let
+// or var (const { ApiError: X }: { ApiError: typeof ApiError } = errors), and import('./http').ApiError without await.
+// Some types are read as values, and fail as above: the type a parameter of a type of a method has when none is given
+// (pick<E = ApiError>()), and a type with { ApiError: ... } in it on a later name of one const, let or var (let a, b:
+// { ... } = ...), on a parameter with a default value, or on a class field with a value.
 //
 // Limits, left to review: a FORBIDDEN refusal written another way (a 403 response, another error class, a function
 // that makes or throws the error, NOT_FOUND to hide what exists); ApiError under a name this does not follow: given in
@@ -908,9 +916,35 @@ function readRoutes(source) {
   // An "=" that gives a value: not ==, ===, !=, <=, >= or =>.
   const assigns = (j) => isPunct(list[j], '=') && !isPunct(list[j + 1], '=') && !isPunct(list[j + 1], '>')
     && !(list[j - 1]?.type === 'punct' && '=!<>'.includes(list[j - 1].value) && list[j - 1].at + 1 === list[j].at);
-  // A { } that takes values out of an object: after const, let or var, before "=", or as a value in one.
-  const pattern = (b) => isPunct(list[b], '{')
+  // The type written after a name or a { } of const, let or var: const { ApiError: X }: { ... } = errors, const x: { ... }.
+  const typed = (b) => isPunct(list[b - 1], ':')
+    && ((isPunct(list[b - 2], '}') && pattern(nest.opener.get(b - 2))) || (list[b - 2]?.type === 'word' && declares(list[b - 3])));
+  // A { } that takes values out of an object: after const, let or var, before "=", or as a value in one; not a type.
+  const pattern = (b) => isPunct(list[b], '{') && !typed(b)
     && (declares(list[b - 1]) || assigns(list[b].close + 1) || (isPunct(list[b - 1], ':') && pattern(nest.parent[b])));
+  // The ">" of "=>", which closes no angle brackets.
+  const arrowEnd = (j) => isPunct(list[j], '>') && isPunct(list[j - 1], '=') && list[j - 1].at + 1 === list[j].at;
+  // Back from `j`, past what is in brackets: the "<" of the angle brackets `j` is in, or undefined.
+  const angleOpen = (j) => {
+    for (let depth = 0; j >= 0; j -= 1) {
+      const { type, value } = list[j];
+      if (type !== 'punct') continue;
+      if (')]}'.includes(value)) j = nest.opener.get(j);
+      else if ('([{;'.includes(value)) return undefined;
+      else if (value === '>' && !arrowEnd(j)) depth += 1;
+      else if (value === '<' && (depth -= 1) < 0) return j;
+    }
+    return undefined;
+  };
+  // Whether the "<" at `p` opens the parameters of a type: type X<, interface X<, class X<, function f<, function* f<,
+  // function <, or those of an arrow function, where no value can stand before a "<" (= <, (<, , <, : <, ? <).
+  const typeParameters = (p) => p !== undefined && (
+    (list[p - 1]?.type === 'word' && (['type', 'interface', 'class', 'function'].includes(wordOf(list[p - 2]))
+      || (isPunct(list[p - 2], '*') && wordOf(list[p - 3]) === 'function')))
+    || wordOf(list[p - 1]) === 'function'
+    || ['=', '(', ',', ':', '?'].some((mark) => isPunct(list[p - 1], mark)));
+  // Whether the "<" at `p` opens the parameters of a type alias: type X<.
+  const aliasParameters = (p) => p !== undefined && list[p - 1]?.type === 'word' && wordOf(list[p - 2]) === 'type';
   const keep = 'keep it as const <name> = ApiError, const <name> = <module>.ApiError, const { ApiError: <name> } = <module>, or import { ApiError as <name> }';
   /**
    * Where the ApiError named at `k` goes on to another name in this file: { name } for one this follows, { lost } (the
@@ -928,12 +962,24 @@ function readRoutes(source) {
     }
     let start = k;
     while (isPunct(list[start - 1], '.') && list[start - 2]?.type === 'word') start -= 2;
+    if (token.value === 'ApiError' && isPunct(list[start - 1], '.')) {
+      // Taken out of what a call or brackets give: require('./http.ts').ApiError, (await import('./http.ts')).ApiError,
+      // errors?.ApiError. import('./http.ts').ApiError without await is a type: a module not loaded has no ApiError.
+      const close = start - 2;
+      const open = isPunct(list[close], ')') || isPunct(list[close], ']') ? nest.opener.get(close) : close;
+      if (isPunct(list[close], ')') && wordOf(list[open - 1]) === 'import' && wordOf(list[open - 2]) !== 'await') return undefined;
+      return { lost: [list[open - 1]?.type === 'word' ? open - 1 : Math.max(open, 0), k, 'ApiError taken out of a value this cannot follow'] };
+    }
     if (start === k ? !names.has(token.value) : token.value !== 'ApiError') return undefined;
     const shownName = list.slice(start, k + 1).map(({ value }) => value).join('');
     if (assigns(start - 1)) {
       // const X = ApiError, const X = errors.ApiError. A type of that name (type X = ApiError) is no value.
       if (list[start - 2]?.type === 'word' && declares(list[start - 3])) return { name: list[start - 2].value };
       if (list[start - 2]?.type === 'word' && wordOf(list[start - 3]) === 'type') return undefined;
+      // Nor is a type with parameters (type X<T> = ApiError), or the type a parameter of a type has when none is given
+      // (function f<E = ApiError>).
+      if (isPunct(list[start - 2], '>') && aliasParameters(angleOpen(start - 3))) return undefined;
+      if (typeParameters(angleOpen(start - 2))) return undefined;
       return { lost: [Math.max(start - 2, 0), k, `${shownName} kept under a name this cannot follow`] };
     }
     if (wordOf(list[start - 1]) === 'return') return { lost: [start - 1, k, `${shownName} given out by return`] };

@@ -4,10 +4,10 @@
 # expect-red: a patch that takes the whole function out does not count
 # expect-red: a patch that changes the path of a route, and not its check, does not count
 diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
-index cf269a6..995b26d 100644
+index 8751a66..159a51b 100644
 --- a/scripts/mutation-check.mjs
 +++ b/scripts/mutation-check.mjs
-@@ -1117,7 +1117,7 @@ function patchesBreaking(branch, file, source, guards, fresh, enough) {
+@@ -1163,7 +1163,7 @@ function patchesBreaking(branch, file, source, guards, fresh, enough) {
        const after = counted(read);
        const changes = changedRanges(branch.root, source, blob, patched);
        const hit = guards.filter(({ spans = [] }) => spans.some((span) => changes.some((change) => touches(change, span))));

@@ -6,11 +6,14 @@
 # expect-red: a FORBIDDEN refusal under a name kept as const { ApiError: X } = await import(...) is a guard too
 # expect-red: a FORBIDDEN refusal under a name kept as const X = Y, with Y named further down is a guard too
 # expect-red: a method of ApiError, or a class that extends it, cannot be read and fails the plan
+# expect-red: a FORBIDDEN refusal under a name kept as const { errors: { ApiError: X } } = module is a guard too
+# expect-red: a FORBIDDEN refusal under a name kept as for (const { ApiError: X } of modules) is a guard too
+# expect-red: names that are given one another in a loop are followed, and the plan ends
 diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
-index cf269a6..924f379 100644
+index 8751a66..e3da21e 100644
 --- a/scripts/mutation-check.mjs
 +++ b/scripts/mutation-check.mjs
-@@ -948,7 +948,6 @@ function readRoutes(source) {
+@@ -994,7 +994,6 @@ function readRoutes(source) {
      size = names.size;
      for (const k of list.keys()) {
        const name = follow(k)?.name;
@@ -18,7 +21,7 @@ index cf269a6..924f379 100644
      }
    }
    const how = "write each refusal as if (<condition>) throw new ApiError('FORBIDDEN', ...)";
-@@ -965,15 +964,6 @@ function readRoutes(source) {
+@@ -1011,15 +1010,6 @@ function readRoutes(source) {
      }
      // ApiError or errors.ApiError: `start` is where its name starts.
      let start = i;

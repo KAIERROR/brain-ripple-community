@@ -4,10 +4,10 @@
 # expect-red: a new policy without a patch fails the plan
 # expect-red: a new FORBIDDEN refusal in a route without a patch fails the plan
 diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
-index cf269a6..617b9bb 100644
+index 8751a66..cb0463e 100644
 --- a/scripts/mutation-check.mjs
 +++ b/scripts/mutation-check.mjs
-@@ -1228,7 +1228,6 @@ function checkGuards(branch) {
+@@ -1274,7 +1274,6 @@ function checkGuards(branch) {
    const failures = [];
    for (const item of report) {
      if (typeof item === 'string') failures.push(item);

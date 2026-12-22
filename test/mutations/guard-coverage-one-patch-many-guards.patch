@@ -3,10 +3,10 @@
 # expect-red: a patch that takes out two company checks that read the same counts for one of them
 # expect-red: one patch that breaks guards in two files counts for one of them
 diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
-index cf269a6..4c27fb1 100644
+index 8751a66..90a9b11 100644
 --- a/scripts/mutation-check.mjs
 +++ b/scripts/mutation-check.mjs
-@@ -1218,7 +1218,6 @@ function checkGuards(branch) {
+@@ -1264,7 +1264,6 @@ function checkGuards(branch) {
      if (seen.has(name)) return false;
      seen.add(name);
      const other = holder.get(name);

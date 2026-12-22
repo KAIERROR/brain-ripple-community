@@ -1,0 +1,15 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: ApiError in the type of a const is no guard
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 8751a66..21b2930 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -918,7 +918,7 @@ function readRoutes(source) {
+     && !(list[j - 1]?.type === 'punct' && '=!<>'.includes(list[j - 1].value) && list[j - 1].at + 1 === list[j].at);
+   // The type written after a name or a { } of const, let or var: const { ApiError: X }: { ... } = errors, const x: { ... }.
+   const typed = (b) => isPunct(list[b - 1], ':')
+-    && ((isPunct(list[b - 2], '}') && pattern(nest.opener.get(b - 2))) || (list[b - 2]?.type === 'word' && declares(list[b - 3])));
++    && isPunct(list[b - 2], '}') && pattern(nest.opener.get(b - 2));
+   // A { } that takes values out of an object: after const, let or var, before "=", or as a value in one; not a type.
+   const pattern = (b) => isPunct(list[b], '{') && !typed(b)
+     && (declares(list[b - 1]) || assigns(list[b].close + 1) || (isPunct(list[b - 1], ':') && pattern(nest.parent[b])));

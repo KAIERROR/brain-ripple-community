@@ -1,0 +1,17 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: ApiError in the type parameters of an arrow function or a function without a name is no guard
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 8751a66..d14ed78 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -940,9 +940,7 @@ function readRoutes(source) {
+   // function <, or those of an arrow function, where no value can stand before a "<" (= <, (<, , <, : <, ? <).
+   const typeParameters = (p) => p !== undefined && (
+     (list[p - 1]?.type === 'word' && (['type', 'interface', 'class', 'function'].includes(wordOf(list[p - 2]))
+-      || (isPunct(list[p - 2], '*') && wordOf(list[p - 3]) === 'function')))
+-    || wordOf(list[p - 1]) === 'function'
+-    || ['=', '(', ',', ':', '?'].some((mark) => isPunct(list[p - 1], mark)));
++      || (isPunct(list[p - 2], '*') && wordOf(list[p - 3]) === 'function'))));
+   // Whether the "<" at `p` opens the parameters of a type alias: type X<.
+   const aliasParameters = (p) => p !== undefined && list[p - 1]?.type === 'word' && wordOf(list[p - 2]) === 'type';
+   const keep = 'keep it as const <name> = ApiError, const <name> = <module>.ApiError, const { ApiError: <name> } = <module>, or import { ApiError as <name> }';

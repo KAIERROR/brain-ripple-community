@@ -880,10 +880,18 @@ describe('every guard the branch adds has a patch that breaks it', () => {
     ['const { ApiError: X } = errors', "import * as errors from './http.ts';\nconst { ApiError: Refusal } = errors;", 8],
     ['const { ApiError: X } = await import(...)', "const { ApiError: Refusal } = await import('./http.ts');", 7],
     ['const X = Y, with Y named further down', "const Refusal = Denied;\nimport { ApiError as Denied } from './http.ts';", 8],
+    ['const { errors: { ApiError: X } } = module', "import * as http from './http.ts';\nconst { errors: { ApiError: Refusal } } = http;", 8],
+    ['for (const { ApiError: X } of modules)', "import * as errors from './http.ts';\nfor (const { ApiError: Refusal } of [errors]) void Refusal;", 8],
   ])('a FORBIDDEN refusal under a name kept as %s is a guard too', (_, named, line) => {
     const code = routeCode.replace("import { ApiError } from './http.ts';", named).replace('new ApiError(', 'new Refusal(');
     const repo = guarded({ [routeSource]: code });
     expect(guards(repo).failures).toEqual([missing(route, `${routeSource}:${String(line)}`, 'this check (its condition or its throw)')]);
+  });
+  test('names that are given one another in a loop are followed, and the plan ends', () => {
+    const code = routeCode.replace("from './http.ts';\n", "from './http.ts';\nvar Refusal = Denied;\nvar Denied = Refusal;\nvar Denied = ApiError;\n")
+      .replace('new ApiError(', 'new Refusal(');
+    const repo = guarded({ [routeSource]: code });
+    expect(guards(repo).failures).toEqual([missing(route, `${routeSource}:10`, 'this check (its condition or its throw)')]);
   });
   const keepIt = 'keep it as const <name> = ApiError, const <name> = <module>.ApiError, const { ApiError: <name> } = <module>, or import { ApiError as <name> }'
     + ', or put "// no mutation patch: <why>" on the line above it';
@@ -892,6 +900,9 @@ describe('every guard the branch adds has a patch that breaks it', () => {
     ['taken out of an object into a property', "import * as errors from './http.ts';\nconst holder = {};\n({ ApiError: holder.Refusal } = errors);\n",
       'ApiError taken out of an object into a name this cannot follow, in (top level)', 5, 10],
     ['given out by return', 'function refusal() {\n  return ApiError;\n}\n', 'ApiError given out by return, in refusal', 4, 10],
+    ['taken out of what a call gives', "const Refusal = require('./http.ts').ApiError;\n", 'ApiError taken out of a value this cannot follow, in (top level)', 3, 8],
+    ['taken out of what brackets give', "const Refusal = (await import('./http.ts')).ApiError;\n", 'ApiError taken out of a value this cannot follow, in (top level)', 3, 8],
+    ['taken out with ?.', 'const Refusal = errors?.ApiError;\n', 'ApiError taken out of a value this cannot follow, in (top level)', 3, 8],
   ])('ApiError %s cannot be followed and fails the plan', (_, lines, what, line, guardLine) => {
     const repo = guarded({ [routeSource]: routeCode.replace("from './http.ts';\n", "from './http.ts';\n" + lines) });
     expect(guards(repo).failures).toEqual([
@@ -902,6 +913,22 @@ describe('every guard the branch adds has a patch that breaks it', () => {
   test('a type, a comparison, a key, an export or instanceof that names ApiError is no guard', () => {
     const repo = guarded({ [routeSource]: "import { ApiError } from './http.ts';\nexport type Refusal = ApiError;\nexport const schemas = { ApiError: {} };\n"
       + 'export const isRefusal = (error, kind) => error instanceof ApiError || kind === ApiError;\nexport { ApiError };\n' });
+    expect(guards(repo)).toEqual({ failures: [], exempt: [] });
+  });
+  test.each([
+    ['a type with parameters', 'export type Refusal<T> = ApiError;\n'],
+    ['the type a parameter of a type has when none is given', 'export function pick<E = ApiError>(error: E) { return error; }\n'
+      + 'export class Box<T, E extends Map<string, number> = ApiError> {}\nexport interface Held<E = ApiError> { error: E }\n'
+      + 'export type Kept<F extends (code: string) => void, E = ApiError> = [F, E];\nexport function* each<E = ApiError>() {}\n'],
+    ['the type parameters of an arrow function or a function without a name', 'export const hold = <E = ApiError>(error: E) => error;\n'
+      + 'export const make = function <E = ApiError>() {};\n'],
+    ['the type of a destructuring', 'const { ApiError: Refusal }: { ApiError: typeof ApiError } = errors;\n'],
+    ['the type of a const', 'export const typed: { ApiError: typeof ApiError } = errors;\n'],
+    ['the return type of an arrow function', 'export const pick = (): { ApiError: typeof ApiError } => errors;\n'],
+    ['an object compared with ==', 'export const same = (errors) => ({ ApiError: errors.ApiError } == errors);\n'],
+    ['the type of a module that is not loaded', "export type Refusal = import('./http.ts').ApiError;\n"],
+  ])('ApiError in %s is no guard', (_, lines) => {
+    const repo = guarded({ [routeSource]: "import { ApiError } from './http.ts';\n" + lines });
     expect(guards(repo)).toEqual({ failures: [], exempt: [] });
   });
   test('a FORBIDDEN refusal in the source of another app or of a package is a guard too', () => {
@@ -983,6 +1010,8 @@ describe('every guard the branch adds has a patch that breaks it', () => {
   test.each([
     ['p_tenant IS NOT DISTINCT FROM br_tenant()', 'p_tenant IS DISTINCT FROM br_tenant()'],
     ['br_tenant() IS NOT NULL', 'br_tenant() IS NULL'],
+    ['br_tenant() IS NOT DISTINCT FROM p_tenant', 'br_tenant() IS DISTINCT FROM p_tenant'],
+    ['br_tenant() IS DISTINCT FROM p_tenant', 'br_tenant() IS NOT DISTINCT FROM p_tenant'],
   ])('the company check %s is a guard of its own, and a patch that reverses it breaks it', (check, turned) => {
     const repo = guarded({ [migration]: checked(check) });
     expect(guards(repo).failures).toEqual(unpatched(check));
@@ -1044,6 +1073,11 @@ describe('every guard the branch adds has a patch that breaks it', () => {
     expect(guards(repo)).toEqual({ failures: [unreadable(`${routeSource}, which this cannot read (a string does not end)`, routeSource)
       + 'write it so that it can be read'], exempt: [] });
   });
+  test('a patch that leaves the file unreadable does not count', () => {
+    const repo = guarded({ [routeSource]: routeCode });
+    repo.add('room-leave-open-comment.patch', patchOf(repo, routeSource, 'if (!member)', 'if (!member /* no end)'));
+    expect(guards(repo).failures).toEqual([missing(route, `${routeSource}:7`, 'this check (its condition or its throw)')]);
+  });
   test('a method of ApiError, or a class that extends it, cannot be read and fails the plan', () => {
     const repo = guarded({ [routeSource]: routeCode.replace("new ApiError('FORBIDDEN')", 'ApiError.forbidden()') + 'export class RoomRefusal extends ApiError {}\n' });
     expect(guards(repo).failures).toEqual([
@@ -1061,6 +1095,16 @@ describe('every guard the branch adds has a patch that breaks it', () => {
     expect(guards(repo)).toEqual({ failures: [], exempt: [
       `function br_room_owner (${migration}:3): the room tests call it directly`,
       `${route} (${routeSource}:8): the sign-in refuses first`,
+    ] });
+  });
+  test('an exemption right above a company check lets that check pass', () => {
+    const repo = guarded({ [migration]: 'CREATE FUNCTION br_room_in(p_tenant text, p_room text) RETURNS boolean\n'
+      + '  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp\n'
+      + 'AS $$ SELECT EXISTS (SELECT FROM rooms r WHERE r.id = p_room)\n'
+      + '  -- no mutation patch: the company tests call it for each tenant\n  AND p_tenant = br_tenant() $$;\n' });
+    repo.add('room-in-anyone.patch', patchOf(repo, migration, 'WHERE r.id = p_room', 'WHERE true'));
+    expect(guards(repo)).toEqual({ failures: [], exempt: [
+      `company check "p_tenant = br_tenant()" in function br_room_in (${migration}:5): the company tests call it for each tenant`,
     ] });
   });
   test('an exemption whose reason has fewer than 10 letters or digits fails the plan', () => {

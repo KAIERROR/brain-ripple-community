@@ -5,7 +5,7 @@
 # expect-red: refuses a patch of a script that also changes another script
 # expect-red: a patch of a script is proved by that script's own test, and by no other
 diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
-index cf269a6..b6103f0 100644
+index 8751a66..827355c 100644
 --- a/scripts/mutation-check.mjs
 +++ b/scripts/mutation-check.mjs
 @@ -453,7 +453,7 @@ function cost(root, test) {

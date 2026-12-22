@@ -2,11 +2,14 @@
 # expect-red: ApiError given to a name after it is declared cannot be followed and fails the plan
 # expect-red: ApiError taken out of an object into a property cannot be followed and fails the plan
 # expect-red: ApiError given out by return cannot be followed and fails the plan
+# expect-red: ApiError taken out of what a call gives cannot be followed and fails the plan
+# expect-red: ApiError taken out of what brackets give cannot be followed and fails the plan
+# expect-red: ApiError taken out with ?. cannot be followed and fails the plan
 diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
-index cf269a6..c99a5f2 100644
+index 8751a66..0e0d095 100644
 --- a/scripts/mutation-check.mjs
 +++ b/scripts/mutation-check.mjs
-@@ -958,11 +958,6 @@ function readRoutes(source) {
+@@ -1004,11 +1004,6 @@ function readRoutes(source) {
    };
    for (const [i, token] of list.entries()) {
      if (token.type !== 'word' || !names.has(token.value)) continue;
