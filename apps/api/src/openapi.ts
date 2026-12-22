@@ -13,7 +13,7 @@ import {
 import {
   aboveTierResolve, aboveTierRow, aboveTierRowList, invitationAccepted, invitationCreate, invitationCreated, invitationList,
   memberDetailList, memberTierList, memberWithTier, tierChangeConfirm, tierChangeList, tierChangeRecord, tierSettings, tierSettingsUpdate, tierUpdate,
-  workspaceAdminResult, workspaceAdminTransfer, workspaceLeave,
+  lateChanges, workspaceAdminResult, workspaceAdminTransfer, workspaceLeave,
 } from '@brain-ripple/contracts/members';
 import {
   memberRequestApply, memberRequestChannelPreview, memberRequestComment, memberRequestCommentCreate, memberRequestCreate,
@@ -264,6 +264,8 @@ function chatPaths() {
       responses: { 200: ok(aboveTierRowList), ...chatFailure } } },
     '/api/workspace/above-tier-rows/resolve': { post: { summary: 'Take the person out of the channel, or keep them as an exception (the workspace admin only; 404 when the row is no longer above the tier)',
       requestBody: body(aboveTierResolve), responses: { 200: ok(aboveTierRow), ...chatFailure } } },
+    '/api/workspace/late-changes': { get: { summary: 'How many permission changes the permission service has not taken for more than five minutes, and since when (the workspace admin only)',
+      responses: { 200: ok(lateChanges), ...chatFailure } } },
     '/api/workspace/leave': { post: { summary: 'Leave the workspace (the admin hands over first; 409 when nobody can take over; 409 SUCCESSOR_CHANGED when expected_successor_id is not the one chosen now)',
       requestBody: { ...body(workspaceLeave), required: false }, responses: { 204: { description: 'Left' }, ...chatFailure } } },
     '/api/tier-changes': { get: { summary: 'List open company-agent position and scope changes, the workspace admin, and (admin only) who would take over on leaving',

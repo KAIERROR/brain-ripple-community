@@ -760,7 +760,7 @@ export function dmRoutes({ dm, orchestrator: o, limiter, readLimiter, uploadLimi
     if (!input.success) throw new ApiError('BAD_REQUEST');
     const { card, conflict } = await o.run(session, (tx) => dm.decideRaise(tx, session, id, input.data.decision, input.data.via,
       input.data.desktop_proof));
-    if (conflict) throw new ApiError('CONFLICT', '工作已結束、換了執行的 Bridge，或你已不能交辦這個 Agent：放寬未生效。');
+    if (conflict) throw new ApiError('CONFLICT', '工作已結束、換了執行的電腦，或你已不能交辦這個 Agent：放寬未生效。');
     return c.json(card);
   });
 

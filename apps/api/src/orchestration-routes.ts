@@ -686,7 +686,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
         .execute(o.db)).rows.at(0);
       if (left) {
         return c.json(bridgeNotMemberError.parse({
-          error: { code: 'BRIDGE_NOT_MEMBER', message: '你已不是這個工作空間的成員。', retryable: false },
+          error: { code: 'BRIDGE_NOT_MEMBER', message: '你已不是這個工作區的成員。', retryable: false },
           local_key: localKey(tokenPepper, left.tenant_id, left.owner_id),
         }), 401);
       }

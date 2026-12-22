@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page, TestInfo } from '@playwright/test';
 import { channelRecord } from '@brain-ripple/contracts/chat';
-import { defaultTierLabels, invitationCreated, memberApiPaths, memberTierList } from '@brain-ripple/contracts/members';
+import { defaultTierLabels, invitationCreated, memberApiPaths, memberTierList, workspaceApiPaths } from '@brain-ripple/contracts/members';
+import type { LateChanges } from '@brain-ripple/contracts/members';
 import { orgUnitRoutes, orgUnitCreate } from '@brain-ripple/contracts/org-units';
 
 import { category, rail, sidebar, signInHere } from './nav.ts';
@@ -236,4 +237,26 @@ test('部門、Email 和外部人員可以進的頻道：部門篩選和 Email �
   await expect(outside).toContainText(guest);
   await outside.scrollIntoViewIfNeeded();
   await picture(alice, testInfo, 'people-outside-phone');
+});
+
+test('權限變更太久沒生效：管理員看得到有幾筆、從什麼時候開始，生效後自己消失；不是管理員的人問不到', async ({ browser }, testInfo) => {
+  const alice = await signIn(browser, 'alice');
+  let late: LateChanges = { count: 3, since: new Date(Date.now() - 12 * 60_000).toISOString() };
+  await alice.route('**' + workspaceApiPaths.lateChanges, route => route.fulfill({ json: late }));
+  await openPeople(alice);
+  const notice = alice.getByRole('status').filter({ hasText: '權限變更還沒生效' });
+  await expect(notice).toContainText('有 3 筆權限變更還沒生效');
+  await picture(alice, testInfo, 'late-changes-wide');
+  await phone(alice);
+  await expect(notice).toBeVisible();
+  await picture(alice, testInfo, 'late-changes-phone');
+
+  late = { count: 0, since: null };
+  await alice.evaluate(() => { window.dispatchEvent(new Event('focus')); });
+  await expect(notice).toHaveCount(0);
+
+  // The server's own answers.
+  expect((await alice.request.get(workspaceApiPaths.lateChanges)).status()).toBe(200);
+  const erin = await signIn(browser, 'erin');
+  expect((await erin.request.get(workspaceApiPaths.lateChanges)).status()).toBe(403);
 });

@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import { sql } from 'kysely';
 import {
-  aboveTierResolve, aboveTierRow, aboveTierRowList, defaultTierLabels, memberApiPaths, memberDetailList, memberTierList, memberWithTier, ownTierLabels, repeatsTierName, soleAdminDuty, tierChangeConfirm, tierChangeList, tierChangeRecord, tierNameTaken, tierSettings, tierSettingsUpdate, tierUpdate,
+  aboveTierResolve, aboveTierRow, aboveTierRowList, defaultTierLabels, lateChanges, memberApiPaths, memberDetailList, memberTierList, memberWithTier, ownTierLabels, repeatsTierName, soleAdminDuty, tierChangeConfirm, tierChangeList, tierChangeRecord, tierNameTaken, tierSettings, tierSettingsUpdate, tierUpdate,
   workspaceAdminResult, workspaceAdminTransfer, workspaceApiPaths, workspaceLeave, workspaceLeaveRefusal,
 } from '@brain-ripple/contracts/members';
 import { tierAtLeast } from '@brain-ripple/contracts/members';
@@ -254,7 +254,7 @@ export class TierChanges {
         metadata: { conversation_id: row.channel_id, member_id: target, reason: 'tier_lowered' } });
       await notify(tx, { tenant_id: tenantId, scope: 'channel', conversation_id: row.channel_id, kind: 'channel.member_removed', user_id: target });
       if (row.notify_ids.length > 0) {
-        await this.notify(tx, session, row.notify_ids, `${person} 因為職等調整，已退出頻道「${row.channel_name}」。`
+        await this.notify(tx, session, row.notify_ids, `${person} 因為身分調整，已退出頻道「${row.channel_name}」。`
           + (row.in_unit ? '要讓這位成員留下，請主要管理員在這個部門或專案裡把人移除，再重新加入。' : '要讓這位成員留下，請主要管理員用「例外加入」加回來。'));
       }
     }
@@ -296,7 +296,7 @@ export class TierChanges {
       const [recipients, name] = others.length > 0 ? [others, row.notice_name]
         : [admin && admin !== target ? [admin] : [], row.channel_name];
       if (recipients.length > 0) {
-        await this.notify(tx, session, recipients, `${names.get(target) ?? ''} 的職等讀不到這個頻道，主要管理員清查後已讓這位成員退出`
+        await this.notify(tx, session, recipients, `${names.get(target) ?? ''} 的身分讀不到這個頻道，主要管理員清查後已讓這位成員退出`
           + (name === null ? '一個你沒加入的頻道。' : `頻道「${name}」。`)
           + (row.in_unit ? '這位成員仍在部門或專案裡。' : '要讓這位成員留下，請主要管理員用「例外加入」加回來。'));
       }
@@ -789,6 +789,14 @@ export function memberRoutes(db: Db, audit: Audit, sync: AuthzSync, changes: Tie
     const input = aboveTierResolve.safeParse(await readBody(c.req.raw));
     if (!input.success) throw new ApiError('BAD_REQUEST');
     return c.json(await changes.resolveAboveTier(c.get('session'), input.data));
+  });
+
+  // Who asks is read from Postgres alone: this must answer when the permission service does not.
+  routes.get(workspaceApiPaths.lateChanges.replace(/^\/api/, ''), async (c) => {
+    const session = c.get('session');
+    await withSession(db, session, (tx) => requireWorkspaceAdmin(tx));
+    const { count, since } = sync.late.late(session.tenantId);
+    return c.json(lateChanges.parse({ count, since: since?.toISOString() ?? null }));
   });
 
   routes.get('/tier-changes', async (c) => c.json(await changes.list(c.get('session'))));

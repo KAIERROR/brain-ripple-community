@@ -70,7 +70,7 @@ test('the core-change confirmation says it applies at once and who hears of it',
   expect(coreChangeText({ name: 'Bob', tier: 'core' }, null, undefined)).toBe(`把 Bob 移出工作區？立即生效，會通知當事人和全體${defaultTierLabels.core}。`);
 });
 
-test('the client hands the admin over and leaves; a 409 on leaving reads 「要離開只能解散工作空間」', async () => {
+test('the client hands the admin over and leaves; a 409 on leaving reads 「要離開只能解散工作區」', async () => {
   const calls: string[] = [];
   const answers = [new Response(JSON.stringify({ admin_user_id: 'usr_bob' }), { status: 200 }), new Response(null, { status: 409 })];
   vi.stubGlobal('fetch', (path: string, init: RequestInit) => {
@@ -79,7 +79,7 @@ test('the client hands the admin over and leaves; a 409 on leaving reads 「要�
   });
   try {
     await expect(httpMembersApi.transferAdmin('usr_bob')).resolves.toBe('usr_bob');
-    await expect(httpMembersApi.leave()).rejects.toThrow('要離開只能解散工作空間。');
+    await expect(httpMembersApi.leave()).rejects.toThrow('要離開只能解散工作區。');
     expect(calls).toEqual(['POST /api/workspace/admin {"user_id":"usr_bob"}', 'POST /api/workspace/leave {}']);
   } finally {
     vi.unstubAllGlobals();
