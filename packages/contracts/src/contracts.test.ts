@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { agentLimitsMe, agentPauseCreate, agentPauseList, approvalDecision, decisionCardAnswer } from './a2a.ts';
+import { agentLimitsMe, agentPauseCreate, agentPauseList, approvalDecision, decisionCardAnswer, desktopProofNeeded } from './a2a.ts';
 import { TenantId, WorkItemId } from './ids.ts';
 
 test('validates the tenant and work-item prefixes', () => {
@@ -86,6 +86,14 @@ test('desktop approval and decision contracts reject malformed proofs', () => {
 });
 
 // a pause names ids only, and what a channel's owner reads says nothing of other scopes or of what was said.
+test('whether a desktop proof is needed now is a yes or a no, and nothing else', () => {
+  expect(desktopProofNeeded.parse({ needed: true })).toEqual({ needed: true });
+  expect(desktopProofNeeded.parse({ needed: false })).toEqual({ needed: false });
+  for (const answer of [{}, { needed: 'true' }, { needed: 1 }, { needed: null }, null]) {
+    expect(desktopProofNeeded.safeParse(answer).success).toBe(false);
+  }
+});
+
 test('a pause carries no text, and the list and the usage card carry nothing about anybody else', () => {
   expect(agentPauseCreate.parse({ scope: 'owner' })).toEqual({ scope: 'owner' });
   expect(agentPauseCreate.safeParse({ scope: 'channel', channel_id: 'chn_a' }).success).toBe(true);

@@ -420,12 +420,17 @@ const notSigned = '這台 Mac 沒有簽名，沒有送出。請重新整理頁�
 const noTouchId = '沒有通過 Touch ID 或密碼確認，沒有送出。';
 // Tall enough for a whole card with its message in one picture.
 const tall = { width: 1280, height: 1000 };
+/** What the server answers when the page asks whether an approve needs the app's signature now. It says yes while the
+ *  person's Computer Use may run; the API here has none, so the tests that sign say yes themselves. */
+const proofNeeded = (page: Page, needed: boolean) =>
+  page.route('**/api/computer-use/proof-needed', route => route.fulfill({ json: { needed } }));
 /** What the app was asked to sign, in order. */
 const toSign = async (page: Page) => (await calls(page, 'desktop_confirm'))
   .map(call => (call.args['input'] as { fields: Record<string, string> }).fields);
 
 test('首頁的決定卡和核准卡：App 不簽就不送，卡片說原因、還在等你', async ({ page }) => {
   await page.setViewportSize(tall);
+  await proofNeeded(page, true);
   await openMock(page);
   const needsMe = page.getByRole('region', { name: /^要你處理/ });
   const decision = needsMe.getByRole('article', { name: '決定卡：報告要用哪個版本？' });
@@ -466,6 +471,7 @@ test('首頁的決定卡和核准卡：App 不簽就不送，卡片說原因、�
 
 test('對話裡的核准卡和放寬卡：App 不簽就不送，卡片說原因、還在等你', async ({ page }) => {
   await page.setViewportSize(tall);
+  await proofNeeded(page, true);
   await openMock(page);
   const input = await openDm(page, '研究助理');
   await input.fill('[A3] 寄驗收摘要給客戶');
@@ -496,6 +502,7 @@ test('對話裡的核准卡和放寬卡：App 不簽就不送，卡片說原因�
 
 test('公司 Agent 變更的確認：App 不簽就不送，畫面說原因、變更還在等', async ({ page }) => {
   await page.setViewportSize(tall);
+  await proofNeeded(page, true);
   await openMock(page);
   await page.goto(configUrl('mockUrl') + '/#/people/advanced');
   const row = page.getByRole('list', { name: '待確認的公司 Agent 變更' }).locator('li').filter({ hasText: '產品經理' });
@@ -507,4 +514,16 @@ test('公司 Agent 變更的確認：App 不簽就不送，畫面說原因、變
   await questionAtBothWidths(page, panel, test.info(), 'not-signed-tier-change');
   expect((await toSign(page)).map(fields => [fields['kind'], fields['answer']])).toEqual([['tier_change', 'confirm']]);
   expect(await calls(page, 'confirm_human_click')).toEqual([]);
+});
+
+test('首頁的核准卡：伺服器說現在不用證明，就不叫 App 簽；照舊確認這次點擊就送出', async ({ page }) => {
+  await proofNeeded(page, false);
+  await openMock(page);
+  const approval = page.getByRole('region', { name: /^要你處理/ }).getByRole('article', { name: '核准卡：對外寄出郵件（假資料）' });
+  await expect(approval).toBeVisible(slow);
+  await refuseToSign(page, 'refused');
+  await approval.getByRole('button', { name: '核准', exact: true }).click();
+  await expect(approval).toHaveCount(0);
+  expect(await toSign(page)).toEqual([]);
+  expect((await calls(page, 'confirm_human_click')).map(call => call.args['action'])).toEqual(['approve']);
 });
