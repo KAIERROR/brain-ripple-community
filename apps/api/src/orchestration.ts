@@ -1608,10 +1608,14 @@ export class Orchestrator {
       await sql`select set_config('statement_timeout', ${usual}::text, true)`.execute(tx);
       await sql`release savepoint channel_readers`.execute(tx);
       return new Set(rows.flatMap((row) => row.id && ids.has(row.id) ? [row.id] : []));
-    } catch {
+    } catch (error) {
       // Also undoes the shorter time limit.
       await sql`rollback to savepoint channel_readers`.execute(tx);
       await sql`release savepoint channel_readers`.execute(tx);
+      // Without the channel or the documents: only how often an answer goes without them, and why.
+      const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
+      const why = code === '57014' ? 'took longer than ' + String(channelReadersMs) + ' ms' : 'failed';
+      this.log('[orchestration] channel document check ' + why + ': ' + String(ids.size) + ' documents left out');
       return new Set<string>();
     }
   }

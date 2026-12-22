@@ -2984,16 +2984,18 @@ void test('when the database cannot check the members in time, or at all, an ans
   const { docs } = await scopeFixture();
   const task = await askScope({ request: await scopeRoom('private') });
   const session = { tenantId, userId: people.bob.id };
-  // A new orchestrator each time: nothing is reused from an earlier lookup.
+  // A new orchestrator each time: nothing is reused from an earlier lookup. What it logs is kept.
+  const logged: string[] = [];
   const look = () => withSession(db, session, async (tx) => {
     const row = await readTaskRow(tx, session, task.id);
     assert.ok(row);
-    const orch = new Orchestrator(db, recordingAudit, access, { log: () => undefined, extractors });
+    const orch = new Orchestrator(db, recordingAudit, access, { log: (message) => { logged.push(message); }, extractors });
     return [...(await orch.kbAudience(tx, session, row))?.docs ?? []].filter((id) => scopeKinds.some((kind) => docs[kind].id === id));
   });
   await settled(admin, tenantId);
   const all = scopeKinds.map((kind) => docs[kind].id).sort();
   assert.deepEqual((await look()).sort(), all, 'control: both members read all three');
+  assert.deepEqual(logged, [], 'control: nothing logged');
   // Too slow: the documents' shares stay locked for longer than the check may take.
   let release: () => void = () => undefined;
   const released = new Promise<void>((resolve) => { release = resolve; });
@@ -3009,6 +3011,10 @@ void test('when the database cannot check the members in time, or at all, an ans
   try {
     assert.deepEqual(await look(), [], 'too slow');
     assert.ok(Date.now() - started < 3 * channelReadersMs, 'it does not wait for the lock to end');
+    // Each time is logged, with how many documents but not which, nor the channel.
+    assert.equal(logged.length, 1, logged.join('\n'));
+    assert.match(logged[0] ?? '', new RegExp('^\\[orchestration\\] channel document check took longer than '
+      + String(channelReadersMs) + ' ms: [1-9][0-9]* documents left out$'));
   } finally {
     release();
     await holder;
@@ -3017,10 +3023,13 @@ void test('when the database cannot check the members in time, or at all, an ans
   await sql`revoke execute on function br_kb_channel_readable(text, text[]) from brain_ripple_app`.execute(admin);
   try {
     assert.deepEqual(await look(), [], 'the check fails');
+    assert.equal(logged.length, 2, logged.join('\n'));
+    assert.match(logged[1] ?? '', /^\[orchestration\] channel document check failed: [1-9][0-9]* documents left out$/);
   } finally {
     await sql`grant execute on function br_kb_channel_readable(text, text[]) to brain_ripple_app`.execute(admin);
   }
   assert.deepEqual((await look()).sort(), all, 'control: used again once the check answers');
+  assert.equal(logged.length, 2, 'control: nothing more logged');
   await task.complete('完成');
 });
 
