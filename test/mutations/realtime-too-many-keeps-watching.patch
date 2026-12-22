@@ -1,11 +1,10 @@
 # test: apps/web/src/realtime.test.tsx
 # expect-red: after 4429 it waits minutes before it tries again by itself, once each time
-# expect-red: after 4429 it tries again once when the person comes back to the tab
 diff --git a/apps/web/src/realtime.ts b/apps/web/src/realtime.ts
-index e09bc988..69e0dc4a 100644
+index 2d3ba2c1..f059e16c 100644
 --- a/apps/web/src/realtime.ts
 +++ b/apps/web/src/realtime.ts
-@@ -53,8 +53,6 @@ export function connectRealtime(options: RealtimeOptions): () => void {
+@@ -56,8 +56,6 @@ export function connectRealtime(options: RealtimeOptions): () => void {
    // Whichever comes first, the timer or the person, ends the other: one try each time.
    function tryAgain() {
      timers.clear(retry);

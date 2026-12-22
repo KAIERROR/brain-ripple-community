@@ -10,6 +10,9 @@ export function backoffMs(attempt: number) {
 /** How long a tab waits by itself after the server said this person has too many connections open. */
 export const tooManyRetryMs = 5 * 60_000;
 
+/** `too_many`: the server closed the connection because this person has too many open; the page waits before it tries again. */
+export type ConnectionStatus = 'connecting' | 'open' | 'offline' | 'too_many';
+
 export interface SocketLike {
   onopen: ((event: Event) => void) | null;
   onmessage: ((event: MessageEvent) => void) | null;
@@ -22,7 +25,7 @@ export interface RealtimeOptions {
   url: string;
   onEvent: (event: ServerEvent) => void;
   onResync: () => void;
-  onStatus: (status: 'connecting' | 'open' | 'offline') => void;
+  onStatus: (status: ConnectionStatus) => void;
   onUnauthorized: () => void;
   createSocket?: (url: string) => SocketLike;
   timers?: { set: (run: () => void, ms: number) => unknown; clear: (handle: unknown) => void };
@@ -101,14 +104,15 @@ export function connectRealtime(options: RealtimeOptions): () => void {
         options.onUnauthorized();
         return;
       }
-      options.onStatus('offline');
       // Other tabs of this person hold every connection they may have. Trying again soon changes nothing until one of
       // them closes, so this tab waits for the person to come back to it, or for minutes.
       if (event.code === closeCodes.tooManyConnections) {
+        options.onStatus('too_many');
         retry = timers.set(tryAgain, tooManyRetryMs);
         stopWatching = onReturn(tryAgain);
         return;
       }
+      options.onStatus('offline');
       retry = timers.set(open, backoffMs(attempt));
       attempt += 1;
     };

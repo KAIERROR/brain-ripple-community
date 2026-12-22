@@ -1,15 +1,15 @@
 # test: apps/web/src/realtime.test.tsx
 # expect-red: any other close keeps the usual backoff, after 4429 too, and does not wait for the person
 diff --git a/apps/web/src/realtime.ts b/apps/web/src/realtime.ts
-index e09bc988..a586d7ce 100644
+index 2d3ba2c1..60b8a2d0 100644
 --- a/apps/web/src/realtime.ts
 +++ b/apps/web/src/realtime.ts
-@@ -104,7 +104,7 @@ export function connectRealtime(options: RealtimeOptions): () => void {
-       options.onStatus('offline');
+@@ -106,7 +106,7 @@ export function connectRealtime(options: RealtimeOptions): () => void {
+       }
        // Other tabs of this person hold every connection they may have. Trying again soon changes nothing until one of
        // them closes, so this tab waits for the person to come back to it, or for minutes.
 -      if (event.code === closeCodes.tooManyConnections) {
 +      if (event.code !== closeCodes.policyViolation) {
+         options.onStatus('too_many');
          retry = timers.set(tryAgain, tooManyRetryMs);
          stopWatching = onReturn(tryAgain);
-         return;

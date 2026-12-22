@@ -837,10 +837,11 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
             ...settingsApi ? [{ label: '頻道設定', onPick: () => { setSettingsFor(id); } }] : [],
           ]} />}
         </div>
-        {chat.status !== 'open' && <span className="connection" role="status">
+        {(chat.status === 'connecting' || chat.status === 'offline') && <span className="connection" role="status">
           {chat.status === 'connecting' ? '連線中…' : '連線中斷，正在重新連線…'}
         </span>}
       </header>
+      {chat.status === 'too_many' && <p className="connection" role="status">{tooManyTabsText}</p>}
       {[...new Set([error, topicsProblem])].filter(text => text && text !== rereadProblem).map(text => <p key={text} className="error" role="alert">{text}</p>)}
       {rereadProblem && <p className="error reread-failed" role="alert">{rereadProblem}{maybeStale}
         <button type="button" onClick={() => { setError(''); setTopicsProblem(''); clearReread(); setLoading(true); setReloads(count => count + 1); }}>重新載入</button></p>}
@@ -974,6 +975,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
   );
 }
 
+export const tooManyTabsText = '同時開著的分頁太多，這一頁先暫停連線。關掉不用的分頁再回到這頁，就會重新連線。';
 export const topicDraftKey = (draftKey: string) => 'topic-draft:' + draftKey;
 
 const memberCache = new Map<string, { ids: readonly string[]; at: number }>();

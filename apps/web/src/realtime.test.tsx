@@ -20,6 +20,7 @@ function setup() {
   const events: string[] = [];
   const onResync = vi.fn();
   const onUnauthorized = vi.fn();
+  const onStatus = vi.fn();
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => { /* Expected warning. */ });
   const stop = connectRealtime({
     url: 'ws://test/api/realtime',
@@ -29,11 +30,11 @@ function setup() {
       if (index >= 0) timers.splice(index, 1);
     } },
     onReturn: run => { watching.add(run); return () => { watching.delete(run); }; },
-    onEvent: event => { events.push(event.type); }, onResync, onUnauthorized, onStatus: vi.fn(),
+    onEvent: event => { events.push(event.type); }, onResync, onUnauthorized, onStatus,
   });
   /** The person comes back to the tab. */
   const comeBack = () => { for (const run of [...watching]) run(); };
-  return { sockets, timers, watching, comeBack, events, onResync, onUnauthorized, warn, stop };
+  return { sockets, timers, watching, comeBack, events, onResync, onUnauthorized, onStatus, warn, stop };
 }
 const hello = { type: 'hello', user_id: 'usr_alice', server_time: '2026-12-04T01:00:00.000Z' };
 
@@ -117,6 +118,14 @@ test('any other close keeps the usual backoff, after 4429 too, and does not wait
     next?.run();
   }
   expect(sockets).toHaveLength(5);
+});
+
+test('only 4429 says that too many are open; the next try and any other close say what they are', () => {
+  const { sockets, comeBack, onStatus } = setup();
+  sockets[0]?.close(4429);
+  comeBack();
+  sockets[1]?.close(1006);
+  expect(onStatus.mock.calls.flat()).toEqual(['connecting', 'too_many', 'connecting', 'offline']);
 });
 
 test('a page that is left while it waits after 4429 does not connect again', () => {
