@@ -540,11 +540,31 @@ describe('rule 7: work given words of a local run is decided on with both local 
     ['an if that posts, next to one that records the mark',
       'async function mark(row) { row.local_touched = true; }\nif (task.local_touched) await post(channelId, body);', 1, markOnly],
     ['an early return on one object in a function that marks another',
-      'function pass(task, child) { if (task.local_touched) return; child.local_touched = true; }', 1, markOnly],
+      'function markChild(task, child) { if (task.local_touched) return; child.local_touched = true; }', 1, markOnly],
     ['an early return with a value in a function that marks the same object',
-      'function pass(row) { if (row.local_touched) return false; row.local_touched = true; return true; }', 1, markOnly],
+      'function markRow(row) { if (row.local_touched) return false; row.local_touched = true; return true; }', 1, markOnly],
     ['an if that records the mark and also posts',
       'async function mark(row) { row.local_touched = true; }\nif (input.local_touched) { await mark(row); await post(channelId, body); }', 1, markOnly],
+    ['a short circuit on its own line', 'task.local_touched || await post(channelId, body);', 1, markOnly],
+    ['a negated short circuit on its own line', '!task.local_touched && await post(channelId, body);', 1, markOnly],
+    ['a switch on the mark', 'switch (task.local_touched) {\n  case false: await post(channelId, body); break;\n  default: return;\n}', 1, markOnly],
+    ['a case on the mark', 'switch (true) {\n  case task.local_touched: return;\n  default: await post(channelId, body);\n}', 1, markOnly],
+    ['the mark put in a name declared before', 'let local;\nlocal = task.local_touched;\nif (!local) await post(channelId, body);', 1, markOnly],
+    ['the mark kept in a let name', 'let local = task.local_touched ?? false;\nif (!local || task.local_notes_read) return;', 1, markOnly],
+    ['the mark put in an array', 'const [local] = [task.local_touched];\nif (!local) await post(channelId, body);', 1, markOnly],
+    ['local_touched written as a template key', 'if (!task[`local_touched`]) await post(channelId, body);', 1, markOnly],
+    ['local_touched next to local_notes_read of another object', 'if (task.local_touched || other.local_notes_read) return;', 1, markOnly],
+    ['the two marks taken out of two objects',
+      'const { local_touched } = task;\nconst { local_notes_read } = other;\nif (local_touched || local_notes_read) return;', 1, markOnly],
+    ['local_notes_read left out on purpose', "if (task.local_touched && !task.local_notes_read) throw new Refused('local_only');", 1, markOnly],
+    ['both marks needed at once', 'if (task.local_touched && task.local_notes_read) return;', 1, markOnly],
+    ['local_touched compared with false', 'if (task.local_touched === false || task.local_notes_read === false) await post(channelId, body);', 1, markOnly],
+    ['a name four names away', 'const a = task.local_touched;\nconst b = a;\nconst c = b;\nconst d = c;\nif (d || task.local_notes_read) return;', 1, markOnly],
+    ['an exported name', 'export const local = task.local_touched;', 1, markOnly],
+    ['an early return in a writer that posts before it marks',
+      'async function markLocalTouched(tx, row) {\n  if (row.local_touched) return;\n  await post(channelId, body);\n  await sql`update agent_tasks set local_touched = true where id = ${row.id}`.execute(tx);\n  row.local_touched = true;\n}', 1, markOnly],
+    ['an early return in a writer not named mark',
+      'async function saveLocal(tx, row) {\n  if (row.local_touched) return;\n  await sql`update agent_tasks set local_touched = true where id = ${row.id}`.execute(tx);\n  row.local_touched = true;\n}', 1, markOnly],
   ];
   for (const [name, code, count, message] of blocked) {
     test('blocked: ' + name, async () => {
@@ -572,11 +592,19 @@ describe('rule 7: work given words of a local run is decided on with both local 
     ['the mark set again from a card', 'task.local_touched = (task.local_touched ?? false) || card.local;'],
     ['the mark as a value in a SQL statement', 'await sql`insert into memories (limited) values (${(task.limited_touched ?? false) || (task.local_touched ?? false)})`.execute(tx);'],
     ['recording the mark the Bridge reports',
-      'async function markLocalTouched(tx, row) {\n  if (row.local_touched) return;\n  await write(tx, row.id);\n  row.local_touched = true;\n}\n'
+      'async function markLocalTouched(tx, row) {\n  if (row.local_touched) return;\n  await sql`update agent_tasks set local_touched = true where id = ${row.id}`.execute(tx);\n  row.local_touched = true;\n}\n'
       + 'const localTouched = parsed.local_touched;\nif (localTouched) await markLocalTouched(tx, row);\nif (input.local_touched) await markLocalTouched(tx, row);'],
     ['setting the mark in a branch', 'if (input.local_touched) row.local_touched = true;'],
     ['types and object keys', "interface Row { local_touched?: boolean }\ntype Marks = Pick<Row, 'local_touched'>;\nconst row = { local_touched: true };"],
     ['other names', 'if (task.limited_touched || task.local_notes_read || card.local) return;'],
+    ['both marks on their own line', '!task.local_touched && !task.local_notes_read && await post(channelId, body);'],
+    ['a switch on both marks', 'switch (task.local_touched || task.local_notes_read) {\n  case false: await post(channelId, body); break;\n  default: return;\n}'],
+    ['both marks read with ?. and a string key', "if (task?.local_touched || task['local_notes_read']) return;"],
+    ['both marks compared with true', 'if (task.local_touched === true || task.local_notes_read === true) return;'],
+    ['both marks taken out of one parameter', 'function quiet({ local_touched, local_notes_read }) { return !(local_touched || local_notes_read); }'],
+    ['a name three names away', 'const a = task.local_touched;\nconst b = a;\nconst c = b;\nif (c || task.local_notes_read) return;'],
+    ['a writer that marks after a writer call', 'async function mark(row) { row.local_touched = true; }\n'
+      + 'async function markBoth(tx, row) {\n  if (row.local_touched) return;\n  await mark(row);\n  row.local_touched = true;\n}'],
   ];
   for (const [name, code] of passed) {
     test('passes: ' + name, async () => {
@@ -602,5 +630,9 @@ describe('rule 7: work given words of a local run is decided on with both local 
     expect(await marks('apps/api/src/orchestration.ts', channel)).toEqual(Array(3).fill(expect.stringContaining(filesOnly)));
     const card = real['dispatch-bridge.ts'].replaceAll('localCardLimit(task)', 'task.local_touched');
     expect(await marks('apps/api/src/dispatch-bridge.ts', card)).toEqual(Array(2).fill(expect.stringContaining(markOnly)));
+    // The writer that ends early when the task is marked already: a post put before the mark is reported.
+    const early = real['orchestration-routes.ts'].replace('  if (row.local_touched) return;\n', '  if (row.local_touched) return;\n  await notify(row);\n');
+    expect(early).not.toBe(real['orchestration-routes.ts']);
+    expect(await marks('apps/api/src/orchestration-routes.ts', early)).toEqual([expect.stringContaining(markOnly)]);
   }, typedTimeout);
 });

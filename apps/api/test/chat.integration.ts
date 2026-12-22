@@ -22,6 +22,7 @@ import type { AuditInput } from '../src/audit-port.ts';
 import { openFgaAuthz } from '../src/authz-openfga.ts';
 import { memoryAuthz } from '../src/authz.ts';
 import type { RateBucket } from '../src/chat.ts';
+import { localChannelRefusal, touchedLocal } from '../src/local-scope.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { openDb, withSession, withSystemTenant } from '../src/db.ts';
 import type { DbTransaction } from '../src/db.ts';
@@ -1361,4 +1362,16 @@ void test('(a): summary_level is never above data_level, only with a thread, and
   const dmTask = staffRequestResult.parse(dm.json).task?.id ?? '';
   await assert.rejects(attempt(sql`update agent_tasks set summary_level = data_level where tenant_id = ${f.tenantId} and id = ${dmTask}`),
     /agent_tasks_summary_level_threaded/);
+});
+
+// What a task may put in a channel, decided on both local marks (local-scope.ts): its own words (a question, an answer, a
+// title, a result), or a line of fixed words.
+void test('work given words of a run on local files puts none of its own words in a channel', () => {
+  const asked = (marks: { local_touched?: boolean; local_notes_read?: boolean }) =>
+    [touchedLocal(marks), localChannelRefusal(marks, 'words'), localChannelRefusal(marks, 'status')];
+  assert.deepEqual(asked({ local_touched: false, local_notes_read: true }), [true, 'channel', null], 'given words of such a run: a fixed status line only');
+  assert.deepEqual(asked({ local_touched: true, local_notes_read: false }), [true, 'channel', 'channel'], 'used local files: nothing');
+  assert.deepEqual(asked({ local_touched: true, local_notes_read: true }), [true, 'channel', 'channel'], 'both: nothing');
+  assert.deepEqual(asked({ local_touched: false, local_notes_read: false }), [false, null, null], 'neither');
+  assert.deepEqual(asked({}), [false, null, null], 'marks not read');
 });

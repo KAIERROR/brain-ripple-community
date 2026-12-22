@@ -139,17 +139,20 @@ interface LocalMarks { local_touched?: boolean; local_notes_read?: boolean }
 /**
  * Did this task use files on the asker's computer (local_touched), or was it given words of a run that did: a note, an
  * earlier message or a card (local_notes_read)? Either way, its own words go to the asker and the asker's own Agents only.
- * Decisions on these marks are made in this file, each saying what it does with both (ESLint br/local-marks).
+ * Code outside this file decides on the marks with this, not with local_touched alone: ESLint br/local-marks reports a
+ * decision on local_touched alone there. Other decisions on these marks are made in this file, each saying what it does
+ * with both.
  */
 export function touchedLocal(task: LocalMarks) {
   return (task.local_touched ?? false) || (task.local_notes_read ?? false);
 }
 
 /**
- * May this task put something in a channel? 'channel' = no. Its own words ('words': a question, an answer, a title, a
- * result) never after touchedLocal. A line of fixed words ('status': waiting, done, where to look) only not after files on
- * the asker's computer: a task given words of such a run shows such a line, and the caller shows it nothing else
- * (Orchestrator.channelSummary).
+ * May this task put something in a channel? 'channel' = no.
+ * - 'words', the task's own words (a question, an answer, a title, a result): refused after either mark (touchedLocal).
+ *   This is the question to ask before any of a task's own words go to a channel.
+ * - 'status', a line of fixed words (waiting, done, where to look): refused only after files on the asker's computer. A
+ *   task given words of such a run shows such a line, and the caller shows it nothing else (Orchestrator.channelSummary).
  */
 export function localChannelRefusal(task: LocalMarks, what: 'words' | 'status'): 'channel' | null {
   if (what === 'status') return task.local_touched ? 'channel' : null;
