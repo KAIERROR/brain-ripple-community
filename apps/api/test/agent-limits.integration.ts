@@ -203,6 +203,8 @@ void test('the 16th message of one Agent in a day is refused (daily_limit) and c
   // Someone else's task is not counted at all.
   await assert.rejects(f.post('b', taskA), { code: '42501' });
   assert.equal(await f.counter('owner', f.ids.b, 'day'), 0);
+  // A finished task of someone else is refused as not theirs, before its status is looked at.
+  await assert.rejects(f.post('b', await f.task('a', f.agents.a)), { code: '42501' });
 });
 
 void test('a person\'s 31st Agent message of the day is refused, whichever of their Agents speaks',
