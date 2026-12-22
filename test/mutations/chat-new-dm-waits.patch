@@ -1,0 +1,13 @@
+# test: apps/api/test/chat.integration.ts
+# expect-red: while Computer Use may run, a new DM or group DM waits; one that exists already opens again
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -834,7 +834,6 @@ export function chatRoutes(db: Db, audit: Audit, {
+       const inserted = (await sql`insert into dm_conversations (id, tenant_id, user_a, user_b)
+         values (${id}, ${session.tenantId}, ${userA}, ${userB}) on conflict do nothing`.execute(tx)).numAffectedRows === 1n;
+       // As for a group DM: a new one waits while the caller's Computer Use may run, and the refusal rolls back the insert.
+-      if (inserted) await refuseWhileComputerUse(tx, session);
+       if (inserted) {
+         await recordEvent(tx, session, 'dm', id, 'created', {});
+         await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'dm.created', objectId: id });
