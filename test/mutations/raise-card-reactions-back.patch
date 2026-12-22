@@ -1,0 +1,21 @@
+# test: apps/web/src/agent-thread/raise-card.test.tsx
+# expect-red: a waiting raise card has no
+diff --git a/apps/web/src/agent-thread/inline-decision.tsx b/apps/web/src/agent-thread/inline-decision.tsx
+index d662a712..dab2c8cf 100644
+--- a/apps/web/src/agent-thread/inline-decision.tsx
++++ b/apps/web/src/agent-thread/inline-decision.tsx
+@@ -86,6 +86,14 @@ export function InlineDecision({ kind, title, caption, detail, rows, detailLabel
+             }}>{choice.label}</button>
+         ))}
+       </div>
++      {kind === 'raise' && canDecide && (
++        <div className="decision-reactions" role="group" aria-label="表情回應">
++          {(['approve', 'reject'] as const).map(value => (
++            <button key={value} type="button" disabled={busy} aria-label={value === 'approve' ? '按 ✅（同意）' : '按 ❌（拒絕）'}
++              onClick={event => { press(value, pressedByHuman(value, event), () => onDecide(value)); }}>{value === 'approve' ? '✅' : '❌'}</button>
++          ))}
++        </div>
++      )}
+       {error && <p className="error" role="alert">{error}</p>}
+     </section>
+   );

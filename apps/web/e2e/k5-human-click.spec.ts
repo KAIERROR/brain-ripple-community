@@ -62,7 +62,7 @@ async function openDm(page: Page, name: string) {
   return page.getByRole('textbox', { name: '給 Agent 的訊息' });
 }
 
-test('核准卡、表情、放寬卡、停止：桌面 App 不認這次點擊就送不出去；認了才送，並送出點擊的位置和按鈕範圍', async ({ page }) => {
+test('核准卡、放寬卡、停止：桌面 App 不認這次點擊就送不出去；認了才送，並送出點擊的位置和按鈕範圍', async ({ page }) => {
   await openMock(page);
   const input = await openDm(page, '研究助理');
   await input.fill('[A3] 寄驗收摘要給客戶');
@@ -73,13 +73,11 @@ test('核准卡、表情、放寬卡、停止：桌面 App 不認這次點擊就
   await setClick(page, 'not_human');
   await card.getByRole('button', { name: '核准這一次' }).click();
   await expect(card.getByRole('alert')).toHaveText('這個點擊不是真人操作，已拒絕。');
-  await card.getByRole('button', { name: '按 ✅（同意）' }).click();
-  await expect(card.getByRole('alert')).toHaveText('這個點擊不是真人操作，已拒絕。');
   await card.getByRole('button', { name: '拒絕', exact: true }).click();
   await expect(card).toBeVisible();
   await expect(card.getByRole('button', { name: '核准這一次' })).toBeEnabled();
   const asked = await calls(page, 'confirm_human_click');
-  expect(asked.map(call => call.args['action'])).toEqual(['approve', 'approve', 'reject']);
+  expect(asked.map(call => call.args['action'])).toEqual(['approve', 'reject']);
   const first = asked[0]?.args['click'] as { detail: number; x: number; y: number; rect: { left: number; top: number; width: number; height: number } };
   expect(first.detail).toBe(1);
   expect(first.x).toBeGreaterThanOrEqual(first.rect.left);
@@ -98,7 +96,10 @@ test('核准卡、表情、放寬卡、停止：桌面 App 不認這次點擊就
   await setClick(page, 'not_human');
   await raise.getByRole('button', { name: '只放寬這件工作' }).click();
   await expect(raise.getByRole('alert')).toHaveText('這個點擊不是真人操作，已拒絕。');
+  await raise.getByRole('button', { name: '不放寬' }).click();
+  await expect(raise.getByRole('alert')).toHaveText('這個點擊不是真人操作，已拒絕。');
   await expect(raise).toBeVisible();
+  expect((await calls(page, 'confirm_human_click')).slice(-2).map(call => call.args['action'])).toEqual(['approve', 'reject']);
   await setClick(page, 'ok');
   await raise.getByRole('button', { name: '只放寬這件工作' }).click();
   await expect(page.getByRole('status', { name: /^放寬卡：/ })).toContainText('已同意');

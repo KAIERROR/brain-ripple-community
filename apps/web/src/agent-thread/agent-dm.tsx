@@ -635,12 +635,6 @@ export function ApprovalInline({ approval, agents, me, dm, onDecided }: {
         const result = await dm.decideApproval(approval.id, decision);
         onDecided(result);
         agents.settle(result);
-      }}
-      // A3: the server refuses a reaction (400) and records it; the card stays and says to use the button.
-      onReact={async decision => {
-        const result = await dm.decideApproval(approval.id, decision, 'reaction');
-        onDecided(result);
-        agents.settle(result);
       }} />
   );
 }
