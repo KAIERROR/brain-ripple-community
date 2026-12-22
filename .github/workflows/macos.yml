@@ -36,3 +36,23 @@ jobs:
       - run: rustup toolchain install 1.100.0 --profile minimal && rustup default 1.100.0
       - working-directory: apps/desktop/src-tauri
         run: cargo test --locked
+
+  # A trial: the two jobs above once more, on GitHub's standard Intel machine, to see how long each waits for a machine
+  # and whether the same tests pass there. The jobs above stay as they are.
+  swift-intel:
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: bash apps/desktop/vault-helper/test.sh
+
+  desktop-rust-macos-intel:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: rustup toolchain install 1.100.0 --profile minimal && rustup default 1.100.0
+      - working-directory: apps/desktop/src-tauri
+        run: cargo test --locked
