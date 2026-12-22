@@ -1,5 +1,5 @@
-# test: apps/api/test/local-note-marks.integration.ts
-# expect-red: a run given words of a local run sends no work back to a colleague, and writes nothing on the card
+# test: apps/api/test/dispatch-agent-task.integration.ts
+# expect-red: a task given words of a local run sends no work back to a colleague, and writes nothing on the card
 diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
 index e67dd3d7..94a1fd74 100644
 --- a/apps/api/src/dispatch-bridge.ts
