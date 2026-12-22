@@ -91,7 +91,8 @@ export default [
       br_tier_change_agent: 'returned to the tier-change sweep, which voids an open promotion whose starting position ' +
         'no longer matches (members.ts unusable); every member already reads company agents (policy agent_read)',
       br_agent_may_approve: 'through plain helper br_agent_approver_ok, compares the caller\'s tier with a company ' +
-        'agent\'s position; it only answers yes or no about the caller, and a position changes only by a core member ' +
+        'agent\'s position (and any agent needs at least inner); it only answers yes or no about the caller, and a ' +
+        'position changes only by a core member ' +
         '(core by the workspace admin, trigger agents_core_by_admin)',
       br_approval_approver_may: 'the same comparison for whoever approved the caller\'s own card (approval_read ' +
         'rule); it returns only yes or no, and a higher position only narrows who may approve',
