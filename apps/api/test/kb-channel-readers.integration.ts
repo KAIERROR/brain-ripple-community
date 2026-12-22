@@ -149,7 +149,7 @@ const asCaller = <T>(caller: string, tenant: string, work: (tx: typeof admin) =>
     return work(tx);
   });
 
-// br_kb_users_can_read (migration 210) holds the rule of who reads a document; br_kb_user_can_read asks it for one pair and
+// br_kb_users_can_read (migration 211) holds the rule of who reads a document; br_kb_user_can_read asks it for one pair and
 // br_kb_channel_readable for a whole channel. So comparing those two alone proves nothing about the rule: both would follow
 // a broken one. The answer they are held to is br_kb_can_read, which a person asks for themself and which is a copy of
 // the rule kept in migration 198, less the documents in the bin (that copy shows its owner what they threw away).
