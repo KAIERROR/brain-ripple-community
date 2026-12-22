@@ -2,15 +2,14 @@
 # expect-red: while many documents wait, a company or channel change that comes in between goes before the rest of them
 # expect-red: the retry can be stopped while many documents wait; they are pushed after the next start
 diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
-index d81002dd..9550bde5 100644
 --- a/apps/api/src/authz-sync.ts
 +++ b/apps/api/src/authz-sync.ts
-@@ -219,8 +219,6 @@ export class AuthzSync {
-       for (const row of pending.rows) {
-         if (!await this.flush(tenantId, [{ type: row.object_type, id: row.object_id }])) return false;
-         left -= 1;
+@@ -237,8 +237,6 @@ export class AuthzSync {
+         this.refusals.delete(tenantId + ' ' + object.type + ':' + object.id);
+         if (failed) this.passedOver(tenantId, failed);
+         failed = undefined;
 -        // Only after a push: every segment confirms at least one object.
 -        if (this.now() - started >= retrySegmentMs) break;
        }
-       if (left === 0) return true;
+       if (left === 0) return passed.size === 0;
        if (this.stopped) return false;

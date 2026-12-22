@@ -1,0 +1,19 @@
+# test: apps/api/test/authz-reconcile.integration.ts
+# expect-red: one object the service will not take does not hold back those behind it; it stays pending and is not let in
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -228,12 +228,7 @@ export class AuthzSync {
+       for (const row of rows) {
+         const object: AuthzObject = { type: row.object_type, id: row.object_id };
+         left -= 1;
+-        if (!await this.flush(tenantId, [object])) {
+-          if (failed) return false;
+-          failed = object;
+-          passed.add(object.type + ':' + object.id);
+-          continue;
+-        }
++        if (!await this.flush(tenantId, [object])) return false;
+         this.refusals.delete(tenantId + ' ' + object.type + ':' + object.id);
+         if (failed) this.passedOver(tenantId, failed);
+         failed = undefined;

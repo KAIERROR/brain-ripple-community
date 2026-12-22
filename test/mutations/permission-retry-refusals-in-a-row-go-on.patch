@@ -1,0 +1,13 @@
+# test: apps/api/test/authz-reconcile.integration.ts
+# expect-red: two pushes that fail in a row end the round: they are not tried again at once, also when the time is up
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -229,7 +229,6 @@ export class AuthzSync {
+         const object: AuthzObject = { type: row.object_type, id: row.object_id };
+         left -= 1;
+         if (!await this.flush(tenantId, [object])) {
+-          if (failed) return false;
+           failed = object;
+           passed.add(object.type + ':' + object.id);
+           continue;

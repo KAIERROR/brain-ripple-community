@@ -106,6 +106,12 @@ void test('while Computer Use may run, schedules, prompts, skills, levels, membe
     const tier = await sql<{ tier: string }>`select tier from member_tiers where user_id = ${people.frank.id}`.execute(admin);
     assert.equal(tier.rows[0]?.tier, 'inner', 'the refused raise was not written');
     await refused(call('alice', '/channels/' + room.id + '/members', { user_id: people.carol.id }));
+    // A new room with someone else in it, the same as putting them into one. Only herself in it passes.
+    const crowded = unique('room');
+    await refused(call('alice', '/channels', { name: crowded, visibility: 'private', member_ids: [people.carol.id] }));
+    const madeRoom = await sql`select 1 from channels where tenant_id = ${tenantId} and name = ${crowded}`.execute(admin);
+    assert.equal(madeRoom.rows.length, 0, 'the refused room was not written');
+    await ok(call('alice', '/channels', { name: unique('room'), visibility: 'private', member_ids: [people.alice.id] }), 201);
     await refused(call('alice', '/bridges', { device_name: unique('Mac') }));
     // Joining a public channel herself opens nothing to anyone else.
     await ok(call('alice', '/channels/' + franksRoom.id + '/members', { user_id: people.alice.id }), 201);
@@ -117,6 +123,7 @@ void test('while Computer Use may run, schedules, prompts, skills, levels, membe
   await ok(call('alice', '/schedules/' + schedule.id + '/webhook-token', {}), 201);
   const added = await call('alice', '/channels/' + room.id + '/members', { user_id: people.carol.id });
   assert.ok(added.status === 200 || added.status === 201, JSON.stringify(added.json));
+  await ok(call('alice', '/channels', { name: unique('room'), visibility: 'private', member_ids: [people.carol.id] }), 201);
 });
 
 void test('while Computer Use may run, a skill on an Agent whose schedule acts above A0 is not deleted; other skills are', async (t) => {
@@ -253,6 +260,12 @@ void test('while Computer Use may run, groups, units, an Agent\'s lists and AI e
   try {
     // Someone new in a group or a unit.
     await refused(call('alice', '/groups/' + group.id + '/members', { user_id: people.carol.id }));
+    // A new group with someone in it, the same as putting them into one. An empty one passes.
+    const crowded = unique('組');
+    await refused(call('alice', '/groups', { name: crowded, member_ids: [people.carol.id] }));
+    const madeGroup = await sql`select 1 from groups where tenant_id = ${tenantId} and name = ${crowded}`.execute(admin);
+    assert.equal(madeGroup.rows.length, 0, 'the refused group was not written');
+    await ok(call('alice', '/groups', { name: unique('組'), member_ids: [] }), 201);
     await refused(call('alice', api(orgUnitRoutes.members(unit.id)), { member_kind: 'user', member_id: people.carol.id }));
     // A new unit with a company Agent in it: its Agents may pass work to each other. One with people only passes.
     const withAgent = unique('專案');
@@ -287,6 +300,7 @@ void test('while Computer Use may run, groups, units, an Agent\'s lists and AI e
   }
 
   await ok(call('alice', '/groups/' + group.id + '/members', { user_id: people.carol.id }), 201);
+  await ok(call('alice', '/groups', { name: unique('組'), member_ids: [people.carol.id] }), 201);
   await ok(call('alice', '/org-units', { kind: 'project', name: unique('專案'), agent_ids: [team.id] }), 201);
   await ok(patchUnit(shelved, { archived: false }));
   assert.deepEqual(await unitState(shelved), { archived: false, records: 1 });

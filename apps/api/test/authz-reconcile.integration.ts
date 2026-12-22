@@ -99,21 +99,67 @@ void test('a push that alone takes longer than the retry waits before it looks a
   assert.deepEqual(await waiting(), []);
 });
 
-void test('a push that fails ends the round: it is not tried again at once, also when the time is up', { timeout: 60_000 }, async () => {
+void test('two pushes that fail in a row end the round: they are not tried again at once, also when the time is up', { timeout: 60_000 }, async () => {
   const authz = memoryAuthz();
   const { tenantId, mark, waiting } = await workspace(authz);
-  const some = docs(4);
+  const some = docs(5);
   await mark(...some);
   let isDown = true;
   const { sync, sent } = slow(authz, 6000, ({ id }) => {
-    if (isDown && id === some[1].id) throw new AuthzUnavailable();
+    if (isDown && id !== some[0].id) throw new AuthzUnavailable();
   });
   assert.equal(await sync.reconcile(tenantId), false);
-  assert.deepEqual(sent, names(some.slice(0, 2)));
+  assert.deepEqual(sent, names(some.slice(0, 3)), 'the service is taken for down after the second one');
   assert.deepEqual(await waiting(), names(some.slice(1)));
   isDown = false;
   assert.equal(await sync.reconcile(tenantId), true, 'the next round goes on with what is left');
   assert.deepEqual(await waiting(), []);
+});
+
+void test('one object the service will not take does not hold back those behind it; it stays pending and is not let in', { timeout: 60_000 }, async () => {
+  const authz = memoryAuthz();
+  const { tenantId, mark, waiting } = await workspace(authz);
+  const some = docs(4);
+  const channel = { type: 'channel', id: 'chn_refused' } as const;
+  await mark(channel, ...some);
+  let refuses = true;
+  const said: string[] = [];
+  let time = 0;
+  const sent: string[] = [];
+  const sync = new TestAuthzSync(db, {
+    ...authz,
+    syncFence: async (forTenant, type, id) => {
+      sent.push(type + ' ' + id);
+      // Longer than the retry waits before it reads the list again: the refused one must not come back in the same round.
+      time += 6000;
+      if (refuses && id === channel.id) throw new AuthzUnavailable();
+      return authz.syncFence(forTenant, type, id);
+    },
+  }, (message) => { said.push(message); }, { now: () => time, retry });
+  for (const round of [1, 2]) {
+    sent.length = 0;
+    assert.equal(await sync.reconcile(tenantId), false, 'round ' + String(round) + ' is not complete');
+    assert.deepEqual(sent, names(round === 1 ? [channel, ...some] : [channel]), 'round ' + String(round) + ': each of them once');
+    assert.deepEqual(await waiting(), names([channel]), 'the documents went on; the channel waits');
+  }
+  // Said once per round in which the next push went through; the second round had no next one.
+  assert.equal(said.filter((line) => line.includes('rounds in a row')).length, 1);
+  assert.ok(said.some((line) => line.includes('channel ' + channel.id + ' failed 1 rounds in a row')), JSON.stringify(said));
+  // A document behind it in the order, marked again: the refused channel passes over to it again.
+  await mark(some[2]);
+  sent.length = 0;
+  assert.equal(await sync.reconcile(tenantId), false);
+  assert.deepEqual(sent, names([channel, some[2]]));
+  assert.ok(said.some((line) => line.includes('failed 2 rounds in a row')), JSON.stringify(said));
+  refuses = false;
+  assert.equal(await sync.reconcile(tenantId), true, 'taken once the service takes it');
+  assert.deepEqual(await waiting(), []);
+  // Taken once, it counts from one again when it is refused later.
+  refuses = true;
+  await mark(channel, some[0]);
+  said.length = 0;
+  assert.equal(await sync.reconcile(tenantId), false);
+  assert.ok(said.some((line) => line.includes('channel ' + channel.id + ' failed 1 rounds in a row')), JSON.stringify(said));
 });
 
 void test('the retry can be stopped while many documents wait; they are pushed after the next start', { timeout: 60_000 }, async () => {

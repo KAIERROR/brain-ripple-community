@@ -44,6 +44,8 @@ export class AuthzSync {
   private timer: NodeJS.Timeout | undefined;
   private running = Promise.resolve();
   private stopped = false;
+  /** Rounds in a row an object was passed over by reconcile; gone once it is confirmed. */
+  private readonly refusals = new Map<string, number>();
   /** Milliseconds that only go forward; a test may bring its own clock. */
   private readonly now: () => number;
   pendingWaitMs: number;
@@ -205,9 +207,15 @@ export class AuthzSync {
    * Retries every pending object of the tenant, in a fixed order: the tenant first (every permission check needs it),
    * then groups, channels and agents, then everything else, and the many documents last, after their spaces. After
    * `retrySegmentMs` it reads what waits again, so that a tenant, group or channel marked meanwhile does not wait for
-   * all of the documents. A failed push ends the round, and so does stop() at the end of a segment.
+   * all of the documents.
+   * One object the service will not take must not hold back every object behind it: a failed push is passed over for
+   * this round when the next push goes through. Two failed pushes in a row are taken as the service being down and end
+   * the round, and so does stop() at the end of a segment. What was passed over stays pending, so nobody is let in by
+   * it, and it is tried again in the next round.
    */
   async reconcile(tenantId: string) {
+    const passed = new Set<string>();
+    let failed: AuthzObject | undefined;
     for (;;) {
       const pending = await withSystemTenant(this.syncDb, tenantId, (tx) => sql<{ object_type: AuthzObjectType; object_id: string }>`
         select object_type, object_id from authz_sync where tenant_id = ${tenantId} and synced_version < version
@@ -215,16 +223,35 @@ export class AuthzSync {
             when 'kb_doc' then 5 else 4 end,
           object_type, object_id`.execute(tx));
       const started = this.now();
-      let left = pending.rows.length;
-      for (const row of pending.rows) {
-        if (!await this.flush(tenantId, [{ type: row.object_type, id: row.object_id }])) return false;
+      const rows = pending.rows.filter((row) => !passed.has(row.object_type + ':' + row.object_id));
+      let left = rows.length;
+      for (const row of rows) {
+        const object: AuthzObject = { type: row.object_type, id: row.object_id };
         left -= 1;
+        if (!await this.flush(tenantId, [object])) {
+          if (failed) return false;
+          failed = object;
+          passed.add(object.type + ':' + object.id);
+          continue;
+        }
+        this.refusals.delete(tenantId + ' ' + object.type + ':' + object.id);
+        if (failed) this.passedOver(tenantId, failed);
+        failed = undefined;
         // Only after a push: every segment confirms at least one object.
         if (this.now() - started >= retrySegmentMs) break;
       }
-      if (left === 0) return true;
+      if (left === 0) return passed.size === 0;
       if (this.stopped) return false;
     }
+  }
+
+  /** Counts the rounds in a row in which `object` failed while the service took the next one, and says so. */
+  private passedOver(tenantId: string, object: AuthzObject) {
+    const key = tenantId + ' ' + object.type + ':' + object.id;
+    const rounds = (this.refusals.get(key) ?? 0) + 1;
+    this.refusals.set(key, rounds);
+    this.log('[authz] ' + object.type + ' ' + object.id + ' failed ' + String(rounds) + ' rounds in a row while the next one '
+      + 'went through; it stays pending and the rest go on');
   }
 
   /**

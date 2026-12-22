@@ -1,15 +1,14 @@
 # test: apps/api/test/authz-reconcile.integration.ts
-# expect-red: a push that fails ends the round: it is not tried again at once, also when the time is up
+# expect-red: two pushes that fail in a row end the round: they are not tried again at once, also when the time is up
 diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
-index d81002dd..fb6c9806 100644
 --- a/apps/api/src/authz-sync.ts
 +++ b/apps/api/src/authz-sync.ts
-@@ -217,7 +217,7 @@ export class AuthzSync {
-       const started = this.now();
-       let left = pending.rows.length;
-       for (const row of pending.rows) {
--        if (!await this.flush(tenantId, [{ type: row.object_type, id: row.object_id }])) return false;
-+        if (!await this.flush(tenantId, [{ type: row.object_type, id: row.object_id }])) return true;
+@@ -229,7 +229,7 @@ export class AuthzSync {
+         const object: AuthzObject = { type: row.object_type, id: row.object_id };
          left -= 1;
-         // Only after a push: every segment confirms at least one object.
-         if (this.now() - started >= retrySegmentMs) break;
+         if (!await this.flush(tenantId, [object])) {
+-          if (failed) return false;
++          if (failed) return true;
+           failed = object;
+           passed.add(object.type + ':' + object.id);
+           continue;
