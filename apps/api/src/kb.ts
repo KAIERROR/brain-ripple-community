@@ -1019,8 +1019,9 @@ export class KbService {
         const same = (await asKnowledge(tx, async () => (await sql<{ same: boolean }>`select kind = ${space.kind}
             and classification is not distinct from ${space.classification}::text as same
           from kb_spaces where tenant_id = ${session.tenantId} and id = ${space.id} for share`.execute(tx)).rows.at(0)?.same));
-        const canAdd = (await sql<{ ok: boolean }>`select br_kb_can_add(${session.tenantId}, ${space.id}, ${level}) as ok`
-          .execute(tx)).rows[0].ok;
+        // A channel's folder also takes nothing while the channel is archived or above the channel's own level (210).
+        const canAdd = (await sql<{ ok: boolean }>`select br_kb_can_add(${session.tenantId}, ${space.id}, ${level})
+            and br_kb_channel_takes(${session.tenantId}, ${space.id}, ${level}) as ok`.execute(tx)).rows[0].ok;
         if (same !== true || !canAdd) return { status: 'forbidden' as const };
         const rows = await this.lockForRelink(tx, session.tenantId, docId, linkers);
         const row = rows.find((locked) => locked.id === docId);
