@@ -511,6 +511,28 @@ void test('the folder of someone who left with a ceiling of its own still takes 
   assert.equal(await floorSaved(own, owner, 'confidential'), 1, 'up to the ceiling it is saved');
 });
 
+void test('an owner who is back before their folder is unfrozen may not hand it on with a ceiling that holds its documents', async () => {
+  const owner = await person('core');
+  const heir = await person('core');
+  const own = await space(await source(), { owner });
+  const low = await doc(own, 'internal');
+  // A departure whose member row and tier are there already: the folder is frozen, and its owner saves it as its owner.
+  await sql`insert into member_departures (tenant_id, user_id, left_at) values (${tenantId}, ${owner.id}, now())`.execute(admin);
+  assert.ok(await frozenAt(own));
+  const ownerOf = async () => (await sql<{ owner_id: string | null }>`select owner_id from kb_spaces
+    where tenant_id = ${tenantId} and id = ${own.id}`.execute(admin)).rows[0].owner_id;
+  const refused = await save(owner, own, { kind: 'personal', owner_id: heir.id, max_level: 'public' });
+  assert.equal(refused.status, 409, refused.text);
+  assert.equal(await ownerOf(), owner.id);
+  assert.deepEqual(await spaceRow(own), { kind: 'personal', unit_id: null, max_level: null });
+  assert.deepEqual(await marksOf([low]), [['internal', false]]);
+  assert.deepEqual(await heldAudits(low.id), []);
+  assert.ok(await frozenAt(own), 'the refused save leaves the folder frozen');
+  const handed = await save(owner, own, { kind: 'personal', owner_id: heir.id });
+  assert.equal(handed.status, 200, 'without the lower ceiling it is handed on: ' + handed.text);
+  assert.equal(await ownerOf(), heir.id);
+});
+
 void test('held documents of someone who left are deleted with the rest when their time is over', async () => {
   const owner = await person('inner');
   const own = await space(await source(), { owner });

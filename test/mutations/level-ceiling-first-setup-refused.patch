@@ -1,12 +1,12 @@
 # test: apps/api/test/kb-level-ceiling.integration.ts
 # expect-red: an import preview counts nobody as a reader of a document that would be held
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index edb59435..ba75de5c 100644
+index fb25853a..a6347aad 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
 @@ -1549,7 +1549,7 @@ export class KbService {
-     // (indexCommit) asks whether the owner is a member again too, because there it chooses to measure files by the
-     // owner's tier: an owner who is back before their space is unfrozen is measured all the same.
+     // The kind is asked too, though only a personal space has an owner (kb_spaces_check): it stays as a guard of its own.
+     // The sync (indexCommit) does ask whether the owner is a member again, because there it measures files by their tier.
      const ownerLeft = input.kind === 'personal' && sameOwner && space.frozen_at !== null;
 -    if ((!space.awaiting_setup && !ownerLeft && marked.docs.some((doc) => doc.newly_held)) || (input.kind !== 'personal'
 +    if ((!ownerLeft && marked.docs.some((doc) => doc.newly_held)) || (input.kind !== 'personal'
