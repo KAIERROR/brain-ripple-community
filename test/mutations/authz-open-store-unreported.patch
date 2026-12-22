@@ -1,0 +1,15 @@
+# test: packages/authz/src/authz.test.ts
+# expect-red: reports a failed store lookup as openStore and still throws
+# expect-red: reports a failed store creation as openStore and still throws
+diff --git a/packages/authz/src/index.ts b/packages/authz/src/index.ts
+index a48d909e..642759b0 100644
+--- a/packages/authz/src/index.ts
++++ b/packages/authz/src/index.ts
+@@ -406,7 +406,6 @@ export function createAuthz(options: AuthzOptions): Authz {
+       if (found[0]) return found[0].id;
+       return (await call('createStore', () => root.createStore({ name }), setupTimeoutMs)).id;
+     } catch (error) {
+-      report('openStore', error);
+       throw error;
+     }
+   }
