@@ -31,6 +31,7 @@ import type { TierChanges } from './members.ts';
 import type { RateLimiter } from './rate-limit.ts';
 import { assertInstructionsFit } from './skills.ts';
 import { saysTakenOver } from './takeover-lines.ts';
+import { changesWork } from './work-claims.ts';
 
 type Db = ReturnType<typeof openDb>;
 
@@ -538,8 +539,10 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
         ...tiers.map((tier) => sync.check(tx, session, `invite_${tier}`)),
       ]);
       const workspace_admin = await isWorkspaceAdmin(tx);
+      // The same answer the claim list, claim and release give (work-claims.ts).
+      const claim_work = await changesWork(tx);
       return meView.parse({ user_id: session.userId, tenant_id: session.tenantId, tenant_role: role, tier,
-        permissions: { create_channel, manage_team_agents, manage_tiers, approve_high_risk, workspace_admin,
+        permissions: { create_channel, manage_team_agents, manage_tiers, approve_high_risk, workspace_admin, claim_work,
           invite: tiers.filter((tier, index) => invites[index] && (tier !== 'core' || workspace_admin)) } });
     }));
   });

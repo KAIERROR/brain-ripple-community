@@ -89,3 +89,13 @@ test('the search page is shown beside 「Agent」 when the search started there,
   expect(sidebar({ route, section: 'agents' })).toContain('data-shown="agents"');
   expect(sidebar({ route, section: 'chat' })).toContain('data-shown="chat"');
 });
+
+test('可領取的工作項 is listed only for who the server lets claim work; the other work pages stay', () => {
+  const others = ['我負責的工作項', '我在等的', '決策紀錄', '工作圖檢視'];
+  const allowed = sidebar({ section: 'work', canClaimWork: true });
+  expect(allowed).toContain('>可領取的工作項<');
+  for (const [name, html] of [['refused', sidebar({ section: 'work', canClaimWork: false })], ['not yet known', sidebar({ section: 'work' })]]) {
+    expect(html, name).not.toContain('可領取的工作項');
+    for (const page of others) expect(html, name + ' ' + page).toContain('>' + page + '<');
+  }
+});
