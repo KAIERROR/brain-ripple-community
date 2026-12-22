@@ -360,7 +360,7 @@ async function agentWrites(kind: AgentChange) {
   };
   const s = new RetryBetween(db, recording, log, { syncDb, retry: keepPending });
   const f = await fixture({ alice: 'core', bob: 'inner' }, s);
-  const send = (method: 'POST' | 'PATCH' | 'PUT', path: string, body: object) => f.app.request(path, {
+  const send = async (method: 'POST' | 'PATCH' | 'PUT', path: string, body: object) => f.app.request(path, {
     method, headers: { cookie: 'alice', 'content-type': 'application/json' }, body: JSON.stringify(body),
   });
   const made = await send('POST', '/api/channels', { name: 'agent writes ' + f.tenantId.slice(-8), visibility: 'public', member_ids: [] });
