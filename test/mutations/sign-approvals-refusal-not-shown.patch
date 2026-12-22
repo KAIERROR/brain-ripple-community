@@ -1,0 +1,15 @@
+# test: apps/web/src/sign-cards.test.tsx
+# expect-red: 伺服器要證明時，畫面說伺服器那句話；其他 400 不照抄
+diff --git a/apps/web/src/api.ts b/apps/web/src/api.ts
+index 5b6ec4b..dd1b74b 100644
+--- a/apps/web/src/api.ts
++++ b/apps/web/src/api.ts
+@@ -162,7 +162,7 @@ export async function request(
+     const text = worded.length > 0 ? await errorText(response) : undefined;
+     const said = text !== undefined && (worded.includes(response.status) || (response.status === 400 && worded.includes(text))) ? text : undefined;
+     const code = await errorCode(response);
+-    throw apiFailure(response.status, said ? { ...known, [response.status]: said } : known, code, code === undefined ? undefined : await response.json());
++    throw apiFailure(response.status, known, code, code === undefined ? undefined : await response.json());
+   }
+   if (response.status === 204) return null;
+   const text = await response.text();

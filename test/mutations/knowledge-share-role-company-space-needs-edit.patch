@@ -1,0 +1,16 @@
+# test: apps/api/test/s5k-02-kb-import.integration.ts
+# expect-red: after the import a reader with at least the outer tier edits; versions and a restore stay
+diff --git a/apps/api/migrations/187-kb-document-share-roles.sql b/apps/api/migrations/187-kb-document-share-roles.sql
+index bfe01177..ab622f9e 100644
+--- a/apps/api/migrations/187-kb-document-share-roles.sql
++++ b/apps/api/migrations/187-kb-document-share-roles.sql
+@@ -11,8 +11,7 @@ CREATE OR REPLACE FUNCTION br_kb_can_manage(p_tenant text, p_doc text) RETURNS b
+             AND coalesce(br_kb_tier_rank((SELECT t.tier FROM member_tiers t
+                   WHERE t.tenant_id = p_tenant AND t.user_id = br_user())), 0) >= 1
+             AND (
+-              sp.kind = 'tenant'
+-              OR (sp.kind = 'channel' AND EXISTS (SELECT FROM channel_members m
++              (sp.kind = 'channel' AND EXISTS (SELECT FROM channel_members m
+                     WHERE m.tenant_id = p_tenant AND m.channel_id = sp.channel_id AND m.user_id = br_user()))
+               OR (sp.kind = 'unit' AND EXISTS (SELECT FROM org_unit_members m
+                     WHERE m.tenant_id = p_tenant AND m.unit_id = sp.unit_id

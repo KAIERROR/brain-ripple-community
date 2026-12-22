@@ -18,7 +18,7 @@ function desktopKeys() {
   const identity: BridgeStdinIdentity = { desktop_public_key: x, bridge_id: 'brg_mac', tenant_id: 'tnt_1', user_id: 'usr_me' };
   const proof = (fields: Partial<DesktopProofFields> & { id: string; issued_at: string }) =>
     sign(null, Buffer.from(desktopProofMessage({
-      kind: 'approval', answer: 'approve', scope: 'once', bridge_id: identity.bridge_id, tenant_id: identity.tenant_id,
+      kind: 'computer_use_step', answer: 'approve', scope: 'once', bridge_id: identity.bridge_id, tenant_id: identity.tenant_id,
       user_id: identity.user_id, ...fields,
     })), privateKey).toString('base64url');
   return { identity, proof };
@@ -43,9 +43,18 @@ describe('desktop proof', () => {
     expect(computerUseApproved(identity, card, { decision: 'approve' })).toBe(false);
   });
 
+  it('a plain approval signed for the same card is no step approval', () => {
+    for (const scope of ['once', 'conversation_app'] as const) {
+      const signed = (kind: 'approval' | 'computer_use_step') =>
+        computerUseApproved(identity, card, { decision: 'approve', scope, desktop_proof: proof({ kind, id: 'apr_1', issued_at: at, scope }) });
+      expect(signed('computer_use_step')).toBe(true);
+      expect(signed('approval')).toBe(false);
+    }
+  });
+
   it('another key, a bad key or a mangled proof never passes', () => {
     const other = desktopKeys();
-    const fields: DesktopProofFields = { kind: 'approval', id: 'apr_1', answer: 'approve', scope: 'once', bridge_id: 'brg_mac',
+    const fields: DesktopProofFields = { kind: 'computer_use_step', id: 'apr_1', answer: 'approve', scope: 'once', bridge_id: 'brg_mac',
       tenant_id: 'tnt_1', user_id: 'usr_me', issued_at: at };
     const good = proof({ id: 'apr_1', issued_at: at });
     expect(desktopProofValid(identity.desktop_public_key, fields, good)).toBe(true);

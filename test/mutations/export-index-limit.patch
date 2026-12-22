@@ -11,5 +11,5 @@ index 2de9f566..aa62462b 100644
 -        ORDER BY r.path, doc.id;
 +        ORDER BY r.path, doc.id LIMIT 5000;
    END $$;
- 
+
  CREATE OR REPLACE FUNCTION br_departed_export(p_tenant text, p_ids text[])

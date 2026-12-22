@@ -10,6 +10,6 @@ index 2de9f566..6bd8ddc2 100644
  CREATE TRIGGER kb_docs_departed_rev_update BEFORE UPDATE ON kb_docs
 -  FOR EACH ROW WHEN (NEW.departed_rev IS DISTINCT FROM OLD.departed_rev) EXECUTE FUNCTION br_kb_docs_departed_rev_guard();
 +  FOR EACH ROW WHEN (NEW.departed_rev IS NOT NULL AND NEW.departed_rev IS DISTINCT FROM OLD.departed_rev) EXECUTE FUNCTION br_kb_docs_departed_rev_guard();
- 
+
  -- ---- People who left before this runs --------------------------------------------------------------------------------
  -- What they could read on that day was not recorded. A document is given only when nothing about it can have been above

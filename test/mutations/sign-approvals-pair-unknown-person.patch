@@ -1,0 +1,14 @@
+# test: apps/web/src/desktop-settings.test.tsx
+# expect-red: no new key, or nobody known to be signed in: says why, and creates no device on the server
+diff --git a/apps/web/src/desktop-settings.tsx b/apps/web/src/desktop-settings.tsx
+index 5026976..a350536 100644
+--- a/apps/web/src/desktop-settings.tsx
++++ b/apps/web/src/desktop-settings.tsx
+@@ -83,7 +83,6 @@ export async function pairThisComputer(
+   const refusal = pairingRefusal(status.phase);
+   if (refusal) throw new BuiltInBridgeRefused(refusal);
+   const who = signedInAs();
+-  if (!who) throw new BuiltInBridgeRefused(pairAgainSignedInText);
+   const { desktop_key } = await tauriDesktop().call('desktop_key_new', {}).catch((problem: unknown) => {
+     throw typeof problem === 'string' && problem ? new BuiltInBridgeRefused(problem) : problem;
+   });

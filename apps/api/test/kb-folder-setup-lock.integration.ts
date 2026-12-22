@@ -296,6 +296,8 @@ const backToCore = (who: Who) => admin.transaction().execute(async (tx) => {
     select ${randomUUID()}, ${tenantId}, ${people[who].id}, 'member', now()
     where not exists (select from "member" where "organizationId" = ${tenantId} and "userId" = ${people[who].id})`.execute(tx);
   await tierOf(who, 'core')(tx);
+  // Who was removed by the product left a departure too; coming back ends it.
+  await sql`delete from member_departures where tenant_id = ${tenantId} and user_id = ${people[who].id}`.execute(tx);
 });
 const nothingSet = async (target: Folder, why: string) => {
   assert.deepEqual(await spaceRow(target), { kind: 'tenant', owner_id: null, awaiting_setup: true }, why);
@@ -520,7 +522,7 @@ void test('handing a folder to its owner takes no ceiling; above what they may r
   await sql`update kb_docs set declared_level = 'secret' where tenant_id = ${tenantId} and id = ${open.docId}`.execute(admin);
   const answer = await setup('alice', open, { kind: 'tenant', max_level: 'internal' });
   assert.equal(answer.status, 200, answer.text);
-  assert.equal((JSON.parse(answer.text) as { held_count?: number }).held_count, 1);
+  assert.equal((answer.json as { held_count?: number }).held_count, 1);
   assert.equal((await spaceRow(open)).awaiting_setup, false);
   for (const who of everyone) assert.deepEqual(await waysIn(who, open), ['kb_folders'], who);
 });
@@ -613,9 +615,10 @@ void test('a folder becomes the personal space of a member only, not of who left
     // The same request once he is a member again.
     const set = await setup('alice', target, { kind: 'personal', owner_id: people.bob.id });
     assert.equal(set.status, 200, set.text);
-    // Who leaves keeps the space: its other settings can still be saved.
+    // Who leaves keeps the space: its other settings can still be saved, also a higher lowest level.
     try {
-      await admin.transaction().execute(removal('bob'));
+      const removed = await call('boss', '/members/' + people.bob.id, undefined, 'DELETE');
+      assert.equal(removed.status, 204, removed.text);
       const kept = await setup('alice', target, { kind: 'personal', owner_id: people.bob.id, classification: 'internal' });
       assert.equal(kept.status, 200, kept.text);
     } finally {

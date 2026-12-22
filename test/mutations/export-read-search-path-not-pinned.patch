@@ -5,7 +5,7 @@ index 2de9f566..621cb5bb 100644
 --- a/apps/api/migrations/201-kb-departed-export-version.sql
 +++ b/apps/api/migrations/201-kb-departed-export-version.sql
 @@ -137,7 +137,7 @@ CREATE OR REPLACE FUNCTION br_departed_export_index(p_tenant text) RETURNS TABLE
- 
+
  CREATE OR REPLACE FUNCTION br_departed_export(p_tenant text, p_ids text[])
    RETURNS TABLE (path text, title text, body text, frontmatter jsonb, updated_at timestamptz)
 -  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp

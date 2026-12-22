@@ -14,5 +14,5 @@ index 2de9f566..e00121ae 100644
 -    RAISE EXCEPTION 'migration 199 (export in parts) must run before 201';
 -  END IF;
  END $$;
- 
+
  -- Nobody leaves or comes back between marking those who left already and the new functions.

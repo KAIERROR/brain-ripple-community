@@ -4,11 +4,10 @@ diff --git a/apps/api/migrations/201-kb-departed-export-version.sql b/apps/api/m
 index 2de9f566..16ada413 100644
 --- a/apps/api/migrations/201-kb-departed-export-version.sql
 +++ b/apps/api/migrations/201-kb-departed-export-version.sql
-@@ -131,7 +131,6 @@ CREATE OR REPLACE FUNCTION br_departed_export_index(p_tenant text) RETURNS TABLE
+@@ -131,6 +131,5 @@ CREATE OR REPLACE FUNCTION br_departed_export_index(p_tenant text) RETURNS TABLE
          WHERE doc.tenant_id = p_tenant AND s.owner_id = br_user()
            AND s.frozen_at IS NOT NULL
            AND NOT s.awaiting_setup
 -          AND NOT doc.held
          ORDER BY r.path, doc.id;
    END $$;
- 

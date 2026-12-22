@@ -5,7 +5,7 @@ index 2de9f566..3e68e910 100644
 --- a/apps/api/migrations/201-kb-departed-export-version.sql
 +++ b/apps/api/migrations/201-kb-departed-export-version.sql
 @@ -4,12 +4,6 @@
- 
+
  -- This replaces functions of 198 and 199. Run before them, they would put the older ones back: stop instead.
  DO $$ BEGIN
 -  IF NOT EXISTS (SELECT FROM pg_attribute a WHERE a.attrelid = 'public.kb_docs'::regclass AND a.attname = 'held'

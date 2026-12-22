@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
+import { desktopOnlyApproveText } from '@brain-ripple/contracts/desktop';
+
 import { ApiFailure } from './api.ts';
 import { httpMembersApi, tierRetry } from './members-api.ts';
 
@@ -39,6 +41,17 @@ test('confirm, reject and withdraw: one 503 is sent again after 1 s and succeeds
     expect(calls).toEqual([`POST /api/tier-changes/tch_1/${action}`, `POST /api/tier-changes/tch_1/${action}`]);
     expect(waits).toEqual([1000]);
   }
+});
+
+test('confirm: a 400 after the retry still says what the server said', async () => {
+  let calls = 0;
+  vi.stubGlobal('fetch', () => {
+    calls += 1;
+    return Promise.resolve(calls === 1 ? new Response(null, { status: 503 })
+      : Response.json({ error: { code: 'BAD_REQUEST', message: desktopOnlyApproveText, retryable: false } }, { status: 400 }));
+  });
+  await expect(httpMembersApi.confirmTierChange('tch_1')).rejects.toThrow(desktopOnlyApproveText);
+  expect(calls).toBe(2);
 });
 
 test('changing a tier: two 503s in a row say 系統忙碌 and stop there', async () => {

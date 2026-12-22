@@ -1,14 +1,14 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { defaultTierLabels } from '@brain-ripple/contracts/members';
-import { category, openAgent } from './nav.ts';
+import { category, openAgent, questionAtBothWidths } from './nav.ts';
 import { DESKTOP_PROTOCOL } from '../src/desktop-ipc.tsx';
 
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
 const slow = { timeout: 15_000 };
 
 interface Call { cmd: string; args: Record<string, unknown> }
-interface FakeDesktop { calls: Call[]; click: string; touchId: boolean }
+interface FakeDesktop { calls: Call[]; click: string; touchId: boolean; signing: string }
 declare global {
   interface Window { __k5: FakeDesktop }
 }
@@ -20,7 +20,7 @@ function fakeDesktop({ mockOrigin, protocol }: { mockOrigin: string; protocol: n
     not_human: '這個點擊不是真人操作，已拒絕。',
     not_mouse: '請直接用滑鼠或觸控板按這個按鈕。',
   };
-  const k5: FakeDesktop = { calls: [], click: 'ok', touchId: true };
+  const k5: FakeDesktop = { calls: [], click: 'ok', touchId: true, signing: 'not_paired' };
   window.__k5 = k5;
   Object.assign(window, {
     isTauri: true,
@@ -34,6 +34,9 @@ function fakeDesktop({ mockOrigin, protocol }: { mockOrigin: string; protocol: n
           // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
           return k5.click === 'ok' ? Promise.resolve(null) : Promise.reject({ code: k5.click, message: messages[k5.click] ?? '拒絕' });
         }
+        // It never signs. 'not_paired' (unless a test says otherwise): the page confirms the same click the old way.
+        // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+        if (cmd === 'desktop_confirm') return Promise.reject(k5.signing);
         if (cmd === 'confirm_with_touch_id') return Promise.resolve(k5.touchId);
         return Promise.reject(new Error('not in this fake: ' + cmd));
       },
@@ -54,6 +57,8 @@ async function openMock(page: Page) {
 
 const setClick = (page: Page, click: string, touchId = true) =>
   page.evaluate(([value, passed]) => { window.__k5.click = value as string; window.__k5.touchId = passed as boolean; }, [click, touchId]);
+/** How the app refuses to sign from now on. */
+const refuseToSign = (page: Page, answer: string) => page.evaluate(value => { window.__k5.signing = value; }, answer);
 const calls = (page: Page, cmd: string) => page.evaluate(name => window.__k5.calls.filter(call => call.cmd === name), cmd);
 
 async function openDm(page: Page, name: string) {
@@ -62,7 +67,7 @@ async function openDm(page: Page, name: string) {
   return page.getByRole('textbox', { name: '給 Agent 的訊息' });
 }
 
-test('核准卡、表情、放寬卡、停止：桌面 App 不認這次點擊就送不出去；認了才送，並送出點擊的位置和按鈕範圍', async ({ page }) => {
+test('核准卡、放寬卡、停止：桌面 App 不認這次點擊就送不出去；認了才送，並送出點擊的位置和按鈕範圍', async ({ page }) => {
   await openMock(page);
   const input = await openDm(page, '研究助理');
   await input.fill('[A3] 寄驗收摘要給客戶');
@@ -73,13 +78,11 @@ test('核准卡、表情、放寬卡、停止：桌面 App 不認這次點擊就
   await setClick(page, 'not_human');
   await card.getByRole('button', { name: '核准這一次' }).click();
   await expect(card.getByRole('alert')).toHaveText('這個點擊不是真人操作，已拒絕。');
-  await card.getByRole('button', { name: '按 ✅（同意）' }).click();
-  await expect(card.getByRole('alert')).toHaveText('這個點擊不是真人操作，已拒絕。');
   await card.getByRole('button', { name: '拒絕', exact: true }).click();
   await expect(card).toBeVisible();
   await expect(card.getByRole('button', { name: '核准這一次' })).toBeEnabled();
   const asked = await calls(page, 'confirm_human_click');
-  expect(asked.map(call => call.args['action'])).toEqual(['approve', 'approve', 'reject']);
+  expect(asked.map(call => call.args['action'])).toEqual(['approve', 'reject']);
   const first = asked[0]?.args['click'] as { detail: number; x: number; y: number; rect: { left: number; top: number; width: number; height: number } };
   expect(first.detail).toBe(1);
   expect(first.x).toBeGreaterThanOrEqual(first.rect.left);
@@ -98,7 +101,10 @@ test('核准卡、表情、放寬卡、停止：桌面 App 不認這次點擊就
   await setClick(page, 'not_human');
   await raise.getByRole('button', { name: '只放寬這件工作' }).click();
   await expect(raise.getByRole('alert')).toHaveText('這個點擊不是真人操作，已拒絕。');
+  await raise.getByRole('button', { name: '不放寬' }).click();
+  await expect(raise.getByRole('alert')).toHaveText('這個點擊不是真人操作，已拒絕。');
   await expect(raise).toBeVisible();
+  expect((await calls(page, 'confirm_human_click')).slice(-2).map(call => call.args['action'])).toEqual(['approve', 'reject']);
   await setClick(page, 'ok');
   await raise.getByRole('button', { name: '只放寬這件工作' }).click();
   await expect(page.getByRole('status', { name: /^放寬卡：/ })).toContainText('已同意');
@@ -370,4 +376,97 @@ test('幕僚交辦的工作卡：停止和全部取消，不認這次點擊就�
   await group.getByRole('button', { name: '全部取消' }).click();
   await expect(group).toContainText('都已結束');
   expect(await actions()).toEqual(['stop', 'stop', 'stop', 'stop']);
+});
+
+const notSigned = '這台 Mac 沒有簽名，沒有送出。請重新整理頁面，再試一次。';
+const noTouchId = '沒有通過 Touch ID 或密碼確認，沒有送出。';
+// Tall enough for a whole card with its message in one picture.
+const tall = { width: 1280, height: 1000 };
+/** What the app was asked to sign, in order. */
+const toSign = async (page: Page) => (await calls(page, 'desktop_confirm'))
+  .map(call => (call.args['input'] as { fields: Record<string, string> }).fields);
+
+test('首頁的決定卡和核准卡：App 不簽就不送，卡片說原因、還在等你', async ({ page }) => {
+  await page.setViewportSize(tall);
+  await openMock(page);
+  const needsMe = page.getByRole('region', { name: /^要你處理/ });
+  const decision = needsMe.getByRole('article', { name: '決定卡：報告要用哪個版本？' });
+  await expect(decision).toBeVisible(slow);
+  await decision.getByRole('radio', { name: /完整報告/ }).check();
+  await refuseToSign(page, 'refused');
+  await decision.getByRole('button', { name: /並送出$/ }).click();
+  await expect(decision.getByRole('alert')).toHaveText(notSigned);
+  await expect(decision).toContainText('等你決定');
+  await questionAtBothWidths(page, decision, test.info(), 'not-signed-decision');
+
+  const approval = needsMe.getByRole('article', { name: '核准卡：對外寄出郵件（假資料）' });
+  const approve = approval.getByRole('button', { name: '核准', exact: true });
+  // The app's own sentence is shown as it is; an English error of the app's framework is not.
+  for (const [answer, words] of [['Command desktop_confirm not found', notSigned],
+    ['正在更新伺服器連線，請稍後再試。', '正在更新伺服器連線，請稍後再試。'], ['not_mouse', noTouchId]] as const) {
+    await refuseToSign(page, answer);
+    await approve.click();
+    await expect(approval.getByRole('alert')).toHaveText(words);
+  }
+  await expect(approval).toContainText('等你');
+  await questionAtBothWidths(page, approval, test.info(), 'not-signed-approval');
+  // Asked once per press, for the person signed in; the old way is not tried after a refusal.
+  const asked = await toSign(page);
+  expect(asked.map(fields => fields['kind'])).toEqual(['decision', 'approval', 'approval', 'approval']);
+  for (const fields of asked) {
+    expect(fields).toMatchObject({ scope: 'once', user_id: expect.stringMatching(/^usr_/), tenant_id: expect.stringMatching(/^tnt_/) });
+  }
+  expect(await calls(page, 'confirm_human_click')).toEqual([]);
+  expect(await calls(page, 'confirm_with_touch_id')).toEqual([]);
+
+  // A Mac that is not paired sends it the old way.
+  await refuseToSign(page, 'not_paired');
+  await approve.click();
+  await expect(approval).toHaveCount(0);
+  expect(await calls(page, 'confirm_human_click')).toHaveLength(1);
+});
+
+test('對話裡的核准卡和放寬卡：App 不簽就不送，卡片說原因、還在等你', async ({ page }) => {
+  await page.setViewportSize(tall);
+  await openMock(page);
+  const input = await openDm(page, '研究助理');
+  await input.fill('[A3] 寄驗收摘要給客戶');
+  await input.press('Enter');
+  const card = page.getByRole('region', { name: '核准卡：對外寄出郵件（假資料）' });
+  await expect(card).toBeVisible(slow);
+  await refuseToSign(page, 'not_mouse');
+  await card.getByRole('button', { name: '核准這一次' }).click();
+  await expect(card.getByRole('alert')).toHaveText(noTouchId);
+  await expect(card).toContainText('等你核准');
+  await questionAtBothWidths(page, card, test.info(), 'not-signed-conversation');
+  await refuseToSign(page, 'not_paired');
+  await card.getByRole('button', { name: '核准這一次' }).click();
+  await expect(page.getByRole('status', { name: '核准卡：對外寄出郵件（假資料）' })).toContainText('已同意');
+
+  await input.fill('[放寬] 發到頻道');
+  await input.press('Enter');
+  const raise = page.getByRole('region', { name: /^放寬卡：/ });
+  await expect(raise).toBeVisible(slow);
+  await refuseToSign(page, 'refused');
+  await raise.getByRole('button', { name: '只放寬這件工作' }).click();
+  await expect(raise.getByRole('alert')).toHaveText(notSigned);
+  await expect(raise).toContainText('等你');
+  await questionAtBothWidths(page, raise, test.info(), 'not-signed-raise');
+  expect((await toSign(page)).map(fields => fields['kind'])).toEqual(['approval', 'approval', 'approval']);
+  expect(await calls(page, 'confirm_human_click')).toHaveLength(1);
+});
+
+test('公司 Agent 變更的確認：App 不簽就不送，畫面說原因、變更還在等', async ({ page }) => {
+  await page.setViewportSize(tall);
+  await openMock(page);
+  await page.goto(configUrl('mockUrl') + '/#/people/advanced');
+  const row = page.getByRole('list', { name: '待確認的公司 Agent 變更' }).locator('li').filter({ hasText: '產品經理' });
+  await refuseToSign(page, 'refused');
+  await row.getByRole('button', { name: '確認' }).click();
+  const panel = page.locator('.waiting-changes');
+  await expect(panel.getByRole('alert')).toHaveText(notSigned);
+  await expect(row).toContainText(`待另一位${defaultTierLabels.core}確認`);
+  await questionAtBothWidths(page, panel, test.info(), 'not-signed-tier-change');
+  expect((await toSign(page)).map(fields => [fields['kind'], fields['answer']])).toEqual([['tier_change', 'confirm']]);
+  expect(await calls(page, 'confirm_human_click')).toEqual([]);
 });

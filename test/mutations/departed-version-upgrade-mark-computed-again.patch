@@ -19,6 +19,6 @@ index 2de9f566..ed2d3a48 100644
    WHERE d.tenant_id = v.tenant_id AND d.id = v.doc_id;
 -ALTER TABLE kb_docs ENABLE TRIGGER kb_docs_hold_update;
 +ALTER TABLE kb_docs ENABLE TRIGGER kb_docs_departed_rev_update;
- 
+
  -- ---- Leaving and coming back -----------------------------------------------------------------------------------------
  -- 198's two functions, which also write and clear the version. Their rights stay as they are, here and below: CREATE OR

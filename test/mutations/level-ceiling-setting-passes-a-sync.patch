@@ -21,19 +21,19 @@ index d65c9ca0..a1f09652 100644
      UPDATE kb_docs d SET held = NOT d.held
        FROM kb_spaces s
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index 2fbb635c..7beb3dbe 100644
+index 21530cda..c9725e29 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
 @@ -1458,7 +1458,7 @@
      const space = (await sql<{ id: string; kind: string; owner_id: string | null; max_level: DataLevel | null;
-       awaiting_setup: boolean }>`
-       select id, kind, owner_id, max_level, awaiting_setup
+       awaiting_setup: boolean; frozen_at: Date | null }>`
+       select id, kind, owner_id, max_level, awaiting_setup, frozen_at
 -      from kb_spaces where tenant_id = ${session.tenantId} and source_id = ${sourceId} and folder = ${folder} for update`
 +      from kb_spaces where tenant_id = ${session.tenantId} and source_id = ${sourceId} and folder = ${folder}`
        .execute(tx)).rows.at(0);
      if (!space) return null;
      if (expectAwaiting && !space.awaiting_setup) throw new AlreadySetUp();
-@@ -1838,7 +1838,7 @@
+@@ -1841,7 +1841,7 @@
      // its owner's tier waits for this sync, or this sync for it, and they never wait for each other.
      const spaceIds = new Map((await sql<{ id: string; folder: string }>`select id, folder from kb_spaces
        where tenant_id = ${session.tenantId} and source_id = ${run.source_id}
