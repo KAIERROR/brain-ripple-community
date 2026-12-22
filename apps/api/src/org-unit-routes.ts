@@ -205,8 +205,9 @@ export function orgUnitRoutes(db: Db, audit: Audit, sync: AuthzSync) {
       if (people.some((userId) => !known.has(userId))) throw new ApiError('BAD_REQUEST');
       const company = await companyAgents(tx, session.tenantId, agents);
       if (agents.some((agentId) => !company.has(agentId))) throw new ApiError('NOT_COMPANY_AGENT');
-      // Company Agents in one unit may pass work to each other without asking, also in a new unit.
-      if (agents.length > 0) await refuseWhileComputerUse(tx, session);
+      // Company Agents in one unit may pass work to each other without asking, also in a new unit. Someone other than the
+      // caller, as lead or member, is put in the unit's new private channel: the same rule as a new room with them in it.
+      if (agents.length > 0 || people.some((userId) => userId !== session.userId)) await refuseWhileComputerUse(tx, session);
       await sql`insert into org_units (id, tenant_id, kind, name, description, due_on, data_level, created_by)
         values (${id}, ${session.tenantId}, ${input.kind}, ${input.name}, ${input.description}, ${input.due_on},
           ${input.data_level}, ${session.userId})`.execute(tx);

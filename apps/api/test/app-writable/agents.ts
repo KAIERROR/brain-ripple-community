@@ -22,6 +22,11 @@ const sync = 'br_authz_agent builds the snapshot authz-sync pushes to OpenFGA (w
 // the Agent-to-Agent dispatch, because agent_read hides other people's personal Agents. Every value is one
 // the Agent's own owner (or core, for a company agent) set through agent_update; the dispatch re-checks the asker's
 // right to use the Agent separately (not_usable), so the definer adds no right.
+// The two functions that make a grant for the whole conversation read agents only for kind and owner_id, through plain
+// helper br_own_agent (205): the person's own 幕僚 or personal Agent, else the grant is refused.
+const ownAgentOnly = 'reads agents only for a.kind and a.owner_id through plain helper br_own_agent (205: a grant for the ' +
+  'whole conversation only with the person\'s own staff or personal Agent), neither of which the app role can change';
+
 const a2aTarget = 'returned to the Agent-to-Agent dispatch for an asked Agent (agent_read hides other ' +
   'people\'s personal Agents); the value is the owner\'s own choice through agent_update, and the dispatch checks the ' +
   'asker may use the Agent separately';
@@ -61,6 +66,8 @@ export default [
     table: 'agents', columns: ['name'],
     readBy: {
       br_a2a_target: a2aTarget + '; display only (the asked Agent\'s name on the message)',
+      br_make_computer_use_grant: 'only names the App\'s name on the card (computer_use->app->>name), never agents.name; ' +
+        ownAgentOnly,
       br_takeover_begin: 'joins agents only for a.kind of the pressed task\'s Agent (a.id = t.agent_id); the names it ' +
         'reads are "user".name through br_task_status_text (u.name, b.name), never agents.name',
       br_tier_change_agent: 'returns a company agent\'s name to show on an open tier change; display only, and every ' +
@@ -103,6 +110,8 @@ export default [
     table: 'agents', columns: ['status'],
     readBy: {
       br_count_agent_mentions: 'only names agent_tasks.status (k.status), not this column',
+      br_make_computer_use_grant: 'only names approvals.status (p.status = approved), never agents.status; ' + ownAgentOnly,
+      br_make_mcp_grant: 'only names approvals.status (p.status = approved), never agents.status; ' + ownAgentOnly,
       br_dispatch_party: 'only names dispatch_cards.status (c.status <> needs_confirm) and agents a.id and ' +
         'a.owner_id; never reads agents.status',
       br_dispatch_reclaimable: 'only names dispatch_cards.status (c.status IN pending, in_progress, ' +
@@ -135,7 +144,16 @@ export default [
     why: update + '; no definer decides anything on it',
   },
   {
-    table: 'agents', columns: ['avatar', 'capability', 'fallback_models', 'model', 'reasoning_effort', 'scope',
+    table: 'agents', columns: ['scope'],
+    readBy: {
+      br_make_computer_use_grant: 'only names approvals.scope (p.scope = conversation_app), never agents.scope; ' +
+        ownAgentOnly,
+      br_make_mcp_grant: 'only names approvals.scope (p.scope = conversation_tool), never agents.scope; ' + ownAgentOnly,
+    },
+    why: update + '; no definer decides anything on it',
+  },
+  {
+    table: 'agents', columns: ['avatar', 'capability', 'fallback_models', 'model', 'reasoning_effort',
       'system_prompt', 'title'], readBy: {},
     why: update + '; no definer mentions these columns (cross-check above)',
   },
