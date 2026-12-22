@@ -560,7 +560,8 @@ void test('upgrades that do not end signed in are limited per source before the 
   const limited = await limitedGateway(3);
   try {
     const outcomes = [];
-    for (const headers of [{ origin }, { origin: 'https://evil.example' }, {}, { origin }]) outcomes.push(await attempt(limited.base, headers));
+    const attempts: Record<string, string>[] = [{ origin }, { origin: 'https://evil.example' }, {}, { origin }];
+    for (const headers of attempts) outcomes.push(await attempt(limited.base, headers));
     assert.deepEqual(outcomes, [closeCodes.unauthorized, closeCodes.originRejected, closeCodes.originRejected, 429]);
     // A signed-in person from that source is held back too: nothing is known before the handshake.
     assert.equal(await attempt(limited.base, { origin, cookie: 'rt_user=' + users.a }), 429);
