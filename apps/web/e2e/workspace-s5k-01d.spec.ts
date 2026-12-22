@@ -3,6 +3,8 @@ import { channelCreate, channelRecord } from '@brain-ripple/contracts/chat';
 import { expect, test } from '@playwright/test';
 import type { Browser, Page } from '@playwright/test';
 import { defaultTierLabels } from '@brain-ripple/contracts/members';
+import { promotionApiPaths, promotionMade } from '@brain-ripple/contracts/promotions';
+import { graphViewPage } from '@brain-ripple/contracts/work-graph';
 
 import { rail, signInHere } from './nav.ts';
 import { readSynced } from './synced-read.ts';
@@ -124,4 +126,34 @@ test(' 身分還沒讀到時決策不能選；Agent 清單讀取失敗時，更�
   await expect(form(page)).toContainText(guestReason);
   await expect(decision(page)).toBeDisabled();
   await expect(workItem(page)).toBeDisabled();
+});
+
+test('核心圈選「機密」，建立的工作項就是「機密」，不是公開頻道的預設「內部」', async ({ page }) => {
+  const id = crypto.randomUUID().slice(0, 8);
+  const text = '週五一起吃麵（假資料）' + id;
+  await page.goto('/?as=alice');
+  await signInHere(page);
+  const created = await page.request.post('/api/channels', { data: channelCreate.parse({
+    name: '升級等級驗收 ' + id, visibility: 'public', data_level: 'public',
+  }) });
+  expect(created.status()).toBe(201);
+  await page.goto('/?as=alice#/channel/' + channelRecord.parse(await created.json()).id);
+  await page.reload();
+  await say(page, text);
+  await openForm(page, text);
+
+  const level = form(page).getByRole('combobox', { name: '資料等級' });
+  await expect(level).toHaveValue('internal');
+  await level.selectOption({ label: '機密' });
+  await form(page).getByRole('textbox', { name: '標題' }).fill('等級驗收（假資料）' + id);
+  const [answer] = await Promise.all([
+    page.waitForResponse(response => response.request().method() === 'POST'
+      && new URL(response.url()).pathname === promotionApiPaths.create),
+    form(page).getByRole('button', { name: '建立工作項' }).click(),
+  ]);
+  expect(answer.status()).toBe(201);
+  const made = promotionMade.parse(await answer.json());
+  // The overview names each work item's level, newest first.
+  const rows = graphViewPage.parse(await readSynced(page, '/api/graph?type=work_item&limit=50')).items;
+  expect(rows.find(row => row.id === made.object_id)?.data_level).toBe('confidential');
 });

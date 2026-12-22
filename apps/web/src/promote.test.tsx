@@ -9,7 +9,7 @@ import type { PromotionSummary } from '@brain-ripple/contracts/promotions';
 import { createMockChat } from './mock-chat.ts';
 import { MessageMenu } from './message-menu.tsx';
 import {
-  decisionRefusal, levelChoices, PromoteBar, PromoteForm, promoteInput, PromoteLevel, promoteReady, PromoteResult, promoteSource, togglePick, whoReads,
+  decisionRefusal, levelChoices, PromoteBar, promoteDraft, PromoteForm, promoteInput, PromoteLevel, promoteReady, PromoteResult, promoteSource, togglePick, whoReads,
   workItemRefusal,
 } from './promote-dialog.tsx';
 import type { PromoteSource } from './promote-dialog.tsx';
@@ -166,6 +166,16 @@ test('誰看得到 follows the picked level, and tells someone who will not read
   expect(whoReads(open, 'work_item', 1, tierName, { level: 'public', tier: 'core' })).toBe(`這 1 則訊息會複製成一筆工作項，資料等級是「公開」，全公司都看得到，包含${defaultTierLabels.guest}。`);
   expect(whoReads(open, 'decision', 1, tierName, { level: 'secret', tier: 'core' })).toContain(`「極機密」，${defaultTierLabels.core}看得到，不只這個頻道的成員`);
   expect(whoReads(internal, 'decision', 1, tierName, { tier: 'outer' })).toContain(`「機密」，${defaultTierLabels.core}和${defaultTierLabels.inner}看得到，建立後你自己看不到。`);
+});
+
+test('the filled form hands over the picked level, and none when there was no choice', () => {
+  const filled = { target: 'work_item' as const, title: ' 週會結論 ', note: '補充', level: 'confidential' as const };
+  expect(promoteDraft({ ...filled, choices: levelChoices(open, 'work_item', 'core') })).toEqual({
+    target_kind: 'work_item', title: '週會結論', note: '補充', data_level: 'confidential',
+  });
+  expect(promoteDraft({ ...filled, choices: levelChoices(open, 'work_item', 'outer') })).toEqual({
+    target_kind: 'work_item', title: '週會結論', note: '補充',
+  });
 });
 
 test('a picked level is sent for a channel; no level is sent without a choice', () => {

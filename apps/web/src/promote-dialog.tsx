@@ -116,6 +116,13 @@ export function promoteReady({ count, title, busy, refusal }: {
 /** data_level only when there was a choice; without it the server takes its default. */
 export interface PromoteDraft { target_kind: PromotionTargetKind; title: string; note: string; data_level?: DataLevel | undefined }
 
+/** What the filled form hands over: the picked level when there was a choice. */
+export function promoteDraft({ target, title, note, choices, level }: {
+  target: PromotionTargetKind; title: string; note: string; choices: readonly DataLevel[]; level: DataLevel;
+}): PromoteDraft {
+  return { target_kind: target, title: title.trim(), note, ...(choices.length > 0 && { data_level: level }) };
+}
+
 /** What is sent for a draft. A DM's copy is always a work item at the server's own level. */
 export function promoteInput(from: { kind: 'channel' | 'dm'; id: string }, messageIds: string[], draft: PromoteDraft): PromotionCreate {
   const rest = { message_ids: messageIds, title: draft.title, ...(draft.note.trim() && { note: draft.note }) };
@@ -158,7 +165,7 @@ export function PromoteForm({ source, count, gone, peer, tier, busy, error, tier
   const level = picked && choices.includes(picked) ? picked : defaultLevel(source, target);
   return (
     <form className="promote-form" aria-label="升級訊息" aria-busy={busy}
-      onSubmit={event => { event.preventDefault(); if (ready) onSubmit({ target_kind: target, title: title.trim(), note, ...(choices.length > 0 && { data_level: level }) }); }}
+      onSubmit={event => { event.preventDefault(); if (ready) onSubmit(promoteDraft({ target, title, note, choices, level })); }}
       onKeyDown={event => { if (event.key === 'Escape' && !busy) { event.stopPropagation(); onCancel(); } }}>
       <h2>升級 {count} 則訊息</h2>
       <Gone gone={gone} />
