@@ -1,15 +1,20 @@
 // 設定 ›「這台 Mac」 (design 共通): the settings that live on this Mac only. Inside the desktop app (or the FAKE
-// preview) four tabs; in an ordinary browser only 「請在桌面 App 設定」.
+// preview) four tabs; in an ordinary browser only 「請在桌面 App 設定」. The desktop app shows the product from the
+// server's site, and the app answers the Computer Use commands only on its own page, so there the Computer Use tab
+// keeps only the 「這次對話都允許」 list, which is the server's: it can still be taken back from there.
 import { desktopOnlyText } from '@brain-ripple/contracts/desktop';
+import { isTauri } from '@tauri-apps/api/core';
 import { useState } from 'react';
 
-import { ComputerUseSettings } from './computer-use.tsx';
+import { isDesktopHome } from '../desktop-home.tsx';
+import { useLoad } from '../hooks/use-resource.ts';
+import { ComputerUseSettings, GrantList } from './computer-use.tsx';
 import { currentDesktop } from './desktop-api.ts';
 import type { DesktopApi } from './desktop-api.ts';
 import { ExtensionSettings } from './extensions.tsx';
 import { FolderSettings } from './folders.tsx';
-import { currentGrants } from './grants-api.ts';
-import type { GrantsApi } from './grants-api.ts';
+import { currentGrants, revokeThenReload } from './grants-api.ts';
+import type { Grant, GrantsApi } from './grants-api.ts';
 import { WorkLimitsSettings } from './work-limits.tsx';
 
 const tabs = [
@@ -20,10 +25,44 @@ const tabs = [
 ] as const;
 type Tab = (typeof tabs)[number]['key'];
 
-export function ThisMacSettings({ desktop: given, grants: givenGrants }: { desktop?: DesktopApi | undefined; grants?: GrantsApi | undefined }) {
+export const serverPageComputerUseText = '這個頁面是伺服器的網頁，不能改 Computer Use 的設定。';
+
+/** Inside the desktop app, but on the server's site rather than the app's own page. */
+export const serverPageInApp = () => isTauri() && !isDesktopHome();
+
+const said = (problem: unknown) => problem instanceof Error ? problem.message : '沒有完成，請再試一次。';
+
+/** The Computer Use tab on the server's site: no settings (the app would not answer them here), only the grant list. */
+function ServerPageComputerUse({ grants }: { grants: GrantsApi }) {
+  const [items, setItems] = useState<Grant[]>();
+  const [error, setError] = useState('');
+  const [revoking, setRevoking] = useState(false);
+  useLoad('grants', () => grants.list(), setItems, problem => { setError(said(problem)); });
+
+  async function revoke(id: string) {
+    setError('');
+    setRevoking(true);
+    const result = await revokeThenReload(grants, id);
+    setRevoking(false);
+    setError(result.error);
+    if (result.items) setItems(result.items);
+  }
+
+  return (
+    <section aria-label="Computer Use 和瀏覽器" className="this-mac-section">
+      <p className="muted">{serverPageComputerUseText}</p>
+      <GrantList items={items} error={error} busy={revoking} onRevoke={id => { void revoke(id); }} />
+    </section>
+  );
+}
+
+export function ThisMacSettings({ desktop: given, grants: givenGrants, serverPage: givenServerPage, firstTab = 'folders' }: {
+  desktop?: DesktopApi | undefined; grants?: GrantsApi | undefined; serverPage?: boolean | undefined; firstTab?: Tab | undefined;
+}) {
   const [desktop] = useState(() => given ?? currentDesktop());
   const [grants] = useState(() => givenGrants ?? currentGrants());
-  const [tab, setTab] = useState<Tab>('folders');
+  const [serverPage] = useState(() => givenServerPage ?? serverPageInApp());
+  const [tab, setTab] = useState<Tab>(firstTab);
   return (
     <section aria-label="這台 Mac" className="this-mac">
       <h2>這台 Mac</h2>
@@ -37,7 +76,8 @@ export function ThisMacSettings({ desktop: given, grants: givenGrants }: { deskt
             ))}
           </nav>
           {tab === 'folders' && <FolderSettings desktop={desktop} />}
-          {tab === 'computer' && <ComputerUseSettings desktop={desktop} grants={grants} />}
+          {tab === 'computer' && (serverPage ? <ServerPageComputerUse grants={grants} />
+            : <ComputerUseSettings desktop={desktop} grants={grants} />)}
           {tab === 'extensions' && <ExtensionSettings desktop={desktop} />}
           {tab === 'limits' && <WorkLimitsSettings desktop={desktop} />}
         </>
