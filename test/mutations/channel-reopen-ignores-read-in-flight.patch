@@ -1,0 +1,14 @@
+# test: apps/web/e2e/channel-read-in-flight.spec.ts
+# expect-red: 回報已讀還在路上時離開再回來
+diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
+--- a/apps/web/src/conversation.tsx
++++ b/apps/web/src/conversation.tsx
+@@ -270,8 +270,6 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
+   // Freeze the read position at open time so the divider does not jump while reading.
+   // A read reported before leaving may still be on its way: the list does not have it yet, so start from that line.
+   const [snapshot] = useState(() => {
+-    const sent = chat.readInFlight(id, topic);
+-    if (sent) return { lastRead: sent, count: 0 };
+     const entry = chat.unread.get(id);
+     return { lastRead: entry?.last_read_message_id ?? null, count: entry?.unread_count ?? 0 };
+   });

@@ -1,0 +1,20 @@
+# test: apps/web/e2e/channel-read-in-flight.spec.ts
+# expect-red: 回報已讀還在路上時離開再回來
+diff --git a/apps/web/src/use-chat.ts b/apps/web/src/use-chat.ts
+--- a/apps/web/src/use-chat.ts
++++ b/apps/web/src/use-chat.ts
+@@ -114,13 +114,9 @@ export function useChat(api: ChatApi, me: string, onUnauthorized: () => void) {
+   }, [api, fail, channelList, dmList]);
+ 
+   const markRead = useCallback(async (id: string, request: () => Promise<UnreadEntry>,
+-    read?: { messageId: string; topic?: string | undefined }) => {
++    _read?: { messageId: string; topic?: string | undefined }) => {
+     const pending = pendingReads.current.get(id) ?? { count: 0, reconcile: false };
+     pendingReads.current.set(id, pending);
+-    if (read) {
+-      const sent = readsSent.current.get(id) ?? new Map<string, string>();
+-      readsSent.current.set(id, sent.set(read.topic ?? '', read.messageId));
+-    }
+     pending.count += 1;
+     if (pending.count > 1) pending.reconcile = true;
+     const version = unreadVersions.current.get(id);
