@@ -1,13 +1,14 @@
 # test: apps/api/test/change-drafts-exits.integration.ts
 # expect-red: a run that looked people up writes nothing on a dispatch card
 diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
+index 6bbd542e..9c5e829c 100644
 --- a/apps/api/src/dispatch-bridge.ts
 +++ b/apps/api/src/dispatch-bridge.ts
-@@ -411,7 +411,6 @@
+@@ -421,7 +421,6 @@ export class DispatchBridge {
    private async mayWrite(tx: DbTransaction, task: TaskRow, card: CardRow, level: DataLevel) {
      if (above(levelOf(task), level)) throw new Refused('level_above_card');
      // Not even among the asker's own Agents.
 -    if (task.people_touched) throw new Refused('local_only');
-     if (!task.local_touched && !task.limited_touched) return;
+     if (!task.local_touched && !task.limited_touched && !task.local_notes_read) return;
      await this.onlyAskers(tx, task, [partyKey(party(card.dispatcher_kind, card.dispatcher_id)), ...card.handler_ids]);
    }
