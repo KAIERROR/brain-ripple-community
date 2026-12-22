@@ -1044,6 +1044,21 @@ void test('pressed twice at once: one message; the database releases only a wait
   await complete(asker.token, asker.id, '好');
 });
 
+void test('br_post_agent_ask asks for the person of the task only: anyone else in the company gets 42501', async () => {
+  const room = await channel(['carol', 'bob'], { visibility: 'public' });
+  const work = await item();
+  const asker = await asking(room);
+  const direct = (who: Who, targets: string[]) => undone(who, async (tx) => (await sql<{ r: unknown }>`
+    select br_post_agent_ask(${asker.id}, 'ask_status', ${work}, ${targets}::text[], '{}'::text[]) as r`.execute(tx)).rows[0].r);
+  // Two Agents are refused before br_post_agent_message asks about the task again: this function's own check comes first.
+  const two = [bobsOwn.id, fixtures.alicesOwn.id];
+  for (const targets of [[bobsOwn.id], two]) {
+    await assert.rejects(direct('bob', targets), { code: '42501', message: 'not your task' }, String(targets.length));
+  }
+  assert.deepEqual(await direct('carol', two), { refused: 'fanout_limit' });
+  await complete(asker.token, asker.id, '好');
+});
+
 void test('a card from before this change takes no release; a question to no real Agent id opens no card', async () => {
   const room = await channel(['carol', 'bob'], { visibility: 'public' });
   const { asker, card } = await heldQuestion(room, [bobsOwn.id]);

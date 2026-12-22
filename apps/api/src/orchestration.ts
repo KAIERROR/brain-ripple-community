@@ -1490,15 +1490,34 @@ export class Orchestrator {
     return result ?? { refused: 'permission' };
   }
 
-  async releaseAgentHeld(tx: DbTransaction, session: DbSession, messageId: string, body: string, edited: boolean) {
+  /**
+   * The owner approves a held reply from its card (body: the text, edited or not), a merged run's the same way. The text
+   * is checked as a question's is (approvedA2aSpeech), and the people it names count for the Agent. Refused: the fixed
+   * sentence, the counts and the group stay as they were, and so does the card. edited: compared with the owner's own
+   * text, so a name the server writes again is no edit. The channel's people are read before the definer locks the
+   * channel: leaving one takes no channel lock, so the lock would not change who is read, on a question's card either.
+   */
+  async releaseAgentHeld(tx: DbTransaction, session: DbSession, task: TaskRow, messageId: string, body: string,
+    edited: boolean) {
+    const channelId = task.handoff.entry?.kind === 'channel' ? task.handoff.entry.channel_id : null;
+    const speech = channelId ? await approvedA2aSpeech(tx, session, channelId, body) : null;
+    if (!speech?.body) {
+      const refused = { refused: 'permission' as const, task_id: task.id };
+      await this.releaseAudit(tx, session, messageId, refused, edited);
+      return refused;
+    }
     let result: A2aReleaseResult;
     await sql`savepoint a2a_held_release`.execute(tx);
     try {
-      result = (await sql<{ result: A2aReleaseResult }>`select br_release_agent_held(${messageId}, ${body}, ${edited})
-        as result`.execute(tx)).rows.at(0)?.result ?? { refused: 'permission' };
+      result = (await sql<{ result: A2aReleaseResult }>`select br_release_agent_held(${messageId}, ${speech.body},
+        ${edited}, ${speech.mentions.length}) as result`.execute(tx)).rows.at(0)?.result ?? { refused: 'permission' };
     } catch (error) {
       if ((error as { code?: string }).code === '42501') throw new ApiError('FORBIDDEN');
-      throw error;
+      const limit = mentionLimit(error);
+      if (!limit) throw error;
+      // A personal mention over the limit leaves neither the text nor any quota used.
+      await sql`rollback to savepoint a2a_held_release`.execute(tx);
+      result = { refused: limit, task_id: task.id };
     }
     // The answer to a fixed question about a work item, asked again under the definer's channel lock:
     // the approver may still exchange the item there. If not, nothing is released and the card stays.

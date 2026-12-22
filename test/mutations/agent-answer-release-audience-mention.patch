@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: an approved answer calls no audience
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1500,7 +1500,7 @@
+   async releaseAgentHeld(tx: DbTransaction, session: DbSession, task: TaskRow, messageId: string, body: string,
+     edited: boolean) {
+     const channelId = task.handoff.entry?.kind === 'channel' ? task.handoff.entry.channel_id : null;
+-    const speech = channelId ? await approvedA2aSpeech(tx, session, channelId, body) : null;
++    const speech = channelId ? await approvedA2aSpeech(tx, session, channelId, body) ?? { body, mentions: [] } : null;
+     if (!speech?.body) {
+       const refused = { refused: 'permission' as const, task_id: task.id };
+       await this.releaseAudit(tx, session, messageId, refused, edited);

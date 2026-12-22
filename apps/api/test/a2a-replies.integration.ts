@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { sql } from 'kysely';
+import type { RawBuilder } from 'kysely';
 import { eventsResponse } from '@brain-ripple/contracts/bridge';
 import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
 import { decisionCardList, decisionCardReleaseResult } from '@brain-ripple/contracts/a2a';
@@ -345,9 +346,13 @@ const heldRow = async (id: string) => (await sql<{ body: string; agent_lock: str
   depth: number; expects_reply: boolean; agent_released_by: string | null; agent_release_edited: boolean | null }>`
   select body, agent_lock, reply_to, depth, expects_reply, agent_released_by, agent_release_edited from messages
   where id = ${id}`.execute(admin)).rows.at(0);
-const release = (who: Who, messageId: string, body: string, edited: boolean) => {
+const release = async (who: Who, messageId: string, body: string, edited: boolean) => {
   const session = { tenantId, userId: people[who].id };
-  return withSession(db, session, (tx) => orchestrator.releaseAgentHeld(tx, session, messageId, body, edited));
+  // The task of the held message, also for a person who may not read it.
+  const task = await withSession(admin, session, async (tx) => readTaskRow(tx, session, (await sql<{ id: string }>`
+    select task_id as id from messages where id = ${messageId}`.execute(tx)).rows[0].id));
+  assert.ok(task);
+  return withSession(db, session, (tx) => orchestrator.releaseAgentHeld(tx, session, task, messageId, body, edited));
 };
 const askSummaryAs = async (who: Who, messageId: string) => {
   const session = { tenantId, userId: people[who].id };
@@ -846,10 +851,10 @@ const failTask = async (token: string, task: string) => {
   assert.equal(done.status, 204, JSON.stringify(done.json));
 };
 /** An answer the speech check holds for its owner's card; returns the held message. */
-async function heldAnswer(token: string, task: string, replyTo: string, agentId: string) {
+async function heldAnswer(token: string, task: string, replyTo: string, agentId: string, body = '我答應下週交付') {
   speech.gate = { outcome: 'review', reason: 'commitment' };
   try {
-    assert.deepEqual(await answer(token, task, '我答應下週交付', { reply_to: replyTo }), [{ index: 0, outcome: 'confirm_card' }]);
+    assert.deepEqual(await answer(token, task, body, { reply_to: replyTo }), [{ index: 0, outcome: 'confirm_card' }]);
   } finally {
     speech.gate = null;
   }
@@ -1186,14 +1191,14 @@ const reasons = (taskId: string) => auditFor(taskId).filter((entry) => entry.act
   .map((entry) => entry.metadata?.reason);
 
 /** Bob's Agent was asked with Alice's in a public channel, and its answer waits on Bob's card. */
-async function heldForBob() {
+async function heldForBob(draft?: string) {
   await freshCounts();
   const room = await channel(['carol', 'alice', 'bob'], { visibility: 'public' });
   const bob = await bridgeOf('bob');
   const { question } = await asked(room, [bobsOwn.id, fixtures.alicesOwn.id]);
   const task = await replyTask(question, bobsOwn.id);
   await claim(bob.token, task);
-  const heldId = await heldAnswer(bob.token, task, question, bobsOwn.id);
+  const heldId = await heldAnswer(bob.token, task, question, bobsOwn.id, draft);
   const card = await cardOf('bob', task);
   assert.ok(card);
   return { ...archiving(room), room, question, task, heldId, cardId: card.id };
@@ -1594,6 +1599,174 @@ void test('a pause pressed while a merged run\'s held answer waits stops its app
   assert.equal(decisionCardReleaseResult.parse((await approve('carol', card.id, '我答應下週交付')).json).refused, undefined);
   assert.equal((await heldRow(heldId))?.body, '我答應下週交付');
   await complete(token, run, '好');
+});
+
+// ---- What an approved answer may say, and whom it names ---------------------------------------------------------------------
+
+const mentionOf = (who: Who, name: string = who) => '@[' + name + '](' + people[who].id + ')';
+/** The personal mentions counted for this Agent, by window. */
+const mentionsOf = async (agentId: string) => Object.fromEntries((await sql<{ kind: string; count: number }>`
+  select window_kind as kind, count from agent_usage_counters where tenant_id = ${tenantId}
+  and subject_kind = 'agent_mention' and subject_id = ${agentId}`.execute(admin)).rows.map((row) => [row.kind, row.count]));
+/** So many personal mentions of this Agent already in this window (the windows of 128). */
+const usedMentions = (agentId: string, owner: Who, window: 'day' | 'hour', count: number) =>
+  sql`insert into agent_usage_counters (tenant_id, subject_kind, subject_id, window_start, window_kind, owner_id, count)
+    values (${tenantId}, 'agent_mention', ${agentId}, case ${window}::text when 'day'
+        then date_trunc('day', now() at time zone 'Asia/Taipei') at time zone 'Asia/Taipei'
+        else date_trunc('hour', now() at time zone 'UTC') at time zone 'UTC' end, ${window}, ${people[owner].id}, ${count})`
+    .execute(admin);
+/** The approval's answer: what refused it, and the card's status after it. */
+const approved = async (who: Who, cardId: string, body: string) => {
+  const tried = await approve(who, cardId, body);
+  assert.equal(tried.status, 200, JSON.stringify(tried.json));
+  const result = decisionCardReleaseResult.parse(tried.json);
+  return [result.refused, result.card.status];
+};
+
+void test('an approved answer calls no audience, in the draft or added by the edit, and is never empty: refused, the card stays', async () => {
+  const draft = '@所有人 我答應下週交付';
+  const { shown, kept, task, heldId, cardId } = await heldForBob(draft);
+  const [messages, before] = [await shown(), await kept()];
+  const bodies = [draft, '我答應下週交付 @頻道', '＠所有人 我答應下週交付', mentionOf('carol', '所有人') + ' 我答應下週交付',
+    '@everyone', mentionOf('hank')];
+  for (const body of bodies) {
+    assert.deepEqual(await approved('bob', cardId, body), ['permission', 'pending'], body);
+    assert.deepEqual(await shown(), messages, 'the fixed sentence stays: ' + body);
+    assert.deepEqual(await kept(), before, 'nothing counted, no Agent moved on: ' + body);
+    assert.equal((await statusOf(task))?.status, 'awaiting_decision', body);
+  }
+  assert.deepEqual(released(heldId), bodies.map((body) => [people.bob.id, { message_id: heldId, task_id: task,
+    channel_id: null, reply_to: null, decision: 'refused', reason: 'permission', late: false, edited: body !== draft }]));
+  assert.deepEqual(await approved('bob', cardId, '我答應下週交付'), [undefined, 'answered']);
+  assert.equal((await heldRow(heldId))?.body, '我答應下週交付');
+  await complete((await bridgeOf('bob')).token, task, '好');
+});
+
+void test('an approved answer names only people of the channel, by the server\'s name, and counts them; that name is no edit', async () => {
+  const draft = '我答應 ' + mentionOf('carol', '老闆') + ' 下週交付';
+  const nobody = '@[carol](usr_' + randomUUID() + ')';
+  for (const [body, posted] of [
+    [draft, '我答應 ' + mentionOf('carol') + ' 下週交付'],
+    ['請 ' + mentionOf('carol', '老闆') + ' 看，' + mentionOf('hank', '外人') + nobody + '下週交付',
+      '請 ' + mentionOf('carol') + ' 看，下週交付'],
+  ]) {
+    const { task, heldId, cardId } = await heldForBob(draft);
+    assert.deepEqual(await approved('bob', cardId, body), [undefined, 'answered'], body);
+    const row = await heldRow(heldId);
+    assert.deepEqual([row?.body, row?.agent_lock, row?.agent_release_edited], [posted, null, body !== draft]);
+    assert.deepEqual(released(heldId).map(([, metadata]) => (metadata as { edited: boolean }).edited), [body !== draft]);
+    assert.deepEqual(await mentionsOf(bobsOwn.id), { day: 1, hour: 1 }, body);
+    await complete((await bridgeOf('bob')).token, task, '好');
+  }
+});
+
+void test('an approved answer over the personal mention limit is taken back whole: the text, the counts and the group', async () => {
+  const { shown, kept, question, task, heldId, cardId } = await heldForBob();
+  const text = mentionOf('carol') + ' 我答應下週交付';
+  for (const [window, count, reason] of [['hour', 3, 'hourly_limit'], ['day', 10, 'daily_limit']] as const) {
+    await freshCounts();
+    await usedMentions(bobsOwn.id, 'bob', window, count);
+    const [messages, before] = [await shown(), await kept()];
+    assert.deepEqual(await approved('bob', cardId, text), [reason, 'pending']);
+    assert.deepEqual(await shown(), messages, 'the fixed sentence stays: ' + reason);
+    assert.deepEqual(await kept(), before, 'nothing counted, no Agent moved on: ' + reason);
+    assert.equal((await statusOf(task))?.status, 'awaiting_decision', reason);
+  }
+  assert.deepEqual(releaseReasons(heldId), ['hourly_limit', 'daily_limit']);
+  // The same card posts it once there is room.
+  await freshCounts();
+  assert.deepEqual(await approved('bob', cardId, text), [undefined, 'answered']);
+  assert.equal((await heldRow(heldId))?.body, text);
+  assert.deepEqual(await mentionsOf(bobsOwn.id), { day: 1, hour: 1 });
+  assert.equal((await targetStates(question))[bobsOwn.id], 'replied');
+  assert.equal((await groupOf(question))?.replied, 1);
+  await complete((await bridgeOf('bob')).token, task, '好');
+});
+
+void test('a merged run\'s approved answer is checked, named and counted the same way', async (t) => {
+  const { shown, kept, token, run, reply } = await mergedRunAsked();
+  // As above: the server holds no answer of a merged run, so for this card alone it does not see that the task is one.
+  t.mock.method(orchestrator, 'mergedGroup', () => Promise.resolve(undefined));
+  t.mock.method(orchestrator, 'a2aRecheck', () => Promise.resolve(null));
+  const heldId = await heldAnswer(token, run, reply, fixtures.carolsOwn.id);
+  t.mock.restoreAll();
+  const card = await cardOf('carol', run);
+  assert.ok(card);
+  const text = mentionOf('bob', '老闆') + ' 我答應下週交付' + mentionOf('hank', '外人');
+  await freshCounts();
+  await usedMentions(fixtures.carolsOwn.id, 'carol', 'hour', 3);
+  const [messages, before] = [await shown(), await kept()];
+  assert.deepEqual(await approved('carol', card.id, '@所有人 我答應下週交付'), ['permission', 'pending']);
+  assert.deepEqual(await approved('carol', card.id, text), ['hourly_limit', 'pending']);
+  assert.deepEqual(await shown(), messages);
+  assert.deepEqual(await kept(), before);
+  assert.deepEqual(releaseReasons(heldId), ['permission', 'hourly_limit']);
+  await freshCounts();
+  assert.deepEqual(await approved('carol', card.id, text), [undefined, 'answered']);
+  assert.equal((await heldRow(heldId))?.body, mentionOf('bob') + ' 我答應下週交付');
+  assert.deepEqual(await mentionsOf(fixtures.carolsOwn.id), { day: 1, hour: 1 });
+  await complete(token, run, '好');
+});
+
+void test('the database releases a held answer only while its task waits on the card, and leaves the task waiting', async () => {
+  const { shown, kept, task, heldId } = await heldForBob();
+  const [messages, before] = [await shown(), await kept()];
+  const status = (to: string) => sql`update agent_tasks set status = ${to} where id = ${task}`.execute(admin);
+  await status('running');
+  await assert.rejects(release('bob', heldId, '我答應下週交付', false),
+    (error: unknown) => error instanceof ApiError && error.code === 'FORBIDDEN');
+  assert.deepEqual(await shown(), messages);
+  assert.deepEqual(await kept(), before);
+  assert.equal((await statusOf(task))?.status, 'running');
+  await status('awaiting_decision');
+  assert.equal((await release('bob', heldId, '我答應下週交付', false)).refused, undefined);
+  assert.equal((await heldRow(heldId))?.body, '我答應下週交付');
+  assert.equal((await statusOf(task))?.status, 'awaiting_decision');
+});
+
+// ---- The database's functions, called with another person's task -----------------------------------------------------------
+
+const direct = (who: Who, query: RawBuilder<{ r: unknown }>) => withSession(db, { tenantId, userId: people[who].id },
+  async (tx) => (await query.execute(tx)).rows[0].r);
+const notTheirs = { code: '42501', message: 'not your task' };
+
+void test('br_a2a_recheck answers the person of the reply task only: anyone else in the company gets 42501', async () => {
+  await freshCounts();
+  const room = await channel(['carol', 'alice', 'bob'], { visibility: 'public' });
+  const bob = await bridgeOf('bob');
+  const { question } = await asked(room, [bobsOwn.id]);
+  const task = await replyTask(question, bobsOwn.id);
+  await claim(bob.token, task);
+  const recheck = sql<{ r: unknown }>`select br_a2a_recheck(${task}) as r`;
+  assert.equal(await direct('bob', recheck), null);
+  for (const who of ['alice', 'carol'] as const) await assert.rejects(direct(who, recheck), notTheirs, who);
+  await complete(bob.token, task, '好');
+});
+
+void test('br_a2a_merge_recheck answers the person of the merged run only: anyone else in the company gets 42501', async () => {
+  const { token, run } = await mergedRunAsked();
+  const recheck = sql<{ r: unknown }>`select br_a2a_merge_recheck(${run}) as r`;
+  assert.equal(await direct('carol', recheck), null);
+  await assert.rejects(direct('bob', recheck), notTheirs);
+  await complete(token, run, '好');
+});
+
+void test('br_post_agent_reply answers for the person of the task only: anyone else in the company gets 42501', async () => {
+  await freshCounts();
+  const room = await channel(['carol', 'alice', 'bob'], { visibility: 'public' });
+  const { shown, kept } = archiving(room);
+  const bob = await bridgeOf('bob');
+  const { question } = await asked(room, [bobsOwn.id]);
+  const task = await replyTask(question, bobsOwn.id);
+  await claim(bob.token, task);
+  const [messages, before] = [await shown(), await kept()];
+  const reply = (body: string) => sql<{ r: unknown }>`select br_post_agent_reply(${task}, ${body}, null, null, null) as r`;
+  // An empty text is refused before br_a2a_recheck asks about the task again: this function's own check comes first.
+  for (const body of ['我知道', '']) await assert.rejects(direct('alice', reply(body)), notTheirs, body);
+  assert.deepEqual(await direct('bob', reply('')), { refused: 'permission' });
+  assert.deepEqual(await shown(), messages);
+  assert.deepEqual(await kept(), before);
+  await complete(bob.token, task, '好');
 });
 
 void test('the limited mark refused only in the tests about it: every other refusal here is by the rule its test names', () => {

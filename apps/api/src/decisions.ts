@@ -264,7 +264,7 @@ export class DecisionCards {
   private async releaseHeld(tx: DbTransaction, session: DbSession, task: TaskRow, messageId: string, body: string,
     edited: boolean) {
     const local = localChannelRefusal(task, 'words') !== null;
-    if (!local) return this.o.releaseAgentHeld(tx, session, messageId, body, edited);
+    if (!local) return this.o.releaseAgentHeld(tx, session, task, messageId, body, edited);
     await this.o.releaseAudit(tx, session, messageId, { refused: 'permission', task_id: task.id }, edited);
     return { refused: 'permission' as const };
   }

@@ -140,11 +140,11 @@ async function checkChannelSpeech(tx: DbTransaction, session: DbSession, task: S
 }
 
 /**
- * The text a question card's owner approves. The category is the owner's decision; what
+ * The text the owner of a held question's or a held reply's card approves. The category is the owner's decision; what
  * the owner cannot decide is checked again: no audience mention (null = refused), and only people of this channel are
  * named, with the server's label. The rest of the text stays as the owner wrote it. Guests need no check here, and
- * member_tiers gives none (tier_read shows a person their own tier only): br_release_agent_ask posts nothing while the
- * channel has a guest.
+ * member_tiers gives none (tier_read shows a person their own tier only): br_release_agent_ask and
+ * br_release_agent_held post nothing while the channel has a guest.
  */
 export async function approvedA2aSpeech(tx: DbTransaction, session: DbSession, channelId: string, body: string) {
   if (audienceMention.test(body.normalize('NFKC'))) return null;

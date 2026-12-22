@@ -509,8 +509,11 @@ REVOKE ALL ON FUNCTION br_a2a_speak_started(text, text) FROM PUBLIC;
 -- The owner of the Agent (the caller) approves its held reply: checked again, then the text takes the place of the fixed
 -- sentence in the same message. Counted as a reply when the question still waits for the merged run, late otherwise. A
 -- refusal leaves everything as it was; an archived channel takes no text. Locks the channel before the message, as
--- br_post_agent_reply does.
-CREATE FUNCTION br_release_agent_held(p_message_id text, p_body text, p_edited boolean) RETURNS jsonb
+-- br_post_agent_reply does. p_mentions: the people the text names, counted for the Agent as a posted reply's are
+-- (br_count_agent_mentions, over a limit: program_limit_exceeded); a merged run's text the same way. That function takes
+-- a running task only, so the task, which waits on the held reply's card, is set to running for it and back in the same
+-- call; a task that does not wait there takes no text.
+CREATE FUNCTION br_release_agent_held(p_message_id text, p_body text, p_edited boolean, p_mentions integer) RETURNS jsonb
   LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
   AS $$
 DECLARE
@@ -578,6 +581,13 @@ BEGIN
         WHERE g.tenant_id = v_tenant AND g.message_id = v_held.reply_to AND g.merged_task_id IS NULL;
     END IF;
   END IF;
+  UPDATE agent_tasks SET status = 'running'
+    WHERE tenant_id = v_tenant AND id = v_held.task_id AND status = 'awaiting_decision';
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'not your held message' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  PERFORM br_count_agent_mentions(v_held.task_id, p_mentions);
+  UPDATE agent_tasks SET status = 'awaiting_decision' WHERE tenant_id = v_tenant AND id = v_held.task_id;
   RETURN jsonb_build_object('message_id', v_held.id, 'channel_id', v_held.channel_id, 'reply_to', v_held.reply_to,
     'task_id', v_held.task_id, 'late', v_late);
 END $$;
@@ -595,10 +605,12 @@ CREATE FUNCTION br_ask_summary(p_message_id text) RETURNS jsonb
         WHERE cm.tenant_id = m.tenant_id AND cm.channel_id = m.channel_id AND cm.user_id = br_user()) $$;
 
 REVOKE ALL ON FUNCTION br_a2a_merge_recheck(text), br_post_agent_reply(text, text, boolean, text, text),
-  br_a2a_group_tenants(), br_a2a_expire_groups(), br_a2a_asks_cancelled(text[]), br_release_agent_held(text, text, boolean), br_ask_summary(text)
+  br_a2a_group_tenants(), br_a2a_expire_groups(), br_a2a_asks_cancelled(text[]),
+  br_release_agent_held(text, text, boolean, integer), br_ask_summary(text)
   FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION br_a2a_merge_recheck(text), br_post_agent_reply(text, text, boolean, text, text),
-  br_a2a_expire_groups(), br_a2a_asks_cancelled(text[]), br_release_agent_held(text, text, boolean), br_ask_summary(text) TO brain_ripple_app;
+  br_a2a_expire_groups(), br_a2a_asks_cancelled(text[]), br_release_agent_held(text, text, boolean, integer),
+  br_ask_summary(text) TO brain_ripple_app;
 GRANT EXECUTE ON FUNCTION br_a2a_group_tenants() TO brain_ripple_sync;
 
 -- The held reply a decision card is about. A card names one only for the task that wrote it, while it is still locked.

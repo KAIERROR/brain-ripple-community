@@ -3,7 +3,7 @@
 diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
 --- a/apps/api/migrations/195-a2a-replies.sql
 +++ b/apps/api/migrations/195-a2a-replies.sql
-@@ -574,9 +574,7 @@
+@@ -600,9 +600,7 @@
          WHERE t.tenant_id = g.tenant_id AND t.message_id = g.message_id AND t.state = 'held'),
        'deadline_at', g.deadline_at, 'closed', g.merged_task_id IS NOT NULL OR g.stopped_at IS NOT NULL)
      FROM messages m JOIN agent_ask_groups g ON g.tenant_id = m.tenant_id AND g.id = m.ask_group_id
@@ -13,4 +13,4 @@ diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a
 +    WHERE m.tenant_id = br_tenant() AND m.id = p_message_id AND m.deleted_at IS NULL $$;
  
  REVOKE ALL ON FUNCTION br_a2a_merge_recheck(text), br_post_agent_reply(text, text, boolean, text, text),
-   br_a2a_group_tenants(), br_a2a_expire_groups(), br_a2a_asks_cancelled(text[]), br_release_agent_held(text, text, boolean), br_ask_summary(text)
+   br_a2a_group_tenants(), br_a2a_expire_groups(), br_a2a_asks_cancelled(text[]),

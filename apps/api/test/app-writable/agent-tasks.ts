@@ -223,6 +223,8 @@ export default [
       br_release_agent_ask: 'the caller\'s own task that waits on its own held question\'s card; set ' +
         'to running for br_post_agent_message and back to awaiting_decision in the same call, as decisions.ts ' +
         'could itself',
+      br_release_agent_held: 'the caller\'s own task that waits on its own held reply\'s card; set to running for ' +
+        'br_count_agent_mentions and back to awaiting_decision in the same call, as br_release_agent_ask',
       br_dispatch_cap_hit: 'only names dispatch_cards.status (c.status <> needs_confirm); it counts a card\'s later ' +
         'tasks whatever their status',
       br_dispatch_task_due: 'names a dispatch card\'s unfinished tasks to stop, and whether the last one ended (the card ' +
