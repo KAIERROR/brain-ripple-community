@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-keys.test.ts
+# expect-red: asks one whole line each, and only a store line holds the keys
+diff --git a/apps/bridge/src/user-mcp-keys.ts b/apps/bridge/src/user-mcp-keys.ts
+index 0000000..0000000 100644
+--- a/apps/bridge/src/user-mcp-keys.ts
++++ b/apps/bridge/src/user-mcp-keys.ts
+@@ -74,7 +74,7 @@ export function appKeyStore(write: (line: string) => void, lineKey: string, wait
+     const timer = setTimeout(() => { done(null); }, waitMs);
+     const done = (answer: Answer | null) => { clearTimeout(timer); waiting.delete(id); resolve(answer); };
+     waiting.set(id, done);
+-    write(keysPrefix + JSON.stringify({ id, line_key: lineKey, ...request }) + '\n');
++    write(keysPrefix + JSON.stringify({ id, ...request }) + '\n');
+   });
+   const store: UserMcpKeyStore = {
+     async read(setting, serverKey) {

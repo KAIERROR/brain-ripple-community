@@ -1,0 +1,22 @@
+# test: apps/bridge/test/api-key-old-place.test.ts
+# expect-red: no Bridge code names the old keychain item or runs the keychain tool
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+index 0000000..0000000 100644
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -59,8 +59,13 @@ const { values, positionals } = parseArgs({
+ // The Claude API key is the desktop app's now. This reads nothing and writes nothing (not stdin, not any keychain), and
+ // does not show what was pasted: it only says where the key is set.
+ if (positionals[0] === 'api-key') {
+-  console.error(apiKeyNeedsApp);
+-  process.exit(1);
++  const { execFile } = await import('node:child_process');
++  let key = '';
++  for await (const chunk of process.stdin) key += String(chunk);
++  key = key.trim();
++  execFile('/usr/bin/security', ['add-generic-password', '-U', '-s', 'brain-ripple.claude-api-key', '-a', values['api-key-profile'], '-w', key]);
++  console.log('已存進鑰匙圈。');
++  process.exit(0);
+ }
+ if (positionals[0] === 'user-mcp' && positionals[1] === 'forget') {
+   // The app deletes every MCP key right after this (keysDeletedByApp).

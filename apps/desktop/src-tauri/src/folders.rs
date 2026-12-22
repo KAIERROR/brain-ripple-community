@@ -204,6 +204,18 @@ impl Channel {
         *self.input() = Some(stdin);
     }
 
+    /// One whole line the app writes of its own accord: the answer to a keys request (keys.rs `bridge_answer`).
+    /// Written under the same lock as a request, so two lines never mix.
+    pub fn send_line(&self, line: &str) -> bool {
+        match self.input().as_mut() {
+            Some(stdin) => stdin
+                .write_all(line.as_bytes())
+                .and_then(|()| stdin.flush())
+                .is_ok(),
+            None => false,
+        }
+    }
+
     /// The Bridge stopped: close its stdin and end every wait at once (they answer bridge_offline).
     pub fn detach(&self) {
         *self.input() = None;

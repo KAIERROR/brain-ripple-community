@@ -6,10 +6,13 @@ use std::{
     env,
     ffi::OsString,
     fs::File,
-    io::{BufRead, BufReader, Write},
+    io::{BufReader, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::{Arc, Condvar, Mutex},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc, Condvar, Mutex,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -38,35 +41,24 @@ pub fn parse_status_line(line: &str) -> Option<usize> {
         .and_then(|running| usize::try_from(running).ok())
 }
 
-pub fn member_left_line(line: &str) -> Option<Vec<String>> {
-    let value = line
-        .strip_prefix("BRIDGE_STATUS ")
-        .and_then(|json| serde_json::from_str::<serde_json::Value>(json).ok())?;
-    if value["member_left"] != serde_json::Value::Bool(true) {
-        return None;
+/// A Bridge stdout line longer than this is dropped unread (folder answers stay far below it).
+const STDOUT_LINE_MAX: usize = 1024 * 1024;
+/// Keys requests answered at once; one more is answered "failed" right away.
+const KEYS_IN_FLIGHT: usize = 4;
+
+/// A fresh random key for one Bridge start (32 hex characters), handed over on stdin line 4. Empty when there are no
+/// random bytes: then no keys request and no member_left line is believed.
+fn new_line_key() -> String {
+    let mut bytes = [0u8; 16];
+    if getrandom::fill(&mut bytes).is_err() {
+        return String::new();
     }
-    if value["data_kept"] != serde_json::Value::Bool(true) {
-        return Some(Vec::new());
-    }
-    let kept: Vec<String> = value["kept"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(serde_json::Value::as_str)
-        .filter(|path| !path.is_empty())
-        .take(KEPT_SHOWN)
-        .map(|path| path.chars().take(KEPT_PATH_CHARS).collect())
-        .collect();
-    Some(if kept.is_empty() {
-        vec![KEPT_UNKNOWN.to_owned()]
-    } else {
-        kept
-    })
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-const KEPT_SHOWN: usize = 20;
-const KEPT_PATH_CHARS: usize = 1024;
-pub const KEPT_UNKNOWN: &str = "（位置不明）";
+use crate::bridge_lines::{member_left_line, read_capped_line};
+#[cfg(test)]
+use crate::bridge_lines::{KEPT_SHOWN, KEPT_UNKNOWN};
 
 /// Restart delays: 1 s, 2 s, 4 s … up to a minute.
 pub fn backoff(attempt: u32) -> Duration {
@@ -172,6 +164,7 @@ pub struct Keychain {
 }
 
 /// A path that stays one word on a `security -i` line: no whitespace, quotes, backslashes or control characters.
+#[cfg(debug_assertions)]
 fn plain_path(path: &Path) -> bool {
     path.to_str().is_some_and(|text| {
         !text.is_empty()
@@ -190,8 +183,10 @@ impl Default for Keychain {
     }
 }
 
-impl TokenStore for Keychain {
-    fn load(&self) -> Result<Option<String>, Unreadable> {
+impl Keychain {
+    /// The token in the login keychain: read and delete are all a release build does there, to move it into the
+    /// helper's group once (keys.rs).
+    pub fn find(&self) -> Result<Option<String>, Unreadable> {
         let output = Command::new(&self.program)
             .args([
                 "find-generic-password",
@@ -211,6 +206,30 @@ impl TokenStore for Keychain {
             .trim()
             .to_string();
         keychain_read(output.status.code(), token)
+    }
+
+    pub fn delete_item(&self) {
+        let _ = Command::new(&self.program)
+            .args([
+                "delete-generic-password",
+                "-s",
+                TOKEN_SERVICE,
+                "-a",
+                TOKEN_ACCOUNT,
+            ])
+            .args(&self.keychain)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+}
+
+/// Keeping the token in the login keychain: only a debug build without a signed helper (keys.rs `dev_store`).
+#[cfg(debug_assertions)]
+impl TokenStore for Keychain {
+    fn load(&self) -> Result<Option<String>, Unreadable> {
+        self.find()
     }
 
     fn store(&self, token: &str) -> bool {
@@ -243,19 +262,7 @@ impl TokenStore for Keychain {
     }
 
     fn remove(&self) {
-        let _ = Command::new(&self.program)
-            .args([
-                "delete-generic-password",
-                "-s",
-                TOKEN_SERVICE,
-                "-a",
-                TOKEN_ACCOUNT,
-            ])
-            .args(&self.keychain)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+        self.delete_item();
     }
 }
 
@@ -338,6 +345,9 @@ pub struct BridgeStatus {
     pub phase: Phase,
     pub running: usize,
     pub keys_left: bool,
+    /// Some keys did not move out of the login keychain (one differs here, or the app stopped trying): the person sets
+    /// them again.
+    pub keys_not_moved: bool,
 }
 
 /// Where the Bridge program is: the bundled `bridge/bridge.mjs`, or in a dev build the repo's TypeScript; and the Node
@@ -502,6 +512,9 @@ struct Inner {
     wake: bool,
     /// Unpaired or moved to another server: the keys of the person's MCP servers go before anything else runs.
     forget: bool,
+    /// Keys were left: tried once more before the next Bridge starts. A Bridge that ran since may keep keys of its own,
+    /// so after that only the next unpairing or server change deletes them.
+    retry_keys: bool,
 }
 
 pub struct Supervisor {
@@ -513,6 +526,10 @@ pub struct Supervisor {
     credentials: Mutex<()>,
     server: Mutex<(Option<String>, Option<String>)>,
     channel: Arc<Channel>,
+    /// The helper that keeps the Bridge's MCP keys (keys.rs `bridge_keys`; a stand-in in tests).
+    keys: fn() -> Box<dyn crate::keys::Keys>,
+    /// Is there while keys are left, so the settings page says so after the app starts again (`set_keys_left_file`).
+    keys_left_file: Mutex<Option<PathBuf>>,
 }
 
 impl Supervisor {
@@ -521,18 +538,29 @@ impl Supervisor {
         store: Arc<dyn TokenStore>,
         computer_use: ComputerUseListener,
     ) -> Arc<Self> {
+        Self::with_keys(listener, store, computer_use, crate::keys::bridge_keys)
+    }
+
+    pub fn with_keys(
+        listener: Listener,
+        store: Arc<dyn TokenStore>,
+        computer_use: ComputerUseListener,
+        keys: fn() -> Box<dyn crate::keys::Keys>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             inner: Mutex::new(Inner {
                 status: BridgeStatus {
                     phase: Phase::Starting,
                     running: 0,
                     keys_left: false,
+                    keys_not_moved: false,
                 },
                 kept: Vec::new(),
                 child: None,
                 stopping: false,
                 wake: false,
                 forget: false,
+                retry_keys: false,
             }),
             signal: Condvar::new(),
             listener,
@@ -541,6 +569,8 @@ impl Supervisor {
             credentials: Mutex::new(()),
             server: Mutex::new((None, None)),
             channel: Arc::new(Channel::default()),
+            keys,
+            keys_left_file: Mutex::new(None),
         })
     }
 
@@ -569,6 +599,45 @@ impl Supervisor {
 
     pub fn status(&self) -> BridgeStatus {
         self.lock().status
+    }
+
+    /// Set once at start, before the loop runs: keys left at an earlier run are shown at once, also when this Mac is
+    /// paired. They are not tried then, since the Bridge of a new pairing may keep keys of its own.
+    pub fn set_keys_left_file(&self, file: PathBuf) {
+        let left = file.exists();
+        *self
+            .keys_left_file
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(file);
+        self.lock().status.keys_left = left;
+    }
+
+    /// The settings page says whether keys are left, and so does the file for the next start.
+    fn keys_left(&self, left: bool) {
+        if let Some(file) = self
+            .keys_left_file
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_ref()
+        {
+            let kept = if left {
+                std::fs::write(file, b"")
+            } else {
+                std::fs::remove_file(file).or_else(|why| match why.kind() {
+                    std::io::ErrorKind::NotFound => Ok(()),
+                    _ => Err(why),
+                })
+            };
+            if kept.is_err() {
+                eprintln!("brain-ripple: the note that MCP keys are left could not be updated");
+            }
+        }
+        self.lock().status.keys_left = left;
+    }
+
+    /// Set once at start, after the keys move (keys.rs `keys_not_moved`); the settings page shows it.
+    pub fn set_keys_not_moved(&self, not_moved: bool) {
+        self.lock().status.keys_not_moved = not_moved;
     }
 
     pub fn kept(&self) -> Vec<String> {
@@ -629,9 +698,17 @@ impl Supervisor {
     /// have been a key: only the command's own answer counts.
     fn forget_keys(&self, entry: &Entry, debug: bool, script_pin: &str, asked: bool) {
         self.set(Phase::NotPaired, Some(0));
-        let gone = forget_user_mcp(entry, debug, script_pin, FORGET_LIMIT).unwrap_or(!asked);
-        self.lock().status.keys_left = !gone;
+        let gone = self.forget_now(entry, debug, script_pin, asked);
+        self.lock().retry_keys = !gone;
         self.set(Phase::NotPaired, Some(0));
+    }
+
+    /// The Bridge turns every server off first; then the helper deletes every key. Both, or keys may be left.
+    fn forget_now(&self, entry: &Entry, debug: bool, script_pin: &str, asked: bool) -> bool {
+        let off = forget_user_mcp(entry, debug, script_pin, FORGET_LIMIT).unwrap_or(!asked);
+        let gone = crate::keys::forget_user_mcp_keys((self.keys)().as_ref()) && off;
+        self.keys_left(!gone);
+        gone
     }
 
     /// Stops the Bridge for good (app quitting). Waits up to five seconds for it to release its tasks.
@@ -688,7 +765,7 @@ impl Supervisor {
         script_pin: &str,
     ) {
         let mut attempt = 0;
-        // Keys that stayed are tried again once at each start of the app: by the Bridge when this Mac is paired, else here.
+        // When this Mac is not paired, the keys are tried once at each start of the app: there may never have been one.
         let mut tried = false;
         loop {
             let forget = {
@@ -730,6 +807,10 @@ impl Supervisor {
                     continue;
                 }
             };
+            // Keys left by the last unpairing or server change: once more before a Bridge of this pairing runs.
+            if std::mem::take(&mut self.lock().retry_keys) {
+                self.forget_now(&entry, debug, script_pin, true);
+            }
             // A release build prepares Node only after verifying the bundled Bridge entry.
             let sha = |path: &Path| crate::runtime::sha256_file(path).ok();
             if !debug && !script_is_pinned(&entry.script, script_pin, &sha) {
@@ -798,11 +879,17 @@ impl Supervisor {
                 _ => None,
             };
             let cua_line = cua.as_ref().map(|cua| cua.stdin_line());
+            let line_key = new_line_key();
             // Lines 2 and 3 are this pairing's public identity and the cua-driver socket, each empty when there is none
-            // (no Computer Use).
-            if let Some(stdin) =
-                hand_over_token(&mut child, &token, identity.as_deref(), cua_line.as_deref())
-            {
+            // (no Computer Use). Line 4 is this start's line key: the Bridge puts it on every keys request and on
+            // member_left.
+            if let Some(stdin) = hand_over_token(
+                &mut child,
+                &token,
+                identity.as_deref(),
+                cua_line.as_deref(),
+                &line_key,
+            ) {
                 // Kept open: the folder commands follow on the same pipe.
                 self.channel.attach(Box::new(stdin));
             }
@@ -812,20 +899,51 @@ impl Supervisor {
             {
                 let mut inner = self.lock();
                 inner.child = Some(child);
-                // This Bridge tries the keys again, and names the ones that stay under Skills 與 MCP.
-                inner.status.keys_left = false;
             }
             tried = true;
             drop(credentials);
             self.set(Phase::Running, Some(0));
             let mut left: Option<Vec<String>> = None;
             if let Some(stdout) = stdout {
-                for line in BufReader::new(stdout).lines() {
-                    let Ok(line) = line else { break };
+                let mut reader = BufReader::new(stdout);
+                let mut line = String::new();
+                let in_flight = Arc::new(AtomicUsize::new(0));
+                loop {
+                    match read_capped_line(&mut reader, &mut line, STDOUT_LINE_MAX) {
+                        Ok(Some(true)) => {}
+                        // Too long or not text: dropped, the next line still counts.
+                        Ok(Some(false)) => continue,
+                        Ok(None) | Err(_) => break,
+                    }
                     if self.channel.deliver(&line) {
                         continue;
                     }
-                    if let Some(kept) = member_left_line(&line) {
+                    // Off this loop: the helper may take a few seconds, and the Bridge's other lines keep coming.
+                    if line.starts_with(crate::keys::BRIDGE_KEYS_PREFIX) {
+                        if in_flight.fetch_add(1, Ordering::SeqCst) >= KEYS_IN_FLIGHT {
+                            in_flight.fetch_sub(1, Ordering::SeqCst);
+                            if let Some(answer) = crate::keys::busy_answer(&line, &line_key) {
+                                self.channel.send_line(&answer);
+                            }
+                            continue;
+                        }
+                        let channel = self.channel.clone();
+                        let keys = self.keys;
+                        let asked = std::mem::take(&mut line);
+                        let line_key = line_key.clone();
+                        let in_flight = in_flight.clone();
+                        std::thread::spawn(move || {
+                            let keys = keys();
+                            if let Some(answer) =
+                                crate::keys::bridge_answer(&asked, keys.as_ref(), &line_key)
+                            {
+                                channel.send_line(&answer);
+                            }
+                            in_flight.fetch_sub(1, Ordering::SeqCst);
+                        });
+                        continue;
+                    }
+                    if let Some(kept) = member_left_line(&line, &line_key) {
                         left = Some(kept);
                     }
                     if let Some(running) = parse_status_line(&line) {
@@ -982,6 +1100,7 @@ fn hand_over_token(
     token: &str,
     identity: Option<&str>,
     cua: Option<&str>,
+    line_key: &str,
 ) -> Option<File> {
     let mut stdin = child.stdin.take()?;
     // One line only: anything with a line break would shift the folder channel, so it counts as none.
@@ -991,7 +1110,8 @@ fn hand_over_token(
         .filter(one_line)
         .filter(|_| !identity.is_empty())
         .unwrap_or("");
-    let _ = stdin.write_all(format!("{token}\n{identity}\n{cua}\n").as_bytes());
+    let line_key = Some(line_key).filter(one_line).unwrap_or("");
+    let _ = stdin.write_all(format!("{token}\n{identity}\n{cua}\n{line_key}\n").as_bytes());
     Some(stdin)
 }
 
@@ -1012,11 +1132,12 @@ mod tests {
     use super::admit;
     use super::{
         backoff, bridge_args, codex_run, delete_token, engine_env_vars, forget_user_mcp,
-        hand_over_token, keychain_read, may_pair, member_left_line, node_flags, node_major,
-        node_run, parse_status_line, plain_path, read_token, save_token, script_is_pinned,
-        start_bridge, valid_token, BridgeStatus, ComputerUseLaunch, Entry, Keychain, NodeBinary,
-        NodeRun, Phase, Supervisor, TokenProblem, TokenStore, Unreadable, ENGINE_ENV, KEPT_SHOWN,
-        KEPT_UNKNOWN, MEMBER_LEFT_KEPT_PAIR, NOT_FOUND, TOKEN_DAMAGED_PAIR,
+        hand_over_token, keychain_read, may_pair, member_left_line, new_line_key, node_flags,
+        node_major, node_run, parse_status_line, plain_path, read_capped_line, read_token,
+        save_token, script_is_pinned, start_bridge, valid_token, BridgeStatus, ComputerUseLaunch,
+        Entry, Keychain, NodeBinary, NodeRun, Phase, Supervisor, TokenProblem, TokenStore,
+        Unreadable, ENGINE_ENV, KEPT_SHOWN, KEPT_UNKNOWN, MEMBER_LEFT_KEPT_PAIR, NOT_FOUND,
+        TOKEN_DAMAGED_PAIR,
     };
     use std::{
         path::{Path, PathBuf},
@@ -1026,6 +1147,37 @@ mod tests {
         },
         time::{Duration, Instant},
     };
+
+    const LINE_KEY: &str = "abababababababababababababababab";
+
+    #[test]
+    fn each_start_gets_a_new_line_key_of_32_hex_characters() {
+        let (one, two) = (new_line_key(), new_line_key());
+        assert_eq!(one.len(), 32);
+        assert!(one.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
+        assert_ne!(one, two);
+    }
+
+    #[test]
+    fn a_stdout_line_past_the_cap_or_not_text_is_dropped_and_the_next_still_counts() {
+        let input = b"short\n0123456789abc\n\xff\xfe\nnext\nlast".to_vec();
+        let mut reader = std::io::BufReader::with_capacity(4, &input[..]);
+        let mut line = String::new();
+        let mut seen = Vec::new();
+        while let Some(fits) = read_capped_line(&mut reader, &mut line, 10).unwrap() {
+            seen.push((fits, line.clone()));
+        }
+        assert_eq!(
+            seen,
+            [
+                (true, "short".to_owned()),
+                (false, String::new()),
+                (false, String::new()),
+                (true, "next".to_owned()),
+                (true, "last".to_owned()),
+            ]
+        );
+    }
 
     /// An in-memory token store; `keeps: false` reports success but keeps nothing (a keychain write that did not
     /// land); `locked: true` cannot be read (a locked keychain).
@@ -1273,7 +1425,7 @@ esac
     }
 
     #[test]
-    fn lines_2_and_3_are_always_written_and_never_hold_a_line_break() {
+    fn lines_2_to_4_are_always_written_and_never_hold_a_line_break() {
         use crate::spawn::{Launch, Program};
         use std::io::{Read, Write};
         let id = r#"{"bridge_id":"b"}"#;
@@ -1291,7 +1443,8 @@ esac
             launch.stdin = true;
             launch.stdout = true;
             let mut child = crate::spawn::spawn(launch).unwrap();
-            let mut stdin = hand_over_token(&mut child, "token", identity, socket).unwrap();
+            let mut stdin =
+                hand_over_token(&mut child, "token", identity, socket, LINE_KEY).unwrap();
             // Still open: the folder commands follow.
             stdin.write_all(b"folder command\n").unwrap();
             drop(stdin);
@@ -1301,7 +1454,7 @@ esac
             child.wait().unwrap();
             assert_eq!(
                 written,
-                format!("token\n{line2}\n{line3}\nfolder command\n"),
+                format!("token\n{line2}\n{line3}\n{LINE_KEY}\nfolder command\n"),
                 "{identity:?} {socket:?}"
             );
         }
@@ -1347,6 +1500,7 @@ esac
             &token,
             Some(r#"{"bridge_id":"b"}"#),
             Some(r#"{"socket":"s"}"#),
+            LINE_KEY,
         ));
         assert!(child.wait().unwrap().success());
 
@@ -1398,8 +1552,8 @@ esac
         );
         assert_eq!(
             std::fs::read_to_string(dir.join("stdin")).unwrap(),
-            format!("{token}\n{{\"bridge_id\":\"b\"}}\n{{\"socket\":\"s\"}}\n"),
-            "line 1 the token, line 2 the pairing's public identity, line 3 the cua-driver socket"
+            format!("{token}\n{{\"bridge_id\":\"b\"}}\n{{\"socket\":\"s\"}}\n{LINE_KEY}\n"),
+            "line 1 the token, line 2 the pairing's public identity, line 3 the cua-driver socket, line 4 the line key"
         );
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -1582,31 +1736,65 @@ esac
         assert_eq!(parse_status_line("BRIDGE_STATUS {\"running\":0}"), Some(0));
         assert_eq!(parse_status_line("[bridge] tsk_1: claimed"), None);
         assert_eq!(parse_status_line("BRIDGE_STATUS nope"), None);
-        let left = "BRIDGE_STATUS {\"running\":0,\"member_left\":true}";
+        let left = "BRIDGE_STATUS {\"running\":0,\"member_left\":true,\"line_key\":\"abababababababababababababababab\"}";
         assert_eq!(parse_status_line(left), Some(0));
-        assert_eq!(member_left_line(left), Some(vec![]));
-        let kept = "BRIDGE_STATUS {\"running\":0,\"member_left\":true,\"data_kept\":true}";
-        assert_eq!(member_left_line(kept), Some(vec![KEPT_UNKNOWN.to_owned()]));
-        let listed = r#"BRIDGE_STATUS {"running":0,"member_left":true,"data_kept":true,"kept":["/Users/fake/a",7,"","/Users/fake/b"]}"#;
+        assert_eq!(member_left_line(left, LINE_KEY), Some(vec![]));
+        let kept = "BRIDGE_STATUS {\"running\":0,\"member_left\":true,\"data_kept\":true,\"line_key\":\"abababababababababababababababab\"}";
         assert_eq!(
-            member_left_line(listed),
+            member_left_line(kept, LINE_KEY),
+            Some(vec![KEPT_UNKNOWN.to_owned()])
+        );
+        let listed = r#"BRIDGE_STATUS {"running":0,"member_left":true,"data_kept":true,"line_key":"abababababababababababababababab","kept":["/Users/fake/a",7,"","/Users/fake/b"]}"#;
+        assert_eq!(
+            member_left_line(listed, LINE_KEY),
             Some(vec!["/Users/fake/a".to_owned(), "/Users/fake/b".to_owned()])
         );
         let many: Vec<String> = (0..30).map(|n| format!("/Users/fake/{n}")).collect();
-        let long = serde_json::json!({ "running": 0, "member_left": true, "data_kept": true, "kept": many });
+        let long = serde_json::json!({ "running": 0, "member_left": true, "data_kept": true, "kept": many, "line_key": LINE_KEY });
         assert_eq!(
-            member_left_line(&format!("BRIDGE_STATUS {long}")).map(|paths| paths.len()),
+            member_left_line(&format!("BRIDGE_STATUS {long}"), LINE_KEY).map(|paths| paths.len()),
             Some(KEPT_SHOWN)
         );
         // A list without data_kept is not "kept".
-        let unkept = r#"BRIDGE_STATUS {"running":0,"member_left":true,"kept":["/Users/fake/a"]}"#;
-        assert_eq!(member_left_line(unkept), Some(vec![]));
-        assert_eq!(member_left_line("BRIDGE_STATUS {\"running\":0}"), None);
+        let unkept = r#"BRIDGE_STATUS {"running":0,"member_left":true,"line_key":"abababababababababababababababab","kept":["/Users/fake/a"]}"#;
+        assert_eq!(member_left_line(unkept, LINE_KEY), Some(vec![]));
         assert_eq!(
-            member_left_line("BRIDGE_STATUS {\"running\":0,\"member_left\":false}"),
+            member_left_line("BRIDGE_STATUS {\"running\":0}", LINE_KEY),
             None
         );
-        assert_eq!(member_left_line("[bridge] member_left true"), None);
+        assert_eq!(
+            member_left_line(
+                "BRIDGE_STATUS {\"running\":0,\"member_left\":false}",
+                LINE_KEY
+            ),
+            None
+        );
+        assert_eq!(
+            member_left_line("[bridge] member_left true", LINE_KEY),
+            None
+        );
+        // Without this start's line key a member_left line is not believed (it would unpair).
+        for line_key in [
+            None,
+            Some(""),
+            Some("ffeeddccbbaa99887766554433221100"),
+            Some(&LINE_KEY[..31]),
+        ] {
+            let mut forged = serde_json::json!({ "running": 0, "member_left": true });
+            if let Some(line_key) = line_key {
+                forged["line_key"] = line_key.into();
+            }
+            assert_eq!(
+                member_left_line(&format!("BRIDGE_STATUS {forged}"), LINE_KEY),
+                None,
+                "{forged}"
+            );
+        }
+        assert_eq!(
+            member_left_line(left, ""),
+            None,
+            "no line key on this start: nothing is believed"
+        );
     }
 
     #[test]
@@ -1916,15 +2104,16 @@ esac
     ) -> (Vec<Phase>, usize, Option<String>) {
         let dir = scratch(name);
         let node = dir.join("node");
+        // Without the closing brace: the script adds the line key it got on stdin line 4.
         let status = if data_kept {
-            r#"{"running":0,"member_left":true,"data_kept":true,"kept":["/Users/fake/kept"]}"#
+            r#"{"running":0,"member_left":true,"data_kept":true,"kept":["/Users/fake/kept"]"#
         } else {
-            r#"{"running":0,"member_left":true}"#
+            r#"{"running":0,"member_left":true"#
         };
         crate::tests::write_script(
             &node,
             &format!(
-                "#!/bin/sh\necho start >> '{0}/launches'\nread token\n{1}echo 'BRIDGE_STATUS {status}'\nexit 3\n",
+                "#!/bin/sh\necho start >> '{0}/launches'\nread token\nread identity\nread cua\nread key\n{1}echo 'BRIDGE_STATUS {status},\"line_key\":\"'\"$key\"'\"}}'\nexit 3\n",
                 dir.display(),
                 if repaired.is_some() || locked {
                     format!("while [ ! -f '{}/go' ]; do sleep 0.05; done\n", dir.display())
@@ -2056,9 +2245,75 @@ esac
         runner: std::thread::JoinHandle<()>,
     }
 
+    /// A helper that deletes every MCP key: what the forget command answers is what counts.
+    struct AllGone;
+
+    impl crate::keys::Keys for AllGone {
+        fn ask(
+            &self,
+            _: crate::keys::Request<'_>,
+            _: crate::keys::Kind,
+            _: &str,
+        ) -> crate::keys::Answer {
+            crate::keys::Answer::Ok
+        }
+    }
+
+    /// Refuses to delete while `REFUSE_WHILE` is set.
+    static REFUSE_WHILE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+    struct RefusesWhile;
+
+    impl crate::keys::Keys for RefusesWhile {
+        fn ask(
+            &self,
+            _: crate::keys::Request<'_>,
+            _: crate::keys::Kind,
+            _: &str,
+        ) -> crate::keys::Answer {
+            if REFUSE_WHILE.load(std::sync::atomic::Ordering::SeqCst) {
+                crate::keys::Answer::Failed
+            } else {
+                crate::keys::Answer::Ok
+            }
+        }
+    }
+
+    /// Refuses the first delete only.
+    static REFUSED_ONCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    struct RefusesOnce;
+
+    impl crate::keys::Keys for RefusesOnce {
+        fn ask(
+            &self,
+            _: crate::keys::Request<'_>,
+            _: crate::keys::Kind,
+            _: &str,
+        ) -> crate::keys::Answer {
+            if REFUSED_ONCE.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                crate::keys::Answer::Ok
+            } else {
+                crate::keys::Answer::Failed
+            }
+        }
+    }
+
     impl Unpairing {
         fn start(name: &str, token: Option<&str>, exit: Option<u8>) -> Self {
+            Self::start_with(name, token, exit, || Box::new(AllGone), false)
+        }
+
+        /// `left_before`: an earlier run of the app left keys.
+        fn start_with(
+            name: &str,
+            token: Option<&str>,
+            exit: Option<u8>,
+            keys: fn() -> Box<dyn crate::keys::Keys>,
+            left_before: bool,
+        ) -> Self {
             let dir = scratch(name);
+            if left_before {
+                std::fs::write(dir.join("mcp-keys-left"), b"").unwrap();
+            }
             let node = dir.join("node");
             if let Some(exit) = exit {
                 crate::tests::write_script(
@@ -2072,7 +2327,9 @@ esac
                 );
             }
             let store = Arc::new(MemoryStore::new(token, true));
-            let supervisor = Supervisor::new(Arc::new(|_| {}), store.clone(), Arc::new(|_| {}));
+            let supervisor =
+                Supervisor::with_keys(Arc::new(|_| {}), store.clone(), Arc::new(|_| {}), keys);
+            supervisor.set_keys_left_file(dir.join("mcp-keys-left"));
             let entry = Entry {
                 script: "/app/bridge/bridge.mjs".into(),
                 strip_types: false,
@@ -2109,6 +2366,10 @@ esac
             assert_eq!(lines(&self.dir.join("runs")), runs);
         }
 
+        fn left_noted(&self) -> bool {
+            self.dir.join("mcp-keys-left").exists()
+        }
+
         fn end(self) {
             self.supervisor.shutdown();
             self.runner.join().unwrap();
@@ -2116,11 +2377,27 @@ esac
         }
     }
 
+    #[test]
+    fn the_settings_page_gets_whether_keys_did_not_move() {
+        let supervisor = Supervisor::new(
+            Arc::new(|_| {}),
+            Arc::new(MemoryStore::new(None, true)),
+            Arc::new(|_| {}),
+        );
+        assert!(!supervisor.status().keys_not_moved);
+        supervisor.set_keys_not_moved(true);
+        assert_eq!(
+            serde_json::to_value(supervisor.status()).unwrap()["keys_not_moved"],
+            serde_json::Value::Bool(true)
+        );
+    }
+
     fn status(phase: Phase, keys_left: bool) -> BridgeStatus {
         BridgeStatus {
             phase,
             running: 0,
             keys_left,
+            keys_not_moved: false,
         }
     }
 
@@ -2137,15 +2414,97 @@ esac
                 &["start", "stop", "forget"],
                 status(Phase::NotPaired, keys_left),
             );
-            // Pairing again starts a Bridge, which tries the keys itself.
+            assert_eq!(mac.left_noted(), keys_left);
+            // Keys left are tried once more before the Bridge of the new pairing starts; when they stay, the page says so.
             assert!(save_token(mac.store.as_ref(), &token).is_ok());
             mac.supervisor.restart();
-            mac.expect(
-                &["start", "stop", "forget", "start"],
-                status(Phase::Running, false),
-            );
+            let runs: &[&str] = if keys_left {
+                &["start", "stop", "forget", "forget", "start"]
+            } else {
+                &["start", "stop", "forget", "start"]
+            };
+            mac.expect(runs, status(Phase::Running, keys_left));
+            assert_eq!(mac.left_noted(), keys_left);
             mac.end();
         }
+    }
+
+    #[test]
+    fn keys_the_helper_did_not_delete_stay_on_the_settings_page_until_they_are_deleted() {
+        let token = "t".repeat(43);
+        REFUSE_WHILE.store(true, std::sync::atomic::Ordering::SeqCst);
+        let mac = Unpairing::start_with(
+            "keys-helper-refused",
+            Some(&token),
+            Some(0),
+            || Box::new(RefusesWhile),
+            false,
+        );
+        mac.expect(&["start"], status(Phase::Running, false));
+        assert!(delete_token(mac.store.as_ref()));
+        mac.supervisor.restart_without_keys();
+        mac.expect(&["start", "stop", "forget"], status(Phase::NotPaired, true));
+        assert!(mac.left_noted());
+        // Paired again in the same run: tried once more, still refused; the Bridge starts and the page still says so.
+        assert!(save_token(mac.store.as_ref(), &token).is_ok());
+        mac.supervisor.restart();
+        mac.expect(
+            &["start", "stop", "forget", "forget", "start"],
+            status(Phase::Running, true),
+        );
+        assert!(mac.left_noted());
+        // The next unpairing deletes them, and the note goes.
+        REFUSE_WHILE.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert!(delete_token(mac.store.as_ref()));
+        mac.supervisor.restart_without_keys();
+        mac.expect(
+            &[
+                "start", "stop", "forget", "forget", "start", "stop", "forget",
+            ],
+            status(Phase::NotPaired, false),
+        );
+        assert!(!mac.left_noted());
+        mac.end();
+    }
+
+    #[test]
+    fn keys_the_helper_did_not_delete_are_deleted_before_the_next_bridge_starts() {
+        let token = "t".repeat(43);
+        REFUSED_ONCE.store(false, std::sync::atomic::Ordering::SeqCst);
+        let mac = Unpairing::start_with(
+            "keys-helper-once",
+            Some(&token),
+            Some(0),
+            || Box::new(RefusesOnce),
+            false,
+        );
+        mac.expect(&["start"], status(Phase::Running, false));
+        assert!(delete_token(mac.store.as_ref()));
+        mac.supervisor.restart_without_keys();
+        mac.expect(&["start", "stop", "forget"], status(Phase::NotPaired, true));
+        assert!(save_token(mac.store.as_ref(), &token).is_ok());
+        mac.supervisor.restart();
+        mac.expect(
+            &["start", "stop", "forget", "forget", "start"],
+            status(Phase::Running, false),
+        );
+        assert!(!mac.left_noted());
+        mac.end();
+    }
+
+    #[test]
+    fn keys_left_at_an_earlier_run_are_shown_when_paired_and_not_tried() {
+        // The Bridge of a new pairing may keep keys of its own: deleting every key now could take those.
+        let mac = Unpairing::start_with(
+            "keys-left-before",
+            Some(&"t".repeat(43)),
+            Some(0),
+            || Box::new(AllGone),
+            true,
+        );
+        mac.expect(&["start"], status(Phase::Running, true));
+        assert!(mac.left_noted());
+        mac.end();
     }
 
     #[test]

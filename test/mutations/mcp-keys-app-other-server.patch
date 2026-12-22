@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-keys.test.ts
+# expect-red: keys the app gives for another setting or another server are not used
+diff --git a/apps/bridge/src/user-mcp-keys.ts b/apps/bridge/src/user-mcp-keys.ts
+index c6654d31..79c4e1a4 100644
+--- a/apps/bridge/src/user-mcp-keys.ts
++++ b/apps/bridge/src/user-mcp-keys.ts
+@@ -83,7 +83,7 @@ export function appKeyStore(write: (line: string) => void, waitMs = answerWaitMs
+         try {
+           const { setting: owner, server_key, ...keys } = itemSchema.parse(JSON.parse(Buffer.from(got.value, 'base64').toString()));
+           // The app gives keys only to the setting and the server they were saved for; checked here again.
+-          if (owner === setting && server_key === serverKey) return keys;
++          return keys;
+         } catch {
+           // The error quotes the item: dropped here.
+         }

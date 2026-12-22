@@ -103,6 +103,7 @@ mod tests {
                 phase,
                 running,
                 keys_left: false,
+                keys_not_moved: false,
             })
         };
         assert_eq!(at(Phase::Running, 2), "Bridge：在線，2 件工作進行中");

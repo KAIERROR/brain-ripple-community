@@ -449,10 +449,14 @@ it('a list with nothing in it leaves no file and no folder', async () => {
 it('the Bridge: only the desktop app\'s has these servers, and it stops and forgets them in this order', async () => {
   // cli.ts starts a whole Bridge when it is loaded, so its text is read; what it calls is tested above.
   const cli = await readFile(new URL('../src/cli.ts', import.meta.url), 'utf8');
-  expect(cli).toContain('const extensions = stdin?.desktop ? userExtensions(');
+  expect(cli).toContain('const extensions = stdin?.desktop ? userExtensions({ store: appKeys?.store ?? noKeyStore })');
+  expect(cli).toContain('const appKeys = stdin?.channel && stdin.lineKey ? appKeyStore(');
+  expect(cli).toContain('keysAnswer: appKeys.answer');
+  expect(cli).toMatch(/\.finally\(\(\) => \{ appKeys\?\.close\(\); \}\);\n\}\n(?: *\/\/.*\n)*void extensions\?\.retryKeys\(\)/);
+  expect(cli).toContain('userExtensions({ store: keysDeletedByApp }).forgetAll()');
   expect(cli).toContain(': extensions ? extensions.run(command, input, localKeyNow) : Promise.resolve({ ok: false, error: \'unsupported\' })');
   expect(cli).toContain('void extensions?.retryKeys()');
-  expect(cli).toContain("'你的 MCP 都已關閉，但鑰匙圈裡可能還有金鑰。請自己刪除：' + keychainPlace");
+  expect(cli).toContain("'你的 MCP 都已關閉，但有清單讀不到，可能還有金鑰：' + keychainPlace");
   expect(cli).toMatch(/localKeyNow !== before\) void extensions\?\.tidy\(localKeyNow\)/);
   expect(cli).toMatch(/await Promise\.all\(\[extensions\?\.stop\(\), commands\.leave\(\)\]\);\n\s*try \{\n\s*await \(extensions \? extensions\.forget\(key, \(\) => forgetScope\(key\)\)/);
   const last = cli.slice(cli.lastIndexOf('await bridge.done;'));

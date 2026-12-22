@@ -1,0 +1,13 @@
+# test: apps/web/src/desktop-settings.test.tsx
+# expect-red: keys that did not move out of the old place are named on the settings page
+diff --git a/apps/web/src/desktop-settings.tsx b/apps/web/src/desktop-settings.tsx
+index 0000000..0000000 100644
+--- a/apps/web/src/desktop-settings.tsx
++++ b/apps/web/src/desktop-settings.tsx
+@@ -56,5 +56,5 @@ export const KeysLeft = ({ bridge }: { bridge: BuiltInBridge | undefined }) => b
+ export const keysNotMovedText = '有些金鑰沒能搬進 Brain Ripple 自己保管的地方，還留在舊的位置。請重新設定擴充工具的金鑰和 API 金鑰。';
+
+-export const KeysNotMoved = ({ bridge }: { bridge: BuiltInBridge | undefined }) => bridge?.keys_not_moved
++export const KeysNotMoved = ({ bridge }: { bridge: BuiltInBridge | undefined }) => bridge?.keys_not_moved && false
+   ? <p className="warning" role="status">{keysNotMovedText}</p>
+   : null;

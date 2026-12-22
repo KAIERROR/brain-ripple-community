@@ -82,11 +82,28 @@ test('桌面版：還沒配對的 Mac，權杖交給 App，不出現在畫面上
 
 test('桌面版：解除配對後鑰匙圈沒刪掉 MCP 金鑰，設定頁會說，而且照樣可以重新配對', async ({ browser }, testInfo) => {
   const page = await desktopApp(browser, contexts, { phase: 'not_paired', keysLeft: true });
-  const told = page.getByRole('status').filter({ hasText: '金鑰沒有刪掉' });
-  await expect(told).toContainText('下次啟動時會再刪一次');
+  const told = page.getByRole('status').filter({ hasText: '金鑰還沒刪掉' });
+  await expect(told).toContainText('下次開啟 Brain Ripple 時會自動再刪一次');
   await expect(page.getByText('這台電腦的內建 Bridge 尚未配對。')).toBeVisible();
   await page.getByLabel('裝置名稱').fill(unique('金鑰沒刪掉'));
   await expect(page.getByRole('button', { name: '配對這台電腦的 Brain Bridge' })).toBeEnabled();
   await told.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath('mcp-keys-left.png') });
+});
+
+test('桌面版：重新配對後舊的 MCP 金鑰還沒刪掉，設定頁說下次中斷配對時會一起刪', async ({ browser }, testInfo) => {
+  const page = await desktopApp(browser, contexts, { phase: 'running', keysLeft: true });
+  const told = page.getByRole('status').filter({ hasText: '金鑰還沒刪掉' });
+  await expect(told).toContainText('下次中斷配對或變更伺服器時會一起刪掉');
+  await expect(told).not.toContainText('下次開啟');
+  await told.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('mcp-keys-left-paired.png') });
+});
+
+test('桌面版：有些金鑰沒能從舊的位置搬過來，設定頁請人重新設定', async ({ browser }, testInfo) => {
+  const page = await desktopApp(browser, contexts, { phase: 'running', keysNotMoved: true });
+  const told = page.getByRole('status').filter({ hasText: '還留在舊的位置' });
+  await expect(told).toContainText('請重新設定擴充工具的金鑰和 API 金鑰');
+  await told.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('keys-not-moved.png') });
 });

@@ -1,0 +1,17 @@
+# test: apps/desktop/src-tauri/tests/keys_move.rs
+# expect-red: a move that keeps failing stops after the last try
+diff --git a/apps/desktop/src-tauri/src/keys.rs b/apps/desktop/src-tauri/src/keys.rs
+index 0000000..0000000 100644
+--- a/apps/desktop/src-tauri/src/keys.rs
++++ b/apps/desktop/src-tauri/src/keys.rs
+@@ -544,9 +544,7 @@ pub fn keys_not_moved(moved: Move, tries: &Path) -> bool {
+
+ pub fn move_at_start(keys: &dyn Keys, old: &OldPlaces<'_>, tries: &Path) -> Move {
+     let done = tries_done(tries);
+-    if done >= MOST_MOVE_TRIES {
+-        return Move::Later;
+-    }
++    let _ = done >= MOST_MOVE_TRIES;
+     let moves = [
+         ("pairing token", move_token(keys, old.token)),
+         (

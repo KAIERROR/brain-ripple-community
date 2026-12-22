@@ -5,7 +5,7 @@ import { fixtureSignIn, pairBridge } from '@brain-ripple/bridge-mock/pair';
 import { z } from 'zod';
 
 import { AgentBrowser } from './agent-browser.ts';
-import { keychainStore, readKeyFromStdin } from './api-key.ts';
+import { apiKeyNeedsApp } from './api-key.ts';
 import { isLoopback, serverOrigins } from './server-url.ts';
 import { claudeEngine } from './claude.ts';
 import { codexEngine } from './codex.ts';
@@ -24,13 +24,13 @@ import { driveQaTools, fixtureRepoTools, ghRepoTools, kbQaTools } from './kb-qa.
 import { memoryQaTools } from './memory-qa.ts';
 import { tableQaTools } from './tables-qa.ts';
 import { closeUserMcps } from './user-mcp-connect.ts';
-import { userMcpKeyStore } from './user-mcp-keys.ts';
+import { appKeyStore, keysDeletedByApp, noKeyStore } from './user-mcp-keys.ts';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     'claude-auth': { type: 'string', default: 'subscription' },
-    // Keychain item for the API key; one per Bridge profile.
+    // Nothing reads it any more; kept so an old `api-key … --api-key-profile` gets apiKeyNeedsApp, not an unknown option.
     'api-key-profile': { type: 'string', default: 'default' },
     // Domains sandboxed commands may reach. Repeat for several; none = no network for commands.
     'allow-domain': { type: 'string', multiple: true },
@@ -56,27 +56,25 @@ const { values, positionals } = parseArgs({
     'detect-timeout-ms': { type: 'string' },
   },
 });
+// The Claude API key is the desktop app's now. This reads nothing and writes nothing (not stdin, not any keychain), and
+// does not show what was pasted: it only says where the key is set.
 if (positionals[0] === 'api-key') {
-  const store = keychainStore(values['api-key-profile']);
-  const command = positionals[1] ?? 'status';
-  if (command === 'set') {
-    if (process.stdin.isTTY) process.stdout.write('貼上 Anthropic API 金鑰後按 Enter（不會顯示）：');
-    await store.set(await readKeyFromStdin());
-    console.log('\n已存進鑰匙圈。用 --claude-auth api-key 啟動 Bridge 就會改用這把金鑰。');
-  } else if (command === 'remove') {
-    console.log(await store.remove() ? '已從鑰匙圈刪除。' : '鑰匙圈裡沒有這把金鑰。');
-  } else {
-    console.log(await store.has() ? '已設定（存在鑰匙圈）。' : '尚未設定。用 `api-key set` 設定。');
-  }
-  process.exit(0);
+  console.error(apiKeyNeedsApp);
+  process.exit(1);
 }
 if (positionals[0] === 'user-mcp' && positionals[1] === 'forget') {
-  const gone = await userExtensions({ store: userMcpKeyStore(values['api-key-profile']) }).forgetAll();
-  console.log(gone ? '你的 MCP 都已關閉，金鑰已從鑰匙圈刪除。' : '你的 MCP 都已關閉，但鑰匙圈裡可能還有金鑰。請自己刪除：' + keychainPlace);
+  // The app deletes every MCP key right after this (keysDeletedByApp).
+  const gone = await userExtensions({ store: keysDeletedByApp }).forgetAll();
+  console.log(gone ? '你的 MCP 都已關閉。' : '你的 MCP 都已關閉，但有清單讀不到，可能還有金鑰：' + keychainPlace);
   process.exit(gone ? 0 : 1);
 }
 const claudeAuth = values['claude-auth'];
 if (!['subscription', 'api-key'].includes(claudeAuth)) throw new Error('--claude-auth 只能是 subscription 或 api-key。');
+// No other way in: not the old keychain item, not another sign-in in its place.
+if (claudeAuth === 'api-key') {
+  console.error(apiKeyNeedsApp);
+  process.exit(1);
+}
 
 const { api, web } = serverOrigins(values.api, values.web, process.env['WEB_PORT'] ?? '5173');
 const tokenFile = values['token-file'];
@@ -103,10 +101,10 @@ const cuaDriver = stdin?.desktop && stdin.cua ? cuaConnection(stdin.cua) : undef
 const agentBrowser = cuaDriver && stdin?.cua?.agent_browser ? new AgentBrowser(helperLink(stdin.cua.agent_browser)) : undefined;
 const cuHost = new ComputerUseHost();
 const settingsFile = values['computer-use-settings'];
-const apiKey = fake === undefined && claudeAuth === 'api-key' ? keychainStore(values['api-key-profile']) : undefined;
-const extensions = stdin?.desktop ? userExtensions({ store: userMcpKeyStore(values['api-key-profile']) }) : undefined;
+// The MCP keys are the desktop app's: asked for on stdout with this start's line key, answered on the folder channel.
+const appKeys = stdin?.channel && stdin.lineKey ? appKeyStore(line => { process.stdout.write(line); }, stdin.lineKey) : undefined;
+const extensions = stdin?.desktop ? userExtensions({ store: appKeys?.store ?? noKeyStore }) : undefined;
 const notTidied = (problem: unknown) => { console.error('[bridge] MCP settings were not tidied: ' + (problem as Error).name); };
-void extensions?.retryKeys().catch(notTidied);
 const trustedOnly = values['trusted-executables'];
 const codexBin = values['codex-bin'];
 const codexCdhash = values['codex-cdhash'];
@@ -116,7 +114,6 @@ const codex = trustedOnly
   : [codexEngine(codexBin ?? 'codex', detect)];
 const engines = fake === undefined ? [claudeEngine('claude', undefined, {
   requireSignature: trustedOnly,
-  ...(apiKey && { apiKey }),
   computerUse: {
     cua: cuaDriver, settingsFile, host: cuHost, identity: stdin?.desktop, agentBrowser,
     blockedHosts: [...new Set([api.hostname, web.hostname, ...(values['block-host'] ?? [])].map(host => host.toLowerCase()))],
@@ -128,7 +125,7 @@ const engines = fake === undefined ? [claudeEngine('claude', undefined, {
 }), ...codex]
   : fakeEngines(fake.trim() ? fake.split(/\s+/) : undefined);
 const accounts = (await Promise.all(engines.map(engine => engine.detect()))).filter(account => account !== null);
-const staffPlan = fake === undefined ? claudeStaffPlan('claude', undefined, { requireSignature: trustedOnly, ...(apiKey && { apiKey }), ...detect }) : fakeStaffPlan();
+const staffPlan = fake === undefined ? claudeStaffPlan('claude', undefined, { requireSignature: trustedOnly, ...detect }) : fakeStaffPlan();
 const features = bridgeFeatures(accounts, staffPlan);
 if (!accounts.length) console.warn('目前沒有可用的本機 AI（Claude Code 或 Codex）。登入後重啟 Bridge。');
 else console.log('[bridge] 可用的本機 AI：' + accounts.map(account => account.engine + '（' + (account.account === 'company' ? '公司' : '個人') + '）').join('、'));
@@ -205,8 +202,12 @@ if (stdin?.channel && stdinLines) {
     write: line => { process.stdout.write(line); },
     secrets: () => [...stdinSecrets(stdin), ...(localKeyNow ? [localKeyNow] : [])],
     log: line => { console.error(line); },
-  }).catch((problem: unknown) => { console.error('[bridge] desktop channel stopped: ' + (problem as Error).name); });
+    ...(appKeys && { keysAnswer: appKeys.answer }),
+  }).catch((problem: unknown) => { console.error('[bridge] desktop channel stopped: ' + (problem as Error).name); })
+    .finally(() => { appKeys?.close(); });
 }
+// After the channel is read: the app's answers come on it.
+void extensions?.retryKeys().catch(notTidied);
 const knowledge = new AbortController();
 if (trustedOnly && values['kb-repo']?.length) console.warn('[bridge] 只執行可驗證簽章的程式：不同步 --kb-repo（需要 gh 和 git）。');
 const kbRepos = new Set(trustedOnly ? [] : (values['kb-repo'] ?? []).map(repoKey));
@@ -223,7 +224,8 @@ try {
   if (memberLeftKey(error) !== undefined) {
     const kept = forgot.kept.length > 0;
     if (desktop) {
-      process.stdout.write('BRIDGE_STATUS ' + JSON.stringify({ running: 0, member_left: true, ...(kept && { data_kept: true, kept: forgot.kept }) }) + '\n');
+      // The app believes member_left only with this start's line key (stdin line 4).
+      process.stdout.write('BRIDGE_STATUS ' + JSON.stringify({ running: 0, member_left: true, ...(stdin?.lineKey && { line_key: stdin.lineKey }), ...(kept && { data_kept: true, kept: forgot.kept }) }) + '\n');
     }
     console.error(kept
       ? '你已不是這個工作空間的成員，Bridge 停止接工作。有本機工作資料沒刪掉，下次啟動 Bridge 會再試一次；也可以自己刪除這些：\n'

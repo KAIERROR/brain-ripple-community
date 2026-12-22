@@ -1,0 +1,23 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: has these servers, and it stops and forgets them in this order
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+index 0000000..0000000 100644
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -105,6 +105,7 @@ const settingsFile = values['computer-use-settings'];
+ const appKeys = stdin?.channel && stdin.lineKey ? appKeyStore(line => { process.stdout.write(line); }, stdin.lineKey) : undefined;
+ const extensions = stdin?.desktop ? userExtensions({ store: appKeys?.store ?? noKeyStore }) : undefined;
+ const notTidied = (problem: unknown) => { console.error('[bridge] MCP settings were not tidied: ' + (problem as Error).name); };
++void extensions?.retryKeys().catch(notTidied);
+ const trustedOnly = values['trusted-executables'];
+ const codexBin = values['codex-bin'];
+ const codexCdhash = values['codex-cdhash'];
+@@ -206,8 +207,6 @@ if (stdin?.channel && stdinLines) {
+   }).catch((problem: unknown) => { console.error('[bridge] desktop channel stopped: ' + (problem as Error).name); })
+     .finally(() => { appKeys?.close(); });
+ }
+-// After the channel is read: the app's answers come on it.
+-void extensions?.retryKeys().catch(notTidied);
+ const knowledge = new AbortController();
+ if (trustedOnly && values['kb-repo']?.length) console.warn('[bridge] 只執行可驗證簽章的程式：不同步 --kb-repo（需要 gh 和 git）。');
+ const kbRepos = new Set(trustedOnly ? [] : (values['kb-repo'] ?? []).map(repoKey));

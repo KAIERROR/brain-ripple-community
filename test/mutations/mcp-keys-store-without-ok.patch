@@ -1,0 +1,16 @@
+# test: apps/bridge/test/user-mcp-keys.test.ts
+# expect-red: a store or delete is done only when the app says
+diff --git a/apps/bridge/src/user-mcp-keys.ts b/apps/bridge/src/user-mcp-keys.ts
+index c6654d31..0bad9d0f 100644
+--- a/apps/bridge/src/user-mcp-keys.ts
++++ b/apps/bridge/src/user-mcp-keys.ts
+@@ -98,8 +98,7 @@ export function appKeyStore(write: (line: string) => void, waitMs = answerWaitMs
+       const value = Buffer.from(JSON.stringify({ setting, server_key: serverKey, ...checked.data })).toString('base64');
+       if (value.length > longestValue) throw new UserMcpKeysError('too_big');
+       // "ok" only after the app read the same value back.
+-      const got = await ask({ op: 'store', setting, server_key: serverKey, value });
+-      if (got?.answer !== 'ok' || got.value !== undefined) throw new UserMcpKeysError('keychain');
++      await ask({ op: 'store', setting, server_key: serverKey, value });
+     },
+     async remove(setting) {
+       checkSetting(setting);

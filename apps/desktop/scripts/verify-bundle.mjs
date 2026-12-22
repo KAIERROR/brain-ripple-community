@@ -60,6 +60,19 @@ export function profileOf(bytes) {
   return 'unknown';
 }
 
+/**
+ * Words only a debug build may hold: the way it keeps the pairing token in the login keychain when it has no signed
+ * helper (src-tauri/src/keys.rs dev_store). A release build has no such code, so none of its words.
+ */
+export const debugOnlyWords = ['development build without a signed helper'];
+
+/** The app binary's problems if it still holds code only a debug build may have. */
+export function debugOnlyProblems(bytes) {
+  const text = Buffer.from(bytes).toString('latin1');
+  return debugOnlyWords.filter((words) => text.includes(words))
+    .map((words) => 'the app binary has debug-only code ("' + words + '")');
+}
+
 /** Problems with one executable's `codesign -dv` output (stderr) and entitlements (XML). */
 export function signatureProblems(name, details, entitlementsXml) {
   const problems = [];
@@ -110,8 +123,10 @@ export const realTools = {
 export async function verifyBundle(app, { developerId = false } = {}, tools = realTools) {
   const problems = [];
   const binary = join(app, 'Contents/MacOS/brain-ripple-desktop');
-  const profile = profileOf(await tools.read(binary));
+  const program = await tools.read(binary);
+  const profile = profileOf(program);
   if (profile !== 'release') problems.push('the app binary is not a release build (' + profile + ')');
+  problems.push(...debugOnlyProblems(program));
   for (const relative of executables) {
     const file = join(app, 'Contents', relative);
     const details = tools.codesign(['-dvv', file]);
@@ -146,5 +161,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const problems = await verifyBundle(app, { developerId: process.argv.includes('--developer-id') });
   for (const problem of problems) console.error('[verify-bundle] ' + problem);
   if (problems.length > 0) process.exit(1);
-  console.log('[verify-bundle] release build; hardened runtime and no injection entitlements on ' + executables.join(', ') + '; signature verifies');
+  console.log('[verify-bundle] release build without debug-only code; hardened runtime and no injection entitlements on ' + executables.join(', ') + '; signature verifies');
 }

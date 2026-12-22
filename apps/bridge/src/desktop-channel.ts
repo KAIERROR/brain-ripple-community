@@ -76,39 +76,52 @@ export function cuaFromLine(line: ChannelLine): BridgeStdinCua | undefined {
   }
 }
 
+const lineKeyPattern = /^[0-9a-f]{32}$/;
+
+/** Line 4: this start's line key (128 bits, hex). The app answers a BRIDGE_KEYS request, and believes member_left,
+ *  only with it. Empty or malformed = none. Never logged. */
+export function lineKeyFromLine(line: ChannelLine): string | undefined {
+  return typeof line === 'string' && lineKeyPattern.test(line) ? line : undefined;
+}
+
 export interface StdinStart {
   token: string;
   /** This pairing's desktop identity, from line 2 only. */
   desktop: BridgeStdinIdentity | undefined;
   /** The app's cua-driver socket, from line 3 only, and only with an identity on line 2. */
   cua: BridgeStdinCua | undefined;
-  /** Whether the rest of stdin is the folder channel (desktop mode and line 3 arrived). */
+  /** The line key from line 4, which goes on every BRIDGE_KEYS request and on member_left. */
+  lineKey: string | undefined;
+  /** Whether the rest of stdin is the folder channel (desktop mode and line 4 arrived). */
   channel: boolean;
 }
 
-/** Reads line 1 (the token) and, in desktop mode, line 2 (the identity) and line 3 (the cua-driver socket), each
- *  possibly empty; the rest stays in `lines` for the folder channel. Without desktop mode only line 1 is read, then
- *  `close` ends stdin. EOF before line 2 or 3: what is missing stays off, no channel, and the Bridge still starts.
- *  No timeout: the app writes lines 1 to 3 in one write. */
+/** Reads line 1 (the token) and, in desktop mode, line 2 (the identity), line 3 (the cua-driver socket) and line 4
+ *  (the line key), each possibly empty; the rest stays in `lines` for the folder channel. Without desktop mode only
+ *  line 1 is read, then `close` ends stdin. EOF before line 2, 3 or 4: what is missing stays off, no channel, and the
+ *  Bridge still starts. No timeout: the app writes lines 1 to 4 in one write. */
 export async function readStdinStart(lines: AsyncIterator<ChannelLine>, desktopMode: boolean, close: () => void): Promise<StdinStart> {
   const first = await lines.next();
   const token = tokenFromLine(first.done === false ? first.value : undefined);
   if (!desktopMode) {
     close();
-    return { token, desktop: undefined, cua: undefined, channel: false };
+    return { token, desktop: undefined, cua: undefined, lineKey: undefined, channel: false };
   }
   const second = await lines.next();
-  if (second.done === true) return { token, desktop: undefined, cua: undefined, channel: false };
+  if (second.done === true) return { token, desktop: undefined, cua: undefined, lineKey: undefined, channel: false };
   const desktop = identityFromLine(second.value);
   const third = await lines.next();
-  if (third.done === true) return { token, desktop, cua: undefined, channel: false };
+  if (third.done === true) return { token, desktop, cua: undefined, lineKey: undefined, channel: false };
   const cua = desktop === undefined ? undefined : cuaFromLine(third.value);
-  return { token, desktop, cua, channel: true };
+  const fourth = await lines.next();
+  if (fourth.done === true) return { token, desktop, cua, lineKey: undefined, channel: false };
+  return { token, desktop, cua, lineKey: lineKeyFromLine(fourth.value), channel: true };
 }
 
-/** What no answer and no log line may hold: the pairing token and the one-time tokens of the app's two sockets. */
-export const stdinSecrets = (start: Pick<StdinStart, 'token' | 'cua'>): string[] =>
-  [start.token, start.cua?.token, start.cua?.agent_browser?.token].filter(secret => secret !== undefined);
+/** What no answer and no log line may hold: the pairing token, the one-time tokens of the app's two sockets and the
+ *  line key. */
+export const stdinSecrets = (start: Pick<StdinStart, 'token' | 'cua'> & Partial<Pick<StdinStart, 'lineKey'>>): string[] =>
+  [start.token, start.cua?.token, start.cua?.agent_browser?.token, start.lineKey].filter(secret => secret !== undefined);
 
 const request = z.strictObject({
   id: z.string().min(1).max(128),
@@ -126,6 +139,8 @@ export interface DesktopChannel {
   /** Values no answer may contain (stdinSecrets, the current local_key). */
   secrets: () => readonly string[];
   log?: (line: string) => void;
+  /** The app's answers to MCP keys requests (appKeyStore): taken out before a line is read as a command. */
+  keysAnswer?: (line: ChannelLine) => boolean;
 }
 
 interface Asked { id: string | null; request?: { command: string; input?: unknown } }
@@ -207,6 +222,7 @@ export const answerLine = (line: ChannelLine, channel: DesktopChannel) => answer
 
 export async function serveDesktop(lines: AsyncIterator<ChannelLine>, channel: DesktopChannel) {
   for (let next = await lines.next(); !next.done; next = await lines.next()) {
+    if (channel.keysAnswer?.(next.value)) continue;
     const asked = askedIn(next.value);
     const answered = answer(asked, channel);
     if (asked.request && isExtensionCommand(asked.request.command)) void answered.catch(() => undefined);

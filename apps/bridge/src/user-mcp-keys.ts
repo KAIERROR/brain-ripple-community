@@ -1,24 +1,26 @@
-import { realpath } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { join, sep } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { mcpServerKey, mcpTargetNorm, type McpServerSpec } from '@brain-ripple/contracts/mcp-identity';
 import { z } from 'zod';
 
-import { spawnPath } from './exec.ts';
+import type { ChannelLine } from './desktop-channel.ts';
 import type { UserMcpEntry, UserMcpLaunch } from './user-mcp-connect.ts';
 import type { AcceptedMcpServer } from './user-mcp.ts';
 
-const security = '/usr/bin/security';
-export const userMcpKeyService = 'brain-ripple.user-mcp';
-/** The item's name in the Keychain Access app. */
-export const userMcpKeyLabel = 'Brain Ripple MCP';
-const timeoutMs = 4000;
-/** `security -i` reads 4095 bytes at most as one command. The rest of a longer line would be run as another command. */
-const maxLineBytes = 4000;
-/** errSecItemNotFound. Any other failure is a keychain that could not be read (locked, refused), not "no keys". */
-const notFound = 44;
+/**
+ * The desktop app keeps the keys, in a keychain place only the signed app can open (apps/desktop/src-tauri/src/keys.rs).
+ * The Bridge asks on stdout and reads the app's answer on stdin, one line each way:
+ *   Bridge → app   BRIDGE_KEYS {"id","line_key","op":"read","setting","server_key"} | store (+"value")
+ *                  | {"id","line_key","op":"delete","setting"}
+ *   app → Bridge   {"keys":id,"answer":"ok"[,"value"]|"none"|"failed"}
+ * `line_key` is the one the app gave on stdin line 4 for this start (desktop-channel.ts): without it the app answers
+ * nothing.
+ */
+export const keysPrefix = 'BRIDGE_KEYS ';
+/** The longest value the app keeps for one setting. */
+const longestValue = 4000;
+/** The app starts its helper for each request; a few seconds is normal, this is not. */
+const answerWaitMs = 15_000;
 
-const profilePattern = /^[A-Za-z0-9._-]{1,64}$/;
 const serverKeyPattern = /^[0-9a-f]{32}$/;
 const settingPattern = /^[A-Za-z0-9_-]{1,64}$/;
 const keysSchema = z.strictObject({
@@ -26,9 +28,11 @@ const keysSchema = z.strictObject({
   headers: z.record(z.string().regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/), z.string().regex(/^[^\0\r\n]*$/)),
 });
 const itemSchema = keysSchema.extend({ setting: z.string(), server_key: z.string() });
+const answerSchema = z.strictObject({ keys: z.string(), answer: z.enum(['ok', 'none', 'failed']), value: z.string().optional() });
 export type UserMcpKeys = z.infer<typeof keysSchema>;
+type Answer = z.infer<typeof answerSchema>;
 
-/** Fixed texts only: no key, no server's address and nothing `security` said. */
+/** Fixed texts only: no key, no server's address and nothing the app said. */
 export class UserMcpKeysError extends Error {
   readonly reason: 'bad_keys' | 'too_big' | 'keychain';
   constructor(reason: UserMcpKeysError['reason']) {
@@ -36,30 +40,6 @@ export class UserMcpKeysError extends Error {
       : reason === 'too_big' ? '標頭和環境變數加起來太長，鑰匙圈放不下。' : '無法使用鑰匙圈。');
     this.name = 'UserMcpKeysError';
     this.reason = reason;
-  }
-}
-
-/** Runs `security`. `code` is null when it did not start, was ended by the time limit, or broke off. */
-const run = (args: readonly string[], line = '') => new Promise<{ code: number | null; out: string }>(resolve => {
-  const child = spawnPath(security, [...args], { stdio: ['pipe', 'pipe', 'ignore'], timeout: timeoutMs });
-  let out = '';
-  child.stdout.on('data', chunk => { out += String(chunk); });
-  child.once('error', () => { resolve({ code: null, out: '' }); });
-  child.once('close', code => { resolve({ code, out: out.trim() }); });
-  child.stdin.on('error', () => undefined); // it ended before it read the line: its exit code says so
-  child.stdin.end(line);
-});
-
-/** Whether the default keychain is a file in the folder that sandbox.ts denies, with every link followed. Unknown is no. */
-async function isDefaultKeychainDenied() {
-  const { code, out } = await run(['default-keychain']);
-  const path = code === 0 ? /^"([^"\n]+)"$/.exec(out)?.[1] : undefined;
-  if (!path) return false;
-  try {
-    const [folder, file] = await Promise.all([realpath(join(homedir(), 'Library', 'Keychains')), realpath(path)]);
-    return file.startsWith(folder + sep);
-  } catch {
-    return false;
   }
 }
 
@@ -73,48 +53,99 @@ export interface UserMcpKeyStore {
   remove: (setting: string) => Promise<void>;
 }
 
-/** `profile`: the Bridge profile, as for the API key (api-key.ts). `keychain` is for the manual check (a throwaway keychain). */
-export function userMcpKeyStore(profile = 'default', keychain?: string): UserMcpKeyStore {
-  if (!profilePattern.test(profile)) throw new Error('Invalid Bridge profile name');
-  if (keychain !== undefined && !/^[A-Za-z0-9._/-]+$/.test(keychain)) throw new Error('Invalid keychain path');
-  const where = keychain ? [keychain] : [];
-  const item = (setting: string) => {
-    if (!settingPattern.test(setting)) throw new Error('Invalid MCP setting id');
-    return ['-s', userMcpKeyService, '-a', profile + '.' + setting];
-  };
-  const read = async (setting: string, serverKey: string) => {
-    const { code, out } = await run(['find-generic-password', ...item(setting), '-w', ...where]);
-    if (code === notFound) return null;
-    if (code !== 0) throw new UserMcpKeysError('keychain');
-    try {
-      const { setting: owner, server_key, ...keys } = itemSchema.parse(JSON.parse(Buffer.from(out, 'base64').toString()));
-      if (owner === setting) return server_key === serverKey ? keys : null;
-    } catch {
-      // The error quotes the item: dropped here.
-    }
-    throw new UserMcpKeysError('keychain');
-  };
-  return {
-    read,
+const checkSetting = (setting: string) => { if (!settingPattern.test(setting)) throw new Error('Invalid MCP setting id'); };
+const checkServerKey = (serverKey: string) => { if (!serverKeyPattern.test(serverKey)) throw new Error('Invalid server_key'); };
+
+export interface AppKeys {
+  store: UserMcpKeyStore;
+  /** True when the line is the app's answer to a keys request: then it is this store's alone, and nothing else reads it. */
+  answer: (line: ChannelLine) => boolean;
+  /** No answer comes any more (stdin ended): every wait ends now as "could not be read". */
+  close: () => void;
+}
+
+/** The keys as the desktop app keeps them. `write`: one whole stdout line. `lineKey`: from stdin line 4. */
+export function appKeyStore(write: (line: string) => void, lineKey: string, waitMs = answerWaitMs): AppKeys {
+  const waiting = new Map<string, (answer: Answer | null) => void>();
+  let closed = false;
+  const ask = (request: Record<string, string>) => new Promise<Answer | null>(resolve => {
+    if (closed) { resolve(null); return; }
+    const id = randomUUID();
+    const timer = setTimeout(() => { done(null); }, waitMs);
+    const done = (answer: Answer | null) => { clearTimeout(timer); waiting.delete(id); resolve(answer); };
+    waiting.set(id, done);
+    write(keysPrefix + JSON.stringify({ id, line_key: lineKey, ...request }) + '\n');
+  });
+  const store: UserMcpKeyStore = {
+    async read(setting, serverKey) {
+      checkSetting(setting);
+      checkServerKey(serverKey);
+      const got = await ask({ op: 'read', setting, server_key: serverKey });
+      if (got?.answer === 'none' && got.value === undefined) return null;
+      if (got?.answer === 'ok' && got.value !== undefined) {
+        try {
+          const { setting: owner, server_key, ...keys } = itemSchema.parse(JSON.parse(Buffer.from(got.value, 'base64').toString()));
+          // The app gives keys only to the setting and the server they were saved for; checked here again.
+          if (owner === setting && server_key === serverKey) return keys;
+        } catch {
+          // The error quotes the item: dropped here.
+        }
+      }
+      throw new UserMcpKeysError('keychain');
+    },
     async save(setting, serverKey, keys) {
-      if (!serverKeyPattern.test(serverKey)) throw new Error('Invalid server_key');
+      checkSetting(setting);
+      checkServerKey(serverKey);
       const checked = keysSchema.safeParse(keys);
       if (!checked.success) throw new UserMcpKeysError('bad_keys');
-      // Base64: one word without quotes, and `security -w` prints it back as it is (other text comes back as hex).
-      const text = Buffer.from(JSON.stringify({ setting, server_key: serverKey, ...checked.data })).toString('base64');
-      const line = ['add-generic-password', '-U', ...item(setting), '-l', `"${userMcpKeyLabel}"`, '-w', text, ...where].join(' ') + '\n';
-      if (Buffer.byteLength(line) > maxLineBytes) throw new UserMcpKeysError('too_big');
-      if (!keychain && !await isDefaultKeychainDenied()) throw new UserMcpKeysError('keychain');
-      const { code } = await run(['-i'], line);
-      const saved = code === 0 ? await read(setting, serverKey) : null;
-      if (JSON.stringify(saved) !== JSON.stringify(checked.data)) throw new UserMcpKeysError('keychain');
+      const value = Buffer.from(JSON.stringify({ setting, server_key: serverKey, ...checked.data })).toString('base64');
+      if (value.length > longestValue) throw new UserMcpKeysError('too_big');
+      // "ok" only after the app read the same value back.
+      const got = await ask({ op: 'store', setting, server_key: serverKey, value });
+      if (got?.answer !== 'ok' || got.value !== undefined) throw new UserMcpKeysError('keychain');
     },
     async remove(setting) {
-      const { code } = await run(['delete-generic-password', ...item(setting), ...where]);
-      if (code !== 0 && code !== notFound) throw new UserMcpKeysError('keychain');
+      checkSetting(setting);
+      const got = await ask({ op: 'delete', setting });
+      if (got?.answer !== 'ok' || got.value !== undefined) throw new UserMcpKeysError('keychain');
+    },
+  };
+  return {
+    store,
+    answer(line) {
+      if (typeof line !== 'string') return false;
+      let raw: unknown;
+      try {
+        raw = JSON.parse(line);
+      } catch {
+        return false;
+      }
+      if (typeof raw !== 'object' || raw === null || !Object.hasOwn(raw, 'keys')) return false;
+      const parsed = answerSchema.safeParse(raw);
+      const id = (raw as { keys?: unknown }).keys;
+      // A late answer, after its wait ended, is dropped too. An answer that is not one counts as "could not be read".
+      if (typeof id === 'string') waiting.get(id)?.(parsed.success ? parsed.data : null);
+      return true;
+    },
+    close() {
+      closed = true;
+      for (const done of [...waiting.values()]) done(null);
     },
   };
 }
+
+/** Without the app's channel: no key can be read or kept. */
+export const noKeyStore: UserMcpKeyStore = {
+  read: () => Promise.reject(new UserMcpKeysError('keychain')),
+  save: () => Promise.reject(new UserMcpKeysError('keychain')),
+  remove: () => Promise.reject(new UserMcpKeysError('keychain')),
+};
+
+/**
+ * `bridge user-mcp forget`, which the app runs when this Mac is unpaired: the lists are cleared here, and right after it
+ * the app deletes every MCP key at once (a key no list names any more included). Nothing is read or kept.
+ */
+export const keysDeletedByApp: UserMcpKeyStore = { ...noKeyStore, remove: () => Promise.resolve() };
 
 /** A server the user turned on, as it is known outside the keychain. */
 export interface UserMcpSetting {
