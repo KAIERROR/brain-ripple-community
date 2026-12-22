@@ -528,7 +528,7 @@ const kbBridgeLimit = bodyLimit({ maxSize: 256 * 1024, onError: (c) => c.json(er
  *  The limits that cover a whole group run for it too, so they must skip it. */
 export const kbChangesRoute = '/api/bridge/kb/runs/:id/changes';
 export const kbBridgePaths = ['/api/bridge/kb/*', '/api/bridge/tasks/:taskId/kb/*', '/api/bridge/tasks/:taskId/drive/*',
-  '/api/bridge/tasks/:taskId/memories/*', '/api/bridge/tasks/:taskId/tables/*'];
+  '/api/bridge/tasks/:taskId/memories/*', '/api/bridge/tasks/:taskId/tables/*', '/api/bridge/tasks/:taskId/change-drafts/*'];
 
 export function kbBridgeRoutes({ db, kb, tokenLookup }: {
   db: Db;
