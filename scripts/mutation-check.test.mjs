@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, test } from 'vitest';
-import { findTest, kindOf, mustFail, parseHeader, plan, readSwift, runItems, sources, split, summarize } from './mutation-check.mjs';
+import { declaredTests, findTest, kindOf, mustFail, parseHeader, plan, readSwift, runItems, sources, split, summarize } from './mutation-check.mjs';
 
 const repository = fileURLToPath(new URL('..', import.meta.url));
 const script = path.join(repository, 'scripts/mutation-check.mjs');
@@ -112,6 +112,55 @@ describe('the header', () => {
     expect(() => parseHeader('# expect-red: one\ndiff --git a/x b/x\n')).toThrow('one "# test:" line, not 0');
     expect(() => parseHeader('# test: a.test.ts\ndiff --git a/x b/x\n')).toThrow('needs an "# expect-red:" line');
     expect(() => parseHeader('# test: a.test.ts\n# expect-red: one\n')).toThrow('no "diff --git" line');
+  });
+});
+
+describe('the names in the header', () => {
+  const names = 'packages/demo/src/names.test.mjs';
+  // Titles built when the tests run: rows of .each, a template in a loop, texts joined with "+", a subtest of node:test.
+  const files = {
+    [names]: "import { describe, expect, test } from 'vitest';\n"
+      + "describe.each(['phone', 'desktop'])('on a %s', (size) => {\n  test('the menu opens', () => { expect(size).toBeTruthy(); });\n});\n"
+      + "test.each([1, 2])('row %i is kept', (row) => { expect(row).toBeTruthy(); });\n"
+      + "test('a title ' + 'in two parts', () => {});\n"
+      + "test.skipIf(false)('a test it may skip', () => {});\n",
+    [specFile]: "import { test } from '@playwright/test';\n"
+      + "for (const width of [720, 1120]) {\n"
+      + "  test(`the header fits (${String(width)} wide)`, async () => {\n"
+      + "    test.skip(process.env['DEMO'] === '1', 'only with the real API');\n"
+      + "  });\n}\n"
+      + "test.describe('doors', () => { test('a guest is refused', () => {}); });\n",
+    [apiTest]: "import { test } from 'node:test';\n"
+      + "void test('outer', async (t) => { await t.test('a subtest by name', () => {}); });\n",
+  };
+  test('a template stands for every title it can make, and a condition to skip is not a test', () => {
+    expect(declaredTests(files[specFile], 'playwright')).toEqual([
+      { title: ['the header fits (', null, ' wide)'], path: ['the header fits (', null, ' wide)'] },
+      { title: ['a guest is refused'], path: ['doors > a guest is refused'] },
+    ]);
+    expect(declaredTests(files[names], 'vitest').map(({ path: full }) => full)).toEqual([
+      ['on a ', null, ' > the menu opens'], ['row ', null, ' is kept'], ['a title in two parts'], ['a test it may skip'],
+    ]);
+  });
+  test('takes the names of tests the file declares, also of those whose titles are only known when they run', () => {
+    const repo = project(files);
+    const patch = change(repo, guard, without(noGuard));
+    repo.add('a.patch', header(names, 'on a phone > the menu opens', 'menu opens', 'row 2 is kept', 'a title in two parts', 'a test it may skip') + patch);
+    repo.add('b.patch', header(specFile, 'the header fits (720 wide)', 'the header fits (1120 wide)', 'doors > a guest is refused') + patch);
+    repo.add('c.patch', header(apiTest, 'a subtest by name', 'outer') + patch);
+    expect(why(repo)).toBe('');
+  });
+  test('refuses a name that no test has any more, and names the closest test of the file', () => {
+    const repo = project();
+    // The test was renamed after the patch was written. A suite title with a hole does not let the old name through.
+    repo.write(guardTest, readFileSync(path.join(repo.root, guardTest), 'utf8').replace("'a guest is refused'", "'a guest is turned away'")
+      .replace('{ expect, test }', '{ describe, expect, test }') + "for (const size of ['phone']) describe(`on a ${size}`, () => { test('the label fits', () => {}); });\n");
+    repo.commit();
+    repo.add('a.patch', header() + change(repo, guard, without(noGuard)));
+    const message = `no test in ${guardTest} has the name "a guest is refused"; the closest is "a guest is turned away". Write the test's current name in the patch header`;
+    expect(why(repo)).toBe(message);
+    const result = spawnSync(process.execPath, [script, 'plan', '--base', 'main', '--from', 'changes'], { cwd: repo.root, encoding: 'utf8', env });
+    expect([result.status, result.stdout]).toEqual([1, `FAIL "test/mutations/a.patch": ${message}\n`]);
   });
 });
 
@@ -237,7 +286,6 @@ describe('running vitest patches', () => {
     ['the code no longer compiles', (text) => text.replace('return true;', 'return true ('), ['a guest is refused'], 'does not compile with the patch'],
     ['the file no longer loads', (text) => "import './none.mjs';\n" + text, ['a guest is refused'], 'did not run with the patch'],
     ['the test runs out of time', (text) => text.replace('return true;', 'return new Promise(() => {});'), ['an admin is let in'], 'it is timeout'],
-    ['there is no such test', without(noGuard), ['a stranger is refused'], 'no test named "a stranger is refused" ran without the patch'],
     ['the name fits several tests', without(noGuard), ['is'], '"is" fits 3 tests'],
   ])('does not count it as red when %s', { timeout: slow }, async (_, edit, names, reason) => {
     const repo = project();
@@ -429,6 +477,7 @@ describe('names', () => {
     expect(findTest(tests, 'web > a guest is refused')).toBe(tests[1]);
     expect(() => findTest(tests, 'a guest is refused')).toThrow('fits 2 tests');
     expect(() => findTest(tests, 'skipped here')).toThrow('must pass without the patch, but it is skipped');
+    expect(() => findTest(tests, 'a stranger is refused')).toThrow('no test named "a stranger is refused" ran without the patch');
   });
   test('only a failure of the test itself counts', () => {
     for (const state of ['timeout', 'skipped', 'hookFailed', 'subtestsFailed', 'cancelledByParent', 'interrupted']) {
