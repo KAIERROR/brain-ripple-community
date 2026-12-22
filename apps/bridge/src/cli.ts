@@ -16,7 +16,7 @@ import { runGh, untrustedGh } from './github.ts';
 import { isExtensionCommand, keychainPlace, userExtensions } from './extensions.ts';
 import { helperLink } from './helper-link.ts';
 import { channelLines, folderRunner, memberGate, readStdinStart, serveDesktop, stdinSecrets } from './desktop-channel.ts';
-import { ForgetIncomplete, forgetScope, localScopeOf, readRunLimits } from './local-scope.ts';
+import { ForgetIncomplete, forgetScope, localScopeOf, runLimitsReader } from './local-scope.ts';
 import { fakeEngines, fakeStaffPlan } from './fake.ts';
 import { bridgeFeatures, claudeStaffPlan, staffPlanExecution } from './staff-plan.ts';
 import { repoKey, runKnowledgeSync } from './kb-sync.ts';
@@ -160,7 +160,7 @@ const bridge = startBridge({
   deviceCapabilities: fake === undefined && accounts.length > 0 ? ['local_workspace'] : [],
   execute: executeWithEngines(engines, order, {
     scopeOf: localScopeOf,
-    limits: () => readRunLimits(values['limits-file'], line => { console.warn(line); }),
+    limits: runLimitsReader(values['limits-file'], line => { console.warn(line); }),
     scopedConfig: values['scoped-claude-config'],
   }, { github: trustedOnly ? untrustedGh : runGh, staffPlan: staffPlanExecution(engines, staffPlan) }),
   kb: (taskId, signal) => kbQaTools(api.origin, token, taskId, signal),

@@ -59,9 +59,13 @@ export async function realPathOf(target: string): Promise<string> {
   return current;
 }
 
+/** True when `real` is, or lies in, one of protectedMetadata at the top of `root` or in any folder below it. */
 export function inProtectedMetadata(root: string, real: string) {
-  const rel = relative(root, real).toLowerCase();
-  return protectedMetadata.some(name => rel === name || rel.startsWith(name + sep));
+  const parts = relative(root, real).toLowerCase().split(sep);
+  return protectedMetadata.some(name => {
+    const names = name.split('/');
+    return parts.some((_, start) => names.every((each, index) => parts[start + index] === each));
+  });
 }
 
 /** `value` as the system reads it from `cwd`: never normalized as text, so `link/..` stays for realPathOf to walk. */
