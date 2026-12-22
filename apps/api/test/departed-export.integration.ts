@@ -78,6 +78,8 @@ const people = {
   mila: { id: 'usr_kbdep_mila_' + run, tier: 'inner' },
   nell: { id: 'usr_kbdep_nell_' + run, tier: 'inner' },
   ruth: { id: 'usr_kbdep_ruth_' + run, tier: 'inner' },
+  owen: { id: 'usr_kbdep_owen_' + run, tier: 'inner' },
+  pia: { id: 'usr_kbdep_pia_' + run, tier: 'inner' },
 } as const;
 type Who = keyof typeof people;
 
@@ -657,6 +659,57 @@ void test('the database leaves out a document outside the personal space of the 
       from br_departed_export(${tenantId}, ${[own, carols, companyDoc]}::text[])`.execute(tx)).rows;
   });
   assert.deepEqual(rows.map((row) => row.path), ['personal-judy-' + run + '/mine.md']);
+});
+
+/** `who` leaves this workspace with one personal document, and has another personal document in a second workspace that
+ *  they are still in. Only the rows matter there, not the people and the setup around them. */
+async function inTwoWorkspaces(who: Who) {
+  const other = 'tnt_kbdep_' + who + '_' + run;
+  const source = 'kbs_kbdep_' + who + '_' + run;
+  const space = 'ksp_' + hex().slice(0, 24);
+  const elsewhere = 'kbd_kbdep_' + hex().slice(0, 16);
+  const own = await personal(who, 'mine.md', 'FAKE 這裡的文件');
+  await admin.transaction().execute(async (tx) => {
+    await sql`set local session_replication_role = replica`.execute(tx);
+    await sql`insert into tenants (id, name) values (${other}, 'FAKE second workspace')`.execute(tx);
+    await sql`insert into kb_sources (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by)
+      values (${source}, ${other}, 'FAKE', 'example/fake', 'main', ${people[who].id}, 60, ${people[who].id})`.execute(tx);
+    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id, awaiting_setup)
+      values (${space}, ${other}, ${source}, ${'personal-' + who + '-elsewhere'}, 'personal', ${people[who].id}, false)`.execute(tx);
+    await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit)
+      values (${elsewhere}, ${other}, ${source}, ${space}, ${'personal-' + who + '-elsewhere/other.md'}, 'FAKE 別的工作區',
+        'FAKE OTHER WORKSPACE BODY', 'internal', 'internal', ${commit})`.execute(tx);
+  });
+  await remove(who);
+  const drop = () => admin.transaction().execute(async (tx) => {
+    await sql`set local session_replication_role = replica`.execute(tx);
+    await sql`delete from kb_docs where tenant_id = ${other}`.execute(tx);
+    await sql`delete from kb_spaces where tenant_id = ${other}`.execute(tx);
+    await sql`delete from kb_sources where tenant_id = ${other}`.execute(tx);
+    await sql`delete from tenants where id = ${other}`.execute(tx);
+  });
+  return { own, elsewhere, drop };
+}
+
+void test('the list of documents to export leaves out the personal documents the same person has in another workspace', async () => {
+  const { own, elsewhere, drop } = await inTwoWorkspaces('owen');
+  try {
+    const index = await asDeparted('owen', exportIndex);
+    assert.deepEqual(index.map((row) => row.id), [own]);
+    assert.ok(!index.some((row) => row.id === elsewhere));
+  } finally {
+    await drop();
+  }
+});
+
+void test('the documents read for an export leave out a personal document the same person has in another workspace', async () => {
+  const { own, elsewhere, drop } = await inTwoWorkspaces('pia');
+  try {
+    const docs = await asDeparted('pia', (tx) => exportDocs(tx, [own, elsewhere]));
+    assert.deepEqual(docs.map((row) => row.path), ['personal-pia-' + run + '/mine.md']);
+  } finally {
+    await drop();
+  }
 });
 
 void test('the database measures the title and the text of each document in bytes, before any text is read', async () => {
