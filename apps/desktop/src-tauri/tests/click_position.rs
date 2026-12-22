@@ -399,7 +399,16 @@ tell('ready');
                         height,
                     };
                     let detail = detail as u32;
-                    return Ok((click, DomClick { detail, x, y, rect }));
+                    return Ok((
+                        click,
+                        DomClick {
+                            detail,
+                            x,
+                            y,
+                            rect,
+                            keyboard: false,
+                        },
+                    ));
                 }
                 Ok(other) => return Err(format!("the page told {other:?}")),
                 Err(_) => println!(

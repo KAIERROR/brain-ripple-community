@@ -143,10 +143,32 @@ pub enum Input {
         at: Point,
         human: bool,
     },
-    /// Any key press in this app.
-    Key,
+    /// A key going down or (`up`) coming back up in this app. `repeat`: macOS sent it again for a held key.
+    Key {
+        window: isize,
+        key: Key,
+        up: bool,
+        repeat: bool,
+        human: bool,
+    },
     /// Any other mouse event (other buttons, drags, moves, scrolls).
     Mouse { human: bool },
+}
+
+/// The keys that press a focused button: Return on the way down, Space on the way back up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Key {
+    Space,
+    Return,
+    Other,
+}
+
+/// The person's own Return (going down) or Space (coming back up) in one window: what made a focused button click
+/// without a mouse.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct KeyPress {
+    pub window: isize,
+    pub at: Instant,
 }
 
 /// One whole press: the mouse-down and the mouse-up that ended it.
@@ -166,6 +188,7 @@ pub struct Click {
 pub struct ClickTracker {
     down: Option<(isize, Point, bool)>,
     click: Option<Click>,
+    key: Option<KeyPress>,
 }
 
 impl ClickTracker {
@@ -174,6 +197,7 @@ impl ClickTracker {
             Input::Down { window, at, human } => {
                 self.click = None;
                 self.down = Some((window, at, human));
+                self.key = self.key.filter(|_| human);
             }
             Input::Up { window, at, human } => {
                 self.click = self
@@ -187,13 +211,40 @@ impl ClickTracker {
                         at: now,
                         human: down_human && human,
                     });
+                self.key = self.key.filter(|_| human);
             }
-            Input::Key | Input::Mouse { human: false } => {
+            Input::Key {
+                window,
+                key,
+                up,
+                repeat,
+                human,
+            } => {
+                // A key going down voids the mouse press, as does anything a program sends; the person letting a key
+                // go does not.
+                if !up || !human {
+                    self.down = None;
+                    self.click = None;
+                }
+                let presses = matches!((key, up), (Key::Return, false) | (Key::Space, true));
+                if !human {
+                    self.key = None;
+                } else if presses && !repeat {
+                    self.key = Some(KeyPress { window, at: now });
+                }
+            }
+            Input::Mouse { human: false } => {
                 self.down = None;
                 self.click = None;
+                self.key = None;
             }
             Input::Mouse { human: true } => {}
         }
+    }
+
+    /// Used up like a click: one key press backs one stop.
+    pub fn take_key(&mut self) -> Option<KeyPress> {
+        self.key.take()
     }
 
     /// Used up: one press backs one action.
@@ -210,6 +261,10 @@ pub struct DomClick {
     pub x: f64,
     pub y: f64,
     pub rect: DomRect,
+    /// The page saw the person's own Return or Space on this very button just before (a trusted key event, not held,
+    /// not an input method's choice). Only a stop reads it.
+    #[serde(default)]
+    pub keyboard: bool,
 }
 
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -237,6 +292,8 @@ pub enum Action {
     Approve,
     Reject,
     Stop,
+    /// Stop everyone's work in the workspace: never by keyboard alone.
+    StopAll,
     /// Choose an option on a decision card (4-4); it is sent with the next click.
     Decide,
 }
@@ -404,6 +461,7 @@ pub fn touch_id_prompt(action: Action, subject: &str) -> String {
         Action::Approve => "核准",
         Action::Reject => "退回",
         Action::Stop => "停止",
+        Action::StopAll => return "Brain Ripple：停止全公司的 Agent 工作".to_string(),
         Action::Decide => "送出選擇",
     };
     let mut words = String::new();
@@ -481,6 +539,31 @@ pub fn check_action(
     Ok(())
 }
 
+/// check_action, and one more way for a stop: stopping one's own work by keyboard (Return or Space on the focused
+/// 停止) needs no Touch ID when the person's own key went to this window just now and the page saw it on this button.
+/// Every other action, and a stop without such a key, is refused as NotMouse as before.
+pub fn check_press(
+    action: Action,
+    surface: &Surface<'_>,
+    click: Option<Click>,
+    key: Option<KeyPress>,
+    dom: &DomClick,
+    now: Instant,
+) -> Result<(), Refusal> {
+    let checked = check_action(action, surface, click, dom, now);
+    if checked != Err(Refusal::NotMouse) || action != Action::Stop || !dom.keyboard {
+        return checked;
+    }
+    let key = key.ok_or(Refusal::NotMouse)?;
+    if key.window != surface.window {
+        return Err(Refusal::NotMouse);
+    }
+    if now.saturating_duration_since(key.at) > CLICK_FRESH {
+        return Err(Refusal::NotMouse);
+    }
+    Ok(())
+}
+
 /// Should the panel be on screen at all? Idle shows only when asked; nothing on a locked screen.
 pub fn visible(settings: &NotchSettings, active: bool, content: Content) -> bool {
     settings.show && content != Content::Hidden && (active || settings.show_when_idle)
@@ -512,8 +595,17 @@ mod tests {
             width: 60.0,
             height: 24.0,
         },
+        keyboard: false,
     };
     const AT: Point = Point { x: 100.0, y: 50.0 };
+    /// The person typing a letter in window 7.
+    const TYPED: Input = Input::Key {
+        window: 7,
+        key: Key::Other,
+        up: false,
+        repeat: false,
+        human: true,
+    };
 
     fn press(window: isize, human: bool, at: Instant) -> Click {
         Click {
@@ -706,7 +798,7 @@ mod tests {
             },
             now,
         );
-        tracker.record(Input::Key, now);
+        tracker.record(TYPED, now);
         assert_eq!(
             check_action(Action::Approve, &main_window(), tracker.take(), &DOM, now),
             Err(Refusal::NoClick)
@@ -882,7 +974,7 @@ mod tests {
             );
             tracker
         };
-        for void in [Input::Key, Input::Mouse { human: false }] {
+        for void in [TYPED, Input::Mouse { human: false }] {
             let mut tracker = whole();
             tracker.record(void, now);
             assert_eq!(check(tracker.take()), Err(Refusal::NoClick), "{void:?}");
@@ -919,7 +1011,7 @@ mod tests {
             },
             now,
         );
-        tracker.record(Input::Key, now);
+        tracker.record(TYPED, now);
         tracker.record(
             Input::Up {
                 window: 7,

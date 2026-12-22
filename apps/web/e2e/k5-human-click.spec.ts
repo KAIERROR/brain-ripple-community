@@ -32,7 +32,9 @@ function fakeDesktop({ mockOrigin, protocol }: { mockOrigin: string; protocol: n
         if (cmd === 'confirm_human_click') {
           // Tauri rejects with the command's error value: here the app's {code, message}.
           // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
-          return k5.click === 'ok' ? Promise.resolve(null) : Promise.reject({ code: k5.click, message: messages[k5.click] ?? '拒絕' });
+          // Like the app (notch.rs check_press): a stop the page saw the person's own key on needs no mouse.
+          const keyed = args['action'] === 'stop' && (args['click'] as { keyboard?: boolean }).keyboard === true;
+          return k5.click === 'ok' || keyed ? Promise.resolve(null) : Promise.reject({ code: k5.click, message: messages[k5.click] ?? '拒絕' });
         }
         // It never signs. 'not_paired' (unless a test says otherwise): the page confirms the same click the old way.
         // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
@@ -144,6 +146,42 @@ test('只用鍵盤：改用 Touch ID，提示是固定的一句、不含 Agent �
   await expect(page.getByRole('status', { name: '核准卡：對外寄出郵件（假資料）' })).toContainText('已同意');
   const prompts = await calls(page, 'confirm_with_touch_id');
   expect(prompts.map(call => call.args)).toEqual([{ action: 'approve', subject: '' }, { action: 'approve', subject: '' }]);
+});
+
+test('用鍵盤停自己的工作不問 Touch ID：Return 和 Space 都是；停全公司照樣問，沒通過就不停', async ({ page }) => {
+  await openMock(page);
+  const input = await openDm(page, '研究助理');
+  await input.fill('[慢] 長時間的工作');
+  await input.press('Enter');
+  const turn = page.getByRole('list', { name: 'Agent 私訊' }).locator('.turn').last();
+  await expect(turn.getByRole('list', { name: '步驟' })).toContainText('慢工作 1/30', slow);
+  // No mouse, and Touch ID would fail: only the keyboard way lets a press through.
+  await setClick(page, 'not_mouse', false);
+
+  await page.getByRole('button', { name: '停止', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await expect(turn).toContainText('你停止了這項工作。');
+
+  const stop = page.getByRole('button', { name: '停止 Agent 工作' });
+  const menu = page.getByRole('dialog', { name: '要停哪些 Agent 工作？' });
+  await stop.click();
+  await menu.getByRole('button', { name: /^停全公司/ }).click();
+  const question = page.getByRole('alertdialog', { name: /^確定停止全公司/ });
+  await expect(question).toBeVisible();
+  // A press in the first half second of the question does not count.
+  await page.waitForTimeout(700);
+  await question.getByRole('button', { name: '確定停全公司' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('alert').filter({ hasText: '沒有通過 Touch ID 或密碼確認，沒有送出。' })).toBeVisible();
+
+  await stop.click();
+  await menu.getByRole('button', { name: /^停我的/ }).focus();
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('status').filter({ hasText: /^已停止 \d+ 件$/ })).toBeVisible();
+
+  const asked = (await calls(page, 'confirm_human_click')).map(call => [call.args['action'], (call.args['click'] as { keyboard?: boolean }).keyboard]);
+  expect(asked).toEqual([['stop', true], ['stop_all', undefined], ['stop', true]]);
+  expect((await calls(page, 'confirm_with_touch_id')).map(call => call.args)).toEqual([{ action: 'stop_all', subject: '' }]);
 });
 
 test('首頁的決定卡和核准卡、幕僚裡的核准卡、停止：不認這次點擊就不送', async ({ page }) => {
