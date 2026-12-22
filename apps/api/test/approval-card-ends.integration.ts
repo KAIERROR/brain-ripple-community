@@ -648,9 +648,9 @@ void test('the Mac that asked hears no once the database says its approver may n
   assert.deepEqual(await refusals(card), [{ task_id: task }]);
 });
 
-/** Takes the app role's right to run `fn` while `run` runs: the database cannot answer. */
 // It changes the database for every connection: this relies on no other test using this database meanwhile
 // (tests run one at a time, --test-concurrency=1, and each file gets its own database copy in CI).
+/** Takes the app role's right to run `fn` while `run` runs: the database cannot answer. */
 async function unanswerable<T>(fn: 'br_agent_may_approve' | 'br_approval_approver_may', run: () => Promise<T>) {
   await sql`revoke execute on function ${sql.raw(fn)}(text) from brain_ripple_app`.execute(admin);
   try {
