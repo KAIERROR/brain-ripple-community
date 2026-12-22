@@ -1,0 +1,22 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: a company check that calls br_tenant through its schema is a guard of its own
+# expect-red: a company check that calls br_tenant by a quoted name is a guard of its own
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 76f3cb4..f6053a8 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -666,13 +666,12 @@ function inner(source, token) {
+ const operand = (token) => ['word', 'quoted', 'param', 'text', 'number'].includes(token?.type);
+ const symmetric = new Set(['=', '<>', '!=']);
+ // br_tenant, BR_TENANT or "br_tenant": a quoted name keeps its case, so "BR_TENANT" is another function.
+-const isTenant = (token) => isName(token) && token.value === 'br_tenant';
++const isTenant = (token) => wordOf(token) === 'br_tenant';
+ 
+ /** The company check of the br_tenant() call at `i` of a body: { text, canon, from, to }, from and to where it is. */
+ function companyCheck(source, tokens, i) {
+   // <schema>.br_tenant(): the schema is part of the call.
+   let first = i;
+-  while (isPunct(tokens[first - 1], '.') && isName(tokens[first - 2])) first -= 2;
+   const call = { first: tokens[first], last: tokens[i + 2] };
+   const compared = (op, other) => {
+     const [a, b] = [normal(other.slice()), 'br_tenant()'].sort();

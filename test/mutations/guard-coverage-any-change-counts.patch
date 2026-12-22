@@ -1,0 +1,17 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: a patch that changes the path of a route, and not its check, does not count
+# expect-red: on one line with its route, a patch counts only when it changes the check or its throw
+# expect-red: two patches that break one company check do not count for another that reads the same
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 76f3cb4..3c23e21 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -981,7 +981,7 @@ function counted(guards) {
+  * guard is in. A patch that changes two guards that read the same but takes away one may have broken either.
+  */
+ const breaks = (guard, hit, before, after) => {
+-  const same = hit.filter(({ key }) => key === guard.key);
++  const same = [guard];
+   return same.includes(guard)
+     && (guard.identity === undefined || after.names.get(guard.identity) === before.names.get(guard.identity))
+     && before.keys.get(guard.key) - (after.keys.get(guard.key) ?? 0) === same.length;

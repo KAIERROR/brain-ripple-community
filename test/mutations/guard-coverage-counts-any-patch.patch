@@ -1,20 +1,18 @@
 # test: scripts/mutation-check.test.mjs
-# expect-red: a company check in a new security definer function without a patch of its own fails the plan
 # expect-red: a patch of another function in the same migration does not count
 # expect-red: a patch that only changes comments and spaces does not count
 # expect-red: a patch that takes the whole function out does not count
-# expect-red: two new functions in one migration need a patch each
+# expect-red: a patch that changes the path of a route, and not its check, does not count
 diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
-index d0d05a93..54b3c8ac 100644
+index 76f3cb4..d758692 100644
 --- a/scripts/mutation-check.mjs
 +++ b/scripts/mutation-check.mjs
-@@ -917,8 +917,7 @@ function counted(guards) {
- }
- 
- /** Whether a patched file no longer has a guard, while it still has the function or policy the guard is in. */
--const breaks = (guard, before, after) => (guard.identity === undefined || after.names.get(guard.identity) === before.names.get(guard.identity))
--  && (after.keys.get(guard.key) ?? 0) < (before.keys.get(guard.key) ?? 0);
-+const breaks = () => true;
- 
- /** The patches in test/mutations/ that name `file`, the branch's own first. */
- function patchesFor(branch, file) {
+@@ -1065,7 +1065,7 @@ function patchesBreaking(branch, file, source, guards, fresh, enough) {
+       const after = counted(read);
+       const changes = changedRanges(branch.root, source, blob, patched);
+       const hit = guards.filter(({ spans = [] }) => spans.some((span) => changes.some((change) => touches(change, span))));
+-      for (const item of fresh) if (breaks(item.guard, hit, before, after)) item.patches.push(name);
++      for (const item of fresh) item.patches.push(name);
+     }
+   } finally {
+     rmSync(temp, { recursive: true, force: true });

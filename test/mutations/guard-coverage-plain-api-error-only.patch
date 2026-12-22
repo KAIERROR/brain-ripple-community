@@ -1,0 +1,33 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: a FORBIDDEN refusal through the module of ApiError is a guard too
+# expect-red: a FORBIDDEN refusal under another name of ApiError is a guard too
+# expect-red: a method of ApiError, or a class that extends it, cannot be read and fails the plan
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 76f3cb4..4099291 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -901,8 +901,6 @@ function readRoutes(source) {
+   const names = new Set(['ApiError']);
+   for (const [k, token] of list.entries()) {
+     if (token.type !== 'word' || token.value !== 'ApiError') continue;
+-    if (wordOf(list[k + 1]) === 'as' && list[k + 2]?.type === 'word') names.add(list[k + 2].value);
+-    if (isPunct(list[k - 1], '=') && list[k - 2]?.type === 'word' && ['const', 'let', 'var'].includes(wordOf(list[k - 3])) && !isPunct(list[k + 1], '.')) names.add(list[k - 2].value);
+   }
+   const how = "write each refusal as if (<condition>) throw new ApiError('FORBIDDEN', ...)";
+   const unreadable = (i, from, to, what, fix) => {
+@@ -913,15 +911,6 @@ function readRoutes(source) {
+     if (token.type !== 'word' || !names.has(token.value)) continue;
+     // ApiError or errors.ApiError: `start` is where its name starts.
+     let start = i;
+-    while (isPunct(list[start - 1], '.') && list[start - 2]?.type === 'word') start -= 2;
+-    if (wordOf(list[start - 1]) === 'extends') {
+-      unreadable(i, start - 1, i, `a class that extends ${token.value}`, `throw ${token.value} itself`);
+-      continue;
+-    }
+-    if (isPunct(list[i + 1], '.') && list[i + 2]?.type === 'word' && isPunct(list[i + 3], '(')) {
+-      unreadable(i, start, list[i + 3].close, `an ApiError made by ${token.value}.${list[i + 2].value}()`, how);
+-      continue;
+-    }
+     if (!isPunct(list[i + 1], '(')) continue;
+     // new ApiError(...) or new errors.ApiError(...): `made` is where "new" is.
+     const made = start - 1;
