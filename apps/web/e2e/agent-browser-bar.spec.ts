@@ -47,6 +47,11 @@ test('窄版：Agent 瀏覽器的說明不蓋住頁首，帳號還按得到', as
   await openInApp(page, info.config.metadata['webUrl'], { agentBrowser: 'stopped' });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(stopped(page)).toBeVisible();
+  const [notice, button] = [await stopped(page).boundingBox(), await account(page).boundingBox()];
+  if (!notice || !button) throw new Error('the notice or the account button is not on the screen');
+  const apart = notice.y >= button.y + button.height || button.y >= notice.y + notice.height
+    || notice.x >= button.x + button.width || button.x >= notice.x + notice.width;
+  expect(apart, 'the notice lies over the account button').toBe(true);
   // A trial click only checks that the button would get the click, not the notice over it.
   await account(page).click({ trial: true });
 });
