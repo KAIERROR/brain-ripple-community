@@ -130,5 +130,8 @@ test('頻道（窄畫面）：回報已讀還在路上時離開再回來，畫�
 
   open = true;
   gate.resolve();
+  // Open the list again: closed, it shows no count whatever the answer was.
+  await category(bob, '訊息');
+  await expect(row).toBeVisible();
   await expect(row.getByLabel(/ 則未讀$/)).toHaveCount(0, slow);
 });
