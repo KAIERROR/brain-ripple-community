@@ -1,0 +1,14 @@
+# test: apps/api/test/local-note-marks.integration.ts
+# expect-red: the mark of words of a local run is never taken back, and a note and a card keep the one they were written with
+diff --git a/apps/api/migrations/191-local-note-marks.sql b/apps/api/migrations/191-local-note-marks.sql
+index b3ea1c5..f70f715 100644
+--- a/apps/api/migrations/191-local-note-marks.sql
++++ b/apps/api/migrations/191-local-note-marks.sql
+@@ -5,6 +5,7 @@ ALTER TABLE agent_tasks ADD COLUMN local_notes_read boolean NOT NULL DEFAULT fal
+ GRANT UPDATE (local_notes_read) ON agent_tasks TO brain_ripple_app;
+ -- Written once, on insert: the app role has no UPDATE on either column.
+ ALTER TABLE dispatch_card_events ADD COLUMN from_local_notes boolean NOT NULL DEFAULT false;
++GRANT UPDATE (from_local_notes) ON dispatch_card_events TO brain_ripple_app;
+ ALTER TABLE agent_memories ADD COLUMN from_local boolean NOT NULL DEFAULT false;
+ 
+ CREATE FUNCTION br_task_local_notes_stays() RETURNS trigger LANGUAGE plpgsql

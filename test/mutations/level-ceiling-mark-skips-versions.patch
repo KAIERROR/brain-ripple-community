@@ -1,0 +1,16 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: an owner who loses a tier keeps nothing that was confirmed, not even after getting the tier back
+# expect-red: a document held because of the tier of its owner stays held when the source lowers it: its older versions keep their level
+diff --git a/apps/api/migrations/198-kb-level-ceiling.sql b/apps/api/migrations/198-kb-level-ceiling.sql
+index d65c9ca0..2809cd2b 100644
+--- a/apps/api/migrations/198-kb-level-ceiling.sql
++++ b/apps/api/migrations/198-kb-level-ceiling.sql
+@@ -88,7 +88,7 @@
+           coalesce(br_kb_level_rank(p_level) > br_kb_level_rank(br_kb_space_level_limit(p_tenant, p_space)), true)
+         WHEN t.tier IS NULL THEN true
+         WHEN br_kb_level_rank(p_level) > br_kb_level_rank(sp.max_level) THEN true
+-        WHEN br_kb_kept_rank(p_tenant, p_space, p_doc, p_level) <= br_kb_tier_rank(t.tier) THEN false
++        WHEN br_kb_level_rank(p_level) <= br_kb_tier_rank(t.tier) THEN false
+         ELSE NOT EXISTS (SELECT FROM kb_owner_allowances a WHERE a.tenant_id = p_tenant AND a.doc_id = p_doc
+           AND a.space_id = p_space AND a.owner_id = sp.owner_id) END
+       FROM kb_spaces sp

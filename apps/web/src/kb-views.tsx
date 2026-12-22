@@ -162,10 +162,24 @@ export function SearchResults({ result, query, onOpen }: { result: KbSearchResul
 
 export const awaitingSetupText = () => `新資料夾，等${tierName('core')}設定`;
 
+const heldLevels = (levels: NonNullable<KbTree['own_held']>) =>
+  levels.map(row => `${levelNames[row.data_level]} ${String(row.doc_count)} 份`).join('、');
+
+/** Told to the owner of a personal space: how many, by level, and what helps. Not which documents. */
+function OwnHeld({ levels }: { levels: NonNullable<KbTree['own_held']> }) {
+  const count = levels.reduce((sum, row) => sum + row.doc_count, 0);
+  return (
+    <p role="note" className="kb-own-held">你的個人空間有 {count} 份文件高於這個空間的等級上限（{heldLevels(levels)}），現在沒有人能讀，包括你自己。
+      請核心圈提高你的層級或這個空間的上限。沒有寫等級的文件會當成「{levelNames.confidential}」。</p>
+  );
+}
+
 export function KbTreeView({ tree, onOpen }: { tree: KbTree; onOpen: (route: Route) => void }) {
-  if (tree.items.length === 0) return <p className="muted">目前沒有你能閱讀的知識文件。</p>;
+  const ownHeld = tree.own_held && tree.own_held.length > 0 ? <OwnHeld levels={tree.own_held} /> : null;
+  if (tree.items.length === 0) return <>{ownHeld}<p className="muted">目前沒有你能閱讀的知識文件。</p></>;
   return (
     <div className="kb-tree">
+      {ownHeld}
       {tree.items.map(space => (
         <section key={space.source_id + '/' + space.space} aria-label={'空間：' + spaceName(space.space)}>
           <h2>{spaceName(space.space)} <span className="muted">（{space.docs.length}）</span>
@@ -250,13 +264,14 @@ export const standingListMax = 200;
 const onlyFirst = (count: number) => count >= standingListMax ? `（只列前 ${String(standingListMax)} 筆，可能還有更多）` : '';
 
 export function SyncFindings({ source, run }: {
-  source: Pick<KbSource, 'awaiting_setup_folders' | 'unresolved_shares'>;
+  source: Pick<KbSource, 'awaiting_setup_folders' | 'unresolved_shares' | 'held_folders'>;
   run?: Pick<KbSyncRun, 'new_folders'> | undefined;
 }) {
   const fresh = run?.new_folders?.length ?? 0;
   const folders = source.awaiting_setup_folders ?? [];
   const shares = source.unresolved_shares ?? [];
-  if (fresh === 0 && folders.length === 0 && shares.length === 0) return null;
+  const held = source.held_folders ?? [];
+  if (fresh === 0 && folders.length === 0 && shares.length === 0 && held.length === 0) return null;
   return (
     <div className="kb-sync-findings">
       {fresh > 0 && <p className="muted">最近一次同步：發現 {fresh} 個新資料夾{onlyFirst(fresh)}</p>}
@@ -267,6 +282,18 @@ export function SyncFindings({ source, run }: {
         <details>
           <summary>{shares.length} 份文件有分享名稱對不到（沒有分享給這些名稱）{onlyFirst(shares.length)}</summary>
           <ul>{shares.map(share => <li key={share.doc_id}>{share.path}：{share.names.join('、')}</li>)}</ul>
+        </details>
+      )}
+      {held.length > 0 && (
+        <details className="kb-held">
+          <summary>{held.reduce((sum, folder) => sum + folder.doc_count, 0)} 份文件高於空間的等級上限，現在沒有人能讀</summary>
+          <p className="muted">把空間的上限調高，或在來源把文件的等級改低再同步一次，就會放行。沒有寫等級的文件會當成「{levelNames.confidential}」。
+            專案的等級調高之後，要再存一次這個資料夾的空間設定才會放行。個人空間不同：只列份數和等級，要提高本人的層級或那個空間的上限，在來源改低不一定會放行。
+            主人離開期間扣住的文件，調低等級也不會放回，要等本人回來。</p>
+          <ul>{held.map(folder => (
+            <li key={folder.folder}>{spaceName(folder.folder)}：{folder.personal ? heldLevels(folder.levels) : `${String(folder.doc_count)} 份`}
+              {folder.paths.length > 0 && <ul>{folder.paths.map(path => <li key={path}>{path}</li>)}</ul>}</li>
+          ))}</ul>
         </details>
       )}
     </div>

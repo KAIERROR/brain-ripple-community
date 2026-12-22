@@ -1,0 +1,15 @@
+# test: apps/api/test/dispatch-agent-tools.integration.ts
+# expect-red: a task claimed again is marked when a card it reads has words given by a local run
+diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
+index 7eae393..179cadc 100644
+--- a/apps/api/src/dispatch-bridge.ts
++++ b/apps/api/src/dispatch-bridge.ts
+@@ -171,7 +171,7 @@ export class DispatchBridge {
+       if (!reads) continue;
+       local ||= from_local ?? false;
+       limited ||= from_limited ?? false;
+-      localNotes ||= from_local_notes ?? false;
++      void from_local_notes;
+       out.push({ ...row, assignee: party(assignee_kind, assignee_id) });
+     }
+     // As on heartbeat, the receiving task inherits restrictions from the card's words.

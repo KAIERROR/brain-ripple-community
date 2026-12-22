@@ -3,15 +3,15 @@
 # expect-red: table_insert: a marked task adds rows to the personal tables of the asker only
 # expect-red: table_update: a marked task changes rows in the personal tables of the asker only
 diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
-index 44a46f6..f8a9302 100644
+index 7a53f76..9181a65 100644
 --- a/apps/api/src/tables-agent.ts
 +++ b/apps/api/src/tables-agent.ts
-@@ -46,7 +46,7 @@ export const narrowTable = (table: Pick<TableRecord, 'scope'>) => table.scope !=
-  * read what it came from, so a channel never counts.
+@@ -47,7 +47,7 @@ export const narrowTable = (table: Pick<TableRecord, 'scope'>) => table.scope !=
+  * does not say who may read what it came from, so a channel never counts.
   */
- const refuseWider = (task: Pick<LockedTask, 'limited' | 'local'>, scope: string) => {
--  if ((task.limited || task.local) && scope !== 'personal') throw new TableRefused('personal_only');
-+  if (task.local && scope !== 'personal') throw new TableRefused('personal_only');
+ const refuseWider = (task: Pick<LockedTask, 'limited' | 'local' | 'localNotes'>, scope: string) => {
+-  if ((task.limited || task.local || task.localNotes) && scope !== 'personal') throw new TableRefused('personal_only');
++  if ((task.local || task.localNotes) && scope !== 'personal') throw new TableRefused('personal_only');
  };
  /** Members asked at once when checking a channel audience (each is one short read-only transaction). */
  const memberBatch = 8;
