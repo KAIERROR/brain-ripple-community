@@ -157,6 +157,10 @@ void test('one person and many give the same answers about the same documents, a
   const [gus, dan, eve, lea] = [await person('guest'), await person('inner'), await person('outer'), await person('inner')];
   const room = await channel('private', [ann, eve, lea]);
   const side = await channel('private', [dan, eve]);
+  // Gus is a guest here and core in a second company: only the tier of the company that is asked about counts.
+  const second = 'tnt_kbcr_second_' + run;
+  await sql`insert into tenants (id, name) values (${second}, 'Second company fixture')`.execute(admin);
+  await sql`insert into member_tiers (tenant_id, user_id, tier) values (${second}, ${gus}, 'core')`.execute(admin);
   const group = 'grp_kbcr_' + hex().slice(0, 16);
   const unit = 'ou_kbcr_' + hex().slice(0, 16);
   await admin.transaction().execute(async (tx) => {
@@ -203,8 +207,10 @@ void test('one person and many give the same answers about the same documents, a
   const crowded = await channel('private', [boss, ann, ben, cal, gus, dan, eve]);
   const pair3 = await channel('private', [boss, ann]);
   await confirmAll();
-  await sql`update authz_sync set version = synced_version + 1
-    where tenant_id = ${tenantId} and object_type = 'kb_doc' and object_id = ${pending}`.execute(admin);
+  // This document was written with SQL, so there is no row about a change of it yet, and without one it is not waiting for
+  // anything. A new row counts as not confirmed.
+  await sql`insert into authz_sync (tenant_id, object_type, object_id) values (${tenantId}, 'kb_doc', ${pending})
+    on conflict (tenant_id, object_type, object_id) do update set version = authz_sync.version + 1`.execute(admin);
   const none = [held, binned, waiting, frozen, pending];
   const all = [...some, ...none, 'kbd_kbcr_missing_' + run];
   const people = [boss, ann, ben, cal, gus, dan, eve, lea];
