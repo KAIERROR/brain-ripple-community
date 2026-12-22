@@ -1,0 +1,15 @@
+# test: apps/web/src/dispatch-local-content.test.tsx
+# expect-red: a card with local content asks before it goes to another person
+diff --git a/apps/web/src/dispatch-api.ts b/apps/web/src/dispatch-api.ts
+index fcce86c9..740ce03b 100644
+--- a/apps/web/src/dispatch-api.ts
++++ b/apps/web/src/dispatch-api.ts
+@@ -51,7 +51,7 @@ export function isSelfDispatch(card: DispatchCardDetail, me: string) {
+  * would go to someone who is neither the asker nor one of the asker's own Agents: ask before it goes.
+  */
+ export function sharesLocalContent(card: DispatchCardDetail, me: string, to: DispatchParty, api: Pick<DispatchApi, 'ownAgent'>) {
+-  if (card.has_local_content !== true) return false;
++  if (card.has_local_content !== undefined) return false;
+   return to.kind === 'user' ? to.id !== me : api.ownAgent?.(to) !== true;
+ }
+ 
