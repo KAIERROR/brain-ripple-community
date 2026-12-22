@@ -40,6 +40,8 @@ export const auditActions = [
   'member_request.created', 'member_request.applied', 'member_request.declined', 'member_request.withdrawn',
   'member_request.expired', 'member_request.void', 'member_request.comment_removed',
   // Requests to see a channel or a personal document: ids and the kind only, never which channel or document.
+  'change_draft.created', 'change_draft.refused', 'change_draft.applied', 'change_draft.cancelled',
+  'change_draft.expired', 'change_draft.void',
   'access_request.created', 'access_request.granted', 'access_request.declined', 'access_request.withdrawn',
   'access_request.expired', 'access_request.void',
   'invitation.created', 'invitation.canceled', 'invitation.accepted',
@@ -114,6 +116,8 @@ export const auditSystemActions = [
   'access_request.expired',
   'agent.position_change_expired',
   'agent.position_change_void',
+  'change_draft.expired',
+  'change_draft.void',
   'decision_card.timed_out',
   'member.tier_change_expired',
   'member.tier_change_void',
@@ -208,6 +212,10 @@ const metadata = z.union([
   z.strictObject({ reason: z.enum(['inviter_demoted', 'inviter_removed', 'inviter_lost_right', 'bell_tech']) }),
   z.strictObject({ target_id: objectId, kind: z.enum(['downgrade', 'remove', 'promote', 'scope']), to_tier: tier.nullable() }),
   z.strictObject({ member_id: objectId, requester_id: objectId, to_tier: tier, outcome: z.enum(['tier', 'channel']).optional() }),
+  // A change a staff agent prepared: which agent and what kind, never an email address or a channel.
+  z.strictObject({ change_kind: z.enum(['tier', 'channel', 'invite']), agent_id: objectId, member_id: objectId.optional() }),
+  z.strictObject({ agent_id: objectId, change_kind: z.enum(['tier', 'channel', 'invite']).optional(),
+    reason: z.enum(['not_here', 'limit', 'duplicate', 'not_found']) }),
   // A request to see a channel or a personal document: never which one, so the audit log does not show a personal document exists.
   z.strictObject({ kind: z.enum(['channel', 'doc']), requester_id: objectId }),
   z.strictObject({ comment_id: objectId, author_id: objectId }),
@@ -351,7 +359,7 @@ const metadata = z.union([
   }),
   z.strictObject({ task_id: objectId, approval_id: objectId }),
   z.strictObject({ task_id: objectId }),
-  z.strictObject({ reason: z.enum(['handoff_other_agent', 'channel', 'other_person']) }),
+  z.strictObject({ reason: z.enum(['handoff_other_agent', 'handoff_other_agent_notes', 'channel', 'other_person']) }),
   z.strictObject({
     has_source: z.boolean(),
     citation_count: z.number().int().nonnegative().max(1000),

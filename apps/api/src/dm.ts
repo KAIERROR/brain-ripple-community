@@ -100,9 +100,15 @@ const toAttachment = ({ removed_at: removed, ...row }: AttachmentRow): Attachmen
 
 // ---- History (多輪上下文) ------------------------------------------------------------------------------------
 
-/** `limited`: something in the turn's whole task tree read a document not open to the whole company. */
-interface Turn { level: DataLevel; kbLevel: DataLevel | null; kbRead: boolean; drive: boolean; limited: boolean; user: string; agent: string | null }
-type TurnRow = TaskRow & { message_seq: string; tree_limited: boolean };
+/**
+ * `limited`: something in the turn's whole task tree read a document not open to the whole company. `people`: something in
+ * it looked colleagues up. `localNotes`: something in it used local files, or was given words of a run that did.
+ */
+interface Turn {
+  level: DataLevel; kbLevel: DataLevel | null; kbRead: boolean; drive: boolean; limited: boolean; people: boolean;
+  user: string; agent: string | null; localNotes: boolean;
+}
+type TurnRow = TaskRow & { message_seq: string; tree_limited: boolean; tree_people: boolean; tree_local_notes: boolean };
 
 const turnLevel = (task: TaskRow): DataLevel =>
   maxData(maxData(task.data_level, task.kb_level ?? 'public'), task.drive_touched ? 'confidential' : 'public');
@@ -161,7 +167,11 @@ export class AgentDm {
         ${beforeSeq ? sql`and seq <= ${beforeSeq}` : sql``}`.execute(tx)).rows.at(0)?.seq ?? null;
     return (await sql<TurnRow>`select t.*, h.body as handoff, m.seq::text as message_seq,
         exists (select from agent_tasks x where x.tenant_id = t.tenant_id and x.request_id = t.request_id and x.limited_touched)
-          as tree_limited
+          as tree_limited,
+        exists (select from agent_tasks x where x.tenant_id = t.tenant_id and x.request_id = t.request_id and x.people_touched)
+          as tree_people,
+        exists (select from agent_tasks x where x.tenant_id = t.tenant_id and x.request_id = t.request_id
+          and (x.local_touched or x.local_notes_read)) as tree_local_notes
       from staff_messages m
         join agent_tasks t on t.tenant_id = m.tenant_id and t.message_id = m.id
         join handoffs h on h.tenant_id = t.tenant_id and h.id = t.handoff_id
@@ -187,7 +197,7 @@ export class AgentDm {
       used += user.length + (agent?.length ?? 0);
       if (used > dmHistoryChars) break;
       kept.unshift({ level, kbLevel: task.kb_level ?? null, kbRead: task.kb_read ?? false, drive: task.drive_touched ?? false,
-        limited: task.tree_limited, user, agent });
+        limited: task.tree_limited, people: task.tree_people, user, agent, localNotes: task.tree_local_notes });
     }
     return kept;
   }
@@ -232,7 +242,9 @@ export class AgentDm {
       // What earlier turns read (knowledge, Drive) counts for this task too: a demotion fails it (taskAccess).
       // Only the asker reads an attached file. Words typed in the message are the asker's to give away.
       inherit: { kbLevel, kbRead: turns.some((turn) => turn.kbRead), driveTouched: turns.some((turn) => turn.drive),
-        limitedTouched: files.length > 0 || turns.some((turn) => turn.limited) },
+        limitedTouched: files.length > 0 || turns.some((turn) => turn.limited),
+        peopleTouched: turns.some((turn) => turn.people),
+        localNotesRead: turns.some((turn) => turn.localNotes) },
     });
     const said = await this.o.staffSay(tx, session, 'user', task.handoff.task.instructions,
       { request_id: requestId, task_id: task.id, agent_id: agentId }, { contextStart: input.conversation === 'new' });
@@ -390,7 +402,9 @@ export class AgentDm {
         const agentId = task.handoff.entry?.kind === 'agent_dm' ? task.handoff.entry.agent_id : task.agent_id;
         const turns = this.history(await this.turns(tx, session, agentId, seq), level);
         // A turn that ended, or read on, after this message was sent.
-        await raiseTaskLevel(tx, session, task, { limited: turns.some((turn) => turn.limited) });
+        await raiseTaskLevel(tx, session, task, { limited: turns.some((turn) => turn.limited),
+          people: turns.some((turn) => turn.people),
+          localNotes: turns.some((turn) => turn.localNotes) });
         history = turns.flatMap((turn) => [
           { role: 'user' as const, text: cutText(turn.user, 20000) },
           ...(turn.agent ? [{ role: 'agent' as const, text: cutText(turn.agent, 20000) }] : []),

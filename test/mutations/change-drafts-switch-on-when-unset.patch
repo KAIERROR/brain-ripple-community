@@ -1,0 +1,14 @@
+# test: apps/api/test/server-options.integration.ts
+# expect-red: STAFF_CHANGE_DRAFTS reaches the app options, off by default
+diff --git a/apps/api/src/server-options.ts b/apps/api/src/server-options.ts
+--- a/apps/api/src/server-options.ts
++++ b/apps/api/src/server-options.ts
+@@ -12,7 +12,7 @@
+ export function serverAppOptions(env: NodeJS.ProcessEnv, parts: ServerParts): AppOptions & { attachmentRetentionDays: number; memberRequestKeep: MemberRequestKeep } {
+   return { ...parts, attachmentRetentionDays: attachmentRetentionDays(env.ATTACHMENT_RETENTION_DAYS),
+     memberRequestKeep: memberRequestKeep(env),
+-    staffChangeDrafts: onOrOff('STAFF_CHANGE_DRAFTS', env.STAFF_CHANGE_DRAFTS),
++    staffChangeDrafts: onOrOff('STAFF_CHANGE_DRAFTS', env.STAFF_CHANGE_DRAFTS ?? 'on'),
+     serverSecrets: serverSecrets(env, parts.bridgeTokenPepper),
+     sourceEmailHmacKey: env.KB_SOURCE_EMAIL_HMAC_KEY,
+     orchestration: { staffAiPlan: staffAiPlan(env.STAFF_AI_PLAN),

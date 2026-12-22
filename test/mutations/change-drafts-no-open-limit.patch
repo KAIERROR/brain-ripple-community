@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: ten drafts may be open, and the limit answers before
+diff --git a/apps/api/migrations/189-staff-change-drafts.sql b/apps/api/migrations/189-staff-change-drafts.sql
+--- a/apps/api/migrations/189-staff-change-drafts.sql
++++ b/apps/api/migrations/189-staff-change-drafts.sql
+@@ -141,7 +141,7 @@
+     v_matter := CASE p_kind WHEN 'tier' THEN 'tier:' || p_subject WHEN 'channel' THEN 'channel:' || p_channel || ':' || p_subject
+       WHEN 'invite' THEN 'invite:' || lower(p_email) END;
+     IF v_matter IS NULL THEN RETURN 'not_found'; END IF;
+-    IF (SELECT count(*) FILTER (WHERE d.status = 'open') >= 10
++    IF (SELECT count(*) FILTER (WHERE d.status = 'open') >= 1000
+           OR count(*) FILTER (WHERE d.created_at > now() - interval '24 hours') >= 20
+         FROM staff_change_drafts d WHERE d.tenant_id = br_tenant() AND d.requested_by = br_user()) THEN
+       RETURN 'limit';

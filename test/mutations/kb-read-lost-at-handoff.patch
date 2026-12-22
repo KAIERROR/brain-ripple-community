@@ -1,15 +1,15 @@
 # test: apps/api/test/kb.integration.ts
 # expect-red: a follow-up in the same thread and a handoff carry on whether the knowledge base was read
 diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
-index 9093307..9db3430 100644
+index a40539a..caee815 100644
 --- a/apps/api/src/orchestration.ts
 +++ b/apps/api/src/orchestration.ts
-@@ -1820,7 +1820,7 @@ export class Orchestrator {
+@@ -1972,7 +1972,7 @@ export class Orchestrator {
        task: { title: cutText(title.trim(), 200) || '交接', instructions: cutText(instructions.trim(), 8000) || '（無指示）', expected_output: '' },
        context, parentTaskId: parent.id, runtime: found.row.runtime, requestId: parent.request_id, entry: parent.handoff.entry,
        origin: parent.origin ?? 'person', workOrigin: ownChain ? 'handoff' : 'a2a',
 -      inherit: { kbLevel: parent.kb_level ?? null, kbRead: parent.kb_read ?? false, driveTouched: parent.drive_touched ?? false,
 +      inherit: { kbLevel: parent.kb_level ?? null, kbRead: false, driveTouched: parent.drive_touched ?? false,
-         localTouched: parent.local_touched ?? false, limitedTouched: parent.limited_touched ?? false },
+         localTouched: parent.local_touched ?? false, limitedTouched: parent.limited_touched ?? false,
+         peopleTouched: parent.people_touched ?? false, localNotesRead: parent.local_notes_read ?? false },
      });
-     return { outcome: 'allowed' as const, task, placement };

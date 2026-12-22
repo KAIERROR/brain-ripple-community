@@ -20,7 +20,7 @@ import { uploadLimitOf } from './attachment-limits.ts';
 import { ApiError, errorBody, readBody } from './http.ts';
 import type { Audit } from './audit-port.ts';
 import type { WithDenialAudit } from './access-denial-audit.ts';
-import { coreMemberIds, notifyPeople } from './members.ts';
+import { coreMemberIds, lockMembership, notifyPeople } from './members.ts';
 import { requireProject, spaceSettingOf } from './kb.ts';
 import type { FolderSetting, KbService, KbSpaceSetting, SavedSpace, SaveRefusal } from './kb.ts';
 import type { AuthzSync } from './authz-sync.ts';
@@ -28,12 +28,15 @@ import type { Orchestrator } from './orchestration.ts';
 import { ceilingOf, maxData, readTaskRow } from './orchestration.ts';
 import type { TaskRow } from './orchestration.ts';
 import { mayHoldWebSearch } from './external-services.ts';
-import { idParam, parseBody, tableSummaryOf } from './tables.ts';
+import { idParam, parseBody, TableRefused, tableSummaryOf } from './tables.ts';
 import { narrowTable } from './tables-agent.ts';
 import type { LockTask, TableTools } from './tables-agent.ts';
 import { inAudience } from './kb-answer.ts';
+import type { ChangeDraftTools } from './change-drafts.ts';
 import { recordPassagesDelivered } from './kb-delivery-audit.ts';
 import type { DeliveredDoc } from './kb-delivery-audit.ts';
+import { retryDeadlockOnce } from './message-removal.ts';
+import { slidingWindowLimiter } from './rate-limit.ts';
 import { raiseTaskLevel } from './task-levels.ts';
 import { refuseWhileComputerUse } from './computer-use-guard.ts';
 import type { LevelRaiseCause } from './task-levels.ts';
@@ -46,6 +49,10 @@ import {
   tableCreate, tableList, tableQaInsert, tableQaPage, tableQaQuery, tableRowList, tableRowUpdate,
 } from '@brain-ripple/contracts/tables';
 import { DataRowId, DataTableId } from '@brain-ripple/contracts';
+import {
+  changeDraftChannelQuery, changeDraftChannelResult, changeDraftCreate, changeDraftCreateResult, changeDraftPeopleQuery,
+  changeDraftPeopleResult,
+} from '@brain-ripple/contracts/change-drafts';
 import { finalTaskStatuses } from '@brain-ripple/contracts/a2a';
 import { DriveFileId, driveReadResult, driveSearchRequest, driveSearchResult } from '@brain-ripple/contracts/drive';
 import { aiExcludeDefaults, aiExcludeSettings, aiExcludeUpdate, kbFrozenPersonalSpaces, kbLimitMessages } from '@brain-ripple/contracts/kb';
@@ -578,11 +585,13 @@ export function kbBridgeRoutes({ db, kb, tokenLookup }: {
 
 export const taskToolCallLimit = 24;
 
-export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, tables }: {
+export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, tables, changeDrafts }: {
   kb: KbService;
   orchestrator: Orchestrator;
   /** The shared-table tools (undefined: not mounted). */
   tables?: TableTools;
+  /** The staff agent's tools that prepare a change (undefined: they answer 404). */
+  changeDrafts?: ChangeDraftTools;
   drive?: DriveService;
   audit: Audit;
   tokenLookup: (token: string) => Promise<{ tenantId: string; userId: string; bridgeId: string } | null>;
@@ -782,7 +791,10 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, 
       async (tx) => {
         const { session, bridgeId } = c.get('bridge');
         const row = await heldTask(tx, { session, bridgeId }, taskId);
+        // What a run learned by looking colleagues up goes into no table, like the memory of its Agent.
+        if (row.people_touched) throw new TableRefused('people_looked_up');
         return { dataLevel: row.data_level, actionCeiling: ceilingOf(row), limited: row.limited_touched ?? false,
+          localNotes: row.local_notes_read ?? false,
           local: row.local_touched ?? false, raise: (level, narrow) => raiseLocked(tx, session, row, level, 'table', narrow) };
       };
     const tableId = (c: { req: { param: (name: 'tableId') => string | undefined } }) => idParam(DataTableId, c.req.param('tableId'));
@@ -823,6 +835,45 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, 
       return c.json(await tables.update(task, tableId(c), rowId, await parseBody(c.req.raw, tableRowUpdate),
         lockTask(c, task.taskId)));
     });
+  }
+
+  // Changes a person's own staff agent prepares (change-drafts.ts). Each call asks where the task came from, under the task's
+  // lock. A refusal is an answer, so that its record is kept.
+  if (changeDrafts) {
+    const slots = slidingWindowLimiter(30, 60_000);
+    const takeSlot = (task: ClaimedTask) => {
+      if (!slots.take(task.tenantId + ':' + task.originUserId)) throw new ApiError('RATE_LIMITED');
+    };
+    routes.post('/tasks/:taskId/change-drafts/people', async (c) => {
+      const task = await claimedTask(c, c.req.param('taskId'));
+      takeSlot(task);
+      const { query } = await parseBody(c.req.raw, changeDraftPeopleQuery);
+      const { session, bridgeId } = c.get('bridge');
+      return c.json(changeDraftPeopleResult.parse(await orchestrator.run(session, async (tx) =>
+        changeDrafts.people(tx, session, await heldTask(tx, { session, bridgeId }, task.taskId), query))));
+    });
+    routes.post('/tasks/:taskId/change-drafts/channels', async (c) => {
+      const task = await claimedTask(c, c.req.param('taskId'));
+      takeSlot(task);
+      const { query } = await parseBody(c.req.raw, changeDraftChannelQuery);
+      const { session, bridgeId } = c.get('bridge');
+      return c.json(changeDraftChannelResult.parse(await orchestrator.run(session, async (tx) =>
+        changeDrafts.channels(tx, session, await heldTask(tx, { session, bridgeId }, task.taskId), query))));
+    });
+    routes.post('/tasks/:taskId/change-drafts/create', async (c) => {
+      const task = await claimedTask(c, c.req.param('taskId'));
+      takeSlot(task);
+      const input = await parseBody(c.req.raw, changeDraftCreate);
+      const { session, bridgeId } = c.get('bridge');
+      return c.json(changeDraftCreateResult.parse(await retryDeadlockOnce(() => orchestrator.run(session, async (tx) => {
+        // Before the task's row, as every tier change does.
+        await lockMembership(tx, session.tenantId);
+        return changeDrafts.create(tx, session, await heldTask(tx, { session, bridgeId }, task.taskId), input);
+      }))));
+    });
+  } else {
+    // Not left to the sign-in after these routes: its 401 tells a Bridge that it was revoked, and the whole Bridge stops.
+    routes.post('/tasks/:taskId/change-drafts/*', () => { throw new ApiError('NOT_FOUND'); });
   }
 
   return routes;

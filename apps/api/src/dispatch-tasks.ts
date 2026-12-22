@@ -284,7 +284,8 @@ export class DispatchTasks {
       workOrigin: cardWorkOrigin(card, parent),
       // A schedule's work stays a schedule's, and words from local files or limited documents stay the asker's.
       origin: parent?.origin, inherit: { kbLevel: null, kbRead: false, driveTouched: false,
-        localTouched: (parent?.local_touched ?? false) || words.local, limitedTouched: (parent?.limited_touched ?? false) || words.limited },
+        localTouched: (parent?.local_touched ?? false) || words.local, limitedTouched: (parent?.limited_touched ?? false) || words.limited,
+        peopleTouched: parent?.people_touched ?? false, localNotesRead: (parent?.local_notes_read ?? false) || words.localNotes },
     });
   }
 

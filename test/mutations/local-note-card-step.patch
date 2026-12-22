@@ -1,0 +1,16 @@
+# test: apps/api/test/local-note-marks.integration.ts
+# expect-red: what a run given words of a local run writes on a card keeps the mark
+diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
+index 7eae393..c93d2ff 100644
+--- a/apps/api/src/dispatch-bridge.ts
++++ b/apps/api/src/dispatch-bridge.ts
+@@ -248,8 +248,7 @@ export class DispatchBridge {
+         if (cardLevel(locked) !== level) throw new ApiError('UNAVAILABLE');
+         if (locked.version !== input.expected_version) throw new Refused('card_changed');
+         if (text) await this.mayWrite(tx, task, locked, level);
+-        await step(tx, locked, { party: agent, ownerId: owner.owner_id, local: task.local_touched, limited: task.limited_touched,
+-          localNotes: task.local_notes_read });
++        await step(tx, locked, { party: agent, ownerId: owner.owner_id, local: task.local_touched, limited: task.limited_touched });
+         const now = await loadCard(tx, session, cardId, false);
+         return { outcome: 'allowed', card_id: cardId, ...(now && { version: now.version }) };
+       },

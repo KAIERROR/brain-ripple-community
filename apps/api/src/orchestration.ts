@@ -44,7 +44,7 @@ import { AuthzUnavailable } from './authz.ts';
 import type { SyncedType } from './authz.ts';
 import { ApiError } from './http.ts';
 import { tierNames } from './tier-names.ts';
-import { askersOwn, localTouchedRefusal } from './local-scope.ts';
+import { askersOwn, localHandoffRefusal, localTouchedRefusal } from './local-scope.ts';
 import type { LocalRefusal } from './local-scope.ts';
 import { sendNotification } from './notifications.ts';
 import { sweepStaffPlans } from './staff-plan.ts';
@@ -141,6 +141,14 @@ export interface TaskRow {
    * channel that is not public), or words from a run that was: what it writes stays with the asker.
    */
   limited_touched?: boolean;
+  /** Looked colleagues or channels up for a change draft: its result goes to the asker alone. */
+  people_touched?: boolean;
+  /**
+   * It was given words of a run that used local files, by way of a note, an earlier direct message or a dispatch card: it
+   * is handed to the asker's own Agents only, its channel line shows a general status only, and it writes no table that
+   * others may open and no note on a parent work item. Not local_touched, which limits more.
+   */
+  local_notes_read?: boolean;
   claimed_local?: boolean; local_touched?: boolean; computer_use_seen?: boolean;
   origin?: TaskOrigin;
   work_origin?: WorkOrigin;
@@ -1034,8 +1042,9 @@ export class Orchestrator {
   }
 
   /**
-   * Channel summary on the asker's behalf. Confidential and secret work, and work with the limited mark, shows a general
-   * status only, without title, result or agent; the limited one also says to look on the card.
+   * Channel summary on the asker's behalf. Confidential and secret work, and work that was given limited words or words
+   * of a run that used local files, shows a general status only, without title, result or agent; for either kind of words
+   * it also says to look on the card.
    * Other work stores a separate detail for readers who can use its Agent.
    */
   async localRefused(tx: DbTransaction, session: DbSession, taskId: string, reason: LocalRefusal) {
@@ -1096,9 +1105,10 @@ export class Orchestrator {
     const { asker, byStaff, subject } = await this.summaryActor(tx, session, task);
     // limited_touched is the one mark of what only some people may read: a limited document, a private channel, a file
     // sent to the Agent, and a note or card words written by a run with the mark, inherited by sub-tasks. Such work
-    // shows no title or result here, whatever its level, since the channel's members are not those people.
+    // shows no title or result here, whatever its level, since the channel's members are not those people. The same goes
+    // for local_notes_read, the mark of words from the asker's own computer.
     // local_touched was refused above; Drive and knowledge reads raise summary_level, which `general` already reads.
-    const limited = task.limited_touched ?? false;
+    const limited = (task.limited_touched ?? false) || (task.local_notes_read ?? false);
     const general = limited || dataLevelRank[summaryLevel(task)] >= dataLevelRank.confidential;
     const status = outcomeWords[task.status] ?? '已結束';
     const actor = byStaff ? asker + ' 的幕僚' : asker;
@@ -1403,7 +1413,8 @@ export class Orchestrator {
     summaryLevel?: DataLevel | null; threadLevel?: DataLevel | null; contextNote?: ContextNote | null;
     origin?: TaskOrigin;
     workOrigin: WorkOrigin;
-    inherit?: { kbLevel: DataLevel | null; kbRead: boolean; driveTouched: boolean; localTouched?: boolean; limitedTouched?: boolean };
+    inherit?: { kbLevel: DataLevel | null; kbRead: boolean; driveTouched: boolean; localTouched?: boolean; limitedTouched?: boolean;
+      peopleTouched?: boolean; localNotesRead?: boolean };
     actionLevelChosen?: boolean;
     guarded?: boolean;
     statusLater?: boolean;
@@ -1433,17 +1444,17 @@ export class Orchestrator {
       channels: body.context.channel_id ? [body.context.channel_id] : [], messages: body.context.message_ids });
     if (waitChannel) await lockChannels(tx, session, [waitChannel]);
     await sql`insert into agent_tasks (id, tenant_id, handoff_id, agent_id, origin_user_id, status, runtime, data_level, request_id,
-        summary_level, thread_level, context_note, kb_level, kb_read, drive_touched, local_touched, limited_touched, origin,
-        work_origin, action_level_chosen, error_kind, error_message, dispatch_card_id)
+        summary_level, thread_level, context_note, kb_level, kb_read, drive_touched, local_touched, limited_touched, people_touched, origin,
+        work_origin, action_level_chosen, error_kind, error_message, dispatch_card_id, local_notes_read)
       values (${taskId}, ${session.tenantId}, ${handoffId}, ${input.toAgentId}, ${session.userId}, ${status},
         ${input.runtime}, ${input.dataLevel}, ${input.requestId}, ${input.summaryLevel ?? null}, ${input.threadLevel ?? null},
         ${input.contextNote ?? null}, ${input.inherit?.kbLevel ?? null}, ${input.inherit?.kbRead ?? false},
         ${input.inherit?.driveTouched ?? false}, ${input.inherit?.localTouched ?? false},
-        ${limited}, ${input.origin ?? 'person'},
+        ${limited}, ${input.inherit?.peopleTouched ?? false}, ${input.origin ?? 'person'},
         ${input.workOrigin}, ${input.actionLevelChosen ?? false},
         ${refusal ? 'permission' : null},
         ${refusal ? chainRefusalMessages((await tierNames(tx, session.tenantId)).core)[refusal.reason] : null},
-        ${input.dispatchCardId ?? null})`.execute(tx);
+        ${input.dispatchCardId ?? null}, ${input.inherit?.localNotesRead ?? false})`.execute(tx);
     await sql`select br_refresh_agent_status(${input.toAgentId})`.execute(tx);
     await this.waitEntered(tx, session, { id: taskId, origin_user_id: session.userId }, status);
     if (refusal) await this.refuseChain(tx, session, refusal, input.parentTaskId ? 'handoff' : 'assign');
@@ -1480,12 +1491,14 @@ export class Orchestrator {
       ...context].slice(0, 100);
       // Words on the card from a run that used local files or read limited documents go out with this run: so does
       // the mark, read in the same statement as the words and set before the claim hands them over (sub-tasks too).
-      if (card.local || card.limited) {
+      if (card.local || card.limited || card.localNotes) {
         await sql`update agent_tasks set local_touched = local_touched or ${card.local},
-            limited_touched = limited_touched or ${card.limited}
+            limited_touched = limited_touched or ${card.limited},
+            local_notes_read = local_notes_read or ${card.localNotes}
           where tenant_id = ${session.tenantId} and id = ${task.id}`.execute(tx);
         task.local_touched = (task.local_touched ?? false) || card.local;
         task.limited_touched = (task.limited_touched ?? false) || card.limited;
+        task.local_notes_read = (task.local_notes_read ?? false) || card.localNotes;
       }
     }
     // The 幕僚's dispatch (no parent task) carries the asker's own request; anything later came from an agent.
@@ -1511,10 +1524,12 @@ export class Orchestrator {
   /**
    * The dispatch card of a task, its text as it is now (the asker's, under row security), and whether any of its events
    * came from a run that used local files (`local`) or read limited documents (`limited`), in the same statement.
+   * `localNotes`: from one that was given words of a run that used local files.
    */
   private async dispatchCard(tx: DbTransaction, session: DbSession, cardId: string) {
     return (await sql<{ id: string; version: number; title: string; reason: string; expected_output: string; due_at: Date | null;
       redo_count: number; redo_note: string | null; local: boolean; limited: boolean; origin_user_id: string; readers: string[];
+      localNotes: boolean;
       level: DataLevel; item_level: DataLevel }>`
       select c.id, c.version, w.title, c.reason, c.expected_output, c.due_at, c.redo_count,
         (select e.note from dispatch_card_events e where e.tenant_id = c.tenant_id and e.card_id = c.id and e.type = 'redo'
@@ -1523,6 +1538,8 @@ export class Orchestrator {
           false) as local,
         coalesce((select bool_or(e.from_limited) from dispatch_card_events e where e.tenant_id = c.tenant_id and e.card_id = c.id),
           false) as limited,
+        coalesce((select bool_or(e.from_local_notes) from dispatch_card_events e where e.tenant_id = c.tenant_id and e.card_id = c.id),
+          false) as "localNotes",
         c.origin_user_id, array_prepend(c.dispatcher_kind || ':' || c.dispatcher_id, c.handler_ids) as readers, c.data_level as level,
         w.data_level as item_level
       from dispatch_cards c
@@ -1929,7 +1946,7 @@ export class Orchestrator {
         || !useAllows(found.level, request.action_level)) {
       return { outcome: 'denied', error_kind: 'permission' } as const;
     }
-    const local = localTouchedRefusal(parent, { kind: 'agent', agent: found.row });
+    const local = localHandoffRefusal(parent, found.row);
     if (local) {
       await this.localRefused(tx, session, parent.id, local);
       return { outcome: 'denied', error_kind: 'permission' } as const;
@@ -1956,7 +1973,8 @@ export class Orchestrator {
       context, parentTaskId: parent.id, runtime: found.row.runtime, requestId: parent.request_id, entry: parent.handoff.entry,
       origin: parent.origin ?? 'person', workOrigin: ownChain ? 'handoff' : 'a2a',
       inherit: { kbLevel: parent.kb_level ?? null, kbRead: parent.kb_read ?? false, driveTouched: parent.drive_touched ?? false,
-        localTouched: parent.local_touched ?? false, limitedTouched: parent.limited_touched ?? false },
+        localTouched: parent.local_touched ?? false, limitedTouched: parent.limited_touched ?? false,
+        peopleTouched: parent.people_touched ?? false, localNotesRead: parent.local_notes_read ?? false },
     });
     return { outcome: 'allowed' as const, task, placement };
   }

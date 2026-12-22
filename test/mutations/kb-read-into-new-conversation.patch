@@ -1,15 +1,15 @@
 # test: apps/api/test/dm-bridge.integration.ts
 # expect-red: whether the knowledge base was read goes on from any turn a message carries, and not into a 「＋ 新對話」
 diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
-index 7e651fbf..64e32665 100644
+index c5de71c..d6e6cdf 100644
 --- a/apps/api/src/dm.ts
 +++ b/apps/api/src/dm.ts
-@@ -230,7 +230,7 @@ export class AgentDm {
+@@ -241,7 +241,7 @@ export class AgentDm {
        entry: { kind: 'agent_dm', agent_id: agentId }, workOrigin: 'agent_dm',
        // What earlier turns read (knowledge, Drive) counts for this task too: a demotion fails it (taskAccess).
        // Only the asker reads an attached file. Words typed in the message are the asker's to give away.
 -      inherit: { kbLevel, kbRead: turns.some((turn) => turn.kbRead), driveTouched: turns.some((turn) => turn.drive),
 +      inherit: { kbLevel, kbRead: (await this.carried(tx, session, agentId, ceiling)).some((turn) => turn.kbRead), driveTouched: turns.some((turn) => turn.drive),
-         limitedTouched: files.length > 0 || turns.some((turn) => turn.limited) },
-     });
-     const said = await this.o.staffSay(tx, session, 'user', task.handoff.task.instructions,
+         limitedTouched: files.length > 0 || turns.some((turn) => turn.limited),
+         peopleTouched: turns.some((turn) => turn.people),
+         localNotesRead: turns.some((turn) => turn.localNotes) },

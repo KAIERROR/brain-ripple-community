@@ -1,0 +1,16 @@
+# test: apps/api/test/local-note-marks.integration.ts
+# expect-red: a message that takes no earlier words along, since they are above its level, is not marked
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index c5de71c..953d5e2 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -244,7 +244,8 @@ export class AgentDm {
+       inherit: { kbLevel, kbRead: turns.some((turn) => turn.kbRead), driveTouched: turns.some((turn) => turn.drive),
+         limitedTouched: files.length > 0 || turns.some((turn) => turn.limited),
+         peopleTouched: turns.some((turn) => turn.people),
+-        localNotesRead: turns.some((turn) => turn.localNotes) },
++        localNotesRead: input.conversation !== 'new'
++          && (await this.carried(tx, session, agentId, 'secret')).some((turn) => turn.localNotes) },
+     });
+     const said = await this.o.staffSay(tx, session, 'user', task.handoff.task.instructions,
+       { request_id: requestId, task_id: task.id, agent_id: agentId }, { contextStart: input.conversation === 'new' });

@@ -28,6 +28,8 @@ interface LevelRow {
   id: string; data_level: DataLevel; summary_level?: DataLevel | null; kb_level?: DataLevel | null; drive_touched?: boolean;
   kb_read?: boolean;
   limited_touched?: boolean;
+  people_touched?: boolean;
+  local_notes_read?: boolean;
 }
 /** What was read: the knowledge base, Google Drive or a shared table. */
 export type LevelRaiseCause = 'kb' | 'drive' | 'table';
@@ -38,12 +40,14 @@ interface LevelRaiseAudit { audit: Audit; cause: LevelRaiseCause; actorId: strin
  * Drive, a shared table, a claim's references and knowledge): data_level and summary_level both rise. `thread`: the
  * thread's level at a claim: data_level only. `kb` also raises kb_level by `level`; `kbRead` marks kb_read (what was read
  * is the knowledge base itself), `drive` marks drive_touched, and `limited` marks limited_touched, also when no level
- * changes. The caller holds the task's row lock (a claim's skip-locked pick, or readTaskRow with lock); the row object
- * is updated too.
+ * changes. `people` (the task looked colleagues or channels up for a change draft) marks people_touched and
+ * limited_touched. The caller holds the task's row lock (a claim's skip-locked pick, or readTaskRow with lock); the row object
+ * is updated too. `localNotes` marks local_notes_read, also when nothing else changes.
  */
 export async function raiseTaskLevel(tx: DbTransaction, session: DbSession, task: LevelRow, raise: {
   level?: DataLevel | undefined; thread?: DataLevel | null | undefined; kb?: boolean; kbRead?: boolean; drive?: boolean;
-  limited?: boolean; readAudit?: LevelRaiseAudit;
+  limited?: boolean; people?: boolean; readAudit?: LevelRaiseAudit;
+  localNotes?: boolean;
 }) {
   const other = raise.level ?? 'public';
   const data = higher(higher(task.data_level, other), raise.thread ?? 'public');
@@ -51,12 +55,16 @@ export async function raiseTaskLevel(tx: DbTransaction, session: DbSession, task
   const kbLevel = raise.kb && raise.level ? (task.kb_level ? higher(task.kb_level, raise.level) : raise.level) : task.kb_level ?? null;
   const drive = (task.drive_touched ?? false) || (raise.drive ?? false);
   const kbRead = (task.kb_read ?? false) || (raise.kbRead ?? false);
-  const limited = (task.limited_touched ?? false) || (raise.limited ?? false);
+  const people = (task.people_touched ?? false) || (raise.people ?? false);
+  const limited = (task.limited_touched ?? false) || (raise.limited ?? false) || people;
+  const localNotes = (task.local_notes_read ?? false) || (raise.localNotes ?? false);
   if (data === task.data_level && summary === (task.summary_level ?? null) && kbLevel === (task.kb_level ?? null)
     && drive === (task.drive_touched ?? false) && kbRead === (task.kb_read ?? false)
-    && limited === (task.limited_touched ?? false)) return;
+    && limited === (task.limited_touched ?? false) && people === (task.people_touched ?? false)
+    && localNotes === (task.local_notes_read ?? false)) return;
   await sql`update agent_tasks set data_level = ${data}, summary_level = ${summary}, kb_level = ${kbLevel},
-      drive_touched = drive_touched or ${drive}, kb_read = kb_read or ${kbRead}, limited_touched = limited_touched or ${limited}
+      drive_touched = drive_touched or ${drive}, kb_read = kb_read or ${kbRead}, limited_touched = limited_touched or ${limited},
+      people_touched = people_touched or ${people}, local_notes_read = local_notes_read or ${localNotes}
     where tenant_id = ${session.tenantId} and id = ${task.id}`.execute(tx);
   if (raise.readAudit && data !== task.data_level) {
     await raise.readAudit.audit.record(tx, {
@@ -70,4 +78,6 @@ export async function raiseTaskLevel(tx: DbTransaction, session: DbSession, task
   task.drive_touched = drive;
   task.kb_read = kbRead;
   task.limited_touched = limited;
+  task.people_touched = people;
+  task.local_notes_read = localNotes;
 }

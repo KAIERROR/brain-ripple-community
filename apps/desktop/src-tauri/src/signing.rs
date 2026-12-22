@@ -54,10 +54,15 @@ fn reason(fields: &Fields) -> Option<&'static str> {
         (Kind::TierChange, Scope::Once) => "Brain Ripple：確認職等變更",
         (Kind::Takeover, Scope::Once) => "Brain Ripple：把畫面交還給 Agent",
         (Kind::McpChange, Scope::Once) => "Brain Ripple：確認 MCP 工具的變更",
+        (Kind::ChangeDraft, Scope::Once) => "Brain Ripple：套用準備好的變更",
         (Kind::ComputerUseStep, Scope::ConversationTool)
         | (Kind::Approval, Scope::ConversationApp)
         | (
-            Kind::Decision | Kind::TierChange | Kind::Takeover | Kind::McpChange,
+            Kind::Decision
+            | Kind::TierChange
+            | Kind::Takeover
+            | Kind::McpChange
+            | Kind::ChangeDraft,
             Scope::ConversationApp | Scope::ConversationTool,
         ) => return None,
     })
@@ -74,7 +79,8 @@ fn press(steps: &impl Steps, kind: Kind) -> Result<(), &'static str> {
         | Kind::ComputerUseStep
         | Kind::TierChange
         | Kind::Takeover
-        | Kind::McpChange => Action::Approve,
+        | Kind::McpChange
+        | Kind::ChangeDraft => Action::Approve,
     })
 }
 
@@ -94,8 +100,10 @@ pub async fn confirm(steps: &impl Steps, fields: &Fields) -> Result<Proof, &'sta
         Err(code) if code == Refusal::NotMouse.code() => true,
         Err(code) => return Err(code),
     };
-    // A step on this Mac, or a yes that lasts for the conversation, is never the click alone: Computer Use can click too.
-    let always_ask = fields.kind == Kind::ComputerUseStep || fields.scope != Scope::Once;
+    // A step on this Mac, a change an Agent prepared, or a yes that lasts for the conversation, is never the click alone:
+    // Computer Use can click too.
+    let always_ask = matches!(fields.kind, Kind::ComputerUseStep | Kind::ChangeDraft)
+        || fields.scope != Scope::Once;
     if (keyboard || always_ask) && !steps.touch_id(reason).await {
         return Err(Refusal::NotMouse.code());
     }
@@ -184,6 +192,7 @@ mod tests {
             Kind::TierChange => ("tch_1", "confirm"),
             Kind::Takeover => ("tko_1", "done"),
             Kind::McpChange => ("mcc_1", "accept"),
+            Kind::ChangeDraft => ("chd_1", "apply"),
         };
         Fields {
             kind,
@@ -197,12 +206,13 @@ mod tests {
     }
 
     /// Every kind a page may ask for.
-    const KINDS: [Kind; 5] = [
+    const KINDS: [Kind; 6] = [
         Kind::Approval,
         Kind::ComputerUseStep,
         Kind::Decision,
         Kind::TierChange,
         Kind::Takeover,
+        Kind::ChangeDraft,
     ];
 
     /// What the pretend app is like now. `during_prompt` happens while Touch ID is open.
@@ -304,7 +314,7 @@ mod tests {
     fn a_persons_click_signs_an_ordinary_card_without_a_prompt() {
         for page in [Some(TrustedPage::Own), server(SERVER)] {
             for kind in KINDS {
-                if kind == Kind::ComputerUseStep {
+                if matches!(kind, Kind::ComputerUseStep | Kind::ChangeDraft) {
                     continue;
                 }
                 let (answer, done) = run(
@@ -437,6 +447,21 @@ mod tests {
     }
 
     #[test]
+    fn a_prepared_change_always_asks_touch_id() {
+        let draft = fields(Kind::ChangeDraft, Scope::Once);
+        let (answer, done) = run(mac(), &draft);
+        assert_eq!(answer, proof());
+        assert_eq!(done, ["press Approve", sentence(&draft), "sign brg_a"]);
+        let cancelled = Mac {
+            passes: false,
+            ..mac()
+        };
+        let (answer, done) = run(cancelled, &draft);
+        assert_eq!(answer, Err("not_mouse"));
+        assert_eq!(done, ["press Approve", sentence(&draft)]);
+    }
+
+    #[test]
     fn a_tool_for_the_whole_conversation_always_asks_touch_id() {
         let tool = fields(Kind::Approval, Scope::ConversationTool);
         let (answer, done) = run(mac(), &tool);
@@ -513,6 +538,7 @@ mod tests {
         for (during_prompt, code) in changes {
             for (kind, press) in [
                 (Kind::ComputerUseStep, Ok(())),
+                (Kind::ChangeDraft, Ok(())),
                 (Kind::Approval, Err("not_mouse")),
             ] {
                 let (answer, done) = run(

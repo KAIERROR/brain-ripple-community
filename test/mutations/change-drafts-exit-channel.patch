@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts-exits.integration.ts
+# expect-red: a run that looked people up posts nothing in a channel
+diff --git a/apps/api/src/local-scope.ts b/apps/api/src/local-scope.ts
+--- a/apps/api/src/local-scope.ts
++++ b/apps/api/src/local-scope.ts
+@@ -106,7 +106,7 @@
+ export function localTouchedRefusal(task: { local_touched?: boolean; people_touched?: boolean; origin_user_id: string },
+   target: LocalTarget): LocalRefusal | null {
+   if (!task.local_touched && !task.people_touched) return null;
+-  if (target.kind === 'channel') return 'channel';
++  if (target.kind === 'channel') return task.local_touched ? 'channel' : null;
+   if (target.kind === 'person') return target.userId === task.origin_user_id ? null : 'other_person';
+   const own = (target.agent.kind === 'personal' || target.agent.kind === 'staff') && target.agent.owner_id === task.origin_user_id;
+   return own && !task.people_touched ? null : 'handoff_other_agent';

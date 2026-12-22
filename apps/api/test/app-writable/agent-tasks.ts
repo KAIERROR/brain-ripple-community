@@ -166,6 +166,8 @@ export default [
   {
     table: 'agent_tasks', columns: ['status'],
     readBy: {
+      br_create_change_draft: 'only names staff_change_drafts.status (d.status = open), for the limits; never reads ' +
+        'agent_tasks.status',
       br_dispatch_cap_hit: 'only names dispatch_cards.status (c.status <> needs_confirm); it counts a card\'s later ' +
         'tasks whatever their status',
       br_dispatch_task_due: 'names a dispatch card\'s unfinished tasks to stop, and whether the last one ended (the card ' +
@@ -283,11 +285,21 @@ export default [
     why: asker + '; set when a local Bridge claims the task (orchestration.ts claim)',
   },
   {
+    table: 'agent_tasks', columns: ['people_touched'],
+    readBy: {
+      br_create_change_draft: 'prepares a change only for a task that already carries the mark, so what the run learned ' +
+        'stays with the asker; an asker setting it on their own task only keeps more of it to themselves',
+      br_task_people_inherited: 'a task that takes over from a marked one starts marked; it only adds the mark',
+    },
+    why: asker + '; trigger agent_tasks_people_stays keeps the mark on once it is set',
+  },
+  {
     table: 'agent_tasks', columns: ['account', 'action_ceiling', 'computer_use_seen',
-      'kb_read', 'kb_refs', 'limited_touched', 'model_used', 'restart_hold', 'restart_hold_at', 'run_record_id',
+      'kb_read', 'kb_refs', 'limited_touched', 'local_notes_read', 'model_used', 'restart_hold', 'restart_hold_at', 'run_record_id',
       'memory_saves', 'skill_id', 'stream_seq', 'summary_level', 'tool_calls'], readBy: {},
     why: asker + '; no definer mentions these columns (cross-check above); trigger agent_tasks_levels_only_rise keeps ' +
-      'summary_level from going down, and agent_tasks_limited_stays keeps limited_touched on. Open point for security: action_ceiling is CHECKed to A0–A3 only, and ' +
+      'summary_level from going down, and agent_tasks_limited_stays keeps limited_touched on, as ' +
+      'agent_tasks_local_notes_stays does local_notes_read. Open point for security: action_ceiling is CHECKed to A0–A3 only, and ' +
       'the API raises it only after an approved level raise (dm.ts:451). memory_saves (089) only counts the asker\'s own ' +
       'task\'s saves (MM-6, CHECK 0–5); lowering it lets the asker\'s own Agent save more notes for the asker only',
   },

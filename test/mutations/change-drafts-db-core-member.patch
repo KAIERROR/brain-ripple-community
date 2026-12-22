@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: nobody has a change of themselves or of a core member prepared
+diff --git a/apps/api/migrations/189-staff-change-drafts.sql b/apps/api/migrations/189-staff-change-drafts.sql
+--- a/apps/api/migrations/189-staff-change-drafts.sql
++++ b/apps/api/migrations/189-staff-change-drafts.sql
+@@ -170,7 +170,7 @@
+       WHERE t.tenant_id = br_tenant() AND t.user_id = p_subject;
+     IF v_from IS NULL OR p_subject = br_user() THEN RETURN 'not_found'; END IF;
+     IF p_kind = 'tier' THEN
+-      IF v_tier <> 'core' OR v_from = 'core' OR v_from = p_to THEN RETURN 'not_found'; END IF;
++      IF v_tier <> 'core' OR v_from = p_to THEN RETURN 'not_found'; END IF;
+       INSERT INTO staff_change_drafts (id, tenant_id, requested_by, requester_tier, agent_id, task_id, kind, subject_id,
+           from_tier, to_tier, facts, matter)
+         VALUES (p_id, br_tenant(), br_user(), v_tier, v_agent, p_task, p_kind, p_subject, v_from, p_to,

@@ -1,0 +1,15 @@
+# test: apps/api/test/local-note-marks.integration.ts
+# expect-red: a run given words of a local run dispatches as before, and the card keeps the mark
+diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
+index f64d2ac..5032e85 100644
+--- a/apps/api/src/dispatch-bridge.ts
++++ b/apps/api/src/dispatch-bridge.ts
+@@ -315,7 +315,7 @@ export class DispatchBridge {
+       cap: true,
+       run: async (tx, task) => {
+         // Also what the run learned by looking colleagues up: a card, and the work item it opens, has other readers.
+-        if (task.local_touched || task.people_touched) throw new Refused('local_only');
++        if (task.local_touched || task.people_touched || task.local_notes_read) throw new Refused('local_only');
+         const limited = task.limited_touched ?? false;
+         // Also for a card that waits for its confirmation: these are its readers after it.
+         if (limited) await this.onlyAskers(tx, task, [partyKey(self), partyKey(input.to)]);

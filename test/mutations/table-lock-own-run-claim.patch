@@ -1,13 +1,13 @@
 # test: apps/api/test/rls-data-tables-agent.integration.ts
 # expect-red: a run claimed on the computer of its asker writes to the asker's own personal tables only
 diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
-index 827423a..666f605 100644
+index 9ea41ba..1c24abf 100644
 --- a/apps/api/src/kb-routes.ts
 +++ b/apps/api/src/kb-routes.ts
-@@ -763,7 +763,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
-         const { session, bridgeId } = c.get('bridge');
-         const row = await heldTask(tx, { session, bridgeId }, taskId);
+@@ -795,7 +795,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
+         if (row.people_touched) throw new TableRefused('people_looked_up');
          return { dataLevel: row.data_level, actionCeiling: ceilingOf(row), limited: row.limited_touched ?? false,
+           localNotes: row.local_notes_read ?? false,
 -          local: row.local_touched ?? false, raise: (level, narrow) => raiseLocked(tx, session, row, level, 'table', narrow) };
 +          local: false, raise: (level, narrow) => raiseLocked(tx, session, row, level, 'table', narrow) };
        };

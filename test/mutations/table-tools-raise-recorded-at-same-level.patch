@@ -2,17 +2,18 @@
 # expect-red: an A1 task reads as its asker and raises its level, but writes nothing (needs_level)
 # expect-red: a change answers with the whole row, so it raises the task to the level of the table, once
 diff --git a/apps/api/src/task-levels.ts b/apps/api/src/task-levels.ts
-index 342b9f4..73d46db 100644
+index fa9fd11..a47797f 100644
 --- a/apps/api/src/task-levels.ts
 +++ b/apps/api/src/task-levels.ts
-@@ -54,11 +54,11 @@ export async function raiseTaskLevel(tx: DbTransaction, session: DbSession, task
-   const limited = (task.limited_touched ?? false) || (raise.limited ?? false);
+@@ -61,12 +61,12 @@ export async function raiseTaskLevel(tx: DbTransaction, session: DbSession, task
    if (data === task.data_level && summary === (task.summary_level ?? null) && kbLevel === (task.kb_level ?? null)
      && drive === (task.drive_touched ?? false) && kbRead === (task.kb_read ?? false)
--    && limited === (task.limited_touched ?? false)) return;
-+    && limited === (task.limited_touched ?? false)) void data;
+     && limited === (task.limited_touched ?? false) && people === (task.people_touched ?? false)
+-    && localNotes === (task.local_notes_read ?? false)) return;
++    && localNotes === (task.local_notes_read ?? false)) void data;
    await sql`update agent_tasks set data_level = ${data}, summary_level = ${summary}, kb_level = ${kbLevel},
-       drive_touched = drive_touched or ${drive}, kb_read = kb_read or ${kbRead}, limited_touched = limited_touched or ${limited}
+       drive_touched = drive_touched or ${drive}, kb_read = kb_read or ${kbRead}, limited_touched = limited_touched or ${limited},
+       people_touched = people_touched or ${people}, local_notes_read = local_notes_read or ${localNotes}
      where tenant_id = ${session.tenantId} and id = ${task.id}`.execute(tx);
 -  if (raise.readAudit && data !== task.data_level) {
 +  if (raise.readAudit) {

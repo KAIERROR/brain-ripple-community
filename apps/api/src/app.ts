@@ -60,6 +60,8 @@ import { hiddenAgentId, hiddenUserId } from '@brain-ripple/contracts/a2a';
 import { attachmentRetentionDefaultDays } from '@brain-ripple/contracts/attachments';
 import { computerUseRoutes } from './computer-use.ts';
 import { mcpRoutes } from './mcp-routes.ts';
+import { ChangeDraftTools, changeDraftRoutes } from './change-drafts.ts';
+import type { InvitationMaker } from './change-drafts.ts';
 import { DecisionCards, decisionRoutes } from './decisions.ts';
 import { promotionRoutes } from './promotions.ts';
 import { SkillRefused, skillRoutes } from './skills.ts';
@@ -108,6 +110,10 @@ export interface AppOptions extends ChatOptions {
   attachmentRetentionDays?: number | null;
   /** How long member requests stay open and stay readable after they end; default 90 and 30 days. */
   memberRequestKeep?: MemberRequestKeep;
+  /** Staff agents may prepare changes for their person to press (change-drafts.ts). Default off. */
+  staffChangeDrafts?: boolean;
+  /** Makes an invitation for one of those changes; createAuthenticated passes its own. */
+  makeInvite?: InvitationMaker;
   kb?: KbService;
   drive?: DriveService;
   /** Drive client for createAuthenticated (dev/CI: the fixture client); default googleapis when Google is set up. */
@@ -367,6 +373,8 @@ export function createApp(
   graph.route('/', memberRoutes(db, audit, sync, tierChanges));
   graph.route('/', memberRequestRoutes(db, audit, { sync, changes: tierChanges, keep: options.memberRequestKeep }));
   graph.route('/', accessRequestRoutes(db, audit, { sync, changes: tierChanges }));
+  const staffChangeDrafts = options.staffChangeDrafts ?? false;
+  graph.route('/', changeDraftRoutes(db, audit, { enabled: staffChangeDrafts, sync, changes: tierChanges, invite: options.makeInvite }));
   const readLimiter = options.rateLimits?.read ?? defaultRateLimits().read;
   // One limiter for the three kinds of upload, so they share its count.
   const uploadLimiter = options.rateLimits?.upload ?? defaultRateLimits().upload;
@@ -418,7 +426,8 @@ export function createApp(
     return row ? { tenantId: row.tenant_id, userId: row.owner_id, bridgeId: row.id } : null;
   } });
   app.route('/api/bridge/kb', kbBridge);
-  const kbQa = kbQaBridgeRoutes({ kb, orchestrator, audit, tables: tableTools({ db, audit, sync, limiter: routeOptions.limiter, readLimiter }), ...(options.drive && { drive: options.drive }), tokenLookup: async (token) => {
+  const kbQa = kbQaBridgeRoutes({ kb, orchestrator, audit, tables: tableTools({ db, audit, sync, limiter: routeOptions.limiter, readLimiter }), ...(options.drive && { drive: options.drive }),
+    ...(staffChangeDrafts && { changeDrafts: new ChangeDraftTools(audit, sync) }), tokenLookup: async (token) => {
     const row = (await sql<{ id: string; tenant_id: string; owner_id: string }>`select * from br_bridge_by_token(
       ${bridgeTokenHash(routeOptions.tokenPepper, token)})`.execute(db)).rows.at(0);
     return row ? { tenantId: row.tenant_id, userId: row.owner_id, bridgeId: row.id } : null;

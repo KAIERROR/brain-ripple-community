@@ -69,6 +69,19 @@ void test('STAFF_AI_PLAN reaches the orchestrator options, off by default, an in
   assert.throws(() => serverAppOptions({ STAFF_AI_PLAN: 'onn' }, parts), /STAFF_AI_PLAN/);
 });
 
+void test('STAFF_CHANGE_DRAFTS reaches the app options, off by default, an invalid value stops the server', () => {
+  assert.equal(serverAppOptions({}, parts).staffChangeDrafts, false);
+  for (const value of ['', ' ', 'off', 'OFF', '0', 'false']) {
+    assert.equal(serverAppOptions({ STAFF_CHANGE_DRAFTS: value }, parts).staffChangeDrafts, false, value);
+  }
+  for (const value of ['on', 'On', '1', 'true', ' true ']) {
+    assert.equal(serverAppOptions({ STAFF_CHANGE_DRAFTS: value }, parts).staffChangeDrafts, true, value);
+  }
+  for (const value of ['32', 'yes please', 'onn']) {
+    assert.throws(() => serverAppOptions({ STAFF_CHANGE_DRAFTS: value }, parts), /STAFF_CHANGE_DRAFTS must be on or off/, value);
+  }
+});
+
 void test('BRIDGE_REQUEST_LIMIT reaches the orchestrator options, off by default', () => {
   assert.equal(serverAppOptions({}, parts).orchestration?.limitBridgeRequests, false);
   for (const value of ['', ' ', 'off', 'OFF', '0', 'false']) {

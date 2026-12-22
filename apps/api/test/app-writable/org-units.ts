@@ -30,6 +30,10 @@ export default [
         'share is core (kb sync), and an owner archiving a channel only removes it from matching',
       br_kb_share_to_company: 'only locks the channel row (FOR SHARE); the archived it reads is ' +
         'kb_docs.archived of the copy. Whether the channel is archived is decided by br_kb_can_share_to, listed here',
+      br_change_draft_channel_ok: 'no change is prepared for an archived channel; restoring one only lets its own owner ' +
+        'prepare something they could already do themselves',
+      br_change_draft_facts: 'part of one hash of what a prepared change rests on, so archiving or restoring the channel ' +
+        'only ends the draft; it never lets one through',
     },
     why: channelWhy,
   },

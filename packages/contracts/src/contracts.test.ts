@@ -135,3 +135,11 @@ test('the refusal of a folder above its new owner\'s limit has its own code, and
     expect(chatApiError.safeParse({ error, ...extra }).success, JSON.stringify(extra)).toBe(false);
   }
 });
+
+test('an address at a public mail provider is outside the company even for somebody at the same provider', async () => {
+  const { outsideDomain } = await import('./change-drafts.ts');
+  const at = (name: string, domain: string) => [name, domain].join('@');
+  expect(outsideDomain(at('fake', 'gmail.com'), at('alice', 'gmail.com'))).toBe(true);
+  expect(outsideDomain(at('fake', 'GMAIL.com'), at('alice', 'gmail.com'))).toBe(true);
+  expect(outsideDomain('fake@example.test', 'alice@example.test')).toBe(false);
+});

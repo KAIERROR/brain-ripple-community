@@ -92,6 +92,8 @@ export default [
     table: 'agents', columns: ['status'],
     readBy: {
       br_count_agent_mentions: 'only names agent_tasks.status (k.status), not this column',
+      br_create_change_draft: 'only names staff_change_drafts.status (d.status = open); from agents it reads kind and ' +
+        'owner_id, not this column',
       br_dispatch_party: 'only names dispatch_cards.status (c.status <> needs_confirm) and agents a.id and ' +
         'a.owner_id; never reads agents.status',
       br_dispatch_reclaimable: 'only names dispatch_cards.status (c.status IN pending, in_progress, ' +

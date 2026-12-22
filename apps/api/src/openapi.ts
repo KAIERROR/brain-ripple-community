@@ -36,6 +36,7 @@ import {
   staffRequest, staffRequestResult, stopCount, stopRequest, stopResult,
   taskList, taskListQuery, taskRecord, taskTimeline,
 } from '@brain-ripple/contracts/a2a';
+import { changeDraftApplied, changeDraftApply, changeDraftList, changeDraftView } from '@brain-ripple/contracts/change-drafts';
 import { decisionApiPaths, decisionDetail, decisionListQuery, decisionViewPage } from '@brain-ripple/contracts/decisions';
 import {
   bridgeList, bridgePair, bridgePairResult, bridgeRecord, claimResponse, completeRequest, eventsRequest, eventsResponse,
@@ -246,6 +247,14 @@ function chatPaths() {
       responses: { 200: ok(memberRequestOwn), ...chatFailure, ...requestLimit } } },
     '/api/member-requests/{id}/later': { post: { summary: 'Leave it out of the caller\'s open list for 24 hours (core)', parameters: [pathId],
       responses: { 200: ok(memberRequestSnooze), ...chatFailure, ...requestLimit } } },
+    '/api/change-drafts': { get: { summary: 'The caller\'s own open changes that their staff agent prepared, newest first (core and inner; 404 when the server has this off)',
+      responses: { 200: ok(changeDraftList), ...chatFailure } } },
+    '/api/change-drafts/{id}': { get: { summary: 'One prepared change, everything on it read now (the person it was prepared for)',
+      parameters: [pathId], responses: { 200: ok(changeDraftView), ...chatFailure } } },
+    '/api/change-drafts/{id}/apply': { post: { summary: 'Make the prepared change with the caller\'s own permissions (refused when what the card showed changed; an invitation\'s link is in this answer only)',
+      parameters: [pathId], requestBody: body(changeDraftApply), responses: { 200: ok(changeDraftApplied), ...chatFailure, ...requestLimit } } },
+    '/api/change-drafts/{id}/cancel': { post: { summary: 'Drop a prepared change (the person it was prepared for)', parameters: [pathId],
+      responses: { 204: { description: 'Cancelled' }, ...chatFailure, ...requestLimit } } },
     '/api/access-requests': {
       get: { summary: 'List requests to see a channel or a personal document, newest first, 50 a page (mine: the caller\'s own; to_me: open ones for what the caller owns now; guests: 404)',
         parameters: [scalarQuery('view', { type: 'string', enum: ['mine', 'to_me'] }), scalarQuery('before', string)],
@@ -819,7 +828,7 @@ function tablePaths() {
       properties: { code: { type: 'string', enum: codes }, message: string, retryable: { type: 'boolean' } } } } }),
   });
   const conflicts = tableRefusal.exclude(['invalid_cells', 'invalid_filter', 'stale_row', 'level_changed', 'needs_level',
-    'level_down', 'personal_only']).options;
+    'level_down', 'personal_only', 'people_looked_up']).options;
   const errors = {
     400: refusal('Invalid input: error.code is BAD_REQUEST, invalid_cells or invalid_filter',
       ['BAD_REQUEST', 'invalid_cells', 'invalid_filter']),
@@ -894,16 +903,18 @@ function tableBridgePaths(errors: object, ok: (schema: z.ZodType, description?: 
   const lost = 'the asker may no longer use what this task has read, or the task only makes a plan';
   const personalOnly = 'personal_only (the task may have used files on the asker\'s computer, or has read a table, document or '
     + 'file that not the whole company may read, so it writes only to the asker\'s own personal tables)';
+  const noTable = 'people_looked_up (the task has looked colleagues or channels up for a change draft, so it writes to no table)';
   const created = {
-    403: { description: 'FORBIDDEN (a level above the asker\'s tier, or ' + lost + '), needs_level (writes need action level A2) or '
-      + personalOnly + '; error.code says which' },
+    403: { description: 'FORBIDDEN (a level above the asker\'s tier, or ' + lost + '), needs_level (writes need action level A2), '
+      + personalOnly + ' or ' + noTable + '; error.code says which' },
     404: { description: 'A channel the asker is not in, or a level above what this task\'s answer may show (the same answer for both)' },
     409: { description: 'CONFLICT (the task has ended) or another refusal as above; nothing was created; error.code says which' } };
   const moved = 'CONFLICT (the task has ended, or the table\'s level changed during the call) or another refusal as above; '
     + 'nothing was written; error.code says which';
   const written = {
     403: { description: 'FORBIDDEN (the asker can read this table but not write to it, or ' + lost + '), needs_level (writes need '
-      + 'action level A2), level_down (the task has read data above this table\'s level) or ' + personalOnly + '; error.code says which' },
+      + 'action level A2), level_down (the task has read data above this table\'s level), ' + personalOnly + ' or ' + noTable
+      + '; error.code says which' },
     409: { description: moved } };
   const changed = { ...written, 409: { description: moved + '. stale_row comes with the current row, and raises the task to the '
     + 'table\'s level' } };

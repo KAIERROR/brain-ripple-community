@@ -1,14 +1,15 @@
 # test: apps/api/test/limited-knowledge-cards.integration.ts
 # expect-red: a card that waits for its confirmation has the same readers and the same record
 diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
+index 82e6bfb6..6bdde999 100644
 --- a/apps/api/src/dispatch-bridge.ts
 +++ b/apps/api/src/dispatch-bridge.ts
-@@ -338,7 +338,7 @@ export class DispatchBridge {
-             ${sql`array[${partyKey(input.to)}]`}, true, ${input.due_at ?? null})`.execute(tx);
+@@ -347,7 +347,7 @@ export class DispatchBridge {
          const card = await loadCard(tx, session, cardId, false);
          if (!card) throw new Refused('not_allowed');
--        await this.cards.event(tx, session, card, hit === null ? 'created' : 'needs_confirm', { actor: self, words: { limited } });
-+        await this.cards.event(tx, session, card, hit === null ? 'created' : 'needs_confirm', { actor: self, words: { limited: limited && hit === null } });
+         await this.cards.event(tx, session, card, hit === null ? 'created' : 'needs_confirm', { actor: self,
+-          words: { limited, localNotes: task.local_notes_read } });
++          words: { limited: limited && hit === null, localNotes: task.local_notes_read } });
          return { outcome: hit === null ? 'created' : 'needs_confirm', card_id: cardId, version: card.version };
        },
      };

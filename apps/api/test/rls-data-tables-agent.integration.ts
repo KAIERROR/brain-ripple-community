@@ -998,6 +998,35 @@ for (const { when, status, code, change } of [
   });
 }
 
+void test('a task given words of a run on local files while its write came in writes to personal tables only', async () => {
+  const { t, bridge, task } = await setup();
+  const [company, own] = [await changedTable(t, 'FAKE 全公司的表'), await changedTable(t, 'FAKE 安自己的表', { scope: 'personal' })];
+  const marks = async (id: string) => (await sql<{ local: boolean; limited: boolean; given: boolean }>`select local_touched as local,
+      limited_touched as limited, local_notes_read as given
+    from agent_tasks where tenant_id = ${t.tenantId} and id = ${id}`.execute(world.admin)).rows[0];
+  const writes = [
+    ...eachWrite(company).map((write) => ({ ...write, personal: false,
+      body: write.what === 'create' ? { ...write.body, scope: 'tenant' } : write.body })),
+    ...eachWrite(own).map((write) => ({ ...write, personal: true })),
+  ];
+  for (const { what, path, body, done, personal } of writes) {
+    const { id } = await task('A2', await t.company('ann', { position: 'core', confirmer: 'bea' }));
+    const before = await stored(t.tenantId);
+    assert.deepEqual(await marks(id), { local: false, limited: false, given: false }, what + ': the task before the write');
+    const answer = await changedBeforeBody(t, bridge.token, id, path, body, () =>
+      // FAKE: the mark is set directly; what counts is what the write finds.
+      sql`update agent_tasks set local_notes_read = true where tenant_id = ${t.tenantId} and id = ${id}`.execute(world.admin));
+    if (personal) {
+      assert.equal(answer.status, done, what + ', personal: ' + answer.text);
+    } else {
+      assert.deepEqual([answer.status, refusal(answer.json)], [403, 'personal_only'], what + ', company-wide: ' + answer.text);
+      assert.deepEqual(await stored(t.tenantId), before, what + ': nothing written');
+      assert.deepEqual(await marks(id), { local: false, limited: false, given: true }, what + ': it has that mark alone');
+    }
+    await t.ok(t.call('ann', '/tasks/' + id + '/cancel', {}), 200);
+  }
+});
+
 void test('a write whose body comes late is done as usual when its task is as it was', async () => {
   const { t, bridge, task } = await setup();
   const { id } = await task('A2');
@@ -1175,6 +1204,8 @@ void test('the API description names exactly the 403 and 409 codes that the tabl
   // This run is local to Amy's computer, which alone refuses what follows; table-tools-personal-only tests what stale_row marks.
   await refused(writer.tool, 'create', 403, 'personal_only');
   for (const name of ['insert', 'update'] as const) await refused(writer.tool, name, 403, 'personal_only', amys);
+  await sql`update agent_tasks set people_touched = true where tenant_id = ${t.tenantId} and id = ${writer.id}`.execute(world.admin);
+  for (const name of ['create', 'insert', 'update'] as const) await refused(writer.tool, name, 403, 'people_looked_up');
   await t.setTier('amy', 'outer');
   await refused(writer.tool, 'query', 403, 'FORBIDDEN');
   assert.equal((await t.taskRow(writer.id)).status, 'failed', 'that answer also ended the task');
@@ -1184,7 +1215,7 @@ void test('the API description names exactly the 403 and 409 codes that the tabl
   const described = (name: Tool, status: 403 | 409) =>
     paths['/api/bridge/tasks/{taskId}/tables' + tools[name].path]?.post?.responses[String(status)]?.description ?? '';
   const documented = names.flatMap((name) => ([403, 409] as const).flatMap((status) =>
-    [...new Set(described(name, status).match(/\b(?:FORBIDDEN|CONFLICT|needs_level|level_down|personal_only|stale_row)\b/g))]
+    [...new Set(described(name, status).match(/\b(?:FORBIDDEN|CONFLICT|needs_level|level_down|personal_only|people_looked_up|stale_row)\b/g))]
       .map((code) => [name, status, code].join(' '))));
   assert.deepEqual(documented.sort(), [...answered].sort());
 
