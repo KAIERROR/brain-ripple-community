@@ -143,7 +143,7 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
       if (target) later(raise.task_id, 1, () => { finish(raise.task_id, target); });
       return Promise.resolve(raise);
     },
-    decideApproval: (approvalId, decision, via) => s5a.decideApproval(approvalId, decision, via),
+    decideApproval: (approvalId, decision) => s5a.decideApproval(approvalId, decision),
     listen: listener => {
       raiseListeners.add(listener);
       const stop = s5a.listen(listener);

@@ -13,11 +13,13 @@ import { agentDetail } from '@brain-ripple/contracts/agents';
 import { channelRecord } from '@brain-ripple/contracts/chat';
 import { bridgePairResult, claimResponse, eventsResponse, heartbeatResponse } from '@brain-ripple/contracts/bridge';
 import { workspaceApiPaths } from '@brain-ripple/contracts/members';
+import { AgentAccess } from '../src/agents.ts';
 import { createApp } from '../src/app.ts';
 import { AuthzSync } from '../src/authz-sync.ts';
 import { AuthzUnavailable, memoryAuthz } from '../src/authz.ts';
 import type { RateBucket } from '../src/chat.ts';
 import { openDb, withSession } from '../src/db.ts';
+import { approveCheckMs, Orchestrator } from '../src/orchestration.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 
 const url = process.env.DATABASE_URL;
@@ -552,3 +554,152 @@ for (const ending of companyEndings) {
     assert.equal((await send('/approvals/' + card, { decision: 'approve', via: 'button' }, 'carol')).status, 409);
   });
 }
+
+// The database's own reading of who may approve (migration 207) is asked next to the permission service's, at every
+// place a high-risk action is approved or used. Each test below changes the database only: the service still says yes.
+
+/** Leaves `who` out of the company Agent in the database alone while `run` runs. */
+async function leftOutInDatabase<T>(who: string, run: () => Promise<T>) {
+  await sql`insert into agent_exclusions (tenant_id, agent_id, subject, subject_id)
+    values (${tenantId}, ${teamAgentId}, 'user', ${who})`.execute(admin);
+  try {
+    return await run();
+  } finally {
+    await sql`delete from agent_exclusions where tenant_id = ${tenantId} and agent_id = ${teamAgentId}
+      and subject = 'user' and subject_id = ${who}`.execute(admin);
+  }
+}
+const aliceAsksCompany = { who: 'alice', name: '公司寄信助理', agent: () => teamAgentId, bridge: () => ({ token, id: bridgeId }) };
+
+void test('a card is approved only when the database also says its asker may approve', async () => {
+  const { task, card } = await waitingCard(undefined, aliceAsksCompany);
+  await leftOutInDatabase(alice, async () => {
+    const refused = await send('/approvals/' + card, { decision: 'approve', via: 'button' });
+    assert.equal(refused.status, 404, await refused.clone().text());
+  });
+  assert.equal((await state(task, card)).card, 'pending');
+  assert.deepEqual(await decided(card), []);
+  await call('/approvals/' + card, { decision: 'approve', via: 'button' }, 200);
+  assert.equal((await state(task, card)).card, 'approved');
+});
+
+void test('a kept draft is sent again only when the database also says its asker may approve', async () => {
+  const { card } = await waitingCard(undefined, aliceAsksCompany);
+  await call('/approvals/' + card, { decision: 'keep_draft', via: 'button' }, 200);
+  await leftOutInDatabase(alice, async () => {
+    const refused = await send('/approvals/' + card + '/resubmit', {});
+    assert.equal(refused.status, 403, await refused.clone().text());
+  });
+  const again = await send('/approvals/' + card + '/resubmit', {});
+  assert.equal(again.status, 201, await again.clone().text());
+});
+
+void test('a running A3 task is stopped at its next heartbeat once the database says its asker may not approve', async () => {
+  const { task } = await waitingCard(undefined, aliceAsksCompany);
+  const stopped = async () => {
+    const response = await bridge('/heartbeat', { accounts: company, running_task_ids: [task] });
+    assert.equal(response.status, 200, await response.clone().text());
+    return heartbeatResponse.parse(await response.json()).cancel_task_ids.includes(task);
+  };
+  assert.equal(await stopped(), false);
+  assert.equal(await leftOutInDatabase(alice, stopped), true);
+  assert.equal((await sql<{ error_kind: string | null }>`select error_kind from agent_tasks where id = ${task}`.execute(admin))
+    .rows[0]?.error_kind, 'permission');
+});
+
+void test('an A3 step of a task raised to A3 waits for a card only when the database also says its asker may approve', async () => {
+  // Asked at A2 and raised later: the task's own level asks the database nothing, the step does.
+  const raised = async () => {
+    const asked = staffRequestResult.parse(await call('/staff/requests', {
+      body: '@[公司寄信助理](' + teamAgentId + ') 整理報價 ' + randomUUID().slice(0, 6), action_level: 'A2',
+    }));
+    const task = asked.tasks[0]?.id;
+    assert.ok(task, 'the mention started a task');
+    await sql`update agent_tasks set status = 'running', claimed_by_bridge = ${bridgeId}, lease_until = now() + interval '30 seconds',
+      action_ceiling = 'A3' where tenant_id = ${tenantId} and id = ${task}`.execute(admin);
+    return task;
+  };
+  const step = async (task: string) => {
+    const response = await bridge('/tasks/' + task + '/events', {
+      events: [{ type: 'action_request', level: 'A3', action: 'mail.send', detail: '寄出報價（假資料）' }],
+    });
+    assert.equal(response.status, 200, await response.clone().text());
+    return eventsResponse.parse(await response.json()).results[0]?.outcome;
+  };
+  const cards = async (task: string) => (await sql`select id from approvals where task_id = ${task}`.execute(admin)).rows.length;
+  const usual = await raised();
+  assert.equal(await step(usual), 'pending');
+  assert.equal(await cards(usual), 1);
+  const leftOut = await raised();
+  assert.notEqual(await leftOutInDatabase(alice, () => step(leftOut)), 'pending');
+  assert.equal(await cards(leftOut), 0);
+});
+
+void test('an approval by someone the database says may no longer approve is not used on another Mac', async () => {
+  const { task, card } = await leftApproved(carol);
+  assert.equal(await leftOutInDatabase(carol, () => asksAgain(task)), 'pending');
+  assert.equal(await used(card), false);
+});
+
+void test('the Mac that asked hears no once the database says its approver may no longer approve', async () => {
+  const { task, card } = await onItsWay(carol);
+  assert.deepEqual(await leftOutInDatabase(carol, () => heartbeat(token, task)),
+    [{ task_id: task, decision: 'reject', approval_id: card }]);
+  assert.deepEqual(await refusals(card), [{ task_id: task }]);
+});
+
+// It changes the database for every connection: this relies on no other test using this database meanwhile
+// (tests run one at a time, --test-concurrency=1, and each file gets its own database copy in CI).
+/** Takes the app role's right to run `fn` while `run` runs: the database cannot answer. */
+async function unanswerable<T>(fn: 'br_agent_may_approve' | 'br_approval_approver_may', run: () => Promise<T>) {
+  await sql`revoke execute on function ${sql.raw(fn)}(text) from brain_ripple_app`.execute(admin);
+  try {
+    return await run();
+  } finally {
+    await sql`grant execute on function ${sql.raw(fn)}(text) to brain_ripple_app`.execute(admin);
+  }
+}
+
+void test('when the database cannot answer who may approve, nobody may', async () => {
+  const { task, card } = await waitingCard(undefined, aliceAsksCompany);
+  await unanswerable('br_agent_may_approve', async () => {
+    const refused = await send('/approvals/' + card, { decision: 'approve', via: 'button' });
+    assert.equal(refused.status, 404, await refused.clone().text());
+  });
+  assert.equal((await state(task, card)).card, 'pending');
+  const sent = await onItsWay(carol);
+  assert.deepEqual(await unanswerable('br_approval_approver_may', () => heartbeat(token, sent.task)),
+    [{ task_id: sent.task, decision: 'reject', approval_id: sent.card }]);
+  await call('/approvals/' + card, { decision: 'approve', via: 'button' }, 200);
+});
+
+void test('a database slower than approveCheckMs is a no, and the request goes on with its usual time limit', async () => {
+  const orchestrator = new Orchestrator(db, audit, new AgentAccess(sync));
+  const asAlice = { tenantId, userId: alice };
+  const ask = () => orchestrator.run(asAlice, async (tx) => {
+    const limit = async () => (await sql<{ value: string }>`select current_setting('statement_timeout') as value`.execute(tx))
+      .rows[0]?.value;
+    const before = await limit();
+    const started = Date.now();
+    const yes = await orchestrator.mayApprove(tx, asAlice, teamAgentId);
+    return { yes, ms: Date.now() - started, sameLimit: before === await limit() };
+  });
+  const usual = await ask();
+  assert.deepEqual({ yes: usual.yes, sameLimit: usual.sameLimit }, { yes: true, sameLimit: true });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // Another connection holds a table the rule reads; the permission service still answers at once.
+  const { slow, answer } = await admin.transaction().execute(async (tx) => {
+    // Blocks every connection: relies on tests running one at a time (see unanswerable above).
+    await sql`lock table member_tiers in access exclusive mode`.execute(tx);
+    const asked = ask();
+    const late = new Promise<'late'>((resolve) => { timer = setTimeout(resolve, 4 * approveCheckMs, 'late'); });
+    return { slow: await Promise.race([asked, late]), answer: asked };
+  });
+  clearTimeout(timer);
+  await answer;
+  assert.notEqual(slow, 'late', 'answered while the table was still held');
+  if (slow === 'late') return;
+  assert.equal(slow.yes, false);
+  assert.ok(slow.ms < 3 * approveCheckMs, String(slow.ms));
+  assert.equal(slow.sameLimit, true);
+});

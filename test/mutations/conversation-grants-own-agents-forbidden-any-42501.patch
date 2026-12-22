@@ -1,0 +1,15 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: only that refusal becomes 403
+diff --git a/apps/api/src/computer-use.ts b/apps/api/src/computer-use.ts
+index f07a05b1..6a34c01c 100644
+--- a/apps/api/src/computer-use.ts
++++ b/apps/api/src/computer-use.ts
+@@ -101,7 +101,7 @@ export const notOwnAgentGrant = 'conversation grant: own staff or personal agent
+ /** That one refusal becomes FORBIDDEN with the default message (no Agent id, kind or owner); any other error, even
+  *  another 42501, goes up unchanged. The whole decision rolls back, so the card stays pending. */
+ function refuseNotOwnAgent(error: unknown): never {
+-  if (error instanceof Error && 'code' in error && error.code === '42501' && error.message.includes(notOwnAgentGrant)) {
++  if (error instanceof Error && 'code' in error && error.code === '42501') {
+     throw new ApiError('FORBIDDEN');
+   }
+   throw error;
