@@ -12,10 +12,11 @@ import type { DbTransaction } from '../src/db.ts';
 import { bridgeTokenHash } from '../src/orchestration-routes.ts';
 import { TestAuthzSync } from './fga-test.ts';
 
-// A card held at a cap waits for its asker's confirmation. Stopped before that, it never went out: its executor and the
-// owner of the dispatching Agent read it neither before nor after the stop, in the database (migration 202) and in the
-// routes (dispatch-routes.ts unsentCard), each on its own. A card confirmed and then stopped, and an automatic card that
-// went out at once and was stopped, stay theirs to read. Fake people and fake words only.
+// A card held at a cap waits for its asker's confirmation. Stopped before that, it never went out: its executor (a person,
+// or the owner of the executing Agent) and the owner of the dispatching Agent read it neither before nor after the stop,
+// in the database (migration 202) and in the routes (dispatch-routes.ts unsentCard), each on its own. A card confirmed and
+// then stopped, and an automatic card that went out at once and was stopped, stay theirs to read. Fake people and fake
+// words only.
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -37,14 +38,15 @@ after(async () => {
   await admin.destroy();
 });
 
-type Name = 'boss' | 'doer' | 'lead';
-const names: Name[] = ['boss', 'doer', 'lead'];
+type Name = 'boss' | 'doer' | 'lead' | 'keeper';
+const names: Name[] = ['boss', 'doer', 'lead', 'keeper'];
 
 /**
- * One company: boss asks; lead's team Agent runs boss's task and dispatches to doer. Cards:
+ * One company: boss asks; lead's team Agent runs boss's task and dispatches to doer, or to keeper's team Agent. Cards:
  * - unsent: held at a cap, then stopped by boss without confirming (checked while it waits too);
  * - confirmed: held at a cap, confirmed by boss, then stopped;
- * - straight: automatic, sent at once (under the cap), then stopped.
+ * - straight: automatic, sent at once (under the cap), then stopped;
+ * - unsentAgent and straightAgent: as unsent and straight, to keeper's Agent.
  */
 async function world() {
   const suffix = randomUUID().slice(0, 8);
@@ -73,17 +75,22 @@ async function world() {
   };
   await push({ type: 'tenant', id: tenantId });
 
-  // lead's team Agent.
-  const agentId = 'agt_' + randomUUID();
-  const channel = 'chn_' + randomUUID();
-  await sql`insert into channels (id, tenant_id, name, description, visibility, created_by)
-    values (${channel}, ${tenantId}, ${'agent-home-' + agentId.slice(4, 12)}, '', 'private', ${ids.lead})`.execute(admin);
-  await sql`insert into agents (id, tenant_id, kind, name, owner_id, system_prompt, runtime, model, scope, capability,
-      home_channel_id, position_tier)
-    values (${agentId}, ${tenantId}, 'team', ${'派工 ' + agentId.slice(4, 12)}, ${ids.lead}, 'test', 'bridge',
-      '{"engine":"claude","model":""}', '{"space_ids":[],"channel_ids":[],"tools":[]}', '{"summary":"test","skills":[],"examples":[]}',
-      ${channel}, 'inner')`.execute(admin);
-  await push({ type: 'agent', id: agentId });
+  const teamAgent = async (owner: Name) => {
+    const id = 'agt_' + randomUUID();
+    const channel = 'chn_' + randomUUID();
+    await sql`insert into channels (id, tenant_id, name, description, visibility, created_by)
+      values (${channel}, ${tenantId}, ${'agent-home-' + id.slice(4, 12)}, '', 'private', ${ids[owner]})`.execute(admin);
+    await sql`insert into agents (id, tenant_id, kind, name, owner_id, system_prompt, runtime, model, scope, capability,
+        home_channel_id, position_tier)
+      values (${id}, ${tenantId}, 'team', ${'派工 ' + id.slice(4, 12)}, ${ids[owner]}, 'test', 'bridge',
+        '{"engine":"claude","model":""}', '{"space_ids":[],"channel_ids":[],"tools":[]}', '{"summary":"test","skills":[],"examples":[]}',
+        ${channel}, 'inner')`.execute(admin);
+    await push({ type: 'agent', id });
+    return id;
+  };
+  // lead's team Agent dispatches; keeper's team Agent is dispatched to.
+  const agentId = await teamAgent('lead');
+  const keeperAgent = await teamAgent('keeper');
 
   // boss's Bridge, and boss's running task of that Agent.
   const bridgeId = 'brg_' + randomUUID().slice(0, 12);
@@ -103,11 +110,13 @@ async function world() {
     values (${taskId}, ${tenantId}, ${'hnd_' + taskId.slice(4)}, ${agentId}, ${ids.boss}, 'running', 'bridge', 'internal',
       ${'req_' + taskId.slice(4)}, ${bridgeId}, false)`.execute(admin);
 
-  /** The Agent asks to dispatch to doer: [outcome, card id]. */
-  const ask = async (title: string) => {
+  const doer = { kind: 'user', id: ids.doer };
+  const keeper = { kind: 'agent', id: keeperAgent };
+  /** The Agent asks to dispatch to doer, or to `to`: [outcome, card id]. */
+  const ask = async (title: string, to = doer) => {
     const response = await app.request('/api/bridge/tasks/' + taskId + '/events', { method: 'POST',
       headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
-      body: JSON.stringify({ events: [{ type: 'dispatch_request', to: { kind: 'user', id: ids.doer }, title,
+      body: JSON.stringify({ events: [{ type: 'dispatch_request', to, title,
         reason: 'FAKE reason ' + title, expected_output: 'FAKE output' }] }) });
     const text = await response.text();
     assert.equal(response.status, 200, text);
@@ -115,10 +124,10 @@ async function world() {
     assert.ok(result.card_id, result.reason);
     return [result.outcome, result.card_id] as const;
   };
-  /** A card held at a cap. Cards sent while the caps refill (an hour turning over) are only more cards of doer's. */
-  const capped = async (title: string) => {
+  /** A card held at a cap. Cards sent while the caps refill (an hour turning over) are only more cards of the executor's. */
+  const capped = async (title: string, to = doer) => {
     for (let tries = 0; tries < 8; tries += 1) {
-      const [outcome, id] = await ask(title);
+      const [outcome, id] = await ask(title, to);
       if (outcome === 'needs_confirm') return id;
       assert.equal(outcome, 'created');
     }
@@ -138,7 +147,7 @@ async function world() {
     assert.equal((await card(id)).status, 'stopped');
   };
   const as = <T>(who: Name, run: (tx: DbTransaction) => Promise<T>) => withSession(db, { tenantId, userId: ids[who] }, run);
-  return { tenantId, ids, agentId, ask, capped, card, request, stop, as };
+  return { tenantId, ids, agentId, keeper, ask, capped, card, request, stop, as };
 }
 
 type World = Awaited<ReturnType<typeof world>>;
@@ -187,28 +196,44 @@ async function readable(w: World, who: Name, id: string) {
   assert.equal(answer.status, 200, who + ' on ' + id + ': ' + answer.text);
 }
 
-/** Three cards: one waiting at a cap, one confirmed after its cap and one sent at once, as in the world's comment. */
+/** The cards in the world's comment: to doer, one waiting at a cap, one confirmed after its cap and one sent at once; to
+ * keeper's Agent, one waiting at a cap and one sent at once. */
 async function cards(w: World) {
   const [outcome, straight] = await w.ask('STRAIGHT');
   assert.equal(outcome, 'created', 'a new company is under every cap');
+  const [agentOutcome, straightAgent] = await w.ask('STRAIGHT AGENT', w.keeper);
+  assert.equal(agentOutcome, 'created', 'still under every cap');
   const unsent = await w.capped('UNSENT');
   const confirmed = await w.capped('CONFIRMED');
   const yes = await w.request('boss', '/dispatch-cards/' + confirmed + '/confirm', { expected_version: (await w.card(confirmed)).version });
   assert.equal(yes.status, 200, yes.text);
+  const unsentAgent = await w.capped('UNSENT AGENT', w.keeper);
   assert.deepEqual([(await w.card(confirmed)).status, (await w.card(confirmed)).auto], ['pending', false]);
-  assert.deepEqual([(await w.card(unsent)).status, (await w.card(unsent)).auto], ['needs_confirm', true]);
-  return { straight, unsent, confirmed };
+  for (const id of [unsent, unsentAgent]) assert.deepEqual([(await w.card(id)).status, (await w.card(id)).auto], ['needs_confirm', true]);
+  return { straight, unsent, confirmed, straightAgent, unsentAgent };
+}
+
+/** keeper, the owner of the Agent the agent cards went to: the card held at a cap, and the control sent at once. */
+async function keeperReads(w: World, unsentAgent: string, straightAgent: string, when: string) {
+  const seen = await database(w, 'keeper', [unsentAgent, straightAgent]);
+  assert.deepEqual(seen[unsentAgent], [false, 0, false], 'keeper: the card to their Agent, its events and the party check, ' + when);
+  assert.equal(await notifyParty(w, 'keeper', unsentAgent), false, 'keeper: no notification of it reaches them, ' + when);
+  const [row, events, party] = seen[straightAgent];
+  assert.deepEqual([row, events > 0, party], [true, true, true], 'keeper reads the card sent to their Agent, ' + when);
+  assert.equal(await notifyParty(w, 'keeper', straightAgent), true, 'keeper may be told of the card sent to their Agent, ' + when);
 }
 
 void test('database: a card stopped before its asker confirmed it is no one else\'s, before and after the stop', async () => {
   const w = await world();
-  const { straight, unsent, confirmed } = await cards(w);
+  const { straight, unsent, confirmed, straightAgent, unsentAgent } = await cards(w);
 
   // While it waits (114), as a baseline.
   for (const who of ['doer', 'lead'] as const) {
     assert.deepEqual((await database(w, who, [unsent]))[unsent], [false, 0, false], who + ' while it waits');
   }
-  for (const id of [straight, unsent, confirmed]) await w.stop(id);
+  await keeperReads(w, unsentAgent, straightAgent, 'while it waits');
+  for (const id of [straight, unsent, confirmed, straightAgent, unsentAgent]) await w.stop(id);
+  await keeperReads(w, unsentAgent, straightAgent, 'after the stop');
 
   for (const who of ['doer', 'lead'] as const) {
     const seen = await database(w, who, [straight, unsent, confirmed]);
@@ -221,23 +246,31 @@ void test('database: a card stopped before its asker confirmed it is no one else
       assert.equal(await notifyParty(w, who, id), true, who + ' may still be told of ' + id);
     }
   }
-  // The asker reads all three.
-  const asker = await database(w, 'boss', [straight, unsent, confirmed]);
-  for (const id of [straight, unsent, confirmed]) assert.deepEqual([asker[id][0], asker[id][1] > 0, asker[id][2]], [true, true, true], id);
-  assert.equal(await notifyParty(w, 'boss', unsent), true);
+  // The asker reads them all.
+  const all = [straight, unsent, confirmed, straightAgent, unsentAgent];
+  const asker = await database(w, 'boss', all);
+  for (const id of all) assert.deepEqual([asker[id][0], asker[id][1] > 0, asker[id][2]], [true, true, true], id);
+  for (const id of [unsent, unsentAgent]) assert.equal(await notifyParty(w, 'boss', id), true);
 });
 
 void test('routes: the executor and the dispatching Agent\'s owner neither list nor open it, before and after the stop', async () => {
   const w = await world();
-  const { straight, unsent, confirmed } = await cards(w);
-  const all = [straight, unsent, confirmed];
+  const { straight, unsent, confirmed, straightAgent, unsentAgent } = await cards(w);
+  const all = [straight, unsent, confirmed, straightAgent, unsentAgent];
   const check = async (stopped: boolean) => {
     const when = stopped ? 'after the stop' : 'while it waits';
     assert.deepEqual((await listed(w, 'doer', 'mine', all)).sort(), [straight, confirmed].sort(), 'doer, mine, ' + when);
-    assert.ok(!(await listed(w, 'lead', 'sent', all)).includes(unsent), 'lead, sent, ' + when);
+    assert.deepEqual(await listed(w, 'keeper', 'mine', all), [straightAgent], 'keeper, mine, ' + when);
+    const sent = await listed(w, 'lead', 'sent', all);
+    for (const id of [unsent, unsentAgent]) assert.ok(!sent.includes(id), 'lead, sent, ' + when);
     for (const who of ['doer', 'lead'] as const) await notFound(w, who, unsent, 'UNSENT');
-    assert.ok((await listed(w, 'boss', 'waiting', all)).includes(unsent), 'the asker lists it, ' + when);
-    await readable(w, 'boss', unsent);
+    for (const who of ['keeper', 'lead'] as const) await notFound(w, who, unsentAgent, 'UNSENT');
+    await readable(w, 'keeper', straightAgent);
+    const waiting = await listed(w, 'boss', 'waiting', all);
+    for (const id of [unsent, unsentAgent]) {
+      assert.ok(waiting.includes(id), 'the asker lists it, ' + when);
+      await readable(w, 'boss', id);
+    }
   };
   await check(false);
   for (const id of all) await w.stop(id);
@@ -270,18 +303,26 @@ async function databaseStandsOpen(w: World, check: () => Promise<void>) {
 
 void test('routes alone: with the database open, the routes still keep a card stopped before confirmation to its asker', async () => {
   const w = await world();
-  const { straight, unsent, confirmed } = await cards(w);
-  const all = [straight, unsent, confirmed];
+  const { straight, unsent, confirmed, straightAgent, unsentAgent } = await cards(w);
+  const all = [straight, unsent, confirmed, straightAgent, unsentAgent];
   for (const id of all) await w.stop(id);
   await databaseStandsOpen(w, async () => {
-    // Control: the stand-ins do hand the card to doer in the database.
-    assert.deepEqual(await w.as('doer', async (tx) => (await sql<{ id: string }>`select id from dispatch_cards
-      where tenant_id = ${w.tenantId} and id = ${unsent}`.execute(tx)).rows.map((row) => row.id)), [unsent]);
+    // Control: the stand-ins do hand the cards to doer and keeper in the database.
+    for (const [who, id] of [['doer', unsent], ['keeper', unsentAgent]] as const) {
+      assert.deepEqual(await w.as(who, async (tx) => (await sql<{ id: string }>`select id from dispatch_cards
+        where tenant_id = ${w.tenantId} and id = ${id}`.execute(tx)).rows.map((row) => row.id)), [id], 'control, ' + who);
+    }
     assert.deepEqual((await listed(w, 'doer', 'mine', all)).sort(), [straight, confirmed].sort(), 'doer, mine');
-    assert.deepEqual((await listed(w, 'lead', 'sent', all)).sort(), [straight, confirmed].sort(), 'lead, sent');
+    assert.deepEqual(await listed(w, 'keeper', 'mine', all), [straightAgent], 'keeper, mine');
+    assert.deepEqual((await listed(w, 'lead', 'sent', all)).sort(), [straight, confirmed, straightAgent].sort(), 'lead, sent');
     for (const who of ['doer', 'lead'] as const) await notFound(w, who, unsent, 'UNSENT');
+    for (const who of ['keeper', 'lead'] as const) await notFound(w, who, unsentAgent, 'UNSENT');
     for (const id of [straight, confirmed]) await readable(w, 'doer', id);
-    assert.ok((await listed(w, 'boss', 'waiting', all)).includes(unsent), 'the asker lists it');
-    await readable(w, 'boss', unsent);
+    await readable(w, 'keeper', straightAgent);
+    const waiting = await listed(w, 'boss', 'waiting', all);
+    for (const id of [unsent, unsentAgent]) {
+      assert.ok(waiting.includes(id), 'the asker lists it');
+      await readable(w, 'boss', id);
+    }
   });
 });
