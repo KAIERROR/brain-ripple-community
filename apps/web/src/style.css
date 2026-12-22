@@ -254,9 +254,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 @media (max-width: 740px) {
   .promotion-answer .form-actions { display: grid; }
   .promotion-answer button { width: 100%; min-height: 44px; }
-  .workspace:has(.promotion-card) { height: 100dvh; min-height: 0; }
-  .workspace:has(.promotion-card) .thread { min-height: 0; }
-  .promotion-card { max-height: 50dvh; }
+  /* As wider, the messages scroll and the page does not: a conversation opens at its newest line, and one that comes
+     in leaves a person reading older lines where they are. On a low screen the page scrolls to what does not fit. */
+  .workspace:has(.conversation) { height: 100dvh; min-height: 0; }
+  .conversation-body { min-height: 320px; }
+  .promotion-card, .promote-form { max-height: 50dvh; }
 }
 .removal-form fieldset { display: grid; gap: 4px; border: 0; padding: 0; margin: 8px 0; }
 .removal-pending { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0; font-size: .85rem; }
@@ -333,7 +335,6 @@ td select { max-width: 165px; min-width: 105px; padding: .35rem .45rem; }
 @media (max-width: 740px) {
   .workspace { grid-template-columns: minmax(0, 1fr); height: auto; min-height: 100vh; padding: 52px 0 64px; }
   .conversation.channel .conversation-body { grid-template-columns: minmax(0, 1fr); }
-  .thread { min-height: 70vh; }
   .form-grid { grid-template-columns: 1fr; }
 }
 

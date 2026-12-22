@@ -1,0 +1,15 @@
+# test: apps/web/e2e/conversation-phone.spec.ts
+# expect-red: 頻道（窄畫面）：全部讀過的頻道打開時停在最新的訊息
+# expect-red: 私訊（窄畫面）：全部讀過的私訊打開時停在最新的訊息
+diff --git a/apps/web/src/style.css b/apps/web/src/style.css
+index c380f54de..06be3c8a1 100644
+--- a/apps/web/src/style.css
++++ b/apps/web/src/style.css
+@@ -256,7 +256,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
+   .promotion-answer button { width: 100%; min-height: 44px; }
+   /* As wider, the messages scroll and the page does not: a conversation opens at its newest line, and one that comes
+      in leaves a person reading older lines where they are. On a low screen the page scrolls to what does not fit. */
+-  .workspace:has(.conversation) { height: 100dvh; min-height: 0; }
+   .conversation-body { min-height: 320px; }
+   .promotion-card, .promote-form { max-height: 50dvh; }
+ }
