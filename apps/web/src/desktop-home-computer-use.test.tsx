@@ -6,7 +6,8 @@ import type { DesktopCommand } from '@brain-ripple/contracts/desktop';
 import { act } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
-import { button, FakeElement, installFakeDom, press } from './agent-thread/fake-dom.ts';
+import { button, installFakeDom, press } from './agent-thread/fake-dom.ts';
+import type { FakeElement } from './agent-thread/fake-dom.ts';
 import { DESKTOP_PROTOCOL } from './desktop-ipc.tsx';
 import { createMockDesktop } from './this-mac/mock-desktop.ts';
 
@@ -48,6 +49,10 @@ const wait = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms)
 const calls = (command: string) => vi.mocked(invoke).mock.calls.filter(([name]) => name === command);
 const settingsOf = () => box.all(node => node.getAttribute('aria-label') === 'Computer Use 和瀏覽器')[0];
 const switchOf = () => box.all(node => node.getAttribute('role') === 'switch')[0];
+function there(node: FakeElement | undefined): FakeElement {
+  if (!node) throw new Error('not on the page: ' + box.textContent);
+  return node;
+}
 /** What the page shows above the settings: anything there that changes moves the buttons under it. */
 function above() {
   const settings = settingsOf();
@@ -95,14 +100,14 @@ test('the home page says where the list of grants is', async () => {
 
 test('a widening press on the home page keeps its place through the polls and sends the click', async () => {
   await open();
-  press(button(settingsOf() as FakeElement, '打開系統設定'));
+  press(button(there(settingsOf()), '打開系統設定'));
   await wait();
-  const toggle = switchOf() as FakeElement;
+  const toggle = there(switchOf());
   expect(toggle.disabled).toBe(false);
   toggle.checked = true;
   press(toggle);
   await wait();
-  const yes = button(settingsOf() as FakeElement, '確定打開');
+  const yes = button(there(settingsOf()), '確定打開');
   const top = above();
   expect(box.textContent).toContain('正在連線到 brain.bell-tech.com');
   // The server's answer changes over these polls and the page renders again: the question and its button stay put,
@@ -111,7 +116,7 @@ test('a widening press on the home page keeps its place through the polls and se
   expect(box.textContent).toContain('已連線到 brain.bell-tech.com');
   expect(above()).toBe(top);
   expect(box.contains(yes)).toBe(true);
-  expect(button(settingsOf() as FakeElement, '確定打開')).toBe(yes);
+  expect(button(there(settingsOf()), '確定打開')).toBe(yes);
   expect(switchOf()).toBe(toggle);
   mouse(yes);
   await wait();
@@ -137,7 +142,7 @@ test('when the app cannot read the settings, the home page says so and offers no
   vi.mocked(invoke).mockImplementation(refused as typeof invoke);
   await open();
   await wait(2000);
-  const settings = settingsOf() as FakeElement;
+  const settings = there(settingsOf());
   expect(settings.all(node => node.getAttribute('role') === 'alert').map(node => node.textContent)).toEqual(['讀不到這台 Mac 的設定（測試）']);
   expect(switchOf()).toBeUndefined();
   expect(settings.textContent).not.toContain('允許 Computer Use');
@@ -151,12 +156,12 @@ test('when the app cannot read the settings, the home page says so and offers no
 test('with the server list, the settings read it once shown and take one back', async () => {
   await open(<ComputerUseSettings desktop={createMockDesktop()} grants={createMockGrants()} />);
   await wait();
-  const settings = settingsOf() as FakeElement;
+  const settings = there(settingsOf());
   expect(settings.textContent).not.toContain(grantsOnServerText);
   const list = () => settings.all(node => node.getAttribute('aria-label') === '這次對話都允許')[0];
   expect(list()?.textContent).toContain('Safari');
   expect(list()?.textContent).toContain('MCP 工具 search_docs');
-  press(button(list() as FakeElement, '收回'));
+  press(button(there(list()), '收回'));
   await wait();
   expect(list()?.textContent).not.toContain('Safari');
   expect(list()?.textContent).toContain('MCP 工具 search_docs');
