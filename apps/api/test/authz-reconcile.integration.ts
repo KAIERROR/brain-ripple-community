@@ -207,7 +207,8 @@ void test('two objects in a row the service will not take do not hold back those
 });
 
 /** A permission service that will not take the objects named in `refused`; what the retry says and alerts is kept. */
-function refusing(authz: Authz, refused: Set<string>, options: { alertAfterRounds?: number; maxRefusals?: number } = {}) {
+function refusing(authz: Authz, refused: Set<string>,
+  options: { alertAfterRounds?: number; maxRefusals?: number; alert?: (message: string) => void } = {}) {
   const said: string[] = [], alerts: string[] = [];
   const sync = new TestAuthzSync(db, {
     ...authz,
@@ -215,7 +216,7 @@ function refusing(authz: Authz, refused: Set<string>, options: { alertAfterRound
       if (refused.has(type + ' ' + id)) throw new AuthzUnavailable();
       return authz.syncFence(tenantId, type, id);
     },
-  }, (message) => { said.push(message); }, { ...options, alert: (message) => { alerts.push(message); }, retry });
+  }, (message) => { said.push(message); }, { ...options, alert: options.alert ?? ((message) => { alerts.push(message); }), retry });
   return { sync, said, alerts };
 }
 
@@ -287,7 +288,7 @@ void test('up to the most objects counted, every one passed over keeps its round
   const { tenantId, mark } = await workspace(authz);
   const all = docs(6), [first, middle, last] = [all[0], all[2], all[4]];
   const refused = new Set(names([first, middle, last]));
-  const { sync, said } = refusing(authz, refused, { maxRefusals: 3 });
+  const { sync, said, alerts } = refusing(authz, refused, { maxRefusals: 3 });
   await mark(...all);
   assert.equal(await sync.reconcile(tenantId), false);
   said.length = 0;
@@ -295,6 +296,56 @@ void test('up to the most objects counted, every one passed over keeps its round
   assert.equal(await sync.reconcile(tenantId), false);
   for (const object of [first, middle, last]) {
     assert.ok(said.some((line) => line.includes('kb_doc ' + object.id + ' failed 2 rounds in a row')), JSON.stringify(said));
+  }
+  assert.deepEqual(alerts, [], 'on-call is not told while all of them are counted');
+});
+
+void test('past the most objects counted, on-call is told once, and once more after fewer are counted', { timeout: 60_000 }, async () => {
+  const authz = memoryAuthz();
+  const { tenantId, mark } = await workspace(authz);
+  const all = docs(6), [first, middle, last] = [all[0], all[2], all[4]];
+  const refused = new Set(names([first, middle, last]));
+  const { sync, alerts } = refusing(authz, refused, { maxRefusals: 2 });
+  const round = async (told: number) => {
+    await mark(...all);
+    assert.equal(await sync.reconcile(tenantId), false);
+    assert.equal(alerts.length, told, JSON.stringify(alerts));
+  };
+  await round(1);
+  assert.ok(alerts[0].startsWith('[authz] alert: more than 2 objects are passed over at once'), alerts[0]);
+  await round(1);
+  // The middle and the last are taken, so only the first is counted; when all three are passed over again, it is told again.
+  refused.delete(names([middle])[0]);
+  refused.delete(names([last])[0]);
+  await round(1);
+  names([middle, last]).forEach((name) => refused.add(name));
+  await round(2);
+});
+
+void test('when on-call cannot be told, the notice goes to the log and the retry goes on', { timeout: 60_000 }, async () => {
+  const authz = memoryAuthz();
+  const { tenantId, mark, waiting } = await workspace(authz);
+  const [stuck, next] = docs(2);
+  const { sync, said } = refusing(authz, new Set(names([stuck])), {
+    alertAfterRounds: 1,
+    alert: () => { throw new Error('the on-call service is down'); },
+  });
+  await mark(stuck, next);
+  assert.equal(await sync.reconcile(tenantId), false);
+  assert.ok(said.some((line) => line.startsWith('[authz] alert: kb_doc ' + stuck.id)
+    && line.endsWith('(the on-call notice could not be sent)')), JSON.stringify(said));
+  assert.deepEqual(await waiting(), names([stuck]), 'the one behind it was pushed');
+});
+
+void test('the rounds before on-call is told and the most objects counted are whole numbers of 1 or more', () => {
+  const authz = memoryAuthz();
+  const make = (name: 'alertAfterRounds' | 'maxRefusals', value: number) => () => new TestAuthzSync(db, authz, () => undefined,
+    { ...(name === 'alertAfterRounds' ? { alertAfterRounds: value } : { maxRefusals: value }), retry });
+  for (const name of ['alertAfterRounds', 'maxRefusals'] as const) {
+    for (const value of [0, 1.5]) {
+      assert.throws(make(name, value), new RegExp(name + ' must be a whole number of 1 or more'), name + ' ' + String(value));
+    }
+    assert.doesNotThrow(make(name, 1), name + ' 1');
   }
 });
 
