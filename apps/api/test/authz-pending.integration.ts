@@ -473,6 +473,7 @@ for (const kind of ['scope', 'use list', 'position', 'position down', 'position 
     // The order a member removal takes: the company's audit lock, then the agent's sync row.
     await admin.transaction().execute(async (tx) => {
       const pid = (await sql<{ pid: number }>`select pg_backend_pid() as pid`.execute(tx)).rows.at(0)?.pid ?? 0;
+      await sql`select set_config('app.tenant_id', ${w.f.tenantId}, true)`.execute(tx); // the mark writes this workspace only
       await sql`select pg_advisory_xact_lock(hashtextextended(${'brain_ripple.audit:' + w.f.tenantId}, 0))`.execute(tx);
       started.response = w.change();
       await waitedOnBy(pid);
