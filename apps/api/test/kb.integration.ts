@@ -2978,6 +2978,8 @@ void test('an answer in a public channel with a guest uses only what the databas
   });
 }));
 
+// Locks a whole table and takes the check from the app role for a moment: other tests of this file must not run at the same
+// time (`--test-concurrency=1` in package.json).
 void test('when the database cannot check the members in time, or at all, an answer in a channel uses no document', async () => {
   const { docs } = await scopeFixture();
   const task = await askScope({ request: await scopeRoom('private') });

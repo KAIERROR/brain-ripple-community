@@ -1598,6 +1598,7 @@ export class Orchestrator {
    * document is, never the permission service's answer alone.
    */
   private async everyMemberReads(tx: DbTransaction, channelId: string, ids: Set<string>) {
+    // Outside the try: when even this fails, the whole request fails and no answer is given.
     await sql`savepoint channel_readers`.execute(tx);
     try {
       const usual = (await sql<{ value: string }>`select current_setting('statement_timeout') as value`.execute(tx)).rows.at(0)?.value ?? '0';
