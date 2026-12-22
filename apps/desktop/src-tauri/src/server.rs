@@ -6,6 +6,8 @@ use std::{
 };
 use tauri::Url;
 
+use crate::built_in_server::LOOPBACK;
+
 pub const DESKTOP_PROTOCOL: u32 = 9;
 
 pub const REMOTE_COMMANDS: &[&str] = &[
@@ -36,8 +38,6 @@ pub const REMOTE_COMMANDS: &[&str] = &[
     "work_limits_get",
     "work_limits_set",
 ];
-
-const LOOPBACK: &[&str] = &["localhost", "127.0.0.1"];
 
 /// The server's origin, e.g. `https://brain.bell-tech.com`, from what the person typed (a trailing slash is fine).
 pub fn origin(input: &str) -> Result<String, &'static str> {
