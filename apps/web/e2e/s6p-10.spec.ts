@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext } from '@playwright/test';
-import { rail } from './nav.ts';
+import { signInHere } from './nav.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -12,8 +12,7 @@ async function signIn(browser: Browser, who: string) {
   contexts.push(context);
   const page = await context.newPage();
   await page.goto(`/?as=${who}`);
-  await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(rail(page)).toBeVisible();
+  await signInHere(page);
   return page;
 }
 
