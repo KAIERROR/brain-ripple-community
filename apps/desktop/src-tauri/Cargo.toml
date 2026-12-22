@@ -19,6 +19,11 @@ harness = false
 name = "keyboard_stop"
 harness = false
 
+# runs real programs (sh, sleep, yes) and writes the report scripts/mutation-check.mjs reads.
+[[test]]
+name = "limited_run"
+harness = false
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 sha2 = "0.11"

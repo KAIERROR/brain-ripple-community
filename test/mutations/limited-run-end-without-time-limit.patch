@@ -1,0 +1,15 @@
+# test: apps/desktop/src-tauri/tests/limited_run.rs
+# expect-red: a program that closes its output and keeps running is stopped at the time limit
+diff --git a/apps/desktop/src-tauri/src/limited_run.rs b/apps/desktop/src-tauri/src/limited_run.rs
+index 96c645af..95247b44 100644
+--- a/apps/desktop/src-tauri/src/limited_run.rs
++++ b/apps/desktop/src-tauri/src/limited_run.rs
+@@ -95,7 +95,7 @@ pub fn run<S: AsRef<OsStr>>(program: &Path, args: &[S], limits: Limits) -> Resul
+                     output,
+                 })
+             }
+-            Ok(None) if started.elapsed() < limits.time => thread::sleep(Duration::from_millis(10)),
++            Ok(None) => thread::sleep(Duration::from_millis(10)),
+             _ => {
+                 stop(&mut child);
+                 return Err(Failed::TooSlow);

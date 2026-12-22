@@ -1,0 +1,15 @@
+# test: apps/desktop/src-tauri/tests/limited_run.rs
+# expect-red: a program that prints nothing and does not end is stopped at the time limit
+diff --git a/apps/desktop/src-tauri/src/limited_run.rs b/apps/desktop/src-tauri/src/limited_run.rs
+index 96c645af..b96f7ff9 100644
+--- a/apps/desktop/src-tauri/src/limited_run.rs
++++ b/apps/desktop/src-tauri/src/limited_run.rs
+@@ -71,7 +71,7 @@ pub fn run<S: AsRef<OsStr>>(program: &Path, args: &[S], limits: Limits) -> Resul
+             .map(|_| out);
+         let _ = sender.send(result);
+     });
+-    let output = match read.recv_timeout(limits.time) {
++    let output = match read.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected) {
+         Ok(Ok(output)) => output,
+         Ok(Err(_)) => {
+             stop(&mut child);

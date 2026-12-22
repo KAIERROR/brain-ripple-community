@@ -9,6 +9,9 @@ mod desktop_key;
 mod engine;
 mod extensions;
 mod folders;
+// Not called from the app yet: scripts/desktop-commands.mjs counts the calls that do not go through it.
+#[allow(dead_code)]
+mod limited_run;
 mod login;
 #[cfg(target_os = "macos")]
 mod macos;

@@ -1,0 +1,11 @@
+{
+  "apps/desktop/src-tauri/src/awake.rs": 1,
+  "apps/desktop/src-tauri/src/bridge.rs": 5,
+  "apps/desktop/src-tauri/src/code_check.rs": 1,
+  "apps/desktop/src-tauri/src/computer_use_app.rs": 2,
+  "apps/desktop/src-tauri/src/engine.rs": 2,
+  "apps/desktop/src-tauri/src/lib.rs": 2,
+  "apps/desktop/src-tauri/src/server.rs": 1,
+  "apps/desktop/src-tauri/src/spawn.rs": 1,
+  "apps/desktop/src-tauri/src/tcc_self_test.rs": 1
+}
