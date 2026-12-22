@@ -1,5 +1,6 @@
 # test: apps/api/test/channel-member-leave.integration.ts
 # expect-red: a creator who left a private channel stays out once everyone else is gone, and cannot add themselves back
+# expect-red: a creator who left a private channel stays out once everyone else is removed from the company
 diff --git a/apps/api/migrations/204-channel-creator-reads-as-member.sql b/apps/api/migrations/204-channel-creator-reads-as-member.sql
 --- a/apps/api/migrations/204-channel-creator-reads-as-member.sql
 +++ b/apps/api/migrations/204-channel-creator-reads-as-member.sql

@@ -247,6 +247,33 @@ void test('a creator who left a private channel stays out once everyone else is 
   assert.deepEqual([(await f.call('boss', '/channels/' + own)).status, await inRoom(f, own)], [200, [['boss', 'owner']]]);
 });
 
+void test('a creator who left a private channel stays out once everyone else is removed from the company', async () => {
+  const f = await world(people);
+  await makeCore(f, 'chief');
+  const channel = await room(f, ['mate']);
+  await member(f, channel, 'lead', 'owner');
+  await pushChannel(f, channel);
+  assert.equal((await remove(f, 'boss', channel, 'boss')).status, 204, 'boss leaves');
+  // Removing someone from the company takes all their member rows (br_remove_member), the only owner's too.
+  for (const name of ['mate', 'lead']) {
+    const gone = await f.call('chief', '/members/' + f.ids[name], {}, 'DELETE');
+    assert.equal(gone.status, 204, gone.text);
+  }
+  assert.deepEqual(await inRoom(f, channel), [], 'nobody is in the channel');
+  await pushChannel(f, channel);
+
+  const may = (who: string, id: string) => f.as(who, async (tx) => (await sql<{ read: boolean; add: boolean }>`select
+    br_can_read_channel(${f.tenantId}, ${id}) as read, br_can_add_member(${f.tenantId}, ${id}, ${f.ids[who]}, 'owner') as add`
+    .execute(tx)).rows[0]);
+  assert.deepEqual([(await f.call('boss', '/channels/' + channel)).status, await may('boss', channel)],
+    [404, { read: false, add: false }]);
+  const back = await f.call('boss', '/channels/' + channel + '/members', { user_id: f.ids.boss });
+  assert.equal(back.status, 404, back.text);
+  await assert.rejects(f.as('boss', (tx) => sql`insert into channel_members (tenant_id, channel_id, user_id, role)
+    values (${f.tenantId}, ${channel}, ${f.ids.boss}, 'owner')`.execute(tx)), { code: '42501' }, 'not straight into the table either');
+  assert.deepEqual(await inRoom(f, channel), []);
+});
+
 void test('a person taken out reads nothing of the channel: not by search, a mention, an Agent or its knowledge', async () => {
   const f = await world(people);
   const docId = await f.doc('team');
