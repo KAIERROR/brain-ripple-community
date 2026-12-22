@@ -139,12 +139,20 @@ async function checkChannelSpeech(tx: DbTransaction, session: DbSession, task: S
   };
 }
 
+/** The text with each of these people named as the server writes it, and without the mention of anybody else. */
+const namedByServer = (text: string, people: ReadonlyMap<string, { id: string; name: string }>) =>
+  text.replace(mentionPattern, (_token, _name, id: string) => {
+    const member = people.get(id);
+    return member ? mentionToken(member) : '';
+  }).trim();
+
 /**
  * The text the owner of a held question's or a held reply's card approves. The category is the owner's decision; what
- * the owner cannot decide is checked again: no audience mention (null = refused), and only people of this channel are
- * named, with the server's label. The rest of the text stays as the owner wrote it. Guests need no check here, and
- * member_tiers gives none (tier_read shows a person their own tier only): br_release_agent_ask and
- * br_release_agent_held post nothing while the channel has a guest.
+ * the owner cannot decide is checked again, on the text as it was sent and on the text that is posted: no audience
+ * mention, and every mention in the posted text is one of this channel's people as the server writes it, so the people
+ * counted are the people it names. Otherwise null = refused. The rest of the text stays as the owner wrote it. Guests
+ * need no check here, and member_tiers gives none (tier_read shows a person their own tier only): br_release_agent_ask
+ * and br_release_agent_held post nothing while the channel has a guest.
  */
 export async function approvedA2aSpeech(tx: DbTransaction, session: DbSession, channelId: string, body: string) {
   if (audienceMention.test(body.normalize('NFKC'))) return null;
@@ -153,10 +161,9 @@ export async function approvedA2aSpeech(tx: DbTransaction, session: DbSession, c
     where m.tenant_id = ${session.tenantId} and m.channel_id = ${channelId}
       and m.user_id = any(${extractMentions(body)}::text[])`.execute(tx);
   const members = new Map(rows.map((row) => [row.id, row]));
-  const text = body.replace(mentionPattern, (_token, _name, id: string) => {
-    const member = members.get(id);
-    return member ? mentionToken(member) : '';
-  }).trim();
+  const text = namedByServer(body, members);
+  if (audienceMention.test(text.normalize('NFKC'))) return null;
+  if (namedByServer(text, members) !== text) return null;
   return { body: text, mentions: rows.map(({ id }) => id) };
 }
 

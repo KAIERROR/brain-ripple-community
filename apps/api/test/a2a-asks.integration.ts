@@ -968,6 +968,44 @@ void test('the edited text: no @所有人 or @頻道, only people of the channel
   await complete(asker.token, asker.id, '好');
 });
 
+void test('the posted text of an approved question calls no audience: refused, the card stays, nothing is kept', async () => {
+  const room = await channel(['carol', 'bob'], { visibility: 'public' });
+  const { asker, card } = await heldQuestion(room, [bobsOwn.id]);
+  const before = await said(room);
+  for (const body of ['@@[x](usr_nobody)所有人 好了嗎？', '＠@[x](usr_nobody)所有人 好了嗎？', '好了嗎？ @@[x](usr_nobody)everyone']) {
+    assert.deepEqual(await approved('carol', card.id, body), ['permission', 'pending'], body);
+    assert.deepEqual(await said(room), before, body);
+    assert.deepEqual(await counts(), {}, body);
+  }
+  // A mention of nobody inside plain text is taken out, and the rest is posted.
+  assert.deepEqual(await approved('carol', card.id, '好@[x](usr_nobody)了嗎？'), [undefined, 'answered']);
+  assert.equal((await rowOf((await said(room)).at(-1)))?.body, '好了嗎？');
+  assert.deepEqual(Object.keys(await counts()).filter((key) => key.startsWith('agent_mention:')), []);
+  await complete(asker.token, asker.id, '好');
+});
+
+void test('the posted text of an approved question holds only mentions the server wrote: refused, the card stays, nothing is counted', async () => {
+  const room = await channel(['carol', 'bob'], { visibility: 'public' });
+  const { asker, card } = await heldQuestion(room, [bobsOwn.id]);
+  const before = await said(room);
+  const bob = '@[bob](' + people.bob.id + ')';
+  // A mention of this person with another mention, of nobody, inside its id.
+  const split = (id: string, name: string) => '@[' + name + '](usr_@[x](usr_nobody)' + id.slice('usr_'.length) + ')';
+  for (const body of [split(people.hank.id, '老闆') + ' 好了嗎？', split(people.bob.id, 'bob') + ' 好了嗎？',
+    bob + split(people.bob.id, '老闆') + ' 好了嗎？']) {
+    assert.deepEqual(await approved('carol', card.id, body), ['permission', 'pending'], body);
+    assert.deepEqual(await said(room), before, body);
+    assert.deepEqual(await counts(), {}, body);
+  }
+  assert.deepEqual(await approved('carol', card.id, '好了@[外人](' + people.hank.id + ')嗎？ @[老闆](' + people.bob.id + ')'),
+    [undefined, 'answered']);
+  assert.equal((await rowOf((await said(room)).at(-1)))?.body, '好了嗎？ ' + bob);
+  const mentions = Object.entries(await counts()).filter(([key]) => key.startsWith('agent_mention:'));
+  assert.ok(mentions.length > 0);
+  assert.ok(mentions.every(([, count]) => count === 1), JSON.stringify(mentions));
+  await complete(asker.token, asker.id, '好');
+});
+
 void test('refused for the thread limit, the card waits; a person writes in that topic and the approval works', async () => {
   const room = await channel(['carol', 'bob'], { visibility: 'public' });
   const work = await item();

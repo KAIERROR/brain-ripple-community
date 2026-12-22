@@ -3,8 +3,8 @@
 diff --git a/apps/api/src/a2a-speech.ts b/apps/api/src/a2a-speech.ts
 --- a/apps/api/src/a2a-speech.ts
 +++ b/apps/api/src/a2a-speech.ts
-@@ -147,7 +147,6 @@
-  * br_release_agent_held post nothing while the channel has a guest.
+@@ -155,7 +155,6 @@
+  * and br_release_agent_held post nothing while the channel has a guest.
   */
  export async function approvedA2aSpeech(tx: DbTransaction, session: DbSession, channelId: string, body: string) {
 -  if (audienceMention.test(body.normalize('NFKC'))) return null;

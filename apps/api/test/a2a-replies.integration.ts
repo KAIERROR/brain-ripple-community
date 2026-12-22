@@ -1660,6 +1660,46 @@ void test('an approved answer names only people of the channel, by the server\'s
   }
 });
 
+/** A mention of this person with another mention, of nobody, inside its id. */
+const splitMention = (who: Who, name: string) => '@[' + name + '](usr_@[x](usr_nobody)' + people[who].id.slice('usr_'.length) + ')';
+
+void test('the posted text of an approved answer calls no audience: refused, the card stays, nothing is kept', async () => {
+  const bodies = ['@@[x](usr_nobody)所有人 我答應下週交付', '＠@[x](usr_nobody)所有人 我答應下週交付', '我答應下週交付 @@[x](usr_nobody)everyone'];
+  const { shown, kept, task, heldId, cardId } = await heldForBob(bodies[0]);
+  const [messages, before] = [await shown(), await kept()];
+  for (const body of bodies) {
+    assert.deepEqual(await approved('bob', cardId, body), ['permission', 'pending'], body);
+    assert.deepEqual(await shown(), messages, 'the fixed sentence stays: ' + body);
+    assert.deepEqual(await kept(), before, 'nothing counted, no Agent moved on: ' + body);
+    assert.equal((await statusOf(task))?.status, 'awaiting_decision', body);
+  }
+  assert.deepEqual(releaseReasons(heldId), bodies.map(() => 'permission'));
+  // A mention of nobody inside plain text is taken out, and the rest is posted.
+  assert.deepEqual(await approved('bob', cardId, '我答應@[x](usr_nobody)下週交付'), [undefined, 'answered']);
+  assert.equal((await heldRow(heldId))?.body, '我答應下週交付');
+  assert.deepEqual(await mentionsOf(bobsOwn.id), {});
+  await complete((await bridgeOf('bob')).token, task, '好');
+});
+
+void test('the posted text of an approved answer holds only mentions the server wrote: refused, the card stays, nothing is counted', async () => {
+  const bodies = [splitMention('hank', '老闆') + ' 我答應下週交付', splitMention('carol', 'carol') + ' 我答應下週交付',
+    mentionOf('carol') + splitMention('carol', '老闆') + ' 我答應下週交付'];
+  const { shown, kept, task, heldId, cardId } = await heldForBob(bodies[0]);
+  const [messages, before] = [await shown(), await kept()];
+  for (const body of bodies) {
+    assert.deepEqual(await approved('bob', cardId, body), ['permission', 'pending'], body);
+    assert.deepEqual(await shown(), messages, 'the fixed sentence stays: ' + body);
+    assert.deepEqual(await kept(), before, 'nothing counted, no Agent moved on: ' + body);
+    assert.equal((await statusOf(task))?.status, 'awaiting_decision', body);
+  }
+  assert.deepEqual(releaseReasons(heldId), bodies.map(() => 'permission'));
+  assert.deepEqual(await approved('bob', cardId, '我答應' + mentionOf('hank', '外人') + '下週交付 ' + mentionOf('carol', '老闆')),
+    [undefined, 'answered']);
+  assert.equal((await heldRow(heldId))?.body, '我答應下週交付 ' + mentionOf('carol'));
+  assert.deepEqual(await mentionsOf(bobsOwn.id), { day: 1, hour: 1 });
+  await complete((await bridgeOf('bob')).token, task, '好');
+});
+
 void test('an approved answer over the personal mention limit is taken back whole: the text, the counts and the group', async () => {
   const { shown, kept, question, task, heldId, cardId } = await heldForBob();
   const text = mentionOf('carol') + ' 我答應下週交付';
