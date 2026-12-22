@@ -1,0 +1,17 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: a confirmed folder that gets another owner is held for both, and stays held when the first owner gets it back
+# expect-red: an owner who hands a confirmed folder on ends what was confirmed for them, and the audit says so
+diff --git a/apps/api/migrations/198-kb-level-ceiling.sql b/apps/api/migrations/198-kb-level-ceiling.sql
+index d65c9ca0..5313f5f6 100644
+--- a/apps/api/migrations/198-kb-level-ceiling.sql
++++ b/apps/api/migrations/198-kb-level-ceiling.sql
+@@ -272,9 +272,6 @@
+     RETURN NULL;
+   END $$;
+ REVOKE ALL ON FUNCTION br_kb_space_owner_changed() FROM PUBLIC;
+-CREATE TRIGGER kb_spaces_owner_changed AFTER UPDATE ON kb_spaces
+-  FOR EACH ROW WHEN (NEW.owner_id IS DISTINCT FROM OLD.owner_id OR NEW.kind IS DISTINCT FROM OLD.kind)
+-  EXECUTE FUNCTION br_kb_space_owner_changed();
+ 
+ -- A tier change marks the person's own spaces again in the same transaction, up and down. Every statement that sets the
+ -- tier counts, also to the value it has: a person who returns gets the row with the default tier first. Not on DELETE:
