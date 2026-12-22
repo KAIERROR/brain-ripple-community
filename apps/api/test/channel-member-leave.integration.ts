@@ -364,7 +364,7 @@ void test('a unit channel is managed from the unit, not here', async () => {
   assert.deepEqual(await inRoom(f, channel), before);
 });
 
-void test('the database refuses a removal outside the rule even when the API is bypassed', async () => {
+void test('the database refuses a removal outside the rule when the table is written directly', async () => {
   const f = await world(people);
   const take = (who: string, channel: string, target: string) => f.as(who, async (tx) => (await sql`delete from channel_members
     where tenant_id = ${f.tenantId} and channel_id = ${channel} and user_id = ${f.ids[target]} returning user_id`.execute(tx)).rows.length);

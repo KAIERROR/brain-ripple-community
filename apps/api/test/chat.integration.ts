@@ -465,7 +465,7 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
       'br_bridge_sweep_tenants', 'br_can_add_member', 'br_can_list_unit', 'br_can_read_channel',
       'br_cancel_inviter_invitations', 'br_cancel_proposed_plans', 'br_cancel_stale_core_invitations', 'br_cancel_stale_invitations',
       'br_channel_file_sweep_tenants', 'br_channel_floor', 'br_channel_had_member', 'br_channel_has_guest',
-      'br_channel_member_level_ok',
+      'br_channel_has_other_owner', 'br_channel_member_level_ok',
       'br_channel_role', 'br_channel_unit_member_guard', 'br_close_access_request', 'br_comment_member_change',
       'br_count_agent_mentions', 'br_count_agent_usage', 'br_count_open_tasks', 'br_decide_member_change',
       'br_departed_dm_file_tenants', 'br_departed_export', 'br_departed_export_held', 'br_departed_may_sign_in',
