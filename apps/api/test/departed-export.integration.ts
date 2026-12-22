@@ -92,6 +92,9 @@ const people = {
   ruth: { id: 'usr_kbdep_ruth_' + run, tier: 'inner' },
   owen: { id: 'usr_kbdep_owen_' + run, tier: 'inner' },
   pia: { id: 'usr_kbdep_pia_' + run, tier: 'inner' },
+  lou: { id: 'usr_kbdep_lou_' + run, tier: 'inner' },
+  max: { id: 'usr_kbdep_max_' + run, tier: 'inner' },
+  nia: { id: 'usr_kbdep_nia_' + run, tier: 'inner' },
 } as const;
 type Who = keyof typeof people;
 
@@ -702,59 +705,134 @@ void test('the database leaves out a document outside the personal space of the 
   assert.deepEqual((await asDeparted('judy', exportIndex)).map((row) => row.id), [own]);
 });
 
-/** `who` leaves this workspace with one personal document, and left a second workspace with another one: a frozen folder
- *  and the version of that moment, so only the workspace keeps it out. Only the rows matter there, not the people and
- *  the setup around them. */
-async function inTwoWorkspaces(who: Who) {
+/** `who` leaves this workspace with one personal document, and has a personal folder with two in a second workspace, the
+ *  second of them held. They left that one too ('left': a frozen folder and the version of that moment, so only the
+ *  workspace keeps it out) or are still a member of it ('member'). Only the rows matter there, not the people and the
+ *  setup around them. */
+async function inTwoWorkspaces(who: Who, second: 'left' | 'member') {
   const other = 'tnt_kbdep_' + who + '_' + run;
   const source = 'kbs_kbdep_' + who + '_' + run;
   const space = 'ksp_' + hex().slice(0, 24);
+  const folder = 'personal-' + who + '-elsewhere';
   const elsewhere = 'kbd_kbdep_' + hex().slice(0, 16);
+  const heldThere = 'kbd_kbdep_' + hex().slice(0, 16);
+  const left = second === 'left';
   const own = await personal(who, 'mine.md', 'FAKE 這裡的文件');
   await admin.transaction().execute(async (tx) => {
     await sql`set local session_replication_role = replica`.execute(tx);
     await sql`insert into tenants (id, name) values (${other}, 'FAKE second workspace')`.execute(tx);
+    if (left) await sql`insert into member_departures (tenant_id, user_id, left_at) values (${other}, ${people[who].id}, now())`.execute(tx);
+    else await tx.insertInto('member').values({ id: randomUUID(), organizationId: other, userId: people[who].id, role: 'member',
+      createdAt: new Date() }).execute();
     await sql`insert into kb_sources (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by)
       values (${source}, ${other}, 'FAKE', 'example/fake', 'main', ${people[who].id}, 60, ${people[who].id})`.execute(tx);
     await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id, awaiting_setup, frozen_at)
-      values (${space}, ${other}, ${source}, ${'personal-' + who + '-elsewhere'}, 'personal', ${people[who].id}, false, now())`.execute(tx);
-    await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit, rev,
-        departed_rev)
-      values (${elsewhere}, ${other}, ${source}, ${space}, ${'personal-' + who + '-elsewhere/other.md'}, 'FAKE 別的工作區',
-        'FAKE OTHER WORKSPACE BODY', 'internal', 'internal', ${commit}, 1, 1)`.execute(tx);
+      values (${space}, ${other}, ${source}, ${folder}, 'personal', ${people[who].id}, false,
+        case when ${left}::boolean then now() end)`.execute(tx);
+    for (const [id, name, level, held] of [[elsewhere, 'other.md', 'internal', false], [heldThere, 'above.md', 'secret', true]] as const) {
+      await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit, rev,
+          held, departed_rev)
+        values (${id}, ${other}, ${source}, ${space}, ${folder + '/' + name}, 'FAKE 別的工作區',
+          'FAKE OTHER WORKSPACE BODY', ${level}, ${level}, ${commit}, 1, ${held}, case when ${left}::boolean then 1 end)`.execute(tx);
+    }
     // No trigger runs here, so the version names its folder and level itself.
     await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, authored_at, commit, declared_level, space_id)
       select tenant_id, id, rev, path, title, body, 'sync', now(), commit, declared_level, space_id from kb_docs
-        where tenant_id = ${other} and id = ${elsewhere}`.execute(tx);
+        where tenant_id = ${other}`.execute(tx);
+    await sql`insert into kb_owner_allowances (tenant_id, doc_id, space_id, owner_id, level)
+      values (${other}, ${elsewhere}, ${space}, ${people[who].id}, 'internal')`.execute(tx);
   });
   await remove(who);
+  /** What the second workspace gives them: the control that nothing but the workspace keeps it out of the first. */
+  const givenThere = () => asDeparted(who, async (tx) => ({
+    listed: (await sql<{ id: string }>`select id from br_departed_export_index(${other})`.execute(tx)).rows.map((row) => row.id),
+    given: (await sql<{ path: string }>`select path from br_departed_export(${other}, ${[own, elsewhere, heldThere]}::text[])`
+      .execute(tx)).rows.map((row) => row.path),
+    held: (await sql<{ n: number }>`select br_departed_export_held(${other}) as n`.execute(tx)).rows[0].n,
+  }));
+  /** The rows of the second workspace that leaving and coming back write: the folder, the versions, the allowance. */
+  const rowsThere = async () => ({
+    frozen: (await sql<{ at: string | null }>`select frozen_at::text as at from kb_spaces
+      where tenant_id = ${other} and id = ${space}`.execute(admin)).rows[0].at,
+    versions: (await sql<{ rev: number | null }>`select departed_rev as rev from kb_docs
+      where tenant_id = ${other}`.execute(admin)).rows.map((row) => row.rev),
+    allowances: (await sql<{ n: number }>`select count(*)::int as n from kb_owner_allowances
+      where tenant_id = ${other}`.execute(admin)).rows[0].n,
+  });
   const drop = () => admin.transaction().execute(async (tx) => {
     await sql`set local session_replication_role = replica`.execute(tx);
+    await sql`delete from kb_owner_allowances where tenant_id = ${other}`.execute(tx);
     await sql`delete from kb_revisions where tenant_id = ${other}`.execute(tx);
     await sql`delete from kb_docs where tenant_id = ${other}`.execute(tx);
     await sql`delete from kb_spaces where tenant_id = ${other}`.execute(tx);
     await sql`delete from kb_sources where tenant_id = ${other}`.execute(tx);
+    await sql`delete from member_departures where tenant_id = ${other}`.execute(tx);
+    await sql`delete from "member" where "organizationId" = ${other}`.execute(tx);
     await sql`delete from tenants where id = ${other}`.execute(tx);
   });
-  return { own, elsewhere, drop };
+  return { own, elsewhere, heldThere, control: { listed: [elsewhere], given: [folder + '/other.md'], held: 1 }, givenThere, rowsThere, drop };
 }
+/** The folder of `who` in this workspace is frozen, and the version its document was left with. */
+const leftHere = async (who: Who, docId: string) => (await sql<{ frozen: boolean; rev: number | null }>`select
+    s.frozen_at is not null as frozen, d.departed_rev as rev
+  from kb_docs d join kb_spaces s on s.tenant_id = d.tenant_id and s.id = d.space_id
+  where d.tenant_id = ${tenantId} and d.id = ${docId} and s.id = ${spaces[who]}`.execute(admin)).rows[0];
 
 void test('the list of documents to export leaves out the personal documents the same person has in another workspace', async () => {
-  const { own, elsewhere, drop } = await inTwoWorkspaces('owen');
+  const { own, control, givenThere, drop } = await inTwoWorkspaces('owen', 'left');
   try {
-    const index = await asDeparted('owen', exportIndex);
-    assert.deepEqual(index.map((row) => row.id), [own]);
-    assert.ok(!index.some((row) => row.id === elsewhere));
+    assert.deepEqual(await givenThere(), control, 'control: the other workspace gives its own');
+    assert.deepEqual((await asDeparted('owen', exportIndex)).map((row) => row.id), [own]);
   } finally {
     await drop();
   }
 });
 
 void test('the documents read for an export leave out a personal document the same person has in another workspace', async () => {
-  const { own, elsewhere, drop } = await inTwoWorkspaces('pia');
+  const { own, elsewhere, heldThere, control, givenThere, drop } = await inTwoWorkspaces('pia', 'left');
   try {
-    const docs = await asDeparted('pia', (tx) => exportDocs(tx, [own, elsewhere]));
+    assert.deepEqual(await givenThere(), control, 'control: the other workspace gives its own');
+    const docs = await asDeparted('pia', (tx) => exportDocs(tx, [own, elsewhere, heldThere]));
     assert.deepEqual(docs.map((row) => row.path), ['personal-pia-' + run + '/mine.md']);
+  } finally {
+    await drop();
+  }
+});
+
+void test('the number held leaves out a personal document the same person has in another workspace', async () => {
+  const { control, givenThere, drop } = await inTwoWorkspaces('lou', 'left');
+  try {
+    assert.deepEqual(await givenThere(), control, 'control: the other workspace counts its own');
+    assert.equal(await asDeparted('lou', exportHeld), 0);
+  } finally {
+    await drop();
+  }
+});
+
+void test('coming back to a workspace changes nothing in another one that the same person left', async () => {
+  const { own, control, givenThere, rowsThere, drop } = await inTwoWorkspaces('max', 'left');
+  try {
+    const before = await rowsThere();
+    assert.ok(before.frozen);
+    assert.deepEqual(before.versions, [1, 1]);
+    assert.deepEqual(await leftHere('max', own), { frozen: true, rev: 1 });
+    await comeBack('max');
+    assert.deepEqual(await leftHere('max', own), { frozen: false, rev: null }, 'control: they are back here');
+    assert.deepEqual(await rowsThere(), before);
+    assert.deepEqual(await givenThere(), control, 'the other workspace still gives the same');
+  } finally {
+    await drop();
+  }
+});
+
+void test('leaving a workspace changes nothing in another one where the same person is a member, and being a member there opens nothing here', async () => {
+  const { own, rowsThere, drop } = await inTwoWorkspaces('nia', 'member');
+  try {
+    assert.deepEqual(await leftHere('nia', own), { frozen: true, rev: 1 }, 'control: they left here');
+    assert.deepEqual(await rowsThere(), { frozen: null, versions: [null, null], allowances: 1 });
+    // The 365-day sweep drops the departure row; only someone who is a member of this workspace again gets the folder back.
+    await sql`delete from member_departures where tenant_id = ${tenantId} and user_id = ${people.nia.id}`.execute(admin);
+    assert.deepEqual(await leftHere('nia', own), { frozen: true, rev: 1 });
   } finally {
     await drop();
   }
