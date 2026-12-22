@@ -37,6 +37,8 @@ export interface CardRow {
   updated_at: Date; item_level: DataLevel; reclaimable: boolean;
   reviewer_kind: 'user' | 'agent' | null; reviewer_id: string | null; redo_count: number;
   accepted_by_kind: AcceptedByKind | null; accepted_at: Date | null;
+  /** Results on the card from runs that used local files or local notes; null for anyone but the asker. */
+  local_count: number | null;
 }
 
 interface TransferRow {
@@ -69,7 +71,9 @@ const cardColumns = sql`c.id, c.tenant_id, c.work_item_id, w.title, c.dispatcher
   c.status_before_request, c.transfer_count, c.handler_ids, c.returned_by, c.auto, c.due_at, c.submitted_at, c.auto_accept_at,
   c.version, c.created_at, c.updated_at, w.data_level as item_level, c.reviewer_kind, c.reviewer_id, c.redo_count,
   c.accepted_by_kind, c.accepted_at,
-  coalesce(case when c.origin_user_id = br_user() then br_dispatch_reclaimable(c.tenant_id, c.id) end, false) as reclaimable`;
+  coalesce(case when c.origin_user_id = br_user() then br_dispatch_reclaimable(c.tenant_id, c.id) end, false) as reclaimable,
+  case when c.origin_user_id = br_user() then (select count(*)::int from dispatch_card_events e
+    where e.tenant_id = c.tenant_id and e.card_id = c.id and (e.from_local or e.from_local_notes)) end as local_count`;
 
 function transferRecord(row: TransferRow) {
   return {
@@ -90,6 +94,8 @@ function cardRecord(row: CardRow, pending: TransferRow | undefined, now: Date): 
     overdue: row.due_at !== null && row.due_at < now && dispatchOverdueStatuses.includes(row.status),
     pending_transfer: pending ? transferRecord(pending) : null, reclaimable: row.reclaimable, version: row.version, created_at: iso(row.created_at),
     updated_at: iso(row.updated_at),
+    // The asker's alone: the dispatcher and the handlers do not learn whether the asker's own files went into the card.
+    ...(row.local_count !== null && { has_local_content: row.local_count > 0, local_content_count: row.local_count }),
   };
 }
 

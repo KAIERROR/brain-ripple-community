@@ -175,6 +175,12 @@ export const dispatchCardRecord = z.strictObject({
   version,
   created_at: timestamp,
   updated_at: timestamp,
+  /**
+   * Sent to the asker (origin_user_id) only and left out for everyone else: whether results on the card came from runs that
+   * used the asker's local files or local notes, and how many. The web asks before it sends such a card to someone else.
+   */
+  has_local_content: z.boolean().optional(),
+  local_content_count: z.number().int().min(0).optional(),
 });
 export type DispatchCardRecord = z.infer<typeof dispatchCardRecord>;
 

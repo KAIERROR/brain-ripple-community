@@ -4,7 +4,8 @@ import { taskRemovedLabel } from '@brain-ripple/contracts/dm';
 import { useEffect, useRef, useState } from 'react';
 
 import { ApiFailure } from './api.ts';
-import { changedUnderYou, confirmRefusal, isSelfDispatch, maxCancelReason, maxDispatchFiles, maxRedoNote } from './dispatch-api.ts';
+import { changedUnderYou, confirmRefusal, isSelfDispatch, maxCancelReason, maxDispatchFiles, maxRedoNote, sharesLocalContent }
+  from './dispatch-api.ts';
 import type { DispatchApi, DispatchChoice, DispatchCommand, DispatchOutcome } from './dispatch-api.ts';
 import { RollupPanel } from './dispatch-rollup.tsx';
 import { levelNames } from './kb-api.ts';
@@ -98,6 +99,8 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
   // B16: the command that just failed, so 「再試一次」 sends it again with whatever the form still holds.
   const [failed, setFailed] = useState<DispatchCommand>();
   const [files, setFiles] = useState<readonly string[]>([]);
+  // The asker said yes to handing on their local content (改派 or 收回); cleared when the form or the target changes.
+  const [askLocal, setAskLocal] = useState(false);
   const locked = useRef(false);
 
   useEffect(() => {
@@ -120,6 +123,7 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
     setError('');
     setFailed(undefined);
     setFiles([]);
+    setAskLocal(false);
   }
 
   async function act(command: DispatchCommand) {
@@ -160,6 +164,10 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
     ? candidates?.filter(choice => !returners.some(party => party.kind === choice.party.kind && party.id === choice.party.id))
     : candidates;
   const candidate = offered?.find(choice => choice.party.id === target);
+  // Who gets the card next: the chosen executor on 改派; on 收回 the dispatcher, who picks again (the asker when they dispatched it).
+  const nextHolder = form === 'redispatch' ? candidate?.party : form === 'reclaim' ? card.dispatcher : undefined;
+  const asksLocal = nextHolder !== undefined && sharesLocalContent(card, me, nextHolder, api);
+  const localCount = card.local_content_count ?? 0;
   const formAvailable = form === 'return' ? choices.return
     : form === 'transfer' ? choices.transfer && !choices.capped
     : form === 'submit' ? choices.submit || choices.complete
@@ -188,7 +196,8 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
   return (
     <article className="decision-card dispatch-card" aria-label={card.title}>
       <header><h3>{card.title}</h3><span className="muted">{dispatchState(card, me)} · {levelNames[card.data_level]}</span>
-        {parentWaiting && <span className="state">上層工作等核准</span>}</header>
+        {parentWaiting && <span className="state">上層工作等核准</span>}
+        {card.has_local_content && <span className="state">含你的本機內容 {localCount} 項</span>}</header>
       {card.due_at && <p className={card.overdue ? 'warn' : 'muted'}>
         期限 <time dateTime={card.due_at}>{date.format(new Date(card.due_at))}</time>
         {card.overdue ? ' · 已逾期' : dueInHours > 0 && choices.return ? ` · 還有約 ${String(dueInHours)} 小時` : ''}
@@ -266,6 +275,11 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
         <form className="dispatch-form" aria-label={formName}
           onSubmit={event => {
             event.preventDefault();
+            // Local content goes on only after the asker says so in the box below; 先不要 sends nothing.
+            if ((form === 'redispatch' || form === 'reclaim') && asksLocal && !askLocal) {
+              if (form === 'reclaim' || candidate) setAskLocal(true);
+              return;
+            }
             if (form === 'redispatch') {
               if (candidate) void act({ type: 'redispatch', to: candidate.party });
               return;
@@ -296,8 +310,8 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
             {candidateError ? <p role="status">候選人讀取失敗。{' '}
               <button type="button" className="link" onClick={() => { setCandidateError(false); setAttempt(current => current + 1); }}>重試</button>
             </p> : <label>{form === 'redispatch' ? '新的接手人' : '接手人'}
-              <select value={target} disabled={busy || !offered?.length} required
-                onChange={event => { setTarget(event.currentTarget.value); }}>
+              <select value={target} disabled={busy || !offered?.length || askLocal} required
+                onChange={event => { setTarget(event.currentTarget.value); setAskLocal(false); }}>
                 <option value="">{!offered ? '正在讀取…' : offered.length > 0 ? '選一位接手人'
                   : form === 'redispatch' ? '沒有可改派的對象' : '沒有可轉交的對象'}</option>
                 {offered?.map(choice => <option key={choice.party.id} value={choice.party.id}>{choice.name}</option>)}
@@ -322,7 +336,16 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
                 onClick={() => { setFiles(current => current.filter(item => item !== file)); }}>移除</button></li>)}</ul>}
             <p className="muted">示範資料：只記下檔名，不會上傳檔案。</p>
           </div>}
-          <div className="form-actions">
+          {askLocal && nextHolder && <div role="alertdialog" aria-label="交出本機內容" className="notice">
+            <p>這張卡含你的本機內容 {localCount} 項。{form === 'reclaim'
+              ? `收回後會交回${name(nextHolder)}改派，接手的人會看到這些內容。`
+              : `改派給${name(nextHolder)}後，對方會看到這些內容。`}</p>
+            <div className="form-actions">
+              <button type="submit" className="primary" disabled={busy}>{form === 'reclaim' ? '仍要收回' : '仍要改派'}</button>
+              <button type="button" disabled={busy} onClick={() => { setAskLocal(false); }}>先不要</button>
+            </div>
+          </div>}
+          {!askLocal && <div className="form-actions">
             <button type="submit" className="primary"
               disabled={busy || (needsText && !reason.trim()) || ((form === 'transfer' || form === 'redispatch') && !candidate)}>
               {form === 'return' ? '確認退回' : form === 'decline' ? '確認不同意' : form === 'transfer' ? '送出申請'
@@ -330,7 +353,7 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
                 : form === 'redo' ? '確認退回修改' : choices.complete ? '確認完成' : '送出驗收'}
             </button>
             <button type="button" disabled={busy} onClick={clearForm}>{form === 'cancel' ? '先不要' : '取消'}</button>
-          </div>
+          </div>}
         </form>
       ) : <>
         <div className="form-actions">

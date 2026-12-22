@@ -12,6 +12,8 @@ const dispatcher: DispatchChoice = { party: { kind: 'agent', id: 'agt_demo_dispa
 const origin: DispatchChoice = { party: { kind: 'user', id: 'usr_demo_origin' }, name: '小安' };
 const peer: DispatchChoice = { party: { kind: 'user', id: 'usr_demo_peer' }, name: '小林' };
 const other: DispatchChoice = { party: { kind: 'user', id: 'usr_demo_other' }, name: '小陳' };
+/** An Agent of the person signed in: a card with their local content goes to it without the extra question. */
+const ownAgent: DispatchChoice = { party: { kind: 'agent', id: 'agt_demo_own' }, name: '我的整理助理' };
 const archiveSpace = '「新版官網」專案知識空間';
 const autoAcceptMs = 259_200_000;
 
@@ -67,6 +69,9 @@ export function createMockDispatch(me: { id: string; name: string }, rollupOwner
     [taskRemovedLabel, 'done', { reason: taskRemovedLabel, expected_output: taskRemovedLabel }],
     // 停止 Agent ends this card just before 確認派工 reaches the server, so the preview can show the refusal.
     ['示範：確認前已被停止', 'needs_confirm', { assignee: peer.party, origin_user_id: me.id }],
+    // Results on it came from runs on the asker's local files; the asker is asked before it goes to someone else.
+    ['含本機內容的報價比較', 'in_progress', { dispatcher: viewer.party, assignee: peer.party, origin_user_id: me.id, handlers: [peer.party],
+      data_level: 'confidential', reclaimable: true, has_local_content: true, local_content_count: 2 }],
   ];
   const waitingParent = new Set(['dsp_demo_19']);
   const failOnce = new Set(['dsp_demo_20']);
@@ -126,11 +131,14 @@ export function createMockDispatch(me: { id: string; name: string }, rollupOwner
   };
 
   const choices = (card: DispatchCardDetail) =>
-    [peer, other].filter(choice => !card.handlers.some(party => party.id === choice.party.id));
+    // The preview offers the signed-in person's own Agent on the card with local content only; other lists stay as they were.
+    [peer, other, ...(card.has_local_content === true ? [ownAgent] : [])]
+      .filter(choice => !card.handlers.some(party => party.id === choice.party.id));
 
   return {
     canAttach: true,
-    partyName: party => [viewer, dispatcher, origin, peer, other].find(choice =>
+    ownAgent: party => party.kind === 'agent' && party.id === ownAgent.party.id,
+    partyName: party => [viewer, dispatcher, origin, peer, other, ownAgent].find(choice =>
       choice.party.kind === party.kind && choice.party.id === party.id)?.name,
     parentTitle: id => id === 'wi_demo_parent' ? '整理使用者訪談' : undefined,
     outcome: id => outcomes.get(id),
