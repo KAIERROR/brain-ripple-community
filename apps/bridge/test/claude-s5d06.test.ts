@@ -380,8 +380,8 @@ describe.runIf(process.env['BR_KEYCHAIN_TEST'] === '1' && process.platform === '
       const settings = await sandboxSettings({ writable: [work], probe: { available: true, reason: '' }, home });
       await SandboxManager.initialize({
         network: { allowedDomains: [], deniedDomains: [], strictAllowlist: true },
-        filesystem: { denyRead: settings.filesystem?.denyRead ?? [], allowWrite: settings.filesystem?.allowWrite ?? [],
-          denyWrite: settings.filesystem?.denyWrite ?? [] },
+        filesystem: { denyRead: settings.filesystem?.denyRead ?? [], allowRead: settings.filesystem?.allowRead ?? [],
+          allowWrite: settings.filesystem?.allowWrite ?? [], denyWrite: settings.filesystem?.denyWrite ?? [] },
       });
       const command = `env; echo ok > ${work}/inside.txt && echo WROTE_INSIDE; echo x > ${dir}/outside.txt && echo WROTE_OUTSIDE; `
         + `cat ${keychain} > /dev/null && echo READ_KEYCHAIN; echo done`;
@@ -418,8 +418,8 @@ describe.runIf(sandboxCanary)('#18 and on this Mac: the real sandbox, browser an
       const settings = await sandboxSettings({ writable: [work], probe: { available: true, reason: '' }, home });
       await SandboxManager.initialize({
         network: { allowedDomains: [], deniedDomains: [], strictAllowlist: true },
-        filesystem: { denyRead: settings.filesystem?.denyRead ?? [], allowWrite: settings.filesystem?.allowWrite ?? [],
-          denyWrite: settings.filesystem?.denyWrite ?? [] },
+        filesystem: { denyRead: settings.filesystem?.denyRead ?? [], allowRead: settings.filesystem?.allowRead ?? [],
+          allowWrite: settings.filesystem?.allowWrite ?? [], denyWrite: settings.filesystem?.denyWrite ?? [] },
       });
       const command = `cat '${join(work, 'notes.txt')}'; cat '${join(chrome, 'Login Data')}'; `
         + `cat '${join(cookies, 'Cookies.binarycookies')}'; ls '${chrome}' && echo LISTED; echo done`;
@@ -451,8 +451,8 @@ describe.runIf(sandboxCanary)('#18 and on this Mac: the real sandbox, browser an
       const settings = await sandboxSettings({ writable: [work], probe: { available: true, reason: '' }, home });
       await SandboxManager.initialize({
         network: { allowedDomains: [], deniedDomains: [], strictAllowlist: true },
-        filesystem: { denyRead: settings.filesystem?.denyRead ?? [], allowWrite: settings.filesystem?.allowWrite ?? [],
-          denyWrite: settings.filesystem?.denyWrite ?? [] },
+        filesystem: { denyRead: settings.filesystem?.denyRead ?? [], allowRead: settings.filesystem?.allowRead ?? [],
+          allowWrite: settings.filesystem?.allowWrite ?? [], denyWrite: settings.filesystem?.denyWrite ?? [] },
       });
       const command = [...files.map(({ path }) => path), lower].map((path) => `cat '${path}' 2>/dev/null; `).join('')
         + `cat '${plain}'; echo done`;
