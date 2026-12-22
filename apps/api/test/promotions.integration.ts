@@ -8,7 +8,9 @@ import { sql } from 'kysely';
 import { WebSocket } from 'ws';
 import { z } from 'zod';
 import { audit as auditLog, verifyAudit } from '@brain-ripple/audit';
-import { channelRecord, chatApiError, dmMessagePage, dmMessageRecord, dmRecord, messageRecord } from '@brain-ripple/contracts/chat';
+import {
+  channelRecord, chatApiError, dmMessagePage, dmMessageRecord, dmRecord, messagePage, messageRecord,
+} from '@brain-ripple/contracts/chat';
 import { decisionDetail } from '@brain-ripple/contracts/decisions';
 import { workspaceApiPaths } from '@brain-ripple/contracts/members';
 import { orgUnitDetail } from '@brain-ripple/contracts/org-units';
@@ -24,7 +26,7 @@ import { AgentAccess } from '../src/agents.ts';
 import type { Audit } from '../src/audit-port.ts';
 import { AuthzSync } from '../src/authz-sync.ts';
 import { memoryAuthz } from '../src/authz.ts';
-import { openDb, withSystemTenant } from '../src/db.ts';
+import { openDb, withSession, withSystemTenant } from '../src/db.ts';
 import { syncDatabaseUrl } from '../src/deployment-guard.ts';
 import { Orchestrator } from '../src/orchestration.ts';
 import { attachRealtime, createPgRealtimeBus } from '../src/realtime.ts';
@@ -280,6 +282,48 @@ void test('a decision is read by its level only: its outer maker and a guest do 
   assert.deepEqual(chain.replaced, [{ hidden: true }]);
   assert.ok(!JSON.stringify(chain).includes(title));
   assert.equal(decisionDetail.parse((await f.call('alice', '/decision-views/' + newer)).json).replaced[0]?.hidden, false);
+});
+
+void test('a decision named in a message shows by its level only, also to the one who made it or decides it', async () => {
+  const f = await fixture({ alice: 'core', olive: 'outer', gus: 'guest' });
+  const room = await f.channel('alice', 'private', 'public', ['olive', 'gus']);
+  // Confidential (the default): above an outer member and a guest.
+  const decision = async (maker: string, decider: string) => {
+    const id = 'dec_' + randomUUID();
+    await sql`insert into decisions (id, tenant_id, title, context, decision, decided_by, status, created_by)
+      values (${id}, ${f.tenantId}, ${'FAKE-NAMED-' + id}, '', '', ${f.ids[decider]}, 'decided', ${f.ids[maker]})`.execute(admin);
+    return id;
+  };
+  const made = await decision('olive', 'alice');
+  const forOlive = await decision('alice', 'olive');
+  const forGus = await decision('alice', 'gus');
+  const all = [made, forOlive, forGus];
+  const sent = await f.call('alice', '/channels/' + room.id + '/messages', {
+    topic: 'general', body: 'FAKE', refs: all.map((id) => ({ type: 'decision', id })),
+  });
+  assert.equal(sent.status, 201, JSON.stringify(sent.json));
+  // Row security alone gives each of them the rows they made or decide.
+  const rowsOf = (who: string) => withSession(db, { tenantId: f.tenantId, userId: f.ids[who] }, async (tx) =>
+    (await sql<{ id: string }>`select id from decisions where tenant_id = ${f.tenantId}`.execute(tx)).rows.map((row) => row.id).sort());
+  assert.deepEqual(await rowsOf('olive'), [made, forOlive].sort());
+  assert.deepEqual(await rowsOf('gus'), [forGus]);
+  const refsFor = async (who: string) => {
+    const read = await f.call(who, '/channels/' + room.id + '/messages');
+    assert.equal(read.status, 200, JSON.stringify(read.json));
+    return { refs: messagePage.parse(read.json).items[0]?.refs, text: JSON.stringify(read.json) };
+  };
+  const shown = all.map((id) => ({ visible: true, type: 'decision', id, title: 'FAKE-NAMED-' + id, status: 'decided' }));
+  const hidden = all.map(() => ({ visible: false, type: 'decision', id: null }));
+  assert.deepEqual((await refsFor('alice')).refs, shown);
+  for (const who of ['olive', 'gus']) {
+    const { refs, text } = await refsFor(who);
+    assert.deepEqual(refs, hidden, who);
+    assert.ok(!text.includes('FAKE-NAMED-') && all.every((id) => !text.includes(id)), who);
+  }
+  // At internal, the outer member sees all three; the guest still sees none.
+  await sql`update decisions set data_level = 'internal' where tenant_id = ${f.tenantId}`.execute(admin);
+  assert.deepEqual((await refsFor('olive')).refs, shown);
+  assert.deepEqual((await refsFor('gus')).refs, hidden);
 });
 
 void test('only core and inner choose a level: never wider than the channel, never one they do not read (nothing made)', async () => {
