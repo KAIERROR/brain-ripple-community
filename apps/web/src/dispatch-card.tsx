@@ -249,7 +249,7 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
         {card.has_local_content ? '這張卡含你的本機內容，只能改派給你自己的 Agent' : '你可以改派給別人'}；不能再派給退回過的人。
       </p>}
       {choices.reclaim && <p className="notice">
-        {name(card.assignee)}已經讀不到這項工作的等級，沒辦法繼續做。{card.has_local_content
+        {name(card.assignee)}現在的權限看不到這項工作，沒辦法繼續做。{card.has_local_content
           ? '你可以收回，之後只能再派給你自己的 Agent。' : '你可以收回，再改派給別人。'}
       </p>}
       {card.status === 'returned' && !choices.redispatch && card.dispatcher.kind === 'agent' && <p className="muted">
@@ -347,7 +347,7 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
           </div>}
           {askLocal && <div role="alertdialog" aria-label="交出本機內容" className="notice">
             <p>{`這張卡含你的本機內容${localCount > 0 ? ` ${String(localCount)} 項` : ''}。收回後會交回給${name(card.dispatcher)}，`
-              + '對方看得到這些內容，但只能再派給你自己的 Agent。'}</p>
+              + `${name(card.dispatcher)}看得到這些內容；之後這張卡只能派給你自己的 Agent。`}</p>
             <div className="form-actions">
               <button type="submit" className="primary" disabled={busy}>仍要收回</button>
               <button type="button" disabled={busy} onClick={() => { setAskLocal(false); }}>先不要</button>

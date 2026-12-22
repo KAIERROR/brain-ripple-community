@@ -64,9 +64,9 @@ export function ownAgentAmong(agents: readonly Pick<Agent, 'id' | 'kind' | 'owne
     && (agent.kind === 'staff' || agent.kind === 'personal'));
 }
 
-export const localContentSentence = '這張工作有只給提問人看的本機內容，只能派給提問人自己的 Agent。';
+export const localContentSentence = '這張卡含你的本機內容，只能派給你自己的 Agent。';
 /** For a card that does not say it holds local content: only the asker is told that. */
-const limitedContentSentence = '這張工作有只給部分人看的內容，只能派給提問人自己的 Agent。';
+const limitedContentSentence = '這項工作有只給部分人看的內容，只能派給提問人自己的 Agent。';
 
 /** 422 CARD_WORDS_LIMITED: why the card cannot go there. Sending it again would not help. */
 export function limitedRefusal(card: DispatchCardDetail, failure: unknown) {

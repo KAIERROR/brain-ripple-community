@@ -22,7 +22,7 @@ test('派工卡：含本機內容的卡不能改派給別人，會說明原因�
 
   // Another person: it says why not, and there is nothing to send.
   await redispatch.getByLabel('新的接手人').selectOption({ label: '小陳' });
-  const only = redispatch.getByText('這張工作有只給提問人看的本機內容，只能派給提問人自己的 Agent。', { exact: true });
+  const only = redispatch.getByText('這張卡含你的本機內容，只能派給你自己的 Agent。', { exact: true });
   await expect(only).toBeVisible();
   await expect(redispatch.getByRole('button', { name: '確認改派' })).toBeDisabled();
   await expect(card).toContainText('已退回');

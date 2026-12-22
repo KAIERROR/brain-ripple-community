@@ -63,7 +63,7 @@ test("the real client's own Agents are my staff and personal ones, as on the ser
   expect(own({ kind: 'user', id: 'agt_staff' })).toBe(false);
 });
 
-const onlyOwn = '這張工作有只給提問人看的本機內容，只能派給提問人自己的 Agent。';
+const onlyOwn = '這張卡含你的本機內容，只能派給你自己的 Agent。';
 
 /** The card on a page that runs. `answer`: what the server says to a command; the commands sent are kept in `sent`. */
 async function open(card: Awaited<ReturnType<typeof find>>, api: DispatchApi, answer: DispatchApi['act']) {
@@ -111,7 +111,7 @@ test('a 422 for the words on the card says why, not that it failed, and offers n
   const card = await find(api, '確認待派出的工作');
   // Only the asker is told of local content; a card that does not say so gets the sentence without it.
   for (const [shown, sentence] of [[{ ...card, has_local_content: true, local_content_count: 1 }, onlyOwn],
-    [card, '這張工作有只給部分人看的內容，只能派給提問人自己的 Agent。']] as const) {
+    [card, '這項工作有只給部分人看的內容，只能派給提問人自己的 Agent。']] as const) {
     vi.resetModules();
     const { page, sent, close } = await open(shown, api, () => refuse(422, 'CARD_WORDS_LIMITED'));
     try {
@@ -134,7 +134,9 @@ test('taking a card back asks before local content goes to someone else, and sen
     await vi.waitFor(() => { page.press('收回並改派'); });
     await vi.waitFor(() => { expect(page.shown()).toContain('確認收回'); });
     page.submit('收回並改派');
-    await vi.waitFor(() => { expect(page.shown()).toContain('這張卡含你的本機內容 2 項。收回後會交回給小陳'); });
+    await vi.waitFor(() => {
+      expect(page.shown()).toContain('這張卡含你的本機內容 2 項。收回後會交回給小陳，小陳看得到這些內容；之後這張卡只能派給你自己的 Agent。');
+    });
     expect(sent).toEqual([]);
     page.submit('收回並改派');
     await vi.waitFor(() => { expect(sent).toEqual([{ type: 'reclaim', shareLocal: true }]); });
