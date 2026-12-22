@@ -4,12 +4,12 @@
 diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
 --- a/apps/api/src/authz-sync.ts
 +++ b/apps/api/src/authz-sync.ts
-@@ -245,8 +245,6 @@
-           this.log('[authz] tenant sync pending; will retry');
-           return false;
-         } else failed.push(object);
--        // Only after a push: every segment has tried at least one object.
+@@ -250,8 +250,6 @@ export class AuthzSync {
+         this.refusals.delete(key);
+         if (failed) this.passedOver(tenantId, failed);
+         failed = undefined;
+-        // Only after a push: every segment confirms at least one object.
 -        if (this.now() - started >= retrySegmentMs) break;
        }
-       if (failed.length > 0) this.log('[authz] sync pending; will retry: ' + countsOf(failed));
-       if (left === 0) return failed.length === 0 && leftOut.size === 0;
+       if (left === 0) return passed.size === 0;
+       if (this.stopped) return false;

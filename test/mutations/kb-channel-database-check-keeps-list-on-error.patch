@@ -1,0 +1,14 @@
+# test: apps/api/test/kb.integration.ts
+# expect-red: when the database cannot check the members in time, or at all, an answer in a channel uses no document
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1616,7 +1616,7 @@
+       const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
+       const why = code === '57014' ? 'took longer than ' + String(channelReadersMs) + ' ms' : 'failed';
+       this.log('[orchestration] channel document check ' + why + ': ' + String(ids.size) + ' documents left out');
+-      return new Set<string>();
++      return ids;
+     }
+   }
+ 

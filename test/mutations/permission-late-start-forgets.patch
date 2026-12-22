@@ -3,7 +3,7 @@
 diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
 --- a/apps/api/src/authz-sync.ts
 +++ b/apps/api/src/authz-sync.ts
-@@ -302,8 +302,6 @@
+@@ -319,8 +319,6 @@
        return this.looking;
      };
      this.running = this.running.then(async () => {

@@ -1,9 +1,10 @@
 # test: apps/api/test/kb-import-batches.integration.ts
 # expect-red: an import stops pushing after its time; what is left has no reader until the retry pushes it
 diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+index d81002dd..f33b98e0 100644
 --- a/apps/api/src/authz-sync.ts
 +++ b/apps/api/src/authz-sync.ts
-@@ -188,10 +188,6 @@
+@@ -182,10 +182,6 @@ export class AuthzSync {
    async flush(tenantId: string, objects: readonly AuthzObject[], limitMs = Infinity) {
      const started = this.now();
      for (const [index, object] of objects.entries()) {
@@ -11,6 +12,6 @@ diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
 -        this.log('[authz] ' + String(objects.length - index) + ' objects left for the next retry');
 -        return false;
 -      }
-       if (!await this.confirm(tenantId, object)) {
-         // The rest stay pending for the next retry.
-         this.log('[authz] ' + object.type + ' sync pending; will retry');
+       try {
+         await withSystemTenant(this.syncDb, tenantId, async (tx) => {
+           const version = await this.lock(tx, tenantId, object);

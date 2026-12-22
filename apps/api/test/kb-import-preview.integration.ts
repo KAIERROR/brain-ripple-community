@@ -141,6 +141,7 @@ void test('who the preview says will read is who reads after apply, in the permi
   const shared = await channel(['alice', 'dave']);
   const project = await unit('project', ['alice', 'carol']);
   type Case = Parameters<typeof sourceWith>[0][number] & { setting: Setting; readers: Partial<Record<Who, number>> };
+  // A channel's folder without a ceiling of its own goes up to confidential: the secret one is held, and nobody reads it.
   const byCore: Case[] = [
     { docs: [{ level: 'public' }, { level: 'internal' }, { level: 'confidential' }, { level: 'secret' }],
       setting: { kind: 'tenant', classification: null }, readers: { boss: 4, alice: 4, bob: 3, dave: 3, carol: 2, gina: 1 } },
@@ -148,7 +149,7 @@ void test('who the preview says will read is who reads after apply, in the permi
       setting: { kind: 'tenant', classification: 'internal' }, readers: { boss: 3, alice: 3, bob: 3, dave: 3, carol: 2 } },
     { docs: [{ level: 'public', shares: [user('gina')] }, { level: 'internal', shares: [user('carol')] },
       { level: 'confidential', shares: [{ subject: 'channel', subject_id: shared }] }, { level: 'secret' }],
-      setting: { kind: 'channel', channel_id: place, classification: null }, readers: { alice: 4, bob: 3, dave: 1, carol: 1, gina: 1 } },
+      setting: { kind: 'channel', channel_id: place, classification: null }, readers: { alice: 3, bob: 3, dave: 1, carol: 1, gina: 1 } },
     { docs: [{ level: 'public', shares: [user('gina')] }, { level: 'internal' }, { level: 'confidential' }],
       setting: { kind: 'unit', unit_id: project, classification: null }, readers: { alice: 3, carol: 2, gina: 1 } },
   ];
@@ -230,7 +231,7 @@ void test('a preview over 50 checks, or over 100 contextual tuples in total, is 
   const made = await preview(source, settings);
   assert.deepEqual(batches.asked.map(({ checks }) => checks).sort((a, b) => a - b), [22, 50]);
   assert.ok(batches.asked.some(({ tuples }) => tuples > 100), 'more than one check may carry');
-  assert.deepEqual(countsOf(only(made).readers_after), { alice: 12, bob: 3, carol: 2 });
+  assert.deepEqual(countsOf(only(made).readers_after), { alice: 9, bob: 3, carol: 2 });
 });
 
 // ---- While permissions are on their way ------------------------------------------------------------------------------

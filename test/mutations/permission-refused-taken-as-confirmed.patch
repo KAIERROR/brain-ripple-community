@@ -3,12 +3,12 @@
 diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
 --- a/apps/api/src/authz-sync.ts
 +++ b/apps/api/src/authz-sync.ts
-@@ -206,7 +206,7 @@
-     try {
-       await withSystemTenant(this.syncDb, tenantId, async (tx) => {
-         const version = await this.lock(tx, tenantId, object);
--        await this.push(tx, tenantId, object);
-+        await this.push(tx, tenantId, object).catch(() => undefined);
-         await this.markSynced(tx, tenantId, object, version);
-       });
-       return true;
+@@ -199,7 +199,7 @@
+       try {
+         await withSystemTenant(this.syncDb, tenantId, async (tx) => {
+           const version = await this.lock(tx, tenantId, object);
+-          await this.push(tx, tenantId, object);
++          await this.push(tx, tenantId, object).catch(() => undefined);
+           await this.markSynced(tx, tenantId, object, version);
+         });
+       } catch {

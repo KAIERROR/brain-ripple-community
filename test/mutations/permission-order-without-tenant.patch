@@ -1,14 +1,15 @@
 # test: apps/api/test/authz-late-push.integration.ts
 # expect-red: what waits is pushed in a fixed order: the company, groups, channels, Agents, then everything else by id, documents last
 diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+index d81002dd..5f411989 100644
 --- a/apps/api/src/authz-sync.ts
 +++ b/apps/api/src/authz-sync.ts
-@@ -233,7 +233,7 @@
+@@ -211,7 +211,7 @@ export class AuthzSync {
      for (;;) {
-       const pending = (await withSystemTenant(this.syncDb, tenantId, (tx) => sql<AuthzObject>`
-         select object_type as type, object_id as id from authz_sync where tenant_id = ${tenantId} and synced_version < version
+       const pending = await withSystemTenant(this.syncDb, tenantId, (tx) => sql<{ object_type: AuthzObjectType; object_id: string }>`
+         select object_type, object_id from authz_sync where tenant_id = ${tenantId} and synced_version < version
 -        order by case object_type when 'tenant' then 0 when 'group' then 1 when 'channel' then 2 when 'agent' then 3
 +        order by case object_type when 'group' then 1 when 'channel' then 2 when 'agent' then 3
              when 'kb_doc' then 5 else 4 end,
-           object_type, object_id`.execute(tx))).rows.filter((object) => !leftOut.has(nameOf(object)));
-       const started = this.now(), failed: AuthzObject[] = [];
+           object_type, object_id`.execute(tx));
+       const started = this.now();
