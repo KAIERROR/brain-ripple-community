@@ -1,0 +1,20 @@
+# test: packages/authz/src/preview-turns.test.ts
+# expect-red: after a failed batch a preview asks nothing more, and the other previews go on
+diff --git a/packages/authz/src/index.ts b/packages/authz/src/index.ts
+index d77ee9a6e..1ebb17cd8 100644
+--- a/packages/authz/src/index.ts
++++ b/packages/authz/src/index.ts
+@@ -695,10 +695,12 @@ export function createAuthz(options: AuthzOptions): Authz {
+             if (allowed) readers[index]?.push(userId);
+           });
+         };
++        let failure: unknown;
+         try {
+           for (let at = 0; at < questions.length; at += previewChecksInFlight) {
+-            await ask(questions.slice(at, at + previewChecksInFlight));
++            await ask(questions.slice(at, at + previewChecksInFlight)).catch((error: unknown) => { failure ??= error; });
+           }
++          if (failure) throw failure;
+         } catch (error) {
+           report('previewKbReaders', error);
+           throw error;

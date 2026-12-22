@@ -1,0 +1,15 @@
+# test: packages/authz/src/preview-turns.test.ts
+# expect-red: the previews of two clients, for two workspaces, have at most 5 checks in flight together
+diff --git a/packages/authz/src/index.ts b/packages/authz/src/index.ts
+index d77ee9a6e..bb1ac3ca5 100644
+--- a/packages/authz/src/index.ts
++++ b/packages/authz/src/index.ts
+@@ -18,7 +18,7 @@ const maxChangesPerWrite = 98;
+ /** What OpenFGA accepts: contextual tuples in one check. More is refused as a whole. */
+ export const checkLimits = { contextualTuplesPerCheck: 100 } as const;
+ /** How many checks the previews of this process have in flight at most, all clients and workspaces together. */
+-const previewChecksInFlight = 5;
++const previewChecksInFlight = 6;
+ 
+ export class AuthzError extends Error {
+   constructor(message: string, options?: ErrorOptions) {

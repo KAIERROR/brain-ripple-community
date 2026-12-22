@@ -1,0 +1,34 @@
+# test: packages/authz/src/preview-turns.test.ts
+# expect-red: the wait for a turn does not use up the time a batch has for its answer
+diff --git a/packages/authz/src/index.ts b/packages/authz/src/index.ts
+index d77ee9a6e..4287f6120 100644
+--- a/packages/authz/src/index.ts
++++ b/packages/authz/src/index.ts
+@@ -679,16 +679,17 @@ export function createAuthz(options: AuthzOptions): Authz {
+         });
+         const readers = docs.map((): string[] => []);
+         const ask = async (batch: typeof questions) => {
+-          const end = await previewTurn();
+-          if (signal?.aborted) {
+-            end();
+-            throw new AuthzError('previewKbReaders: the caller gave up');
+-          }
+-          // The turn ends with the request itself, which is cut off at the deadline however slowly an answer arrives.
+-          const { result } = await call('previewKbReaders', () => plainApi.batchCheck(storeId, {
+-            checks: batch.map(({ item }, at) => ({ ...item, correlation_id: String(at) })),
+-            authorization_model_id: modelId, consistency,
+-          }, { signal: AbortSignal.timeout(timeoutMs) }).finally(end));
++          const { result } = await call('previewKbReaders', async () => {
++            const end = await previewTurn();
++            if (signal?.aborted) {
++              end();
++              throw new AuthzError('previewKbReaders: the caller gave up');
++            }
++            return plainApi.batchCheck(storeId, {
++              checks: batch.map(({ item }, at) => ({ ...item, correlation_id: String(at) })),
++              authorization_model_id: modelId, consistency,
++            }, { signal: AbortSignal.timeout(timeoutMs) }).finally(end);
++          });
+           batch.forEach(({ index, userId }, at) => {
+             const allowed = result?.[String(at)]?.allowed;
+             if (typeof allowed !== 'boolean') throw new AuthzError('previewKbReaders: a check without an answer');
