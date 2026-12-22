@@ -17,10 +17,14 @@ export default [
         'list by itself changes nothing (br_admin_resolve_channel_row checks the row again and the API audits it)',
       br_admin_successor: 'orders candidates core, inner, outer; tiers are only set by tier_change (core rows by the ' +
         'workspace admin) and the caller\'s own row is excluded',
+      br_agent_may_approve: 'through plain helper br_agent_approver_ok, reads the caller\'s own tier (at least ' +
+        'inner, and the agent\'s position) to answer whether they may approve; a tier only changes through tier_change',
       br_apply_first_core_invitation: 'writes tier = core on the caller\'s row, only for the marked invitation ' +
         'of a company with no other member and no admin; it does not read member_tiers.tier',
       br_apply_invitation: 'writes tier = the invitation\'s tier for the caller, after checking a core invitation ' +
         'came from the workspace admin; it does not read member_tiers.tier',
+      br_approval_approver_may: 'the same helper for whoever approved the caller\'s own card; it returns only yes or ' +
+        'no, and a tier only changes through tier_change (admins, not their own row)',
       br_authz_tiers: 'returns each member\'s tier to the authorization sync; a tier only changes through tier_change ' +
         '(admins, not their own row, core only by the workspace admin)',
       br_authz_tiers_for_core: 'the same list for a core member of this workspace only (br_tier() = core, ' +
@@ -125,10 +129,6 @@ export default [
         'on the request without telling it; a request grants nothing, and nobody changes their own tier (tier_change)',
       br_void_stale_member_changes: 'ends open member requests whose subject or requester now has another tier than ' +
         'recorded; a changed tier can only end a request, never open or apply one',
-      br_agent_may_approve: 'through plain helper br_agent_approver_ok, reads the caller\'s own tier (at least ' +
-        'inner, and the agent\'s position) to answer whether they may approve; a tier only changes through tier_change',
-      br_approval_approver_may: 'the same helper for whoever approved the caller\'s own card; it returns only yes or ' +
-        'no, and a tier only changes through tier_change (admins, not their own row)',
     },
     why: tierChange + '; trigger member_tiers_keep_workspace_admin keeps the workspace admin core, and ' +
       'member_tiers_first_core_admin names the first core member admin',
