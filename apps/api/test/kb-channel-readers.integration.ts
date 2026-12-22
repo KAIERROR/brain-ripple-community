@@ -176,7 +176,7 @@ void test('one person and many give the same answers about the same documents, a
   const inUnit = await one('confidential', { kind: 'unit', unit });
   const annOwn = await one('internal', { kind: 'personal', owner: ann });
   const sharedToCal = await one('internal', { kind: 'channel', channel: side });
-  const sharedToGroup = await one('internal', { kind: 'unit', unit });
+  const sharedToGroup = await one('internal', { kind: 'personal', owner: ben });
   const sharedToRoom = await one('internal', { kind: 'personal', owner: dan });
   await sql`insert into kb_doc_shares (tenant_id, doc_id, subject, subject_id) values
     (${tenantId}, ${sharedToCal}, 'user', ${cal}), (${tenantId}, ${sharedToGroup}, 'group', ${group}),
@@ -184,7 +184,13 @@ void test('one person and many give the same answers about the same documents, a
   const some = [...Object.values(company), inRoom, inUnit, annOwn, sharedToCal, sharedToGroup, sharedToRoom];
   // Documents nobody reads, each for one reason only: without it, someone would read it.
   const held = await one('internal');
+  // The mark is computed again on every write of it, so it is set under a lower ceiling, which is then lifted: the document
+  // fits its folder and is still marked, so the mark alone keeps it from everyone.
+  const ceiling = (level: DataLevel | null) => sql`update kb_spaces s set max_level = ${level} from kb_docs d
+    where d.tenant_id = ${tenantId} and d.id = ${held} and s.tenant_id = d.tenant_id and s.id = d.space_id`.execute(admin);
+  await ceiling('public');
   await sql`update kb_docs set held = true where tenant_id = ${tenantId} and id = ${held}`.execute(admin);
+  await ceiling(null);
   const binned = await one('internal');
   await sql`update kb_docs set trashed_at = now(), trashed_by = ${boss} where tenant_id = ${tenantId} and id = ${binned}`.execute(admin);
   const waiting = await one('internal', { kind: 'tenant' }, true);
@@ -226,11 +232,17 @@ void test('one person and many give the same answers about the same documents, a
   assert.deepEqual(many, own, 'and what each person reads by their own rule');
   // Every pair was asked about: each document of the first kind has a reader and someone who does not read it.
   for (const doc of some) {
-    const readers = own.filter((p) => p.startsWith(doc + ' ')).length;
-    assert.ok(readers > 0 && readers < people.length, doc + ': ' + String(readers) + ' readers');
+    const count = own.filter((p) => p.startsWith(doc + ' ')).length;
+    assert.ok(count > 0 && count < people.length, doc + ': ' + String(count) + ' readers');
   }
   assert.equal(own.filter((p) => none.some((doc) => p.startsWith(doc + ' '))).length, 0, 'nobody reads the second kind');
   assert.ok(!own.includes(pair(annOwn, lea)) && own.includes(pair(annOwn, ann)), 'control: a personal document');
+  // Each kind of share is the only way in for somebody, and a share never reaches past a person's tier.
+  const readers = (doc: string) => people.filter((user) => own.includes(pair(doc, user))).sort();
+  assert.deepEqual(readers(sharedToCal), [cal, dan, eve].sort(), 'its channel, and Cal by name');
+  assert.deepEqual(readers(sharedToGroup), [ben, cal].sort(), 'its owner, and Cal by the group; Gus of the group is a guest');
+  assert.deepEqual(readers(sharedToRoom), [ann, dan, eve].sort(), 'its owner, and the channel it is shared with');
+  assert.deepEqual(readers(company.secret), [boss], 'not Cal, whom it is shared with');
 
   // Asked for another company, or with another company's session, nobody reads anything.
   const other = 'tnt_kbcr_other_' + run;
@@ -244,7 +256,8 @@ void test('one person and many give the same answers about the same documents, a
   }
 
   // A channel keeps what every one of its members reads, and someone who has left reads nothing.
-  const rooms = [[room, [ann, eve, lea]], [side, [dan, eve]], [pair3, [boss, ann]], [crowded, [boss, ann, ben, cal, gus, dan, eve]]] as const;
+  const rooms: [string, string[]][] = [[room, [ann, eve, lea]], [side, [dan, eve]], [pair3, [boss, ann]],
+    [crowded, [boss, ann, ben, cal, gus, dan, eve]]];
   const kept = new Map<string, string[]>();
   for (const [id, members] of rooms) {
     const expected = all.filter((doc) => members.every((user) => many.includes(pair(doc, user)))).sort();
