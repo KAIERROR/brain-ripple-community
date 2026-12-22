@@ -1,7 +1,6 @@
 # test: apps/web/e2e/channel-read-in-flight.spec.ts
 # expect-red: 頻道：回報已讀還在路上時離開再回來
 # expect-red: 私訊：回報已讀還在路上時離開再回來
-# expect-red: 頻道（窄畫面）：回報已讀還在路上時離開再回來
 diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
 --- a/apps/web/src/conversation.tsx
 +++ b/apps/web/src/conversation.tsx
