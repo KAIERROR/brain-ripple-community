@@ -1,0 +1,14 @@
+# test: apps/api/test/work-claim.integration.ts
+# expect-red: (15) outer and guest do not see their own work above their level, made or owned by them: read, list, status, claim and release
+diff --git a/apps/api/src/app.ts b/apps/api/src/app.ts
+index c828358f..b09116f8 100644
+--- a/apps/api/src/app.ts
++++ b/apps/api/src/app.ts
+@@ -227,7 +227,6 @@ export function createApp(
+         if (resource === 'work-items') {
+           const levels = await readableLevels(sync, tx, c.get('session'));
+           if (levels.length === 0) return [];
+-          select = select.where('data_level', 'in', levels);
+           if (claimable) {
+             // Only inner and core claim work (the claim route refuses the others), so nobody else is offered any.
+             if (!await changesWork(tx)) return [];

@@ -6,7 +6,7 @@ import type { KbChange } from '@brain-ripple/contracts/kb';
 import { AuthzUnavailable, memoryAuthz } from '../src/authz.ts';
 import type { Authz } from '../src/authz.ts';
 import type { AuthzObject } from '../src/authz-sync.ts';
-import { openDb } from '../src/db.ts';
+import { openDb, withSession } from '../src/db.ts';
 import { KbService } from '../src/kb.ts';
 import { settled, TestAuthzSync } from './fga-test.ts';
 import { openSpaces } from './kb-space-fixture.ts';
@@ -99,21 +99,111 @@ void test('a push that alone takes longer than the retry waits before it looks a
   assert.deepEqual(await waiting(), []);
 });
 
-void test('a push that fails ends the round: it is not tried again at once, also when the time is up', { timeout: 60_000 }, async () => {
+void test('two pushes that fail in a row end the round: they are not tried again at once, also when the time is up', { timeout: 60_000 }, async () => {
   const authz = memoryAuthz();
   const { tenantId, mark, waiting } = await workspace(authz);
-  const some = docs(4);
+  const some = docs(5);
   await mark(...some);
   let isDown = true;
   const { sync, sent } = slow(authz, 6000, ({ id }) => {
-    if (isDown && id === some[1].id) throw new AuthzUnavailable();
+    if (isDown && id !== some[0].id) throw new AuthzUnavailable();
   });
   assert.equal(await sync.reconcile(tenantId), false);
-  assert.deepEqual(sent, names(some.slice(0, 2)));
+  assert.deepEqual(sent, names(some.slice(0, 3)), 'the service is taken for down after the second one');
   assert.deepEqual(await waiting(), names(some.slice(1)));
   isDown = false;
   assert.equal(await sync.reconcile(tenantId), true, 'the next round goes on with what is left');
   assert.deepEqual(await waiting(), []);
+});
+
+void test('one object the service will not take does not hold back those behind it; it stays pending and is not let in', { timeout: 60_000 }, async () => {
+  const authz = memoryAuthz();
+  const { tenantId, userId, mark, waiting } = await workspace(authz);
+  const some = docs(4);
+  const channel = { type: 'channel', id: 'chn_refused' } as const;
+  await mark(channel, ...some);
+  let refuses = true;
+  const said: string[] = [];
+  let time = 0;
+  const sent: string[] = [];
+  const sync = new TestAuthzSync(db, {
+    ...authz,
+    syncFence: async (forTenant, type, id) => {
+      sent.push(type + ' ' + id);
+      // Longer than the retry waits before it reads the list again: the refused one must not come back in the same round.
+      time += 6000;
+      if (refuses && id === channel.id) throw new AuthzUnavailable();
+      return authz.syncFence(forTenant, type, id);
+    },
+  }, (message) => { said.push(message); }, { now: () => time, retry });
+  for (const round of [1, 2]) {
+    sent.length = 0;
+    assert.equal(await sync.reconcile(tenantId), false, 'round ' + String(round) + ' is not complete');
+    assert.deepEqual(sent, names(round === 1 ? [channel, ...some] : [channel]), 'round ' + String(round) + ': each of them once');
+    assert.deepEqual(await waiting(), names([channel]), 'the documents went on; the channel waits');
+  }
+  // Not let in: a permission check on it answers 503.
+  const session = { tenantId, userId };
+  await assert.rejects(withSession(db, session, (tx) => sync.canJoinPublic(tx, session, channel.id)), AuthzUnavailable);
+  // Said once per round in which the next push went through; the second round had no next one.
+  assert.equal(said.filter((line) => line.includes('rounds in a row')).length, 1);
+  assert.ok(said.some((line) => line.includes('channel ' + channel.id + ' failed 1 rounds in a row')), JSON.stringify(said));
+  // A document behind it in the order, marked again: the refused channel passes over to it again.
+  await mark(some[2]);
+  sent.length = 0;
+  assert.equal(await sync.reconcile(tenantId), false);
+  assert.deepEqual(sent, names([channel, some[2]]));
+  assert.ok(said.some((line) => line.includes('failed 2 rounds in a row')), JSON.stringify(said));
+  refuses = false;
+  assert.equal(await sync.reconcile(tenantId), true, 'taken once the service takes it');
+  assert.deepEqual(await waiting(), []);
+  // Taken once, it counts from one again when it is refused later.
+  refuses = true;
+  await mark(channel, some[0]);
+  said.length = 0;
+  assert.equal(await sync.reconcile(tenantId), false);
+  assert.ok(said.some((line) => line.includes('channel ' + channel.id + ' failed 1 rounds in a row')), JSON.stringify(said));
+});
+
+void test('two objects in a row the service will not take do not hold back those behind them; they stay pending and are not let in', { timeout: 60_000 }, async () => {
+  const authz = memoryAuthz();
+  const { tenantId, userId, mark, waiting } = await workspace(authz);
+  const some = docs(3);
+  // Next to each other in the order, before the documents.
+  const stuck = [{ type: 'channel', id: 'chn_refused_1' }, { type: 'channel', id: 'chn_refused_2' }] as const;
+  await mark(...stuck, ...some);
+  let refuses = true;
+  const { sync, sent } = slow(authz, 6000, ({ id }) => {
+    if (refuses && stuck.some((object) => object.id === id)) throw new AuthzUnavailable();
+  });
+  // The first round cannot tell them from the service being down.
+  assert.equal(await sync.reconcile(tenantId), false);
+  assert.deepEqual(sent, names(stuck));
+  assert.deepEqual(await waiting(), names([...stuck, ...some]));
+  // From the next round on, the one that ended it goes last, so the documents go through between them. It stays last.
+  for (const round of [2, 3]) {
+    sent.length = 0;
+    if (round === 3) await mark(...some);
+    assert.equal(await sync.reconcile(tenantId), false, 'round ' + String(round) + ' is not complete');
+    assert.deepEqual(sent, names([stuck[0], ...some, stuck[1]]), 'round ' + String(round));
+    assert.deepEqual(await waiting(), names(stuck), 'round ' + String(round) + ': the documents went on; both channels wait');
+  }
+  // Not let in: a permission check on either answers 503.
+  const session = { tenantId, userId };
+  for (const object of stuck) {
+    await assert.rejects(withSession(db, session, (tx) => sync.canJoinPublic(tx, session, object.id)), AuthzUnavailable, object.id);
+  }
+  refuses = false;
+  sent.length = 0;
+  assert.equal(await sync.reconcile(tenantId), true, 'taken once the service takes them');
+  assert.deepEqual(sent, names(stuck));
+  assert.deepEqual(await waiting(), []);
+  // Taken once, the second one keeps its own place again.
+  refuses = true;
+  await mark(stuck[1], some[0]);
+  sent.length = 0;
+  assert.equal(await sync.reconcile(tenantId), false);
+  assert.deepEqual(sent, names([stuck[1], some[0]]));
 });
 
 void test('the retry can be stopped while many documents wait; they are pushed after the next start', { timeout: 60_000 }, async () => {
