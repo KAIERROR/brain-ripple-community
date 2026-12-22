@@ -1,0 +1,16 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: a confirmed document is not shared to the company, at any level, and the answer tells nothing about it
+diff --git a/apps/api/migrations/198-kb-level-ceiling.sql b/apps/api/migrations/198-kb-level-ceiling.sql
+index d65c9ca0..a3282b66 100644
+--- a/apps/api/migrations/198-kb-level-ceiling.sql
++++ b/apps/api/migrations/198-kb-level-ceiling.sql
+@@ -467,9 +467,6 @@
+      FOR UPDATE OF d;
+     IF NOT FOUND THEN
+       RAISE EXCEPTION 'not a document of your personal space' USING ERRCODE = 'no_data_found';
+-    END IF;
+-    IF EXISTS (SELECT FROM kb_owner_allowances a WHERE a.tenant_id = p_tenant AND a.doc_id = p_doc) THEN
+-      RAISE EXCEPTION 'this document is not shared to the company' USING ERRCODE = 'insufficient_privilege';
+     END IF;
+     -- (2) Where to: the facts the copy is written with. Who may share here, and at what level, is (3)'s question.
+     -- The space and its channel were locked in (0): a reclassification in another transaction is held until it
