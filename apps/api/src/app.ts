@@ -271,7 +271,7 @@ export function createApp(
         const parent = 'work_item_id' in input.data ? input.data.work_item_id : undefined;
         if (typeof parent === 'string' && !(await sql<{ ok: boolean }>`select br_reads_work_item(${tenantId}, ${parent}, false)
           as ok`.execute(tx)).rows[0].ok) throw new ApiError('NOT_FOUND');
-        const level = 'data_level' in input.data ? input.data.data_level : undefined;
+        const level = 'data_level' in input.data ? input.data.data_level as DataLevel | undefined : undefined;
         if (level !== undefined) {
           if (!(await sql<{ ok: boolean }>`select coalesce(br_read_rank() >= 3, false) as ok`.execute(tx)).rows[0].ok) {
             throw new ApiError('FORBIDDEN', '要自己選資料等級，需要內圈以上。');
