@@ -1,9 +1,10 @@
 # test: apps/api/test/computer-use.integration.ts
 # expect-red: allowing one tool takes no other back: another tool, or the same one of another server
-diff --git a/apps/api/migrations/182-make-mcp-grant.sql b/apps/api/migrations/182-make-mcp-grant.sql
---- a/apps/api/migrations/182-make-mcp-grant.sql
-+++ b/apps/api/migrations/182-make-mcp-grant.sql
-@@ -57,7 +57,7 @@
+diff --git a/apps/api/migrations/205-conversation-grants-own-agents.sql b/apps/api/migrations/205-conversation-grants-own-agents.sql
+index d0a307ab..74e24f8a 100644
+--- a/apps/api/migrations/205-conversation-grants-own-agents.sql
++++ b/apps/api/migrations/205-conversation-grants-own-agents.sql
+@@ -106,7 +106,7 @@ CREATE OR REPLACE FUNCTION br_make_mcp_grant(p_approval text) RETURNS TABLE (gra
      UPDATE computer_use_grants g SET ended_at = made_at,
          end_reason = CASE WHEN g.expires_at <= made_at THEN 'expired' ELSE 'replaced' END
        WHERE g.tenant_id = br_tenant() AND g.user_id = br_user() AND g.agent_id = card.agent_id

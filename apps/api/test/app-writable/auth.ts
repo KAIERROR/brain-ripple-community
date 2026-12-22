@@ -80,14 +80,14 @@ export default [
         'and work items; never reads "user"',
       br_dispatch_party: 'only mentions the word user (dispatcher_kind = \'user\', \'user:\' handler keys) and ' +
         'id of cards and agents; never reads "user"',
-      br_make_computer_use_grant: 'only mentions id of approvals, bridges and grants and the word user in ' +
-        'br_user() and user_id; never reads "user"',
-      br_make_mcp_grant: 'only mentions id of approvals, tasks, bridges and grants and the word user in br_user() ' +
-        'and user_id; never reads "user"',
-      br_use_computer_use_grant: 'only mentions id of tasks, bridges and grants and the word user in br_user() ' +
-        'and user_id; never reads "user"',
-      br_use_mcp_grant: 'only mentions id of tasks, bridges and grants and the word user in br_user() and ' +
-        'user_id; never reads "user"',
+      br_make_computer_use_grant: 'only mentions id of approvals, bridges, grants and agents (br_own_agent) and the ' +
+        'word user in br_user() and user_id; never reads "user"',
+      br_make_mcp_grant: 'only mentions id of approvals, tasks, bridges, grants and agents (br_own_agent) and the ' +
+        'word user in br_user() and user_id; never reads "user"',
+      br_use_computer_use_grant: 'only mentions id of tasks, bridges, grants and agents (br_own_agent) and the word ' +
+        'user in br_user() and user_id; never reads "user"',
+      br_use_mcp_grant: 'only mentions id of tasks, bridges, grants and agents (br_own_agent) and the word user ' +
+        'in br_user() and user_id; never reads "user"',
       br_dispatch_rollup_reader: 'only mentions the word user (dispatcher_kind = \'user\', br_user()) and id ' +
         'of work items, cards and agents; never reads "user"',
       br_dispatch_task_due: 'only mentions the word user (actor_kind = \'user\') and id of cards and tasks; ' +
