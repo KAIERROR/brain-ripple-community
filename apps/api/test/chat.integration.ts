@@ -1292,7 +1292,7 @@ void test('an asker whose tier cannot read 機密 gets only the @ message; the c
   assert.deepEqual(created.handoff.context.message_ids, []);
   assert.equal(created.handoff.data_level, 'internal');
   assert.notEqual(created.status, 'blocked_policy');
-  assert.equal(created.context_note, '這次只帶了你這一則訊息，沒有帶前面的討論（你的職等讀不到機密資料）。');
+  assert.equal(created.context_note, '這次只帶了你這一則訊息，沒有帶前面的討論（你的身分讀不到機密資料）。');
 });
 
 void test('in a channel made with the default level (內部), an outer Agent gets the thread and no level note', async () => {

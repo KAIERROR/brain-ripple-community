@@ -23,7 +23,7 @@ type Stored = (Accept & { server_key: string; target_norm: string }) | Mark;
 async function acceptable(change: Accept, fail: 'BAD_REQUEST' | 'CONFLICT' = 'BAD_REQUEST') {
   const transport: McpTransport = change.server.transport;
   if (!await mcpTargetIsClean(transport, change.server.target)) throw new ApiError(fail);
-  if (mcpReservedTarget(transport, change.server.target)) throw new ApiError(fail, '這是 Computer Use 自己用的服務，不能另外接受。');
+  if (mcpReservedTarget(transport, change.server.target)) throw new ApiError(fail, '這是「讓 AI 操作電腦」自己用的服務，不能另外接受。');
   return { ...change, server_key: await mcpServerKey(transport, change.server.target), target_norm: change.server.target };
 }
 

@@ -966,7 +966,7 @@ void test('an inner member lowered to guest leaves the confidential and internal
     assert.deepEqual(await channelRecords(f, 'channel.member_removed'), [confidential, internal].sort().map((id) => ({
       actor_id: f.ids.alice, object_id: id, metadata: { conversation_id: id, member_id: f.ids.bob, reason: 'tier_lowered' },
     })));
-    assert.deepEqual(await notices(f, ['carol', 'alice', 'bob'], '因為職等調整，已退出頻道'), [2, 0, 0]);
+    assert.deepEqual(await notices(f, ['carol', 'alice', 'bob'], '因為身分調整，已退出頻道'), [2, 0, 0]);
     await f.auditActions();
   });
 
@@ -992,7 +992,7 @@ void test('a creator lowered below their channel no longer reads it through crea
   assert.equal(await rowOf(f, mine, 'bob'), undefined);
   assert.deepEqual(await reads(f, 'bob', [mine]), [false]);
   // As the only owner, the workspace admin hears of it.
-  assert.deepEqual(await notices(f, ['alice'], '因為職等調整，已退出頻道'), [1]);
+  assert.deepEqual(await notices(f, ['alice'], '因為身分調整，已退出頻道'), [1]);
   // The creator branch alone (no member row ever): a creator whose tier reads the level still reads it.
   const own = await channelOf(f, 'alice', 'secret');
   await sql`delete from channel_members where tenant_id = ${f.tenantId} and channel_id = ${own}`.execute(admin);
