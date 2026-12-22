@@ -575,6 +575,70 @@ void test('events, audit records and notifications never contain message text', 
   }
 });
 
+/** The first `times` transactions of `userId` that mark `channelId` for the permission sync end with a deadlock error, at
+ *  the place where one was seen: after the audit record. A sequence counts them, so the count outlives the rollback. */
+async function deadlockWhenMarked(testDb: NonNullable<typeof admin>, channelId: string, userId: string, times: number) {
+  const name = 'join_fault_' + randomUUID().slice(0, 8);
+  await sql.raw(`create sequence ${name}_seq;
+    create function ${name}() returns trigger language plpgsql security definer as $f$ begin
+      if new.object_id = '${channelId}' and br_user() = '${userId}' then
+        if nextval('${name}_seq') <= ${String(times)} then
+          raise exception 'deadlock set by the test' using errcode = '40P01';
+        end if;
+      end if;
+      return new; end $f$;
+    create trigger ${name} before insert on authz_sync for each row execute function ${name}();`).execute(testDb);
+  return {
+    attempts: async () => Number((await sql<{ n: string }>`select last_value as n from ${sql.table(name + '_seq')}`.execute(testDb)).rows[0]?.n),
+    remove: () => sql.raw(`drop trigger ${name} on authz_sync; drop function ${name}(); drop sequence ${name}_seq`).execute(testDb),
+  };
+}
+
+/** What adding `userId` to `channelId` left behind: member rows, events and audit records. */
+const joinTraces = (channelId: string, userId: string) => withSystemTenant(db, tenantId, async (tx) => ({
+  members: (await sql`select 1 from channel_members where channel_id = ${channelId} and user_id = ${userId}`.execute(tx)).rows.length,
+  events: (await sql`select 1 from events where object_id = ${channelId} and object_type = 'channel_member'
+    and payload->>'user_id' = ${userId}`.execute(tx)).rows.length,
+  audit: (await sql`select 1 from audit_records where object_id = ${channelId} and action = 'channel.member_added'
+    and metadata->>'member_id' = ${userId}`.execute(tx)).rows.length,
+}));
+
+void test('joining a channel starts over once after a deadlock and leaves one member, one audit record and one notice', async () => {
+  assert.ok(admin);
+  const channel = await createChannel('a', 'public');
+  const listener = await openListener();
+  const fault = await deadlockWhenMarked(admin, channel.id, people.b.id, 1);
+  try {
+    const joined = await call('b', '/channels/' + channel.id + '/members', { user_id: people.b.id });
+    assert.equal(joined.status, 201, JSON.stringify(joined.json));
+    assert.equal(await fault.attempts(), 2);
+    assert.deepEqual(await joinTraces(channel.id, people.b.id), { members: 1, events: 1, audit: 1 });
+    assert.equal((await listener.drain(1, (notice) => notice.conversation_id === channel.id)).length, 1);
+    await post('b', channel.id, 'joined');
+  } finally {
+    await fault.remove();
+    await listener.close();
+  }
+});
+
+void test('joining a channel answers 503 after a second deadlock and leaves nothing behind', async () => {
+  assert.ok(admin);
+  const channel = await createChannel('a', 'public');
+  const join = () => call('b', '/channels/' + channel.id + '/members', { user_id: people.b.id });
+  const fault = await deadlockWhenMarked(admin, channel.id, people.b.id, 1000);
+  try {
+    const failed = await join();
+    assert.equal(failed.status, 503, JSON.stringify(failed.json));
+    assert.deepEqual(chatApiError.parse(failed.json).error,
+      { code: 'UNAVAILABLE', message: '服務暫時無法使用，請稍後再試。', retryable: true });
+    assert.equal(await fault.attempts(), 2);
+    assert.deepEqual(await joinTraces(channel.id, people.b.id), { members: 0, events: 0, audit: 0 });
+  } finally {
+    await fault.remove();
+  }
+  assert.equal((await join()).status, 201);
+});
+
 void test('while Computer Use may run, adding someone else to a channel waits; joining, posting and a DM do not', async () => {
   assert.ok(admin);
   await withSession(db, { tenantId, userId: people.b.id }, (tx) => sql`select br_create_staff(${tenantId}, ${people.b.id})`.execute(tx));
