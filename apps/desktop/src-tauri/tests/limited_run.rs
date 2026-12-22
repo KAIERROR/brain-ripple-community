@@ -5,7 +5,7 @@
 //! WINDOW_TEST_REPORT names (scripts/mutation-check.mjs reads that one), so a patch to src/limited_run.rs can be
 //! named here.
 
-#[allow(dead_code)]
+#[allow(dead_code, unused_imports)]
 #[path = "../src/limited_run.rs"]
 mod limited_run;
 
