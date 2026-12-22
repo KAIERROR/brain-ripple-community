@@ -1,0 +1,16 @@
+# test: apps/bridge/test/local-scope.test.ts
+# expect-red: keeps the last limits when the file turns broken, unreadable or goes away
+diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
+index 38d9a56..c9d2528 100644
+--- a/apps/bridge/src/local-scope.ts
++++ b/apps/bridge/src/local-scope.ts
+@@ -242,8 +242,7 @@ export function runLimitsReader(file: string | undefined, log: (line: string) =>
+     seen = true;
+     const parsed = runLimits.safeParse(parseJson(text));
+     if (!parsed.success) return fallback('讀不懂');
+-    last = parsed.data;
+-    return last;
++    return parsed.data;
+   };
+ }
+ 

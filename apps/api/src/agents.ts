@@ -982,6 +982,8 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
       await requireAdmin(tx, session);
       const members = [...new Set(input.member_ids)];
       await memberCheck(tx, session, members);
+      // The same rule as adding someone to a group that exists: people put in wait while the caller's Computer Use may run.
+      if (members.length > 0) await refuseWhileComputerUse(tx, session);
       await sql`insert into groups (id, tenant_id, name, created_by) values (${id}, ${session.tenantId}, ${input.name}, ${session.userId})`
         .execute(tx);
       for (const userId of members) {
