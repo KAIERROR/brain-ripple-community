@@ -1,5 +1,5 @@
 # test: apps/desktop/vault-helper/AgentLaunchTests.swift
-# expect-red: has one way out
+# expect-red: has one way out: --proxy-bypass-list=<-loopback>
 diff --git a/apps/desktop/vault-helper/AgentLaunch.swift b/apps/desktop/vault-helper/AgentLaunch.swift
 --- a/apps/desktop/vault-helper/AgentLaunch.swift
 +++ b/apps/desktop/vault-helper/AgentLaunch.swift

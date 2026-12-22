@@ -39,9 +39,10 @@ private let site = "https://login.example.test", other = "https://elsewhere.test
 private let password = "Fake-pw-0001-canary"
 private let itemID = UUID(uuidString: "00000000-0000-4000-8000-000000000001")!
 private struct Items: VaultItemSource {
-    func load(_ id: UUID) -> Data? {
-        id == itemID ? try? JSONEncoder().encode(VaultLoginItem(origins: [site], username: "someone-canary", password: password, totp: .init(secret: "JBSWY3DPEHPK3PXP"))) : nil
-    }
+    /// Written once, as the Keychain gives the same bytes each time: the fill compares what it loads twice, and two
+    /// encodings of the same item need not list its keys in the same order.
+    private static let item = try? JSONEncoder().encode(VaultLoginItem(origins: [site], username: "someone-canary", password: password, totp: .init(secret: "JBSWY3DPEHPK3PXP")))
+    func load(_ id: UUID) -> Data? { id == itemID ? Self.item : nil }
 }
 
 private typealias Object = [String: Any]
@@ -123,10 +124,12 @@ private final class Ears {
         port = UInt16(bigEndian: address.sin_port)
     }
     /// What came since it was asked last.
-    func heard() -> Int {
-        var count = 0, byte: UInt8 = 0
-        while case let client = accept(calls, nil, nil), client >= 0 { count += 1; Darwin.close(client) }
-        while recv(packets, &byte, 1, 0) >= 0 { count += 1 }
+    func heard() -> Int { let (calls, packets) = apart(); return calls + packets }
+    /// The same, connections and packets each on their own.
+    func apart() -> (calls: Int, packets: Int) {
+        var count = (calls: 0, packets: 0), byte: UInt8 = 0
+        while case let client = accept(calls, nil, nil), client >= 0 { count.calls += 1; Darwin.close(client) }
+        while recv(packets, &byte, 1, 0) >= 0 { count.packets += 1 }
         return count
     }
     /// The test's own call and packet: would it hear them?
@@ -304,7 +307,9 @@ private final class World {
         let tab = open(site + "/form?to=" + action)
         guard soon({ last(tab).url.contains("/form") }), soon({ node("Field " + field, tab) != 0 }) else { check(false, "the form opens"); return tab }
         let box = node("Field " + field, tab), button = node("Send", tab), doc = last(tab).doc
-        check(fill(field, box, tab) == "filled", "fills a \(field) in a real page")
+        let outcome = fill(field, box, tab)
+        if outcome != "filled" { print("  (the \(field) was not filled: \(outcome); the browser's folder keeps nothing: \(rig.keepsNothing))") }
+        check(outcome == "filled", "fills a \(field) in a real page")
         check(!reads(tab) && !pictures(tab), "then the tab is closed to reading")
         check(click(button, tab, doc: doc), "but takes a click")
         return tab
@@ -680,10 +685,18 @@ private struct AgentLiveTests {
         let hosts = ["127.0.0.1"] + [ownAddress()].compactMap { $0 }
         check(hosts.allSatisfy(ears.hears), "it hears what comes to \(hosts.count) address(es) of this Mac")
         _ = ears.heard()
+        var heard = 0, noises: [String] = []
+        /// What reached this Mac since the last step, and after which step.
+        func listen(_ step: String) {
+            let (calls, packets) = ears.apart()
+            heard += calls + packets
+            if calls + packets > 0 { noises.append("\(step): \(calls) connection(s), \(packets) packet(s)") }
+        }
         for host in hosts {
             let place = "\(host):\(ears.port)"
             _ = world.go("http://\(place)/", tab)
             _ = world.go("http://asks.test/near-control", tab)
+            listen("a page at \(host)")
             let tried = world.rig.script("""
             new Promise(done => {
               const over = setTimeout(() => done('time'), 5000)
@@ -696,13 +709,16 @@ private struct AgentLiveTests {
             })
             """, session: session) as? String
             check(tried != nil && tried?.contains("typ") == false, "a call finds no address of this Mac: \(tried ?? "no answer")")
+            listen("a socket and a call to \(host)")
             // Only a safe page may open this kind.
             _ = world.go(site + "/home", tab)
             _ = world.arrives(site + "/home", tab)
             check(world.rig.script("new WebTransport('https://\(place)/').ready.then(() => 'open', () => 'refused')", session: session) as? String == "refused", "a page's fast connection is refused")
+            listen("a fast connection to \(host)")
         }
         usleep(1_000_000)
-        let heard = ears.heard()
+        listen("afterwards")
+        if heard > 0 { print("  (\(noises.joined(separator: "; ")))") }
         check(heard == 0, "pages, sockets and calls all stay away from this Mac: \(heard)")
         _ = world.ask(["op": "closeTab", "tabId": tab])
         world.forget()

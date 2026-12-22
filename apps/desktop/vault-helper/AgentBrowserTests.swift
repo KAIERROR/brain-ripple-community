@@ -290,7 +290,8 @@ private struct AgentBrowserTests {
         walled.fake.guarded.during = { walled.fake.does { walled.fake.attach("W"); walled.fake.page("W", "LW", "http://check.invalid/") } }
         check(walled.ask(["op": "open"]) != nil && walled.events.isEmpty, "the page of that check is not told")
         let order = walled.fake.sent.map(\.method)
-        check(order == ["Browser.setDownloadBehavior", "Fetch.enable", "Test.wall", "Target.setAutoAttach"], "the way out is checked before any other page: \(order)")
+        if order != ["Browser.setDownloadBehavior", "Fetch.enable", "Test.wall", "Target.setAutoAttach"] { print("  (asked in this order: \(order))") }
+        check(order == ["Browser.setDownloadBehavior", "Fetch.enable", "Test.wall", "Target.setAutoAttach"], "the way out is checked before any other page")
         walled.fake.does { walled.fake.emit("Target.detachedFromTarget", ["sessionId": "S-W"]) }
         check(walled.ask(["op": "newTab", "url": home])?["tabId"] as? String == "t1" && walled.events.allSatisfy { !$0.contains("t2") }, "the first tab is the first one that was asked for")
         let open = Bridge()
