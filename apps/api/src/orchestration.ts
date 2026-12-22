@@ -349,10 +349,10 @@ export const levelWords: Record<string, string> = { ask: '只能提問（A0）',
 
 type Context = Handoff['context'];
 
-export const audienceTtlMs = 15_000;
-const audienceBatch = 8;
 /** The longest the database may take to check a channel's documents for all its members. Slower leaves no document. */
 export const channelReadersMs = 2_000;
+export const audienceTtlMs = 15_000;
+const audienceBatch = 8;
 /** Every kind of object that decides who may read a document. */
 const readerTypes: readonly SyncedType[] = ['tenant', 'group', 'channel', 'org_unit', 'kb_space', 'kb_doc'];
 export const kbEmptyAudienceNotice = '這個頻道的成員沒有共同讀得到的知識庫文件，所以這次不會附上知識庫內容。'
