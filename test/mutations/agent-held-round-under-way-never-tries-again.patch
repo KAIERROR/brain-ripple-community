@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-pending.integration.ts
+# expect-red: a change that lands and fails while a retry round is under way is set right by the rest of that round
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -318,7 +318,7 @@
+   async withAgentHeld<T>(tenantId: string, agentId: string, change: () => Promise<T>): Promise<T> {
+     const hold: AgentHold = { tenantId, key: 'agent:' + agentId };
+     this.holds.add(hold);
+-    for (const round of this.rounds) if (round.tenantId === tenantId) round.leftHeld = true;
++    for (const round of this.rounds) if (round.tenantId === tenantId) { round.leftHeld = true; round.add(hold.key); }
+     try {
+       return await change();
+     } finally {

@@ -344,7 +344,7 @@ const canon = (value: unknown) => JSON.stringify(sorted(value));
  *  three ways), on a fixture where Alice is the only core member and an admin (so each widening is applied at once). Every agent write that lands is kept in `landed`; with `cutOff`
  *  set, a write lands and then fails, and the permission service stays down after it. */
 type AgentChange = 'create' | 'scope' | 'use list' | 'position' | 'position down' | 'position to core' | 'review';
-async function agentWrites(kind: AgentChange) {
+async function agentWrites(kind: AgentChange, now?: () => number) {
   const landed = new Map<string, string[]>();
   let cutOff = false;
   const recording: Authz = {
@@ -358,7 +358,7 @@ async function agentWrites(kind: AgentChange) {
       throw new AuthzUnavailable();
     },
   };
-  const s = new RetryBetween(db, recording, log, { syncDb, retry: keepPending });
+  const s = new RetryBetween(db, recording, log, { syncDb, retry: keepPending, ...(now && { now }) });
   const f = await fixture({ alice: 'core', bob: 'inner' }, s);
   const send = async (method: 'POST' | 'PATCH' | 'PUT', path: string, body: object) => f.app.request(path, {
     method, headers: { cookie: 'alice', 'content-type': 'application/json' }, body: JSON.stringify(body),
@@ -487,3 +487,160 @@ for (const kind of ['scope', 'use list', 'position', 'position down', 'position 
     assert.equal(done.status, w.ok, await done.clone().text());
   });
 }
+
+for (const kind of ['create', 'scope', 'use list', 'position', 'position down', 'position to core', 'review'] as const) {
+  void test('agent ' + kind + ': a retry round after every mark leaves the agent to its change, which goes through on the first mark', { timeout: 30_000 }, async () => {
+    const w = await agentWrites(kind);
+    const seen: { id: string; done: boolean; pending: boolean | undefined }[] = [];
+    const everyTime = async (tenantId: string, id: string) => {
+      w.s.once(everyTime);
+      const done = await w.s.reconcile(tenantId);
+      seen.push({ id, done, pending: await w.pending(id) });
+    };
+    w.s.once(everyTime);
+    const response = await w.change();
+    assert.equal(response.status, w.ok, await response.clone().text());
+    assert.deepEqual(seen.map(({ done, pending }) => ({ done, pending })), [{ done: false, pending: true }],
+      'one mark, still there after the round, and the round does not say that all is confirmed');
+    assert.equal(await w.pending(seen[0]?.id ?? ''), false, 'confirmed by the change itself');
+    assert.equal(await w.s.reconcile(w.f.tenantId), true, 'nothing is left for a later round');
+  });
+}
+
+/** Two pending groups, and a round that waits at the push of the first until `finish`. */
+async function roundUnderWay() {
+  let time = 0;
+  const w = await agentWrites('use list', () => time);
+  const { agentId } = w;
+  assert.ok(agentId);
+  const groups = ['grp_a_' + w.f.tenantId, 'grp_b_' + w.f.tenantId];
+  for (const id of groups) await w.s.markPendingCommitted(w.f.tenantId, { type: 'group', id });
+  let arrived: () => void = () => undefined;
+  let release: () => void = () => undefined;
+  const reached = new Promise<void>((resolve) => { arrived = resolve; });
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  const flush = w.s.flush.bind(w.s);
+  w.s.flush = async (tenantId, objects, limitMs) => {
+    if (objects[0]?.id === groups[0]) {
+      arrived();
+      await released;
+    }
+    return flush(tenantId, objects, limitMs);
+  };
+  const round = w.s.reconcile(w.f.tenantId);
+  await reached;
+  return {
+    w, agentId,
+    /** Lets the round go on to its end. After 5 s, as here by default, it reads what waits again before the second group. */
+    async finish(ms = 5000) {
+      time += ms;
+      release();
+      return round;
+    },
+  };
+}
+
+void test('a change that begins while a retry round is under way is left alone by the rest of that round', { timeout: 30_000 }, async () => {
+  const { w, agentId, finish } = await roundUnderWay();
+  const seen: { done: boolean; pending: boolean | undefined }[] = [];
+  const everyTime = async (_tenantId: string, id: string) => {
+    w.s.once(everyTime);
+    const done = await finish();
+    seen.push({ done, pending: await w.pending(id) });
+  };
+  w.s.once(everyTime);
+  const response = await w.change();
+  assert.equal(response.status, w.ok, await response.clone().text());
+  assert.deepEqual(seen, [{ done: false, pending: true }]);
+  assert.equal(await w.pending(agentId), false, 'confirmed by the change itself');
+});
+
+void test('a change that lands and fails while a retry round is under way is set right by the rest of that round', { timeout: 30_000 }, async () => {
+  const { w, agentId, finish } = await roundUnderWay();
+  const old = w.landed(agentId).at(-1);
+  w.cut(true);
+  const response = await w.change();
+  assert.equal(response.status, 503, await response.clone().text());
+  assert.notEqual(w.landed(agentId).at(-1), old, 'the change did land before it failed');
+  assert.equal(await w.pending(agentId), true);
+  w.cut(false);
+  fga.failWrites = false;
+  await finish();
+  assert.equal(w.landed(agentId).at(-1), old, 'back on the old grants');
+  assert.equal(await w.pending(agentId), false);
+});
+
+void test('a retry round that does not read again after a change lands and fails does not say that all is confirmed; the next round sets the agent right', { timeout: 30_000 }, async () => {
+  const { w, agentId, finish } = await roundUnderWay();
+  const old = w.landed(agentId).at(-1);
+  w.cut(true);
+  const response = await w.change();
+  assert.equal(response.status, 503, await response.clone().text());
+  assert.notEqual(w.landed(agentId).at(-1), old, 'the change did land before it failed');
+  w.cut(false);
+  fga.failWrites = false;
+  assert.equal(await finish(0), false, 'both groups went through, and the agent still waits');
+  assert.equal(await w.pending(agentId), true);
+  assert.equal(await w.s.reconcile(w.f.tenantId), true);
+  assert.equal(w.landed(agentId).at(-1), old, 'back on the old grants');
+  assert.equal(await w.pending(agentId), false);
+});
+
+void test('an agent whose push fails while a change holds it is not pushed again in that round after the change has ended, and counts as passed over once', { timeout: 30_000 }, async () => {
+  const { tenantId } = await fixture({ alice: 'core' });
+  // The database knows none of these; the documents come after the agent.
+  const agent = { type: 'agent', id: 'agt_' + tenantId } as const;
+  const first = { type: 'kb_doc', id: 'kbd_a_' + tenantId } as const;
+  const second = { type: 'kb_doc', id: 'kbd_b_' + tenantId } as const;
+  let time = 0;
+  let refuses = true;
+  const sent: string[] = [];
+  const said: string[] = [];
+  let end: () => void = () => undefined;
+  const ended = new Promise<void>((resolve) => { end = resolve; });
+  let change: Promise<void> | undefined;
+  const s: TestAuthzSync = new TestAuthzSync(db, {
+    ...timed,
+    // Every push asks for its fence once, before anything else.
+    syncFence: async (tenant, type, id) => {
+      sent.push(id);
+      if (id === agent.id && refuses) {
+        change ??= s.withAgentHeld(tenantId, agent.id, () => ended);
+        throw new AuthzUnavailable();
+      }
+      if (id === first.id) {
+        // The change ends, and the round reads what waits again before the second document.
+        end();
+        await change;
+        time += 5000;
+      }
+      return timed.syncFence(tenant, type, id);
+    },
+  }, (message) => { said.push(message); }, { syncDb, now: () => time, retry: keepPending });
+  for (const object of [agent, first, second]) await s.markPendingCommitted(tenantId, object);
+  assert.equal(await s.reconcile(tenantId), false, 'the agent still waits');
+  assert.deepEqual(sent, [agent.id, first.id, second.id], 'each was pushed once');
+  const counted = said.filter((line) => line.includes('rounds in a row'));
+  assert.equal(counted.length, 1, JSON.stringify(said));
+  assert.ok(counted[0].includes('agent ' + agent.id + ' failed 1 rounds in a row'), counted[0]);
+  refuses = false;
+  assert.equal(await s.reconcile(tenantId), true, 'taken in the next round');
+  assert.deepEqual(sent.slice(3), [agent.id]);
+});
+
+void test('while two changes hold an agent a retry round confirms everything else, and the agent only once both have ended', { timeout: 30_000 }, async () => {
+  const { w, agentId, finish } = await roundUnderWay();
+  const { tenantId } = w.f;
+  let end: () => void = () => undefined;
+  const ended = new Promise<void>((resolve) => { end = resolve; });
+  const longer = w.s.withAgentHeld(tenantId, agentId, () => ended);
+  await w.s.withAgentHeld(tenantId, agentId, () => w.s.markPendingCommitted(tenantId, { type: 'agent', id: agentId }));
+  assert.equal(await finish(), false, 'the agent still waits');
+  const waiting = (await sql<{ object_id: string }>`select object_id from authz_sync
+    where tenant_id = ${tenantId} and synced_version < version`.execute(admin)).rows.map((row) => row.object_id);
+  assert.deepEqual(waiting, [agentId], 'only the agent, which the longer change still holds');
+  end();
+  await longer;
+  assert.equal(await w.s.reconcile(tenantId), true);
+  assert.equal(await w.pending(agentId), false);
+});
