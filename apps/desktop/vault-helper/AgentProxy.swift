@@ -195,7 +195,7 @@ final class AgentProxy: AgentWall {
 
     private func serve(_ client: Int32) {
         guard let (head, rest) = Self.head(client) else { return }
-        guard let request = AgentRequest(head), rest.count <= request.length else { return Self.finish(client, Self.refused) }
+        guard let request = AgentProxyRequest(head), rest.count <= request.length else { return Self.finish(client, Self.refused) }
         // Before anything is looked up: a program without the password learns nothing about the network here.
         guard isOurs(request.credentials) else { return Self.finish(client, Self.unknown) }
         lock.withLock { if expected == request.target.host { expected = nil } }
@@ -395,7 +395,7 @@ private struct AgentFlow {
 }
 
 /// The first lines of what the browser asks for. Only the two forms that a browser sends to a proxy, written the plain way.
-struct AgentRequest {
+struct AgentProxyRequest {
     let target: AgentTarget
     /// `CONNECT`: what follows is the browser's and the server's own, and is not read.
     let connects: Bool
