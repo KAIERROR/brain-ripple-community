@@ -70,7 +70,8 @@ await t.listUsableAgents(userId, 'ask');     // agent ids, sorted
 
 ## Tests
 
-- `src/authz.test.ts`: tuple mapping, id validation, model shape, image pin, fail closed (timeout, 500, unreachable).
+- `src/authz.test.ts`: tuple mapping, id validation, model shape, image pin, fail closed (timeout, 500, unreachable), and a
+  failed store, model or position read reported under a fixed name.
 - `src/authz.integration.test.ts`: real OpenFGA. Runs when `OPENFGA_TEST_URL` is set (CI sets it and fails without
   it). Locally: `dev:up` or `dev:demo`, then
   `OPENFGA_TEST_URL=http://127.0.0.1:8089 OPENFGA_TEST_TOKEN=brain-ripple-local-openfga npx vitest run packages/authz`.

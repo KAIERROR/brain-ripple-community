@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
@@ -97,4 +97,17 @@ test('the agents run with mock Bridges and with the scripted runner', () => {
   const parts = job('agents-part');
   expect(parts).toContain('      matrix: { runner: [mock, fake] }\n');
   expect(parts).toContain("DEMO_RUNNER: '${{ matrix.runner }}' }\n");
+});
+
+test('the desktop checks also run when a file outside the crate that its code reads changed', () => {
+  const step = /Did the desktop crate change\?[\s\S]*?; then\n/.exec(job('desktop-rust'))?.[0] ?? '';
+  const watched = step.split('git diff --quiet "$BASE" HEAD --')[1]?.split(';')[0]?.split(/[\s\\]+/).filter(Boolean) ?? [];
+  expect(watched).toContain('apps/desktop/src-tauri');
+  const crate = 'apps/desktop/src-tauri/';
+  const outside = list(crate + 'src', '.rs').flatMap((file) =>
+    [...read(crate + 'src/' + file).matchAll(/include_(?:str|bytes)!\("([^"]+)"\)/g)]
+      .map(([, path]) => posix.join(crate + 'src', posix.dirname(file), path)))
+    .filter((path) => !path.startsWith(crate));
+  expect(outside).toContain('apps/bridge/src/computer-use.ts');
+  for (const path of outside) expect(watched).toContain(path);
 });
