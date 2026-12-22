@@ -19,6 +19,10 @@ harness = false
 name = "keyboard_stop"
 harness = false
 
+[[test]]
+name = "server_address"
+harness = false
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 sha2 = "0.11"

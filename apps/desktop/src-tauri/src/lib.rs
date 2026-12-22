@@ -233,8 +233,10 @@ fn server_addresses(
 }
 
 /// build.rs already refuses a release build whose address is plain http to another machine; a release build checks
-/// again here and leaves such an address out, so that the Bridge never sends anything over it.
-fn server_addresses_of(
+/// again here and leaves such an address out, so that the Bridge never sends anything over it. Public only for
+/// tests/server_address.rs.
+#[doc(hidden)]
+pub fn server_addresses_of(
     debug: bool,
     read: impl Fn(&str) -> Option<OsString>,
     (api, web): (Option<&str>, Option<&str>),

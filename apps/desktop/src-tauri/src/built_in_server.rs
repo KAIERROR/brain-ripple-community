@@ -1,6 +1,7 @@
 // Which server address a release build may have built in. build.rs includes this file to refuse the build; the App
-// uses it again before it hands a built-in address to the Bridge. Plain comments only: build.rs pulls this in with
-// `include!`, where inner doc comments are not allowed.
+// uses it again before it hands a built-in address to the Bridge. tests/server_address.rs takes this file in too, so it
+// uses nothing else of the app. Plain comments only: build.rs pulls this in with `include!`, where inner doc comments
+// are not allowed.
 
 /// The only hosts plain http may reach: this Mac.
 pub const LOOPBACK: &[&str] = &["localhost", "127.0.0.1"];
