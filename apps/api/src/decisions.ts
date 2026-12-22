@@ -16,7 +16,7 @@ import { requireDesktopProof } from './computer-use.ts';
 import { refuseWhileComputerUse } from './computer-use-guard.ts';
 import type { DbSession, DbTransaction } from './db.ts';
 import { ApiError, readBody } from './http.ts';
-import { localTouchedRefusal } from './local-scope.ts';
+import { localChannelRefusal } from './local-scope.ts';
 import { agentIdFormat, asData, lockTaskChannels, readTaskRow } from './orchestration.ts';
 import type { Orchestrator, TaskRow } from './orchestration.ts';
 import type { RateLimiter } from './rate-limit.ts';
@@ -263,7 +263,7 @@ export class DecisionCards {
    */
   private async releaseHeld(tx: DbTransaction, session: DbSession, task: TaskRow, messageId: string, body: string,
     edited: boolean) {
-    const local = localTouchedRefusal(task, { kind: 'channel' }) !== null || (task.local_notes_read ?? false);
+    const local = localChannelRefusal(task, 'words') !== null;
     if (!local) return this.o.releaseAgentHeld(tx, session, messageId, body, edited);
     await this.o.releaseAudit(tx, session, messageId, { refused: 'permission', task_id: task.id }, edited);
     return { refused: 'permission' as const };

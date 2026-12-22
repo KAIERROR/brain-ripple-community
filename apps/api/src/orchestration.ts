@@ -48,7 +48,7 @@ import { AuthzUnavailable } from './authz.ts';
 import type { SyncedType } from './authz.ts';
 import { ApiError } from './http.ts';
 import { tierNames } from './tier-names.ts';
-import { askersOwn, localHandoffRefusal, localTouchedRefusal } from './local-scope.ts';
+import { askersOwn, localChannelRefusal, localHandoffRefusal } from './local-scope.ts';
 import type { LocalRefusal } from './local-scope.ts';
 import { sendNotification } from './notifications.ts';
 import { sweepStaffPlans } from './staff-plan.ts';
@@ -1187,7 +1187,7 @@ export class Orchestrator {
     const direct = task.handoff.entry?.kind === 'channel' ? task.handoff.entry : undefined;
     const channelId = this.summaryChannel(task);
     if (!channelId) return;
-    const local = localTouchedRefusal(task, { kind: 'channel' });
+    const local = localChannelRefusal(task, 'status');
     if (local) {
       await this.localRefused(tx, session, task.id, local);
       return;
@@ -1278,7 +1278,7 @@ export class Orchestrator {
 
   async statusMessage(tx: DbTransaction, session: DbSession, task: TaskRow, from?: TaskStatus) {
     const channelId = statusChannelOf(task.handoff);
-    if (!channelId || !postsInChannel(task) || localTouchedRefusal(task, { kind: 'channel' })) return;
+    if (!channelId || !postsInChannel(task) || localChannelRefusal(task, 'status')) return;
     const to = task.status;
     const known = (await sql<{ id: string | null }>`select status_message_id as id from agent_tasks
       where tenant_id = ${session.tenantId} and id = ${task.id}`.execute(tx)).rows.at(0)?.id ?? null;
@@ -1367,7 +1367,7 @@ export class Orchestrator {
     const direct = entry?.kind === 'channel' ? entry : undefined;
     const channelId = this.summaryChannel(task);
     if (!channelId) return;
-    if (localTouchedRefusal(task, { kind: 'channel' })) {
+    if (localChannelRefusal(task, 'status')) {
       await this.localRefused(tx, session, task.id, 'channel');
       return;
     }
@@ -1644,7 +1644,7 @@ export class Orchestrator {
     const channelId = task.handoff.entry?.kind === 'channel' ? task.handoff.entry.channel_id : null;
     // Work that used files on its owner's computer, or was given words of such a run, writes nothing in a channel,
     // approved or not.
-    const local = localTouchedRefusal(task, { kind: 'channel' }) !== null || (task.local_notes_read ?? false);
+    const local = localChannelRefusal(task, 'words') !== null;
     const speech = channelId && !local ? await approvedA2aSpeech(tx, session, channelId, body) : null;
     const limited = await this.limitedToOwn(tx, session, task, targets);
     // Again at the press: the switch, the message that started the task, the channel or its Bridge may have changed since.

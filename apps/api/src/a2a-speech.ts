@@ -5,7 +5,7 @@ import { a2aFixedSentence, a2aSpeechReviewReason, type A2aSpeechReviewReason } f
 import { lockChannels } from './chat.ts';
 import type { DbSession, DbTransaction } from './db.ts';
 import type { DecisionCards } from './decisions.ts';
-import { askersOwn, localTouchedRefusal } from './local-scope.ts';
+import { askersOwn, localChannelRefusal } from './local-scope.ts';
 import type { TaskRow } from './orchestration.ts';
 
 interface SpeechInput {
@@ -66,7 +66,7 @@ export async function checkTaskA2aSpeech(tx: DbTransaction, session: DbSession, 
   body: string, replyTaskId?: string, toAgentIds: readonly string[] = []): Promise<SpeechDecision> {
   // Work that used files on the asker's computer, or was given words of such a run, writes nothing in a channel: no
   // message, no confirm card.
-  if (localTouchedRefusal(task, { kind: 'channel' }) || task.local_notes_read) return { outcome: 'denied', reason: 'permission' };
+  if (localChannelRefusal(task, 'words')) return { outcome: 'denied', reason: 'permission' };
   // Work that read what only some people may read reaches its asker's own Agents only: no message, no confirm card.
   if (await reachesOthers(tx, session, task, toAgentIds, replyTaskId !== undefined)) return { outcome: 'denied', reason: 'permission' };
   return checkChannelSpeech(tx, session, task, body, replyTaskId);

@@ -18,7 +18,7 @@ import type { DbSession, DbTransaction } from './db.ts';
 import { cardLevel, dispatchCards, guarded, loadCard, party, partyKey } from './dispatch-routes.ts';
 import type { CardActor, CardRow, DispatchDeps } from './dispatch-routes.ts';
 import { ApiError } from './http.ts';
-import { askersOwn } from './local-scope.ts';
+import { askersOwn, localCardLimit, touchedLocal } from './local-scope.ts';
 import { maxData } from './orchestration.ts';
 import type { TaskRow } from './orchestration.ts';
 import { agentTakeRefusal, changesWork, mayReadLevel } from './work-claims.ts';
@@ -314,7 +314,7 @@ export class DispatchBridge {
     return {
       cap: true,
       run: async (tx, task) => {
-        if (task.local_touched) throw new Refused('local_only');
+        if (localCardLimit(task)) throw new Refused('local_only');
         const limited = task.limited_touched ?? false;
         // Also for a card that waits for its confirmation: these are its readers after it. Limited words and words of a run
         // that used local files (local_notes_read) both go only to the asker or their own Agents.
@@ -420,7 +420,7 @@ export class DispatchBridge {
    */
   private async mayWrite(tx: DbTransaction, task: TaskRow, card: CardRow, level: DataLevel) {
     if (above(levelOf(task), level)) throw new Refused('level_above_card');
-    if (!task.local_touched && !task.limited_touched && !task.local_notes_read) return;
+    if (!touchedLocal(task) && !task.limited_touched) return;
     await this.onlyAskers(tx, task, [partyKey(party(card.dispatcher_kind, card.dispatcher_id)), ...card.handler_ids]);
   }
 

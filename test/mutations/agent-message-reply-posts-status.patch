@@ -3,12 +3,12 @@
 diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
 --- a/apps/api/src/orchestration.ts
 +++ b/apps/api/src/orchestration.ts
-@@ -1108,7 +1108,7 @@ export class Orchestrator {
+@@ -1278,7 +1278,7 @@ export class Orchestrator {
  
    async statusMessage(tx: DbTransaction, session: DbSession, task: TaskRow, from?: TaskStatus) {
      const channelId = statusChannelOf(task.handoff);
--    if (!channelId || !postsInChannel(task) || localTouchedRefusal(task, { kind: 'channel' })) return;
-+    if (!channelId || localTouchedRefusal(task, { kind: 'channel' })) return;
+-    if (!channelId || !postsInChannel(task) || localChannelRefusal(task, 'status')) return;
++    if (!channelId || localChannelRefusal(task, 'status')) return;
      const to = task.status;
      const known = (await sql<{ id: string | null }>`select status_message_id as id from agent_tasks
        where tenant_id = ${session.tenantId} and id = ${task.id}`.execute(tx)).rows.at(0)?.id ?? null;
