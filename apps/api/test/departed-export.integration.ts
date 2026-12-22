@@ -41,6 +41,7 @@ const people = {
   jack: { id: 'usr_kbdep_jack_' + run, tier: 'inner' },
   kate: { id: 'usr_kbdep_kate_' + run, tier: 'inner' },
   lena: { id: 'usr_kbdep_lena_' + run, tier: 'inner' },
+  mona: { id: 'usr_kbdep_mona_' + run, tier: 'inner' },
 } as const;
 type Who = keyof typeof people;
 
@@ -330,8 +331,8 @@ function realServer(t: TestContext) {
   const signedIn = createAuthenticatedApp(db, { baseURL, webOrigin, secret: randomUUID() + randomUUID(),
     google: { clientId, clientSecret: 'fixture-only' }, github: { clientId: 'fixture-github-client', clientSecret: 'fixture-only' },
   }, audit, { authzSync: sync, rateLimits: relaxed() });
-  const get = async (path: string, cookie: string) => {
-    const response = await signedIn.request(baseURL + path, { headers: { cookie } });
+  const get = async (path: string, cookie: string, headers: Record<string, string> = {}, method = 'GET') => {
+    const response = await signedIn.request(baseURL + path, { method, headers: { cookie, ...headers } });
     return { status: response.status, bytes: Buffer.from(await response.arrayBuffer()) };
   };
   /** Signs in; the session cookie, or null when the sign-in was refused. */
@@ -428,4 +429,29 @@ void test('a GitHub account with the address of a departed Google user does not 
   const linked = await sql<{ provider: string }>`select "providerId" as provider from account where "userId" = ${people.jack.id}`.execute(admin);
   assert.deepEqual(linked.rows.map((row) => row.provider), ['google'], 'GitHub was not joined to the account');
   assert.ok(await server.login('jack'), 'control: the same person signs in with Google');
+});
+
+void test('real sign-in: another site cannot start an export, so it uses up nothing and leaves no record', async (t) => {
+  await personal('mona', 'mine.md', 'FAKE Mona 的文件');
+  await linkGoogle('mona');
+  const server = realServer(t);
+  await remove('mona');
+  const cookie = await server.login('mona');
+  assert.ok(cookie);
+  const path = departedApiPaths.export(tenantId);
+  const others: Record<string, string>[] = [{ 'sec-fetch-site': 'cross-site' }, { 'sec-fetch-site': 'same-site' },
+    { origin: 'https://outside.example' }, { origin: 'null' }];
+  // HEAD runs the same export. Together more tries than one person has in an hour.
+  for (const method of ['GET', 'HEAD']) {
+    for (const headers of others) assert.equal((await server.get(path, cookie, headers, method)).status, 403, method + JSON.stringify(headers));
+  }
+  assert.equal((await server.get(path.replace('departed', '%64eparted'), cookie, others[0])).status, 403, 'the same path, written otherwise');
+  assert.deepEqual(await exportAudits('mona'), []);
+  assert.ok(2 * others.length > departedExportsPerHour);
+  // A link on our own page, the address bar, and a client that is no browser.
+  const own: Record<string, string>[] = [{ 'sec-fetch-site': 'same-origin' }, { 'sec-fetch-site': 'none' }, {}];
+  for (const headers of own) {
+    assert.equal((await server.get(path, cookie, headers)).status, 200, JSON.stringify(headers));
+  }
+  assert.equal((await exportAudits('mona')).length, own.length);
 });

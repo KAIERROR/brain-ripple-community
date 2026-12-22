@@ -8,6 +8,7 @@ import { levelNames, spaceName } from './kb-api.ts';
 import { FolderSetup } from './kb-setup.tsx';
 import { SetFolders } from './kb-space-edit.tsx';
 import type { FolderSetupContext } from './kb-setup.tsx';
+import { OutsideLink, opens } from './outside-link.tsx';
 import type { Route } from './route.ts';
 import { unansweredNotice } from './kb-unanswered.tsx';
 import { ShareToCompany } from './kb-share.tsx';
@@ -55,8 +56,8 @@ function Inline({ text, links, onOpen }: { text: string; links: Links; onOpen: (
       parts.push(vault(match.index, raw, alias === undefined || alias === '' ? raw : alias));
     } else if (mdTarget !== undefined) {
       const label = mdLabel ?? mdTarget;
-      if (/^https:\/\//i.test(mdTarget)) {
-        parts.push(<a key={match.index} href={mdTarget} target="_blank" rel="noopener noreferrer nofollow">{label}</a>);
+      if (/^https:\/\//i.test(mdTarget) && opens(mdTarget)) {
+        parts.push(<OutsideLink key={match.index} href={mdTarget} label={label} />);
       } else if (/\.md(#|$)/i.test(mdTarget) && !/^([a-z]+:|#|\/\/)/i.test(mdTarget)) {
         parts.push(vault(match.index, mdTarget, label || mdTarget));
       } else parts.push(token);
