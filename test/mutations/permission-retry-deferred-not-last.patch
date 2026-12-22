@@ -1,0 +1,15 @@
+# test: apps/api/test/authz-reconcile.integration.ts
+# expect-red: two objects in a row the service will not take do not hold back those behind them; they stay pending and are not let in
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -229,9 +229,6 @@ export class AuthzSync {
+           object_type, object_id`.execute(tx));
+       const started = this.now();
+       const rows = pending.rows.filter((row) => !passed.has(row.object_type + ':' + row.object_id));
+-      // What ended an earlier round goes last; the sort keeps the order of the rest.
+-      rows.sort((a, b) => Number(this.deferred.has(tenantId + ' ' + a.object_type + ':' + a.object_id))
+-        - Number(this.deferred.has(tenantId + ' ' + b.object_type + ':' + b.object_id)));
+       let left = rows.length;
+       for (const row of rows) {
+         const object: AuthzObject = { type: row.object_type, id: row.object_id };
