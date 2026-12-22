@@ -5,7 +5,7 @@
 // - When this machine cannot sandbox, commands still run after an approval, but the card says so.
 // - Design notes taken from openai/codex `codex-rs/sandboxing/src/seatbelt.rs` (Apache-2.0, see apps/bridge/NOTICE):
 //   check both the written path and its resolved real path, and keep agent/VCS metadata inside a writable folder
-//   (.git hooks and config, .claude, .codex) read-only. No codex code is copied.
+//   (protectedMetadata) read-only. No codex code is copied.
 import { realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, sep } from 'node:path';
@@ -22,6 +22,8 @@ export function credentialLocations(home = homedir(), extra: readonly string[] =
     join(home, '.ssh'), join(home, '.aws'), join(home, '.gnupg'), join(home, '.netrc'), join(home, '.docker'),
     join(home, '.kube'), join(home, '.config', 'gh'), join(home, '.config', 'gcloud'), join(home, '.azure'),
     join(home, '.password-store'), join(home, '.npmrc'), join(home, '.pypirc'), join(home, '.git-credentials'),
+    ...toolCredentials(home),
+    ...shellHistory(home),
     // Claude Code and Codex settings and sign-ins.
     join(home, '.claude'), join(home, '.claude.json'), join(home, '.codex'),
     // Keychains and password managers.
@@ -33,6 +35,27 @@ export function credentialLocations(home = homedir(), extra: readonly string[] =
     join(library, 'Application Support', 'com.belltech.brainripple'), join(home, '.brain-ripple'),
     ...browserData(home),
     ...extra,
+  ];
+}
+
+/** Sign-ins and tokens of command-line tools (rclone, 1Password CLI, Stripe CLI, Cargo, RubyGems, Vault,
+ *  Terraform), at their default places. */
+export function toolCredentials(home = homedir()) {
+  const config = join(home, '.config');
+  return [
+    join(config, 'rclone'), join(config, 'op'), join(home, '.op'), join(config, 'stripe'),
+    join(home, '.cargo', 'credentials.toml'), join(home, '.cargo', 'credentials'), join(home, '.gem', 'credentials'),
+    join(home, '.vault-token'), join(home, '.terraform.d'), join(home, '.terraformrc'),
+  ];
+}
+
+/** Command-line history files (shells, language and database prompts), at their default names. */
+export function shellHistory(home = homedir()) {
+  return [
+    ...['.bash_history', '.zsh_history', '.zsh_sessions', '.sh_history', '.history', '.python_history',
+      '.node_repl_history', '.psql_history', '.mysql_history', '.sqlite_history', '.irb_history', '.rediscli_history']
+      .map((name) => join(home, name)),
+    join(home, '.local', 'share', 'fish', 'fish_history'), join(home, '.config', 'fish', 'fish_history'),
   ];
 }
 
@@ -78,8 +101,11 @@ function inAppSessionStore(path: string, home: string) {
 }
 
 /** Agent and VCS metadata inside a writable folder stays read-only: a command must not plant a git hook or change
- *  the agent's own settings for the next run. */
-export const protectedMetadata = ['.git/hooks', '.git/config', '.claude', '.codex'];
+ *  the agent's own settings for the next run. It also covers the files other tools run or load from a folder: MCP
+ *  server settings (.mcp.json), editor tasks and settings (.vscode), git hooks kept in the folder (.husky), direnv
+ *  (.envrc), git's per-repository excludes and attributes (.git/info) and submodule sources (.gitmodules). */
+export const protectedMetadata = ['.git/hooks', '.git/config', '.claude', '.codex',
+  '.mcp.json', '.vscode', '.husky', '.envrc', '.git/info', '.gitmodules'];
 
 /** Each path as written and as its real path (symlinks resolved), so neither spelling gets through. */
 export async function withRealPaths(paths: readonly string[]) {
