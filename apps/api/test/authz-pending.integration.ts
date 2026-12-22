@@ -532,7 +532,7 @@ async function roundUnderWay() {
   return {
     w, agentId,
     /** Lets the round go on to its end. After 5 s, as here by default, it reads what waits again before the second group. */
-    async finish(ms = 5000) {
+    finish: async (ms = 5000) => {
       time += ms;
       release();
       return round;
