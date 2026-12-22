@@ -1,0 +1,13 @@
+# test: apps/api/test/channel-member-leave.integration.ts
+# expect-red: a creator who left a private channel stays out once everyone else is gone, and cannot add themselves back
+diff --git a/apps/api/migrations/204-channel-creator-reads-as-member.sql b/apps/api/migrations/204-channel-creator-reads-as-member.sql
+--- a/apps/api/migrations/204-channel-creator-reads-as-member.sql
++++ b/apps/api/migrations/204-channel-creator-reads-as-member.sql
+@@ -43,7 +43,6 @@ CREATE OR REPLACE FUNCTION br_can_add_member(p_tenant text, p_channel text, p_us
+             br_channel_role(p_tenant, p_channel) = 'owner'
+             OR EXISTS (SELECT FROM channels c WHERE c.tenant_id = p_tenant AND c.id = p_channel AND (
+               (c.created_by = br_user() AND p_user = br_user() AND p_role = 'owner'
+-                AND NOT c.had_member
+                 AND NOT EXISTS (SELECT FROM channel_members m WHERE m.tenant_id = c.tenant_id AND m.channel_id = c.id))
+               -- Outer and above may join a public channel as a plain member; guests only by invitation.
+               OR (c.visibility = 'public' AND p_user = br_user() AND p_role = 'member'

@@ -993,9 +993,11 @@ void test('a creator lowered below their channel no longer reads it through crea
   assert.deepEqual(await reads(f, 'bob', [mine]), [false]);
   // As the only owner, the workspace admin hears of it.
   assert.deepEqual(await notices(f, ['alice'], '因為職等調整，已退出頻道'), [1]);
-  // The creator branch alone (no member row ever): a creator whose tier reads the level still reads it.
-  const own = await channelOf(f, 'alice', 'secret');
-  await sql`delete from channel_members where tenant_id = ${f.tenantId} and channel_id = ${own}`.execute(admin);
+  // The creator branch alone (no member row ever): a creator whose tier reads the level still reads it. The row is
+  // written without an owner row, since a channel that has had one is read only by being in it (204).
+  const own = 'chn_s6p159_' + randomUUID().slice(0, 8);
+  await sql`insert into channels (id, tenant_id, name, description, visibility, data_level, created_by)
+    values (${own}, ${f.tenantId}, 'S6p-159 secret', '', 'private', 'secret', ${f.ids.alice})`.execute(admin);
   assert.deepEqual(await reads(f, 'alice', [own]), [true]);
   await f.auditActions();
 });

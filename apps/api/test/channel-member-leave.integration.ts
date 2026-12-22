@@ -202,6 +202,51 @@ void test('the creator of a private channel who leaves it reads it no more', asy
   assert.deepEqual([await reads('boss', fresh), await reads('mate', fresh)], [true, false]);
 });
 
+void test('a creator who left a private channel stays out once everyone else is gone, and cannot add themselves back', async () => {
+  const f = await world(people);
+  const channel = await room(f, ['mate']);
+  await member(f, channel, 'lead', 'owner');
+  await pushChannel(f, channel);
+  assert.equal((await remove(f, 'boss', channel, 'boss')).status, 204, 'boss leaves');
+  const words = '冰原補給站盤點';
+  const later = await f.call('lead', '/channels/' + channel + '/messages', { topic: '盤點', body: words });
+  assert.equal(later.status, 201, later.text);
+  // The others go the ways a channel empties: its owner takes the plain member out, then the last owner is lowered below
+  // the channel's level, which takes even the only owner out (117).
+  assert.equal((await remove(f, 'lead', channel, 'mate')).status, 204, 'lead takes mate out');
+  await sql`update member_tiers set tier = 'guest' where tenant_id = ${f.tenantId} and user_id = ${f.ids.lead}`.execute(admin);
+  assert.deepEqual(await inRoom(f, channel), [], 'nobody is in the channel');
+  await pushChannel(f, channel);
+
+  const paths = ['', '/messages', '/members'];
+  const statuses = () => Promise.all(paths.map(async (path) => (await f.call('boss', '/channels/' + channel + path)).status));
+  const found = async () => messageSearchResult.parse((await f.call('boss', '/search/messages?q=' + encodeURIComponent(words))).json)
+    .items.filter((hit) => hit.kind === 'channel' && hit.channel_id === channel).length;
+  const listed = async () => ((await f.call('boss', '/channels')).json as { items: { id: string }[] }).items
+    .some((item) => item.id === channel);
+  const may = (who: string, id: string) => f.as(who, async (tx) => (await sql<{ read: boolean; add: boolean }>`select
+    br_can_read_channel(${f.tenantId}, ${id}) as read, br_can_add_member(${f.tenantId}, ${id}, ${f.ids[who]}, 'owner') as add`
+    .execute(tx)).rows[0]);
+  assert.deepEqual([await statuses(), await found(), await listed(), await may('boss', channel)],
+    [[404, 404, 404], 0, false, { read: false, add: false }]);
+  const back = await f.call('boss', '/channels/' + channel + '/members', { user_id: f.ids.boss });
+  assert.equal(back.status, 404, back.text);
+  await assert.rejects(f.as('boss', (tx) => sql`insert into channel_members (tenant_id, channel_id, user_id, role)
+    values (${f.tenantId}, ${channel}, ${f.ids.boss}, 'owner')`.execute(tx)), { code: '42501' }, 'not straight into the table either');
+  assert.deepEqual(await inRoom(f, channel), []);
+
+  // Controls: a channel nobody has been in yet is still its creator's to read and to join as owner, and making one
+  // through the API (the channel, then the creator's owner row, in one transaction) still works.
+  const fresh = 'chn_' + randomUUID();
+  await sql`insert into channels (id, tenant_id, name, description, visibility, created_by)
+    values (${fresh}, ${f.tenantId}, ${'room-' + fresh.slice(4, 12)}, '', 'private', ${f.ids.boss})`.execute(admin);
+  assert.deepEqual([await may('boss', fresh), await may('mate', fresh)], [{ read: true, add: true }, { read: false, add: false }]);
+  const made = await f.call('boss', '/channels', { name: 'kept-' + randomUUID().slice(0, 8), visibility: 'private', member_ids: [] });
+  assert.equal(made.status, 201, made.text);
+  const own = channelRecord.parse(made.json).id;
+  assert.deepEqual([(await f.call('boss', '/channels/' + own)).status, await inRoom(f, own)], [200, [['boss', 'owner']]]);
+});
+
 void test('a person taken out reads nothing of the channel: not by search, a mention, an Agent or its knowledge', async () => {
   const f = await world(people);
   const docId = await f.doc('team');
