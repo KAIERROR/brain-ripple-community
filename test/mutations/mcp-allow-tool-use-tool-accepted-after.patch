@@ -1,9 +1,10 @@
 # test: apps/api/test/computer-use.integration.ts
 # expect-red: a tool or server turned off, or off and on again, asks again: the grant from before is not for it
-diff --git a/apps/api/migrations/182-make-mcp-grant.sql b/apps/api/migrations/182-make-mcp-grant.sql
---- a/apps/api/migrations/182-make-mcp-grant.sql
-+++ b/apps/api/migrations/182-make-mcp-grant.sql
-@@ -102,7 +102,7 @@ CREATE FUNCTION br_use_mcp_grant(p_task text, p_server_key text, p_tool text, p_
+diff --git a/apps/api/migrations/205-conversation-grants-own-agents.sql b/apps/api/migrations/205-conversation-grants-own-agents.sql
+index d0a307ab..c47c36d3 100644
+--- a/apps/api/migrations/205-conversation-grants-own-agents.sql
++++ b/apps/api/migrations/205-conversation-grants-own-agents.sql
+@@ -135,7 +135,7 @@ CREATE OR REPLACE FUNCTION br_use_mcp_grant(p_task text, p_server_key text, p_to
            ON ms.tenant_id = ma.tenant_id AND ms.user_id = ma.user_id AND ms.server_key = ma.server_key
          WHERE ma.tenant_id = g.tenant_id AND ma.user_id = g.user_id AND ma.server_key = g.server_key
            AND ma.tool = g.tool AND ma.schema_hash = g.schema_hash AND ma.enabled AND ms.enabled
