@@ -3,7 +3,9 @@
 //! made-up inputs. It prints "✓ name" or "✖ name" for each check, also to the file WINDOW_TEST_REPORT names
 //! (scripts/mutation-check.mjs reads that one), and fails when any check does.
 
-#[allow(dead_code, unused_imports)]
+// notch.rs allows dead_code itself off macOS; naming it twice there is refused.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+#[allow(unused_imports)]
 #[path = "../src/notch.rs"]
 mod notch;
 #[allow(dead_code, unused_imports)]

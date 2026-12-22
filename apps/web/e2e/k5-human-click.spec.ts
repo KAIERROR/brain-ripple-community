@@ -30,10 +30,10 @@ function fakeDesktop({ mockOrigin, protocol }: { mockOrigin: string; protocol: n
         if (cmd === 'desktop_protocol') return Promise.resolve(protocol);
         k5.calls.push({ cmd, args: JSON.parse(JSON.stringify(args)) as Record<string, unknown> });
         if (cmd === 'confirm_human_click') {
-          // Tauri rejects with the command's error value: here the app's {code, message}.
-          // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
           // Like the app (notch.rs check_press): a stop the page saw the person's own key on needs no mouse.
           const keyed = args['action'] === 'stop' && (args['click'] as { keyboard?: boolean }).keyboard === true;
+          // Tauri rejects with the command's error value: here the app's {code, message}.
+          // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
           return k5.click === 'ok' || keyed ? Promise.resolve(null) : Promise.reject({ code: k5.click, message: messages[k5.click] ?? '拒絕' });
         }
         // It never signs. 'not_paired' (unless a test says otherwise): the page confirms the same click the old way.
