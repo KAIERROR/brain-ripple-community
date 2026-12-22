@@ -1,0 +1,15 @@
+# test: apps/web/src/sign-cards.test.tsx
+# expect-red: 決策卡：送出的內容帶證明，簽的是這張卡、這個答案、卡片建立的時間
+diff --git a/apps/web/src/cards/decision-card.tsx b/apps/web/src/cards/decision-card.tsx
+index 0f4e92f..fb1c392 100644
+--- a/apps/web/src/cards/decision-card.tsx
++++ b/apps/web/src/cards/decision-card.tsx
+@@ -118,7 +118,7 @@ export function DecisionCardView({ card, agentName, me, onAnswer, onCancelTask,
+         <button type="button" className="primary" disabled={!canAnswer || busy || !picked}
+           onClick={event => {
+             if (!picked) return;
+-            const human = signedByHuman('decide', { kind: 'decision', id: card.id, answer: picked, issued_at: card.created_at }, event);
++            const human = pressedByHuman('decide', event);
+             act(human, proof => onAnswer(picked, proof));
+           }}>{decisionSendLabel(card, picked)}</button>
+       </div>

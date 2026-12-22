@@ -1,0 +1,14 @@
+# test: apps/api/test/promotions.integration.ts
+# expect-red: the marks count: a text that fits only without them
+diff --git a/apps/api/src/promotions.ts b/apps/api/src/promotions.ts
+--- a/apps/api/src/promotions.ts
++++ b/apps/api/src/promotions.ts
+@@ -94,7 +94,7 @@ function copyBlock(message: CopiedMessage) {
+ /** The chosen messages, one block each in seq order, and a last line naming where they came from. */
+ function copyText(messages: readonly CopiedMessage[], from: string) {
+   const text = [...messages.map(copyBlock), onOneLine(from)].join('\n\n');
+-  if (text.length > copyMaxLength) throw new ApiError('BAD_REQUEST', copyTooLongMessage);
++  if (text.replaceAll('\n' + quoteMark, '\n').length > copyMaxLength) throw new ApiError('BAD_REQUEST', copyTooLongMessage);
+   return text;
+ }
+ 

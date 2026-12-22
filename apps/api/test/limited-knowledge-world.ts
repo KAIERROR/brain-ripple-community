@@ -59,7 +59,7 @@ export interface Party { kind: 'user' | 'agent'; id: string }
 interface Card { id: string; status: string; version: number; work_item_id: string; assignee_id: string; reason: string; redo_count: number;
   data_level: Level }
 interface Task { id: string; status: string; agent_id: string; limited_touched: boolean; local_touched: boolean; drive_touched: boolean;
-  data_level: Level; kb_level: Level | null; dispatch_card_id: string | null }
+  data_level: Level; kb_level: Level | null; dispatch_card_id: string | null; local_notes_read: boolean }
 /** Who reads a document: the company; the company once its folder is set up; `boss` alone; a private channel's members. */
 type Reach = 'open' | 'waiting' | 'own' | 'team';
 interface DocInput { level?: Level; title?: string; body?: string; linksTo?: string }

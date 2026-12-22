@@ -1,0 +1,14 @@
+# test: apps/api/test/promotions.integration.ts
+# expect-red: a note is quoted line by line
+diff --git a/apps/api/src/promotions.ts b/apps/api/src/promotions.ts
+--- a/apps/api/src/promotions.ts
++++ b/apps/api/src/promotions.ts
+@@ -111,7 +111,7 @@ async function makeObject(tx: DbTransaction, session: DbSession, input: {
+     await tx.insertInto('work_items').values({
+       id, tenant_id: session.tenantId, created_by: session.userId, status: 'open', title: input.title,
+       // The note stands in the same field as the copy, so it is marked the same way, under a line of its own.
+-      description: input.note ? ['備註：', ...quoteLines(input.note), '', input.text].join('\n') : input.text,
++      description: input.note ? ['備註：', input.note, '', input.text].join('\n') : input.text,
+       owner_id: input.ownerId ?? session.userId, space_id: input.spaceId, data_level: input.level,
+     }).execute();
+     return id;

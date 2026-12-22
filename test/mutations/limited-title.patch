@@ -1,15 +1,15 @@
 # test: apps/api/test/limited-knowledge-cards.integration.ts
 # expect-red: the work item of a limited card has a fixed title, and the card keeps the Agent's own
 diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
-index 0b5b27d..5aa2d18 100644
+index 82e6bfb..bfdc742 100644
 --- a/apps/api/src/dispatch-bridge.ts
 +++ b/apps/api/src/dispatch-bridge.ts
-@@ -242,7 +242,7 @@ export class DispatchBridge {
+@@ -325,7 +325,7 @@ export class DispatchBridge {
+         // A work item is listed to more people than its card. For the title, limited words and words of a run that used local
+         // files (local_notes_read) are therefore alike: a fixed title there, and the Agent's own one on the card. They are
+         // not alike in whom the work may be given to, since that is who reads the card: only limited words ask onlyAskers.
+-        const fixedTitle = limited || (task.local_notes_read ?? false);
++        const fixedTitle = task.local_notes_read ?? false;
+         const workItem = 'wi_' + randomUUID();
          await tx.insertInto('work_items').values({
            id: workItem, tenant_id: session.tenantId, created_by: session.userId, status: 'open',
-           // A work item is listed to more people than its card: there a fixed title, and the Agent's own one on the card.
--          title: limited ? limitedTitle : title, description: '',
-+          title, description: '',
-           owner_id: hit === null ? executor : session.userId, data_level: level,
-         }).execute();
-         await tx.insertInto('events').values({

@@ -28,7 +28,7 @@ export function computerUseApproved(identity: BridgeStdinIdentity, card: Awaited
 }) {
   if (entry.decision !== 'approve') return false;
   return desktopProofValid(identity.desktop_public_key, {
-    kind: 'approval', id: card.approval_id, answer: 'approve', scope: entry.scope ?? 'once',
+    kind: 'computer_use_step', id: card.approval_id, answer: 'approve', scope: entry.scope ?? 'once',
     bridge_id: identity.bridge_id, tenant_id: identity.tenant_id, user_id: identity.user_id, issued_at: card.issued_at,
   }, entry.desktop_proof);
 }

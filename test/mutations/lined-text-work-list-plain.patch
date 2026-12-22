@@ -1,0 +1,14 @@
+# test: apps/web/e2e/lined-text.spec.ts
+# expect-red: narrow: a work item keeps its lines on the home page, in the list and in the graph
+diff --git a/apps/web/src/home.tsx b/apps/web/src/home.tsx
+--- a/apps/web/src/home.tsx
++++ b/apps/web/src/home.tsx
+@@ -425,7 +425,7 @@
+               {items.length === 0 && <tr><td colSpan={6} className="empty">
+                 {list && !filter ? list.empty : '這個狀態目前沒有工作項。'}</td></tr>}
+               {items.map(item => <tr key={item.id}>
+-                <td><strong>{item.title}</strong>{item.description && <small><LinedText text={item.description} /></small>}</td>
++                <td><strong>{item.title}</strong>{item.description && <small>{item.description}</small>}</td>
+                 <td>{memberName(item.owner_id)}</td>
+                 <td><span className={`state ${item.status}`}>{workNames[item.status]}</span></td>
+                 <td><span className="nowrap">{item.due_at ? dateOnly.format(new Date(item.due_at)) : '—'}</span></td>

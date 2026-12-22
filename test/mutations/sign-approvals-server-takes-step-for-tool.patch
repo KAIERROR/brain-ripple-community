@@ -1,0 +1,17 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: the conversation is allowed only with the proof of the Mac that asked, also with Computer Use off
+diff --git a/apps/api/src/computer-use.ts b/apps/api/src/computer-use.ts
+--- a/apps/api/src/computer-use.ts
++++ b/apps/api/src/computer-use.ts
+@@ -50,9 +50,9 @@
+   const mac = (await sql<{ id: string; desktop_key: string }>`select id, desktop_key from bridges where tenant_id = ${session.tenantId}
+     and id = ${card.requested_by_bridge} and owner_id = ${session.userId} and revoked_at is null and desktop_key is not null
+     and not desktop_key_mismatch and (computer_use_enabled or ${kind === 'approval'}) for update`.execute(tx)).rows.at(0);
+-  if (!mac || !desktopProofValid(mac.desktop_key, { kind, id: card.id,
++  if (!mac || ![kind, ...(kind === 'approval' ? ['computer_use_step' as const] : [])].some((kind) => desktopProofValid(mac.desktop_key, { kind, id: card.id,
+     answer: 'approve', scope, bridge_id: mac.id, tenant_id: session.tenantId, user_id: session.userId,
+-    issued_at: card.created_at.toISOString() }, proof)) {
++    issued_at: card.created_at.toISOString() }, proof))) {
+     throw new ApiError('BAD_REQUEST', computerUseElsewhereText);
+   }
+ }
