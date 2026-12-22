@@ -1,9 +1,10 @@
 # test: apps/api/test/computer-use.integration.ts
 # expect-red: a task that touched confidential data or Drive asks every time, with and without a grant
-diff --git a/apps/api/migrations/182-make-mcp-grant.sql b/apps/api/migrations/182-make-mcp-grant.sql
---- a/apps/api/migrations/182-make-mcp-grant.sql
-+++ b/apps/api/migrations/182-make-mcp-grant.sql
-@@ -84,7 +84,6 @@
+diff --git a/apps/api/migrations/205-conversation-grants-own-agents.sql b/apps/api/migrations/205-conversation-grants-own-agents.sql
+index d0a307ab..0c48d787 100644
+--- a/apps/api/migrations/205-conversation-grants-own-agents.sql
++++ b/apps/api/migrations/205-conversation-grants-own-agents.sql
+@@ -129,7 +129,6 @@ CREATE OR REPLACE FUNCTION br_use_mcp_grant(p_task text, p_server_key text, p_to
      WHERE t.tenant_id = br_tenant() AND t.id = p_task AND t.origin_user_id = br_user()
        AND t.data_level NOT IN ('confidential', 'secret')
        AND coalesce(t.kb_level, 'public') NOT IN ('confidential', 'secret')

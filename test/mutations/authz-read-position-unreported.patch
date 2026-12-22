@@ -1,0 +1,14 @@
+# test: packages/authz/src/authz.test.ts
+# expect-red: reports a failed Agent position read as readAgentPosition and still throws
+diff --git a/packages/authz/src/index.ts b/packages/authz/src/index.ts
+index a48d909e..e1d96db2 100644
+--- a/packages/authz/src/index.ts
++++ b/packages/authz/src/index.ts
+@@ -579,7 +579,6 @@ export function createAuthz(options: AuthzOptions): Authz {
+           const { object, subject } = await readAgentPosition(agentId);
+           return { object, subject };
+         } catch (error) {
+-          report('readAgentPosition', error);
+           throw error;
+         }
+       },

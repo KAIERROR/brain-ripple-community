@@ -42,6 +42,8 @@ const people = {
   kate: { id: 'usr_kbdep_kate_' + run, tier: 'inner' },
   lena: { id: 'usr_kbdep_lena_' + run, tier: 'inner' },
   mona: { id: 'usr_kbdep_mona_' + run, tier: 'inner' },
+  nora: { id: 'usr_kbdep_nora_' + run, tier: 'inner' },
+  olga: { id: 'usr_kbdep_olga_' + run, tier: 'inner' },
 } as const;
 type Who = keyof typeof people;
 
@@ -244,6 +246,50 @@ void test('a folder that is not set up stays out of the export, even when it car
   assert.deepEqual([...unzip(response.bytes).keys()], ['personal-lena-' + run + '/own.md']);
 });
 
+void test('a document above their level is left out of the export, which says how many and nothing else about them', async () => {
+  await personal('mona', 'mine.md', 'FAKE Mona');
+  const above = await personal('mona', 'above.md', 'FAKE above title', 'FAKE ABOVE BODY');
+  await sql`update kb_docs set data_level = 'secret' where tenant_id = ${tenantId} and id = ${above}`.execute(admin);
+  await remove('mona');
+  const response = await call('mona', departedApiPaths.export(tenantId));
+  assert.equal(response.status, 200, response.bytes.toString());
+  const files = unzip(response.bytes);
+  assert.deepEqual([...files.keys()].sort(), ['not-included.txt', 'personal-mona-' + run + '/mine.md']);
+  const note = files.get('not-included.txt') ?? '';
+  assert.ok(note.startsWith('有 1 份文件'), note);
+  const all = [...files.keys(), ...files.values()].join('\n');
+  assert.ok(!all.includes('above'), 'no path and no title');
+  assert.ok(!all.includes('ABOVE BODY'));
+  assert.deepEqual((await exportAudits('mona')).map((row) => row.metadata), [{ doc_count: 1, bytes: response.bytes.length }]);
+});
+
+void test('what a higher lowest level holds after they left is out of the export too, and the note counts it without a reason', async () => {
+  const [first, second, own] = [await personal('nora', 'first.md', 'FAKE raised title', 'FAKE RAISED BODY'),
+    await personal('nora', 'second.md', 'FAKE raised title', 'FAKE RAISED BODY'), await personal('nora', 'own.md', 'FAKE Nora')];
+  await sql`update kb_docs set declared_level = 'confidential', data_level = 'confidential'
+    where tenant_id = ${tenantId} and id = ${own}`.execute(admin);
+  await remove('nora');
+  const folder = 'personal-nora-' + run;
+  const saved = await call('alice', '/api/kb/sources/' + sourceId + '/spaces', 'PUT',
+    { folder, kind: 'personal', owner_id: people.nora.id, classification: 'confidential' });
+  assert.equal(saved.status, 200, saved.bytes.toString());
+  assert.equal((JSON.parse(saved.bytes.toString()) as { held_count?: number }).held_count, 2);
+  const held = (await sql<{ id: string }>`select id from kb_docs where tenant_id = ${tenantId} and space_id = ${spaces.nora}
+    and held`.execute(admin)).rows.map((row) => row.id).sort();
+  assert.deepEqual(held, [first, second].sort());
+
+  const response = await call('nora', departedApiPaths.export(tenantId));
+  assert.equal(response.status, 200, response.bytes.toString());
+  const files = unzip(response.bytes);
+  assert.deepEqual([...files.keys()].sort(), ['not-included.txt', folder + '/own.md']);
+  const note = files.get('not-included.txt') ?? '';
+  assert.ok(note.startsWith('有 2 份文件'), note);
+  assert.ok(!note.includes('離開時'), 'it was held later, so the note does not say that it was above their level that day');
+  const all = [...files.keys(), ...files.values()].join('\n');
+  assert.ok(!['first', 'second', 'raised', 'RAISED'].some((word) => all.includes(word)), 'no path, no title and no text');
+  assert.deepEqual((await exportAudits('nora')).map((row) => row.metadata), [{ doc_count: 1, bytes: response.bytes.length }]);
+});
+
 void test('past the grace the export answers 404 and the list drops the workspace', async () => {
   await personal('erin', 'late.md', 'FAKE Erin');
   await remove('erin');
@@ -432,11 +478,11 @@ void test('a GitHub account with the address of a departed Google user does not 
 });
 
 void test('real sign-in: another site cannot start an export, so it uses up nothing and leaves no record', async (t) => {
-  await personal('mona', 'mine.md', 'FAKE Mona 的文件');
-  await linkGoogle('mona');
+  await personal('olga', 'mine.md', 'FAKE Olga 的文件');
+  await linkGoogle('olga');
   const server = realServer(t);
-  await remove('mona');
-  const cookie = await server.login('mona');
+  await remove('olga');
+  const cookie = await server.login('olga');
   assert.ok(cookie);
   const path = departedApiPaths.export(tenantId);
   const others: Record<string, string>[] = [{ 'sec-fetch-site': 'cross-site' }, { 'sec-fetch-site': 'same-site' },
@@ -446,12 +492,12 @@ void test('real sign-in: another site cannot start an export, so it uses up noth
     for (const headers of others) assert.equal((await server.get(path, cookie, headers, method)).status, 403, method + JSON.stringify(headers));
   }
   assert.equal((await server.get(path.replace('departed', '%64eparted'), cookie, others[0])).status, 403, 'the same path, written otherwise');
-  assert.deepEqual(await exportAudits('mona'), []);
+  assert.deepEqual(await exportAudits('olga'), []);
   assert.ok(2 * others.length > departedExportsPerHour);
   // A link on our own page, the address bar, and a client that is no browser.
   const own: Record<string, string>[] = [{ 'sec-fetch-site': 'same-origin' }, { 'sec-fetch-site': 'none' }, {}];
   for (const headers of own) {
     assert.equal((await server.get(path, cookie, headers)).status, 200, JSON.stringify(headers));
   }
-  assert.equal((await exportAudits('mona')).length, own.length);
+  assert.equal((await exportAudits('olga')).length, own.length);
 });

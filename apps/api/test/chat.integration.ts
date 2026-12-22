@@ -455,8 +455,9 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
   assert.deepEqual(helpers.rows.map((row) => row.proname),
     ['br_a2a_target', 'br_access_request_owners', 'br_access_request_tenants', 'br_access_requests_member_left',
       'br_access_requests_to_me', 'br_access_target_owned', 'br_admin_add_channel_exception', 'br_admin_channel_rows_above_tier',
-      'br_admin_resolve_channel_row', 'br_admin_successor', 'br_agent_core_by_admin',
-      'br_agent_positions', 'br_apply_first_core_invitation', 'br_apply_invitation', 'br_approval_data_level',
+      'br_admin_resolve_channel_row', 'br_admin_successor', 'br_agent_core_by_admin', 'br_agent_may_approve',
+      'br_agent_positions', 'br_apply_first_core_invitation', 'br_apply_invitation', 'br_approval_approver_may',
+      'br_approval_data_level',
       'br_attachment_limit', 'br_attachment_limit_settings', 'br_attachment_refusal', 'br_attachment_room',
       'br_attachment_sweep_tenants', 'br_authz_agent', 'br_authz_agent_confirm', 'br_authz_agent_for_admin',
       'br_authz_agent_lock', 'br_authz_channel_members', 'br_authz_channel_members_for_admin', 'br_authz_data_table',
@@ -465,8 +466,9 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
       'br_bridge_sweep_tenants', 'br_can_add_member', 'br_can_list_unit', 'br_can_read_channel',
       'br_cancel_inviter_invitations', 'br_cancel_proposed_plans', 'br_cancel_stale_core_invitations', 'br_cancel_stale_invitations',
       'br_channel_file_sweep_tenants', 'br_channel_floor', 'br_channel_has_guest', 'br_channel_member_level_ok',
-      'br_channel_role', 'br_channel_unit_member_guard', 'br_close_access_request', 'br_comment_member_change', 'br_count_agent_mentions', 'br_count_agent_usage',
-      'br_count_open_tasks', 'br_decide_member_change', 'br_departed_dm_file_tenants', 'br_departed_export', 'br_departed_may_sign_in',
+      'br_channel_role', 'br_channel_unit_member_guard', 'br_close_access_request', 'br_comment_member_change',
+      'br_count_agent_mentions', 'br_count_agent_usage', 'br_count_open_tasks', 'br_decide_member_change',
+      'br_departed_dm_file_tenants', 'br_departed_export', 'br_departed_export_held', 'br_departed_may_sign_in',
       'br_departed_tenants', 'br_disable_auto_speak_on_guest_join', 'br_dispatch_archive', 'br_dispatch_auto_accept',
       'br_dispatch_auto_accept_due', 'br_dispatch_auto_accepted_people', 'br_dispatch_cap_hit',
       'br_dispatch_confirm_owner', 'br_dispatch_in_company', 'br_dispatch_overdue', 'br_dispatch_party',
@@ -477,17 +479,20 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
       'br_dt_guard_column_removal', 'br_dt_limit_tables', 'br_dt_visible',
       'br_end_computer_use_grants', 'br_first_core_admin', 'br_first_core_invitation_open', 'br_hold_access_request',
       'br_invitation_inviter_may_invite', 'br_is_admin', 'br_is_dm_member', 'br_is_first_core_invitation',
-      'br_is_workspace_admin', 'br_join_as_fixture', 'br_kb_apply_import_preview', 'br_kb_bridge_online', 'br_kb_can_add', 'br_kb_can_edit',
-      'br_kb_can_manage', 'br_kb_can_place', 'br_kb_can_purge', 'br_kb_can_read', 'br_kb_can_read_revision',
-      'br_kb_can_see_space', 'br_kb_can_share_to', 'br_kb_close_import_preview', 'br_kb_create_import_preview',
-      'br_kb_delete_closed_import_previews', 'br_kb_docs_organize_guard', 'br_kb_due_personal_spaces',
-      'br_kb_freeze_departed_personal_spaces', 'br_kb_frozen_personal_spaces', 'br_kb_import_preview_tenants',
-      'br_kb_import_previews_member_left', 'br_kb_is_core', 'br_kb_is_member', 'br_kb_lock_import_preview', 'br_kb_lock_preview_places',
-      'br_kb_move_revision_space', 'br_kb_personal_purge_tenants', 'br_kb_preview_authz_mark', 'br_kb_purge', 'br_kb_purge_personal_space',
-      'br_kb_resolve_share', 'br_kb_revision_level',
+      'br_is_workspace_admin', 'br_join_as_fixture', 'br_kb_above_limit', 'br_kb_allow_owner', 'br_kb_apply_import_preview',
+      'br_kb_bridge_online', 'br_kb_can_add', 'br_kb_can_edit', 'br_kb_can_manage', 'br_kb_can_place', 'br_kb_can_purge', 'br_kb_can_read', 'br_kb_can_read_revision',
+      'br_kb_can_see_space', 'br_kb_can_share_to', 'br_kb_channel_readable', 'br_kb_close_import_preview', 'br_kb_create_import_preview',
+      'br_kb_delete_closed_import_previews', 'br_kb_docs_held_changed', 'br_kb_docs_hold', 'br_kb_docs_organize_guard',
+      'br_kb_due_personal_spaces', 'br_kb_freeze_departed_personal_spaces', 'br_kb_frozen_personal_spaces',
+      'br_kb_held_counts', 'br_kb_held_paths', 'br_kb_import_preview_tenants', 'br_kb_import_previews_member_left',
+      'br_kb_is_core', 'br_kb_is_member', 'br_kb_kept_rank', 'br_kb_lock_import_preview', 'br_kb_lock_owner_tier',
+      'br_kb_lock_preview_places', 'br_kb_move_revision_space', 'br_kb_newly_ended_allowances', 'br_kb_newly_held', 'br_kb_own_held', 'br_kb_owner_tier_changed',
+      'br_kb_personal_purge_tenants', 'br_kb_preview_authz_mark', 'br_kb_purge', 'br_kb_purge_personal_space',
+      'br_kb_recheck_held', 'br_kb_recheck_space', 'br_kb_resolve_share', 'br_kb_revision_level',
       'br_kb_revision_level_raise', 'br_kb_set_share_links', 'br_kb_setup_folders', 'br_kb_setup_preview_acls',
-      'br_kb_setup_preview_docs', 'br_kb_setup_preview_people', 'br_kb_share_check',
-      'br_kb_share_on_mention', 'br_kb_share_on_request', 'br_kb_share_revoke', 'br_kb_share_to_company', 'br_kb_source_acls_unused', 'br_kb_space_ceiling', 'br_kb_space_project_only',
+      'br_kb_setup_preview_docs', 'br_kb_setup_preview_people', 'br_kb_share_check', 'br_kb_share_on_mention',
+      'br_kb_share_on_request', 'br_kb_share_revoke', 'br_kb_share_to_company', 'br_kb_source_acls_unused',
+      'br_kb_space_ceiling', 'br_kb_space_level_limit', 'br_kb_space_owner_changed', 'br_kb_space_project_only',
       'br_kb_spaces_first_setup_guard',
       'br_kb_tenants', 'br_kb_unfreeze_returned_personal_spaces', 'br_kb_user_can_read', 'br_keep_workspace_admin',
       'br_keep_workspace_admin_member',
@@ -593,6 +598,28 @@ void test('while Computer Use may run, adding someone else to a channel waits; j
     await work.stop();
   }
   assert.equal((await add()).status, 201);
+});
+
+void test('while Computer Use may run, a new channel with someone else in it waits; one with only its creator does not', async () => {
+  assert.ok(admin);
+  await withSession(db, { tenantId, userId: people.b.id }, (tx) => sql`select br_create_staff(${tenantId}, ${people.b.id})`.execute(tx));
+  const make = (name: string, memberIds: string[]) => call('b', '/channels', { name, visibility: 'private', member_ids: memberIds });
+  const shared = channelName('shared');
+  const work = await mayRunComputerUse(admin, tenantId, people.b.id);
+  try {
+    // The same as adding Carol to a channel that exists.
+    const waits = await make(shared, [people.c.id]);
+    assert.equal(waits.status, 400, JSON.stringify(waits.json));
+    assert.equal(chatApiError.parse(waits.json).error.message, computerUseRunningText);
+    const written = await sql`select 1 from channels where tenant_id = ${tenantId} and name = ${shared}`.execute(admin);
+    assert.equal(written.rows.length, 0, 'the channel that waited was not written');
+    // Only its creator in it opens nothing to anybody else.
+    assert.equal((await make(channelName('own'), [people.b.id])).status, 201);
+    assert.equal((await make(channelName('own'), [])).status, 201);
+  } finally {
+    await work.stop();
+  }
+  assert.equal((await make(shared, [people.c.id])).status, 201);
 });
 
 

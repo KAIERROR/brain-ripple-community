@@ -1,0 +1,17 @@
+# test: apps/api/test/kb-awaiting-setup-writers.integration.ts
+# expect-red: only saveSpace sets whose folder it is
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 1edebb0c..bc9118a1 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1842,8 +1842,8 @@
+     for (const folder of folders) {
+       if (!spaceIds.has(folder)) {
+         const created = spaceId();
+-        await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, classification, awaiting_setup)
+-          values (${created}, ${session.tenantId}, ${run.source_id}, ${folder}, 'tenant', 'secret', true)`.execute(tx);
++        await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id, classification, awaiting_setup)
++          values (${created}, ${session.tenantId}, ${run.source_id}, ${folder}, 'tenant', null, 'secret', true)`.execute(tx);
+         newFolders.push(folder);
+         spaceIds.set(folder, created);
+         pending.push({ type: 'kb_space', id: created });
