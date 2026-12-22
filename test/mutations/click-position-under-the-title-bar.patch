@@ -1,0 +1,19 @@
+# test: apps/desktop/src-tauri/tests/click_position.rs
+# expect-red: the main window: the app and the page see the same place
+# expect-red: the main window: a press on the button passes the click check
+# expect-red: the main window resized: the app and the page see the same place
+# expect-red: the page zoomed: the app and the page see the same place
+diff --git a/apps/desktop/src-tauri/src/macos.rs b/apps/desktop/src-tauri/src/macos.rs
+index ca8fc94e3..43e195d60 100644
+--- a/apps/desktop/src-tauri/src/macos.rs
++++ b/apps/desktop/src-tauri/src/macos.rs
+@@ -146,7 +146,8 @@
+         return nowhere;
+     }
+     let location = event.locationInWindow();
+-    let page: NSRect = unsafe { msg_send![window, contentLayoutRect] };
++    let view: *mut AnyObject = unsafe { msg_send![window, contentView] };
++    let page: NSRect = unsafe { msg_send![view, frame] };
+     if page.size.width <= 0.0 || page.size.height <= 0.0 {
+         return nowhere;
+     }

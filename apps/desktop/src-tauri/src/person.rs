@@ -1,4 +1,5 @@
 use crate::notch::{Action, DomClick, Refusal};
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, WebviewWindow};
 
 /// What a command needs before it goes on.
@@ -50,15 +51,31 @@ pub fn human_click(
     Err("unsupported")
 }
 
-/// Touch ID (or the Mac password) with the app's fixed sentence; never passes off macOS.
+/// Touch ID (or the Mac password) with a sentence the app wrote; never passes off macOS. It blocks until the person
+/// answers, so call it off the main thread.
 #[cfg(target_os = "macos")]
-fn touch_id(reason: &'static str) -> bool {
-    crate::macos::touch_id(reason)
+pub fn touch_id(reason: &str) -> bool {
+    one_at_a_time(|| crate::macos::touch_id(reason))
 }
 
 #[cfg(not(target_os = "macos"))]
-fn touch_id(_reason: &'static str) -> bool {
-    false
+pub fn touch_id(_reason: &str) -> bool {
+    one_at_a_time(|| false)
+}
+
+fn one_at_a_time(prompt: impl FnOnce() -> bool) -> bool {
+    static PROMPTING: AtomicBool = AtomicBool::new(false);
+    struct Done;
+    impl Drop for Done {
+        fn drop(&mut self) {
+            PROMPTING.store(false, Ordering::SeqCst);
+        }
+    }
+    if PROMPTING.swap(true, Ordering::SeqCst) {
+        return false;
+    }
+    let _done = Done;
+    prompt()
 }
 
 /// The page's click on a widening button, checked with action approve.
@@ -193,6 +210,21 @@ mod tests {
         );
         assert_eq!(run(Needs::TouchId, true), (Ok(()), true));
         assert_eq!(run(Needs::TouchId, false), (Err("not_mouse"), true));
+    }
+
+    #[test]
+    fn only_one_prompt_is_open_at_a_time() {
+        assert!(one_at_a_time(|| {
+            assert!(!one_at_a_time(|| panic!("a second prompt opened")));
+            true
+        }));
+        assert!(!one_at_a_time(|| false));
+        assert!(one_at_a_time(|| true));
+        let notch = include_str!("notch_panel.rs");
+        assert!(
+            !notch.contains("macos::touch_id(") && notch.contains("crate::person::touch_id("),
+            "confirm_with_touch_id asks through the shared lock"
+        );
     }
 
     #[test]

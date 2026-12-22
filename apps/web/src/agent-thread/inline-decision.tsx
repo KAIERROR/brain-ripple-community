@@ -7,10 +7,8 @@
 // per action, and typing 「好」 in the chat is never an approval.
 import { Fragment, useState } from 'react';
 
-import { approvalReactions } from '@brain-ripple/contracts/dm';
-
 import { AgentText } from '../agent-text.tsx';
-import { pressedByHuman } from '../human-press.ts';
+import { approveOf, pressedByHuman, signedByHuman } from '../human-press.ts';
 
 export type DecisionValue = 'approve' | 'reject' | 'keep_draft';
 export interface DecisionChoice {
@@ -25,8 +23,9 @@ const said: Record<DecisionStatus, string> = {
 };
 const answeredStatus: Record<DecisionValue, DecisionStatus> = { approve: 'approved', reject: 'rejected', keep_draft: 'kept' };
 
-export function InlineDecision({ kind, title, caption, detail, rows, detailLabel, expiresAt, status, canDecide, cannotReason, choices, onDecide, onReact }: {
+export function InlineDecision({ kind, card, title, caption, detail, rows, detailLabel, expiresAt, status, canDecide, cannotReason, choices, onDecide }: {
   kind: 'approval' | 'raise';
+  card: { id: string; created_at: string; kind?: string | undefined };
   title: string;
   caption: string;
   detail?: string | undefined;
@@ -41,8 +40,9 @@ export function InlineDecision({ kind, title, caption, detail, rows, detailLabel
   canDecide: boolean;
   cannotReason?: string | undefined;
   choices: readonly DecisionChoice[];
-  onDecide: (value: DecisionValue) => Promise<void>;
-  onReact?: ((value: 'approve' | 'reject') => Promise<void>) | undefined;
+  // Only these buttons decide a card: there are no ✅ / ❌ reactions under it.
+  /** `proof`: the desktop app's signature of an approve, sent along. */
+  onDecide: (value: DecisionValue, proof?: string) => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -50,7 +50,7 @@ export function InlineDecision({ kind, title, caption, detail, rows, detailLabel
   const label = kind === 'approval' ? '核准卡：' + title : '放寬卡：' + title;
   // The server's answer wins once it arrives (another tab, expiry); until then the press shown here.
   const shown = status === 'pending' && answered ? answeredStatus[answered] : status;
-  const press = (value: DecisionValue, human: Promise<void>, run: () => Promise<void>) => {
+  const press = (value: DecisionValue, human: Promise<string | undefined>, run: (proof?: string) => Promise<void>) => {
     setBusy(true);
     setError('');
     human.then(run).then(() => { setAnswered(value); }, (problem: unknown) => {
@@ -83,23 +83,13 @@ export function InlineDecision({ kind, title, caption, detail, rows, detailLabel
           <button key={choice.value} type="button" className={choice.value === 'approve' ? 'primary' : ''}
             disabled={!canDecide || busy} title={choice.description}
             onClick={event => {
-              const human = pressedByHuman(choice.value === 'approve' ? 'approve' : choice.value === 'reject' ? 'reject' : 'decide', event);
-              press(choice.value, human, () => onDecide(choice.value));
+              const human = choice.value === 'approve'
+                ? signedByHuman('approve', approveOf(card), event)
+                : pressedByHuman(choice.value === 'reject' ? 'reject' : 'decide', event);
+              press(choice.value, human, proof => onDecide(choice.value, proof));
             }}>{choice.label}</button>
         ))}
       </div>
-      {onReact && canDecide && (
-        <div className="decision-reactions" role="group" aria-label="表情回應">
-          {Object.entries(approvalReactions).map(([emoji, value]) => (
-            <button key={emoji} type="button" disabled={busy}
-              aria-label={`按 ${emoji}（${value === 'approve' ? '同意' : '拒絕'}）`}
-              onClick={event => {
-                const human = pressedByHuman(value, event);
-                press(value, human, () => onReact(value));
-              }}>{emoji}</button>
-          ))}
-        </div>
-      )}
       {error && <p className="error" role="alert">{error}</p>}
     </section>
   );

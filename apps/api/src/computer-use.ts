@@ -32,18 +32,27 @@ export async function requireDesktopProof(tx: DbTransaction, session: DbSession,
   }
 }
 
+/** What each kind of card that only its own Mac approves may be approved for. */
+const cardScopes = new Map<DesktopProofFields['kind'], readonly DesktopProofFields['scope'][]>([
+  ['computer_use_step', ['once', 'conversation_app']], ['approval', ['conversation_tool']],
+]);
+
 /**
- * Checks the approve of a computer_use card, or of an MCP card allowed for the conversation: only the Mac that asked,
- * still paired, and for a step with its switch on (an MCP tool needs no Computer Use). Locks that Bridge's row, so call
- * it before the task is locked; unpairing or the switch going off waits, or is seen here.
+ * Checks the approve of a computer_use card (kind computer_use_step), or of an MCP card allowed for the conversation
+ * (approval): only the Mac that asked, still paired, and for a step with its switch on (an MCP tool needs no Computer
+ * Use). The caller names the kind from the card, never from the scope the page sent; any other pair is refused. Locks
+ * that Bridge's row, so call it before the task is locked; unpairing or the switch going off waits, or is seen here.
  */
 export async function requireCardProof(tx: DbTransaction, session: DbSession,
-  card: { id: string; requested_by_bridge: string | null; created_at: Date }, scope: DesktopProofFields['scope'], proof: string | undefined) {
+  card: { id: string; requested_by_bridge: string | null; created_at: Date }, kind: DesktopProofFields['kind'],
+  scope: DesktopProofFields['scope'], proof: string | undefined) {
+  if (!cardScopes.get(kind)?.includes(scope)) throw new ApiError('BAD_REQUEST', computerUseElsewhereText);
   const mac = (await sql<{ id: string; desktop_key: string }>`select id, desktop_key from bridges where tenant_id = ${session.tenantId}
     and id = ${card.requested_by_bridge} and owner_id = ${session.userId} and revoked_at is null and desktop_key is not null
-    and not desktop_key_mismatch and (computer_use_enabled or ${scope === 'conversation_tool'}) for update`.execute(tx)).rows.at(0);
-  if (!mac || !desktopProofValid(mac.desktop_key, { kind: 'approval', id: card.id, answer: 'approve', scope, bridge_id: mac.id,
-    tenant_id: session.tenantId, user_id: session.userId, issued_at: card.created_at.toISOString() }, proof)) {
+    and not desktop_key_mismatch and (computer_use_enabled or ${kind === 'approval'}) for update`.execute(tx)).rows.at(0);
+  if (!mac || !desktopProofValid(mac.desktop_key, { kind, id: card.id,
+    answer: 'approve', scope, bridge_id: mac.id, tenant_id: session.tenantId, user_id: session.userId,
+    issued_at: card.created_at.toISOString() }, proof)) {
     throw new ApiError('BAD_REQUEST', computerUseElsewhereText);
   }
 }

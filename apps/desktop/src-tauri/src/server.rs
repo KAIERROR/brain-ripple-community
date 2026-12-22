@@ -6,7 +6,7 @@ use std::{
 };
 use tauri::Url;
 
-pub const DESKTOP_PROTOCOL: u32 = 7;
+pub const DESKTOP_PROTOCOL: u32 = 8;
 
 pub const REMOTE_COMMANDS: &[&str] = &[
     "desktop_protocol",
@@ -31,6 +31,8 @@ pub const REMOTE_COMMANDS: &[&str] = &[
     "mcp_accept_tools",
     "confirm_human_click",
     "confirm_with_touch_id",
+    "desktop_key_new",
+    "desktop_confirm",
     "work_limits_get",
     "work_limits_set",
 ];
@@ -306,6 +308,11 @@ mod tests {
             "connect_retry",
             "bridge_disconnect",
             "bridge_kept",
+            "this_bridge",
+            "computer_use_get",
+            "computer_use_set",
+            "computer_use_active",
+            "open_system_settings",
         ] {
             assert!(build.contains(&format!("\"{local_only}\"")));
             assert!(!REMOTE_COMMANDS.contains(&local_only), "{local_only}");
@@ -314,7 +321,12 @@ mod tests {
             !local.contains("\"remote\""),
             "the local capability must not reach remote pages"
         );
-        for remote in ["work_limits_get", "work_limits_set"] {
+        for remote in [
+            "work_limits_get",
+            "work_limits_set",
+            "desktop_key_new",
+            "desktop_confirm",
+        ] {
             assert!(REMOTE_COMMANDS.contains(&remote), "{remote}");
         }
         for remote in ["extensions_list", "extension_set", "mcp_accept_tools"] {

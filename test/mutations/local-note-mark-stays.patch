@@ -1,0 +1,16 @@
+# test: apps/api/test/local-note-marks.integration.ts
+# expect-red: the mark of words of a local run is never taken back, and a note and a card keep the one they were written with
+# expect-red: the tables themselves let rows already stored be marked, and then keep the mark of a run
+diff --git a/apps/api/migrations/191-local-note-marks.sql b/apps/api/migrations/191-local-note-marks.sql
+index 809b908a..9a6769dd 100644
+--- a/apps/api/migrations/191-local-note-marks.sql
++++ b/apps/api/migrations/191-local-note-marks.sql
+@@ -10,7 +10,7 @@ ALTER TABLE agent_memories ADD COLUMN from_local boolean NOT NULL DEFAULT false;
+ CREATE FUNCTION br_task_local_notes_stays() RETURNS trigger LANGUAGE plpgsql
+   SET search_path = pg_catalog, public, pg_temp
+   AS $$ BEGIN
+-    NEW.local_notes_read := OLD.local_notes_read OR NEW.local_notes_read;
++    NEW.local_notes_read := NEW.local_notes_read;
+     RETURN NEW;
+   END $$;
+ REVOKE ALL ON FUNCTION br_task_local_notes_stays() FROM PUBLIC;

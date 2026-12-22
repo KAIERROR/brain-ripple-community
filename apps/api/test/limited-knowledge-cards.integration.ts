@@ -274,6 +274,25 @@ void test('a card sent back with words from local files marks the runs after it 
   }
 });
 
+void test('a card sent back with words given by a local run marks the runs after it, and they hand work only to the asker\'s own', async () => {
+  const f = await world(['boss', 'mate']);
+  const theirs = await f.agent('mate', 'team');
+  for (const how of ['handed', 'again'] as const) {
+    const work = await sentBack(f, async (mine) => {
+      const id = await f.task(mine);
+      await sql`update agent_tasks set local_notes_read = true where tenant_id = ${f.tenantId} and id = ${id}`.execute(admin);
+      return id;
+    });
+    assert.equal((await f.taskRow(work)).local_notes_read, false, how);
+    const run = await nextRun(f, work, how);
+    const row = await f.taskRow(run);
+    assert.deepEqual([row.local_touched, row.limited_touched, row.local_notes_read], [false, false, true], how);
+    const handed = await f.send('boss', run, { type: 'handoff_request', to_agent_id: theirs, title: '幫忙', instructions: '接手',
+      action_level: 'A0' });
+    assert.deepEqual([handed.outcome, handed.error_kind], ['denied', 'permission'], how);
+  }
+});
+
 /**
  * A run of `boss`'s Agent that read what only `boss` may read, other than a document: a message of a private channel that
  * `boss` brought to it, or a file `boss` sent it. The same mark as a limited document, so the same carry on the card.

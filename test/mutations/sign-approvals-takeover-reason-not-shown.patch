@@ -1,0 +1,15 @@
+# test: apps/web/e2e/takeover-not-signed.spec.ts
+# expect-red: 桌面 App 不簽接手卡的「完成了，繼續」就不送，卡片說原因、還在等你
+diff --git a/apps/web/src/cards/takeover-card.tsx b/apps/web/src/cards/takeover-card.tsx
+index 295be1f2..867bd74b 100644
+--- a/apps/web/src/cards/takeover-card.tsx
++++ b/apps/web/src/cards/takeover-card.tsx
+@@ -24,7 +24,7 @@ export function TakeoverCardView({ card, onResolve, onReopen, now: fixedNow }: {
+     setBusy(true);
+     setError('');
+     operation().catch((problem: unknown) => {
+-      setError(problem instanceof Error && problem.message ? problem.message : '沒有送出，請再試一次。');
++      setError(problem instanceof Error && !problem.message ? problem.message : '');
+     }).finally(() => { setBusy(false); });
+   };
+ 

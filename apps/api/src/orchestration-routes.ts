@@ -369,7 +369,7 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
       if (scope === 'conversation_tool' && !tool) throw new ApiError('BAD_REQUEST');
       const proven = decision === 'approve' && (step ?? tool) !== null;
       // Its proof, from the Mac that asked. Locks that Bridge's row, so before the task's (Bridge → task).
-      if (proven) await requireCardProof(tx, session, card, scope, proof);
+      if (proven) await requireCardProof(tx, session, card, step ? 'computer_use_step' : 'approval', scope, proof);
       const origin = session;
       const task = await readTaskRow(tx, origin, card.task_id, true);
       if (task) await o.lockDependents(tx, origin, [task.id]);

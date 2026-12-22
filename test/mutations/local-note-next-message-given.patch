@@ -1,0 +1,15 @@
+# test: apps/api/test/local-note-marks.integration.ts
+# expect-red: the next message to an Agent is marked when a message before it was worked on with local files
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index fe0825f..436e451 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -167,7 +167,7 @@ export class AgentDm {
+         exists (select from agent_tasks x where x.tenant_id = t.tenant_id and x.request_id = t.request_id and x.limited_touched)
+           as tree_limited,
+         exists (select from agent_tasks x where x.tenant_id = t.tenant_id and x.request_id = t.request_id
+-          and (x.local_touched or x.local_notes_read)) as tree_local_notes
++          and x.local_touched) as tree_local_notes
+       from staff_messages m
+         join agent_tasks t on t.tenant_id = m.tenant_id and t.message_id = m.id
+         join handoffs h on h.tenant_id = t.tenant_id and h.id = t.handoff_id

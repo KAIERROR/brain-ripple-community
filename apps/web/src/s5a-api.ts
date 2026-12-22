@@ -25,7 +25,7 @@ import type { TakeoverCard } from '@brain-ripple/contracts/takeover-payment';
 import { z } from 'zod';
 
 import type { ApprovalRevision, EditableDraft } from './approval-edit.ts';
-import { ApiFailure, apiFailure, fetchWithLimits, refusalMessages, request } from './api.ts';
+import { ApiFailure, apiFailure, approveRefusals, fetchWithLimits, refusalMessages, request } from './api.ts';
 import { graphPath, graphSearch } from './graph-api.ts';
 import type { GraphApi } from './graph-api.ts';
 
@@ -41,13 +41,14 @@ export interface S5aApi {
   graph?: GraphApi;
   /** Pending decision cards whose original asker is me. */
   decisionCards(): Promise<DecisionCard[]>;
-  answerDecisionCard(cardId: string, optionId: string): Promise<DecisionCard>;
+  /** `proof` here and below: the desktop app's signature of this answer (human-press.ts signedByHuman). */
+  answerDecisionCard(cardId: string, optionId: string, proof?: string): Promise<DecisionCard>;
   /** My A3 cards kept as drafts (status kept): resubmit once, or cancel the task. */
   keptApprovals(): Promise<Approval[]>;
-  decideApproval(approvalId: string, decision: ApprovalChoice): Promise<Approval>;
+  decideApproval(approvalId: string, decision: ApprovalChoice, proof?: string): Promise<Approval>;
   resubmitApproval(approvalId: string): Promise<Approval>;
   takeovers(): Promise<TakeoverCard[]>;
-  resolveTakeover(cardId: string, result: 'done' | 'cancel'): Promise<TakeoverCard>;
+  resolveTakeover(cardId: string, result: 'done' | 'cancel', proof?: string): Promise<TakeoverCard>;
   reopenTakeover(cardId: string): Promise<TakeoverCard>;
   approvalDraft?(approvalId: string): Promise<EditableDraft | null>;
   reviseApproval?(approvalId: string, revision: ApprovalRevision): Promise<Approval>;
@@ -133,17 +134,17 @@ export const httpS5aApi: S5aApi = {
   async decisionCards() {
     return decisionCardList.parse(await send(`${agentApiPaths.decisionCards}?status=pending`)).items;
   },
-  async answerDecisionCard(cardId, optionId) {
+  async answerDecisionCard(cardId, optionId, proof) {
     return decisionCardRecord.parse(await request(agentApiPaths.answerDecisionCard(id(cardId)),
-      decisionCardAnswer.parse({ option_id: optionId }), 'POST',
-      { ...messages, 404: '找不到這張決定卡，或只有提問的人可以回答。', 409: '這張決定卡已經回答過或過期了。' }));
+      decisionCardAnswer.parse({ option_id: optionId, desktop_proof: proof }), 'POST',
+      { ...messages, 404: '找不到這張決定卡，或只有提問的人可以回答。', 409: '這張決定卡已經回答過或過期了。' }, approveRefusals));
   },
   async keptApprovals() {
     return approvalList.parse(await send(`${agentApiPaths.approvals}?status=kept`)).items;
   },
-  async decideApproval(approvalId, decision) {
-    return approvalRecord.parse(await request(agentApiPaths.decideApproval(id(approvalId)), approvalDecision.parse({ decision }),
-      'POST', { ...messages, 404: '找不到這張核准卡，或你不能決定它。', 409: '這張核准卡已經處理過或過期了。' }));
+  async decideApproval(approvalId, decision, proof) {
+    return approvalRecord.parse(await request(agentApiPaths.decideApproval(id(approvalId)), approvalDecision.parse({ decision, desktop_proof: proof }),
+      'POST', { ...messages, 404: '找不到這張核准卡，或你不能決定它。', 409: '這張核准卡已經處理過或過期了。' }, approveRefusals));
   },
   async resubmitApproval(approvalId) {
     return approvalRecord.parse(await request(agentApiPaths.resubmitApproval(id(approvalId)), undefined, 'POST',
@@ -152,9 +153,9 @@ export const httpS5aApi: S5aApi = {
   async takeovers() {
     return takeoverList.parse(await send(takeoverPaths.list)).items;
   },
-  async resolveTakeover(cardId, result) {
+  async resolveTakeover(cardId, result, proof) {
     return takeoverCard.parse(await request(takeoverPaths.resolve(TakeoverId.parse(cardId)),
-      takeoverResolve.parse({ result }), 'POST', { ...messages, 400: takeoverDesktopOnlyText, 409: '這張接手卡已處理或逾時。' }));
+      takeoverResolve.parse({ result, desktop_proof: proof }), 'POST', { ...messages, 400: takeoverDesktopOnlyText, 409: '這張接手卡已處理或逾時。' }));
   },
   async reopenTakeover(cardId) {
     return takeoverCard.parse(await request(takeoverPaths.reopen(TakeoverId.parse(cardId)), undefined,

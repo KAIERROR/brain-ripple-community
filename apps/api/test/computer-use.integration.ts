@@ -8,12 +8,12 @@ import type { Approval } from '@brain-ripple/contracts/a2a';
 import { bridgePairResult, heartbeatResponse } from '@brain-ripple/contracts/bridge';
 import { dmApiPaths, levelRaiseList } from '@brain-ripple/contracts/dm';
 import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
-import { computerUseElsewhereText, desktopOnlyApproveText, desktopProofMessage } from '@brain-ripple/contracts/desktop';
+import { computerUseElsewhereText, desktopOnlyApproveText, desktopProofFields, desktopProofMessage } from '@brain-ripple/contracts/desktop';
 import type { DesktopProofFields } from '@brain-ripple/contracts/desktop';
 import { mcpServerKey } from '@brain-ripple/contracts/mcp-identity';
 import { tierChangeList } from '@brain-ripple/contracts/members';
 import type { McpCall } from '@brain-ripple/contracts/bridge';
-import { mcpGrantFor } from '../src/computer-use.ts';
+import { mcpGrantFor, requireCardProof } from '../src/computer-use.ts';
 import { mcpCallLevel } from '../src/mcp-accepted.ts';
 import { mcpToolBridges } from '../src/mcp-calls.ts';
 import { riskIndex } from '../src/mcp-risk-table.ts';
@@ -74,17 +74,17 @@ const one = async (on: Mac, taskId: string, event: BridgeEvent) => {
   const [result] = await events(on.token, taskId, [event]);
   return result;
 };
-/** Asks for a step that needs a card and returns that card. */
+/** Asks for a step or a tool that needs a card and returns that card, with the kind its Mac signs for it. */
 async function cardFor(on: Mac, taskId: string, event = step()) {
   const result = await one(on, taskId, event);
   assert.equal(result.outcome, 'pending', JSON.stringify(result));
   assert.ok(result.approval_id && result.issued_at);
-  return { id: result.approval_id, issued_at: result.issued_at };
+  const kind: DesktopProofFields['kind'] = event.computer_use ? 'computer_use_step' : 'approval';
+  return { id: result.approval_id, issued_at: result.issued_at, kind };
 }
 const decide = (id: string, body: object) => call('alice', '/approvals/' + id, { decision: 'approve', ...body });
-const approve = async (on: Mac, asked: { id: string; issued_at: string }, pick: DesktopProofFields['scope'] = 'once') => {
-  const response = await decide(asked.id, { scope: pick,
-    desktop_proof: on.prove({ kind: 'approval', id: asked.id, answer: 'approve', scope: pick, issued_at: asked.issued_at }) });
+const approve = async (on: Mac, asked: Awaited<ReturnType<typeof cardFor>>, pick: DesktopProofFields['scope'] = 'once') => {
+  const response = await decide(asked.id, { scope: pick, desktop_proof: on.prove({ ...asked, answer: 'approve', scope: pick }) });
   assert.equal(response.status, 200, JSON.stringify(response.json));
   return approvalRecord.parse(response.json);
 };
@@ -135,11 +135,14 @@ void test('a step opens an A3 card only its own Mac approves; the approval, scop
   assert.deepEqual([view?.kind, view?.bridge_id, view?.computer_use, view?.action, view?.created_at],
     ['computer_use', here.id, step().computer_use, 'computer_use.type', asked.issued_at]);
 
-  const fields = { kind: 'approval', id: asked.id, answer: 'approve', issued_at: asked.issued_at } as const;
+  const fields = { kind: 'computer_use_step', id: asked.id, answer: 'approve', issued_at: asked.issued_at } as const;
   await expectError(decide(asked.id, {}), 400, computerUseElsewhereText);
   await expectError(decide(asked.id, { desktop_proof: other.prove(fields) }), 400, computerUseElsewhereText);
   await expectError(decide(asked.id, { desktop_proof: here.prove({ ...fields, scope: 'conversation_app' }) }), 400, computerUseElsewhereText);
   await expectError(decide(asked.id, { scope: 'conversation_app', desktop_proof: here.prove(fields) }), 400, computerUseElsewhereText);
+  for (const scope of ['once', 'conversation_app'] as const) {
+    await expectError(decide(asked.id, { scope, desktop_proof: here.prove({ ...fields, kind: 'approval', scope }) }), 400, computerUseElsewhereText);
+  }
   await expectError(call('alice', '/approvals/' + asked.id, { decision: 'keep_draft' }), 400);
   assert.equal(await pending(asked.id), 'pending', 'a refused approve leaves the card');
 
@@ -222,7 +225,7 @@ void test('a password or a code gets its own card each time, whatever the Mac or
       const asked = await cardFor(here, id, filling(field, extra));
       // Approved for the conversation it would let the next one through: refused, and the card stays.
       await expectError(decide(asked.id, { scope: 'conversation_app',
-        desktop_proof: here.prove({ kind: 'approval', id: asked.id, answer: 'approve', scope: 'conversation_app', issued_at: asked.issued_at }) }), 400);
+        desktop_proof: here.prove({ kind: 'computer_use_step', id: asked.id, answer: 'approve', scope: 'conversation_app', issued_at: asked.issued_at }) }), 400);
       assert.equal(await pending(asked.id), 'pending');
       const view = await approve(here, asked);
       assert.deepEqual([view.action, view.computer_use?.fill], ['computer_use.fill', { item_name: itemName, field, site: 'https://shop.example.test' }]);
@@ -438,6 +441,7 @@ void test('while Computer Use may run, plain cards need a proof from any of the 
   await here.beat([id], {});
   await expectError(decide(plain.id, {}), 400, desktopOnlyApproveText);
   await expectError(decide(plain.id, { desktop_proof: here.prove({ ...fields, user_id: people.bob.id }) }), 400, desktopOnlyApproveText);
+  await expectError(decide(plain.id, { desktop_proof: here.prove({ ...fields, kind: 'computer_use_step' }) }), 400, desktopOnlyApproveText);
   assert.equal((await decide(plain.id, { desktop_proof: other.prove(fields) })).status, 200);
   assert.deepEqual((await here.beat([id], {})).approvals, [{ task_id: id, decision: 'approve', approval_id: plain.id }]);
 
@@ -1209,20 +1213,33 @@ void test('the conversation is allowed only with the proof of the Mac that asked
   const other = await mac(t, 'alice', false);
   const { id } = await work(t, here);
   const asked = await cardFor(here, id, await known(namedCall()));
+  const grantsMade = () => audited.filter((entry) => entry.action === 'mcp.grant_made').length;
+  const made = grantsMade();
   const fields = { kind: 'approval', id: asked.id, answer: 'approve', scope: pickTool, issued_at: asked.issued_at } as const;
   for (const [what, proof] of [['none', undefined], ['another Mac of theirs', other.prove(fields)],
     ['for one call', here.prove({ ...fields, scope: 'once' })], ['for an App', here.prove({ ...fields, scope: 'conversation_app' })],
-    ['for another card', here.prove({ ...fields, id: 'apr_' + randomUUID() })]] as const) {
+    ['for another card', here.prove({ ...fields, id: 'apr_' + randomUUID() })],
+    ['for a Computer Use step', here.prove({ ...fields, kind: 'computer_use_step' })]] as const) {
     await t.test(what, () => expectError(decide(asked.id, { scope: pickTool, desktop_proof: proof }), 400, computerUseElsewhereText));
   }
-  assert.equal(await pending(asked.id), 'pending');
+  // Nothing is left of the refused ones: no answer, no kept proof, no grant and no record of one.
+  assert.deepEqual((await sql`select status, scope, desktop_proof, decided_by from approvals where id = ${asked.id}`.execute(admin)).rows,
+    [{ status: 'pending', scope: null, desktop_proof: null, decided_by: null }]);
   assert.equal(await grantRow(asked.id), undefined);
+  assert.equal(grantsMade(), made);
   // One call needs none while Computer Use is off, as before, and allows nothing more.
   assert.equal((await decide(asked.id, {})).status, 200);
   assert.equal(await grantRow(asked.id), undefined);
 });
 
 void test('each card is allowed for its own kind of thing only', async (t) => {
+  // With no Computer Use at all, where a plain yes needs no signature, asking for a tool the card does not have is refused too.
+  const off = await mac(t, 'alice', false);
+  const plain = await cardFor(off, (await work(t, off)).id, await known(mcpCall()));
+  await expectError(allowTool(off, plain), 400);
+  assert.equal(await pending(plain.id), 'pending');
+  assert.equal((await decide(plain.id, {})).status, 200, 'and once is fine');
+
   const here = await mac(t, 'alice');
   for (const [what, event, pick] of [
     ['an ordinary card has no tool', { type: 'action_request', level: 'A3', action: 'mail.send', detail: '寄信' }, pickTool],
@@ -1232,11 +1249,81 @@ void test('each card is allowed for its own kind of thing only', async (t) => {
     const { id } = await work(t, here);
     assert.equal((await one(here, id, event)).outcome, 'pending');
     const { rows: [asked] } = await sql<{ id: string; created_at: Date }>`select id, created_at from approvals where task_id = ${id}`.execute(admin);
-    const desktop_proof = here.prove({ kind: 'approval', id: asked.id, answer: 'approve', scope: pick, issued_at: asked.created_at.toISOString() });
-    await expectError(decide(asked.id, { scope: pick, desktop_proof }), 400);
-    assert.equal(await pending(asked.id), 'pending', what);
-    assert.equal(await grantRow(asked.id), undefined, what);
+    // Refused with a signature for exactly what the page sent too, of either kind, Computer Use on or off.
+    for (const on of [true, false]) {
+      await here.beat([id], on ? undefined : {});
+      for (const kind of ['approval', 'computer_use_step'] as const) {
+        const desktop_proof = here.prove({ kind, id: asked.id, answer: 'approve', scope: pick, issued_at: asked.created_at.toISOString() });
+        await expectError(decide(asked.id, { scope: pick, desktop_proof }), 400);
+        assert.equal(await pending(asked.id), 'pending', what + ', ' + kind);
+        assert.equal(await grantRow(asked.id), undefined, what + ', ' + kind);
+      }
+    }
+    await here.beat([id]);
   }
+});
+
+void test('a proof counts only for a kind and a scope that go together', async (t) => {
+  const here = await mac(t, 'alice');
+  const alice = { tenantId, userId: people.alice.id };
+  const card = { id: 'apr_' + randomUUID(), requested_by_bridge: here.id, created_at: new Date() };
+  const { kind: kinds, scope: scopes } = desktopProofFields.shape;
+  const passed: string[] = [];
+  // Each one signed for exactly what is asked, so nothing but the pair itself is wrong. The last two are no kind at all.
+  for (const kind of [...kinds.options, undefined, 'conversation_tool'] as DesktopProofFields['kind'][]) {
+    for (const scope of scopes.options) {
+      const proof = here.prove({ kind, id: card.id, answer: 'approve', scope, issued_at: card.created_at.toISOString() });
+      const checked = withSession(db, alice, (tx) => requireCardProof(tx, alice, card, kind, scope, proof));
+      await checked.then(() => passed.push(kind + ' ' + scope),
+        (error: unknown) => { assert.equal((error as Error).message, computerUseElsewhereText, kind + ' ' + scope); });
+    }
+  }
+  assert.deepEqual(passed, ['approval conversation_tool', 'computer_use_step once', 'computer_use_step conversation_app']);
+});
+
+void test('with Computer Use turned off, a waiting step is refused and a waiting tool is not', async (t) => {
+  const here = await mac(t, 'alice');
+  const [first, second] = [await work(t, here), await work(t, here, fixtures.alicesOwn.id, { conversation: 'new' })];
+  const asked = await cardFor(here, first.id);
+  const tool = await cardFor(here, second.id, await known(namedCall()));
+  await here.beat([first.id, second.id], {});
+  const desktop_proof = here.prove({ ...asked, answer: 'approve' });
+  await expectError(decide(asked.id, { desktop_proof }), 400, computerUseElsewhereText);
+  assert.equal(await pending(asked.id), 'pending');
+  await approve(here, tool, pickTool);
+  assert.ok(await grantRow(tool.id));
+  assert.equal(await pending(asked.id), 'pending', 'the yes to the tool is none to the step');
+  // Only the switch was in the way: the same signature is good once it is on again.
+  await here.beat([first.id, second.id]);
+  assert.equal((await decide(asked.id, { desktop_proof })).status, 200);
+});
+
+void test('two cards of one task each take only their own signature, once', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id } = await work(t, here);
+  // A waiting task asks for nothing more, so its status is set by hand: the check must hold without that rule too.
+  const set = (status: string) => sql`update agent_tasks set status = ${status} where id = ${id}`.execute(admin);
+  const asked = await cardFor(here, id);
+  await set('running');
+  const tool = await cardFor(here, id, await known(namedCall()));
+  assert.deepEqual([await pending(asked.id), await pending(tool.id)], ['pending', 'pending']);
+
+  const forStep = { desktop_proof: here.prove({ ...asked, answer: 'approve' }) };
+  const forTool = { scope: pickTool, desktop_proof: here.prove({ ...tool, answer: 'approve', scope: pickTool }) };
+  await expectError(decide(asked.id, { desktop_proof: forTool.desktop_proof }), 400, computerUseElsewhereText);
+  await expectError(decide(tool.id, { scope: pickTool, desktop_proof: forStep.desktop_proof }), 400, computerUseElsewhereText);
+  assert.deepEqual([await pending(asked.id), await pending(tool.id)], ['pending', 'pending']);
+
+  assert.equal((await decide(asked.id, forStep)).status, 200);
+  assert.deepEqual([await pending(asked.id), await pending(tool.id)], ['approved', 'pending']);
+  await set('awaiting_approval');
+  await expectError(decide(asked.id, forStep), 409);
+  assert.equal((await decide(tool.id, forTool)).status, 200);
+  const grant = await grantRow(tool.id);
+  assert.ok(grant);
+  await set('awaiting_approval');
+  await expectError(decide(tool.id, forTool), 409);
+  assert.equal(records('mcp.grant_made', grant.id).length, 1);
 });
 
 void test('a call that does not say which time its server was turned on is allowed once only', async (t) => {
