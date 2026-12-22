@@ -483,9 +483,9 @@ export function checkPatch(branch, name, { anyFile = false } = {}) {
   checkSections(body);
   const entries = filesChangedBy(branch, name);
   if (!entries.length) throw new Error('it changes nothing');
-  // A patch whose test file and changes the branch leaves alone, so that only its expect-red lines differ, already stood
-  // on main with these changes, so it may keep them.
-  const start = patchAtStart(branch, name);
+  // A patch the branch changes, but not in its test file or its changes, so that only its expect-red lines differ,
+  // already stood on main with these changes, so it may keep them. A patch the branch leaves alone gets no such leave.
+  const start = branch.changed.has(name) ? patchAtStart(branch, name) : undefined;
   const known = anyFile || (start?.test === test && start.body === body);
   const kept = !anyFile && entries.some(({ file }) => !branch.changed.has(file));
   // test.sh writes the report a Swift test is judged by, so a patch for one may change Swift sources only. One for a Rust
