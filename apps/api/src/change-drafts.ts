@@ -8,8 +8,8 @@ import {
   changeDraftApplied, changeDraftApply, changeDraftLimits, changeDraftList, changeDraftName, changeDraftView, outsideDomain,
 } from '@brain-ripple/contracts/change-drafts';
 import type {
-  changeDraftChannelResult, ChangeDraftCreate, changeDraftCreateResult, ChangeDraftKind, changeDraftPeopleResult,
-  ChangeDraftRefusal, ChangeDraftView,
+  changeDraftChannelResult, ChangeDraftCreate, changeDraftCreateResult, ChangeDraftEnded, ChangeDraftKind,
+  changeDraftPeopleResult, ChangeDraftRefusal, ChangeDraftView,
 } from '@brain-ripple/contracts/change-drafts';
 import { computerUseRunningText } from '@brain-ripple/contracts/desktop';
 import { tierCapabilities } from '@brain-ripple/contracts/members';
@@ -85,6 +85,10 @@ const departmentsOf = (tenantId: string) => sql<string[]>`array(select d.name fr
   where p.tenant_id = ${tenantId} and p.member_kind = 'user' and p.member_id = u.id and d.kind = 'department' and not d.archived
   order by d.name, d.id)`;
 
+/** Whether the run of this task is offered the three tools at all; each call asks the same again. */
+export const mayPrepareDrafts = async (tx: DbTransaction, session: DbSession, task: TaskRow) =>
+  await askedOwnStaff(tx, session, task) && await preparerTier(tx) !== null;
+
 /** What the staff agent's three tools do. Each runs in one transaction that holds the task's row. */
 export class ChangeDraftTools {
   private readonly audit: Audit;
@@ -146,6 +150,9 @@ export class ChangeDraftTools {
    */
   async create(tx: DbTransaction, session: DbSession, task: TaskRow, input: ChangeDraftCreate): Promise<z.input<typeof changeDraftCreateResult>> {
     if (!await this.open(tx, session, task)) return this.refuse(tx, session, task, 'not_here', input.kind);
+    // One card per run, a cancelled one too. The task's row is held, so two calls at once are counted one after the other.
+    if ((await sql`select 1 from staff_change_drafts where tenant_id = ${session.tenantId} and task_id = ${task.id} limit 1`
+      .execute(tx)).rows.length > 0) return this.refuse(tx, session, task, 'one_per_run', input.kind);
     await expireDrafts(tx, this.audit, session.tenantId);
     const to = input.kind === 'tier' ? input.to_tier : input.kind === 'invite' ? input.tier : null;
     if (!await this.sync.check(tx, session, permissionFor(input.kind, to))) {
@@ -178,7 +185,7 @@ interface DraftRow {
 
 const closedMessage = '這張卡已經結案或過期。';
 const invitedMessage = '這個信箱已經是成員，或已經有一個還沒用的邀請。';
-const changedMessage = '資料已經變了，沒有套用。請重新載入再決定。';
+const changedMessage = '資料已經變了，沒有套用。請看過新的內容再決定。';
 
 /** The caller's own open drafts, newest first. RLS leaves out everybody else's. */
 async function openDrafts(tx: DbTransaction, session: DbSession, id?: string) {
@@ -186,6 +193,18 @@ async function openDrafts(tx: DbTransaction, session: DbSession, id?: string) {
     from staff_change_drafts where tenant_id = ${session.tenantId} and requested_by = ${session.userId} and status = 'open'
       and expires_at > now() ${id ? sql`and id = ${id}` : sql``}
     order by created_at desc, id desc`.execute(tx)).rows;
+}
+
+/** The caller's own that ended without a press lately, so that a card never just disappears. Only its kind: the rest is cleared. */
+async function endedDrafts(tx: DbTransaction, session: DbSession) {
+  const rows = (await sql<ClosedRow & { status: 'expired' | 'void'; created_at: Date; ended_at: Date }>`select id, agent_id, kind, created_at,
+      case status when 'void' then 'void' else 'expired' end as status, coalesce(decided_at, expires_at) as ended_at
+    from staff_change_drafts where tenant_id = ${session.tenantId} and requested_by = ${session.userId}
+      and (status in ('expired', 'void') or (status = 'open' and expires_at <= now()))
+      and coalesce(decided_at, expires_at) > now() - make_interval(days => ${changeDraftLimits.ended_days}::int)
+    order by created_at desc, id desc limit ${changeDraftLimits.daily}`.execute(tx)).rows;
+  return rows.map(({ id, agent_id, kind, status, created_at, ended_at }): ChangeDraftEnded =>
+    ({ id, agent_id, kind, status, created_at: created_at.toISOString(), ended_at: ended_at.toISOString() }));
 }
 
 async function subjectOf(tx: DbTransaction, session: DbSession, id: string, core: boolean) {
@@ -271,16 +290,16 @@ export function changeDraftRoutes(db: Db, audit: Audit, { enabled, sync, changes
 
   routes.get('/change-drafts', async (c) => {
     const session = c.get('session');
-    const items = await withSession(db, session, async (tx) => {
+    const list = await withSession(db, session, async (tx) => {
       const tier = await viewer(tx);
       const cards: ChangeDraftView[] = [];
       for (const row of await openDrafts(tx, session)) {
         const card = await cardOf(tx, session, row, tier);
         if (card) cards.push(withVersion(card));
       }
-      return cards;
+      return { items: cards, ended: await endedDrafts(tx, session) };
     });
-    return c.json(changeDraftList.parse({ items }));
+    return c.json(changeDraftList.parse(list));
   });
 
   routes.get('/change-drafts/:id', async (c) => {

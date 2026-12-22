@@ -21,9 +21,12 @@ export interface StaffPlanEngine {
     Promise<{ text: string; model: string; tokens: number }>;
 }
 
-/** What this Bridge announces in its heartbeat: staff_plan_v1 only when it can run a plan, i.e. Claude is usable here. */
-export const bridgeFeatures = (accounts: readonly Account[], staffPlan: StaffPlanEngine | undefined): BridgeFeature[] =>
-  staffPlan && accounts.some(account => account.engine === 'claude') ? ['staff_plan_v1'] : [];
+/** What this Bridge announces in its heartbeat, only when Claude is usable here: staff_plan_v1 when it can run a plan, and
+ *  change_drafts_v1, as only Claude gets those tools (codexCovers). */
+export function bridgeFeatures(accounts: readonly Account[], staffPlan: StaffPlanEngine | undefined): BridgeFeature[] {
+  if (!accounts.some(account => account.engine === 'claude')) return [];
+  return [...(staffPlan ? ['staff_plan_v1' as const] : []), 'change_drafts_v1'];
+}
 
 const noTools = '幕僚任務不開任何工具。';
 /** Second and third line behind `tools: []`: anything that still asks to use a tool is refused. */

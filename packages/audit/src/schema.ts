@@ -215,7 +215,7 @@ const metadata = z.union([
   // A change a staff agent prepared: which agent and what kind, never an email address or a channel.
   z.strictObject({ change_kind: z.enum(['tier', 'channel', 'invite']), agent_id: objectId, member_id: objectId.optional() }),
   z.strictObject({ agent_id: objectId, change_kind: z.enum(['tier', 'channel', 'invite']).optional(),
-    reason: z.enum(['not_here', 'limit', 'duplicate', 'not_found']) }),
+    reason: z.enum(['not_here', 'one_per_run', 'limit', 'duplicate', 'not_found']) }),
   // A request to see a channel or a personal document: never which one, so the audit log does not show a personal document exists.
   z.strictObject({ kind: z.enum(['channel', 'doc']), requester_id: objectId }),
   z.strictObject({ comment_id: objectId, author_id: objectId }),

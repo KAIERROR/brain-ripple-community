@@ -1,15 +1,14 @@
 # test: apps/bridge/test/tables-mcp.test.ts
 # expect-red: Codex is not counted as able to run a step that may use tables, as it has no table tools
 diff --git a/apps/bridge/src/codex.ts b/apps/bridge/src/codex.ts
-index e07ee07..068d840 100644
 --- a/apps/bridge/src/codex.ts
 +++ b/apps/bridge/src/codex.ts
-@@ -78,7 +78,7 @@ class Restart extends Error {}
+@@ -78,7 +78,7 @@
  
  export function codexCovers(task: Run['task'], tools: Run['tools']) {
    const mayRaise = Boolean(tools.requestLevelRaise) && actionLevelRank[task.action_level] < actionLevelRank.A2;
--  return task.action_level !== 'A3' && !tools.kb && !tools.drive && !tools.repo && !tools.tables && !mayRaise;
-+  return task.action_level !== 'A3' && !tools.kb && !tools.drive && !tools.repo && !mayRaise;
+-  return task.action_level !== 'A3' && !tools.kb && !tools.drive && !tools.repo && !tools.tables && !tools.changeDrafts
++  return task.action_level !== 'A3' && !tools.kb && !tools.drive && !tools.repo && !tools.changeDrafts
+     && !mayRaise;
  }
  
- export const codexDisabledFeatures = [

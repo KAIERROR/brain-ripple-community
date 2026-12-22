@@ -1,6 +1,7 @@
 // What the mock preview (VITE_CHAT_MOCK=1) gives App instead of the server. Only main.tsx loads this file, and only then.
 import { acceptedNoticeApi } from './join-notice.tsx';
 import { createMockAgentConversations } from './mock-agent-conversations.ts';
+import { createMockChangeDrafts } from './mock-change-drafts.ts';
 import { createMockChat } from './mock-chat.ts';
 import { createMockDataTables } from './mock-data-tables.ts';
 import { createMockDispatch } from './mock-dispatch.ts';
@@ -47,6 +48,7 @@ export function mockAppProps() {
     agentConversationsApi: (user: User) => conversations(user).api,
     orgUnitsApi: (user: User) => orgUnits(user),
     memberRequestsApi: () => createMockMemberRequests(),
+    changeDraftsApi: () => createMockChangeDrafts(),
     tablesApi: (user: User) => createMockDataTables(user.id),
   };
 }

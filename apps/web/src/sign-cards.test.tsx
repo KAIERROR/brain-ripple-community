@@ -348,6 +348,32 @@ test('沒有配對而改用舊的確認時，用的也是先讀好的點擊', as
   expect(asked('confirm_human_click')).toEqual([{ action: 'approve', click }]);
 });
 
+test('準備好的變更在沒有配對的 Mac 上一律要 Touch ID：滑鼠點也要，鍵盤按只問一次，沒通過就不送', async () => {
+  const about = { kind: 'change_draft', id: 'chd_' + 'a'.repeat(32), answer: 'apply', issued_at: made } as const;
+  const unsigned = [() => { app('not_paired'); }, () => { app(); setSigner(undefined); }];
+  for (const setUp of unsigned) {
+    setUp();
+    await expect(signedByHuman('approve', about, press)).resolves.toBeUndefined();
+  }
+  expect(asked('confirm_human_click')).toEqual([{ action: 'approve', click }, { action: 'approve', click }]);
+  expect(asked('confirm_with_touch_id')).toHaveLength(2);
+
+  const answers = (clicked: () => Promise<unknown>, touched: boolean) => {
+    tauri.invoke.mockReset().mockImplementation(cmd => cmd === 'confirm_human_click' ? clicked() : Promise.resolve(touched));
+  };
+  // Tauri rejects with the command's error value, not an Error.
+  // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+  const refused = (code: string) => () => Promise.reject({ code, message: '這個點擊不是真人操作，已拒絕。' });
+  answers(refused('not_mouse'), true);
+  await expect(signedByHuman('approve', about, press)).resolves.toBeUndefined();
+  expect(asked('confirm_with_touch_id')).toHaveLength(1);
+  answers(() => Promise.resolve(null), false);
+  await expect(signedByHuman('approve', about, press)).rejects.toThrow(touchIdFailedText);
+  answers(refused('not_human'), true);
+  await expect(signedByHuman('approve', about, press)).rejects.toThrow('這個點擊不是真人操作');
+  expect(asked('confirm_with_touch_id')).toEqual([]);
+});
+
 test('App 和伺服器的版本不合：說要更新哪一邊，不簽也不送', async () => {
   try {
     for (const [behind, ready] of [[1, 'update_app'], [-1, 'update_server']] as const) {

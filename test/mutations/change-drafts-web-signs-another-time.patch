@@ -1,0 +1,14 @@
+# test: apps/web/src/change-drafts.test.tsx
+# expect-red: 確認 is signed for this card and the proof goes with it
+diff --git a/apps/web/src/change-drafts.tsx b/apps/web/src/change-drafts.tsx
+--- a/apps/web/src/change-drafts.tsx
++++ b/apps/web/src/change-drafts.tsx
+@@ -207,7 +207,7 @@
+   const [error, setError] = useState('');
+   const expired = Date.parse(view.expires_at) <= now;
+   const title = changeDraftTitle(view, settings);
+-  const signs = { kind: 'change_draft', id: view.id, answer: 'apply', issued_at: view.created_at } as const;
++  const signs = { kind: 'change_draft', id: view.id, answer: 'apply', issued_at: view.expires_at } as const;
+   // `human` says that this press is the person's own; what it resolves with goes to `action`.
+   const press = <Answer,>(human: (event: ButtonClick) => Promise<Answer>, action: (answer: Answer) => Promise<void>) => (event: ButtonClick) => {
+     if (sending.current) return;

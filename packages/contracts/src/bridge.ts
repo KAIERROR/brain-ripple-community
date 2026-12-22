@@ -52,7 +52,8 @@ export const bridgeRecord = z.object({
 export const bridgePairResult = z.object({ bridge: bridgeRecord, token: z.string().min(32) });
 export const bridgeList = z.object({ items: bridgeRecord.array() });
 
-export const bridgeFeature = z.enum(['staff_plan_v1']);
+/** What a Bridge can run. `change_drafts_v1`: the look-up and prepare tools a claim offers with `change_drafts`. */
+export const bridgeFeature = z.enum(['staff_plan_v1', 'change_drafts_v1']);
 export type BridgeFeature = z.infer<typeof bridgeFeature>;
 
 export const heartbeatRequest = z.strictObject({
@@ -75,6 +76,8 @@ const dispatchedCard = z.object({
 export const heartbeatResponse = z.object({
   // Clients only send the optional report after seeing this flag. Older servers have a strict request schema.
   device_capability_protocol: z.literal(1).optional(),
+  // The same for the feature change_drafts_v1: only a server that has the change drafts on sets it.
+  change_draft_protocol: z.literal(1).optional(),
   // Stop these now (cancelled or emergency stop). The Bridge reports `cancelled` or `stopped` on complete.
   cancel_task_ids: TaskId.array(),
   desktop_public_key: desktopKey.nullable().optional(),
@@ -160,6 +163,10 @@ export const bridgeTask = z.object({
    *  (MM-2). The Bridge puts memoryPinnedNotice before them. */
   memory: bridgeTaskMemory.optional(),
   external_services: z.object({ web_search: z.boolean() }).optional(),
+  /** Set only for a request in the asker's private conversation with their own 幕僚, when the server has the change drafts on
+   *  and the asker may prepare one (change-drafts.ts): the Bridge gives this run the look-up and prepare tools. A Bridge
+   *  that does not know the field runs the task without them. */
+  change_drafts: z.literal(true).optional(),
 });
 export const claimResponse = z.object({ task: bridgeTask.nullable() });
 
