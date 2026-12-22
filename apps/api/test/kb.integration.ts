@@ -36,7 +36,7 @@ import { ExtractorRegistry, kbExtractor, urlExtractor } from '../src/extractors.
 import { KbService, kbRetryMinutes } from '../src/kb.ts';
 import { taskToolCallLimit } from '../src/kb-routes.ts';
 import { lockMembership } from '../src/members.ts';
-import { kbEmptyAudienceNotice, kbPendingNotice, Orchestrator, readTaskRow } from '../src/orchestration.ts';
+import { channelReadersMs, kbEmptyAudienceNotice, kbPendingNotice, Orchestrator, readTaskRow } from '../src/orchestration.ts';
 import { summaryOnCard } from '../src/takeover-lines.ts';
 import { KbAnswer, kbNoHitNotice, questionGrams, sections, citedNumbers, citationFooter, kbContextText, withFooter } from '../src/kb-answer.ts';
 import type { KbAudience } from '../src/kb-answer.ts';
@@ -1994,14 +1994,17 @@ void test('a channel audience is asked in parallel, reused for the same members,
   const room = await call('alice', '/channels', { name: '大頻道 ' + run, visibility: 'private', member_ids: [people.bob.id] });
   assert.equal(room.status, 201, JSON.stringify(room.json));
   const channelId = (room.json as { id: string }).id;
-  // 60 fake members (no real accounts), so the audience covers more than 50 people.
+  // 60 fake members (no real accounts), so the audience covers more than 50 people. With Bob's tier, so that the
+  // database lets them read the company-wide documents Bob reads.
   const fakes = Array.from({ length: 60 }, (_, index) => 'usr_kb_big_' + String(index) + '_' + run);
   await admin.transaction().execute(async (tx) => {
     for (const id of fakes) {
       await tx.insertInto('user').values({ id, name: id, email: id + '@example.test', emailVerified: true }).execute();
+      await sql`insert into member_tiers (tenant_id, user_id, tier) values (${tenantId}, ${id}, ${tier.bob})`.execute(tx);
       await sql`insert into channel_members (tenant_id, channel_id, user_id, role) values (${tenantId}, ${channelId}, ${id}, 'member')`.execute(tx);
     }
   });
+  await settled(admin, tenantId);
   const agentId = await teamAgentForBob();
   const task = await withSession(db, bob, (tx) => orchestrator.dispatchDirect(tx, bob, {
     agentId, body: '公司公告 發佈說明', requestId: 'req_test_' + randomUUID(),
@@ -2932,6 +2935,104 @@ void test('a knowledge source attached to a request for a private channel gives 
     assert.deepEqual(await task.complete('私人頻道的答案'), expected, what + 'the source list at completion');
   }
 }));
+
+/** Runs with the permission service answering for `who` as it does for Bob: an answer of it that is out of date. */
+async function listedLikeBob(who: Who, operation: () => Promise<void>) {
+  const authz = sync.authz as { listReadableKbDocs: typeof sync.authz.listReadableKbDocs };
+  const original = authz.listReadableKbDocs.bind(sync.authz);
+  authz.listReadableKbDocs = (tenant, userId) => original(tenant, userId === people[who].id ? people.bob.id : userId);
+  try {
+    await operation();
+  } finally {
+    authz.listReadableKbDocs = original;
+  }
+}
+
+void test('an answer in a private channel uses only the documents the database also lets every member read', () => withRetrieval(async () => {
+  const { docs } = await scopeFixture();
+  const room = await scopeRoom('private', ['carol']);
+  await listedLikeBob('carol', async () => {
+    const listed = await sync.authz.listReadableKbDocs(tenantId, people.carol.id);
+    assert.ok([docs.unit.id, docs.shared.id].every((id) => listed.includes(id)), 'control: the permission service lists all three for Carol');
+    const task = await askScope({ request: room });
+    assert.deepEqual(task.attached, ['company'], 'the attached source');
+    assert.deepEqual(task.excerpts, ['company'], 'excerpts at claim');
+    assert.deepEqual(await task.list(), ['company'], 'list');
+    assert.deepEqual(await task.search(), ['company'], 'search');
+    assert.deepEqual(await task.opens(), ['company'], 'open');
+    assert.deepEqual(await task.complete('資料庫也核對過的答案'), ['company'], 'the source list at completion');
+  });
+}));
+
+void test('an answer in a public channel with a guest uses only what the database lets the guest read too', () => withRetrieval(async () => {
+  await scopeFixture();
+  const room = await scopeRoom('public', ['dave']);
+  await listedLikeBob('dave', async () => {
+    const task = await askScope({ request: room }, guestTopic);
+    assert.deepEqual(task.attached, ['open'], 'the attached source');
+    assert.deepEqual(task.excerpts, ['open'], 'excerpts at claim');
+    assert.deepEqual(await task.list(), ['open'], 'list');
+    assert.deepEqual(await task.search(), ['open'], 'search');
+    assert.deepEqual(await task.opens(), ['open'], 'open');
+    assert.deepEqual(await task.complete('公開頻道核對過的答案'), ['open'], 'the source list at completion');
+  });
+}));
+
+// Locks a whole table and takes the check from the app role for a moment: other tests of this file must not run at the same
+// time (`--test-concurrency=1` in package.json).
+void test('when the database cannot check the members in time, or at all, an answer in a channel uses no document', async () => {
+  const { docs } = await scopeFixture();
+  const task = await askScope({ request: await scopeRoom('private') });
+  const session = { tenantId, userId: people.bob.id };
+  // A new orchestrator each time: nothing is reused from an earlier lookup. What it logs is kept.
+  const logged: string[] = [];
+  const look = () => withSession(db, session, async (tx) => {
+    const row = await readTaskRow(tx, session, task.id);
+    assert.ok(row);
+    const orch = new Orchestrator(db, recordingAudit, access, { log: (message) => { logged.push(message); }, extractors });
+    return [...(await orch.kbAudience(tx, session, row))?.docs ?? []].filter((id) => scopeKinds.some((kind) => docs[kind].id === id));
+  });
+  await settled(admin, tenantId);
+  const all = scopeKinds.map((kind) => docs[kind].id).sort();
+  assert.deepEqual((await look()).sort(), all, 'control: both members read all three');
+  // Checked by length: a deepEqual with [] would narrow the list to never[] for the lines below.
+  assert.equal(logged.length, 0, 'control: nothing logged: ' + logged.join('\n'));
+  // Too slow: the documents' shares stay locked for longer than the check may take.
+  let release: () => void = () => undefined;
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  let locked: () => void = () => undefined;
+  const isLocked = new Promise<void>((resolve) => { locked = resolve; });
+  const holder = admin.transaction().execute(async (tx) => {
+    await sql`lock table kb_doc_shares in access exclusive mode`.execute(tx);
+    locked();
+    await Promise.race([released, delay(4 * channelReadersMs)]);
+  });
+  await isLocked;
+  const started = Date.now();
+  try {
+    assert.deepEqual(await look(), [], 'too slow');
+    assert.ok(Date.now() - started < 3 * channelReadersMs, 'it does not wait for the lock to end');
+    // Each time is logged, with how many documents but not which, nor the channel.
+    assert.equal(logged.length, 1, logged.join('\n'));
+    assert.match(logged[0] ?? '', new RegExp('^\\[orchestration\\] channel document check took longer than '
+      + String(channelReadersMs) + ' ms: [1-9][0-9]* documents left out$'));
+  } finally {
+    release();
+    await holder;
+  }
+  // Fails: the app role may not run the check for a moment.
+  await sql`revoke execute on function br_kb_channel_readable(text, text[]) from brain_ripple_app`.execute(admin);
+  try {
+    assert.deepEqual(await look(), [], 'the check fails');
+    assert.equal(logged.length, 2, logged.join('\n'));
+    assert.match(logged[1] ?? '', /^\[orchestration\] channel document check failed: [1-9][0-9]* documents left out$/);
+  } finally {
+    await sql`grant execute on function br_kb_channel_readable(text, text[]) to brain_ripple_app`.execute(admin);
+  }
+  assert.deepEqual((await look()).sort(), all, 'control: used again once the check answers');
+  assert.equal(logged.length, 2, 'control: nothing more logged');
+  await task.complete('完成');
+});
 
 void test('a knowledge source attached to a direct message keeps every document the asker reads', async () => {
   const task = await askScope('dm with the source');

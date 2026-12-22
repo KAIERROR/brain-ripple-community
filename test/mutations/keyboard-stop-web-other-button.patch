@@ -1,0 +1,15 @@
+# test: apps/web/src/human-press.test.tsx
+# expect-red: a stop after Return on another button
+diff --git a/apps/web/src/human-press.ts b/apps/web/src/human-press.ts
+index 7297e9ff..2a178d6e 100644
+--- a/apps/web/src/human-press.ts
++++ b/apps/web/src/human-press.ts
+@@ -43,7 +43,7 @@ if (typeof document !== 'undefined') {
+ function keyedOn(target: unknown) {
+   const key = lastKey;
+   lastKey = undefined;
+-  return key !== undefined && key.target === target && Date.now() - key.at <= KEY_FRESH_MS;
++  return key !== undefined && Date.now() - key.at <= KEY_FRESH_MS;
+ }
+ 
+ /** Resolves when the desktop app confirmed this press as the person's own; rejects with the words to show
