@@ -1,5 +1,6 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
+import type { RawBuilder } from 'kysely';
 import {
   approvalDetailMax, approvalRecord, finalTaskStatuses, handoff as handoffSchema, staffMessageRecord, taskRecord,
 } from '@brain-ripple/contracts/a2a';
@@ -71,7 +72,7 @@ export interface ChainRefusal { agentId: string; reason: 'position_mismatch' | '
 type FoundAgent = Awaited<ReturnType<AgentAccess['confirmedLevelOf']>>;
 export interface ActionChecks {
   found: FoundAgent;
-  /** approve_high_risk, for an A3 the asker's use level allows; null when not asked. */
+  /** mayApprove, for an A3 the asker's use level allows; null when not asked. */
   highRisk: boolean | null;
   /** A resubmitted card's approval: who approved it (read without a lock) and whether they still may. */
   approver: { approvalId: string; decidedBy: string; still: boolean } | null;
@@ -114,6 +115,8 @@ export interface OrchestrationOptions {
 }
 
 export const takeoverApprovalWaitDefaultMs = 3_600_000;
+/** The longest the database may take to say whether someone may approve a high-risk action. Slower is a no. */
+export const approveCheckMs = 2_000;
 const takeoverApprovalWaitRange = { min: 15 * 60_000, max: 23 * 3_600_000 } as const;
 export function takeoverApprovalWait(ms: number | undefined) {
   const value = ms ?? takeoverApprovalWaitDefaultMs;
@@ -1351,7 +1354,7 @@ export class Orchestrator {
     const denied = { granted: null, refusal: null };
     const found = await this.access.confirmedLevelOf(tx, session, task.agent_id);
     if (!found || !useAllows(found.level, task.handoff.action_level)) return denied;
-    if (task.handoff.action_level === 'A3' && !await this.access.sync.check(tx, session, 'approve_high_risk')) return denied;
+    if (task.handoff.action_level === 'A3' && !await this.mayApprove(tx, session, task.agent_id)) return denied;
     if (task.kb_level && !await this.access.sync.check(tx, session, `read_${task.kb_level}`)) return denied;
     if (task.drive_touched && !await this.access.sync.check(tx, session, 'read_confidential')) return denied;
     const refusal = await this.chainRefusal(tx, session, {
@@ -1741,7 +1744,7 @@ export class Orchestrator {
       same?: { action: string; match: string } }): Promise<ActionChecks> {
     const found = await this.access.confirmedLevelOf(tx, session, task.agent_id);
     const highRisk = request.level === 'A3' && found && useAllows(found.level, request.level)
-      ? await this.access.sync.check(tx, session, 'approve_high_risk') : null;
+      ? await this.mayApprove(tx, session, task.agent_id) : null;
     let approver: ActionChecks['approver'] = null;
     const approvalId = highRisk ? request.approval_id ?? (request.same && await this.adoptable(tx, session, task, request.same)) : undefined;
     if (approvalId !== undefined) {
@@ -1750,7 +1753,7 @@ export class Orchestrator {
           and consumed_at is null`.execute(tx)).rows.at(0);
       if (card?.decided_by) {
         approver = { approvalId, decidedBy: card.decided_by,
-          still: await this.approverMay(tx, session, task.agent_id, card.decided_by) };
+          still: await this.approverMay(tx, session, { id: approvalId, agent_id: task.agent_id, decided_by: card.decided_by }) };
       }
     }
     return { found, highRisk, approver };
@@ -1780,7 +1783,7 @@ export class Orchestrator {
     const lost: string[] = [];
     for (const card of cards) {
       try {
-        const still = card.decided_by !== null && await this.approverMay(tx, session, card.agent_id, card.decided_by);
+        const still = card.decided_by !== null && await this.approverMay(tx, session, { ...card, decided_by: card.decided_by });
         (still ? may : lost).push(card.id);
       } catch (error) {
         if (!(error instanceof AuthzUnavailable)) throw error;
@@ -1789,15 +1792,49 @@ export class Orchestrator {
     return { may, lost };
   }
 
-  private async approverMay(tx: DbTransaction, session: DbSession, agentId: string, decidedBy: string) {
-    const approver = { tenantId: session.tenantId, userId: decidedBy };
+  /** Whether whoever approved this card of the caller's may still approve it. The database is asked as the caller. */
+  private async approverMay(tx: DbTransaction, session: DbSession, card: { id: string; agent_id: string; decided_by: string }) {
+    const approver = { tenantId: session.tenantId, userId: card.decided_by };
     const other = approver.userId !== session.userId;
     if (other) await sql`select set_config('app.user_id', ${approver.userId}, true)`.execute(tx);
+    let may: boolean;
     try {
-      const found = await this.access.confirmedLevelOf(tx, approver, agentId);
-      return found?.level === 'approve' && await this.access.sync.check(tx, approver, 'approve_high_risk');
+      const found = await this.access.confirmedLevelOf(tx, approver, card.agent_id);
+      may = found?.level === 'approve' && await this.access.sync.check(tx, approver, 'approve_high_risk');
     } finally {
       if (other) await sql`select set_config('app.user_id', ${session.userId}, true)`.execute(tx);
+    }
+    return may && await this.databaseSaysYes(tx, sql<{ yes: boolean | null }>`select br_approval_approver_may(${card.id}) as yes`);
+  }
+
+  /**
+   * Whether the caller may approve high-risk actions of this agent. The use level is checked apart; this is the permission
+   * service's approve_high_risk and the database's own reading of who may approve (migration 207): both must say yes.
+   */
+  async mayApprove(tx: DbTransaction, session: DbSession, agentId: string) {
+    return await this.access.sync.check(tx, session, 'approve_high_risk')
+      && await this.databaseSaysYes(tx, sql<{ yes: boolean | null }>`select br_agent_may_approve(${agentId}) as yes`);
+  }
+
+  /**
+   * A yes from the database within approveCheckMs. An error, a slower answer or no answer is a no, never the permission
+   * service's answer alone.
+   */
+  private async databaseSaysYes(tx: DbTransaction, question: RawBuilder<{ yes: boolean | null }>) {
+    // Outside the try: when even this fails, the whole request fails and nothing is approved.
+    await sql`savepoint approve_check`.execute(tx);
+    try {
+      const usual = (await sql<{ value: string }>`select current_setting('statement_timeout') as value`.execute(tx)).rows.at(0)?.value ?? '0';
+      await sql`select set_config('statement_timeout', ${String(approveCheckMs)}::text, true)`.execute(tx);
+      const yes = (await question.execute(tx)).rows.at(0)?.yes === true;
+      await sql`select set_config('statement_timeout', ${usual}::text, true)`.execute(tx);
+      await sql`release savepoint approve_check`.execute(tx);
+      return yes;
+    } catch {
+      // Also undoes the shorter time limit.
+      await sql`rollback to savepoint approve_check`.execute(tx);
+      await sql`release savepoint approve_check`.execute(tx);
+      return false;
     }
   }
 

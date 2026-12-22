@@ -1,0 +1,15 @@
+# test: apps/api/test/agent-approve-check.integration.ts
+# expect-red: a company Agent: inner or higher, at least its position, in its channel when it has one, and not left out
+# expect-red: the database and the permission service name the same people for every company Agent
+diff --git a/apps/api/migrations/207-agent-approve-check.sql b/apps/api/migrations/207-agent-approve-check.sql
+--- a/apps/api/migrations/207-agent-approve-check.sql
++++ b/apps/api/migrations/207-agent-approve-check.sql
+@@ -20,7 +20,7 @@
+                AND NOT EXISTS (SELECT FROM agent_exclusions x
+                      WHERE x.tenant_id = a.tenant_id AND x.agent_id = a.id
+                        AND (x.subject = 'user' AND x.subject_id = p_user
+-                         OR x.subject = 'group' AND EXISTS (SELECT FROM group_members g
++                         OR false AND EXISTS (SELECT FROM group_members g
+                               WHERE g.tenant_id = a.tenant_id AND g.group_id = x.subject_id AND g.user_id = p_user)))
+              ELSE a.owner_id = p_user END
+         FROM agents a
