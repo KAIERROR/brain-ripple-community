@@ -1,0 +1,15 @@
+# test: apps/api/test/dm-bridge.integration.ts
+# expect-red: a channel shows work given words of a run on local files only in fixed lines, and nothing of work that used local files
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index cd398930..f0119344 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1092,7 +1092,7 @@ export class Orchestrator {
+     const direct = task.handoff.entry?.kind === 'channel' ? task.handoff.entry : undefined;
+     const channelId = this.summaryChannel(task);
+     if (!channelId) return;
+-    const local = localChannelRefusal(task, 'status');
++    const local = null as 'channel' | null;
+     if (local) {
+       await this.localRefused(tx, session, task.id, local);
+       return;
