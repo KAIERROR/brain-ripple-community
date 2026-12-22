@@ -4,10 +4,10 @@
 # expect-red: the company check br_tenant() IS NOT DISTINCT FROM p_tenant is a guard of its own, and a patch that reverses it breaks it
 # expect-red: the company check br_tenant() IS DISTINCT FROM p_tenant is a guard of its own, and a patch that reverses it breaks it
 diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
-index 8751a66..4a75825 100644
+index 2a06601b..44b28a31 100644
 --- a/scripts/mutation-check.mjs
 +++ b/scripts/mutation-check.mjs
-@@ -697,6 +697,7 @@ function companyCheck(source, tokens, i) {
+@@ -702,6 +702,7 @@ function companyCheck(source, tokens, i) {
    const after = (() => {
      let j = i + 3;
      let op;
@@ -15,7 +15,7 @@ index 8751a66..4a75825 100644
      const not = wordOf(tokens[j + 1]) === 'not' ? 1 : 0;
      if (wordOf(tokens[j]) === 'is' && wordOf(tokens[j + 1 + not]) === 'null') {
        return { canon: `br_tenant() ${not ? 'is not null' : 'is null'}`, first: call.first, last: tokens[j + 1 + not] };
-@@ -715,6 +716,7 @@ function companyCheck(source, tokens, i) {
+@@ -720,6 +721,7 @@ function companyCheck(source, tokens, i) {
    const before = (() => {
      let j = first - 1;
      let op;

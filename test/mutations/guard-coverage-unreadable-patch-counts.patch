@@ -1,10 +1,10 @@
 # test: scripts/mutation-check.test.mjs
 # expect-red: a patch that leaves the file unreadable does not count
 diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
-index 8751a66..d97e2b5 100644
+index 2a06601b..ce8c8162 100644
 --- a/scripts/mutation-check.mjs
 +++ b/scripts/mutation-check.mjs
-@@ -1159,7 +1159,6 @@ function patchesBreaking(branch, file, source, guards, fresh, enough) {
+@@ -1185,7 +1185,6 @@ function patchesBreaking(branch, file, source, guards, fresh, enough) {
        if (patched === blob) continue;
        const read = guardsOf(file, git(branch.root, ['cat-file', 'blob', patched]));
        // A file the patch leaves unreadable says nothing about one guard.

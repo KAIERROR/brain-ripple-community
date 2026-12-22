@@ -2,14 +2,14 @@
 # expect-red: ApiError in the type a parameter of a type has when none is given is no guard
 # expect-red: ApiError in the type parameters of an arrow function or a function without a name is no guard
 diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
-index 8751a66..e2732d4 100644
+index 2a06601b..47263dba 100644
 --- a/scripts/mutation-check.mjs
 +++ b/scripts/mutation-check.mjs
-@@ -979,7 +979,6 @@ function readRoutes(source) {
+@@ -1004,7 +1004,6 @@ function readRoutes(source) {
        // Nor is a type with parameters (type X<T> = ApiError), or the type a parameter of a type has when none is given
        // (function f<E = ApiError>).
        if (isPunct(list[start - 2], '>') && aliasParameters(angleOpen(start - 3))) return undefined;
 -      if (typeParameters(angleOpen(start - 2))) return undefined;
-       return { lost: [Math.max(start - 2, 0), k, `${shownName} kept under a name this cannot follow`] };
+       return kept;
      }
      if (wordOf(list[start - 1]) === 'return') return { lost: [start - 1, k, `${shownName} given out by return`] };

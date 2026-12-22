@@ -1,10 +1,10 @@
 # test: scripts/mutation-check.test.mjs
 # expect-red: ApiError in the type a parameter of a type has when none is given is no guard
 diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
-index 8751a66..2e3afd2 100644
+index 2a06601b..3df87bce 100644
 --- a/scripts/mutation-check.mjs
 +++ b/scripts/mutation-check.mjs
-@@ -929,8 +929,7 @@ function readRoutes(source) {
+@@ -936,8 +936,7 @@ function readRoutes(source) {
      for (let depth = 0; j >= 0; j -= 1) {
        const { type, value } = list[j];
        if (type !== 'punct') continue;

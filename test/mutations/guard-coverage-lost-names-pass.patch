@@ -6,10 +6,10 @@
 # expect-red: ApiError taken out of what brackets give cannot be followed and fails the plan
 # expect-red: ApiError taken out with ?. cannot be followed and fails the plan
 diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
-index 8751a66..0e0d095 100644
+index 2a06601b..57f0e231 100644
 --- a/scripts/mutation-check.mjs
 +++ b/scripts/mutation-check.mjs
-@@ -1004,11 +1004,6 @@ function readRoutes(source) {
+@@ -1030,11 +1030,6 @@ function readRoutes(source) {
    };
    for (const [i, token] of list.entries()) {
      if (token.type !== 'word' || !names.has(token.value)) continue;

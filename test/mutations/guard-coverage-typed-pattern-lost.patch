@@ -2,10 +2,10 @@
 # expect-red: ApiError in the type of a destructuring is no guard
 # expect-red: ApiError in the type of a const is no guard
 diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
-index 8751a66..e0cf9a4 100644
+index 2a06601b..3d549025 100644
 --- a/scripts/mutation-check.mjs
 +++ b/scripts/mutation-check.mjs
-@@ -920,7 +920,7 @@ function readRoutes(source) {
+@@ -927,7 +927,7 @@ function readRoutes(source) {
    const typed = (b) => isPunct(list[b - 1], ':')
      && ((isPunct(list[b - 2], '}') && pattern(nest.opener.get(b - 2))) || (list[b - 2]?.type === 'word' && declares(list[b - 3])));
    // A { } that takes values out of an object: after const, let or var, before "=", or as a value in one; not a type.

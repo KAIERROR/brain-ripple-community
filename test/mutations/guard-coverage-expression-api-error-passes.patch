@@ -3,10 +3,10 @@
 # expect-red: ApiError taken out of what brackets give cannot be followed and fails the plan
 # expect-red: ApiError taken out with ?. cannot be followed and fails the plan
 diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
-index 8751a66..fa2a48a 100644
+index 2a06601b..3411ad99 100644
 --- a/scripts/mutation-check.mjs
 +++ b/scripts/mutation-check.mjs
-@@ -968,7 +968,7 @@ function readRoutes(source) {
+@@ -991,7 +991,7 @@ function readRoutes(source) {
        const close = start - 2;
        const open = isPunct(list[close], ')') || isPunct(list[close], ']') ? nest.opener.get(close) : close;
        if (isPunct(list[close], ')') && wordOf(list[open - 1]) === 'import' && wordOf(list[open - 2]) !== 'await') return undefined;

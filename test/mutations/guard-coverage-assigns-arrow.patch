@@ -1,15 +1,15 @@
 # test: scripts/mutation-check.test.mjs
 # expect-red: ApiError in the return type of an arrow function is no guard
 diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
-index 8751a66..8e430b6 100644
+index 2a06601b..20f9afe8 100644
 --- a/scripts/mutation-check.mjs
 +++ b/scripts/mutation-check.mjs
-@@ -914,7 +914,7 @@ function readRoutes(source) {
+@@ -919,7 +919,7 @@ function readRoutes(source) {
    const guards = [];
    const declares = (token) => ['const', 'let', 'var'].includes(wordOf(token));
    // An "=" that gives a value: not ==, ===, !=, <=, >= or =>.
 -  const assigns = (j) => isPunct(list[j], '=') && !isPunct(list[j + 1], '=') && !isPunct(list[j + 1], '>')
 +  const assigns = (j) => isPunct(list[j], '=') && !isPunct(list[j + 1], '=')
      && !(list[j - 1]?.type === 'punct' && '=!<>'.includes(list[j - 1].value) && list[j - 1].at + 1 === list[j].at);
-   // The type written after a name or a { } of const, let or var: const { ApiError: X }: { ... } = errors, const x: { ... }.
-   const typed = (b) => isPunct(list[b - 1], ':')
+   // An "=" that gives a value right after the ">" of a type: let X: Foo<A>= errors. In a >= b no "<" is open.
+   const assignsAfterType = (j) => isPunct(list[j], '=') && isPunct(list[j - 1], '>') && angleOpen(j - 2) !== undefined;

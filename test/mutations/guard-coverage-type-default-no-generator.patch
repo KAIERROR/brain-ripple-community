@@ -1,13 +1,13 @@
 # test: scripts/mutation-check.test.mjs
 # expect-red: ApiError in the type a parameter of a type has when none is given is no guard
 diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
-index 8751a66..32ba6bd 100644
+index 2a06601b..d06fe8c0 100644
 --- a/scripts/mutation-check.mjs
 +++ b/scripts/mutation-check.mjs
-@@ -939,8 +939,7 @@ function readRoutes(source) {
+@@ -950,8 +950,7 @@ function readRoutes(source) {
    // Whether the "<" at `p` opens the parameters of a type: type X<, interface X<, class X<, function f<, function* f<,
    // function <, or those of an arrow function, where no value can stand before a "<" (= <, (<, , <, : <, ? <).
-   const typeParameters = (p) => p !== undefined && (
+   const typeParameters = (p) => p !== undefined && !apart(p - 1) && (
 -    (list[p - 1]?.type === 'word' && (['type', 'interface', 'class', 'function'].includes(wordOf(list[p - 2]))
 -      || (isPunct(list[p - 2], '*') && wordOf(list[p - 3]) === 'function')))
 +    (list[p - 1]?.type === 'word' && ['type', 'interface', 'class', 'function'].includes(wordOf(list[p - 2])))

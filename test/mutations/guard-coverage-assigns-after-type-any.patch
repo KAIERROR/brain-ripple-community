@@ -1,0 +1,15 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: ApiError in a comparison with >= is no guard
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 2a06601b..eb03e529 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -922,7 +922,7 @@ function readRoutes(source) {
+   const assigns = (j) => isPunct(list[j], '=') && !isPunct(list[j + 1], '=') && !isPunct(list[j + 1], '>')
+     && !(list[j - 1]?.type === 'punct' && '=!<>'.includes(list[j - 1].value) && list[j - 1].at + 1 === list[j].at);
+   // An "=" that gives a value right after the ">" of a type: let X: Foo<A>= errors. In a >= b no "<" is open.
+-  const assignsAfterType = (j) => isPunct(list[j], '=') && isPunct(list[j - 1], '>') && angleOpen(j - 2) !== undefined;
++  const assignsAfterType = (j) => isPunct(list[j], '=') && isPunct(list[j - 1], '>');
+   // The type written after a name or a { } of const, let or var: const { ApiError: X }: { ... } = errors, const x: { ... }.
+   const typed = (b) => isPunct(list[b - 1], ':')
+     && ((isPunct(list[b - 2], '}') && pattern(nest.opener.get(b - 2))) || (list[b - 2]?.type === 'word' && declares(list[b - 3])));

@@ -1,0 +1,16 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: ApiError in a list of exported names is no guard
+# expect-red: a FORBIDDEN refusal under another name of ApiError is a guard too
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 2a06601b..e7bb9c4a 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -967,7 +967,7 @@ function readRoutes(source) {
+   const wrapped = (start, k) => (groups(start - 1) && isPunct(list[k + 1], ')'))
+     || wordOf(list[start - 1]) === 'await'
+     || (isPunct(list[start - 1], '>') && !arrowEnd(start - 1) && angleOpen(start - 2) !== undefined)
+-    || (['as', 'satisfies'].includes(wordOf(list[k + 1])) && !listed(k));
++    || (['as', 'satisfies'].includes(wordOf(list[k + 1])));
+   const keep = 'keep it as const <name> = ApiError, const <name> = <module>.ApiError, const { ApiError: <name> } = <module>, or import { ApiError as <name> }';
+   /**
+    * Where the ApiError named at `k` goes on to another name in this file: { name } for one this follows, { lost } (the

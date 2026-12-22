@@ -882,6 +882,7 @@ describe('every guard the branch adds has a patch that breaks it', () => {
     ['const X = Y, with Y named further down', "const Refusal = Denied;\nimport { ApiError as Denied } from './http.ts';", 8],
     ['const { errors: { ApiError: X } } = module', "import * as http from './http.ts';\nconst { errors: { ApiError: Refusal } } = http;", 8],
     ['for (const { ApiError: X } of modules)', "import * as errors from './http.ts';\nfor (const { ApiError: Refusal } of [errors]) void Refusal;", 8],
+    ['the type in let a, b: { ApiError: X } = errors', "import * as errors from './http.ts';\nlet first, second: { ApiError: Refusal } = errors;", 8],
   ])('a FORBIDDEN refusal under a name kept as %s is a guard too', (_, named, line) => {
     const code = routeCode.replace("import { ApiError } from './http.ts';", named).replace('new ApiError(', 'new Refusal(');
     const repo = guarded({ [routeSource]: code });
@@ -903,6 +904,30 @@ describe('every guard the branch adds has a patch that breaks it', () => {
     ['taken out of what a call gives', "const Refusal = require('./http.ts').ApiError;\n", 'ApiError taken out of a value this cannot follow, in (top level)', 3, 8],
     ['taken out of what brackets give', "const Refusal = (await import('./http.ts')).ApiError;\n", 'ApiError taken out of a value this cannot follow, in (top level)', 3, 8],
     ['taken out with ?.', 'const Refusal = errors?.ApiError;\n', 'ApiError taken out of a value this cannot follow, in (top level)', 3, 8],
+    ['given to a name on the line after a value called type', 'let type, Refusal;\ntype\nRefusal = ApiError;\n',
+      'ApiError kept under a name this cannot follow, in (top level)', 5, 10],
+    ['given to a name after a comparison on the line after a value called type', 'let type, Denied, Refusal;\ntype\nDenied < 1, Refusal = ApiError;\n',
+      'ApiError kept under a name this cannot follow, in (top level)', 5, 10],
+    ['given to a name with = right behind the angle brackets of its type', 'let Refusal: Kept<string>= ApiError;\n',
+      'ApiError kept under a name this cannot follow, in (top level)', 3, 8],
+    ['in brackets of its own', 'const Refusal = (ApiError);\n', 'ApiError used as a value this cannot follow, in (top level)', 3, 8],
+    ['in brackets after new', "export const refuse = (open) => { if (!open) throw new (ApiError)('FORBIDDEN'); };\n",
+      'ApiError used as a value this cannot follow, in refuse', 3, 8],
+    ['in brackets after extends', 'export class RoomRefusal extends (ApiError) {}\n', 'ApiError used as a value this cannot follow, in (top level)', 3, 8],
+    ['after await', 'const Refusal = await ApiError;\n', 'ApiError used as a value this cannot follow, in (top level)', 3, 8],
+    ['after a type in angle brackets', 'const Refusal = <any>ApiError;\n', 'ApiError used as a value this cannot follow, in (top level)', 3, 8],
+    ['read as any', 'const Refusal = (ApiError as any);\n', 'ApiError used as a value this cannot follow, in (top level)', 3, 8],
+    ['checked with satisfies', 'const Refusal = (ApiError satisfies unknown);\n', 'ApiError used as a value this cannot follow, in (top level)', 3, 8],
+    ['as the type a parameter of a type of a method has when none is given', 'export class Rooms {\n  pick<E = ApiError>() {}\n}\n',
+      'ApiError kept under a name this cannot follow, in (top level)', 4, 10],
+    ['as the type a parameter of a type of an async arrow function has when none is given', 'export const pick = async <E = ApiError>() => {};\n',
+      'ApiError kept under a name this cannot follow, in (top level)', 3, 8],
+    ['in the type of a second name of one let', 'let first, second: { ApiError: typeof ApiError } = errors;\n',
+      'ApiError taken out of an object into a name this cannot follow, in (top level)', 3, 8],
+    ['in the type of a parameter with a default value', 'export function pick(given: { ApiError: typeof ApiError } = errors) { return given; }\n',
+      'ApiError taken out of an object into a name this cannot follow, in (top level)', 3, 8],
+    ['in the type of a class field with a value', 'export class Held {\n  errors: { ApiError: typeof ApiError } = errors;\n}\n',
+      'ApiError taken out of an object into a name this cannot follow, in (top level)', 4, 10],
   ])('ApiError %s cannot be followed and fails the plan', (_, lines, what, line, guardLine) => {
     const repo = guarded({ [routeSource]: routeCode.replace("from './http.ts';\n", "from './http.ts';\n" + lines) });
     expect(guards(repo).failures).toEqual([
@@ -927,6 +952,11 @@ describe('every guard the branch adds has a patch that breaks it', () => {
     ['the return type of an arrow function', 'export const pick = (): { ApiError: typeof ApiError } => errors;\n'],
     ['an object compared with ==', 'export const same = (errors) => ({ ApiError: errors.ApiError } == errors);\n'],
     ['the type of a module that is not loaded', "export type Refusal = import('./http.ts').ApiError;\n"],
+    ['a comparison with !=', 'export const differs = (kind) => kind != ApiError;\n'],
+    ['a comparison with <=', 'export const below = (kind) => kind <= ApiError;\n'],
+    ['a comparison with >=', 'export const above = (kind) => kind >= ApiError;\n'],
+    ['the argument of a call', 'register(ApiError);\nregister[0](ApiError);\nregister()(ApiError);\n'],
+    ['a list of exported names', 'export { type Kept, ApiError as Refusal };\nexport { type ApiError as Denied };\n'],
   ])('ApiError in %s is no guard', (_, lines) => {
     const repo = guarded({ [routeSource]: "import { ApiError } from './http.ts';\n" + lines });
     expect(guards(repo)).toEqual({ failures: [], exempt: [] });
@@ -1072,6 +1102,10 @@ describe('every guard the branch adds has a patch that breaks it', () => {
     const repo = guarded({ [routeSource]: routeCode + "const note = 'no end;\n" });
     expect(guards(repo)).toEqual({ failures: [unreadable(`${routeSource}, which this cannot read (a string does not end)`, routeSource)
       + 'write it so that it can be read'], exempt: [] });
+  });
+  test('a source file that does not name ApiError is not read', () => {
+    const repo = guarded({ [routeSource]: "export const note = 'no end;\n" });
+    expect(guards(repo)).toEqual({ failures: [], exempt: [] });
   });
   test('a patch that leaves the file unreadable does not count', () => {
     const repo = guarded({ [routeSource]: routeCode });

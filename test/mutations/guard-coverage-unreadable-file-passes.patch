@@ -1,10 +1,10 @@
 # test: scripts/mutation-check.test.mjs
 # expect-red: a source file that cannot be read at all fails the plan
 diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
-index 8751a66..7a9cc9a 100644
+index 2a06601b..0bc3abc5 100644
 --- a/scripts/mutation-check.mjs
 +++ b/scripts/mutation-check.mjs
-@@ -1057,7 +1057,7 @@ function guardsOf(file, source) {
+@@ -1083,7 +1083,7 @@ function guardsOf(file, source) {
    try {
      return migrationFile.test(file) ? readSql(source) : readRoutes(source);
    } catch (error) {

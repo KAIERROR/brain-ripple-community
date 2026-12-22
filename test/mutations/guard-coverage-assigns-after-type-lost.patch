@@ -1,0 +1,15 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: ApiError given to a name with = right behind the angle brackets of its type cannot be followed and fails the plan
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 2a06601b..013fd017 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -995,7 +995,7 @@ function readRoutes(source) {
+     }
+     if (start === k ? !names.has(token.value) : token.value !== 'ApiError') return undefined;
+     const shownName = list.slice(start, k + 1).map(({ value }) => value).join('');
+-    if (assigns(start - 1) || assignsAfterType(start - 1)) {
++    if (assigns(start - 1)) {
+       const kept = { lost: [Math.max(start - 2, 0), k, `${shownName} kept under a name this cannot follow`] };
+       // const X = ApiError, const X = errors.ApiError. A type of that name (type X = ApiError) is no value.
+       if (list[start - 2]?.type === 'word' && declares(list[start - 3])) return { name: list[start - 2].value };

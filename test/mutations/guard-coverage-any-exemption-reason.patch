@@ -1,10 +1,10 @@
 # test: scripts/mutation-check.test.mjs
 # expect-red: an exemption whose reason has fewer than 10 letters or digits fails the plan
 diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
-index 8751a66..0a207bc 100644
+index 2a06601b..5da73fb5 100644
 --- a/scripts/mutation-check.mjs
 +++ b/scripts/mutation-check.mjs
-@@ -1198,7 +1198,7 @@ function exemptionAbove(lines, line, mark, added) {
+@@ -1224,7 +1224,7 @@ function exemptionAbove(lines, line, mark, added) {
  }
  
  // A reason says why no patch can break the guard, in at least 10 letters or digits.

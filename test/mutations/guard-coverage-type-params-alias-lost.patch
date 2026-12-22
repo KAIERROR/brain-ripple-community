@@ -1,14 +1,14 @@
 # test: scripts/mutation-check.test.mjs
 # expect-red: ApiError in a type with parameters is no guard
 diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
-index 8751a66..85e4064 100644
+index 2a06601b..2babcb89 100644
 --- a/scripts/mutation-check.mjs
 +++ b/scripts/mutation-check.mjs
-@@ -978,7 +978,6 @@ function readRoutes(source) {
+@@ -1003,7 +1003,6 @@ function readRoutes(source) {
        if (list[start - 2]?.type === 'word' && wordOf(list[start - 3]) === 'type') return undefined;
        // Nor is a type with parameters (type X<T> = ApiError), or the type a parameter of a type has when none is given
        // (function f<E = ApiError>).
 -      if (isPunct(list[start - 2], '>') && aliasParameters(angleOpen(start - 3))) return undefined;
        if (typeParameters(angleOpen(start - 2))) return undefined;
-       return { lost: [Math.max(start - 2, 0), k, `${shownName} kept under a name this cannot follow`] };
+       return kept;
      }

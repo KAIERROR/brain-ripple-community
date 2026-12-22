@@ -1,10 +1,10 @@
 # test: scripts/mutation-check.test.mjs
 # expect-red: of two refusals that read the same, the one on lines the branch adds is the new one
 diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
-index 8751a66..8fb716f 100644
+index 2a06601b..07cc129e 100644
 --- a/scripts/mutation-check.mjs
 +++ b/scripts/mutation-check.mjs
-@@ -1231,7 +1231,7 @@ function checkGuards(branch) {
+@@ -1257,7 +1257,7 @@ function checkGuards(branch) {
      // Of guards that read the same, the ones on lines the branch adds are the new ones.
      const isAdded = (guard) => linesOf(source, guard).some((line) => added.has(line));
      const kept = new Set();
