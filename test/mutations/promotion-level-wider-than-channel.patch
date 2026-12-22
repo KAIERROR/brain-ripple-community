@@ -1,7 +1,7 @@
 # test: apps/api/test/promotions.integration.ts
 # expect-red: only core and inner choose a level
 diff --git a/apps/api/src/promotions.ts b/apps/api/src/promotions.ts
-index 5c1b8f79..9b3feef8 100644
+index b76c8c39..6e403937 100644
 --- a/apps/api/src/promotions.ts
 +++ b/apps/api/src/promotions.ts
 @@ -168,7 +168,6 @@ async function promoteChannel(tx: DbTransaction, audit: Audit, sync: AuthzSync,
@@ -11,4 +11,4 @@ index 5c1b8f79..9b3feef8 100644
 -    if (!levels.includes(level)) throw new ApiError('CONFLICT', levelBelowSourceMessage);
      if (!await mayReadLevel(sync, tx, session, level)) throw new ApiError('FORBIDDEN', levelUnreadMessage);
    } else if (input.target_kind === 'work_item' && !await mayReadLevel(sync, tx, session, level)) {
-     // Nobody makes a work item they cannot read right away: a guest's from a public channel would be internal, so a
+     // Nobody makes a work item they cannot read right away, so a member who reads its level promotes it: a guest in a

@@ -30,7 +30,7 @@ import { Orchestrator } from '../src/orchestration.ts';
 import { attachRealtime, createPgRealtimeBus } from '../src/realtime.ts';
 import {
   channelAuthor, copyTooLongMessage, decidedMessage, declinedAgainMessage, decisionLevelMessage, expiredMessage, levelBelowSourceMessage,
-  guestWorkItemMessage, levelPickMessage, levelUnreadMessage, privateChannelMessage, removedMessageMessage, staleMessage, sweepPromotions,
+  levelPickMessage, levelUnreadMessage, privateChannelMessage, removedMessageMessage, staleMessage, sweepPromotions, unreadWorkItemMessage,
 } from '../src/promotions.ts';
 
 const url = process.env.DATABASE_URL;
@@ -372,7 +372,7 @@ void test('a guest cannot promote a public channel message into a decision or a 
   assert.equal((await f.auditRows()).filter((row) => row.action === 'promotion.accepted').length, 0);
 
   // A guest's work item from a public channel would be internal, which a guest does not read: a member promotes it.
-  await f.expectError(promote('gus', 'work_item'), 403, 'FORBIDDEN', guestWorkItemMessage);
+  await f.expectError(promote('gus', 'work_item'), 403, 'FORBIDDEN', unreadWorkItemMessage);
   assert.deepEqual(await counts(), [0, 0]);
   assert.equal(await count('work_items', f.tenantId), 0);
 
@@ -382,6 +382,18 @@ void test('a guest cannot promote a public channel message into a decision or a 
   assert.equal(item.status, 201, JSON.stringify(item.json));
   assert.deepEqual(await counts(), [1, 2]);
   assert.equal(await count('work_items', f.tenantId), 1);
+});
+
+// A channel member reads the channel above their own tier (br_can_read_channel), not the work item it would make.
+void test('an outer member of a confidential channel cannot promote a work item they would not read (403, nothing made)', async () => {
+  const f = await fixture({ alice: 'core', olive: 'outer' });
+  const room = await f.channel('alice', 'public', 'confidential', ['olive']);
+  const said = await f.post('alice', room.id, 'FAKE confidential plan ' + randomUUID());
+  await f.expectError(f.call('olive', '/promotions', {
+    source_kind: 'channel', channel_id: room.id, message_ids: [said.id], target_kind: 'work_item', title: 'FAKE',
+  }), 403, 'FORBIDDEN', unreadWorkItemMessage);
+  assert.deepEqual(await Promise.all([count('work_items', f.tenantId), count('message_promotions', f.tenantId)]), [0, 0]);
+  assert.equal((await f.auditRows()).filter((row) => row.action === 'promotion.accepted').length, 0);
 });
 
 void test('a channel promotion is read by its asker and by readers of its result; others, a guest included, get 404', async () => {

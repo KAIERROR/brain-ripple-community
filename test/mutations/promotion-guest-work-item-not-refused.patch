@@ -1,17 +1,18 @@
 # test: apps/api/test/promotions.integration.ts
 # expect-red: a guest cannot promote a public channel message into a decision or a work item they would not read
 diff --git a/apps/api/src/promotions.ts b/apps/api/src/promotions.ts
-index 89f96be9..b55e5391 100644
+index b76c8c39..9e0bb016 100644
 --- a/apps/api/src/promotions.ts
 +++ b/apps/api/src/promotions.ts
-@@ -170,10 +170,6 @@ async function promoteChannel(tx: DbTransaction, audit: Audit, sync: AuthzSync,
+@@ -170,11 +170,6 @@ async function promoteChannel(tx: DbTransaction, audit: Audit, sync: AuthzSync,
      if (rank < 3) throw new ApiError('FORBIDDEN', levelPickMessage);
      if (!levels.includes(level)) throw new ApiError('CONFLICT', levelBelowSourceMessage);
      if (!await mayReadLevel(sync, tx, session, level)) throw new ApiError('FORBIDDEN', levelUnreadMessage);
 -  } else if (input.target_kind === 'work_item' && !await mayReadLevel(sync, tx, session, level)) {
--    // Nobody makes a work item they cannot read right away: a guest's from a public channel would be internal, so a
--    // member promotes it for them. A guest's decision is refused above.
--    throw new ApiError('FORBIDDEN', guestWorkItemMessage);
+-    // Nobody makes a work item they cannot read right away, so a member who reads its level promotes it: a guest in a
+-    // public channel (internal by default), or a channel member below the channel's level (br_can_read_channel lets
+-    // members read it). A guest's decision is refused above.
+-    throw new ApiError('FORBIDDEN', unreadWorkItemMessage);
    }
    if (input.space_id) {
      const space = await tx.selectFrom('spaces').select('id').where('tenant_id', '=', session.tenantId)

@@ -32,7 +32,7 @@ export const decisionLevelMessage = '只有資料等級為「公開」或「內�
 export const levelPickMessage = '要自己選資料等級，需要內圈以上。';
 export const levelBelowSourceMessage = '資料等級不能比來源頻道更寬。';
 export const levelUnreadMessage = '不能選你自己讀不到的資料等級。';
-export const guestWorkItemMessage = '訪客從公開頻道升的工作項目是內部等級，你讀不到，請請成員代升。';
+export const unreadWorkItemMessage = '這個工作項目的資料等級你讀不到，請找能讀的成員代升。';
 export const removedMessageMessage = '選的訊息有已刪除的，請重新選取。';
 export const copyTooLongMessage = '選的訊息合計太長，請少選幾則。';
 
@@ -171,9 +171,10 @@ async function promoteChannel(tx: DbTransaction, audit: Audit, sync: AuthzSync, 
     if (!levels.includes(level)) throw new ApiError('CONFLICT', levelBelowSourceMessage);
     if (!await mayReadLevel(sync, tx, session, level)) throw new ApiError('FORBIDDEN', levelUnreadMessage);
   } else if (input.target_kind === 'work_item' && !await mayReadLevel(sync, tx, session, level)) {
-    // Nobody makes a work item they cannot read right away: a guest's from a public channel would be internal, so a
-    // member promotes it for them. A guest's decision is refused above.
-    throw new ApiError('FORBIDDEN', guestWorkItemMessage);
+    // Nobody makes a work item they cannot read right away, so a member who reads its level promotes it: a guest in a
+    // public channel (internal by default), or a channel member below the channel's level (br_can_read_channel lets
+    // members read it). A guest's decision is refused above.
+    throw new ApiError('FORBIDDEN', unreadWorkItemMessage);
   }
   if (input.space_id) {
     const space = await tx.selectFrom('spaces').select('id').where('tenant_id', '=', session.tenantId)
