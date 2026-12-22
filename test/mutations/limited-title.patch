@@ -1,13 +1,13 @@
 # test: apps/api/test/limited-knowledge-cards.integration.ts
 # expect-red: the work item of a limited card has a fixed title, and the card keeps the Agent's own
 diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
-index 82e6bfb..bfdc742 100644
+index e67dd3d7..65747bf5 100644
 --- a/apps/api/src/dispatch-bridge.ts
 +++ b/apps/api/src/dispatch-bridge.ts
 @@ -325,7 +325,7 @@ export class DispatchBridge {
-         // A work item is listed to more people than its card. For the title, limited words and words of a run that used local
-         // files (local_notes_read) are therefore alike: a fixed title there, and the Agent's own one on the card. They are
-         // not alike in whom the work may be given to, since that is who reads the card: only limited words ask onlyAskers.
+         if (hit !== null && await this.unconfirmed(tx, session) >= maxDispatchUnconfirmed) throw new Refused('too_many_waiting');
+         // A work item is listed to more people than its card. For limited words and words of a run that used local files
+         // (local_notes_read) it therefore has a fixed title, and the Agent's own one is on the card, read only by the asker's own.
 -        const fixedTitle = limited || (task.local_notes_read ?? false);
 +        const fixedTitle = task.local_notes_read ?? false;
          const workItem = 'wi_' + randomUUID();
