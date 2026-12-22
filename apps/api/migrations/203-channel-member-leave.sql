@@ -1,8 +1,12 @@
--- Whether the channel has an owner other than the caller. A policy on channel_members cannot read channel_members
--- itself (Postgres stops it as recursion), so this reads it as a definer, like br_channel_role.
+-- Whether the caller is in the channel and it has an owner other than them; for anyone else, false. A policy on
+-- channel_members cannot read channel_members itself (Postgres stops it as recursion), so this reads it as a definer,
+-- like br_channel_role.
 CREATE FUNCTION br_channel_has_other_owner(p_tenant text, p_channel text) RETURNS boolean
   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
-  AS $$ SELECT p_tenant = br_tenant() AND br_user() IS NOT NULL AND EXISTS (SELECT FROM channel_members o
+  AS $$ SELECT p_tenant = br_tenant() AND br_user() IS NOT NULL
+        AND EXISTS (SELECT FROM channel_members s WHERE s.tenant_id = p_tenant AND s.channel_id = p_channel
+          AND s.user_id = br_user())
+        AND EXISTS (SELECT FROM channel_members o
         WHERE o.tenant_id = p_tenant AND o.channel_id = p_channel
           AND o.role = 'owner' AND o.user_id <> br_user()) $$;
 REVOKE ALL ON FUNCTION br_channel_has_other_owner(text,text) FROM PUBLIC;

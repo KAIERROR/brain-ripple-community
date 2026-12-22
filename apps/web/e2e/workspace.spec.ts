@@ -176,10 +176,14 @@ test('頻道標題旁的人數打開成員名單；在名單裡退出頻道後�
   const list = bob.getByRole('region', { name: '頻道成員' }).getByRole('list', { name: '成員名單' });
   await expect(list.getByRole('listitem')).toHaveCount(2);
   await list.getByRole('button', { name: '退出頻道', exact: true }).click();
-  await bob.waitForTimeout(600);
-  await list.getByRole('button', { name: '確定退出頻道' }).click();
-  // Leaving takes the screen to the home page, not to the channel the person is no longer in.
-  await expect.poll(() => bob.evaluate(() => location.hash)).toBe('#/home');
+  const confirm = list.getByRole('button', { name: '確定退出頻道' });
+  await expect(confirm).toHaveClass(/danger/);
+  // A press before the question has settled answers nothing, so press again until the screen has moved on. Leaving takes
+  // the screen to the home page, not to the channel the person is no longer in.
+  await expect(async () => {
+    if (await confirm.isVisible()) await confirm.click({ timeout: 1_000 });
+    expect(await bob.evaluate(() => location.hash)).toBe('#/home');
+  }).toPass({ intervals: [250, 250, 500], timeout: 15_000 });
   await expect(bob.getByRole('heading', { name: '# ' + name })).toHaveCount(0);
   await Promise.all([alice, bob].map(page => page.context().close()));
 });

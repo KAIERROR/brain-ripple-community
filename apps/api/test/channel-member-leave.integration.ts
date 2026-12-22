@@ -287,9 +287,10 @@ void test('a person taken out reads nothing of the channel: not by search, a men
   };
   const fileId = 'att_' + randomUUID().replaceAll('-', '');
   const bytes = '"FAKE 檔案"';
-  await sql`insert into channel_files (id, tenant_id, channel_id, owner_id, name, mime_type, size, content)
-    values (${fileId}, ${f.tenantId}, ${channel}, ${f.ids.boss}, 'fake.txt', 'text/plain', ${Buffer.byteLength(bytes)},
-      convert_to(${bytes}, 'UTF8'))`.execute(admin);
+  /** A file sent with `message`: the members read it through that message. */
+  const attach = (message: string) => sql`insert into channel_files (id, tenant_id, channel_id, owner_id, message_id, name,
+    mime_type, size, content) values (${fileId}, ${f.tenantId}, ${channel}, ${f.ids.boss}, ${message}, 'fake.txt', 'text/plain',
+      ${Buffer.byteLength(bytes)}, convert_to(${bytes}, 'UTF8'))`.execute(admin);
   const agentOfMate = await f.agent('mate');
   let run = '';
   const searched = async () => messageSearchResult.parse((await f.call('mate', '/search/messages?q=' + encodeURIComponent(words))).json)
@@ -317,6 +318,7 @@ void test('a person taken out reads nothing of the channel: not by search, a men
 
   // While mate is in the channel, every way reaches it: the controls for what follows.
   const first = await post(words + ' ' + tag);
+  await attach(first.id);
   assert.equal(await askAgent(), true);
   // A run of mate's Agent at mate's Bridge, for its knowledge tool; the Bridge runs nothing else meanwhile.
   run = await f.task(agentOfMate, 'mate');
@@ -385,4 +387,28 @@ void test('the database refuses a removal outside the rule when the table is wri
   assert.equal(await take('boss', plain, 'lead'), 1, 'the owner takes out a plain member');
   assert.equal(await take('mate', plain, 'mate'), 1, 'a member leaves');
   assert.equal(await take('boss', plain, 'boss'), 1, 'an owner leaves while another owner stays');
+});
+
+/** What the database tells `who` of `f`, asked straight, about whether the channel has an owner other than them. */
+const otherOwner = (f: World, who: string, tenant: string, channel: string) => f.as(who, async (tx) => (await sql<{ ok: boolean }>`select
+  br_channel_has_other_owner(${tenant}, ${channel}) as ok`.execute(tx)).rows[0].ok);
+
+void test('whether a channel has another owner is told only to a member of that channel', async () => {
+  const f = await world(people);
+  const channel = await room(f, ['mate']);
+  assert.equal(await otherOwner(f, 'mate', f.tenantId, channel), true, 'a member, with the owner besides them');
+  assert.equal(await otherOwner(f, 'boss', f.tenantId, channel), false, 'the only owner');
+  assert.equal(await otherOwner(f, 'lead', f.tenantId, channel), false, 'someone of the company who is not in the channel');
+});
+
+void test('whether a channel has another owner is not told of a channel of another company', async () => {
+  const f = await world(people);
+  const other = await world(people);
+  const away = await room(other, []);
+  // mate is written into the other company's channel beside its owner, so only the company keeps the answer from mate.
+  await sql`insert into channel_members (tenant_id, channel_id, user_id, role)
+    values (${other.tenantId}, ${away}, ${f.ids.mate}, 'member')`.execute(admin);
+  assert.equal(await otherOwner(f, 'mate', other.tenantId, away), false, 'a channel of another company');
+  const home = await room(f, ['mate']);
+  assert.equal(await otherOwner(f, 'mate', f.tenantId, home), true, 'the same person in a channel of their own company');
 });

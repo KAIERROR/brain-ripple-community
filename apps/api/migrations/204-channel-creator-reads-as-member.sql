@@ -30,10 +30,11 @@ CREATE OR REPLACE FUNCTION br_can_read_channel(p_tenant text, p_channel text) RE
           OR EXISTS (SELECT FROM channel_members m WHERE m.tenant_id = c.tenant_id AND m.channel_id = c.id
             AND m.user_id = br_user()))) $$;
 
--- 081's body, with the same creation-only limit on the creator adding themselves as the first owner.
+-- 081's body, with the same creation-only limit on the creator adding themselves as the first owner. It answers false,
+-- not NULL, for someone the channel's rules do not name (outside the channel, no owner role there).
 CREATE OR REPLACE FUNCTION br_can_add_member(p_tenant text, p_channel text, p_user text, p_role text) RETURNS boolean
   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
-  AS $$ SELECT p_tenant = br_tenant() AND br_user() IS NOT NULL AND CASE
+  AS $$ SELECT coalesce(p_tenant = br_tenant() AND br_user() IS NOT NULL AND CASE
           WHEN (SELECT c.unit_id FROM channels c WHERE c.tenant_id = p_tenant AND c.id = p_channel) IS NOT NULL THEN
             br_unit_manager(p_tenant, (SELECT c.unit_id FROM channels c WHERE c.tenant_id = p_tenant AND c.id = p_channel))
             AND EXISTS (SELECT FROM channels c JOIN org_unit_members m ON m.tenant_id = c.tenant_id AND m.unit_id = c.unit_id
@@ -47,4 +48,4 @@ CREATE OR REPLACE FUNCTION br_can_add_member(p_tenant text, p_channel text, p_us
                 AND NOT EXISTS (SELECT FROM channel_members m WHERE m.tenant_id = c.tenant_id AND m.channel_id = c.id))
               -- Outer and above may join a public channel as a plain member; guests only by invitation.
               OR (c.visibility = 'public' AND p_user = br_user() AND p_role = 'member'
-                AND br_tier() <> 'guest')))) END $$;
+                AND br_tier() <> 'guest')))) END, false) $$;
