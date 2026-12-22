@@ -11,6 +11,17 @@ private func soon(_ what: () -> Bool) -> Bool {
     for _ in 0..<1000 { if what() { return true }; usleep(5000) }
     return what()
 }
+/// A value that the test sets while a queue may be reading it.
+@propertyWrapper
+private final class Guarded<Value> {
+    private let lock = NSLock()
+    private var value: Value
+    init(wrappedValue: Value) { value = wrappedValue }
+    var wrappedValue: Value {
+        get { lock.withLock { value } }
+        set { lock.withLock { value = newValue } }
+    }
+}
 
 private let form = "https://login.example.test/"
 private let home = "https://login.example.test/home"
@@ -44,7 +55,7 @@ private final class Wall: AgentWall {
 private final class FakeBrowser: AgentProcess {
     typealias Params = [String: Any]
     let pid: Int32 = 4242
-    var keepsNothing = true
+    @Guarded var keepsNothing = true
     let guarded = Wall()
     var wall: AgentWall { guarded }
     private let reader = DispatchQueue(label: "fake.browser")
@@ -54,15 +65,15 @@ private final class FakeBrowser: AgentProcess {
     private var ended: () -> Void = {}
     private var isClosed = false
     /// Asked to close, the process stays until `leave`.
-    var lingers = false
+    @Guarded var lingers = false
     /// nil answers with an error; a missing entry with an empty result.
-    var answers: [String: (Params, String?) -> Params?] = [:]
+    @Guarded var answers: [String: (Params, String?) -> Params?] = [:]
     /// Runs before the answer to a method, on the browser's side.
-    var before: [String: (Params) -> Void] = [:]
-    var silent: Set<String> = []
+    @Guarded var before: [String: (Params) -> Void] = [:]
+    @Guarded var silent: Set<String> = []
     var pages = 0
-    var tree: Params = [:]
-    var field: Params = ["tag": "input", "type": "password", "editable": false]
+    @Guarded var tree: Params = [:]
+    @Guarded var field: Params = ["tag": "input", "type": "password", "editable": false]
 
     init() {
         answers["Target.createTarget"] = { [unowned self] _, _ in
@@ -138,15 +149,15 @@ private final class FakeBrowser: AgentProcess {
 /// A Bridge of the test's own.
 private final class Bridge {
     let fake = FakeBrowser()
-    var states: [AgentBrowser.State] = []
-    private(set) var starts = 0
-    var refusal: AgentRefusal?
-    var whileListed: () -> Void = {}
+    @Guarded var states: [AgentBrowser.State] = []
+    @Guarded private(set) var starts = 0
+    @Guarded var refusal: AgentRefusal? = nil
+    @Guarded var whileListed: () -> Void = {}
     private let guardian = NSLock()
     private var got: [[String: Any]] = []
     private var number = 0
     private(set) var browser: AgentBrowser!
-    var clock = Date(timeIntervalSince1970: 1_000_000)
+    @Guarded var clock = Date(timeIntervalSince1970: 1_000_000)
 
     init(mayFill: Bool = true) {
         browser = AgentBrowser(start: { [unowned self] in starts += 1; return refusal.map { .failure($0) } ?? .success(fake) }, items: Items(),
@@ -197,6 +208,8 @@ private final class Bridge {
 @main
 private struct AgentBrowserTests {
     static func main() {
+        // Each line is written when it is printed.
+        setvbuf(stdout, nil, _IOLBF, 0)
         openAndTabs()
         commands()
         origins()
