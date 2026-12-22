@@ -366,9 +366,10 @@ void test('a removed core member and an admin who leaves each lose their own Goo
   const asked: { stored: string | null; left: (string | null)[] }[] = [];
   const f = await fixture({ alice: 'core', bob: 'core', carol: 'inner' }, [], new TierChanges(db, audit, sync, orchestrator, {
     async revoke(grant) {
-      if (!grant) return;
+      if (!grant) return true;
       // Read on another connection: the token is gone there only once the change is committed.
       asked.push({ stored: grant.stored, left: await held((grant.stored ?? '').replace('stored:', '')) });
+      return true;
     },
   }));
   for (const id of Object.values(f.ids)) {

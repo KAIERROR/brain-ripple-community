@@ -148,6 +148,8 @@ test('離開工作區：成員按了就登出；管理員看到會交給誰，�
   await leave.getByRole('button', { name: '離開工作區' }).click();
   const question = invitee.getByRole('alertdialog', { name: '確認離開工作區' });
   await expect(question).toContainText('你的個人知識庫會立刻鎖住，其他人都看不到，管理員也不行；44 天後永久刪除。');
+  await expect(question).toContainText('離開後在那一頁重新整理；Brain Ripple 還在清單上的話，請自己移除。');
+  await expect(question.getByRole('link', { name: 'Google 帳號的存取權頁面' })).toBeVisible();
   await questionAtBothWidths(invitee, question, testInfo, 'leave-workspace');
   await question.getByRole('button', { name: '確定離開' }).click();
   await expect(invitee.getByRole('button', { name: '用 Google 帳號登入' })).toBeVisible();

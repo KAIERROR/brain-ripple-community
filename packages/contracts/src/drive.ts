@@ -12,7 +12,8 @@ export type DriveFileId = z.infer<typeof DriveFileId>;
 // ---- Settings (session) ---------------------------------------------------
 export const driveApiPaths = {
   status: '/api/drive', // GET → driveStatus
-  link: '/api/drive/link', // POST driveLinkRequest → 200 driveLinkStart (open url in the browser); DELETE → 204
+  link: '/api/drive/link', // POST driveLinkRequest → 200 driveLinkStart (open url in the browser)
+  // DELETE → 204; 200 driveUnlinked when it is deleted here but Google did not confirm
 } as const;
 export const driveStatus = z.object({
   /** Google sign-in is configured on this server (false: the link button is disabled). */
@@ -30,6 +31,10 @@ export function driveReturnPath(value: string | undefined) {
   return value !== undefined && /^\/(?![/\\])[A-Za-z0-9/_#?=&.-]{0,200}$/.test(value) ? value : driveDefaultReturn;
 }
 export const driveLinkStart = z.object({ url: z.url() });
+/** Unlinked here, but Google did not confirm the end of the grant: the person can end it at googleAccessPage. */
+export const driveUnlinked = z.object({ google_confirmed: z.literal(false) });
+/** Google's own page to take an app's access away. */
+export const googleAccessPage = 'https://myaccount.google.com/permissions';
 
 // ---- Runner tools (Bridge token; status codes as in bridge.ts) -------------
 export const driveQaBridgePaths = {
