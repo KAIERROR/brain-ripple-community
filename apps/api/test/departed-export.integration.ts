@@ -269,8 +269,13 @@ void test('what a higher lowest level holds after they left is out of the export
     where tenant_id = ${tenantId} and id = ${own}`.execute(admin);
   await remove('nora');
   const folder = 'personal-nora-' + run;
+  // A higher lowest level for the folder of someone who left is the workspace admin's: alice is that for this save.
+  const adminBefore = (await sql<{ admin_user_id: string | null }>`select admin_user_id from tenant_settings
+    where tenant_id = ${tenantId}`.execute(admin)).rows.at(0)?.admin_user_id ?? null;
+  await sql`update tenant_settings set admin_user_id = ${people.alice.id} where tenant_id = ${tenantId}`.execute(admin);
   const saved = await call('alice', '/api/kb/sources/' + sourceId + '/spaces', 'PUT',
-    { folder, kind: 'personal', owner_id: people.nora.id, classification: 'confidential' });
+    { folder, kind: 'personal', owner_id: people.nora.id, classification: 'confidential' })
+    .finally(() => sql`update tenant_settings set admin_user_id = ${adminBefore} where tenant_id = ${tenantId}`.execute(admin));
   assert.equal(saved.status, 200, saved.bytes.toString());
   assert.equal((JSON.parse(saved.bytes.toString()) as { held_count?: number }).held_count, 2);
   const held = (await sql<{ id: string }>`select id from kb_docs where tenant_id = ${tenantId} and space_id = ${spaces.nora}

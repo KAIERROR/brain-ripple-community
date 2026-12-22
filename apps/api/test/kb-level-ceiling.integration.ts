@@ -15,6 +15,7 @@ import { createApp } from '../src/app.ts';
 import type { Authz } from '../src/authz.ts';
 import type { RateBucket } from '../src/chat.ts';
 import { openDb, withSession } from '../src/db.ts';
+import { ApiError } from '../src/http.ts';
 import type { DbTransaction } from '../src/db.ts';
 import { KbPersonalRetention } from '../src/kb-retention.ts';
 import { KbService, withKb } from '../src/kb.ts';
@@ -395,11 +396,12 @@ void test('a sync into the folder of someone who left changes no mark there; wha
   assert.deepEqual(await exported(owner), { paths: [path('照舊'), path('降級')].sort(), held: 2 });
 });
 
-/** Saves the lowest level of a personal space as another core member; null: its documents have their own levels only. */
-const saveFloor = (where: Space, owner: Person, classification: DataLevel | null) =>
-  save(alice, where, { kind: 'personal', owner_id: owner.id, classification });
-async function floorSaved(where: Space, owner: Person, classification: DataLevel | null) {
-  const answer = await saveFloor(where, owner, classification);
+/** Saves the lowest level of a personal space as `who`; null: its documents have their own levels only. A higher one for a
+ *  frozen folder is the workspace admin's (boss), the same or a lower one any core member's. */
+const saveFloor = (who: Person, where: Space, owner: Person, classification: DataLevel | null) =>
+  save(who, where, { kind: 'personal', owner_id: owner.id, classification });
+async function floorSaved(who: Person, where: Space, owner: Person, classification: DataLevel | null) {
+  const answer = await saveFloor(who, where, owner, classification);
   assert.equal(answer.status, 200, answer.text);
   return (answer.json as { held_count?: number }).held_count;
 }
@@ -411,6 +413,14 @@ const marksOf = (docs: Doc[]) => Promise.all(docs.map(async ({ id }) => {
 }));
 const floorOf = async (where: Space) => (await sql<{ classification: string | null }>`select classification from kb_spaces
   where tenant_id = ${tenantId} and id = ${where.id}`.execute(admin)).rows[0].classification;
+/** The audit rows of the folder's saved settings: who and what. */
+const settingAudits = async (where: Space) => (await sql<{ actor_id: string | null; metadata: unknown }>`select actor_id, metadata
+  from audit_records where tenant_id = ${tenantId} and action = 'kb.space_updated' and object_id = ${where.id} order by seq`.execute(admin)).rows;
+/** The notices that name the folder: to whom, and what they say. */
+const noticesAbout = async (where: Space) => (await sql<{ owner_id: string; body: string }>`select owner_id, body from staff_messages
+  where tenant_id = ${tenantId} and strpos(body, ${'「' + where.folder + '」'}) > 0`.execute(admin)).rows;
+const refusedWith = (answer: { text: string }) => (JSON.parse(answer.text) as { error: { message: string } }).error.message;
+const higherFloorRefused = '只有工作區管理員能調高已離開成員資料夾的最低等級。';
 
 void test('a higher lowest level for the folder of someone who left is saved: what it raises is held, recorded and out of their export', async () => {
   const owner = await person('core');
@@ -422,16 +432,20 @@ void test('a higher lowest level for the folder of someone who left is saved: wh
 
   // A setting that raises no level holds nothing: the one it has, and the lowest level there is.
   for (const same of [null, 'public'] as const) {
-    assert.equal(await floorSaved(own, owner, same), 0);
+    assert.equal(await floorSaved(alice, own, owner, same), 0);
     assert.deepEqual(await marksOf(all), [['public', false], ['internal', false], ['confidential', false], ['secret', false]]);
     for (const { id } of all) assert.deepEqual(await heldAudits(id), []);
     assert.deepEqual(await exported(owner), { paths: all.map(({ path }) => path).sort(), held: 0 });
   }
 
-  assert.equal(await floorSaved(own, owner, 'confidential'), 2, 'the two that go up');
+  // A higher one is the workspace admin's.
+  const refused = await saveFloor(alice, own, owner, 'confidential');
+  assert.equal(refused.status, 403, refused.text);
+  assert.equal(await floorOf(own), 'public');
+  assert.equal(await floorSaved(boss, own, owner, 'confidential'), 2, 'the two that go up');
   assert.equal(await floorOf(own), 'confidential');
   assert.deepEqual(await marksOf(all), [['confidential', true], ['confidential', true], ['confidential', false], ['secret', false]]);
-  const recorded = [{ actor_id: alice.id, metadata: { space_id: own.id, data_level: 'confidential' } }];
+  const recorded = [{ actor_id: boss.id, metadata: { space_id: own.id, data_level: 'confidential' } }];
   for (const { id } of [open, low]) assert.deepEqual(await heldAudits(id), recorded);
   for (const { id } of [middle, top]) assert.deepEqual(await heldAudits(id), []);
   assert.deepEqual(await exported(owner), { paths: [middle.path, top.path].sort(), held: 2 });
@@ -444,8 +458,8 @@ void test('a lowest level taken back while its owner is away releases nothing; c
   const [low, middle, top] = [await doc(own, 'internal'), await doc(own, 'confidential'), await doc(own, 'secret')];
   const all = [low, middle, top];
   await remove(owner);
-  assert.equal(await floorSaved(own, owner, 'secret'), 2);
-  assert.equal(await floorSaved(own, owner, null), 2, 'their own levels again, and held as before');
+  assert.equal(await floorSaved(boss, own, owner, 'secret'), 2);
+  assert.equal(await floorSaved(alice, own, owner, null), 2, 'their own levels again, and held as before');
   assert.equal(await floorOf(own), null);
   assert.deepEqual(await marksOf(all), [['internal', true], ['confidential', true], ['secret', false]]);
   assert.deepEqual(await exported(owner), { paths: [top.path], held: 2 });
@@ -474,7 +488,7 @@ void test('a lowest level above the tier of an owner who is still here is refuse
       });
     }
     assert.equal(await frozenAt(own), null);
-    const refused = await saveFloor(own, owner, 'confidential');
+    const refused = await saveFloor(alice, own, owner, 'confidential');
     assert.equal(refused.status, 409, refused.text);
     assert.ok(![open, low].some(({ id, title }) => refused.text.includes(id) || refused.text.includes(title)));
     assert.equal(await floorOf(own), 'public', 'the setting it had');
@@ -490,7 +504,7 @@ void test('the folder of someone who left with no ceiling of its own takes secre
   await remove(owner);
   assert.ok(await frozenAt(own));
   assert.equal((await spaceRow(own)).max_level, null);
-  assert.equal(await floorSaved(own, owner, 'secret'), 1, 'what it raises is held');
+  assert.equal(await floorSaved(boss, own, owner, 'secret'), 1, 'what it raises is held');
   assert.equal(await floorOf(own), 'secret');
   assert.equal((await spaceRow(own)).max_level, null, 'and it still has no ceiling of its own');
   assert.deepEqual(await marksOf([low]), [['secret', true]]);
@@ -503,15 +517,15 @@ void test('the folder of someone who left with a ceiling of its own still takes 
   const low = await doc(own, 'internal');
   await remove(owner);
   assert.ok(await frozenAt(own));
-  const refused = await saveFloor(own, owner, 'secret');
+  const refused = await saveFloor(boss, own, owner, 'secret');
   assert.equal(refused.status, 409, refused.text);
   assert.equal(await floorOf(own), null);
   assert.deepEqual(await marksOf([low]), [['internal', false]]);
   assert.deepEqual(await exported(owner), { paths: [low.path], held: 0 });
-  assert.equal(await floorSaved(own, owner, 'confidential'), 1, 'up to the ceiling it is saved');
+  assert.equal(await floorSaved(boss, own, owner, 'confidential'), 1, 'up to the ceiling it is saved');
 });
 
-void test('an owner who is back before their folder is unfrozen may not hand it on with a ceiling that holds its documents', async () => {
+void test('an owner who is back before their folder is unfrozen may not hand it on with a ceiling that holds its documents, nor without one', async () => {
   const owner = await person('core');
   const heir = await person('core');
   const own = await space(await source(), { owner });
@@ -528,9 +542,135 @@ void test('an owner who is back before their folder is unfrozen may not hand it 
   assert.deepEqual(await marksOf([low]), [['internal', false]]);
   assert.deepEqual(await heldAudits(low.id), []);
   assert.ok(await frozenAt(own), 'the refused save leaves the folder frozen');
+  const kept = await save(owner, own, { kind: 'personal', owner_id: heir.id });
+  assert.equal(kept.status, 409, 'without the lower ceiling it is not handed on either: ' + kept.text);
+  assert.equal(await ownerOf(), owner.id);
+  assert.ok(await frozenAt(own), 'and it stays frozen');
+});
+
+/** A folder of `owner`'s that is frozen while they are a member: a departure whose member row and tier are there already. */
+async function frozenWhileBack(owner: Person) {
+  const own = await space(await source(), { owner });
+  await sql`insert into member_departures (tenant_id, user_id, left_at) values (${tenantId}, ${owner.id}, now())`.execute(admin);
+  assert.ok(await frozenAt(own));
+  return own;
+}
+
+void test('a core member who is not the workspace admin may not raise the lowest level of the folder of someone who left; nothing changes', async () => {
+  const owner = await person('core');
+  const own = await space(await source(), { owner });
+  const [open, low] = [await doc(own, 'public'), await doc(own, 'internal')];
+  await remove(owner);
+  assert.ok(await frozenAt(own));
+  // No level of its own counts as public, so this raises it.
+  assert.equal(await floorOf(own), null);
+  const refused = await saveFloor(alice, own, owner, 'secret');
+  assert.equal(refused.status, 403, refused.text);
+  assert.equal(refusedWith(refused), higherFloorRefused);
+  assert.equal(await floorOf(own), null);
+  assert.deepEqual(await marksOf([open, low]), [['public', false], ['internal', false]]);
+  for (const { id } of [open, low]) assert.deepEqual(await heldAudits(id), []);
+  assert.deepEqual(await exported(owner), { paths: [open.path, low.path].sort(), held: 0 });
+  assert.deepEqual(await settingAudits(own), []);
+  assert.deepEqual(await noticesAbout(own), []);
+});
+
+void test('the workspace admin raises the lowest level of the folder of someone who left: recorded, and told to the other core members without what it holds', async () => {
+  const owner = await person('core');
+  const own = await space(await source(), { owner });
+  const [low, top] = [await doc(own, 'internal'), await doc(own, 'secret')];
+  await remove(owner);
+  assert.equal(await floorSaved(boss, own, owner, 'confidential'), 1);
+  assert.deepEqual(await marksOf([low, top]), [['confidential', true], ['secret', false]]);
+  assert.deepEqual(await settingAudits(own),
+    [{ actor_id: boss.id, metadata: { kind: 'personal', classification: 'confidential', owner_left: true } }]);
+  const notices = await noticesAbout(own);
+  const told = new Set(notices.map((notice) => notice.owner_id));
+  assert.ok(told.has(alice.id), 'another core member is told');
+  assert.ok(!told.has(boss.id), 'not who raised it');
+  assert.ok(!told.has(owner.id), 'nor who left');
+  assert.ok(!told.has(bob.id), 'nor who is not a core member');
+  for (const { body } of notices) {
+    assert.ok(body.includes(labels.confidential), body);
+    assert.ok(![low, top].some(({ id, title, path }) => body.includes(id) || body.includes(title) || body.includes(path)), body);
+    assert.ok(!/\d/.test(body.replace('「' + own.folder + '」', '')), 'no count: ' + body);
+  }
+});
+
+void test('the same or a lower lowest level for the folder of someone who left is any core member\'s: recorded and told to nobody', async () => {
+  const owner = await person('core');
+  const own = await space(await source(), { owner, classification: 'internal' });
+  const low = await doc(own, 'internal');
+  await remove(owner);
+  assert.equal(await floorSaved(alice, own, owner, 'internal'), 0, 'the same');
+  assert.equal(await floorSaved(alice, own, owner, 'public'), 0, 'a lower one');
+  assert.equal(await floorOf(own), 'public');
+  assert.deepEqual(await marksOf([low]), [['internal', false]]);
+  assert.deepEqual(await settingAudits(own), ['internal', 'public'].map((classification) =>
+    ({ actor_id: alice.id, metadata: { kind: 'personal', classification, owner_left: true } })));
+  assert.deepEqual(await noticesAbout(own), []);
+});
+
+void test('a higher lowest level for the folder of an owner who is still here is any core member\'s when it holds nothing they read', async () => {
+  const owner = await person('core');
+  const own = await space(await source(), { owner });
+  const low = await doc(own, 'internal');
+  assert.equal(await frozenAt(own), null);
+  assert.equal(await floorSaved(alice, own, owner, 'confidential'), 0);
+  assert.equal(await floorOf(own), 'confidential');
+  assert.deepEqual(await marksOf([low]), [['confidential', false]]);
+  assert.deepEqual(await settingAudits(own), [{ actor_id: alice.id, metadata: { kind: 'personal', classification: 'confidential' } }]);
+  assert.deepEqual(await noticesAbout(own), []);
+});
+
+void test('an owner who is back before their folder is unfrozen may not raise its lowest level: only the workspace admin may', async () => {
+  const owner = await person('core');
+  const own = await frozenWhileBack(owner);
+  const low = await doc(own, 'internal');
+  const refused = await saveFloor(owner, own, owner, 'confidential');
+  assert.equal(refused.status, 403, refused.text);
+  assert.equal(refusedWith(refused), higherFloorRefused);
+  assert.equal(await floorOf(own), null);
+  assert.deepEqual(await marksOf([low]), [['internal', false]]);
+  assert.deepEqual(await settingAudits(own), []);
+});
+
+void test('a higher lowest level for a frozen folder whose owner is a member again is told to that owner too', async () => {
+  const owner = await person('inner');
+  const own = await frozenWhileBack(owner);
+  assert.equal(await floorSaved(boss, own, owner, 'internal'), 0);
+  const told = new Set((await noticesAbout(own)).map((notice) => notice.owner_id));
+  assert.ok(told.has(owner.id), 'the owner, who is not a core member');
+  assert.ok(told.has(alice.id));
+  assert.ok(!told.has(boss.id));
+});
+
+void test('a folder that is unfrozen is handed on as any other: the new owner reads it, the old one does not', async () => {
+  const owner = await person('core');
+  const heir = await person('core');
+  const own = await frozenWhileBack(owner);
+  const low = await doc(own, 'internal');
+  await sql`delete from member_departures where tenant_id = ${tenantId} and user_id = ${owner.id}`.execute(admin);
+  assert.equal(await frozenAt(own), null);
   const handed = await save(owner, own, { kind: 'personal', owner_id: heir.id });
-  assert.equal(handed.status, 200, 'without the lower ceiling it is handed on: ' + handed.text);
-  assert.equal(await ownerOf(), heir.id);
+  assert.equal(handed.status, 200, handed.text);
+  assert.equal(await frozenAt(own), null);
+  await settled(admin, tenantId);
+  assert.deepEqual(await waysIn(heir, low), allWays);
+  assert.deepEqual(await waysIn(owner, low), []);
+});
+
+void test('a frozen folder does not become another kind: it is refused, not an error', async () => {
+  const owner = await person('core');
+  const own = await frozenWhileBack(owner);
+  const refused = await save(owner, own, { kind: 'tenant', classification: null });
+  assert.equal(refused.status, 409, refused.text);
+  // Asked directly, also with the owner kept: the kind alone is refused.
+  await assert.rejects(kb.updateSpace(as(owner), own.sourceId, own.folder,
+    { kind: 'tenant', channel_id: null, owner_id: owner.id, classification: null }, { record: () => Promise.resolve() }),
+  (error) => error instanceof ApiError && error.code === 'CONFLICT');
+  assert.deepEqual(await spaceRow(own), { kind: 'personal', unit_id: null, max_level: null });
+  assert.ok(await frozenAt(own));
 });
 
 void test('held documents of someone who left are deleted with the rest when their time is over', async () => {

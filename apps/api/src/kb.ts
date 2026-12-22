@@ -66,6 +66,10 @@ export interface SavedSpace {
   /** Documents above the ceiling that nobody can read now. */
   heldCount: number;
   aboveOwner: boolean;
+  /** The folder is frozen: its owner left, or is a member again and the folder is not unfrozen yet. */
+  ownerLeft: boolean;
+  /** The workspace admin raised the lowest level of a frozen folder; ownerBack: its owner is a member again. */
+  raisedFrozenFloor: { ownerBack: boolean } | null;
 }
 
 /** What the permission service has to be told after these saves: every folder, and every document that is in one. */
@@ -1456,8 +1460,8 @@ export class KbService {
       await asKbWriter(tx, session.userId, () => sql`select br_kb_lock_owner_tier(${input.owner_id})`.execute(tx));
     }
     const space = (await sql<{ id: string; kind: string; owner_id: string | null; max_level: DataLevel | null;
-      awaiting_setup: boolean; frozen_at: Date | null }>`
-      select id, kind, owner_id, max_level, awaiting_setup, frozen_at
+      classification: DataLevel | null; awaiting_setup: boolean; frozen_at: Date | null }>`
+      select id, kind, owner_id, max_level, classification, awaiting_setup, frozen_at
       from kb_spaces where tenant_id = ${session.tenantId} and source_id = ${sourceId} and folder = ${folder} for update`
       .execute(tx)).rows.at(0);
     if (!space) return null;
@@ -1483,6 +1487,20 @@ export class KbService {
     const maxLevel = input.max_level === undefined ? space.max_level : input.max_level;
     const becomesOthersPersonal = space.awaiting_setup && input.kind === 'personal' && input.owner_id !== session.userId;
     if ((othersPersonal || becomesOthersPersonal) && maxLevel !== space.max_level) throw new ApiError('FORBIDDEN');
+    // A frozen folder keeps its kind and its owner, also for its owner and the workspace admin: unfreezing looks for the
+    // folders of the owner who comes back, so one handed on would stay frozen for good. Unfrozen, it is handed on as any.
+    if (space.frozen_at !== null && (input.kind !== space.kind || input.owner_id !== space.owner_id)) {
+      throw new ApiError('CONFLICT', '這個資料夾已凍結（主人離開或正在恢復成員資格），凍結期間不能轉手。');
+    }
+    // A higher lowest level for a frozen folder holds what it raises, with nobody to undo it: the workspace admin's only,
+    // its owner's too. The same level or a lower one is anyone's who may save the folder (no level means public).
+    const raisesFrozenFloor = space.kind === 'personal' && space.frozen_at !== null
+      && dataLevelRank[input.classification ?? 'public'] > dataLevelRank[space.classification ?? 'public'];
+    if (raisesFrozenFloor && !await asApp(tx, () => isWorkspaceAdmin(tx))) {
+      throw new ApiError('FORBIDDEN', '只有工作區管理員能調高已離開成員資料夾的最低等級。');
+    }
+    const ownerBack = raisesFrozenFloor && await asApp(tx, async () => (await sql`select from "member"
+      where "organizationId" = ${session.tenantId} and "userId" = ${space.owner_id}`.execute(tx)).rows.length > 0);
     await sql`update kb_spaces set kind = ${input.kind}, channel_id = ${input.channel_id},
       owner_id = ${input.owner_id}, unit_id = ${input.kind === 'unit' ? input.unit_id ?? null : null},
       classification = ${input.classification ?? null}, max_level = ${maxLevel},
@@ -1554,7 +1572,8 @@ export class KbService {
       throw new CeilingBelowDocs();
     }
     return { spaceId: space.id, maxLevel, docIds: docs.map((doc) => doc.id), firstSetup: space.awaiting_setup, looksPersonal, aboveOwner,
-      heldCount: marked.docs.filter((doc) => doc.held).length };
+      heldCount: marked.docs.filter((doc) => doc.held).length, ownerLeft: space.frozen_at !== null,
+      raisedFrozenFloor: raisesFrozenFloor ? { ownerBack } : null };
   }
 
   async listSpaces(session: DbSession, sourceId: string) {

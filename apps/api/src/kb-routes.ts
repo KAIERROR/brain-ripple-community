@@ -81,7 +81,21 @@ async function notifyFolderSetup(tx: DbTransaction, orchestrator: Orchestrator, 
   }
 }
 
-/** The audit row of a saved setting, and the notices when it was the folder's first one, in the transaction that saved it. */
+const levelWords: Readonly<Record<DataLevel, string>> = { public: '公開', internal: '內部', confidential: '機密', secret: '極機密' };
+
+/** A higher lowest level for a frozen folder is told to the other core members, and to its owner when they are a member
+ *  again: the folder's name and the new level, nothing about what it holds. */
+async function notifyFrozenFloor(tx: DbTransaction, orchestrator: Orchestrator, session: DbSession, folder: string,
+  setting: KbSpaceSetting, ownerBack: boolean) {
+  const name = folder === '' ? '最上層（不在資料夾裡的文件）' : folder;
+  const owner = ownerBack && setting.owner_id !== null ? [setting.owner_id] : [];
+  const others = [...await coreMemberIds(tx), ...owner].filter((id) => id !== session.userId);
+  await notifyPeople(tx, orchestrator, session, others,
+    `知識庫的資料夾「${name}」凍結中，工作區管理員把它的最低等級調高為${levelWords[setting.classification ?? 'public']}。`);
+}
+
+/** The audit row of a saved setting, and the notices when it was the folder's first one or a higher lowest level of a
+ *  frozen one, in the transaction that saved it. */
 export async function recordFolderSetting(tx: DbTransaction, { audit, orchestrator }: Pick<KbRouteOptions, 'audit' | 'orchestrator'>,
   session: DbSession, { folder, setting }: FolderSetting, saved: SavedSpace, previewId?: string) {
   await audit.record(tx, {
@@ -90,9 +104,11 @@ export async function recordFolderSetting(tx: DbTransaction, { audit, orchestrat
       ...(setting.max_level === undefined ? {} : { max_level: saved.maxLevel }),
       ...(saved.firstSetup && { first_setup: true, looks_personal: saved.looksPersonal }),
       ...(saved.aboveOwner && { above_owner_level: true }),
+      ...(saved.ownerLeft && { owner_left: true }),
       ...(previewId !== undefined && { preview_id: previewId }) },
   });
   if (saved.firstSetup) await notifyFolderSetup(tx, orchestrator, session, folder, setting);
+  if (saved.raisedFrozenFloor) await notifyFrozenFloor(tx, orchestrator, session, folder, setting, saved.raisedFrozenFloor.ownerBack);
 }
 
 export function folderSettingRefused(refusal: SaveRefusal) {
