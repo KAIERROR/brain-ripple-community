@@ -12,6 +12,7 @@ import { createApp } from '../src/app.ts';
 import { AuthzUnavailable } from '../src/authz.ts';
 import { openDb, withSession } from '../src/db.ts';
 import type { DbTransaction } from '../src/db.ts';
+import { ApiError } from '../src/http.ts';
 import { KbService, withKb } from '../src/kb.ts';
 import { Orchestrator } from '../src/orchestration.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
@@ -1257,4 +1258,38 @@ void test('a channel archived while the setting is on its way is not taken', asy
   assert.equal(sent.waited, true, 'the setting waited for the archive to commit');
   assert.equal(answer.status, 404, answer.text);
   assert.deepEqual(await channelRow(target), { kind: 'tenant', channel_id: null }, 'nothing was written');
+});
+
+void test('a batch of folders is saved by a core member only, also when what prepares it asks nobody', async () => {
+  const target = await folderWith('整批-' + run, false);
+  let prepared = 0;
+  let recorded = 0;
+  // Straight to the service: both callers ask for themselves, so only a direct call shows what saveFolders asks.
+  const save = (who: Who) => kb.saveFolders(as(who), sourceId, () => {
+    prepared += 1;
+    return Promise.resolve({ folders: [{ folder: target.folder,
+      setting: { kind: 'tenant' as const, channel_id: null, owner_id: null, classification: 'confidential' as const } }],
+    expectAwaiting: false, fromPreview: null, record: () => { recorded += 1; return Promise.resolve(); } });
+  });
+  const classification = async () => (await sql<{ classification: string | null }>`select classification from kb_spaces
+    where tenant_id = ${tenantId} and id = ${target.spaceId}`.execute(admin)).rows[0].classification;
+  const before = await classification();
+  assert.notEqual(before, 'confidential');
+  const isForbidden = (error: unknown) => error instanceof ApiError && error.code === 'FORBIDDEN';
+
+  await assert.rejects(save('bob'), isForbidden, 'never a core member');
+  try {
+    const { answer, waited } = await during(tierOf('alice', 'inner'),
+      () => save('alice').then(() => 'saved', (error: unknown) => isForbidden(error) ? 'forbidden' : error));
+    assert.equal(answer, 'forbidden', 'moved to the inner tier while it was on its way');
+    assert.ok(waited, 'the save waits for the change');
+  } finally {
+    await backToCore('alice');
+  }
+  assert.deepEqual([prepared, recorded, await classification()], [2, 0, before], 'nothing was written');
+
+  // Control: the same batch from a core member is saved.
+  const saved = await save('alice');
+  assert.ok(saved !== null && typeof saved === 'object' && 'saved' in saved);
+  assert.deepEqual([prepared, recorded, await classification()], [3, 1, 'confidential']);
 });
