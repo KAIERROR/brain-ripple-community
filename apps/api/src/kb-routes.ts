@@ -110,10 +110,12 @@ export function folderSettingRefused(refusal: SaveRefusal) {
   return new ApiError('CONFLICT', '空間裡已有文件（含封存和垃圾桶裡的）或空間的最低等級高於這個上限，請選更高的上限。');
 }
 
-export const spaceRecordOf = (sourceId: string, { folder, setting }: FolderSetting, maxLevel: DataLevel | null) =>
+export const spaceRecordOf = (sourceId: string, { folder, setting }: FolderSetting, maxLevel: DataLevel | null,
+  heldCount: number) =>
   kbSpaceRecord.parse({
     source_id: sourceId, folder, kind: setting.kind, channel_id: setting.channel_id,
     owner_id: setting.owner_id, unit_id: setting.unit_id ?? null, classification: setting.classification, max_level: maxLevel,
+    held_count: heldCount,
   });
 
 export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, documentLimiter, orchestrator }: KbRouteOptions) {
@@ -241,7 +243,7 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
     });
     if (!applied) throw new ApiError('NOT_FOUND');
     if (typeof applied === 'string') throw folderSettingRefused(applied);
-    return c.json(spaceRecordOf(c.req.param('id'), { folder, setting }, applied.max_level));
+    return c.json(spaceRecordOf(c.req.param('id'), { folder, setting }, applied.max_level, applied.held_count));
   });
 
   routes.get('/kb/tree', async (c) => {

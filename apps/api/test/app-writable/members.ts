@@ -100,9 +100,15 @@ export default [
       br_kb_is_core: 'EXISTS a core row for p_user; core is granted only by the workspace admin',
       br_kb_share_to_company: 'reads the caller\'s own tier (refuses guest before any lock; br_kb_can_share_to caps the level); ' +
         'nobody can change their own tier (tier_change USING user_id <> br_user())',
-      br_kb_space_ceiling: 'a personal space takes its owner\'s clearance now as the ceiling, a max_level only lowers it; ' +
+      br_kb_space_level_limit: 'a personal space\'s ceiling is at most its owner\'s clearance, whatever max_level says; ' +
         'the owner cannot raise their own tier (tier_change USING user_id <> br_user()), and another core member ' +
         'raising it only lets the owner keep more in the owner\'s own space',
+      br_kb_above_limit: 'compares a personal document with its owner\'s tier to set the held mark; the owner cannot change ' +
+        'their own tier (tier_change USING user_id <> br_user())',
+      br_kb_allow_owner: 'the workspace admin only: finds which documents of the folder are above the new owner\'s tier; the ' +
+        'owner cannot change their own tier (tier_change USING user_id <> br_user())',
+      br_kb_owner_tier_changed: 'trigger member_tiers_recheck_spaces: a lower tier than before ends what the person was allowed ' +
+        'above it; any change marks their documents again. Nothing is allowed here',
       br_member_default_tier: 'writes core for an owner or admin "member" row, else outer, on insert only',
       br_read_rank: 'returns the caller\'s own tier as a read rank for the Work Graph policies; the caller ' +
         'cannot change their own tier (tier_change USING user_id <> br_user()), and raising another person is an admin\'s ' +

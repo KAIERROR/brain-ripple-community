@@ -32,6 +32,7 @@ import { KbAnswer } from './kb-answer.ts';
 import { ApiError, closeAfterTooLarge, errorBody, errorBodyOf, errors, readBody } from './http.ts';
 import { tierNames } from './tier-names.ts';
 import { graphViewRoutes } from './graph-view.ts';
+import { auditHeld } from './kb-held.ts';
 import { KbService } from './kb.ts';
 import type { DriveClient, DriveService } from './drive.ts';
 import { KbImportPreviews } from './kb-import-preview.ts';
@@ -130,6 +131,7 @@ export function createApp(
     ?? new AuthzSync(db, options.authz ?? unavailableAuthz, undefined, { syncDb: options.authzSyncDb, ...options.authzPendingWait });
   const access = options.agentAccess ?? new AgentAccess(sync);
   const kb = options.kb ?? new KbService(db, sync);
+  kb.onHeld ??= (tx, tenantId, actorId) => auditHeld(tx, audit, tenantId, actorId);
   const extractors = new ExtractorRegistry(urlExtractor());
   extractors.register(kbExtractor(sync.authz));
   const orchestrator = options.orchestrator ?? new Orchestrator(db, audit, access,
