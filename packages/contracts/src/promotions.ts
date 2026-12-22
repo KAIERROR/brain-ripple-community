@@ -27,14 +27,15 @@ export const promotionStatusLabels: Readonly<Record<PromotionStatus, string>> = 
 };
 
 /**
- * The data levels a channel promotion may take, the default first; apps/api promotions.ts checks the same. A work item
- * takes the channel's level and a decision is confidential, so neither is wider than its channel by itself. A core or
- * inner member may name another level, never wider than the channel (409) and only one they read (403). Empty: no
- * decision comes from a confidential or secret channel (409).
+ * The data levels a channel promotion may take, the default first; apps/api promotions.ts checks the same. A decision is
+ * confidential; a work item takes the channel's level, except that one from a public channel is internal: a guest who
+ * was not invited to the channel does not read its messages, so they do not read the copy either. Neither is wider than
+ * its channel by itself. A core or inner member may name another level, public included, never wider than the channel
+ * (409) and only one they read (403). Empty: no decision comes from a confidential or secret channel (409).
  */
 export function promotionLevels(target: PromotionTargetKind, channel: DataLevel): readonly DataLevel[] {
   if (target === 'decision' && dataLevelRank[channel] > dataLevelRank.internal) return [];
-  const usual: DataLevel = target === 'decision' ? 'confidential' : channel;
+  const usual: DataLevel = target === 'decision' ? 'confidential' : channel === 'public' ? 'internal' : channel;
   return [usual, ...dataLevel.options.filter((level) => level !== usual && dataLevelRank[level] >= dataLevelRank[channel])];
 }
 /** What the form says before somebody picks one of these levels: who will read it. */

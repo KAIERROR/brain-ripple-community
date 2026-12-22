@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 import {
-  promotionExpiryDays, promotionMaxMessages, promotionTargetKind, promotionTargetLabels,
+  promotionExpiryDays, promotionLevels, promotionMaxMessages, promotionTargetKind, promotionTargetLabels,
 } from '@brain-ripple/contracts/promotions';
 import type { PromotionMade, PromotionResult, PromotionTargetKind } from '@brain-ripple/contracts/promotions';
 import type { Tier } from '@brain-ripple/contracts/members';
@@ -43,7 +43,8 @@ const readers: Readonly<Record<DataLevel, readonly Tier[]>> = {
  */
 export function whoReads(source: PromoteSource, target: PromotionTargetKind, count: number, tierName: (tier: Tier) => string) {
   const copied = `這 ${String(count)} 則訊息會複製成一筆${promotionTargetLabels[target]}，`;
-  const level = source.kind === 'dm' || target === 'decision' ? 'confidential' : source.level;
+  // The default the server takes (contracts promotionLevels): a public channel's work item is internal.
+  const level = source.kind === 'dm' ? 'confidential' : promotionLevels(target, source.level)[0] ?? 'confidential';
   if (level === 'public') return `${copied}全公司都看得到，包含${tierName('guest')}。`;
   const names = readers[level].map(tierName);
   const who = names.length > 1 ? names.slice(0, -1).join('、') + '和' + String(names.at(-1)) : names.join('');

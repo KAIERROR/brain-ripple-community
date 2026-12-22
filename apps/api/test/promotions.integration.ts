@@ -317,6 +317,41 @@ void test('only core and inner choose a level: never wider than the channel, nev
   assert.deepEqual(await counts(), [2, 1, 3]);
 });
 
+// A public channel's work item is internal unless core or inner picks 公開; from an internal or a confidential
+// channel it keeps the channel's level (the tests above). A guest not invited to the channel does not read its messages,
+// so they do not read the default copy either.
+void test('a guest who was not invited does not read a work item promoted from a public channel by default; 公開 is picked', async () => {
+  const f = await fixture({ alice: 'core', ivan: 'inner', olive: 'outer', gus: 'guest', gil: 'guest' });
+  const open = await f.channel('alice', 'public', 'public', ['gus']);
+  const said = await f.post('alice', open.id, 'FAKE public plan ' + randomUUID());
+  const promote = async (who: string, level: { data_level?: string } = {}) => {
+    const made = await f.call(who, '/promotions', {
+      source_kind: 'channel', channel_id: open.id, message_ids: [said.id], target_kind: 'work_item', title: 'FAKE', ...level,
+    });
+    assert.equal(made.status, 201, JSON.stringify(made.json));
+    const id = promotionMade.parse(made.json).object_id;
+    const row = (await sql<{ data_level: string }>`select data_level from work_items where tenant_id = ${f.tenantId}
+      and id = ${id}`.execute(admin)).rows[0];
+    return { id, level: row?.data_level };
+  };
+  const reads = async (id: string) => Promise.all(['ivan', 'olive', 'gus', 'gil'].map(async (who) => {
+    const one = (await f.call(who, '/work-items/' + id)).status;
+    const listed = workItemPage.parse((await f.call(who, '/work-items?limit=100')).json).items.some((item) => item.id === id);
+    return [one, listed];
+  }));
+
+  const usual = await promote('ivan');
+  assert.equal(usual.level, 'internal');
+  assert.deepEqual(await reads(usual.id), [[200, true], [200, true], [404, false], [404, false]]);
+
+  const opened = await promote('ivan', { data_level: 'public' });
+  assert.equal(opened.level, 'public');
+  assert.deepEqual(await reads(opened.id), [[200, true], [200, true], [200, true], [200, true]]);
+  await f.expectError(f.call('olive', '/promotions', {
+    source_kind: 'channel', channel_id: open.id, message_ids: [said.id], target_kind: 'work_item', title: 'FAKE', data_level: 'public',
+  }), 403, 'FORBIDDEN', levelPickMessage);
+});
+
 void test('a guest cannot promote a public channel message into a decision (403, nothing made); an outer member can', async () => {
   const f = await fixture({ alice: 'core', olive: 'outer', gus: 'guest' });
   // A guest reads a public channel only as a member of it (014), so gus is invited.
@@ -341,10 +376,10 @@ void test('a channel promotion is read by its asker and by readers of its result
   const f = await fixture({ alice: 'core', olive: 'outer', ivan: 'inner', gus: 'guest' });
   const open = await f.channel('alice', 'public', 'public', ['gus']);
   const said = await f.post('alice', open.id, 'FAKE public plan ' + randomUUID());
-  const promote = async (who: string, target_kind: 'work_item' | 'decision') => {
+  const promote = async (who: string, target_kind: 'work_item' | 'decision', level: { data_level?: string } = {}) => {
     const made = await f.call(who, '/promotions', {
       source_kind: 'channel', channel_id: open.id, message_ids: [said.id], target_kind, title: 'FAKE title',
-      note: 'FAKE note that is the decision itself',
+      note: 'FAKE note that is the decision itself', ...level,
     });
     assert.equal(made.status, 201, JSON.stringify(made.json));
     return promotionMade.parse(made.json);
@@ -367,8 +402,9 @@ void test('a channel promotion is read by its asker and by readers of its result
     .parse((await f.call('olive', '/decision-views?view=history&limit=100')).json).items;
   assert.ok(!views.some((row) => row.id === decision.object_id), 'not in her decision views either');
 
-  // A public work item is the guest's to read, so is its promotion; the rule follows the result's level when it changes.
-  const item = await promote('alice', 'work_item');
+  // A public work item (core picked 公開) is the guest's to read, so is its promotion; the rule follows the result's
+  // level when it changes.
+  const item = await promote('alice', 'work_item', { data_level: 'public' });
   const guestSees = await read('gus', item.promotion.id);
   assert.equal(guestSees.status, 200, JSON.stringify(guestSees.json));
   assert.equal(promotionDetail.parse(guestSees.json).title, 'FAKE title');

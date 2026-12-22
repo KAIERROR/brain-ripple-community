@@ -4,7 +4,7 @@ import { promotionCreate, promotionLevelNotes, promotionLevels } from './promoti
 
 describe('promotion levels', () => {
   test('a work item starts at the channel level and may only go narrower', () => {
-    expect(promotionLevels('work_item', 'public')).toEqual(['public', 'internal', 'confidential', 'secret']);
+    expect(promotionLevels('work_item', 'public')).toEqual(['internal', 'public', 'confidential', 'secret']);
     expect(promotionLevels('work_item', 'internal')).toEqual(['internal', 'confidential', 'secret']);
     expect(promotionLevels('work_item', 'confidential')).toEqual(['confidential', 'secret']);
     expect(promotionLevels('work_item', 'secret')).toEqual(['secret']);
