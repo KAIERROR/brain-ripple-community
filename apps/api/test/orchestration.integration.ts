@@ -1129,7 +1129,7 @@ void test('offline Bridge: the task waits, then runs by itself when the Bridge c
   const result = await ask('dave', mention(dave) + ' 寫週報');
   assert.ok(result.task);
   assert.equal(result.task.status, 'waiting_bridge');
-  assert.ok((await staffMessages('dave')).some((message) => message.task_id === result.task?.id && message.body.includes('Bridge 上線後自動開始')));
+  assert.ok((await staffMessages('dave')).some((message) => message.task_id === result.task?.id && message.body.includes('電腦連線後自動開始')));
   assert.equal(agentDetail.parse((await call('dave', '/agents/' + dave.id)).json).status, 'waiting');
   const laptop = await bridge('dave', [{ engine: 'claude', account: 'personal', models: ['sonnet'] }]);
   try {

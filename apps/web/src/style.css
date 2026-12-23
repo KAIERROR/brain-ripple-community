@@ -687,6 +687,7 @@ button.link { border: 0; background: none; padding: 0 2px; color: var(--c-link);
 .dm-files li { display: flex; gap: 6px; align-items: center; border: 1px solid var(--c-line-strong); border-radius: 999px; padding: 2px 4px 2px 10px; font-size: .8rem; }
 .dm-files li.rejected { border-color: var(--c-danger-line); color: var(--c-danger-text); }
 .drive-link, .kb-link { text-decoration: underline; }
+.link-site { color: var(--c-text-2); font-size: .85em; overflow-wrap: anywhere; }
 
 .slash-menu { list-style: none; margin: 4px 0; padding: 4px; border: 1px solid var(--c-line-strong); border-radius: 6px; }
 .slash-menu button { width: 100%; text-align: left; background: none; border: 0; padding: 4px 6px; }

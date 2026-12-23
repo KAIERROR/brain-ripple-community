@@ -1,11 +1,11 @@
 # test: apps/api/test/member-requests.integration.ts
 # expect-red: leaving the workspace oneself ends the requests of and about that person, on the record
 diff --git a/apps/api/src/members.ts b/apps/api/src/members.ts
-index 624f834f..a96877c0 100644
+index 6698d577..8e3f5633 100644
 --- a/apps/api/src/members.ts
 +++ b/apps/api/src/members.ts
-@@ -701,7 +701,6 @@ export class TierChanges {
-       if (driveGrant) {
+@@ -733,7 +733,6 @@ export class TierChanges {
+       if (grant) {
          await this.audit.record(tx, { tenantId, actorId: userId, action: 'drive.unlinked', objectId: userId });
        }
 -      await this.voidStaleRequests(tx, tenantId);

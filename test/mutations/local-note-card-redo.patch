@@ -1,0 +1,15 @@
+# test: apps/api/test/dispatch-agent-task.integration.ts
+# expect-red: a card sent back for changes by a task given words of a local run is not sent out again to a colleague
+diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
+index abb75ac42..69b3b34ae 100644
+--- a/apps/api/src/dispatch-bridge.ts
++++ b/apps/api/src/dispatch-bridge.ts
+@@ -249,7 +249,7 @@ export class DispatchBridge {
+         if (locked.version !== input.expected_version) throw new Refused('card_changed');
+         if (text) await this.mayWrite(tx, task, locked, level);
+         await step(tx, locked, { party: agent, ownerId: owner.owner_id, local: task.local_touched, limited: task.limited_touched,
+-          localNotes: task.local_notes_read });
++          localNotes: type !== 'dispatch_review' && task.local_notes_read });
+         const now = await loadCard(tx, session, cardId, false);
+         return { outcome: 'allowed', card_id: cardId, ...(now && { version: now.version }) };
+       },

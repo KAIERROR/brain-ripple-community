@@ -7,13 +7,14 @@ import { kbImportPreview } from '@brain-ripple/contracts/kb';
 import type { KbImportPreview } from '@brain-ripple/contracts/kb';
 import { dataLevelRank } from '@brain-ripple/contracts/policy';
 import { withSession } from '../src/db.ts';
+import type { DbTransaction } from '../src/db.ts';
 import { sourceEmailHmac } from '../src/kb-source-acl.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { mayRunComputerUse } from './computer-use-run.ts';
 import { fakeSourceEmailKey, openSpaces } from './kb-space-fixture.ts';
 import {
-  addDoc, addToChannel, addToUnit, admin, apply, appWith, as, askedFor, auditsOf, batches, call, channel, companyDomain, db, everyone, group, hex,
-  itemsOf, kb, kindsOf, leaveChannel, listsEveryone, missingOf, moveTo, namesOf, needsFga, people, plain, preview, projectChannel, push,
+  addDoc, addToChannel, addToUnit, admin, apply, appWith, as, askedFor, auditsOf, batches, call, channel, companyDomain, db, during, everyone, group,
+  hex, itemsOf, kb, kindsOf, leaveChannel, listsEveryone, missingOf, moveTo, namesOf, needsFga, people, plain, preview, projectChannel, push,
   putBack, quiet, readersOf, refusedPreview, remove, said, sees, sourceWith, staleOf, stateOf, stored, storedTuples, sync, tenantId,
   tenantObject, tierRow, unit, waiting,
 } from './kb-import-preview-world.ts';
@@ -624,6 +625,83 @@ void test('a project\'s channel you are not in is the same 404 as none', async (
   });
   await push([{ type: 'org_unit', id: project }, { type: 'channel', id }]);
   await preview(source, to(id));
+});
+
+// Every channel of this file was made by the boss, who is in it only when a test says so.
+const into = (channelId: string): Setting[] => [{ kind: 'channel', channel_id: channelId, classification: 'confidential' }];
+const archive = (id: string) => admin.transaction().execute((tx) =>
+  sql`update channels set archived = true where tenant_id = ${tenantId} and id = ${id}`.execute(tx));
+
+void test('a preview takes a private channel only while its maker is in it', async () => {
+  const source = await sourceWith([{}]);
+  const left = await channel(['boss', 'alice']);
+  await preview(source, into(left), 'boss');
+  await admin.transaction().execute(leaveChannel(left, 'boss'));
+  await push([{ type: 'channel', id: left }]);
+  const before = await stored(source);
+  const refused = await refusedPreview(source, into(left), 'boss');
+  assert.equal(said(refused), '404 NOT_FOUND');
+  assert.deepEqual(refused.json, (await refusedPreview(source, into('chn_preview_none'), 'boss')).json);
+  assert.equal(await stored(source), before, 'no preview was made');
+  // Control: who is in it, and a public channel the caller is not in.
+  await preview(source, into(left));
+  const open = await channel(['dave'], 'public');
+  assert.equal((await apply(source, await preview(source, into(open), 'boss'), { who: 'boss' })).status, 200);
+  // Back in the channel, it is taken again.
+  const next = await sourceWith([{}]);
+  await admin.transaction().execute(addToChannel(left, 'boss'));
+  await push([{ type: 'channel', id: left }]);
+  assert.equal((await apply(next, await preview(next, into(left), 'boss'), { who: 'boss' })).status, 200);
+});
+
+void test('a preview takes no archived channel, private or public', async () => {
+  const source = await sourceWith([{}]);
+  for (const visibility of ['private', 'public'] as const) {
+    const archived = await channel(['alice'], visibility);
+    await preview(source, into(archived));
+    await archive(archived);
+    const before = await stored(source);
+    const refused = await refusedPreview(source, into(archived));
+    assert.equal(said(refused), '404 NOT_FOUND', visibility);
+    assert.deepEqual(refused.json, (await refusedPreview(source, into('chn_preview_none'))).json, visibility);
+    assert.equal(await stored(source), before, visibility + ': no preview was made');
+  }
+});
+
+void test('a preview locks the channels of its folders by id, not in the order asked', async () => {
+  const source = await sourceWith([{}, {}]);
+  const [first, second] = [await channel(['alice']), await channel(['alice'])].sort();
+  const lock = (id: string) => (tx: DbTransaction) => sql`select from channels where tenant_id = ${tenantId} and id = ${id}
+    for no key update nowait`.execute(tx);
+  await quiet();
+  // It waits for the first channel while the second one is still free, although the second one is asked first.
+  const { answer, waited } = await during(lock(first),
+    () => call('alice', source.path, askedFor(source, [...into(second), ...into(first)])), lock(second));
+  assert.equal(waited, true, 'it waits for the first channel');
+  assert.equal(answer.status, 201, answer.text);
+});
+
+// A preview made while the channel was already as it is now is not out of date. Another core member who is in the channel
+// makes it here, and the row is then given to the boss: the version is of the same inputs.
+void test('applying asks again whether the caller is in the channel', async () => {
+  const givenToBoss = async (source: Source, channelId: string) => {
+    const made = await preview(source, into(channelId));
+    await admin.transaction().execute((tx) => sql`update kb_import_previews set created_by = ${people.boss.id}
+      where tenant_id = ${tenantId} and id = ${made.preview_id}`.execute(tx));
+    return made;
+  };
+  const source = await sourceWith([{}]);
+  const made = await givenToBoss(source, await channel(['alice']));
+  const refused = await apply(source, made, { who: 'boss' });
+  assert.equal(said(refused), '404 NOT_FOUND');
+  assert.equal(await stateOf(made), 'open');
+  assert.deepEqual(await waiting(source), [true], 'nothing was saved');
+  assert.ok((await auditsOf(made.preview_id)).every(({ action }) => action !== 'kb.import_preview_applied'));
+  // Control: the same with the boss in the channel is applied.
+  const next = await sourceWith([{}]);
+  const kept = await givenToBoss(next, await channel(['alice', 'boss']));
+  assert.equal((await apply(next, kept, { who: 'boss' })).status, 200);
+  assert.deepEqual(await waiting(next), [false]);
 });
 
 void test('who reads only through a project\'s channel you are not in is counted, not named', async () => {

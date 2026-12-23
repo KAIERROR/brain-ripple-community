@@ -1,0 +1,14 @@
+# test: apps/api/test/departed-export-parts.integration.ts
+# expect-red: over HTTP, a client that goes away gives its place back, also before the answer; one that does not read is cut off
+diff --git a/apps/api/src/departed.ts b/apps/api/src/departed.ts
+index 7dcea4c..a15a1e4 100644
+--- a/apps/api/src/departed.ts
++++ b/apps/api/src/departed.ts
+@@ -101,7 +101,6 @@
+       controller.close();
+       end();
+     },
+-    cancel: end,
+     // Nothing is taken ahead of the reader, so done means sent.
+   }, { highWaterMark: 0 });
+ }
