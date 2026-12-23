@@ -183,6 +183,7 @@ async function promoteChannel(tx: DbTransaction, audit: Audit, sync: AuthzSync, 
   }
   await lockMessageCopies(tx, session.tenantId, input.message_ids, 'promotion');
   // has_files under RLS: this reader reads the channel, so it sees the files of its live messages (110 channel_file_read).
+  // m.body only: the draft of a held Agent message is on its owner's card and is never copied.
   // agent_name: the definer br_a2a_target, because this reader may not read another person's Agent (119).
   const rows = (await sql<CopiedMessage & { kind: string; origin: string | null; agent_name: string | null }>`select m.id,
       u.name as author, m.kind, m.origin, m.created_at, m.body, m.deleted_at,

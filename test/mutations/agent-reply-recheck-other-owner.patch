@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: br_a2a_recheck answers the person of the reply task only
+diff --git a/apps/api/migrations/178-a2a-dispatch.sql b/apps/api/migrations/178-a2a-dispatch.sql
+--- a/apps/api/migrations/178-a2a-dispatch.sql
++++ b/apps/api/migrations/178-a2a-dispatch.sql
+@@ -286,7 +286,7 @@
+     FROM agent_tasks k
+       JOIN messages m ON m.tenant_id = k.tenant_id AND m.id = k.a2a_message_id
+       JOIN agents a ON a.tenant_id = k.tenant_id AND a.id = k.agent_id
+-    WHERE k.tenant_id = v_tenant AND k.id = p_task_id AND k.origin = 'a2a' AND k.origin_user_id = v_owner;
++    WHERE k.tenant_id = v_tenant AND k.id = p_task_id AND k.origin = 'a2a';
+   IF v_tenant IS NULL OR v_owner IS NULL OR NOT FOUND THEN
+     RAISE EXCEPTION 'not your task' USING ERRCODE = 'insufficient_privilege';
+   END IF;

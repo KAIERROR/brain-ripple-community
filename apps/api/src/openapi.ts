@@ -32,7 +32,8 @@ import {
   refSearchResult, refShare, refShareCheck, refShareCheckResult, refShareResult, refShareRevokeResult,
 } from '@brain-ripple/contracts/refs';
 import {
-  agentApiPaths, agentLimitsMe, agentPauseCreate, agentPauseCreated, agentPauseList, approvalDecision, approvalList, approvalRecord, computerUseGrantList, mcpChangeConfirm, mcpChangeRecord, mcpChangeRequest, mcpChangeResult, decisionCardAnswer, decisionCardList, decisionCardRecord,
+  agentApiPaths, agentLimitsMe, agentPauseCreate, agentPauseCreated, agentPauseList, approvalDecision, approvalList, approvalRecord, computerUseGrantList, desktopProofNeeded, mcpChangeConfirm, mcpChangeRecord, mcpChangeRequest, mcpChangeResult, decisionCardAnswer, decisionCardList, decisionCardRecord,
+  decisionCardRelease, decisionCardReleaseResult,
   staffMessagePage, staffPlanCancelResult, staffPlanConfirm, staffPlanConfirmResult, staffPlanList, staffPlanRecord,
   staffRequest, staffRequestResult, stopCount, stopRequest, stopResult,
   taskList, taskListQuery, taskRecord, taskTimeline,
@@ -498,8 +499,16 @@ function orchestrationPaths() {
       enum: ['pending', 'answered', 'expired', 'stopped'] })], responses: { 200: ok(decisionCardList), ...failure } } },
     [agentApiPaths.answerDecisionCard('{id}')]: { post: { summary: 'Answer a decision card (original asker only); the task goes on',
       parameters: [pathId], requestBody: body(decisionCardAnswer), responses: { 200: ok(decisionCardRecord), ...failure } } },
+    // 核准（可改字） on a held-reply or held-question card. Web session only (a Bearer token gets 401); not the owner's card or
+    // another company's 404; any other card (a question card without its Agents too), ended or past due 409, as in an
+    // archived channel (CHANNEL_ARCHIVED); 400 while the owner's Computer Use may run; refused now → 200 with `refused`.
+    // The card stays.
+    [agentApiPaths.releaseDecisionCard('{id}')]: { post: { summary: 'Approve a held Agent reply or question, the text may be edited (card owner, web session only)',
+      parameters: [pathId], requestBody: body(decisionCardRelease), responses: { 200: ok(decisionCardReleaseResult), ...failure } } },
     [agentApiPaths.computerUseGrants]: { get: { summary: 'My live grants: one agent, conversation and app or own MCP tool each; 24 hours',
       responses: { 200: ok(computerUseGrantList), ...failure } } },
+    [agentApiPaths.computerUseProofNeeded]: { get: { summary: 'Whether my approves need a desktop proof now: while my Computer Use may run',
+      responses: { 200: ok(desktopProofNeeded), ...failure } } },
     [agentApiPaths.computerUseGrant('{id}')]: { delete: { summary: 'Take back one of my live grants (an app or an MCP tool)',
       parameters: [pathId], responses: { 204: { description: 'Ended' }, ...failure } } },
     [agentApiPaths.mcpChanges]: { post: { summary: 'Ask to accept my MCP server\'s tools, or to mark one read only; confirmed on my Mac within 5 minutes',

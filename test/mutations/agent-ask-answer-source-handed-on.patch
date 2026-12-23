@@ -1,0 +1,13 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: the switch off: no answer in a chain from a schedule
+diff --git a/apps/api/migrations/196-agent-ask.sql b/apps/api/migrations/196-agent-ask.sql
+--- a/apps/api/migrations/196-agent-ask.sql
++++ b/apps/api/migrations/196-agent-ask.sql
+@@ -376,3 +376,7 @@
+   br_release_agent_ask(text, text, integer, text[]), br_a2a_reply_started(text) FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION br_link_agent_message(text, text), br_post_agent_ask(text, text, text, text[], text[]),
+   br_release_agent_ask(text, text, integer, text[]), br_a2a_reply_started(text) TO brain_ripple_app;
++
++DO $weaken$ BEGIN
++  EXECUTE replace(pg_get_functiondef('br_a2a_speak_started'::regproc), $was$ AND v_root.parent_task_id IS NULL$was$, $now$$now$);
++END $weaken$;

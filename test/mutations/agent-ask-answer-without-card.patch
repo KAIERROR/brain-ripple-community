@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: 卡在哪 and 驗證: the answer always waits
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1307,7 +1307,7 @@
+     // speech check lets through. The owner may exchange the item in this channel now.
+     const about = answering ? await o.askedAbout(tx, session, answering) : null;
+     if (about && !about.readable) return refused('permission');
+-    const gate = about && checked.outcome === 'allow' ? { outcome: 'review' as const, reason: 'unclassified' } : checked;
++    const gate = checked;
+     if (gate.outcome === 'review') {
+       const lock = agentMessageLock.safeParse(gate.reason);
+       const reason = lock.success ? lock.data : 'unclassified';

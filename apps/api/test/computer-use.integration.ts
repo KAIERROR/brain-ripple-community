@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler, sql } from 'kysely';
 import type { DatabaseConnection } from 'kysely';
-import { agentApiPaths, approvalRecord, computerUseGrantList } from '@brain-ripple/contracts/a2a';
+import { agentApiPaths, approvalRecord, computerUseGrantList, desktopProofNeeded } from '@brain-ripple/contracts/a2a';
 import type { Approval } from '@brain-ripple/contracts/a2a';
 import { bridgePairResult, heartbeatResponse } from '@brain-ripple/contracts/bridge';
 import { dmApiPaths, levelRaiseList, raiseNeedsButton } from '@brain-ripple/contracts/dm';
@@ -275,10 +275,13 @@ async function reorigin(id: string, origin: 'a2a' | 'staff_plan') {
   const message = unique('msg');
   await sql`insert into channels (id, tenant_id, name, visibility, created_by)
     values (${channel}, ${tenantId}, ${channel}, 'private', ${people.alice.id})`.execute(admin);
+  // Every events batch asks again whether the asker, a person, may still ask in that channel (br_a2a_recheck).
+  await sql`insert into channel_members (tenant_id, channel_id, user_id, role)
+    values (${tenantId}, ${channel}, ${people.alice.id}, 'owner') on conflict do nothing`.execute(admin);
   await sql`insert into messages (id, tenant_id, channel_id, seq, topic, body, author_id, kind)
     values (${message}, ${tenantId}, ${channel}, 1, '空', '另一個 Agent 的請求（假資料）', ${people.alice.id}, 'user')`.execute(admin);
-  await sql`update agent_tasks set origin = 'a2a', a2a_asker_id = ${fixtures.alicesOwn.id}, a2a_message_id = ${message},
-    a2a_data_ceiling = 'secret' where id = ${id}`.execute(admin);
+  await sql`update agent_tasks set origin = 'a2a', a2a_asker_id = ${people.alice.id}, a2a_message_id = ${message},
+    a2a_data_ceiling = 'internal' where id = ${id}`.execute(admin);
 }
 
 void test('another Agent or a staff plan never gets a password or a code filled, and opens no card', async (t) => {
@@ -455,6 +458,30 @@ void test('while Computer Use may run, plain cards need a proof from any of the 
   const free = list.items.find((item) => item.task_id === later.id);
   assert.ok(free);
   assert.equal((await decide(free.id, {})).status, 200);
+});
+
+void test('the page is told that a proof is needed exactly while an approve without one is refused', async (t) => {
+  const needed = async (who: Who = 'alice') => desktopProofNeeded.parse((await call(who, api(agentApiPaths.computerUseProofNeeded))).json).needed;
+  const here = await mac(t, 'alice');
+  const off = await mac(t, 'alice', false);
+  const ask = { type: 'action_request', level: 'A3', action: 'mail.send', detail: '寄信' } as const;
+  const card = async (taskId: string) => {
+    const list = (await call('alice', '/approvals?status=pending')).json as { items: Approval[] };
+    const found = list.items.find((item) => item.task_id === taskId);
+    assert.ok(found);
+    return found;
+  };
+  // A run on a Mac with Computer Use off asks; only the other run can make the proof needed.
+  const quiet = await work(t, off);
+  await one(off, quiet.id, ask);
+  const plain = await card(quiet.id);
+  const { id } = await work(t, here);
+  assert.equal(await needed(), true);
+  assert.equal(await needed('bob'), false, 'only for the person whose Computer Use may run');
+  await expectError(decide(plain.id, {}), 400, desktopOnlyApproveText);
+  await complete(here.token, id, '好');
+  assert.equal(await needed(), false);
+  assert.equal((await decide(plain.id, {})).status, 200);
 });
 
 void test('within 10 seconds after a run was stopped, another run\'s plain card still needs a proof; after them it does not', async (t) => {

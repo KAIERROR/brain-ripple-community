@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: each asked Agent answers once one level down
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -260,7 +260,7 @@
+         reply_to, depth, agent_lock)
+       VALUES (v_message, v_tenant, v_parent.channel_id, v_seq, v_parent.topic, v_body, v_user,
+         'agent_message', v_task.agent_id, v_task.id,
+-        p_lock IS NULL AND coalesce(p_expects_reply, false) AND v_parent.depth + 1 < 3,
++        p_lock IS NULL AND coalesce(p_expects_reply, false),
+         v_parent.id, v_parent.depth + 1, p_lock);
+   EXCEPTION WHEN unique_violation OR check_violation THEN
+     -- A second reply that raced this one (messages_agent_one_reply), or the guard of the message table.

@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-messages.test.tsx
+# expect-red: a group ask closed before its deadline waits for nobody
+diff --git a/apps/web/src/agent-messages.tsx b/apps/web/src/agent-messages.tsx
+--- a/apps/web/src/agent-messages.tsx
++++ b/apps/web/src/agent-messages.tsx
+@@ -71,7 +71,7 @@
+   if (held === 0 && replied >= expected) return `${String(expected)} 個都回覆了`;
+   const waiting = expected - replied - held;
+   const over = summary.deadline_at !== undefined && Date.parse(summary.deadline_at) <= now;
+-  if (over || summary.closed === true || waiting <= 0) return `${String(expected)} 個裡 ${String(replied)} 個回覆`;
++  if (over || waiting <= 0) return `${String(expected)} 個裡 ${String(replied)} 個回覆`;
+   return `等 ${String(waiting)} 個 Agent 回覆中`;
+ }
+ 

@@ -1,0 +1,13 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: the removal locks the ask group before its targets
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -461,7 +461,6 @@
+         RETURNING t.id, t.origin_user_id, t.agent_id, o.status AS was
+     )
+     SELECT e.id, e.origin_user_id, e.agent_id, e.was FROM ended e ORDER BY e.id;
+-    PERFORM FROM agent_ask_groups g WHERE g.tenant_id = br_tenant() AND g.message_id = p_message FOR UPDATE;
+     UPDATE agent_message_targets g SET state = 'refused', refused_reason = 'removed', updated_at = now()
+       WHERE g.tenant_id = br_tenant() AND g.message_id = p_message AND g.state = 'waiting';
+   END $$;

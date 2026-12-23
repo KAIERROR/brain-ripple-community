@@ -31,7 +31,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
+      # The browser that comes with this machine: AgentLiveTests is skipped without one.
       - run: bash apps/desktop/vault-helper/test.sh
+        env: { AGENT_TEST_BROWSER: /Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing }
 
   # The same steps as in swift.
   swift-arm64:
@@ -40,7 +42,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
+      # The browser that comes with this machine: AgentLiveTests is skipped without one.
       - run: bash apps/desktop/vault-helper/test.sh
+        env: { AGENT_TEST_BROWSER: /Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing }
 
   # The desktop app's Rust tests that only exist on macOS (sleep prevention, signature checks, starting child processes).
   # Tests that need a real Keychain, screen or permission are marked as ignored and do not run here.

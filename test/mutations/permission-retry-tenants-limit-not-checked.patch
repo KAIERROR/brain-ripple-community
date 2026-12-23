@@ -1,0 +1,13 @@
+# test: apps/api/test/authz-reconcile.integration.ts
+# expect-red: the most tenants whose objects are counted is a whole number of 1 or more
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -260,7 +260,6 @@ export class AuthzSync {
+     for (const [name, value] of [
+       ['alertAfterRounds', this.alertAfterRounds],
+       ['maxRefusals', this.maxRefusals],
+-      ['maxCountedTenants', this.maxCountedTenants],
+       ['alertUnfinishedAfterMs', alertUnfinishedAfterMs],
+       ['repeatUnfinishedMs', repeatUnfinishedMs],
+     ] as const) {

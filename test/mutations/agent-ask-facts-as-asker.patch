@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: the facts are read as the asked Agent
+diff --git a/apps/api/migrations/196-agent-ask.sql b/apps/api/migrations/196-agent-ask.sql
+--- a/apps/api/migrations/196-agent-ask.sql
++++ b/apps/api/migrations/196-agent-ask.sql
+@@ -262,7 +262,7 @@
+   PERFORM br_count_agent_usage(p_task_id, '{}');
+   -- The facts are read once, as the asked Agent's owner may exchange them here, not as the asker.
+   v_owner := (SELECT a.owner_id FROM br_a2a_target(p_targets[1], v_channel) a);
+-  SELECT * INTO v_item FROM br_agent_ask_item(v_tenant, v_item.item_id, v_owner, v_channel);
++  SELECT * INTO v_item FROM br_agent_ask_item(v_tenant, v_item.item_id, v_asker, v_channel);
+   v_body := br_agent_ask_answer(p_ask, v_item.item_id, v_item.status, v_item.due_date, v_item.owner_id, v_item.updated_at);
+   IF v_body IS NULL THEN
+     RETURN jsonb_build_object('refused', 'permission');

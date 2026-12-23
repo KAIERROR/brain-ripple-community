@@ -1,0 +1,14 @@
+# test: apps/web/e2e/agent-browser-bar.spec.ts
+# expect-red: 窄版：Agent 瀏覽器的說明不蓋住頁首，帳號還按得到
+diff --git a/apps/web/src/style.css b/apps/web/src/style.css
+--- a/apps/web/src/style.css
++++ b/apps/web/src/style.css
+@@ -814,7 +814,7 @@
+ /* Over the workspace, one below the other. On a phone below the 52px header, which stays in reach. */
+ .page-notices { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 20; width: min(560px, calc(100vw - 24px)); display: grid; gap: 8px; }
+ @media (max-width: 740px) {
+-  .page-notices { top: 60px; }
++  .page-notices { top: 12px; }
+ }
+ .agent-browser-bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 12px 14px; background: var(--c-surface); color: var(--c-text); border: 1px solid var(--c-line); border-radius: 8px; box-shadow: 0 6px 18px var(--c-shadow); }
+ .agent-browser-bar p { margin: 0; flex: 1 1 240px; line-height: 1.5; }

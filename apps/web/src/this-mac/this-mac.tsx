@@ -19,13 +19,13 @@ import { WorkLimitsSettings } from './work-limits.tsx';
 
 const tabs = [
   { key: 'folders', label: '授權資料夾' },
-  { key: 'computer', label: 'Computer Use' },
-  { key: 'extensions', label: 'Skills 與 MCP' },
+  { key: 'computer', label: '讓 AI 操作電腦' },
+  { key: 'extensions', label: '擴充工具（進階）' },
   { key: 'limits', label: '長時間工作' },
 ] as const;
 type Tab = (typeof tabs)[number]['key'];
 
-export const serverPageComputerUseText = '這個頁面是伺服器的網頁，不能改 Computer Use 的設定。';
+export const serverPageComputerUseText = '這個頁面是伺服器的網頁，不能改「讓 AI 操作電腦」的設定。';
 
 /** Inside the desktop app, but on the server's site rather than the app's own page. */
 export const serverPageInApp = () => isTauri() && !isDesktopHome();
@@ -49,7 +49,7 @@ function ServerPageComputerUse({ grants }: { grants: GrantsApi }) {
   }
 
   return (
-    <section aria-label="Computer Use 和瀏覽器" className="this-mac-section">
+    <section aria-label="讓 AI 操作電腦和瀏覽器" className="this-mac-section">
       <p className="muted">{serverPageComputerUseText}</p>
       <GrantList items={items} error={error} busy={revoking} onRevoke={id => { void revoke(id); }} />
     </section>
@@ -66,9 +66,9 @@ export function ThisMacSettings({ desktop: given, grants: givenGrants, serverPag
   return (
     <section aria-label="這台 Mac" className="this-mac">
       <h2>這台 Mac</h2>
-      {!desktop ? <p className="muted">{desktopOnlyText}。這些設定只存在你的電腦上，由那台電腦的 Brain Bridge 執行。</p> : (
+      {!desktop ? <p className="muted">{desktopOnlyText}。這些設定只存在你的電腦上，由那台電腦執行。</p> : (
         <>
-          <p className="muted">只存在這台電腦、只給你自己在這個工作空間用。伺服器看得到狀態，但不能替你放寬。</p>
+          <p className="muted">只存在這台電腦、只給你自己在這個工作區用。伺服器看得到狀態，但不能替你放寬。</p>
           <nav className="dm-tabs" aria-label="這台 Mac 的設定">
             {tabs.map(item => (
               <button key={item.key} type="button" aria-current={tab === item.key ? 'page' : undefined}

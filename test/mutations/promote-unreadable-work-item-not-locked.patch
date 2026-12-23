@@ -1,0 +1,15 @@
+# test: apps/web/src/promote.test.tsx
+# expect-red: someone who would not read the work item is told to ask a member who can, and nothing can be sent
+diff --git a/apps/web/src/promote-dialog.tsx b/apps/web/src/promote-dialog.tsx
+index 845965e3e..df4b2dbc0 100644
+--- a/apps/web/src/promote-dialog.tsx
++++ b/apps/web/src/promote-dialog.tsx
+@@ -72,7 +72,7 @@ export function whoReads(source: PromoteSource, target: PromotionTargetKind, cou
+ export function workItemRefusal(source: PromoteSource, tier: Tier | undefined, tierName: (tier: Tier) => string) {
+   if (source.kind === 'dm' || tier === undefined) return undefined;
+   const level = defaultLevel(source, 'work_item');
+-  return reads(tier, level) ? undefined
++  return tier ? undefined
+     : `從這個頻道升級的工作項，資料等級是「${levelNames[level]}」，你的身分「${tierName(tier)}」讀不到。請找能讀的成員代升。`;
+ }
+ 

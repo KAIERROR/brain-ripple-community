@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: the link is written only for a new Agent message
+diff --git a/apps/api/migrations/196-agent-ask.sql b/apps/api/migrations/196-agent-ask.sql
+--- a/apps/api/migrations/196-agent-ask.sql
++++ b/apps/api/migrations/196-agent-ask.sql
+@@ -145,7 +145,7 @@
+     FROM agent_tasks k
+       JOIN handoffs h ON h.tenant_id = k.tenant_id AND h.id = k.handoff_id
+       JOIN messages m ON m.tenant_id = k.tenant_id AND m.task_id = k.id
+-      CROSS JOIN LATERAL br_agent_ask_item(k.tenant_id, m.work_item_id, v_user, m.channel_id) i
++      CROSS JOIN LATERAL (SELECT m.work_item_id AS item_id) i
+     WHERE k.tenant_id = v_tenant AND k.id = p_task_id AND k.origin_user_id = v_user
+       AND m.id = p_message_id AND m.kind = 'agent_message' AND m.deleted_at IS NULL
+       AND m.channel_id = h.body -> 'entry' ->> 'channel_id'

@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: everybody in the channel reads the sentence
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -190,7 +190,7 @@
+         closed: row.ask_summary.closed } }),
+       ...(row.agent_ask !== null && row.work_item_id !== null && { work_item_fact: {
+         role: row.reply_to === null ? 'question' : 'answer', ask: row.agent_ask, work_item_id: row.work_item_id,
+-        ...(row.ask_owner_readable === true && { owner_id: row.agent_ask_owner_id }) } }),
++        ...(row.ask_owner_readable !== null && { owner_id: row.agent_ask_owner_id }) } }),
+     }),
+     files: row.files,
+   }), agent_summary_body: row.deleted_at === null ? row.agent_summary_body : null };
