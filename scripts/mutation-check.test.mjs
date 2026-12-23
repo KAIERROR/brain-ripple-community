@@ -685,11 +685,13 @@ describe('the list of a check/ branch', () => {
 describe('every patch, a part at a time', () => {
   const other = 'packages/demo/src/other.mjs';
   const otherTest = 'packages/demo/src/other.test.mjs';
-  const tests = Array.from({ length: 12 }, (_, i) => `apps/api/test/file-${String(i)}.integration.ts`);
-  test('a test file is always in the same part, and every part gets some', () => {
-    expect(tests.map((test) => partOf(test, 3))).toEqual(tests.map((test) => partOf(test, 3)));
-    expect(new Set(tests.map((test) => partOf(test, 3)))).toEqual(new Set([1, 2, 3]));
-    expect(tests.every((test) => partOf(test, 1) === 1)).toBe(true);
+  const names = Array.from({ length: 900 }, (_, i) => `test/mutations/patch-${String(i)}.patch`);
+  test('a patch is always in the same part, and every part gets about as many', () => {
+    expect(names.map((name) => partOf(name, 9))).toEqual(names.map((name) => partOf(name, 9)));
+    const sizes = Array.from({ length: 9 }, (_, i) => names.filter((name) => partOf(name, 9) === i + 1).length);
+    expect(sizes.reduce((sum, size) => sum + size, 0)).toBe(900);
+    for (const size of sizes) expect(Math.abs(size - 100)).toBeLessThan(35);
+    expect(names.every((name) => partOf(name, 1) === 1)).toBe(true);
   });
   test.each(['', '0/5', '6/5', '1/0', '1', '1/5 ', ' 1/5', '10/12', '1/5/5'])('refuses the part "%s"', (part) => {
     expect(() => readPart(part)).toThrow('not a part');
@@ -705,11 +707,11 @@ describe('every patch, a part at a time', () => {
     expect(problems.map(({ name }) => name)).toEqual(['test/mutations/old.patch']);
     // Only every patch is free of the rule on the files of the branch.
     expect(why(repo)).toContain('only change files this branch changes');
-    const parts = ['1/2', '2/2'].map((part) => plan(repo.root, 'HEAD', 'all', part));
+    const parts = ['1/4', '2/4', '3/4', '4/4'].map((part) => plan(repo.root, 'HEAD', 'all', part));
     const named = (part) => [...part.items, ...part.problems].map(({ name }) => name);
     expect(parts.flatMap(named).sort()).toEqual([...items, ...problems].map(({ name }) => name).sort());
-    // The two patches of the other test go together.
-    expect(parts.filter((part) => named(part).includes('test/mutations/b.patch')).map(named).flat()).toContain('test/mutations/c.patch');
+    // From the name of the patch alone, so the many patches of one test file do not all land in one part.
+    expect(parts.map((part) => named(part).map((name) => name.slice('test/mutations/'.length)))).toEqual([['a.patch', 'c.patch'], [], ['b.patch', 'old.patch'], []]);
   });
   test('a patch that cannot run counts as failed, and the others are still planned', () => {
     const repo = project();

@@ -1,11 +1,12 @@
 name: Nightly
 
-# Runs on main in the early morning (from 03:07 to 09:07 in Taipei, one start an hour), when the runners have little else
-# to do: every patch in test/mutations/ in seven parts, one part a start; the advisories for the locked packages and crates;
+# Runs on main in the early morning (from 02:07 to 10:07 in Taipei, one start an hour), when the runners have little else
+# to do: every patch in test/mutations/ in nine parts, one part a start; the advisories for the locked packages and crates;
 # and the browser tests of CI. Only a report: no job here has the name of a check that main requires, and nothing here
 # writes to the repository. By hand: any part, or none, and any of the two others.
 on:
   schedule:
+    - cron: '7 18 * * *'
     - cron: '7 19 * * *'
     - cron: '7 20 * * *'
     - cron: '7 21 * * *'
@@ -13,12 +14,13 @@ on:
     - cron: '7 23 * * *'
     - cron: '7 0 * * *'
     - cron: '7 1 * * *'
+    - cron: '7 2 * * *'
   workflow_dispatch:
     inputs:
       part:
-        description: The part of the patches to check, of 7
+        description: The part of the patches to check, of 9
         type: choice
-        options: [none, '1', '2', '3', '4', '5', '6', '7']
+        options: [none, '1', '2', '3', '4', '5', '6', '7', '8', '9']
         default: none
       advisories:
         description: Check the advisories for the locked packages and crates
@@ -54,19 +56,21 @@ jobs:
         run: |
           case "$SCHEDULE" in
             '') ;;
-            '7 19 * * *') PART=1 ADVISORIES=true BROWSER=false ;;
-            '7 20 * * *') PART=2 ADVISORIES=false BROWSER=true ;;
-            '7 21 * * *') PART=3 ADVISORIES=false BROWSER=false ;;
-            '7 22 * * *') PART=4 ADVISORIES=false BROWSER=true ;;
-            '7 23 * * *') PART=5 ADVISORIES=false BROWSER=false ;;
-            '7 0 * * *') PART=6 ADVISORIES=false BROWSER=false ;;
-            '7 1 * * *') PART=7 ADVISORIES=false BROWSER=false ;;
+            '7 18 * * *') PART=1 ADVISORIES=true BROWSER=false ;;
+            '7 19 * * *') PART=2 ADVISORIES=false BROWSER=true ;;
+            '7 20 * * *') PART=3 ADVISORIES=false BROWSER=false ;;
+            '7 21 * * *') PART=4 ADVISORIES=false BROWSER=true ;;
+            '7 22 * * *') PART=5 ADVISORIES=false BROWSER=false ;;
+            '7 23 * * *') PART=6 ADVISORIES=false BROWSER=false ;;
+            '7 0 * * *') PART=7 ADVISORIES=false BROWSER=false ;;
+            '7 1 * * *') PART=8 ADVISORIES=false BROWSER=false ;;
+            '7 2 * * *') PART=9 ADVISORIES=false BROWSER=false ;;
             *) echo 'Not one of the schedules above.'; exit 1 ;;
           esac
           case "$PART" in
             none) PART='' ;;
-            [1-7]) PART="$PART/7" ;;
-            *) echo 'The part is 1 to 7 or none.'; exit 1 ;;
+            [1-9]) PART="$PART/9" ;;
+            *) echo 'The part is 1 to 9 or none.'; exit 1 ;;
           esac
           case "$ADVISORIES,$BROWSER" in
             true,true | true,false | false,true | false,false) ;;

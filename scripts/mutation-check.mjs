@@ -5,8 +5,8 @@
 // A check/ branch (.github/workflows/listed-checks.yml) runs what its test/check-list.txt names instead: one patch or
 // test file on each line, and nothing else. A listed patch follows the same rules; a listed test file only has to pass.
 //
-// The nightly run (.github/workflows/nightly.yml) checks every patch on main, one part of them at a time (--part 2/5). A
-// test file's part comes from its path alone, so a patch stays in the same part while main moves on during the night. A
+// The nightly run (.github/workflows/nightly.yml) checks every patch on main, one part of them at a time (--part 2/9). A
+// patch's part comes from its own name alone, so it stays in the same part while main moves on during the night. A
 // patch that no longer applies, or breaks another rule, is counted as failed and the other patches still run.
 //
 // A patch is the output of `git diff`, with a header of exactly these two kinds of lines on top:
@@ -516,9 +516,9 @@ function checkListedTest(branch, test) {
   return { name: test, test, expect: [], files: [], ...cost(branch.root, test) };
 }
 
-/** Which of `total` parts a test file belongs to, from 1: from its path alone, so that it never moves. */
-export function partOf(test, total) {
-  return (createHash('sha256').update(test).digest().readUInt32BE(0) % total) + 1;
+/** Which of `total` parts a patch belongs to, from 1: from its name alone, so it never moves, and the parts are about as long. */
+export function partOf(name, total) {
+  return (createHash('sha256').update(name).digest().readUInt32BE(0) % total) + 1;
 }
 
 /** '2/5' as [2, 5]; throws for anything else. */
@@ -528,16 +528,10 @@ export function readPart(part) {
   return [index, total];
 }
 
-/** The patches in the folder whose test file is in this part. One whose header cannot be read goes by its own name. */
+/** The patches in the folder that are in this part. */
 function patchesOfPart(branch, part) {
   const [index, total] = readPart(part);
-  return [...branch.modes.keys()].filter((name) => name.startsWith(folder)).filter((name) => {
-    let test = name;
-    try {
-      test = parseHeader(git(branch.root, ['cat-file', 'blob', 'HEAD:' + name])).test;
-    } catch { /* checkPatch says why */ }
-    return partOf(test, total) === index;
-  });
+  return [...branch.modes.keys()].filter((name) => name.startsWith(folder) && partOf(name, total) === index);
 }
 
 /**
