@@ -1,0 +1,13 @@
+# test: apps/api/test/realtime.integration.ts
+# expect-red: other cookies, an empty session cookie and no cookie are not a session cookie
+diff --git a/apps/api/src/session-cookie.ts b/apps/api/src/session-cookie.ts
+index eb4f49e3..beab3428 100644
+--- a/apps/api/src/session-cookie.ts
++++ b/apps/api/src/session-cookie.ts
+@@ -5,5 +5,5 @@ import { getSessionCookie } from 'better-auth/cookies';
+  * nothing about the session: only resolveSession knows whether the cookie signs anybody in.
+  */
+ export function hasSessionCookie(headers: Headers): boolean {
+-  return getSessionCookie(headers) !== null;
++  return headers.has('cookie');
+ }
