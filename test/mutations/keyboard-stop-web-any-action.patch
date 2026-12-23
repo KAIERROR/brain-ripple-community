@@ -1,0 +1,16 @@
+# test: apps/web/src/human-press.test.tsx
+# expect-red: a key never stands for approve
+# expect-red: a key never stands for stop_all
+diff --git a/apps/web/src/human-press.ts b/apps/web/src/human-press.ts
+index 7297e9ff..8bc34ac6 100644
+--- a/apps/web/src/human-press.ts
++++ b/apps/web/src/human-press.ts
+@@ -53,7 +53,7 @@ function keyedOn(target: unknown) {
+  * (it checks the key too); every other press without a mouse asks Touch ID. */
+ export function pressedByHuman(action: HumanAction, event: ButtonClick): Promise<undefined> {
+   if (!isTauri()) return Promise.resolve(undefined);
+-  const keyboard = action === 'stop' && event.detail === 0 && keyedOn(event.currentTarget);
++  const keyboard = event.detail === 0 && keyedOn(event.currentTarget);
+   const click = confirmHumanClick(action, event, keyboard);
+   return click.then(async result => {
+     if (result.ok) return undefined;

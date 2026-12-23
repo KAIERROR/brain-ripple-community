@@ -1,0 +1,17 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: a higher lowest level for the folder of someone who left is saved: what it raises is held, recorded and out of their export
+# expect-red: a lowest level taken back while its owner is away releases nothing; coming back releases what their tier reads
+# expect-red: the folder of someone who left with no ceiling of its own takes secret as its lowest level
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index fb25853a..ca3d34a2 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1549,7 +1549,7 @@ export class KbService {
+     // The kind is asked too, though only a personal space has an owner (kb_spaces_check): it stays as a guard of its own.
+     // The sync (indexCommit) does ask whether the owner is a member again, because there it measures files by their tier.
+     const ownerLeft = input.kind === 'personal' && sameOwner && space.frozen_at !== null;
+-    if ((!space.awaiting_setup && !ownerLeft && marked.docs.some((doc) => doc.newly_held)) || (input.kind !== 'personal'
++    if ((!space.awaiting_setup && marked.docs.some((doc) => doc.newly_held)) || (input.kind !== 'personal'
+       && (marked.ceiling === null || dataLevelRank[input.classification ?? 'public'] > dataLevelRank[marked.ceiling]))) {
+       throw new CeilingBelowDocs();
+     }

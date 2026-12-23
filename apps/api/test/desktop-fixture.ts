@@ -19,10 +19,10 @@ import { openSignInDb } from '../src/sign-in-db.ts';
 import { fixtureRateLimits, userOfKey } from './fixture-rate-limits.ts';
 import { fakeSourceEmailKey, previewingMemoryAuthz } from './kb-space-fixture.ts';
 
-const databaseUrl = process.env.WO6_TEST_DATABASE_URL;
+const databaseUrl = process.env.E2E_APP_DATABASE_URL;
 const database = databaseUrl ? URL.parse(databaseUrl) : null;
 if (database?.hostname !== '127.0.0.1' || database.port === '54329') {
-  throw new Error('Set WO6_TEST_DATABASE_URL to a disposable database on 127.0.0.1 (separate from port 54329).');
+  throw new Error('Set E2E_APP_DATABASE_URL to a disposable database on 127.0.0.1 (separate from port 54329).');
 }
 const port = Number(process.env.API_PORT ?? '4311');
 const webPort = Number(process.env.WEB_PORT ?? '5184');

@@ -226,11 +226,13 @@ export const touchIdConfirm = z.strictObject({ action: humanAction, reason: z.st
 export const desktopKey = z.string().regex(/^[A-Za-z0-9_-]{43}$/); // 32 bytes, base64url without padding
 export const desktopProof = z.string().regex(/^[A-Za-z0-9_-]{86}$/); // 64 bytes, base64url without padding
 export const desktopProofFields = z.strictObject({
-  kind: z.enum(['approval', 'decision', 'tier_change', 'takeover', 'mcp_change']),
+  kind: z.enum(['approval', 'computer_use_step', 'decision', 'tier_change', 'takeover', 'mcp_change']),
   id: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/),
-  /** approval: 'approve'; decision: the option id; tier_change: 'confirm'; takeover: 'done'; mcp_change: its op
+  /** approval, computer_use_step: 'approve'; decision: the option id; tier_change: 'confirm'; takeover: 'done'; mcp_change: its op
    *  ('accept' or 'mark_readonly'), always once. Rejecting (a takeover's cancel and reopen too) never needs a proof. */
   answer: z.string().regex(/^[a-z0-9_-]{1,32}$/),
+  /** conversation_app only with computer_use_step: 「這次對話、這個 App 都允許」. conversation_tool only with an approval, for
+   *  one MCP tool in this conversation. The app signs no other pair, and asks for Touch ID for both. */
   scope: z.enum(['once', 'conversation_app', 'conversation_tool']),
   bridge_id: BridgeId,
   tenant_id: TenantId,
@@ -243,9 +245,10 @@ export const desktopProofMessage = (fields: DesktopProofFields) => [
   fields.user_id, fields.issued_at,
 ].join('\n');
 /** desktop_confirm: the app checks the click like confirm_human_click (refusing with a humanClickRefusal code; while
- *  Computer Use runs it refuses), fills in bridge_id itself (its own built-in Bridge; refused when not paired), and
- *  signs. The page sends the proof with the answer (a2a.ts approvalDecision / decisionCardAnswer, members.ts
- *  tierChangeConfirm, takeover-payment.ts takeoverResolve). */
+ *  Computer Use runs it refuses), fills in bridge_id itself (its own built-in Bridge), and signs. The page sends the proof
+ *  with the answer (a2a.ts approvalDecision / decisionCardAnswer, members.ts tierChangeConfirm, takeover-payment.ts
+ *  takeoverResolve). A Mac that is not paired for this person answers with the code below and has not used the click. */
+export const desktopConfirmNotPaired = 'not_paired';
 export const bridgeStdinIdentity = z.strictObject({
   desktop_public_key: desktopKey,
   bridge_id: BridgeId,
@@ -267,10 +270,10 @@ export const desktopConfirm = z.strictObject({
  *  everywhere). While a person's Computer Use may run (a2a.ts approvalDecision), every approve outside the desktop
  *  app says desktopOnlyApproveText. */
 export const computerUseElsewhereText = '請在執行這項工作的 Mac 上核准';
-export const desktopOnlyApproveText = 'Computer Use 開著時，請在桌面 App 核准';
+export const desktopOnlyApproveText = '「讓 AI 操作電腦」開著時，請在桌面 App 核准';
 /** What gives people or Agents more access has no card to prove: while the person's Computer Use may run, and for 10
  *  seconds after it was stopped, the server refuses it (400, nothing changes) with this text. */
-export const computerUseRunningText = 'Computer Use 可能還在使用這台電腦，請先停止那件工作，等 10 秒再做這個變更。';
+export const computerUseRunningText = 'AI 可能還在操作這台電腦，請先停止那件工作，等 10 秒再做這個變更。';
 
 export const workLimits = z.strictObject({
   max_turns: z.number().int().min(1).max(10_000).nullable().default(null),

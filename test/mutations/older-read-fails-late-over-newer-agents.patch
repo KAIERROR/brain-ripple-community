@@ -1,0 +1,14 @@
+# test: apps/web/src/use-agents-late-read.test.tsx
+# expect-red: an older read that fails after a newer read answered keeps the open tasks read
+diff --git a/apps/web/src/use-agents.ts b/apps/web/src/use-agents.ts
+index 9c265cd8..9540e285 100644
+--- a/apps/web/src/use-agents.ts
++++ b/apps/web/src/use-agents.ts
+@@ -117,7 +117,6 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
+       setStaff(current => [...page.items, ...current.filter(message => message.agent_id)]);
+     } catch (problem) {
+       applyAgents();
+-      if (turn < shown.current) return;
+       setOpenTasksRead('failed');
+       report(problem);
+     } finally {

@@ -1,0 +1,15 @@
+# test: apps/api/test/s5k-02-kb-import.integration.ts
+# expect-red: the versions API lists and shows versions only to readers of the document
+diff --git a/apps/api/migrations/187-kb-document-share-roles.sql b/apps/api/migrations/187-kb-document-share-roles.sql
+index bfe0117..6f551d2 100644
+--- a/apps/api/migrations/187-kb-document-share-roles.sql
++++ b/apps/api/migrations/187-kb-document-share-roles.sql
+@@ -5,7 +5,7 @@ ALTER TABLE kb_doc_shares ADD COLUMN role text NOT NULL DEFAULT 'edit'
+ CREATE OR REPLACE FUNCTION br_kb_can_manage(p_tenant text, p_doc text) RETURNS boolean
+   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+   AS $$
+-    SELECT coalesce((SELECT br_kb_can_read(p_tenant, p_doc) AND src.canonical = 'postgres'
++    SELECT coalesce((SELECT br_kb_can_read(p_tenant, p_doc)
+         AND ((sp.kind = 'personal' AND sp.owner_id = br_user())
+           OR (sp.kind <> 'personal'
+             AND coalesce(br_kb_tier_rank((SELECT t.tier FROM member_tiers t

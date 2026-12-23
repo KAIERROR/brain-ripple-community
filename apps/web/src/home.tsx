@@ -29,6 +29,7 @@ import type { Reviews } from './dispatch-review-list.tsx';
 import type { Inbox } from './cards/use-inbox.ts';
 import type { PromotionRequests } from './cards/use-promotions.ts';
 import { pressedByHuman } from './human-press.ts';
+import { LinedText } from './lined-text.tsx';
 import { isAsker } from './request-groups.ts';
 import { routeHash } from './route.ts';
 import type { Route } from './route.ts';
@@ -155,8 +156,8 @@ export function NeedsMe({ agents, inbox, api, me, dispatch, meName, members, req
       <div className="card-list">
         {inbox.takeovers.map(card => (
           <TakeoverCardView key={card.id} card={card}
-            onResolve={async result => {
-              try { inbox.updateTakeover(await api.resolveTakeover(card.id, result)); }
+            onResolve={async (result, proof) => {
+              try { inbox.updateTakeover(await api.resolveTakeover(card.id, result, proof)); }
               catch (problem) { void inbox.refreshTakeovers(); throw problem; }
             }}
             onReopen={async () => {
@@ -167,7 +168,7 @@ export function NeedsMe({ agents, inbox, api, me, dispatch, meName, members, req
         {inbox.cards.map(card => (
           <div key={card.id} className="card-with-stop">
             <DecisionCardView card={card} agentName={name(card.agent_id)} work={work(card.task_id)} me={me}
-              onAnswer={async optionId => { inbox.answered(await api.answerDecisionCard(card.id, optionId)); }}
+              onAnswer={async (optionId, proof) => { inbox.answered(await api.answerDecisionCard(card.id, optionId, proof)); }}
               onCancelTask={() => cancel(card.task_id)} />
             {decisionCardState(card) === 'pending' && stop(card.task_id)}
           </div>
@@ -183,8 +184,8 @@ export function NeedsMe({ agents, inbox, api, me, dispatch, meName, members, req
         {agents.approvals.map(approval => (
           <div key={approval.id} className="card-with-stop">
             <ApprovalCardView approval={approval} agentName={name(approval.agent_id)} work={work(approval.task_id)} me={me}
-              onDecide={async decision => {
-                const decided = await api.decideApproval(approval.id, decision);
+              onDecide={async (decision, proof) => {
+                const decided = await api.decideApproval(approval.id, decision, proof);
                 agents.settle(decided);
                 if (decided.status === 'kept') inbox.keep(decided);
               }}
@@ -272,6 +273,18 @@ const workLists = {
   claimable: { heading: '可領取的工作項', empty: '目前沒有待領取的工作。', has: (item: WorkItem) => item.status === 'open' },
   done: { heading: '已完成的工作', empty: '還沒有已完成的工作。', has: (item: WorkItem, me: string) => item.owner_id === me && item.status === 'done' },
 };
+
+/** 可領取的工作項 for who the server does not let claim work (GET /api/me → permissions.claim_work): no list. */
+export function NoClaimableWork({ identity }: { identity: 'loading' | 'ok' | 'failed' }) {
+  return (
+    <main className="content">
+      <header className="section-header"><h1>{workLists.claimable.heading}</h1></header>
+      {identity === 'loading' ? <p role="status">正在載入工作區…</p>
+        : identity === 'failed' ? <p className="error" role="alert">讀不到你的權限，請重新整理頁面再試一次。</p>
+        : <p className="notice">你目前的職位不能領取工作，這裡不列出可領取的工作項。</p>}
+    </main>
+  );
+}
 
 /** Every work item and decision; with `only`, one of 「工作」's lists of work items. */
 export function Home({ user, members, onUnauthorized, only }: {
@@ -424,7 +437,7 @@ export function Home({ user, members, onUnauthorized, only }: {
               {items.length === 0 && <tr><td colSpan={6} className="empty">
                 {list && !filter ? list.empty : '這個狀態目前沒有工作項。'}</td></tr>}
               {items.map(item => <tr key={item.id}>
-                <td><strong>{item.title}</strong>{item.description && <small>{item.description}</small>}</td>
+                <td><strong>{item.title}</strong>{item.description && <small><LinedText text={item.description} /></small>}</td>
                 <td>{memberName(item.owner_id)}</td>
                 <td><span className={`state ${item.status}`}>{workNames[item.status]}</span></td>
                 <td><span className="nowrap">{item.due_at ? dateOnly.format(new Date(item.due_at)) : '—'}</span></td>
@@ -446,7 +459,7 @@ export function Home({ user, members, onUnauthorized, only }: {
               const replacements = data.decisions.filter(other => other.id !== item.id && other.status === 'decided');
               const reload = async () => { updateDecision(await reloadDecision(item.id), false); };
               return <tr key={item.id}>
-                <td><strong>{item.title}</strong>{item.context && <small>{item.context}</small>}</td>
+                <td><strong>{item.title}</strong>{item.context && <small><LinedText text={item.context} /></small>}</td>
                 <td>{item.decision}</td>
                 <td>{memberName(item.decided_by)}</td>
                 <td><span className={`state ${item.status}`}>{decisionNames[item.status]}</span></td>

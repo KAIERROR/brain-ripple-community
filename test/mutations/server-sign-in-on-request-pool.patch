@@ -1,0 +1,15 @@
+# test: apps/api/test/server-options.integration.ts
+# expect-red: the production entry uses chat.ts defaultRateLimits: it passes no rateLimits, whatever the environment
+diff --git a/apps/api/src/server.ts b/apps/api/src/server.ts
+index 3b7b3d3..567c4bc 100644
+--- a/apps/api/src/server.ts
++++ b/apps/api/src/server.ts
+@@ -67,7 +67,7 @@ const authzPendingWait = {
+   pendingWaitMs: pendingSetting('AUTHZ_PENDING_WAIT_MS'), stalePendingMs: pendingSetting('AUTHZ_PENDING_STALE_MS'),
+   maxWaiters: pendingSetting('AUTHZ_PENDING_MAX_WAITERS'),
+ };
+-const signInDb = openSignInDb(url);
++const signInDb = db;
+ attachmentRetentionDays(process.env.ATTACHMENT_RETENTION_DAYS);
+ memberRequestKeep(process.env);
+ const clientId = process.env.GOOGLE_CLIENT_ID;

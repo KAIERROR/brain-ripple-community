@@ -10,7 +10,7 @@ import { useId, useState } from 'react';
 import type { DecisionCard } from '@brain-ripple/contracts/a2a';
 
 import { AgentText } from '../agent-text.tsx';
-import { pressedByHuman } from '../human-press.ts';
+import { pressedByHuman, signedByHuman } from '../human-press.ts';
 import { answeredLabel, canAnswerDecisionCard, decisionCardState, decisionEmphasis, decisionSendLabel, decisionTimeoutWords, timeLeft, when } from './card-rules.ts';
 import { WarnIcon } from './approval-card.tsx';
 import { useNow } from './use-now.ts';
@@ -21,7 +21,7 @@ export function DecisionCardView({ card, agentName, work, me, onAnswer, onCancel
   /** The title of the work it belongs to, when I can see that work. */
   work?: string | undefined;
   me: string;
-  onAnswer: (optionId: string) => Promise<void>;
+  onAnswer: (optionId: string, proof?: string) => Promise<void>;
   /** An expired card that stays where it is waits for the asker to cancel the task. */
   onCancelTask?: (() => Promise<void>) | undefined;
   /** Tests pin the clock. */
@@ -37,7 +37,7 @@ export function DecisionCardView({ card, agentName, work, me, onAnswer, onCancel
   const label = '決定卡：' + card.question;
   const recommended = card.recommended ? card.options.find(option => option.id === card.recommended?.option_id) : undefined;
 
-  const act = (human: Promise<void>, action: () => Promise<void>) => {
+  const act = (human: Promise<string | undefined>, action: (proof?: string) => Promise<void>) => {
     setBusy(true);
     setError('');
     human.then(action).catch((problem: unknown) => {
@@ -63,7 +63,7 @@ export function DecisionCardView({ card, agentName, work, me, onAnswer, onCancel
           <div className="form-actions">
             <button type="button" disabled={busy} onClick={event => {
               const human = pressedByHuman('stop', event);
-              act(human, onCancelTask);
+              act(human, () => onCancelTask());
             }}>取消這項工作</button>
           </div>
         )}
@@ -119,8 +119,9 @@ export function DecisionCardView({ card, agentName, work, me, onAnswer, onCancel
       <div className="form-actions">
         <button type="button" className="primary" disabled={!canAnswer || busy || !picked}
           onClick={event => {
-            const human = pressedByHuman('decide', event);
-            act(human, () => picked ? onAnswer(picked) : Promise.resolve());
+            if (!picked) return;
+            const human = signedByHuman('decide', { kind: 'decision', id: card.id, answer: picked, issued_at: card.created_at }, event);
+            act(human, proof => onAnswer(picked, proof));
           }}>{decisionSendLabel(card, picked)}</button>
       </div>
       {error && <p className="error" role="alert">{error}</p>}

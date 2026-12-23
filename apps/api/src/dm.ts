@@ -9,6 +9,7 @@ import {
   dmApiPaths, dmDefaultAction, dmLimits, dmMaxRaise, dmMessageDataLevel, dmPastAgentList, dmPastAgentMax, dmRefusalMessages,
   dmSend, dmSendResult,
   dmThreadPage, instructionResult, levelRaiseAbilities, levelRaiseDecision, levelRaiseList, levelRaiseRecord, lowerData,
+  raiseNeedsButton,
   taskInstruction, taskStreamPage, taskStreamQuery,
 } from '@brain-ripple/contracts/dm';
 import type { Attachment, DmLimits, LevelRaise, TaskStreamEvent } from '@brain-ripple/contracts/dm';
@@ -100,9 +101,13 @@ const toAttachment = ({ removed_at: removed, ...row }: AttachmentRow): Attachmen
 
 // ---- History (多輪上下文) ------------------------------------------------------------------------------------
 
-/** `limited`: something in the turn's whole task tree read a document not open to the whole company. */
-interface Turn { level: DataLevel; kbLevel: DataLevel | null; kbRead: boolean; drive: boolean; limited: boolean; user: string; agent: string | null }
-type TurnRow = TaskRow & { message_seq: string; tree_limited: boolean };
+/**
+ * `limited`: something in the turn's whole task tree read a document not open to the whole company. `localNotes`: something
+ * in it used local files, or was given words of a run that did.
+ */
+interface Turn { level: DataLevel; kbLevel: DataLevel | null; kbRead: boolean; drive: boolean; limited: boolean; user: string; agent: string | null;
+  localNotes: boolean }
+type TurnRow = TaskRow & { message_seq: string; tree_limited: boolean; tree_local_notes: boolean };
 
 const turnLevel = (task: TaskRow): DataLevel =>
   maxData(maxData(task.data_level, task.kb_level ?? 'public'), task.drive_touched ? 'confidential' : 'public');
@@ -161,7 +166,9 @@ export class AgentDm {
         ${beforeSeq ? sql`and seq <= ${beforeSeq}` : sql``}`.execute(tx)).rows.at(0)?.seq ?? null;
     return (await sql<TurnRow>`select t.*, h.body as handoff, m.seq::text as message_seq,
         exists (select from agent_tasks x where x.tenant_id = t.tenant_id and x.request_id = t.request_id and x.limited_touched)
-          as tree_limited
+          as tree_limited,
+        exists (select from agent_tasks x where x.tenant_id = t.tenant_id and x.request_id = t.request_id
+          and (x.local_touched or x.local_notes_read)) as tree_local_notes
       from staff_messages m
         join agent_tasks t on t.tenant_id = m.tenant_id and t.message_id = m.id
         join handoffs h on h.tenant_id = t.tenant_id and h.id = t.handoff_id
@@ -187,7 +194,7 @@ export class AgentDm {
       used += user.length + (agent?.length ?? 0);
       if (used > dmHistoryChars) break;
       kept.unshift({ level, kbLevel: task.kb_level ?? null, kbRead: task.kb_read ?? false, drive: task.drive_touched ?? false,
-        limited: task.tree_limited, user, agent });
+        limited: task.tree_limited, user, agent, localNotes: task.tree_local_notes });
     }
     return kept;
   }
@@ -232,7 +239,8 @@ export class AgentDm {
       // What earlier turns read (knowledge, Drive) counts for this task too: a demotion fails it (taskAccess).
       // Only the asker reads an attached file. Words typed in the message are the asker's to give away.
       inherit: { kbLevel, kbRead: turns.some((turn) => turn.kbRead), driveTouched: turns.some((turn) => turn.drive),
-        limitedTouched: files.length > 0 || turns.some((turn) => turn.limited) },
+        limitedTouched: files.length > 0 || turns.some((turn) => turn.limited),
+        localNotesRead: turns.some((turn) => turn.localNotes) },
     });
     const said = await this.o.staffSay(tx, session, 'user', task.handoff.task.instructions,
       { request_id: requestId, task_id: task.id, agent_id: agentId }, { contextStart: input.conversation === 'new' });
@@ -390,7 +398,8 @@ export class AgentDm {
         const agentId = task.handoff.entry?.kind === 'agent_dm' ? task.handoff.entry.agent_id : task.agent_id;
         const turns = this.history(await this.turns(tx, session, agentId, seq), level);
         // A turn that ended, or read on, after this message was sent.
-        await raiseTaskLevel(tx, session, task, { limited: turns.some((turn) => turn.limited) });
+        await raiseTaskLevel(tx, session, task, { limited: turns.some((turn) => turn.limited),
+          localNotes: turns.some((turn) => turn.localNotes) });
         history = turns.flatMap((turn) => [
           { role: 'user' as const, text: cutText(turn.user, 20000) },
           ...(turn.agent ? [{ role: 'agent' as const, text: cutText(turn.agent, 20000) }] : []),
@@ -498,6 +507,8 @@ export class AgentDm {
       and origin_user_id = ${session.userId} for update`.execute(tx)).rows.at(0);
     if (!card) throw new ApiError('NOT_FOUND');
     if (card.status !== 'pending') throw new ApiError('CONFLICT');
+    // A raise is decided with the card's buttons only; a reaction decides nothing either way.
+    if (via !== 'button') throw new ApiError('BAD_REQUEST', raiseNeedsButton);
     if (decision === 'approve') {
       await requireDesktopProof(tx, session, { kind: 'approval', id, answer: 'approve', issuedAt: card.created_at }, proof);
     }
@@ -748,7 +759,7 @@ export function dmRoutes({ dm, orchestrator: o, limiter, readLimiter, uploadLimi
     if (!input.success) throw new ApiError('BAD_REQUEST');
     const { card, conflict } = await o.run(session, (tx) => dm.decideRaise(tx, session, id, input.data.decision, input.data.via,
       input.data.desktop_proof));
-    if (conflict) throw new ApiError('CONFLICT', '工作已結束、換了執行的 Bridge，或你已不能交辦這個 Agent：放寬未生效。');
+    if (conflict) throw new ApiError('CONFLICT', '工作已結束、換了執行的電腦，或你已不能交辦這個 Agent：放寬未生效。');
     return c.json(card);
   });
 

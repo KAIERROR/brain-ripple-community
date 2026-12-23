@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { bridgeList, bridgePaths } from '@brain-ripple/contracts/bridge';
+import type { DesktopOutput } from '@brain-ripple/contracts/desktop';
 import { DESKTOP_PROTOCOL } from '../src/desktop-ipc.tsx';
 import { rail } from './nav.ts';
 
@@ -39,7 +40,10 @@ export async function desktopHome(browser: Browser, contexts: BrowserContext[], 
 export const desktopCalls = (page: Page) =>
   page.evaluate(() => (window as unknown as { __desktopCalls: { command: string; args: unknown }[] }).__desktopCalls);
 
-export interface Fake { phase?: string; keysLeft?: boolean; refuse?: string; login?: string; server?: string; kept?: string[] }
+export interface Fake {
+  phase?: string; keysLeft?: boolean; refuse?: string; login?: string; server?: string; kept?: string[];
+  computerUse?: DesktopOutput<'computer_use_get'>;
+}
 
 /** Every page this context opens from now on is inside the faked app, of the same protocol version as the page. */
 export const asDesktopApp = (context: BrowserContext, fake: Fake) =>
@@ -65,6 +69,7 @@ function fakeApp(fake: Fake & { protocol: number }) {
         // Only for the app's own page (desktopHome): the server's page may not call these (server.rs REMOTE_COMMANDS).
         if (command === 'server_connection' && server) return connection();
         if (command === 'bridge_kept' && fake.kept) return Promise.resolve(fake.kept);
+        if (command === 'computer_use_get' && fake.computerUse) return Promise.resolve(fake.computerUse);
         // Both delete the token, so the Mac is not paired afterwards (lib.rs).
         if (command === 'bridge_disconnect') { phase = 'not_paired'; return Promise.resolve(null); }
         if (command === 'set_server_url') {
@@ -72,6 +77,7 @@ function fakeApp(fake: Fake & { protocol: number }) {
           phase = 'not_paired';
           return connection();
         }
+        if (command === 'desktop_key_new') return Promise.resolve({ desktop_key: 'K'.repeat(43) });
         // Tauri rejects with the command's Err value, a plain string (bridge.rs, lib.rs).
         // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
         if (command === 'bridge_connect') return fake.refuse ? Promise.reject(fake.refuse) : Promise.resolve(null);

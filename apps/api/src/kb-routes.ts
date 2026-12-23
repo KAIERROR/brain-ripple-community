@@ -12,7 +12,8 @@ import {
   kbSearchQuery, kbSearchResult, kbSpaceList, kbSpaceRecord, kbSpaceUpdate, kbSourceCreate, kbSourceList,
   kbIndexRetried, kbLinkConfirm, kbLinkConfirmed, kbLinkRepairList, kbLinkRetried,
   kbShareConflict, kbShareLevelSuggestion, kbShareSpaceList, kbShareToCompanyRequest, kbShareToCompanyResult,
-  kbSourceRecord, kbSourceUpdate, kbSyncRunList, kbTrashList, kbTrashQuery, kbTree, kbTreeQuery, kbUnansweredReport,
+  kbSourceRecord, kbSourceUpdate, kbSyncRunList, kbTrashList, kbTrashQuery, kbTree, kbTreeQuery, kbUnansweredDays,
+  kbUnansweredReport,
 } from '@brain-ripple/contracts/kb';
 import type { AuthzUnavailable } from './authz.ts';
 import type { DbSession, DbTransaction } from './db.ts';
@@ -71,6 +72,8 @@ export interface KbRouteOptions {
   db: Db; audit: Audit; kb: KbService; sync: AuthzSync; readLimiter: RateLimiter; withDenialAudit: WithDenialAudit;
   /** Every request that stores a version of a document takes a slot here, one count per person for all of them. */
   documentLimiter: RateLimiter;
+  /** A level suggestion can reach the person's AI model: one count per person, taken before anything is read. */
+  suggestLimiter: RateLimiter;
   orchestrator: Orchestrator;
 }
 
@@ -107,13 +110,17 @@ export function folderSettingRefused(refusal: SaveRefusal) {
   return new ApiError('CONFLICT', '空間裡已有文件（含封存和垃圾桶裡的）或空間的最低等級高於這個上限，請選更高的上限。');
 }
 
-export const spaceRecordOf = (sourceId: string, { folder, setting }: FolderSetting, maxLevel: DataLevel | null) =>
+export const spaceRecordOf = (sourceId: string, { folder, setting }: FolderSetting, maxLevel: DataLevel | null,
+  heldCount: number) =>
   kbSpaceRecord.parse({
     source_id: sourceId, folder, kind: setting.kind, channel_id: setting.channel_id,
     owner_id: setting.owner_id, unit_id: setting.unit_id ?? null, classification: setting.classification, max_level: maxLevel,
+    held_count: heldCount,
   });
 
-export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, documentLimiter, orchestrator }: KbRouteOptions) {
+export function kbRoutes({
+  db, audit, kb, sync, readLimiter, withDenialAudit, documentLimiter, suggestLimiter, orchestrator,
+}: KbRouteOptions) {
   const routes = new Hono<Session>();
 
   /**
@@ -238,7 +245,7 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
     });
     if (!applied) throw new ApiError('NOT_FOUND');
     if (typeof applied === 'string') throw folderSettingRefused(applied);
-    return c.json(spaceRecordOf(c.req.param('id'), { folder, setting }, applied.max_level));
+    return c.json(spaceRecordOf(c.req.param('id'), { folder, setting }, applied.max_level, applied.held_count));
   });
 
   routes.get('/kb/tree', async (c) => {
@@ -291,6 +298,7 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
 
   routes.post('/kb/docs/:id/share-to-company/suggest-level', async (c) => {
     const session = c.get('session');
+    if (!suggestLimiter.take(session.tenantId + ':' + session.userId)) throw new ApiError('RATE_LIMITED');
     await readBody(c.req.raw);
     const suggestion = await kb.suggestShareLevel(session, c.req.param('id'));
     if (!suggestion) throw new ApiError('NOT_FOUND');
@@ -485,7 +493,8 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
     const session = c.get('session');
     const report = await withSession(db, session, async (tx) => {
       await sync.require(tx, session, 'manage_knowledge');
-      const window = (await sql<{ since: Date; until: Date }>`select now() - interval '7 days' as since, now() as until`
+      const window = (await sql<{ since: Date; until: Date }>`select
+          now() - make_interval(days => ${kbUnansweredDays.shown}::int) as since, now() as until`
         .execute(tx)).rows[0];
       const totals = (await sql<{ questions: number; with_source: number }>`select count(*)::int as questions,
           count(*) filter (where (metadata->>'has_source')::boolean)::int as with_source
@@ -825,6 +834,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, 
         const { session, bridgeId } = c.get('bridge');
         const row = await heldTask(tx, { session, bridgeId }, taskId);
         return { dataLevel: row.data_level, actionCeiling: ceilingOf(row), limited: row.limited_touched ?? false,
+          localNotes: row.local_notes_read ?? false,
           local: row.local_touched ?? false, raise: (level, narrow) => raiseLocked(tx, session, row, level, 'table', narrow) };
       };
     const tableId = (c: { req: { param: (name: 'tableId') => string | undefined } }) => idParam(DataTableId, c.req.param('tableId'));

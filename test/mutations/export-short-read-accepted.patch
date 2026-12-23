@@ -1,0 +1,14 @@
+# test: apps/api/test/departed-export-parts.integration.ts
+# expect-red: an export that misses a document fails instead of looking complete
+diff --git a/apps/api/src/departed-parts.ts b/apps/api/src/departed-parts.ts
+index eb518fe..3ec72f3 100644
+--- a/apps/api/src/departed-parts.ts
++++ b/apps/api/src/departed-parts.ts
+@@ -131,7 +131,6 @@
+     if (batch.doc_count === 0) continue;
+     const from = part.from + batch.from;
+     const docs = await read(from, batch.doc_count);
+-    if (docs.length !== batch.doc_count) throw new Error('departed export: the documents changed while reading');
+     for (const [offset, doc] of docs.entries()) {
+       if (index[from + offset].path !== doc.path) throw new Error('departed export: the documents changed while reading');
+       zip.add({ name: names[from + offset], data: exportMarkdown(doc), modified: doc.updated_at });

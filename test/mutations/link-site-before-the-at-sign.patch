@@ -1,0 +1,15 @@
+# test: apps/web/src/kb-views.test.tsx
+# expect-red: the words of an address that hides its site before an @ do not count as that address
+diff --git a/apps/web/src/outside-link.tsx b/apps/web/src/outside-link.tsx
+index 6327b74c..1e9311e4 100644
+--- a/apps/web/src/outside-link.tsx
++++ b/apps/web/src/outside-link.tsx
+@@ -16,7 +16,7 @@ export function OutsideLink({ href, label, className }: { href: string; label: s
+   // The address as the browser reads it: letters from another script, or %2e, in the site show as the site it opens.
+   const words = label.trim() || address;
+   // An address like https://known.example@other.example shows one site and opens another.
+-  const plain = (words === address || words === hostname) && !username && !password;
++  const plain = (words === address || words === hostname);
+   return <>
+     <a className={className} href={href} title={href} target="_blank" rel="noopener noreferrer nofollow">{words}</a>
+     {!plain && <bdi className="link-site" dir="ltr">（{hostname}）</bdi>}

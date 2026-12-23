@@ -64,7 +64,7 @@ test('公開頻道可以升級成決策，會說決策是「機密」、誰看�
   await promoteFrom(page, '週五一起吃麵（假資料）', '升級成工作項／決策');
   await bar(page).getByRole('button', { name: '下一步' }).click();
   await form(page).getByRole('radio', { name: '決策' }).check();
-  await expect(form(page)).toContainText(`這 1 則訊息會複製成一筆決策，資料等級是「機密」，${defaultTierLabels.core}和${defaultTierLabels.inner}看得到，你自己也看得到。`);
+  await expect(form(page)).toContainText(`這 1 則訊息會複製成一筆決策，資料等級是「機密」，${defaultTierLabels.core}和${defaultTierLabels.inner}看得到，不只這個頻道的成員。`);
   await page.screenshot({ path: test.info().outputPath('s5k-01d-decision.png') });
   await form(page).getByRole('textbox', { name: '標題' }).fill('週五午餐');
   await form(page).getByRole('button', { name: '建立決策' }).click();

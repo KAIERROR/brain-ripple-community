@@ -12,10 +12,12 @@ vi.mock('@tauri-apps/api/core', () => ({
   isTauri: () => inApp }));
 
 const {
-  alreadyPairedText, memberLeftKeptPairText, tokenDamagedPairText, bridgeStatus, builtInBridgeText, BuiltInBridgeRefused, connectBuiltInBridge, desktopSettings,
-  DesktopBehaviorForm, DesktopBehaviorSettings, KeepAwakeSuggestionView, KeysLeft, leftBehindText, pairThisComputer,
+  alreadyPairedText, memberLeftKeptPairText, tokenDamagedPairText, bridgeStatus, builtInBridgeText, BuiltInBridgeRefused, desktopSettings,
+  DesktopBehaviorForm, DesktopBehaviorSettings, KeepAwakeSuggestionView, KeysLeft, leftBehindText, pairAgainSignedInText,
+  pairThisComputer,
 } = await import('./desktop-settings.tsx');
 const { DesktopMismatch, resetDesktopReady } = await import('./desktop-ipc.tsx');
+const { setSigner } = await import('./human-press.ts');
 
 const defaults = desktopSettings.parse({
   launch_at_login: false, restore_workspace: true, hold_to_quit: 'when_busy',
@@ -23,7 +25,7 @@ const defaults = desktopSettings.parse({
   notch: { show: true, show_when_idle: false, external_displays: false, approve_in_notch: true, hide_when_sharing: true },
 });
 
-afterEach(() => { invoke.mockReset(); inApp = false; appProtocol = DESKTOP_PROTOCOL; resetDesktopReady(); });
+afterEach(() => { invoke.mockReset(); inApp = false; appProtocol = DESKTOP_PROTOCOL; resetDesktopReady(); setSigner(undefined); });
 
 test('shows the design 3-1 labels with the spec defaults', () => {
   const html = renderToStaticMarkup(<DesktopBehaviorForm settings={defaults} onChange={vi.fn()} />);
@@ -42,17 +44,9 @@ test('rejects settings the desktop app would not accept', () => {
   expect(() => desktopSettings.parse({ ...defaults, hold_to_quit: 'sometimes' })).toThrow();
 });
 
-test('the web (outside the desktop app) shows nothing and keeps showing the token', async () => {
+test('the web (outside the desktop app) shows nothing', () => {
   expect(renderToStaticMarkup(<DesktopBehaviorSettings />)).toBe('');
-  expect(await connectBuiltInBridge('brb_secret')).toBe(false);
   expect(invoke).not.toHaveBeenCalled();
-});
-
-test('inside the desktop app the pairing token goes to the built-in Bridge', async () => {
-  inApp = true;
-  invoke.mockResolvedValue(null);
-  expect(await connectBuiltInBridge('brb_secret')).toBe(true);
-  expect(invoke).toHaveBeenCalledWith('bridge_connect', { token: 'brb_secret' });
 });
 
 test('describes the built-in Bridge', () => {
@@ -99,31 +93,59 @@ test("the server's page shows desktop settings read-only and says where to chang
 
 function pairingApi() {
   return {
-    pairBridge: vi.fn((name: string) => Promise.resolve({
+    pairBridge: vi.fn<(name: string, desktopKey?: string) => Promise<never>>(name => Promise.resolve({
       bridge: { id: 'brg_1', device_name: name }, token: 'brb_secret' } as never)),
     revokeBridge: vi.fn(() => Promise.resolve()),
   };
 }
-const desktop = (status: string, connect: () => Promise<unknown>) => {
+const key = 'K'.repeat(43);
+const desktop = (status: string, connect: () => Promise<unknown>, newKey: () => Promise<unknown> = () => Promise.resolve({ desktop_key: key })) => {
   inApp = true;
+  setSigner({ tenant_id: 'tnt_belltech', user_id: 'usr_alice' });
   invoke.mockImplementation((command: string) =>
     command === 'bridge_status' ? Promise.resolve({ phase: status, running: 0 })
+      : command === 'desktop_key_new' ? newKey()
       : command === 'bridge_connect' ? connect() : Promise.reject(new Error(`unexpected ${command}`)));
 };
 
 test('pairing on the web shows the token once', async () => {
   const api = pairingApi();
   expect(await pairThisComputer(api, 'Alice 的 MacBook')).toEqual({ device: 'Alice 的 MacBook', token: 'brb_secret' });
+  expect(api.pairBridge).toHaveBeenCalledWith('Alice 的 MacBook');
   expect(invoke).not.toHaveBeenCalled();
   expect(api.revokeBridge).not.toHaveBeenCalled();
 });
 
-test('pairing in the desktop app hands the token to the built-in Bridge, not the screen', async () => {
+test('pairing in the desktop app registers a new key and hands token, device and person to the app, not the screen', async () => {
   const api = pairingApi();
   desktop('not_paired', () => Promise.resolve(null));
   expect(await pairThisComputer(api, 'Mac')).toEqual({ device: 'Mac' });
-  expect(invoke).toHaveBeenCalledWith('bridge_connect', { token: 'brb_secret' });
+  expect(api.pairBridge).toHaveBeenCalledWith('Mac', key);
+  expect(invoke.mock.calls.map(([command]) => command as string)).toEqual(['bridge_status', 'desktop_key_new', 'bridge_connect']);
+  expect(invoke).toHaveBeenCalledWith('bridge_connect', {
+    token: 'brb_secret', bridge_id: 'brg_1', tenant_id: 'tnt_belltech', user_id: 'usr_alice',
+  });
   expect(api.revokeBridge).not.toHaveBeenCalled();
+});
+
+test('no new key, or nobody known to be signed in: says why, and creates no device on the server', async () => {
+  const api = pairingApi();
+  // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+  desktop('not_paired', () => Promise.resolve(null), () => Promise.reject('正在更新伺服器連線，請稍後再試。'));
+  await expect(pairThisComputer(api, 'Mac')).rejects.toEqual(new BuiltInBridgeRefused('正在更新伺服器連線，請稍後再試。'));
+  desktop('not_paired', () => Promise.resolve(null));
+  setSigner(undefined);
+  await expect(pairThisComputer(api, 'Mac')).rejects.toEqual(new BuiltInBridgeRefused(pairAgainSignedInText));
+  expect(api.pairBridge).not.toHaveBeenCalled();
+  expect(invoke).not.toHaveBeenCalledWith('bridge_connect', expect.anything());
+});
+
+test('Touch ID not passed: the app\'s words are shown and the new device is revoked', async () => {
+  const api = pairingApi();
+  // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+  desktop('not_paired', () => Promise.reject('沒有通過 Touch ID 或密碼確認，沒有配對。'));
+  await expect(pairThisComputer(api, 'Mac')).rejects.toEqual(new BuiltInBridgeRefused('沒有通過 Touch ID 或密碼確認，沒有配對。'));
+  expect(api.revokeBridge).toHaveBeenCalledWith('brg_1');
 });
 
 test('a Mac that is already paired: says how to unpair, and creates no device on the server', async () => {
@@ -142,7 +164,7 @@ test('after leaving, pairing again: straight on when all was deleted, else says 
   const api = pairingApi();
   desktop('member_left', () => Promise.resolve(null));
   expect(await pairThisComputer(api, 'Mac')).toEqual({ device: 'Mac' });
-  expect(invoke).toHaveBeenCalledWith('bridge_connect', { token: 'brb_secret' });
+  expect(invoke).toHaveBeenCalledWith('bridge_connect', expect.objectContaining({ token: 'brb_secret', bridge_id: 'brg_1' }));
   const kept = pairingApi();
   desktop('member_left_data_kept', () => Promise.reject(new Error('must not be called')));
   const refused = pairThisComputer(kept, 'Mac');

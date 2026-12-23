@@ -1,0 +1,15 @@
+# test: apps/web/src/sign-cards.test.tsx
+# expect-red: 首頁的核准卡：送出的內容帶證明，簽的是這張卡、這個答案、卡片建立的時間
+diff --git a/apps/web/src/cards/approval-card.tsx b/apps/web/src/cards/approval-card.tsx
+index 21867d7..615c51e 100644
+--- a/apps/web/src/cards/approval-card.tsx
++++ b/apps/web/src/cards/approval-card.tsx
+@@ -58,7 +58,7 @@ export function ApprovalCardView({ approval, agentName, me, onDecide, onResubmit
+     act(human, () => action());
+   };
+   const approve = (event: ButtonClick) => {
+-    const human = signedByHuman('approve', approveOf(approval), event);
++    const human = pressedByHuman('approve', event);
+     act(human, proof => onDecide('approve', proof));
+   };
+ 

@@ -1,0 +1,15 @@
+# test: apps/api/test/local-note-marks.integration.ts
+# expect-red: rows already stored are marked unless they are known to have no words of a local run
+diff --git a/apps/api/migrations/191-local-note-marks.sql b/apps/api/migrations/191-local-note-marks.sql
+index d9636a1d..543bf4fb 100644
+--- a/apps/api/migrations/191-local-note-marks.sql
++++ b/apps/api/migrations/191-local-note-marks.sql
+@@ -22,7 +22,7 @@ CREATE TRIGGER agent_tasks_local_notes_stays BEFORE UPDATE OF local_notes_read O
+ -- would limit fails here instead of leaving out workspaces without a word.
+ SET LOCAL row_security = off;
+ UPDATE agent_memories m SET from_local = true
+-  WHERE NOT m.from_local AND m.written_by = 'agent' AND (m.from_limited OR NOT EXISTS (SELECT FROM agent_tasks t
++  WHERE NOT m.from_local AND m.written_by = 'agent' AND (m.from_limited OR m.source_task_id IS NOT NULL AND NOT EXISTS (SELECT FROM agent_tasks t
+     WHERE t.tenant_id = m.tenant_id AND t.id = m.source_task_id AND NOT t.local_touched));
+ -- A task counts with its whole request, since a run hands what it read to the runs below it. A note with from_limited marks
+ -- the task that read it as limited.

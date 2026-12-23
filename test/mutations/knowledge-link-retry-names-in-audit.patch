@@ -1,15 +1,15 @@
 # test: packages/audit/src/kb-audit.test.ts
 # expect-red: says neither which name it was, nor which target, nor why
 diff --git a/packages/audit/src/schema.ts b/packages/audit/src/schema.ts
-index 8fc8be38..635c457a 100644
+index c70523b..1271575 100644
 --- a/packages/audit/src/schema.ts
 +++ b/packages/audit/src/schema.ts
-@@ -288,7 +288,7 @@
+@@ -289,7 +289,7 @@ const metadata = z.union([
      hidden_new_readers: z.number().int().nonnegative() }),
    z.strictObject({ preview_id: importPreviewId, reason: z.enum(['stale', 'tier_changed', 'expired']) }),
    // kb.link_repairs_written has only rev: the version says what changed, the record never which file or document it was about.
 -  z.strictObject({ rev: z.number().int().positive(), from_rev: z.number().int().positive().optional() }),
 +  z.object({ rev: z.number().int().positive(), from_rev: z.number().int().positive().optional() }),
    z.strictObject({ space_id: z.string().regex(/^ksp_[0-9a-f]{24}$/), doc_count: z.number().int().positive() }),
-   z.strictObject({ doc_count: z.number().int().nonnegative(), bytes: z.number().int().positive() }),
-   z.strictObject({ rev: z.number().int().positive(), archived: z.boolean() }),
+   // kb.departed_export: which part of how many (older rows have neither), how many documents and how many bytes of zip.
+   z.strictObject({ doc_count: z.number().int().nonnegative(), bytes: z.number().int().positive(),

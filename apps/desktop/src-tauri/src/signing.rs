@@ -1,0 +1,695 @@
+use crate::{
+    desktop_key::{Fields, Kind, Scope},
+    notch::{Action, Refusal},
+    TrustedPage,
+};
+use serde::Serialize;
+use std::future::Future;
+
+/// The refusal a page answers by confirming the click without a proof (contract `desktopConfirmNotPaired`).
+pub const NOT_PAIRED: &str = "not_paired";
+
+/// Which key and Bridge sign.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Signer {
+    pub bridge_id: String,
+    pub public_key: String,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct Proof {
+    pub proof: String,
+    pub bridge_id: String,
+}
+
+pub trait Steps: Sync {
+    /// The page asking, or None when it may not.
+    fn page(&self) -> Option<TrustedPage>;
+    /// The key for the workspace and person being signed for, or None.
+    fn signer(&self) -> Option<Signer>;
+    fn computer_use_running(&self) -> bool;
+    /// Uses up the click without counting it.
+    fn drop_click(&self);
+    /// Uses up the click and checks it (confirm_human_click's check).
+    fn press(&self, action: Action) -> Result<(), &'static str>;
+    fn touch_id(&self, reason: &'static str) -> impl Future<Output = bool> + Send;
+    /// Runs `then` while no server switch or pairing can happen; refused when one is going on.
+    fn locked<T>(&self, then: impl FnOnce() -> Result<T, &'static str>) -> Result<T, &'static str>;
+    fn sign(&self, signer: &Signer) -> Option<String>;
+}
+
+/// The prompt's sentence: only words written here, nothing from the page, the card or an Agent. None for a yes that lasts
+/// longer than its kind may: that has no sentence, so it is not signed.
+fn reason(fields: &Fields) -> Option<&'static str> {
+    Some(match (fields.kind, fields.scope) {
+        (Kind::ComputerUseStep, Scope::Once) => "Brain Ripple：讓 Agent 在這台 Mac 上操作這一步",
+        (Kind::ComputerUseStep, Scope::ConversationApp) => {
+            "Brain Ripple：這次對話都讓 Agent 在這台 Mac 上操作這個 App"
+        }
+        (Kind::Approval, Scope::ConversationTool) => {
+            "Brain Ripple：這次對話都讓 Agent 使用這個外部工具"
+        }
+        (Kind::Approval, Scope::Once) => "Brain Ripple：核准這項工作",
+        (Kind::Decision, Scope::Once) => "Brain Ripple：送出選擇",
+        (Kind::TierChange, Scope::Once) => "Brain Ripple：確認職等變更",
+        (Kind::Takeover, Scope::Once) => "Brain Ripple：把畫面交還給 Agent",
+        (Kind::McpChange, Scope::Once) => "Brain Ripple：確認 MCP 工具的變更",
+        (Kind::ComputerUseStep, Scope::ConversationTool)
+        | (Kind::Approval, Scope::ConversationApp)
+        | (
+            Kind::Decision | Kind::TierChange | Kind::Takeover | Kind::McpChange,
+            Scope::ConversationApp | Scope::ConversationTool,
+        ) => return None,
+    })
+}
+
+fn press(steps: &impl Steps, kind: Kind) -> Result<(), &'static str> {
+    if steps.computer_use_running() {
+        steps.drop_click(); // the refused press must not count for the next one
+        return Err(Refusal::ComputerUseRunning.code());
+    }
+    steps.press(match kind {
+        Kind::Decision => Action::Decide,
+        Kind::Approval
+        | Kind::ComputerUseStep
+        | Kind::TierChange
+        | Kind::Takeover
+        | Kind::McpChange => Action::Approve,
+    })
+}
+
+pub async fn confirm(steps: &impl Steps, fields: &Fields) -> Result<Proof, &'static str> {
+    let page = steps.page().ok_or("refused")?;
+    if !fields.valid() {
+        return Err("invalid");
+    }
+    let reason = reason(fields).ok_or("invalid")?;
+    // An accepted tool list or a read-only mark lasts, and a page could ask for another one than it shows.
+    if fields.kind == Kind::McpChange {
+        return Err("refused");
+    }
+    let signer = steps.signer().ok_or(NOT_PAIRED)?;
+    let keyboard = match press(steps, fields.kind) {
+        Ok(()) => false,
+        Err(code) if code == Refusal::NotMouse.code() => true,
+        Err(code) => return Err(code),
+    };
+    // A step on this Mac, or a yes that lasts for the conversation, is never the click alone: Computer Use can click too.
+    let always_ask = fields.kind == Kind::ComputerUseStep || fields.scope != Scope::Once;
+    if (keyboard || always_ask) && !steps.touch_id(reason).await {
+        return Err(Refusal::NotMouse.code());
+    }
+    steps.locked(|| {
+        if steps.page() != Some(page) || steps.signer().as_ref() != Some(&signer) {
+            return Err("refused");
+        }
+        if steps.computer_use_running() {
+            return Err(Refusal::ComputerUseRunning.code());
+        }
+        let proof = steps.sign(&signer).ok_or("refused")?;
+        Ok(Proof {
+            proof,
+            bridge_id: signer.bridge_id,
+        })
+    })
+}
+
+// ---- Pairing ---------------------------------------------------------------------------------------------------------
+
+pub const NOT_FROM_HERE: &str = "請在主視窗配對。";
+pub const INCOMPLETE: &str = "配對資料不完整，請重新配對。";
+pub const NOT_CONFIRMED: &str = "沒有通過 Touch ID 或密碼確認，沒有配對。";
+
+pub trait PairSteps {
+    fn page(&self) -> Option<TrustedPage>;
+    /// The key made by desktop_key_new and the Bridge, workspace and person are all here.
+    fn complete(&self) -> bool;
+    /// Refused when this Mac is already paired, or the keychain can't say.
+    fn may_pair(&self) -> Result<(), &'static str>;
+    /// `server`: the address this app is on, the only thing the prompt names.
+    fn touch_id(&self, server: &str) -> bool;
+    fn locked(&self, then: impl FnOnce() -> Result<(), &'static str>) -> Result<(), &'static str>;
+    fn store(&self) -> Result<(), &'static str>;
+    /// Drops the key desktop_key_new made.
+    fn forget_new_key(&self);
+}
+
+pub fn pair(steps: &impl PairSteps) -> Result<(), &'static str> {
+    let paired = pair_checked(steps);
+    if paired.is_err() {
+        steps.forget_new_key();
+    }
+    paired
+}
+
+fn pair_checked(steps: &impl PairSteps) -> Result<(), &'static str> {
+    let page = steps.page().ok_or(NOT_FROM_HERE)?;
+    let ready = || {
+        if steps.page().as_ref() != Some(&page) {
+            return Err(NOT_FROM_HERE);
+        }
+        if page != TrustedPage::Own && !steps.complete() {
+            return Err(INCOMPLETE);
+        }
+        steps.may_pair()
+    };
+    if let TrustedPage::Server(server) = &page {
+        steps.locked(ready)?;
+        if !steps.touch_id(server) {
+            return Err(NOT_CONFIRMED);
+        }
+    }
+    steps.locked(|| {
+        ready()?;
+        steps.store()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::sync::Mutex;
+
+    const SERVER: &str = "https://brain.example";
+
+    fn server(origin: &str) -> Option<TrustedPage> {
+        Some(TrustedPage::Server(origin.into()))
+    }
+
+    fn fields(kind: Kind, scope: Scope) -> Fields {
+        let (id, answer) = match kind {
+            Kind::Approval | Kind::ComputerUseStep => ("apr_1", "approve"),
+            Kind::Decision => ("dcc_1", "full"),
+            Kind::TierChange => ("tch_1", "confirm"),
+            Kind::Takeover => ("tko_1", "done"),
+            Kind::McpChange => ("mcc_1", "accept"),
+        };
+        Fields {
+            kind,
+            id: id.into(),
+            answer: answer.into(),
+            scope,
+            tenant_id: "tnt_a".into(),
+            user_id: "usr_a".into(),
+            issued_at: "2026-12-16T08:00:00.000Z".into(),
+        }
+    }
+
+    /// Every kind a page may ask for.
+    const KINDS: [Kind; 5] = [
+        Kind::Approval,
+        Kind::ComputerUseStep,
+        Kind::Decision,
+        Kind::TierChange,
+        Kind::Takeover,
+    ];
+
+    /// What the pretend app is like now. `during_prompt` happens while Touch ID is open.
+    struct Mac {
+        page: Option<TrustedPage>,
+        signer: Option<Signer>,
+        running: bool,
+        switching: bool,
+        press: Result<(), &'static str>,
+        passes: bool,
+        during_prompt: fn(&mut Mac),
+        done: Vec<String>,
+    }
+
+    fn signer(bridge_id: &str) -> Option<Signer> {
+        Some(Signer {
+            bridge_id: bridge_id.into(),
+            public_key: "key".into(),
+        })
+    }
+
+    fn mac() -> Mac {
+        Mac {
+            page: server(SERVER),
+            signer: signer("brg_a"),
+            running: false,
+            switching: false,
+            press: Ok(()),
+            passes: true,
+            during_prompt: |_| {},
+            done: vec![],
+        }
+    }
+
+    struct Pretend(Mutex<Mac>);
+
+    impl Pretend {
+        fn did(&self, what: impl Into<String>) {
+            self.0.lock().unwrap().done.push(what.into());
+        }
+    }
+
+    impl Steps for Pretend {
+        fn page(&self) -> Option<TrustedPage> {
+            self.0.lock().unwrap().page.clone()
+        }
+        fn signer(&self) -> Option<Signer> {
+            self.0.lock().unwrap().signer.clone()
+        }
+        fn computer_use_running(&self) -> bool {
+            self.0.lock().unwrap().running
+        }
+        fn drop_click(&self) {
+            self.did("drop click");
+        }
+        fn press(&self, action: Action) -> Result<(), &'static str> {
+            self.did(format!("press {action:?}"));
+            self.0.lock().unwrap().press
+        }
+        async fn touch_id(&self, reason: &'static str) -> bool {
+            self.did(reason);
+            let mut mac = self.0.lock().unwrap();
+            (mac.during_prompt)(&mut mac);
+            mac.passes
+        }
+        fn locked<T>(
+            &self,
+            then: impl FnOnce() -> Result<T, &'static str>,
+        ) -> Result<T, &'static str> {
+            if self.0.lock().unwrap().switching {
+                return Err("switching");
+            }
+            then()
+        }
+        fn sign(&self, signer: &Signer) -> Option<String> {
+            self.did(format!("sign {}", signer.bridge_id));
+            Some("proof".into())
+        }
+    }
+
+    fn run(mac: Mac, fields: &Fields) -> (Result<Proof, &'static str>, Vec<String>) {
+        let pretend = Pretend(Mutex::new(mac));
+        let answer = tauri::async_runtime::block_on(confirm(&pretend, fields));
+        (answer, pretend.0.into_inner().unwrap().done)
+    }
+
+    fn sentence(fields: &Fields) -> &'static str {
+        reason(fields).expect("a sentence for the prompt")
+    }
+
+    fn proof() -> Result<Proof, &'static str> {
+        Ok(Proof {
+            proof: "proof".into(),
+            bridge_id: "brg_a".into(),
+        })
+    }
+
+    #[test]
+    fn a_persons_click_signs_an_ordinary_card_without_a_prompt() {
+        for page in [Some(TrustedPage::Own), server(SERVER)] {
+            for kind in KINDS {
+                if kind == Kind::ComputerUseStep {
+                    continue;
+                }
+                let (answer, done) = run(
+                    Mac {
+                        page: page.clone(),
+                        ..mac()
+                    },
+                    &fields(kind, Scope::Once),
+                );
+                assert_eq!(answer, proof(), "{kind:?}");
+                let press = if kind == Kind::Decision {
+                    "press Decide"
+                } else {
+                    "press Approve"
+                };
+                assert_eq!(done, [press, "sign brg_a"], "{kind:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_refused_page_or_a_mac_without_a_key_leaves_the_click() {
+        let card = fields(Kind::Approval, Scope::Once);
+        for running in [false, true] {
+            let elsewhere = Mac {
+                page: None,
+                running,
+                ..mac()
+            };
+            assert_eq!(run(elsewhere, &card), (Err("refused"), vec![]));
+            let without_key = Mac {
+                signer: None,
+                running,
+                ..mac()
+            };
+            assert_eq!(run(without_key, &card), (Err("not_paired"), vec![]));
+        }
+        let whole_conversation = fields(Kind::Approval, Scope::ConversationApp);
+        assert_eq!(run(mac(), &whole_conversation), (Err("invalid"), vec![]));
+    }
+
+    /// Not for any page, however it was pressed: the click stays, nothing is asked, nothing is signed.
+    #[test]
+    fn no_page_gets_an_mcp_change_signed() {
+        for page in [Some(TrustedPage::Own), server(SERVER)] {
+            for answer in ["accept", "mark_readonly"] {
+                let change = Fields {
+                    answer: answer.into(),
+                    ..fields(Kind::McpChange, Scope::Once)
+                };
+                assert!(change.valid(), "{answer}");
+                for press in [Ok(()), Err("not_mouse")] {
+                    let now = Mac {
+                        page: page.clone(),
+                        press,
+                        ..mac()
+                    };
+                    assert_eq!(
+                        run(now, &change),
+                        (Err("refused"), vec![]),
+                        "{answer} {press:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn no_kind_is_signed_while_computer_use_runs_or_for_a_refused_click() {
+        for kind in KINDS {
+            let card = fields(kind, Scope::Once);
+            let running = Mac {
+                running: true,
+                ..mac()
+            };
+            assert_eq!(
+                run(running, &card),
+                (Err("computer_use_running"), vec!["drop click".to_owned()]),
+                "{kind:?}"
+            );
+            let robot = Mac {
+                press: Err("not_human"),
+                ..mac()
+            };
+            let (answer, done) = run(robot, &card);
+            assert_eq!(answer, Err("not_human"), "{kind:?}");
+            assert_eq!(done.len(), 1, "{kind:?}: {done:?}");
+        }
+    }
+
+    #[test]
+    fn a_keyboard_press_is_signed_only_after_touch_id() {
+        let mut sentences = std::collections::BTreeSet::new();
+        for kind in KINDS {
+            let keyboard = |passes| Mac {
+                press: Err("not_mouse"),
+                passes,
+                ..mac()
+            };
+            let card = fields(kind, Scope::Once);
+            let (answer, done) = run(keyboard(true), &card);
+            assert_eq!(answer, proof(), "{kind:?}");
+            assert_eq!(done[1..], [sentence(&card), "sign brg_a"], "{kind:?}");
+            assert!(sentences.insert(sentence(&card)), "{kind:?}");
+            let (answer, done) = run(keyboard(false), &card);
+            assert_eq!(answer, Err("not_mouse"), "{kind:?}");
+            assert_eq!(done[1..], [sentence(&card)], "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_computer_use_step_always_asks_touch_id() {
+        for scope in [Scope::Once, Scope::ConversationApp] {
+            let step = fields(Kind::ComputerUseStep, scope);
+            let (answer, done) = run(mac(), &step);
+            assert_eq!(answer, proof(), "{scope:?}");
+            assert_eq!(done, ["press Approve", sentence(&step), "sign brg_a"]);
+            let cancelled = Mac {
+                passes: false,
+                ..mac()
+            };
+            let (answer, done) = run(cancelled, &step);
+            assert_eq!(answer, Err("not_mouse"), "{scope:?}");
+            assert_eq!(done, ["press Approve", sentence(&step)]);
+        }
+        assert_ne!(
+            sentence(&fields(Kind::ComputerUseStep, Scope::Once)),
+            sentence(&fields(Kind::ComputerUseStep, Scope::ConversationApp))
+        );
+    }
+
+    #[test]
+    fn a_tool_for_the_whole_conversation_always_asks_touch_id() {
+        let tool = fields(Kind::Approval, Scope::ConversationTool);
+        let (answer, done) = run(mac(), &tool);
+        assert_eq!(answer, proof());
+        assert_eq!(done, ["press Approve", sentence(&tool), "sign brg_a"]);
+        let cancelled = Mac {
+            passes: false,
+            ..mac()
+        };
+        let (answer, done) = run(cancelled, &tool);
+        assert_eq!(answer, Err("not_mouse"));
+        assert_eq!(done, ["press Approve", sentence(&tool)]);
+        let running = Mac {
+            running: true,
+            ..mac()
+        };
+        let (answer, done) = run(running, &tool);
+        assert_eq!(answer, Err("computer_use_running"));
+        assert_eq!(done, ["drop click"]);
+        // The prompt says that the yes lasts for the conversation.
+        assert_ne!(
+            sentence(&tool),
+            sentence(&fields(Kind::Approval, Scope::Once))
+        );
+    }
+
+    #[test]
+    fn a_tool_for_the_whole_conversation_is_not_signed_without_a_persons_click() {
+        let tool = fields(Kind::Approval, Scope::ConversationTool);
+        let robot = Mac {
+            press: Err("not_human"),
+            ..mac()
+        };
+        assert_eq!(
+            run(robot, &tool),
+            (Err("not_human"), vec!["press Approve".to_owned()])
+        );
+    }
+
+    /// `Fields::valid` stops these first; without it there would still be nothing to say, so nothing to sign.
+    #[test]
+    fn a_yes_that_lasts_too_long_for_its_kind_has_no_sentence_and_is_not_signed() {
+        for kind in KINDS.into_iter().chain([Kind::McpChange]) {
+            for scope in [Scope::Once, Scope::ConversationApp, Scope::ConversationTool] {
+                let card = fields(kind, scope);
+                let known = match scope {
+                    Scope::Once => true,
+                    Scope::ConversationApp => kind == Kind::ComputerUseStep,
+                    Scope::ConversationTool => kind == Kind::Approval,
+                };
+                assert_eq!(reason(&card).is_some(), known, "{kind:?} {scope:?}");
+                if !known {
+                    assert_eq!(
+                        run(mac(), &card),
+                        (Err("invalid"), vec![]),
+                        "{kind:?} {scope:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn nothing_is_signed_when_the_app_changed_during_the_prompt() {
+        type Change = fn(&mut Mac);
+        let changes: [(Change, &str); 6] = [
+            (|mac| mac.page = None, "refused"),
+            (|mac| mac.page = server("https://other.example"), "refused"),
+            (|mac| mac.signer = signer("brg_b"), "refused"),
+            (|mac| mac.signer = None, "refused"),
+            (|mac| mac.switching = true, "switching"),
+            (|mac| mac.running = true, "computer_use_running"),
+        ];
+        for (during_prompt, code) in changes {
+            for (kind, press) in [
+                (Kind::ComputerUseStep, Ok(())),
+                (Kind::Approval, Err("not_mouse")),
+            ] {
+                let (answer, done) = run(
+                    Mac {
+                        press,
+                        during_prompt,
+                        ..mac()
+                    },
+                    &fields(kind, Scope::Once),
+                );
+                assert_eq!(answer, Err(code), "{kind:?}");
+                assert_eq!(done.len(), 2, "{kind:?}: {done:?}");
+            }
+        }
+    }
+
+    // ---- Pairing ----
+
+    struct Pairing {
+        page: Option<TrustedPage>,
+        complete: bool,
+        may_pair: Result<(), &'static str>,
+        switching: bool,
+        passes: bool,
+        stores: Result<(), &'static str>,
+        during_prompt: fn(&mut Pairing),
+        done: Vec<String>,
+    }
+
+    fn pairing() -> Pairing {
+        Pairing {
+            page: server(SERVER),
+            complete: true,
+            may_pair: Ok(()),
+            switching: false,
+            passes: true,
+            stores: Ok(()),
+            during_prompt: |_| {},
+            done: vec![],
+        }
+    }
+
+    struct PretendPairing(RefCell<Pairing>);
+
+    impl PairSteps for PretendPairing {
+        fn page(&self) -> Option<TrustedPage> {
+            self.0.borrow().page.clone()
+        }
+        fn complete(&self) -> bool {
+            self.0.borrow().complete
+        }
+        fn may_pair(&self) -> Result<(), &'static str> {
+            self.0.borrow().may_pair
+        }
+        fn touch_id(&self, server: &str) -> bool {
+            let mut now = self.0.borrow_mut();
+            now.done.push(format!("ask {server}"));
+            (now.during_prompt)(&mut now);
+            now.passes
+        }
+        fn locked(
+            &self,
+            then: impl FnOnce() -> Result<(), &'static str>,
+        ) -> Result<(), &'static str> {
+            if self.0.borrow().switching {
+                return Err("switching");
+            }
+            then()
+        }
+        fn store(&self) -> Result<(), &'static str> {
+            self.0.borrow_mut().done.push("store".into());
+            self.0.borrow().stores
+        }
+        fn forget_new_key(&self) {
+            self.0.borrow_mut().done.push("forget".into());
+        }
+    }
+
+    fn run_pairing(pairing: Pairing) -> (Result<(), &'static str>, Vec<String>) {
+        let pretend = PretendPairing(RefCell::new(pairing));
+        let answer = pair(&pretend);
+        (answer, pretend.0.into_inner().done)
+    }
+
+    const ASK: &str = "ask https://brain.example";
+
+    #[test]
+    fn the_servers_page_pairs_only_after_touch_id() {
+        let (answer, done) = run_pairing(pairing());
+        assert_eq!((answer, done), (Ok(()), vec![ASK.into(), "store".into()]));
+        let (answer, done) = run_pairing(Pairing {
+            passes: false,
+            ..pairing()
+        });
+        assert_eq!(answer, Err(NOT_CONFIRMED));
+        assert_eq!(done, [ASK, "forget"]);
+        let (answer, done) = run_pairing(Pairing {
+            stores: Err("keychain"),
+            ..pairing()
+        });
+        assert_eq!(answer, Err("keychain"));
+        assert_eq!(done, [ASK, "store", "forget"]);
+    }
+
+    /// No prompt for a pairing that can't happen: already paired, something missing, another page, a switch going on.
+    #[test]
+    fn a_pairing_that_cannot_happen_shows_no_prompt() {
+        let refused = [
+            (
+                Pairing {
+                    may_pair: Err("paired"),
+                    ..pairing()
+                },
+                "paired",
+            ),
+            (
+                Pairing {
+                    complete: false,
+                    ..pairing()
+                },
+                INCOMPLETE,
+            ),
+            (
+                Pairing {
+                    page: None,
+                    ..pairing()
+                },
+                NOT_FROM_HERE,
+            ),
+            (
+                Pairing {
+                    switching: true,
+                    ..pairing()
+                },
+                "switching",
+            ),
+        ];
+        for (pairing, why) in refused {
+            let (answer, done) = run_pairing(pairing);
+            assert_eq!(answer, Err(why));
+            assert_eq!(done, ["forget"], "{why}");
+        }
+    }
+
+    #[test]
+    fn nothing_is_paired_when_the_app_changed_during_the_prompt() {
+        type Change = fn(&mut Pairing);
+        let changes: [(Change, &str); 5] = [
+            (|now| now.page = None, NOT_FROM_HERE),
+            (
+                |now| now.page = server("https://other.example"),
+                NOT_FROM_HERE,
+            ),
+            (|now| now.switching = true, "switching"),
+            (|now| now.may_pair = Err("paired"), "paired"),
+            (|now| now.complete = false, INCOMPLETE),
+        ];
+        for (during_prompt, why) in changes {
+            let (answer, done) = run_pairing(Pairing {
+                during_prompt,
+                ..pairing()
+            });
+            assert_eq!(answer, Err(why));
+            assert_eq!(done, [ASK, "forget"], "{why}");
+        }
+    }
+
+    /// The app's own page: as before, no prompt, and a token alone is enough.
+    #[test]
+    fn the_apps_own_page_pairs_without_a_prompt() {
+        for complete in [true, false] {
+            let (answer, done) = run_pairing(Pairing {
+                page: Some(TrustedPage::Own),
+                complete,
+                ..pairing()
+            });
+            assert_eq!((answer, done), (Ok(()), vec!["store".to_owned()]));
+        }
+    }
+}

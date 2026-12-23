@@ -1,19 +1,20 @@
 import {
-  defaultTierLabels, invitationAccepted, invitationCreate, invitationCreated, invitationList, memberApiPaths, memberDetailList,
+  defaultTierLabels, invitationAccepted, invitationCreate, invitationCreated, invitationList, lateChanges, memberApiPaths, memberDetailList,
   memberTierList,
-  memberWithTier, tierChangeApiPaths, tierChangeList, tierChangeRecord, tierNameTaken, tierSettings, tierSettingsUpdate, tierUpdate,
+  memberWithTier, tierChangeApiPaths, tierChangeConfirm, tierChangeList, tierChangeRecord, tierNameTaken, tierSettings,
+  tierSettingsUpdate, tierUpdate,
   workspaceAdminResult, workspaceAdminTransfer, workspaceApiPaths, workspaceLeaveRefusal,
 } from '@brain-ripple/contracts/members';
-import type { AdminSuccessor, Invitation, MemberDetail, Tier, TierChange, TierSettings } from '@brain-ripple/contracts/members';
+import type { AdminSuccessor, Invitation, LateChanges, MemberDetail, Tier, TierChange, TierSettings } from '@brain-ripple/contracts/members';
 import type { z } from 'zod';
 
-import { ApiFailure, request } from './api.ts';
+import { ApiFailure, approveRefusals, request } from './api.ts';
 import { tierName } from './tier-names.ts';
 
 export type MemberWithTier = z.infer<typeof memberWithTier>;
 export type InvitationCreateInput = z.input<typeof invitationCreate>;
 export type InvitationCreated = z.infer<typeof invitationCreated>;
-export type { Invitation, MemberDetail, Tier, TierChange, TierSettings };
+export type { Invitation, LateChanges, MemberDetail, Tier, TierChange, TierSettings };
 
 const messages = {
   get 400() { return `請檢查填寫的資料：不能改自己的職等，邀請${tierName('guest')}要選頻道，到期日要在 30 天內。`; },
@@ -35,13 +36,14 @@ export const tierRetry = { wait: (ms: number) => new Promise<void>(resolve => { 
 const busyText = '系統忙碌，請稍後再試。';
 const busy = withMessages({ 503: busyText });
 const coreBusy = withMessages({ 403: coreMessages[403], 503: busyText });
-async function sendChange(path: string, body: object | undefined, method: string, texts: Readonly<Record<number, string>> = busy) {
+async function sendChange(path: string, body: object | undefined, method: string, texts: Readonly<Record<number, string>> = busy,
+  spoken: readonly string[] = []) {
   try {
-    return await request(path, body, method, texts);
+    return await request(path, body, method, texts, spoken);
   } catch (problem) {
     if (!(problem instanceof ApiFailure) || problem.status !== 503) throw problem;
     await tierRetry.wait(1000);
-    return request(path, body, method, texts);
+    return request(path, body, method, texts, spoken);
   }
 }
 
@@ -58,9 +60,12 @@ export interface MembersApi {
   cancelInvitation(invitationId: string): Promise<void>;
   accept(invitationId: string): Promise<z.infer<typeof invitationAccepted>>;
   tierChanges(): Promise<TierChange[]>;
-  confirmTierChange(changeId: string): Promise<TierChange>;
+  /** `proof`: the desktop app's signature (human-press.ts signedByHuman). */
+  confirmTierChange(changeId: string, proof?: string): Promise<TierChange>;
   rejectTierChange(changeId: string): Promise<TierChange>;
   withdrawTierChange(changeId: string): Promise<TierChange>;
+  /** Permission changes that wait for too long; only for the workspace admin. */
+  lateChanges(): Promise<LateChanges>;
   transferAdmin(userId: string): Promise<string>;
   successor(): Promise<AdminSuccessor | null | undefined>;
   leave(expectedSuccessorId?: string): Promise<void>;
@@ -89,8 +94,9 @@ export const httpMembersApi: MembersApi = {
     }));
   },
   async tierChanges() { return tierChangeList.parse(await send(tierChangeApiPaths.list)).items; },
-  async confirmTierChange(changeId) {
-    return tierChangeRecord.parse(await sendChange(tierChangeApiPaths.confirm(id(changeId)), {}, 'POST'));
+  async confirmTierChange(changeId, proof) {
+    return tierChangeRecord.parse(await sendChange(tierChangeApiPaths.confirm(id(changeId)),
+      tierChangeConfirm.parse({ desktop_proof: proof }), 'POST', busy, approveRefusals));
   },
   async rejectTierChange(changeId) {
     return tierChangeRecord.parse(await sendChange(tierChangeApiPaths.reject(id(changeId)), {}, 'POST'));
@@ -98,6 +104,7 @@ export const httpMembersApi: MembersApi = {
   async withdrawTierChange(changeId) {
     return tierChangeRecord.parse(await sendChange(tierChangeApiPaths.withdraw(id(changeId)), {}, 'POST'));
   },
+  async lateChanges() { return lateChanges.parse(await send(workspaceApiPaths.lateChanges)); },
   async transferAdmin(userId) {
     return workspaceAdminResult.parse(await coreSend(workspaceApiPaths.admin, workspaceAdminTransfer.parse({ user_id: userId })))
       .admin_user_id;

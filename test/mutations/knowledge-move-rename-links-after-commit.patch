@@ -1,10 +1,10 @@
 # test: apps/api/test/kb-organize-audit.integration.ts
 # expect-red: a move under a new name points the link at it in its own transaction, before the record; a failed one leaves the link
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index 85848c78..d631188a 100644
+index 0b309dd..696d565 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -997,12 +997,13 @@
+@@ -1059,12 +1059,13 @@ export class KbService {
      const renamed = splitPath(path).name !== splitPath(doc.path).name;
      if (renamed && !linkableName(doc.path, path)) return { status: 'bad_name' };
      const operationId = 'kbo_' + randomUUID().replaceAll('-', '').slice(0, 24);
@@ -19,18 +19,16 @@ index 85848c78..d631188a 100644
          // The target space is locked before the document, in saveSpace's order: what was decided above about its kind,
          // floor and ceiling must still be so, and then holds until commit.
          const same = (await asKnowledge(tx, async () => (await sql<{ same: boolean }>`select kind = ${space.kind}
-@@ -1038,8 +1039,8 @@
-           where tenant_id = ${session.tenantId} and id = ${docId} and rev = ${input.base_rev}`.execute(tx)).numAffectedRows;
+@@ -1101,7 +1102,7 @@ export class KbService {
          if (written !== 1n) throw new Error('kb move: the locked row changed');
          await this.sync.markPending(tx, session.tenantId, [{ type: 'kb_doc', id: docId }]);
--        const relinked = renamed
+         const relinked = renamed
 -          ? await this.relinkLinkers(tx, session, { linkers, rows, from: doc.path, to: path, origin: 'move', operationId }) : null;
-+        const relinked = renamed ? { updated: linkers.filter((linker) => linker.can_edit).map((linker) => linker.id),
-+          not_updated: [] as KbNotUpdated } : null;
++          ? { updated: linkers.filter((linker) => linker.can_edit).map((linker) => linker.id), not_updated: [] as KbNotUpdated } : null;
          if (renamed) await this.followNewName(tx, session, docId, doc.source_id, [doc.path, path]);
          const change = { rev, from_space_id: doc.space_id, from_level: doc.data_level, to_level: level, operation_id: operationId,
            ...(relinked ? { updated: relinked.updated } : {}) };
-@@ -1053,6 +1054,11 @@
+@@ -1117,6 +1118,11 @@ export class KbService {
        throw error;
      }
      if (result.status !== 'saved') return result;

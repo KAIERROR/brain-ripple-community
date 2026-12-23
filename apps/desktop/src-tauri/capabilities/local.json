@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "local",
-  "description": "the main window's own bundled page (no remote URLs) may call every command; only here can the app pair a Bridge or sign a desktop proof. The notch panel gets only capabilities/notch.json; the server's page only the runtime capability in src/lib.rs (grant).",
+  "description": "the main window's own bundled page (no remote URLs) may call every command; only here can the app switch servers, unpair, or change what Computer Use may do. The notch panel gets only capabilities/notch.json; the server's page only the runtime capability in src/lib.rs (grant).",
   "local": true,
   "windows": [
     "main"

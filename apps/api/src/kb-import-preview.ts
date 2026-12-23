@@ -16,7 +16,7 @@ import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { withSession } from './db.ts';
 import { refuseWhileComputerUse } from './computer-use-guard.ts';
 import { ApiError } from './http.ts';
-import { asApp, requireProject, spaceSettingOf, withKb } from './kb.ts';
+import { asApp, requireChannelInUse, requireProject, spaceSettingOf, withKb } from './kb.ts';
 import type { FolderBatch, KbService, SavedSpace, SaveRefusal } from './kb.ts';
 import { folderOwner } from './kb-folder-owner.ts';
 import { suggestLevel } from './kb-import-suggest.ts';
@@ -40,11 +40,14 @@ interface SourceList {
 }
 interface Member { id: string; name: string; email: string; verified: boolean; tier: Tier }
 interface FolderInputs extends AskedFolder {
-  space: { id: string; awaiting: boolean } | null;
+  space: { id: string; awaiting: boolean; max_level: DataLevel | null } | null;
   groups: DocGroup[];
   lists: SourceList[];
   /** One hash of who is in the channels, units and groups that the shares and the setting name. */
   people: string | null;
+  /** The highest level anybody reads in the folder once it is set: what is above is held (198). null: nothing is held,
+   *  or the setting is refused as a whole, as for a person's folder. */
+  ceiling: DataLevel | null;
 }
 interface PreviewInputs {
   folders: FolderInputs[];
@@ -76,10 +79,10 @@ const authzMark = async (tx: DbTransaction, lock: boolean): Promise<AuthzMark> =
 async function previewInputs(tx: DbTransaction, session: DbSession, sourceId: string, asked: readonly AskedFolder[],
   lock: boolean): Promise<PreviewInputs> {
   const mark = await asApp(tx, () => authzMark(tx, lock));
-  const spaces = new Map((await sql<{ id: string; folder: string; awaiting: boolean }>`
-    select id, folder, awaiting_setup as awaiting from kb_spaces where tenant_id = ${session.tenantId}
+  const spaces = new Map((await sql<{ id: string; folder: string; awaiting: boolean; max_level: DataLevel | null }>`
+    select id, folder, awaiting_setup as awaiting, max_level from kb_spaces where tenant_id = ${session.tenantId}
       and source_id = ${sourceId} and folder = any(${asked.map(({ folder }) => folder)}::text[])`.execute(tx)).rows
-    .map(({ id, folder, awaiting }) => [folder, { id, awaiting }]));
+    .map(({ id, folder, awaiting, max_level }) => [folder, { id, awaiting, max_level }]));
   return asApp(tx, async () => {
     const members = (await sql<Member>`select u.id, u.name, u.email, u."emailVerified" as verified, t.tier
       from "member" m join "user" u on u.id = m."userId"
@@ -98,7 +101,9 @@ async function previewInputs(tx: DbTransaction, session: DbSession, sourceId: st
       const people = (await sql<{ people: string | null }>`select br_kb_setup_preview_people(${sourceId}, ${folder},
         ${setting.kind === 'channel' ? setting.channel_id : null}, ${setting.kind === 'unit' ? setting.unit_id : null}) as people`
         .execute(tx)).rows[0].people;
-      folders.push({ folder, setting, space: spaces.get(folder) ?? null, groups, lists, people });
+      const space = spaces.get(folder) ?? null;
+      const ceiling = await ceilingAfter(tx, session, setting, space?.max_level ?? null);
+      folders.push({ folder, setting, space, groups, lists, people, ceiling });
     }
     const channels = [...new Set(folders.flatMap(({ groups }) => groups.flatMap(({ shares }) => shares
       .filter(({ subject }) => subject === 'channel').map((share) => share.subject_id))))];
@@ -109,12 +114,12 @@ async function previewInputs(tx: DbTransaction, session: DbSession, sourceId: st
       mark.fingerprint,
       members.map((member) => [member.id, member.tier, member.name, member.email, member.verified]),
       [...openChannels].sort(byText),
-      [...folders].sort((a, b) => byText(a.folder, b.folder)).map(({ folder, setting, space, groups, lists, people }) => {
+      [...folders].sort((a, b) => byText(a.folder, b.folder)).map(({ folder, setting, space, groups, lists, people, ceiling }) => {
         const { kind, channel_id, owner_id, unit_id, classification, max_level } = spaceSettingOf(setting);
         return [folder, [kind, channel_id, owner_id, unit_id ?? null, classification, max_level === undefined ? 'kept' : max_level],
           space?.id ?? null, space?.awaiting ?? null,
           groups.map((group) => [group.declared_level, group.shares, group.acl_id, group.docs, group.sensitive]),
-          lists.map((list) => [list.acl_id, list.complete, list.acl_hash]), people];
+          lists.map((list) => [list.acl_id, list.complete, list.acl_hash]), people, ceiling];
       }),
     ]));
     return { folders, members, openChannels, mark, version };
@@ -158,13 +163,16 @@ export class KbImportPreviews {
 
   async create(session: DbSession, sourceId: string, asked: readonly AskedFolder[]): Promise<KbImportPreview | PreviewRefusal> {
     const key = this.requireKey();
-    const inputs = await withKb(this.db, session, async (tx) => {
+    const inputs = await this.kb.withLockLimits(session, async (tx) => {
       await this.kb.requireCoreNow(tx, session);
       if (asked.length > kbImportMaxFolders) throw new ApiError('PAYLOAD_TOO_LARGE');
       const source = await sql`select 1 from kb_sources where tenant_id = ${session.tenantId} and id = ${sourceId}`.execute(tx);
       if (source.rows.length === 0) throw new ApiError('NOT_FOUND');
-      await asApp(tx, async () => { for (const { setting } of asked) await requirePlace(tx, session, setting); });
-      return previewInputs(tx, session, sourceId, asked, false);
+      await asApp(tx, () => requireProjects(tx, session, asked));
+      const read = await previewInputs(tx, session, sourceId, asked, false);
+      // Asked last: it locks the channels, and a message in one of them waits for that lock.
+      await asApp(tx, () => requireChannels(tx, session, asked));
+      return read;
     });
     if (inputs.folders.some(({ space }) => !space?.awaiting)) return { refused: 'NOT_AWAITING' };
     if (inputs.mark.pending) throw syncing();
@@ -238,6 +246,7 @@ export class KbImportPreviews {
       }
       if (readers?.version !== stored.version) throw syncing();
       await asApp(tx, async () => {
+        await requireChannels(tx, session, asked);
         const applied = (await sql<{ ok: boolean }>`select br_kb_apply_import_preview(${previewId}, ${stored.version},
           ${[...input.confirmed]}::text[]) as ok`.execute(tx)).rows[0].ok;
         if (!applied) throw new ApiError('CONFLICT');
@@ -331,7 +340,7 @@ export class KbImportPreviews {
     return { folders: counted, newReaders, hidden, hiddenNew };
   }
 
-  private async countFolder(session: DbSession, { folder, setting, space, groups, lists }: FolderInputs,
+  private async countFolder(session: DbSession, { folder, setting, space, groups, lists, ceiling }: FolderInputs,
     members: readonly Member[], emails: ReadonlyMap<string, { hash: string; domain: string }>, openChannels: ReadonlySet<string>) {
     if (!space) throw new ApiError('CONFLICT');
     if (groups.length > kbImportMaxGroups) throw new ApiError('PAYLOAD_TOO_LARGE');
@@ -370,6 +379,8 @@ export class KbImportPreviews {
     const hiddenNew = new Set<string>();
     const hiddenUnreadable = new Set<string>();
     for (const group of docs) {
+      // Above the folder's ceiling: held as soon as the setting is saved, so nobody becomes its reader.
+      if (ceiling !== null && dataLevelRank[group.level] > dataLevelRank[ceiling]) continue;
       for (const { id } of members) {
         if (!answers[group.all].has(id)) continue;
         const isNew = group.trusted && group.list !== undefined && !seenInSource(id, group.list);
@@ -428,13 +439,29 @@ export class KbImportPreviews {
   }
 }
 
-/** The channel or project a setting names. A channel the caller may not read answers like one that does not exist. */
-async function requirePlace(tx: DbTransaction, session: DbSession, setting: KbImportSetting) {
-  if (setting.kind === 'unit') await requireProject(tx, session, setting.unit_id);
-  if (setting.kind !== 'channel') return;
-  const readable = await sql`select 1 from channels where tenant_id = ${session.tenantId} and id = ${setting.channel_id}
-    and br_can_read_channel(tenant_id, id)`.execute(tx);
-  if (readable.rows.length === 0) throw new ApiError('NOT_FOUND');
+/** The folder's ceiling as its setting will leave it, by the rule of br_kb_space_level_limit (198). A setting that names
+ *  no max_level keeps the one the folder has. */
+async function ceilingAfter(tx: DbTransaction, session: DbSession, setting: KbImportSetting, kept: DataLevel | null) {
+  if (setting.kind === 'personal') return null;
+  const own = setting.max_level === undefined ? kept : setting.max_level;
+  if (setting.kind === 'channel') return own ?? 'confidential';
+  if (setting.kind === 'tenant') return own ?? 'secret';
+  const project = (await sql<{ level: DataLevel }>`select data_level as level from org_units
+    where tenant_id = ${session.tenantId} and id = ${setting.unit_id}`.execute(tx)).rows.at(0)?.level ?? null;
+  return own !== null && project !== null && dataLevelRank[own] < dataLevelRank[project] ? own : project;
+}
+
+/** The projects the settings name. */
+async function requireProjects(tx: DbTransaction, session: DbSession, asked: readonly AskedFolder[]) {
+  for (const { setting } of asked) if (setting.kind === 'unit') await requireProject(tx, session, setting.unit_id);
+}
+
+/** Every channel the settings name is one the caller may set a folder into now (requireChannelInUse). Each is locked once,
+ *  by id: the order lockChannels takes. The two sorts agree because every channel id is 'chn_' and a lowercase UUID.
+ *  Applying asks after br_kb_lock_preview_places, which holds these rows already. */
+async function requireChannels(tx: DbTransaction, session: DbSession, asked: readonly AskedFolder[]) {
+  const channels = new Set(asked.flatMap(({ setting }) => setting.kind === 'channel' ? [setting.channel_id] : []));
+  for (const id of [...channels].sort(byText)) await requireChannelInUse(tx, session, id);
 }
 
 /** No relation changed since the inputs were read, so what OpenFGA answered in between is about those inputs. Nothing was

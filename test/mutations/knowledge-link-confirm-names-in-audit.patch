@@ -1,12 +1,12 @@
 # test: packages/audit/src/kb-audit.test.ts
 # expect-red: never names a file or a target
 diff --git a/packages/audit/src/schema.ts b/packages/audit/src/schema.ts
-index 18cf9413..4e56aa9c 100644
+index c70523b..e9d88a7 100644
 --- a/packages/audit/src/schema.ts
 +++ b/packages/audit/src/schema.ts
-@@ -300,7 +300,7 @@ const metadata = z.union([
-     updated_doc_count: z.number().int().min(0) }),
-   z.strictObject({ doc_id: objectId, space_id: objectId, revision_count: z.number().int().min(0) }),
+@@ -309,7 +309,7 @@ const metadata = z.union([
+   z.strictObject({ space_id: objectId, doc_count: z.number().int().positive(),
+     reason: z.enum(['level_raised', 'space_changed', 'owner_changed', 'owner_tier_lowered', 'owner_left']) }),
    // kb.link_repairs_confirmed: how many, never which file or document they were about.
 -  z.strictObject({ closed_repair_count: z.number().int().positive() }),
 +  z.object({ closed_repair_count: z.number().int().positive() }),

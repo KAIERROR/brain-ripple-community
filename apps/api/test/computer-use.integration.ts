@@ -2,18 +2,20 @@ import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { sql } from 'kysely';
+import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler, sql } from 'kysely';
+import type { DatabaseConnection } from 'kysely';
 import { agentApiPaths, approvalRecord, computerUseGrantList } from '@brain-ripple/contracts/a2a';
 import type { Approval } from '@brain-ripple/contracts/a2a';
 import { bridgePairResult, heartbeatResponse } from '@brain-ripple/contracts/bridge';
-import { dmApiPaths, levelRaiseList } from '@brain-ripple/contracts/dm';
+import { dmApiPaths, levelRaiseList, raiseNeedsButton } from '@brain-ripple/contracts/dm';
 import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
-import { computerUseElsewhereText, desktopOnlyApproveText, desktopProofMessage } from '@brain-ripple/contracts/desktop';
+import { computerUseElsewhereText, desktopOnlyApproveText, desktopProofFields, desktopProofMessage } from '@brain-ripple/contracts/desktop';
 import type { DesktopProofFields } from '@brain-ripple/contracts/desktop';
 import { mcpServerKey } from '@brain-ripple/contracts/mcp-identity';
 import { tierChangeList } from '@brain-ripple/contracts/members';
 import type { McpCall } from '@brain-ripple/contracts/bridge';
-import { mcpGrantFor } from '../src/computer-use.ts';
+import { makeGrant, makeMcpGrant, mcpGrantFor, notOwnAgentGrant, requireCardProof } from '../src/computer-use.ts';
+import { ApiError } from '../src/http.ts';
 import { mcpCallLevel } from '../src/mcp-accepted.ts';
 import { mcpToolBridges } from '../src/mcp-calls.ts';
 import { riskIndex } from '../src/mcp-risk-table.ts';
@@ -74,17 +76,17 @@ const one = async (on: Mac, taskId: string, event: BridgeEvent) => {
   const [result] = await events(on.token, taskId, [event]);
   return result;
 };
-/** Asks for a step that needs a card and returns that card. */
+/** Asks for a step or a tool that needs a card and returns that card, with the kind its Mac signs for it. */
 async function cardFor(on: Mac, taskId: string, event = step()) {
   const result = await one(on, taskId, event);
   assert.equal(result.outcome, 'pending', JSON.stringify(result));
   assert.ok(result.approval_id && result.issued_at);
-  return { id: result.approval_id, issued_at: result.issued_at };
+  const kind: DesktopProofFields['kind'] = event.computer_use ? 'computer_use_step' : 'approval';
+  return { id: result.approval_id, issued_at: result.issued_at, kind };
 }
 const decide = (id: string, body: object) => call('alice', '/approvals/' + id, { decision: 'approve', ...body });
-const approve = async (on: Mac, asked: { id: string; issued_at: string }, pick: DesktopProofFields['scope'] = 'once') => {
-  const response = await decide(asked.id, { scope: pick,
-    desktop_proof: on.prove({ kind: 'approval', id: asked.id, answer: 'approve', scope: pick, issued_at: asked.issued_at }) });
+const approve = async (on: Mac, asked: Awaited<ReturnType<typeof cardFor>>, pick: DesktopProofFields['scope'] = 'once') => {
+  const response = await decide(asked.id, { scope: pick, desktop_proof: on.prove({ ...asked, answer: 'approve', scope: pick }) });
   assert.equal(response.status, 200, JSON.stringify(response.json));
   return approvalRecord.parse(response.json);
 };
@@ -96,8 +98,8 @@ const grantRow = async (approvalId: string) => (await sql<{ id: string; end_reas
 const records = (action: string, objectId: string) => audited.filter((entry) => entry.action === action && entry.objectId === objectId)
   .map((entry) => entry.metadata);
 /** A live grant for Notes in a new conversation, and its running task. */
-async function granted(t: TestContext, on: Mac) {
-  const running = await work(t, on, fixtures.alicesOwn.id, { conversation: 'new' });
+async function granted(t: TestContext, on: Mac, agentId = fixtures.alicesOwn.id) {
+  const running = await work(t, on, agentId, { conversation: 'new' });
   const asked = await cardFor(on, running.id);
   await approve(on, asked, 'conversation_app');
   const row = await grantRow(asked.id);
@@ -135,11 +137,14 @@ void test('a step opens an A3 card only its own Mac approves; the approval, scop
   assert.deepEqual([view?.kind, view?.bridge_id, view?.computer_use, view?.action, view?.created_at],
     ['computer_use', here.id, step().computer_use, 'computer_use.type', asked.issued_at]);
 
-  const fields = { kind: 'approval', id: asked.id, answer: 'approve', issued_at: asked.issued_at } as const;
+  const fields = { kind: 'computer_use_step', id: asked.id, answer: 'approve', issued_at: asked.issued_at } as const;
   await expectError(decide(asked.id, {}), 400, computerUseElsewhereText);
   await expectError(decide(asked.id, { desktop_proof: other.prove(fields) }), 400, computerUseElsewhereText);
   await expectError(decide(asked.id, { desktop_proof: here.prove({ ...fields, scope: 'conversation_app' }) }), 400, computerUseElsewhereText);
   await expectError(decide(asked.id, { scope: 'conversation_app', desktop_proof: here.prove(fields) }), 400, computerUseElsewhereText);
+  for (const scope of ['once', 'conversation_app'] as const) {
+    await expectError(decide(asked.id, { scope, desktop_proof: here.prove({ ...fields, kind: 'approval', scope }) }), 400, computerUseElsewhereText);
+  }
   await expectError(call('alice', '/approvals/' + asked.id, { decision: 'keep_draft' }), 400);
   assert.equal(await pending(asked.id), 'pending', 'a refused approve leaves the card');
 
@@ -222,7 +227,7 @@ void test('a password or a code gets its own card each time, whatever the Mac or
       const asked = await cardFor(here, id, filling(field, extra));
       // Approved for the conversation it would let the next one through: refused, and the card stays.
       await expectError(decide(asked.id, { scope: 'conversation_app',
-        desktop_proof: here.prove({ kind: 'approval', id: asked.id, answer: 'approve', scope: 'conversation_app', issued_at: asked.issued_at }) }), 400);
+        desktop_proof: here.prove({ kind: 'computer_use_step', id: asked.id, answer: 'approve', scope: 'conversation_app', issued_at: asked.issued_at }) }), 400);
       assert.equal(await pending(asked.id), 'pending');
       const view = await approve(here, asked);
       assert.deepEqual([view.action, view.computer_use?.fill], ['computer_use.fill', { item_name: itemName, field, site: 'https://shop.example.test' }]);
@@ -438,6 +443,7 @@ void test('while Computer Use may run, plain cards need a proof from any of the 
   await here.beat([id], {});
   await expectError(decide(plain.id, {}), 400, desktopOnlyApproveText);
   await expectError(decide(plain.id, { desktop_proof: here.prove({ ...fields, user_id: people.bob.id }) }), 400, desktopOnlyApproveText);
+  await expectError(decide(plain.id, { desktop_proof: here.prove({ ...fields, kind: 'computer_use_step' }) }), 400, desktopOnlyApproveText);
   assert.equal((await decide(plain.id, { desktop_proof: other.prove(fields) })).status, 200);
   assert.deepEqual((await here.beat([id], {})).approvals, [{ task_id: id, decision: 'approve', approval_id: plain.id }]);
 
@@ -484,18 +490,19 @@ void test('while Computer Use may run, a level raise is approved only with a pro
   const decideRaise = (body: object) => call('alice', api(dmApiPaths.decideLevelRaise(raise.id)), { decision: 'approve', ...body });
   const fields = { kind: 'approval', id: raise.id, answer: 'approve', issued_at: raise.created_at } as const;
   await expectError(decideRaise({}), 400, desktopOnlyApproveText);
-  await expectError(decideRaise({ via: 'reaction' }), 400, desktopOnlyApproveText);
+  await expectError(decideRaise({ via: 'reaction' }), 400, raiseNeedsButton);
   await expectError(decideRaise({ desktop_proof: here.prove({ ...fields, user_id: people.bob.id }) }), 400, desktopOnlyApproveText);
   assert.equal((await task('alice', id)).action_ceiling, 'A1', 'a refused approve raises nothing');
   assert.equal((await decideRaise({ desktop_proof: other.prove(fields) })).status, 200);
   assert.equal((await task('alice', id)).action_ceiling, 'A2');
-  // Rejecting raises nothing, so it needs no proof, also by a reaction.
+  // Rejecting raises nothing, so it needs no proof; a reaction still decides nothing.
   const second = (await work(t, here)).id;
   assert.deepEqual(await one(here, second, { type: 'level_raise_request', to_level: 'A2', reason: '要改檔' }), { index: 0, outcome: 'pending' });
   const rejected = levelRaiseList.parse((await call('alice', api(dmApiPaths.levelRaises) + '?status=pending')).json).items
     .find((item) => item.task_id === second);
   assert.ok(rejected);
-  const reject = await call('alice', api(dmApiPaths.decideLevelRaise(rejected.id)), { decision: 'reject', via: 'reaction' });
+  await expectError(call('alice', api(dmApiPaths.decideLevelRaise(rejected.id)), { decision: 'reject', via: 'reaction' }), 400, raiseNeedsButton);
+  const reject = await call('alice', api(dmApiPaths.decideLevelRaise(rejected.id)), { decision: 'reject' });
   assert.equal(reject.status, 200, JSON.stringify(reject.json));
   assert.equal((await task('alice', second)).action_ceiling, 'A1');
 });
@@ -716,8 +723,8 @@ void test('an emergency stop ends MCP grants too', async (t) => {
 
 
 /** A running task of Alice's on `on` whose conversation allows one MCP tool, and what lets a call through. */
-async function mcpGranted(t: TestContext, on: Mac) {
-  const running = await granted(t, on);
+async function mcpGranted(t: TestContext, on: Mac, agentId?: string) {
+  const running = await granted(t, on, agentId);
   const target = mcpTool();
   const tool = { server_key: target.server_key ?? '', tool: target.tool ?? '', schema_hash: target.schema_hash ?? '',
     accepted_id: target.accepted_id ?? '' };
@@ -780,7 +787,15 @@ void test('an MCP grant lets no other server, tool or schema through', async (t)
 void test('an MCP grant counts only for its person, Agent, conversation and Mac, within its time', async (t) => {
   const here = await mac(t, 'alice');
   const second = await mac(t, 'alice');
-  const { mcp, tool, letsThrough } = await mcpGranted(t, here);
+  // Alice's own Agents, so that each column below is the only thing that keeps the grant from counting.
+  const mine = await agent('alice', 'personal');
+  const other = await agent('alice', 'personal');
+  const ownerSet = (owner: string) =>
+    sql`update agents set owner_id = ${owner} where tenant_id = ${tenantId} and id = ${mine.id}`.execute(admin);
+  t.after(async () => {
+    await ownerSet(people.alice.id);
+  });
+  const { mcp, tool, letsThrough } = await mcpGranted(t, here, mine.id);
   // Bob accepted the same tool too, before the grant was made: then only whose grant it is tells his from hers.
   await acceptMcpTool(admin, { tenantId, userId: people.bob.id }, tool);
   await sql`update computer_use_grants set created_at = clock_timestamp() where id = ${mcp}`.execute(admin);
@@ -789,8 +804,15 @@ void test('an MCP grant counts only for its person, Agent, conversation and Mac,
     sql`update computer_use_grants set ${sql.ref(column)} = ${value} where id = ${mcp}`.execute(admin);
   // One column of the grant at a time is someone or something else's; put back, it counts again.
   const past = new Date(Date.now() - 1000).toISOString();
-  for (const [what, column, value] of [['another person', 'user_id', people.bob.id], ['another Agent', 'agent_id', 'agt_other'],
-    ['a DM with another Agent', 'dm_agent_id', 'agt_other'], ['another conversation', 'conversation_start_id', 'dmm_other'],
+  // Another person's grant, on an Agent that person owns: only whose grant it is keeps it from Alice's task.
+  await ownerSet(people.bob.id);
+  await grantSet('user_id', people.bob.id);
+  assert.equal(await letsThrough(), null, 'another person');
+  await grantSet('user_id', people.alice.id);
+  await ownerSet(people.alice.id);
+  assert.equal(await letsThrough(), mcp, 'another person, put back');
+  for (const [what, column, value] of [['another Agent', 'agent_id', other.id],
+    ['a DM with another Agent', 'dm_agent_id', other.id], ['another conversation', 'conversation_start_id', 'dmm_other'],
     ['another Mac', 'bridge_id', second.id], ['past its time', 'expires_at', past]] as const) {
     const before = (await sql<{ value: string }>`select ${sql.ref(column)}::text as value from computer_use_grants where id = ${mcp}`
       .execute(admin)).rows[0]?.value ?? '';
@@ -1209,20 +1231,33 @@ void test('the conversation is allowed only with the proof of the Mac that asked
   const other = await mac(t, 'alice', false);
   const { id } = await work(t, here);
   const asked = await cardFor(here, id, await known(namedCall()));
+  const grantsMade = () => audited.filter((entry) => entry.action === 'mcp.grant_made').length;
+  const made = grantsMade();
   const fields = { kind: 'approval', id: asked.id, answer: 'approve', scope: pickTool, issued_at: asked.issued_at } as const;
   for (const [what, proof] of [['none', undefined], ['another Mac of theirs', other.prove(fields)],
     ['for one call', here.prove({ ...fields, scope: 'once' })], ['for an App', here.prove({ ...fields, scope: 'conversation_app' })],
-    ['for another card', here.prove({ ...fields, id: 'apr_' + randomUUID() })]] as const) {
+    ['for another card', here.prove({ ...fields, id: 'apr_' + randomUUID() })],
+    ['for a Computer Use step', here.prove({ ...fields, kind: 'computer_use_step' })]] as const) {
     await t.test(what, () => expectError(decide(asked.id, { scope: pickTool, desktop_proof: proof }), 400, computerUseElsewhereText));
   }
-  assert.equal(await pending(asked.id), 'pending');
+  // Nothing is left of the refused ones: no answer, no kept proof, no grant and no record of one.
+  assert.deepEqual((await sql`select status, scope, desktop_proof, decided_by from approvals where id = ${asked.id}`.execute(admin)).rows,
+    [{ status: 'pending', scope: null, desktop_proof: null, decided_by: null }]);
   assert.equal(await grantRow(asked.id), undefined);
+  assert.equal(grantsMade(), made);
   // One call needs none while Computer Use is off, as before, and allows nothing more.
   assert.equal((await decide(asked.id, {})).status, 200);
   assert.equal(await grantRow(asked.id), undefined);
 });
 
 void test('each card is allowed for its own kind of thing only', async (t) => {
+  // With no Computer Use at all, where a plain yes needs no signature, asking for a tool the card does not have is refused too.
+  const off = await mac(t, 'alice', false);
+  const plain = await cardFor(off, (await work(t, off)).id, await known(mcpCall()));
+  await expectError(allowTool(off, plain), 400);
+  assert.equal(await pending(plain.id), 'pending');
+  assert.equal((await decide(plain.id, {})).status, 200, 'and once is fine');
+
   const here = await mac(t, 'alice');
   for (const [what, event, pick] of [
     ['an ordinary card has no tool', { type: 'action_request', level: 'A3', action: 'mail.send', detail: '寄信' }, pickTool],
@@ -1232,11 +1267,81 @@ void test('each card is allowed for its own kind of thing only', async (t) => {
     const { id } = await work(t, here);
     assert.equal((await one(here, id, event)).outcome, 'pending');
     const { rows: [asked] } = await sql<{ id: string; created_at: Date }>`select id, created_at from approvals where task_id = ${id}`.execute(admin);
-    const desktop_proof = here.prove({ kind: 'approval', id: asked.id, answer: 'approve', scope: pick, issued_at: asked.created_at.toISOString() });
-    await expectError(decide(asked.id, { scope: pick, desktop_proof }), 400);
-    assert.equal(await pending(asked.id), 'pending', what);
-    assert.equal(await grantRow(asked.id), undefined, what);
+    // Refused with a signature for exactly what the page sent too, of either kind, Computer Use on or off.
+    for (const on of [true, false]) {
+      await here.beat([id], on ? undefined : {});
+      for (const kind of ['approval', 'computer_use_step'] as const) {
+        const desktop_proof = here.prove({ kind, id: asked.id, answer: 'approve', scope: pick, issued_at: asked.created_at.toISOString() });
+        await expectError(decide(asked.id, { scope: pick, desktop_proof }), 400);
+        assert.equal(await pending(asked.id), 'pending', what + ', ' + kind);
+        assert.equal(await grantRow(asked.id), undefined, what + ', ' + kind);
+      }
+    }
+    await here.beat([id]);
   }
+});
+
+void test('a proof counts only for a kind and a scope that go together', async (t) => {
+  const here = await mac(t, 'alice');
+  const alice = { tenantId, userId: people.alice.id };
+  const card = { id: 'apr_' + randomUUID(), requested_by_bridge: here.id, created_at: new Date() };
+  const { kind: kinds, scope: scopes } = desktopProofFields.shape;
+  const passed: string[] = [];
+  // Each one signed for exactly what is asked, so nothing but the pair itself is wrong. The last two are no kind at all.
+  for (const kind of [...kinds.options, undefined, 'conversation_tool'] as DesktopProofFields['kind'][]) {
+    for (const scope of scopes.options) {
+      const proof = here.prove({ kind, id: card.id, answer: 'approve', scope, issued_at: card.created_at.toISOString() });
+      const checked = withSession(db, alice, (tx) => requireCardProof(tx, alice, card, kind, scope, proof));
+      await checked.then(() => passed.push(kind + ' ' + scope),
+        (error: unknown) => { assert.equal((error as Error).message, computerUseElsewhereText, kind + ' ' + scope); });
+    }
+  }
+  assert.deepEqual(passed, ['approval conversation_tool', 'computer_use_step once', 'computer_use_step conversation_app']);
+});
+
+void test('with Computer Use turned off, a waiting step is refused and a waiting tool is not', async (t) => {
+  const here = await mac(t, 'alice');
+  const [first, second] = [await work(t, here), await work(t, here, fixtures.alicesOwn.id, { conversation: 'new' })];
+  const asked = await cardFor(here, first.id);
+  const tool = await cardFor(here, second.id, await known(namedCall()));
+  await here.beat([first.id, second.id], {});
+  const desktop_proof = here.prove({ ...asked, answer: 'approve' });
+  await expectError(decide(asked.id, { desktop_proof }), 400, computerUseElsewhereText);
+  assert.equal(await pending(asked.id), 'pending');
+  await approve(here, tool, pickTool);
+  assert.ok(await grantRow(tool.id));
+  assert.equal(await pending(asked.id), 'pending', 'the yes to the tool is none to the step');
+  // Only the switch was in the way: the same signature is good once it is on again.
+  await here.beat([first.id, second.id]);
+  assert.equal((await decide(asked.id, { desktop_proof })).status, 200);
+});
+
+void test('two cards of one task each take only their own signature, once', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id } = await work(t, here);
+  // A waiting task asks for nothing more, so its status is set by hand: the check must hold without that rule too.
+  const set = (status: string) => sql`update agent_tasks set status = ${status} where id = ${id}`.execute(admin);
+  const asked = await cardFor(here, id);
+  await set('running');
+  const tool = await cardFor(here, id, await known(namedCall()));
+  assert.deepEqual([await pending(asked.id), await pending(tool.id)], ['pending', 'pending']);
+
+  const forStep = { desktop_proof: here.prove({ ...asked, answer: 'approve' }) };
+  const forTool = { scope: pickTool, desktop_proof: here.prove({ ...tool, answer: 'approve', scope: pickTool }) };
+  await expectError(decide(asked.id, { desktop_proof: forTool.desktop_proof }), 400, computerUseElsewhereText);
+  await expectError(decide(tool.id, { scope: pickTool, desktop_proof: forStep.desktop_proof }), 400, computerUseElsewhereText);
+  assert.deepEqual([await pending(asked.id), await pending(tool.id)], ['pending', 'pending']);
+
+  assert.equal((await decide(asked.id, forStep)).status, 200);
+  assert.deepEqual([await pending(asked.id), await pending(tool.id)], ['approved', 'pending']);
+  await set('awaiting_approval');
+  await expectError(decide(asked.id, forStep), 409);
+  assert.equal((await decide(tool.id, forTool)).status, 200);
+  const grant = await grantRow(tool.id);
+  assert.ok(grant);
+  await set('awaiting_approval');
+  await expectError(decide(tool.id, forTool), 409);
+  assert.equal(records('mcp.grant_made', grant.id).length, 1);
 });
 
 void test('a call that does not say which time its server was turned on is allowed once only', async (t) => {
@@ -1635,5 +1740,143 @@ void test('the database keeps what an MCP card is for whole, and 「都允許」
   for (const column of ['mcp_server_key', 'mcp_tool', 'mcp_schema_hash', 'mcp_args_sha256', 'mcp_accepted_id']) {
     await refusedBy(withSession(db, { tenantId, userId: people.alice.id }, (tx) =>
       sql`update approvals set ${sql.ref(column)} = null where id = ${asked}`.execute(tx)), '42501', column);
+  }
+});
+
+// ---- A grant for the conversation only with one's own 幕僚 or personal Agent ------------------------------------------
+
+/** Makes Alice's own `agentId` a team Agent (`team` true) or her personal one again, keeping its id. */
+const teamOrNot = (agentId: string, team: boolean) => sql`update agents set kind = ${team ? 'team' : 'personal'},
+    home_channel_id = ${team ? fixtures.team.home_channel_id : null}, position_tier = null, channel_scope_id = null
+  where tenant_id = ${tenantId} and id = ${agentId}`.execute(admin);
+/** Makes the grant of an approved card the way the API does, as Alice, straight in the database. */
+const makeAsAlice = (approvalId: string, call: Step) => withSession(db, { tenantId, userId: people.alice.id }, async (tx) =>
+  (await (call.mcp ? sql<{ grant_id: string }>`select * from br_make_mcp_grant(${approvalId})`
+    : sql<{ grant_id: string }>`select * from br_make_computer_use_grant(${approvalId})`).execute(tx)).rows.at(0));
+const usedAsAlice = (taskId: string, call: Step) => withSession(db, { tenantId, userId: people.alice.id }, async (tx) => {
+  if (call.mcp) return mcpGrantFor(tx, taskId, call.mcp);
+  return (await sql<{ id: string | null }>`select br_use_computer_use_grant(${taskId}, ${notes.bundle_id}) as id`.execute(tx))
+    .rows[0]?.id ?? null;
+});
+const notOwnRefusal = (error: { code?: string; message?: string }) => error.code === '42501' && error.message === notOwnAgentGrant;
+
+void test('an App or a tool is not allowed for the conversation of a team Agent: 403, the card waits, once still works', async (t) => {
+  const here = await mac(t, 'alice');
+  for (const asks of [step(), await known(namedCall())]) {
+    const pick = asks.computer_use ? 'conversation_app' : pickTool;
+    const { id } = await work(t, here, fixtures.alicesOwn.id, { conversation: 'new' });
+    const asked = await cardFor(here, id, asks);
+    await sql`update approvals set agent_id = ${fixtures.team.id} where id = ${asked.id}`.execute(admin);
+    const forConversation = here.prove({ ...asked, answer: 'approve', scope: pick });
+    const refused = await decide(asked.id, { scope: pick, desktop_proof: forConversation });
+    assert.equal(refused.status, 403, pick + ': ' + JSON.stringify(refused.json));
+    assert.equal(JSON.stringify(refused.json).includes(fixtures.team.id), false, 'it names no Agent');
+    assert.equal(await pending(asked.id), 'pending', pick + ': the whole decision is undone');
+    assert.equal(await grantRow(asked.id), undefined, pick + ': no grant');
+    // The proof says "for the conversation"; it does not allow the card once.
+    await expectError(decide(asked.id, { scope: 'once', desktop_proof: forConversation }), 400);
+    await approve(here, asked, 'once');
+    assert.equal(await pending(asked.id), 'approved', pick + ': once');
+    assert.equal(await grantRow(asked.id), undefined, pick + ': still no grant');
+  }
+});
+
+void test('one\'s own 幕僚 at work may have the App allowed for the conversation', async (t) => {
+  const here = await mac(t, 'alice');
+  const staff = (await sql<{ id: string }>`select id from agents where tenant_id = ${tenantId} and owner_id = ${people.alice.id}
+    and kind = 'staff'`.execute(admin)).rows.at(0)?.id;
+  assert.ok(staff, 'Alice has a 幕僚');
+  const { id } = await work(t, here, fixtures.alicesOwn.id, { conversation: 'new' });
+  const asked = await cardFor(here, id);
+  await sql`update approvals set agent_id = ${staff} where id = ${asked.id}`.execute(admin);
+  await approve(here, asked, 'conversation_app');
+  const made = (await sql<{ agent_id: string; dm_agent_id: string }>`select agent_id, dm_agent_id from computer_use_grants
+    where approval_id = ${asked.id}`.execute(admin)).rows;
+  assert.deepEqual(made, [{ agent_id: staff, dm_agent_id: fixtures.alicesOwn.id }]);
+});
+
+void test('the database makes no conversation grant for another person\'s Agent, nor in a DM with a team Agent', async (t) => {
+  const here = await mac(t, 'alice');
+  const mine = await agent('alice', 'personal');
+  for (const tool of [false, true]) for (const change of ['another person\'s Agent at work', 'a team Agent\'s DM'] as const) {
+    const asks = tool ? await known(namedCall()) : step();
+    const what = (tool ? 'tool, ' : 'App, ') + change;
+    const { id } = await work(t, here, mine.id, { conversation: 'new' });
+    const asked = await cardFor(here, id, asks);
+    await approve(here, asked, tool ? pickTool : 'conversation_app');
+    assert.ok(await grantRow(asked.id), what + ': control, the same card made one through the API');
+    if (change === 'a team Agent\'s DM') {
+      // Its DM moved to the team Agent: the request's messages and the task's entry, so the conversation is the team Agent's.
+      await sql`update handoffs set body = jsonb_set(body, '{entry,agent_id}', to_jsonb(${fixtures.team.id}::text))
+        where id = (select handoff_id from agent_tasks where id = ${id})`.execute(admin);
+      await sql`update staff_messages set agent_id = ${fixtures.team.id} where owner_id = ${people.alice.id} and agent_id = ${mine.id}
+        and request_id = (select request_id from agent_tasks where id = ${id})`.execute(admin);
+    } else {
+      await sql`update approvals set agent_id = ${fixtures.carolsOwn.id} where id = ${asked.id}`.execute(admin);
+    }
+    await assert.rejects(makeAsAlice(asked.id, asks), notOwnRefusal, what);
+  }
+});
+
+void test('a grant stops counting while its Agent is a team Agent or another person\'s, and counts again after', async (t) => {
+  const here = await mac(t, 'alice');
+  const mine = await agent('alice', 'personal');
+  const worker = await agent('alice', 'personal');
+  t.after(async () => {
+    await teamOrNot(mine.id, false);
+    await teamOrNot(worker.id, false);
+    await sql`update agents set owner_id = ${people.alice.id} where id = ${mine.id}`.execute(admin);
+  });
+  for (const asks of [step(), await known(namedCall())]) {
+    const what = asks.computer_use ? 'App' : 'tool';
+    const { id } = await work(t, here, mine.id, { conversation: 'new' });
+    const asked = await cardFor(here, id, asks);
+    await approve(here, asked, asks.computer_use ? 'conversation_app' : pickTool);
+    const grant = (await grantRow(asked.id))?.id;
+    assert.ok(grant);
+    assert.equal(await usedAsAlice(id, asks), grant, what + ': control');
+    // The grant's Agent becomes a team Agent.
+    await teamOrNot(mine.id, true);
+    assert.equal(await usedAsAlice(id, asks), null, what + ': a team Agent');
+    await teamOrNot(mine.id, false);
+    assert.equal(await usedAsAlice(id, asks), grant, what + ': the kind was why, the grant was not ended');
+    await sql`update agents set owner_id = ${people.carol.id} where id = ${mine.id}`.execute(admin);
+    assert.equal(await usedAsAlice(id, asks), null, what + ': another person\'s');
+    await sql`update agents set owner_id = ${people.alice.id} where id = ${mine.id}`.execute(admin);
+    // Another of her Agents at work, hers still in the DM: each of the two counts on its own.
+    await sql`update computer_use_grants set agent_id = ${worker.id} where id = ${grant}`.execute(admin);
+    await sql`update agent_tasks set agent_id = ${worker.id} where id = ${id}`.execute(admin);
+    assert.equal(await usedAsAlice(id, asks), grant, what + ': control, two of her own Agents');
+    for (const [half, which] of [['the one at work', worker.id], ['the one of the DM', mine.id]] as const) {
+      await teamOrNot(which, true);
+      assert.equal(await usedAsAlice(id, asks), null, what + ': only ' + half + ' is a team Agent');
+      await teamOrNot(which, false);
+      assert.equal(await usedAsAlice(id, asks), grant, what + ': ' + half + ' is hers again');
+    }
+    assert.equal(await endReason(grant), null, what + ': never ended');
+  }
+});
+
+/** A stand-in transaction whose every query fails with `error`. */
+const failing = (error: Error) => new Kysely({ dialect: {
+  createAdapter: () => new PostgresAdapter(),
+  createDriver: () => new (class extends DummyDriver {
+    override acquireConnection(): Promise<DatabaseConnection> {
+      return Promise.resolve({ executeQuery: () => Promise.reject(error), streamQuery: () => { throw new Error('not used'); } });
+    }
+  })(),
+  createIntrospector: (inner) => new PostgresIntrospector(inner),
+  createQueryCompiler: () => new PostgresQueryCompiler(),
+} }) as unknown as DbTransaction;
+
+void test('only that refusal becomes 403; another 42501, or that text with another code, stays as it was', async () => {
+  const coded = (message: string, code: string) => Object.assign(new Error(message), { code });
+  for (const make of [makeGrant, makeMcpGrant]) {
+    await assert.rejects(make(failing(coded(notOwnAgentGrant, '42501')), 'apr_fake'),
+      (error) => error instanceof ApiError && error.code === 'FORBIDDEN' && !error.message.includes('agent'));
+    for (const other of [coded('permission denied for function br_make_computer_use_grant', '42501'), coded(notOwnAgentGrant, '23514')]) {
+      await assert.rejects(make(failing(other), 'apr_fake'),
+        (error: { code?: string; message?: string }) => !(error instanceof ApiError) && error.code === other.code);
+    }
   }
 });

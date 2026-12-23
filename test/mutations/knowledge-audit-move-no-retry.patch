@@ -2,10 +2,10 @@
 # expect-red: after one deadlock the action is tried again: one change, one record
 # expect-red: a second deadlock answers 503 and leaves nothing behind
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index 85848c78..dd18ef23 100644
+index 0b309dd..f00ef70 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -999,7 +999,7 @@
+@@ -1061,7 +1061,7 @@ export class KbService {
      const operationId = 'kbo_' + randomUUID().replaceAll('-', '').slice(0, 24);
      let result: Awaited<ReturnType<KbService['moveDoc']>>;
      try {
@@ -14,9 +14,9 @@ index 85848c78..dd18ef23 100644
          const passedOver = await this.lockSourceForLinks(tx, session, doc.source_id, docId);
          if (!passedOver) return { status: 'conflict' as const, reason: 'links_pending' as const, rev: -1 };
          const linkers = renamed ? await this.linkersOf(tx, session.tenantId, docId, readable, passedOver) : [];
-@@ -1045,7 +1045,7 @@
-           ...(relinked ? { updated: relinked.updated } : {}) };
-         await record(tx, change); // last: it holds the tenant's audit lock until the commit
+@@ -1109,7 +1109,7 @@ export class KbService {
+         await this.onHeld?.(tx, session.tenantId, session.userId);
+         await record(tx, change);
          return { status: 'saved' as const, changed: true, ...change, ...(relinked ? { not_updated: relinked.not_updated } : {}) };
 -      }));
 +      });

@@ -1,0 +1,15 @@
+# test: apps/web/src/kb-views.test.tsx
+# expect-red: the sources page counts what is held; a personal space names levels only, and paths are listed where they came
+diff --git a/apps/web/src/kb-views.tsx b/apps/web/src/kb-views.tsx
+index 2c406b30..7c7f655d 100644
+--- a/apps/web/src/kb-views.tsx
++++ b/apps/web/src/kb-views.tsx
+@@ -291,7 +291,7 @@
+             專案的等級調高之後，要再存一次這個資料夾的空間設定才會放行。個人空間不同：只列份數和等級，要提高本人的層級或那個空間的上限，在來源改低不一定會放行。
+             主人離開期間扣住的文件，調低等級也不會放回，要等本人回來。</p>
+           <ul>{held.map(folder => (
+-            <li key={folder.folder}>{spaceName(folder.folder)}：{folder.personal ? heldLevels(folder.levels) : `${String(folder.doc_count)} 份`}
++            <li key={folder.folder}>{spaceName(folder.folder)}：{`${String(folder.doc_count)} 份`}
+               {folder.paths.length > 0 && <ul>{folder.paths.map(path => <li key={path}>{path}</li>)}</ul>}</li>
+           ))}</ul>
+         </details>

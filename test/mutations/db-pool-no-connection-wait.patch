@@ -1,0 +1,14 @@
+# test: apps/api/test/db-timeouts.integration.ts
+# expect-red: a caller that waits for a busy pool longer than the connection wait is refused instead of queuing on
+diff --git a/apps/api/src/db.ts b/apps/api/src/db.ts
+index d5b234e..ccb90da 100644
+--- a/apps/api/src/db.ts
++++ b/apps/api/src/db.ts
+@@ -79,7 +79,6 @@ export function openDb(connectionString: string, log: Log = warn,
+     ...(options.applicationName ? { application_name: options.applicationName } : {}),
+     ...(options.exitOnIdle ? { allowExitOnIdle: true } : {}),
+     // After this the pool takes the caller out of its queue and refuses it. Without it, a caller waits for as long as it takes.
+-    ...(options.connectionWaitMs ? { connectionTimeoutMillis: options.connectionWaitMs } : {}),
+     // statement_timeout of every connection of the pool; SET LOCAL statement_timeout still overrides it for one transaction.
+     ...(options.statementTimeoutMs ? { statement_timeout: options.statementTimeoutMs } : {}) }), options.name ?? 'pool', log);
+   return new Kysely<Database>({ dialect: new PostgresDialect({ pool }) });

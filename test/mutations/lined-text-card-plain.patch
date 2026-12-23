@@ -1,0 +1,14 @@
+# test: apps/web/src/lined-text.test.tsx
+# expect-red: the card of a work item shows its text line by line
+diff --git a/apps/web/src/home-board.tsx b/apps/web/src/home-board.tsx
+--- a/apps/web/src/home-board.tsx
++++ b/apps/web/src/home-board.tsx
+@@ -95,7 +95,7 @@
+     <article className="task-card work-card" aria-label={'工作項：' + item.title} data-work={item.id}>
+       <WorkRow title={item.title} meta={<>工作項・<span className={'state ' + item.status}>{workNames[item.status]}</span>
+         {item.due_at && <>・期限 {dateOnly.format(new Date(item.due_at))}</>}</>}>
+-        {item.description && <p><LinedText text={item.description} /></p>}
++        {item.description && <p>{item.description}</p>}
+         <div><StatusSelect key={item.status} id={'home-' + item.id} label={`變更狀態：${item.title}`} options={workItemTransitions[item.status]}
+           names={workNames} disabled={busy} onChange={onChange} /></div>
+       </WorkRow>

@@ -60,6 +60,9 @@ export const kbSourceRecord = z.object({
   created_at: timestamp,
   awaiting_setup_folders: kbFolder.array().optional(),
   unresolved_shares: z.object({ doc_id: KbDocId, path: z.string(), names: z.string().array() }).array().optional(),
+  // Documents above their folder's level ceiling: nobody reads them. A personal folder tells levels and never paths.
+  held_folders: z.object({ folder: kbFolder, personal: z.boolean(), doc_count: z.int().positive(),
+    levels: z.object({ data_level: dataLevel, doc_count: z.int().positive() }).array(), paths: z.string().array() }).array().optional(),
   canonical: kbCanonical.default('github'),
   imported_at: timestamp.nullable().default(null),
   imported_commit: gitCommit.nullable().default(null),
@@ -111,6 +114,7 @@ export const kbSpaceRecord = z.object({
   max_level: dataLevel.nullable().optional(),
   awaiting_setup: z.boolean().optional(),
   doc_count: z.int().nonnegative().optional(),
+  held_count: z.int().nonnegative().optional(),
   looks_personal: z.boolean().optional(),
   suggested_owner_id: UserId.nullable().optional(),
 });
@@ -295,11 +299,13 @@ export const kbDocSave = z.strictObject({
 /** JSON may write one character of the text as up to 6 bytes (\u001f); the rest of the request is small. */
 export const kbSaveRequestMaxBytes = 6 * kbMaxFileBytes + 1024;
 export const kbDocRestore = z.strictObject({ rev: z.int().min(1), base_rev: z.int().min(0) });
-/** Every version is a full copy, so one is refused when there is no room: ApiError code → what the person reads. Neither
- *  says how much is used. */
+/** Every version is a full copy, so one is refused when there is no room: ApiError code → what the person reads. None
+ *  says how much is used. DOCUMENT_LIMIT_MEMBER: all the versions this person made, kept for good (208); the trash
+ *  does not free them, only deleting a document for good does. */
 export const kbLimitMessages = {
   UPLOAD_LIMIT_MEMBER: '你在 24 小時內存的文件和上傳的檔案已達上限，這次沒有存。畫面上的內容不受影響，請稍後再試。',
   UPLOAD_LIMIT_WORKSPACE: '工作區的空間已滿，這次沒有存。畫面上的內容不受影響，請先刪除不需要的附檔，或聯絡管理員。',
+  DOCUMENT_LIMIT_MEMBER: '你保存的文件版本已達上限，這次沒有存。畫面上的內容還在。移到垃圾桶不會空出空間，請聯絡管理員。',
 } as const;
 /** changed: false when the text was already the same (no new version). */
 export const kbDocSaved = z.object({ rev: z.int().min(0), changed: z.boolean() });
@@ -359,6 +365,8 @@ export const kbTreeQuery = z.strictObject({ source_id: KbSourceId.optional() });
 export const kbTree = z.object({
   items: z.object({ source_id: KbSourceId, space: kbFolder, awaiting_setup: z.boolean().optional(),
     docs: kbDocSummary.array() }).array(),
+  // The caller's own documents above their personal space's ceiling, by level. Not which ones.
+  own_held: z.object({ data_level: dataLevel, doc_count: z.int().positive() }).array().optional(),
 });
 
 // ---- Links that a rename passed over ----------------------------------------
@@ -489,6 +497,9 @@ export const kbUnansweredReport = z.strictObject({
   items: z.array(kbUnansweredItem).max(100),
 });
 export type KbUnansweredReport = z.infer<typeof kbUnansweredReport>;
+/** Questions without a source: the admin list shows the last `shown` days; br_purge_kb_unanswered (037) deletes the
+ *  text after `kept` days. The join notice and the list's own sentence are built from these two numbers. */
+export const kbUnansweredDays = { shown: 7, kept: 30 } as const;
 
 export const kbPersonalSpaceKeepDays = 30;
 export const personalSpaceExportGraceDays = 14;
@@ -501,17 +512,62 @@ export const kbFrozenPersonalSpaces = z.strictObject({
 });
 export type KbFrozenPersonalSpaces = z.infer<typeof kbFrozenPersonalSpaces>;
 
+/**
+ * The export comes in parts (?part=1 to part_count, 1 without it), cut at departedExportPartDocs documents or
+ * departedExportPartBytes of text, whichever comes first; one larger document is a part of its own. Who may export is
+ * checked again for every part; everyone else gets the same 404, whatever else they send.
+ *
+ * `plan` is the code of one way to cut the documents into parts: the list, every part's header and its info file give it.
+ * All parts with one code together hold every document once. Part 1 may be asked for without it, every other part needs
+ * it. When it is missing or is not the code of now: 409 EXPORT_CHANGED, and the download starts again from part 1. A
+ * part that does not exist: 404. Too many requests: 429 with Retry-After.
+ */
 export const departedApiPaths = {
   list: '/api/departed', // GET → 200 departedTenants
-  export: (tenantId: string) => `/api/departed/${tenantId}/export`, // GET → 200 application/zip, one .md per document
+  // GET → 200 application/zip: one .md per document and an info file (part n of N, total documents, plan)
+  export: (tenantId: string, part = 1, plan?: string) => {
+    const query = [...(part === 1 ? [] : ['part=' + String(part)]), ...(plan === undefined ? [] : ['plan=' + encodeURIComponent(plan)])].join('&');
+    return `/api/departed/${tenantId}/export` + (query && '?' + query);
+  },
 } as const;
-export const departedExportsPerHour = 5;
+export const departedExportPartDocs = 5000;
+/** UTF-8 bytes of the documents' titles and texts in one part, before zipping. */
+export const departedExportPartBytes = 50 * 1024 * 1024;
+/** Parts one person may fetch from one workspace in an hour: many times what a large space needs within the grace. */
+export const departedExportPartsPerHour = 60;
+/**
+ * Every request lists the caller's documents first, also one that is refused: so many requests per person in so many
+ * minutes, for parts and for the list of workspaces each. Trying a busy server again every 5 seconds stays within it.
+ */
+export const departedExportLists = { requests: 150, minutes: 10 } as const;
+/** Parts being built or sent at once: one per person, and this many for the whole API process, so one or two slow downloads leave room. */
+export const departedExportsAtOnce = 4;
+/** The response headers of one part, and the same numbers in its info file. */
+export const departedExportHeaders = {
+  part: 'x-export-part', part_count: 'x-export-part-count', doc_count: 'x-export-doc-count', total_doc_count: 'x-export-total-doc-count',
+  plan: 'x-export-plan',
+} as const;
+const departedExportPlan = z.string().regex(/^[0-9a-f]{16}$/);
+export const departedExportInfo = z.strictObject({
+  part: z.int().positive(),
+  part_count: z.int().positive(),
+  /** Documents in this part, and in all parts together. */
+  doc_count: z.int().nonnegative(),
+  total_doc_count: z.int().nonnegative(),
+  plan: departedExportPlan,
+}).refine((info) => info.part <= info.part_count && info.doc_count <= info.total_doc_count);
+export type DepartedExportInfo = z.infer<typeof departedExportInfo>;
 export const departedTenants = z.strictObject({
   items: z.array(z.strictObject({
     tenant_id: TenantId,
     name: z.string(),
     /** End of the grace (ISO time); after it the export answers 404. */
     export_until: z.iso.datetime({ offset: true }),
+    /** How many parts the export has, and documents in all of them, so the page can offer each part. */
+    part_count: z.int().positive(),
+    doc_count: z.int().nonnegative(),
+    /** The code to ask for the parts with. */
+    plan: departedExportPlan,
   })).max(100),
 });
 export type DepartedTenants = z.infer<typeof departedTenants>;

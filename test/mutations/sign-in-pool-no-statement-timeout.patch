@@ -1,0 +1,15 @@
+# test: apps/api/test/server-options.integration.ts
+# expect-red: the sign-in pool options are connections of its own with a short wait, and the statement limit of the request pool
+diff --git a/apps/api/src/sign-in-db.ts b/apps/api/src/sign-in-db.ts
+index 5694ec8..b4b82e5 100644
+--- a/apps/api/src/sign-in-db.ts
++++ b/apps/api/src/sign-in-db.ts
+@@ -23,7 +23,7 @@ export const signInApplication = 'brain_ripple_sign_in';
+ /** The openDb options of these connections: a shorter wait than the request pool's, and the same limit for one statement. */
+ export function signInPoolOptions(env: NodeJS.ProcessEnv) {
+   return { max: signInLimits.connections, name: 'sign-in pool', applicationName: signInApplication,
+-    connectionWaitMs: signInLimits.connectionWaitMs, statementTimeoutMs: serverDbTimeouts(env).statementTimeoutMs };
++    connectionWaitMs: signInLimits.connectionWaitMs };
+ }
+ 
+ /**

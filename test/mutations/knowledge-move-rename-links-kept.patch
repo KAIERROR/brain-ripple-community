@@ -1,10 +1,10 @@
 # test: apps/api/test/s5k-02-kb-import.integration.ts
 # expect-red: 2.3: a move under a new file name points the links at it like a rename; hidden ones are not named or counted
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index 85848c78..dc62f07b 100644
+index 0b309dd..5d7d60e 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -1038,8 +1038,7 @@
+@@ -1100,8 +1100,7 @@ export class KbService {
            where tenant_id = ${session.tenantId} and id = ${docId} and rev = ${input.base_rev}`.execute(tx)).numAffectedRows;
          if (written !== 1n) throw new Error('kb move: the locked row changed');
          await this.sync.markPending(tx, session.tenantId, [{ type: 'kb_doc', id: docId }]);

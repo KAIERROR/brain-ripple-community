@@ -49,6 +49,7 @@ import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { attachRealtime, createPgRealtimeBus } from '../src/realtime.ts';
 import { joinAsFixture, tierOfRole } from './fixture-member.ts';
 import { acceptMcpTool } from './mcp-accepted-world.ts';
+import { RecentTrouble } from './recent-trouble.ts';
 import { startWorld } from './s6p-08-world.ts';
 
 const url = process.env.DATABASE_URL;
@@ -88,7 +89,15 @@ async function authzUp() {
 const openFgaUrl = process.env.OPENFGA_TEST_URL;
 // What the permission service client reported last, for permissionFacts.
 const authzErrors: string[] = [];
-const authzTimeoutMs = openFgaUrl ? 2500 : 1000;
+// A busy machine can need longer for one call than the product allows (2 s in the client, 2.5 s around it), and a write cut
+// off then fails a fixture. No test here is about a slow permission service: they cut the connection, or have a question
+// refused at once. So with a real one the limit only has to stop a call that never answers. Production keeps its own limits.
+const authzTimeoutMs = openFgaUrl ? 10_000 : 1000;
+// Calls that took over 2 s, the product's own limit for one, are printed at the end, also when every test passed.
+const trouble = new RecentTrouble(2000);
+after(() => {
+  if (trouble.slow.length > 0) console.error('Slow, though within the limits:\n  ' + trouble.slow.join('\n  '));
+});
 // What the permission sync and its questions did last. A 503 looks the same whatever its cause; here it is one of: a
 // request that waited for a pending change until it gave up ("still pending after"), a question past its time limit
 // ("past the limit"), one the service refused ("failed after", with its line in authzErrors), or none of these (a version
@@ -98,7 +107,8 @@ const traced = (line: string) => {
   authzTrace.push(new Date().toISOString() + ' ' + line);
   authzTrace.splice(0, authzTrace.length - 12);
 };
-/** The same answers and time limits; what failed or took half a second or more is written down. */
+/** Passes every answer and failure on as it is and sets no time limit of its own: that is authzTimeoutMs, with a real service
+ *  longer than in production. What failed or took half a second or more is written down. */
 const tracing = (inner: Authz): Authz => new Proxy(inner, { get(target, name) {
   const value = Reflect.get(target, name) as unknown;
   if (typeof value !== 'function') return value;
@@ -169,6 +179,7 @@ const gated = (inner: Authz): Authz => {
 const service = openFgaUrl
   ? openFgaAuthz({
     apiUrl: 'http://127.0.0.1:' + String((fgaProxy.address() as AddressInfo).port), ...fgaTestOptions,
+    timeoutMs: 10_000,
     onError: (operation: string, error: unknown) => {
       authzErrors.push(new Date().toISOString() + ' ' + operation + ' ' + String((error as Error).cause ?? error).slice(0, 200));
       authzErrors.splice(0, authzErrors.length - 5);
@@ -177,7 +188,7 @@ const service = openFgaUrl
   : gated(memoryAuthz());
 const fga: Authz = { ...service, checkTenant: async (tenant, user, permission) =>
   !withheld.has(user + ':' + permission) && await service.checkTenant(tenant, user, permission) };
-const sync = new TestAuthzSync(db, tracing(withTimeout(fga, authzTimeoutMs)), traced);
+const sync = new TestAuthzSync(db, tracing(withTimeout(trouble.authz(fga), authzTimeoutMs)), traced);
 const access = new AgentAccess(sync);
 const audited: AuditInput[] = [];
 const recordingAudit = { async record(tx: Parameters<typeof audit.record>[0], input: AuditInput) {
@@ -1118,7 +1129,7 @@ void test('offline Bridge: the task waits, then runs by itself when the Bridge c
   const result = await ask('dave', mention(dave) + ' 寫週報');
   assert.ok(result.task);
   assert.equal(result.task.status, 'waiting_bridge');
-  assert.ok((await staffMessages('dave')).some((message) => message.task_id === result.task?.id && message.body.includes('Bridge 上線後自動開始')));
+  assert.ok((await staffMessages('dave')).some((message) => message.task_id === result.task?.id && message.body.includes('電腦連線後自動開始')));
   assert.equal(agentDetail.parse((await call('dave', '/agents/' + dave.id)).json).status, 'waiting');
   const laptop = await bridge('dave', [{ engine: 'claude', account: 'personal', models: ['sonnet'] }]);
   try {

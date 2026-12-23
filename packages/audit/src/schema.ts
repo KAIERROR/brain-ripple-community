@@ -56,8 +56,9 @@ export const auditActions = [
   'kb.doc_moved',
   'kb.doc_renamed',
   'kb.doc_purged',
+  'kb.doc_held', 'kb.owner_allowance_ended',
   'kb.link_repairs_confirmed', 'kb.link_repairs_written',
-  'drive.linked', 'drive.unlinked', 'drive.file_read',
+  'drive.linked', 'drive.unlinked', 'drive.revoke_failed', 'drive.file_read',
   'agent.position_changed', 'agent.position_change_requested', 'agent.position_change_confirmed',
   'agent.position_change_rejected', 'agent.position_change_withdrawn', 'agent.position_change_expired',
   'agent.position_change_void',
@@ -290,7 +291,9 @@ const metadata = z.union([
   // kb.link_repairs_written has only rev: the version says what changed, the record never which file or document it was about.
   z.strictObject({ rev: z.number().int().positive(), from_rev: z.number().int().positive().optional() }),
   z.strictObject({ space_id: z.string().regex(/^ksp_[0-9a-f]{24}$/), doc_count: z.number().int().positive() }),
-  z.strictObject({ doc_count: z.number().int().nonnegative(), bytes: z.number().int().positive() }),
+  // kb.departed_export: which part of how many (older rows have neither), how many documents and how many bytes of zip.
+  z.strictObject({ doc_count: z.number().int().nonnegative(), bytes: z.number().int().positive(),
+    part: z.number().int().positive().optional(), part_count: z.number().int().positive().optional() }),
   z.strictObject({ rev: z.number().int().positive(), archived: z.boolean() }),
   z.strictObject({ rev: z.number().int().positive(), from_space_id: objectId, to_space_id: objectId,
     from_level: z.enum(['public', 'internal', 'confidential', 'secret']),
@@ -300,6 +303,11 @@ const metadata = z.union([
     to_path_hash: z.string().regex(/^[0-9a-f]{64}$/), operation_id: z.string().regex(/^kbo_[0-9a-f]{24}$/),
     updated_doc_count: z.number().int().min(0) }),
   z.strictObject({ doc_id: objectId, space_id: objectId, revision_count: z.number().int().min(0) }),
+  // kb.doc_held: the document is the object; no path and no title.
+  z.strictObject({ space_id: objectId, data_level: z.enum(['public', 'internal', 'confidential', 'secret']) }),
+  // kb.owner_allowance_ended: the space is the object; how many documents, never which.
+  z.strictObject({ space_id: objectId, doc_count: z.number().int().positive(),
+    reason: z.enum(['level_raised', 'space_changed', 'owner_changed', 'owner_tier_lowered', 'owner_left']) }),
   // kb.link_repairs_confirmed: how many, never which file or document they were about.
   z.strictObject({ closed_repair_count: z.number().int().positive() }),
   z.strictObject({ admin_user_id: objectId.nullable() }),
@@ -355,7 +363,7 @@ const metadata = z.union([
   }),
   z.strictObject({ task_id: objectId, approval_id: objectId }),
   z.strictObject({ task_id: objectId }),
-  z.strictObject({ reason: z.enum(['handoff_other_agent', 'channel', 'other_person']) }),
+  z.strictObject({ reason: z.enum(['handoff_other_agent', 'handoff_other_agent_notes', 'channel', 'other_person']) }),
   z.strictObject({
     has_source: z.boolean(),
     citation_count: z.number().int().nonnegative().max(1000),
