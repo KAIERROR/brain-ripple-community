@@ -67,14 +67,14 @@ describe('turning a server on', () => {
   });
 
   test.each([
-    ['change', new TypeError('Failed to fetch'), notReceivedText],
-    ['change', new ApiFailure(503), notReceivedText],
-    ['confirm', new TypeError('Failed to fetch'), notReceivedText],
-    ['confirm', new ApiFailure(409, { 409: '這項變更已經用過或過期，請重新操作。' }), '這項變更已經用過或過期，請重新操作。'],
-    ['mcp_change_sign', new DesktopFailure('computer_use_running'), new DesktopFailure('computer_use_running').message],
-    ['mcp_change_sign', new DesktopFailure('not_mouse'), '沒有通過 Touch ID 或密碼確認，沒有改。'],
-    ['mcp_change_done', new DesktopFailure('bridge_offline'), new DesktopFailure('bridge_offline').message],
-  ])('stopped at %s: it stays off, says so, and the same again turns it on', async (at, why, text) => {
+    ['change', 'no answer', new TypeError('Failed to fetch'), notReceivedText],
+    ['change', 'the server failed', new ApiFailure(503), notReceivedText],
+    ['confirm', 'no answer', new TypeError('Failed to fetch'), notReceivedText],
+    ['confirm', 'used already', new ApiFailure(409, { 409: '這項變更已經用過或過期，請重新操作。' }), '這項變更已經用過或過期，請重新操作。'],
+    ['mcp_change_sign', 'Computer Use runs', new DesktopFailure('computer_use_running'), new DesktopFailure('computer_use_running').message],
+    ['mcp_change_sign', 'Touch ID not passed', new DesktopFailure('not_mouse'), '沒有通過 Touch ID 或密碼確認，沒有改。'],
+    ['mcp_change_done', 'the Bridge is gone', new DesktopFailure('bridge_offline'), new DesktopFailure('bridge_offline').message],
+  ])('stopped at %s (%s): it stays off, says so, and the same again turns it on', async (at, _case, why, text) => {
     const { calls, desktop, fails, server, state } = setUp();
     fails.set(at, why);
     const problem = await problemOf(turnOnMcp(desktop, server, notion));

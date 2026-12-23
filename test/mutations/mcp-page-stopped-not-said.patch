@@ -1,5 +1,5 @@
 # test: apps/web/src/this-mac/mcp-switch.test.ts
-# expect-red: stopped at mcp_change_sign: it stays off, says so, and the same again turns it on
+# expect-red: stopped at mcp_change_sign (Touch ID not passed): it stays off, says so, and the same again turns it on
 diff --git a/apps/web/src/this-mac/mcp-switch.ts b/apps/web/src/this-mac/mcp-switch.ts
 --- a/apps/web/src/this-mac/mcp-switch.ts
 +++ b/apps/web/src/this-mac/mcp-switch.ts
