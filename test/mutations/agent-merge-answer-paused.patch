@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: a pause pressed while a merged run works stops its answer to a reply (agent_paused); its result is no message
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -241,9 +241,6 @@
+   END IF;
+   IF v_reason IS NOT NULL THEN
+     RETURN jsonb_build_object('refused', v_reason);
+-  END IF;
+-  IF (SELECT a.paused FROM br_a2a_target(v_task.agent_id, v_parent.channel_id) a) THEN
+-    RETURN jsonb_build_object('refused', 'agent_paused');
+   END IF;
+   -- The 4th level first: a 3rd-level message is closed as well, but its answer is refused for the depth.
+   IF v_parent.depth >= 3 THEN

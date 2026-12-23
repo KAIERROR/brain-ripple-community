@@ -1,0 +1,22 @@
+# test: apps/api/test/authz-pending.integration.ts
+# expect-red: agent create: a retry round after every mark leaves the agent to its change, which goes through on the first mark
+# expect-red: agent scope: a retry round after every mark leaves the agent to its change, which goes through on the first mark
+# expect-red: agent use list: a retry round after every mark leaves the agent to its change, which goes through on the first mark
+# expect-red: agent position: a retry round after every mark leaves the agent to its change, which goes through on the first mark
+# expect-red: agent position down: a retry round after every mark leaves the agent to its change, which goes through on the first mark
+# expect-red: agent position to core: a retry round after every mark leaves the agent to its change, which goes through on the first mark
+# expect-red: agent review: a retry round after every mark leaves the agent to its change, which goes through on the first mark
+# expect-red: a change that begins while a retry round is under way is left alone by the rest of that round
+# expect-red: a retry round that does not read again after a change lands and fails does not say that all is confirmed; the next round sets the agent right
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -511,7 +511,7 @@
+   /** marked, with the agent held from before its mark until the change has ended: reconcile of this AuthzSync passes
+    *  it over meanwhile (withAgentHeld). */
+   const markedAndHeld = <T>(tenantId: string, agentId: string, change: () => Promise<T>) =>
+-    sync.withAgentHeld(tenantId, agentId, () => marked(tenantId, agentId, change));
++    marked(tenantId, agentId, change);
+   const requireAdmin = async (tx: DbTransaction, session: DbSession) => {
+     await sync.require(tx, session, 'manage_tiers');
+   };

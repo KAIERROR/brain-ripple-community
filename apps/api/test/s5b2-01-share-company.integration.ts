@@ -70,7 +70,7 @@ const openFgaUrl = process.env.OPENFGA_TEST_URL;
 const fga = openFgaUrl ? openFgaAuthz({ apiUrl: openFgaUrl, ...fgaTestOptions }) : memoryAuthz();
 const sync = new TestAuthzSync(db, withTimeout(fga, openFgaUrl ? 2500 : 1000), permissionLog, { syncDb });
 const access = new AgentAccess(sync);
-const relaxed = () => Object.fromEntries(['post', 'document', 'create', 'member', 'read', 'agent'].map((bucket) =>
+const relaxed = () => Object.fromEntries(['post', 'document', 'create', 'member', 'read', 'agent', 'levelSuggest'].map((bucket) =>
   [bucket, slidingWindowLimiter(1000, 1000)])) as Record<RateBucket, ReturnType<typeof slidingWindowLimiter>>;
 // A cookie names the person; "or_tenant=other" puts Alice's id in another company (the cross-company case).
 const resolveSession = (request: Request) => {
@@ -894,6 +894,27 @@ void test('an archived channel takes no share, new or repeated, and is not in th
     await sql`update channels set archived = false where id = ${ids.room}`.execute(admin);
   }
   assert.ok((await names()).includes(space.room), 'offered again when the channel is back');
+});
+
+void test('level suggestions are limited per person, before the document is read or the AI is asked', async () => {
+  const tight = createApp(db, resolveSession, audit, {
+    agentAccess: access, rateLimits: { ...relaxed(), levelSuggest: slidingWindowLimiter(1, 60_000) },
+    bridgeTokenPepper: 'test-pepper-' + run, kb,
+  });
+  const ask = (who: Who, docId: string) => tight.fetch(new Request('http://local/api/kb/docs/' + docId
+    + '/share-to-company/suggest-level', { method: 'POST', headers: { cookie: 'or_user=' + people[who].id,
+    'content-type': 'application/json' }, body: '{}' }));
+  aiAnswer = 'public';
+  asked.length = 0;
+  assert.equal((await ask('alice', doc.note)).status, 200);
+  assert.equal(asked.length, 1);
+  const refused = await ask('alice', doc.note);
+  assert.equal(refused.status, 429);
+  assert.equal(((await refused.json()) as { error: { code: string } }).error.code, 'RATE_LIMITED');
+  assert.equal(asked.length, 1, 'a refused ask does not reach the AI');
+  assert.equal((await ask('alice', 'kbd_s5b201_missing_' + run)).status, 429, 'refused before the document is looked up');
+  // The count is the person's own: another person still gets an answer (404, the document is not theirs).
+  assert.equal((await ask('bob', doc.note)).status, 404);
 });
 
 void test('a default suggestion is the level the document has, never a wider one', async () => {

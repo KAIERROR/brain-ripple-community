@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: br_post_agent_ask asks for the person of the task only
+diff --git a/apps/api/migrations/196-agent-ask.sql b/apps/api/migrations/196-agent-ask.sql
+--- a/apps/api/migrations/196-agent-ask.sql
++++ b/apps/api/migrations/196-agent-ask.sql
+@@ -195,7 +195,7 @@
+ BEGIN
+   SELECT k.id, k.agent_id, k.status, k.origin, h.body -> 'entry' AS entry INTO v_task
+     FROM agent_tasks k JOIN handoffs h ON h.tenant_id = k.tenant_id AND h.id = k.handoff_id
+-    WHERE k.tenant_id = v_tenant AND k.id = p_task_id AND k.origin_user_id = v_asker
++    WHERE k.tenant_id = v_tenant AND k.id = p_task_id
+     FOR UPDATE OF k;
+   IF v_tenant IS NULL OR v_asker IS NULL OR NOT FOUND THEN
+     RAISE EXCEPTION 'not your task' USING ERRCODE = 'insufficient_privilege';

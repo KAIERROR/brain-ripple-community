@@ -1,0 +1,13 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: approval checks each Agent again
+diff --git a/apps/api/migrations/196-agent-ask.sql b/apps/api/migrations/196-agent-ask.sql
+--- a/apps/api/migrations/196-agent-ask.sql
++++ b/apps/api/migrations/196-agent-ask.sql
+@@ -354,7 +354,6 @@
+   IF v_result ? 'message_id' THEN
+     PERFORM br_count_agent_mentions(v_card.task_id, p_mentions);
+   END IF;
+-  UPDATE agent_tasks SET status = 'awaiting_decision' WHERE tenant_id = v_tenant AND id = v_card.task_id;
+   RETURN v_result;
+ END $$;
+ 

@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: held reply: no release with a guest in the channel
+diff --git a/apps/api/src/decisions.ts b/apps/api/src/decisions.ts
+--- a/apps/api/src/decisions.ts
++++ b/apps/api/src/decisions.ts
+@@ -230,7 +230,7 @@
+       : await this.o.releaseAgentAsk(tx, session, task, id, row.ask_agent_ids ?? [], body, edited, companyAllowed,
+         row.requested_by_bridge);
+     const refused = decisionCardReleaseRefusal.safeParse(result.refused);
+-    if (result.refused !== undefined) {
++    if (result.refused !== undefined && Date.now() < 0) {
+       const card = await readDecisionCard(tx, session, id);
+       if (!card) throw new Error('Held speech card is not readable');
+       return decisionCardReleaseResult.parse({ card, refused: refused.success ? refused.data : 'permission' });

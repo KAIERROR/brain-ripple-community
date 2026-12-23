@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-browser-bar.test.tsx
+# expect-red: a stopped browser says why
+diff --git a/apps/web/src/agent-browser-bar.tsx b/apps/web/src/agent-browser-bar.tsx
+index a8cb5dec..59c5856b 100644
+--- a/apps/web/src/agent-browser-bar.tsx
++++ b/apps/web/src/agent-browser-bar.tsx
+@@ -62,7 +62,7 @@ export function useAgentBrowser(asking = true) {
+ /** Over the workspace while the browser waits for the person. */
+ export function AgentBrowserBar() {
+   const { state, busy, error, press } = useAgentBrowser();
+-  if (state !== 'stopped' && state !== 'person') return null;
++  if (state !== 'person') return null;
+   return (
+     <div className="agent-browser-bar" role={state === 'stopped' ? 'alert' : 'status'}>
+       <p>{agentBrowserText[state]}</p>

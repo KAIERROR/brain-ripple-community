@@ -2,7 +2,8 @@ import { z } from 'zod';
 
 import { agentKind } from './agents.ts';
 import { AttachmentId, attachmentMaxBytes, attachmentName, attachmentType } from './attachments.ts';
-import { AgentId, ChannelId, DmId, DmMessageId, MessageId, OrgUnitId, TaskId, TenantId, UserId } from './ids.ts';
+import { agentAskCode } from './bridge.ts';
+import { AgentId, ChannelId, DmId, DmMessageId, MessageId, OrgUnitId, TaskId, TenantId, UserId, WorkItemId } from './ids.ts';
 import { dataLevel } from './policy.ts';
 import { promotionMaxMessages } from './promotions.ts';
 import { messageRef, refInputs, refMaxPerMessage } from './refs.ts';
@@ -157,7 +158,17 @@ export const messageRecord = z.object({
   agent_kind: agentKind.optional(),
   locked: agentMessageLock.optional(),
   ask_summary: z.object({
-    expected: z.number().int().min(1).max(5), replied: z.number().int().min(0).max(5), deadline_at: timestamp,
+    expected: z.number().int().min(1).max(5), replied: z.number().int().min(0).max(5),
+    held: z.number().int().min(0).max(5).default(0), deadline_at: timestamp,
+    // Merged or stopped before the deadline: nobody is waited for any more. Older servers omit it.
+    closed: z.boolean().optional(),
+  }).optional(),
+  // agent_message only: a fixed question about a work item, or the server's own answer to one (「系統依工作項目
+  // 資料回覆」). Written by the server's function, never from a request. owner_id only on an ask_owner answer, and only
+  // for a reader who may read the item now; null when the owner is not a current member.
+  work_item_fact: z.object({
+    role: z.enum(['question', 'answer']), ask: agentAskCode, work_item_id: WorkItemId,
+    owner_id: UserId.nullable().optional(),
   }).optional(),
   origin: z.enum(['staff', 'direct']).optional(),
   offers_takeover: z.literal(true).optional(),
@@ -407,8 +418,9 @@ export const chatApiError = z.strictObject({
       'RETURNED_BY_TARGET', 'NOT_ALLOWED_NOW',
       'NOT_SUBMITTED', 'LOCAL_CONTENT_CONFIRM',
       'TAKEOVER_NOT_ALLOWED',
+      'EXPORT_CHANGED',
       'ABOVE_OWNER_LEVEL',
-      'UPLOAD_LIMIT_MEMBER', 'UPLOAD_LIMIT_WORKSPACE',
+      'UPLOAD_LIMIT_MEMBER', 'UPLOAD_LIMIT_WORKSPACE', 'DOCUMENT_LIMIT_MEMBER',
       'NOT_AWAITING', 'PREVIEW_REQUIRED', 'PREVIEW_STALE', 'PREVIEW_EXPIRED', 'UNCONFIRMED',
     ]),
     message: z.string(),

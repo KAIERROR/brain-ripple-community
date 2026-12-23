@@ -1,0 +1,14 @@
+# test: apps/api/test/kb.integration.ts
+# expect-red: an answer that says 查不到 for the whole question stays listed when it cites something related
+diff --git a/apps/api/src/kb-answer.ts b/apps/api/src/kb-answer.ts
+--- a/apps/api/src/kb-answer.ts
++++ b/apps/api/src/kb-answer.ts
+@@ -236,7 +236,7 @@ export function knowledgeOutcome(input: { answer: string; resolvedClaimCitations
+   const notFound = input.answer.includes('查不到');
+   return {
+     knowledge: input.claimHits > 0 || input.liveRead || citationCount > 0 || notFound,
+-    hasSource: citationCount > 0 && !wholeAnswerNotFound(input.answer),
++    hasSource: citationCount > 0,
+     citationCount,
+   };
+ }

@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-late.integration.ts
+# expect-red: the time a rebuild has for its marks begins anew with every start
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -606,7 +606,7 @@ export class AuthzSync {
+    * marked long after the start. Only compares times, so that it also tells while neither a round nor a read comes back.
+    */
+   private tellUnfinished(tenantIds: readonly string[]) {
+-    const started = this.now() - this.startedAt;
++    const started = this.now();
+     for (const tenantId of tenantIds) {
+       const unread = this.late.unreadMs(tenantId, this.startedAt);
+       this.unfinished.tell(tenantId + ' unread', unread, (minutes) => 'the permission changes of ' + tenantId

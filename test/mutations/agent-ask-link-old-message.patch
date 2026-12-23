@@ -1,0 +1,13 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: the link is written only for a new Agent message
+diff --git a/apps/api/migrations/196-agent-ask.sql b/apps/api/migrations/196-agent-ask.sql
+--- a/apps/api/migrations/196-agent-ask.sql
++++ b/apps/api/migrations/196-agent-ask.sql
+@@ -149,7 +149,6 @@
+     WHERE k.tenant_id = v_tenant AND k.id = p_task_id AND k.origin_user_id = v_user
+       AND m.id = p_message_id AND m.kind = 'agent_message' AND m.deleted_at IS NULL
+       AND m.channel_id = h.body -> 'entry' ->> 'channel_id'
+-      AND m.created_at = transaction_timestamp()
+       AND NOT EXISTS (SELECT FROM message_object_refs r WHERE r.tenant_id = m.tenant_id AND r.scope = 'channel'
+         AND r.message_id = m.id);
+   IF v_item IS NULL THEN

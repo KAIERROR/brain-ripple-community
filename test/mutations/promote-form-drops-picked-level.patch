@@ -1,0 +1,15 @@
+# test: apps/web/src/promote.test.tsx
+# expect-red: the filled form hands over the picked level, and none when there was no choice
+diff --git a/apps/web/src/promote-dialog.tsx b/apps/web/src/promote-dialog.tsx
+index 84913bf4b..c8b4e51fc 100644
+--- a/apps/web/src/promote-dialog.tsx
++++ b/apps/web/src/promote-dialog.tsx
+@@ -120,7 +120,7 @@ export interface PromoteDraft { target_kind: PromotionTargetKind; title: string;
+ export function promoteDraft({ target, title, note, choices, level }: {
+   target: PromotionTargetKind; title: string; note: string; choices: readonly DataLevel[]; level: DataLevel;
+ }): PromoteDraft {
+-  return { target_kind: target, title: title.trim(), note, ...(choices.length > 0 && { data_level: level }) };
++  return { target_kind: target, title: title.trim(), note };
+ }
+ 
+ /** What is sent for a draft. A DM's copy is always a work item at the server's own level. */

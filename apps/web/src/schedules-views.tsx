@@ -363,7 +363,7 @@ export function SchedulesPage({ api, agents, me, tier }: { api: S5aApi; agents: 
           <button className="primary" type="button" aria-expanded={creating} onClick={() => { setCreating(!creating); }}>新增排程</button>
         )}
       </header>
-      <p className="muted">排程會在你自己的電腦（Brain Bridge）上、用你自己的 AI 帳號執行；電腦離線時會等它上線後補跑一次。</p>
+      <p className="muted">排程會在你自己的電腦上、用你自己的 AI 帳號執行；電腦離線時會等它上線後補跑一次。</p>
       {revealed && <TokenBox revealed={revealed} onDismiss={() => { reveal({ type: 'dismissed' }); }} />}
       {state === 'loading' && <p role="status">正在讀取排程…</p>}
       {state === 'closed' && <p className="muted">排程頁還沒開放（伺服器還沒提供這個功能）。</p>}

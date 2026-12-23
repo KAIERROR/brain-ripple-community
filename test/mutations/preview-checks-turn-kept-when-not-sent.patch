@@ -1,0 +1,29 @@
+# test: packages/authz/src/preview-turns.test.ts
+# expect-red: a preview whose batch cannot be sent gives its turn back
+diff --git a/packages/authz/src/index.ts b/packages/authz/src/index.ts
+index 3a27f44df..bb3b121bc 100644
+--- a/packages/authz/src/index.ts
++++ b/packages/authz/src/index.ts
+@@ -686,17 +686,13 @@ export function createAuthz(options: AuthzOptions): Authz {
+             end();
+             throw new CallerGaveUp('previewKbReaders: the caller gave up');
+           }
+-          const { result } = await call('previewKbReaders', async () => {
++          const { result } = await call('previewKbReaders', () => {
+             // The turn ends with the request itself, which is cut off at the deadline however slowly an answer arrives.
+             // It also ends when the request cannot be made.
+-            try {
+-              return await plainApi.batchCheck(storeId, {
+-                checks: batch.map(({ item }, at) => ({ ...item, correlation_id: String(at) })),
+-                authorization_model_id: modelId, consistency,
+-              }, { signal: AbortSignal.timeout(timeoutMs) });
+-            } finally {
+-              end();
+-            }
++            return plainApi.batchCheck(storeId, {
++              checks: batch.map(({ item }, at) => ({ ...item, correlation_id: String(at) })),
++              authorization_model_id: modelId, consistency,
++            }, { signal: AbortSignal.timeout(timeoutMs) }).finally(end);
+           });
+           batch.forEach(({ index, userId }, at) => {
+             const allowed = result?.[String(at)]?.allowed;
