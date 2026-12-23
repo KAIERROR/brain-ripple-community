@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-late.integration.ts
+# expect-red: on-call is told when the rebuild at the start has not marked the objects for ten minutes, and every sixty minutes after
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -573,7 +573,7 @@ export class AuthzSync {
+       }
+       await this.markPending(tx, tenantId, objects);
+       // Once this is committed every object waits, and `lookAt` tells of those that wait for too long.
+-    }).then(() => { this.unmarked.delete(tenantId); });
++    }).finally(() => { this.unmarked.delete(tenantId); });
+     // Marking everything can still meet a write that locks some of the same rows in another order; Postgres then rolls
+     // one of the two back. The rebuild runs once more rather than wait for the next start.
+     try {

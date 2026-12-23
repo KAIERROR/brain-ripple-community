@@ -1,5 +1,5 @@
 # test: apps/api/test/authz-reconcile.integration.ts
-# expect-red: past the most objects counted, the one passed over longest ago is dropped and counts from one again
+# expect-red: past the most objects counted, one that was not passed over in the last two rounds is dropped and counts from one again
 diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
 --- a/apps/api/src/authz-sync.ts
 +++ b/apps/api/src/authz-sync.ts
