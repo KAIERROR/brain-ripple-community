@@ -921,6 +921,25 @@ describe('authorized folders in a local run (K-1, K-2, K-4)', () => {
     await rm(base, { recursive: true, force: true });
   });
 
+  it('.agents is read-only in the task folder and in an authorized folder, for commands and for Write and Edit', async () => {
+    const { base, run } = await nested();
+    const { claudeOptions } = await import('../src/claude.ts');
+    const denyWrite = (await claudeOptions(run('personal'), new AbortController())).sandbox?.filesystem?.denyWrite ?? [];
+    for (const place of [join(base, 'cwd'), join(base, 'rw')]) {
+      expect(denyWrite).toEqual(expect.arrayContaining([join(place, '.agents'), join(place, '**', '.agents')]));
+      await mkdir(join(place, '.agents'));
+      await writeFile(join(place, '.agents', 'a.md'), 'A');
+      for (const file of ['.agents/a.md', '.agents/skills/new.md', 'app/.agents/a.md']) {
+        const file_path = join(place, file);
+        expect(await hookAnswer(run('personal'), 'Write', { file_path, content: 'X' }), file_path).toBe('deny');
+        expect(await hookAnswer(run('personal'), 'Edit', { file_path, old_string: 'A', new_string: 'X' }), file_path).toBe('deny');
+      }
+      expect(await hookAnswer(run('personal'), 'Read', { file_path: join(place, '.agents', 'a.md') })).toBe('allow');
+      expect(await hookAnswer(run('personal'), 'Write', { file_path: join(place, '.agents-notes.md'), content: 'X' })).toBe('allow');
+    }
+    await rm(base, { recursive: true, force: true });
+  });
+
   /** nested() with one path in the task folder and one in a read-write folder that the run is denied. */
   const withDenied = async () => {
     const { base, run } = await nested();

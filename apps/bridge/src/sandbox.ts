@@ -105,7 +105,7 @@ function inAppSessionStore(path: string, home: string) {
  *  hook or change the agent's own settings for the next run. It also covers the files other tools run or load from a
  *  folder: MCP server settings (.mcp.json), editor tasks and settings (.vscode), git hooks kept in the folder (.husky),
  *  direnv (.envrc), git's per-repository excludes and attributes (.git/info) and submodule sources (.gitmodules). */
-export const protectedMetadata = ['.git/hooks', '.git/config', '.claude', '.codex',
+export const protectedMetadata = ['.git/hooks', '.git/config', '.claude', '.codex', '.agents',
   '.mcp.json', '.vscode', '.husky', '.envrc', '.git/info', '.gitmodules'];
 
 /** What commands may read besides the task's folders: the system's programs, libraries and settings, on macOS and
