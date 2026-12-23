@@ -164,7 +164,7 @@ export const vaultText: Record<VaultOpened | 'not_paired', string> = {
   open: '密碼庫已在另一個視窗打開。做完請關掉那個視窗，Agent 才能繼續操作這台 Mac。',
   unsigned: '這個版本的 App 不能用密碼庫，請安裝正式版的 Brain Ripple 桌面版。',
   failed: '密碼庫沒有打開，請再試一次。',
-  not_paired: '這台 Mac 的配對不完整，不能用密碼庫。請先中斷配對，再到伺服器的「設定：Brain Bridge」重新配對。',
+  not_paired: '這台 Mac 的配對不完整，不能用密碼庫。請先在上面中斷配對，再到伺服器的「設定」重新連接這台電腦。',
 };
 export interface VaultSaid { notice?: string; error?: string }
 
@@ -190,7 +190,7 @@ export function VaultSection({ bridge, said, busy, onOpen }: {
   return (
     <section aria-labelledby="desktop-vault">
       <h2 id="desktop-vault">密碼庫</h2>
-      <p className="muted">你存在這台 Mac 的登入資料，可以在這裡新增、修改、刪除和查看。它會開在自己的視窗；視窗開著時，Agent 不能操作這台 Mac。</p>
+      <p className="muted">你存在這台 Mac 的登入資料，可以在密碼庫裡查看、新增、修改和刪除。密碼庫會另開一個視窗；視窗開著時，Agent 不能操作這台 Mac。</p>
       {said.notice && <p role="status">{said.notice}</p>}
       {said.error && <p className="error" role="alert">{said.error}</p>}
       <button type="button" disabled={busy} onClick={onOpen}>打開密碼庫</button>
