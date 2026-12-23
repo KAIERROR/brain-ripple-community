@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: not_accepting only when both are in the channel and the company; otherwise not_usable
+diff --git a/apps/api/migrations/178-a2a-dispatch.sql b/apps/api/migrations/178-a2a-dispatch.sql
+--- a/apps/api/migrations/178-a2a-dispatch.sql
++++ b/apps/api/migrations/178-a2a-dispatch.sql
+@@ -17,6 +17,9 @@ BEGIN
+   IF v_agent.kind = 'staff' AND v_agent.owner_id <> p_asker THEN
+     RETURN 'not_usable';
+   END IF;
++  IF v_agent.kind = 'personal' AND v_agent.owner_id <> p_asker AND NOT v_agent.accept_agent_questions THEN
++    RETURN 'not_accepting';
++  END IF;
+   SELECT c.data_level INTO v_level FROM channels c WHERE c.tenant_id = p_tenant AND c.id = p_channel;
+   IF NOT FOUND THEN
+     RETURN 'not_usable';

@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asking.integration.ts
+# expect-red: work that came from a schedule, a webhook
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1109,7 +1109,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+     }
+     // Every message, also one that asks nobody: it is in the channel for all to read.
+     const askRefused = await askRefusal(o, tx, session, row, bridgeId);
+-    if (askRefused !== null) {
++    if (askRefused !== null && askRefused !== 'work_origin') {
+       const reason = askRefusalReason(askRefused);
+       await audit.record(tx, {
+         tenantId: session.tenantId, actorId: session.userId, action: 'a2a.dispatched', objectId: row.id,

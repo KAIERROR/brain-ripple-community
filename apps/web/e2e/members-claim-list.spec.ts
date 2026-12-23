@@ -57,10 +57,11 @@ test('可領取的工作項：讀不到權限時，這一頁說明讀不到，�
   await signInHere(page);
   await page.route('**/api/me', route => route.request().method() === 'GET'
     ? route.fulfill({ status: 500, json: { error: { code: 'INTERNAL', message: '假的錯誤', retryable: true } } }) : route.fallback());
-  const me = answered(page, '/api/me');
+  // A read sent before the route above may still answer 200, so wait for the failed one.
+  const failed = page.waitForResponse(response => new URL(response.url()).pathname === '/api/me' && response.status() === 500);
   await page.goto('/#/work-items/claimable');
   await page.reload();
-  expect((await me).status()).toBe(500);
+  await failed;
   await expect(heading(page)).toBeVisible();
   await expect(page.getByRole('alert').filter({ hasText: '讀不到你的權限' })).toBeVisible();
   await expect(page.getByRole('table')).toHaveCount(0);

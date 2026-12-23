@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: a held reply is not released once the message of the person
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -493,8 +493,7 @@
+     OR (v_root.origin = 'person' AND v_root.parent_task_id IS NULL
+       AND v_root.handoff -> 'chain' -> 0 ->> 'kind' = 'user' AND v_root.handoff -> 'chain' -> 0 ->> 'id' = v_root.author_id
+       AND EXISTS (SELECT FROM messages m WHERE m.tenant_id = p_tenant AND m.channel_id = v_root.channel_id
+-        AND m.id = v_root.handoff -> 'entry' ->> 'message_id' AND m.kind = 'user' AND m.author_id = v_root.author_id
+-        AND m.deleted_at IS NULL));
++        AND m.id = v_root.handoff -> 'entry' ->> 'message_id' AND m.kind = 'user' AND m.author_id = v_root.author_id));
+ END $$;
+ REVOKE ALL ON FUNCTION br_a2a_speak_started(text, text) FROM PUBLIC;
+ 

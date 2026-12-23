@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
-import { after, test } from 'node:test';
+import { after, beforeEach, test } from 'node:test';
 import { sql } from 'kysely';
 import {
   a2aAgentDailyLimit, a2aAskerPairDailyLimit, a2aAskerPairHourlyLimit, a2aMaxDepth, a2aOwnerDailyLimit, a2aOwnerHourlyLimit,
@@ -9,6 +9,10 @@ import {
 } from '@brain-ripple/contracts/policy';
 import { openDb, withSession, withSystemTenant } from '../src/db.ts';
 import { checkTaskA2aSpeech, gateA2aChannelMessage } from '../src/a2a-speech.ts';
+import { clearOfTheHour } from './hour-edge.ts';
+
+// Each test reads the hour and day windows it sent in: never across a turn.
+beforeEach(() => clearOfTheHour());
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -160,6 +164,39 @@ void test('only a live source message from the signed-in author establishes a hu
   });
 });
 
+void test('the people an Agent mentions are posted in the server order: the same people in any order give the same text', async () => {
+  const f = await fixture();
+  const source = await f.personMessage(f.ch.low, 'a');
+  const check = (body: string) => f.as('a', (tx) =>
+    checkTaskA2aSpeech(tx, { tenantId: f.tenantId, userId: f.ids.a }, {
+      origin_user_id: f.ids.a, origin: 'person', agent_id: f.agents.a, status: 'running', data_level: 'public',
+      handoff: { entry: { kind: 'channel', channel_id: f.ch.low, topic: 'general', message_id: source },
+        context: { message_ids: [], source_ids: [] } },
+    }, body));
+  const [first, second] = f.ids.a < f.ids.b ? [f.ids.a, f.ids.b] : [f.ids.b, f.ids.a];
+  const forward = await check(`@[甲](${first}) @[乙](${second}) completed`);
+  const backward = await check(`@[乙](${second}) @[甲](${first}) CoMpLeTeD!`);
+  assert.deepEqual(forward, {
+    outcome: 'allow', level: 'public', mentions: [first, second],
+    body: `@[${first}](${first}) @[${second}](${second}) Completed.`,
+  });
+  assert.deepEqual(backward, forward);
+});
+
+// The person above is core and reads every tier; b reads only their own.
+void test('an ordinary colleague\'s Agent names the people of the channel, and nobody outside it', async () => {
+  const f = await fixture();
+  const source = await f.personMessage(f.ch.low, 'b');
+  const said = await f.as('b', (tx) => checkTaskA2aSpeech(tx, { tenantId: f.tenantId, userId: f.ids.b }, {
+    origin_user_id: f.ids.b, origin: 'person', agent_id: f.agents.b, status: 'running', data_level: 'public',
+    handoff: { entry: { kind: 'channel', channel_id: f.ch.low, topic: 'general', message_id: source },
+      context: { message_ids: [], source_ids: [] } },
+  }, `@[假標籤](${f.ids.a}) @[非成員](${f.ids.c}) 進行中。`));
+  assert.deepEqual(said, {
+    outcome: 'allow', level: 'public', mentions: [f.ids.a], body: `@[${f.ids.a}](${f.ids.a}) 進行中。`,
+  });
+});
+
 void test('a fixed sentence with a code, an amount, a long run or another line goes on a card, not in the channel', async () => {
   const f = await fixture();
   const source = await f.personMessage(f.ch.low, 'a');
@@ -274,6 +311,57 @@ void test('speech: the channel level, the task label, the work item level, a pau
     await sql`insert into channel_members (tenant_id, channel_id, user_id, role)
       values (${f.tenantId}, ${f.ch.low}, ${f.ids.g}, 'member')`.execute(admin);
     assert.deepEqual(await speak(f.ch.low, low), { outcome: 'denied', reason: 'guest_present' });
+  });
+
+// The Bridge routes refuse the same first (and audit it as limited_source); the speech check asks it again by itself.
+void test('a task that read what only some people may read speaks in the channel to its asker\'s own Agents only, no card',
+  async () => {
+    const f = await fixture();
+    const source = await f.personMessage(f.ch.low, 'a');
+    // A second personal Agent of A's: the asker's own, and not the one speaking.
+    const own = 'agt_wo55a_a2_' + randomUUID().slice(0, 8);
+    await sql`insert into agents (id, tenant_id, kind, name, owner_id, system_prompt, runtime, model, scope, capability)
+      values (${own}, ${f.tenantId}, 'personal', ${own}, ${f.ids.a}, 'test', 'bridge', ${model}, ${scope}, ${capability})`
+      .execute(admin);
+    const task = (limited: boolean): SpeechTask => ({
+      origin_user_id: f.ids.a, origin: 'person', agent_id: f.agents.a, status: 'running', data_level: 'public',
+      limited_touched: limited,
+      handoff: { entry: { kind: 'channel', channel_id: f.ch.low, topic: 'general', message_id: source },
+        context: { message_ids: [], source_ids: [] } },
+    });
+    const speak = (limited: boolean, to: string[], replyTaskId?: string) => f.as('a', (tx) =>
+      checkTaskA2aSpeech(tx, { tenantId: f.tenantId, userId: f.ids.a }, task(limited), '進行中。', replyTaskId, to));
+    const allowed = { outcome: 'allow', level: 'public', mentions: [], body: '進行中。' };
+    const denied = { outcome: 'denied', reason: 'permission' };
+    // Without the mark another person's Agent is reached as before: only the mark is in the way below.
+    assert.deepEqual(await speak(false, [f.agents.b]), allowed);
+    assert.deepEqual(await speak(true, [f.agents.b]), denied, 'another person\'s Agent');
+    assert.deepEqual(await speak(true, [f.agents.team]), denied, 'a company Agent, though its owner is the asker');
+    assert.deepEqual(await speak(true, [own, f.agents.b]), denied, 'the asker\'s own Agent does not carry the other along');
+    assert.deepEqual(await speak(true, [own, own]), allowed, 'the asker\'s own Agent is reached');
+    // As the routes: a message that asks no Agent reaches no other person's Agent.
+    assert.deepEqual(await speak(true, []), allowed);
+    // A reply always answers an Agent: one that names none is refused; one to the asker's own Agent is not.
+    const reply = 'tsk_wo55a_reply_' + randomUUID();
+    assert.deepEqual(await speak(true, [], reply), denied, 'a reply that names no Agent');
+    assert.deepEqual(await speak(true, [own], reply), allowed);
+
+    // Refused before the review: no confirm card offers the draft, and nothing reaches the channel.
+    const held: string[] = [];
+    const say = (limited: boolean, to: string[]) => f.as('a', (tx) => gateA2aChannelMessage(tx,
+      { tenantId: f.tenantId, userId: f.ids.a }, task(limited) as unknown as Parameters<typeof gateA2aChannelMessage>[2],
+      'code-482913 已完成', {
+        requestA2aSpeechReview: (_tx, _session, _task, draft) => { held.push(draft); return Promise.resolve({ outcome: 'pending' }); },
+      }, 'ask', to));
+    const messages = async () => (await sql<{ id: string }>`select id from messages where tenant_id = ${f.tenantId}
+      and channel_id = ${f.ch.low}`.execute(admin)).rows.length;
+    const before = await messages();
+    assert.deepEqual(await say(true, [f.agents.b]), denied);
+    assert.deepEqual(held, [], 'no card');
+    assert.equal((await say(false, [f.agents.b])).outcome, 'confirm_card', 'the same draft without the mark');
+    assert.equal((await say(true, [own])).outcome, 'confirm_card', 'the same draft to the asker\'s own Agent');
+    assert.equal(held.length, 2);
+    assert.equal(await messages(), before);
   });
 
 void test('a deleted, Agent-kind, other-topic or other-channel source message is not a human-started chain',
@@ -985,7 +1073,9 @@ const eventTypes = ['text', 'step', 'usage', 'action_request', 'handoff_request'
 const dispatchTypes = ['dispatch_request', 'dispatch_accept', 'dispatch_return', 'dispatch_transfer', 'dispatch_submit',
   'dispatch_redispatch', 'dispatch_review', 'dispatch_rollup_note', 'dispatch_update'];
 const migrations = new URL('../migrations/', import.meta.url);
-const typesNow = [...eventTypes, ...(readdirSync(migrations).some((name) => name.startsWith('150-')) ? dispatchTypes : [])];
+// 196 rebuilds the event types once more and adds agent_ask (its number may still change, so by name).
+const typesNow = [...eventTypes, ...(readdirSync(migrations).some((name) => name.startsWith('150-')) ? dispatchTypes : []),
+  ...(readdirSync(migrations).some((name) => name.endsWith('-agent-ask.sql')) ? ['agent_ask'] : [])];
 const quoted = (text: string) => [...text.matchAll(/'([a-z0-9_]+)'/g)].map((m) => m[1]).sort();
 
 void test('migration 119 lists every value of 088, 140 and 150, for a database where it runs after them', () => {

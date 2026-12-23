@@ -6,7 +6,7 @@ import { closeContexts } from './close-contexts.ts';
 const contexts: BrowserContext[] = [];
 test.afterEach(() => closeContexts(contexts));
 
-test('桌面版：App 自己的頁在伺服器表單上面顯示 Computer Use 設定，並說明允許清單在哪裡', async ({ browser }, testInfo) => {
+test('桌面版：App 自己的頁在伺服器表單上面顯示讓 AI 操作電腦的設定，並說明允許清單在哪裡', async ({ browser }, testInfo) => {
   const page = await desktopHome(browser, contexts, {
     server: 'https://brain.example.test',
     computerUse: {
@@ -17,11 +17,11 @@ test('桌面版：App 自己的頁在伺服器表單上面顯示 Computer Use �
       ],
     },
   });
-  const settings = page.getByRole('region', { name: 'Computer Use 和瀏覽器' });
-  await expect(settings.getByRole('switch', { name: '允許 Computer Use' })).toBeDisabled();
+  const settings = page.getByRole('region', { name: '讓 AI 操作電腦和瀏覽器' });
+  await expect(settings.getByRole('switch', { name: '允許 AI 操作電腦' })).toBeDisabled();
   await expect(settings.getByRole('list', { name: 'macOS 權限' }).getByRole('button', { name: '打開系統設定' })).toHaveCount(1);
   await expect(settings.getByRole('combobox', { name: 'Safari 的設定' })).toHaveValue('allow');
-  await expect(settings).toContainText('「這次對話都允許」的清單在伺服器網頁的「設定 › 這台 Mac › Computer Use」，要收回請到那裡。');
+  await expect(settings).toContainText('「這次對話都允許」的清單在這個 App 裡的伺服器網頁，「設定 › 這台 Mac › 讓 AI 操作電腦」，要收回請到那裡。');
   await expect(settings.getByRole('alert')).toHaveCount(0);
   await expect(page.getByText('已連線到 brain.example.test')).toBeVisible();
   const [first, second] = await Promise.all([settings.boundingBox(), page.getByText('已連線到 brain.example.test').boundingBox()]);

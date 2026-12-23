@@ -1,0 +1,18 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: the reply ceiling is the lowest of the asker, the owner, the channel floor and the asking task
+diff --git a/apps/api/migrations/178-a2a-dispatch.sql b/apps/api/migrations/178-a2a-dispatch.sql
+--- a/apps/api/migrations/178-a2a-dispatch.sql
++++ b/apps/api/migrations/178-a2a-dispatch.sql
+@@ -53,11 +53,7 @@ CREATE FUNCTION br_a2a_ceiling(p_tenant text, p_asker text, p_owner text, p_chan
+   LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp
+   AS $$ SELECT (ARRAY['public', 'internal', 'confidential', 'secret'])[least(
+       coalesce((SELECT br_data_level_rank(br_tier_max_level(t.tier)) FROM member_tiers t
+-        WHERE t.tenant_id = p_tenant AND t.user_id = p_asker), 1),
+-      coalesce((SELECT br_data_level_rank(br_tier_max_level(t.tier)) FROM member_tiers t
+-        WHERE t.tenant_id = p_tenant AND t.user_id = p_owner), 1),
+-      coalesce(br_data_level_rank(br_channel_floor(p_channel)), 1),
+-      coalesce(br_data_level_rank(p_level), 1))] $$;
++        WHERE t.tenant_id = p_tenant AND t.user_id = p_owner), 1))] $$;
+ REVOKE ALL ON FUNCTION br_a2a_ceiling(text, text, text, text, text) FROM PUBLIC;
+ 
+ -- W-4, the pair half of br_count_agent_usage (migration 119; its file is not changed): the asker and each other owner

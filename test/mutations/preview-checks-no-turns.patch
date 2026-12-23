@@ -1,0 +1,14 @@
+# test: packages/authz/src/preview-turns.test.ts
+# expect-red: the previews of two clients, for two workspaces, have at most 5 checks in flight together
+diff --git a/packages/authz/src/index.ts b/packages/authz/src/index.ts
+index d77ee9a6e..a8a0d183d 100644
+--- a/packages/authz/src/index.ts
++++ b/packages/authz/src/index.ts
+@@ -361,7 +361,6 @@ async function previewTurn(): Promise<() => void> {
+   const earlier = lastPreviewBatch;
+   let end: () => void = () => undefined;
+   lastPreviewBatch = new Promise<void>(resolve => { end = resolve; });
+-  await earlier;
+   return end;
+ }
+ 

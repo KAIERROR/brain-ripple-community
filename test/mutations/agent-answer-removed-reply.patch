@@ -1,0 +1,22 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: a merged run answers no reply that was removed
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -241,7 +241,7 @@
+   IF v_parent.depth >= 3 THEN
+     RETURN jsonb_build_object('refused', 'reply_depth');
+   END IF;
+-  IF v_parent.expects_reply IS NOT TRUE OR v_parent.deleted_at IS NOT NULL OR EXISTS (SELECT FROM messages r
++  IF v_parent.expects_reply IS NOT TRUE OR EXISTS (SELECT FROM messages r
+       WHERE r.tenant_id = v_tenant AND r.reply_to = v_parent.id AND r.agent_id = v_task.agent_id) THEN
+     RETURN jsonb_build_object('refused', 'reply_closed');
+   END IF;
+@@ -592,3 +592,7 @@
+   WITH CHECK (decision_cards.tenant_id = br_tenant() AND (held_message_id IS NULL OR EXISTS (SELECT FROM messages m
+     WHERE m.tenant_id = decision_cards.tenant_id AND m.id = decision_cards.held_message_id
+       AND m.task_id = decision_cards.task_id AND m.agent_lock IS NOT NULL AND m.agent_released_at IS NULL)));
++
++DO $weaken$ BEGIN
++  EXECUTE replace(pg_get_functiondef('br_agent_message_guard'::regproc), $was$ OR v_parent.deleted_at IS NOT NULL$was$, '');
++END $weaken$;
