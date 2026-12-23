@@ -1,5 +1,5 @@
 # test: apps/api/test/computer-use.integration.ts
-# expect-red: a task that read confidential data or Drive asks for every MCP call, and no grant lets one through
+# expect-red: the program asks for each MCP call of a task that read confidential data or Drive, even if the database names a grant
 diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
 index c3dc36a5..606aae42 100644
 --- a/apps/api/src/orchestration.ts
