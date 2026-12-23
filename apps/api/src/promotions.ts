@@ -3,8 +3,8 @@ import { Hono } from 'hono';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import {
-  promotionApiPaths, promotionCreate, promotionDailyLimit, promotionDetail, promotionList, promotionListQuery, promotionMade,
-  promotionResult, promotionSummary,
+  promotionApiPaths, promotionCreate, promotionDailyLimit, promotionDetail, promotionLevels, promotionList, promotionListQuery,
+  promotionMade, promotionResult, promotionSummary,
 } from '@brain-ripple/contracts/promotions';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 import type { PromotionSummary } from '@brain-ripple/contracts/promotions';
@@ -26,10 +26,13 @@ const emptyBody = z.strictObject({});
 
 /** Longest copied text a work item description or a decision context takes (the Work Graph input limit). */
 const copyMaxLength = 16000;
-const decisionLevels: readonly string[] = ['public'];
 
 export const privateChannelMessage = '私人頻道的訊息要等空間權限上線後才能升級。';
-export const decisionLevelMessage = '只有資料等級為「公開」的頻道，訊息才能升級成決策。';
+export const decisionLevelMessage = '只有資料等級為「公開」或「內部」的頻道，訊息才能升級成決策。';
+export const levelPickMessage = '要自己選資料等級，需要內圈以上。';
+export const levelBelowSourceMessage = '資料等級不能比來源頻道更寬。';
+export const levelUnreadMessage = '不能選你自己讀不到的資料等級。';
+export const unreadWorkItemMessage = '這個工作項目的資料等級你讀不到，請找能讀的成員代升。';
 export const removedMessageMessage = '選的訊息有已刪除的，請重新選取。';
 export const copyTooLongMessage = '選的訊息合計太長，請少選幾則。';
 
@@ -103,7 +106,7 @@ function copyText(messages: readonly CopiedMessage[], from: string) {
 
 /** The work item or decision. ownerId: the asker (a DM request is made by the person who accepts it). */
 async function makeObject(tx: DbTransaction, session: DbSession, input: {
-  target: 'work_item' | 'decision'; title: string; note: string; spaceId: string | null; text: string; level: string;
+  target: 'work_item' | 'decision'; title: string; note: string; spaceId: string | null; text: string; level: DataLevel;
   ownerId?: string;
 }) {
   if (input.target === 'work_item') {
@@ -119,7 +122,7 @@ async function makeObject(tx: DbTransaction, session: DbSession, input: {
   const id = 'dec_' + randomUUID();
   await tx.insertInto('decisions').values({
     id, tenant_id: session.tenantId, created_by: session.userId, status: 'proposed', title: input.title,
-    context: input.text, decision: input.note, decided_by: session.userId, space_id: input.spaceId,
+    context: input.text, decision: input.note, decided_by: session.userId, space_id: input.spaceId, data_level: input.level,
   }).execute();
   return id;
 }
@@ -145,21 +148,33 @@ export async function lockMessageCopies(tx: DbTransaction, tenantId: string, mes
     from unnest(${messageIds}::text[]) as id`.execute(tx);
 }
 
-async function promoteChannel(tx: DbTransaction, audit: Audit, session: DbSession, input: {
+async function promoteChannel(tx: DbTransaction, audit: Audit, sync: AuthzSync, session: DbSession, input: {
   channel_id: string; message_ids: string[]; target_kind: 'work_item' | 'decision'; title: string; note?: string | undefined;
-  space_id?: string | undefined;
+  space_id?: string | undefined; data_level?: DataLevel | undefined;
 }) {
-  const channel = (await sql<{ name: string; visibility: 'public' | 'private'; data_level: string }>`select name,
+  const channel = (await sql<{ name: string; visibility: 'public' | 'private'; data_level: DataLevel }>`select name,
       visibility, data_level from channels
     where tenant_id = ${session.tenantId} and id = ${input.channel_id} and br_can_read_channel(tenant_id, id)`
     .execute(tx)).rows.at(0);
   if (!channel) throw new ApiError('NOT_FOUND');
   if (channel.visibility === 'private') throw new ApiError('CONFLICT', privateChannelMessage);
+  // Guest 1, outer 2, inner 3, core 4 (107); 0 with no tier.
+  const rank = (await sql<{ rank: number }>`select coalesce(br_read_rank(), 0) as rank`.execute(tx)).rows[0].rank;
+  const levels = promotionLevels(input.target_kind, channel.data_level);
   if (input.target_kind === 'decision') {
-    if (!(await sql<{ ok: boolean }>`select coalesce(br_read_rank() >= 2, false) as ok`.execute(tx)).rows[0].ok) {
-      throw new ApiError('FORBIDDEN');
-    }
-    if (!decisionLevels.includes(channel.data_level)) throw new ApiError('CONFLICT', decisionLevelMessage);
+    if (rank < 2) throw new ApiError('FORBIDDEN');
+    if (levels.length === 0) throw new ApiError('CONFLICT', decisionLevelMessage);
+  }
+  const level = input.data_level ?? levels[0];
+  if (input.data_level !== undefined) {
+    if (rank < 3) throw new ApiError('FORBIDDEN', levelPickMessage);
+    if (!levels.includes(level)) throw new ApiError('CONFLICT', levelBelowSourceMessage);
+    if (!await mayReadLevel(sync, tx, session, level)) throw new ApiError('FORBIDDEN', levelUnreadMessage);
+  } else if (input.target_kind === 'work_item' && !await mayReadLevel(sync, tx, session, level)) {
+    // Nobody makes a work item they cannot read right away, so a member who reads its level promotes it: a guest in a
+    // public channel (internal by default), or a channel member below the channel's level (br_can_read_channel lets
+    // members read it). A guest's decision is refused above.
+    throw new ApiError('FORBIDDEN', unreadWorkItemMessage);
   }
   if (input.space_id) {
     const space = await tx.selectFrom('spaces').select('id').where('tenant_id', '=', session.tenantId)
@@ -168,6 +183,7 @@ async function promoteChannel(tx: DbTransaction, audit: Audit, session: DbSessio
   }
   await lockMessageCopies(tx, session.tenantId, input.message_ids, 'promotion');
   // has_files under RLS: this reader reads the channel, so it sees the files of its live messages (110 channel_file_read).
+  // m.body only: the draft of a held Agent message is on its owner's card and is never copied.
   // agent_name: the definer br_a2a_target, because this reader may not read another person's Agent (119).
   const rows = (await sql<CopiedMessage & { kind: string; origin: string | null; agent_name: string | null }>`select m.id,
       u.name as author, m.kind, m.origin, m.created_at, m.body, m.deleted_at,
@@ -183,7 +199,7 @@ async function promoteChannel(tx: DbTransaction, audit: Audit, session: DbSessio
   if (messages.some((message) => message.deleted_at !== null)) throw new ApiError('CONFLICT', removedMessageMessage);
   const objectId = await makeObject(tx, session, {
     target: input.target_kind, title: input.title, note: input.note ?? '', spaceId: input.space_id ?? null,
-    text: copyText(messages, '來自 #' + channel.name), level: channel.data_level,
+    text: copyText(messages, '來自 #' + channel.name), level,
   });
   const row = (await sql<PromotionRow>`insert into message_promotions (id, tenant_id, source_kind, channel_id,
       message_ids, target_kind, title, note, space_id, status, result_object_id)
@@ -404,12 +420,12 @@ export interface PromotionOptions { limiter: RateLimiter; agents: AgentAccess; s
 async function mayReadPromotion(sync: AuthzSync, tx: DbTransaction, session: DbSession, row: PromotionRow) {
   if (row.source_kind !== 'channel' || row.requested_by === session.userId) return true;
   if (!row.result_object_id) return false;
-  if (row.target_kind === 'decision') {
-    return (await tx.selectFrom('decisions').select('id').where('tenant_id', '=', session.tenantId)
-      .where('id', '=', row.result_object_id).executeTakeFirst()) !== undefined;
-  }
-  const item = await tx.selectFrom('work_items').select('data_level').where('tenant_id', '=', session.tenantId)
-    .where('id', '=', row.result_object_id).executeTakeFirst();
+  // A decision is read by its level as a work item is, not by RLS alone, which also lets its maker read it.
+  const item = row.target_kind === 'decision'
+    ? await tx.selectFrom('decisions').select('data_level').where('tenant_id', '=', session.tenantId)
+      .where('id', '=', row.result_object_id).executeTakeFirst()
+    : await tx.selectFrom('work_items').select('data_level').where('tenant_id', '=', session.tenantId)
+      .where('id', '=', row.result_object_id).executeTakeFirst();
   return item !== undefined && await mayReadLevel(sync, tx, session, item.data_level as DataLevel);
 }
 
@@ -434,7 +450,7 @@ export function promotionRoutes(db: Db, audit: Audit, { limiter, agents, sync }:
     if (body.source_kind === 'dm') {
       return c.json(await withSession(db, session, (tx) => requestDm(tx, audit, agents, session, body)), 201);
     }
-    return c.json(await withSession(db, session, (tx) => promoteChannel(tx, audit, session, body)), 201);
+    return c.json(await withSession(db, session, (tx) => promoteChannel(tx, audit, sync, session, body)), 201);
   });
 
   routes.get(strip(promotionApiPaths.list), async (c) => {

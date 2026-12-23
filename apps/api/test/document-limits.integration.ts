@@ -9,7 +9,7 @@ import { after, before, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { sql } from 'kysely';
 import { audit } from '@brain-ripple/audit';
-import { attachmentLimitMessages } from '@brain-ripple/contracts/attachments';
+import { attachmentLimitMessages, storageUsage } from '@brain-ripple/contracts/attachments';
 import { channelRecord } from '@brain-ripple/contracts/chat';
 import type { KbChange } from '@brain-ripple/contracts/kb';
 import { kbDocRenamed, kbDocSaved, kbLimitMessages, kbRevisionOrigin, kbShareToCompanyResult } from '@brain-ripple/contracts/kb';
@@ -783,4 +783,119 @@ void test('a database that already holds documents keeps them all and counts eve
     await old.destroy();
     await sql.raw('drop database if exists ' + older + ' with (force)').execute(server);
   }
+});
+
+// ---- One person's own total for the versions they made (208), and who uses the room ----
+
+/** The person's total for versions; null puts back the default. Every test here sets it and puts it back. */
+const setVersionLimit = (bytes: number | null) => (bytes === null
+  ? sql`update attachment_limits set member_document_bytes = default`
+  : sql`update attachment_limits set member_document_bytes = ${bytes}`).execute(admin);
+async function withVersionLimit(bytes: number, check: () => Promise<void>) {
+  await setVersionLimit(bytes);
+  try {
+    await check();
+  } finally {
+    await setVersionLimit(null);
+  }
+}
+/** Every version `who` made, kept for good, measured from the text itself. */
+const madeBy = async (who: Person) => Number((await sql<{ bytes: string }>`select
+    coalesce(sum(octet_length(path) + octet_length(title) + octet_length(body)), 0)::text as bytes
+  from kb_revisions where tenant_id = ${sessions[who].tenantId} and author_id = ${sessions[who].userId}`.execute(admin))
+  .rows[0]?.bytes);
+/** A document in the company space, which Alice and Bob both edit; nobody owns it. */
+async function companyDoc(): Promise<Doc> {
+  numbered += 1;
+  const title = 'shared-' + String(numbered).padStart(3, '0');
+  const doc = { id: 'kbd_' + hex(), path: 'company/' + title + '.md', title, rev: 1 };
+  await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit,
+      rev, links_rev)
+    values (${doc.id}, ${tenantId}, ${sources[tenantId]}, ${spaces.company}, ${doc.path}, ${title}, '', 'internal', 'internal',
+      ${'0'.repeat(40)}, 1, 1)`.execute(admin);
+  const object = { type: 'kb_doc', id: doc.id } as const;
+  await sync.markPendingCommitted(tenantId, object);
+  assert.equal(await sync.flush(tenantId, [object]), true);
+  return doc;
+}
+
+void test('the versions a person made have a total of their own: over it nothing is stored, and only deleting for good frees it', () =>
+  withVersionLimit(300, async () => {
+    const doc = await newDoc('alice');
+    for (let count = 0; count < 3; count += 1) await saved('alice', doc, 100);
+    const intact = await contents();
+    assert.deepEqual(await save('alice', doc, 40), refusal('DOCUMENT_LIMIT_MEMBER'));
+    assert.deepEqual(await contents(), intact);
+    // Not the day and not the workspace: both still have room.
+    assert.deepEqual(await usage('alice'), { day: 300, workspace: 300 });
+    assert.equal(await madeBy('alice'), 300);
+    // It is her own total: Bob still saves.
+    await saved('bob', await newDoc('bob'), 100);
+    // Deleting the document for good takes its versions with it, and she saves again.
+    await purge('alice', doc);
+    assert.equal(await madeBy('alice'), 0);
+    await saved('alice', await newDoc('alice'), 100);
+  }));
+
+void test('over the total of versions a document still goes to the trash, and only the trash passes', () =>
+  withVersionLimit(200, async () => {
+    const [trashed, kept] = [await newDoc('alice'), await newDoc('alice')];
+    await saved('alice', trashed, 100);
+    await saved('alice', kept, 100);
+    assert.deepEqual(await change('alice', trashed, 'POST', 'trash', {}), { status: 200, json: { rev: 3, changed: true } });
+    // The trash version counts like any other, so she is over her total now.
+    assert.equal(await madeBy('alice'), 300);
+    assert.deepEqual(await change('alice', kept, 'POST', 'archive', { archived: true }), refusal('DOCUMENT_LIMIT_MEMBER'));
+    assert.deepEqual(await change('alice', trashed, 'POST', 'untrash', {}), refusal('DOCUMENT_LIMIT_MEMBER'));
+    assert.deepEqual(await save('alice', kept, 40), refusal('DOCUMENT_LIMIT_MEMBER'));
+  }));
+
+void test('a version counts for the person who made it, not for whoever made the document', () =>
+  withVersionLimit(150, async () => {
+    const doc = await companyDoc();
+    await setVersionLimit(1_000_000);
+    await saved('alice', doc, 200);
+    await setVersionLimit(150);
+    // Alice is over her total; Bob, editing the same document, has his own.
+    assert.deepEqual(await save('alice', doc, 40), refusal('DOCUMENT_LIMIT_MEMBER'));
+    await saved('bob', doc, 100);
+    await saved('bob', doc, 50);
+    assert.deepEqual({ alice: await madeBy('alice'), bob: await madeBy('bob') }, { alice: 200, bob: 150 });
+    assert.deepEqual(await save('bob', doc, 40), refusal('DOCUMENT_LIMIT_MEMBER'));
+  }));
+
+void test('the database refuses a version over the person\'s total by itself, with its own code', () =>
+  withVersionLimit(99, async () => {
+    const doc = await newDoc('alice');
+    await assert.rejects(withSession(db, sessions.alice, (tx) => insertVersion(tx, 'alice', doc, 100)), { code: 'BR003' });
+    assert.equal(await madeBy('alice'), 0);
+  }));
+
+void test('the core tier sees who uses the room, as files and as versions, and only in its own workspace', async () => {
+  await saved('alice', await newDoc('alice'), 300);
+  const shared = await companyDoc();
+  await saved('bob', shared, 100);
+  await admin.transaction().execute((tx) => insertFile(tx, 'bob', 50));
+  await saved('dave', await newDoc('dave'), 70);
+  const read = async (who: Person) => {
+    const answer = await call(who, 'GET', '/workspace/storage-usage');
+    assert.equal(answer.status, 200, JSON.stringify(answer.json));
+    return storageUsage.parse(answer.json);
+  };
+  const row = (who: Person, files: number, versions: number) =>
+    ({ user_id: sessions[who].userId, name: sessions[who].userId, file_bytes: files, version_bytes: versions });
+  // The largest first; numbers only, no file or document names.
+  assert.deepEqual(await read('alice'), { workspace_bytes: plenty, used_bytes: 450,
+    items: [row('alice', 0, 300), row('bob', 50, 100)] });
+  assert.deepEqual(await read('dave'), { workspace_bytes: plenty, used_bytes: 70, items: [row('dave', 0, 70)] });
+});
+
+void test('outside the core tier who uses the room is refused, by the route and by the database', async () => {
+  await saved('alice', await newDoc('alice'), 300);
+  const refused = await call('bob', 'GET', '/workspace/storage-usage');
+  assert.equal(refused.status, 403, JSON.stringify(refused.json));
+  assert.equal(JSON.stringify(refused.json).includes(sessions.alice.userId), false);
+  await assert.rejects(withSession(db, sessions.bob, (tx) => sql`select * from br_storage_usage()`.execute(tx)),
+    { code: '42501', message: /core tier required/ });
+  assert.equal((await call('nobody' as Person, 'GET', '/workspace/storage-usage')).status, 401);
 });

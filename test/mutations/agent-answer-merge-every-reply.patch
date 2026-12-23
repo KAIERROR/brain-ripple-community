@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: each asked Agent answers once one level down
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -128,8 +128,7 @@
+   SELECT g.id INTO v_group FROM agent_ask_groups g
+     WHERE g.tenant_id = p_tenant AND g.message_id = p_message AND g.merged_task_id IS NULL
+       AND g.stopped_at IS NULL FOR UPDATE;
+-  IF NOT FOUND OR EXISTS (SELECT FROM agent_message_targets t
+-      WHERE t.tenant_id = p_tenant AND t.message_id = p_message AND t.state = 'waiting') THEN
++  IF NOT FOUND THEN
+     RETURN NULL;
+   END IF;
+   RETURN br_a2a_merge(p_tenant, v_group);

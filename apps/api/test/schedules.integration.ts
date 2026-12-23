@@ -904,6 +904,36 @@ void test('an event on something its owner cannot read never runs the schedule',
   assert.equal(await firings(f, s.id), 1, 'an event on a work item its owner cannot read ran the schedule');
 });
 
+void test('a replaced decision above its level never runs the schedule of the one who made it or decides it', async () => {
+  const f = await fixture({ alice: 'outer', bob: 'core' });
+  const mine = await f.agent('alice', 'personal');
+  const decision = async (level: string, maker: string, decider: string) => {
+    const id = 'dec_' + randomUUID();
+    await sql`insert into decisions (id, tenant_id, title, context, decision, decided_by, status, created_by, data_level)
+      values (${id}, ${f.tenantId}, 'FAKE', '', '', ${f.ids[decider]}, 'decided', ${f.ids[maker]}, ${level})`.execute(admin);
+    return id;
+  };
+  const made = await decision('confidential', 'alice', 'bob');
+  const decides = await decision('confidential', 'bob', 'alice');
+  const open = await decision('internal', 'bob', 'bob');
+  const s = await scheduleOn(f, 'alice', mine.id, { kind: 'event', event: 'decision.superseded' });
+  // Row security alone gives alice all three.
+  const seen = await withSession(db, { tenantId: f.tenantId, userId: f.ids.alice }, async (tx) => (await sql<{ id: string }>`
+    select id from decisions where tenant_id = ${f.tenantId}`.execute(tx)).rows);
+  assert.deepEqual(seen.map((row) => row.id).sort(), [made, decides, open].sort());
+  const replaced = (id: string) => withSession(db, { tenantId: f.tenantId, userId: f.ids.bob }, (tx) => audit.record(tx, {
+    tenantId: f.tenantId, actorId: f.ids.bob, action: 'decision.status_changed', objectId: id,
+    metadata: { from: 'decided', to: 'superseded' },
+  }));
+  await replaced(made);
+  await replaced(decides);
+  await f.service.checkEvents(f.tenantId);
+  assert.equal(await firings(f, s.id), 0, 'a decision above her level ran the schedule');
+  await replaced(open);
+  await f.service.checkEvents(f.tenantId);
+  assert.equal(await firings(f, s.id), 1, 'a decision at her level runs it');
+});
+
 void test('what a stop records itself never runs the schedules it left on', async () => {
   const f = await fixture({ alice: 'core', bob: 'core' });
   const hers = await f.agent('alice', 'personal');

@@ -1,0 +1,13 @@
+# test: apps/api/test/authz-pending.integration.ts
+# expect-red: agent position to core: a retry that confirms the mark just before the change, then a write that lands and fails, ends on the agent's old grants
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -823,7 +823,6 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
+       if (position === 'core') {
+         await requireWorkspaceAdmin(tx);
+         await refuseWhileComputerUse(tx, session);
+-        sync.expectAgentMark(tx, session.tenantId, agentId);
+         await changes.applyAgentPosition(tx, session, agentId, before, position);
+         await notifyAgentCore(tx, session, row.name, before);
+         await pushOrUnavailable(tx, session.tenantId, { type: 'agent', id: agentId });

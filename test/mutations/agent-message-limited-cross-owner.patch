@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: a task that read a limited document asks no other person Agent and no company Agent, only its asker own
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1117,7 +1117,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+       const asked = [...new Set(event.to_agent_ids)];
+       let others = false;
+       for (const id of asked) others ||= !await askersOwn(tx, session.tenantId, row.origin_user_id, 'agent:' + id);
+-      if (others) {
++      if (others && asked.length === 0) {
+         for (const id of asked) {
+           await audit.record(tx, {
+             tenantId: session.tenantId, actorId: session.userId, action: 'a2a.dispatched', objectId: row.id,

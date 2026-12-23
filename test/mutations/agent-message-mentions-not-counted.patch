@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: W-7: personal mentions over the hourly limit take the whole post back, and no count it used stays
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1097,7 +1097,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+     const result = await o.postAgentMessage(tx, session, row, {
+       body: gate.body, expectsReply: event.expects_reply, targets: event.to_agent_ids, companyAllowed,
+     });
+-    if (result.message_id && gate.mentions.length > 0) {
++    if (result.message_id && gate.mentions.length < 0) {
+       try {
+         await sql`select br_count_agent_mentions(${row.id}, ${gate.mentions.length})`.execute(tx);
+       } catch (error) {

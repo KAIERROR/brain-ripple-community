@@ -314,10 +314,18 @@ export const desktopConfirm = z.strictObject({
  *  everywhere). While a person's Computer Use may run (a2a.ts approvalDecision), every approve outside the desktop
  *  app says desktopOnlyApproveText. */
 export const computerUseElsewhereText = '請在執行這項工作的 Mac 上核准';
-export const desktopOnlyApproveText = 'Computer Use 開著時，請在桌面 App 核准';
+export const desktopOnlyApproveText = '「讓 AI 操作電腦」開著時，請在桌面 App 核准';
 /** What gives people or Agents more access has no card to prove: while the person's Computer Use may run, and for 10
  *  seconds after it was stopped, the server refuses it (400, nothing changes) with this text. */
-export const computerUseRunningText = 'Computer Use 可能還在使用這台電腦，請先停止那件工作，等 10 秒再做這個變更。';
+export const computerUseRunningText = 'AI 可能還在操作這台電腦，請先停止那件工作，等 10 秒再做這個變更。';
+
+// ---- The Agent's browser on this Mac ---------------------------------------------------------------------------
+/** agent: the Agent may use it. person: a person does, and the Agent sees nothing. stopped: a password or a code of the
+ *  vault stood on the page, and it waits for a person. unavailable: it ended without being asked to. */
+export const agentBrowserState = z.strictObject({ state: z.enum(['off', 'agent', 'person', 'stopped', 'unavailable']) });
+export type AgentBrowserState = z.infer<typeof agentBrowserState>['state'];
+/** 「接手」 and 「交還」: the app takes each only for the person's own press (checked in Rust, like desktopConfirm). */
+export const agentBrowserPress = z.strictObject({ op: z.enum(['take_over', 'hand_back']), click: domClick });
 
 export const workLimits = z.strictObject({
   max_turns: z.number().int().min(1).max(10_000).nullable().default(null),
@@ -359,6 +367,8 @@ export const desktopCommands = {
   desktop_confirm: { input: desktopConfirm, output: z.object({ proof: desktopProof, bridge_id: BridgeId }) },
   work_limits_get: { input: empty, output: workLimits },
   work_limits_set: { input: workLimits, output: workLimits },
+  agent_browser_state: { input: empty, output: agentBrowserState },
+  agent_browser_press: { input: agentBrowserPress, output: agentBrowserState },
 } as const;
 export type DesktopCommand = keyof typeof desktopCommands;
 export type DesktopInput<C extends DesktopCommand> = z.input<(typeof desktopCommands)[C]['input']>;

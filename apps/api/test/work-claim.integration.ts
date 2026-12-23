@@ -464,3 +464,15 @@ void test('(15) outer and guest do not see their own work above their level, mad
   }
   assert.deepEqual([await f.audits('work_item.claimed'), await f.audits('work_item.released')], [[], []]);
 });
+
+void test('(16) GET /api/me says who may claim work with the same answer as ?claimable=1: inner and core yes, outer and guest no', async () => {
+  const f = await fixture();
+  const id = await f.item('public', 'gus');
+  for (const [who, tier] of Object.entries(people) as [Person, Tier][]) {
+    const me = await f.call(who, '/me');
+    assert.equal(me.status, 200, me.text);
+    const claims = tier === 'core' || tier === 'inner';
+    assert.equal((me.json as { permissions?: { claim_work?: boolean } }).permissions?.claim_work, claims, who);
+    assert.equal((await f.listIds(who, '?claimable=1')).includes(id), claims, who + ' list');
+  }
+});

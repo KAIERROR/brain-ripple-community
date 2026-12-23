@@ -56,6 +56,15 @@ void test('a member added to the chosen channel or a shared group voids it', asy
     () => inOne(addToUnit(project, 'bob')));
 });
 
+void test('leaving the chosen channel, or its archive, after the preview voids it', async () => {
+  const [left, archived] = [await channel(['alice', 'bob']), await channel(['alice'])];
+  const source = await sourceWith([{}]);
+  const into = (channelId: string): Setting[] => [{ kind: 'channel', channel_id: channelId, classification: 'confidential' }];
+  await voidedBy('left', source, into(left), () => inOne(leaveChannel(left, 'alice')));
+  await voidedBy('archived', source, into(archived), () => inOne((tx) =>
+    sql`update channels set archived = true where tenant_id = ${tenantId} and id = ${archived}`.execute(tx)));
+});
+
 void test('a document added, or its level or shares changed, voids it', async () => {
   const source = await sourceWith([{}]);
   const [folder] = source.folders;

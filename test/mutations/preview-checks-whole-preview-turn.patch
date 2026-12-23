@@ -1,0 +1,50 @@
+# test: packages/authz/src/preview-turns.test.ts
+# expect-red: previews take turns batch by batch, so a small one does not wait for the whole of a large one
+diff --git a/packages/authz/src/index.ts b/packages/authz/src/index.ts
+index 3a27f44df..798d94d21 100644
+--- a/packages/authz/src/index.ts
++++ b/packages/authz/src/index.ts
+@@ -681,22 +681,16 @@ export function createAuthz(options: AuthzOptions): Authz {
+         });
+         const readers = docs.map((): string[] => []);
+         const ask = async (batch: typeof questions) => {
+-          const end = await previewTurn();
+           if (signal?.aborted) {
+-            end();
+             throw new CallerGaveUp('previewKbReaders: the caller gave up');
+           }
+           const { result } = await call('previewKbReaders', async () => {
+             // The turn ends with the request itself, which is cut off at the deadline however slowly an answer arrives.
+             // It also ends when the request cannot be made.
+-            try {
+-              return await plainApi.batchCheck(storeId, {
+-                checks: batch.map(({ item }, at) => ({ ...item, correlation_id: String(at) })),
+-                authorization_model_id: modelId, consistency,
+-              }, { signal: AbortSignal.timeout(timeoutMs) });
+-            } finally {
+-              end();
+-            }
++            return plainApi.batchCheck(storeId, {
++              checks: batch.map(({ item }, at) => ({ ...item, correlation_id: String(at) })),
++              authorization_model_id: modelId, consistency,
++            }, { signal: AbortSignal.timeout(timeoutMs) });
+           });
+           batch.forEach(({ index, userId }, at) => {
+             const allowed = result?.[String(at)]?.allowed;
+@@ -704,6 +698,7 @@ export function createAuthz(options: AuthzOptions): Authz {
+             if (allowed) readers[index]?.push(userId);
+           });
+         };
++        const end = await previewTurn();
+         try {
+           for (let at = 0; at < questions.length; at += previewChecksInFlight) {
+             await ask(questions.slice(at, at + previewChecksInFlight));
+@@ -711,6 +706,8 @@ export function createAuthz(options: AuthzOptions): Authz {
+         } catch (error) {
+           if (!(error instanceof CallerGaveUp)) report('previewKbReaders', error);
+           throw error;
++        } finally {
++          end();
+         }
+         return readers.map(ids => ids.sort());
+       },

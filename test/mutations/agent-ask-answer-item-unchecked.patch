@@ -1,0 +1,13 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: an item raised after the question
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1306,7 +1306,6 @@
+     // The answer to ask_blocked or ask_verified is the Agent's free text, so its owner always sees it first, even a text the
+     // speech check lets through. The owner may exchange the item in this channel now.
+     const about = answering ? await o.askedAbout(tx, session, answering) : null;
+-    if (about && !about.readable) return refused('permission');
+     const gate = about && checked.outcome === 'allow' ? { outcome: 'review' as const, reason: 'unclassified' } : checked;
+     if (gate.outcome === 'review') {
+       const lock = agentMessageLock.safeParse(gate.reason);

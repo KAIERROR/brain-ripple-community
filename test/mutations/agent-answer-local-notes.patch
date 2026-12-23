@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: a reply task given words of a run that used local files answers nothing in the channel, and opens no card
+diff --git a/apps/api/src/a2a-speech.ts b/apps/api/src/a2a-speech.ts
+--- a/apps/api/src/a2a-speech.ts
++++ b/apps/api/src/a2a-speech.ts
+@@ -66,7 +66,7 @@ export async function checkTaskA2aSpeech(tx: DbTransaction, session: DbSession,
+   body: string, replyTaskId?: string, toAgentIds: readonly string[] = []): Promise<SpeechDecision> {
+   // Work that used files on the asker's computer, or was given words of such a run, writes nothing in a channel: no
+   // message, no confirm card.
+-  if (localChannelRefusal(task, 'words')) return { outcome: 'denied', reason: 'permission' };
++  if (localChannelRefusal(task, 'status') || (task.origin !== 'a2a' && task.local_notes_read)) return { outcome: 'denied', reason: 'permission' };
+   // Work that read what only some people may read reaches its asker's own Agents only: no message, no confirm card.
+   if (await reachesOthers(tx, session, task, toAgentIds, replyTaskId !== undefined)) return { outcome: 'denied', reason: 'permission' };
+   return checkChannelSpeech(tx, session, task, body, replyTaskId);

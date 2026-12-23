@@ -1,14 +1,15 @@
 # test: packages/contracts/src/desktop.test.ts
 # expect-red: MCP grants are a list of their own, and a server from before them sends none
 diff --git a/packages/contracts/src/a2a.ts b/packages/contracts/src/a2a.ts
+index 37a87f0..af6701d 100644
 --- a/packages/contracts/src/a2a.ts
 +++ b/packages/contracts/src/a2a.ts
-@@ -452,7 +452,7 @@
+@@ -458,7 +458,7 @@ export const computerUseGrant = z.object({
  export const mcpGrant = computerUseGrant.omit({ app: true }).extend({
    mcp: z.object({ server_key: z.string().regex(/^[0-9a-f]{32}$/), tool: z.string().min(1).max(128) }),
  });
 -export const computerUseGrantList = z.object({ items: computerUseGrant.array(), mcp_items: mcpGrant.array().default([]) });
 +export const computerUseGrantList = z.object({ items: computerUseGrant.array(), mcp_items: mcpGrant.array() });
- 
- // ---- Accepting MCP tools and marking one read only (asked first, then confirmed with a desktop proof) --------------
- /**
+ /** Whether an approve of the caller needs the desktop app's proof now (their Computer Use may run). The page asks the app
+  *  to sign only then, as the app asks Touch ID for each signature; the server checks it again on the approve itself. */
+ export const desktopProofNeeded = z.object({ needed: z.boolean() });

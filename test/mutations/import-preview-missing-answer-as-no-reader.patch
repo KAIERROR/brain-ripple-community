@@ -1,11 +1,11 @@
 # test: apps/api/test/kb-import-preview.integration.ts
 # expect-red: one failed or unanswered batch of permission checks makes the whole preview 503 and stores nothing
 diff --git a/packages/authz/src/index.ts b/packages/authz/src/index.ts
-index 00659783..786e56ed 100644
+index 3a27f44df..7e71086a4 100644
 --- a/packages/authz/src/index.ts
 +++ b/packages/authz/src/index.ts
-@@ -655,7 +655,7 @@ export function createAuthz(options: AuthzOptions): Authz {
-           }));
+@@ -700,7 +700,7 @@ export function createAuthz(options: AuthzOptions): Authz {
+           });
            batch.forEach(({ index, userId }, at) => {
              const allowed = result?.[String(at)]?.allowed;
 -            if (typeof allowed !== 'boolean') throw new AuthzError('previewKbReaders: a check without an answer');

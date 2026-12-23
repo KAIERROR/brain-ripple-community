@@ -9,7 +9,7 @@ const server = 'https://brain.example.test';
 
 test('桌面版：存的配對權杖壞了，按「清除權杖」後變回還沒配對', async ({ browser }, testInfo) => {
   const page = await desktopHome(browser, contexts, { phase: 'token_damaged', server });
-  const pairing = page.getByRole('region', { name: 'Bridge 配對' });
+  const pairing = page.getByRole('region', { name: '電腦連線' });
   await expect(pairing).toContainText('配對權杖壞了');
   await expect(pairing).toContainText('解鎖鑰匙圈也沒有用');
   await page.screenshot({ path: testInfo.outputPath('pairing-damaged.png') });
@@ -20,7 +20,7 @@ test('桌面版：存的配對權杖壞了，按「清除權杖」後變回還�
 
 test('桌面版：讀不到鑰匙圈時只請人解鎖，沒有清除或中斷的按鈕', async ({ browser }, testInfo) => {
   const page = await desktopHome(browser, contexts, { phase: 'keychain_unreadable', server });
-  const pairing = page.getByRole('region', { name: 'Bridge 配對' });
+  const pairing = page.getByRole('region', { name: '電腦連線' });
   await expect(pairing).toContainText('解鎖');
   await expect(pairing.getByRole('button')).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('pairing-keychain.png') });

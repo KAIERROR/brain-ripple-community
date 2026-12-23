@@ -1,0 +1,14 @@
+# test: apps/api/test/promotions.integration.ts
+# expect-red: only core and inner choose a level
+diff --git a/apps/api/src/promotions.ts b/apps/api/src/promotions.ts
+index b76c8c39..6e403937 100644
+--- a/apps/api/src/promotions.ts
++++ b/apps/api/src/promotions.ts
+@@ -168,7 +168,6 @@ async function promoteChannel(tx: DbTransaction, audit: Audit, sync: AuthzSync,
+   const level = input.data_level ?? levels[0];
+   if (input.data_level !== undefined) {
+     if (rank < 3) throw new ApiError('FORBIDDEN', levelPickMessage);
+-    if (!levels.includes(level)) throw new ApiError('CONFLICT', levelBelowSourceMessage);
+     if (!await mayReadLevel(sync, tx, session, level)) throw new ApiError('FORBIDDEN', levelUnreadMessage);
+   } else if (input.target_kind === 'work_item' && !await mayReadLevel(sync, tx, session, level)) {
+     // Nobody makes a work item they cannot read right away, so a member who reads its level promotes it: a guest in a

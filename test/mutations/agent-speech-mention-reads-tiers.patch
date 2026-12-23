@@ -1,0 +1,20 @@
+# test: apps/api/test/rls-agent-messages.integration.ts
+# expect-red: s Agent names the people of the channel, and nobody outside it
+diff --git a/apps/api/src/a2a-speech.ts b/apps/api/src/a2a-speech.ts
+--- a/apps/api/src/a2a-speech.ts
++++ b/apps/api/src/a2a-speech.ts
+@@ -92,12 +92,11 @@
+     body,
+   });
+   if (decision.outcome !== 'allow' || decision.mentions.length === 0) return decision;
+-  // Channel membership alone: a channel with a guest was refused above, and member_tiers shows a person their own tier
+-  // only (tier_read), so joining it would drop everybody else unless the owner is core.
+   const { rows } = await sql<{ id: string; name: string }>`select u.id, u.name
+     from channel_members m join "user" u on u.id = m.user_id
++    join member_tiers t on t.tenant_id = m.tenant_id and t.user_id = m.user_id
+     where m.tenant_id = ${session.tenantId} and m.channel_id = ${entry.channel_id}
+-      and m.user_id = any(${decision.mentions}::text[])`.execute(tx);
++      and m.user_id = any(${decision.mentions}::text[]) and t.tier <> 'guest'`.execute(tx);
+   // The server's order (member id), not the Agent's: which people come first is not a channel for data either.
+   const mentioned = [...rows].sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+   return {

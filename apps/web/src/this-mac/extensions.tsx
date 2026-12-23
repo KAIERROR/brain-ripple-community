@@ -73,8 +73,8 @@ export function ExtensionSettings({ desktop, server }: { desktop: DesktopApi; se
   };
 
   return (
-    <section aria-label="我的 skills、CLAUDE.md、MCP" className="this-mac-section">
-      <h3>我的 skills、CLAUDE.md、MCP</h3>
+    <section aria-label="我的擴充工具" className="this-mac-section">
+      <h3>我的擴充工具</h3>
       <p className="muted">只用在你的幕僚和個人 Agent。每一項都要你在這裡打開才會載入。</p>
       {error && <p className="error" role="alert">{error}{notOn && <> <button type="button" disabled={busy} onClick={() => { mcp.turnOn(notOn); }}>再試一次</button></>}</p>}
       {found && <ExtensionLists found={found} desktop={desktop} apply={apply} mcp={mcp} />}
@@ -102,7 +102,7 @@ export function ExtensionLists({ found, desktop, apply, mcp }: {
       ) : <p className="empty">{readsTexts(found) ? '沒有找到 ~/.claude/CLAUDE.md。' : notYet}</p>}
 
       <h4>Skills</h4>
-      {found.skills.length === 0 ? <p className="empty">{readsTexts(found) ? '~/.claude/skills 裡沒有 skill。' : notYet}</p> : (
+      {found.skills.length === 0 ? <p className="empty">{readsTexts(found) ? '~/.claude/skills 裡沒有擴充工具。' : notYet}</p> : (
         <ul className="card-list" aria-label="Skills">
           {found.skills.map(skill => (
             <li key={skill.id}>
@@ -124,7 +124,7 @@ export function ExtensionLists({ found, desktop, apply, mcp }: {
       {found.keys_left && found.keys_left.length > 0 && (
         <p className="warning">金鑰沒有刪掉：{found.keys_left.join('、')}。Brain Ripple 下次啟動時會再刪一次。</p>
       )}
-      {found.mcp_servers.length === 0 ? <p className="empty">你的 Claude 設定裡沒有 MCP。</p> : (
+      {found.mcp_servers.length === 0 ? <p className="empty">你的 Claude 設定裡沒有擴充工具。</p> : (
         <ul className="card-list" aria-label="MCP">
           {found.mcp_servers.map(server => (
             <li key={server.id}>
