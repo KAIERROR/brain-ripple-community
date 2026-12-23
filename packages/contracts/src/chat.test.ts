@@ -91,6 +91,11 @@ test('realtime carries DM edits and deletions as whole messages', () => {
   expect(serverEvent.safeParse({ type: 'dm_message.deleted', message: sent }).success).toBe(false);
 });
 
+test('an export whose documents changed is refused by a code of its own', () => {
+  const changed = { error: { code: 'EXPORT_CHANGED', message: '文件有變動，請從第 1 份重新下載', retryable: false } };
+  expect(chatApiError.parse(changed)).toEqual(changed);
+});
+
 test('an invitation refused for channel levels names them by a fixed code and an id list', () => {
   const refused = { error: { code: 'INVITATION_CHANNEL_LEVEL', message: '有頻道的等級高過受邀者的身分，請拿掉後再邀請；對方加入後，請主要管理員用例外加入這個頻道。',
     retryable: false, channel_ids: ['chn_secret'] } };

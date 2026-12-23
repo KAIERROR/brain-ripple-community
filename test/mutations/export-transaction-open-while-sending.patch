@@ -1,0 +1,27 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: the record is kept and the transaction is over before a part is sent
+diff --git a/apps/api/src/departed.ts b/apps/api/src/departed.ts
+index 7dcea4c..dd4bbe8 100644
+--- a/apps/api/src/departed.ts
++++ b/apps/api/src/departed.ts
+@@ -166,7 +166,7 @@
+     const leaveList = enterList(c, userId);
+     let release: () => void = () => undefined;
+     try {
+-      const { archive, info } = await asUser(db, userId, async (tx) => {
++      const { archive, info } = await new Promise<NonNullable<Awaited<ReturnType<typeof buildExportPart>>>>((resolve, reject) => { asUser(db, userId, async (tx) => {
+         // The order matters: who may export (404), the plan (409), the part (404), and only then what counts as a part.
+         await listTime(tx, now)();
+         const index = await exportIndex(tx, tenantId);
+@@ -201,8 +201,9 @@
+           tenantId, actorId: userId, action: 'kb.departed_export',
+           metadata: { doc_count: part.info.doc_count, bytes: part.archive.length, part: part.info.part, part_count: part.info.part_count },
+         });
+-        return part;
+-      });
++        resolve(part);
++        await new Promise<void>((sent) => { release = () => { slot(); sent(); }; });
++      }).catch(reject); });
+       const name = info.part_count === 1 ? 'personal-documents.zip'
+         : `personal-documents-${String(info.part)}-of-${String(info.part_count)}.zip`;
+       return c.body(sentBody(archive, release), 200, {
