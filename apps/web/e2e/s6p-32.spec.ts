@@ -15,7 +15,7 @@ const unique = (label: string) => `Bob 的 MacBook（${label} ${String(Date.now(
 const calls = (page: Page) => page.evaluate(() => (window as unknown as { __desktopCalls: { command: string; args: unknown }[] }).__desktopCalls);
 const pair = async (page: Page, device: string) => {
   await page.getByLabel('裝置名稱').fill(device);
-  await page.getByRole('button', { name: '配對這台電腦的 Brain Bridge' }).click();
+  await page.getByRole('button', { name: '連接這台電腦' }).click();
 };
 // The fake answers only the pairing commands, so the page's other desktop sections show their own alerts: look for
 // the pairing one by its words, and make sure the generic fallback is not what the person reads.
@@ -66,7 +66,7 @@ test('桌面版：還沒配對的 Mac，權杖交給 App，不出現在畫面上
   const page = await desktopApp(browser, contexts, { phase: 'not_paired' });
   const device = unique('新配對');
   await pair(page, device);
-  await expect(page.getByRole('status').filter({ hasText: '配對給這個 App 的內建 Bridge' })).toContainText(device);
+  await expect(page.getByRole('status').filter({ hasText: '連接到這個 App' })).toContainText(device);
   await expect(page.getByTestId('bridge-token')).toHaveCount(0);
   const connect = (await calls(page)).find(call => call.command === 'bridge_connect');
   expect(connect?.args).toMatchObject({
@@ -84,9 +84,11 @@ test('桌面版：解除配對後鑰匙圈沒刪掉 MCP 金鑰，設定頁會說
   const page = await desktopApp(browser, contexts, { phase: 'not_paired', keysLeft: true });
   const told = page.getByRole('status').filter({ hasText: '金鑰還沒刪掉' });
   await expect(told).toContainText('下次開啟 Brain Ripple 時會自動再刪一次');
-  await expect(page.getByText('這台電腦的內建 Bridge 尚未配對。')).toBeVisible();
+  await expect(page.getByText('這台電腦還沒有連線。')).toBeVisible();
+  // The state stays on the settings page; the app's own settings form is only on the app's own page.
+  await expect(page.getByRole('region', { name: '應用行為' })).toHaveCount(0);
   await page.getByLabel('裝置名稱').fill(unique('金鑰沒刪掉'));
-  await expect(page.getByRole('button', { name: '配對這台電腦的 Brain Bridge' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: '連接這台電腦' })).toBeEnabled();
   await told.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath('mcp-keys-left.png') });
 });

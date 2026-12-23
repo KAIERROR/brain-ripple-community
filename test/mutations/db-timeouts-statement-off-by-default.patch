@@ -1,0 +1,15 @@
+# test: apps/api/test/server-options.integration.ts
+# expect-red: the request pool has database limits unless the environment turns one off; a wrong value stops the server
+diff --git a/apps/api/src/db-timeouts.ts b/apps/api/src/db-timeouts.ts
+index 0381b10a..daad6c08 100644
+--- a/apps/api/src/db-timeouts.ts
++++ b/apps/api/src/db-timeouts.ts
+@@ -6,7 +6,7 @@
+  * - DATABASE_CONNECTION_WAIT_MS, default 30 s: the most a caller waits for a connection of the pool, a new one or one
+  *   given back. Without it a caller queues for as long as all connections stay busy.
+  */
+-export const defaultStatementTimeoutMs = 60_000;
++export const defaultStatementTimeoutMs = 0;
+ export const defaultConnectionWaitMs = 30_000;
+ 
+ function milliseconds(name: string, value: string | undefined, fallback: number) {

@@ -1,12 +1,11 @@
 # test: apps/web/src/desktop-home.test.tsx
 # expect-red: a damaged token offers
 diff --git a/apps/web/src/desktop-home.tsx b/apps/web/src/desktop-home.tsx
-index 0b6f79a..d4ce1fe 100644
 --- a/apps/web/src/desktop-home.tsx
 +++ b/apps/web/src/desktop-home.tsx
-@@ -140,7 +140,6 @@ export function BridgePairing({ bridge, error, onDisconnect }: {
-         <h2 id="desktop-bridge">Bridge 配對</h2>
-         <p className="muted">這台 Mac 存的配對權杖壞了，內建 Bridge 沒辦法連線，解鎖鑰匙圈也沒有用。先在這裡清除，再到伺服器的「設定：Brain Bridge」重新配對。</p>
+@@ -140,7 +140,6 @@
+         <h2 id="desktop-bridge">電腦連線</h2>
+         <p className="muted">這台 Mac 存的配對權杖壞了，這台電腦沒辦法連線，解鎖鑰匙圈也沒有用。先在這裡清除，再到伺服器的「設定」重新連接這台電腦。</p>
          {error && <p className="error" role="alert">{error}</p>}
 -        <button type="button" onClick={onDisconnect}>清除權杖</button>
        </section>

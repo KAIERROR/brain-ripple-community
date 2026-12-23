@@ -1,0 +1,17 @@
+# test: apps/api/test/s5b1-02-dispatch.integration.ts
+# expect-red: only the asker learns that a card holds results from their local files
+diff --git a/apps/api/src/dispatch-routes.ts b/apps/api/src/dispatch-routes.ts
+index b2e19489..84cab9d1 100644
+--- a/apps/api/src/dispatch-routes.ts
++++ b/apps/api/src/dispatch-routes.ts
+@@ -72,8 +72,8 @@ const cardColumns = sql`c.id, c.tenant_id, c.work_item_id, w.title, c.dispatcher
+   c.version, c.created_at, c.updated_at, w.data_level as item_level, c.reviewer_kind, c.reviewer_id, c.redo_count,
+   c.accepted_by_kind, c.accepted_at,
+   coalesce(case when c.origin_user_id = br_user() then br_dispatch_reclaimable(c.tenant_id, c.id) end, false) as reclaimable,
+-  case when c.origin_user_id = br_user() then (select count(*)::int from dispatch_card_events e
+-    where e.tenant_id = c.tenant_id and e.card_id = c.id and (e.from_local or e.from_local_notes)) end as local_count`;
++  (select count(*)::int from dispatch_card_events e
++    where e.tenant_id = c.tenant_id and e.card_id = c.id and (e.from_local or e.from_local_notes)) as local_count`;
+ 
+ function transferRecord(row: TransferRow) {
+   return {

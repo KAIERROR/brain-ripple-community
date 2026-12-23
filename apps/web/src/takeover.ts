@@ -14,7 +14,7 @@ export function offersTakeover(line: TakeoverLine, me: string) {
 export const takeoverButton = '改由我接手';
 
 export function takeoverConfirm(asker: string) {
-  return '改由你接手：會用你的電腦（Brain Bridge）和你自己的 AI 帳號，在這個主題重新交辦。'
+  return '改由你接手：會用你的電腦和你自己的 AI 帳號，在這個主題重新交辦。'
     + asker + ' 這件工作會停止，待核准和待決定的卡會作廢。同事接手不借 ' + asker + ' 的帳號、不帶 ' + asker
     + ' 的密鑰、不另收 AI 費。';
 }

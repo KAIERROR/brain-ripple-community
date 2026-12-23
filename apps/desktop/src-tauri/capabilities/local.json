@@ -14,6 +14,7 @@
     "allow-connect-retry",
     "allow-desktop-login-start",
     "allow-desktop-signed-out",
+    "allow-desktop-signed-in",
     "allow-engine-status",
     "allow-engine-login",
     "allow-engine-models",
@@ -49,6 +50,8 @@
     "allow-this-bridge",
     "allow-desktop-key-new",
     "allow-desktop-confirm",
+    "allow-agent-browser-state",
+    "allow-agent-browser-press",
     "allow-work-limits-get",
     "allow-work-limits-set"
   ]

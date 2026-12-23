@@ -26,6 +26,8 @@ export default [
         'channel only makes a core member preview again; who reads is decided elsewhere',
       br_kb_can_share_to: 'no share into an archived channel (it only narrows: the tier, member and level rules ' +
         'still apply, so restoring a channel gives its members back only what they had before)',
+      br_kb_channel_takes: 'no document moves into the folder of an archived channel (it only narrows: br_kb_can_add, ' +
+        'the channel\'s level and the space\'s ceiling still apply, so restoring a channel only lifts this one refusal)',
       br_kb_resolve_share: 'resolves a "#name" share entry only to a channel that is NOT c.archived; the caller of the ' +
         'share is core (kb sync), and an owner archiving a channel only removes it from matching',
       br_kb_share_to_company: 'only locks the channel row (FOR SHARE); the archived it reads is ' +

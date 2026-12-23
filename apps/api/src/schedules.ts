@@ -797,7 +797,7 @@ export class ScheduleService {
             and id = any(${unique}::text[])`.execute(tx)).rows;
         case 'decision.superseded':
           return (await sql<{ id: string }>`select id from decisions where tenant_id = ${tenantId}
-            and id = any(${unique}::text[])`.execute(tx)).rows;
+            and id = any(${unique}::text[]) and br_work_level_readable(data_level)`.execute(tx)).rows;
         case 'task.succeeded':
           // Tasks are asker-only; and only the owner's own (not ones they could see in some other way).
           return (await sql<{ id: string }>`select id from agent_tasks where tenant_id = ${tenantId}

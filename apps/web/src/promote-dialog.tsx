@@ -1,9 +1,10 @@
 import { useState } from 'react';
+import { dataLevel } from '@brain-ripple/contracts/policy';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 import {
-  promotionExpiryDays, promotionMaxMessages, promotionTargetKind, promotionTargetLabels,
+  promotionExpiryDays, promotionLevelNotes, promotionLevels, promotionMaxMessages, promotionTargetKind, promotionTargetLabels,
 } from '@brain-ripple/contracts/promotions';
-import type { PromotionMade, PromotionResult, PromotionTargetKind } from '@brain-ripple/contracts/promotions';
+import type { PromotionCreate, PromotionMade, PromotionResult, PromotionTargetKind } from '@brain-ripple/contracts/promotions';
 import type { Tier } from '@brain-ripple/contracts/members';
 
 import { levelNames } from './kb-api.ts';
@@ -37,26 +38,52 @@ const readers: Readonly<Record<DataLevel, readonly Tier[]>> = {
   public: ['core', 'inner', 'outer', 'guest'], internal: ['core', 'inner', 'outer'], confidential: ['core', 'inner'], secret: ['core'],
 };
 
+const reads = (tier: Tier, level: DataLevel) => readers[level].includes(tier);
+
+/** The level the server uses when none is named: 機密 for a DM's copy (data_level defaults to it), else contracts promotionLevels. */
+const defaultLevel = (source: PromoteSource, target: PromotionTargetKind): DataLevel =>
+  source.kind === 'dm' ? 'confidential' : promotionLevels(target, source.level)[0] ?? 'confidential';
+
 /**
- * Who can read the copy. A DM's copy is 機密, and so is every decision, whatever the channel (migration 107: data_level
- * defaults to confidential, and the person who made it reads it too).
+ * The levels I may pick for the copy, widest first; none when there is nothing to pick. The server's rules (promotions.ts):
+ * only core and inner pick, never wider than the channel, never a level they do not read, and never for a DM.
  */
-export function whoReads(source: PromoteSource, target: PromotionTargetKind, count: number, tierName: (tier: Tier) => string) {
+export function levelChoices(source: PromoteSource, target: PromotionTargetKind, tier: Tier | undefined): readonly DataLevel[] {
+  if (source.kind === 'dm' || (tier !== 'core' && tier !== 'inner')) return [];
+  const allowed = promotionLevels(target, source.level);
+  const choices = dataLevel.options.filter(level => allowed.includes(level) && reads(tier, level));
+  return choices.length > 1 ? choices : [];
+}
+
+/** Who can read the copy, and whether I am one of them: a decision may be above the level I read. */
+export function whoReads(source: PromoteSource, target: PromotionTargetKind, count: number, tierName: (tier: Tier) => string,
+  { level = defaultLevel(source, target), tier }: { level?: DataLevel | undefined; tier?: Tier | undefined } = {}) {
   const copied = `這 ${String(count)} 則訊息會複製成一筆${promotionTargetLabels[target]}，`;
-  const level = source.kind === 'dm' || target === 'decision' ? 'confidential' : source.level;
-  if (level === 'public') return `${copied}全公司都看得到，包含${tierName('guest')}。`;
+  if (level === 'public') return `${copied}資料等級是「${levelNames.public}」，全公司都看得到，包含${tierName('guest')}。`;
   const names = readers[level].map(tierName);
   const who = names.length > 1 ? names.slice(0, -1).join('、') + '和' + String(names.at(-1)) : names.join('');
-  const also = target === 'decision' ? '你自己也看得到' : `不只這個${source.kind === 'dm' ? '私訊裡的人' : '頻道的成員'}`;
+  const also = source.kind === 'channel' && tier && !reads(tier, level) ? '建立後你自己看不到'
+    : `不只這個${source.kind === 'dm' ? '私訊裡的人' : '頻道的成員'}`;
   return `${copied}資料等級是「${levelNames[level]}」，${who}看得到，${also}。`;
 }
 
-/** Why 決策 cannot be picked here, if so: the server's two rules (promotions.ts: 403 for a guest, 409 for the level).
- *  My tier is undefined until the server has said who I am: 決策 stays off until then. */
+/** Why I can promote nothing from this channel, if so: I would not read the work item (the server answers 403), and then
+ *  no decision can be made here either. A DM's copy is made by the person who accepts it, so it is not refused here. */
+export function workItemRefusal(source: PromoteSource, tier: Tier | undefined, tierName: (tier: Tier) => string) {
+  if (source.kind === 'dm' || tier === undefined) return undefined;
+  const level = defaultLevel(source, 'work_item');
+  return reads(tier, level) ? undefined
+    : `從這個頻道升級的工作項，資料等級是「${levelNames[level]}」，你的身分「${tierName(tier)}」讀不到。請找能讀的成員代升。`;
+}
+
+/** Why 決策 cannot be picked here, if so. My tier is undefined until the server has said who I am: 決策 stays off until then. */
 export function decisionRefusal(source: PromoteSource, tier: Tier | undefined, tierName: (tier: Tier) => string) {
   if (source.kind === 'dm') return undefined;
-  if (tier === 'guest') return `你的身分是「${tierName('guest')}」，不能建立決策，只能升級成工作項。`;
-  if (source.level !== 'public') return `這個頻道的資料等級是「${levelNames[source.level]}」。只有資料等級為「公開」的頻道，訊息才能升級成決策。`;
+  const refusal = workItemRefusal(source, tier, tierName);
+  if (refusal) return refusal;
+  if (promotionLevels('decision', source.level).length === 0) {
+    return `這個頻道的資料等級是「${levelNames[source.level]}」。只有資料等級為「公開」或「內部」的頻道，訊息才能升級成決策。`;
+  }
   return tier === undefined ? '還在確認你的身分，暫時不能選決策。可以先升級成工作項。' : undefined;
 }
 
@@ -78,15 +105,49 @@ export function PromoteBar({ count, gone, onNext, onCancel }: { count: number; g
   );
 }
 
-/** 送出 is on with a message, a title, nothing sending, and a target still allowed: if 決策 was picked and stopped being
+/** 送出 is on with a message, a title, nothing sending, and a target that is still allowed: if what was picked stopped being
  * allowed meanwhile (the channel's level or my tier changed), pick again first. */
-export function promoteReady({ count, title, busy, target, refusal }: {
-  count: number; title: string; busy: boolean; target: PromotionTargetKind; refusal: string | undefined;
+export function promoteReady({ count, title, busy, refusal }: {
+  count: number; title: string; busy: boolean; refusal: string | undefined;
 }) {
-  return count > 0 && title.trim() !== '' && !busy && !(target === 'decision' && refusal !== undefined);
+  return count > 0 && title.trim() !== '' && !busy && refusal === undefined;
 }
 
-export interface PromoteDraft { target_kind: PromotionTargetKind; title: string; note: string }
+/** data_level only when there was a choice; without it the server takes its default. */
+export interface PromoteDraft { target_kind: PromotionTargetKind; title: string; note: string; data_level?: DataLevel | undefined }
+
+/** What the filled form hands over: the picked level when there was a choice. */
+export function promoteDraft({ target, title, note, choices, level }: {
+  target: PromotionTargetKind; title: string; note: string; choices: readonly DataLevel[]; level: DataLevel;
+}): PromoteDraft {
+  return { target_kind: target, title: title.trim(), note, ...(choices.length > 0 && { data_level: level }) };
+}
+
+/** What is sent for a draft. A DM's copy is always a work item at the server's own level. */
+export function promoteInput(from: { kind: 'channel' | 'dm'; id: string }, messageIds: string[], draft: PromoteDraft): PromotionCreate {
+  const rest = { message_ids: messageIds, title: draft.title, ...(draft.note.trim() && { note: draft.note }) };
+  if (from.kind === 'dm') return { source_kind: 'dm', dm_id: from.id, target_kind: 'work_item', ...rest };
+  return { source_kind: 'channel', channel_id: from.id, target_kind: draft.target_kind,
+    ...(draft.data_level && { data_level: draft.data_level }), ...rest };
+}
+
+/** The level menu; a wide level says who else will read the copy. */
+export function PromoteLevel({ choices, level, onChange }: {
+  choices: readonly DataLevel[]; level: DataLevel; onChange: (level: DataLevel) => void;
+}) {
+  const note = level === 'public' || level === 'internal' ? promotionLevelNotes[level] : undefined;
+  return (
+    <>
+      <label>資料等級
+        <select value={level} aria-describedby={note && 'promote-level-note'}
+          onChange={event => { const next = choices.find(item => item === event.currentTarget.value); if (next) onChange(next); }}>
+          {choices.map(item => <option key={item} value={item}>{levelNames[item]}</option>)}
+        </select>
+      </label>
+      {note && <p id="promote-level-note" className="muted" role="status">選「{levelNames[level]}」：{note}。</p>}
+    </>
+  );
+}
 
 export function PromoteForm({ source, count, gone, peer, tier, busy, error, tierName, onSubmit, onBack, onCancel }: {
   source: PromoteSource; count: number; gone: number; peer: string; tier: Tier | undefined; busy: boolean; error: string; tierName: (tier: Tier) => string;
@@ -95,11 +156,16 @@ export function PromoteForm({ source, count, gone, peer, tier, busy, error, tier
   const [target, setTarget] = useState<PromotionTargetKind>('work_item');
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
+  const [picked, setPicked] = useState<DataLevel>();
+  const blocked = workItemRefusal(source, tier, tierName);
   const refusal = decisionRefusal(source, tier, tierName);
-  const ready = promoteReady({ count, title, busy, target, refusal });
+  const ready = promoteReady({ count, title, busy, refusal: target === 'decision' ? refusal : blocked });
+  const choices = levelChoices(source, target, tier);
+  // A level that stopped being allowed meanwhile falls back to the default, and the text below names it.
+  const level = picked && choices.includes(picked) ? picked : defaultLevel(source, target);
   return (
     <form className="promote-form" aria-label="升級訊息" aria-busy={busy}
-      onSubmit={event => { event.preventDefault(); if (ready) onSubmit({ target_kind: target, title: title.trim(), note }); }}
+      onSubmit={event => { event.preventDefault(); if (ready) onSubmit(promoteDraft({ target, title, note, choices, level })); }}
       onKeyDown={event => { if (event.key === 'Escape' && !busy) { event.stopPropagation(); onCancel(); } }}>
       <h2>升級 {count} 則訊息</h2>
       <Gone gone={gone} />
@@ -109,22 +175,23 @@ export function PromoteForm({ source, count, gone, peer, tier, busy, error, tier
           {promotionTargetKind.options.map(option => (
             <label key={option}>
               <input type="radio" name="promote-target" value={option} checked={target === option}
-                disabled={option === 'decision' && refusal !== undefined}
-                aria-describedby={option === 'decision' && refusal ? 'promote-refusal' : undefined}
-                onChange={() => { setTarget(option); }} />
+                disabled={(option === 'decision' ? refusal : blocked) !== undefined}
+                aria-describedby={(option === 'decision' ? refusal : blocked) ? 'promote-refusal' : undefined}
+                onChange={() => { setTarget(option); setPicked(undefined); }} />
               {promotionTargetLabels[option]}
             </label>
           ))}
-          {refusal && <p id="promote-refusal" className="muted">{refusal}</p>}
+          {choices.length > 0 && <PromoteLevel choices={choices} level={level} onChange={setPicked} />}
+          {refusal && <p id="promote-refusal" className={blocked ? 'error' : 'muted'} role={blocked && 'alert'}>{refusal}</p>}
         </fieldset>
       )}
-      <section className="promote-readers" aria-label="誰看得到">
+      {!blocked && <section className="promote-readers" aria-label="誰看得到">
         <h3>誰看得到</h3>
         {source.kind === 'dm' && <p><strong>{peer} 同意後才會建立。</strong>{peer} 會看到你選的訊息、標題和補充；{promotionExpiryDays} 天沒回應會自動作廢。</p>}
-        <p>{source.kind === 'dm' && '同意後，'}{whoReads(source, target, count, tierName)}</p>
+        <p>{source.kind === 'dm' && '同意後，'}{whoReads(source, target, count, tierName, { level, tier })}</p>
         <p>你填的標題和補充，這些人也看得到。會一起複製每則訊息是誰寫的和時間。附檔不會複製。刪除原本的訊息，不會刪掉已經複製出去的內容。</p>
         <p>之後 Agent 處理這筆{promotionTargetLabels[target]}時，可能會讀到這段內容。</p>
-      </section>
+      </section>}
       <label>標題
         <input value={title} maxLength={200} required autoFocus disabled={busy} onChange={event => { setTitle(event.currentTarget.value); }} />
       </label>
@@ -134,7 +201,7 @@ export function PromoteForm({ source, count, gone, peer, tier, busy, error, tier
       <div className="promote-send">
         {error && <p className="error" role="alert">{error}</p>}
         <div className="form-actions">
-          <button type="submit" className="primary" disabled={!ready}>
+          <button type="submit" className="primary" disabled={!ready} aria-describedby={blocked && 'promote-refusal'}>
             {busy ? '送出中…' : source.kind === 'dm' ? '送出，等對方同意' : '建立' + promotionTargetLabels[target]}</button>
           <button type="button" disabled={busy} onClick={onBack}>回去重選</button>
           <button type="button" disabled={busy} onClick={onCancel}>取消</button>

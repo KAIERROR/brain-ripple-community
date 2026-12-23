@@ -1,0 +1,14 @@
+# test: apps/web/src/agents.test.tsx
+# expect-red: Drive citations open the file in Google Drive
+diff --git a/apps/web/src/agent-text.tsx b/apps/web/src/agent-text.tsx
+--- a/apps/web/src/agent-text.tsx
++++ b/apps/web/src/agent-text.tsx
+@@ -17,7 +17,7 @@
+         {...(agent ? { 'data-agent': id } : { 'data-user': id })}>@{name}</span>);
+     } else if (driveId !== undefined && driveLabel !== undefined) {
+       const href = 'https://drive.google.com/open?id=' + encodeURIComponent(driveId);
+-      parts.push(<OutsideLink key={match.index} className="drive-link" href={href} label={driveLabel} />);
++      parts.push(<a key={match.index} className="drive-link" href={href} target="_blank" rel="noopener noreferrer nofollow">{driveLabel}</a>);
+     } else if (docId !== undefined && label !== undefined) {
+       const href = '#/kb-doc/' + encodeURIComponent(docId) + (anchor ? '/' + encodeURIComponent(anchor) : '');
+       parts.push(<a key={match.index} className="kb-link" href={href}>{label}</a>);

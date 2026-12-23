@@ -13,7 +13,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 
 const {
   alreadyPairedText, memberLeftKeptPairText, tokenDamagedPairText, bridgeStatus, builtInBridgeText, BuiltInBridgeRefused, desktopSettings,
-  DesktopBehaviorForm, DesktopBehaviorSettings, KeepAwakeSuggestionView, KeysLeft, KeysNotMoved, leftBehindText, pairAgainSignedInText,
+  BuiltInBridgeStatus, DesktopBehaviorForm, DesktopBehaviorSettings, KeepAwakeSuggestionView, KeysLeft, KeysNotMoved, leftBehindText, pairAgainSignedInText,
   pairThisComputer,
 } = await import('./desktop-settings.tsx');
 const { DesktopMismatch, resetDesktopReady } = await import('./desktop-ipc.tsx');
@@ -46,11 +46,12 @@ test('rejects settings the desktop app would not accept', () => {
 
 test('the web (outside the desktop app) shows nothing', () => {
   expect(renderToStaticMarkup(<DesktopBehaviorSettings />)).toBe('');
+  expect(renderToStaticMarkup(<BuiltInBridgeStatus />)).toBe('');
   expect(invoke).not.toHaveBeenCalled();
 });
 
 test('describes the built-in Bridge', () => {
-  expect(builtInBridgeText({ phase: 'running', running: 2 })).toBe('內建 Bridge 在線，2 件工作進行中。');
+  expect(builtInBridgeText({ phase: 'running', running: 2 })).toBe('這台電腦已連線，2 件工作進行中。');
   expect(builtInBridgeText({ phase: 'no_node', running: 0 })).toContain('Node 22');
   for (const phase of ['member_left', 'member_left_data_kept'] as const) {
     expect(bridgeStatus.parse({ phase, running: 0 }).phase).toBe(phase);
@@ -109,12 +110,10 @@ test('suggests keep-awake with a button, never turning it on by itself', () => {
   expect(onTurnOn).not.toHaveBeenCalled();
 });
 
-test("the server's page shows desktop settings read-only and says where to change them", () => {
-  const html = renderToStaticMarkup(<DesktopBehaviorForm settings={defaults} onChange={vi.fn()} readOnly />);
-  expect(html).toMatch(/<fieldset class="setting-group" disabled="">/);
-  expect(html).toContain('伺服器與桌面設定…');
-  const editable = renderToStaticMarkup(<DesktopBehaviorForm settings={defaults} onChange={vi.fn()} />);
-  expect(editable).not.toContain('disabled=""><h2>');
+test("the desktop settings form is only the app's own, editable one; the server's page points at the menu", () => {
+  const html = renderToStaticMarkup(<DesktopBehaviorForm settings={defaults} onChange={vi.fn()} />);
+  expect(html).toContain('<fieldset class="setting-group"><h2>應用行為</h2>');
+  expect(html).not.toContain('伺服器與桌面設定…');
   // Without a way to turn it on (the server's page), the suggestion points at the menu instead of a button.
   const hint = renderToStaticMarkup(<KeepAwakeSuggestionView />);
   expect(hint).not.toContain('<button');

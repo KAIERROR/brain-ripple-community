@@ -6,12 +6,13 @@ use std::{
 };
 use tauri::Url;
 
-pub const DESKTOP_PROTOCOL: u32 = 9;
+pub const DESKTOP_PROTOCOL: u32 = 10;
 
 pub const REMOTE_COMMANDS: &[&str] = &[
     "desktop_protocol",
     "desktop_login_start",
     "desktop_signed_out",
+    "desktop_signed_in",
     "bridge_status",
     "bridge_connect",
     "engine_status",
@@ -33,6 +34,9 @@ pub const REMOTE_COMMANDS: &[&str] = &[
     "confirm_with_touch_id",
     "desktop_key_new",
     "desktop_confirm",
+    // The buttons to take over and to give back are on the server's page; the app checks each press.
+    "agent_browser_state",
+    "agent_browser_press",
     "work_limits_get",
     "work_limits_set",
 ];

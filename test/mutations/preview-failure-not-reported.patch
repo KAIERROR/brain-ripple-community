@@ -1,0 +1,14 @@
+# test: packages/authz/src/preview-turns.test.ts
+# expect-red: a preview with a failed batch is reported once, also when its caller gave up before the batch failed
+diff --git a/packages/authz/src/index.ts b/packages/authz/src/index.ts
+index 3a27f44df..5c926b64c 100644
+--- a/packages/authz/src/index.ts
++++ b/packages/authz/src/index.ts
+@@ -709,7 +709,6 @@ export function createAuthz(options: AuthzOptions): Authz {
+             await ask(questions.slice(at, at + previewChecksInFlight));
+           }
+         } catch (error) {
+-          if (!(error instanceof CallerGaveUp)) report('previewKbReaders', error);
+           throw error;
+         }
+         return readers.map(ids => ids.sort());
