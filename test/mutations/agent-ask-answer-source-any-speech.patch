@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: the switch off: only the answer leans on the chain
+diff --git a/apps/api/src/a2a-speech.ts b/apps/api/src/a2a-speech.ts
+--- a/apps/api/src/a2a-speech.ts
++++ b/apps/api/src/a2a-speech.ts
+@@ -169,7 +169,7 @@
+   askAgentIds: readonly string[] = []): Promise<DispatchSpeechDecision> {
+   // askAgentIds for 'reply': the Agent the reply answers, or the Agents a fixed question asks (the limited mark's check).
+   const decision = await checkTaskA2aSpeech(tx, session, task, body,
+-    kind === 'reply' ? task.id : undefined, askAgentIds);
++    task.id, askAgentIds);
+   if (decision.outcome !== 'review' || kind === 'reply') return decision;
+   const review = await cards.requestA2aSpeechReview(tx, session, task, body, decision.reason, askAgentIds);
+   return review.outcome === 'pending'

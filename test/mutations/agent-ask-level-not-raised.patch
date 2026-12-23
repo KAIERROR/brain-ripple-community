@@ -1,0 +1,13 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: s answer raises the asking task to the item
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1232,7 +1232,6 @@
+         await sql`select br_count_agent_usage(${row.id}, '{}')`.execute(tx);
+         return refused('level');
+       }
+-      await raiseTaskLevel(tx, session, row, { level });
+     }
+     await sql`release savepoint a2a_ask`.execute(tx);
+     const targets = result.targets ?? [];

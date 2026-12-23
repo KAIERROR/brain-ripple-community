@@ -90,6 +90,10 @@ export default [
   {
     table: 'decision_cards', columns: ['status'],
     readBy: {
+      br_release_agent_ask: 'approves only the caller\'s own pending card; the owner may end their ' +
+        'card anyway, and setting it back to pending only lets them post their own text again, each time counted',
+      br_post_agent_held: 'posts the fixed sentence only while a card holding a draft of the caller\'s own task ' +
+        'is pending; a person keeping their own card pending only repeats that fixed sentence about their own task',
       br_remove_task_output: 'only names agent_tasks.status (is the task finished); never reads this column',
       br_stop_decision_cards: stopsOnly('br_stop_decision_cards', 'cards WHERE status = pending'),
       br_takeover_begin: 'stops pending cards of the tasks it just stopped, through the shared body ' +

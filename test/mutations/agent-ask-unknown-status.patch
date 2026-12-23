@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: the answer sentences: six statuses
+diff --git a/apps/api/migrations/196-agent-ask.sql b/apps/api/migrations/196-agent-ask.sql
+--- a/apps/api/migrations/196-agent-ask.sql
++++ b/apps/api/migrations/196-agent-ask.sql
+@@ -87,7 +87,7 @@
+       || to_char(p_updated AT TIME ZONE 'Asia/Taipei', 'YYYY-MM-DD HH24:MI') || '（台北時間）'
+     FROM (SELECT '工作項目 ' || p_item || ' 的狀態：' || CASE p_status WHEN 'open' THEN '待接'
+           WHEN 'in_progress' THEN '進行中' WHEN 'waiting' THEN '等待中' WHEN 'in_review' THEN '待審'
+-          WHEN 'done' THEN '完成' WHEN 'cancelled' THEN '取消' END || '。' AS status,
++          WHEN 'done' THEN '完成' WHEN 'cancelled' THEN '取消' ELSE p_status END || '。' AS status,
+         CASE WHEN p_due IS NULL THEN '沒有設定到期日。'
+           ELSE '工作項目 ' || p_item || ' 的到期日：' || p_due || '。' END AS due) s $$;
+ 

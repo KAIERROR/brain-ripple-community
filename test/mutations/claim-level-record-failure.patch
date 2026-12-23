@@ -3,12 +3,12 @@
 diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
 --- a/apps/api/src/orchestration-routes.ts
 +++ b/apps/api/src/orchestration-routes.ts
-@@ -1001,7 +1001,7 @@
+@@ -1039,7 +1039,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
          if (resuming) await o.runnerNotice(tx, session, row, '重新嘗試執行等待額度的工作。');
          await dm.recordHandedOver(tx, session, row, handedOver);
          await recordPassagesDelivered(audit, tx, row, 'claim', knowledge.docs);
 -        await recordDocsOpened(audit, tx, row, opened);
 +        await recordDocsOpened(audit, tx, row, opened).catch(() => undefined);
-         return job;
-       });
-       if (task === 'retry') continue;
+         // Last: every write above that marks the task is done. claimResponse checks it again with the rest.
+         const asking = await claimedA2a(o, tx, session, row, bridgeId);
+         return asking ? { ...job, a2a: asking } : job;
