@@ -341,6 +341,7 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('POST /api/level-raises/:id', [levelRaise], { decision: 'approve' }),
     c('POST /api/decision-cards/:id', [card], { option_id: 'first' }),
     c('POST /api/mcp/changes/:id/confirm', [mcpChange], { desktop_proof: 'A'.repeat(86) }),
+    c('POST /api/decision-cards/:id/release', [card], { body: 'FAKE' }),
     c('GET /api/skills/:id', [skill]), c('GET /api/skills/:id/versions', [skill]),
     c('PUT /api/skills/:id', [skill], { skill_md: skillMd + 'v2\n' }),
     c('POST /api/skills/:id/restore', [skill], { version: 1 }),

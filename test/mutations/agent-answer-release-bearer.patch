@@ -1,0 +1,13 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: held reply: the fixed sentence takes the one reply
+diff --git a/apps/api/src/decisions.ts b/apps/api/src/decisions.ts
+--- a/apps/api/src/decisions.ts
++++ b/apps/api/src/decisions.ts
+@@ -362,7 +362,6 @@
+   });
+ 
+   routes.post(strip(agentApiPaths.releaseDecisionCard(':id')), async (c) => {
+-    if (/^Bearer\s/i.test(c.req.header('authorization') ?? '')) throw new ApiError('UNAUTHORIZED');
+     const session = c.get('session');
+     if (!limiter.take(session.tenantId + ':' + session.userId)) throw new ApiError('RATE_LIMITED');
+     const id = need(c.req.param('id'));

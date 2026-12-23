@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: only a code and an item id
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1202,7 +1202,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+   const agentAsk = async (tx: DbTransaction, session: DbSession, row: TaskRow,
+     event: Extract<BridgeEvent, { type: 'agent_ask' }>, companyAllowed: string[] | undefined, ceiling: DataLevel | null,
+     bridgeId: string) => {
+-    const ask = agentAskCode.safeParse(event.ask).data ?? null;
++    const ask = agentAskCode.options.find((code) => event.ask.startsWith(code)) ?? null;
+     const item = workItemIdFormat.test(event.work_item_id) ? event.work_item_id : null;
+     const entry = row.handoff.entry;
+     const channelId = entry?.kind === 'channel' ? entry.channel_id : null;

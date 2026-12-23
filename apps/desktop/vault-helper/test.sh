@@ -31,4 +31,6 @@ for test in "${tests[@]}"; do
   else
     "$out/$name"
   fi
-done
+done | tee "$out/printed.txt"
+# Only printed, so that two machines can be compared: not a result for the report.
+echo "vault-helper tests: $(grep -c '^✓ ' "$out/printed.txt" || true) checks passed, test files: ${#tests[@]}"

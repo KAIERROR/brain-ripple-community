@@ -1,0 +1,16 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: createApp checks Agent speech itself, with no option set, and its confirm card
+diff --git a/apps/api/src/app.ts b/apps/api/src/app.ts
+--- a/apps/api/src/app.ts
++++ b/apps/api/src/app.ts
+@@ -409,9 +409,7 @@
+   graph.route('/', scheduleRoutes(schedules));
+   app.route('/api/departed', departedRoutes({ db, audit, resolveUser: options.resolveUser ?? (() => Promise.resolve(null)) }));
+   app.route('/api/hooks', webhookRoutes(schedules, options.rateLimits?.webhook ?? defaultRateLimits().webhook));
+-  app.route('/api/bridge', bridgeRoutes({ ...routeOptions, agentSpeechGate: options.agentSpeechGate
+-    ?? ((tx, session, task, body, kind, askAgentIds) =>
+-      gateA2aChannelMessage(tx, session, task, body, cards, kind, askAgentIds)) }));
++  app.route('/api/bridge', bridgeRoutes({ ...routeOptions, agentSpeechGate: options.agentSpeechGate }));
+   const kbBridge = kbBridgeRoutes({ db, kb, tokenLookup: async (token) => {
+     const row = (await sql<{ id: string; tenant_id: string; owner_id: string }>`select * from br_bridge_by_token(
+       ${bridgeTokenHash(routeOptions.tokenPepper, token)})`.execute(db)).rows.at(0);

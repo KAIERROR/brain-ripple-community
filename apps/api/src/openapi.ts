@@ -22,6 +22,7 @@ import {
 import {
   accessRequestCreate, accessRequestDecided, accessRequestDecision, accessRequestList, accessRequestOwn,
 } from '@brain-ripple/contracts/access-requests';
+import { storageUsage } from '@brain-ripple/contracts/attachments';
 import { joinNoticeAccept, joinNoticeView, meView } from '@brain-ripple/contracts/auth';
 import {
   dispatchCardRecord, dispatchResult, dispatchReview, dispatchRollup, rollupNoteUpdate,
@@ -32,6 +33,7 @@ import {
 } from '@brain-ripple/contracts/refs';
 import {
   agentApiPaths, agentLimitsMe, agentPauseCreate, agentPauseCreated, agentPauseList, approvalDecision, approvalList, approvalRecord, computerUseGrantList, mcpChangeConfirm, mcpChangeRecord, mcpChangeRequest, mcpChangeResult, decisionCardAnswer, decisionCardList, decisionCardRecord,
+  decisionCardRelease, decisionCardReleaseResult,
   staffMessagePage, staffPlanCancelResult, staffPlanConfirm, staffPlanConfirmResult, staffPlanList, staffPlanRecord,
   staffRequest, staffRequestResult, stopCount, stopRequest, stopResult,
   taskList, taskListQuery, taskRecord, taskTimeline,
@@ -57,7 +59,7 @@ import {
   kbSyncRun, kbSyncRunList, kbTree, kbUnansweredReport, kbFrozenPersonalSpaces, departedTenants, aiExcludeSettings, aiExcludeUpdate,
 } from '@brain-ripple/contracts/kb';
 import {
-  driveLinkRequest, driveLinkStart, driveReadResult, driveSearchRequest, driveSearchResult, driveStatus,
+  driveLinkRequest, driveLinkStart, driveReadResult, driveSearchRequest, driveSearchResult, driveStatus, driveUnlinked,
 } from '@brain-ripple/contracts/drive';
 
 import {
@@ -98,6 +100,8 @@ export function openApi() {
     const state = 'status' in entity ? entity.status.options : undefined;
     const recordProperties = Object.fromEntries(Object.entries(create.properties ?? {}).map(([name, property]) =>
       [name, create.required?.includes(name) ? property : { anyOf: [property, { type: 'null' }] }]));
+    // A work item's level is asked for when it is made, never sent back (app.ts publicGraphRow).
+    delete recordProperties.data_level;
     if (resource === 'decisions') recordProperties.superseded_by = { type: ['string', 'null'] };
     if (state) recordProperties.status = { type: 'string', enum: state };
     if (resource === 'work-items') {
@@ -263,6 +267,8 @@ function chatPaths() {
       responses: { 200: ok(aboveTierRowList), ...chatFailure } } },
     '/api/workspace/above-tier-rows/resolve': { post: { summary: 'Take the person out of the channel, or keep them as an exception (the workspace admin only; 404 when the row is no longer above the tier)',
       requestBody: body(aboveTierResolve), responses: { 200: ok(aboveTierRow), ...chatFailure } } },
+    '/api/workspace/storage-usage': { get: { summary: 'Who uses the workspace\'s room, as files and as document versions (the core tier only; bytes per person, no file or document names; user_id null for versions from a sync or an import). Personal data: names and ids of members',
+      responses: { 200: ok(storageUsage), ...chatFailure } } },
     '/api/workspace/late-changes': { get: { summary: 'How many permission changes the permission service has not taken for more than five minutes, and since when (the workspace admin only)',
       responses: { 200: ok(lateChanges), ...chatFailure } } },
     '/api/workspace/leave': { post: { summary: 'Leave the workspace (the admin hands over first; 409 when nobody can take over; 409 SUCCESSOR_CHANGED when expected_successor_id is not the one chosen now)',
@@ -493,6 +499,12 @@ function orchestrationPaths() {
       enum: ['pending', 'answered', 'expired', 'stopped'] })], responses: { 200: ok(decisionCardList), ...failure } } },
     [agentApiPaths.answerDecisionCard('{id}')]: { post: { summary: 'Answer a decision card (original asker only); the task goes on',
       parameters: [pathId], requestBody: body(decisionCardAnswer), responses: { 200: ok(decisionCardRecord), ...failure } } },
+    // 核准（可改字） on a held-reply or held-question card. Web session only (a Bearer token gets 401); not the owner's card or
+    // another company's 404; any other card (a question card without its Agents too), ended or past due 409, as in an
+    // archived channel (CHANNEL_ARCHIVED); 400 while the owner's Computer Use may run; refused now → 200 with `refused`.
+    // The card stays.
+    [agentApiPaths.releaseDecisionCard('{id}')]: { post: { summary: 'Approve a held Agent reply or question, the text may be edited (card owner, web session only)',
+      parameters: [pathId], requestBody: body(decisionCardRelease), responses: { 200: ok(decisionCardReleaseResult), ...failure } } },
     [agentApiPaths.computerUseGrants]: { get: { summary: 'My live grants: one agent, conversation and app or own MCP tool each; 24 hours',
       responses: { 200: ok(computerUseGrantList), ...failure } } },
     [agentApiPaths.computerUseGrant('{id}')]: { delete: { summary: 'Take back one of my live grants (an app or an MCP tool)',
@@ -580,11 +592,12 @@ function orchestrationPaths() {
 function knowledgePaths() {
   const errors = { ...failure, 403: error('Core tier required'), 503: error('Authorization temporarily unavailable') };
   const documentLimited = {
-    422: error('UPLOAD_LIMIT_MEMBER or UPLOAD_LIMIT_WORKSPACE: no room for another version, nothing was stored (no usage is returned)'),
+    422: error('UPLOAD_LIMIT_MEMBER, UPLOAD_LIMIT_WORKSPACE or DOCUMENT_LIMIT_MEMBER (all the versions this person made): no room for another version, nothing was stored (no usage is returned)'),
     429: error('More than 30 document changes in 60 seconds (save, restore, archive, trash, move, rename and share combined)'),
   };
   const ok = (schema: z.ZodType) => ({ description: 'OK', content: json(z.toJSONSchema(schema, { io: 'output' })) });
   const body = (schema: z.ZodType) => ({ required: true, content: json(z.toJSONSchema(schema, { io: 'input' })) });
+  const chatError = (description: string) => ({ description, content: json({ $ref: '#/components/schemas/ChatError' }) });
   const source = scalarQuery('source_id', string);
   const bridge = { security: [{ bridgeToken: [] }] };
   const previewId = { name: 'previewId', in: 'path', required: true, schema: string };
@@ -628,7 +641,8 @@ function knowledgePaths() {
       responses: { 200: ok(kbShareToCompanyResult), 201: ok(kbShareToCompanyResult), ...errors, ...documentLimited,
         409: { ...ok(kbShareConflict), description: 'The company copy was edited since it was last shared; nothing was written' } } } },
     '/api/kb/docs/{id}/share-to-company/suggest-level': { post: { summary: 'Suggest a level before sharing',
-      parameters: [pathId], responses: { 200: ok(kbShareLevelSuggestion), ...errors } } },
+      parameters: [pathId], responses: { 200: ok(kbShareLevelSuggestion), ...errors,
+        429: error('More than 10 level suggestions per person in a minute') } } },
     '/api/kb/docs/{id}/share-to-company/spaces': { get: { summary: 'Company spaces and levels you may share to',
       parameters: [pathId], responses: { 200: ok(kbShareSpaceList), ...errors } } },
     '/api/kb/docs/{id}/revisions': { get: { summary: 'Versions of a permitted document, newest first',
@@ -659,12 +673,16 @@ function knowledgePaths() {
       responses: { 200: ok(kbUnansweredReport), ...errors } } },
     '/api/kb/frozen-personal-spaces': { get: { summary: 'Departed members\' frozen personal spaces: document counts and purge days only (core only)',
       responses: { 200: ok(kbFrozenPersonalSpaces), ...errors } } },
-    '/api/departed': { get: { summary: 'Workspaces the caller left within the export grace: name and the end of the grace (sign-in only)',
-      responses: { 200: ok(departedTenants), ...failure } } },
-    '/api/departed/{tenantId}/export': { get: { summary: 'The caller\'s own personal documents as a zip, within the export grace; anything else 404; 5 per hour',
-      parameters: [{ name: 'tenantId', in: 'path', required: true, schema: string }],
-      responses: { 200: { description: 'One .md per document, folders kept', content: { 'application/zip': { schema: { type: 'string', format: 'binary' } } } },
-        ...failure, 429: error('More than 5 exports in an hour') } } },
+    '/api/departed': { get: { summary: 'Workspaces the caller left within the export grace: name, the end of the grace, how many parts the export has and their plan (sign-in only)',
+      responses: { 200: ok(departedTenants), ...failure, 429: chatError('Asked for too often, or a list is being made: one at a time per person and two in all, counted together with the start of a part; retry after the Retry-After seconds') } } },
+    '/api/departed/{tenantId}/export': { get: { summary: 'The caller\'s own personal documents as a zip, in parts, within the export grace; anything else 404; 60 parts per hour',
+      parameters: [{ name: 'tenantId', in: 'path', required: true, schema: string },
+        scalarQuery('part', { type: 'integer', minimum: 1, default: 1 }),
+        { ...scalarQuery('plan', { type: 'string', pattern: '^[0-9a-f]{16}$' }),
+          description: 'The plan of the list, of the x-export-plan header or of the info file. Only part 1 may be asked for without it' }],
+      responses: { 200: { description: 'One .md per document, folders kept, and an info file that says which part this is', content: { 'application/zip': { schema: { type: 'string', format: 'binary' } } } },
+        ...failure, 409: chatError('EXPORT_CHANGED: the documents changed, or plan is missing for a part after the first; start again from part 1'),
+        429: chatError('Too many parts or requests in an hour, another part is being made, or a list is being made (counted together with /api/departed); retry after the Retry-After seconds') } } },
     '/api/kb/exclude': {
       get: { summary: 'Files the AI never reads: defaults and admin additions (core only)', responses: { 200: ok(aiExcludeSettings), ...errors } },
       put: { summary: 'Replace the admin additions (core only, audited)', requestBody: body(aiExcludeUpdate),
@@ -680,7 +698,8 @@ function knowledgePaths() {
     '/api/drive/link': {
       post: { summary: 'Start linking Google Drive (drive.readonly)', requestBody: body(driveLinkRequest),
         responses: { 200: ok(driveLinkStart), ...errors } },
-      delete: { summary: 'Unlink Google Drive and delete the stored tokens', responses: { 204: { description: 'Unlinked' }, ...errors } },
+      delete: { summary: 'Unlink Google Drive and delete the stored tokens; 200 when Google did not confirm the revocation',
+        responses: { 200: ok(driveUnlinked), 204: { description: 'Unlinked' }, ...errors } },
     },
     '/api/bridge/tasks/{id}/drive/search': { post: { ...bridge, summary: 'Search the asker\'s Drive (Agent DM tasks only)',
       parameters: [pathId], requestBody: body(driveSearchRequest), responses: { 200: ok(driveSearchResult), ...errors, ...tooBusy } } },

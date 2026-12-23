@@ -1,0 +1,15 @@
+# test: apps/web/src/dispatch-local-content.test.tsx
+# expect-red: redispatching to another person says that only my own Agents may have it, and sends nothing
+diff --git a/apps/web/src/dispatch-card.tsx b/apps/web/src/dispatch-card.tsx
+index c03704825..5f742f909 100644
+--- a/apps/web/src/dispatch-card.tsx
++++ b/apps/web/src/dispatch-card.tsx
+@@ -166,7 +166,7 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
+     : candidates;
+   const candidate = offered?.find(choice => choice.party.id === target);
+   // 改派 cannot send local content to anyone but the asker's own Agents, so it says so and sends nothing.
+-  const keepsLocal = form === 'redispatch' && candidate !== undefined && sharesLocalContent(card, me, candidate.party, api);
++  const keepsLocal = false;
+   // 收回 gives the card back to the dispatcher (the asker when they dispatched it): someone else gets it only after a yes.
+   const asksLocal = form === 'reclaim' && sharesLocalContent(card, me, card.dispatcher, api);
+   // The question belongs to the 收回 form: a card that can no longer be taken back shows it in no other form.

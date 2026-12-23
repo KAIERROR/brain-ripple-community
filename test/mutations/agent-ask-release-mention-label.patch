@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: the edited text: no @所有人
+diff --git a/apps/api/src/a2a-speech.ts b/apps/api/src/a2a-speech.ts
+--- a/apps/api/src/a2a-speech.ts
++++ b/apps/api/src/a2a-speech.ts
+@@ -143,7 +143,7 @@
+ const namedByServer = (text: string, people: ReadonlyMap<string, { id: string; name: string }>) =>
+   text.replace(mentionPattern, (_token, _name, id: string) => {
+     const member = people.get(id);
+-    return member ? mentionToken(member) : '';
++    return member ? _token : '';
+   }).trim();
+ 
+ /**

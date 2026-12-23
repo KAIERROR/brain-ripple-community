@@ -61,7 +61,9 @@ after(async () => {
 
 type Level = 'public' | 'internal' | 'confidential' | 'secret';
 interface AgentOptions { position?: Tier; kind?: 'team' | 'personal'; runtime?: 'bridge' | 'cloud'; summary?: string }
-interface TaskOptions { level?: Level; kbLevel?: Level; workItem?: string; channel?: string; says?: string }
+interface TaskOptions { level?: Level; kbLevel?: Level; workItem?: string; channel?: string; says?: string;
+  /** The person's message that started a channel task; none is there without it. */
+  startedBy?: string }
 
 /** A workspace of fake people in the inner circle. `boss` asks and owns the Bridge. */
 async function fixture(names: string[]) {
@@ -145,12 +147,13 @@ async function fixture(names: string[]) {
         chain: [{ kind: 'user', id: ids[asker] }, { kind: 'agent', id: agentId }], hop: 1, to_agent_id: agentId, action_level: 'A1',
         data_level: level, task: { title: '派工測試', instructions: says, expected_output: '' },
         context: { message_ids: [], source_ids: [], ...(options.workItem && { work_item_id: options.workItem }) },
-        entry: options.channel ? { kind: 'channel', channel_id: options.channel, topic: '測試', message_id: 'msg_test' }
+        entry: options.channel ? { kind: 'channel', channel_id: options.channel, topic: '測試', message_id: options.startedBy ?? 'msg_test' }
           : { kind: 'agent_dm', agent_id: agentId },
         parent_task_id: null, request_id: 'req_' + id.slice(4), created_at: new Date().toISOString() })}::jsonb)`.execute(admin);
     await sql`insert into agent_tasks (id, tenant_id, handoff_id, agent_id, origin_user_id, status, runtime, data_level, kb_level, request_id)
       values (${id}, ${tenantId}, ${'hnd_' + id.slice(4)}, ${agentId}, ${ids[asker]}, 'waiting_bridge', 'bridge', ${level},
         ${options.kbLevel ?? null}, ${'req_' + id.slice(4)})`.execute(admin);
+    if (options.startedBy) await sql`update agent_tasks set work_origin = 'channel' where id = ${id}`.execute(admin);
     return id;
   };
   const bridgeCall = async (who: string, path: string, body: object) => {
@@ -364,6 +367,61 @@ void test('a task claimed again inherits local-file and restricted-document prot
     assert.equal((await f.claim('boss', parent)).dispatched?.[0].note, '檔案裡的內容');
     assert.deepEqual(await protections(parent), source);
   }
+});
+
+void test('a channel task told words from a run that used local files asks nothing in the channel, and opens no card', async (t) => {
+  const f = await fixture(['boss']);
+  // All three are the asker's own: a run with local files writes on no other card.
+  const personal = () => f.agent('boss', { kind: 'personal' });
+  const [lead, worker, asked] = [await personal(), await personal(), await personal()];
+  const channel = 'chn_' + randomUUID();
+  await sql`insert into channels (id, tenant_id, name, description, visibility, created_by, agent_auto_speak)
+    values (${channel}, ${f.tenantId}, ${'room-' + channel.slice(4, 12)}, '', 'public', ${f.ids.boss}, true)`.execute(admin);
+  await sql`insert into channel_members (tenant_id, channel_id, user_id, role) values (${f.tenantId}, ${channel}, ${f.ids.boss}, 'member')
+    on conflict do nothing`.execute(admin);
+  // Only work a person's own message started may ask, and only with the switch on: then local files are all that refuses.
+  const startedBy = 'msg_' + randomUUID();
+  await admin.transaction().execute(async (tx) => {
+    await sql`update channels set last_seq = last_seq + 1 where tenant_id = ${f.tenantId} and id = ${channel}`.execute(tx);
+    await sql`insert into messages (id, tenant_id, channel_id, seq, topic, body, author_id, kind)
+      select ${startedBy}, ${f.tenantId}, id, last_seq, '測試', '請問一下其他 Agent', ${f.ids.boss}, 'user'
+      from channels where tenant_id = ${f.tenantId} and id = ${channel}`.execute(tx);
+  });
+  t.after(() => { Object.assign(orchestrator, { agentQuestions: false }); });
+  Object.assign(orchestrator, { agentQuestions: true });
+  const touched = async (id: string) => (await sql<{ local_touched: boolean }>`select local_touched from agent_tasks
+    where id = ${id}`.execute(admin)).rows[0].local_touched;
+  const shown = async () => (await sql`select id, seq, kind, body from messages where tenant_id = ${f.tenantId}
+    and channel_id = ${channel} order by seq`.execute(admin)).rows;
+  const counts = async () => (await sql`select subject_kind, subject_id, window_kind, count from agent_usage_counters
+    where tenant_id = ${f.tenantId} order by 1, 2, 3`.execute(admin)).rows;
+  const ask = (id: string, body: string) => f.send('boss', id, { type: 'agent_message', to_agent_ids: [asked], body });
+
+  const parent = await f.task(lead, 'boss', { channel, startedBy });
+  await f.claim('boss', parent);
+  const sent = await f.sendCard('boss', parent, worker);
+  const work = await f.cardTask('boss', sent);
+  await sql`update agent_tasks set local_touched = true where id = ${work.task_id}`.execute(admin);
+  await f.does('boss', work.task_id, { type: 'dispatch_accept', card_id: sent, expected_version: 1 });
+  await f.does('boss', work.task_id, { type: 'dispatch_submit', card_id: sent, expected_version: 2, summary: '檔案裡的內容' });
+  await f.release(parent);
+  assert.equal(await touched(parent), false, 'told nothing yet');
+  assert.equal((await f.claim('boss', parent)).dispatched?.[0].note, '檔案裡的內容');
+  assert.equal(await touched(parent), true, 'the server marks it from the card');
+
+  const [before, counted] = [await shown(), await counts()];
+  // One the server would post at once, and one it would hold for the owner's confirmation.
+  for (const body of ['請問目前進度如何？', '合約金額是 NT$3,200,000']) {
+    const answer = await ask(parent, body);
+    assert.deepEqual(await shown(), before, 'nothing new in the channel: ' + body);
+    assert.deepEqual(answer, { index: 0, outcome: 'denied', error_kind: 'permission' });
+    assert.deepEqual((await sql`select id from decision_cards where task_id = ${parent}`.execute(admin)).rows, [], 'no confirm card');
+    assert.deepEqual(await counts(), counted, 'nothing counted');
+  }
+  // The same Agent, channel and question from a run without local files is posted.
+  const plain = await f.task(lead, 'boss', { channel, startedBy });
+  await f.claim('boss', plain);
+  assert.equal((await ask(plain, '請問目前進度如何？')).outcome, 'posted');
 });
 
 void test('a task claimed again is marked when a card it reads has words given by a local run', async () => {

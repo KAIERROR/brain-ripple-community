@@ -1,0 +1,15 @@
+# test: apps/api/test/realtime.integration.ts
+# expect-red: an upgrade whose cookie signs nobody in moves to the bucket without a cookie of its own source
+diff --git a/apps/api/src/realtime.ts b/apps/api/src/realtime.ts
+index be1760041..fb0e48708 100644
+--- a/apps/api/src/realtime.ts
++++ b/apps/api/src/realtime.ts
+@@ -271,7 +271,7 @@ export function attachRealtime(server: Server, options: GatewayOptions) {
+     if (!session) {
+       // The cookie signed nobody in, so this counts as an upgrade without one. It moves only when that bucket has a slot
+       // left; otherwise it keeps the slot it has. Either way it holds one, so a source stays within its two buckets.
+-      if (upgrade.withCookie && upgradeLimit.take('anon:' + upgrade.source)) upgrade.slot.giveBack();
++      if (upgrade.withCookie && upgradeLimit.take('anon:')) upgrade.slot.giveBack();
+       socket.close(closeCodes.unauthorized, 'unauthorized');
+       return;
+     }

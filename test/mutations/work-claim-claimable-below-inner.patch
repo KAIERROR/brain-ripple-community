@@ -1,11 +1,11 @@
 # test: apps/api/test/work-claim.integration.ts
 # expect-red: (13) ?claimable=1 is empty for outer and guest, even for open work they read or own; inner and core see it
 diff --git a/apps/api/src/app.ts b/apps/api/src/app.ts
-index c828358f..13159171 100644
+index 65de2b0f..27c801eb 100644
 --- a/apps/api/src/app.ts
 +++ b/apps/api/src/app.ts
-@@ -230,7 +230,6 @@ export function createApp(
-           select = select.where('data_level', 'in', levels);
+@@ -234,7 +234,6 @@ export function createApp(
+         if (resource === 'work-items') {
            if (claimable) {
              // Only inner and core claim work (the claim route refuses the others), so nobody else is offered any.
 -            if (!await changesWork(tx)) return [];

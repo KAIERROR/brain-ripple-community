@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asking.integration.ts
+# expect-red: a name longer than the contract takes is cut
+diff --git a/apps/api/src/a2a-asking.ts b/apps/api/src/a2a-asking.ts
+--- a/apps/api/src/a2a-asking.ts
++++ b/apps/api/src/a2a-asking.ts
+@@ -88,7 +88,7 @@ async function askableAgents(o: Orchestrator, tx: DbTransaction, session: DbSess
+       if (id === task.agent_id) continue;
+       if (!AgentId.safeParse(id).success) continue;
+       if (await o.limitedToOwn(tx, session, task, [id])) continue;
+-      agents.push({ id, name: cutText(name, nameMax) });
++      agents.push({ id, name });
+     }
+   }
+   return agents;

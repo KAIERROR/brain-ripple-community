@@ -472,6 +472,22 @@ void test('a task below what its conversation read gets a new session', async ()
   await bridge.retire();
 });
 
+void test('an Agent DM task never posts an Agent message in a channel', async () => {
+  const bridge = await rawBridge('carol');
+  try {
+    const sent = await send('carol', fixtures.carolsOwn.id, '幫我問問 Alice 的 Agent');
+    await claim(bridge.token, sent.task.id);
+    assert.deepEqual(await events(bridge.token, sent.task.id, [{ type: 'agent_message', to_agent_ids: [fixtures.alicesOwn.id],
+      body: '問題' }]), [{ index: 0, outcome: 'denied', error_kind: 'permission' }]);
+    const posted = (await sql<{ id: string }>`select id from messages where task_id = ${sent.task.id}
+      and kind = 'agent_message'`.execute(admin)).rows;
+    assert.deepEqual(posted, []);
+    await complete(bridge.token, sent.task.id, '好');
+  } finally {
+    await bridge.retire();
+  }
+});
+
 void test('K-3: the tier right now decides; a member who left gets BRIDGE_NOT_MEMBER with the key to forget', async () => {
   const bridge = await rawBridge('carol');
   // Outer → guest: the next claim is not local, so the Bridge does not resume.

@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: the body posted is the one the speech check returns, not the Bridge body (it rewrites mentions)
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1095,7 +1095,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+     if (gate.outcome !== 'allow') return denied(gate.reason);
+     await sql`savepoint a2a_post`.execute(tx);
+     const result = await o.postAgentMessage(tx, session, row, {
+-      body: gate.body, expectsReply: event.expects_reply, targets: event.to_agent_ids, companyAllowed,
++      body: event.body, expectsReply: event.expects_reply, targets: event.to_agent_ids, companyAllowed,
+     });
+     if (result.message_id && gate.mentions.length > 0) {
+       try {

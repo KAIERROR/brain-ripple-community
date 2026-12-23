@@ -1,0 +1,15 @@
+# test: apps/api/test/realtime.integration.ts
+# expect-red: with no slot left without a cookie, cookies that sign nobody in are refused before the handshake too
+diff --git a/apps/api/src/realtime.ts b/apps/api/src/realtime.ts
+index be176004..2c384e4f 100644
+--- a/apps/api/src/realtime.ts
++++ b/apps/api/src/realtime.ts
+@@ -216,7 +216,7 @@ export function attachRealtime(server: Server, options: GatewayOptions) {
+     const headers = requestHeaders(request);
+     const source = sourceOf(headers);
+     const withCookie = hasSessionCookie(headers);
+-    const slot = upgradeLimit.take((withCookie ? 'signed:' : 'anon:') + source);
++    const slot = withCookie ? { giveBack: () => true } : upgradeLimit.take((withCookie ? 'signed:' : 'anon:') + source);
+     if (!slot) {
+       socket.end('HTTP/1.1 429 Too Many Requests\r\nRetry-After: 60\r\nConnection: close\r\n\r\n');
+       return;
