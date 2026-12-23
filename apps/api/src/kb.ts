@@ -50,6 +50,9 @@ export async function requireProject(tx: DbTransaction, session: DbSession, unit
   if (kind !== 'project') throw new ApiError('UNIT_NOT_PROJECT');
 }
 
+// requireChannelInUse relies on a public channel never being archived: it does not lock one that the caller is not in. Two
+// triggers of migration 081 keep it so, not a constraint: only a unit's channel is archived, and a unit's channel is private.
+// This lock and those triggers belong together: when other channels can be archived, this lock has to cover them.
 /** The channel a folder is set into, asked in the transaction that saves the setting, in the API's own role: one in use,
  *  and a private one has the caller among its members now. Having made it is not enough. Any other answers like one that
  *  does not exist. The row is locked first, so an archive waits for the commit. A row the caller may not change is not
@@ -1456,6 +1459,11 @@ export class KbService {
     }
   }
 
+  /** withWriteLimits for a transaction that locks rows and writes nothing: the one that reads what an import preview is about. */
+  withLockLimits<T>(session: DbSession, read: (tx: DbTransaction) => Promise<T>) {
+    return this.withWriteLimits(session, read);
+  }
+
   /** Asked in the transaction that writes, whatever was answered when the request came in: the tier and the permission
    *  the person has now. The lock is the one every tier change and removal takes, so the answer holds until commit. */
   async requireCoreNow(tx: DbTransaction, session: DbSession) {
@@ -1560,7 +1568,12 @@ export class KbService {
     // A setting that would hold a document people read now is refused. A folder that waited had no reader yet: its
     // documents above the ceiling are held, and the save stands. Outside personal spaces the floor stays within the ceiling.
     // A personal space that is frozen because its owner left has no reader either: a higher floor holds what it raises,
-    // which is then not in the owner's export any more, and the save stands.
+    // which is then not in the owner's export any more, and the save stands. Whether the owner is a member again is not
+    // asked: a frozen space has no reader, as br_kb_can_read and br_kb_user_can_read ask for frozen_at is null. The kind
+    // and the owner are: othersPersonal above lets anyone else through only with both unchanged, but an owner who is back
+    // before their space is unfrozen saves it as its owner, and handing it to someone else is measured as any other save.
+    // The kind is asked too, though only a personal space has an owner (kb_spaces_check): it stays as a guard of its own.
+    // The sync (indexCommit) does ask whether the owner is a member again, because there it measures files by their tier.
     const ownerLeft = input.kind === 'personal' && sameOwner && space.frozen_at !== null;
     if ((!space.awaiting_setup && !ownerLeft && marked.docs.some((doc) => doc.newly_held)) || (input.kind !== 'personal'
       && (marked.ceiling === null || dataLevelRank[input.classification ?? 'public'] > dataLevelRank[marked.ceiling]))) {
@@ -1828,6 +1841,8 @@ export class KbService {
     const newFolders: string[] = [];
     const spaceInfo = new Map<string, { kind: string; owner_id: string | null; frozen: boolean }>();
     // Frozen: its owner has left. A member who has no tier now is not that; their space takes no file above its ceiling.
+    // Unlike saveSpace, which does not ask whether the owner is a member again (nobody reads a frozen space), this does:
+    // an owner who is back while frozen_at is still set is measured by their tier, the safer of the two.
     const infoOf = async (space: string) => {
       const known = spaceInfo.get(space);
       if (known) return known;
