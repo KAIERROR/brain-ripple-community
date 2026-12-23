@@ -1,0 +1,14 @@
+# test: apps/api/test/request-origin.integration.ts
+# expect-red: every changing route refuses other pages before the database is asked
+diff --git a/apps/api/src/request-origin.ts b/apps/api/src/request-origin.ts
+--- a/apps/api/src/request-origin.ts
++++ b/apps/api/src/request-origin.ts
+@@ -2,7 +2,7 @@
+ 
+ import { ApiError } from './http.ts';
+ 
+-const reads = new Set(['GET', 'HEAD', 'OPTIONS']);
++const reads = new Set(['GET', 'HEAD', 'OPTIONS', 'DELETE']);
+ /** Reads that also write a record and use up the caller's limit. Hono answers HEAD with the GET handler. */
+ const writingReads = '/api/departed/';
+ /** Routes with their own token instead of a sign-in cookie. /api/bridges, the pairing, is not one of them. */

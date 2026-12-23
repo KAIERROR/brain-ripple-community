@@ -1,0 +1,13 @@
+# test: apps/api/test/request-origin.integration.ts
+# expect-red: every changing route refuses other pages before the database is asked
+diff --git a/apps/api/src/auth.ts b/apps/api/src/auth.ts
+--- a/apps/api/src/auth.ts
++++ b/apps/api/src/auth.ts
+@@ -253,7 +253,6 @@
+   });
+   const trustedOrigins = trustedOriginsFor(config);
+   app.use('/api/*', cors({ origin: (origin) => trustedOrigins.has(origin) ? origin : undefined, credentials: true }));
+-  app.use('/api/*', ownPagesOnly(trustedOrigins));
+ 
+   const resolveSession = async (request: Request): Promise<Session | null> => {
+     const data = await auth.api.getSession({ headers: request.headers, query: { disableRefresh: true } });

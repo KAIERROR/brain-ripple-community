@@ -15,7 +15,7 @@ const notice = (text: string) => renderToStaticMarkup(<ChannelThreadNotice text=
 test('composer: a company Agent on the Brain Bridge gets the sentence once; people and cloud Agents get none', () => {
   const shown = notice(agentToken(bridgeAgent) + ' 幫我整理');
   expect(shown).toContain('role="note"');
-  expect(shown).toContain('<strong>' + personalAiLabel + '</strong>：這個主題最近的訊息（含這一則，最多 20 則）會交給你電腦上的 Brain Bridge，用你自己登入的 AI 帳號處理。');
+  expect(shown).toContain('<strong>' + personalAiLabel + '</strong>：這個主題最近的訊息（含這一則，最多 20 則）會送到你自己的電腦，用你自己登入的 AI 帳號處理。');
   const twice = notice(agentToken(bridgeAgent) + ' ' + agentToken(otherBridge) + ' ' + agentToken(cloudAgent));
   expect(twice.split(personalAiLabel).length - 1).toBe(1);
   expect(notice(agentToken(cloudAgent) + ' 幫我整理')).toBe('');
