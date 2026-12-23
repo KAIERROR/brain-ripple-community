@@ -5,6 +5,8 @@ import type { UseExclusion } from '@brain-ripple/contracts/agents';
 import { AuthzUnavailable } from './authz.ts';
 import { LateChanges, lateLookMs, UnfinishedNotices } from './authz-late.ts';
 import type { UnfinishedOptions } from './authz-late.ts';
+import { defaultSyncLimits, endsWithin, limitStatements, Turns, withLimits } from './authz-sync-limits.ts';
+import type { SyncLimits } from './authz-sync-limits.ts';
 import { ApiError } from './http.ts';
 import type { DbSession } from './db.ts';
 import { sharedSyncDb, withSystemTenant } from './db.ts';
@@ -220,8 +222,9 @@ export class AuthzSync {
   private readonly maxCountedTenants: number;
   private timer: NodeJS.Timeout | undefined;
   private lookTimer: NodeJS.Timeout | undefined;
-  private looking = Promise.resolve();
-  private running = Promise.resolve();
+  // A round, or a read, that falls due while one is under way and another waits is not added.
+  private looking = new Turns();
+  private running = new Turns();
   private stopped = false;
   /** By tenant: its objects that were passed over. A tenant without any has no entry. */
   private readonly counts = new Map<string, PassedOverCount>();
@@ -247,11 +250,13 @@ export class AuthzSync {
   maxWaiters: number;
   private waiters = 0;
   private readonly ownSyncDb: Db | undefined;
+  private readonly limits: SyncLimits;
 
   constructor(db: Db, authz: Authz, log: Log = (message) => { console.warn(message); },
-    options: { syncDb?: Db; now?: () => number } & PendingWaitOptions & PassedOverOptions & UnfinishedOptions = {}) {
+    options: { syncDb?: Db; now?: () => number; limits?: Partial<SyncLimits> } & PendingWaitOptions & PassedOverOptions & UnfinishedOptions = {}) {
     this.db = db;
     this.ownSyncDb = options.syncDb;
+    this.limits = { ...defaultSyncLimits, ...options.limits };
     this.authz = authz;
     this.log = log;
     this.alert = options.alert ?? ((message) => { console.error(message); });
@@ -276,8 +281,10 @@ export class AuthzSync {
     this.unfinished = new UnfinishedNotices(log, this.alert, this.now, alertUnfinishedAfterMs, repeatUnfinishedMs);
   }
 
+  /** The pool of the sync. A transaction opened through it that gets no connection in time, or a statement of which takes
+   *  too long, fails: what it was to confirm stays pending. */
   get syncDb(): Db {
-    return this.ownSyncDb ?? sharedSyncDb();
+    return withLimits(this.ownSyncDb ?? sharedSyncDb(), this.limits);
   }
 
   async awaitTenantSynced(tenantId: string) {
@@ -562,6 +569,7 @@ export class AuthzSync {
       for (const row of (await sql<{ id: string }>`select id from groups where tenant_id = ${tenantId} order by id collate "C"`.execute(tx)).rows) {
         objects.push({ type: 'group', id: row.id });
       }
+      await limitStatements(tx, this.limits.markStatementMs);
       // Channels and team agents are not readable without a user; list them through the sync rows plus the
       // definer helper that reports use-list subjects. In a fixed order, departments first (a department change
       // marks the department before its channels), so two rebuilds, or a rebuild and a large write, lock alike.
@@ -660,13 +668,22 @@ export class AuthzSync {
     this.lookTimer.unref();
   }
 
-  /** Ends the retry; waits for the segment under way, not for everything that is pending. */
+  /** Ends the retry; waits for the segment under way, not for everything that is pending, and no longer than `stopWaitMs`.
+   *  An object is confirmed in the transaction that pushes it, so one that is still under way then is either confirmed as a
+   *  whole or stays pending. */
   async stop() {
     this.stopped = true;
     clearInterval(this.timer);
     clearInterval(this.lookTimer);
-    await this.running;
-    await this.looking;
+    const { running, looking } = this;
+    // The next start does not wait for what is still under way.
+    this.running = new Turns();
+    this.looking = new Turns();
+    const hasEnded = await endsWithin(async () => {
+      await running;
+      await looking;
+    }, this.limits.stopWaitMs);
+    if (!hasEnded) this.log('[authz] stopped while a round or a read was under way; what it has not confirmed stays pending');
   }
 
   private async lock(tx: DbTransaction, tenantId: string, object: AuthzObject) {

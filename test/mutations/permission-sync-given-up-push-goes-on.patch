@@ -1,0 +1,13 @@
+# test: apps/api/test/authz-sync-limits.integration.ts
+# expect-red: a push that has given up waiting for a connection does nothing once it gets one
+diff --git a/apps/api/src/authz-sync-limits.ts b/apps/api/src/authz-sync-limits.ts
+--- a/apps/api/src/authz-sync-limits.ts
++++ b/apps/api/src/authz-sync-limits.ts
+@@ -49,7 +49,6 @@
+       execute(async (tx) => {
+         clearTimeout(timer);
+         // The caller has gone on without it: its turn in the queue of the pool ends here.
+-        if (hasGivenUp) throw new Error('given up');
+         await limitStatements(tx, statementMs);
+         return operation(tx);
+       }).finally(() => { clearTimeout(timer); }).then(resolve, reject);
