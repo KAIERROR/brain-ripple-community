@@ -1,0 +1,13 @@
+# test: apps/api/test/a2a-asking.integration.ts
+# expect-red: the list does not say whether an Agent takes questions
+diff --git a/apps/api/src/a2a-asking.ts b/apps/api/src/a2a-asking.ts
+--- a/apps/api/src/a2a-asking.ts
++++ b/apps/api/src/a2a-asking.ts
+@@ -80,6 +80,7 @@ async function askableAgents(o: Orchestrator, tx: DbTransaction, session: DbSess
+       and m.kind = 'agent_message') spoke
+     cross join lateral br_a2a_target(spoke.agent_id, ${channelId}) a
+     where a.owner_id <> ${task.origin_user_id}
++      and a.accept_agent_questions
+       and a.kind = 'personal'`.execute(tx)).rows;
+   const agents: AskableAgent[] = [];
+   for (const group of [own, company, others] as const) {

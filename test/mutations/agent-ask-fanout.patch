@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: one Agent at a time for the four
+diff --git a/apps/api/migrations/196-agent-ask.sql b/apps/api/migrations/196-agent-ask.sql
+--- a/apps/api/migrations/196-agent-ask.sql
++++ b/apps/api/migrations/196-agent-ask.sql
+@@ -204,7 +204,7 @@
+     RETURN jsonb_build_object('refused', 'permission');
+   END IF;
+   -- The server answers one Agent's question at a time.
+-  IF v_auto AND (SELECT count(DISTINCT x) FROM unnest(p_targets) AS x) > 1 THEN
++  IF false THEN
+     RETURN jsonb_build_object('refused', 'fanout_limit');
+   END IF;
+   v_channel := v_task.entry ->> 'channel_id';

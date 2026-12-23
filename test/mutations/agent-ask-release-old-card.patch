@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: a card from before this change
+diff --git a/apps/api/src/decisions.ts b/apps/api/src/decisions.ts
+--- a/apps/api/src/decisions.ts
++++ b/apps/api/src/decisions.ts
+@@ -221,7 +221,7 @@
+       where tenant_id = ${session.tenantId} and id = ${id} and origin_user_id = ${session.userId} for update`.execute(tx)).rows.at(0);
+     if (!row) throw new ApiError('NOT_FOUND');
+     // Not a held reply's or question's card: the card is real but takes no release (409, like an ended one).
+-    if ((row.held_message_id === null && row.ask_agent_ids === null) || row.speech_draft === null) throw new ApiError('CONFLICT');
++    if (row.speech_draft === null) throw new ApiError('CONFLICT');
+     if (row.status !== 'pending' || row.due || task?.status !== 'awaiting_decision') throw new ApiError('CONFLICT');
+     await refuseWhileComputerUse(tx, session);
+     const edited = body !== row.speech_draft.trim();

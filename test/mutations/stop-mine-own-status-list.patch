@@ -1,0 +1,14 @@
+# test: apps/api/test/stop-count.integration.ts
+# expect-red: either stop ends exactly the tasks in the open statuses the count uses, no more and no fewer
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -369,7 +369,7 @@
+     IF NOT br_is_admin() THEN RAISE EXCEPTION 'core tier required' USING ERRCODE = '42501'; END IF;
+     WITH open_tasks AS MATERIALIZED (
+       SELECT t.tenant_id, t.id FROM agent_tasks t WHERE t.tenant_id = br_tenant()
+-        AND t.status IN ('queued', 'waiting_bridge', 'waiting_quota', 'running', 'awaiting_approval', 'awaiting_decision', 'on_hold')
++        AND t.status IN ('queued', 'waiting_bridge', 'waiting_quota', 'running', 'awaiting_approval', 'awaiting_decision')
+         AND (t.origin_user_id = br_user() OR br_owns_agent(t.tenant_id, t.agent_id))
+         ORDER BY t.id FOR UPDATE
+     ), stopped AS (

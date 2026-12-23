@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: an approval posts no text of a reply task given words of a run that used local files, and the card stays
+diff --git a/apps/api/src/decisions.ts b/apps/api/src/decisions.ts
+--- a/apps/api/src/decisions.ts
++++ b/apps/api/src/decisions.ts
+@@ -263,7 +263,7 @@
+    */
+   private async releaseHeld(tx: DbTransaction, session: DbSession, task: TaskRow, messageId: string, body: string,
+     edited: boolean) {
+-    const local = localChannelRefusal(task, 'words') !== null;
++    const local = localChannelRefusal(task, 'status') !== null;
+     if (!local) return this.o.releaseAgentHeld(tx, session, task, messageId, body, edited);
+     await this.o.releaseAudit(tx, session, messageId, { refused: 'permission', task_id: task.id }, edited);
+     return { refused: 'permission' as const };

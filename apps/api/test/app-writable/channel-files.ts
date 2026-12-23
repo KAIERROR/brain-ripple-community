@@ -18,6 +18,6 @@ export default [
     },
     why: 'policy channel_file_attach: USING tenant_id = br_tenant() AND owner_id = br_user() AND message_id IS NULL ' +
       '(attach once, own file, still in the channel); WITH CHECK the message is the uploader\'s own (author_id = ' +
-      'br_user()), live, in the same channel; column grant (110) is message_id only',
+      'br_user(), kind user, 178), live, in the same channel; column grant (110) is message_id only',
   },
 ] satisfies AppWritable[];

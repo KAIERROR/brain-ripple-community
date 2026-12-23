@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: once no asked Agent can answer any more
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -304,8 +304,7 @@
+           WHERE t.tenant_id = g.tenant_id AND t.message_id = g.message_id AND t.state = 'waiting')
+         ELSE g.deadline_at <= now() OR NOT EXISTS (SELECT FROM agent_message_targets t
+           JOIN agent_tasks k ON k.tenant_id = t.tenant_id AND k.id = t.reply_task_id
+-          WHERE t.tenant_id = g.tenant_id AND t.message_id = g.message_id AND t.state = 'waiting'
+-            AND k.status = ANY (br_open_task_statuses()))
++          WHERE t.tenant_id = g.tenant_id AND t.message_id = g.message_id AND t.state = 'waiting')
+         END) $$;
+ REVOKE ALL ON FUNCTION br_a2a_group_due(text, text) FROM PUBLIC;
+ 

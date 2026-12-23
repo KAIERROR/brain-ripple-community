@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: free text waits on the card
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1598,7 +1598,7 @@
+       tenantId: session.tenantId, actorId: session.userId, action: 'a2a.ask_released', objectId: cardId,
+       metadata: { card_id: cardId, task_id: task.id, channel_id: channelId, agent_ids: [...targets],
+         decision: result.message_id ? 'allowed' : 'refused',
+-        reason: result.message_id ? null : result.refused ?? 'permission', edited, message_id: result.message_id ?? null },
++        reason: result.message_id ? null : result.refused ?? 'permission', edited: false, message_id: result.message_id ?? null },
+     });
+     if (!result.message_id || !channelId) return { refused: result.refused ?? 'permission' };
+     await this.announceAsked(tx, session, channelId, [result.message_id], result.targets ?? []);

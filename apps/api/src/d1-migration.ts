@@ -307,7 +307,7 @@ const reviewName: Record<D1ReviewItem['kind'], string> = {
   role_grant: `角色授權（${core}本來就能交辦）`, widened: '新模型變寬，需要簽核',
 };
 const ruleName: Record<D1Rule, string> = {
-  approve_by_tier: `職等夠、${inner}以上 → 核准`, assign_by_tier: '職等夠 → 交辦', extra_assign: '例外交辦',
+  approve_by_tier: `身分夠、${inner}以上 → 核准`, assign_by_tier: '身分夠 → 交辦', extra_assign: '例外交辦',
   outer_ask: `${outer}以上 → 詢問`, scope_ask: '頻道成員 → 詢問', guest_ask: `${guest}可詢問`, extra_ask: '例外詢問',
 };
 const reasonName: Record<D1UnsignedReason, string> = {
@@ -337,7 +337,7 @@ export function d1ReportMarkdown(report: D1MigrationReport) {
     `- 還沒簽的變寬項目：${String(report.unsigned.length)} 項${report.unsigned.length > 0 ? '（--apply 會拒絕執行）' : ''}`,
     '- 升級後、遷移前：公司 Agent 沒有職位，誰都不能用（失敗關閉），直到 --apply 完成。',
     ...(report.soleCore ? [`- 執行人是工作空間唯一的${core}：升職位不需要第二人，逐筆標 sole_core 並寫稽核。`] : []),
-    `- 分組：規則 × 職等整批簽。逐列簽的有兩種：舊模型裡少於一半成員能用的 Agent（名單很窄）；職位是${core}或${inner}的 Agent 變寬成交辦或核准。`,
+    `- 分組：規則 × 身分整批簽。逐列簽的有兩種：舊模型裡少於一半成員能用的 Agent（名單很窄）；職位是${core}或${inner}的 Agent 變寬成交辦或核准。`,
     '',
   ];
   if (groups.size > 0) {

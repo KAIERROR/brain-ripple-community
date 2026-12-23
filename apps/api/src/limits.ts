@@ -4,7 +4,6 @@ import {
   a2aAgentDailyLimit, a2aAskerPairDailyLimit, a2aAskerPairHourlyLimit, a2aOwnerDailyLimit, a2aOwnerHourlyLimit,
   a2aThreadRoundTrips,
 } from '@brain-ripple/contracts/policy';
-import type { Audit, AuditInput } from './audit-port.ts';
 import type { DbTransaction } from './db.ts';
 
 export const limitTimeZone = 'Asia/Taipei';
@@ -35,33 +34,4 @@ export async function limitToday(tx: DbTransaction): Promise<string> {
     .rows.at(0);
   if (!row) throw new Error('No database clock');
   return row.today;
-}
-
-export type LimitWindow = 'daily_limit' | 'hourly_limit';
-
-/**
- * Runs a counting statement that takes its counter rows under a lock and raises program_limit_exceeded (54000) with
- * DETAIL daily_limit or hourly_limit past a limit (br_count_agent_usage). It runs inside a savepoint: a refusal
- * rolls back that statement's counts only and returns the window, so the caller can still write its refusal and
- * commit; any other error is thrown. null: counted.
- */
-export async function countUnderLock(tx: DbTransaction, statement: RawBuilder<unknown>): Promise<LimitWindow | null> {
-  await sql`savepoint br_limit_count`.execute(tx);
-  try {
-    await statement.execute(tx);
-  } catch (error) {
-    const { code, detail } = error as { code?: unknown; detail?: unknown };
-    if (code === '54000' && (detail === 'daily_limit' || detail === 'hourly_limit')) {
-      await sql`rollback to savepoint br_limit_count`.execute(tx);
-      await sql`release savepoint br_limit_count`.execute(tx);
-      return detail;
-    }
-    throw error;
-  }
-  await sql`release savepoint br_limit_count`.execute(tx);
-  return null;
-}
-
-export async function recordLimitRefusal(tx: DbTransaction, audit: Audit, input: AuditInput) {
-  await audit.record(tx, input);
 }

@@ -1,0 +1,13 @@
+# test: apps/api/test/a2a-asking.integration.ts
+# expect-red: a paused Agent asks nobody
+diff --git a/apps/api/src/a2a-asking.ts b/apps/api/src/a2a-asking.ts
+--- a/apps/api/src/a2a-asking.ts
++++ b/apps/api/src/a2a-asking.ts
+@@ -41,7 +41,6 @@ export async function askRefusal(o: Pick<Orchestrator, 'agentQuestions'>, tx: Db
+         and b.revoked_at is null) as own_bridge`.execute(tx)).rows.at(0);
+   if (!now?.started) return 'entry_message';
+   if (now.guest) return 'guest';
+-  if (now.paused) return 'paused';
+   if (!now.own_bridge) return 'bridge';
+   return null;
+ }

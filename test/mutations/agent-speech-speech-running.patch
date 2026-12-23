@@ -1,11 +1,10 @@
 # test: apps/api/test/rls-agent-messages.integration.ts
 # expect-red: reads the task, channel, membership, work item and levels from the server
 diff --git a/apps/api/src/a2a-speech.ts b/apps/api/src/a2a-speech.ts
-index 0cfafa2..0ce84dd 100644
 --- a/apps/api/src/a2a-speech.ts
 +++ b/apps/api/src/a2a-speech.ts
-@@ -57,7 +57,7 @@ export async function checkTaskA2aSpeech(tx: DbTransaction, session: DbSession,
-   body: string): Promise<SpeechDecision> {
+@@ -62,7 +62,7 @@
+   body: string, replyTaskId?: string): Promise<SpeechDecision> {
    const entry = task.handoff.entry;
    const denied = { outcome: 'denied', reason: 'permission' } as const;
 -  if (task.status !== 'running' || task.origin_user_id !== session.userId || entry?.kind !== 'channel') return denied;

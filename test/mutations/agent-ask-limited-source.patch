@@ -1,0 +1,13 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: after reading a limited document a task puts fixed questions
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1235,7 +1235,6 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+     const askRefused = await askRefusal(o, tx, session, row, bridgeId);
+     if (askRefused !== null) return refused(askRefusalReason(askRefused));
+     // As for free text (agentMessage): a task that read a document not open to the whole company asks its asker's own Agents.
+-    if (await o.limitedToOwn(tx, session, row, event.to_agent_ids)) return refused('limited_source');
+     const gate = await agentSpeechGate(tx, session, row, '進行中', 'reply', event.to_agent_ids);
+     if (gate.outcome === 'denied') return refused(gate.reason);
+     if (gate.outcome !== 'allow') return refused('permission');

@@ -1397,8 +1397,9 @@ export class KbService {
   }
 
   /** Saves the settings of a batch of folders, all of them or none, in one transaction as the caller. `prepare` runs
-   *  first in it, asks who the caller is (requireCoreNow) and says what to save; with `stop` it ends the transaction
-   *  there, and what it wrote itself is kept. null: one of the folders does not exist. */
+   *  first in it, asks who the caller is (requireCoreNow) before it locks a row, and says what to save; with `stop` it
+   *  ends the transaction there, and what it wrote itself is kept. Who the caller is is asked again before a setting is
+   *  saved, whatever `prepare` asked. null: one of the folders does not exist. */
   async saveFolders<Stop>(session: DbSession, sourceId: string,
     prepare: (tx: DbTransaction) => Promise<FolderBatch | { stop: Stop }>):
     Promise<{ saved: SavedSpace[] } | { stop: Stop } | SaveRefusal | null> {
@@ -1407,6 +1408,7 @@ export class KbService {
       result = await this.withWriteLimits(session, async (tx) => {
         const batch = await prepare(tx);
         if ('stop' in batch) return batch;
+        await this.requireCoreNow(tx, session);
         const saved: SavedSpace[] = [];
         for (const asked of batch.folders) {
           const space = await this.saveSpace(tx, session, sourceId, asked, batch);

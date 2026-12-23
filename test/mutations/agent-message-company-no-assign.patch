@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: a company Agent the asker may only ask is not usable
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1290,7 +1290,7 @@ export class Orchestrator {
+     for (const id of new Set(ids)) {
+       if (!agentIdFormat.test(id)) continue;
+       const found = await this.access.confirmedLevelOf(tx, session, id);
+-      if (found?.row.kind === 'team' && useAllows(found.level, 'A2')) allowed.push(id);
++      if (found?.row.kind === 'team') allowed.push(id);
+     }
+     return allowed;
+   }
