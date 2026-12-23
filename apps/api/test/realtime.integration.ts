@@ -18,6 +18,8 @@ import { createApp } from '../src/app.ts';
 import { openDb, withSystemTenant } from '../src/db.ts';
 import type { DbSession } from '../src/db.ts';
 import { attachRealtime, createPgRealtimeBus } from '../src/realtime.ts';
+import { slidingWindowLimiter } from '../src/rate-limit.ts';
+import { upgradeSlots } from '../src/source-limit.ts';
 import { notify } from '../src/chat.ts';
 import { joinAsFixture } from './fixture-member.ts';
 
@@ -524,4 +526,68 @@ void test('staff_plan.updated reaches only the plan\'s owner, with an Agent they
     socket.socket.close();
     await socket.closed;
   }
+});
+
+/** A gateway of its own with an upgrade limit of `limit` a minute; every socket here comes from one source. */
+async function limitedGateway(limit: number) {
+  const limited = await new Promise<Server>((resolve) => {
+    const started = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 0 }, () => { resolve(started as Server); });
+  });
+  const quietBus = { publish: () => Promise.resolve(), subscribe: () => () => undefined, onReconnect: () => () => undefined, ready: () => Promise.resolve(), close: () => Promise.resolve() };
+  const limitedGateway = attachRealtime(limited, { db, bus: quietBus, resolveSession, trustedOrigins: new Set([origin]),
+    upgradeLimit: slidingWindowLimiter(limit, 60_000) });
+  return {
+    base: '127.0.0.1:' + String((limited.address() as AddressInfo).port),
+    async close() {
+      await limitedGateway.close();
+      await new Promise((resolve) => { limited.close(resolve); });
+    },
+  };
+}
+
+/** How an attempt ended: the close code after a handshake, 'hello' when signed in, or the HTTP status without one. */
+function attempt(at: string, headers: Record<string, string>): Promise<number | 'hello'> {
+  const socket = new WebSocket('ws://' + at + realtimePath, { headers });
+  return new Promise((resolve) => {
+    socket.on('unexpected-response', (_request, response) => { resolve(response.statusCode ?? 0); socket.terminate(); });
+    socket.on('message', () => { resolve('hello'); socket.close(); });
+    socket.on('close', (code) => { resolve(code); });
+    socket.on('error', () => undefined);
+  });
+}
+
+void test('upgrades that do not end signed in are limited per source before the handshake', async () => {
+  const limited = await limitedGateway(3);
+  try {
+    const outcomes = [];
+    const attempts: Record<string, string>[] = [{ origin }, { origin: 'https://evil.example' }, {}, { origin }];
+    for (const headers of attempts) outcomes.push(await attempt(limited.base, headers));
+    assert.deepEqual(outcomes, [closeCodes.unauthorized, closeCodes.originRejected, closeCodes.originRejected, 429]);
+    // A signed-in person from that source is held back too: nothing is known before the handshake.
+    assert.equal(await attempt(limited.base, { origin, cookie: 'rt_user=' + users.a }), 429);
+  } finally {
+    await limited.close();
+  }
+});
+
+void test('upgrades that end signed in give their slot back', async () => {
+  const limited = await limitedGateway(2);
+  try {
+    for (const who of ['a', 'b', 'c', 'd', 'a'] as const) {
+      assert.equal(await attempt(limited.base, { origin, cookie: 'rt_user=' + users[who] }), 'hello', who);
+    }
+    assert.deepEqual([await attempt(limited.base, { origin }), await attempt(limited.base, { origin }), await attempt(limited.base, { origin })],
+      [closeCodes.unauthorized, closeCodes.unauthorized, 429]);
+  } finally {
+    await limited.close();
+  }
+});
+
+void test('by default a source has 60 upgrades a minute that do not end signed in', () => {
+  const slots = upgradeSlots();
+  for (let taken = 0; taken < 60; taken++) assert.equal(slots.take('192.0.2.1'), true, String(taken));
+  assert.equal(slots.take('192.0.2.1'), false);
+  assert.equal(slots.take('192.0.2.2'), true, 'another source has its own slots');
+  slots.undo('192.0.2.1');
+  assert.equal(slots.take('192.0.2.1'), true, 'a slot given back is free again');
 });

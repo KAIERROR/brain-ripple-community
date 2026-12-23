@@ -56,7 +56,7 @@ test("someone else's 幕僚 is never listed, and the Agent list keeps 幕僚 out
 test('the composer says my own 幕僚 may hand the topic to my AI account; someone else\'s says nothing', () => {
   const notice = (text: string, own: Agent = myStaff) =>
     renderToStaticMarkup(<ChannelThreadNotice text={text} agents={[pm]} ownStaff={{ agent: own, me: 'usr_alice' }} />);
-  const when = '交給在 Brain Bridge 上執行的 Agent 時，';
+  const when = '交給在你自己的電腦上執行的 Agent 時，';
   const sentence = '<strong>' + personalAiLabel + '</strong>：' + channelThreadText;
   const viaStaff = notice(agentToken(myStaff) + ' 幫我整理');
   expect(viaStaff).toContain(when + sentence);
