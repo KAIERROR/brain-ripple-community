@@ -42,6 +42,8 @@ export interface SidebarProps {
   canBrowsePublic?: boolean;
   canManageMembers?: boolean;
   canInvite?: boolean;
+  /** Offered work to claim (GET /api/me → permissions.claim_work); unknown is no. */
+  canClaimWork?: boolean | undefined;
   units?: { status: 'loading' | 'ready' | 'error'; items: readonly unknown[]; retry: () => void } | undefined;
   /** Core only (manage_units). */
   canCreateDepartment?: boolean;
@@ -114,7 +116,7 @@ export function MessageAdd({ route, items, onPick }: {
 export function Sidebar({
   route, section, me, channels, dms, members, unread, myAgents = [], companyAgents, pastAgents = [], staffAttention = 0,
   staffAgent, agentFolders, agentConversations, messageSource, canCreateTeam = false, canCreateChannel = true, canBrowsePublic = true,
-  canManageMembers = false, canInvite = false, units, canCreateDepartment = false, canCreateProject = false, onNavigate, onPicked,
+  canManageMembers = false, canInvite = false, canClaimWork = false, units, canCreateDepartment = false, canCreateProject = false, onNavigate, onPicked,
 }: SidebarProps) {
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const fold = (key: string) => { setFolded(current => { const next = new Set(current); if (!next.delete(key)) next.add(key); return next; }); };
@@ -192,7 +194,7 @@ export function Sidebar({
   } else if (shown === 'work') {
     body = <section data-section="work">
       {item({ view: 'work-items' }, '我負責的工作項')}
-      {item({ view: 'work-items', list: 'claimable' }, '可領取的工作項')}
+      {canClaimWork && item({ view: 'work-items', list: 'claimable' }, '可領取的工作項')}
       {item({ view: 'work-items', list: 'waiting' }, '我在等的')}
       {item({ view: 'decisions' }, '決策紀錄')}
       {item({ view: 'graph' }, '工作圖檢視')}

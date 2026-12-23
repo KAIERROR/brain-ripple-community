@@ -18,7 +18,7 @@ import { Conversation } from './conversation.tsx';
 import { useInbox } from './cards/use-inbox.ts';
 import { usePromotions } from './cards/use-promotions.ts';
 import { DecisionPage, DecisionsPage } from './decisions-views.tsx';
-import { Home, MyAgentsStatus, needsMeCount } from './home.tsx';
+import { Home, MyAgentsStatus, NoClaimableWork, needsMeCount } from './home.tsx';
 import { HomeBoard } from './home-board.tsx';
 import { jumpToColumn, waitingRaises } from './home-columns.ts';
 import type { HomeColumn } from './home-columns.ts';
@@ -404,6 +404,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
   } else if (route.view === 'work-items') {
     main = route.list === 'waiting' ? <AgentWork agents={agents} subscribe={chat.subscribe} />
       : route.list === 'all' ? <Home key="all" user={user} members={chat.memberMap} onUnauthorized={onUnauthorized} />
+      : route.list === 'claimable' && permissions?.claim_work !== true ? <NoClaimableWork identity={agents.identity} />
       : <Home key={route.list ?? 'mine'} only={route.list ?? 'mine'} user={user} members={chat.memberMap}
         onUnauthorized={onUnauthorized} />;
   } else if (route.view === 'decisions') {
@@ -458,7 +459,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
                 onPicked={() => { setColumnOpen(false); }} staffAttention={agents.approvals.length} canCreateTeam={canCreateTeam}
                 staffAgent={agents.agents.find(agent => agent.kind === 'staff')}
                 canCreateChannel={permissions?.create_channel ?? true} canManageMembers={canManageMembers}
-                canInvite={canInvite}
+                canInvite={canInvite} canClaimWork={permissions?.claim_work}
                 canBrowsePublic={agents.tier !== 'guest'}
                 units={units} canCreateDepartment={isCore} canCreateProject={canCreateProject}
                 agentFolders={agentFolders} agentConversations={agentConversations}

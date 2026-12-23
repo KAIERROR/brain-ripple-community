@@ -66,6 +66,8 @@ export const myPermissions = z.object({
   approve_high_risk: z.boolean(),
   invite: tier.array(),
   workspace_admin: z.boolean().optional(),
+  /** Claims, releases and is offered work to claim (inner and core). Missing: not offered. */
+  claim_work: z.boolean().optional(),
 });
 export type MyPermissions = z.infer<typeof myPermissions>;
 

@@ -167,7 +167,7 @@ export function HomeBoard({ agents, inbox, api, user, members, requests, dispatc
     waiting: size(lists.waiting) + (company.invitations?.length ?? 0) + memberRequests.waiting.length,
   };
   const loading = !agents.loaded || (work === undefined && !failed);
-  const claimable = claimableCount(agents.tier, work);
+  const claimable = claimableCount(agents.permissions?.claim_work, work);
   const staff = agents.agents.find(agent => agent.kind === 'staff' && agent.owner_id === user.id);
   const cards = (list: { groups: RequestGroup[]; work: WorkItem[] }) => <>
     {list.groups.map(group => (
