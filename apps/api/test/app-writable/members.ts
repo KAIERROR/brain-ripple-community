@@ -81,7 +81,7 @@ export default [
         'document level; a tier only changes through tier_change, never by the person themselves',
       br_kb_share_on_request: 'reads the tier of the person who asked to skip a share below the document level; ' +
         'a tier only changes through tier_change, never by the person themselves',
-      br_kb_user_can_read: 'compares p_user\'s tier with the document level, only in the caller\'s company ' +
+      br_kb_users_can_read: 'compares each person\'s tier with the document level, only in the caller\'s company ' +
         '(p_tenant = br_tenant()); nobody can change their own tier (tier_change USING user_id <> br_user())',
       br_memory_channel_has_guest: 'returns whether a readable channel in the caller\'s company has any guest. ' +
         'It returns no tier or member ID. Tiers only change through tier_change',

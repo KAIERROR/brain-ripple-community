@@ -1,14 +1,14 @@
 # test: apps/api/test/realtime.integration.ts
 # expect-red: upgrades that end signed in give their slot back
 diff --git a/apps/api/src/realtime.ts b/apps/api/src/realtime.ts
-index 476058ea..3f0bc87e 100644
+index be176004..16f317ce 100644
 --- a/apps/api/src/realtime.ts
 +++ b/apps/api/src/realtime.ts
-@@ -256,7 +256,6 @@ export function attachRealtime(server: Server, options: GatewayOptions) {
-       socket.close(closeCodes.unauthorized, 'unauthorized');
-       return;
-     }
--    upgradeLimit.undo(source);
-     const key = userKey(session);
-     const set = connections.get(key) ?? new Set<Connection>();
-     if (set.size >= maxConnectionsPerUser) {
+@@ -285,7 +285,6 @@ export function attachRealtime(server: Server, options: GatewayOptions) {
+     state.connection = connection;
+     set.add(connection);
+     connections.set(key, set);
+-    upgrade.slot.giveBack();
+     send(connection, { type: 'hello', user_id: session.userId, server_time: new Date().toISOString() });
+   }
+ 

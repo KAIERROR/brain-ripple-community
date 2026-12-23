@@ -12,7 +12,7 @@ import { createAuthenticated } from './auth.ts';
 import { bridgeSlotLimits } from './bridge-slots.ts';
 import { memoryAuthz, unavailableAuthz, withTimeout } from './authz.ts';
 import { openFgaFromEnv } from './authz-openfga.ts';
-import { serverDbTimeouts } from './db-timeouts.ts';
+import { serverPoolOptions } from './db-timeouts.ts';
 import { openDb } from './db.ts';
 import { DispatchAutoAccept } from './dispatch-auto-accept.ts';
 import { DispatchTasks } from './dispatch-tasks.ts';
@@ -26,6 +26,7 @@ import { NotificationDigest } from './notification-digest.ts';
 import { startPromotionSweep } from './promotions.ts';
 import { attachRealtime, createPgRealtimeBus } from './realtime.ts';
 import { Scheduler } from './scheduler.ts';
+import { hasSessionCookie } from './session-cookie.ts';
 import { SessionRetention } from './session-retention.ts';
 import { ScheduleService } from './schedules.ts';
 import { serverAppOptions } from './server-options.ts';
@@ -49,10 +50,10 @@ const syncUrl = syncDatabaseUrl(process.env);
 if (!syncUrl) throw new Error('DATABASE_SYNC_URL is required');
 const uploadLimits = attachmentLimits(process.env);
 
-const db = openDb(url, undefined, serverDbTimeouts(process.env));
+const db = openDb(url, undefined, serverPoolOptions(process.env).request);
 await assertDefinerOwnersBypassRls(db);
 await assertAttachmentLimits(db, uploadLimits);
-const authzSyncDb = openDb(syncUrl, undefined, { max: 2, name: 'authz sync pool' });
+const authzSyncDb = openDb(syncUrl, undefined, serverPoolOptions(process.env).authzSync);
 const pendingSetting = (name: string) => {
   const value = process.env[name];
   if (value === undefined || value === '') return undefined;
@@ -125,7 +126,7 @@ if (scheduler) {
 }
 const server = serve({ fetch: app.fetch, hostname: apiHost, port: apiPort }) as Server;
 const bus = createPgRealtimeBus(url);
-const gateway = attachRealtime(server, { db, bus, resolveSession, trustedOrigins, agents: agentAccess });
+const gateway = attachRealtime(server, { db, bus, resolveSession, hasSessionCookie, trustedOrigins, agents: agentAccess });
 
 const tierChanges = new TierChanges(db, audit, authzSync, orchestrator);
 let tierChangeSweep: Promise<void> | undefined;

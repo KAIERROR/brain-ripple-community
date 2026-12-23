@@ -119,7 +119,7 @@ test('Drive citations open the file in Google Drive', () => {
   const html = renderToStaticMarkup(<AgentText text={'來源：[[drive:1AbC_d-9|第三季預算]] 和 [[drive:bad id|x]]'} />);
   expect(html).toContain('href="https://drive.google.com/open?id=1AbC_d-9"');
   expect(html).toContain('rel="noopener noreferrer nofollow"');
-  expect(html).toContain('>第三季預算</a>');
+  expect(html).toContain('>第三季預算</a><bdi class="link-site" dir="ltr">（drive.google.com）</bdi>');
   expect(html).toContain('[[drive:bad id|x]]');
 });
 

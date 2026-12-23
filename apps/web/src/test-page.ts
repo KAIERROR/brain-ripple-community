@@ -127,6 +127,26 @@ export function openPage(hash: string) {
       button.send(event, true);
       button.send(event, false);
     },
+    /** Picks the choice with this value in the page's only list, as a person does. */
+    choose(value: string) {
+      const found = root.all(node => node.nodeName === 'SELECT');
+      const [list] = found;
+      if (!list || found.length > 1) throw new Error(`${String(found.length)} lists`);
+      if (!list.options.some(option => option.getAttribute('value') === value)) throw new Error(`no choice ${value}`);
+      const event = { type: 'change', target: Object.assign(list, { value }), bubbles: true, timeStamp: Date.now() };
+      list.send(event, true);
+      list.send(event, false);
+    },
+    /** Sends the form with this name; as in a browser, not while its send button is off. */
+    submit(name: string) {
+      const [form] = root.all(node => node.nodeName === 'FORM' && node.getAttribute('aria-label') === name);
+      if (!form) throw new Error(`no form named ${name}`);
+      const [button] = form.all(node => node.nodeName === 'BUTTON' && node.getAttribute('type') === 'submit');
+      if (!button || button.hasAttribute('disabled')) return;
+      const event = { type: 'submit', target: form, bubbles: true, timeStamp: Date.now(), preventDefault: () => undefined, stopPropagation: () => undefined };
+      form.send(event, true);
+      form.send(event, false);
+    },
     /** Goes to another address in the app (#/…), as following a link does. */
     go(next: string) {
       window.location.hash = next;

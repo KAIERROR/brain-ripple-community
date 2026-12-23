@@ -1,0 +1,15 @@
+# test: apps/api/test/realtime.integration.ts
+# expect-red: giving a slot back frees that slot, not a newer one
+diff --git a/apps/api/src/source-limit.ts b/apps/api/src/source-limit.ts
+index fee79bbf..26c38ef8 100644
+--- a/apps/api/src/source-limit.ts
++++ b/apps/api/src/source-limit.ts
+@@ -98,7 +98,7 @@ export function upgradeSlots(limit = 60, windowMs = 60_000, now: () => number =
+       return {
+         giveBack() {
+           const still = held.get(bucket) ?? [];
+-          const index = still.indexOf(slot);
++          const index = still.indexOf(slot) < 0 ? -1 : still.length - 1;
+           if (index < 0) return false;
+           if (now() - slot.at >= windowMs) return false;
+           still.splice(index, 1);

@@ -10,8 +10,10 @@ import { decisionApiPaths, decisionDetail, decisionListQuery, decisionViewPage }
 import type { DecisionView } from '@brain-ripple/contracts/decisions';
 import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
 import type { z } from 'zod';
+import type { DataLevel } from '@brain-ripple/contracts/policy';
 import type { A2aSpeechReviewReason } from './a2a-locked.ts';
 import type { Audit } from './audit-port.ts';
+import type { AuthzSync } from './authz-sync.ts';
 import { requireDesktopProof } from './computer-use.ts';
 import { refuseWhileComputerUse } from './computer-use-guard.ts';
 import type { DbSession, DbTransaction } from './db.ts';
@@ -20,6 +22,7 @@ import { localChannelRefusal } from './local-scope.ts';
 import { agentIdFormat, asData, lockTaskChannels, readTaskRow } from './orchestration.ts';
 import type { Orchestrator, TaskRow } from './orchestration.ts';
 import type { RateLimiter } from './rate-limit.ts';
+import { readableLevels } from './work-claims.ts';
 
 const iso = (value: Date | string) => new Date(value).toISOString();
 
@@ -347,18 +350,25 @@ export class DecisionCards {
 interface ViewRow {
   id: string; tenant_id: string; title: string; context: string; decision: string; decided_by: string;
   space_id: string | null; superseded_by: string | null; status: DecisionView['status']; created_by: string;
-  created_at: Date; updated_at: Date; decided_at: Date | null; supersedes: string | null;
+  created_at: Date; updated_at: Date; decided_at: Date | null; supersedes: string | null; data_level: DataLevel;
 }
 const viewColumns = sql`d.id, d.tenant_id, d.title, d.context, d.decision, d.decided_by, d.space_id, d.superseded_by,
-  d.status, d.created_by, d.created_at, d.updated_at, d.decided_at,
+  d.status, d.created_by, d.created_at, d.updated_at, d.decided_at, d.data_level,
   (select min(o.id) from decisions o where o.tenant_id = d.tenant_id and o.superseded_by = d.id) as supersedes`;
+// Named one by one: the level decides who reads the row and is not part of the view.
 const toView = (row: ViewRow): DecisionView => ({
-  ...row, created_at: iso(row.created_at), updated_at: iso(row.updated_at),
+  id: row.id, tenant_id: row.tenant_id, title: row.title, context: row.context, decision: row.decision,
+  decided_by: row.decided_by, space_id: row.space_id, superseded_by: row.superseded_by, status: row.status,
+  created_by: row.created_by, supersedes: row.supersedes, created_at: iso(row.created_at), updated_at: iso(row.updated_at),
   decided_at: row.decided_at ? iso(row.decided_at) : null,
 });
 
-async function decisionViews(tx: DbTransaction, session: DbSession, query: z.output<typeof decisionListQuery>) {
+// Decisions are read by their level (read_<level>), as work items are; RLS alone also lets their maker read them.
+async function decisionViews(sync: AuthzSync, tx: DbTransaction, session: DbSession, query: z.output<typeof decisionListQuery>) {
+  const levels = await readableLevels(sync, tx, session);
+  if (levels.length === 0) return decisionViewPage.parse({ items: [], next_after: null });
   const rows = (await sql<ViewRow>`select ${viewColumns} from decisions d where d.tenant_id = ${session.tenantId}
+    and d.data_level = any(${levels}::text[])
     ${query.view === 'current' ? sql`and d.status in ('proposed', 'decided')` : sql``}
     ${query.space_id ? sql`and d.space_id = ${query.space_id}` : sql``}
     ${query.after ? sql`and d.id > ${query.after}` : sql``}
@@ -367,10 +377,11 @@ async function decisionViews(tx: DbTransaction, session: DbSession, query: z.out
   return decisionViewPage.parse({ items: page.map(toView), next_after: rows.length > query.limit ? page.at(-1)?.id ?? null : null });
 }
 
-async function decisionChain(tx: DbTransaction, session: DbSession, id: string) {
+async function decisionChain(sync: AuthzSync, tx: DbTransaction, session: DbSession, id: string) {
+  const levels = new Set(await readableLevels(sync, tx, session));
   const self = (await sql<ViewRow>`select ${viewColumns} from decisions d where d.tenant_id = ${session.tenantId}
     and d.id = ${id}`.execute(tx)).rows.at(0);
-  if (!self) throw new ApiError('NOT_FOUND');
+  if (!self || !levels.has(self.data_level)) throw new ApiError('NOT_FOUND');
   // Older decisions this one replaced (each step: the one whose superseded_by is the newer), and newer ones.
   const older = (await sql<ViewRow>`with recursive chain(id, depth) as (
       select ${self.supersedes}::text, 1 where ${self.supersedes}::text is not null
@@ -386,13 +397,17 @@ async function decisionChain(tx: DbTransaction, session: DbSession, id: string) 
         where d.superseded_by is not null and chain.depth < 50)
     select ${viewColumns} from chain join decisions d on d.tenant_id = ${session.tenantId} and d.id = chain.id
     order by chain.depth`.execute(tx)).rows;
-  const link = (row: ViewRow) => ({ hidden: false as const, decision: toView(row) });
+  // A step of the chain this person does not read is there, but hidden.
+  const link = (row: ViewRow) => levels.has(row.data_level)
+    ? { hidden: false as const, decision: toView(row) } : { hidden: true as const };
   return decisionDetail.parse({ decision: toView(self), replaced: older.map(link), replaced_by: newer.map(link) });
 }
 
 // ---- Routes ------------------------------------------------------------------------------------------------------
 
-export function decisionRoutes({ cards, orchestrator: o, limiter }: { cards: DecisionCards; orchestrator: Orchestrator; limiter: RateLimiter }) {
+export function decisionRoutes({ cards, orchestrator: o, limiter, sync }: {
+  cards: DecisionCards; orchestrator: Orchestrator; limiter: RateLimiter; sync: AuthzSync;
+}) {
   const routes = new Hono<{ Variables: { session: DbSession } }>();
   const strip = (path: string) => path.slice('/api'.length);
   const need = (value: string | undefined) => {
@@ -433,13 +448,13 @@ export function decisionRoutes({ cards, orchestrator: o, limiter }: { cards: Dec
     const session = c.get('session');
     const query = decisionListQuery.safeParse(c.req.query());
     if (!query.success) throw new ApiError('BAD_REQUEST');
-    return c.json(await o.run(session, (tx) => decisionViews(tx, session, query.data)));
+    return c.json(await o.run(session, (tx) => decisionViews(sync, tx, session, query.data)));
   });
 
   routes.get(strip(decisionApiPaths.detail(':id')), async (c) => {
     const session = c.get('session');
     const id = need(c.req.param('id'));
-    return c.json(await o.run(session, (tx) => decisionChain(tx, session, id)));
+    return c.json(await o.run(session, (tx) => decisionChain(sync, tx, session, id)));
   });
 
   return routes;

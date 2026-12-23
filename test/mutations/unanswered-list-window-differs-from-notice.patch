@@ -1,0 +1,14 @@
+# test: apps/api/test/kb.integration.ts
+# expect-red: the admin list has the last 7 days of questions without a source
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -450,7 +450,7 @@ export function kbRoutes({
+     const report = await withSession(db, session, async (tx) => {
+       await sync.require(tx, session, 'manage_knowledge');
+       const window = (await sql<{ since: Date; until: Date }>`select
+-          now() - make_interval(days => ${kbUnansweredDays.shown}::int) as since, now() as until`
++          now() - make_interval(days => ${kbUnansweredDays.shown + 1}::int) as since, now() as until`
+         .execute(tx)).rows[0];
+       const totals = (await sql<{ questions: number; with_source: number }>`select count(*)::int as questions,
+           count(*) filter (where (metadata->>'has_source')::boolean)::int as with_source
