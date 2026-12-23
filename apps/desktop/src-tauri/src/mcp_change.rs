@@ -24,7 +24,7 @@ const LINE: usize = 36;
 const ADDRESS_PART: usize = 14 * LINE;
 const MAX_NAME: usize = 100;
 const MAX_TARGET: usize = 2000;
-/// How long the same content is signed again after an error without asking the person again.
+/// How long the same content is signed again after an error without showing the person the two windows again.
 const AGAIN: Duration = Duration::from_secs(5 * 60);
 
 /// Contract `mcpPrepared`: what the Bridge read, what the person is shown and what is signed. Its fields are in the order
