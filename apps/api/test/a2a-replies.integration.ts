@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { test } from 'node:test';
+import { beforeEach, test } from 'node:test';
 import { sql } from 'kysely';
 import type { RawBuilder } from 'kysely';
 import { eventsResponse } from '@brain-ripple/contracts/bridge';
@@ -18,7 +18,11 @@ import {
 } from './dm-world.ts';
 import type { Who } from './dm-world.ts';
 import { mayRunComputerUse } from './computer-use-run.ts';
+import { clearOfTheHour } from './hour-edge.ts';
 import { overlap } from './lock-overlap.ts';
+
+// Each test reads the hour and day windows it sent in: never across a turn.
+beforeEach(() => clearOfTheHour());
 
 type Bridge = Awaited<ReturnType<typeof rawBridge>>;
 const bridges = new Map<Who, Bridge>();

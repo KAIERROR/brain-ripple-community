@@ -920,7 +920,8 @@ void test('a task started in a private channel puts no question, fixed or free, 
 });
 
 void test('a held question made into a work item or a decision copies the fixed sentence, never the draft', async () => {
-  // Only a public channel's messages may be copied out, and only a public one's into a decision.
+  // Only messages of a channel with public visibility may be copied out, and a decision takes them only when the channel's
+  // data level is public or internal.
   const made = await call('alice', '/channels', { name: unique('a2a-ask'), visibility: 'public', data_level: 'internal',
     member_ids: [people.carol.id, people.bob.id] });
   assert.equal(made.status, 201, JSON.stringify(made.json));
