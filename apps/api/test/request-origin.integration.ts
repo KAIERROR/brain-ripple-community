@@ -188,6 +188,41 @@ void test('ordinary reads stay open: a link from another site still opens', asyn
   assert.notEqual(back.status, 403);
 });
 
+/** One counted read: other pages do not get to it, by GET or by HEAD; our pages and a client that is no browser do. */
+async function countedRead(route: string, status: number) {
+  assert.ok(app.routes.some((item) => item.method === 'GET' && item.path === route), route + ' is a route of the server');
+  const path = route.replace(/:\w+/g, 'zzz') + (route.endsWith('/search/messages') ? '?q=zzz' : '');
+  for (const headers of fromOthers) {
+    assert.deepEqual(await ask('GET', path, { cookie, ...headers }), refused, JSON.stringify(headers));
+    // An answer to HEAD has no body.
+    assert.deepEqual(await ask('HEAD', path, { cookie, ...headers }), { ...refused, json: null }, 'HEAD ' + JSON.stringify(headers));
+  }
+  const ours: Sent[] = [{ origin: webOrigin }, { 'sec-fetch-site': 'same-origin' }, { origin: desktop, 'sec-fetch-site': 'cross-site' }, {}];
+  for (const headers of ours) {
+    const answer = await ask('GET', path, { cookie, ...headers });
+    assert.equal(answer.status, status, JSON.stringify([headers, answer.json]));
+    assert.ok(answer.queries > 0, 'control: the route was asked');
+  }
+}
+
+void test('opening a document follows the check', () => countedRead('/api/kb/docs/:id', 404));
+void test('opening an older version of a document follows the check', () => countedRead('/api/kb/docs/:id/revisions/:rev', 404));
+void test('a file of a direct message follows the check', () => countedRead('/api/dms/:id/files/:fileId', 404));
+void test('a file of a channel follows the check', () => countedRead('/api/channels/:id/files/:fileId', 404));
+void test('a file sent to an agent follows the check', () => countedRead('/api/attachments/:id', 404));
+void test('searching messages follows the check', () => countedRead('/api/search/messages', 200));
+void test('the list of left workspaces follows the check', () => countedRead('/api/departed', 200));
+
+void test('the reads next to a counted read stay open', async () => {
+  for (const path of ['/api/kb/tree', '/api/kb/docs/zzz/revisions', '/api/channels/zzz/messages', '/api/attachment-retention']) {
+    for (const headers of fromOthers) {
+      const answer = await ask('GET', path, { cookie, ...headers });
+      assert.notEqual(answer.status, 403, path + ' ' + JSON.stringify(headers));
+      assert.ok(answer.queries > 0, path);
+    }
+  }
+});
+
 // ---- 3. Routes with their own token ------------------------------------------------------------
 
 const heartbeat = JSON.stringify({ accounts: [{ engine: 'claude', account: 'company', models: ['sonnet'] }], running_task_ids: [] });
