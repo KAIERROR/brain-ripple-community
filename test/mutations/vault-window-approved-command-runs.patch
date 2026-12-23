@@ -1,0 +1,13 @@
+# test: apps/bridge/test/claude-vault.test.ts
+# expect-red: without a sandbox no command runs while the vault's window is open, also one approved before, and the run goes on
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -369,7 +369,6 @@
+   }
+   const ok = await input.tools.requestAction({ type: 'action_request', level: 'A3', action: 'claude.' + toolName, detail });
+   if (!ok) onReject();
+-  if (ok && unsandboxed && localPrograms.held) return { allow: false, reason: vaultOpenText }; // opened meanwhile
+   return ok ? { allow: true, reason: '' } : { allow: false, reason: 'The approver rejected this action.' };
+ }
+ 

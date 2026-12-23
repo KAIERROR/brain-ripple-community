@@ -1,0 +1,15 @@
+# test: apps/bridge/test/desktop-channel.test.ts
+# expect-red: ends its Bridge: the MCP servers are closed first, then the rest stops, and after ten seconds the process ends
+diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
+--- a/apps/bridge/src/desktop-channel.ts
++++ b/apps/bridge/src/desktop-channel.ts
+@@ -245,8 +245,8 @@
+   return () => {
+     if (gone) return;
+     gone = true;
+-    void closeServers().catch(() => undefined); // from here on none starts either
+     stop();
++    void closeServers().catch(() => undefined); // from here on none starts either
+     setTimeout(exit, endsWithinMs).unref();
+   };
+ }

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/desktop-channel.test.ts
+# expect-red: get a clear yes, or why not, and need nobody's key
+diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
+--- a/apps/bridge/src/desktop-channel.ts
++++ b/apps/bridge/src/desktop-channel.ts
+@@ -156,7 +156,7 @@
+ 
+ async function vaultCommand(name: string, vault: DesktopChannel['vault']): Promise<FolderCommandResult> {
+   const refusal = name === 'vault_hold' ? await vault.hold() : null;
+-  if (refusal) return { ok: false, error: refusal };
++  void refusal;
+   if (name === 'vault_release') vault.release();
+   return { ok: true, output: { held: name === 'vault_hold' } };
+ }

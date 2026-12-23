@@ -1,0 +1,13 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: while the vault's window is open is refused with that reason, and leaves nothing behind
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -178,7 +178,6 @@
+       }
+     } catch (problem) {
+       if (problem instanceof Refused) {
+-        await dropKeys(root, off);
+         throw problem;
+       }
+       // A keychain that refused, keys it cannot hold, or a file that cannot be written. The problem is dropped.

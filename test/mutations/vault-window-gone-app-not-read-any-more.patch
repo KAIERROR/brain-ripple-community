@@ -1,0 +1,13 @@
+# test: apps/bridge/test/app-gone.test.ts
+# expect-red: a Bridge ends too when the app no longer reads what it says
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -203,7 +203,6 @@
+ status(0);
+ if (stdin?.channel && stdinLines) {
+   const gone = endsWithApp({ closeServers: closeUserMcps, stop, exit: () => process.exit(1) });
+-  process.stdout.on('error', gone); // nobody reads it any more
+   void serveDesktop(stdinLines, {
+     run: commands.run,
+     vault: { hold: () => localPrograms.hold(probeSandbox), release: () => { localPrograms.release(); } },

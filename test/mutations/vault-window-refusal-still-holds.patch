@@ -1,0 +1,15 @@
+# test: apps/bridge/test/local-programs.test.ts
+# expect-red: the vault's window waits until none of the person's programs runs
+diff --git a/apps/bridge/src/local-programs.ts b/apps/bridge/src/local-programs.ts
+--- a/apps/bridge/src/local-programs.ts
++++ b/apps/bridge/src/local-programs.ts
+@@ -25,8 +25,8 @@
+     const { available } = await sandbox().catch(() => ({ available: false }));
+     // Nothing is awaited from here on: no program can start between the two checks and the hold.
+     if (!available) return 'unsupported';
++    this.windowOpen = true;
+     if (this.running.size > 0) return 'in_use';
+-    this.windowOpen = true;
+     return null;
+   }
+ 

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/local-programs.test.ts
+# expect-red: none of them starts while the window is open, and they start again after it
+diff --git a/apps/bridge/src/local-programs.ts b/apps/bridge/src/local-programs.ts
+--- a/apps/bridge/src/local-programs.ts
++++ b/apps/bridge/src/local-programs.ts
+@@ -30,7 +30,7 @@
+     return null;
+   }
+ 
+-  release() { this.windowOpen = false; }
++  release() { this.windowOpen = this.held; }
+ }
+ 
+ /** One for the whole Bridge. */

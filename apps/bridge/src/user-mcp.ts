@@ -22,8 +22,9 @@ const maxReads = 3;
 /** An http connection that ended by itself is opened again this many times a run: waiting for an approval can outlast it. */
 const maxReopens = 3;
 
-/** Why a server cannot be used in this run. A reason only: the problem itself may quote a key, so it is dropped. */
-export type UserMcpReason = 'not_found' | 'not_allowed' | 'timeout' | 'list_too_big' | 'failed';
+/** Why a server cannot be used in this run. A reason only: the problem itself may quote a key, so it is dropped.
+ *  vault_open: the vault's window is open, so none is started, and none at a loopback address is connected to. */
+export type UserMcpReason = 'not_found' | 'not_allowed' | 'timeout' | 'list_too_big' | 'vault_open' | 'failed';
 export class UserMcpFailure extends Error {
   readonly reason: UserMcpReason;
   constructor(reason: UserMcpReason) {

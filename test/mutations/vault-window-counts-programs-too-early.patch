@@ -1,0 +1,18 @@
+# test: apps/bridge/test/local-programs.test.ts
+# expect-red: one that starts while the command sandbox is still looked for counts
+diff --git a/apps/bridge/src/local-programs.ts b/apps/bridge/src/local-programs.ts
+--- a/apps/bridge/src/local-programs.ts
++++ b/apps/bridge/src/local-programs.ts
+@@ -22,10 +22,11 @@
+ 
+   /** Null: from now on nothing starts, until `release`. */
+   async hold(sandbox: () => Promise<{ available: boolean }>): Promise<HoldRefusal | null> {
++    const busy = this.running.size > 0;
+     const { available } = await sandbox().catch(() => ({ available: false }));
+     // Nothing is awaited from here on: no program can start between the two checks and the hold.
+     if (!available) return 'unsupported';
+-    if (this.running.size > 0) return 'in_use';
++    if (busy) return 'in_use';
+     this.windowOpen = true;
+     return null;
+   }

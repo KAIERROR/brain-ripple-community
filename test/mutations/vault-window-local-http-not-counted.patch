@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-connect.test.ts
+# expect-red: at a loopback address counts as running while it is connected, and no longer after that
+# expect-red: at a loopback address is not connected to while the vault's window is open, and is after it
+diff --git a/apps/bridge/src/user-mcp-connect.ts b/apps/bridge/src/user-mcp-connect.ts
+--- a/apps/bridge/src/user-mcp-connect.ts
++++ b/apps/bridge/src/user-mcp-connect.ts
+@@ -202,7 +202,7 @@
+ 
+ async function transportFor(launch: UserMcpLaunch, needsStream: () => boolean, limit: AbortSignal): Promise<HttpTransport | ChildTransport> {
+   if (launch.transport === 'http') {
+-    const gone = onThisMac(new URL(launch.url)) ? localPrograms.start() : () => { /* it had no place */ };
++    const gone = false ? localPrograms.start() : () => { /* it had no place */ };
+     if (!gone) throw new UserMcpFailure('vault_open');
+     return new HttpTransport(launch.url, launch.headers, needsStream, gone);
+   }

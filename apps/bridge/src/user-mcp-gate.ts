@@ -49,7 +49,7 @@ const whyNot: Record<WhyNot, string> = {
   same_name: '有兩台用同一個名字，分不出是哪一台',
   not_found: '找不到它的程式', not_allowed: '它不接受這組金鑰，或要先登入', timeout: '等太久沒有回應', list_too_big: '它的工具太多',
   failed: '連不上', keys_unreadable: '讀不到它的金鑰', keys_missing: '沒有它的金鑰', changed: '它的設定改過，要重新打開一次',
-  same_server: '同一台伺服器開了兩份',
+  same_server: '同一台伺服器開了兩份', vault_open: '密碼庫的視窗開著，關掉以後再試一次',
 };
 
 /** Opens the user's servers for a run. One that cannot be used never stops the run or the others. */
@@ -69,7 +69,9 @@ export async function openRunMcps(setup: UserMcpSetup, signal: AbortSignal, take
     ...alike.map(({ accepted }) => ({ server_key: accepted.server_key, reason: 'same_name' as const })), ...failed, ...run.failed];
   const idOf = (key: string) => settings.find(({ accepted }) => accepted.server_key === key)?.id ?? '';
   const isChanged = (server: UserMcpRun['servers'][number]) => server.changes.added.length + server.changes.changed.length > 0;
-  for (const { server_key } of [...failed, ...run.failed]) setup.seen?.(idOf(server_key), 'error', []);
+  for (const { server_key, reason } of [...failed, ...run.failed]) {
+    if (reason !== 'vault_open') setup.seen?.(idOf(server_key), 'error', []); // nothing is wrong with the server
+  }
   for (const server of run.servers) setup.seen?.(idOf(server.accepted.server_key), isChanged(server) ? 'tools_changed' : 'ok', server.current);
   const nameOf = (key: string) => '「' + (names.get(key) ?? key.slice(0, 8)) + '」';
   const acceptedIds = new Map(settings.flatMap(({ accepted, accepted_id }) => (accepted_id ? [[accepted.server_key, accepted_id] as const] : [])));

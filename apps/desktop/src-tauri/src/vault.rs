@@ -6,7 +6,11 @@
 //!   (VaultMode.swift). Back come fixed words only.
 //! - Computer Use stands still from before the window opens until its process is gone (cua_host.rs `Pause`). No pause, no
 //!   window. The Bridge reads Computer Use as off meanwhile.
-//! - The window closes when its stdin does: signing out, another person or pairing, quitting, or this app being gone.
+//! - The person's own programs that the Bridge uses (MCP servers it starts, or reaches at a loopback address) and the
+//!   window take turns too (`Quiet`): while a Bridge runs, the window opens only when it says that it uses none, and it uses none until the
+//!   window's process is gone.
+//! - The window closes when its stdin does: signing out, another person or pairing, a Bridge that starts or ends,
+//!   quitting, or this app being gone.
 //! - A vault is wiped only after the server said that the person is no member any more (bridge.rs). That is written to a
 //!   file first, ids only, and crossed off only when the helper said 「wiped」 and ended well. Until the file is empty no
 //!   vault opens and the Agent gets no browser, here and after every restart. A file that cannot be read is not empty.
@@ -30,6 +34,10 @@ use std::{
 
 /// A vault is still to be wiped, or the list of them cannot be read (contract `vaultOpenRefusal`).
 pub const WIPING: &str = "vault_wiping";
+/// A program of the person's own runs under the Bridge (contract `vaultOpenRefusal`).
+pub const IN_USE: &str = "vault_in_use";
+/// The Bridge did not say clearly, and in time, that none runs (contract `vaultOpenRefusal`).
+pub const NOT_CHECKED: &str = "vault_not_checked";
 /// How long until a wipe that is not done is tried again.
 pub const AGAIN: Duration = Duration::from_secs(10 * 60);
 /// How long the window has to say its first word.
@@ -87,6 +95,13 @@ pub enum Said {
     /// This build is not signed, or has no helper: no vault.
     Unsigned,
     Failed,
+}
+
+/// The person's own programs on this Mac, of which none is used while the window is open. In the app: by the Bridge.
+pub trait Quiet: Send + Sync {
+    /// Ok: none is in use, and none will be until `over`. Otherwise the reason (contract `vaultOpenRefusal`).
+    fn ask(&self) -> Result<(), &'static str>;
+    fn over(&self);
 }
 
 struct Window {
@@ -244,12 +259,14 @@ impl Vault {
     // ---- The window -------------------------------------------------------------------------------------------------
 
     /// Opens the window for `owner`, or leaves the one that is open. `still` is asked while nothing else can open or
-    /// close it. `told` runs once Computer Use stands still, and again when the pause is over.
+    /// close it. `quiet` stands still from before the window until its process is gone. `told` runs once Computer Use
+    /// stands still, and again when the pause is over.
     pub fn open(
         self: &Arc<Self>,
         program: &Path,
         owner: Owner,
         still: impl Fn() -> bool,
+        quiet: Arc<dyn Quiet>,
         told: impl Fn() + Send + 'static,
     ) -> Result<(), &'static str> {
         let mut window = guard(&self.window);
@@ -263,14 +280,17 @@ impl Vault {
         if !still() {
             return Err("refused");
         }
+        quiet.ask()?;
         if !self.pause.hold() {
             self.pause.resume();
+            quiet.over();
             return Err("computer_use_running");
         }
         told();
         let Some((child, stdin, stdout)) = start(program, "--vault-window", &owner) else {
             *guard(&self.said) = Some(Said::Failed);
             self.pause.resume();
+            quiet.over();
             told();
             return Ok(());
         };
@@ -298,6 +318,7 @@ impl Vault {
             let mut window = guard(&vault.window);
             *window = None;
             vault.pause.resume();
+            quiet.over();
             drop(window);
             told();
         });
@@ -381,11 +402,30 @@ mod tests {
         unsafe { libc::kill(pid, 0) == 0 }
     }
 
+    /// Stands in for the Bridge: what it was asked, and what it says.
+    #[derive(Default)]
+    struct Programs {
+        refuse: Option<&'static str>,
+        asked: Mutex<Vec<&'static str>>,
+    }
+
+    impl Quiet for Programs {
+        fn ask(&self) -> Result<(), &'static str> {
+            guard(&self.asked).push("ask");
+            self.refuse.map_or(Ok(()), Err)
+        }
+
+        fn over(&self) {
+            guard(&self.asked).push("over");
+        }
+    }
+
     /// A folder with a stand-in for the helper, which writes down what it got and then does `window` or `wipe`.
     struct World {
         dir: PathBuf,
         program: PathBuf,
         vault: Arc<Vault>,
+        programs: Arc<Programs>,
     }
 
     impl World {
@@ -407,11 +447,14 @@ mod tests {
                 dir,
                 program,
                 vault: Arc::new(vault),
+                programs: Arc::default(),
             }
         }
 
         fn open(&self, of: &Owner) -> Result<(), &'static str> {
-            self.vault.open(&self.program, of.clone(), || true, || {})
+            let programs = self.programs.clone();
+            self.vault
+                .open(&self.program, of.clone(), || true, programs, || {})
         }
 
         /// The window is open; its process.
@@ -476,7 +519,7 @@ mod tests {
         assert!(!pause.held());
         world
             .vault
-            .open(&world.program, who, || true, told)
+            .open(&world.program, who, || true, world.programs.clone(), told)
             .unwrap();
         assert!(pause.held());
         assert_eq!(world.vault.first_word(), Said::Open);
@@ -502,6 +545,41 @@ mod tests {
         );
         assert_eq!(world.read("got"), "", "it started");
         assert!(!world.vault.pause.held(), "it stays off for nothing");
+        assert_eq!(*guard(&world.programs.asked), ["ask", "over"]);
+    }
+
+    /// The person hears why, and Computer Use goes on.
+    #[test]
+    fn no_window_while_the_persons_own_programs_run() {
+        let mut world = World::new(OPEN, DONE);
+        for why in [IN_USE, NOT_CHECKED] {
+            world.programs = Arc::new(Programs {
+                refuse: Some(why),
+                ..Programs::default()
+            });
+            assert_eq!(world.open(&owner("tnt_a", "usr_1")), Err(why));
+            assert_eq!(world.read("got"), "", "it started");
+            assert!(!world.vault.pause.held() && world.closed());
+        }
+    }
+
+    /// They stand still from before the window until its process is gone, not only until it was told to close.
+    #[test]
+    fn the_persons_programs_stand_still_for_as_long_as_the_window_lives() {
+        let world = World::new(
+            "echo '{\"vault\":\"open\"}'\n/bin/cat > /dev/null\n/bin/sleep 0.4",
+            DONE,
+        );
+        let pid = world.opened(&owner("tnt_a", "usr_1"));
+        assert_eq!(*guard(&world.programs.asked), ["ask"]);
+        let closing = world.vault.close();
+        until("they may go on", || {
+            let over = guard(&world.programs.asked).len() == 2;
+            assert!(!over || !alive(pid), "over before the window was gone");
+            over
+        });
+        closing.wait();
+        assert_eq!(*guard(&world.programs.asked), ["ask", "over"]);
     }
 
     #[test]
@@ -511,6 +589,7 @@ mod tests {
         world.open(&owner("tnt_a", "usr_1")).unwrap();
         assert_eq!(world.vault.first_word(), Said::Failed);
         assert!(!world.vault.pause.held() && world.closed());
+        assert_eq!(*guard(&world.programs.asked), ["ask", "over"]);
     }
 
     /// Between the press and now somebody signed out, or Touch ID took a while.
@@ -518,7 +597,10 @@ mod tests {
     fn it_opens_only_while_the_person_is_still_the_same() {
         let world = World::new(OPEN, DONE);
         let who = owner("tnt_a", "usr_1");
-        let opened = world.vault.open(&world.program, who, || false, || {});
+        let programs = world.programs.clone();
+        let opened = world
+            .vault
+            .open(&world.program, who, || false, programs, || {});
         assert_eq!(opened, Err("refused"));
         assert!(!world.vault.pause.held());
         assert_eq!(world.read("got"), "");
@@ -753,6 +835,14 @@ mod tests {
         let signed_in = body(APP, "fn desktop_signed_in(", "\n}\n");
         let others = "=computer_use.vault.close_for_others(&tenant_id,&user_id);";
         assert!(signed_in.contains(others), "{signed_in}");
+    }
+
+    /// bridge.rs calls it before each Bridge starts and after it ends.
+    #[test]
+    fn the_app_gives_every_bridge_a_way_to_close_it() {
+        let launch = body(APP, "vault_closes: {", "driver: cua_driver");
+        let closes = "computer_use.vault.close().wait();";
+        assert!(launch.contains(closes), "{launch}");
     }
 
     /// An earlier start may have been stopped in the middle of a wipe. The Bridge does not wait for this one.

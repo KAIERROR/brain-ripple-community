@@ -259,6 +259,7 @@ export async function sandboxSettings(input: CommandSandbox): Promise<SandboxSet
   return {
     enabled: true,
     // If Claude Code cannot start the sandbox after all, the run stops instead of running commands unsandboxed.
+    // The vault's window (local-programs.ts) counts on the next two lines too: beside it, commands run in the sandbox.
     failIfUnavailable: true,
     allowUnsandboxedCommands: false,
     // Approval rules stay with the Bridge's own gate (K-5 audit), not Claude Code's auto-allow.

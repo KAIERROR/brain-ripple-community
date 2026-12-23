@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import {
-  answerLine, channelLines, folderRunner, maxLineBytes, memberGate, readStdinStart, replyPrefix, serveDesktop, tokenFromLine,
+  answerLine, channelLines, endsWithApp, endsWithinMs, folderRunner, maxLineBytes, memberGate, readStdinStart, replyPrefix, serveDesktop, tokenFromLine,
   type ChannelLine,
   type DesktopChannel,
 } from '../src/desktop-channel.ts';
@@ -25,14 +25,16 @@ function channel(run: DesktopChannel['run'] = () => Promise.resolve({ ok: true, 
   const written: string[] = [];
   const spy = vi.fn(run);
   const logged: string[] = [];
+  const vault = { hold: vi.fn<DesktopChannel['vault']['hold']>(() => Promise.resolve(null)), release: vi.fn<() => void>() };
+  const gone = vi.fn<() => void>();
   const value: DesktopChannel = {
-    run: spy, write: line => { written.push(line); }, secrets: () => [token, keyA], log: line => { logged.push(line); },
+    run: spy, vault, gone, write: line => { written.push(line); }, secrets: () => [token, keyA], log: line => { logged.push(line); },
   };
   const replies = () => written.map(line => {
     expect(line.startsWith(replyPrefix) && line.endsWith('\n')).toBe(true);
     return JSON.parse(line.slice(replyPrefix.length)) as unknown;
   });
-  return { value, spy, written, logged, replies };
+  return { value, spy, vault, gone, written, logged, replies };
 }
 
 describe('channelLines', () => {
@@ -205,6 +207,71 @@ describe('memberGate', () => {
 
   it('leave with nothing running resolves at once', async () => {
     await expect(memberGate(() => Promise.resolve({ ok: true, output: {} })).leave()).resolves.toBeUndefined();
+  });
+});
+
+describe('the app\'s questions about the vault\'s window', () => {
+  it('get a clear yes, or why not, and need nobody\'s key', async () => {
+    const { value, spy, vault, replies } = channel();
+    const ask = (command: string) => answerLine(JSON.stringify({ id: 'v', command, input: null }), value);
+    await ask('vault_hold');
+    for (const no of ['in_use', 'unsupported'] as const) {
+      vault.hold.mockResolvedValueOnce(no);
+      await ask('vault_hold');
+    }
+    expect(vault.release).not.toHaveBeenCalled();
+    await ask('vault_release');
+    expect(replies()).toEqual([{ id: 'v', ok: true, output: { held: true } }, { id: 'v', ok: false, error: 'in_use' },
+      { id: 'v', ok: false, error: 'unsupported' }, { id: 'v', ok: true, output: { held: false } }]);
+    expect([vault.hold.mock.calls.length, vault.release.mock.calls.length, spy.mock.calls.length]).toEqual([3, 1, 0]);
+  });
+});
+
+describe('an app that is gone', () => {
+  const ask = JSON.stringify({ id: 'v', command: 'vault_hold', input: null }) + '\n';
+
+  it('is noticed when the channel ends or breaks, and nothing starts again for it', async () => {
+    const { value, vault, gone } = channel();
+    await serveDesktop(channelLines(chunks(ask))[Symbol.asyncIterator](), value);
+    expect([vault.hold.mock.calls.length, gone.mock.calls.length]).toEqual([1, 1]);
+    const broken = (async function* () { yield await Promise.resolve(ask.trim()); throw new Error('fake'); })();
+    await expect(serveDesktop(broken, value)).rejects.toThrow('fake');
+    expect([vault.hold.mock.calls.length, gone.mock.calls.length]).toEqual([2, 2]);
+    expect(vault.release).not.toHaveBeenCalled();
+  });
+
+  it('is noticed while a command is still being answered', async () => {
+    let finish: () => void = () => undefined;
+    const { value, spy, gone, replies } = channel(() => new Promise(resolve => { finish = () => { resolve({ ok: true, output: {} }); }; }));
+    const line = JSON.stringify({ id: 'a', command: 'folders_list', input: {} }) + '\n';
+    const served = serveDesktop(channelLines(chunks(line))[Symbol.asyncIterator](), value);
+    await vi.waitFor(() => { expect([spy.mock.calls.length, gone.mock.calls.length]).toEqual([1, 1]); });
+    expect(replies()).toEqual([]);
+    finish();
+    await served;
+    expect(replies()).toEqual([{ id: 'a', ok: true, output: {} }]);
+  });
+
+  it('ends its Bridge: the MCP servers are closed first, then the rest stops, and after ten seconds the process ends', () => {
+    vi.useFakeTimers();
+    try {
+      const order: string[] = [];
+      const gone = endsWithApp({
+        closeServers: () => { order.push('servers'); return Promise.reject(new Error('fake')); },
+        stop: () => { order.push('stop'); },
+        exit: () => { order.push('exit'); },
+      });
+      gone();
+      gone();
+      expect(order).toEqual(['servers', 'stop']);
+      expect(endsWithinMs).toBe(10_000);
+      vi.advanceTimersByTime(endsWithinMs - 1);
+      expect(order).toEqual(['servers', 'stop']);
+      vi.advanceTimersByTime(1);
+      expect(order).toEqual(['servers', 'stop', 'exit']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/app-gone.test.ts
+# expect-red: a Bridge whose app is gone ends, and the MCP server that it runs ends with it
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -207,7 +207,7 @@
+   void serveDesktop(stdinLines, {
+     run: commands.run,
+     vault: { hold: () => localPrograms.hold(probeSandbox), release: () => { localPrograms.release(); } },
+-    gone,
++    gone: () => undefined,
+     write: line => { process.stdout.write(line); },
+     secrets: () => [...stdinSecrets(stdin), ...(localKeyNow ? [localKeyNow] : [])],
+     log: line => { console.error(line); },

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/local-programs.test.ts
+# expect-red: the Bridge: only one that the desktop app started has the person's MCP servers and Computer Use
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -99,7 +99,7 @@
+ const detect = detectFlag === undefined ? {} : { detectTimeoutMs: Number(detectFlag) };
+ const fake = values['fake-engines'];
+ const stdin = stdinLines ? await readStdinStart(stdinLines, desktop, () => { process.stdin.destroy(); }) : undefined;
+-const cuaDriver = stdin?.desktop && stdin.cua ? cuaConnection(stdin.cua) : undefined;
++const cuaDriver = stdin?.cua ? cuaConnection(stdin.cua) : undefined;
+ // the Agent browser only when line 3 names the helper's socket too; without it everything is as before. Runs get
+ // it from computerUseFor only. One for the whole Bridge, connected on first use (helper-link.ts).
+ const agentBrowser = cuaDriver && stdin?.cua?.agent_browser ? new AgentBrowser(helperLink(stdin.cua.agent_browser)) : undefined;

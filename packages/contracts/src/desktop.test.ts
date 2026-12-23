@@ -229,7 +229,7 @@ describe('desktop settings contract', () => {
     for (const wrong of [{}, { click, user_id: 'usr_1' }, { click, workspace_id: 'tnt_a' }]) expect(input.safeParse(wrong).success).toBe(false);
     for (const vault of ['open', 'unsigned', 'failed']) expect(output.parse({ vault })).toEqual({ vault });
     for (const wrong of [{ vault: 'wiped' }, { vault: 'open', title: 'bank' }]) expect(output.safeParse(wrong).success).toBe(false);
-    expect(vaultOpenRefusal.options).toEqual(['not_signed_in', 'vault_wiping']);
+    expect(vaultOpenRefusal.options).toEqual(['not_signed_in', 'vault_wiping', 'vault_in_use', 'vault_not_checked']);
   });
 
   test('limits: none by default, kept 90 days; every command has an input and an output', () => {
@@ -242,5 +242,6 @@ describe('desktop settings contract', () => {
     }
     expect(desktopError.options).toContain('in_use');
     expect(desktopError.parse('unsupported')).toBe('unsupported');
+    expect(desktopError.parse('vault_open')).toBe('vault_open');
   });
 });

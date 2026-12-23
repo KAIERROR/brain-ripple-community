@@ -1,0 +1,22 @@
+# test: apps/bridge/test/local-programs.test.ts
+# expect-red: the Bridge: the app's question about the vault's window goes to the place where these programs are counted
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -24,7 +24,6 @@
+ import { driveQaTools, fixtureRepoTools, ghRepoTools, kbQaTools } from './kb-qa.ts';
+ import { memoryQaTools } from './memory-qa.ts';
+ import { tableQaTools } from './tables-qa.ts';
+-import { probeSandbox } from './sandbox.ts';
+ import { closeUserMcps } from './user-mcp-connect.ts';
+ import { userMcpKeyStore } from './user-mcp-keys.ts';
+ 
+@@ -206,7 +205,7 @@
+   process.stdout.on('error', gone); // nobody reads it any more
+   void serveDesktop(stdinLines, {
+     run: commands.run,
+-    vault: { hold: () => localPrograms.hold(probeSandbox), release: () => { localPrograms.release(); } },
++    vault: { hold: () => localPrograms.hold(() => Promise.resolve({ available: true })), release: () => { localPrograms.release(); } },
+     gone,
+     write: line => { process.stdout.write(line); },
+     secrets: () => [...stdinSecrets(stdin), ...(localKeyNow ? [localKeyNow] : [])],

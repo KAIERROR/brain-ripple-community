@@ -1,0 +1,13 @@
+# test: apps/bridge/test/user-mcp-connect.test.ts
+# expect-red: that cannot be used does not stop the others, and does not count as running
+diff --git a/apps/bridge/src/user-mcp-connect.ts b/apps/bridge/src/user-mcp-connect.ts
+--- a/apps/bridge/src/user-mcp-connect.ts
++++ b/apps/bridge/src/user-mcp-connect.ts
+@@ -215,7 +215,6 @@
+   try {
+     return new ChildTransport(program, launch.argv, env, launch.cwd, gone);
+   } catch {
+-    gone();
+     throw new UserMcpFailure('not_allowed'); // exec.ts: a shell or env as the program
+   }
+ }

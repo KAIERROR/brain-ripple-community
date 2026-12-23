@@ -119,7 +119,7 @@ test('the vault opens only from a paired Mac, and the page says what happened', 
   }
   const html = page({ phase: 'running', running: 0 });
   expect(html).toContain('>打開密碼庫</button>');
-  expect(html).toContain('視窗開著時，Agent 不能操作這台 Mac');
+  expect(html).toContain('視窗開著時，Agent 不能操作這台 Mac，也不能用你自己加的本機 MCP 伺服器（由 App 啟動，或用 localhost 這類本機網址連線）。');
   expect(page({ phase: 'running', running: 0 }, { notice: vaultText.open })).toContain(`role="status">${vaultText.open}`);
   expect(page({ phase: 'running', running: 0 }, { error: vaultText.unsigned })).toContain(`role="alert">${vaultText.unsigned}`);
   expect(page({ phase: 'running', running: 0 }, {}, true), 'one press at a time').toContain('disabled');
@@ -147,7 +147,8 @@ test('the press goes to the app once, names nobody, and a refusal is said in pla
     expect(await press()).toEqual({ error: vaultText[vault] });
   }
   for (const [code, says] of [['vault_wiping', '還沒刪完'], ['not_signed_in', '用配對時的帳號登入'], ['not_paired', '配對不完整'],
-    ['computer_use_running', 'Agent 正在操作'], ['another problem', vaultText.failed]] as const) {
+    ['computer_use_running', 'Agent 正在操作'],
+    ['vault_in_use', '你自己加的 MCP 伺服器正在這台 Mac 上跑'], ['vault_not_checked', '現在確認不了'], ['another problem', vaultText.failed]] as const) {
     // Tauri rejects with the command's error value, a plain string.
     // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
     answer = () => Promise.reject(code);

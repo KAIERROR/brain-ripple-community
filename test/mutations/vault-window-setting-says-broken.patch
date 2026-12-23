@@ -1,0 +1,13 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: while the vault's window is open is refused with that reason, and leaves nothing behind
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -149,7 +149,6 @@
+     // A signal of its own: the connection keeps listening to the one it is given, and `ending` lives as long as the Bridge.
+     const run = await openUserMcps(entries, AbortSignal.any([ending.signal]));
+     try {
+-      if (run.failed[0]?.reason === 'vault_open') throw new Refused('vault_open');
+       return ending.signal.aborted ? null : run.servers[0]?.current ?? null;
+     } finally {
+       await run.close();

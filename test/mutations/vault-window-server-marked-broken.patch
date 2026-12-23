@@ -1,0 +1,14 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: while the vault's window is open the asker is told so, and the server is not marked as broken
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -70,7 +70,7 @@
+   const idOf = (key: string) => settings.find(({ accepted }) => accepted.server_key === key)?.id ?? '';
+   const isChanged = (server: UserMcpRun['servers'][number]) => server.changes.added.length + server.changes.changed.length > 0;
+   for (const { server_key, reason } of [...failed, ...run.failed]) {
+-    if (reason !== 'vault_open') setup.seen?.(idOf(server_key), 'error', []); // nothing is wrong with the server
++    if (reason) setup.seen?.(idOf(server_key), 'error', []); // nothing is wrong with the server
+   }
+   for (const server of run.servers) setup.seen?.(idOf(server.accepted.server_key), isChanged(server) ? 'tools_changed' : 'ok', server.current);
+   const nameOf = (key: string) => '「' + (names.get(key) ?? key.slice(0, 8)) + '」';

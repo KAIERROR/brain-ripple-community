@@ -1309,6 +1309,13 @@ pub fn run() {
                         .vault
                         .pause
                         .clone(),
+                    vault_closes: {
+                        let handle = handle.clone();
+                        Arc::new(move || {
+                            let computer_use = handle.state::<computer_use_app::ComputerUse>();
+                            computer_use.vault.close().wait();
+                        })
+                    },
                     driver: cua_driver(&handle),
                     cua_dir: handle.path().app_data_dir().ok().map(|dir| dir.join("cua")),
                     agent_browser: {

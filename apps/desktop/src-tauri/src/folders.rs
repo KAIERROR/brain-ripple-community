@@ -39,6 +39,7 @@ const ERRORS: &[&str] = &[
     "local_not_allowed",
     "invalid",
     "unsupported",
+    "vault_open",
 ];
 
 /// desktop.ts folderDataLevel, lowest first.
@@ -232,22 +233,56 @@ impl Channel {
         if !BRIDGE_COMMANDS.contains(&command) {
             return Err("invalid");
         }
+        self.ask(command, input, timeout)
+    }
+
+    /// Asks the Bridge to use none of the person's own programs until `release_programs`. Only the app itself asks
+    /// this (desktop-channel.ts vaultCommandNames), never a page. Ok only for the Bridge's clear yes, given in time.
+    pub fn hold_programs(&self, timeout: Duration) -> Result<(), &'static str> {
+        let answer = self.ask("vault_hold", Value::Null, timeout);
+        if answer == Ok(json!({ "held": true })) {
+            return Ok(());
+        }
+        self.release_programs(); // a yes may still be on its way
+        Err(if answer == Err("in_use") {
+            crate::vault::IN_USE
+        } else {
+            crate::vault::NOT_CHECKED
+        })
+    }
+
+    /// Does not wait: `deliver` drops the answer.
+    pub fn release_programs(&self) {
+        let (_, line) = self.line("vault_release", Value::Null);
+        self.write(&line);
+    }
+
+    /// A new id, and the line that asks with it.
+    fn line(&self, command: &str, input: Value) -> (String, String) {
         let id = format!("r{}", self.next.fetch_add(1, Ordering::Relaxed) + 1);
         let line = json!({ "id": id, "command": command, "input": input }).to_string();
+        (id, line)
+    }
+
+    /// False: no Bridge took it.
+    fn write(&self, line: &str) -> bool {
+        self.input().as_mut().is_some_and(|stdin| {
+            stdin
+                .write_all(line.as_bytes())
+                .and_then(|()| stdin.write_all(b"\n"))
+                .and_then(|()| stdin.flush())
+                .is_ok()
+        })
+    }
+
+    fn ask(&self, command: &str, input: Value, timeout: Duration) -> Result<Value, &'static str> {
+        let (id, line) = self.line(command, input);
         if line.len() > MAX_LINE {
             return Err("invalid");
         }
         let (sender, answer) = mpsc::channel();
         self.waiters().insert(id.clone(), sender);
-        let sent = match self.input().as_mut() {
-            Some(stdin) => stdin
-                .write_all(line.as_bytes())
-                .and_then(|()| stdin.write_all(b"\n"))
-                .and_then(|()| stdin.flush())
-                .is_ok(),
-            None => false,
-        };
-        if !sent {
+        if !self.write(&line) {
             self.waiters().remove(&id);
             return Err("bridge_offline");
         }
@@ -424,6 +459,7 @@ mod tests {
     use super::{
         parse_reply_line, reply_result, take_click, widening, Channel, MAX_LINE, REPLY_PREFIX,
     };
+    use crate::vault;
     use serde_json::{json, Value};
     use std::{
         io::{self, Write},
@@ -540,7 +576,14 @@ mod tests {
     #[test]
     fn only_whitelisted_commands_and_short_lines_are_sent() {
         let (channel, recorder) = attached();
-        for command in ["run_task", "folder_pick", "bridge_connect", ""] {
+        for command in [
+            "run_task",
+            "folder_pick",
+            "bridge_connect",
+            "vault_hold",
+            "vault_release",
+            "",
+        ] {
             assert_eq!(
                 channel.request(command, json!({}), Duration::from_millis(10)),
                 Err("invalid")
@@ -581,6 +624,59 @@ mod tests {
         assert_eq!(
             fresh.request("folders_list", json!({}), Duration::from_secs(5)),
             Err("bridge_offline")
+        );
+    }
+
+    fn commands(recorder: &Recorder) -> Vec<String> {
+        let lines = recorder.lines();
+        let commands = lines.iter().map(|line| line["command"].as_str().unwrap());
+        commands.map(String::from).collect()
+    }
+
+    /// The vault's window opens only on the Bridge's clear yes. After anything else the Bridge hears that it may go on:
+    /// its yes may come too late.
+    #[test]
+    fn only_a_clear_yes_in_time_holds_the_persons_programs() {
+        for (answer, said) in [
+            (r#""ok":true,"output":{"held":true}"#, Ok(())),
+            (r#""ok":false,"error":"in_use""#, Err(vault::IN_USE)),
+            (
+                r#""ok":false,"error":"unsupported""#,
+                Err(vault::NOT_CHECKED),
+            ),
+            (
+                r#""ok":true,"output":{"held":false}"#,
+                Err(vault::NOT_CHECKED),
+            ),
+            (r#""ok":true"#, Err(vault::NOT_CHECKED)),
+        ] {
+            let (channel, recorder) = attached();
+            let line = format!(r#"{REPLY_PREFIX}{{"id":"r1",{answer}}}"#);
+            bridge_answers(&channel, &recorder, vec![line]);
+            assert_eq!(
+                channel.hold_programs(Duration::from_secs(5)),
+                said,
+                "{answer}"
+            );
+            let asked: &[&str] = if said.is_ok() {
+                &["vault_hold"]
+            } else {
+                &["vault_hold", "vault_release"]
+            };
+            assert_eq!(commands(&recorder), asked, "{answer}");
+        }
+        let (channel, recorder) = attached();
+        assert_eq!(
+            channel.hold_programs(Duration::from_millis(50)),
+            Err(vault::NOT_CHECKED),
+            "no answer"
+        );
+        assert_eq!(commands(&recorder), ["vault_hold", "vault_release"]);
+        channel.detach();
+        assert_eq!(
+            channel.hold_programs(Duration::from_secs(5)),
+            Err(vault::NOT_CHECKED),
+            "nobody to ask"
         );
     }
 

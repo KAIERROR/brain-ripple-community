@@ -1,0 +1,13 @@
+# test: apps/bridge/test/user-mcp-connect.test.ts
+# expect-red: counts as running until its whole process group is gone
+diff --git a/apps/bridge/src/user-mcp-connect.ts b/apps/bridge/src/user-mcp-connect.ts
+--- a/apps/bridge/src/user-mcp-connect.ts
++++ b/apps/bridge/src/user-mcp-connect.ts
+@@ -103,6 +103,7 @@
+     return this.ended ??= (async () => {
+       this.child.stdin.destroy();
+       this.child.stdout.destroy();
++      this.gone();
+       this.onclose?.();
+       if (this.child.pid === undefined) return;
+       if (!await endGroup(this.child.pid)) return; // it keeps its place

@@ -1,15 +1,15 @@
 # test: apps/bridge/test/extensions.test.ts
 # expect-red: stops when the Bridge stops, and stays off
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
-index 88cda48..50324fe 100644
+index bb86f85e3..a14407529 100644
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -145,7 +145,7 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles }: Exte
+@@ -147,7 +147,7 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles }: Exte
      const { entries } = await userMcpEntries([{ id: entry.id, has_keys, accepted: { server_key: entry.server_key, tools: [] },
        address: address.transport === 'http' ? address : { ...address, cwd: await cwdOf(root) } }], store);
      // A signal of its own: the connection keeps listening to the one it is given, and `ending` lives as long as the Bridge.
 -    const run = await openUserMcps(entries, AbortSignal.any([ending.signal]));
 +    const run = await openUserMcps(entries, new AbortController().signal);
      try {
+       if (run.failed[0]?.reason === 'vault_open') throw new Refused('vault_open');
        return ending.signal.aborted ? null : run.servers[0]?.current ?? null;
-     } finally {

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/local-programs.test.ts
+# expect-red: the window needs the command sandbox: nobody can say
+diff --git a/apps/bridge/src/local-programs.ts b/apps/bridge/src/local-programs.ts
+--- a/apps/bridge/src/local-programs.ts
++++ b/apps/bridge/src/local-programs.ts
+@@ -22,7 +22,7 @@
+ 
+   /** Null: from now on nothing starts, until `release`. */
+   async hold(sandbox: () => Promise<{ available: boolean }>): Promise<HoldRefusal | null> {
+-    const { available } = await sandbox().catch(() => ({ available: false }));
++    const { available } = await sandbox().catch(() => ({ available: true }));
+     // Nothing is awaited from here on: no program can start between the two checks and the hold.
+     if (!available) return 'unsupported';
+     if (this.running.size > 0) return 'in_use';

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/claude-vault.test.ts
+# expect-red: without a sandbox no command runs while the vault's window is open, also one approved before, and the run goes on
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -409,7 +409,7 @@
+     if (options.blockedPath) return { behavior: 'deny', message: 'This path is outside the task folder.' };
+     const decision = await decideTool(input, toolName, toolInput, onReject, options.toolUseID);
+     // Nobody said no: the run goes on without this step.
+-    if (decision.reason === vaultOpenText) return { behavior: 'deny', message: vaultOpenText, interrupt: false };
++    if (decision.reason === vaultOpenText) return { behavior: 'deny', message: vaultOpenText, interrupt: true };
+     if (decision.allow) return { behavior: 'allow', updatedInput: toolInput };
+     // Nobody said no to a step a takeover ended: the run goes on, or says what it still needs.
+     return { behavior: 'deny', message: decision.reason,

@@ -15,14 +15,16 @@ import { executeWithEngines } from './engine.ts';
 import { runGh, untrustedGh } from './github.ts';
 import { isExtensionCommand, keychainPlace, userExtensions } from './extensions.ts';
 import { helperLink } from './helper-link.ts';
-import { channelLines, folderRunner, memberGate, readStdinStart, serveDesktop, stdinSecrets } from './desktop-channel.ts';
+import { channelLines, endsWithApp, folderRunner, memberGate, readStdinStart, serveDesktop, stdinSecrets } from './desktop-channel.ts';
 import { ForgetIncomplete, forgetScope, localScopeOf, runLimitsReader } from './local-scope.ts';
+import { localPrograms } from './local-programs.ts';
 import { fakeEngines, fakeStaffPlan } from './fake.ts';
 import { bridgeFeatures, claudeStaffPlan, staffPlanExecution } from './staff-plan.ts';
 import { repoKey, runKnowledgeSync } from './kb-sync.ts';
 import { driveQaTools, fixtureRepoTools, ghRepoTools, kbQaTools } from './kb-qa.ts';
 import { memoryQaTools } from './memory-qa.ts';
 import { tableQaTools } from './tables-qa.ts';
+import { probeSandbox } from './sandbox.ts';
 import { closeUserMcps } from './user-mcp-connect.ts';
 import { userMcpKeyStore } from './user-mcp-keys.ts';
 
@@ -200,8 +202,12 @@ const bridge = startBridge({
 });
 status(0);
 if (stdin?.channel && stdinLines) {
+  const gone = endsWithApp({ closeServers: closeUserMcps, stop, exit: () => process.exit(1) });
+  process.stdout.on('error', gone); // nobody reads it any more
   void serveDesktop(stdinLines, {
     run: commands.run,
+    vault: { hold: () => localPrograms.hold(probeSandbox), release: () => { localPrograms.release(); } },
+    gone,
     write: line => { process.stdout.write(line); },
     secrets: () => [...stdinSecrets(stdin), ...(localKeyNow ? [localKeyNow] : [])],
     log: line => { console.error(line); },

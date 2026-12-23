@@ -1,0 +1,14 @@
+# test: apps/bridge/test/claude-vault.test.ts
+# expect-red: Claude Code is told to run commands only in the sandbox, and none when the sandbox cannot start
+diff --git a/apps/bridge/src/sandbox.ts b/apps/bridge/src/sandbox.ts
+--- a/apps/bridge/src/sandbox.ts
++++ b/apps/bridge/src/sandbox.ts
+@@ -261,7 +261,7 @@
+     // If Claude Code cannot start the sandbox after all, the run stops instead of running commands unsandboxed.
+     // The vault's window (local-programs.ts) counts on the next two lines too: beside it, commands run in the sandbox.
+     failIfUnavailable: true,
+-    allowUnsandboxedCommands: false,
++    allowUnsandboxedCommands: true,
+     // Approval rules stay with the Bridge's own gate (K-5 audit), not Claude Code's auto-allow.
+     autoAllowBashIfSandboxed: false,
+     network: { allowedDomains: [...(input.allowedDomains ?? [])], strictAllowlist: true },

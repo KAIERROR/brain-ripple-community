@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-connect.test.ts
+# expect-red: is not started while the vault's window is open, and starts after it
+diff --git a/apps/bridge/src/user-mcp-connect.ts b/apps/bridge/src/user-mcp-connect.ts
+--- a/apps/bridge/src/user-mcp-connect.ts
++++ b/apps/bridge/src/user-mcp-connect.ts
+@@ -200,8 +200,7 @@
+   const program = await locateExecutable(launch.argv[0] ?? '', env['PATH']);
+   if (program === null) throw new UserMcpFailure('not_found');
+   limit.throwIfAborted(); // closeUserMcps() waits only for what has started
+-  const gone = localPrograms.start();
+-  if (!gone) throw new UserMcpFailure('vault_open');
++  const gone = localPrograms.start() ?? (() => undefined);
+   try {
+     return new ChildTransport(program, launch.argv, env, launch.cwd, gone);
+   } catch {

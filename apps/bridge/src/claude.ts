@@ -29,6 +29,7 @@ import {
 } from './computer-use.ts';
 import type { ComputerUseHost, ComputerUseSettings, CuaContext } from './computer-use.ts';
 import { decideUserMcp, openRunMcps, type UserMcps, type UserMcpSetup } from './user-mcp-gate.ts';
+import { localPrograms, vaultOpenText } from './local-programs.ts';
 import { userMcpTakenOverText } from './user-mcp.ts';
 import { cuaCallTimeoutMs, cuaProxyServer, type CuaTools } from './cua-socket.ts';
 import { notBackText, takenOverText } from './takeover.ts';
@@ -360,12 +361,15 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
           + ' would reach a folder this agent may not use: search a smaller folder).'
         : 'This path is outside the task folder.' };
   }
-  const detail = approvalDetail(toolInput, toolName === 'Bash' && input.sandbox?.available === false);
+  const unsandboxed = toolName === 'Bash' && input.sandbox?.available === false;
+  if (unsandboxed && localPrograms.held) return { allow: false, reason: vaultOpenText };
+  const detail = approvalDetail(toolInput, unsandboxed);
   if (detail.length > approvalDetailMax) {
     return { allow: false, reason: 'This action is too long to show on an approval card. Use a shorter command.' };
   }
   const ok = await input.tools.requestAction({ type: 'action_request', level: 'A3', action: 'claude.' + toolName, detail });
   if (!ok) onReject();
+  if (ok && unsandboxed && localPrograms.held) return { allow: false, reason: vaultOpenText }; // opened meanwhile
   return ok ? { allow: true, reason: '' } : { allow: false, reason: 'The approver rejected this action.' };
 }
 
@@ -404,6 +408,8 @@ export function permissionGate(input: Run, onReject: () => void = () => undefine
   return async (toolName, toolInput, options) => {
     if (options.blockedPath) return { behavior: 'deny', message: 'This path is outside the task folder.' };
     const decision = await decideTool(input, toolName, toolInput, onReject, options.toolUseID);
+    // Nobody said no: the run goes on without this step.
+    if (decision.reason === vaultOpenText) return { behavior: 'deny', message: vaultOpenText, interrupt: false };
     if (decision.allow) return { behavior: 'allow', updatedInput: toolInput };
     // Nobody said no to a step a takeover ended: the run goes on, or says what it still needs.
     return { behavior: 'deny', message: decision.reason,

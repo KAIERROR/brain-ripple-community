@@ -1,0 +1,13 @@
+# test: apps/web/src/desktop-home.test.tsx
+# expect-red: the press goes to the app once, names nobody, and a refusal is said in plain words
+diff --git a/apps/web/src/this-mac/desktop-api.ts b/apps/web/src/this-mac/desktop-api.ts
+--- a/apps/web/src/this-mac/desktop-api.ts
++++ b/apps/web/src/this-mac/desktop-api.ts
+@@ -47,7 +47,6 @@
+   computer_use_running: 'Agent 正在操作這台 Mac，請等它停下來再按；要停下它可以按「停止」。',
+   not_signed_in: '還沒確認登入的是配對這台 Mac 的人。請先用配對時的帳號登入，再回來按一次。',
+   vault_wiping: '可能有離開工作區的人的登入資料還沒刪完，所以先不打開密碼庫。App 每十分鐘會再試一次。',
+-  vault_in_use: '你自己加的 MCP 伺服器正在這台 Mac 上跑，所以先不打開密碼庫。等用到它的工作做完，或先停掉那個工作，再按一次。',
+   vault_not_checked: '現在確認不了這台 Mac 上沒有別的程式在跑，所以先不打開密碼庫。等幾秒再按一次；還是不行，請重新啟動 App。',
+ };
+ 

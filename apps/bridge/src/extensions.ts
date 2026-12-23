@@ -141,13 +141,15 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles }: Exte
     await mkdir(cwd, { recursive: true, mode: 0o700 });
     return cwd;
   };
-  /** The server's tools now, over the connection a run would have. Null when it cannot be used. */
+  /** The server's tools now, over the connection a run would have. Null when it cannot be used; refused while the vault's
+   *  window is open. */
   async function toolsNow(root: string, entry: McpEntry, address: UserMcpWritten['address'], has_keys: boolean) {
     const { entries } = await userMcpEntries([{ id: entry.id, has_keys, accepted: { server_key: entry.server_key, tools: [] },
       address: address.transport === 'http' ? address : { ...address, cwd: await cwdOf(root) } }], store);
     // A signal of its own: the connection keeps listening to the one it is given, and `ending` lives as long as the Bridge.
     const run = await openUserMcps(entries, AbortSignal.any([ending.signal]));
     try {
+      if (run.failed[0]?.reason === 'vault_open') throw new Refused('vault_open');
       return ending.signal.aborted ? null : run.servers[0]?.current ?? null;
     } finally {
       await run.close();
@@ -174,7 +176,11 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles }: Exte
         seen.set(entry.id, { status: 'ok', tools });
         return state;
       }
-    } catch {
+    } catch (problem) {
+      if (problem instanceof Refused) {
+        await dropKeys(root, off);
+        throw problem;
+      }
       // A keychain that refused, keys it cannot hold, or a file that cannot be written. The problem is dropped.
     }
     seen.set(entry.id, { status: 'error', tools: [] });

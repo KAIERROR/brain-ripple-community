@@ -1,0 +1,14 @@
+# test: apps/bridge/test/local-programs.test.ts
+# expect-red: the Bridge: only one that the desktop app started has the person's MCP servers and Computer Use
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -106,7 +106,7 @@
+ const cuHost = new ComputerUseHost();
+ const settingsFile = values['computer-use-settings'];
+ const apiKey = fake === undefined && claudeAuth === 'api-key' ? keychainStore(values['api-key-profile']) : undefined;
+-const extensions = stdin?.desktop ? userExtensions({ store: userMcpKeyStore(values['api-key-profile']) }) : undefined;
++const extensions = userExtensions({ store: userMcpKeyStore(values['api-key-profile']) });
+ const notTidied = (problem: unknown) => { console.error('[bridge] MCP settings were not tidied: ' + (problem as Error).name); };
+ void extensions?.retryKeys().catch(notTidied);
+ const trustedOnly = values['trusted-executables'];

@@ -37,6 +37,23 @@ test('桌面版首頁的密碼庫：登入的人不是配對的人時，說明�
   await page.screenshot({ path: testInfo.outputPath('vault-not-signed-in.png'), fullPage: true });
 });
 
+for (const [name, viewport] of sizes) {
+  test(`桌面版首頁的密碼庫（${name}）：自己加的 MCP 伺服器在跑時不打開，並說明怎麼辦`, async ({ browser }, testInfo) => {
+    const page = await desktopHome(browser, contexts, { phase: 'running', server, vault: 'vault_in_use' });
+    await page.setViewportSize(viewport);
+    const vault = vaultOf(page);
+    await expect(vault).toContainText('也不能用你自己加的本機 MCP 伺服器（由 App 啟動，或用 localhost 這類本機網址連線）');
+    const button = vault.getByRole('button', { name: '打開密碼庫' });
+    await button.click();
+    await expect(vault.getByRole('alert')).toContainText('所以先不打開密碼庫。等用到它的工作做完，或先停掉那個工作，再按一次。');
+    await expect(vault.getByRole('status')).toHaveCount(0);
+    await expect(button).toBeEnabled();
+    await page.screenshot({ path: testInfo.outputPath(`vault-${name}-in-use.png`), fullPage: true });
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow, 'the page must not scroll sideways').toBeLessThanOrEqual(0);
+  });
+}
+
 test('桌面版首頁的密碼庫：還沒配對時沒有這一區', async ({ browser }) => {
   const page = await desktopHome(browser, contexts, { phase: 'not_paired', server });
   await expect(page.getByRole('status').filter({ hasText: '已連線到' })).toBeVisible();

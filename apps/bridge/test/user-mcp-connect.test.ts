@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -11,6 +12,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { localPrograms } from '../src/local-programs.ts';
 import { openUserMcps, type UserMcpEntry, type UserMcpRun } from '../src/user-mcp-connect.ts';
 import { userMcpCallFailedText, userMcpStoppedText } from '../src/user-mcp.ts';
 
@@ -24,6 +26,7 @@ const runs: UserMcpRun[] = [];
 const stops: (() => Promise<void>)[] = [];
 beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'user-mcp-')); });
 afterEach(async () => {
+  localPrograms.release();
   for (const run of runs.splice(0)) await run.close();
   for (const stop of stops.splice(0)) await stop();
   vi.unstubAllEnvs();
@@ -39,6 +42,8 @@ const stdio = async (key: string, fault = '', env: Record<string, string> = {}):
 });
 const seen = async (key: string) => JSON.parse(await readFile(join(dir, key), 'utf8')) as Seen;
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+/** What the app hears when the vault's window is about to open. */
+const vault = () => localPrograms.hold(() => Promise.resolve({ available: true }));
 const text = async (run: UserMcpRun, index = 0) => (await run.servers[index]?.call('look', {}, 30_000))?.content[0];
 
 /** A local http MCP server. `answer` may take a request over by returning true. */
@@ -171,6 +176,26 @@ describe('a server the Bridge starts', () => {
     expect(await text(second)).toEqual({ type: 'text', text: userMcpStoppedText });
   });
 
+  it('counts as running until its whole process group is gone', async () => {
+    const run = await open([await stdio('one')]);
+    const { pid, child } = await seen('one');
+    expect(await vault()).toBe('in_use');
+    const closing = run.close();
+    // Its child ignores the polite stop for two seconds.
+    await vi.waitFor(async () => { expect(await vault()).toBeNull(); }, { timeout: 10_000, interval: 20 });
+    await vi.waitFor(() => { expect([alive(pid), alive(child)]).toEqual([false, false]); }, 500);
+    await closing;
+  }, 30_000);
+
+  it('is not started while the vault\'s window is open, and starts after it', async () => {
+    expect(await vault()).toBeNull();
+    const entry = await stdio('one');
+    expect((await open([entry])).failed).toEqual([{ server_key: 'one', reason: 'vault_open' }]);
+    expect(existsSync(join(dir, 'one'))).toBe(false);
+    localPrograms.release();
+    expect((await open([entry])).failed).toEqual([]);
+  });
+
   // A Bridge of its own: it stops for good.
   const bridge = async (stop: string) => {
     const connect = new URL('../src/user-mcp-connect.ts', import.meta.url).href;
@@ -215,7 +240,7 @@ describe('a server the Bridge starts', () => {
     }
   });
 
-  it('that cannot be used does not stop the others', async () => {
+  it('that cannot be used does not stop the others, and does not count as running', async () => {
     const missing: UserMcpEntry = { accepted: await accepted('missing'),
       launch: { transport: 'stdio', argv: ['no-such-program-s5d03', 'fake-key'], env: {}, cwd: dir } };
     const shell: UserMcpEntry = { accepted: await accepted('shell'), launch: { transport: 'stdio', argv: ['/bin/sh', '-c', 'true'], env: {}, cwd: dir } };
@@ -223,13 +248,17 @@ describe('a server the Bridge starts', () => {
     expect(run.failed).toEqual([{ server_key: 'missing', reason: 'not_found' }, { server_key: 'shell', reason: 'not_allowed' }]);
     expect(run.servers.map(server => server.name)).toEqual(['u3']);
     expect(await text(run)).toEqual({ type: 'text', text: 'looked' });
+    await run.close();
+    expect(await vault()).toBeNull();
   });
 
-  it('that cannot be started in its folder is reported, and the Bridge goes on', async () => {
+  it('that cannot be started in its folder is reported and does not count as running, and the Bridge goes on', async () => {
     const entry = await stdio('gone');
     const run = await open([{ ...entry, launch: { ...entry.launch, cwd: join(dir, 'no such folder') } as UserMcpEntry['launch'] }, await stdio('works')]);
     expect(run.failed).toEqual([{ server_key: 'gone', reason: 'not_found' }]);
     expect(await text(run)).toEqual(expect.objectContaining({ type: 'text' }));
+    await run.close();
+    expect(await vault()).toBeNull();
   });
 
   it('that does not answer is given up after the time limit, and ended', async () => {
@@ -269,6 +298,44 @@ describe('an http server', () => {
     const run = await open([await remote(url)]);
     expect(run.failed).toEqual([{ server_key: 'remote', reason: 'failed' }]);
     expect(other.requests).toEqual([]);
+  });
+
+  it('at a loopback address counts as running while it is connected, and no longer after that', async () => {
+    const run = await open([await remote((await http()).url)]);
+    expect(await vault()).toBe('in_use');
+    await run.close();
+    expect(await vault()).toBeNull();
+    localPrograms.release();
+    const { url } = await http((_request, response) => { response.writeHead(500).end(); return true; });
+    expect((await open([await remote(url)])).failed).toEqual([{ server_key: 'remote', reason: 'failed' }]);
+    expect(await vault()).toBeNull();
+  });
+
+  it('at a loopback address is not connected to while the vault\'s window is open, and is after it', async () => {
+    const { url, requests } = await http();
+    const entry = await remote(url);
+    expect(await vault()).toBeNull();
+    expect((await open([entry])).failed).toEqual([{ server_key: 'remote', reason: 'vault_open' }]);
+    expect(requests).toEqual([]);
+    localPrograms.release();
+    expect((await open([entry])).failed).toEqual([]);
+  });
+
+  it('waits for the vault\'s window at a loopback address in each of these forms, and reaches a server elsewhere as before', async () => {
+    const asked = vi.fn<(input: string | URL) => Promise<Response>>(() => Promise.reject(new TypeError('no network here')));
+    vi.stubGlobal('fetch', asked);
+    try {
+      expect(await vault()).toBeNull();
+      const reasons = async (urls: string[]) => (await open(await Promise.all(urls.map(remote)))).failed.map(({ reason }) => reason);
+      const here = ['http://localhost:9/mcp', 'https://LOCALHOST./mcp', 'https://mcp.localhost/mcp', 'http://127.0.0.1:9/mcp', 'https://127.8.9.1/mcp',
+        'https://[::1]/mcp', 'https://[::ffff:127.0.0.1]/mcp', 'https://0.0.0.0/mcp'];
+      expect(await reasons(here)).toEqual(here.map(() => 'vault_open'));
+      expect(asked).not.toHaveBeenCalled();
+      expect(await reasons(['https://mcp.example.com/mcp', 'https://127.example.com/mcp'])).toEqual(['failed', 'failed']);
+      expect(asked.mock.calls.map(([input]) => String(input)).sort()).toEqual(['https://127.example.com/mcp', 'https://mcp.example.com/mcp']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it.each<[string, (request: IncomingMessage, response: ServerResponse) => void]>([
@@ -391,6 +458,15 @@ describe('an http connection that broke off', () => {
     expect(await text(run)).toEqual(looked);
     expect([server.count('initialize'), server.count('tools/call')]).toEqual([2, 1]);
     expect([...server.keys]).toEqual(['fake-header-key']);
+  });
+
+  it('is not opened again while the vault\'s window is open', async () => {
+    const server = await idle();
+    const run = await opened(server);
+    await lose(server);
+    expect(await vault()).toBeNull(); // no connection, so it does not count
+    expect(await text(run)).toEqual(stopped);
+    expect(server.count('initialize')).toBe(1);
   });
 
   it('is opened once for two calls at the same time', async () => {

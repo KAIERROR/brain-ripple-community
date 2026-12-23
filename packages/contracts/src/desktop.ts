@@ -5,7 +5,7 @@ import { BridgeId, TenantId, UserId } from './ids.ts';
 export const desktopOnlyText = '請在桌面 App 設定';
 
 export const desktopError = z.enum(['not_found', 'refused', 'in_use', 'no_permission', 'bridge_offline', 'local_not_allowed', 'invalid',
-  'unsupported']);
+  'unsupported', 'vault_open']);
 export const computerUseUnsupportedText = '這個版本還不支援';
 
 const timestamp = z.iso.datetime({ offset: true });
@@ -298,8 +298,10 @@ export const vaultOpen = z.strictObject({ click: domClick });
 export const vaultOpened = z.strictObject({ vault: z.enum(['open', 'unsigned', 'failed']) });
 export type VaultOpened = z.infer<typeof vaultOpened>['vault'];
 /** Besides desktopConfirmNotPaired and humanClickRefusal. not_signed_in: the page has not said that the paired person
- *  is signed in. vault_wiping: a vault is still to be deleted, or the app cannot read whether one is. None opens. */
-export const vaultOpenRefusal = z.enum(['not_signed_in', 'vault_wiping']);
+ *  is signed in. vault_wiping: a vault is still to be deleted, or the app cannot read whether one is. vault_in_use: an MCP
+ *  server the person added is in use, started by the Bridge or at a loopback address. vault_not_checked: no clear answer to
+ *  that, or no command sandbox. None opens. */
+export const vaultOpenRefusal = z.enum(['not_signed_in', 'vault_wiping', 'vault_in_use', 'vault_not_checked']);
 
 // ---- Commands --------------------------------------------------------------------------------------------------------
 export const desktopCommands = {

@@ -1,0 +1,13 @@
+# test: apps/bridge/test/local-programs.test.ts
+# expect-red: none of them starts while the window is open, and they start again after it
+diff --git a/apps/bridge/src/local-programs.ts b/apps/bridge/src/local-programs.ts
+--- a/apps/bridge/src/local-programs.ts
++++ b/apps/bridge/src/local-programs.ts
+@@ -16,7 +16,6 @@
+   /** A place for one program, taken before it starts or is connected to. Call the result once it is gone, or the
+    *  connection is. Undefined: not now. */
+   start(): (() => void) | undefined {
+-    if (this.windowOpen) return undefined;
+     const place = Symbol('program');
+     this.running.add(place);
+     return () => { this.running.delete(place); };

@@ -32,6 +32,7 @@ const desktopFailureText: Record<string, string> = {
   local_not_allowed: '你的身分不能用本機資料夾。',
   invalid: '設定內容不正確。',
   unsupported: '這個版本還不支援。',
+  vault_open: '密碼庫的視窗開著。關掉以後再試一次。',
   // K-5 refusals (notch.rs Refusal::message): a widening Computer Use change the app did not take as the person's.
   no_click: '請直接用滑鼠或觸控板按這個按鈕。',
   other_window: '請直接用滑鼠或觸控板按這個按鈕。',
@@ -46,6 +47,8 @@ const desktopFailureText: Record<string, string> = {
   computer_use_running: 'Agent 正在操作這台 Mac，請等它停下來再按；要停下它可以按「停止」。',
   not_signed_in: '還沒確認登入的是配對這台 Mac 的人。請先用配對時的帳號登入，再回來按一次。',
   vault_wiping: '可能有離開工作區的人的登入資料還沒刪完，所以先不打開密碼庫。App 每十分鐘會再試一次。',
+  vault_in_use: '你自己加的 MCP 伺服器正在這台 Mac 上跑，所以先不打開密碼庫。等用到它的工作做完，或先停掉那個工作，再按一次。',
+  vault_not_checked: '現在確認不了這台 Mac 上沒有別的程式在跑，所以先不打開密碼庫。等幾秒再按一次；還是不行，請重新啟動 App。',
 };
 
 export function tauriDesktop(): DesktopApi {

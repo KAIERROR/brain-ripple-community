@@ -1,0 +1,13 @@
+# test: apps/bridge/test/user-mcp-connect.test.ts
+# expect-red: that cannot be started in its folder is reported and does not count as running, and the Bridge goes on
+diff --git a/apps/bridge/src/user-mcp-connect.ts b/apps/bridge/src/user-mcp-connect.ts
+--- a/apps/bridge/src/user-mcp-connect.ts
++++ b/apps/bridge/src/user-mcp-connect.ts
+@@ -73,7 +73,6 @@
+     this.spawned.catch(() => { /* start() passes it on */ });
+     this.gone = gone;
+     if (this.child.pid === undefined) {
+-      gone();
+       return;
+     }
+     if (!process.listeners('exit').includes(killGroups)) process.once('exit', killGroups);

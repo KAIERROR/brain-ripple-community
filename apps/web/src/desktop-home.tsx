@@ -190,7 +190,7 @@ export function VaultSection({ bridge, said, busy, onOpen }: {
   return (
     <section aria-labelledby="desktop-vault">
       <h2 id="desktop-vault">密碼庫</h2>
-      <p className="muted">你存在這台 Mac 的登入資料，可以在密碼庫裡查看、新增、修改和刪除。密碼庫會另開一個視窗；視窗開著時，Agent 不能操作這台 Mac。</p>
+      <p className="muted">你存在這台 Mac 的登入資料，可以在密碼庫裡查看、新增、修改和刪除。密碼庫會另開一個視窗；視窗開著時，Agent 不能操作這台 Mac，也不能用你自己加的本機 MCP 伺服器（由 App 啟動，或用 localhost 這類本機網址連線）。</p>
       {said.notice && <p role="status">{said.notice}</p>}
       {said.error && <p className="error" role="alert">{said.error}</p>}
       <button type="button" disabled={busy} onClick={onOpen}>打開密碼庫</button>

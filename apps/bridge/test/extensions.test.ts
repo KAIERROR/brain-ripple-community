@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { loadExtensions, saveExtensions } from '../src/extensions-file.ts';
 import { keychainPlace, userExtensions, type UserExtensions } from '../src/extensions.ts';
+import { localPrograms } from '../src/local-programs.ts';
 import { ForgetIncomplete, forgetScope, scopePaths } from '../src/local-scope.ts';
 import { openRunMcps } from '../src/user-mcp-gate.ts';
 import type { UserMcpKeys, UserMcpKeyStore } from '../src/user-mcp-keys.ts';
@@ -125,6 +126,20 @@ describe('turning a server on', () => {
     const answer = await set('notes', true);
     expect(one(answer)).toMatchObject({ enabled: false, status: 'error', tools: [] });
     expect([saved.times, items.size, answer.keys_left, await ons()]).toEqual([1, 0, [], []]);
+  });
+
+  it('while the vault\'s window is open is refused with that reason, and leaves nothing behind', async () => {
+    await write({ notes: withKey('a') });
+    expect(await localPrograms.hold(() => Promise.resolve({ available: true }))).toBeNull();
+    try {
+      await expect(set('notes', true)).rejects.toThrow('vault_open');
+    } finally {
+      localPrograms.release();
+    }
+    expect([started('a'), items.size, await ons()]).toEqual([false, 0, []]);
+    // Off, not broken.
+    expect(await list()).toMatchObject({ keys_left: [], mcp_servers: [{ enabled: false, status: 'off' }] });
+    expect(one(await set('notes', true))).toMatchObject({ enabled: true, status: 'ok' });
   });
 
   it('that fails at the keychain leaves it off and does not start it', async () => {

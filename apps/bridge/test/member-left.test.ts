@@ -123,7 +123,7 @@ describe('a Bridge whose owner left the workspace', () => {
   it('a plain 401 (expired or revoked token): nothing is deleted, the app is not told the person left', async () => {
     const { home, temp, places } = await machine('expired');
     body = null;
-    const result = await runBridge(home, temp);
+    const result = await runBridge(home, temp, true);
     expect(result.code).toBe(1);
     expect(result.stdout).not.toContain('member_left');
     for (const key of [leaving, staying]) for (const path of places.get(key) ?? []) expect(await exists(path), path).toBe(true);
@@ -159,7 +159,7 @@ describe('a Bridge whose owner left the workspace', () => {
     await chmod(transcripts, 0o500);
     try {
       body = { error: { code: 'BRIDGE_NOT_MEMBER', message: '你已不是這個工作空間的成員。', retryable: false }, local_key: leaving };
-      const result = await runBridge(home, temp);
+      const result = await runBridge(home, temp, true);
       expect(result.code).toBe(3);
       const status = result.stdout.split('\n').find(line => line.startsWith('BRIDGE_STATUS ') && line.includes('member_left'));
       expect(JSON.parse(status?.slice('BRIDGE_STATUS '.length) ?? '{}')).toEqual({ running: 0, member_left: true, data_kept: true, kept: [transcripts] });

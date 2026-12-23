@@ -1,0 +1,16 @@
+# test: apps/bridge/test/local-programs.test.ts
+# expect-red: a server keeps its place when it may not be ended by the Bridge
+diff --git a/apps/bridge/src/user-mcp-connect.ts b/apps/bridge/src/user-mcp-connect.ts
+--- a/apps/bridge/src/user-mcp-connect.ts
++++ b/apps/bridge/src/user-mcp-connect.ts
+@@ -39,8 +39,8 @@
+   const signal = (name: NodeJS.Signals | 0) => {
+     try {
+       return process.kill(-pid, name);
+-    } catch (problem) {
+-      return (problem as NodeJS.ErrnoException).code !== 'ESRCH'; // any other answer: it is still there
++    } catch {
++      return false;
+     }
+   };
+   for (const name of ['SIGTERM', 'SIGKILL'] as const) {

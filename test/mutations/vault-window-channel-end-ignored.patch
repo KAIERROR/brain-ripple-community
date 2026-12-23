@@ -1,0 +1,14 @@
+# test: apps/bridge/test/desktop-channel.test.ts
+# expect-red: is noticed when the channel ends or breaks, and nothing starts again for it
+diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
+--- a/apps/bridge/src/desktop-channel.ts
++++ b/apps/bridge/src/desktop-channel.ts
+@@ -231,7 +231,7 @@
+   const pull = () => {
+     const next = lines.next();
+     read.push(next);
+-    void next.then(({ done }) => { if (done) ended(); else pull(); }, ended);
++    void next.then(({ done }) => { if (!done) pull(); }, ended);
+   };
+   pull();
+   for (let next = await read.shift(); next && !next.done; next = await read.shift()) yield next.value;

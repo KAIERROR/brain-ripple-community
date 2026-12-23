@@ -1,0 +1,14 @@
+# test: apps/bridge/test/local-programs.test.ts
+# expect-red: a server keeps its place when it still runs after every signal
+diff --git a/apps/bridge/src/user-mcp-connect.ts b/apps/bridge/src/user-mcp-connect.ts
+--- a/apps/bridge/src/user-mcp-connect.ts
++++ b/apps/bridge/src/user-mcp-connect.ts
+@@ -105,7 +105,7 @@
+       this.child.stdout.destroy();
+       this.onclose?.();
+       if (this.child.pid === undefined) return;
+-      if (!await endGroup(this.child.pid)) return; // it keeps its place
++      await endGroup(this.child.pid);
+       groups.delete(this.child.pid);
+       this.gone();
+     })();

@@ -164,7 +164,11 @@ impl ComputerUse {
     }
 
     /// `told` signs the settings for the Bridge again: off while the window is open.
-    fn open_vault(&self, told: impl Fn() + Send + 'static) -> Result<(), &'static str> {
+    fn open_vault(
+        &self,
+        quiet: Arc<dyn vault::Quiet>,
+        told: impl Fn() + Send + 'static,
+    ) -> Result<(), &'static str> {
         self.stdin_identity().ok_or(signing::NOT_PAIRED)?;
         let owner = self.pairing().as_ref().and_then(vault::Owner::of);
         let owner = owner.ok_or(signing::NOT_PAIRED)?;
@@ -180,7 +184,7 @@ impl ComputerUse {
             self.vault.no_helper();
             return Ok(());
         };
-        self.vault.open(&helper, owner.clone(), still, told)
+        self.vault.open(&helper, owner.clone(), still, quiet, told)
     }
 
     /// The key and pairing that may sign for the workspace and person in `fields`. None: not paired, a pairing from
@@ -555,7 +559,8 @@ impl signing::Steps for Signing {
 
     fn open_vault(&self) -> Result<(), &'static str> {
         let app = self.app.clone();
-        self.app.state::<ComputerUse>().open_vault(move || {
+        let bridge = self.app.state::<crate::Desktop>().bridge.clone();
+        self.app.state::<ComputerUse>().open_vault(bridge, move || {
             app.state::<ComputerUse>().settings();
         })
     }
@@ -712,19 +717,35 @@ mod tests {
         ));
         let state = ComputerUse::new(&dir);
         let _ = state.loaded.set(()); // the real keychain is never read here
-        assert_eq!(state.open_vault(|| {}), Err("not_paired"));
+        struct Nobody;
+        impl vault::Quiet for Nobody {
+            fn ask(&self) -> Result<(), &'static str> {
+                panic!("no window can open here")
+            }
+            fn over(&self) {}
+        }
+        let nobody: Arc<dyn vault::Quiet> = Arc::new(Nobody);
+        assert_eq!(state.open_vault(nobody.clone(), || {}), Err("not_paired"));
         *guard(&state.pairing) = Some(desktop_key::Pairing {
             bridge_id: "brg_a".into(),
             tenant_id: Some("tnt_a".into()),
             user_id: Some("usr_a".into()),
         });
         *guard(&state.seed) = Some(desktop_key::Seed::for_test(7));
-        assert_eq!(state.open_vault(|| {}), Err("not_signed_in"), "nobody");
+        assert_eq!(
+            state.open_vault(nobody.clone(), || {}),
+            Err("not_signed_in"),
+            "nobody"
+        );
         state.agent_browser.signed_in("tnt_a", "usr_b").wait();
-        assert_eq!(state.open_vault(|| {}), Err("not_signed_in"), "another");
+        assert_eq!(
+            state.open_vault(nobody.clone(), || {}),
+            Err("not_signed_in"),
+            "another"
+        );
         state.agent_browser.signed_in("tnt_a", "usr_a").wait();
         // This test program has no helper beside it, as an unsigned build may not.
-        assert_eq!(state.open_vault(|| {}), Ok(()));
+        assert_eq!(state.open_vault(nobody.clone(), || {}), Ok(()));
         assert_eq!(state.vault.first_word(), vault::Said::Unsigned);
 
         assert!(state.browser_pairing().is_some());
@@ -753,7 +774,7 @@ mod tests {
             "let_credentials=desktop.bridge.try_credentials()?;then()",
             "{self.app.state::<ComputerUse>().agent_browser.take_over()}",
             "{self.app.state::<ComputerUse>().agent_browser.hand_back()}",
-            "self.app.state::<ComputerUse>().open_vault(move||{app.state::<ComputerUse>().settings();})",
+            "letbridge=self.app.state::<crate::Desktop>().bridge.clone();self.app.state::<ComputerUse>().open_vault(bridge,move||{app.state::<ComputerUse>().settings();})",
         ] {
             assert!(steps.contains(step), "{step}");
         }

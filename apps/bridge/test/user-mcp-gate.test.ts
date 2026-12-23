@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { approvalDetailMax, claudeEngine, decideTool, permissionGate, type ClaudeEngineOptions } from '../src/claude.ts';
 import { ComputerUseHost } from '../src/computer-use.ts';
+import { localPrograms } from '../src/local-programs.ts';
 import { Takeover, notBackText } from '../src/takeover.ts';
 import {
   openRunMcps, userMcpRefusedText, userMcpTooLongText, userMcpTurnedOffText, userMcpUnknownText,
@@ -296,6 +297,20 @@ describe('the servers of one run', () => {
     const unread = await openRunMcps({ ...setup(), settings: () => Promise.reject(new Error('T3stOnly-in-the-file')) }, signal);
     expect([unread.servers, unread.notices]).toEqual([[], ['讀不到你的 MCP 設定，這次沒有用到任何一台']]);
   });
+});
+
+it('while the vault\'s window is open the asker is told so, and the server is not marked as broken', async () => {
+  const seen: unknown[] = [];
+  const on = await setting('筆記', 'x');
+  expect(await localPrograms.hold(() => Promise.resolve({ available: true }))).toBeNull();
+  try {
+    const run = await openRunMcps({ ...setup(on), seen: (...found) => { seen.push(found); } }, signal);
+    opened.push(run);
+    expect([run.servers, run.notices]).toEqual([[], ['MCP 「筆記」這次沒有用到：密碼庫的視窗開著，關掉以後再試一次']]);
+    expect(seen).toEqual([]);
+  } finally {
+    localPrograms.release();
+  }
 });
 
 describe('one run of Claude', () => {

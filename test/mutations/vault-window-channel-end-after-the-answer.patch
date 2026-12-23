@@ -1,0 +1,14 @@
+# test: apps/bridge/test/desktop-channel.test.ts
+# expect-red: is noticed while a command is still being answered
+diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
+--- a/apps/bridge/src/desktop-channel.ts
++++ b/apps/bridge/src/desktop-channel.ts
+@@ -222,7 +222,7 @@
+ export const answerLine = (line: ChannelLine, channel: DesktopChannel) => answer(askedIn(line), channel);
+ 
+ export async function serveDesktop(lines: AsyncIterator<ChannelLine>, channel: DesktopChannel) {
+-  await answerAll(readAhead(lines, channel.gone), channel);
++  try { await answerAll(lines, channel); } finally { channel.gone(); }
+ }
+ 
+ /** Reads on while a command is answered: `ended` is called when the lines end or break, not after that answer. */

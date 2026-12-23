@@ -527,6 +527,7 @@ describe('who gets the Agent browser', () => {
     const written: string[] = [];
     await answerLine(JSON.stringify({ id: 'a', command: 'folders_list', input: {} }), {
       run: () => Promise.resolve({ ok: true, output: { items: [{ path: '/tmp/' + line.agent_browser.token }] } } as never),
+      vault: { hold: () => Promise.resolve(null), release: () => undefined }, gone: () => undefined,
       write: text => { written.push(text); }, secrets: () => stdinSecrets(start),
     });
     expect(written.join('')).not.toContain(line.agent_browser.token);

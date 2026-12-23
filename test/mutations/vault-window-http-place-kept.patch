@@ -1,0 +1,13 @@
+# test: apps/bridge/test/user-mcp-connect.test.ts
+# expect-red: at a loopback address counts as running while it is connected, and no longer after that
+diff --git a/apps/bridge/src/user-mcp-connect.ts b/apps/bridge/src/user-mcp-connect.ts
+--- a/apps/bridge/src/user-mcp-connect.ts
++++ b/apps/bridge/src/user-mcp-connect.ts
+@@ -159,7 +159,6 @@
+   override async close() {
+     this.over = true;
+     await super.close();
+-    this.gone();
+   }
+ 
+   private end(broke: boolean) {

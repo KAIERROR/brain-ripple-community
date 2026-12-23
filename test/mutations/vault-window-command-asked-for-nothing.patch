@@ -1,0 +1,13 @@
+# test: apps/bridge/test/claude-vault.test.ts
+# expect-red: without a sandbox no command runs while the vault's window is open, also one approved before, and the run goes on
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -362,7 +362,6 @@
+         : 'This path is outside the task folder.' };
+   }
+   const unsandboxed = toolName === 'Bash' && input.sandbox?.available === false;
+-  if (unsandboxed && localPrograms.held) return { allow: false, reason: vaultOpenText };
+   const detail = approvalDetail(toolInput, unsandboxed);
+   if (detail.length > approvalDetailMax) {
+     return { allow: false, reason: 'This action is too long to show on an approval card. Use a shorter command.' };

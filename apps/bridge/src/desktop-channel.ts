@@ -7,6 +7,7 @@ import {
 } from './desktop-folders.ts';
 import { isExtensionCommand } from './extensions.ts';
 import { folderLog, folderStore, type FolderPlaces } from './folders.ts';
+import type { LocalPrograms } from './local-programs.ts';
 import { scopePaths, type ScopeRoots } from './local-scope.ts';
 
 export const replyPrefix = 'BRIDGE_REPLY ';
@@ -116,11 +117,17 @@ const request = z.strictObject({
   input: z.unknown().optional(),
 });
 
+/** The app's own two questions about the vault's window; no page can ask them (folders.rs). They need no local_key. */
+const vaultCommandNames = ['vault_hold', 'vault_release'];
 const isFolderCommand = (name: string) => (folderCommandNames as readonly string[]).includes(name);
 
 export interface DesktopChannel {
   /** Runs one whitelisted command: folderCommand with this key's store and log, or userExtensions. */
   run: (command: string, input: unknown) => Promise<FolderCommandResult>;
+  /** The person's programs and the vault's window take turns (local-programs.ts). */
+  vault: { hold: () => ReturnType<LocalPrograms['hold']>; release: () => void };
+  /** The app is gone: its end of the channel closed (endsWithApp). */
+  gone: () => void;
   /** Writes one stdout line (the prefix and newline are added here). */
   write: (line: string) => void;
   /** Values no answer may contain (stdinSecrets, the current local_key). */
@@ -139,6 +146,7 @@ function askedIn(line: ChannelLine): Asked {
       // Not JSON: refused below with id null.
     }
     const parsed = request.safeParse(raw);
+    if (parsed.success && vaultCommandNames.includes(parsed.data.command)) return { id: parsed.data.id, request: parsed.data };
     // A malformed request still gets its id back when it has a usable one, so the App can end that wait early.
     const rawId = (raw as { id?: unknown } | null | undefined)?.id;
     if (typeof rawId === 'string' && rawId.length > 0 && rawId.length <= 128) id = rawId;
@@ -148,11 +156,19 @@ function askedIn(line: ChannelLine): Asked {
   return { id };
 }
 
+async function vaultCommand(name: string, vault: DesktopChannel['vault']): Promise<FolderCommandResult> {
+  const refusal = name === 'vault_hold' ? await vault.hold() : null;
+  if (refusal) return { ok: false, error: refusal };
+  if (name === 'vault_release') vault.release();
+  return { ok: true, output: { held: name === 'vault_hold' } };
+}
+
 async function answer({ id, request: asked }: Asked, channel: DesktopChannel) {
   let result: FolderCommandResult = { ok: false, error: 'invalid' };
   if (asked) {
     try {
-      result = await channel.run(asked.command, asked.input);
+      result = vaultCommandNames.includes(asked.command) ? await vaultCommand(asked.command, channel.vault)
+        : await channel.run(asked.command, asked.input);
     } catch (problem) {
       // Only the error's kind goes to the log: a message could quote a path or a value from the request.
       channel.log?.('[bridge] desktop ' + asked.command + ' failed: ' + (problem as Error).name);
@@ -206,6 +222,36 @@ export function memberGate(run: DesktopChannel['run']) {
 export const answerLine = (line: ChannelLine, channel: DesktopChannel) => answer(askedIn(line), channel);
 
 export async function serveDesktop(lines: AsyncIterator<ChannelLine>, channel: DesktopChannel) {
+  await answerAll(readAhead(lines, channel.gone), channel);
+}
+
+/** Reads on while a command is answered: `ended` is called when the lines end or break, not after that answer. */
+async function* readAhead(lines: AsyncIterator<ChannelLine>, ended: () => void): AsyncGenerator<ChannelLine> {
+  const read: Promise<IteratorResult<ChannelLine>>[] = [];
+  const pull = () => {
+    const next = lines.next();
+    read.push(next);
+    void next.then(({ done }) => { if (done) ended(); else pull(); }, ended);
+  };
+  pull();
+  for (let next = await read.shift(); next && !next.done; next = await read.shift()) yield next.value;
+}
+
+/** How long a Bridge whose app is gone has to stop. After that its process ends as it is. */
+export const endsWithinMs = 10_000;
+/** What a Bridge that the app started does when the app is gone: it closes the person's MCP servers, then stops. */
+export function endsWithApp({ closeServers, stop, exit }: { closeServers: () => Promise<void>; stop: () => void; exit: () => void }) {
+  let gone = false;
+  return () => {
+    if (gone) return;
+    gone = true;
+    void closeServers().catch(() => undefined); // from here on none starts either
+    stop();
+    setTimeout(exit, endsWithinMs).unref();
+  };
+}
+
+async function answerAll(lines: AsyncIterator<ChannelLine>, channel: DesktopChannel) {
   for (let next = await lines.next(); !next.done; next = await lines.next()) {
     const asked = askedIn(next.value);
     const answered = answer(asked, channel);

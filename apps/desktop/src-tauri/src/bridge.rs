@@ -487,6 +487,8 @@ pub struct ComputerUseLaunch {
     pub cua_dir: Option<PathBuf>,
     /// Held while the vault's window is open: no cua-driver runs then.
     pub pause: Arc<crate::cua_host::Pause>,
+    /// Closes the vault's window and returns when its process is gone: each Bridge begins and ends without one.
+    pub vault_closes: Arc<dyn Fn() + Send + Sync>,
     /// Opens the socket of the Agent's browser for one start of the Bridge; None without the vault helper.
     pub agent_browser: Arc<dyn Fn() -> Option<crate::cua_host::CuaHost> + Send + Sync>,
     /// computer-use.json (contract `computerUseSettings`), rewritten by the app whenever it changes.
@@ -506,6 +508,8 @@ struct Inner {
     status: BridgeStatus,
     kept: Vec<String>,
     child: Option<spawn::Process>,
+    /// From just before a Bridge is started until its process is known to be gone (`vault::Quiet`).
+    up: bool,
     stopping: bool,
     wake: bool,
     /// Unpaired or moved to another server: the keys of the person's MCP servers go before anything else runs.
@@ -538,6 +542,7 @@ impl Supervisor {
                 },
                 kept: Vec::new(),
                 child: None,
+                up: false,
                 stopping: false,
                 wake: false,
                 forget: false,
@@ -773,6 +778,9 @@ impl Supervisor {
                 &cdhash,
             );
             let (api, web) = self.server();
+            // A press for the window holds `credentials` too, so none opens between these two lines and the start.
+            self.lock().up = true;
+            (launch.vault_closes)();
             let spawned = start_bridge(
                 &node.path,
                 node.pin.as_deref(),
@@ -788,6 +796,7 @@ impl Supervisor {
                 &running_is_pinned,
             );
             let Ok(mut child) = spawned else {
+                self.lock().up = false;
                 drop(credentials);
                 self.set(Phase::Restarting, Some(0));
                 let _ = self.wait(Some(backoff(attempt)));
@@ -849,11 +858,14 @@ impl Supervisor {
                     }
                 }
             }
+            (launch.vault_closes)();
             self.channel.detach();
             (self.computer_use)(None);
             let child = self.lock().child.take();
             if let Some(mut child) = child {
-                let _ = child.wait();
+                if child.wait().is_ok() {
+                    self.lock().up = false;
+                }
             }
             drop((cua, agent_browser));
             if self.lock().stopping {
@@ -894,6 +906,24 @@ impl Supervisor {
             attempt += 1;
         }
         self.set(Phase::Stopped, Some(0));
+    }
+}
+
+/// How long the Bridge has to say that the vault's window may open.
+const QUIET: Duration = Duration::from_secs(3);
+
+/// Without a Bridge none of the person's programs is in use. One that runs is asked; one that does not answer means no.
+impl crate::vault::Quiet for Supervisor {
+    fn ask(&self) -> Result<(), &'static str> {
+        if self.lock().up {
+            self.channel.hold_programs(QUIET)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn over(&self) {
+        self.channel.release_programs();
     }
 }
 
@@ -1284,6 +1314,7 @@ esac
             driver: None,
             cua_dir: None,
             pause: Arc::default(),
+            vault_closes: Arc::new(|| {}),
             agent_browser: Arc::new(|| None),
             settings: "/app-data/computer-use.json".into(),
             identity: Arc::new(|| None),
@@ -1521,6 +1552,7 @@ esac
                 driver: None,
                 cua_dir: None,
                 pause: Arc::default(),
+                vault_closes: Arc::new(|| panic!("no Bridge starts without a token")),
                 agent_browser: Arc::new(|| panic!("no Bridge starts without a token")),
                 settings: dir.join("settings.json"),
                 identity: Arc::new(|| panic!("no Bridge starts without a token")),
@@ -1834,6 +1866,7 @@ esac
             driver: None,
             cua_dir: None,
             pause: Arc::default(),
+            vault_closes: Arc::new(|| panic!("an unverified Bridge is never started")),
             agent_browser: Arc::new(|| panic!("an unverified Bridge must never reach a browser")),
             settings: dir.join("settings.json"),
             identity: Arc::new(|| panic!("an unverified Bridge must never get an identity")),
@@ -2051,6 +2084,182 @@ esac
         );
         std::fs::remove_dir_all(&dir).unwrap();
         (phases, launches, token)
+    }
+
+    /// Runs `script` as the Bridge, after it has written `start` to `events` and read its first three lines; `use_it`
+    /// gets the Supervisor once this Bridge runs.
+    fn with_bridge(
+        name: &str,
+        script: &str,
+        vault_closes: impl Fn(&Supervisor, &Path) + Send + Sync + 'static,
+        use_it: impl FnOnce(&Supervisor, &Path),
+    ) {
+        let dir = scratch(name);
+        let node = format!(
+            "#!/bin/sh\ncd '{}'\necho start >> events\nread token\nread identity\nread cua\n{script}\n",
+            dir.display()
+        );
+        with_node(dir, &node, Phase::Running, vault_closes, use_it);
+    }
+
+    /// The same with `script` as the whole Node; `use_it` gets the Supervisor once it has been in `phase`.
+    fn with_node(
+        dir: PathBuf,
+        script: &str,
+        phase: Phase,
+        vault_closes: impl Fn(&Supervisor, &Path) + Send + Sync + 'static,
+        use_it: impl FnOnce(&Supervisor, &Path),
+    ) {
+        let node = dir.join("node");
+        crate::tests::write_script(&node, script);
+        let phases = Arc::new(Mutex::new(Vec::<Phase>::new()));
+        let seen = phases.clone();
+        let supervisor = Supervisor::new(
+            Arc::new(move |status: BridgeStatus| seen.lock().unwrap().push(status.phase)),
+            Arc::new(MemoryStore::new(Some(&"t".repeat(43)), true)),
+            Arc::new(|_| {}),
+        );
+        let entry = Entry {
+            script: "/app/bridge/bridge.mjs".into(),
+            strip_types: false,
+            node: NodeBinary::Bundled(node),
+            codex: None,
+            runtime: Some(dir.join("runtime")),
+        };
+        let launch = ComputerUseLaunch {
+            vault_closes: {
+                let (supervisor, dir) = (Arc::downgrade(&supervisor), dir.clone());
+                Arc::new(move || vault_closes(&supervisor.upgrade().unwrap(), &dir))
+            },
+            ..launch()
+        };
+        let runner = {
+            let supervisor = supervisor.clone();
+            std::thread::spawn(move || supervisor.run(entry, launch))
+        };
+        wait_for("the Bridge never got there", &|| {
+            phases.lock().unwrap().contains(&phase)
+        });
+        use_it(&supervisor, &dir);
+        supervisor.shutdown();
+        runner.join().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn wait_for(what: &str, done: &dyn Fn() -> bool) {
+        let started = Instant::now();
+        while !done() {
+            assert!(started.elapsed() < Duration::from_secs(20), "{what}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// The vault's window opens only when a running Bridge says that none of the person's own programs is in use.
+    #[test]
+    fn a_running_bridge_is_asked_before_the_vaults_window_opens() {
+        use crate::vault::{Quiet, IN_USE, NOT_CHECKED};
+        for (name, answer, said) in [
+            ("quiet-yes", r#""ok":true,"output":{"held":true}"#, Ok(())),
+            ("quiet-busy", r#""ok":false,"error":"in_use""#, Err(IN_USE)),
+            (
+                "quiet-unclear",
+                r#""ok":true,"output":{}"#,
+                Err(NOT_CHECKED),
+            ),
+        ] {
+            let script = format!(
+                r#"while read -r line; do
+printf '%s\n' "$line" >> asked
+id=${{line#*'"id":"'}}
+id=${{id%%'"'*}}
+printf 'BRIDGE_REPLY {{"id":"%s",%s}}\n' "$id" '{answer}'
+done"#
+            );
+            with_bridge(
+                name,
+                &script,
+                |_, _| {},
+                |bridge, dir| {
+                    assert_eq!(bridge.ask(), said, "{name}");
+                    bridge.over();
+                    // After a no the app has already said once that the Bridge may go on.
+                    let expected: &[&str] = if said.is_ok() {
+                        &["vault_hold", "vault_release"]
+                    } else {
+                        &["vault_hold", "vault_release", "vault_release"]
+                    };
+                    wait_for("the Bridge was not told", &|| {
+                        lines(&dir.join("asked")).len() == expected.len()
+                    });
+                    for (line, command) in lines(&dir.join("asked")).iter().zip(expected) {
+                        let line: serde_json::Value = serde_json::from_str(line).unwrap();
+                        assert_eq!(line["command"], *command, "{name}");
+                    }
+                },
+            );
+        }
+    }
+
+    /// Each Bridge begins and ends without the window, and meanwhile none opens.
+    #[test]
+    fn the_vaults_window_closes_before_a_bridge_starts_and_when_it_ends() {
+        use crate::vault::{Quiet, NOT_CHECKED};
+        let closes = |bridge: &Supervisor, dir: &Path| {
+            assert_eq!(bridge.ask(), Err(NOT_CHECKED));
+            use std::io::Write;
+            let file = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(dir.join("events"));
+            writeln!(file.unwrap(), "closes").unwrap();
+        };
+        let ends = "while [ ! -f go ]; do sleep 0.05; done";
+        with_bridge("vault-closes", ends, closes, |_, dir| {
+            wait_for("no start", &|| lines(&dir.join("events")).len() >= 2);
+            std::fs::write(dir.join("go"), "").unwrap();
+            // The next start comes a second later.
+            wait_for("no second start", &|| lines(&dir.join("events")).len() >= 5);
+            assert_eq!(
+                lines(&dir.join("events"))[..5],
+                ["closes", "start", "closes", "closes", "start"]
+            );
+        });
+    }
+
+    /// No Bridge runs, so it uses none of them: before the first start, and after the last one has ended.
+    #[test]
+    fn without_a_bridge_nobody_is_asked_about_the_vaults_window() {
+        use crate::vault::Quiet;
+        let store = Arc::new(MemoryStore::new(None, true));
+        let supervisor = Supervisor::new(Arc::new(|_| {}), store, Arc::new(|_| {}));
+        assert_eq!(supervisor.ask(), Ok(()));
+        let left = r#"echo 'BRIDGE_STATUS {"running":0,"member_left":true}'"#;
+        with_bridge(
+            "vault-no-bridge",
+            left,
+            |_, _| {},
+            |bridge, _| {
+                wait_for("the Bridge did not end", &|| {
+                    bridge.status().phase == Phase::MemberLeft
+                });
+                assert_eq!(bridge.ask(), Ok(()));
+            },
+        );
+    }
+
+    /// A start that failed leaves no Bridge behind.
+    #[test]
+    fn a_bridge_that_did_not_start_is_not_asked_about_the_vaults_window() {
+        use crate::vault::Quiet;
+        with_node(
+            scratch("vault-no-start"),
+            "#!/no/such/program\n",
+            Phase::Restarting,
+            |_, _| {},
+            |bridge, _| {
+                wait_for("it still counts as running", &|| bridge.ask() == Ok(()));
+            },
+        );
     }
 
     /// The app's own Supervisor hands a Bridge with Computer Use the way to the Agent's browser, and takes it
