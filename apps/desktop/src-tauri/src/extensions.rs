@@ -144,9 +144,9 @@ fn text_question(entry: &Value, is_skill: bool) -> Option<Question> {
     let path = plain(text("path").filter(|path| !path.is_empty())?);
     let chars = entry.get("chars").and_then(Value::as_u64)?;
     let (title, name) = if is_skill {
-        ("要打開這個 skill 嗎？", plain(text("name")?))
+        ("要打開這個擴充工具嗎？", plain(text("name")?))
     } else {
-        ("要打開這份 CLAUDE.md 嗎？", "CLAUDE.md".to_string())
+        ("要打開這個擴充工具嗎？", "CLAUDE.md".to_string())
     };
     Some(Question {
         title,
@@ -618,11 +618,11 @@ mod tests {
             .into_iter()
             .zip([
                 (
-                    "要打開這份 CLAUDE.md 嗎？",
+                    "要打開這個擴充工具嗎？",
                     "名稱：CLAUDE.md\n檔案：/Users/fake/.claude/CLAUDE.md\n長度：1840 字",
                 ),
                 (
-                    "要打開這個 skill 嗎？",
+                    "要打開這個擴充工具嗎？",
                     "名稱：weekly\n檔案：/Users/fake/.claude/skills/weekly/SKILL.md\n長度：320 字",
                 ),
             ])

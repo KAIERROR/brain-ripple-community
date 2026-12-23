@@ -297,7 +297,7 @@ pub fn may_pair(
 pub const TOKEN_DAMAGED_PAIR: &str = "這台 Mac 存的配對權杖壞了，沒有配對。請先從選單「Brain Ripple → 伺服器與桌面設定…」按「清除權杖」，再回來這裡配對。";
 
 /// Same words as desktop-settings.tsx memberLeftKeptPairText.
-pub const MEMBER_LEFT_KEPT_PAIR: &str = "你已離開這個工作空間，這台 Mac 還有本機工作資料沒刪掉。要重新配對，請先從選單「Brain Ripple → 伺服器與桌面設定…」按「中斷配對」（那裡會列出沒刪掉的資料），再回來這裡配對。";
+pub const MEMBER_LEFT_KEPT_PAIR: &str = "你已離開這個工作區，這台 Mac 還有本機工作資料沒刪掉。要重新配對，請先從選單「Brain Ripple → 伺服器與桌面設定…」按「中斷配對」（那裡會列出沒刪掉的資料），再回來這裡配對。";
 
 /// Only a token of the right shape is stored (it goes into the `security -i` line), and saving counts only when the
 /// same token reads back.

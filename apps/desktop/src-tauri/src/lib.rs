@@ -1259,7 +1259,7 @@ pub fn run() {
                                 handle.state::<computer_use_app::ComputerUse>().unpaired()
                             {
                                 eprintln!(
-                                    "[brain-ripple] 離開工作空間：桌面金鑰沒有清乾淨（{why}）。"
+                                    "[brain-ripple] 離開工作區：桌面金鑰沒有清乾淨（{why}）。"
                                 );
                             }
                         })
