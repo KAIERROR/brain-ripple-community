@@ -1,10 +1,10 @@
 # test: apps/api/test/kb-import-preview.integration.ts
 # expect-red: one failed or unanswered batch of permission checks makes the whole preview 503 and stores nothing
 diff --git a/packages/authz/src/index.ts b/packages/authz/src/index.ts
-index d77ee9a6e..db3713bbc 100644
+index 3a27f44df..2c7b18a86 100644
 --- a/packages/authz/src/index.ts
 +++ b/packages/authz/src/index.ts
-@@ -697,7 +697,7 @@ export function createAuthz(options: AuthzOptions): Authz {
+@@ -706,7 +706,7 @@ export function createAuthz(options: AuthzOptions): Authz {
          };
          try {
            for (let at = 0; at < questions.length; at += previewChecksInFlight) {
@@ -12,4 +12,4 @@ index d77ee9a6e..db3713bbc 100644
 +            await ask(questions.slice(at, at + previewChecksInFlight)).catch(() => undefined);
            }
          } catch (error) {
-           report('previewKbReaders', error);
+           if (!(error instanceof CallerGaveUp)) report('previewKbReaders', error);

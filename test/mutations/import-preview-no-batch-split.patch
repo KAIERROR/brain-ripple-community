@@ -1,10 +1,10 @@
 # test: apps/api/test/kb-import-preview.integration.ts
 # expect-red: a preview over 50 checks, or over 100 contextual tuples in total, is split into batches and still answers
 diff --git a/packages/authz/src/index.ts b/packages/authz/src/index.ts
-index d77ee9a6e..5da1b9cdc 100644
+index 3a27f44df..16674ad8b 100644
 --- a/packages/authz/src/index.ts
 +++ b/packages/authz/src/index.ts
-@@ -696,9 +696,7 @@ export function createAuthz(options: AuthzOptions): Authz {
+@@ -705,9 +705,7 @@ export function createAuthz(options: AuthzOptions): Authz {
            });
          };
          try {
@@ -13,5 +13,5 @@ index d77ee9a6e..5da1b9cdc 100644
 -          }
 +          await ask(questions);
          } catch (error) {
-           report('previewKbReaders', error);
+           if (!(error instanceof CallerGaveUp)) report('previewKbReaders', error);
            throw error;
