@@ -1,0 +1,13 @@
+# test: apps/desktop/vault-helper/AgentBrowserTests.swift
+# expect-red: the way out is checked before any other page
+diff --git a/apps/desktop/vault-helper/AgentBrowser.swift b/apps/desktop/vault-helper/AgentBrowser.swift
+--- a/apps/desktop/vault-helper/AgentBrowser.swift
++++ b/apps/desktop/vault-helper/AgentBrowser.swift
+@@ -224,7 +224,6 @@
+         guard browser.pipe.call("Browser.setDownloadBehavior", ["behavior": "deny"], seconds: 30) != nil,
+               browser.pipe.call("Fetch.enable", ["handleAuthRequests": true]) != nil,
+               // Before any other page: with a setting or an argument that Chrome does not follow, there is no browser.
+-              process.wall.holds(browser.pipe),
+               lock.withLock({ browser.isWalled = true; return browser.isWalled }),
+               browser.pipe.call("Target.setAutoAttach", pages) != nil,
+               // The Bridge may have gone while the browser was starting; nobody would close it then.
