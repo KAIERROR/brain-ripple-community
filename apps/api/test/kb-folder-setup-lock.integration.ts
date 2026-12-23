@@ -1006,7 +1006,10 @@ const readsPastTheRules = [
   // applying one, which answer nothing.
   'br_kb_lock_preview_places', 'br_kb_setup_preview_acls', 'br_kb_setup_preview_docs', 'br_kb_setup_preview_people',
   'br_kb_setup_folders', 'br_kb_share_on_mention', 'br_kb_share_revoke', 'br_kb_share_to_company',
-  'br_kb_user_can_read', 'br_remove_member_rows',
+  'br_remove_member_rows',
+  // The rule of who else reads a document (211), which refuses a waiting folder; br_kb_user_can_read and
+  // br_kb_channel_readable ask it and name no table themselves.
+  'br_kb_users_can_read',
   // Who uses the room (208): for the core tier only, member ids and sums of bytes over the company, never a title or
   // text, so nothing of a waiting folder is handed out.
   'br_storage_usage',
