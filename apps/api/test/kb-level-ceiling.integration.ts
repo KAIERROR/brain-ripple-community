@@ -348,10 +348,19 @@ void test('who leaves exports what they could read that day; their documents are
   assert.deepEqual(await exported(owner), { paths: [top.path, low.path].sort(), held: 0 });
 });
 async function exported(who: Person) {
-  return withSession(db, as(who), async (tx) => ({
-    paths: (await sql<{ path: string }>`select path from br_departed_export(${tenantId})`.execute(tx)).rows.map((row) => row.path).sort(),
-    held: (await sql<{ n: number }>`select br_departed_export_held(${tenantId}) as n`.execute(tx)).rows[0].n,
-  }));
+  // Every document of their folders, held ones too: asked for by id, the texts must be those of the list and no more.
+  const every = (await sql<{ id: string }>`select d.id from kb_docs d
+    join kb_spaces s on s.tenant_id = d.tenant_id and s.id = d.space_id
+    where d.tenant_id = ${tenantId} and s.kind = 'personal' and s.owner_id = ${who.id}`.execute(admin)).rows.map((row) => row.id);
+  return withSession(db, as(who), async (tx) => {
+    const listed = (await sql<{ path: string }>`select path from br_departed_export_index(${tenantId})`.execute(tx)).rows;
+    const read = (await sql<{ path: string }>`select path from br_departed_export(${tenantId}, ${every}::text[])`.execute(tx)).rows;
+    assert.deepEqual(read, listed, 'the texts and the list are the same documents in the same order');
+    return {
+      paths: listed.map((row) => row.path).sort(),
+      held: (await sql<{ n: number }>`select br_departed_export_held(${tenantId}) as n`.execute(tx)).rows[0].n,
+    };
+  });
 }
 
 /** Invited back (auth.ts accept: the member row and br_apply_invitation in one transaction). */
@@ -483,7 +492,21 @@ void test('a lowest level above the tier of an owner who is still here is refuse
   }
 });
 
-void test('the folder of someone who left still takes no lowest level above its own ceiling', async () => {
+void test('the folder of someone who left with no ceiling of its own takes secret as its lowest level', async () => {
+  const owner = await person('core');
+  const own = await space(await source(), { owner });
+  const low = await doc(own, 'internal');
+  await remove(owner);
+  assert.ok(await frozenAt(own));
+  assert.equal((await spaceRow(own)).max_level, null);
+  assert.equal(await floorSaved(own, owner, 'secret'), 1, 'what it raises is held');
+  assert.equal(await floorOf(own), 'secret');
+  assert.equal((await spaceRow(own)).max_level, null, 'and it still has no ceiling of its own');
+  assert.deepEqual(await marksOf([low]), [['secret', true]]);
+  assert.deepEqual(await exported(owner), { paths: [], held: 1 });
+});
+
+void test('the folder of someone who left with a ceiling of its own still takes no lowest level above that ceiling', async () => {
   const owner = await person('core');
   const own = await space(await source(), { owner, max: 'confidential' });
   const low = await doc(own, 'internal');
@@ -542,6 +565,24 @@ void test('a sync stores a document above the ceiling as declared and holds it; 
   // A held document the source no longer has goes as any other.
   await syncOnce(sourceId, [{ path: fits, deleted: true }]);
   assert.equal(await docAt(sourceId, fits), undefined);
+});
+
+// Unlike saveSpace, the sync (indexCommit) asks whether the owner is a member again, because it measures files by their
+// tier: an owner who is back while frozen_at is still set is measured by that tier, the safer of the two.
+void test('a sync into the folder of an owner who is back while it is still frozen leaves out what is above their tier', async () => {
+  const sourceId = await source('github');
+  const outer = await person('outer');
+  const own = await space(sourceId, { owner: outer });
+  // A departure whose member row and tier are there already: the folder is frozen, and its owner is a member.
+  await sql`insert into member_departures (tenant_id, user_id, left_at) values (${tenantId}, ${outer.id}, now())`.execute(admin);
+  assert.ok(await frozenAt(own));
+  const note = own.folder + '/筆記.md';
+  await syncOnce(sourceId, [{ path: note, level: 'confidential', text: '筆記' + run }]);
+  await settled(admin, tenantId);
+  assert.equal(await docAt(sourceId, note), undefined, 'measured by their tier, not stored and held');
+  assert.deepEqual((await sql`select status, error_kind, skipped from kb_sync_runs
+    where tenant_id = ${tenantId} and source_id = ${sourceId}`.execute(admin)).rows,
+  [{ status: 'succeeded', error_kind: 'above_owner_level', skipped: 1 }]);
 });
 
 void test('a document held because of the tier of its owner stays held when the source lowers it: its older versions keep their level', async () => {

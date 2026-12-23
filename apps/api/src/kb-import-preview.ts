@@ -16,7 +16,7 @@ import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { withSession } from './db.ts';
 import { refuseWhileComputerUse } from './computer-use-guard.ts';
 import { ApiError } from './http.ts';
-import { asApp, requireProject, spaceSettingOf, withKb } from './kb.ts';
+import { asApp, requireChannelInUse, requireProject, spaceSettingOf, withKb } from './kb.ts';
 import type { FolderBatch, KbService, SavedSpace, SaveRefusal } from './kb.ts';
 import { folderOwner } from './kb-folder-owner.ts';
 import { suggestLevel } from './kb-import-suggest.ts';
@@ -168,7 +168,7 @@ export class KbImportPreviews {
       if (asked.length > kbImportMaxFolders) throw new ApiError('PAYLOAD_TOO_LARGE');
       const source = await sql`select 1 from kb_sources where tenant_id = ${session.tenantId} and id = ${sourceId}`.execute(tx);
       if (source.rows.length === 0) throw new ApiError('NOT_FOUND');
-      await asApp(tx, async () => { for (const { setting } of asked) await requirePlace(tx, session, setting); });
+      await asApp(tx, () => requirePlaces(tx, session, asked));
       return previewInputs(tx, session, sourceId, asked, false);
     });
     if (inputs.folders.some(({ space }) => !space?.awaiting)) return { refused: 'NOT_AWAITING' };
@@ -243,6 +243,7 @@ export class KbImportPreviews {
       }
       if (readers?.version !== stored.version) throw syncing();
       await asApp(tx, async () => {
+        await requireChannels(tx, session, asked);
         const applied = (await sql<{ ok: boolean }>`select br_kb_apply_import_preview(${previewId}, ${stored.version},
           ${[...input.confirmed]}::text[]) as ok`.execute(tx)).rows[0].ok;
         if (!applied) throw new ApiError('CONFLICT');
@@ -447,13 +448,18 @@ async function ceilingAfter(tx: DbTransaction, session: DbSession, setting: KbIm
   return own !== null && project !== null && dataLevelRank[own] < dataLevelRank[project] ? own : project;
 }
 
-/** The channel or project a setting names. A channel the caller may not read answers like one that does not exist. */
-async function requirePlace(tx: DbTransaction, session: DbSession, setting: KbImportSetting) {
-  if (setting.kind === 'unit') await requireProject(tx, session, setting.unit_id);
-  if (setting.kind !== 'channel') return;
-  const readable = await sql`select 1 from channels where tenant_id = ${session.tenantId} and id = ${setting.channel_id}
-    and br_can_read_channel(tenant_id, id)`.execute(tx);
-  if (readable.rows.length === 0) throw new ApiError('NOT_FOUND');
+/** The projects and channels the settings name. */
+async function requirePlaces(tx: DbTransaction, session: DbSession, asked: readonly AskedFolder[]) {
+  for (const { setting } of asked) if (setting.kind === 'unit') await requireProject(tx, session, setting.unit_id);
+  await requireChannels(tx, session, asked);
+}
+
+/** Every channel the settings name is one the caller may set a folder into now (requireChannelInUse). Each is locked once,
+ *  by id: the order lockChannels takes. The two sorts agree because every channel id is 'chn_' and a lowercase UUID.
+ *  Applying asks after br_kb_lock_preview_places, which holds these rows already. */
+async function requireChannels(tx: DbTransaction, session: DbSession, asked: readonly AskedFolder[]) {
+  const channels = new Set(asked.flatMap(({ setting }) => setting.kind === 'channel' ? [setting.channel_id] : []));
+  for (const id of [...channels].sort(byText)) await requireChannelInUse(tx, session, id);
 }
 
 /** No relation changed since the inputs were read, so what OpenFGA answered in between is about those inputs. Nothing was

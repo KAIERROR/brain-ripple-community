@@ -1,0 +1,14 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: real sign-in: another site cannot start an export, so it uses up nothing and leaves no record
+diff --git a/apps/api/src/request-origin.ts b/apps/api/src/request-origin.ts
+--- a/apps/api/src/request-origin.ts
++++ b/apps/api/src/request-origin.ts
+@@ -11,7 +11,7 @@
+ function checked(method: string, path: string, headers: Headers) {
+   // Whatever carries a cookie is checked, also on a token route.
+   if (tokenRoutes.some((prefix) => path.startsWith(prefix)) && !headers.has('cookie')) return false;
+-  return !reads.has(method) || path.startsWith(writingReads);
++  return !reads.has(method);
+ }
+ 
+ /**

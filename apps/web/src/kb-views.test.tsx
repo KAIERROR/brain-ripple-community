@@ -45,6 +45,49 @@ test('only https external links are clickable; other schemes stay text', () => {
   expect(html).not.toContain('href="file:');
 });
 
+const linkedSite = (html: string) => /<\/a><bdi class="link-site" dir="ltr">（([^）]*)）<\/bdi>/.exec(html)?.[1];
+
+test('a link whose words differ from its address shows the site it opens', () => {
+  const html = render('[登入公司帳號](https://outside.example/login)');
+  expect(html).toContain('title="https://outside.example/login" target="_blank" rel="noopener noreferrer nofollow">登入公司帳號</a>');
+  expect(linkedSite(html)).toBe('outside.example');
+  // Words that look like another address, or like another site, are only words.
+  expect(linkedSite(render('[https://bank.example](https://outside.example/)'))).toBe('outside.example');
+  expect(linkedSite(render('[bank.example](https://bank.example.outside.example/)'))).toBe('bank.example.outside.example');
+  // Letters that only look the same show as what they are.
+  expect(linkedSite(render('[\u0430pple.example](https://\u0430pple.example/)'))).toBe('xn--pple-43d.example');
+});
+
+test('the words of an address that hides its site before an @ do not count as that address', () => {
+  const address = 'https://bank.example@outside.example/';
+  expect(linkedSite(render('[' + address + '](' + address + ')'))).toBe('outside.example');
+});
+
+test('the words of an address count only as the address the browser opens', () => {
+  for (const address of ['https://\u0430pple.example/', 'https://outside%2eexample/']) {
+    const site = new URL(address).hostname;
+    expect(linkedSite(render('[' + address + '](' + address + ')'))).toBe(site);
+    // Without words the link shows the address it opens.
+    expect(render('[](' + address + ')')).toContain('>https://' + site + '/</a>');
+  }
+});
+
+test('a link that shows its own address or site gets nothing added', () => {
+  for (const words of ['https://example.com/a', 'example.com']) {
+    const html = render('[' + words + '](https://example.com/a)');
+    expect(html).toContain('>' + words + '</a>');
+    expect(html).not.toContain('link-site');
+  }
+});
+
+test('a link without words shows its address; an address no browser opens stays text', () => {
+  expect(render('[](https://example.com/a)')).toContain('>https://example.com/a</a>');
+  expect(render('[ ](https://example.com/a)')).toContain('>https://example.com/a</a>');
+  const broken = render('[壞的](https://%zz/)');
+  expect(broken).toContain('[壞的](https://%zz/)');
+  expect(broken).not.toContain('<a');
+});
+
 test('headings get the server anchors; lists and code fences render', () => {
   const html = render('# 安裝\n\n- 一\n- 二\n\n```\nnpm i\n```', [], [['安裝', '安裝']]);
   expect(html).toContain('<h2 id="kb-安裝">安裝</h2>');

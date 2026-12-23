@@ -756,13 +756,14 @@ void test('a workspace keeps at most 200 unarchived tables (migration 130 counts
     .status, 201, 'an archived table frees its place');
   await withSession(db, core, (tx) => sql`update data_tables set archived = true where id = ${'dt_fill_198_' + suffix}`.execute(tx));
   // One place left and two creates at once: the second waits for the first and then sees the workspace full.
+  // The outcome of race_b is taken when race_b starts: its refusal can arrive before the commit of race_a has returned.
   let second: Promise<unknown> | undefined;
   await withSession(db, core, async (tx) => {
     await fill(tx, 'race_a');
-    second = withSession(db, core, (other) => fill(other, 'race_b'));
+    second = withSession(db, core, (other) => fill(other, 'race_b')).then(() => 'race_b was created', (error: unknown) => error);
     await new Promise((resolve) => setTimeout(resolve, 500));
   });
-  await assert.rejects(second ?? Promise.resolve(), /too_many_tables/, 'the race_b create sees race_a and the workspace full');
+  assert.match(String(await second), /too_many_tables/, 'the race_b create sees race_a and the workspace full');
 });
 
 void test('an archived table does not come back: not through PATCH, not by a direct update of the app role', async () => {
