@@ -173,6 +173,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .conversation-header { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px 12px; margin-bottom: 10px; }
 .conversation-header h1 { font-size: 1.35rem; min-width: 0; flex: 0 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .connection { font-size: .8rem; color: var(--c-wait-text); background: var(--c-wait-soft); border-radius: 6px; padding: 3px 8px; }
+p.connection { margin: 0 0 10px; }
 .conversation-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .conversation-header .header-end { margin-left: auto; display: flex; align-items: center; gap: 10px; flex-shrink: 0; white-space: nowrap; color: var(--c-text-2); font-size: .85rem; }
 /* Grows from 5rem to its own words: shrinking it would take a part of a pixel from the name too, enough for a 「…」. */

@@ -145,13 +145,13 @@ test('a task whose context message was deleted afterwards says so on its card', 
   expect(renderToStaticMarkup(<TaskCard task={task} agentName="PM" />)).not.toContain('引用的訊息之後被刪除');
 });
 
-async function channelView(closed?: string) {
+async function channelView(closed?: string, status: ChatState['status'] = 'open') {
   const api = createMockChat(me);
   const [channel] = await api.channels();
   if (!channel) throw new Error('mock has a channel');
   const send = vi.spyOn(api, 'sendMessage');
   const chat: ChatState = {
-    me: me.id, members: [], memberMap: new Map(), channels: [channel], dms: [], listed: true, unread: new Map(), status: 'open',
+    me: me.id, members: [], memberMap: new Map(), channels: [channel], dms: [], listed: true, unread: new Map(), status,
     resync: 0, error: '', setError: vi.fn(), fail: vi.fn(), subscribe: () => () => undefined, refresh: vi.fn(),
     markRead: vi.fn(), readInFlight: vi.fn(), addChannel: vi.fn(), changeChannel: vi.fn(), addDm: vi.fn(),
   };
@@ -178,6 +178,13 @@ test('(S5b1-F1) without closed the channel is as before: no 已封存, and the m
   expect(html).toContain('aria-label="發送訊息"');
   expect(html).toContain('>送出</button>');
   expect(send).not.toHaveBeenCalled();
+});
+
+test('while too many tabs are open the conversation and its message box stay on the page', async () => {
+  const { html } = await channelView(undefined, 'too_many');
+  expect(html).toContain('同時開著的分頁太多');
+  expect(html).toContain('aria-label="發送訊息"');
+  expect(html).toContain('>送出</button>');
 });
 
 test(' the channel composer passes my own 幕僚 to the notice; the same text in a DM shows none', () => {

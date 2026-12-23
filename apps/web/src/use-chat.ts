@@ -6,9 +6,9 @@ import { ApiFailure } from './api.ts';
 import type { AutoSpeakState } from './channel-agent-settings.tsx';
 import type { ChatApi } from './chat-api.ts';
 import { catchUpGate, readSnapshot, snapshotProblem } from './chat-refresh.ts';
+import type { ConnectionStatus } from './realtime.ts';
 
 export type Listener = (event: ServerEvent) => void;
-export type ConnectionStatus = 'connecting' | 'open' | 'offline';
 
 function upsert<T extends { id: string }>(list: readonly T[], item: T) {
   return list.some(current => current.id === item.id)

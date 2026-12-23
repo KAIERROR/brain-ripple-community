@@ -3,6 +3,7 @@ import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
 import { meView } from '@brain-ripple/contracts/auth';
 import { channelCreate, channelRecord, dmMessageRecord, dmRecord, messageCreate, messagePage, messageRecord } from '@brain-ripple/contracts/chat';
 import { promotionApiPaths, promotionCreate, promotionResult } from '@brain-ripple/contracts/promotions';
+import { closeCodes } from '@brain-ripple/contracts/realtime';
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page, Request } from '@playwright/test';
 
@@ -306,6 +307,41 @@ test('開頁時讀到一半接上連線，重讀又失敗：有錯誤訊息，�
   await category(page, '訊息');
   await expect(sidebar(page).getByRole('button', { name: new RegExp('# ' + name) })).toBeVisible(slow);
   await expect(banner).toHaveCount(0);
+});
+
+test('伺服器連續兩次說同時開著的分頁太多：第一次照常顯示正在重新連線，第二次對話頁才說明先暫停連線；回到這一頁就重新連上，那句話消失', async ({ browser }) => {
+  const setup = await signedIn(browser, 'gina');
+  const name = '分頁太多 ' + crypto.randomUUID().slice(0, 6);
+  const created = await setup.request.post('/api/channels', { data: channelCreate.parse({ name, visibility: 'private', member_ids: [] }) });
+  expect(created.status(), await created.text()).toBe(201);
+  const page = await setup.context().newPage();
+  // The page waits a minute and a half after the first refusal: its clock is moved on.
+  await page.clock.install();
+  const server = { full: true };
+  await page.routeWebSocket('**/api/realtime', async socket => {
+    if (server.full) await socket.close({ code: closeCodes.tooManyConnections });
+    else socket.connectToServer();
+  });
+  await page.goto('/#/channel/' + channelRecord.parse(await created.json()).id);
+  await expect(page.getByRole('heading', { name: '# ' + name, exact: true })).toBeVisible(slow);
+  const paused = page.getByRole('status').filter({ hasText: '同時開著的分頁太多，這一頁先暫停連線。' });
+  await expect(page.getByText('連線中斷，正在重新連線…')).toBeVisible(slow);
+  await expect(paused).toHaveCount(0);
+  await page.clock.fastForward('01:31');
+  await expect(paused).toBeVisible(slow);
+  await expect(page.getByText('正在重新連線')).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('too-many-tabs.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  // The sentence and the message box fit on one phone screen.
+  const box = page.getByRole('textbox', { name: '訊息', exact: true });
+  await box.scrollIntoViewIfNeeded();
+  await expect(box).toBeInViewport({ ratio: 1, ...slow });
+  await expect(paused).toBeInViewport({ ratio: 1, ...slow });
+  await page.screenshot({ path: test.info().outputPath('too-many-tabs-narrow.png') });
+  server.full = false;
+  await page.evaluate(() => { window.dispatchEvent(new Event('focus')); });
+  await expect(paused).toHaveCount(0, slow);
+  await expect(page.locator('.connection')).toHaveCount(0, slow);
 });
 
 test('首頁、頻道、Agent 對話各連續重新整理 3 次：每次都多讀一遍，也不會碰到讀取上限（429）', async ({ browser }) => {
