@@ -11,7 +11,8 @@ import {
   kbRevisionList,
   kbSearchQuery, kbSearchResult, kbSpaceList, kbSpaceRecord, kbSpaceUpdate, kbSourceCreate, kbSourceList,
   kbShareConflict, kbShareLevelSuggestion, kbShareSpaceList, kbShareToCompanyRequest, kbShareToCompanyResult,
-  kbSourceRecord, kbSourceUpdate, kbSyncRunList, kbTrashList, kbTrashQuery, kbTree, kbTreeQuery, kbUnansweredReport,
+  kbSourceRecord, kbSourceUpdate, kbSyncRunList, kbTrashList, kbTrashQuery, kbTree, kbTreeQuery, kbUnansweredDays,
+  kbUnansweredReport,
 } from '@brain-ripple/contracts/kb';
 import type { AuthzUnavailable } from './authz.ts';
 import type { DbSession, DbTransaction } from './db.ts';
@@ -74,6 +75,8 @@ export interface KbRouteOptions {
   db: Db; audit: Audit; kb: KbService; sync: AuthzSync; readLimiter: RateLimiter; withDenialAudit: WithDenialAudit;
   /** Every request that stores a version of a document takes a slot here, one count per person for all of them. */
   documentLimiter: RateLimiter;
+  /** A level suggestion can reach the person's AI model: one count per person, taken before anything is read. */
+  suggestLimiter: RateLimiter;
   orchestrator: Orchestrator;
 }
 
@@ -118,7 +121,9 @@ export const spaceRecordOf = (sourceId: string, { folder, setting }: FolderSetti
     held_count: heldCount,
   });
 
-export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, documentLimiter, orchestrator }: KbRouteOptions) {
+export function kbRoutes({
+  db, audit, kb, sync, readLimiter, withDenialAudit, documentLimiter, suggestLimiter, orchestrator,
+}: KbRouteOptions) {
   const routes = new Hono<Session>();
 
   /**
@@ -296,6 +301,7 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
 
   routes.post('/kb/docs/:id/share-to-company/suggest-level', async (c) => {
     const session = c.get('session');
+    if (!suggestLimiter.take(session.tenantId + ':' + session.userId)) throw new ApiError('RATE_LIMITED');
     await readBody(c.req.raw);
     const suggestion = await kb.suggestShareLevel(session, c.req.param('id'));
     if (!suggestion) throw new ApiError('NOT_FOUND');
@@ -452,7 +458,8 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
     const session = c.get('session');
     const report = await withSession(db, session, async (tx) => {
       await sync.require(tx, session, 'manage_knowledge');
-      const window = (await sql<{ since: Date; until: Date }>`select now() - interval '7 days' as since, now() as until`
+      const window = (await sql<{ since: Date; until: Date }>`select
+          now() - make_interval(days => ${kbUnansweredDays.shown}::int) as since, now() as until`
         .execute(tx)).rows[0];
       const totals = (await sql<{ questions: number; with_source: number }>`select count(*)::int as questions,
           count(*) filter (where (metadata->>'has_source')::boolean)::int as with_source

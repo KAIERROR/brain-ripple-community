@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: held reply: the fixed sentence takes the one reply
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -516,7 +516,7 @@
+   SELECT m.id, m.channel_id, m.task_id, m.agent_id, m.reply_to, m.agent_lock, m.deleted_at, k.origin_user_id
+     INTO v_held
+     FROM messages m JOIN agent_tasks k ON k.tenant_id = m.tenant_id AND k.id = m.task_id
+-    WHERE m.tenant_id = v_tenant AND m.id = p_message_id AND m.kind = 'agent_message' AND m.agent_owner_id = v_user
++    WHERE m.tenant_id = v_tenant AND m.id = p_message_id AND m.kind = 'agent_message'
+     FOR UPDATE OF m;
+   IF v_tenant IS NULL OR v_user IS NULL OR NOT FOUND THEN
+     RAISE EXCEPTION 'not your held message' USING ERRCODE = 'insufficient_privilege';

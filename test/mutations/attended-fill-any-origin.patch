@@ -1,10 +1,18 @@
 # test: apps/api/test/computer-use.integration.ts
 # expect-red: another Agent or a staff plan never gets a password or a code filled, and opens no card
 diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
-index 6977a96..93cb614 100644
 --- a/apps/api/src/orchestration-routes.ts
 +++ b/apps/api/src/orchestration-routes.ts
-@@ -1096,7 +1096,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
+@@ -1482,7 +1482,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+           } else if (row.origin === 'a2a' && event.type === 'agent_message') {
+             // a reply task's answer in the channel; it asks nobody new. A merged run is refused inside.
+             out.push({ index, ...await agentReply(tx, session, row, event) });
+-          } else if (row.origin === 'a2a' && !a2aReplyEvents.has(event.type)) {
++          } else if (row.origin === 'a2a' && event.type !== 'action_request' && !a2aReplyEvents.has(event.type)) {
+             // A page handover, a payment or a fill that asks each time also says why, as in any run without its person.
+             const raw = parsed.events[index];
+             const unattended = event.type === 'takeover_request' || event.type === 'payment_request'
+@@ -1509,7 +1509,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
                out.push({ index, outcome: 'denied' });
                continue;
              }

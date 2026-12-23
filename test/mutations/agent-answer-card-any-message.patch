@@ -1,0 +1,12 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: held reply: no release with a guest in the channel
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -590,5 +590,4 @@
+   CHECK (held_message_id IS NULL OR held_message_id ~ '^msg_[0-9a-f-]{36}$');
+ CREATE POLICY decision_card_held_reply ON decision_cards AS RESTRICTIVE FOR INSERT TO brain_ripple_app
+   WITH CHECK (decision_cards.tenant_id = br_tenant() AND (held_message_id IS NULL OR EXISTS (SELECT FROM messages m
+-    WHERE m.tenant_id = decision_cards.tenant_id AND m.id = decision_cards.held_message_id
+-      AND m.task_id = decision_cards.task_id AND m.agent_lock IS NOT NULL AND m.agent_released_at IS NULL)));
++    WHERE m.tenant_id = decision_cards.tenant_id AND m.id = decision_cards.held_message_id)));

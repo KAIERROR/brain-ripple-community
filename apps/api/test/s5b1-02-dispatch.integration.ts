@@ -1705,3 +1705,36 @@ void test("the rules still approve a transfer through the API when someone else'
   assert.deepEqual(detail.events.map((event) => [event.type, event.actor.kind, 'id' in event.actor ? event.actor.id : null]),
     [['transfer_requested', 'user', f.ids.doer], ['transfer_approved', 'agent', boss]]);
 });
+
+void test('only the asker learns that a card holds results from their local files, and how many', async () => {
+  const f = await fixture(['asker', 'lead', 'doer']);
+  const id = await f.card('asker', 'doer');
+  const plain = await f.card('asker', 'doer');
+  // A colleague dispatched it for the asker; two results came from runs on the asker's local files or notes.
+  await sql`update dispatch_cards set dispatcher_id = ${f.ids.lead} where tenant_id = ${f.tenantId} and id in (${id}, ${plain})`
+    .execute(admin);
+  const event = (type: string, marks: ReturnType<typeof sql>) => sql`insert into dispatch_card_events (id, tenant_id, card_id, type,
+      actor_kind, actor_id, from_local, from_local_notes)
+    values (${'dce_' + randomUUID().slice(0, 12)}, ${f.tenantId}, ${id}, ${type}, 'user', ${f.ids.doer}, ${marks})`.execute(admin);
+  await event('accepted', sql`false, false`);
+  await event('submitted', sql`true, false`);
+  await event('submitted', sql`false, true`);
+
+  const asker = dispatchCardDetail.parse((await f.call('asker', '/dispatch-cards/' + id)).json);
+  assert.deepEqual([asker.has_local_content, asker.local_content_count], [true, 2]);
+  const none = dispatchCardDetail.parse((await f.call('asker', '/dispatch-cards/' + plain)).json);
+  assert.deepEqual([none.has_local_content, none.local_content_count], [false, 0]);
+  // The dispatcher and the executor read the same card without either field, on the card and in their lists.
+  for (const [who, box] of [['lead', 'sent'], ['doer', 'mine']] as const) {
+    const detail = await f.call(who, '/dispatch-cards/' + id);
+    assert.equal(detail.status, 200);
+    assert.equal(dispatchCardDetail.parse(detail.json).id, id);
+    assert.equal('has_local_content' in (detail.json as object), false, who);
+    assert.equal('local_content_count' in (detail.json as object), false, who);
+    const listed = (await f.call(who, '/dispatch-cards?box=' + box)).json as { items: object[] };
+    const row = listed.items.find((item) => 'id' in item && item.id === id);
+    assert.ok(row, who);
+    assert.equal('has_local_content' in row, false, who);
+    assert.equal('local_content_count' in row, false, who);
+  }
+});

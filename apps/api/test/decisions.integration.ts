@@ -624,3 +624,113 @@ void test('a held Agent speech draft is a private card for the speaking Agent\'s
   assert.equal((await task(sent.task.id)).status, 'running');
   await bridge.retire();
 });
+
+// ---- limited 提醒：Agent 自己的話（發言、提問、回覆）在讀過限定內容的工作上 -------------------------------------------
+
+const noticeCards = new DecisionCards(orchestrator, recordingAudit);
+const noticeAsker: DbSession = { tenantId, userId: people.alice.id };
+const noticeEntry = { kind: 'channel', channel_id: 'chn_notice_fake', topic: 'general', message_id: 'msg_notice_fake' } as const;
+const noticeDraft = '假草稿：週五前回覆客戶 CLIENT-FAKE';
+/** A held line or, with askAgentIds, a held question. The row the caller holds says rowSays: only the task row decides. */
+const holdWords = (taskId: string, rowSays: boolean, askAgentIds: string[] = []) => withSession(db, noticeAsker, async (tx) => {
+  const row = await readTaskRow(tx, noticeAsker, taskId, true);
+  assert.ok(row);
+  const held = { ...row, limited_touched: rowSays, handoff: { ...row.handoff, entry: noticeEntry } } as TaskRow;
+  return noticeCards.requestA2aSpeechReview(tx, noticeAsker, held, noticeDraft, 'commitment', askAgentIds);
+});
+/**
+ * A held reply's card as the reply route stores it: what is checked here is how the card reads back (the route's own
+ * rules are in a2a-replies.integration.ts). Ended, so the one-pending-card index stays free.
+ */
+const holdReply = async (taskId: string) => {
+  const id = 'dcc_' + randomUUID();
+  await sql`insert into decision_cards (id, tenant_id, task_id, agent_id, origin_user_id, question, options, risk,
+      speech_draft, held_message_id, on_timeout, status, due_at)
+    select ${id}, t.tenant_id, t.id, t.agent_id, t.origin_user_id, '這則 Agent 回覆涉及承諾，頻道裡先顯示固定句。你要核准（可以改字）還是放棄？',
+      ${JSON.stringify([{ id: 'approve', label: '核准（可改字）' }, { id: 'discard', label: '放棄這則回覆' }])}::jsonb, '',
+      ${noticeDraft}, ${'msg_' + randomUUID()}, 'stay', 'expired', now() + interval '1 hour'
+    from agent_tasks t where t.tenant_id = ${tenantId} and t.id = ${taskId}`.execute(admin);
+  const reply = (await cards('alice')).find((card) => card.id === id);
+  assert.ok(reply);
+  assert.deepEqual([reply.speech_draft, reply.ask_agent_ids, typeof reply.held_message_id], [noticeDraft, undefined, 'string']);
+  return reply;
+};
+const pendingOf = async (taskId: string) => {
+  const found = (await cards('alice', 'pending')).find((card) => card.task_id === taskId);
+  assert.ok(found, 'a pending card for ' + taskId);
+  return found;
+};
+/** Answers a pending card with 放棄; the one-card read comes back. */
+const discard = async (cardId: string) => decisionCardRecord.parse(await ok(answer('alice', cardId, { option_id: 'discard' })));
+const markLimited = (taskId: string) =>
+  sql`update agent_tasks set limited_touched = true where tenant_id = ${tenantId} and id = ${taskId}`.execute(admin);
+
+void test('held Agent words on work with no limited mark carry no reminder: a held line, question and reply', async () => {
+  const bridge = await rawBridge('alice');
+  try {
+    const plain = await send(fixtures.own.id, '一般工作（假資料）');
+    await claim(bridge.token, plain.task.id);
+    // A held line, even when the row in memory says there is a mark.
+    assert.deepEqual(await holdWords(plain.task.id, true), { outcome: 'pending' });
+    const line = await pendingOf(plain.task.id);
+    assert.equal(line.speech_draft, noticeDraft);
+    assert.equal('limited_notice' in line, false, 'work with no limited mark carries no reminder');
+    assert.equal('limited_notice' in await discard(line.id), false);
+    // A held question.
+    assert.deepEqual(await holdWords(plain.task.id, true, [fixtures.own.id]), { outcome: 'pending' });
+    const question = await pendingOf(plain.task.id);
+    assert.deepEqual([question.speech_draft, question.ask_agent_ids, question.held_message_id], [noticeDraft, [fixtures.own.id], undefined]);
+    assert.equal('limited_notice' in question, false, 'a held question on unmarked work carries no reminder');
+    assert.equal('limited_notice' in await discard(question.id), false);
+    // A held reply.
+    assert.equal('limited_notice' in await holdReply(plain.task.id), false, 'a held reply on unmarked work carries no reminder');
+    await complete(bridge.token, plain.task.id, '完成（假資料）');
+  } finally {
+    await bridge.retire();
+  }
+});
+
+void test('held Agent words on work that read limited content remind the asker: a held line and question; the Bridge adds none', async () => {
+  const bridge = await rawBridge('alice');
+  try {
+    const marked = await send(fixtures.own.id, '讀過限定內容的工作（假資料）');
+    await claim(bridge.token, marked.task.id);
+    await markLimited(marked.task.id);
+    // A card the Bridge asks for holds no Agent words: a limited_notice of the Bridge's own is dropped, none is added.
+    assert.deepEqual(await events(bridge.token, marked.task.id, [{ ...ask(), limited_notice: true } as unknown as BridgeEvent]),
+      [{ index: 0, outcome: 'pending' }]);
+    const asked = await pendingOf(marked.task.id);
+    assert.equal(asked.speech_draft, undefined);
+    assert.equal('limited_notice' in asked, false, 'the Bridge cannot put the reminder on a card');
+    assert.equal((await answer('alice', asked.id, { option_id: 'first' })).status, 200);
+    // A held line, even when the row in memory says there is no mark.
+    assert.deepEqual(await holdWords(marked.task.id, false), { outcome: 'pending' });
+    const line = await pendingOf(marked.task.id);
+    assert.equal(line.speech_draft, noticeDraft);
+    assert.equal(line.limited_notice, true, 'work that read limited content reminds the asker on the card');
+    // The one-card read (answers and realtime) says the same.
+    assert.equal((await discard(line.id)).limited_notice, true);
+    // A held question.
+    assert.deepEqual(await holdWords(marked.task.id, false, [fixtures.own.id]), { outcome: 'pending' });
+    const question = await pendingOf(marked.task.id);
+    assert.deepEqual([question.speech_draft, question.ask_agent_ids, question.held_message_id], [noticeDraft, [fixtures.own.id], undefined]);
+    assert.equal(question.limited_notice, true, 'a held question on limited work reminds the asker');
+    assert.equal((await discard(question.id)).limited_notice, true);
+    await complete(bridge.token, marked.task.id, '完成（假資料）');
+  } finally {
+    await bridge.retire();
+  }
+});
+
+void test('a held reply on work that read limited content reminds the asker', async () => {
+  const bridge = await rawBridge('alice');
+  try {
+    const marked = await send(fixtures.own.id, '讀過限定內容的工作（假資料）');
+    await claim(bridge.token, marked.task.id);
+    await markLimited(marked.task.id);
+    assert.equal((await holdReply(marked.task.id)).limited_notice, true, 'a held reply on limited work reminds the asker');
+    await complete(bridge.token, marked.task.id, '完成（假資料）');
+  } finally {
+    await bridge.retire();
+  }
+});

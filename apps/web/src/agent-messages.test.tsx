@@ -53,6 +53,14 @@ test('a group ask reads 「等 N 個 Agent 回覆中」 while it waits and 「5 
   expect(status({})).toBe('');
 });
 
+test('a group ask closed before its deadline waits for nobody: 「3 個裡 1 個回覆」', () => {
+  expect(askStatusText({ expected: 3, replied: 1, closed: true, deadline_at: at(10) }, now)).toBe('3 個裡 1 個回覆');
+  expect(askStatusText({ expected: 3, replied: 0, closed: true, deadline_at: at(10) }, now)).toBe('3 個裡 0 個回覆');
+  expect(askStatusText({ expected: 3, replied: 3, closed: true, deadline_at: at(10) }, now)).toBe('3 個都回覆了');
+  expect(askStatusText({ expected: 3, replied: 1, closed: false, deadline_at: at(10) }, now)).toBe('等 2 個 Agent 回覆中');
+  expect(status({ ask_summary: { expected: 3, replied: 1, closed: true, deadline_at: at(10) } })).toContain('○ 3 個裡 1 個回覆');
+});
+
 test('how a group ask stands is a small line under the text, not a tag beside the name', () => {
   expect(status({ ask_summary: { expected: 5, replied: 3, deadline_at: at(-5) } })).toBe('<p class="agent-ask" role="status">○ 5 個裡 3 個回覆</p>');
   const held = status({ ask_summary: { expected: 3, replied: 1, held: 1, deadline_at: at(10) } });

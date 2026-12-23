@@ -1,0 +1,16 @@
+# test: apps/api/test/drive-revoke.integration.ts
+# expect-red: unlinking deletes the tokens and asks Google to revoke them, whatever Google answers
+diff --git a/apps/api/src/drive.ts b/apps/api/src/drive.ts
+index 3f9b544e..268032c4 100644
+--- a/apps/api/src/drive.ts
++++ b/apps/api/src/drive.ts
+@@ -531,7 +531,8 @@ export class DriveService {
+       const revoked = await within((async () => {
+         const token = await openToken(stored);
+         try {
+-          return await client.revoke(token, signal);
++          if (await client.revoke(token, signal)) return true;
++          throw new DriveUnavailableError('drive_error');
+         } catch {
+           // Once more, inside the same time limit; rejects here when that is over.
+           await pause(driveRevokePauseMs, undefined, { signal });

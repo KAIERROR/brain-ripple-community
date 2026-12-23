@@ -1,0 +1,12 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: only the API role runs the export functions, and nobody runs the check on its own
+diff --git a/apps/api/migrations/199-kb-departed-export-parts.sql b/apps/api/migrations/199-kb-departed-export-parts.sql
+index aed994f..b074c5f 100644
+--- a/apps/api/migrations/199-kb-departed-export-parts.sql
++++ b/apps/api/migrations/199-kb-departed-export-parts.sql
+@@ -52,5 +52,4 @@
+           AND NOT doc.held
+         ORDER BY doc.path, doc.id;
+   END $$;
+-REVOKE ALL ON FUNCTION br_departed_export(text, text[]) FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION br_departed_export(text, text[]) TO brain_ripple_app;

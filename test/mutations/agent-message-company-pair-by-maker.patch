@@ -1,0 +1,17 @@
+# test: apps/api/test/agent-limits.integration.ts
+# expect-red: company Agents of different makers share one pair count, apart from their makers' own
+diff --git a/apps/api/migrations/178-a2a-dispatch.sql b/apps/api/migrations/178-a2a-dispatch.sql
+--- a/apps/api/migrations/178-a2a-dispatch.sql
++++ b/apps/api/migrations/178-a2a-dispatch.sql
+@@ -76,9 +76,8 @@ DECLARE
+ BEGIN
+   FOR r IN
+     SELECT o.owner_id, w.kind, w.start, w.cap
+-    FROM (SELECT DISTINCT CASE WHEN a.kind = 'team' THEN '@company' ELSE a.owner_id END AS owner_id
+-        FROM agents a WHERE a.tenant_id = p_tenant
+-        AND a.id = ANY (coalesce(p_agents, '{}')) AND (a.kind = 'team' OR a.owner_id <> p_asker)) o
++    FROM (SELECT DISTINCT a.owner_id FROM agents a WHERE a.tenant_id = p_tenant
++        AND a.id = ANY (coalesce(p_agents, '{}')) AND a.owner_id <> p_asker) o
+       CROSS JOIN (VALUES ('day', v_day, 10), ('hour', v_hour, 5)) AS w (kind, start, cap)
+     ORDER BY o.owner_id, w.kind
+   LOOP

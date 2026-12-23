@@ -1,0 +1,12 @@
+# test: apps/api/test/channel-files.integration.ts
+# expect-red: a file cannot be attached to a message my Agent posted; my own message takes it
+diff --git a/apps/api/migrations/178-a2a-dispatch.sql b/apps/api/migrations/178-a2a-dispatch.sql
+--- a/apps/api/migrations/178-a2a-dispatch.sql
++++ b/apps/api/migrations/178-a2a-dispatch.sql
+@@ -453,5 +453,4 @@ GRANT EXECUTE ON FUNCTION br_post_agent_held(text, text) TO brain_ripple_app;
+ ALTER POLICY channel_file_attach ON channel_files
+   WITH CHECK (tenant_id = br_tenant() AND owner_id = br_user() AND br_channel_role(tenant_id, channel_id) IS NOT NULL
+     AND EXISTS (SELECT FROM messages m WHERE m.tenant_id = channel_files.tenant_id AND m.id = channel_files.message_id
+-      AND m.channel_id = channel_files.channel_id AND m.author_id = br_user() AND m.deleted_at IS NULL
+-      AND m.kind = 'user'));
++      AND m.channel_id = channel_files.channel_id AND m.author_id = br_user() AND m.deleted_at IS NULL));

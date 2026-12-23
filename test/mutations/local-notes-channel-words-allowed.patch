@@ -1,0 +1,15 @@
+# test: apps/api/test/chat.integration.ts
+# expect-red: touchedLocal and localChannelRefusal answer on both local marks what a task may put in a channel
+diff --git a/apps/api/src/local-scope.ts b/apps/api/src/local-scope.ts
+index 7a4bb41fd..5bf47eb35 100644
+--- a/apps/api/src/local-scope.ts
++++ b/apps/api/src/local-scope.ts
+@@ -161,7 +161,7 @@ export function touchedLocal(task: LocalMarks) {
+ export function localChannelRefusal(task: LocalMarks & { people_touched?: boolean }, what: 'words' | 'status'): 'channel' | null {
+   if (task.people_touched) return 'channel';
+   if (what === 'status') return task.local_touched ? 'channel' : null;
+-  return touchedLocal(task) ? 'channel' : null;
++  return task.local_touched ? 'channel' : null;
+ }
+ 
+ /**

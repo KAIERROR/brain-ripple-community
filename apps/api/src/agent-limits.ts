@@ -10,55 +10,9 @@ import { refuseWhileComputerUse } from './computer-use-guard.ts';
 import { withSession, withSessionReadOnly } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { ApiError, readBody } from './http.ts';
-import { countUnderLock, dayStart, hourStart, limitDate, limitOf, limitToday, recordLimitRefusal } from './limits.ts';
+import { dayStart, hourStart, limitDate, limitOf, limitToday } from './limits.ts';
 
 type Db = ReturnType<typeof openDb>;
-
-export type AgentMessageRefusal = 'daily_limit' | 'hourly_limit' | 'thread_limit';
-export type AgentMessageCount = { ok: true } | { ok: false; error_kind: AgentMessageRefusal };
-
-export async function countAgentMessage(tx: DbTransaction, session: DbSession, audit: Audit, input: {
-  taskId: string; channelId: string; topic: string; targetAgentIds: readonly string[]; asks: boolean;
-}): Promise<AgentMessageCount> {
-  const task = (await sql<{ agent_id: string }>`select agent_id from agent_tasks where tenant_id = ${session.tenantId}
-    and id = ${input.taskId} and origin_user_id = ${session.userId}`.execute(tx)).rows.at(0);
-  if (!task) throw new ApiError('NOT_FOUND');
-  const channel = (await sql`select id from channels where tenant_id = ${session.tenantId} and id = ${input.channelId}
-    and br_can_read_channel(tenant_id, id)
-    for no key update`.execute(tx)).rows.at(0);
-  if (!channel) throw new ApiError('NOT_FOUND');
-  const refuse = async (kind: AgentMessageRefusal): Promise<AgentMessageCount> => {
-    await recordLimitRefusal(tx, audit, {
-      tenantId: session.tenantId, actorId: session.userId, action: 'agent_message.refused', objectId: input.taskId,
-      metadata: { channel_id: input.channelId, agent_id: task.agent_id, error_kind: kind },
-    });
-    return { ok: false, error_kind: kind };
-  };
-  if (input.asks && await roundTripsSincePerson(tx, session, input.channelId, input.topic)
-    >= limitOf('a2a_thread_round_trips')) {
-    return refuse('thread_limit');
-  }
-  const window = await countUnderLock(tx,
-    sql`select br_count_agent_usage(${input.taskId}, ${sql.val([...input.targetAgentIds])}::text[])`);
-  return window ? refuse(window) : { ok: true };
-}
-
-/** Agent messages that asked for a reply in this thread since its last person message (any person, any time). */
-async function roundTripsSincePerson(tx: DbTransaction, session: DbSession, channelId: string, topic: string) {
-  const row = (await sql<{ n: string }>`select count(*) as n from messages m
-    where m.tenant_id = ${session.tenantId} and m.channel_id = ${channelId} and m.topic = ${topic}
-      and m.kind = 'agent_message' and m.expects_reply
-      and m.seq > coalesce((select max(p.seq) from messages p where p.tenant_id = m.tenant_id
-        and p.channel_id = m.channel_id and p.topic = m.topic and p.kind = 'user'), 0)`.execute(tx)).rows.at(0);
-  return Number(row?.n ?? 0);
-}
-
-/** An owner, channel or company pause holds this Agent (in this channel). An Agent the function cannot find: true. */
-export async function agentPaused(tx: DbTransaction, agentId: string, channelId: string | null): Promise<boolean> {
-  const row = (await sql<{ paused: boolean }>`select paused from br_a2a_target(${agentId}, ${channelId})`.execute(tx))
-    .rows.at(0);
-  return row?.paused ?? true;
-}
 
 // ---- routes ---------------------------------------------------------------------------------------------------------
 

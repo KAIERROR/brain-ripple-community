@@ -12,7 +12,8 @@ export type DriveFileId = z.infer<typeof DriveFileId>;
 // ---- Settings (session) ---------------------------------------------------
 export const driveApiPaths = {
   status: '/api/drive', // GET → driveStatus
-  link: '/api/drive/link', // POST driveLinkRequest → 200 driveLinkStart (open url in the browser); DELETE → 204
+  link: '/api/drive/link', // POST driveLinkRequest → 200 driveLinkStart (open url in the browser)
+  // DELETE → 204; 200 driveUnlinked when it is deleted here but Google did not confirm
 } as const;
 export const driveStatus = z.object({
   /** Google sign-in is configured on this server (false: the link button is disabled). */
@@ -30,6 +31,10 @@ export function driveReturnPath(value: string | undefined) {
   return value !== undefined && /^\/(?![/\\])[A-Za-z0-9/_#?=&.-]{0,200}$/.test(value) ? value : driveDefaultReturn;
 }
 export const driveLinkStart = z.object({ url: z.url() });
+/** Unlinked here, but Google did not confirm the end of the grant: the person can end it at googleAccessPage. */
+export const driveUnlinked = z.object({ google_confirmed: z.literal(false) });
+/** Google's own page to take an app's access away. */
+export const googleAccessPage = 'https://myaccount.google.com/permissions';
 
 // ---- Runner tools (Bridge token; status codes as in bridge.ts) -------------
 export const driveQaBridgePaths = {
@@ -59,7 +64,7 @@ export const driveUnavailable = z.object({
 export const driveMessages: Record<DriveUnavailableReason, string> = {
   channel: '頻道裡不能用 Drive，請改私訊 Agent。',
   not_linked: '需要先在設定頁連結 Google Drive。',
-  tier: '你的職等不能讀取機密資料，Drive 的內容一律視為機密，所以不能使用 Drive。',
+  tier: '你的身分不能讀取機密資料，Drive 的內容一律視為機密，所以不能使用 Drive。',
   unsupported: '這個檔案格式不支援。只能讀 Google 文件、簡報、試算表，Word、Excel、PowerPoint、PDF，純文字和 Markdown。',
   too_large: '檔案太大，無法讀取。',
   not_found: '找不到這個檔案，或你的 Google 帳號沒有權限開啟。',

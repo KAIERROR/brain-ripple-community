@@ -211,6 +211,19 @@ describe('desktop settings contract', () => {
     expect(heartbeatResponse.safeParse({ cancel_task_ids: [], approvals: [{ ...voided, reason: 'person' }] }).success).toBe(false);
   });
 
+  test('the two buttons of the Agent\'s browser need a click; its state is one of five', () => {
+    const click = { detail: 1, x: 30, y: 12, rect: { left: 10, top: 5, width: 80, height: 24 } };
+    const { agent_browser_press: press, agent_browser_state: state } = desktopCommands;
+    for (const op of ['take_over', 'hand_back']) {
+      expect(press.input.parse({ op, click })).toEqual({ op, click });
+      expect(press.input.safeParse({ op }).success).toBe(false);
+    }
+    expect(press.input.safeParse({ op: 'stop', click }).success).toBe(false);
+    for (const now of ['off', 'agent', 'person', 'stopped', 'unavailable']) expect(state.output.parse({ state: now })).toEqual({ state: now });
+    expect(state.output.safeParse({ state: 'free' }).success).toBe(false);
+    expect(state.output.safeParse({ state: 'agent', url: 'https://bank.example' }).success).toBe(false);
+  });
+
   test('limits: none by default, kept 90 days; every command has an input and an output', () => {
     expect(workLimits.parse({})).toEqual({ max_turns: null, max_minutes: null, max_budget_usd: null, keep_days: 90 });
     expect(workLimits.safeParse({ max_turns: 0 }).success).toBe(false);

@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: an approved question to a paused Agent is not sent (agent_paused): the asking side counts once, the asked side never
+diff --git a/apps/api/migrations/196-agent-ask.sql b/apps/api/migrations/196-agent-ask.sql
+--- a/apps/api/migrations/196-agent-ask.sql
++++ b/apps/api/migrations/196-agent-ask.sql
+@@ -389,3 +389,9 @@
+   br_release_agent_ask(text, text, integer, text[]), br_a2a_reply_started(text) FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION br_link_agent_message(text, text), br_post_agent_ask(text, text, text, text[], text[]),
+   br_release_agent_ask(text, text, integer, text[]), br_a2a_reply_started(text) TO brain_ripple_app;
++
++DO $weaken$ BEGIN
++  EXECUTE replace(pg_get_functiondef('br_post_agent_message'::regproc), $was$IF v_reason IS NULL AND v_found.paused THEN$was$,
++    $now$IF v_reason IS NULL AND v_found.paused AND NOT EXISTS (SELECT FROM decision_cards c
++    WHERE c.tenant_id = v_tenant AND c.task_id = p_task_id AND c.status = 'pending') THEN$now$);
++END $weaken$;

@@ -6,9 +6,9 @@ import { ApiFailure } from './api.ts';
 import type { AutoSpeakState } from './channel-agent-settings.tsx';
 import type { ChatApi } from './chat-api.ts';
 import { catchUpGate, readSnapshot, snapshotProblem } from './chat-refresh.ts';
+import type { ConnectionStatus } from './realtime.ts';
 
 export type Listener = (event: ServerEvent) => void;
-export type ConnectionStatus = 'connecting' | 'open' | 'offline';
 
 function upsert<T extends { id: string }>(list: readonly T[], item: T) {
   return list.some(current => current.id === item.id)
@@ -61,6 +61,8 @@ export function useChat(api: ChatApi, me: string, onUnauthorized: () => void) {
   const appliedRefresh = useRef(0);
   // This survives topic changes, unlike the individual ConversationView.
   const pendingReads = useRef(new Map<string, { count: number; reconcile: boolean }>());
+  // The newest line reported as read per conversation and topic, until its answer is in the unread list.
+  const readsSent = useRef(new Map<string, Map<string, string>>());
 
   const applyUnread = useCallback((entry: UnreadEntry) => {
     const id = entry.conversation_id;
@@ -111,9 +113,14 @@ export function useChat(api: ChatApi, me: string, onUnauthorized: () => void) {
     else fail(problem);
   }, [api, fail, channelList, dmList]);
 
-  const markRead = useCallback(async (id: string, request: () => Promise<UnreadEntry>) => {
+  const markRead = useCallback(async (id: string, request: () => Promise<UnreadEntry>,
+    read?: { messageId: string; topic?: string | undefined }) => {
     const pending = pendingReads.current.get(id) ?? { count: 0, reconcile: false };
     pendingReads.current.set(id, pending);
+    if (read) {
+      const sent = readsSent.current.get(id) ?? new Map<string, string>();
+      readsSent.current.set(id, sent.set(read.topic ?? '', read.messageId));
+    }
     pending.count += 1;
     if (pending.count > 1) pending.reconcile = true;
     const version = unreadVersions.current.get(id);
@@ -129,10 +136,17 @@ export function useChat(api: ChatApi, me: string, onUnauthorized: () => void) {
       pending.count -= 1;
       if (pending.count === 0) {
         pendingReads.current.delete(id);
-        if (pending.reconcile) await refresh();
+        try {
+          if (pending.reconcile) await refresh();
+        } finally {
+          if (!pendingReads.current.has(id)) readsSent.current.delete(id);
+        }
       }
     }
   }, [applyUnread, refresh]);
+
+  /** The line last reported as read here while its answer is still on its way, so a view opened meanwhile starts from it. */
+  const readInFlight = useCallback((id: string, topic?: string) => readsSent.current.get(id)?.get(topic ?? ''), []);
 
   useEffect(() => {
     // REST first, independent of the socket, so lists load even when realtime is down.
@@ -199,7 +213,7 @@ export function useChat(api: ChatApi, me: string, onUnauthorized: () => void) {
 
   return {
     me, members, memberMap, channels, dms: sortedDms, listed, unread, status, resync, error, setError, fail,
-    subscribe, refresh, markRead,
+    subscribe, refresh, markRead, readInFlight,
     addChannel: (channel: Channel) => { channelList.change(current => upsert(current, channel)); },
     /** Puts a saved setting into the list, the only place the screen reads it from. A channel left meanwhile stays out. */
     changeChannel: (id: string, change: AutoSpeakState) => {
