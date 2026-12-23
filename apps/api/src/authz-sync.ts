@@ -3,6 +3,7 @@ import type { Authz, GrantTuple, KbDoc, KbSpace, RoleTuple, SyncedType, Tier, Ti
 import type { DataTableSnapshot, TenantPermission } from '@brain-ripple/authz';
 import type { UseExclusion } from '@brain-ripple/contracts/agents';
 import { AuthzUnavailable } from './authz.ts';
+import { LateChanges, lateLookMs } from './authz-late.ts';
 import { ApiError } from './http.ts';
 import type { DbSession } from './db.ts';
 import { sharedSyncDb, withSystemTenant } from './db.ts';
@@ -49,6 +50,46 @@ interface AgentSnapshot {
 /** The agent's mark, committed before its change, was confirmed by another push before the change locked it. */
 export class AgentMarkCleared extends AuthzUnavailable {}
 
+/** An agent whose change is under way (withAgentHeld). `key` is written like the keys of a RetryRound. */
+interface AgentHold { tenantId: string; key: string }
+
+/** What a reconcile round passes over, by `type:id`: an object whose push failed, until the round ends, and an agent for
+ *  as long as a change holds it. The two are kept apart, so the end of a change does not undo a failed push. */
+class RetryRound {
+  readonly tenantId: string;
+  /** Whether a change held an agent of the tenant at any time in this round. That agent may still be pending, also when
+   *  the round has nothing left to push. */
+  leftHeld: boolean;
+  private readonly failed = new Set<string>();
+  /** The holds of the AuthzSync, as they are now. */
+  private readonly holds: ReadonlySet<AgentHold>;
+
+  constructor(tenantId: string, holds: ReadonlySet<AgentHold>) {
+    this.tenantId = tenantId;
+    this.holds = holds;
+    this.leftHeld = [...holds].some((hold) => hold.tenantId === tenantId);
+  }
+
+  has(key: string) {
+    return this.failed.has(key) || this.isHeld(key);
+  }
+
+  /** Keeps an object whose push failed. */
+  add(key: string) {
+    this.failed.add(key);
+  }
+
+  /** How many objects failed. */
+  get size() {
+    return this.failed.size;
+  }
+
+  private isHeld(key: string) {
+    for (const hold of this.holds) if (hold.tenantId === this.tenantId && hold.key === key) return true;
+    return false;
+  }
+}
+
 /** Per transaction: the agents whose committed mark is checked when the transaction first marks or pushes them. */
 const marksToCheck = new WeakMap<DbTransaction, Set<string>>();
 
@@ -56,12 +97,16 @@ const isDeadlock = (error: unknown) => typeof error === 'object' && error !== nu
 
 export class AuthzSync {
   readonly authz: Authz;
+  /** What has waited for the permission service for too long. */
+  readonly late: LateChanges;
   private readonly db: Db;
   private readonly log: Log;
   private readonly alert: Log;
   private readonly alertAfterRounds: number;
   private readonly maxRefusals: number;
   private timer: NodeJS.Timeout | undefined;
+  private lookTimer: NodeJS.Timeout | undefined;
+  private looking = Promise.resolve();
   private running = Promise.resolve();
   private stopped = false;
   /** Rounds in a row an object was passed over by reconcile; gone once it is confirmed. The one passed over longest
@@ -71,6 +116,9 @@ export class AuthzSync {
   private refusalsFullTold = false;
   /** Objects that ended a reconcile round as the second failed push in a row; they go last until one is confirmed. */
   private readonly deferred = new Set<string>();
+  /** One entry per change under way, so that two changes of one agent hold it until both have ended. */
+  private readonly holds = new Set<AgentHold>();
+  private readonly rounds = new Set<RetryRound>();
   /** Milliseconds that only go forward; a test may bring its own clock. */
   private readonly now: () => number;
   pendingWaitMs: number;
@@ -95,6 +143,7 @@ export class AuthzSync {
     this.stalePendingMs = options.stalePendingMs ?? 5000;
     this.maxWaiters = options.maxWaiters ?? 4;
     this.now = options.now ?? (() => performance.now());
+    this.late = new LateChanges(() => this.syncDb, log, this.now);
   }
 
   get syncDb(): Db {
@@ -264,6 +313,26 @@ export class AuthzSync {
   }
 
   /**
+   * Runs a change that commits an agent's mark before its own transaction, while reconcile leaves the agent alone: what
+   * a round reads from now on is passed over, so the round does not confirm the mark the change is about to check. The
+   * agent stays pending, so nobody is let in by it. If it still is once every change that holds it has ended, it is
+   * tried again at the next read of what waits: in the same round, unless its push failed in that round, or in a later
+   * one.
+   * Only reconcile of this AuthzSync passes it over. A flush that names the agent, another process, or a round that read
+   * the agent as pending before the change began can still confirm the mark; expectAgentMark checks for those.
+   */
+  async withAgentHeld<T>(tenantId: string, agentId: string, change: () => Promise<T>): Promise<T> {
+    const hold: AgentHold = { tenantId, key: 'agent:' + agentId };
+    this.holds.add(hold);
+    for (const round of this.rounds) if (round.tenantId === tenantId) round.leftHeld = true;
+    try {
+      return await change();
+    } finally {
+      this.holds.delete(hold);
+    }
+  }
+
+  /**
    * Retries every pending object of the tenant, in a fixed order: the tenant first (every permission check needs it),
    * then groups, channels and agents, then everything else, and the many documents last, after their spaces. After
    * `retrySegmentMs` it reads what waits again, so that a tenant, group or channel marked meanwhile does not wait for
@@ -275,9 +344,21 @@ export class AuthzSync {
    * Two objects in a row that the service never takes would end every round in the same place. So the one that ended a
    * round goes last, behind the documents, in every round after it until it is confirmed: the first of the two is then
    * passed over and the rest go on. The tenant is first and never the second of two, so it never goes last.
+   * An agent whose change is under way is left for later (withAgentHeld). The round answers true only when none of its
+   * pushes failed and no change held an agent of the tenant while it ran.
    */
   async reconcile(tenantId: string) {
-    const passed = new Set<string>();
+    const round = new RetryRound(tenantId, this.holds);
+    this.rounds.add(round);
+    try {
+      const confirmed = await this.retryPending(tenantId, round);
+      return confirmed && !round.leftHeld;
+    } finally {
+      this.rounds.delete(round);
+    }
+  }
+
+  private async retryPending(tenantId: string, passed: RetryRound) {
     let failed: AuthzObject | undefined;
     for (;;) {
       const pending = await withSystemTenant(this.syncDb, tenantId, (tx) => sql<{ object_type: AuthzObjectType; object_id: string }>`
@@ -390,7 +471,7 @@ export class AuthzSync {
     return this.reconcile(tenantId);
   }
 
-  /** Periodic retry of pending objects. */
+  /** Periodic retry of pending objects. What is late is looked for apart from it, because a round can take long. */
   start(tenantIds: readonly string[], intervalMs = 5000) {
     this.stopped = false;
     const tick = () => {
@@ -401,7 +482,15 @@ export class AuthzSync {
         }
       });
     };
+    const look = () => {
+      this.looking = this.looking.then(async () => {
+        for (const tenantId of tenantIds) if (!this.stopped) await this.late.look(tenantId);
+      });
+      return this.looking;
+    };
     this.running = this.running.then(async () => {
+      // Before the rebuild, which marks everything again: what was late before the start still is.
+      await look();
       for (const tenantId of tenantIds) {
         await this.rebuild(tenantId).catch(() => {
           this.log('[authz] rebuild failed; it runs again at the next start, until then only pending objects are pushed');
@@ -410,13 +499,17 @@ export class AuthzSync {
     });
     this.timer = setInterval(tick, intervalMs);
     this.timer.unref();
+    this.lookTimer = setInterval(() => { void look(); }, lateLookMs);
+    this.lookTimer.unref();
   }
 
   /** Ends the retry; waits for the segment under way, not for everything that is pending. */
   async stop() {
     this.stopped = true;
     clearInterval(this.timer);
+    clearInterval(this.lookTimer);
     await this.running;
+    await this.looking;
   }
 
   private async lock(tx: DbTransaction, tenantId: string, object: AuthzObject) {

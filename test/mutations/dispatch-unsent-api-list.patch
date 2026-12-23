@@ -1,0 +1,24 @@
+# test: apps/api/test/dispatch-unconfirmed-reads.integration.ts
+# expect-red: routes alone:
+diff --git a/apps/api/src/dispatch-routes.ts b/apps/api/src/dispatch-routes.ts
+index 97ef440c..7487e8d2 100644
+--- a/apps/api/src/dispatch-routes.ts
++++ b/apps/api/src/dispatch-routes.ts
+@@ -452,7 +452,7 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
+       or (${sql.ref(kind)} = 'agent' and exists (select from agents a where a.tenant_id = c.tenant_id
+         and a.id = ${sql.ref(id)} and a.owner_id = ${session.userId})))`;
+     const filter = {
+-      mine: sql`${mine('c.assignee_kind', 'c.assignee_id')} and not ${unsentCard}`,
++      mine: sql`${mine('c.assignee_kind', 'c.assignee_id')} and c.status <> 'needs_confirm'`,
+       waiting: sql`((c.origin_user_id = ${session.userId} and c.dispatcher_kind = 'agent')
+         or (c.status = 'submitted' and c.reviewer_kind = 'user' and c.reviewer_id = ${session.userId}))`,
+       sent: mine('c.dispatcher_kind', 'c.dispatcher_id'),
+@@ -464,7 +464,7 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
+           join work_items w on w.tenant_id = c.tenant_id and w.id = c.work_item_id
+         where c.tenant_id = ${session.tenantId} and ${filter}
+           and c.data_level = any(${levels}::text[]) and w.data_level = any(${levels}::text[])
+-          and (not ${unsentCard} or c.origin_user_id = ${session.userId})
++          and (c.status <> 'needs_confirm' or c.origin_user_id = ${session.userId})
+         order by c.updated_at desc, c.id limit 200`.execute(tx)).rows;
+       const pending = await pendingTransfers(tx, session.tenantId, rows.map((row) => row.id));
+       const now = new Date();

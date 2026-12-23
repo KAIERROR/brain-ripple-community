@@ -30,12 +30,12 @@ test('an import that did not finish says why on 「來源」, and that GitHub st
   const large = panel.locator('[data-source="kbs_e2e_s5k02_large"]');
   const empty = panel.locator('[data-source="kbs_e2e_s5k02_empty"]');
   const later = panel.locator('[data-source="kbs_e2e_s5k02_later"]');
-  await expect(large).toContainText('同步失敗（有檔案超過 1 MiB 或是捷徑（symlink），匯入沒有完成，仍以 GitHub 為準；檔名寫在同步那台電腦的 Bridge 紀錄）');
+  await expect(large).toContainText('同步失敗（有檔案超過 1 MiB 或是捷徑（symlink），匯入沒有完成，仍以 GitHub 為準；檔名寫在同步那台電腦的連線紀錄）');
   await expect(empty).toContainText('同步失敗（分支裡沒有可匯入的 Markdown 檔（沒有 .md，或全在「不給 AI 用」清單裡），匯入沒有完成，仍以 GitHub 為準）');
   // The same reason is not repeated on its own line while it is also the latest run's error.
   await expect(large.locator('[data-import-error]')).toHaveCount(0);
   await expect(later).toContainText('已同步');
-  await expect(later.locator('[data-import-error]')).toHaveText('上次匯入沒有完成：有檔案超過 1 MiB 或是捷徑（symlink），匯入沒有完成，仍以 GitHub 為準；檔名寫在同步那台電腦的 Bridge 紀錄');
+  await expect(later.locator('[data-import-error]')).toHaveText('上次匯入沒有完成：有檔案超過 1 MiB 或是捷徑（symlink），匯入沒有完成，仍以 GitHub 為準；檔名寫在同步那台電腦的連線紀錄');
   await panel.scrollIntoViewIfNeeded();
   await panel.screenshot({ path: test.info().outputPath('s5k-02-import-errors.png') });
 });

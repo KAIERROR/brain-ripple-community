@@ -1,0 +1,14 @@
+# test: apps/api/test/dm.integration.ts
+# expect-red: level raise: above A2 is refused; only the asker decides, with the card buttons only (a reaction decides nothing); others get 404 and nothing is audited
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -507,8 +507,6 @@ export class AgentDm {
+       and origin_user_id = ${session.userId} for update`.execute(tx)).rows.at(0);
+     if (!card) throw new ApiError('NOT_FOUND');
+     if (card.status !== 'pending') throw new ApiError('CONFLICT');
+-    // A raise is decided with the card's buttons only; a reaction decides nothing either way.
+-    if (via !== 'button') throw new ApiError('BAD_REQUEST', raiseNeedsButton);
+     if (decision === 'approve') {
+       await requireDesktopProof(tx, session, { kind: 'approval', id, answer: 'approve', issuedAt: card.created_at }, proof);
+     }

@@ -1,0 +1,14 @@
+# test: apps/web/e2e/kb-folder-edit.spec.ts
+# expect-red: the channel menus of a waiting folder and of one that is set list what can be picked now
+diff --git a/apps/web/src/kb-setup.tsx b/apps/web/src/kb-setup.tsx
+--- a/apps/web/src/kb-setup.tsx
++++ b/apps/web/src/kb-setup.tsx
+@@ -417,7 +417,7 @@
+         {spaces?.map(space => (
+           <li key={space.folder}>
+             <WaitingFolder space={space} onOpen={open === space.folder ? undefined : () => { setOpen(space.folder); setSaved(''); }} />
+-            {open === space.folder && <FolderEditor api={api} importApi={importApi} space={space} choices={{ people, channels: folderChannels(channels), projects, admin }} me={me}
++            {open === space.folder && <FolderEditor api={api} importApi={importApi} space={space} choices={{ people, channels, projects, admin }} me={me}
+               onCancel={() => { setOpen(undefined); }}
+               onSaved={() => {
+                 setOpen(undefined);

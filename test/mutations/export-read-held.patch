@@ -1,0 +1,14 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: the database gives no held document, also when asked for it by id
+diff --git a/apps/api/migrations/199-kb-departed-export-parts.sql b/apps/api/migrations/199-kb-departed-export-parts.sql
+index aed994f..e2224a7 100644
+--- a/apps/api/migrations/199-kb-departed-export-parts.sql
++++ b/apps/api/migrations/199-kb-departed-export-parts.sql
+@@ -49,7 +49,6 @@
+         FROM kb_docs doc JOIN kb_spaces s ON s.tenant_id = doc.tenant_id AND s.id = doc.space_id
+         WHERE doc.tenant_id = p_tenant AND doc.id = ANY (p_ids) AND s.kind = 'personal' AND s.owner_id = br_user()
+           AND NOT s.awaiting_setup
+-          AND NOT doc.held
+         ORDER BY doc.path, doc.id;
+   END $$;
+ REVOKE ALL ON FUNCTION br_departed_export(text, text[]) FROM PUBLIC;

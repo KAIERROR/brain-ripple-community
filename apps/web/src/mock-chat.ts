@@ -4,7 +4,7 @@ import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 
 import { attachmentMaxBytes, attachmentRetentionDefaultDays, attachmentUnsentHours } from '@brain-ripple/contracts/attachments';
 
-import { promotionExpiryDays } from '@brain-ripple/contracts/promotions';
+import { promotionExpiryDays, promotionLevels } from '@brain-ripple/contracts/promotions';
 import type { PromotionSummary } from '@brain-ripple/contracts/promotions';
 
 import { ApiFailure } from './api.ts';
@@ -435,9 +435,9 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
         if (input.source_kind === 'channel') {
           const channelFound = find(input.channel_id);
           if (channelFound.visibility === 'private') throw refuse(409, '私人頻道的訊息要等空間權限上線後才能升級。');
-          if (input.target_kind === 'decision' && channelFound.data_level !== 'public') {
-            throw refuse(409, '只有資料等級為「公開」的頻道，訊息才能升級成決策。');
-          }
+          const levels = promotionLevels(input.target_kind, channelFound.data_level);
+          if (levels.length === 0) throw refuse(409, '只有資料等級為「公開」或「內部」的頻道，訊息才能升級成決策。');
+          if (input.data_level && !levels.includes(input.data_level)) throw refuse(409, '資料等級不能比來源頻道更寬。');
         }
         if (chosen.some(item => item.deleted_at)) throw refuse(409, '選的訊息有已刪除的，請重新選取。');
         if (input.source_kind === 'dm') return { promotion: promotion({ ...base, dm_id: input.dm_id }) };

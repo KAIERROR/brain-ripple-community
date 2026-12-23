@@ -1,0 +1,15 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: the list of documents to export leaves out the personal documents the same person has in another workspace
+diff --git a/apps/api/migrations/199-kb-departed-export-parts.sql b/apps/api/migrations/199-kb-departed-export-parts.sql
+index aed994ff..597e9b6b 100644
+--- a/apps/api/migrations/199-kb-departed-export-parts.sql
++++ b/apps/api/migrations/199-kb-departed-export-parts.sql
+@@ -28,7 +28,7 @@ CREATE FUNCTION br_departed_export_index(p_tenant text) RETURNS TABLE (id text,
+     RETURN QUERY
+       SELECT doc.id, doc.path, octet_length(doc.title) + octet_length(doc.body)
+         FROM kb_docs doc JOIN kb_spaces s ON s.tenant_id = doc.tenant_id AND s.id = doc.space_id
+-        WHERE doc.tenant_id = p_tenant AND s.kind = 'personal' AND s.owner_id = br_user()
++        WHERE s.kind = 'personal' AND s.owner_id = br_user()
+           AND NOT s.awaiting_setup
+           AND NOT doc.held
+         ORDER BY doc.path, doc.id;

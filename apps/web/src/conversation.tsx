@@ -18,7 +18,7 @@ import type { MessageRemovalApi, RemovalDecision } from './message-removal.tsx';
 import { AutoSpeakWords, autoSpeakOf, ChannelMoreMenu, startedTopic, startTopic, TopicMenu } from './conversation-header.tsx';
 import { MessageMenu } from './message-menu.tsx';
 import type { MessageAction } from './message-menu.tsx';
-import { PromoteBar, PromoteForm, promoteLabel, PromoteResult, promoteSource, togglePick } from './promote-dialog.tsx';
+import { PromoteBar, PromoteForm, promoteInput, promoteLabel, PromoteResult, promoteSource, togglePick } from './promote-dialog.tsx';
 import type { PromoteDraft } from './promote-dialog.tsx';
 import { DmPromotions } from './cards/promotion-card.tsx';
 import type { PromotionRequests } from './cards/use-promotions.ts';
@@ -268,7 +268,10 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
   const scrollMode = useRef<{ kind: 'bottom' } | { kind: 'keep'; height: number; top: number } | { kind: 'divider' } | { kind: 'focus' } | null>(null);
   const lastRead = useRef<string | null>(null);
   // Freeze the read position at open time so the divider does not jump while reading.
+  // A read reported before leaving may still be on its way: the list does not have it yet, so start from that line.
   const [snapshot] = useState(() => {
+    const sent = chat.readInFlight(id, topic);
+    if (sent) return { lastRead: sent, count: 0 };
     const entry = chat.unread.get(id);
     return { lastRead: entry?.last_read_message_id ?? null, count: entry?.unread_count ?? 0 };
   });
@@ -558,8 +561,8 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
       const readId = newest.id;
       lastRead.current = readId;
       // The workspace handles overlapping reads even when changing topics remounts this view.
-      void markRead(id, () => kind === 'channel' ? api.markChannelRead(id, readId, topic) : api.markDmRead(id, readId))
-        .then(loadTopics, handle);
+      void markRead(id, () => kind === 'channel' ? api.markChannelRead(id, readId, topic) : api.markDmRead(id, readId),
+        { messageId: readId, topic }).then(loadTopics, handle);
     }
     send();
     document.addEventListener('visibilitychange', send);
@@ -778,10 +781,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
     if (!api.promotions) return;
     setPromoteBusy(true);
     setPromoteError('');
-    const { note, title: promotedTitle } = draft;
-    const rest = { message_ids: pickedIds, title: promotedTitle, ...(note.trim() && { note }) };
-    api.promotions.promote(kind === 'dm' ? { source_kind: 'dm', dm_id: id, target_kind: 'work_item', ...rest }
-      : { source_kind: 'channel', channel_id: id, target_kind: draft.target_kind, ...rest })
+    api.promotions.promote(promoteInput({ kind, id }, pickedIds, draft))
       .then(answer => { stopPicking(); setPromoted(answer); }, (problem: unknown) => { setPromoteError(failureText(problem)); })
       .finally(() => { setPromoteBusy(false); });
   };

@@ -29,6 +29,16 @@ export const dispatchStatus = z.enum(['needs_confirm', 'pending', 'in_progress',
   'done', 'stopped']);
 export type DispatchStatus = z.infer<typeof dispatchStatus>;
 
+/**
+ * The note of a card's 'stopped' event when nobody cancelled the card itself. waiting: 「停止」 ended it before it started
+ * (br_stop_waiting_cards). upstream: the work that dispatched it was stopped (dispatch-stop.ts). Any other note is the
+ * reason a person gave when they cancelled the card.
+ */
+export const dispatchStopNotes = {
+  waiting: '停止 Agent 時，這張卡還沒開工，已一起停止。',
+  upstream: '派出這張卡的工作已停止。',
+} as const;
+
 export const dispatchStatusLabels: Readonly<Record<DispatchStatus, string>> = {
   needs_confirm: '等你確認', pending: '待回應', in_progress: '進行中', transfer_pending: '轉交待同意', returned: '已退回',
   submitted: '待驗收', done: '已完成', stopped: '已停止',
@@ -175,6 +185,13 @@ export const dispatchCardRecord = z.strictObject({
   version,
   created_at: timestamp,
   updated_at: timestamp,
+  /**
+   * Sent to the asker (origin_user_id) only and left out for everyone else: whether results on the card came from runs that
+   * used the asker's local files or local notes, and how many. Such a card goes on only to the asker's own Agents
+   * (CARD_WORDS_LIMITED); the web asks the asker before it goes back to someone else who dispatched it.
+   */
+  has_local_content: z.boolean().optional(),
+  local_content_count: z.number().int().min(0).optional(),
 });
 export type DispatchCardRecord = z.infer<typeof dispatchCardRecord>;
 

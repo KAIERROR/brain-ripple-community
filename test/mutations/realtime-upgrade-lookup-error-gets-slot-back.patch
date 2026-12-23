@@ -1,0 +1,14 @@
+# test: apps/api/test/realtime.integration.ts
+# expect-red: an upgrade keeps its slot when the session lookup fails
+diff --git a/apps/api/src/realtime.ts b/apps/api/src/realtime.ts
+index be176004..c48dc8a7 100644
+--- a/apps/api/src/realtime.ts
++++ b/apps/api/src/realtime.ts
+@@ -264,6 +264,7 @@ export function attachRealtime(server: Server, options: GatewayOptions) {
+     try {
+       session = await resolveSession(new Request('http://localhost' + realtimePath, { headers }));
+     } catch {
++      upgrade.slot.giveBack();
+       socket.close(1011, 'session');
+       return;
+     }
