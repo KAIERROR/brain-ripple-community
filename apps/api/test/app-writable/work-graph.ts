@@ -20,7 +20,7 @@ export default [
       br_space_all_done: 'reads whether every work item of a space is done or cancelled, for a schedule condition as its ' +
         'owner (schedules.ts conditionHolds). A reader changing an item\'s status through the status route is the ' +
         'condition the schedule waits for; an item the owner cannot read counts as not done whatever its status',
-      br_dispatch_party: 'only names dispatch_cards.status (c.status <> needs_confirm); from work_items it ' +
+      br_dispatch_party: 'only names dispatch_cards.status (needs_confirm, stopped); from work_items it ' +
         'reads data_level (br_dispatch_tier_reads), which the app cannot write, never work_items.status',
       br_dispatch_archive: 'only names dispatch_cards.status (c.status = done); from work_items it reads ' +
         'space_id for the result and the rollup, never work_items.status',

@@ -135,7 +135,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.macos != '[]'
     name: run ${{ matrix.group }} (${{ matrix.env }})
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 75
     strategy:
       fail-fast: false
