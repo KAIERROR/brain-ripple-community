@@ -30,6 +30,7 @@ import { withSession } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { ApiError, readBody } from './http.ts';
 import { refuseWhileComputerUse } from './computer-use-guard.ts';
+import { retryDeadlockOnce } from './message-removal.ts';
 import { slidingWindowLimiter } from './rate-limit.ts';
 import { checkRefs, withRefs, writeRefs } from './refs.ts';
 import type { RateLimiter } from './rate-limit.ts';
@@ -347,6 +348,9 @@ async function openGroupDm(tx: DbTransaction, session: DbSession, audit: Audit, 
   const opened = (await sql<{ dm_id: string; created: boolean }>`select dm_id, created
     from br_dm_group_open(${others}::text[])`.execute(tx)).rows.at(0);
   if (!opened) throw new Error('Group DM was not opened');
+  // The same rule as a new channel: a new conversation with others in it waits while the caller's Computer Use may run.
+  // The refusal rolls back the rows just written; one that existed already opens nothing new.
+  if (opened.created) await refuseWhileComputerUse(tx, session);
   if (opened.created) {
     await recordEvent(tx, session, 'dm', opened.dm_id, 'created', {});
     await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'dm.created', objectId: opened.dm_id });
@@ -401,7 +405,7 @@ export interface ChatServices {
 }
 
 export async function memberException(tx: DbTransaction, session: DbSession, channelId: string, userId: string,
-  refusal = '對方的職等讀不到這個頻道的等級；要加入，請主要管理員用例外加入。') {
+  refusal = '對方的身分讀不到這個頻道的等級；要加入，請主要管理員用例外加入。') {
   const fits = (await sql<{ ok: boolean }>`select br_channel_member_level_ok(${session.tenantId}, ${channelId},
     ${userId}, false) as ok`.execute(tx)).rows.at(0)?.ok === true;
   if (fits) return false;
@@ -425,7 +429,7 @@ export async function requirePlainAdd(tx: DbTransaction, session: DbSession, cha
     and user_id = ${userId}`.execute(tx)).rows.length > 0) throw new ApiError('CONFLICT', '對方已經在這個頻道裡。');
   const fits = (await sql<{ ok: boolean }>`select br_channel_member_level_ok(${session.tenantId}, ${channelId},
     ${userId}, false) as ok`.execute(tx)).rows.at(0)?.ok === true;
-  if (!fits) throw new ApiError('FORBIDDEN', '對方的職等讀不到這個頻道的等級。');
+  if (!fits) throw new ApiError('FORBIDDEN', '對方的身分讀不到這個頻道的等級。');
 }
 
 /** Adds one person to a channel. 201 when they are new: the caller then flushes the channel after the commit. */
@@ -516,6 +520,8 @@ export function chatRoutes(db: Db, audit: Audit, {
       const extra = [...new Set(input.member_ids)].filter((userId) => userId !== session.userId);
       const known = await tenantMembers(tx, session.tenantId, extra);
       if (extra.some((userId) => !known.has(userId))) throw new ApiError('BAD_REQUEST');
+      // The same rule as addChannelMember: someone else put in waits while the caller's Computer Use may run.
+      if (extra.length > 0) await refuseWhileComputerUse(tx, session);
       await sql`insert into channels (id, tenant_id, name, description, visibility, data_level, created_by)
         values (${id}, ${session.tenantId}, ${input.name}, ${input.description}, ${input.visibility}, ${input.data_level},
           ${session.userId})`
@@ -602,7 +608,9 @@ export function chatRoutes(db: Db, audit: Audit, {
     takeSlot('member', session);
     const channelId = param(c.req.param('id'));
     const { user_id: userId } = await parse(c.req.raw, channelMemberAdd);
-    const [status, member] = await run(session, (tx) => addChannelMember(tx, session, { audit, sync }, channelId, userId));
+    // When Postgres ends the transaction for a deadlock, nothing of it is left: it runs once more from the start.
+    const [status, member] = await retryDeadlockOnce(() =>
+      run(session, (tx) => addChannelMember(tx, session, { audit, sync }, channelId, userId)));
     if (status === 201) await sync.flush(session.tenantId, [{ type: 'channel', id: channelId }]);
     return c.json(member, status);
   });
@@ -828,6 +836,8 @@ export function chatRoutes(db: Db, audit: Audit, {
       // No RETURNING: dm_read checks dm_members, which the AFTER INSERT trigger fills only once the row is in (087).
       const inserted = (await sql`insert into dm_conversations (id, tenant_id, user_a, user_b)
         values (${id}, ${session.tenantId}, ${userA}, ${userB}) on conflict do nothing`.execute(tx)).numAffectedRows === 1n;
+      // As for a group DM: a new one waits while the caller's Computer Use may run, and the refusal rolls back the insert.
+      if (inserted) await refuseWhileComputerUse(tx, session);
       if (inserted) {
         await recordEvent(tx, session, 'dm', id, 'created', {});
         await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'dm.created', objectId: id });

@@ -1,0 +1,16 @@
+# test: apps/bridge/test/sandbox-read-allowlist.test.ts
+# expect-red: global package manager settings stay closed inside the opened system and toolchain folders
+# expect-red: the nvm global settings stay closed when the home folder is reached through a link
+diff --git a/apps/bridge/src/sandbox.ts b/apps/bridge/src/sandbox.ts
+index 82b31af..9ac850f 100644
+--- a/apps/bridge/src/sandbox.ts
++++ b/apps/bridge/src/sandbox.ts
+@@ -223,7 +223,7 @@ export async function sandboxSettings(input: CommandSandbox): Promise<SandboxSet
+   const metadata = writable.flatMap((root) => protectedMetadata.flatMap((name) => [join(root, name), join(root, '**', name)]));
+   const readOnly = await withRealPaths(input.readOnly ?? []);
+   const closed = await withRealPaths(input.closed ?? []);
+-  const systemData = await withRealPaths([...systemDataPaths, ...systemTokenFiles(home)]);
++  const systemData = await withRealPaths(systemDataPaths);
+   // Reading is closed from the root down and opened again for these. A credential location stays closed even where
+   // a folder around it is opened; a folder inside one is not opened at all.
+   const opened = await withRealPaths([...input.writable, ...input.readable ?? [], ...systemReadPaths(home)]);

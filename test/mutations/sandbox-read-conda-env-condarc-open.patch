@@ -1,0 +1,13 @@
+# test: apps/bridge/test/sandbox-read-allowlist.test.ts
+# expect-red: the condarc of each conda environment stays closed
+diff --git a/apps/bridge/src/sandbox.ts b/apps/bridge/src/sandbox.ts
+--- a/apps/bridge/src/sandbox.ts
++++ b/apps/bridge/src/sandbox.ts
+@@ -159,7 +159,6 @@
+     join(python, 'condarc'),
+     join(python, 'condarc.d'),
+     join(env, '.condarc'),
+-    join(env, 'condarc'),
+     join(env, 'condarc.d'),
+     // The packages pyenv installs into each new Python version.
+     join(home, '.pyenv', 'default-packages'),

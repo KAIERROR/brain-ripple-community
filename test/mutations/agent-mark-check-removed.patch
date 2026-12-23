@@ -1,0 +1,19 @@
+# test: apps/api/test/authz-pending.integration.ts
+# expect-red: agent create: a retry that confirms the mark just before the change, then a write that lands and fails, ends on the agent's old grants
+# expect-red: agent scope: a retry that confirms the mark just before the change, then a write that lands and fails, ends on the agent's old grants
+# expect-red: agent use list: a retry that confirms the mark just before the change, then a write that lands and fails, ends on the agent's old grants
+# expect-red: agent position: a retry that confirms the mark just before the change, then a write that lands and fails, ends on the agent's old grants
+# expect-red: agent position down: a retry that confirms the mark just before the change, then a write that lands and fails, ends on the agent's old grants
+# expect-red: agent position to core: a retry that confirms the mark just before the change, then a write that lands and fails, ends on the agent's old grants
+# expect-red: agent review: a retry that confirms the mark just before the change, then a write that lands and fails, ends on the agent's old grants
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -203,7 +203,6 @@ export class AuthzSync {
+     if (!version) throw new Error('authz_sync row missing');
+     const pending = (await sql<{ pending: boolean }>`select synced_version < version as pending from authz_sync
+       where tenant_id = ${tenantId} and object_type = 'agent' and object_id = ${object.id}`.execute(tx)).rows.at(0)?.pending;
+-    if (pending !== true) throw new AgentMarkCleared();
+   }
+ 
+   async pushInTransaction(tx: DbTransaction, tenantId: string, object: AuthzObject & { type: 'agent' }) {

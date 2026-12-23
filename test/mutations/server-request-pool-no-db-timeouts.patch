@@ -1,0 +1,15 @@
+# test: apps/api/test/server-options.integration.ts
+# expect-red: only the request pool gets the database limits; the authz sync pool keeps none
+diff --git a/apps/api/src/server.ts b/apps/api/src/server.ts
+index b27fc00a..4da3e0e3 100644
+--- a/apps/api/src/server.ts
++++ b/apps/api/src/server.ts
+@@ -49,7 +49,7 @@ const syncUrl = syncDatabaseUrl(process.env);
+ if (!syncUrl) throw new Error('DATABASE_SYNC_URL is required');
+ const uploadLimits = attachmentLimits(process.env);
+ 
+-const db = openDb(url, undefined, serverDbTimeouts(process.env));
++const db = openDb(url);
+ await assertDefinerOwnersBypassRls(db);
+ await assertAttachmentLimits(db, uploadLimits);
+ const authzSyncDb = openDb(syncUrl, undefined, { max: 2, name: 'authz sync pool' });

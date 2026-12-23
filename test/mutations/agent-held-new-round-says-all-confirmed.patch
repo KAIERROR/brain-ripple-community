@@ -1,0 +1,20 @@
+# test: apps/api/test/authz-pending.integration.ts
+# expect-red: agent create: a retry round after every mark leaves the agent to its change, which goes through on the first mark
+# expect-red: agent scope: a retry round after every mark leaves the agent to its change, which goes through on the first mark
+# expect-red: agent use list: a retry round after every mark leaves the agent to its change, which goes through on the first mark
+# expect-red: agent position: a retry round after every mark leaves the agent to its change, which goes through on the first mark
+# expect-red: agent position down: a retry round after every mark leaves the agent to its change, which goes through on the first mark
+# expect-red: agent position to core: a retry round after every mark leaves the agent to its change, which goes through on the first mark
+# expect-red: agent review: a retry round after every mark leaves the agent to its change, which goes through on the first mark
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -66,7 +66,7 @@
+   constructor(tenantId: string, holds: ReadonlySet<AgentHold>) {
+     this.tenantId = tenantId;
+     this.holds = holds;
+-    this.leftHeld = [...holds].some((hold) => hold.tenantId === tenantId);
++    this.leftHeld = false;
+   }
+
+   has(key: string) {

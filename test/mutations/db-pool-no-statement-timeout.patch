@@ -1,0 +1,15 @@
+# test: apps/api/test/db-timeouts.integration.ts
+# expect-red: a statement over the pool statement timeout is cancelled; a transaction of short statements is not
+diff --git a/apps/api/src/db.ts b/apps/api/src/db.ts
+index 6056d8fb..916b9927 100644
+--- a/apps/api/src/db.ts
++++ b/apps/api/src/db.ts
+@@ -79,7 +79,7 @@ export function openDb(connectionString: string, log: Log = warn,
+     // After this the pool takes the caller out of its queue and refuses it. Without it, a caller waits for as long as it takes.
+     ...(options.connectionWaitMs ? { connectionTimeoutMillis: options.connectionWaitMs } : {}),
+     // statement_timeout of every connection of the pool; SET LOCAL statement_timeout still overrides it for one transaction.
+-    ...(options.statementTimeoutMs ? { statement_timeout: options.statementTimeoutMs } : {}) }), options.name ?? 'pool', log);
++    }), options.name ?? 'pool', log);
+   return new Kysely<Database>({ dialect: new PostgresDialect({ pool }) });
+ }
+ 

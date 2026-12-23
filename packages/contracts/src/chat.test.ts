@@ -97,7 +97,7 @@ test('an export whose documents changed is refused by a code of its own', () => 
 });
 
 test('an invitation refused for channel levels names them by a fixed code and an id list', () => {
-  const refused = { error: { code: 'INVITATION_CHANNEL_LEVEL', message: '有頻道的等級高過受邀職等，請拿掉後再邀請；對方加入後，請主要管理員用例外加入這個頻道。',
+  const refused = { error: { code: 'INVITATION_CHANNEL_LEVEL', message: '有頻道的等級高過受邀者的身分，請拿掉後再邀請；對方加入後，請主要管理員用例外加入這個頻道。',
     retryable: false, channel_ids: ['chn_secret'] } };
   expect(chatApiError.parse(refused).error.channel_ids).toEqual(['chn_secret']);
   // Every other error keeps the plain envelope; channel_ids is optional and bounded like the invitation's own list.
