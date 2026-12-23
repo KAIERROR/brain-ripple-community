@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: s answer raises the asking task to the item
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1227,7 +1227,7 @@
+     // answers go by it.
+     if (result.answer) {
+       const level = dataLevelSchema.safeParse(result.item_level).data;
+-      if (!level || !ceiling || dataLevelRank[level] > dataLevelRank[ceiling]) {
++      if (!level || !ceiling) {
+         await sql`rollback to savepoint a2a_ask`.execute(tx);
+         await sql`select br_count_agent_usage(${row.id}, '{}')`.execute(tx);
+         return refused('level');

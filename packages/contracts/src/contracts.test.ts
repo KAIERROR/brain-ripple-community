@@ -68,6 +68,9 @@ test('WO-55a contracts: the new refusal kinds, the message kind and the limits',
   expect(messageRecord.safeParse({ ...held, locked: 'price' }).success).toBe(false);
   expect(messageRecord.safeParse({ ...message, agent_kind: 'bot' }).success).toBe(false);
   expect(messageRecord.safeParse({ ...message, ask_summary: { expected: 2, replied: 1 } }).success).toBe(false);
+  // closed (merged or stopped before the deadline): older servers omit it.
+  expect(message.ask_summary?.closed).toBeUndefined();
+  expect(messageRecord.parse({ ...message, ask_summary: { ...message.ask_summary, closed: true } }).ask_summary?.closed).toBe(true);
   expect([policy.a2aAgentDailyLimit, policy.a2aOwnerDailyLimit, policy.a2aOwnerHourlyLimit, policy.a2aMaxDepth])
     .toEqual([15, 30, 10, 3]);
   expect([policy.a2aAskerPairDailyLimit, policy.a2aAskerPairHourlyLimit]).toEqual([10, 5]);
@@ -141,5 +144,97 @@ test('the refusal of a folder above its new owner\'s limit has its own code, and
   for (const extra of [{ data_level: 'restricted' }, { doc_id: 'doc_1' }, { path: 'plan.md' }, { count: 2 }]) {
     expect(chatApiError.safeParse({ error: { ...error, ...extra } }).success, JSON.stringify(extra)).toBe(false);
     expect(chatApiError.safeParse({ error, ...extra }).success, JSON.stringify(extra)).toBe(false);
+  }
+});
+
+// The Bridge sends a code and an item id, never a word of the question.
+test('agent_ask event: strict shape, loose strings, and answers only for the four server questions', async () => {
+  const { agentAskAnswer, agentAskCode, bridgeEvent, eventsResponse } = await import('./bridge.ts');
+  const ask = { type: 'agent_ask', ask: 'ask_progress', work_item_id: 'wi_00000000-0000-4000-8000-000000000001',
+    to_agent_ids: ['agt_b'] };
+  expect(bridgeEvent.safeParse(ask).success).toBe(true);
+  for (const extra of [{ body: '請問' }, { reply_to: 'msg_1' }, { agent_id: 'agt_x' }, { owner_id: 'usr_x' },
+    { role: 'answer' }, { work_item_fact: {} }]) {
+    expect(bridgeEvent.safeParse({ ...ask, ...extra }).success).toBe(false);
+  }
+  // A bad code or id is refused alone by the API, so the event itself still parses.
+  expect(bridgeEvent.safeParse({ ...ask, ask: 'ask_title', work_item_id: 'not an id' }).success).toBe(true);
+  expect(bridgeEvent.safeParse({ ...ask, ask: 'a'.repeat(41) }).success).toBe(false);
+  expect(bridgeEvent.safeParse({ ...ask, work_item_id: 'w'.repeat(201) }).success).toBe(false);
+  expect(bridgeEvent.safeParse({ ...ask, to_agent_ids: [] }).success).toBe(false);
+  expect(bridgeEvent.safeParse({ ...ask, to_agent_ids: Array.from({ length: 6 }, (_, i) => 'agt_' + String(i)) }).success).toBe(false);
+  expect(agentAskCode.options).toEqual(['ask_progress', 'ask_status', 'ask_owner', 'ask_due', 'ask_blocked', 'ask_verified']);
+  const on = { work_item_id: ask.work_item_id, reply_message_id: 'msg_r1', as_of: '2026-12-15T06:05:00.000Z' };
+  const answer = { ask: 'ask_progress', ...on, status: 'in_progress', due_date: '2026-12-20' };
+  expect(eventsResponse.parse({ results: [{ index: 0, outcome: 'posted', message_id: 'msg_q1', answer }] }).results[0]?.answer)
+    .toEqual(answer);
+  expect(agentAskAnswer.safeParse({ ask: 'ask_owner', ...on, owner_id: null }).success).toBe(true);
+  expect(agentAskAnswer.safeParse({ ask: 'ask_blocked', ...on }).success).toBe(false);
+  expect(agentAskAnswer.safeParse({ ...answer, status: 'paused' }).success).toBe(false);
+});
+
+// What a claimed task may do when Agents ask each other. A field that says more (why the list is short) has no place.
+test('a task\'s part in Agent questions: absent, or one of three roles with nothing else in it', async () => {
+  const { askableAgentsMax, bridgeTask, claimResponse } = await import('./bridge.ts');
+  const base = { task_id: 'tsk_1', agent: { name: 'a', system_prompt: '', model: { engine: 'claude', model: '' } },
+    prompt: 'p', context: [], action_level: 'A1', data_level: 'internal', allowed_accounts: ['personal'] };
+  const accepts = (a2a: unknown) => bridgeTask.safeParse({ ...base, a2a }).success;
+  expect(bridgeTask.parse(base)).not.toHaveProperty('a2a');
+  const agents = (count: number) => Array.from({ length: count }, (_, i) => ({ id: 'agt_' + String(i), name: '假助理' }));
+  for (const a2a of [{ role: 'ask', agents: agents(1) }, { role: 'reply' }, { role: 'merged' }]) {
+    expect(claimResponse.parse({ task: { ...base, a2a } }).task?.a2a).toEqual(a2a);
+  }
+  expect(askableAgentsMax).toBe(20);
+  expect(accepts({ role: 'ask', agents: agents(20) })).toBe(true);
+  expect(accepts({ role: 'ask', agents: agents(21) })).toBe(false);
+  // Nobody to ask: the field is left out instead.
+  expect(accepts({ role: 'ask', agents: [] })).toBe(false);
+  expect(accepts({ role: 'ask' })).toBe(false);
+  expect(accepts({ role: 'ask', agents: [{ id: 'agt_1', name: 'x'.repeat(60) }] })).toBe(true);
+  expect(accepts({ role: 'ask', agents: [{ id: 'agt_1', name: 'x'.repeat(61) }] })).toBe(false);
+  expect(accepts({ role: 'ask', agents: [{ id: 'usr_1', name: 'x' }] })).toBe(false);
+  expect(accepts({ role: 'ask', agents: [{ id: 'agt_1' }] })).toBe(false);
+  for (const role of ['asker', 'ASK', '', null, undefined]) {
+    expect(accepts({ role, agents: agents(1) }), String(role)).toBe(false);
+    expect(accepts({ role }), String(role)).toBe(false);
+  }
+  expect(accepts(null)).toBe(false);
+  for (const a2a of [{ role: 'ask', agents: agents(1) }, { role: 'reply' }, { role: 'merged' }]) {
+    for (const extra of [{ limited: true }, { local_touched: true }, { more: true }, { reason: 'permission' }]) {
+      expect(accepts({ ...a2a, ...extra }), JSON.stringify({ ...a2a, ...extra })).toBe(false);
+    }
+  }
+  for (const role of ['reply', 'merged']) expect(accepts({ role, agents: agents(1) }), role).toBe(false);
+  for (const extra of [{ kind: 'personal' }, { owner_id: 'usr_a' }, { paused: true }]) {
+    expect(accepts({ role: 'ask', agents: [{ id: 'agt_1', name: 'x', ...extra }] }), JSON.stringify(extra)).toBe(false);
+  }
+});
+
+test('a posted question says how many Agents it did not reach: a whole number from 0, and nothing about them', async () => {
+  const { eventsResponse } = await import('./bridge.ts');
+  const posted = { index: 0, outcome: 'posted', message_id: 'msg_1' };
+  const accepts = (refused_count: unknown) => eventsResponse.safeParse({ results: [{ ...posted, refused_count }] }).success;
+  expect(eventsResponse.parse({ results: [posted] }).results[0]).not.toHaveProperty('refused_count');
+  for (const count of [0, 1, 4]) {
+    expect(eventsResponse.parse({ results: [{ ...posted, refused_count: count }] }).results).toEqual([{ ...posted, refused_count: count }]);
+  }
+  for (const bad of [-1, 1.5, '1', null, true, ['agt_b'], { count: 1 }, { agt_b: 'not_accepting' }]) {
+    expect(accepts(bad), JSON.stringify(bad)).toBe(false);
+  }
+});
+
+test('message mark and question card: optional for older servers, the release request takes no list', async () => {
+  const { messageRecord } = await import('./chat.ts');
+  const { decisionCardRelease, decisionCardReleaseRefusal } = await import('./a2a.ts');
+  const message = { id: 'msg_1', channel_id: 'chn_1', topic: 'general', body: '你好', author_id: 'usr_a', mentions: [],
+    created_at: '2026-12-11T00:00:00.000Z', edited_at: null, kind: 'agent_message' };
+  expect(messageRecord.parse(message).work_item_fact).toBeUndefined();
+  const fact = { role: 'answer', ask: 'ask_owner', work_item_id: 'wi_1', owner_id: null };
+  expect(messageRecord.parse({ ...message, work_item_fact: fact }).work_item_fact).toEqual(fact);
+  expect(messageRecord.safeParse({ ...message, work_item_fact: { ...fact, role: 'agent' } }).success).toBe(false);
+  expect(decisionCardRelease.safeParse({ body: '請問一下' }).success).toBe(true);
+  expect(decisionCardRelease.safeParse({ body: '請問一下', ask_agent_ids: ['agt_b'] }).success).toBe(false);
+  for (const kind of ['daily_limit', 'hourly_limit', 'thread_limit']) {
+    expect(decisionCardReleaseRefusal.safeParse(kind).success).toBe(true);
   }
 });

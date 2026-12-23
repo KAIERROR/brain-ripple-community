@@ -275,10 +275,13 @@ async function reorigin(id: string, origin: 'a2a' | 'staff_plan') {
   const message = unique('msg');
   await sql`insert into channels (id, tenant_id, name, visibility, created_by)
     values (${channel}, ${tenantId}, ${channel}, 'private', ${people.alice.id})`.execute(admin);
+  // Every events batch asks again whether the asker, a person, may still ask in that channel (br_a2a_recheck).
+  await sql`insert into channel_members (tenant_id, channel_id, user_id, role)
+    values (${tenantId}, ${channel}, ${people.alice.id}, 'owner') on conflict do nothing`.execute(admin);
   await sql`insert into messages (id, tenant_id, channel_id, seq, topic, body, author_id, kind)
     values (${message}, ${tenantId}, ${channel}, 1, '空', '另一個 Agent 的請求（假資料）', ${people.alice.id}, 'user')`.execute(admin);
-  await sql`update agent_tasks set origin = 'a2a', a2a_asker_id = ${fixtures.alicesOwn.id}, a2a_message_id = ${message},
-    a2a_data_ceiling = 'secret' where id = ${id}`.execute(admin);
+  await sql`update agent_tasks set origin = 'a2a', a2a_asker_id = ${people.alice.id}, a2a_message_id = ${message},
+    a2a_data_ceiling = 'internal' where id = ${id}`.execute(admin);
 }
 
 void test('another Agent or a staff plan never gets a password or a code filled, and opens no card', async (t) => {

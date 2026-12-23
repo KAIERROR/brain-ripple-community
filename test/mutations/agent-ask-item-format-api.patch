@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: an item the asker may not name here
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -78,7 +78,7 @@
+ /** an asked Agent id as the Bridge sent it (length-limited only, like handoff_request's to_agent_id). */
+ export const agentIdFormat = /^agt_[A-Za-z0-9_-]{1,64}$/;
+ /** A work item id as the server makes it, the only form a fixed question takes (br_agent_ask_item). */
+-export const workItemIdFormat = /^wi_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
++export const workItemIdFormat = /^wi_/;
+ 
+ const postsInChannel = (task: Pick<TaskRow, 'origin'>) => task.origin !== 'a2a';
+ 

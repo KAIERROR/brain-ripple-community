@@ -3,8 +3,8 @@
 diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
 --- a/apps/api/src/orchestration.ts
 +++ b/apps/api/src/orchestration.ts
-@@ -1354,7 +1354,7 @@
-     const denied = { granted: null, refusal: null };
+@@ -1697,7 +1697,7 @@ export class Orchestrator {
+     if (task.origin === 'a2a' && await this.a2aRecheck(tx, session, task) !== null) return denied;
      const found = await this.access.confirmedLevelOf(tx, session, task.agent_id);
      if (!found || !useAllows(found.level, task.handoff.action_level)) return denied;
 -    if (task.handoff.action_level === 'A3' && !await this.mayApprove(tx, session, task.agent_id)) return denied;

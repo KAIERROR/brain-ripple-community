@@ -1,0 +1,20 @@
+# test: apps/api/test/a2a-asking.integration.ts
+# expect-red: work a schedule started asks nobody
+# expect-red: work that came from a schedule, a webhook
+# expect-red: a task another task handed on asks nobody
+# expect-red: a task that did not start from its person
+# expect-red: a task whose first message was removed asks nobody
+# expect-red: a guest in the channel: the task asks nobody
+# expect-red: a paused Agent asks nobody
+diff --git a/apps/api/src/a2a-asking.ts b/apps/api/src/a2a-asking.ts
+--- a/apps/api/src/a2a-asking.ts
++++ b/apps/api/src/a2a-asking.ts
+@@ -110,7 +110,7 @@ export async function claimedA2a(o: Orchestrator, tx: DbTransaction, session: Db
+   if (task.origin === 'a2a') return { role: await o.mergedGroup(tx, session, task.id) ? 'merged' : 'reply' };
+   const refusal = await askRefusal(o, tx, session, task, bridgeId);
+   const entry = task.handoff.entry;
+-  if (refusal !== null || entry?.kind !== 'channel') return undefined;
++  if (entry?.kind !== 'channel') return undefined;
+   const agents = await askableAgents(o, tx, session, task, entry.channel_id);
+   return agents.length > 0 ? { role: 'ask', agents } : undefined;
+ }

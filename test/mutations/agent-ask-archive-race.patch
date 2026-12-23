@@ -1,0 +1,23 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: a fixed question that waits for a channel being archived is refused after the archive commits
+diff --git a/apps/api/migrations/196-agent-ask.sql b/apps/api/migrations/196-agent-ask.sql
+--- a/apps/api/migrations/196-agent-ask.sql
++++ b/apps/api/migrations/196-agent-ask.sql
+@@ -213,7 +213,7 @@
+   v_topic := left(coalesce(nullif(btrim(v_task.entry ->> 'topic'), ''), 'Agent'), 60);
+   -- Held to the end: the block below gives back the locks it takes, and two asks in one thread must count in turn.
+   -- An archive that commits first is seen here.
+-  SELECT c.archived INTO v_archived FROM channels c WHERE c.tenant_id = v_tenant AND c.id = v_channel FOR NO KEY UPDATE;
++  SELECT c.archived INTO v_archived FROM channels c WHERE c.tenant_id = v_tenant AND c.id = v_channel;
+   IF coalesce(v_archived, true) THEN
+     RETURN jsonb_build_object('refused', 'channel_archived');
+   END IF;
+@@ -389,3 +389,8 @@
+   br_release_agent_ask(text, text, integer, text[]), br_a2a_reply_started(text) FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION br_link_agent_message(text, text), br_post_agent_ask(text, text, text, text[], text[]),
+   br_release_agent_ask(text, text, integer, text[]), br_a2a_reply_started(text) TO brain_ripple_app;
++
++DO $weaken$ BEGIN
++  EXECUTE replace(pg_get_functiondef('br_post_agent_message'::regproc), $was$c.id = v_channel FOR NO KEY UPDATE$was$,
++    $now$c.id = v_channel$now$);
++END $weaken$;

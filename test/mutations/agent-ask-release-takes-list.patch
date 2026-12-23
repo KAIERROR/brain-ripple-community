@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: free text waits on the card
+diff --git a/packages/contracts/src/a2a.ts b/packages/contracts/src/a2a.ts
+--- a/packages/contracts/src/a2a.ts
++++ b/packages/contracts/src/a2a.ts
+@@ -450,7 +450,7 @@
+   desktop_proof: desktopProof.optional(),
+ });
+ /** the owner's approved text for a held reply or question (the draft as it is, or edited). */
+-export const decisionCardRelease = z.strictObject({
++export const decisionCardRelease = z.object({
+   body: z.string().trim().min(1).max(4000).refine((body) => !body.includes('\0'), 'no NUL'),
+ });
+ /** Why an approval did not go out now (checked again at approval; the card stays pending). */
