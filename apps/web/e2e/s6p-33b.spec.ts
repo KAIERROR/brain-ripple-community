@@ -2,14 +2,13 @@ import { expect, test } from '@playwright/test';
 import { agentApiPaths, staffRequestResult } from '@brain-ripple/contracts/a2a';
 import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
 import { channelCreate, channelRecord } from '@brain-ripple/contracts/chat';
-import { category, rail } from './nav.ts';
+import { category, signInHere } from './nav.ts';
 
 test('幕僚自動判為內部時：送出前和工作卡都不標「將送到你的個人 AI 帳號」', async ({ browser }) => {
   const context = await browser.newContext();
   const alice = await context.newPage();
   await alice.goto('/?as=alice');
-  await alice.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(rail(alice)).toBeVisible();
+  await signInHere(alice);
   const created = await alice.request.post('/api/agents', { data: agentCreate.parse({
     name: '內部整理 ' + crypto.randomUUID().slice(0, 6), kind: 'personal', runtime: 'bridge', model: { engine: 'claude', model: '' },
     system_prompt: '本機測試用。', capability: { summary: '本機測試' }, scope: {},
@@ -45,8 +44,7 @@ test('機密背景頻道高於進階選的公開：送出前和工作卡都標�
   const context = await browser.newContext();
   const bob = await context.newPage();
   await bob.goto('/?as=bob');
-  await bob.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(rail(bob)).toBeVisible();
+  await signInHere(bob);
   const tag = crypto.randomUUID().slice(0, 6);
   const room = await bob.request.post('/api/channels', { data: channelCreate.parse({ name: '背景 ' + tag, visibility: 'private', data_level: 'confidential', member_ids: [] }) });
   expect(room.status()).toBe(201);
@@ -68,7 +66,7 @@ test('機密背景頻道高於進階選的公開：送出前和工作卡都標�
   await expect(notice).toHaveCount(0);
   await form.getByRole('button', { name: '加入內容' }).click();
   await form.getByLabel('背景頻道').selectOption({ label: '# ' + channel.name });
-  await expect(notice).toHaveText('交給在 Brain Bridge 上執行的 Agent 時，將送到你的個人 AI 帳號：這則機密資料會由你電腦上的 Brain Bridge，用你自己登入的 AI 帳號處理。');
+  await expect(notice).toHaveText('交給在你自己的電腦上執行的 Agent 時，將送到你的個人 AI 帳號：這則機密資料會送到你自己的電腦，用你自己登入的 AI 帳號處理。');
   await expect(notice).toBeVisible();
 
   await bob.getByRole('textbox', { name: '給幕僚的訊息' }).fill(`@[${agent.name}](${agent.id}) 依背景頻道整理`);

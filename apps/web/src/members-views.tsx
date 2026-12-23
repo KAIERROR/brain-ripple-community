@@ -9,6 +9,7 @@ import type { AdminSuccessor, MyPermissions } from '@brain-ripple/contracts/memb
 import type { Channel } from '@brain-ripple/contracts/chat';
 
 import { ApiFailure, desktopSignInText, signIn, signInProblem } from './api.ts';
+import { GoogleAccessLink } from './drive-settings.tsx';
 import { HumanPressRefused, pressedByHuman, signedByHuman } from './human-press.ts';
 import { SignInButtons } from './sign-in-buttons.tsx';
 import type { Invitation, MembersApi, MemberWithTier, Tier, TierChange, TierSettings } from './members-api.ts';
@@ -184,6 +185,14 @@ export function removalText(member: Pick<MemberWithTier, 'name' | 'tier'>, setti
     + '他會立刻登出，失去所有頻道、Agent 和進行中工作的權限。';
 }
 
+/** Said before leaving: afterwards the person is signed out and this app cannot tell them. */
+export function LeavingDrive() {
+  return <p>
+    如果你連結過 Google Drive：這邊存的授權會刪除，也會請 Google 取消。離開後這裡沒辦法再通知你，請先打開 <GoogleAccessLink />
+    ，離開後在那一頁重新整理；Brain Ripple 還在清單上的話，請自己移除。
+  </p>;
+}
+
 export function LeaveWorkspace({ api, me, settings, onLeft }: {
   api: MembersApi; me: string; settings: TierSettings | undefined; onLeft: () => void;
 }) {
@@ -225,6 +234,7 @@ export function LeaveWorkspace({ api, me, settings, onLeft }: {
         <div className="confirm" role="alertdialog" aria-label="確認離開工作區">
           <p>{mine && heir ? `把主要管理員交給 ${heir.name}（立刻生效），然後離開工作區？` : '離開工作區？'}你會立刻登出，不能復原。</p>
           <p>{leavingText('你')}</p>
+          <LeavingDrive />
           <button type="button" className="danger" disabled={busy} onClick={() => {
             setAsking(false);
             void run(async () => {

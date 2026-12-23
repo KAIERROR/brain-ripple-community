@@ -1,0 +1,15 @@
+# test: apps/web/e2e/members-claim-list.spec.ts
+# expect-red: 可領取的工作項：內圈看得到；外圈的側欄沒有這一頁，直接打開也不列工作
+diff --git a/apps/web/src/app.tsx b/apps/web/src/app.tsx
+index 1c8c4af2..259ac9bb 100644
+--- a/apps/web/src/app.tsx
++++ b/apps/web/src/app.tsx
+@@ -404,7 +404,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
+   } else if (route.view === 'work-items') {
+     main = route.list === 'waiting' ? <AgentWork agents={agents} subscribe={chat.subscribe} />
+       : route.list === 'all' ? <Home key="all" user={user} members={chat.memberMap} onUnauthorized={onUnauthorized} />
+-      : route.list === 'claimable' && permissions?.claim_work !== true ? <NoClaimableWork identity={agents.identity} />
++      : route.list === 'claimable' && false ? <NoClaimableWork identity={agents.identity} />
+       : <Home key={route.list ?? 'mine'} only={route.list ?? 'mine'} user={user} members={chat.memberMap}
+         onUnauthorized={onUnauthorized} />;
+   } else if (route.view === 'decisions') {

@@ -1,0 +1,14 @@
+# test: apps/api/test/realtime.integration.ts
+# expect-red: with more than 10,000 buckets, those with only slots older than the window are dropped
+diff --git a/apps/api/src/source-limit.ts b/apps/api/src/source-limit.ts
+index 1ddf52c7b..597d840c4 100644
+--- a/apps/api/src/source-limit.ts
++++ b/apps/api/src/source-limit.ts
+@@ -97,7 +97,6 @@ export function upgradeSlots(
+       slots.push(slot);
+       if (held.size > 10_000 && Math.abs(current - swept) >= 1000) {
+         swept = current;
+-        for (const [stale, all] of held) if (all.every(({ at }) => current - at >= windowMs)) held.delete(stale);
+       }
+       return {
+         giveBack() {

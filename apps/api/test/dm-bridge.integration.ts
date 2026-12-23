@@ -19,6 +19,7 @@ import { KbAnswer } from '../src/kb-answer.ts';
 import type { KbHit } from '../src/kb-answer.ts';
 import { localKey } from '../src/local-scope.ts';
 import { kbPendingNotice, readTaskRow, toTask } from '../src/orchestration.ts';
+import { summaryOnCard } from '../src/takeover-lines.ts';
 import {
   db, admin, tenantId, run, people, audited, orchestrator, api, call, bridgeCall, expectError, waitUntil, agent,
   base, send, task, settle, personal, both, rawBridge, claim, events, heartbeat, completeOk, complete, mockBridge,
@@ -332,6 +333,48 @@ void test('K-2: local_touched only on a local task; children inherit it; it goes
   assert.equal(await posted(), 0);
   assert.deepEqual(localRefusals(channelTask.id), [{ reason: 'channel' }, { reason: 'channel' }]);
   await withSession(db, session, (tx) => sql`update agent_tasks set status = 'cancelled' where id = ${channelTask.id}`.execute(tx));
+  await bridge.retire();
+});
+
+void test('a channel shows work given words of a run on local files only in fixed lines, and nothing of work that used local files', async () => {
+  const bridge = await rawBridge('carol', both);
+  const session = { tenantId, userId: people.carol.id };
+  const asked = '整理丙家的報價';
+  const result = '丙家的報價比上次高';
+  /** Work asked in a public channel of its own runs at Carol's Bridge with `mark`, changes engine and ends: its lines there. */
+  const lines = async (mark?: 'local_touched' | 'local_notes_read') => {
+    const room = await call('alice', '/channels', { name: unique('報價'), visibility: 'public', member_ids: [people.carol.id] });
+    assert.equal(room.status, 201, JSON.stringify(room.json));
+    const channelId = channelRecord.parse(room.json).id;
+    const work = await withSession(db, session, (tx) => orchestrator.dispatchDirect(tx, session, {
+      agentId: fixtures.carolsOwn.id, body: asked, requestId: 'req_' + randomUUID(), actionLevel: 'A0', dataLevel: 'internal',
+      entry: { kind: 'channel', channel_id: channelId, topic: '報價', message_id: 'msg_' + randomUUID() }, workOrigin: 'channel',
+      context: { message_ids: [], source_ids: [] },
+    }));
+    await claim(bridge.token, work.id);
+    if (mark) await sql`update agent_tasks set ${sql.ref(mark)} = true where id = ${work.id}`.execute(admin);
+    await events(bridge.token, work.id, [{ type: 'engine_changed', engine: 'claude', account: 'personal', model: 'sonnet' },
+      { type: 'engine_changed', engine: 'codex', account: 'personal', model: 'gpt-5.6-sol' }]);
+    await complete(bridge.token, work.id, result);
+    const { rows } = await sql<{ body: string; detail: string | null }>`select m.body, s.body as detail from messages m
+      left join agent_summary_details s on s.tenant_id = m.tenant_id and s.message_id = m.id
+      where m.tenant_id = ${tenantId} and m.channel_id = ${channelId} and m.kind = 'agent_summary' order by m.seq`.execute(admin);
+    return { bodies: rows.map((row) => row.body), details: rows.map((row) => row.detail), refused: localRefusals(work.id) };
+  };
+  const notes = await lines('local_notes_read');
+  assert.equal(notes.bodies.length, 2, JSON.stringify(notes.bodies));
+  assert.equal(notes.bodies[0], '已改用 Codex。', 'the line of the engine change has fixed words');
+  assert.ok(notes.bodies[1].endsWith(summaryOnCard), 'the result line says only where to look: ' + notes.bodies[1]);
+  assert.deepEqual(notes.details, [null, null], 'no title or result under a line');
+  assert.ok(notes.bodies.every((body) => !body.includes(asked) && !body.includes(result)));
+  assert.deepEqual(notes.refused, []);
+  const local = await lines('local_touched');
+  assert.deepEqual(local, { bodies: [], details: [], refused: [{ reason: 'channel' }, { reason: 'channel' }] });
+  const open = await lines();
+  assert.equal(open.bodies.length, 2, JSON.stringify(open.bodies));
+  assert.ok(open.details.some((detail) => detail?.includes(asked) && detail.includes(result)),
+    'control: without a mark the result line has the title and the result');
+  assert.ok(open.bodies.every((body) => !body.endsWith(summaryOnCard)));
   await bridge.retire();
 });
 

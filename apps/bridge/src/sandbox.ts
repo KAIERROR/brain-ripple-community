@@ -122,6 +122,8 @@ export function systemReadPaths(home = homedir()) {
     '/tmp/claude', '/private/tmp/claude',
     // Linux.
     '/lib', '/lib32', '/lib64', '/libx32', '/snap', '/proc', '/sys',
+    // For every folder in this list: only the folder itself is opened, not the places links inside it lead to (such as
+    // a project that `bun link` links into the Bun global folder).
     // Toolchains in the home folder: only their programs and libraries where the rest is not needed to run them (nvm's
     // Node versions, npm's global bin and lib, Bun's bin and the global packages its commands link to). rustup, Volta,
     // pyenv and rbenv read their own settings and scripts from across their folder, so those stay whole.
