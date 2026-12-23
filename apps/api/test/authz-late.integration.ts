@@ -80,6 +80,9 @@ const unread = (tenantId: string, minutes: number) => '[authz] alert: the permis
 const unmarked = (tenantId: string, minutes: number) => '[authz] alert: ' + String(minutes) + ' minutes after the start, the rebuild of '
   + tenantId + ' has not marked its objects';
 
+/** What the log says of a read that fails. */
+const notRead = '[authz] could not read which permission changes wait';
+
 /** Milliseconds between two rounds, and between two reads, of a retry that a test starts. */
 const every = 5;
 /** Until the timer of the retry has run once more: of two timers as long as each other, the one set first runs first. */
@@ -132,7 +135,8 @@ function takeConnection(own: ReturnType<typeof openDb>) {
   return { release, done, taken: () => isTaken };
 }
 
-/** Until the answer is called, every transaction of `own` fails at once. */
+/** Until the answer is called, every transaction of `own` fails at once. To close `own` is not enough: closed before its
+ *  first use, it still opens connections. */
 function failTransactions(own: ReturnType<typeof openDb>) {
   const transaction = own.transaction.bind(own);
   own.transaction = () => { throw new Error('the database does not answer'); };
@@ -492,7 +496,7 @@ void test('on-call is told of the tenant whose reads fail and not of the one tha
   sync.start([here, there], every, every);
   try {
     await advance(home, [here], 9);
-    assert.ok(lines.includes('[authz] could not read which permission changes wait'), 'control: the other one is not read');
+    assert.ok(lines.includes(notRead), 'control: the other one is not read');
     assert.deepEqual(alerts, []);
     await advance(home, [here], 1);
     await until('the notice', () => alerts.length > 0);
@@ -505,14 +509,15 @@ void test('on-call is told of the tenant whose reads fail and not of the one tha
 void test('the time without a read, and what on-call was told, begin anew with every start', { timeout: 60_000 }, async () => {
   const { tenantId } = await workspace();
   const own = openDb(url);
-  await own.destroy();
-  const { sync, alerts, pass } = server([], own);
+  failTransactions(own);
+  const { sync, lines, alerts, pass } = server([], own);
   sync.start([tenantId], every, every);
   try {
     pass(9 * minute);
     await nextTimer();
     await nextTimer();
     await sync.stop();
+    assert.ok(lines.includes(notRead), 'control: a read fails');
     sync.start([tenantId], every, every);
     pass(9 * minute);
     await nextTimer();
@@ -527,6 +532,7 @@ void test('the time without a read, and what on-call was told, begin anew with e
     assert.deepEqual(alerts, [unread(tenantId, 10), unread(tenantId, 10)]);
   } finally {
     await sync.stop();
+    await own.destroy();
   }
 });
 
@@ -578,16 +584,18 @@ void test('when on-call cannot be told of what waits, was not read or was not ma
   }
 
   const own = openDb(url);
-  await own.destroy();
+  failTransactions(own);
   const { sync, lines, pass } = server([], own, cannot);
   sync.start([tenantId], every, every);
   try {
     pass(10 * minute);
     await until('the first notice', () => lines.includes(unread(tenantId, 10) + failed));
+    assert.ok(lines.includes(notRead), 'control: a read fails');
     pass(60 * minute);
     await until('the next notice', () => lines.includes(unread(tenantId, 70) + failed));
   } finally {
     await sync.stop();
+    await own.destroy();
   }
 });
 
@@ -676,7 +684,7 @@ void test('while the marks of one tenant do not come back, on-call is told of it
 void test('while the changes of a tenant cannot be read, on-call is told that and not also of its rebuild', { timeout: 60_000 }, async () => {
   const { tenantId } = await workspace();
   const own = openDb(url);
-  await own.destroy();
+  failTransactions(own);
   const { sync, lines, alerts, pass } = server([], own);
   sync.start([tenantId], every, every);
   try {
@@ -685,9 +693,11 @@ void test('while the changes of a tenant cannot be read, on-call is told that an
     await until('the notice', () => alerts.length > 0);
     await nextTimer();
     await nextTimer();
+    assert.ok(lines.includes(notRead), 'control: a read fails');
     assert.deepEqual(alerts, [unread(tenantId, 10)]);
   } finally {
     await sync.stop();
+    await own.destroy();
   }
 });
 
