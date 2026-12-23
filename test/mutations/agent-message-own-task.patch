@@ -1,0 +1,15 @@
+# test: apps/api/test/agent-limits.integration.ts
+# expect-red: the 16th message of one Agent in a day is refused (daily_limit) and counts nothing; each message counts once
+diff --git a/apps/api/migrations/178-a2a-dispatch.sql b/apps/api/migrations/178-a2a-dispatch.sql
+index 480dc9a6..ebb70192 100644
+--- a/apps/api/migrations/178-a2a-dispatch.sql
++++ b/apps/api/migrations/178-a2a-dispatch.sql
+@@ -126,7 +126,7 @@ DECLARE
+ BEGIN
+   SELECT k.id, k.agent_id, k.status, k.origin, k.data_level, h.body AS handoff, h.parent_task_id INTO v_task
+     FROM agent_tasks k JOIN handoffs h ON h.tenant_id = k.tenant_id AND h.id = k.handoff_id
+-    WHERE k.tenant_id = v_tenant AND k.id = p_task_id AND k.origin_user_id = v_asker
++    WHERE k.tenant_id = v_tenant AND k.id = p_task_id
+     FOR UPDATE OF k;
+   IF v_tenant IS NULL OR v_asker IS NULL OR NOT FOUND THEN
+     RAISE EXCEPTION 'not your task' USING ERRCODE = 'insufficient_privilege';

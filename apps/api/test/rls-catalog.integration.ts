@@ -143,6 +143,23 @@ Add: revoke all on function <name>(<args>) from public; grant execute on functio
 Add: set search_path = pg_catalog, public, pg_temp`);
 });
 
+const insideDefiners = ['br_a2a_ceiling', 'br_a2a_count_asked', 'br_a2a_count_pairs', 'br_a2a_merge',
+  'br_a2a_merged_group', 'br_a2a_settle', 'br_a2a_speak_started', 'br_a2a_w1', 'br_agent_ask_answer',
+  'br_agent_ask_group_track', 'br_agent_ask_item', 'br_agent_ask_question', 'br_agent_held_sentence'];
+void test('the plain helpers inside definers pin search_path and neither PUBLIC nor an API role may execute them', async () => {
+  const { rows } = await sql<{ proname: string; definer: boolean; pinned: boolean; public_execute: boolean; app: boolean;
+    knowledge: boolean }>`
+    select p.proname, p.prosecdef as definer,
+      coalesce('search_path=pg_catalog, public, pg_temp' = any(p.proconfig), false) as pinned,
+      p.proacl is null or exists (select 1 from aclexplode(p.proacl) acl where acl.grantee = 0 and acl.privilege_type = 'EXECUTE') as public_execute,
+      has_function_privilege('brain_ripple_app', p.oid, 'EXECUTE') as app,
+      has_function_privilege('brain_ripple_knowledge', p.oid, 'EXECUTE') as knowledge
+    from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in (${sql.join(insideDefiners)})
+    order by 1`.execute(admin);
+  assert.deepEqual(rows, insideDefiners.map((proname) => ({ proname, definer: false, pinned: true, public_execute: false,
+    app: false, knowledge: false })));
+});
+
 void test('(migration 069): br_stop_approvals, rebuilt to end kept drafts, says what it ended and only the API role may run it', async () => {
   // 069 drops and recreates the function (it returns from_status now); a recreated function starts with default rights,
   // so the grants are checked here: the owner and brain_ripple_app only (not PUBLIC, sync or knowledge).

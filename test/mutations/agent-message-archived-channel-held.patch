@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: an archived channel gets no held message, and nothing is counted
+diff --git a/apps/api/migrations/178-a2a-dispatch.sql b/apps/api/migrations/178-a2a-dispatch.sql
+--- a/apps/api/migrations/178-a2a-dispatch.sql
++++ b/apps/api/migrations/178-a2a-dispatch.sql
+@@ -443,7 +443,7 @@
+     RETURN NULL;
+   END IF;
+   v_message := 'msg_' || gen_random_uuid();
+-  UPDATE channels SET last_seq = last_seq + 1 WHERE tenant_id = v_tenant AND id = v_channel AND NOT archived
++  UPDATE channels SET last_seq = last_seq + 1 WHERE tenant_id = v_tenant AND id = v_channel
+     RETURNING last_seq INTO v_seq;
+   IF NOT FOUND THEN
+     RETURN NULL;

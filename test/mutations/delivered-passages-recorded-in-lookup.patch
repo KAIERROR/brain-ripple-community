@@ -3,26 +3,26 @@
 diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
 --- a/apps/api/src/orchestration-routes.ts
 +++ b/apps/api/src/orchestration-routes.ts
-@@ -979,7 +979,6 @@
+@@ -1038,7 +1038,6 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
            where tenant_id = ${session.tenantId} and id = ${row.id} and restart_hold is not null`.execute(tx);
          if (resuming) await o.runnerNotice(tx, session, row, '重新嘗試執行等待額度的工作。');
          await dm.recordHandedOver(tx, session, row, handedOver);
 -        await recordPassagesDelivered(audit, tx, row, 'claim', knowledge.docs);
          await recordDocsOpened(audit, tx, row, opened);
-         return job;
-       });
+         // Last: every write above that marks the task is done. claimResponse checks it again with the rest.
+         const asking = await claimedA2a(o, tx, session, row, bridgeId);
 diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
 --- a/apps/api/src/orchestration.ts
 +++ b/apps/api/src/orchestration.ts
-@@ -28,6 +28,7 @@
+@@ -30,6 +30,7 @@ import {
  } from './kb-answer.ts';
  import type { KbAnswer, KbAudience, KbRef } from './kb-answer.ts';
  import type { DeliveredDoc } from './kb-delivery-audit.ts';
 +import { recordPassagesDelivered } from './kb-delivery-audit.ts';
- import { agentIdMention, agentMentionPattern, agentRefs, redactAgents } from './agents.ts';
+ import { agentIdMention, agentMentionPattern, agentRefs, redactAgents, unsyncedAmong } from './agents.ts';
  import type { Audit } from './audit-port.ts';
  import { channelMessageSource, insertChannelMessage, lockChannels, notify } from './chat.ts';
-@@ -1595,6 +1596,8 @@
+@@ -2044,6 +2045,8 @@ export class Orchestrator {
      task.kb_refs = refs;
      task.kb_level = kbLevel;
      task.limited_touched = (task.limited_touched ?? false) || limited;

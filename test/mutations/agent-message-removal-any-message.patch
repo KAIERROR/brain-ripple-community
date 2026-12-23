@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: removing a question cancels its open replies in the same transaction, running or queued
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -446,9 +446,6 @@
+     IF br_user() IS NULL OR NOT br_is_admin() THEN
+       RAISE EXCEPTION 'core members only' USING ERRCODE = 'insufficient_privilege';
+     END IF;
+-    IF NOT EXISTS (SELECT FROM messages m WHERE m.tenant_id = br_tenant() AND m.id = p_message AND m.deleted_at IS NOT NULL) THEN
+-      RETURN;
+-    END IF;
+     RETURN QUERY WITH open_tasks AS MATERIALIZED (
+       SELECT t.tenant_id, t.id, t.status FROM agent_tasks t
+         WHERE t.tenant_id = br_tenant() AND t.a2a_message_id = p_message AND t.origin = 'a2a'
