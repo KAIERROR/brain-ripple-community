@@ -824,7 +824,16 @@ button, .nav-item { transition: background-color .15s ease-out, border-color .15
 }
 .row-icon { vertical-align: -2px; margin-right: 4px; flex: none; }
 
-.signout-failed { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 20; width: min(560px, calc(100vw - 24px)); display: flex; gap: 12px; align-items: center; padding: 12px 14px; background: var(--c-danger-soft); color: var(--c-danger-text); border: 1px solid var(--c-danger-line); border-radius: 8px; box-shadow: 0 6px 18px var(--c-shadow); }
+/* Over the workspace, one below the other. On a phone below the 52px header, which stays in reach. */
+.page-notices { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 20; width: min(560px, calc(100vw - 24px)); display: grid; gap: 8px; }
+@media (max-width: 740px) {
+  .page-notices { top: 60px; }
+}
+.agent-browser-bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 12px 14px; background: var(--c-surface); color: var(--c-text); border: 1px solid var(--c-line); border-radius: 8px; box-shadow: 0 6px 18px var(--c-shadow); }
+.agent-browser-bar p { margin: 0; flex: 1 1 240px; line-height: 1.5; }
+.agent-browser-bar button { flex: none; }
+.agent-browser-bar .error { flex-basis: 100%; }
+.signout-failed { display: flex; gap: 12px; align-items: center; padding: 12px 14px; background: var(--c-danger-soft); color: var(--c-danger-text); border: 1px solid var(--c-danger-line); border-radius: 8px; box-shadow: 0 6px 18px var(--c-shadow); }
 .signout-failed p { margin: 0; flex: 1; line-height: 1.5; }
 .signout-failed button { flex: none; }
 .message.focused { background: var(--c-selected); border-left-color: var(--c-accent); }

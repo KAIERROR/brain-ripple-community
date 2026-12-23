@@ -1,0 +1,13 @@
+# test: apps/desktop/vault-helper/AgentAddressTests.swift
+# expect-red: an address in the same IPv4 network is refused, the next network is not
+diff --git a/apps/desktop/vault-helper/AgentAddress.swift b/apps/desktop/vault-helper/AgentAddress.swift
+--- a/apps/desktop/vault-helper/AgentAddress.swift
++++ b/apps/desktop/vault-helper/AgentAddress.swift
+@@ -69,7 +69,6 @@
+ 
+     /// Is this an address of the public network, and in none of the networks this Mac itself is part of?
+     func isPublic(outside here: [AgentNetwork]) -> Bool {
+-        guard !here.contains(where: { $0.holds(self) }) else { return false }
+         if Self.translated.holds(self) { return AgentAddress(Array(bytes.suffix(4)))?.isPublic(outside: here) == true }
+         guard bytes.count == 4 || Self.given.holds(self) else { return false }
+         return !Self.reserved.contains { $0.holds(self) }
