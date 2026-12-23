@@ -1,15 +1,15 @@
 # test: apps/api/test/kb-import-preview.integration.ts
 # expect-red: a project's channel you are not in is the same 404 as none
 diff --git a/apps/api/src/kb-import-preview.ts b/apps/api/src/kb-import-preview.ts
-index e7fe3546..63d65fb1 100644
+index 6e9147055..5cc554fed 100644
 --- a/apps/api/src/kb-import-preview.ts
 +++ b/apps/api/src/kb-import-preview.ts
-@@ -168,7 +168,7 @@ export class KbImportPreviews {
-       if (asked.length > kbImportMaxFolders) throw new ApiError('PAYLOAD_TOO_LARGE');
-       const source = await sql`select 1 from kb_sources where tenant_id = ${session.tenantId} and id = ${sourceId}`.execute(tx);
+@@ -170,8 +170,6 @@ export class KbImportPreviews {
        if (source.rows.length === 0) throw new ApiError('NOT_FOUND');
--      await asApp(tx, () => requirePlaces(tx, session, asked));
-+      await asApp(tx, async () => { for (const { setting } of asked) if (setting.kind === 'unit') await requireProject(tx, session, setting.unit_id); });
-       return previewInputs(tx, session, sourceId, asked, false);
+       await asApp(tx, () => requireProjects(tx, session, asked));
+       const read = await previewInputs(tx, session, sourceId, asked, false);
+-      // Asked last: it locks the channels, and a message in one of them waits for that lock.
+-      await asApp(tx, () => requireChannels(tx, session, asked));
+       return read;
      });
      if (inputs.folders.some(({ space }) => !space?.awaiting)) return { refused: 'NOT_AWAITING' };

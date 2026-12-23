@@ -50,6 +50,9 @@ export async function requireProject(tx: DbTransaction, session: DbSession, unit
   if (kind !== 'project') throw new ApiError('UNIT_NOT_PROJECT');
 }
 
+// requireChannelInUse relies on a public channel never being archived: it does not lock one that the caller is not in. Two
+// triggers of migration 081 keep it so, not a constraint: only a unit's channel is archived, and a unit's channel is private.
+// This lock and those triggers belong together: when other channels can be archived, this lock has to cover them.
 /** The channel a folder is set into, asked in the transaction that saves the setting, in the API's own role: one in use,
  *  and a private one has the caller among its members now. Having made it is not enough. Any other answers like one that
  *  does not exist. The row is locked first, so an archive waits for the commit. A row the caller may not change is not
@@ -1454,6 +1457,11 @@ export class KbService {
       if (errorCode(error) === '55P03') throw new ApiError('UNAVAILABLE');
       throw error;
     }
+  }
+
+  /** withWriteLimits for a transaction that locks rows and writes nothing: the one that reads what an import preview is about. */
+  withLockLimits<T>(session: DbSession, read: (tx: DbTransaction) => Promise<T>) {
+    return this.withWriteLimits(session, read);
   }
 
   /** Asked in the transaction that writes, whatever was answered when the request came in: the tier and the permission
