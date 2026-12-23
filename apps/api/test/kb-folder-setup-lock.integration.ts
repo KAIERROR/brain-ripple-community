@@ -996,7 +996,8 @@ const readsPastTheRules = [
   'br_attachment_refusal', 'br_document_limit', 'br_synced_document_limit',
   // The levels an owner was allowed above their tier: a count to the workspace admin, a number to other functions.
   'br_kb_allow_owner', 'br_kb_kept_rank',
-  'br_authz_kb_doc', 'br_departed_export', 'br_departed_export_held', 'br_kb_can_edit', 'br_kb_can_manage', 'br_kb_can_place',
+  'br_authz_kb_doc', 'br_departed_export', 'br_departed_export_held', 'br_departed_export_index',
+  'br_kb_can_edit', 'br_kb_can_manage', 'br_kb_can_place',
   'br_kb_can_purge', 'br_kb_can_read', 'br_kb_can_read_revision', 'br_kb_docs_held_changed', 'br_kb_docs_organize_guard',
   'br_kb_due_personal_spaces', 'br_kb_frozen_personal_spaces', 'br_kb_held_counts', 'br_kb_held_paths',
   'br_kb_move_revision_space', 'br_kb_newly_held', 'br_kb_own_held', 'br_kb_personal_purge_tenants', 'br_kb_purge',

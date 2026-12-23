@@ -289,7 +289,9 @@ const metadata = z.union([
   z.strictObject({ preview_id: importPreviewId, reason: z.enum(['stale', 'tier_changed', 'expired']) }),
   z.strictObject({ rev: z.number().int().positive(), from_rev: z.number().int().positive().optional() }),
   z.strictObject({ space_id: z.string().regex(/^ksp_[0-9a-f]{24}$/), doc_count: z.number().int().positive() }),
-  z.strictObject({ doc_count: z.number().int().nonnegative(), bytes: z.number().int().positive() }),
+  // kb.departed_export: which part of how many (older rows have neither), how many documents and how many bytes of zip.
+  z.strictObject({ doc_count: z.number().int().nonnegative(), bytes: z.number().int().positive(),
+    part: z.number().int().positive().optional(), part_count: z.number().int().positive().optional() }),
   z.strictObject({ rev: z.number().int().positive(), archived: z.boolean() }),
   z.strictObject({ rev: z.number().int().positive(), from_space_id: objectId, to_space_id: objectId,
     from_level: z.enum(['public', 'internal', 'confidential', 'secret']),
