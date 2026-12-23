@@ -116,4 +116,17 @@ mod tests {
             assert!(!built_in_address_ok(bad), "{bad}");
         }
     }
+
+    #[test]
+    fn other_characters_after_the_host_are_refused() {
+        for bad in [
+            "http://localhost:4310/?x=1",
+            "http://127.0.0.1/user@host",
+            "http://localhost/a b",
+            "https://example.test/?x=1",
+            "https://example.test/a b",
+        ] {
+            assert!(!built_in_address_ok(bad), "{bad}");
+        }
+    }
 }
