@@ -200,9 +200,9 @@ const inside = (root: string, path: string) => {
   return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel));
 };
 
-/** True when `path` (resolved by the caller) is or lies under a credential location. */
-export async function isCredentialPath(path: string, home = homedir()) {
-  const denied = await withRealPaths(credentialLocations(home));
+/** True when `path` (resolved by the caller) is or lies under a credential location or one of `extra`. */
+export async function isCredentialPath(path: string, home = homedir(), extra: readonly string[] = []) {
+  const denied = await withRealPaths(credentialLocations(home, extra));
   let real = path;
   try { real = await realpath(path); } catch { /* not there yet */ }
   if (denied.some((root) => inside(root, path) || inside(root, real))) return true;

@@ -246,7 +246,8 @@ const writeTools = new Set(['Write', 'Edit', 'NotebookEdit']);
 /** Tools that read everything below their start folder. */
 const searchTools = new Set(['Glob', 'Grep']);
 
-async function fileCallInside(cwd: string, toolName: string, toolInput: unknown, folders?: LocalRun['folders']) {
+async function fileCallInside(cwd: string, toolName: string, toolInput: unknown, folders?: LocalRun['folders'],
+  denied: readonly string[] = []) {
   const fields = (toolInput && typeof toolInput === 'object' ? toolInput : {}) as Record<string, unknown>;
   const needsPath = ['Read', 'Write', 'Edit'].includes(toolName);
   const paths = ['file_path', 'path', 'notebook_path'].map(key => fields[key]).filter(value => value !== undefined);
@@ -270,8 +271,9 @@ async function fileCallInside(cwd: string, toolName: string, toolInput: unknown,
     const holdsClosed = async () => folders !== undefined && searchTools.has(toolName)
       && await holdsClosedFolder(await foldersNow(folders), target, folders.agent);
     if (await insideTaskFolder(cwd, target)) {
-      // K-4: never a credential location.
-      if (await isCredentialPath(target)) return false;
+      // K-4: never a credential location, nor a path this run is denied.
+      if (await isCredentialPath(target, undefined, denied)) return false;
+      if (writeTools.has(toolName) && inProtectedMetadata(await realpath(cwd), target)) return false;
       if (await holdsClosed()) return false;
       continue;
     }
@@ -295,7 +297,7 @@ async function fileCallInside(cwd: string, toolName: string, toolInput: unknown,
       return false;
     };
     // K-4: never a credential location, even if one were reachable from the folder.
-    if (await isCredentialPath(target)) return refuse('credential location');
+    if (await isCredentialPath(target, undefined, denied)) return refuse('credential location');
     if (await holdsClosed()) return refuse('closed folder inside');
     if (!writeTools.has(toolName)) {
       if (!await record({ action: 'read', warning: null, reason: null })) return false;
@@ -354,7 +356,7 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
   if (!claudeTools(input.task.action_level, webSearchOn(input.task)).includes(toolName)) return { allow: false, reason: 'This tool is not allowed for this task.' };
   if (toolName === 'WebSearch') return { allow: true, reason: '' };
   if (!externalTools.includes(toolName)) {
-    return await fileCallInside(input.cwd, toolName, toolInput, input.local?.folders)
+    return await fileCallInside(input.cwd, toolName, toolInput, input.local?.folders, input.denied)
       ? { allow: true, reason: '' } : { allow: false, reason: input.local?.folders
         ? 'This path is outside the task folder and the authorized folders (or the folder is read only, or a search'
           + ' would reach a folder this agent may not use: search a smaller folder).'

@@ -897,6 +897,69 @@ describe('authorized folders in a local run (K-1, K-2, K-4)', () => {
     await rm(base, { recursive: true, force: true });
   });
 
+  it('Write and Edit keep the protected files of the task folder read-only, at any depth', async () => {
+    const { base, run } = await nested();
+    const cwd = join(base, 'cwd');
+    await mkdir(join(cwd, '.claude'));
+    await writeFile(join(cwd, '.mcp.json'), '{}');
+    await symlink(join(cwd, '.claude'), join(cwd, 'settings-link'));
+    // The same with and without authorized folders.
+    for (const input of [run('personal'), { ...run('personal'), local: undefined }]) {
+      for (const file of ['.git/hooks/pre-commit', '.git/config', '.claude/settings.json', '.codex/config.toml', '.mcp.json',
+        '.vscode/tasks.json', '.CLAUDE/settings.json', 'app/.husky/pre-commit', 'settings-link/settings.json']) {
+        for (const file_path of [file, join(cwd, file)]) {
+          expect(await hookAnswer(input, 'Write', { file_path, content: 'X' }), file_path).toBe('deny');
+          expect(await hookAnswer(input, 'Edit', { file_path, old_string: '{', new_string: 'X' }), file_path).toBe('deny');
+        }
+      }
+      // Reading them, and files that only look alike, are fine.
+      expect(await hookAnswer(input, 'Read', { file_path: '.mcp.json' })).toBe('allow');
+      for (const file_path of ['.github/a.yml', '.claude-notes.md', 'app/a.md']) {
+        expect(await hookAnswer(input, 'Write', { file_path, content: 'X' }), file_path).toBe('allow');
+      }
+    }
+    await rm(base, { recursive: true, force: true });
+  });
+
+  /** nested() with one path in the task folder and one in a read-write folder that the run is denied. */
+  const withDenied = async () => {
+    const { base, run } = await nested();
+    const places = [join(base, 'cwd'), join(base, 'rw')];
+    for (const place of places) {
+      await mkdir(join(place, 'closed'));
+      await writeFile(join(place, 'closed', 'a.md'), 'A');
+      await writeFile(join(place, 'closed-notes.md'), 'A');
+      await symlink(join(place, 'closed'), join(place, 'closed-link'));
+    }
+    return { base, places, open: run('personal'), input: { ...run('personal'), denied: places.map(place => join(place, 'closed')) } };
+  };
+
+  it('Write and Edit refuse the paths a run is denied, in the task folder and in an authorized folder', async () => {
+    const { base, places, open, input } = await withDenied();
+    for (const place of places) {
+      for (const file of ['closed/a.md', 'closed/new.md', 'closed-link/a.md']) {
+        const file_path = join(place, file);
+        expect(await hookAnswer(input, 'Write', { file_path, content: 'X' }), file_path).toBe('deny');
+        expect(await hookAnswer(input, 'Edit', { file_path, old_string: 'A', new_string: 'X' }), file_path).toBe('deny');
+      }
+      expect(await hookAnswer(input, 'Write', { file_path: join(place, 'closed-notes.md'), content: 'X' })).toBe('allow');
+      expect(await hookAnswer(open, 'Write', { file_path: join(place, 'closed', 'a.md'), content: 'X' })).toBe('allow');
+    }
+    await rm(base, { recursive: true, force: true });
+  });
+
+  it('Read refuses the paths a run is denied, in the task folder and in an authorized folder', async () => {
+    const { base, places, open, input } = await withDenied();
+    for (const place of places) {
+      for (const file of ['closed/a.md', 'closed-link/a.md']) {
+        expect(await hookAnswer(input, 'Read', { file_path: join(place, file) }), join(place, file)).toBe('deny');
+      }
+      expect(await hookAnswer(input, 'Read', { file_path: join(place, 'closed-notes.md') })).toBe('allow');
+      expect(await hookAnswer(open, 'Read', { file_path: join(place, 'closed', 'a.md') })).toBe('allow');
+    }
+    await rm(base, { recursive: true, force: true });
+  });
+
   it('ruling (c): a folder revoked or narrowed after the task starts is refused on its next access', async () => {
     const base = await realpath(await mkdtemp(join(tmpdir(), 'bridge-s5d02-revoke-')));
     const scopeRoots = { dataRoot: join(base, 'data'), workRoot: join(base, 'work'), projectsRoot: join(base, 'projects') };
