@@ -996,7 +996,8 @@ const readsPastTheRules = [
   'br_attachment_refusal', 'br_document_limit', 'br_synced_document_limit',
   // The levels an owner was allowed above their tier: a count to the workspace admin, a number to other functions.
   'br_kb_allow_owner', 'br_kb_kept_rank',
-  'br_authz_kb_doc', 'br_departed_export', 'br_departed_export_held', 'br_kb_can_edit', 'br_kb_can_manage', 'br_kb_can_place',
+  'br_authz_kb_doc', 'br_departed_export', 'br_departed_export_held', 'br_departed_export_index',
+  'br_kb_can_edit', 'br_kb_can_manage', 'br_kb_can_place',
   'br_kb_can_purge', 'br_kb_can_read', 'br_kb_can_read_revision', 'br_kb_docs_held_changed', 'br_kb_docs_organize_guard',
   'br_kb_due_personal_spaces', 'br_kb_frozen_personal_spaces', 'br_kb_held_counts', 'br_kb_held_paths',
   'br_kb_move_revision_space', 'br_kb_newly_held', 'br_kb_own_held', 'br_kb_personal_purge_tenants', 'br_kb_purge',
@@ -1186,4 +1187,75 @@ void test('the query that checks an upgrade counts the vectors of waiting folder
     assert.deepEqual((await check.execute(tx)).rows, [{ sees_all_rows: true, vectors_in_waiting_folders: '0' }]);
     throw new Error('rolled back on purpose');
   }), /rolled back on purpose/);
+});
+
+/** FAKE: a channel made straight in the database, with `members` in it (who made it too, only when listed). */
+async function channel(name: string, visibility: 'public' | 'private', by: Who, members: Who[]) {
+  const id = 'chn_kblock_' + name + '_' + randomUUID().replaceAll('-', '').slice(0, 16);
+  await admin.transaction().execute(async (tx) => {
+    await sql`insert into channels (id, tenant_id, name, visibility, created_by, data_level)
+      values (${id}, ${tenantId}, ${'FAKE ' + id}, ${visibility}, ${people[by].id}, 'internal')`.execute(tx);
+    for (const who of members) {
+      await sql`insert into channel_members (tenant_id, channel_id, user_id, role)
+        values (${tenantId}, ${id}, ${people[who].id}, ${who === by ? 'owner' : 'member'})`.execute(tx);
+    }
+  });
+  await push([{ type: 'channel', id }]);
+  return id;
+}
+const putChannel = (target: Folder, channelId: string) => call('boss', '/kb/sources/' + sourceId + '/spaces',
+  { folder: target.folder, kind: 'channel', channel_id: channelId, classification: null });
+const channelRow = async (target: Folder) => (await sql<{ kind: string; channel_id: string | null }>`select kind, channel_id
+  from kb_spaces where tenant_id = ${tenantId} and id = ${target.spaceId}`.execute(admin)).rows[0];
+
+void test('a folder is set into a channel in use only, and into a private one only while the caller is in it', async () => {
+  // Boss made the first private channel and is no longer in it; the second one is in use no more.
+  const left = await channel('left', 'private', 'boss', ['alice']);
+  const archived = await channel('archived', 'private', 'boss', ['boss']);
+  await sql`update channels set archived = true where tenant_id = ${tenantId} and id = ${archived}`.execute(admin);
+  const kept = await channel('kept', 'private', 'boss', ['boss', 'alice']);
+  const open = await channel('open', 'public', 'alice', ['alice']);
+  for (const [name, channelId] of [['left', left], ['archived', archived]] as const) {
+    const target = await folderWith('頻道-' + name + '-' + run, false);
+    const refused = await putChannel(target, channelId);
+    assert.equal(refused.status, 404, name + ': ' + refused.text);
+    assert.deepEqual(JSON.parse(refused.text), { error: { code: 'NOT_FOUND', message: '找不到這筆記錄。', retryable: false } }, name);
+    assert.deepEqual(await channelRow(target), { kind: 'tenant', channel_id: null }, name + ': nothing was written');
+    assert.equal((await auditsOf(target)).length, 0, name + ': nothing was recorded');
+  }
+  // Control: a private channel the caller is in, and a public one they are not in, are taken as before.
+  for (const [name, channelId] of [['kept', kept], ['open', open]] as const) {
+    const target = await folderWith('頻道-' + name + '-' + run, false);
+    const saved = await putChannel(target, channelId);
+    assert.equal(saved.status, 200, name + ': ' + saved.text);
+    assert.deepEqual(await channelRow(target), { kind: 'channel', channel_id: channelId }, name);
+  }
+  // Back in the first channel, the same setting goes through.
+  await sql`insert into channel_members (tenant_id, channel_id, user_id, role)
+    values (${tenantId}, ${left}, ${people.boss.id}, 'member')`.execute(admin);
+  await push([{ type: 'channel', id: left }]);
+  const back = await folderWith('頻道-back-' + run, false);
+  const saved = await putChannel(back, left);
+  assert.equal(saved.status, 200, saved.text);
+  assert.deepEqual(await channelRow(back), { kind: 'channel', channel_id: left });
+});
+
+void test('a channel archived while the setting is on its way is not taken', async () => {
+  const racing = await channel('racing', 'private', 'boss', ['boss']);
+  const target = await folderWith('頻道-racing-' + run, false);
+  const sent = await admin.transaction().execute(async (tx) => {
+    await sql`update channels set archived = true where tenant_id = ${tenantId} and id = ${racing}`.execute(tx);
+    const pid = (await sql<{ pid: number }>`select pg_backend_pid() as pid`.execute(tx)).rows[0].pid;
+    const answer = putChannel(target, racing);
+    let waited = false;
+    for (let i = 0; i < 250 && !waited; i++) {
+      waited = (await sql`select from pg_stat_activity where ${pid}::int = any(pg_blocking_pids(pid))`.execute(admin)).rows.length > 0;
+      if (!waited) await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    return { answer, waited };
+  });
+  const answer = await sent.answer;
+  assert.equal(sent.waited, true, 'the setting waited for the archive to commit');
+  assert.equal(answer.status, 404, answer.text);
+  assert.deepEqual(await channelRow(target), { kind: 'tenant', channel_id: null }, 'nothing was written');
 });
