@@ -51,9 +51,9 @@ fn reason(fields: &Fields) -> Option<&'static str> {
         }
         (Kind::Approval, Scope::Once) => "Brain Ripple：核准這項工作",
         (Kind::Decision, Scope::Once) => "Brain Ripple：送出選擇",
-        (Kind::TierChange, Scope::Once) => "Brain Ripple：確認職等變更",
+        (Kind::TierChange, Scope::Once) => "Brain Ripple：確認身分變更",
         (Kind::Takeover, Scope::Once) => "Brain Ripple：把畫面交還給 Agent",
-        (Kind::McpChange, Scope::Once) => "Brain Ripple：確認 MCP 工具的變更",
+        (Kind::McpChange, Scope::Once) => "Brain Ripple：確認擴充工具的變更",
         (Kind::ComputerUseStep, Scope::ConversationTool)
         | (Kind::Approval, Scope::ConversationApp)
         | (
@@ -477,6 +477,13 @@ mod tests {
     }
 
     /// `Fields::valid` stops these first; without it there would still be nothing to say, so nothing to sign.
+    #[test]
+    fn the_prompt_uses_the_names_the_settings_page_uses() {
+        let said = |kind| sentence(&fields(kind, Scope::Once));
+        assert_eq!(said(Kind::TierChange), "Brain Ripple：確認身分變更");
+        assert_eq!(said(Kind::McpChange), "Brain Ripple：確認擴充工具的變更");
+    }
+
     #[test]
     fn a_yes_that_lasts_too_long_for_its_kind_has_no_sentence_and_is_not_signed() {
         for kind in KINDS.into_iter().chain([Kind::McpChange]) {
