@@ -8,7 +8,7 @@ export type ContextNote = 'agent_level' | 'asker_level';
 
 export const contextNoteText: Record<ContextNote, string> = {
   agent_level: '這次只帶了你這一則訊息，沒有帶前面的討論（這個 Agent 不能讀機密資料）。',
-  asker_level: '這次只帶了你這一則訊息，沒有帶前面的討論（你的職等讀不到機密資料）。',
+  asker_level: '這次只帶了你這一則訊息，沒有帶前面的討論（你的身分讀不到機密資料）。',
 };
 
 const higher = (left: DataLevel, right: DataLevel) => dataLevelRank[right] > dataLevelRank[left] ? right : left;

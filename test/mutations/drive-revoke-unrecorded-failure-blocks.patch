@@ -1,0 +1,15 @@
+# test: apps/api/test/drive-revoke.integration.ts
+# expect-red: unlinking still succeeds, and still tells, when the unconfirmed revoke cannot be recorded
+diff --git a/apps/api/src/drive.ts b/apps/api/src/drive.ts
+index 3f9b544e..85b5637f 100644
+--- a/apps/api/src/drive.ts
++++ b/apps/api/src/drive.ts
+@@ -471,7 +471,7 @@ export async function recordRevokeFailure(db: Db, audit: Audit,
+       await audit.record(tx, { tenantId, actorId, action: 'drive.revoke_failed', objectId: userId });
+     });
+   } catch (problem) {
+-    console.warn('[drive] recording an unconfirmed revoke failed: ' + (problem instanceof Error ? problem.name : 'unknown'));
++    throw problem;
+   }
+ }
+ 

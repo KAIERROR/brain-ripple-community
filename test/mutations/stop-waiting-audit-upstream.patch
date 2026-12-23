@@ -1,0 +1,14 @@
+# test: apps/api/test/stop-waiting-cards.integration.ts
+# expect-red: a waiting card whose dispatching task ends in the same stop is recorded once, as a waiting card
+diff --git a/apps/api/src/dispatch-stop.ts b/apps/api/src/dispatch-stop.ts
+--- a/apps/api/src/dispatch-stop.ts
++++ b/apps/api/src/dispatch-stop.ts
+@@ -58,7 +58,7 @@
+ export async function auditWaitingStopped(audit: Audit, tx: DbTransaction, session: DbSession, cards: readonly WaitingCard[]) {
+   for (const card of cards) {
+     await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'dispatch.stopped', objectId: card.card_id,
+-      metadata: { status: card.previous_status } });
++      metadata: { status: card.previous_status, upstream: true } });
+     if (card.transfer_withdrawn) {
+       await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'dispatch.transfer_withdrawn',
+         objectId: card.card_id, metadata: { status: 'transfer_pending', stopped: true } });

@@ -108,6 +108,133 @@ describe('what commands may read', () => {
   });
 });
 
+describe('toolchain settings stay closed while the toolchains still run', () => {
+  const ruby = () => join(home, '.rbenv', 'versions', '3.3.0');
+  const python = () => join(home, '.pyenv', 'versions', '3.12.1');
+  const pythonEnv = () => join(python(), 'envs', 'tools');
+  const framework = () => join(python(), 'Library', 'Frameworks', 'Python.framework', 'Versions', '3.12');
+  const conda = () => join(home, '.pyenv', 'versions', 'miniforge3-24.3.0-0');
+  const condaEnv = () => join(conda(), 'envs', 'data');
+  const bunGlobal = () => join(home, '.bun', 'install', 'global');
+  const closed = async (...paths: string[]) => {
+    const { filesystem } = await settings();
+    for (const path of paths) expect(commandMayRead(filesystem, path), path).toBe(false);
+  };
+  const readable = async (...paths: string[]) => {
+    const { filesystem } = await settings();
+    for (const path of paths) expect(commandMayRead(filesystem, path), path).toBe(true);
+  };
+
+  it('the RubyGems settings of each rbenv Ruby version stay closed', async () => {
+    await closed(join(ruby(), 'etc', 'gemrc'));
+  });
+  it('commands still run each rbenv Ruby version and read its libraries', async () => {
+    await readable(join(ruby(), 'bin', 'ruby'), join(ruby(), 'bin', 'gem'), join(ruby(), 'lib', 'ruby', '3.3.0', 'rubygems.rb'));
+  });
+
+  it('the rbenv-vars global variables stay closed', async () => {
+    await closed(join(home, '.rbenv', 'vars'));
+  });
+  it('commands still run rbenv and its plugins', async () => {
+    await readable(join(home, '.rbenv', 'libexec', 'rbenv'), join(home, '.rbenv', 'plugins', 'rbenv-vars', 'bin', 'rbenv-vars'),
+      join(home, '.rbenv', 'version'), join(home, '.rbenv', 'shims', 'ruby'));
+  });
+
+  it('the pip settings of each pyenv Python version stay closed', async () => {
+    await closed(join(python(), 'pip.conf'));
+  });
+  it('commands still run each pyenv Python version and read its libraries', async () => {
+    await readable(join(python(), 'bin', 'python3'), join(python(), 'lib', 'python3.12', 'site-packages', 'pip', '__init__.py'));
+  });
+
+  it('the pip settings of each pyenv environment stay closed', async () => {
+    await closed(join(pythonEnv(), 'pip.conf'));
+  });
+  it('commands still run each pyenv environment and read its libraries', async () => {
+    await readable(join(pythonEnv(), 'bin', 'python'), join(pythonEnv(), 'lib', 'python3.12', 'site-packages', 'some_tool', '__init__.py'));
+  });
+
+  it('the pip settings of a pyenv macOS framework build stay closed', async () => {
+    await closed(join(framework(), 'pip.conf'));
+  });
+  it('commands still run a pyenv macOS framework build and read its libraries', async () => {
+    await readable(join(framework(), 'bin', 'python3'), join(framework(), 'lib', 'python3.12', 'os.py'));
+  });
+
+  it('the .condarc of a pyenv conda stays closed', async () => {
+    await closed(join(conda(), '.condarc'));
+  });
+  it('the condarc of a pyenv conda stays closed', async () => {
+    await closed(join(conda(), 'condarc'));
+  });
+  it('the condarc.d folder of a pyenv conda stays closed', async () => {
+    await closed(join(conda(), 'condarc.d'), join(conda(), 'condarc.d', 'channels.yml'));
+  });
+  it('commands still run a pyenv conda and read its libraries', async () => {
+    await readable(join(conda(), 'bin', 'conda'), join(conda(), 'lib', 'python3.12', 'site-packages', 'conda', '__init__.py'));
+  });
+
+  it('the .condarc of each conda environment stays closed', async () => {
+    await closed(join(condaEnv(), '.condarc'));
+  });
+  it('the condarc of each conda environment stays closed', async () => {
+    await closed(join(condaEnv(), 'condarc'));
+  });
+  it('the condarc.d folder of each conda environment stays closed', async () => {
+    await closed(join(condaEnv(), 'condarc.d'), join(condaEnv(), 'condarc.d', 'channels.yml'));
+  });
+  it('commands still run each conda environment and read its libraries', async () => {
+    await readable(join(condaEnv(), 'bin', 'python'), join(condaEnv(), 'lib', 'python3.12', 'site-packages', 'some_tool', '__init__.py'));
+  });
+
+  it('the pyenv default packages list stays closed', async () => {
+    await closed(join(home, '.pyenv', 'default-packages'));
+  });
+  it('commands still run pyenv and its plugins', async () => {
+    await readable(join(home, '.pyenv', 'libexec', 'pyenv'), join(home, '.pyenv', 'plugins', 'python-build', 'bin', 'python-build'),
+      join(home, '.pyenv', 'version'), join(home, '.pyenv', 'shims', 'python'));
+  });
+
+  it('the npm settings of a Node that nodeenv installs into a pyenv Python version stay closed', async () => {
+    await closed(join(python(), 'etc', 'npmrc'));
+  });
+  it('commands still run a Node that nodeenv installs into a pyenv Python version', async () => {
+    await readable(join(python(), 'bin', 'node'), join(python(), 'lib', 'node_modules', 'npm', 'index.js'));
+  });
+
+  it('the npm settings of a Node that nodeenv installs into a pyenv environment stay closed', async () => {
+    await closed(join(pythonEnv(), 'etc', 'npmrc'));
+  });
+  it('commands still run a Node that nodeenv installs into a pyenv environment', async () => {
+    await readable(join(pythonEnv(), 'bin', 'node'), join(pythonEnv(), 'lib', 'node_modules', 'npm', 'index.js'));
+  });
+
+  it('the npm settings in the Bun global folder stay closed', async () => {
+    await closed(join(bunGlobal(), '.npmrc'));
+  });
+  it('the Bun settings in the Bun global folder stay closed', async () => {
+    await closed(join(bunGlobal(), 'bunfig.toml'));
+  });
+  it('commands still run Bun and the global Bun commands', async () => {
+    await readable(join(home, '.bun', 'bin', 'bun'), join(bunGlobal(), 'node_modules', 'some-tool', 'bin', 'cli.js'), join(bunGlobal(), 'package.json'));
+  });
+
+  it('the rbenv and pyenv settings stay closed when the home folder is reached through a link', async () => {
+    await mkdir(join(ruby(), 'etc'), { recursive: true });
+    await mkdir(python(), { recursive: true });
+    await writeFile(join(home, '.rbenv', 'vars'), 'NAME=value\n');
+    const link = join(dir, 'toolchain-home-link');
+    await symlink(home, link);
+    const { filesystem } = await sandboxSettings({ writable: [work], probe: { available: true, reason: '' }, home: link });
+    const [realRuby, realPython, realVars] = await Promise.all([realpath(ruby()), realpath(python()), realpath(join(home, '.rbenv', 'vars'))]);
+    expect(commandMayRead(filesystem, join(realRuby, 'bin', 'ruby'))).toBe(true);
+    expect(commandMayRead(filesystem, join(realPython, 'bin', 'python3'))).toBe(true);
+    for (const path of [join(realRuby, 'etc', 'gemrc'), realVars, join(realPython, 'pip.conf')]) {
+      expect(commandMayRead(filesystem, path), path).toBe(false);
+    }
+  });
+});
+
 describe('protected files below a writable folder', () => {
   const names = ['.git/hooks', '.git/config', '.claude', '.codex', '.mcp.json', '.vscode', '.husky', '.envrc', '.git/info', '.gitmodules'];
 

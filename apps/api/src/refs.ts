@@ -53,7 +53,7 @@ export async function refsOf(tx: DbTransaction, session: DbSession, scope: RefSc
        where r.object_type = 'work' and w.tenant_id = r.tenant_id and w.id = r.object_id and br_work_level_readable(w.data_level)
       union all
       select d.title, d.status from decisions d
-       where r.object_type = 'decision' and d.tenant_id = r.tenant_id and d.id = r.object_id
+       where r.object_type = 'decision' and d.tenant_id = r.tenant_id and d.id = r.object_id and br_work_level_readable(d.data_level)
       union all
       select k.title, null::text from kb_docs k
        where r.object_type = 'doc' and k.tenant_id = r.tenant_id and k.id = r.object_id and k.trashed_at is null
@@ -103,7 +103,8 @@ export function refRoutes(db: Db, { audit, sync, kb, searchLimiter, postLimiter 
         order by updated_at desc, id limit ${refSearchMax}`
         .execute(tx).then((result) => result.rows) : [],
       wants('decision') ? sql<{ id: string; title: string; status: string }>`select id, title, status from decisions
-        where tenant_id = ${session.tenantId} and title ilike ${pattern} order by updated_at desc, id limit ${refSearchMax}`
+        where tenant_id = ${session.tenantId} and br_work_level_readable(data_level) and title ilike ${pattern}
+        order by updated_at desc, id limit ${refSearchMax}`
         .execute(tx).then((result) => result.rows) : [],
     ]));
     const docs = wants('doc') ? (await kb.search(session, 'person', q, undefined, refSearchMax)).items : [];

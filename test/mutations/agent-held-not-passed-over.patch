@@ -1,0 +1,22 @@
+# test: apps/api/test/authz-pending.integration.ts
+# expect-red: agent create: a retry round after every mark leaves the agent to its change, which goes through on the first mark
+# expect-red: agent scope: a retry round after every mark leaves the agent to its change, which goes through on the first mark
+# expect-red: agent use list: a retry round after every mark leaves the agent to its change, which goes through on the first mark
+# expect-red: agent position: a retry round after every mark leaves the agent to its change, which goes through on the first mark
+# expect-red: agent position down: a retry round after every mark leaves the agent to its change, which goes through on the first mark
+# expect-red: agent position to core: a retry round after every mark leaves the agent to its change, which goes through on the first mark
+# expect-red: agent review: a retry round after every mark leaves the agent to its change, which goes through on the first mark
+# expect-red: a change that begins while a retry round is under way is left alone by the rest of that round
+# expect-red: while two changes hold an agent a retry round confirms everything else, and the agent only once both have ended
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -70,7 +70,7 @@
+   }
+
+   has(key: string) {
+-    return this.failed.has(key) || this.isHeld(key);
++    return this.failed.has(key);
+   }
+
+   /** Keeps an object whose push failed. */

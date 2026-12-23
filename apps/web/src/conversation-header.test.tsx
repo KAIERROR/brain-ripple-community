@@ -2,8 +2,10 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, test, vi } from 'vitest';
 
 import { AutoSpeakNote, AutoSpeakWords, autoSpeakOf, ChannelMoreMenu, otherTopicsUnread, startedTopic, startTopic, TopicMenu } from './conversation-header.tsx';
-import { Composer, topicDraftKey } from './conversation.tsx';
+import { Composer, Conversation, tooManyTabsText, topicDraftKey } from './conversation.tsx';
 import { draftStore } from './mentions.tsx';
+import { createMockChat } from './mock-chat.ts';
+import type { ChatState } from './use-chat.ts';
 
 const topics = [
   { topic: '甲', message_count: 4, unread_count: 2, last_message_at: '2026-12-01T00:00:00Z' },
@@ -59,6 +61,28 @@ test('a topic started from 「＋ 新主題…」 is kept for its channel until 
   expect(startedTopic('ch_a')).toBeUndefined();
   expect(startedTopic('ch_b')).toBe('別的');
   startTopic('ch_b', undefined);
+});
+
+test('a conversation says what its connection does: too many tabs is not a lost connection, and an open one says nothing', async () => {
+  const me = { id: 'usr_me', name: '我' };
+  const api = createMockChat(me);
+  const [channel] = await api.channels();
+  if (!channel) throw new Error('mock has a channel');
+  const shown = (status: ChatState['status']) => {
+    const chat: ChatState = {
+      me: me.id, members: [], memberMap: new Map(), channels: [channel], dms: [], listed: true, unread: new Map(), status,
+      resync: 0, error: '', setError: vi.fn(), fail: vi.fn(), subscribe: () => () => undefined, refresh: vi.fn(),
+      markRead: vi.fn(), readInFlight: vi.fn(), addChannel: vi.fn(), changeChannel: vi.fn(), addDm: vi.fn(),
+    };
+    return renderToStaticMarkup(<Conversation api={api} chat={chat} kind="channel" id={channel.id} title={channel.name} onTopic={vi.fn()} />);
+  };
+  const tooMany = shown('too_many');
+  expect(tooMany).toContain(`<p class="connection" role="status">${tooManyTabsText}</p>`);
+  expect(tooMany).not.toContain('正在重新連線');
+  const offline = shown('offline');
+  expect(offline).toContain('連線中斷，正在重新連線…');
+  expect(offline).not.toContain(tooManyTabsText);
+  expect(shown('open')).not.toContain('class="connection"');
 });
 
 const composer = (destination: Parameters<typeof Composer>[0]['destination']) => renderToStaticMarkup(
