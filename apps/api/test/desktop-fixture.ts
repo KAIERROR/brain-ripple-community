@@ -13,6 +13,7 @@ import { openDb } from '../src/db.ts';
 import { fixtureDriveClient, fixtureDriveToken } from '../src/drive.ts';
 import type { FixtureDriveFile } from '../src/drive.ts';
 import { driveScope } from '@brain-ripple/contracts/drive';
+import { LinkBackfill } from '../src/kb-link-backfill.ts';
 import { TierChanges } from '../src/members.ts';
 import { attachRealtime, createPgRealtimeBus } from '../src/realtime.ts';
 import { openSignInDb } from '../src/sign-in-db.ts';
@@ -163,6 +164,9 @@ const { app, resolveSession, trustedOrigins, agentAccess, authzSync, orchestrato
 authzSync.start(['tnt_belltech'], 2000);
 orchestrator.startBridgeSweep();
 kb.start();
+// As in src/server.ts: the links of documents that a sync or an import brought.
+const linkBackfill = new LinkBackfill(db, authzSyncDb, (message) => { console.warn(message); });
+linkBackfill.start();
 const tierChanges = new TierChanges(db, audit, authzSync, orchestrator);
 let tierChangeSweep: Promise<void> | undefined;
 setInterval(() => {
@@ -234,7 +238,7 @@ const server = serve({
 const bus = createPgRealtimeBus(database.toString());
 const gateway = attachRealtime(server as Server, { db, bus, resolveSession, trustedOrigins, agents: agentAccess });
 function stop() {
-  void gateway.close().then(() => {
+  void linkBackfill.stop().then(() => gateway.close()).then(() => {
     server.close(() => { void authzSync.stop().then(() => bus.close()).then(() => db.destroy()).then(() => signInDb.destroy()).then(() => authzSyncDb.destroy()); });
   });
 }
