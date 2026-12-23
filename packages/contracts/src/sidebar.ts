@@ -38,15 +38,16 @@ export const systemFolderNames: Record<z.infer<typeof systemFolder>, string> = {
 export const agentFolderMax = 50;
 export const stripInvisible = (text: string) => text.replace(/\p{Default_Ignorable_Code_Point}/gu, '');
 /** For a name people read (folder, Agent name, Agent title): no control or format character (invisible ones, ones that
- *  turn the reading direction, NUL) except the two that emoji are made with, and something in it other than spaces,
- *  U+2800 (it shows as a space) and default-ignorable characters. Agent names
+ *  turn the reading direction, NUL) except the two that emoji are made with, no line or paragraph separator (U+2028,
+ *  U+2029), and something in it other than spaces, those that show as one (U+2800, U+13441, U+13442, U+16FE4, U+1D159)
+ *  and default-ignorable characters. Agent names
  *  and titles have the same rule in the database: br_text_readable, migration 212. */
 export const readableText = (text: string) =>
-  /^(?:[^\p{Cc}\p{Cf}]|\u200d|\ufe0f)*$/u.test(text) && /[^\s\u2800]/u.test(stripInvisible(text));
+  /^(?:[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|\u200d|\ufe0f)*$/u.test(text) && /[^\s\u{16fe4}\u2800\u{13441}\u{13442}\u{1d159}]/u.test(stripInvisible(text));
 /** What counts when two names are compared: not the width, the letter case or a default-ignorable character. */
 export const nameKey = (name: string) => stripInvisible(stripInvisible(name).normalize('NFKC').toLowerCase());
 export const agentFolderName = z.string().trim().min(1).max(40)
-  .refine(readableText, { message: 'no control or format characters, and something to see' });
+  .refine(readableText, { message: 'no control or format characters, no line or paragraph separators, and something to see' });
 
 export const agentFolderRecord = z.object({
   id: AgentFolderId,

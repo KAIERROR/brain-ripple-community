@@ -145,10 +145,10 @@ test('a title is 1 to 40 characters without brackets or line breaks, null or lef
   }
 });
 
-test('an Agent name and a title hold no control or format character but those of emoji, and more than spaces, U+2800 and ignorable characters', () => {
+test('an Agent name and a title hold no control or format character but those of emoji, no line separator, and more than ignorable characters, spaces and what shows as one', () => {
   const personal = { ...base, kind: 'personal' } as const;
-  for (const text of ['\u200b', '甲\u200b乙', '甲\u202e乙', '甲\u2066乙', '甲\u0000乙', '甲\u0007乙', '甲\u{e0041}乙', '\u200d', '\ufe0f', '\u3164',
-    '\u200d \u200d', '\u2800']) {
+  for (const text of ['\u200b', '甲\u200b乙', '甲\u202e乙', '甲\u2066乙', '甲\u0000乙', '甲\u0007乙', '甲\u2028乙', '甲\u2029乙', '甲\u{e0041}乙', '\u200d', '\ufe0f', '\u3164',
+    '\u200d \u200d', '\u2800', '\u{13441}', '\u{13442}', '\u{16fe4}', '\u{1d159}']) {
     expect(agentCreate.safeParse({ ...personal, name: text }).success, JSON.stringify(text)).toBe(false);
     expect(agentCreate.safeParse({ ...personal, title: text }).success, JSON.stringify(text)).toBe(false);
     expect(agentUpdate.safeParse({ name: text }).success, JSON.stringify(text)).toBe(false);
@@ -159,9 +159,10 @@ test('an Agent name and a title hold no control or format character but those of
   }
 });
 
-test('a personal or company Agent cannot be created with a name of the 幕僚, however it is spaced or typed; a title can', () => {
+test('a personal or company Agent cannot be created with a name of the 幕僚, whatever its width, letter case and spaces; a title can', () => {
   const personal = { ...base, kind: 'personal' } as const;
-  for (const name of ['我的幕僚', '幕僚 Agent', '幕僚', ' 幕僚agent ', '幕 僚', '幕\u3000僚\u3000ＡＧＥＮＴ', '幕\u200d僚', '幕\uf9bb', '幕僚\u2800']) {
+  for (const name of ['我的幕僚', '幕僚 Agent', '幕僚', ' 幕僚agent ', '幕 僚', '幕\u3000僚\u3000ＡＧＥＮＴ', '幕\u200d僚', '幕\uf9bb', '幕僚\u2800',
+    '幕僚\u{13441}', '幕僚\u{13442}', '幕僚\u{16fe4}', '幕僚\u{1d159}']) {
     const refused = agentCreate.safeParse({ ...personal, name });
     expect(refused.error?.issues.map((issue) => [issue.path, issue.message]), JSON.stringify(name)).toEqual([[['name'], agentNameReservedMessage]]);
     expect(agentNameReserved(name)).toBe(true);

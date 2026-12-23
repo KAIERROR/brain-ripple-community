@@ -4,15 +4,17 @@
 -- contracts, so a newer Unicode version in Node shows there. The bodies are parsed now (RETURN), so no caller's
 -- search_path changes what they mean, and they read no table: every role that writes agents may run them.
 
--- Without control and format characters (Cc, Cf). U+200D stays: emoji are joined with it.
+-- Without control and format characters (Cc, Cf) and U+2028 and U+2029, which end a line. U+200D stays: emoji are
+-- joined with it.
 CREATE FUNCTION br_text_without_controls(p_text text) RETURNS text
   LANGUAGE sql IMMUTABLE PARALLEL SAFE
-  RETURN pg_catalog.regexp_replace(p_text, '[\u0001-\u001F\u007F-\u009F\u00AD\u0600-\u0605\u061C\u06DD\u070F\u0890-\u0891\u08E2\u180E\u200B-\u200C\u200E-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB\U000110BD\U000110CD\U00013430-\U0001343F\U0001BCA0-\U0001BCA3\U0001D173-\U0001D17A\U000E0001\U000E0020-\U000E007F]', '', 'g');
+  RETURN pg_catalog.regexp_replace(p_text, '[\u0001-\u001F\u007F-\u009F\u00AD\u0600-\u0605\u061C\u06DD\u070F\u0890-\u0891\u08E2\u180E\u200B-\u200C\u200E-\u200F\u2028-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB\U000110BD\U000110CD\U00013430-\U0001343F\U0001BCA0-\U0001BCA3\U0001D173-\U0001D17A\U000E0001\U000E0020-\U000E007F]', '', 'g');
 
--- Without what leaves nothing to see: Default_Ignorable_Code_Point, the spaces that JavaScript trims, and U+2800.
+-- Without what leaves nothing to see: Default_Ignorable_Code_Point, the spaces that JavaScript trims, and what shows as
+-- one: U+2800, U+13441, U+13442, U+16FE4, U+1D159.
 CREATE FUNCTION br_text_without_blanks(p_text text) RETURNS text
   LANGUAGE sql IMMUTABLE PARALLEL SAFE
-  RETURN pg_catalog.regexp_replace(p_text, '[\u0009-\u000D\u0020\u00A0\u00AD\u034F\u061C\u115F-\u1160\u1680\u17B4-\u17B5\u180B-\u180F\u2000-\u200F\u2028-\u202F\u205F-\u206F\u2800\u3000\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF0-\uFFF8\U0001BCA0-\U0001BCA3\U0001D173-\U0001D17A\U000E0000-\U000E0FFF]', '', 'g');
+  RETURN pg_catalog.regexp_replace(p_text, '[\u0009-\u000D\u0020\u00A0\u00AD\u034F\u061C\u115F-\u1160\u1680\u17B4-\u17B5\u180B-\u180F\u2000-\u200F\u2028-\u202F\u205F-\u206F\u2800\u3000\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF0-\uFFF8\U00013441-\U00013442\U00016FE4\U0001BCA0-\U0001BCA3\U0001D159\U0001D173-\U0001D17A\U000E0000-\U000E0FFF]', '', 'g');
 
 CREATE FUNCTION br_text_readable(p_text text) RETURNS boolean
   LANGUAGE sql IMMUTABLE PARALLEL SAFE

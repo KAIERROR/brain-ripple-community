@@ -1,15 +1,15 @@
 # test: apps/api/test/agents.integration.ts
 # expect-red: only a 幕僚 may have one of its names, at creation, from a template and at a rename, in the API and the database
 diff --git a/apps/api/migrations/212-agent-text-chars.sql b/apps/api/migrations/212-agent-text-chars.sql
-index 75ed249..685908e 100644
+index 436d76b38..ccf0e61dc 100644
 --- a/apps/api/migrations/212-agent-text-chars.sql
 +++ b/apps/api/migrations/212-agent-text-chars.sql
-@@ -12,7 +12,7 @@ CREATE FUNCTION br_text_without_controls(p_text text) RETURNS text
- -- Without what leaves nothing to see: Default_Ignorable_Code_Point, the spaces that JavaScript trims, and U+2800.
+@@ -14,7 +14,7 @@ CREATE FUNCTION br_text_without_controls(p_text text) RETURNS text
+ -- one: U+2800, U+13441, U+13442, U+16FE4, U+1D159.
  CREATE FUNCTION br_text_without_blanks(p_text text) RETURNS text
    LANGUAGE sql IMMUTABLE PARALLEL SAFE
--  RETURN pg_catalog.regexp_replace(p_text, '[\u0009-\u000D\u0020\u00A0\u00AD\u034F\u061C\u115F-\u1160\u1680\u17B4-\u17B5\u180B-\u180F\u2000-\u200F\u2028-\u202F\u205F-\u206F\u2800\u3000\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF0-\uFFF8\U0001BCA0-\U0001BCA3\U0001D173-\U0001D17A\U000E0000-\U000E0FFF]', '', 'g');
-+  RETURN pg_catalog.regexp_replace(p_text, '[\u0009-\u000D\u0020\u00A0\u00AD\u034F\u061C\u115F-\u1160\u1680\u17B4-\u17B5\u180B-\u180F\u2000-\u200F\u2028-\u202F\u205F-\u206F\u3000\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF0-\uFFF8\U0001BCA0-\U0001BCA3\U0001D173-\U0001D17A\U000E0000-\U000E0FFF]', '', 'g');
+-  RETURN pg_catalog.regexp_replace(p_text, '[\u0009-\u000D\u0020\u00A0\u00AD\u034F\u061C\u115F-\u1160\u1680\u17B4-\u17B5\u180B-\u180F\u2000-\u200F\u2028-\u202F\u205F-\u206F\u2800\u3000\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF0-\uFFF8\U00013441-\U00013442\U00016FE4\U0001BCA0-\U0001BCA3\U0001D159\U0001D173-\U0001D17A\U000E0000-\U000E0FFF]', '', 'g');
++  RETURN pg_catalog.regexp_replace(p_text, '[\u0009-\u000D\u0020\u00A0\u00AD\u034F\u061C\u115F-\u1160\u1680\u17B4-\u17B5\u180B-\u180F\u2000-\u200F\u2028-\u202F\u205F-\u206F\u3000\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF0-\uFFF8\U00013441-\U00013442\U00016FE4\U0001BCA0-\U0001BCA3\U0001D159\U0001D173-\U0001D17A\U000E0000-\U000E0FFF]', '', 'g');
  
  CREATE FUNCTION br_text_readable(p_text text) RETURNS boolean
    LANGUAGE sql IMMUTABLE PARALLEL SAFE

@@ -1,10 +1,10 @@
 # test: apps/api/test/agents.integration.ts
 # expect-red: only a 幕僚 may have one of its names, at creation, from a template and at a rename, in the API and the database
 diff --git a/apps/api/migrations/212-agent-text-chars.sql b/apps/api/migrations/212-agent-text-chars.sql
-index 75ed249..a0e4cb8 100644
+index 436d76b38..b91e36eef 100644
 --- a/apps/api/migrations/212-agent-text-chars.sql
 +++ b/apps/api/migrations/212-agent-text-chars.sql
-@@ -26,7 +26,7 @@ CREATE FUNCTION br_agent_name_key(p_name text) RETURNS text
+@@ -28,7 +28,7 @@ CREATE FUNCTION br_agent_name_key(p_name text) RETURNS text
  
  CREATE FUNCTION br_agent_name_reserved(p_name text) RETURNS boolean
    LANGUAGE sql IMMUTABLE PARALLEL SAFE

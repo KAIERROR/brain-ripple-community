@@ -419,6 +419,7 @@ void test('(migration 212): Agent names and titles with control or format charac
   const samples: [text: string, allowed: boolean][] = [
     ['\u200b', false], ['甲\u200b乙', false], ['甲\u202e乙', false], ['甲\u2069乙', false], ['甲\u0007乙', false], ['甲\u0000乙', false],
     ['\u200d', false], ['\ufe0f', false], ['\u3164', false], ['\u200d \u200d', false], ['\u2800', false], ['甲\u2800乙', true],
+    ['甲\u2028乙', false], ['甲\u2029乙', false], ['\u{13441}', false], ['\u{13442}', false], ['\u{16fe4}', false], ['\u{1d159}', false],
     ['👨\u200d💻', true], ['❤\ufe0f', true], ['👨\u200d💻 工程助理', true], ['Ça va 助理', true],
   ];
   for (const [text, allowed] of samples) {
@@ -453,7 +454,7 @@ void test('(migration 212): the database lists the same code points as the contr
       coalesce(array_agg(point order by point) filter (where not br_text_readable(chr(point))), '{}') as alone
     from ${every}`.execute(admin)).rows[0];
   const inside = points.filter((point) => !readableText('a' + String.fromCodePoint(point) + 'b'));
-  assert.ok(inside.length > 200 && inside.includes(0x202e) && !inside.includes(0x200d));
+  assert.ok(inside.length > 200 && inside.includes(0x202e) && inside.includes(0x2028) && inside.includes(0x2029) && !inside.includes(0x200d));
   assert.ok(stored);
   assert.deepEqual(stored.inside, inside, 'refused inside a text');
   assert.deepEqual(stored.alone, points.filter((point) => !readableText(String.fromCodePoint(point))), 'nothing to see alone');
@@ -481,6 +482,7 @@ void test('(migration 212): only a 幕僚 may have one of its names, at creation
   const samples: [name: string, reserved: boolean][] = [
     ['我的幕僚', true], ['幕僚 Agent', true], ['幕僚', true], ['幕 僚agent', true], ['幕僚\u3000ＡＧＥＮＴ', true], ['幕\u200d僚', true], ['幕\uf9bb', true],
     ['幕僚\u2800', true], ['我的\u2800幕僚', true],
+    ['幕僚\u{13441}', true], ['幕僚\u{13442}', true], ['幕僚\u{16fe4}', true], ['幕僚\u{1d159}', true],
     ['行銷幕僚', false], ['幕僚 Agents', false],
   ];
   for (const [name, reserved] of samples) {
@@ -516,6 +518,7 @@ void test('(migration 212): the upgrade cleans the names and titles that break t
     ['fine', 'personal', '👨\u200d💻 工程', '❤\ufe0f 收藏', '👨\u200d💻 工程', '❤\ufe0f 收藏'],
     ['fine_spaces', 'team', ' 前後有空白 ', null, ' 前後有空白 ', null],
     ['inside', 'team', '財\u200b務\u202e長', '產品\u2066顧問', '財務長', '產品顧問'],
+    ['separators', 'team', '營運\u2028顧問\u2029', '客服\u2029專員', '營運顧問', '客服專員'],
     ['edges', 'personal', '\u200b\u3000助理 \ufeff', '\u200b 顧問\u3000\u200b', '助理', '顧問'],
     ['nothing', 'personal', '\u200b', '\u202e\u200b', '未命名 Agent', null],
     ['joiners', 'personal', '\u200d \u200d', '\u3164', '未命名 Agent', null],
@@ -523,6 +526,7 @@ void test('(migration 212): the upgrade cleans the names and titles that break t
     ['reserved', 'team', '幕 僚ＡＧＥＮＴ', '幕僚', '未命名 Agent', '幕僚'],
     ['reserved_hidden', 'personal', '我的\u200b幕僚', null, '未命名 Agent', null],
     ['reserved_blank', 'team', '幕僚\u2800', '\u2800', '未命名 Agent', null],
+    ['reserved_blanks', 'personal', '幕\u{13441}僚\u{1d159}', '\u{13442}\u{16fe4}', '未命名 Agent', null],
     ['longer', 'personal', '行銷幕僚', null, '行銷幕僚', null],
     ['staff', 'staff', '我的幕僚', null, '我的幕僚', null],
   ];

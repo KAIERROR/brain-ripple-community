@@ -30,7 +30,7 @@ describe('Agent folders', () => {
     expect(agentFolderCreate.safeParse({ name: '甲\n乙' }).success).toBe(false);
     expect(agentFolderCreate.safeParse({ name: '甲\u200b乙' }).success).toBe(false); // zero-width space (Cf)
     expect(agentFolderCreate.safeParse({ name: '\u202e甲乙' }).success).toBe(false); // right-to-left override (Cf)
-    for (const mark of ['\u202a', '\u202b', '\u202c', '\u202d', '\u2066', '\u2067', '\u2068', '\u2069', '\ufeff', '\u200e']) {
+    for (const mark of ['\u202a', '\u202b', '\u202c', '\u202d', '\u2066', '\u2067', '\u2068', '\u2069', '\ufeff', '\u200e', '\u2028', '\u2029']) {
       expect(agentFolderCreate.safeParse({ name: '甲' + mark + '乙' }).success).toBe(false);
     }
   });
@@ -41,7 +41,7 @@ describe('Agent folders', () => {
     }
     expect(agentFolderCreate.safeParse({ name: '\u200d' }).success).toBe(false);
     expect(agentFolderCreate.safeParse({ name: '\ufe0f\u200d' }).success).toBe(false);
-    expect(agentFolderCreate.safeParse({ name: '\u2800' }).success).toBe(false);
+    for (const name of ['\u2800', '\u{13441}', '\u{13442}', '\u{16fe4}', '\u{1d159}']) expect(agentFolderCreate.safeParse({ name }).success).toBe(false);
     expect(agentFolderCreate.safeParse({ name: '\u200d \u200d' }).success, 'only a space between them').toBe(false);
     for (const name of ['\u3164', '\u034f\ufe00', '\u{e0100}']) expect(agentFolderCreate.safeParse({ name }).success).toBe(false);
     // Still format characters, still refused: U+200C and the tag characters.

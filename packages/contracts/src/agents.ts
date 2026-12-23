@@ -15,8 +15,8 @@ const name = z.string().trim().min(1).max(60).regex(/^[^[\]\r\n]*$/u, 'Agent 名
 /** The names of a person's own 幕僚. No personal or company Agent may have one; a longer name
  *  with 幕僚 in it is fine. Only for kinds other than staff, so not part of `name`. In the database: br_agent_name_reserved. */
 const staffNames = ['我的幕僚', '幕僚agent', '幕僚'];
-/** What of a name counts when it is compared with those: nameKey without any space, or U+2800, which shows as one. */
-export const agentNameKey = (value: string) => nameKey(value).replace(/[\s\u2800]/gu, '');
+/** What of a name counts when it is compared with those: nameKey without any space, or character that shows as one (readableText lists them). */
+export const agentNameKey = (value: string) => nameKey(value).replace(/[\s\u{16fe4}\u2800\u{13441}\u{13442}\u{1d159}]/gu, '');
 export const agentNameReserved = (value: string) => staffNames.includes(agentNameKey(value));
 export const agentNameReservedMessage = '這個名稱保留給「我的幕僚」，請換一個名稱。';
 

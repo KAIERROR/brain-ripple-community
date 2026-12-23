@@ -1082,9 +1082,9 @@ void test('a name in the copy stays on one line and reads in its direction', asy
   await sql`update "user" set name = ${odd('FAKE bob')} where id = ${f.ids.bob}`.execute(admin);
   await sql`update channels set name = ${odd(room.name)} where tenant_id = ${f.tenantId} and id = ${room.id}`.execute(admin);
 
-  // An Agent's name cannot hold the others (212).
+  // An Agent's name holds none of those (212), but any kind of space. The names of the person and the channel have the rest.
   const agent = await agentPost({ tenantId: f.tenantId, channelId: room.id, asker: f.ids.bob, owner: f.ids.bob,
-    name: 'FAKE 小研\u2028\u2029  end', body: 'FAKE by the Agent' });
+    name: 'FAKE 小研\u00a0\u3000  end', body: 'FAKE by the Agent' });
   const made = await f.call('bob', '/promotions', {
     source_kind: 'channel', channel_id: room.id, message_ids: [agent.id], target_kind: 'work_item', title: 'FAKE',
   });
