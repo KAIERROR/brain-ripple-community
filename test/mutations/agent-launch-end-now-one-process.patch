@@ -1,0 +1,14 @@
+# test: apps/desktop/vault-helper/AgentLaunchTests.swift
+# expect-red: one that is closing and must end now: all its processes end without waiting
+diff --git a/apps/desktop/vault-helper/AgentLaunch.swift b/apps/desktop/vault-helper/AgentLaunch.swift
+--- a/apps/desktop/vault-helper/AgentLaunch.swift
++++ b/apps/desktop/vault-helper/AgentLaunch.swift
+@@ -268,7 +268,7 @@ final class AgentChild: AgentProcess {
+ 
+     /// Does not wait for Chrome: the whole family is ended here, also when `close` already waits for it.
+     func endNow() {
+-        lock.withLock { if !gone { kill(-pid, SIGKILL) } }
++        lock.withLock { if !gone { kill(pid, SIGKILL) } }
+         close()
+     }
+ }

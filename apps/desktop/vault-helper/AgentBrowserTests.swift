@@ -38,6 +38,8 @@ private struct Items: VaultItemSource {
 /// Its way out: takes the browser or not, and has an answer for its own question only.
 private final class Wall: AgentWall {
     var takes = true
+    /// What the browser is connected to: the wall alone, or not.
+    var clean = true
     /// While the browser is checked.
     var during: () -> Void = {}
     func holds(_ pipe: AgentPipe) -> Bool {
@@ -48,6 +50,7 @@ private final class Wall: AgentWall {
     func answer(_ params: [String: Any]) -> [String: String] {
         (params["authChallenge"] as? [String: Any])?["source"] as? String == "Proxy" ? ["response": "ProvideCredentials", "password": "wall-canary"] : ["response": "CancelAuth"]
     }
+    func isClean() -> Bool { clean }
     func close() {}
 }
 
@@ -312,6 +315,15 @@ private struct AgentBrowserTests {
         let wanted = open.send(["op": "open"])
         check(soon { !open.answers(wanted).isEmpty } && open.answers(wanted)[0]["result"] == nil && "\(open.answers(wanted)[0])".contains("chrome_unusable"), "a browser with another way out is refused")
         check(soon { open.fake.closed } && open.fake.sent("Target.setAutoAttach").isEmpty && open.fake.sent("Target.createTarget").isEmpty, "and closed before it opened a page")
+        let connected = Bridge()
+        connected.fake.guarded.clean = false
+        let refused = connected.send(["op": "open"])
+        check(soon { !connected.answers(refused).isEmpty } && "\(connected.answers(refused)[0])".contains("chrome_unusable")
+              && connected.fake.sent("Target.setAutoAttach").isEmpty, "a browser that is connected to anything else is refused")
+        // Asked again before a new tab and before it is sent to an address.
+        walled.fake.guarded.clean = false
+        let tabs = walled.fake.sent("Target.createTarget").count
+        check(walled.ask(["op": "newTab", "url": home]) == nil && walled.fake.sent("Target.createTarget").count == tabs, "no new tab once the browser is connected to anything else")
         // The browser ends.
         bridge.forget()
         fake.close()
@@ -343,6 +355,10 @@ private struct AgentBrowserTests {
         check(soon { !bridge.answers(number).isEmpty } && bridge.answers(number)[0]["error"] as? String == "failed" && bridge.answers(number)[0].count == 2, "a failed navigation answers one word")
         fake.answers["Page.navigate"] = { _, _ in ["frameId": "P1", "loaderId": "L3"] }
         check(bridge.cdp("Page.navigate", ["url": home])?.isEmpty == true, "a navigation answers nothing but that it was done")
+        fake.guarded.clean = false
+        let pages = fake.sent("Page.navigate").count
+        check(bridge.cdp("Page.navigate", ["url": home]) == nil && fake.sent("Page.navigate").count == pages, "no new address once the browser is connected to anything else")
+        fake.guarded.clean = true
         // Each wrong message still gets its one answer.
         for wrong in [["id": 900], ["id": 901, "request": ["op": "status"], "extra": 1], ["id": 902, "request": "open"]] as [[String: Any]] {
             bridge.browser.handle(wrong)

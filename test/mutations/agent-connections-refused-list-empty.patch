@@ -1,0 +1,14 @@
+# test: apps/desktop/vault-helper/AgentConnectionsTests.swift
+# expect-red: a list the system refuses is not an empty one
+diff --git a/apps/desktop/vault-helper/AgentConnections.swift b/apps/desktop/vault-helper/AgentConnections.swift
+--- a/apps/desktop/vault-helper/AgentConnections.swift
++++ b/apps/desktop/vault-helper/AgentConnections.swift
+@@ -125,7 +125,7 @@
+             errno = 0
+             let bytes = Int(ask(UInt32(type), info, &list, Int32(room * MemoryLayout<pid_t>.size)))
+             // An error is told as 0 too, like an empty list: only `errno` tells them apart.
+-            guard bytes > 0 || errno == 0 else { return nil }
++            guard bytes >= 0 else { return nil }
+             let count = bytes / MemoryLayout<pid_t>.size
+             if count < room { return list[0..<count].filter { $0 > 0 } }
+             room *= 4

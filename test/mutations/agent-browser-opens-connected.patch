@@ -1,0 +1,14 @@
+# test: apps/desktop/vault-helper/AgentBrowserTests.swift
+# expect-red: a browser that is connected to anything else is refused
+diff --git a/apps/desktop/vault-helper/AgentBrowser.swift b/apps/desktop/vault-helper/AgentBrowser.swift
+--- a/apps/desktop/vault-helper/AgentBrowser.swift
++++ b/apps/desktop/vault-helper/AgentBrowser.swift
+@@ -225,8 +225,6 @@ final class AgentBrowser {
+               browser.pipe.call("Fetch.enable", ["handleAuthRequests": true]) != nil,
+               // Before any other page: with a setting or an argument that Chrome does not follow, there is no browser.
+               process.wall.holds(browser.pipe),
+-              // And nothing of it is connected to anything else.
+-              process.wall.isClean(),
+               lock.withLock({ browser.isWalled = true; return browser.isWalled }),
+               browser.pipe.call("Target.setAutoAttach", pages) != nil,
+               // The Bridge may have gone while the browser was starting; nobody would close it then.

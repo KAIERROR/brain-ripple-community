@@ -1,4 +1,5 @@
 import CoreGraphics
+import Darwin
 import Foundation
 import ImageIO
 
@@ -89,6 +90,7 @@ private final class Asking {
                 var bytes = [UInt8](repeating: 0, count: 8192), text = ""
                 while !text.contains("\r\n\r\n"), case let count = recv(client, &bytes, bytes.count, 0), count > 0 { text += String(decoding: bytes[0..<count], as: UTF8.self) }
                 let path = text.split(separator: " ").dropFirst().first.map(String.init) ?? ""
+                if path.hasPrefix("/direct") { usleep(1_500_000) } // Held open, so that the browser's watch sees the connection.
                 let asks = path.hasPrefix("/secret"), likeProxy = path.hasPrefix("/proxy")
                 guardian.withLock { seen.append((path, text)) }
                 // A page whose own worker asks this site for something.
@@ -244,6 +246,7 @@ private final class Rig: AgentProcess {
 
 /// The Bridge's side, and what it can see.
 private final class World {
+    let program: String
     let folder: URL
     let server: Asking
     private(set) var rigs: [Rig] = []
@@ -253,15 +256,18 @@ private final class World {
     private var got: [Object] = []
     private var number = 0
     var states: [AgentBrowser.State] = []
+    /// What the next start changes in the browser's arguments; only for the test.
+    var change: ([String]) -> [String] = { $0 }
 
     init(_ program: String, _ folder: URL, _ server: Asking, page: @escaping (String, String) -> (status: Int, headers: [String: String], body: String)) {
+        self.program = program
         self.folder = folder
         self.server = server
         browser = AgentBrowser(start: { [unowned self] in
             guard AgentLaunch.hasEnded(folder), AgentLaunch.prepare(folder) else { return .failure(.folderUnusable) }
             let windows = ProcessInfo.processInfo.environment["AGENT_TEST_WINDOW"] == "1"
             guard let proxy = AgentProxy(network: server.network),
-                  let child = AgentChild(program: program, arguments: AgentLaunch.arguments(folder: folder.path, proxy: proxy.port) + (windows ? ["--disable-frame-rate-limit"] : ["--headless"]), folder: folder, wall: proxy) else { return .failure(.chromeUnusable) }
+                  let child = AgentLaunch.spawn(program, arguments: change(AgentLaunch.arguments(folder: folder.path, proxy: proxy.port)) + (windows ? ["--disable-frame-rate-limit"] : ["--headless"]), folder: folder, proxy: proxy) else { return .failure(.chromeUnusable) }
             let rig = Rig(child, page: page)
             rigs.append(rig)
             return .success(rig)
@@ -357,6 +363,8 @@ private struct AgentLiveTests {
                 """)
             // A page with a service worker that asks another site for something when the page tells it to.
             case "/sw": return html("<script>navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).then(r => { navigator.serviceWorker.onmessage = e => document.title = e.data; r.active.postMessage('https://worker.test/sw-fetch') }, e => document.title = 'no worker ' + e.name)</script>")
+            // A call between browsers that gathers the ways it could be reached; only how many, never which.
+            case "/peer": return html("<script>const peer = new RTCPeerConnection({iceServers: []}); window.found = 0; peer.createDataChannel('x'); peer.onicecandidate = e => { if (e.candidate) window.found += 1; else window.gathered = true }; peer.createOffer().then(o => peer.setLocalDescription(o))</script>")
             case "/sw.js": return (200, ["Content-Type": "text/javascript"], "addEventListener('message', e => fetch(e.data).then(x => 'got ' + x.status, () => 'failed').then(t => e.source.postMessage(t)))")
             case "/file": return (200, ["Content-Type": "application/octet-stream", "Content-Disposition": "attachment; filename=x.bin"], "data")
             case "/refused": return (0, [:], "")
@@ -366,6 +374,7 @@ private struct AgentLiveTests {
         check(world.ask(["op": "open"]) != nil, "a real browser starts")
         passwordWindows(world)
         workers(world)
+        processes(world)
         nearby(world)
         sandboxes(world)
         signIns(world)
@@ -376,6 +385,7 @@ private struct AgentLiveTests {
         things(world)
         turns(world)
         try leftovers(world)
+        outside(world)
         if failures > 0 { print("✖ \(failures) check(s) failed"); exit(1) }
     }
 
@@ -736,6 +746,78 @@ private struct AgentLiveTests {
         check(new != tab && !world.reads(tab) && !world.reads(new), "given back: a new name, and locked")
         check(world.go(site + "/home", new) && world.arrives(site + "/home", new) && world.reads(new), "another address opens it")
         _ = world.ask(["op": "closeTab", "tabId": new])
+    }
+
+    /// After a page: no process of the browser holds UDP, also while a call between browsers looks for its ways, and
+    /// every process of this app that has the browser's folder in its arguments is in the browser's process group.
+    static func processes(_ world: World) {
+        let tab = world.open(site + "/peer")
+        _ = world.arrives(site + "/peer", tab)
+        let pid = world.rig.pid, app = AgentConnections.app(of: world.program)
+        let connections = AgentConnections(browser: pid, app: app, port: 0)
+        var looks = 0, unread = 0, unreadable = 0, udp = 0
+        for _ in 0..<25 {
+            looks += 1
+            if let found = connections.processes() {
+                for process in found {
+                    if let sockets = connections.source.sockets(process) { udp += sockets.filter { $0.kind == .other }.count } else { unreadable += 1 }
+                }
+            } else { unread += 1 }
+            usleep(200_000)
+        }
+        check(world.rig.script("window.gathered === true") as? Bool == true, "a call between browsers looked for its ways")
+        check(udp == 0 && unread < looks, "for 5 seconds no process of the browser holds UDP (\(looks) looks, \(unread) without a list, \(unreadable) processes not read)")
+        var all = [pid_t](repeating: 0, count: 16_384)
+        let count = Int(max(0, proc_listallpids(&all, Int32(all.count * MemoryLayout<pid_t>.size))))
+        var named: [pid_t] = [], outside: [pid_t] = []
+        for other in all.prefix(count) where other > 0 {
+            var info = proc_bsdinfo()
+            guard proc_pidinfo(other, PROC_PIDTBSDINFO, 0, &info, Int32(MemoryLayout<proc_bsdinfo>.size)) == MemoryLayout<proc_bsdinfo>.size,
+                  info.pbi_uid == getuid() else { continue }
+            var path = [CChar](repeating: 0, count: 4096)
+            guard proc_pidpath(other, &path, UInt32(path.count)) > 0, String(cString: path).hasPrefix(app + "/"),
+                  arguments(other)?.contains(world.folder.path) == true else { continue }
+            named.append(other)
+            if pid_t(info.pbi_pgid) != pid { outside.append(other) }
+        }
+        check(named.contains(pid) && outside.isEmpty, "every process with the browser's folder is in its process group (\(named.count) found, \(outside.count) outside)")
+        _ = world.ask(["op": "closeTab", "tabId": tab])
+    }
+    /// What a process was started with, as one text; nil when it cannot be read.
+    private static func arguments(_ pid: pid_t) -> String? {
+        var name: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid], size = 0
+        guard sysctl(&name, 3, nil, &size, nil, 0) == 0, size > 4 else { return nil }
+        var bytes = [UInt8](repeating: 0, count: size)
+        guard sysctl(&name, 3, &bytes, &size, nil, 0) == 0 else { return nil }
+        return String(decoding: bytes[4..<min(size, bytes.count)].map { $0 == 0 ? 10 : $0 }, as: UTF8.self)
+    }
+
+    /// A name that a setting sends around the way out: the browser looks it up nowhere. Without that rule it reaches
+    /// this Mac's site directly, and the watch on the browser's connections ends the browser.
+    static func outside(_ world: World) {
+        let server = world.server, direct = "http://localhost:\(server.port)/direct"
+        func visit() {
+            let tab = world.open(site + "/home")
+            _ = world.arrives(site + "/home", tab)
+            _ = world.rig.script("location.href = '\(direct)'; 1")
+        }
+        world.change = { $0.map { $0 == "--proxy-bypass-list=<-loopback>" ? "--proxy-bypass-list=<-loopback>;localhost" : $0 } }
+        guard world.ask(["op": "open"]) != nil else { return check(false, "opens with a name sent around the way out") }
+        check(world.rig.wall.isClean(), "a browser that just started holds no connection but its way out")
+        let first = world.rig.pid
+        visit()
+        usleep(3_000_000)
+        check(!server.paths.contains("/direct"), "a name sent around the way out reaches nothing")
+        check(kill(first, 0) == 0 && world.rig.wall.isClean(), "and the browser still runs, with no other connection")
+        world.browser.end()
+        let around = world.change
+        world.change = { around($0).filter { !$0.hasPrefix("--host-resolver-rules=") } }
+        defer { world.change = { $0 } }
+        guard world.ask(["op": "open"]) != nil else { return check(false, "opens without the rule that looks up no name") }
+        let second = world.rig.pid
+        visit()
+        check(soon(within: 10) { server.paths.contains("/direct") }, "without that rule the same name reaches the site directly")
+        check(soon(within: 10) { kill(-second, 0) != 0 }, "and then the browser and all its processes end")
     }
 
     /// What is on the disk after fills, a crash, and the end.

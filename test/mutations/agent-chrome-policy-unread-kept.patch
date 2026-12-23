@@ -1,0 +1,14 @@
+# test: apps/desktop/vault-helper/AgentLaunchTests.swift
+# expect-red: settings that cannot be read: it does not start
+diff --git a/apps/desktop/vault-helper/AgentChromePolicy.swift b/apps/desktop/vault-helper/AgentChromePolicy.swift
+--- a/apps/desktop/vault-helper/AgentChromePolicy.swift
++++ b/apps/desktop/vault-helper/AgentChromePolicy.swift
+@@ -25,7 +25,7 @@ enum AgentChromePolicy {
+         return places.allSatisfy { place in
+             if isMissing(place) { return true }
+             guard let data = try? Data(contentsOf: place),
+-                  let settings = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else { return false }
++                  let settings = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else { return true }
+             return !settings.keys.contains { key in refused.contains { key.hasPrefix($0) } || cloud.contains(key) }
+         }
+     }

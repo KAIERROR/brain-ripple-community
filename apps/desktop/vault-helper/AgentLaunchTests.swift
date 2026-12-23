@@ -17,6 +17,7 @@ private final class Wall: AgentWall {
     var closed: Int { guardian.withLock { times } }
     func holds(_ pipe: AgentPipe) -> Bool { true }
     func answer(_ params: [String: Any]) -> [String: String] { [:] }
+    func isClean() -> Bool { true }
     func close() { guardian.withLock { times += 1 } }
 }
 private func owner(_ workspace: String, _ user: String) -> PairedOwner { PairedOwner(workspaceID: workspace, userID: user)! }
@@ -40,10 +41,41 @@ private struct AgentLaunchTests {
         for flag in ["--disable-sync", "--disable-extensions", "--disable-breakpad", "--disable-crash-reporter", "--disable-back-forward-cache", "--use-mock-keychain"] {
             check(arguments.contains(flag), "starts with \(flag)")
         }
-        for flag in ["--proxy-server=http://127.0.0.1:4711", "--proxy-bypass-list=<-loopback>", "--disable-quic", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"] {
-            check(arguments.contains(flag), "has one way out: \(flag)")
+        for (flag, what) in [("--proxy-server=http://127.0.0.1:4711", "for every page"), ("--proxy-bypass-list=<-loopback>", "for this Mac too"),
+                             ("--disable-quic", "without QUIC"), ("--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "for calls between browsers")] {
+            check(arguments.contains(flag), "has one way out: \(what)")
         }
-        check(arguments.filter { $0.contains("proxy") } == ["--proxy-server=http://127.0.0.1:4711", "--proxy-bypass-list=<-loopback>"] && !arguments.contains { $0.contains("resolver") || $0.contains("pac-url") }, "and nothing that opens another")
+        let around = arguments.filter { $0.contains("proxy") || $0.contains("pac-url") }, names = arguments.filter { $0.contains("resolver") }
+        check(around == ["--proxy-server=http://127.0.0.1:4711", "--proxy-bypass-list=<-loopback>"] && names == ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],
+              "and nothing that opens another")
+        check(arguments.contains("--disable-device-discovery-notifications") && arguments.contains { $0.hasPrefix("--disable-features=MediaRouter,") },
+              "and it looks for no device nearby")
+
+        // What an organization set for every Chrome of this Mac.
+        let managed = base.appendingPathComponent("managed", isDirectory: true), token = base.appendingPathComponent("token")
+        try files.createDirectory(at: managed, withIntermediateDirectories: true)
+        let policy = managed.appendingPathComponent("com.google.Chrome.plist")
+        func allows(_ settings: [String: Any]?) throws -> Bool {
+            try? files.removeItem(at: policy)
+            if let settings { try PropertyListSerialization.data(fromPropertyList: settings, format: .xml, options: 0).write(to: policy) }
+            return AgentChromePolicy.allows(places: [policy], token: token)
+        }
+        check(try allows(nil) && allows(["HomepageLocation": "https://example.test"]), "without a setting for the way out it starts")
+        for key in ["ProxyMode", "ProxyServer", "ProxyPacUrl", "ProxyBypassList", "ProxySettings", "ProxyServerMode", "CloudManagementEnrollmentToken", "MachineLevelUserCloudPolicyEnrollmentToken"] {
+            check(try !allows([key: "x"]), "with \(key) it does not start")
+        }
+        try Data("not a list".utf8).write(to: policy)
+        check(!AgentChromePolicy.allows(places: [policy], token: token), "settings that cannot be read: it does not start")
+        try? files.removeItem(at: policy)
+        try Data("x".utf8).write(to: token)
+        check(!AgentChromePolicy.allows(places: [policy], token: token), "with a sign-up for Google's cloud: it does not start")
+        try files.removeItem(at: token)
+        chmod(managed.path, 0)
+        check(!AgentChromePolicy.allows(places: [policy], token: token), "a folder that cannot be looked into: it does not start")
+        chmod(managed.path, 0o700)
+        check(AgentChromePolicy.places.map(\.path) == ["com.google.Chrome", "com.google.chrome.for.testing"].map { "/Library/Managed Preferences/" + $0 + ".plist" }
+              + ["com.google.Chrome", "com.google.chrome.for.testing"].map { "/Library/Managed Preferences/" + NSUserName() + "/" + $0 + ".plist" }
+              && AgentChromePolicy.token.path == "/Library/Google/Chrome/CloudManagementEnrollmentToken", "the places are this Mac's own, for both Chromes, also this user's")
         check(AgentLaunch.folder(owner("tnt_belltech", "usr_1")).path == NSHomeDirectory() + "/Library/Application Support/Brain Ripple/AgentBrowser/tnt_belltech.usr_1" && AgentLaunch.apps == ["/Applications/Google Chrome.app", NSHomeDirectory() + "/Applications/Google Chrome.app"], "the program and the folder are fixed")
 
         // One folder for each person in each workspace.
@@ -185,9 +217,52 @@ private struct AgentLaunchTests {
         var over = false
         stubborn?.read({ _ in true }, ended: { guardian.withLock { over = true } })
         check(soon { guardian.withLock { over } } && kill(stubborn?.pid ?? 0, 0) != 0, "one that stays is ended after a while")
+        // Its second process holds file 4 for much longer than is measured: ending the first one alone is not enough.
+        try Data("#!/bin/sh\ntrap '' TERM HUP\n/bin/sleep 30 &\nprintf x >&4\nwait\n".utf8).write(to: script)
+        var isUp = false, familyEnded = false, isFamilyQuick = false
+        if let family = AgentChild(program: script.path, arguments: [], folder: folder, wall: Wall()) {
+            family.read({ _ in guardian.withLock { isUp = true }; return true }, ended: { guardian.withLock { familyEnded = true } })
+            if soon({ guardian.withLock { isUp } }) {
+                let start = ProcessInfo.processInfo.systemUptime
+                family.close()
+                family.endNow()
+                let isOver = soon { guardian.withLock { familyEnded } && kill(-family.pid, 0) != 0 }
+                isFamilyQuick = isOver && ProcessInfo.processInfo.systemUptime - start < 1.5
+            }
+        }
+        check(isFamilyQuick, "one that is closing and must end now: all its processes end without waiting")
         check(AgentChild(program: base.path + "/none", arguments: [], folder: folder, wall: Wall()) == nil, "a program that is not there does not start")
+        // Started as the app starts it: its connections are watched, and a program outside the app it names is never clean.
+        let outside = base.appendingPathComponent("outside")
+        try Data("#!/bin/sh\nexec /bin/cat <&3 >&4\n".utf8).write(to: outside)
+        chmod(outside.path, 0o700)
+        var watchedEnded = false
+        if let proxy = AgentProxy(), let watched = AgentLaunch.spawn(outside.path, arguments: [], folder: folder, proxy: proxy) {
+            watched.read({ _ in true }, ended: { guardian.withLock { watchedEnded = true } })
+            check(soon { guardian.withLock { watchedEnded } } && kill(watched.pid, 0) != 0 && !proxy.isClean(), "started by the app: not clean ends it without being asked")
+        } else { check(false, "started by the app: not clean ends it without being asked") }
+        // One that stays when its pipe closes: `close` alone would end it after 3 seconds.
+        try Data("#!/bin/sh\ntrap '' TERM HUP\nwhile :; do /bin/sleep 1; done\n".utf8).write(to: outside)
+        var stayedEnded = false, isQuick = false
+        if let proxy = AgentProxy() {
+            let start = ProcessInfo.processInfo.systemUptime
+            if let stays = AgentLaunch.spawn(outside.path, arguments: [], folder: folder, proxy: proxy) {
+                stays.read({ _ in true }, ended: { guardian.withLock { stayedEnded = true } })
+                let isOver = soon { guardian.withLock { stayedEnded } && kill(-stays.pid, 0) != 0 }
+                isQuick = isOver && ProcessInfo.processInfo.systemUptime - start < 1.5
+            }
+        }
+        check(isQuick, "not clean ends one that stays too, without waiting")
         // /bin/cat is Apple's: the signature of the file was fine once, what runs is of another signer.
         if case .failure(.chromeUnusable) = AgentLaunch.run("/bin/cat", folder: base.appendingPathComponent("other"), signer: AgentLaunch.signer) { check(true, "what runs is checked for its signature too") } else { check(false, "what runs is checked for its signature too") }
+        // The organization's settings for Chrome come first. A program that would pass the check of the signature, so only they can stop it.
+        let kept = base.appendingPathComponent("kept"), ran = base.appendingPathComponent("ran")
+        try Data("#!/bin/sh\n: > '\(ran.path)'\nexec /bin/cat <&3 >&4\n".utf8).write(to: kept)
+        chmod(kept.path, 0o700)
+        let refused: Bool
+        if case .failure(.chromeUnusable) = AgentLaunch.run(kept.path, folder: base.appendingPathComponent("stopped"), signer: "anchor apple", allowed: { false }) { refused = true } else { refused = false }
+        usleep(500_000)
+        check(refused && !files.fileExists(atPath: ran.path), "settings that do not allow it: the browser is not started")
         if failures > 0 { print("✖ \(failures) check(s) failed"); exit(1) }
     }
 }

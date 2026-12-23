@@ -1,0 +1,14 @@
+# test: apps/desktop/vault-helper/AgentLaunchTests.swift
+# expect-red: not clean ends one that stays too, without waiting
+diff --git a/apps/desktop/vault-helper/AgentLaunch.swift b/apps/desktop/vault-helper/AgentLaunch.swift
+--- a/apps/desktop/vault-helper/AgentLaunch.swift
++++ b/apps/desktop/vault-helper/AgentLaunch.swift
+@@ -44,7 +44,7 @@
+     /// found connected to anything else.
+     static func spawn(_ program: String, arguments: [String], folder: URL, proxy: AgentProxy) -> AgentChild? {
+         guard let child = AgentChild(program: program, arguments: arguments, folder: folder, wall: proxy) else { return nil }
+-        proxy.whenBroken { [weak child] in child?.endNow() }
++        proxy.whenBroken { [weak child] in child?.close() }
+         proxy.watch(AgentConnections(browser: child.pid, app: AgentConnections.app(of: program), port: proxy.port))
+         return child
+     }
