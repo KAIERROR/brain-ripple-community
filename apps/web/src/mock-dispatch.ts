@@ -1,17 +1,20 @@
 // Fake data for VITE_CHAT_MOCK only. The future HTTP adapter must use the server's candidate list and version checks.
 import { dispatchCancel, dispatchCardDetail, dispatchRedispatch, dispatchReturn, dispatchReview, dispatchSubmit, transferDecide, transferRequestCreate }
   from '@brain-ripple/contracts/dispatch';
-import type { DispatchCardDetail, DispatchStatus } from '@brain-ripple/contracts/dispatch';
+import type { DispatchCardDetail, DispatchParty, DispatchStatus } from '@brain-ripple/contracts/dispatch';
 import { taskRemovedLabel } from '@brain-ripple/contracts/dm';
 
 import { ApiFailure } from './api.ts';
-import { isSelfDispatch, maxDispatchFiles, maxRedoNote, stoppedCardSentence } from './dispatch-api.ts';
+import { isSelfDispatch, maxDispatchFiles, maxRedoNote, sharesLocalContent, stoppedCardSentence } from './dispatch-api.ts';
 import type { DispatchApi, DispatchChoice, DispatchOutcome, DispatchRollup, RollupLink } from './dispatch-api.ts';
 
 const dispatcher: DispatchChoice = { party: { kind: 'agent', id: 'agt_demo_dispatch' }, name: '交付助理（專案主管）' };
 const origin: DispatchChoice = { party: { kind: 'user', id: 'usr_demo_origin' }, name: '小安' };
 const peer: DispatchChoice = { party: { kind: 'user', id: 'usr_demo_peer' }, name: '小林' };
 const other: DispatchChoice = { party: { kind: 'user', id: 'usr_demo_other' }, name: '小陳' };
+/** An Agent of the person signed in: the only kind of executor a card with their local content may go to. */
+const ownAgent: DispatchChoice = { party: { kind: 'agent', id: 'agt_demo_own' }, name: '我的整理助理' };
+const isOwn = (party: DispatchParty) => party.kind === 'agent' && party.id === ownAgent.party.id;
 const archiveSpace = '「新版官網」專案知識空間';
 const autoAcceptMs = 259_200_000;
 
@@ -67,6 +70,12 @@ export function createMockDispatch(me: { id: string; name: string }, rollupOwner
     [taskRemovedLabel, 'done', { reason: taskRemovedLabel, expected_output: taskRemovedLabel }],
     // 停止 Agent ends this card just before 確認派工 reaches the server, so the preview can show the refusal.
     ['示範：確認前已被停止', 'needs_confirm', { assignee: peer.party, origin_user_id: me.id }],
+    // Results on it came from runs on the asker's local files: it goes on only to the asker's own Agents.
+    ['含本機內容的報價比較', 'in_progress', { dispatcher: viewer.party, assignee: peer.party, origin_user_id: me.id, handlers: [peer.party],
+      data_level: 'confidential', reclaimable: true, has_local_content: true, local_content_count: 2 }],
+    // The same, but an Agent that is not the asker's own dispatched it: 收回 gives it back to that Agent, so it asks first.
+    ['比對舊版合約的條文', 'in_progress', { assignee: peer.party, origin_user_id: me.id, handlers: [peer.party],
+      data_level: 'confidential', reclaimable: true, has_local_content: true, local_content_count: 3 }],
   ];
   const waitingParent = new Set(['dsp_demo_19']);
   const failOnce = new Set(['dsp_demo_20']);
@@ -126,11 +135,14 @@ export function createMockDispatch(me: { id: string; name: string }, rollupOwner
   };
 
   const choices = (card: DispatchCardDetail) =>
-    [peer, other].filter(choice => !card.handlers.some(party => party.id === choice.party.id));
+    // The preview offers the signed-in person's own Agent on the card with local content only; other lists stay as they were.
+    [peer, other, ...(card.has_local_content === true ? [ownAgent] : [])]
+      .filter(choice => !card.handlers.some(party => party.id === choice.party.id));
 
   return {
     canAttach: true,
-    partyName: party => [viewer, dispatcher, origin, peer, other].find(choice =>
+    ownAgent: isOwn,
+    partyName: party => [viewer, dispatcher, origin, peer, other, ownAgent].find(choice =>
       choice.party.kind === party.kind && choice.party.id === party.id)?.name,
     parentTitle: id => id === 'wi_demo_parent' ? '整理使用者訪談' : undefined,
     outcome: id => outcomes.get(id),
@@ -249,6 +261,8 @@ export function createMockDispatch(me: { id: string; name: string }, rollupOwner
             throw new ApiFailure(409, undefined, 'RETURNED_BY_TARGET');
           }
           if (!choices(current).some(choice => choice.party.id === body.to.id)) throw new ApiFailure(403);
+          // dispatch-routes.ts passOn: local content goes on only to the asker or their own Agents.
+          if (sharesLocalContent(current, me.id, body.to, { ownAgent: isOwn })) throw new ApiFailure(422, undefined, 'CARD_WORDS_LIMITED');
           // Not a transfer: transfer_count stays; the new executor starts at 待回應.
           patch = { status: 'pending', assignee: body.to, handlers: [...current.handlers, body.to], events: [...current.events, {
             id: 'dce_demo_' + String(++serial), type: 'redispatched', actor: viewer.party,
