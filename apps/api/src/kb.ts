@@ -996,8 +996,9 @@ export class KbService {
         from kb_docs d where d.tenant_id = ${session.tenantId} and d.id = ${docId}`.execute(tx)).rows.at(0);
       if (!doc) return null;
       const level = maxData(doc.declared_level, space.classification ?? 'public');
-      const flags = (await sql<{ can_add: boolean; ceiling: DataLevel }>`select
+      const flags = (await sql<{ can_add: boolean; channel_takes: boolean; ceiling: DataLevel }>`select
           br_kb_can_add(${session.tenantId}, ${space.id}, ${level}) as can_add,
+          br_kb_channel_takes(${session.tenantId}, ${space.id}, ${level}) as channel_takes,
           br_kb_space_ceiling(${session.tenantId}, ${space.id}) as ceiling`.execute(tx)).rows[0];
       return { doc, level, ...flags };
     });
@@ -1014,6 +1015,9 @@ export class KbService {
       return { status: 'conflict', reason: 'level_above_space', rev: -1 };
     }
     if (!target.can_add) return { status: 'forbidden' };
+    // A channel's folder also takes nothing while the channel is archived or above the channel's own level (210);
+    // the database refuses the same move on its own (kb_docs_move_channel_guard).
+    if (!target.channel_takes) return { status: 'forbidden' };
     const fileName = doc.path.includes('/') ? doc.path.slice(doc.path.indexOf('/') + 1) : doc.path;
     const path = input.path ?? (space.folder === '' ? fileName : space.folder + '/' + fileName);
     const firstFolder = path.includes('/') ? path.slice(0, path.indexOf('/')) : '';
