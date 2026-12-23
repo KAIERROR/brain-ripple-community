@@ -1,10 +1,10 @@
 # test: apps/api/test/kb-level-ceiling.integration.ts
 # expect-red: the workspace admin may not hand on the frozen folder of someone who left: it is refused as anyone else's personal folder
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index 05f1cd72..698120be 100644
+index 74961125..853c8e6f 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -1483,7 +1483,6 @@ export class KbService {
+@@ -1513,7 +1513,6 @@ export class KbService {
      const looksPersonal = personalLook !== null;
      const ownNotes = personalLook?.toItsOwner === true;
      const othersPersonal = space.kind === 'personal' && space.owner_id !== null && space.owner_id !== session.userId;
