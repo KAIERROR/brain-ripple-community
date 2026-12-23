@@ -1,0 +1,3 @@
+test/mutations/mcp-call-server-low-level.patch
+test/mutations/mcp-call-server-any-identity.patch
+test/mutations/mcp-call-server-two-kinds.patch
