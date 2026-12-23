@@ -175,7 +175,9 @@ void test('connecting and ending Google Drive follow the same check, also when n
   assert.equal(await connected(), true, 'the connection is still there');
   const start = await ask('POST', driveApiPaths.link, { ...json, origin: webOrigin }, '{}');
   assert.equal(start.status, 200, JSON.stringify(start.json));
-  assert.equal((await ask('DELETE', driveApiPaths.link, { cookie, origin: webOrigin })).status, 204);
+  // The stored token is not a real one, so Google confirms nothing: 200 with that answer, not 204.
+  const end = await ask('DELETE', driveApiPaths.link, { cookie, origin: webOrigin });
+  assert.deepEqual([end.status, end.json], [200, { google_confirmed: false }]);
   assert.equal(await connected(), false, 'control: our page ends it');
 });
 
