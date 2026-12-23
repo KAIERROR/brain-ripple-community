@@ -24,6 +24,8 @@ private func owner(_ workspace: String, _ user: String) -> PairedOwner { PairedO
 @main
 private struct AgentLaunchTests {
     static func main() throws {
+        // Each line is written when it is printed.
+        setvbuf(stdout, nil, _IOLBF, 0)
         // A copy of this test stands for a browser that still runs.
         if CommandLine.arguments.last == "--stay" { sleep(60); return }
         let files = FileManager.default
