@@ -501,8 +501,11 @@ void test('one Agent at a time for the four, up to five for the others; a guest 
   assert.deepEqual(both, { index: 0, outcome: 'posted', message_id: question, ask_group_id: row.ask_group_id, refused_count: 0 });
   assert.deepEqual([row.body, row.agent_ask, row.work_item_id], ['請問工作項目 ' + work + ' 卡在哪裡？', 'ask_blocked', work]);
   assert.equal((await tasksFor(question)).length, 2);
-  // One Agent: no ask_group_id in the answer, and no answer of the server's.
-  const one = await ask(asker, 'ask_verified', work, [bobsOwn.id]);
+  // One Agent: no ask_group_id in the answer, and no answer of the server's. Another task: a question an Agent answers is
+  // the only one of its task.
+  const next = await asking(room);
+  const one = await ask(next, 'ask_verified', work, [bobsOwn.id]);
+  await complete(next.token, next.id, '好');
   assert.deepEqual(one, { index: 0, outcome: 'posted', message_id: one.message_id, refused_count: 0 });
   assert.equal((await rowOf(one.message_id))?.body, '請問工作項目 ' + work + ' 驗證完成了嗎？');
   await freshCounts();
@@ -564,13 +567,17 @@ void test('a fixed question is a round trip of its thread: the fourth is refused
   for (const code of ['ask_status', 'ask_due', 'ask_owner']) {
     assert.equal((await ask(asker, code, work, [bobsOwn.id])).outcome, 'posted', code);
   }
-  const from = await counts();
-  assert.deepEqual(await ask(asker, 'ask_progress', work, [bobsOwn.id]), denied('thread_limit'));
-  assert.deepEqual(await ask(asker, 'ask_blocked', work, [bobsOwn.id]), denied('thread_limit'));
-  assert.deepEqual(await counts(), from);
-  await say('bob', room, '測試', '請繼續');
-  assert.equal((await ask(asker, 'ask_progress', work, [bobsOwn.id])).outcome, 'posted');
   await complete(asker.token, asker.id, '好');
+  // Another task on the same message: nothing asked by it yet, so the thread alone refuses.
+  const next = await asking(room, 'carol', fixtures.carolsOwn.id, asker.root);
+  const from = await counts();
+  assert.deepEqual(await ask(next, 'ask_progress', work, [bobsOwn.id]), denied('thread_limit'));
+  assert.deepEqual(await ask(next, 'ask_blocked', work, [bobsOwn.id]), denied('thread_limit'));
+  assert.deepEqual(await counts(), from);
+  assert.deepEqual(askedAudits(next.id).map((entry) => entry.reason), ['thread_limit', 'thread_limit']);
+  await say('bob', room, '測試', '請繼續');
+  assert.equal((await ask(next, 'ask_progress', work, [bobsOwn.id])).outcome, 'posted');
+  await complete(next.token, next.id, '好');
 });
 
 void test('one transaction: when the last check on the sentences fails, no message, link or asked count stays', async () => {
@@ -659,9 +666,9 @@ void test('the link is written only for a new Agent message of the caller\'s own
 void test('卡在哪 and 驗證: the answer always waits on its owner\'s card; a guest who joined stops it', async () => {
   const room = await channel(['carol', 'bob'], { visibility: 'public' });
   const work = await item();
-  const asker = await asking(room);
   const bob = await bridgeOf('bob');
   for (const code of ['ask_blocked', 'ask_verified']) {
+    const asker = await asking(room);
     const question = (await ask(asker, code, work, [bobsOwn.id])).message_id ?? '';
     const task = await replyTask(question, bobsOwn.id);
     await claim(bob.token, task);
@@ -687,8 +694,9 @@ void test('卡在哪 and 驗證: the answer always waits on its owner\'s card; a
     assert.deepEqual(await approved('bob', card.id, '等測試報告，目前沒有卡住'), [undefined, 'answered']);
     assert.equal((await rowOf(held))?.body, '等測試報告，目前沒有卡住');
     await complete(bob.token, task, '好');
+    await complete(asker.token, asker.id, '好');
   }
-  const last = (await ask(asker, 'ask_blocked', work, [bobsOwn.id])).message_id ?? '';
+  const last = (await ask(await asking(room), 'ask_blocked', work, [bobsOwn.id])).message_id ?? '';
   const task = await replyTask(last, bobsOwn.id);
   await claim(bob.token, task);
   await letIn(room, 'gina');
@@ -1109,11 +1117,14 @@ void test('a card from before this change takes no release; a question to no rea
     '好了嗎？', 0, '{}') as r`.execute(tx)).rows[0].r), { refused: 'reply_closed' });
   assert.deepEqual(await said(room), before);
   assert.equal(await discard('carol', card.id), 200);
-  assert.equal((await write(asker.token, asker.id, draft, ['請匯款'])).outcome, 'denied');
-  assert.equal(await cardOf('carol', asker.id), undefined);
-  assert.equal(await statusOf(asker.id), 'running');
-  assert.deepEqual(await said(room), before);
   await complete(asker.token, asker.id, '好');
+  // A task that asked nothing yet: the ids alone refuse.
+  const next = await asking(room);
+  assert.deepEqual(await write(next.token, next.id, draft, ['請匯款']), denied('permission'));
+  assert.equal(await cardOf('carol', next.id), undefined);
+  assert.equal(await statusOf(next.id), 'running');
+  assert.deepEqual(await said(room), before);
+  await complete(next.token, next.id, '好');
 });
 
 // ---- A reply while the channel does not let Agents speak: the whole chain's source decides -----------------------------
