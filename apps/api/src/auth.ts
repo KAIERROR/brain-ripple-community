@@ -1,10 +1,10 @@
 import { ExtractorRegistry, kbExtractor, urlExtractor } from './extractors.ts';
 import { KbAnswer } from './kb-answer.ts';
 import { KbService } from './kb.ts';
-import { DriveService, betterAuthDriveTokens, googleDriveClient, hasDriveScope } from './drive.ts';
+import { DriveService, betterAuthDriveTokens, googleDriveClient, hasDriveScope, recordRevokeFailure } from './drive.ts';
 import type { DriveClient } from './drive.ts';
 import {
-  driveApiPaths, driveDefaultReturn, driveLinkRequest, driveLinkStart, driveReturnPath, driveScope, driveStatus,
+  driveApiPaths, driveDefaultReturn, driveLinkRequest, driveLinkStart, driveReturnPath, driveScope, driveStatus, driveUnlinked,
 } from '@brain-ripple/contracts/drive';
 import { randomUUID } from 'node:crypto';
 import { betterAuth } from 'better-auth';
@@ -654,8 +654,9 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
       if (deleted) await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'drive.unlinked' });
       return deleted;
     });
-    await drive.revoke(grant);
-    return c.body(null, 204);
+    if (await drive.revoke(grant)) return c.body(null, 204);
+    await recordRevokeFailure(db, audit, { tenantId: session.tenantId, actorId: session.userId, userId: session.userId });
+    return c.json(driveUnlinked.parse({ google_confirmed: false }));
   });
 
   app.route('/', createApp(db, resolveSession, audit, {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 
-import { driveApiPaths, driveLinkStart, driveStatus } from '@brain-ripple/contracts/drive';
+import { driveApiPaths, driveLinkStart, driveStatus, googleAccessPage } from '@brain-ripple/contracts/drive';
 import type { DriveStatus } from '@brain-ripple/contracts/drive';
 
 import { request } from './api.ts';
@@ -9,6 +9,20 @@ export const driveLinkMessages = {
   503: '此環境尚未設定 Google 登入，無法連結 Google Drive。',
   409: '你是用 GitHub 登入的；Google Drive 只能連結到用 Google 登入的帳號。',
 } as const;
+
+/** The way out that is always there: the person ends the grant on Google's own page. */
+export function GoogleAccessLink() {
+  return <a href={googleAccessPage} target="_blank" rel="noreferrer">Google 帳號的存取權頁面</a>;
+}
+
+/** True when Google confirmed that the grant ended; false when it is only deleted here. */
+export async function unlinkDrive() {
+  return await request(driveApiPaths.link, undefined, 'DELETE') === null;
+}
+
+export function DriveUnconfirmed() {
+  return <p role="alert" className="warn">這邊已刪除，Google 那邊沒有確認。請到 <GoogleAccessLink /> 移除 Brain Ripple 的存取權。</p>;
+}
 
 /** Starts Google's consent for the person's own Drive and goes there. */
 export async function linkDrive(go = (url: string) => { window.location.assign(url); }) {
@@ -39,6 +53,7 @@ export function DriveSettings() {
   const [status, setStatus] = useState<DriveStatus>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const refresh = useCallback(async () => {
     setStatus(driveStatus.parse(await request(driveApiPaths.status)));
   }, []);
@@ -53,6 +68,7 @@ export function DriveSettings() {
   const act = (work: () => Promise<void>) => {
     setBusy(true);
     setError('');
+    setUnconfirmed(false);
     work().catch((problem: unknown) => {
       setError(problem instanceof Error ? problem.message : '操作失敗，請再試一次。');
     }).finally(() => { setBusy(false); });
@@ -61,10 +77,11 @@ export function DriveSettings() {
     <section aria-labelledby="drive-connection">
       <h2 id="drive-connection">連結 Google Drive</h2>
       {error && <p role="alert" className="error">{error}</p>}
+      {unconfirmed && <DriveUnconfirmed />}
       <ul className="card-list">
         <DriveCard status={status} busy={busy}
           onLink={() => { act(() => linkDrive()); }}
-          onUnlink={() => { act(async () => { await request(driveApiPaths.link, undefined, 'DELETE'); await refresh(); }); }} />
+          onUnlink={() => { act(async () => { setUnconfirmed(!await unlinkDrive()); await refresh(); }); }} />
       </ul>
     </section>
   );
