@@ -811,7 +811,9 @@ describe('groups and the one result', () => {
   });
   test.each(['mutations.yml', 'listed-checks.yml'])('%s asks for nothing it does not need', (file) => {
     const used = workflow(file);
-    expect(used).not.toMatch(/secrets[.:]|actions\/cache|upload-artifact|pull_request_target|github\.(?:event|head_ref|actor)|self-hosted/);
+    expect(used).not.toMatch(/secrets[.:]|upload-artifact|pull_request_target|github\.(?:event|head_ref|actor)|self-hosted/);
+    // The one cache is only read (scripts/model-cache.test.mjs has the rest).
+    expect(used.match(/actions\/cache.*/g) ?? []).toEqual(file === 'mutations.yml' ? ['actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0'] : []);
     expect(used.match(/^permissions:\n(?: .*\n)+/m)?.[0]).toBe('permissions:\n  contents: read\n');
     expect(used.match(/permissions:/g)).toHaveLength(1);
     const uses = [...used.matchAll(/uses: (\S+)/g)].map((match) => match[1]).filter((action) => action !== './.github/workflows/mutations.yml');

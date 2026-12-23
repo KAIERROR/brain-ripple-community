@@ -1,0 +1,32 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: requests W-1 refuses still use the asking side counts: the eleventh in the hour is hourly_limit (W-4)
+diff --git a/apps/api/migrations/178-a2a-dispatch.sql b/apps/api/migrations/178-a2a-dispatch.sql
+--- a/apps/api/migrations/178-a2a-dispatch.sql
++++ b/apps/api/migrations/178-a2a-dispatch.sql
+@@ -168,12 +168,6 @@ BEGIN
+       RETURN jsonb_build_object('refused', 'thread_limit');
+     END IF;
+   END IF;
+-  BEGIN
+-    PERFORM br_count_agent_usage(p_task_id, '{}');
+-  EXCEPTION WHEN program_limit_exceeded THEN
+-    GET STACKED DIAGNOSTICS v_detail = PG_EXCEPTION_DETAIL;
+-    RETURN jsonb_build_object('refused', CASE WHEN v_detail = 'hourly_limit' THEN 'hourly_limit' ELSE 'daily_limit' END);
+-  END;
+ 
+   FOR v_target IN
+     SELECT x.id, min(x.ord) AS ord FROM unnest(coalesce(p_targets, '{}')) WITH ORDINALITY AS x (id, ord)
+@@ -208,6 +202,13 @@ BEGIN
+     RETURN jsonb_build_object('refused', v_first_refusal, 'targets', v_results);
+   END IF;
+ 
++  BEGIN
++    PERFORM br_count_agent_usage(p_task_id, '{}');
++  EXCEPTION WHEN program_limit_exceeded THEN
++    GET STACKED DIAGNOSTICS v_detail = PG_EXCEPTION_DETAIL;
++    RETURN jsonb_build_object('refused', CASE WHEN v_detail = 'hourly_limit' THEN 'hourly_limit' ELSE 'daily_limit' END);
++  END;
++
+   -- W-4, the pairs, for the Agents that may answer only, under their row locks; past a limit nothing of this message
+   -- stays (the asking side's counts above do).
+   BEGIN

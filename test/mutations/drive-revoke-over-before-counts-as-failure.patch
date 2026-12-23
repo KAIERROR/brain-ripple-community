@@ -1,0 +1,15 @@
+# test: apps/api/test/drive-revoke.integration.ts
+# expect-red: unlinking deletes the tokens and asks Google to revoke them, whatever Google answers
+diff --git a/apps/api/src/drive.ts b/apps/api/src/drive.ts
+index 3f9b544e..47da4e40 100644
+--- a/apps/api/src/drive.ts
++++ b/apps/api/src/drive.ts
+@@ -314,7 +314,7 @@ export function googleDriveClient(options: GoogleDriveOptions = {}): DriveClient
+       if (answer.status === 400) {
+         // The token is already unknown to Google: nothing is left to end. The answer itself is never kept or logged.
+         const refusal = z.object({ error: z.string() }).safeParse(await answer.json().catch(() => null));
+-        return refusal.data?.error === 'invalid_token';
++        return refusal.data?.error === '';
+       }
+       await answer.body?.cancel();
+       if (answer.status >= 500) throw new DriveUnavailableError('drive_error');

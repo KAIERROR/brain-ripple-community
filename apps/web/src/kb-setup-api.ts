@@ -1,3 +1,4 @@
+import { computerUseRunningText } from '@brain-ripple/contracts/desktop';
 import { kbApiPaths, kbImportPreview, kbImportPreviewApply, kbImportPreviewCreate, kbImportSetting, kbImportStale, kbSpaceList,
   kbSpaceRecord, kbSpaceUpdate } from '@brain-ripple/contracts/kb';
 import type { KbImportPreview, KbSpace } from '@brain-ripple/contracts/kb';
@@ -97,6 +98,9 @@ export const importRefusalTexts = {
   tooOften: previewTooOften,
   unavailable: '現在算不出誰會讀到（可能是權限還在同步），設定還沒有套用。請稍後再試。',
 };
+
+/** The server refused only while Computer Use may still be on: the preview is as good as before, and can be applied after the wait. */
+export const waitsForComputerUse = (problem: unknown) => problem instanceof ApiFailure && problem.message === computerUseRunningText;
 
 /** `again`: a new preview may go through, so the page offers one. */
 export function previewRefusal(problem: unknown): { error: string; again: boolean } {

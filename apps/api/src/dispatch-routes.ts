@@ -37,6 +37,10 @@ export interface CardRow {
   updated_at: Date; item_level: DataLevel; reclaimable: boolean;
   reviewer_kind: 'user' | 'agent' | null; reviewer_id: string | null; redo_count: number;
   accepted_by_kind: AcceptedByKind | null; accepted_at: Date | null;
+  /** Never sent on by its asker: waiting for their confirmation, or stopped while it waited. See unsentCard. */
+  unsent: boolean;
+  /** Results on the card from runs that used local files or local notes; null for anyone but the asker. */
+  local_count: number | null;
 }
 
 interface TransferRow {
@@ -64,12 +68,25 @@ const auditAction = {
   auto_accepted: 'dispatch.auto_accepted', self_completed: 'dispatch.self_completed',
 } as const satisfies Record<DispatchEventType, `dispatch.${string}`>;
 
+/**
+ * A card its asker never sent on: it waits for their confirmation, or it was stopped while it waited (still automatic,
+ * as only a confirmation clears auto, and held at a cap from the start, which its 'needs_confirm' event says). It is the
+ * asker's alone, as migration 202 keeps it in the database too.
+ */
+const unsentCard = sql`case when c.status = 'needs_confirm' then true
+  when c.status = 'stopped' and c.auto then exists (select from dispatch_card_events e
+    where e.tenant_id = c.tenant_id and e.card_id = c.id and e.type = 'needs_confirm')
+  else false end`;
+
 const cardColumns = sql`c.id, c.tenant_id, c.work_item_id, w.title, c.dispatcher_kind, c.dispatcher_id, c.assignee_kind,
   c.assignee_id, c.origin_user_id, c.parent_task_id, c.parent_work_item_id, c.data_level, c.reason, c.expected_output, c.status,
   c.status_before_request, c.transfer_count, c.handler_ids, c.returned_by, c.auto, c.due_at, c.submitted_at, c.auto_accept_at,
+  ${unsentCard} as unsent,
   c.version, c.created_at, c.updated_at, w.data_level as item_level, c.reviewer_kind, c.reviewer_id, c.redo_count,
   c.accepted_by_kind, c.accepted_at,
-  coalesce(case when c.origin_user_id = br_user() then br_dispatch_reclaimable(c.tenant_id, c.id) end, false) as reclaimable`;
+  coalesce(case when c.origin_user_id = br_user() then br_dispatch_reclaimable(c.tenant_id, c.id) end, false) as reclaimable,
+  case when c.origin_user_id = br_user() then (select count(*)::int from dispatch_card_events e
+    where e.tenant_id = c.tenant_id and e.card_id = c.id and (e.from_local or e.from_local_notes)) end as local_count`;
 
 function transferRecord(row: TransferRow) {
   return {
@@ -90,6 +107,8 @@ function cardRecord(row: CardRow, pending: TransferRow | undefined, now: Date): 
     overdue: row.due_at !== null && row.due_at < now && dispatchOverdueStatuses.includes(row.status),
     pending_transfer: pending ? transferRecord(pending) : null, reclaimable: row.reclaimable, version: row.version, created_at: iso(row.created_at),
     updated_at: iso(row.updated_at),
+    // The asker's alone: the dispatcher and the handlers do not learn whether the asker's own files went into the card.
+    ...(row.local_count !== null && { has_local_content: row.local_count > 0, local_content_count: row.local_count }),
   };
 }
 
@@ -450,7 +469,7 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
       or (${sql.ref(kind)} = 'agent' and exists (select from agents a where a.tenant_id = c.tenant_id
         and a.id = ${sql.ref(id)} and a.owner_id = ${session.userId})))`;
     const filter = {
-      mine: sql`${mine('c.assignee_kind', 'c.assignee_id')} and c.status <> 'needs_confirm'`,
+      mine: sql`${mine('c.assignee_kind', 'c.assignee_id')} and not ${unsentCard}`,
       waiting: sql`((c.origin_user_id = ${session.userId} and c.dispatcher_kind = 'agent')
         or (c.status = 'submitted' and c.reviewer_kind = 'user' and c.reviewer_id = ${session.userId}))`,
       sent: mine('c.dispatcher_kind', 'c.dispatcher_id'),
@@ -462,7 +481,7 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
           join work_items w on w.tenant_id = c.tenant_id and w.id = c.work_item_id
         where c.tenant_id = ${session.tenantId} and ${filter}
           and c.data_level = any(${levels}::text[]) and w.data_level = any(${levels}::text[])
-          and (c.status <> 'needs_confirm' or c.origin_user_id = ${session.userId})
+          and (not ${unsentCard} or c.origin_user_id = ${session.userId})
         order by c.updated_at desc, c.id limit 200`.execute(tx)).rows;
       const pending = await pendingTransfers(tx, session.tenantId, rows.map((row) => row.id));
       const now = new Date();
@@ -476,8 +495,8 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
     const id = cardId(c.req.param('id'));
     const detail = await withSession(db, session, async (tx): Promise<DispatchCardDetail> => {
       const row = await readCard(tx, session, sync, id, false);
-      // A card not yet sent (over a cap) is the asker's alone.
-      if (row.status === 'needs_confirm' && row.origin_user_id !== session.userId) throw new ApiError('NOT_FOUND');
+      // A card not sent on (over a cap, and maybe stopped before it was confirmed) is the asker's alone.
+      if (row.unsent && row.origin_user_id !== session.userId) throw new ApiError('NOT_FOUND');
       const transfers = (await sql<TransferRow>`select * from dispatch_transfer_requests
         where tenant_id = ${session.tenantId} and card_id = ${id} order by created_at, id`.execute(tx)).rows;
       const events = (await sql<{ id: string; type: DispatchEventType; actor_kind: 'user' | 'agent' | 'system'; actor_id: string;
@@ -694,7 +713,9 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
     const links = [];
     for (const { card_id: cardKey } of children) {
       const card = visible.get(cardKey);
-      links.push(card !== undefined && card.status !== 'needs_confirm' && await mayReadLevel(sync, tx, session, cardLevel(card))
+      // As in the list and the detail, a card its asker never sent on is theirs alone; while it waits, no link shows it.
+      links.push(card !== undefined && card.status !== 'needs_confirm' && (!card.unsent || card.origin_user_id === session.userId)
+        && await mayReadLevel(sync, tx, session, cardLevel(card))
         ? { visible: true as const, card_id: card.id, work_item_id: card.work_item_id, title: card.title, status: card.status,
           accepted_at: isoOrNull(card.accepted_at) }
         : { visible: false as const });

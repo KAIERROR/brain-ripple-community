@@ -1,0 +1,14 @@
+# test: apps/api/test/agent-limits.integration.ts
+# expect-red: stopping your own work: questions to your own Agents are refused, those to other Agents still wait
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -387,8 +387,6 @@
+         ORDER BY g.id FOR UPDATE OF g
+     )
+     UPDATE agent_ask_groups g SET stopped_at = now() FROM mine o WHERE g.tenant_id = o.tenant_id AND g.id = o.id;
+-    UPDATE agent_message_targets g SET state = 'refused', refused_reason = 'stopped', updated_at = now()
+-      WHERE g.tenant_id = br_tenant() AND g.reply_task_id = ANY (v_ids) AND g.state = 'waiting';
+     RETURN QUERY SELECT t.id, t.origin_user_id, t.agent_id FROM agent_tasks t
+       WHERE t.tenant_id = br_tenant() AND t.id = ANY (v_ids);
+   END $$;

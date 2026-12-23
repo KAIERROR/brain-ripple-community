@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { takeoverReasonText } from '@brain-ripple/contracts/takeover-payment';
 import type { TakeoverCard } from '@brain-ripple/contracts/takeover-payment';
 
+import { TakeOverHere } from '../agent-browser-bar.tsx';
 import { AgentText } from '../agent-text.tsx';
 import { takeoverActions, takeoverStateText, timeLeft, when } from './card-rules.ts';
 import { signedByHuman } from '../human-press.ts';
@@ -48,6 +49,7 @@ export function TakeoverCardView({ card, onResolve, onReopen, now: fixedNow }: {
         <p className="muted">請在那個網頁上自己完成這一步。你操作的時候，Agent 不看畫面、不截圖，密碼和驗證碼它都看不到。</p>
         <p className="muted hint">時間到後工作會暫停。你可以重新開始。</p>
       </>}
+      <TakeOverHere waiting={actions.state === 'waiting'} />
       <div className="form-actions">
         {actions.done && <button type="button" className="primary" disabled={busy} onClick={event => {
           const human = signedByHuman('approve', { kind: 'takeover', id: card.id, answer: 'done', issued_at: card.created_at }, event);

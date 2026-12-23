@@ -1,0 +1,15 @@
+# test: apps/api/test/realtime.integration.ts
+# expect-red: a gateway that is not told how to see a session cookie counts every upgrade as one without
+diff --git a/apps/api/src/realtime.ts b/apps/api/src/realtime.ts
+index be176004..878b8e17 100644
+--- a/apps/api/src/realtime.ts
++++ b/apps/api/src/realtime.ts
+@@ -188,7 +188,7 @@ function requestHeaders(request: IncomingMessage) {
+ export function attachRealtime(server: Server, options: GatewayOptions) {
+   const {
+     db, bus, resolveSession, trustedOrigins, heartbeatMs = defaultHeartbeatMs, pongTimeoutMs = 60_000,
+-    maxConnectionsPerUser = 5, upgradeLimit = upgradeSlots(), hasSessionCookie = () => false,
++    maxConnectionsPerUser = 5, upgradeLimit = upgradeSlots(), hasSessionCookie = () => true,
+     log = (message: string) => { console.warn(message); },
+   } = options;
+   const agents = options.agents ?? new AgentAccess(new AuthzSync(db, unavailableAuthz, log));

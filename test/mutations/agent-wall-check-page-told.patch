@@ -1,0 +1,14 @@
+# test: apps/desktop/vault-helper/AgentBrowserTests.swift
+# expect-red: the page of that check is not told
+diff --git a/apps/desktop/vault-helper/AgentBrowser.swift b/apps/desktop/vault-helper/AgentBrowser.swift
+--- a/apps/desktop/vault-helper/AgentBrowser.swift
++++ b/apps/desktop/vault-helper/AgentBrowser.swift
+@@ -465,7 +465,7 @@
+         let info = params["targetInfo"] as? [String: Any]
+         switch method {
+         case "Target.attachedToTarget":
+-            guard browser.isWalled, let session = params["sessionId"] as? String, let target = info?["targetId"] as? String, info?["type"] as? String == "page" else { return }
++            guard let session = params["sessionId"] as? String, let target = info?["targetId"] as? String, info?["type"] as? String == "page" else { return }
+             if browser.arriving != nil { browser.arriving?.append((target, session)) } else { attached(target, session, ours: false, browser) }
+         case "Target.detachedFromTarget":
+             guard let session = params["sessionId"] as? String else { return }

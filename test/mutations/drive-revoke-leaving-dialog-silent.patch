@@ -1,0 +1,16 @@
+# test: apps/web/src/members-views.test.tsx
+# expect-red: leaving says beforehand where to check at Google
+diff --git a/apps/web/src/members-views.tsx b/apps/web/src/members-views.tsx
+index f1bd93d8..eb3d5d7c 100644
+--- a/apps/web/src/members-views.tsx
++++ b/apps/web/src/members-views.tsx
+@@ -188,8 +188,7 @@ export function removalText(member: Pick<MemberWithTier, 'name' | 'tier'>, setti
+ /** Said before leaving: afterwards the person is signed out and this app cannot tell them. */
+ export function LeavingDrive() {
+   return <p>
+-    如果你連結過 Google Drive：這邊存的授權會刪除，也會請 Google 取消。離開後這裡沒辦法再通知你，請先打開 <GoogleAccessLink />
+-    ，離開後在那一頁重新整理；Brain Ripple 還在清單上的話，請自己移除。
++    如果你連結過 Google Drive：這邊存的授權會刪除，也會請 Google 取消。
+   </p>;
+ }
+ 

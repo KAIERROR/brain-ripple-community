@@ -18,6 +18,9 @@ on:
 permissions:
   contents: read
 
+# It uses no cache, and what a test file runs may not save one.
+cache-mode: read
+
 jobs:
   repeat-plan:
     runs-on: ubuntu-24.04

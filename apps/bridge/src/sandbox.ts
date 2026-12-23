@@ -122,6 +122,8 @@ export function systemReadPaths(home = homedir()) {
     '/tmp/claude', '/private/tmp/claude',
     // Linux.
     '/lib', '/lib32', '/lib64', '/libx32', '/snap', '/proc', '/sys',
+    // For every folder in this list: only the folder itself is opened, not the places links inside it lead to (such as
+    // a project that `bun link` links into the Bun global folder).
     // Toolchains in the home folder: only their programs and libraries where the rest is not needed to run them (nvm's
     // Node versions, npm's global bin and lib, Bun's bin and the global packages its commands link to). rustup, Volta,
     // pyenv and rbenv read their own settings and scripts from across their folder, so those stay whole.
@@ -133,16 +135,42 @@ export function systemReadPaths(home = homedir()) {
 /** Data folders inside systemReadPaths (Homebrew's databases and logs): closed again. */
 export const systemDataPaths = ['/opt/homebrew/var', '/usr/local/var'];
 
-/** Package managers' global settings inside systemReadPaths, which may hold a registry token (npm, Yarn 1, RubyGems,
- *  pip): closed again, like a credential location. */
+/** Package managers' and toolchains' global settings inside systemReadPaths, which may hold a registry token or other
+ *  user values (npm, Yarn 1, RubyGems, pip, conda, Bun, rbenv-vars): closed again, like a credential location. Each
+ *  tool skips a settings file it cannot read, so the tools themselves still run. */
 export function systemTokenFiles(home = homedir()) {
   const folders = ['/etc', '/private/etc', '/usr/etc', '/usr/local/etc', '/opt/homebrew/etc', '/opt/local/etc'];
+  const rbenv = join(home, '.rbenv');
+  const python = join(home, '.pyenv', 'versions', '*');
+  const env = join(python, 'envs', '*');
   return [
     ...folders.flatMap((folder) => ['npmrc', 'yarnrc', 'gemrc', 'pip.conf'].map((name) => join(folder, name))),
     '/etc/xdg/pip/pip.conf', '/private/etc/xdg/pip/pip.conf',
     // The global npm settings of each Node version nvm and Volta install.
     join(home, '.nvm', 'versions', 'node', '*', 'etc', 'npmrc'),
     join(home, '.volta', 'tools', 'image', 'node', '*', 'etc', 'npmrc'),
+    // The global RubyGems settings of each Ruby version rbenv installs, and the global rbenv-vars variables.
+    join(rbenv, 'versions', '*', 'etc', 'gemrc'),
+    join(rbenv, 'vars'),
+    // The pip settings of each Python version pyenv installs, of its environments, and of a macOS framework build.
+    join(python, 'pip.conf'),
+    join(env, 'pip.conf'),
+    join(python, 'Library', 'Frameworks', 'Python.framework', 'Versions', '*', 'pip.conf'),
+    // The conda settings of a conda pyenv installs, and of its environments.
+    join(python, '.condarc'),
+    join(python, 'condarc'),
+    join(python, 'condarc.d'),
+    join(env, '.condarc'),
+    join(env, 'condarc'),
+    join(env, 'condarc.d'),
+    // The packages pyenv installs into each new Python version.
+    join(home, '.pyenv', 'default-packages'),
+    // The npm settings of a Node nodeenv installs into a Python version or environment.
+    join(python, 'etc', 'npmrc'),
+    join(env, 'etc', 'npmrc'),
+    // The npm and Bun settings in the Bun global folder.
+    join(home, '.bun', 'install', 'global', '.npmrc'),
+    join(home, '.bun', 'install', 'global', 'bunfig.toml'),
   ];
 }
 

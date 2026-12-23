@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asking.integration.ts
+# expect-red: the list never holds the Agent that asks
+# expect-red: the list: the asker
+diff --git a/apps/api/src/a2a-asking.ts b/apps/api/src/a2a-asking.ts
+--- a/apps/api/src/a2a-asking.ts
++++ b/apps/api/src/a2a-asking.ts
+@@ -85,7 +85,6 @@ async function askableAgents(o: Orchestrator, tx: DbTransaction, session: DbSess
+   for (const group of [own, company, others] as const) {
+     for (const { id, name } of [...group].sort(byId)) {
+       if (agents.length >= askableAgentsMax) return agents;
+-      if (id === task.agent_id) continue;
+       if (!AgentId.safeParse(id).success) continue;
+       if (await o.limitedToOwn(tx, session, task, [id])) continue;
+       agents.push({ id, name: cutText(name, nameMax) });

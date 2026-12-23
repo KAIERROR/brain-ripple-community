@@ -1,11 +1,10 @@
 import { expect, test } from '@playwright/test';
-import { rail } from './nav.ts';
+import { signInHere } from './nav.ts';
 
 test('兩步驗收、改問原提問人、自動歸檔、成果總整理（預覽資料）', async ({ page }) => {
   test.skip(process.env['PLAYWRIGHT_USE_DEMO'] === '1', '派工卡的假資料只在本機預覽供應。');
   await page.goto('/?as=bob');
-  await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(rail(page)).toBeVisible();
+  await signInHere(page);
   await page.goto(String(test.info().config.metadata['mockUrl']));
   const inbox = page.getByRole('region', { name: '派工卡' });
 

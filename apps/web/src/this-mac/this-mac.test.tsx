@@ -10,7 +10,7 @@ import { AddFolder, FolderLog } from './folders.tsx';
 import { createMockGrants } from './grants-api.ts';
 import { createMockDesktop } from './mock-desktop.ts';
 import { MacPermissions } from './computer-use.tsx';
-import { ThisMacSettings } from './this-mac.tsx';
+import { serverPageComputerUseText, ThisMacSettings } from './this-mac.tsx';
 import { saveProblem } from './work-limits.tsx';
 
 const failure = async (work: Promise<unknown>) => {
@@ -166,7 +166,7 @@ describe('screens', () => {
     const html = renderToStaticMarkup(<ExtensionLists desktop={desktop} apply={() => Promise.resolve()}
       found={{ ...listed, claude_md: { found: false, path: '', chars: 0, enabled: false, changed: false }, skills: [] }} />);
     expect(html).toContain('沒有找到 ~/.claude/CLAUDE.md。');
-    expect(html).toContain('~/.claude/skills 裡沒有 skill。');
+    expect(html).toContain('~/.claude/skills 裡沒有擴充工具。');
     expect(html).not.toContain('這個版本還不支援');
   });
 
@@ -201,6 +201,32 @@ describe('screens', () => {
     const html = renderToStaticMarkup(<ThisMacSettings />);
     expect(html).toContain(desktopOnlyText);
     expect(html).not.toContain('<button');
+  });
+
+  test('a server page inside the desktop app keeps all four tabs', () => {
+    const desktop = createMockDesktop();
+    const grants = createMockGrants();
+    const server = renderToStaticMarkup(<ThisMacSettings desktop={desktop} grants={grants} serverPage />);
+    for (const label of ['授權資料夾', '讓 AI 操作電腦', '擴充工具（進階）', '長時間工作']) expect(server).toContain(`>${label}</button>`);
+  });
+
+  test('on a server page the Computer Use tab keeps the grant list and leaves out the settings', () => {
+    const desktop = createMockDesktop();
+    const grants = createMockGrants();
+    const server = renderToStaticMarkup(<ThisMacSettings desktop={desktop} grants={grants} serverPage firstTab="computer" />);
+    expect(server).toContain('<h4>「這次對話都允許」</h4>');
+    expect(server).not.toContain('<h3>讓 AI 操作電腦和瀏覽器</h3>');
+
+    const own = renderToStaticMarkup(<ThisMacSettings desktop={desktop} grants={grants} serverPage={false} firstTab="computer" />);
+    expect(own).toContain('<h4>「這次對話都允許」</h4>');
+    expect(own).toContain('<h3>讓 AI 操作電腦和瀏覽器</h3>');
+  });
+
+  test('on a server page the Computer Use tab says that its settings cannot be changed there', () => {
+    const desktop = createMockDesktop();
+    const grants = createMockGrants();
+    expect(renderToStaticMarkup(<ThisMacSettings desktop={desktop} grants={grants} serverPage firstTab="computer" />)).toContain(serverPageComputerUseText);
+    expect(renderToStaticMarkup(<ThisMacSettings desktop={desktop} grants={grants} serverPage={false} firstTab="computer" />)).not.toContain(serverPageComputerUseText);
   });
 
   test('a refused folder says why and offers no grant', () => {

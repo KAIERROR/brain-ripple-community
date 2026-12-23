@@ -17,8 +17,10 @@ const seen: Record<string, unknown> = {
   env: process.env, pid: process.pid, cwd: process.cwd(), child: child?.pid, argv0: process.argv0,
   stderrIsDropped: fstatSync(2).rdev === statSync('/dev/null').rdev,
 };
-// Put in place whole: the file is saved twice, and the test may read it during the second time.
-const save = () => { writeFileSync(out + '.part', JSON.stringify(seen)); renameSync(out + '.part', out); };
+// Put in place whole: the file is saved twice, and the test may read it during the second time. The part file is this
+// process's own: servers of one test that write to the same file must not rename each other's away, which ends one.
+const part = out + '.' + String(process.pid) + '.part';
+const save = () => { writeFileSync(part, JSON.stringify(seen)); renameSync(part, out); };
 const send = (message: object) => { process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n'); };
 /** A test may give it other tools, by name. */
 const names = existsSync(out + '.tools') ? readFileSync(out + '.tools', 'utf8').split(' ') : ['look'];

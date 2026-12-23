@@ -22,7 +22,7 @@ test.each(['a 401', 'a sign-out', 'a sign-out that failed'])('%s tells the app t
   if (how === 'a 401') expire(drafts);
   else if (how === 'a sign-out') signedOut(drafts);
   else expect(signOutFailed(new Error('offline'), drafts)).toBe('still-signed-in');
-  await vi.waitFor(() => { expect(invoke.mock.calls).toEqual([['desktop_protocol'], ['desktop_signed_out', undefined]]); });
+  await vi.waitFor(() => { expect(invoke.mock.calls).toEqual([['desktop_protocol', { page: DESKTOP_PROTOCOL }], ['desktop_signed_out', undefined]]); });
 });
 
 test('signing out works the same when the app is older, fails, or there is no app', async () => {

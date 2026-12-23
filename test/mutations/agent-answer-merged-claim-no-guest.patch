@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: asked again at the claim of a merged run: a guest joined
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -158,9 +158,6 @@
+   END IF;
+   IF v_task.removed THEN
+     RETURN 'removed';
+-  END IF;
+-  IF br_channel_has_guest(v_task.channel_id) THEN
+-    RETURN 'guest_present';
+   END IF;
+   IF NOT EXISTS (SELECT FROM "member" m JOIN member_tiers t ON t.tenant_id = m."organizationId" AND t.user_id = m."userId"
+       JOIN channel_members cm ON cm.tenant_id = t.tenant_id AND cm.user_id = t.user_id AND cm.channel_id = v_task.channel_id

@@ -1,0 +1,15 @@
+# test: apps/api/test/decisions.integration.ts
+# expect-red: a held reply on work that read limited content reminds the asker
+diff --git a/apps/api/src/decisions.ts b/apps/api/src/decisions.ts
+index 3bca0c9c..6ab3584e 100644
+--- a/apps/api/src/decisions.ts
++++ b/apps/api/src/decisions.ts
+@@ -61,7 +61,7 @@ const toCard = (row: CardRow): DecisionCard => decisionCardRecord.parse({
+   ...(row.held_message_id !== null && { held_message_id: row.held_message_id }),
+   ...(row.ask_agent_ids !== null && { ask_agent_ids: row.ask_agent_ids }),
+   // An Agent's own words (a held line, question or reply) on work that read what only some people may read.
+-  ...(row.speech_draft !== null && row.task_limited === true && { limited_notice: true }),
++  ...(row.speech_draft !== null && row.held_message_id === null && row.task_limited === true && { limited_notice: true }),
+   on_timeout: row.on_timeout, status: row.status,
+   answer: row.answer, answered_at: row.answered_at ? iso(row.answered_at) : null, due_at: iso(row.due_at),
+   created_at: iso(row.created_at),
