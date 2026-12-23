@@ -908,6 +908,17 @@ void test('what looks like an MCP call without its exact identity is refused wit
   }
   assert.deepEqual(answered(await one(here, id, { ...good, level: 'A0' })), { outcome: 'denied', reason: undefined },
     'a tool that says it only reads');
+  // The server finds that one at A3 anyway. This one it finds at A0, by its person's mark on a read the risk table lists,
+  // so only the level the Bridge says stands between this request and the call.
+  const tool = 'notion-list-page-backlinks';
+  const read = await known(mcpCall({ server_key: await mcpServerKey('http', 'https://mcp.notion.com:443/mcp'), tool,
+    schema_hash: createHash('sha256').update('notion\n' + tool).digest('hex') }));
+  await sql`insert into mcp_tool_marks (id, tenant_id, user_id, server_key, tool, schema_hash)
+    values (${'mtm_' + hex(8)}, ${tenantId}, ${people.alice.id}, ${read.mcp?.server_key ?? ''}, ${tool},
+      ${read.mcp?.schema_hash ?? ''}) on conflict do nothing`.execute(admin);
+  assert.deepEqual(answered(await one(here, id, { ...read, level: 'A0' })), { outcome: 'denied', reason: undefined },
+    'a marked read that says it only reads');
+  assert.equal((await one(here, id, read)).outcome, 'allowed', 'control, the same call at the level the Bridge must say');
   assert.equal(await cardsOf(id), 0);
 });
 
