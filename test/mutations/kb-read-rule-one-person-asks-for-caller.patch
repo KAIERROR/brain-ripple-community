@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-channel-readers.integration.ts
+# expect-red: one person and many give the same answers about the same documents, and both follow the rule a person has for themself
+diff --git a/apps/api/migrations/211-kb-read-rule-for-many.sql b/apps/api/migrations/211-kb-read-rule-for-many.sql
+index 4ae07db3..338d8c32 100644
+--- a/apps/api/migrations/211-kb-read-rule-for-many.sql
++++ b/apps/api/migrations/211-kb-read-rule-for-many.sql
+@@ -38,7 +38,7 @@ REVOKE ALL ON FUNCTION br_kb_users_can_read(text, text[], text[]) FROM PUBLIC;
+ -- One document and one person: the same rule, asked through the function above. Who may run it does not change.
+ CREATE OR REPLACE FUNCTION br_kb_user_can_read(p_tenant text, p_doc text, p_user text) RETURNS boolean
+   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+-  AS $$ SELECT EXISTS (SELECT FROM br_kb_users_can_read(p_tenant, ARRAY[p_doc], ARRAY[p_user])) $$;
++  AS $$ SELECT EXISTS (SELECT FROM br_kb_users_can_read(p_tenant, ARRAY[p_doc], ARRAY[br_user()])) $$;
+ 
+ -- 206's, with the members' rights asked once for all of them. Still only for a member of the channel, in the caller's
+ -- own company, and for at most 1,000 documents; every member row counts, also one of someone who has left.

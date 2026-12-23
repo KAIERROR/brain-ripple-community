@@ -1,0 +1,15 @@
+# test: apps/web/src/desktop-home-computer-use.test.tsx
+# expect-red: the home page says where the list of grants is
+diff --git a/apps/web/src/this-mac/computer-use.tsx b/apps/web/src/this-mac/computer-use.tsx
+index 9e6f56ed2..54853b2da 100644
+--- a/apps/web/src/this-mac/computer-use.tsx
++++ b/apps/web/src/this-mac/computer-use.tsx
+@@ -158,7 +158,7 @@ export function ComputerUseSettings({ desktop, grants, heading: Title = 'h3' }:
+       )}
+ 
+       {grants ? <GrantList items={grantList} error={grantError} busy={revoking} sub={Sub} onRevoke={id => { void revoke(id); }} />
+-        : <p className="muted">{grantsOnServerText}</p>}
++        : null}
+     </section>
+   );
+ }

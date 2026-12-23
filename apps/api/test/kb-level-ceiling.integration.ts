@@ -16,6 +16,8 @@ import type { Authz } from '../src/authz.ts';
 import type { RateBucket } from '../src/chat.ts';
 import { openDb, withSession } from '../src/db.ts';
 import type { DbTransaction } from '../src/db.ts';
+import { folderOwner } from '../src/kb-folder-owner.ts';
+import type { FolderMember } from '../src/kb-folder-owner.ts';
 import { KbPersonalRetention } from '../src/kb-retention.ts';
 import { KbService, withKb } from '../src/kb.ts';
 import { Orchestrator } from '../src/orchestration.ts';
@@ -492,7 +494,21 @@ void test('a lowest level above the tier of an owner who is still here is refuse
   }
 });
 
-void test('the folder of someone who left still takes no lowest level above its own ceiling', async () => {
+void test('the folder of someone who left with no ceiling of its own takes secret as its lowest level', async () => {
+  const owner = await person('core');
+  const own = await space(await source(), { owner });
+  const low = await doc(own, 'internal');
+  await remove(owner);
+  assert.ok(await frozenAt(own));
+  assert.equal((await spaceRow(own)).max_level, null);
+  assert.equal(await floorSaved(own, owner, 'secret'), 1, 'what it raises is held');
+  assert.equal(await floorOf(own), 'secret');
+  assert.equal((await spaceRow(own)).max_level, null, 'and it still has no ceiling of its own');
+  assert.deepEqual(await marksOf([low]), [['secret', true]]);
+  assert.deepEqual(await exported(owner), { paths: [], held: 1 });
+});
+
+void test('the folder of someone who left with a ceiling of its own still takes no lowest level above that ceiling', async () => {
   const owner = await person('core');
   const own = await space(await source(), { owner, max: 'confidential' });
   const low = await doc(own, 'internal');
@@ -551,6 +567,24 @@ void test('a sync stores a document above the ceiling as declared and holds it; 
   // A held document the source no longer has goes as any other.
   await syncOnce(sourceId, [{ path: fits, deleted: true }]);
   assert.equal(await docAt(sourceId, fits), undefined);
+});
+
+// Unlike saveSpace, the sync (indexCommit) asks whether the owner is a member again, because it measures files by their
+// tier: an owner who is back while frozen_at is still set is measured by that tier, the safer of the two.
+void test('a sync into the folder of an owner who is back while it is still frozen leaves out what is above their tier', async () => {
+  const sourceId = await source('github');
+  const outer = await person('outer');
+  const own = await space(sourceId, { owner: outer });
+  // A departure whose member row and tier are there already: the folder is frozen, and its owner is a member.
+  await sql`insert into member_departures (tenant_id, user_id, left_at) values (${tenantId}, ${outer.id}, now())`.execute(admin);
+  assert.ok(await frozenAt(own));
+  const note = own.folder + '/筆記.md';
+  await syncOnce(sourceId, [{ path: note, level: 'confidential', text: '筆記' + run }]);
+  await settled(admin, tenantId);
+  assert.equal(await docAt(sourceId, note), undefined, 'measured by their tier, not stored and held');
+  assert.deepEqual((await sql`select status, error_kind, skipped from kb_sync_runs
+    where tenant_id = ${tenantId} and source_id = ${sourceId}`.execute(admin)).rows,
+  [{ status: 'succeeded', error_kind: 'above_owner_level', skipped: 1 }]);
 });
 
 void test('a document held because of the tier of its owner stays held when the source lowers it: its older versions keep their level', async () => {
@@ -859,10 +893,37 @@ async function notesOf(owner: Person, canonical: 'github' | 'postgres' = 'postgr
 const secrets = ({ top, archived, trashed, older }: Notes) => [top, archived, trashed, older];
 const hand = (who: Person, { where, owner }: { where: Space; owner: Person }, more: object = { confirm_above_owner: true }) =>
   save(who, where, { kind: 'personal', owner_id: owner.id, ...more });
+/** The state around a hand-over, as JSON with one row a line: the folder and the levels of its documents, the workspace
+ *  admin, two tiers, the members, whom the folder looks like, and the previews of its source. Or why it cannot be read. */
+async function handOverState({ where, owner }: Notes) {
+  const read = async <T>(query: RawBuilder<T>): Promise<T[]> => (await query.execute(admin)).rows;
+  try {
+    const members = await read(sql<FolderMember>`select u.id, u.name, u.email from "member" m
+      join "user" u on u.id = m."userId" where m."organizationId" = ${tenantId} order by u.id`);
+    const state: Record<string, unknown[]> = {
+      folder: await read(sql`select folder, awaiting_setup, kind, owner_id from kb_spaces
+        where tenant_id = ${tenantId} and id = ${where.id}`),
+      docs: await read(sql`select data_level, declared_level from kb_docs
+        where tenant_id = ${tenantId} and space_id = ${where.id} order by id`),
+      admin: await read(sql`select admin_user_id, ${boss.id}::text as boss from tenant_settings where tenant_id = ${tenantId}`),
+      boss_is_admin: (await withSession(db, as(boss), (tx) => sql`select br_is_workspace_admin() as ok`.execute(tx))).rows,
+      tiers: await read(sql`select user_id, tier from member_tiers
+        where tenant_id = ${tenantId} and user_id in (${boss.id}, ${owner.id})`),
+      members,
+      looks_like: [folderOwner(where.folder, members)],
+      previews: await read(sql`select id, status, folders from kb_import_previews
+        where tenant_id = ${tenantId} and source_id = ${where.sourceId} order by created_at`),
+    };
+    return '{\n' + Object.entries(state).map(([name, rows]) =>
+      JSON.stringify(name) + ': [\n' + rows.map((row) => '  ' + JSON.stringify(row)).join(',\n') + '\n]').join(',\n') + '\n}';
+  } catch (error) {
+    return 'state not read: ' + String(error);
+  }
+}
 /** The same folder after the workspace admin has confirmed it for its owner. */
 async function confirmed(notes: Notes) {
   const answer = await hand(boss, notes);
-  assert.equal(answer.status, 200, answer.text);
+  assert.equal(answer.status, 200, answer.status === 200 ? answer.text : answer.text + '\n' + await handOverState(notes));
   await settled(admin, tenantId);
   return notes;
 }

@@ -190,6 +190,9 @@ async function waitFor<T>(read: () => T | undefined, timeoutMs = 3000) {
 void test('GET /api/me reports the session tenant role; templates come from the package', async () => {
   assert.equal(meView.parse((await call('alice', '/me')).json).tenant_role, 'admin');
   assert.equal(meView.parse((await call('bob', '/me')).json).tenant_role, 'member');
+  // Alice is core and claims work; Bob is outer and does not (the claim routes' own check, work-claims.ts).
+  assert.equal(meView.parse((await call('alice', '/me')).json).permissions?.claim_work, true);
+  assert.equal(meView.parse((await call('bob', '/me')).json).permissions?.claim_work, false);
   const templates = agentTemplateList.parse((await call('bob', '/agent-templates')).json).items;
   assert.ok(templates.some((template) => template.name === '產品經理'));
   assert.equal(templates.length, 3);

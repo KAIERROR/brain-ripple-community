@@ -1,5 +1,5 @@
 # test: apps/api/test/kb-level-ceiling.integration.ts
-# expect-red: the folder of someone who left still takes no lowest level above its own ceiling
+# expect-red: the folder of someone who left with a ceiling of its own still takes no lowest level above that ceiling
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
 index 21530cda..0ea19afa 100644
 --- a/apps/api/src/kb.ts
