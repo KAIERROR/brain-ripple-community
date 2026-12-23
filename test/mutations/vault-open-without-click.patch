@@ -3,12 +3,12 @@
 diff --git a/packages/contracts/src/desktop.ts b/packages/contracts/src/desktop.ts
 --- a/packages/contracts/src/desktop.ts
 +++ b/packages/contracts/src/desktop.ts
-@@ -259,7 +259,7 @@
+@@ -293,7 +293,7 @@ export const workLimits = z.strictObject({
  // ---- The vault's own window --------------------------------------------------------------------------------------
  /** 「打開密碼庫」, only on the desktop app's own page and only for the person's own press (checked in Rust). Whose vault it
   *  is comes from the pairing: the page names nobody, and nothing of the vault ever comes back. */
 -export const vaultOpen = z.strictObject({ click: domClick });
 +export const vaultOpen = z.strictObject({ click: domClick.optional() });
- /** unsigned: this build of the app is not signed, so there is no vault. */
+ /** unsigned: this build of the app is not signed, or comes without the vault's helper, so there is no vault. */
  export const vaultOpened = z.strictObject({ vault: z.enum(['open', 'unsigned', 'failed']) });
  export type VaultOpened = z.infer<typeof vaultOpened>['vault'];

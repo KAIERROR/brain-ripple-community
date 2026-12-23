@@ -1,8 +1,9 @@
 //! The app's side of the vault's own window and of wiping a vault. The helper (apps/desktop/vault-helper) holds the vault,
-//! shows the window, asks for Touch ID, deletes, and writes down each of these; nothing of the vault reaches this app.
+//! shows the window, asks for Touch ID or the password, deletes, and keeps the record; nothing of the vault
+//! reaches this app.
 //!
-//! - The helper gets one fixed argument, and whose vault it is in the first line of its stdin (VaultMode.swift). Back
-//!   come fixed words only, never why something failed.
+//! - For a window or a wipe the helper gets one fixed argument, and whose vault it is in the first line of its stdin
+//!   (VaultMode.swift). Back come fixed words only.
 //! - Computer Use stands still from before the window opens until its process is gone (cua_host.rs `Pause`). No pause, no
 //!   window. The Bridge reads Computer Use as off meanwhile.
 //! - The window closes when its stdin does: signing out, another person or pairing, quitting, or this app being gone.
@@ -27,7 +28,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// The app was told to wipe a vault and it is not done (contract `desktopError`).
+/// A vault is still to be wiped, or the list of them cannot be read (contract `vaultOpenRefusal`).
 pub const WIPING: &str = "vault_wiping";
 /// How long until a wipe that is not done is tried again.
 pub const AGAIN: Duration = Duration::from_secs(10 * 60);
@@ -78,12 +79,12 @@ impl Owner {
     }
 }
 
-/// The window's first word, and all the page is told (contract `vaultOpened`).
+/// The window's first word: what the page is told after a press that was not refused (contract `vaultOpened`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Said {
     Open,
-    /// This build is not signed, so no vault.
+    /// This build is not signed, or has no helper: no vault.
     Unsigned,
     Failed,
 }
@@ -212,8 +213,8 @@ impl Vault {
         self.owed().is_ok_and(|owners| owners.is_empty())
     }
 
-    /// Wipes what is on the list. The window's process and the Agent's browser are gone first. True when nothing is
-    /// left; the callers try again when not. A wipe is written down by the helper; here is only what it could not.
+    /// Wipes what is on the list. The window's process and the Agent's browser are ended first. True when nothing is
+    /// left; lib.rs tries again every `AGAIN`. The helper keeps the record; here only an unfinished wipe is printed.
     pub fn finish(&self, program: Option<&Path>, stop_browser: impl Fn()) -> bool {
         let _one = guard(&self.wiping);
         let Ok(owed) = self.owed() else {
@@ -242,8 +243,8 @@ impl Vault {
 
     // ---- The window -------------------------------------------------------------------------------------------------
 
-    /// Opens the window for `owner`, or leaves the one that is open. `still` is asked last, when nothing else can open
-    /// or close it. `told` runs after the pause began and after it is over.
+    /// Opens the window for `owner`, or leaves the one that is open. `still` is asked while nothing else can open or
+    /// close it. `told` runs once Computer Use stands still, and again when the pause is over.
     pub fn open(
         self: &Arc<Self>,
         program: &Path,
@@ -590,7 +591,7 @@ mod tests {
         assert!(!alive(pid));
     }
 
-    /// The window's process and the Agent's browser hold what is deleted, so both are gone first.
+    /// The window's process and the Agent's browser hold what is deleted, so both are ended first.
     #[test]
     fn a_wipe_begins_when_the_window_and_the_browser_are_gone() {
         let world = World::new(
@@ -743,7 +744,7 @@ mod tests {
         assert!(window < exit.find(".bridge.shutdown()").unwrap(), "{exit}");
     }
 
-    /// Signing out and a new sign-in both go through `end_agent_browser` (agent_browser.rs has those tests).
+    /// Signing out and starting a new sign-in both go through `end_agent_browser` (agent_browser.rs has those tests).
     #[test]
     fn it_closes_when_the_person_signs_out_or_somebody_else_signs_in() {
         let out = body(APP, "fn end_agent_browser(", "\n}\n");
@@ -754,9 +755,9 @@ mod tests {
         assert!(signed_in.contains(others), "{signed_in}");
     }
 
-    /// An earlier start may have been stopped in the middle of a wipe.
+    /// An earlier start may have been stopped in the middle of a wipe. The Bridge does not wait for this one.
     #[test]
-    fn unfinished_wipes_are_tried_before_the_bridge_starts_and_again() {
+    fn unfinished_wipes_begin_with_the_app_and_are_tried_again() {
         let setup = body(APP, "let wipes_handle =", "supervisor.run(entry, launch)");
         let again = ".finish_wipes();thread::sleep(vault::AGAIN);});ifletSome(entry)=";
         assert!(setup.contains(again), "{setup}");

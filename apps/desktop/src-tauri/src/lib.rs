@@ -1293,7 +1293,8 @@ pub fn run() {
                 notch_panel::create(&handle)?;
                 notch_panel::watch(handle.clone());
             }
-            // What an earlier start could not wipe, before the Bridge runs, and again until it is done.
+            // Wipes what is still to be wiped, and tries again every ten minutes. The Bridge does not wait for this:
+            // until the list is empty, `browser_pairing` gives the Agent's browser no pairing.
             let wipes_handle = handle.clone();
             thread::spawn(move || loop {
                 wipes_handle

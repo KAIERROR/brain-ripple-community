@@ -261,7 +261,7 @@ impl AgentBrowser {
         now.take()
     }
 
-    /// Ends the helper and its browser, and returns when both are gone, also the ones that somebody else is ending now.
+    /// Ends the helper, and its browser with it. Returns when the helper is gone, also one that somebody else is ending.
     pub fn stop(&self) {
         let (ending, last) = {
             let mut now = guard(&self.now);

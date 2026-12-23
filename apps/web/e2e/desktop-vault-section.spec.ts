@@ -32,7 +32,7 @@ test('桌面版首頁的密碼庫：登入的人不是配對的人時，說明�
   const page = await desktopHome(browser, contexts, { phase: 'running', server, vault: 'not_signed_in' });
   const vault = vaultOf(page);
   await vault.getByRole('button', { name: '打開密碼庫' }).click();
-  await expect(vault.getByRole('alert')).toContainText('目前登入的人不是配對這台 Mac 的人');
+  await expect(vault.getByRole('alert')).toContainText('還沒確認登入的是配對這台 Mac 的人');
   await expect(vault.getByRole('status')).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('vault-not-signed-in.png'), fullPage: true });
 });

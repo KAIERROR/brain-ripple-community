@@ -44,8 +44,8 @@ const desktopFailureText: Record<string, string> = {
   hidden: '畫面鎖定時不能操作。',
   only_in_app: '請到 Brain Ripple 中操作。',
   computer_use_running: 'Agent 正在操作這台 Mac，請等它停下來再按；要停下它可以按「停止」。',
-  not_signed_in: '目前登入的人不是配對這台 Mac 的人。請先用配對時的帳號登入，再回來按一次。',
-  vault_wiping: '有人離開了工作區，那份登入資料還沒刪完，刪完之前不能打開密碼庫。App 每十分鐘會再試一次。',
+  not_signed_in: '還沒確認登入的是配對這台 Mac 的人。請先用配對時的帳號登入，再回來按一次。',
+  vault_wiping: '可能有離開工作區的人的登入資料還沒刪完，所以先不打開密碼庫。App 每十分鐘會再試一次。',
 };
 
 export function tauriDesktop(): DesktopApi {

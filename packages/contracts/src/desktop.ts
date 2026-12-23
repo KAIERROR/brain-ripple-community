@@ -294,11 +294,11 @@ export const workLimits = z.strictObject({
 /** 「打開密碼庫」, only on the desktop app's own page and only for the person's own press (checked in Rust). Whose vault it
  *  is comes from the pairing: the page names nobody, and nothing of the vault ever comes back. */
 export const vaultOpen = z.strictObject({ click: domClick });
-/** unsigned: this build of the app is not signed, so there is no vault. */
+/** unsigned: this build of the app is not signed, or comes without the vault's helper, so there is no vault. */
 export const vaultOpened = z.strictObject({ vault: z.enum(['open', 'unsigned', 'failed']) });
 export type VaultOpened = z.infer<typeof vaultOpened>['vault'];
-/** Besides desktopConfirmNotPaired. vault_wiping: the vault of somebody who left is not deleted yet, and no vault opens
- *  until it is. */
+/** Besides desktopConfirmNotPaired and humanClickRefusal. not_signed_in: the page has not said that the paired person
+ *  is signed in. vault_wiping: a vault is still to be deleted, or the app cannot read whether one is. None opens. */
 export const vaultOpenRefusal = z.enum(['not_signed_in', 'vault_wiping']);
 
 // ---- Commands --------------------------------------------------------------------------------------------------------
