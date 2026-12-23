@@ -2,13 +2,15 @@ use crate::{
     computer_use_app::ComputerUse,
     folders::{channel, Channel},
     mcp_change::{self, Consents, Who},
+    notch::Refusal,
+    person,
 };
 use serde_json::{json, Value};
 use std::{
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri::{AppHandle, Manager, WebviewWindow};
 use tauri_plugin_dialog::{
     DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult,
 };
@@ -351,25 +353,36 @@ pub async fn mcp_change_ask(
 }
 
 #[tauri::command]
-pub fn mcp_change_sign(
+pub async fn mcp_change_sign(
     app: AppHandle,
     window: WebviewWindow,
-    state: State<'_, ComputerUse>,
     input: Value,
 ) -> Result<Value, &'static str> {
-    page(&window).ok_or("refused")?;
-    let desktop = app.state::<crate::Desktop>();
-    let _credentials = desktop.bridge.try_credentials()?;
-    let who = Who::paired(state.pairing())?;
-    let now = Instant::now();
-    mcp_change::sign(
-        &state.mcp_change,
-        &who,
-        input,
-        now,
-        state.blocking(now),
-        |message| state.sign(message),
-    )
+    let asks = page(&window).ok_or("refused")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<ComputerUse>();
+        let desktop = app.state::<crate::Desktop>();
+        let who = Who::paired(state.pairing())?;
+        mcp_change::sign(
+            &state.mcp_change,
+            &who,
+            input,
+            Instant::now,
+            || state.blocking(Instant::now()),
+            |reason| {
+                if !person::touch_id(reason) {
+                    return Err(Refusal::NotMouse.code());
+                }
+                let credentials = desktop.bridge.try_credentials()?;
+                same(&asks, page(&window))?;
+                same(&who, Who::paired(state.pairing()).ok())?;
+                Ok(credentials)
+            },
+            |message| state.sign(message),
+        )
+    })
+    .await
+    .map_err(|_| "bridge_offline")?
 }
 
 #[tauri::command]
@@ -860,10 +873,12 @@ mod tests {
             "QUESTIONS.ask(||{app.state::<ComputerUse>().mcp_change.forget();show(app,question)})",
             "crate::agreed_by(|answer|says_yes(question,answer),||app.state::<ComputerUse>().blocking(Instant::now()),",
             // A server: the same question, for the page and the pairing that asked for it only.
-            "same(&asks,page(&window))?;same(&who,Who::paired(state.pairing()).ok())",
+            "letstill=||{same(&asks,page(&window))?;same(&who,Who::paired(state.pairing()).ok())};",
             "QUESTIONS.ask(||{mcp_change::ask(&channel,&state.mcp_change,&who,input,TIMEOUT,still,|question|show(&app,question),)})",
-            "page(&window).ok_or(\"refused\")?;letdesktop=app.state::<crate::Desktop>();let_credentials=desktop.bridge.try_credentials()?;",
-            "input,now,state.blocking(now),|message|state.sign(message),",
+            // Signing: Touch ID first, then the same page and pairing, with no server switch until it is signed.
+            "letasks=page(&window).ok_or(\"refused\")?;tauri::async_runtime::spawn_blocking(move||{letstate=app.state::<ComputerUse>();letdesktop=",
+            "input,Instant::now,||state.blocking(Instant::now()),|reason|{if!person::touch_id(reason){returnErr(Refusal::NotMouse.code());}",
+            "letcredentials=desktop.bridge.try_credentials()?;same(&asks,page(&window))?;same(&who,Who::paired(state.pairing()).ok())?;Ok(credentials)},|message|state.sign(message),",
         ] {
             assert!(source.contains(wired), "{wired}");
         }

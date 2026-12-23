@@ -3,8 +3,8 @@
 diff --git a/packages/contracts/src/desktop.ts b/packages/contracts/src/desktop.ts
 --- a/packages/contracts/src/desktop.ts
 +++ b/packages/contracts/src/desktop.ts
-@@ -336,7 +336,7 @@
-    * said yes, so it is written as on. Asked again within 5 minutes after an error, ask gives the same answer at once.
+@@ -337,7 +337,7 @@
+    * after an error, ask gives the same answer at once.
     */
    mcp_change_ask: { input: z.strictObject({ id: LocalId, ...signedInAs }), output: mcpPrepared },
 -  mcp_change_sign: { input: z.strictObject({ id: LocalId, change_id: McpChangeId, issued_at: timestamp, ...signedInAs }),

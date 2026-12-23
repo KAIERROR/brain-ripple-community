@@ -44,7 +44,7 @@ pub trait Steps: Sync {
 
 /// The prompt's sentence: only words written here, nothing from the page, the card or an Agent. None for a yes that lasts
 /// longer than its kind may: that has no sentence, so it is not signed.
-fn reason(fields: &Fields) -> Option<&'static str> {
+pub fn reason(fields: &Fields) -> Option<&'static str> {
     Some(match (fields.kind, fields.scope) {
         (Kind::ComputerUseStep, Scope::Once) => "Brain Ripple：讓 Agent 在這台 Mac 上操作這一步",
         (Kind::ComputerUseStep, Scope::ConversationApp) => {

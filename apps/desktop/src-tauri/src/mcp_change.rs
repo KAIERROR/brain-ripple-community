@@ -2,6 +2,7 @@ use crate::{
     desktop_key::{Fields, Kind, Pairing, Scope},
     extensions::{listed, plain, question, Question},
     folders::Channel,
+    signing::reason,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -433,12 +434,15 @@ pub fn ask(
 }
 
 /// Contract `mcp_change_sign`: what is signed is what the person accepted, whatever the page sent to the server.
-pub fn sign(
+/// Each signature waits for Touch ID or the Mac's password, also when the same content is signed again: `confirmed` asks
+/// for it, and what it gives back holds off a server switch or another pairing until this is signed.
+pub fn sign<Held>(
     consents: &Consents,
     who: &Who,
     asked: Value,
-    now: Instant,
-    computer_use_running: bool,
+    now: impl Fn() -> Instant,
+    computer_use_running: impl Fn() -> bool,
+    confirmed: impl FnOnce(&'static str) -> Result<Held, &'static str>,
     signature: impl FnOnce(&str) -> Option<String>,
 ) -> Result<Value, &'static str> {
     let Sign {
@@ -449,10 +453,13 @@ pub fn sign(
         user_id,
     } = input(asked)?;
     who.is(&tenant_id, &user_id)?;
-    if computer_use_running {
-        return Err("computer_use_running");
-    }
-    let content = consents.again(who, &id, now).ok_or("refused")?;
+    let accepted = || {
+        if computer_use_running() {
+            return Err("computer_use_running");
+        }
+        consents.again(who, &id, now()).ok_or("refused")
+    };
+    let content = accepted()?;
     let fields = Fields {
         kind: Kind::McpChange,
         id: change_id,
@@ -465,6 +472,11 @@ pub fn sign(
     };
     if !fields.valid() {
         return Err("invalid");
+    }
+    let _held = confirmed(reason(&fields).ok_or("invalid")?)?;
+    // The prompt can stay open for minutes: what was accepted may be off, another one or too old by now.
+    if accepted()? != content {
+        return Err("refused");
     }
     let proof = signature(&fields.message(&who.bridge_id)).ok_or("not_paired")?;
     if let Some(consent) = consents.kept().consent.as_mut() {
@@ -651,9 +663,24 @@ mod tests {
         (result, shown)
     }
     fn signed(consents: &Consents) -> Result<Value, &'static str> {
-        sign(consents, &who(), to_sign(), Instant::now(), false, |_| {
-            Some("proof".into())
-        })
+        sign_with(consents, to_sign(), |_| Some("proof".into()))
+    }
+    /// Computer Use does not run and the person passes Touch ID.
+    fn sign_with(
+        consents: &Consents,
+        asked: Value,
+        signature: impl FnOnce(&str) -> Option<String>,
+    ) -> Result<Value, &'static str> {
+        let passed = |_| Ok(());
+        sign(
+            consents,
+            &who(),
+            asked,
+            Instant::now,
+            || false,
+            passed,
+            signature,
+        )
     }
     /// Some(_) is what the person accepted and may still be signed.
     fn kept(consents: &Consents) -> Option<Content> {
@@ -959,9 +986,15 @@ mod tests {
         let later = Instant::now() + AGAIN;
         assert_eq!(consents.again(&who(), ID, later), None);
         assert_eq!(
-            sign(&consents, &who(), to_sign(), later, false, |_| Some(
-                "proof".into()
-            )),
+            sign(
+                &consents,
+                &who(),
+                to_sign(),
+                || later,
+                || false,
+                |_| -> Result<(), _> { panic!("asked") },
+                |_| panic!("signed")
+            ),
             Err("refused")
         );
         assert_eq!(consents.again(&who(), "mcp_fake2", Instant::now()), None);
@@ -1057,9 +1090,7 @@ mod tests {
             let mut other = to_sign();
             other[key] = json!("usr_other");
             assert_eq!(
-                sign(&consents, &who(), other, Instant::now(), false, |_| panic!(
-                    "signed"
-                )),
+                sign_with(&consents, other, |_| panic!("signed")),
                 Err("other_account"),
                 "{key}"
             );
@@ -1088,24 +1119,18 @@ mod tests {
                 &consents,
                 &who(),
                 to_sign(),
-                Instant::now(),
-                true,
+                Instant::now,
+                || true,
+                |_| -> Result<(), _> { panic!("asked") },
                 |_| panic!("signed")
             ),
             Err("computer_use_running")
         );
         let message = RefCell::new(String::new());
-        let answer = sign(
-            &consents,
-            &who(),
-            to_sign(),
-            Instant::now(),
-            false,
-            |text| {
-                *message.borrow_mut() = text.to_string();
-                Some("proof".into())
-            },
-        );
+        let answer = sign_with(&consents, to_sign(), |text| {
+            *message.borrow_mut() = text.to_string();
+            Some("proof".into())
+        });
         assert_eq!(
             answer,
             Ok(json!({ "proof": "proof", "bridge_id": "brg_test1" }))
@@ -1124,9 +1149,7 @@ mod tests {
             let mut more = to_sign();
             more[key] = value;
             assert_eq!(
-                sign(&consents, &who(), more, Instant::now(), false, |_| panic!(
-                    "signed"
-                )),
+                sign_with(&consents, more, |_| panic!("signed")),
                 Err("invalid"),
                 "{key}"
             );
@@ -1134,17 +1157,73 @@ mod tests {
         let mut odd = to_sign();
         odd["change_id"] = json!("mcc_1\naccept");
         assert_eq!(
-            sign(&consents, &who(), odd, Instant::now(), false, |_| panic!(
-                "signed"
-            )),
+            sign_with(&consents, odd, |_| panic!("signed")),
             Err("invalid")
         );
+        assert_eq!(sign_with(&consents, to_sign(), |_| None), Err("not_paired"));
+    }
+
+    #[test]
+    fn every_signature_waits_for_touch_id_and_for_nothing_to_change_meanwhile() {
+        let bridge = FakeBridge::with(off(), prepared(&["read"]));
+        let consents = accepted(&bridge);
+        let asked = RefCell::new(Vec::new());
+        let running = std::cell::Cell::new(false);
+        let sign_after = |prompt: &dyn Fn() -> Result<(), &'static str>, proof: Option<&str>| {
+            sign(
+                &consents,
+                &who(),
+                to_sign(),
+                Instant::now,
+                || running.get(),
+                |sentence| {
+                    asked.borrow_mut().push(sentence);
+                    prompt()
+                },
+                |_| Some(proof.expect("signed").to_string()),
+            )
+        };
+        assert_eq!(sign_after(&|| Err("not_mouse"), None), Err("not_mouse"));
+        let not_yet = bridge.commands();
+        assert!(done(
+            &bridge.channel,
+            &consents,
+            &who(),
+            json!({ "id": ID }),
+            WAIT
+        )
+        .is_err());
+        assert_eq!(bridge.commands(), not_yet, "not signed, so not turned on");
+        // Not passed is not a no to the tools: the person can try again, and is asked again each time.
+        assert!(kept(&consents).is_some());
+        assert!(sign_after(&|| Ok(()), Some("proof")).is_ok());
+        assert!(sign_after(&|| Ok(()), Some("proof")).is_ok());
         assert_eq!(
-            sign(&consents, &who(), to_sign(), Instant::now(), false, |_| {
-                None
-            }),
-            Err("not_paired")
+            *asked.borrow(),
+            ["Brain Ripple：確認 MCP 工具的變更"; 3],
+            "a sentence of the app's own"
         );
+
+        let starts = || {
+            running.set(true);
+            Ok(())
+        };
+        assert_eq!(sign_after(&starts, None), Err("computer_use_running"));
+        running.set(false);
+        let turned_off = || {
+            consents.forget();
+            Ok(())
+        };
+        assert_eq!(sign_after(&turned_off, None), Err("refused"));
+        assert_eq!(kept(&consents), None);
+
+        assert!(ask_with(&bridge, &consents, |_| Ok(())).0.is_ok());
+        let another_list = || {
+            consents.forget();
+            *bridge.prepared.lock().unwrap() = prepared(&["read", "delete_all"]);
+            ask_with(&bridge, &consents, |_| Ok(())).0.map(drop)
+        };
+        assert_eq!(sign_after(&another_list, None), Err("refused"));
     }
 
     #[test]

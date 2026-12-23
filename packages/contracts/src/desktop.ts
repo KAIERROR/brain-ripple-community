@@ -347,8 +347,9 @@ export const desktopCommands = {
   /**
    * Turns an own MCP server on, or accepts its changed tools, in four steps. ask: the App lets its Bridge read the
    * tools, shows them to the person and gives back what they accepted, for the page to send to agentApiPaths.mcpChanges.
-   * sign: the proof for that change, over what the App remembers, never over something of the page. done: the server
-   * said yes, so it is written as on. Asked again within 5 minutes after an error, ask gives the same answer at once.
+   * sign: the proof for that change, over what the App remembers, never over something of the page; each one asks for
+   * Touch ID or the Mac's password. done: the server said yes, so it is written as on. Asked again within 5 minutes
+   * after an error, ask gives the same answer at once.
    */
   mcp_change_ask: { input: z.strictObject({ id: LocalId, ...signedInAs }), output: mcpPrepared },
   mcp_change_sign: { input: z.strictObject({ id: LocalId, change_id: McpChangeId, issued_at: timestamp, ...signedInAs }),
