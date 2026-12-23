@@ -644,8 +644,11 @@ void test('a higher lowest level for the folder of an owner who is still here is
 
 void test('an owner who is back before their folder is unfrozen may not raise its lowest level: only the workspace admin may', async () => {
   const owner = await person('core');
-  const own = await frozenWhileBack(owner);
+  const own = await space(await source(), { owner });
+  // Before the freeze: a document that comes into a frozen folder is held.
   const low = await doc(own, 'internal');
+  await sql`insert into member_departures (tenant_id, user_id, left_at) values (${tenantId}, ${owner.id}, now())`.execute(admin);
+  assert.ok(await frozenAt(own));
   const refused = await saveFloor(owner, own, owner, 'confidential');
   assert.equal(refused.status, 403, refused.text);
   assert.equal(refusedWith(refused), higherFloorRefused);
