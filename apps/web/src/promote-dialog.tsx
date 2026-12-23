@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { dataLevel } from '@brain-ripple/contracts/policy';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 import {
@@ -157,6 +157,13 @@ export function PromoteForm({ source, count, gone, peer, tier, busy, error, tier
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
   const [picked, setPicked] = useState<DataLevel>();
+  const titleInput = useRef<HTMLInputElement>(null);
+  // Scrolls only as far as the field needs: a browser's own scroll to a focused field may put it in the middle, and
+  // then who can read the copy is no longer in sight.
+  useEffect(() => {
+    titleInput.current?.focus({ preventScroll: true });
+    titleInput.current?.scrollIntoView({ block: 'nearest' });
+  }, []);
   const blocked = workItemRefusal(source, tier, tierName);
   const refusal = decisionRefusal(source, tier, tierName);
   const ready = promoteReady({ count, title, busy, refusal: target === 'decision' ? refusal : blocked });
@@ -193,7 +200,7 @@ export function PromoteForm({ source, count, gone, peer, tier, busy, error, tier
         <p>之後 Agent 處理這筆{promotionTargetLabels[target]}時，可能會讀到這段內容。</p>
       </section>}
       <label>標題
-        <input value={title} maxLength={200} required autoFocus disabled={busy} onChange={event => { setTitle(event.currentTarget.value); }} />
+        <input ref={titleInput} value={title} maxLength={200} required disabled={busy} onChange={event => { setTitle(event.currentTarget.value); }} />
       </label>
       <label>補充（可以不填）
         <textarea value={note} maxLength={2000} rows={2} disabled={busy} onChange={event => { setNote(event.currentTarget.value); }} />
