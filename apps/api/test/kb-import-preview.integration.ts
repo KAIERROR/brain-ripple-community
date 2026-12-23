@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import { createHash, createHmac } from 'node:crypto';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { sql } from 'kysely';
+import type { KyselyPlugin } from 'kysely';
 import { computerUseRunningText } from '@brain-ripple/contracts/desktop';
 import { kbImportPreview } from '@brain-ripple/contracts/kb';
 import type { KbImportPreview } from '@brain-ripple/contracts/kb';
 import { dataLevelRank } from '@brain-ripple/contracts/policy';
 import { withSession } from '../src/db.ts';
 import type { DbTransaction } from '../src/db.ts';
+import { KbService } from '../src/kb.ts';
 import { sourceEmailHmac } from '../src/kb-source-acl.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { mayRunComputerUse } from './computer-use-run.ts';
@@ -679,6 +682,119 @@ void test('a preview locks the channels of its folders by id, not in the order a
     () => call('alice', source.path, askedFor(source, [...into(second), ...into(first)])), lock(second));
   assert.equal(waited, true, 'it waits for the first channel');
   assert.equal(answer.status, 201, answer.text);
+});
+
+/** The API with something done each time Postgres has answered a query of the knowledge service with `text` in it, before
+ *  the service goes on. The transaction of that query stays open meanwhile. */
+const appPausing = (text: string, pause: () => Promise<void>) => {
+  const found = new WeakSet<object>();
+  const plugin: KyselyPlugin = {
+    transformQuery({ node, queryId }) {
+      if (node.kind === 'RawNode' && node.sqlFragments.some((part) => part.includes(text))) found.add(queryId);
+      return node;
+    },
+    async transformResult({ queryId, result }) {
+      if (found.has(queryId)) await pause();
+      return result;
+    },
+  };
+  return appWith({ kb: new KbService(db.withPlugin(plugin), sync, () => undefined) });
+};
+const readingFolders = 'br_kb_setup_preview_people(';
+/** Whether the row that a message in the channel changes is free, asked without waiting for it. */
+const isFree = (channelId: string) => admin.transaction().execute((tx) => sql`select from channels
+  where tenant_id = ${tenantId} and id = ${channelId} for no key update nowait`.execute(tx)).then(() => true, (error: unknown) => {
+  if (error instanceof Error && 'code' in error && error.code === '55P03') return false;
+  throw error;
+});
+
+void test('a message is posted in the channel while a preview still reads its folders', async () => {
+  const source = await sourceWith([{}]);
+  const chosen = await channel(['alice']);
+  await quiet();
+  const posted: string[] = [];
+  const through = appPausing(readingFolders, async () => {
+    // Only into a free channel: a message that waits for the preview would keep the preview waiting for it.
+    posted.push(await isFree(chosen)
+      ? said(await call('alice', '/channels/' + chosen + '/messages', { topic: 'FAKE', body: 'FAKE' })) : 'the channel is locked');
+  });
+  const answer = await call('alice', source.path, askedFor(source, into(chosen)), { through });
+  assert.deepEqual(posted, ['201']);
+  assert.equal(answer.status, 201, answer.text);
+});
+
+void test('a preview takes no channel that is archived while it is made', async () => {
+  const source = await sourceWith([{}]);
+  const none = await refusedPreview(source, into('chn_preview_none'));
+  assert.equal(said(none), '404 NOT_FOUND');
+  // The archive has not committed yet when the preview asks for the channel.
+  const racing = await channel(['alice']);
+  await quiet();
+  const { answer, waited } = await during((tx) => sql`update channels set archived = true
+    where tenant_id = ${tenantId} and id = ${racing}`.execute(tx), () => call('alice', source.path, askedFor(source, into(racing))));
+  assert.equal(waited, true, 'the preview waited for the archive to commit');
+  assert.equal(said(answer), '404 NOT_FOUND');
+  assert.deepEqual(answer.json, none.json);
+  // The channel is in use when the folders are read, and archived before the preview is made.
+  const later = await channel(['alice']);
+  await quiet();
+  const through = appPausing(readingFolders, async () => { if (await isFree(later)) await archive(later); });
+  const refused = await call('alice', source.path, askedFor(source, into(later)), { through });
+  assert.equal(said(refused), '404 NOT_FOUND');
+  assert.deepEqual(refused.json, none.json);
+  assert.equal(await stored(source), 0, 'no preview was made');
+});
+
+void test('a preview answers within seconds while its channel or the members are locked, and is not made', { timeout: 60_000 }, async () => {
+  const source = await sourceWith([{}]);
+  const chosen = await channel(['alice']);
+  const holds: [string, (tx: DbTransaction) => Promise<unknown>][] = [
+    ['the channel', (tx) => sql`select from channels where tenant_id = ${tenantId} and id = ${chosen} for no key update`.execute(tx)],
+    ['the members', (tx) => sql`select pg_advisory_xact_lock(hashtextextended(${'tenant-membership:' + tenantId}, 0))`.execute(tx)],
+  ];
+  for (const [name, hold] of holds) {
+    await quiet();
+    // What the request said while the lock was still held; undefined when it was still waiting after 10 s.
+    const held = await admin.transaction().execute(async (tx) => {
+      await hold(tx);
+      const sent = call('alice', source.path, askedFor(source, into(chosen)));
+      const stop = new AbortController();
+      const answer = await Promise.race([sent, delay(10_000, undefined, { signal: stop.signal })]).finally(() => { stop.abort(); });
+      return { sent, answer };
+    });
+    await held.sent;
+    assert.ok(held.answer, name + ': it answered while the lock was held');
+    assert.equal(said(held.answer), '503 UNAVAILABLE', name);
+    assert.equal((held.answer.json as { error: { retryable: boolean } }).error.retryable, true, name);
+    assert.equal(await stored(source), 0, name + ': no preview was made');
+  }
+  await preview(source, into(chosen));
+});
+
+void test('a preview starts over once after a deadlock, and is not made after a second one', async () => {
+  const source = await sourceWith([{}]);
+  const chosen = await channel(['alice']);
+  /** Makes a preview while the first `deadlocks` times that the channel is locked end in a deadlock. */
+  const make = async (deadlocks: number) => {
+    let locked = 0;
+    const through = appPausing('select 1 from channels where tenant_id', () => {
+      locked += 1;
+      return locked > deadlocks ? Promise.resolve()
+        : Promise.reject(Object.assign(new Error('deadlock detected'), { code: '40P01' }));
+    });
+    await quiet();
+    return { answer: await call('alice', source.path, askedFor(source, into(chosen)), { through }), locked: () => locked };
+  };
+  const second = await make(2);
+  assert.equal(said(second.answer), '503 UNAVAILABLE');
+  assert.equal(second.locked(), 2);
+  assert.equal(await stored(source), 0, 'no preview was made');
+  const first = await make(1);
+  assert.equal(first.answer.status, 201, first.answer.text);
+  assert.equal(first.locked(), 2);
+  assert.equal(await stored(source), 1);
+  const made = kbImportPreview.parse(first.answer.json);
+  assert.deepEqual((await auditsOf(made.preview_id)).map(({ action }) => action), ['kb.import_preview_created']);
 });
 
 // A preview made while the channel was already as it is now is not out of date. Another core member who is in the channel

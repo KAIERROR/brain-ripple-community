@@ -58,6 +58,43 @@ void test('cloud work is told to end before the plans are tried again, and a hel
   await w.refused(t, await w.confirm(t, 'kai', planId), requestId);
 });
 
+void test('work opened after the stop and ended by a follow-up is told to end as well', async () => {
+  const t = await w.company();
+  const kai = await w.planner(t, 'kai');
+  const { planId } = await w.card(kai);
+  const [open] = await w.openTasks(kai, 1);
+  assert.ok(open);
+  const { cloud } = w.world.orchestrator;
+  const abort = cloud.abort.bind(cloud);
+  const plan = await w.holdPlan(t, planId);
+  w.stopLog.length = 0;
+  try {
+    const told = new Promise<void>((resolve) => {
+      cloud.abort = (ids) => {
+        w.stopLog.push('abort ' + ids.join(' '));
+        resolve();
+        abort(ids);
+      };
+    });
+    const stop = w.stop(t, 'kai', 'mine');
+    // The stop is stored and has named its own tasks. The follow-up waits for the plan, and finds this task once it has it.
+    await Promise.race([told, stop]);
+    const [late] = await w.openTasks(kai, 1);
+    assert.ok(late);
+    await plan.release();
+    const answer = await stop;
+    // One call each: the first names only what the stop itself ended, the second only what the follow-up ended.
+    assert.deepEqual(w.stopLog.filter((line) => line.startsWith('abort ')), ['abort ' + open, 'abort ' + late]);
+    assert.equal(answer.complete, true);
+    assert.deepEqual(answer.stopped_task_ids, [open, late]);
+    assert.equal((await t.taskRow(late)).status, 'stopped');
+    assert.equal(await w.statusOf(t, planId), 'cancelled');
+  } finally {
+    cloud.abort = abort;
+    await plan.release();
+  }
+});
+
 void test('a schedule the stop paused stays paused when a held plan could not be cancelled', async () => {
   const t = await w.company();
   const kai = await w.planner(t, 'kai');
