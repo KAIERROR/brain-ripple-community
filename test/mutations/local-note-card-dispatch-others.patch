@@ -1,0 +1,15 @@
+# test: apps/api/test/dispatch-agent-task.integration.ts
+# expect-red: a task given words of a local run dispatches only to the asker or their own Agent, and makes nothing for others
+diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
+index e67dd3d7..f8344f6c 100644
+--- a/apps/api/src/dispatch-bridge.ts
++++ b/apps/api/src/dispatch-bridge.ts
+@@ -318,7 +318,7 @@ export class DispatchBridge {
+         const limited = task.limited_touched ?? false;
+         // Also for a card that waits for its confirmation: these are its readers after it. Limited words and words of a run
+         // that used local files (local_notes_read) both go only to the asker or their own Agents.
+-        if (limited || task.local_notes_read) await this.onlyAskers(tx, task, [partyKey(self), partyKey(input.to)]);
++        if (limited) await this.onlyAskers(tx, task, [partyKey(self), partyKey(input.to)]);
+         if (parent !== null && (await this.parentRow(tx, session, parent))?.data_level !== parentLevel) throw new ApiError('UNAVAILABLE');
+         const hit = (await sql<{ hit: string | null }>`select br_dispatch_cap_hit(${session.tenantId}, ${session.userId},
+           ${input.to.kind}, ${input.to.id}) as hit`.execute(tx)).rows[0].hit;

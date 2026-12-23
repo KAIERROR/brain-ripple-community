@@ -3,14 +3,13 @@ import { agentApiPaths } from '@brain-ripple/contracts/a2a';
 import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
 import { channelCreate, channelRecord } from '@brain-ripple/contracts/chat';
 import { dmApiPaths, dmSend, dmSendResult } from '@brain-ripple/contracts/dm';
-import { openAgent, rail } from './nav.ts';
+import { openAgent, signInHere } from './nav.ts';
 
 test('Agent 私訊選了背景頻道：送出前標「將送到你的個人 AI 帳號」，伺服器收下、工作是機密', async ({ browser }) => {
   const context = await browser.newContext();
   const frank = await context.newPage();
   await frank.goto('/?as=frank');
-  await frank.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(rail(frank)).toBeVisible();
+  await signInHere(frank);
   const tag = crypto.randomUUID().slice(0, 6);
   const room = await frank.request.post('/api/channels', { data: channelCreate.parse({ name: '私訊背景 ' + tag, visibility: 'private', data_level: 'confidential', member_ids: [] }) });
   expect(room.status()).toBe(201);
@@ -33,7 +32,7 @@ test('Agent 私訊選了背景頻道：送出前標「將送到你的個人 AI �
   await form.getByRole('button', { name: '加入內容' }).click();
   await form.getByLabel('背景頻道').selectOption({ label: '# ' + channel.name });
   await expect(form).toContainText('自動判斷：資料等級最高到「機密」');
-  await expect(notice).toHaveText('將送到你的個人 AI 帳號：這則機密資料會由你電腦上的 Brain Bridge，用你自己登入的 AI 帳號處理。');
+  await expect(notice).toHaveText('將送到你的個人 AI 帳號：這則機密資料會送到你自己的電腦，用你自己登入的 AI 帳號處理。');
   await form.screenshot({ path: test.info().outputPath('1-dm-background-channel-notice.png') });
 
   await frank.getByRole('textbox', { name: '給 Agent 的訊息' }).fill('依背景頻道整理 ' + tag);
@@ -69,8 +68,7 @@ test('Agent 私訊選了背景頻道：送出前標「將送到你的個人 AI �
   const other = await browser.newContext();
   const grace = await other.newPage();
   await grace.goto('/?as=grace');
-  await grace.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(rail(grace)).toBeVisible();
+  await signInHere(grace);
   const closed = await grace.request.post('/api/channels', { data: channelCreate.parse({ name: '別人的頻道 ' + tag, visibility: 'private', member_ids: [] }) });
   expect(closed.status()).toBe(201);
   const hidden = channelRecord.parse(await closed.json());

@@ -6,6 +6,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
+import { bridgeEnv as childBridgeEnv } from './child-env.mjs';
 
 process.chdir(fileURLToPath(new URL('..', import.meta.url)));
 const desktopDocker = '/Applications/Docker.app/Contents/Resources/bin/docker';
@@ -327,9 +328,8 @@ async function demo() {
     console.log(bridges.length
       ? `Bridges (${runner}${runner === 'local' ? ': ' + localPerson + ' uses this computer\'s AI' : ''}): ${bridges.join(', ')} (pairing tokens stay in memory).`
       : 'Mock Bridges: none (DEMO_BRIDGES is empty).');
-    // Bridges get only what they need: no database URLs or OpenFGA token.
-    const bridgeEnv = Object.fromEntries(Object.entries(process.env)
-      .filter(([key]) => !/^(?:DATABASE_|OPENFGA_|BETTER_AUTH|GOOGLE_)|^E2E_APP_DATABASE_URL$/.test(key)));
+    // Bridges get only the names scripts/child-env.mjs lists, and no database address under any name.
+    const bridgeEnv = childBridgeEnv();
     await superviseApps([
       {
         label: 'fixture API',

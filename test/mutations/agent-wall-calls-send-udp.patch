@@ -1,0 +1,13 @@
+# test: apps/desktop/vault-helper/AgentLaunchTests.swift
+# expect-red: a call between browsers sends no UDP past the proxy
+diff --git a/apps/desktop/vault-helper/AgentLaunch.swift b/apps/desktop/vault-helper/AgentLaunch.swift
+--- a/apps/desktop/vault-helper/AgentLaunch.swift
++++ b/apps/desktop/vault-helper/AgentLaunch.swift
+@@ -147,7 +147,6 @@
+         "session": ["restore_on_startup": 5], "signin": ["allowed": false],
+         // Calls between browsers send no UDP of their own: UDP does not go through the proxy.
+         // Chrome takes this only from its settings: `--force-webrtc-ip-handling-policy` is read by the content shell alone (Chromium source).
+-        "webrtc": ["ip_handling_policy": "disable_non_proxied_udp"],
+     ]
+ 
+     private static func merge(_ old: [String: Any], _ new: [String: Any]) -> [String: Any] {

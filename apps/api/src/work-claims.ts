@@ -26,7 +26,10 @@ export function mayReadLevel(sync: AuthzSync, tx: DbTransaction, session: DbSess
   return sync.check(tx, session, `read_${level}`);
 }
 
-/** Whether the person changes work data: inner and core only. The claim list, claim, release and status change ask this. */
+/**
+ * Whether the person changes work data: inner and core only. The claim list, claim, release and status change ask this, and the
+ * Bridge before a card goes under a parent work item or onto its note.
+ */
 export async function changesWork(tx: DbTransaction) {
   return (await sql<{ ok: boolean }>`select coalesce(br_read_rank() >= 3, false) as ok`.execute(tx)).rows[0].ok;
 }

@@ -1,0 +1,15 @@
+# test: apps/api/test/s5b1-02l-bridge-dispatch.integration.ts
+# expect-red: an outer or guest owner neither hangs a card under their own work nor writes its note through the Bridge; inner does
+# expect-red: a card hangs only under a parent work item the asker may change and the Agent may read
+diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
+index 59bb5b35..5b9fe925 100644
+--- a/apps/api/src/dispatch-bridge.ts
++++ b/apps/api/src/dispatch-bridge.ts
+@@ -400,7 +400,6 @@ export class DispatchBridge {
+   /** A card hung under the parent, or its note, changes the parent: inner and core only, as a claim or a status change (changesWork). */
+   private async parentLevel(tx: DbTransaction, session: DbSession, task: TaskRow, id: string) {
+     const item = await this.parentRow(tx, session, id);
+-    if (!await changesWork(tx)) throw new Refused('parent_not_allowed');
+     if (!item || !await mayReadLevel(this.deps.sync, tx, session, item.data_level)
+       || !await this.cards.targetHolds(tx, session, item.data_level, party('agent', task.agent_id))) {
+       throw new Refused('parent_not_allowed');

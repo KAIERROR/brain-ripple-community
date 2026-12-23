@@ -50,7 +50,11 @@ export async function stopWaitingCards(tx: DbTransaction, everyone: boolean) {
     from br_stop_waiting_cards(${everyone})`.execute(tx)).rows;
 }
 
-/** One record per card, with its status before the stop, and one more for a transfer request withdrawn with it. */
+/**
+ * One record per card, with its status before the stop, and one more for a transfer request withdrawn with it. Never
+ * `upstream`, also when the same stop ended the work that dispatched the card: the card stopped because it had not started,
+ * as its event says, and that work has its own task.status_changed record in the same transaction.
+ */
 export async function auditWaitingStopped(audit: Audit, tx: DbTransaction, session: DbSession, cards: readonly WaitingCard[]) {
   for (const card of cards) {
     await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'dispatch.stopped', objectId: card.card_id,

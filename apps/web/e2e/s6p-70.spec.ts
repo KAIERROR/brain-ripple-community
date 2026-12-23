@@ -12,7 +12,7 @@ test.afterEach(async () => {
 });
 
 const live = { timeout: 15_000 };
-const personalAiSentence = '將送到你的個人 AI 帳號：這個主題最近的訊息（含這一則，最多 20 則）會交給你電腦上的 Brain Bridge，用你自己登入的 AI 帳號處理。';
+const personalAiSentence = '將送到你的個人 AI 帳號：這個主題最近的訊息（含這一則，最多 20 則）會送到你自己的電腦，用你自己登入的 AI 帳號處理。';
 
 async function signIn(browser: Browser, who: 'alice' | 'carol') {
   const context = await browser.newContext();
