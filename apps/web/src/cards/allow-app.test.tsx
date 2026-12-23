@@ -58,7 +58,7 @@ test('own Agent DM on the Mac that opened the step card: the allow-this-App butt
   expect(button?.props.children).toBe(allowAppLabel);
   expect(allowAppLabel).toBe('這次對話、這個 App 都允許');
   expect(note?.props.children).toBe(allowAppNote);
-  expect(allowAppNote).toBe('24 小時內，這段對話在這個 App 裡的步驟都不會再問；密碼和驗證碼照樣每次問。按「新對話」就收回。');
+  expect(allowAppNote).toBe('24 小時內，這段對話在這個 App 裡的步驟都不會再問；密碼和驗證碼照樣每次問。要收回：到「設定 › 這台 Mac」按「收回」，或開新對話並送出第一則訊息。');
   const press = { detail: 1, clientX: 30, clientY: 12, currentTarget: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 80, height: 24 }) } };
   button?.props.onClick(press);
   expect(onPress).toHaveBeenCalledWith(press);

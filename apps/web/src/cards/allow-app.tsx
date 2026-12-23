@@ -6,7 +6,7 @@ import { tauriDesktop } from '../this-mac/desktop-api.ts';
 
 export const allowAppLabel = '這次對話、這個 App 都允許';
 
-export const allowAppNote = '24 小時內，這段對話在這個 App 裡的步驟都不會再問；密碼和驗證碼照樣每次問。按「新對話」就收回。';
+export const allowAppNote = '24 小時內，這段對話在這個 App 裡的步驟都不會再問；密碼和驗證碼照樣每次問。要收回：到「設定 › 這台 Mac」按「收回」，或開新對話並送出第一則訊息。';
 
 /** Whether this is the desktop app on that Mac, with a key the server takes. Whatever cannot be told (an app of another
  *  version too) is a no. */
