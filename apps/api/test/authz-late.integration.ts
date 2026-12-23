@@ -72,11 +72,13 @@ const waitedFor = (tenantId: string, { type, id }: AuthzObject, ms: number) => s
   and object_type = ${type} and object_id = ${id}`.execute(admin);
 const near = (since: Date | null, ago: number) => since !== null && Math.abs(Date.now() - since.getTime() - ago) < minute;
 
-/** What on-call is told of a change that waits, and of changes that could not be read. */
+/** What on-call is told of a change that waits, of changes that could not be read, and of a rebuild that has not marked. */
 const waits = (tenantId: string, minutes: number) => '[authz] alert: a permission change of ' + tenantId + ' has waited '
   + String(minutes) + ' minutes; it stays pending until the permission service takes it';
 const unread = (tenantId: string, minutes: number) => '[authz] alert: the permission changes of ' + tenantId
   + ' could not be read for ' + String(minutes) + ' minutes; whether any of them waits is not known';
+const unmarked = (tenantId: string, minutes: number) => '[authz] alert: ' + String(minutes) + ' minutes after the start, the rebuild of '
+  + tenantId + ' has not marked its objects';
 
 /** Milliseconds between two rounds, and between two reads, of a retry that a test starts. */
 const every = 5;
@@ -116,6 +118,18 @@ function holdPushes(fga: ReturnType<typeof withFaults>, tenantId: string) {
     return inner.syncFence(tenant, type, id);
   };
   return { release, held: () => isHeld };
+}
+
+/** Until `release`, the only connection of `own` is taken, so whoever asks for one waits. */
+function takeConnection(own: ReturnType<typeof openDb>) {
+  let release: () => void = () => undefined, isTaken = false;
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  const done = own.transaction().execute(async (tx) => {
+    await sql`select 1`.execute(tx);
+    isTaken = true;
+    await released;
+  });
+  return { release, done, taken: () => isTaken };
 }
 
 /** Until the answer is called, every transaction of `own` fails at once. */
@@ -443,19 +457,11 @@ void test('a change under way on an agent is not told of while nothing waits lon
 
 void test('on-call is told once the changes of a tenant could not be read for ten minutes, though no read comes back', { timeout: 60_000 }, async () => {
   const { tenantId } = await workspace();
-  // The only connection is taken, so whoever asks for one waits.
   const own = openDb(url, undefined, { max: 1 });
   const { sync, alerts, pass } = server([], own);
-  let release: () => void = () => undefined;
-  const released = new Promise<void>((resolve) => { release = resolve; });
-  let isTaken = false;
-  const taken = own.transaction().execute(async (tx) => {
-    await sql`select 1`.execute(tx);
-    isTaken = true;
-    await released;
-  });
+  const { release, done, taken } = takeConnection(own);
   try {
-    await until('the connection is taken', () => isTaken);
+    await until('the connection is taken', taken);
     sync.start([tenantId], every, every);
     pass(9 * minute);
     await nextTimer();
@@ -472,7 +478,7 @@ void test('on-call is told once the changes of a tenant could not be read for te
     assert.deepEqual(alerts, [unread(tenantId, 10), unread(tenantId, 70)]);
   } finally {
     release();
-    await taken;
+    await done;
     await sync.stop();
     await own.destroy();
   }
@@ -548,8 +554,8 @@ void test('what was read before a start does not count for the time without a re
   }
 });
 
-void test('when on-call cannot be told of what waits or was not read, the log says it and the next notice still comes', { timeout: 60_000 }, async () => {
-  const { tenantId } = await workspace();
+void test('when on-call cannot be told of what waits, was not read or was not marked, the log says it and the next notice still comes', { timeout: 60_000 }, async () => {
+  const [{ tenantId }, { tenantId: other }] = [await workspace(), await workspace()];
   const cannot = () => { throw new Error('the on-call service is down'); };
   const failed = ' (the on-call notice could not be sent)';
   const waiting = server([], undefined, cannot);
@@ -558,6 +564,18 @@ void test('when on-call cannot be told of what waits or was not read, the log sa
   waiting.pass(10 * minute);
   await waiting.sync.lookAt(tenantId);
   assert.ok(waiting.lines.includes(waits(tenantId, 10) + failed), JSON.stringify(waiting.lines));
+
+  const marking = server([], undefined, cannot);
+  marking.sync.markPending = () => Promise.reject(new Error('the marks are refused'));
+  marking.sync.start([other], every, every);
+  try {
+    await advance(marking, [other], 10);
+    await until('the notice of the rebuild', () => marking.lines.includes(unmarked(other, 10) + failed));
+    await advance(marking, [other], 60);
+    await until('its next notice', () => marking.lines.includes(unmarked(other, 70) + failed));
+  } finally {
+    await marking.sync.stop();
+  }
 
   const own = openDb(url);
   await own.destroy();
@@ -568,6 +586,149 @@ void test('when on-call cannot be told of what waits or was not read, the log sa
     await until('the first notice', () => lines.includes(unread(tenantId, 10) + failed));
     pass(60 * minute);
     await until('the next notice', () => lines.includes(unread(tenantId, 70) + failed));
+  } finally {
+    await sync.stop();
+  }
+});
+
+void test('on-call is told when the rebuild at the start has not marked the objects for ten minutes, and every sixty minutes after', { timeout: 60_000 }, async () => {
+  const { tenantId } = await workspace();
+  const home = server([]), { sync, lines, alerts } = home;
+  sync.markPending = () => Promise.reject(new Error('the marks are refused'));
+  sync.start([tenantId], every, every);
+  try {
+    await until('the rebuild fails', () => lines.some((line) => line.startsWith('[authz] rebuild failed')));
+    await advance(home, [tenantId], 9);
+    assert.deepEqual(alerts, []);
+    await advance(home, [tenantId], 1);
+    await until('the notice', () => alerts.length > 0);
+    await advance(home, [tenantId], 59);
+    assert.deepEqual(alerts, [unmarked(tenantId, 10)], '59 minutes after the notice');
+    await advance(home, [tenantId], 1);
+    await until('the next notice', () => alerts.length > 1);
+    assert.deepEqual(alerts, [unmarked(tenantId, 10), unmarked(tenantId, 70)]);
+  } finally {
+    await sync.stop();
+  }
+});
+
+void test('a rebuild that has marked the objects is not told of, however long the retry runs', { timeout: 60_000 }, async () => {
+  const { tenantId } = await workspace();
+  const home = server([]), { sync, lines, alerts } = home;
+  sync.start([tenantId], every, every);
+  try {
+    await until('the tenant is confirmed', () => lines.some((line) => line.startsWith('[authz] tenant confirmed')));
+    await until('nothing waits', () => sync.late.longestMs(tenantId) === 0);
+    await advance(home, [tenantId], 12);
+    assert.deepEqual(alerts, []);
+  } finally {
+    await sync.stop();
+  }
+});
+
+void test('on-call is told of a tenant whose rebuild waits behind that of another', { timeout: 60_000 }, async () => {
+  const [{ tenantId: here }, { tenantId: there }] = [await workspace(), await workspace()];
+  const home = server([]), { sync, fga, alerts } = home, both = [here, there];
+  const { release, held } = holdPushes(fga, here);
+  sync.start(both, every, every);
+  try {
+    await until('the push', held);
+    await waitingRead(home, here);
+    await advance(home, both, 9);
+    assert.deepEqual(alerts, []);
+    await advance(home, both, 1);
+    await until('both notices', () => alerts.length > 1);
+    // The first has marked its objects, and they wait.
+    assert.deepEqual(alerts.toSorted(), [waits(here, 10), unmarked(there, 10)].toSorted());
+  } finally {
+    release();
+    await sync.stop();
+  }
+});
+
+void test('while the marks of one tenant do not come back, on-call is told of its rebuild and of the one behind it', { timeout: 60_000 }, async () => {
+  const [{ tenantId: here }, { tenantId: there }] = [await workspace(), await workspace()];
+  const home = server([]), { sync, alerts } = home, both = [here, there];
+  const mark = sync.markPending.bind(sync);
+  let release: () => void = () => undefined, isHeld = false;
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  sync.markPending = async (tx, tenantId, objects) => {
+    if (tenantId === here) {
+      isHeld = true;
+      await released;
+    }
+    await mark(tx, tenantId, objects);
+  };
+  sync.start(both, every, every);
+  try {
+    await until('the marks', () => isHeld);
+    await advance(home, both, 9);
+    assert.deepEqual(alerts, []);
+    await advance(home, both, 1);
+    await until('both notices', () => alerts.length > 1);
+    assert.deepEqual(alerts, [unmarked(here, 10), unmarked(there, 10)]);
+  } finally {
+    release();
+    await sync.stop();
+  }
+});
+
+void test('while the changes of a tenant cannot be read, on-call is told that and not also of its rebuild', { timeout: 60_000 }, async () => {
+  const { tenantId } = await workspace();
+  const own = openDb(url);
+  await own.destroy();
+  const { sync, lines, alerts, pass } = server([], own);
+  sync.start([tenantId], every, every);
+  try {
+    await until('the rebuild fails', () => lines.some((line) => line.startsWith('[authz] rebuild failed')));
+    pass(10 * minute);
+    await until('the notice', () => alerts.length > 0);
+    await nextTimer();
+    await nextTimer();
+    assert.deepEqual(alerts, [unread(tenantId, 10)]);
+  } finally {
+    await sync.stop();
+  }
+});
+
+void test('once the changes of a tenant are read again, on-call is told at once of a rebuild that has not marked its objects', { timeout: 60_000 }, async () => {
+  const { tenantId } = await workspace();
+  const own = openDb(url, undefined, { max: 1 });
+  const { sync, alerts, pass } = server([], own);
+  sync.markPending = () => Promise.reject(new Error('the marks are refused'));
+  const { release, done, taken } = takeConnection(own);
+  try {
+    await until('the connection is taken', taken);
+    sync.start([tenantId], every, every);
+    pass(10 * minute);
+    await until('the notice', () => alerts.length > 0);
+    assert.deepEqual(alerts, [unread(tenantId, 10)]);
+    release();
+    await until('the notice of the rebuild', () => alerts.length > 1);
+    assert.deepEqual(alerts, [unread(tenantId, 10), unmarked(tenantId, 10)]);
+  } finally {
+    release();
+    await done;
+    await sync.stop();
+    await own.destroy();
+  }
+});
+
+void test('the time a rebuild has for its marks begins anew with every start', { timeout: 60_000 }, async () => {
+  const { tenantId } = await workspace();
+  const home = server([]), { sync, lines, alerts } = home;
+  sync.start([tenantId], every, every);
+  try {
+    await until('the tenant is confirmed', () => lines.some((line) => line.startsWith('[authz] tenant confirmed')));
+    await sync.stop();
+    sync.markPending = () => Promise.reject(new Error('the marks are refused'));
+    home.pass(9 * minute);
+    sync.start([tenantId], every, every);
+    await advance(home, [tenantId], 9);
+    assert.deepEqual(alerts, [], 'nine minutes after the second start');
+    await advance(home, [tenantId], 1);
+    await until('the notice', () => alerts.length > 0);
+    assert.deepEqual(alerts, [unmarked(tenantId, 10)], 'the rebuild of the first start does not count for the second');
   } finally {
     await sync.stop();
   }

@@ -3,11 +3,11 @@
 diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
 --- a/apps/api/src/authz-sync.ts
 +++ b/apps/api/src/authz-sync.ts
-@@ -610,7 +610,6 @@ export class AuthzSync {
-   /** Periodic retry of pending objects. What is late is looked for apart from it, because a round can take long. */
+@@ -624,7 +624,6 @@ export class AuthzSync {
+    */
    start(tenantIds: readonly string[], intervalMs = 5000, lookMs = lateLookMs) {
      this.stopped = false;
 -    this.startedAt = this.now();
+     this.unmarked = new Set(tenantIds);
      this.unfinished.clear();
      const tick = () => {
-       this.running = this.running.then(async () => {

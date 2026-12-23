@@ -9,7 +9,8 @@ export const lateLookMs = 30_000;
 
 interface Waiting { type: SyncedType; confirmed: string; since: number }
 export interface UnfinishedOptions {
-  /** How long a change of a tenant may wait, or its changes may go unread, before `alert` is told. Default 10 minutes. */
+  /** How long a change of a tenant may wait, its changes may go unread, or the rebuild at the start may take to mark its
+   *  objects, before `alert` is told. Default 10 minutes. */
   alertUnfinishedAfterMs?: number;
   /** How long after such a notice the next one follows while the same still holds. Default 60 minutes. */
   repeatUnfinishedMs?: number;
@@ -125,9 +126,13 @@ export class UnfinishedNotices {
     this.repeatMs = repeatMs;
   }
 
+  isTooLong(forMs: number) {
+    return forMs >= this.afterMs;
+  }
+
   /** `key` has gone on for `forMs`; less than `afterMs` ends it. Never throws: a notice that cannot be sent goes to the log. */
   tell(key: string, forMs: number, message: (minutes: string) => string) {
-    if (forMs < this.afterMs) {
+    if (!this.isTooLong(forMs)) {
       this.toldAt.delete(key);
       return;
     }

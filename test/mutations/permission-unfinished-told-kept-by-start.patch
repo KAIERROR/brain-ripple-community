@@ -3,10 +3,10 @@
 diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
 --- a/apps/api/src/authz-sync.ts
 +++ b/apps/api/src/authz-sync.ts
-@@ -611,7 +611,6 @@ export class AuthzSync {
-   start(tenantIds: readonly string[], intervalMs = 5000, lookMs = lateLookMs) {
+@@ -623,7 +623,6 @@ export class AuthzSync {
      this.stopped = false;
      this.startedAt = this.now();
+     this.unmarked = new Set(tenantIds);
 -    this.unfinished.clear();
      const tick = () => {
        this.running = this.running.then(async () => {

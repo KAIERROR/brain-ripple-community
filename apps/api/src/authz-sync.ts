@@ -210,6 +210,8 @@ export class AuthzSync {
   private readonly unfinished: UnfinishedNotices;
   /** When the retry was last started. */
   private startedAt = 0;
+  /** The tenants whose objects the rebuild of the last start has not marked. */
+  private unmarked = new Set<string>();
   private readonly db: Db;
   private readonly log: Log;
   private readonly alert: Log;
@@ -570,7 +572,8 @@ export class AuthzSync {
         objects.push({ type: row.object_type, id: row.object_id });
       }
       await this.markPending(tx, tenantId, objects);
-    });
+      // Once this is committed every object waits, and `lookAt` tells of those that wait for too long.
+    }).then(() => { this.unmarked.delete(tenantId); });
     // Marking everything can still meet a write that locks some of the same rows in another order; Postgres then rolls
     // one of the two back. The rebuild runs once more rather than wait for the next start.
     try {
@@ -598,19 +601,31 @@ export class AuthzSync {
       + minutes + ' minutes; it stays pending until the permission service takes it');
   }
 
-  /** Tells on-call of each tenant whose changes could not be read for too long. Only compares times, so that it also
-   *  answers while neither a round nor a read comes back. */
-  private tellUnread(tenantIds: readonly string[]) {
+  /**
+   * Tells on-call of each tenant whose changes could not be read for too long, or else whose objects the rebuild has not
+   * marked long after the start. Only compares times, so that it also tells while neither a round nor a read comes back.
+   */
+  private tellUnfinished(tenantIds: readonly string[]) {
+    const started = this.now() - this.startedAt;
     for (const tenantId of tenantIds) {
-      this.unfinished.tell(tenantId + ' unread', this.late.unreadMs(tenantId, this.startedAt), (minutes) => 'the permission '
-        + 'changes of ' + tenantId + ' could not be read for ' + minutes + ' minutes; whether any of them waits is not known');
+      const unread = this.late.unreadMs(tenantId, this.startedAt);
+      this.unfinished.tell(tenantId + ' unread', unread, (minutes) => 'the permission changes of ' + tenantId
+        + ' could not be read for ' + minutes + ' minutes; whether any of them waits is not known');
+      // A rebuild waits for the same database: one notice for both.
+      if (this.unfinished.isTooLong(unread)) continue;
+      this.unfinished.tell(tenantId + ' unmarked', this.unmarked.has(tenantId) ? started : 0, (minutes) => minutes
+        + ' minutes after the start, the rebuild of ' + tenantId + ' has not marked its objects');
     }
   }
 
-  /** Periodic retry of pending objects. What is late is looked for apart from it, because a round can take long. */
+  /**
+   * Periodic retry of pending objects. What is late is looked for apart from it, because a round can take long.
+   * Only tests set `lookMs`. It has to stay far below `alertUnfinishedAfterMs`, or changes that are read count as unread.
+   */
   start(tenantIds: readonly string[], intervalMs = 5000, lookMs = lateLookMs) {
     this.stopped = false;
     this.startedAt = this.now();
+    this.unmarked = new Set(tenantIds);
     this.unfinished.clear();
     const tick = () => {
       this.running = this.running.then(async () => {
@@ -637,7 +652,7 @@ export class AuthzSync {
     });
     this.timer = setInterval(() => {
       // Apart from both chains: a round or a read that never comes back does not hold it.
-      this.tellUnread(tenantIds);
+      this.tellUnfinished(tenantIds);
       tick();
     }, intervalMs);
     this.timer.unref();

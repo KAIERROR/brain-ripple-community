@@ -3,7 +3,7 @@
 diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
 --- a/apps/api/src/authz-sync.ts
 +++ b/apps/api/src/authz-sync.ts
-@@ -594,8 +594,6 @@ export class AuthzSync {
+@@ -597,8 +597,6 @@ export class AuthzSync {
      await this.late.look(tenantId);
      const waited = this.late.longestMs(tenantId);
      if (waited === undefined) return;
@@ -11,4 +11,4 @@ diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
 -      + minutes + ' minutes; it stays pending until the permission service takes it');
    }
  
-   /** Tells on-call of each tenant whose changes could not be read for too long. Only compares times, so that it also
+   /**

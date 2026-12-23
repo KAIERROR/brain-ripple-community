@@ -1,9 +1,9 @@
 # test: apps/api/test/authz-late.integration.ts
-# expect-red: when on-call cannot be told of what waits or was not read, the log says it and the next notice still comes
+# expect-red: when on-call cannot be told of what waits, was not read or was not marked, the log says it and the next notice still comes
 diff --git a/apps/api/src/authz-late.ts b/apps/api/src/authz-late.ts
 --- a/apps/api/src/authz-late.ts
 +++ b/apps/api/src/authz-late.ts
-@@ -135,11 +135,7 @@ export class UnfinishedNotices {
+@@ -140,11 +140,7 @@ export class UnfinishedNotices {
      if (last !== undefined && now - last < this.repeatMs) return;
      this.toldAt.set(key, now);
      const text = '[authz] alert: ' + message(String(Math.floor(forMs / 60_000)));

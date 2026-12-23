@@ -3,12 +3,12 @@
 diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
 --- a/apps/api/src/authz-sync.ts
 +++ b/apps/api/src/authz-sync.ts
-@@ -637,7 +637,7 @@ export class AuthzSync {
+@@ -649,7 +649,7 @@ export class AuthzSync {
      });
      this.timer = setInterval(() => {
        // Apart from both chains: a round or a read that never comes back does not hold it.
--      this.tellUnread(tenantIds);
-+      this.running = this.running.then(() => { this.tellUnread(tenantIds); });
+-      this.tellUnfinished(tenantIds);
++      this.running = this.running.then(() => { this.tellUnfinished(tenantIds); });
        tick();
      }, intervalMs);
      this.timer.unref();

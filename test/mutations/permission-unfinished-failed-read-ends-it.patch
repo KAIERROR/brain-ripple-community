@@ -3,7 +3,7 @@
 diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
 --- a/apps/api/src/authz-sync.ts
 +++ b/apps/api/src/authz-sync.ts
-@@ -592,8 +592,7 @@ export class AuthzSync {
+@@ -595,8 +595,7 @@ export class AuthzSync {
    /** Reads what waits of the tenant, and tells on-call while a change of it has waited for too long. */
    async lookAt(tenantId: string) {
      await this.late.look(tenantId);
