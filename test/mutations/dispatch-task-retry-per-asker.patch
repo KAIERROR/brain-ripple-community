@@ -3,8 +3,8 @@
 diff --git a/apps/api/src/dispatch-tasks.ts b/apps/api/src/dispatch-tasks.ts
 --- a/apps/api/src/dispatch-tasks.ts
 +++ b/apps/api/src/dispatch-tasks.ts
-@@ -158,10 +158,9 @@
-    * a task cannot be read.
+@@ -160,10 +160,9 @@
+    * a task cannot be read. A full list may leave out an older card, so it is never proof that nothing is left.
     */
    async settleStopped(tenantId: string, askers: Iterable<string>) {
 -    const retries = this.retries();
@@ -14,4 +14,4 @@ diff --git a/apps/api/src/dispatch-tasks.ts b/apps/api/src/dispatch-tasks.ts
 +    for (const userId of everyone) settled = await this.attempt(this.retries(), () => this.stopBelow({ tenantId, userId })) && settled;
      for (const userId of everyone) {
        const left = await withSession(this.db, { tenantId, userId }, (tx) => this.due(tx, null))
-         .then((due) => due.some((row) => row.stop_task_ids.length > 0), (error: unknown) => {
+         .then((due) => due.length >= dueLimit || due.some((row) => row.stop_task_ids.length > 0), (error: unknown) => {

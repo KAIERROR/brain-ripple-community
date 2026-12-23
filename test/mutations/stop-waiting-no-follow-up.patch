@@ -3,9 +3,9 @@
 diff --git a/apps/api/src/emergency-stop.ts b/apps/api/src/emergency-stop.ts
 --- a/apps/api/src/emergency-stop.ts
 +++ b/apps/api/src/emergency-stop.ts
-@@ -187,7 +187,7 @@
-         const stopped: Stopped = plansLeft ? await cancelThenStop(tx, session, scope, until - performance.now())
-           : { tasks: [], plans: [], cards: [] };
+@@ -200,7 +200,7 @@
+           await sql`release savepoint open_plans`.execute(tx);
+         }
          let cardsStopped = true;
 -        if (cardsLeft) {
 +        if (cardsLeft && attempt > followUps) {

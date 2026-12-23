@@ -1,4 +1,4 @@
-import { dispatchStatusLabels, returnCodeLabels } from '@brain-ripple/contracts/dispatch';
+import { dispatchStatusLabels, dispatchStopNotes, returnCodeLabels } from '@brain-ripple/contracts/dispatch';
 import type { DispatchCardDetail, DispatchParty, ReturnCode } from '@brain-ripple/contracts/dispatch';
 import { taskRemovedLabel } from '@brain-ripple/contracts/dm';
 import { useEffect, useRef, useState } from 'react';
@@ -73,6 +73,12 @@ export function stopInfo(card: DispatchCardDetail) {
     event.type === 'transfer_approved' || event.type === 'transfer_rejected' || event.type === 'transfer_withdrawn');
   return { reason: stop?.note ?? null, voidedTransfer: asked >= 0 && asked > settled,
     by: stop?.actor.kind === 'user' ? stop.actor : null };
+}
+
+/** What ended the card. A stop leaves a fixed note with a person as its actor, though nobody cancelled this card itself. */
+function stoppedLine({ by, reason }: ReturnType<typeof stopInfo>, me: string, name: (party: DispatchParty) => string) {
+  if (!by || reason === dispatchStopNotes.upstream) return '上層工作已取消或停止，這項工作也停了。';
+  return `${by.id === me ? '你' : name(by)}${reason === dispatchStopNotes.waiting ? '按了「停止」' : '取消了這一項'}。`;
 }
 
 export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismiss, now }: {
@@ -232,7 +238,7 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
         這項是自動派工，超過了你設的自動派工上限，所以先停下來等你確認。確認後才會派給{name(card.assignee)}，這筆不算進上限；不確認就不會派出。
       </p>}
       {stopped && <p className="notice">
-        {stopped.by ? `${stopped.by.id === me ? '你' : name(stopped.by)}取消了這一項。` : '上層工作已取消或停止，這項工作也停了。'}
+        {stoppedLine(stopped, me, name)}
         {stopped.reason ? `原因：${stopped.reason}` : ''}
         {stopped.voidedTransfer ? '待同意的轉交申請已一併作廢。' : ''}
       </p>}
