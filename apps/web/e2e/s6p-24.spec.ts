@@ -37,8 +37,9 @@ test('新成員接受邀請後先看到告知頁，按「我已了解」才進�
   await invitee.getByRole('button', { name: '接受邀請' }).click();
 
   await expect(notice(invitee)).toContainText('草稿，尚未定稿');
-  await expect(notice(invitee).getByRole('listitem')).toHaveCount(6);
+  await expect(notice(invitee).getByRole('listitem')).toHaveCount(7);
   await expect(notice(invitee)).toContainText('工作成果屬於公司');
+  await expect(notice(invitee)).toContainText('查不到來源的題目');
   await expect(notice(invitee)).toContainText('Bell Tech 的角色');
   await expect(workspace(invitee)).toHaveCount(0);
   expect(joinNoticeView.parse(await (await invitee.request.get(joinNoticePaths.notice)).json()).accepted).toBe(false);
@@ -60,7 +61,7 @@ test('新成員接受邀請後先看到告知頁，按「我已了解」才進�
   const settings = invitee.getByRole('region', { name: '加入時的告知' });
   await expect(settings).toContainText('按了「我已了解」（版本 ' + joinNoticeVersion + '）');
   await settings.getByText('看告知內容').click();
-  await expect(settings.getByRole('listitem')).toHaveCount(6);
+  await expect(settings.getByRole('listitem')).toHaveCount(7);
 });
 
 test('告知內容改版：既有成員下次登入要再按一次；頁面開著時改版會回 409，重新載入新版', async ({ browser }) => {

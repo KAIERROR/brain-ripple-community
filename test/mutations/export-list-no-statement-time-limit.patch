@@ -1,0 +1,14 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: a document list that is stuck is cut off when its minute is up; its place and its connection are free again
+diff --git a/apps/api/src/departed.ts b/apps/api/src/departed.ts
+index 7dcea4c..3f4c51e 100644
+--- a/apps/api/src/departed.ts
++++ b/apps/api/src/departed.ts
+@@ -58,7 +58,6 @@
+     const left = until - now();
+     // Never 0: to the database that is no limit.
+     if (left <= 0) throw new Error('departed export: the list takes too long');
+-    await limitStatements(tx, left);
+   };
+ }
+ 

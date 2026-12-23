@@ -42,6 +42,8 @@ export default [
     table: 'kb_docs', columns: ['body'],
     readBy: {
       br_departed_export: exported,
+      br_departed_export_index: 'returns the size of the caller\'s own personal documents, to plan the parts of the ' +
+        'export; which documents it lists never depends on this column',
       br_kb_share_to_company: shareSource,
       br_kb_move_revision_space: moved,
       br_kb_docs_organize_guard: 'compares NEW.body with OLD.body only to tell a text edit (needs the edit right) ' +
@@ -63,6 +65,8 @@ export default [
     table: 'kb_docs', columns: ['title'],
     readBy: {
       br_departed_export: exported,
+      br_departed_export_index: 'returns the size of the caller\'s own personal documents, to plan the parts of the ' +
+        'export; which documents it lists never depends on this column',
       br_kb_share_to_company: shareSource,
       br_kb_move_revision_space: moved,
       br_kb_docs_organize_guard: 'compares NEW.title with OLD.title only to tell a text edit from leaving the archive ' +
@@ -125,6 +129,8 @@ export default [
       br_kb_setup_preview_docs: 'counts the names in a waiting folder that hold a sensitive word, for the core tier: a ' +
         'number, never a name. Nobody has the edit right in a waiting folder, so only the sync changes a path there',
       br_departed_export: exported,
+      br_departed_export_index: 'lists the paths of the caller\'s own personal documents, as data; which documents it ' +
+        'lists never depends on this column',
       br_kb_share_to_company: 'the file name of the caller\'s own original names the copy in the target ' +
         'space\'s folder; a taken name gets a number; no permission depends on it',
       br_kb_set_share_links: 'the copy\'s file name, to resolve links that name it; a link shows its target ' +
@@ -150,6 +156,7 @@ export default [
       br_kb_own_held: counted + 'about their own personal space; a document moves there only by its owner (br_kb_can_add)',
       br_kb_newly_held: 'returns the space of the documents this transaction has just held, for their audit rows',
       br_departed_export: 'finds the documents of the departed caller\'s own personal space; ' + frozen,
+      br_departed_export_index: 'lists the same documents as br_departed_export; ' + frozen,
       br_kb_due_personal_spaces: 'counts the documents of a frozen space that is due; ' + frozen,
       br_kb_frozen_personal_spaces: 'counts the documents of each frozen space for the core tier; ' + frozen,
       br_kb_personal_purge_tenants: 'lists workspaces with a due frozen space that still holds documents; ' + frozen,
