@@ -1,0 +1,15 @@
+# test: apps/api/test/authz-late.integration.ts
+# expect-red: a read that fails does not have on-call told again of a change that still waits
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -592,8 +592,7 @@ export class AuthzSync {
+   /** Reads what waits of the tenant, and tells on-call while a change of it has waited for too long. */
+   async lookAt(tenantId: string) {
+     await this.late.look(tenantId);
+-    const waited = this.late.longestMs(tenantId);
+-    if (waited === undefined) return;
++    const waited = this.late.longestMs(tenantId) ?? 0;
+     this.unfinished.tell(tenantId + ' waits', waited, (minutes) => 'a permission change of ' + tenantId + ' has waited '
+       + minutes + ' minutes; it stays pending until the permission service takes it');
+   }

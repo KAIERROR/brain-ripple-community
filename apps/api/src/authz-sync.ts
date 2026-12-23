@@ -3,7 +3,8 @@ import type { Authz, GrantTuple, KbDoc, KbSpace, RoleTuple, SyncedType, Tier, Ti
 import type { DataTableSnapshot, TenantPermission } from '@brain-ripple/authz';
 import type { UseExclusion } from '@brain-ripple/contracts/agents';
 import { AuthzUnavailable } from './authz.ts';
-import { LateChanges, lateLookMs } from './authz-late.ts';
+import { LateChanges, lateLookMs, UnfinishedNotices } from './authz-late.ts';
+import type { UnfinishedOptions } from './authz-late.ts';
 import { ApiError } from './http.ts';
 import type { DbSession } from './db.ts';
 import { sharedSyncDb, withSystemTenant } from './db.ts';
@@ -206,6 +207,9 @@ export class AuthzSync {
   readonly authz: Authz;
   /** What has waited for the permission service for too long. */
   readonly late: LateChanges;
+  private readonly unfinished: UnfinishedNotices;
+  /** When the retry was last started. */
+  private startedAt = 0;
   private readonly db: Db;
   private readonly log: Log;
   private readonly alert: Log;
@@ -243,7 +247,7 @@ export class AuthzSync {
   private readonly ownSyncDb: Db | undefined;
 
   constructor(db: Db, authz: Authz, log: Log = (message) => { console.warn(message); },
-    options: { syncDb?: Db; now?: () => number } & PendingWaitOptions & PassedOverOptions = {}) {
+    options: { syncDb?: Db; now?: () => number } & PendingWaitOptions & PassedOverOptions & UnfinishedOptions = {}) {
     this.db = db;
     this.ownSyncDb = options.syncDb;
     this.authz = authz;
@@ -252,10 +256,13 @@ export class AuthzSync {
     this.alertAfterRounds = options.alertAfterRounds ?? 10;
     this.maxRefusals = options.maxRefusals ?? 1000;
     this.maxCountedTenants = options.maxCountedTenants ?? 100;
+    const { alertUnfinishedAfterMs = 10 * 60_000, repeatUnfinishedMs = 60 * 60_000 } = options;
     for (const [name, value] of [
       ['alertAfterRounds', this.alertAfterRounds],
       ['maxRefusals', this.maxRefusals],
       ['maxCountedTenants', this.maxCountedTenants],
+      ['alertUnfinishedAfterMs', alertUnfinishedAfterMs],
+      ['repeatUnfinishedMs', repeatUnfinishedMs],
     ] as const) {
       if (!Number.isInteger(value) || value < 1) throw new Error(name + ' must be a whole number of 1 or more');
     }
@@ -264,6 +271,7 @@ export class AuthzSync {
     this.maxWaiters = options.maxWaiters ?? 4;
     this.now = options.now ?? (() => performance.now());
     this.late = new LateChanges(() => this.syncDb, log, this.now);
+    this.unfinished = new UnfinishedNotices(log, this.alert, this.now, alertUnfinishedAfterMs, repeatUnfinishedMs);
   }
 
   get syncDb(): Db {
@@ -581,9 +589,29 @@ export class AuthzSync {
     return this.reconcile(tenantId);
   }
 
+  /** Reads what waits of the tenant, and tells on-call while a change of it has waited for too long. */
+  async lookAt(tenantId: string) {
+    await this.late.look(tenantId);
+    const waited = this.late.longestMs(tenantId);
+    if (waited === undefined) return;
+    this.unfinished.tell(tenantId + ' waits', waited, (minutes) => 'a permission change of ' + tenantId + ' has waited '
+      + minutes + ' minutes; it stays pending until the permission service takes it');
+  }
+
+  /** Tells on-call of each tenant whose changes could not be read for too long. Only compares times, so that it also
+   *  answers while neither a round nor a read comes back. */
+  private tellUnread(tenantIds: readonly string[]) {
+    for (const tenantId of tenantIds) {
+      this.unfinished.tell(tenantId + ' unread', this.late.unreadMs(tenantId, this.startedAt), (minutes) => 'the permission '
+        + 'changes of ' + tenantId + ' could not be read for ' + minutes + ' minutes; whether any of them waits is not known');
+    }
+  }
+
   /** Periodic retry of pending objects. What is late is looked for apart from it, because a round can take long. */
-  start(tenantIds: readonly string[], intervalMs = 5000) {
+  start(tenantIds: readonly string[], intervalMs = 5000, lookMs = lateLookMs) {
     this.stopped = false;
+    this.startedAt = this.now();
+    this.unfinished.clear();
     const tick = () => {
       this.running = this.running.then(async () => {
         for (const tenantId of tenantIds) {
@@ -594,7 +622,7 @@ export class AuthzSync {
     };
     const look = () => {
       this.looking = this.looking.then(async () => {
-        for (const tenantId of tenantIds) if (!this.stopped) await this.late.look(tenantId);
+        for (const tenantId of tenantIds) if (!this.stopped) await this.lookAt(tenantId);
       });
       return this.looking;
     };
@@ -607,9 +635,13 @@ export class AuthzSync {
         });
       }
     });
-    this.timer = setInterval(tick, intervalMs);
+    this.timer = setInterval(() => {
+      // Apart from both chains: a round or a read that never comes back does not hold it.
+      this.tellUnread(tenantIds);
+      tick();
+    }, intervalMs);
     this.timer.unref();
-    this.lookTimer = setInterval(() => { void look(); }, lateLookMs);
+    this.lookTimer = setInterval(() => { void look(); }, lookMs);
     this.lookTimer.unref();
   }
 

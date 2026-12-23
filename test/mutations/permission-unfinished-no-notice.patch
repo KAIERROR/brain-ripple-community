@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-late.integration.ts
+# expect-red: on-call is told of a tenant once a change of it has waited for ten minutes, also when nothing waits behind it
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -594,8 +594,6 @@ export class AuthzSync {
+     await this.late.look(tenantId);
+     const waited = this.late.longestMs(tenantId);
+     if (waited === undefined) return;
+-    this.unfinished.tell(tenantId + ' waits', waited, (minutes) => 'a permission change of ' + tenantId + ' has waited '
+-      + minutes + ' minutes; it stays pending until the permission service takes it');
+   }
+ 
+   /** Tells on-call of each tenant whose changes could not be read for too long. Only compares times, so that it also

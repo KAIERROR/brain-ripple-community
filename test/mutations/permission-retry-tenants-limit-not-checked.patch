@@ -3,11 +3,11 @@
 diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
 --- a/apps/api/src/authz-sync.ts
 +++ b/apps/api/src/authz-sync.ts
-@@ -255,7 +255,6 @@ export class AuthzSync {
+@@ -260,7 +260,6 @@ export class AuthzSync {
      for (const [name, value] of [
        ['alertAfterRounds', this.alertAfterRounds],
        ['maxRefusals', this.maxRefusals],
 -      ['maxCountedTenants', this.maxCountedTenants],
+       ['alertUnfinishedAfterMs', alertUnfinishedAfterMs],
+       ['repeatUnfinishedMs', repeatUnfinishedMs],
      ] as const) {
-       if (!Number.isInteger(value) || value < 1) throw new Error(name + ' must be a whole number of 1 or more');
-     }

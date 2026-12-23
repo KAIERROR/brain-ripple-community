@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-late.integration.ts
+# expect-red: on-call is told again every sixty minutes while a change waits, and from ten minutes again after all were taken
+diff --git a/apps/api/src/authz-late.ts b/apps/api/src/authz-late.ts
+--- a/apps/api/src/authz-late.ts
++++ b/apps/api/src/authz-late.ts
+@@ -132,7 +132,7 @@ export class UnfinishedNotices {
+       return;
+     }
+     const now = this.now(), last = this.toldAt.get(key);
+-    if (last !== undefined && now - last < this.repeatMs) return;
++    if (last !== undefined) return;
+     this.toldAt.set(key, now);
+     const text = '[authz] alert: ' + message(String(Math.floor(forMs / 60_000)));
+     try {

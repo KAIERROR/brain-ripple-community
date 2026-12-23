@@ -8,6 +8,12 @@ export const lateAfterMs = 5 * 60 * 1000;
 export const lateLookMs = 30_000;
 
 interface Waiting { type: SyncedType; confirmed: string; since: number }
+export interface UnfinishedOptions {
+  /** How long a change of a tenant may wait, or its changes may go unread, before `alert` is told. Default 10 minutes. */
+  alertUnfinishedAfterMs?: number;
+  /** How long after such a notice the next one follows while the same still holds. Default 60 minutes. */
+  repeatUnfinishedMs?: number;
+}
 type Rows = { object_type: SyncedType; object_id: string; synced_version: string; age_ms: number }[];
 
 /**
@@ -19,6 +25,8 @@ export class LateChanges {
   private readonly waiting = new Map<string, Map<string, Waiting>>();
   private readonly told = new Set<string>();
   private known: boolean | undefined;
+  /** By tenant: when its changes were last read. */
+  private readonly readAt = new Map<string, number>();
   private readonly syncDb: () => ReturnType<typeof openDb>;
   private readonly log: (message: string) => void;
   private readonly now: () => number;
@@ -43,6 +51,7 @@ export class LateChanges {
       return;
     }
     this.known = true;
+    this.readAt.set(tenantId, this.now());
     const now = this.now(), before = this.waiting.get(tenantId);
     this.waiting.set(tenantId, new Map(rows.map((row) => {
       const key = row.object_type + ' ' + row.object_id, since = now - Math.max(0, row.age_ms), last = before?.get(key);
@@ -58,6 +67,20 @@ export class LateChanges {
     if (late.length === 0) return { count: 0, since: null };
     const oldest = Math.min(...late.map((change) => change.since));
     return { count: late.length, since: new Date(Date.now() - (this.now() - oldest)) };
+  }
+
+  /** For how long the change that waits the longest has; 0 when none waits. Undefined after a read that failed. */
+  longestMs(tenantId: string) {
+    if (!this.known) return undefined;
+    const now = this.now();
+    let since = now;
+    for (const change of this.waiting.get(tenantId)?.values() ?? []) since = Math.min(since, change.since);
+    return now - since;
+  }
+
+  /** For how long the changes of the tenant have not been read, counted from `since` at the earliest. */
+  unreadMs(tenantId: string, since: number) {
+    return this.now() - Math.max(since, this.readAt.get(tenantId) ?? since);
   }
 
   /** For the operator's check on the server itself, which asks for no sign-in: no numbers and no names. */
@@ -81,6 +104,47 @@ export class LateChanges {
     }
     this.told.add(tenantId);
     this.log('[authz] permission changes wait for more than 5 minutes: ' + countsOf(late));
+  }
+}
+
+/** Tells on-call what goes on for too long: once after `afterMs`, and again every `repeatMs` for as long as it does. */
+export class UnfinishedNotices {
+  /** By what goes on: when on-call was last told. */
+  private readonly toldAt = new Map<string, number>();
+  private readonly log: (message: string) => void;
+  private readonly alert: (message: string) => void;
+  private readonly now: () => number;
+  private readonly afterMs: number;
+  private readonly repeatMs: number;
+
+  constructor(log: (message: string) => void, alert: (message: string) => void, now: () => number, afterMs: number, repeatMs: number) {
+    this.log = log;
+    this.alert = alert;
+    this.now = now;
+    this.afterMs = afterMs;
+    this.repeatMs = repeatMs;
+  }
+
+  /** `key` has gone on for `forMs`; less than `afterMs` ends it. Never throws: a notice that cannot be sent goes to the log. */
+  tell(key: string, forMs: number, message: (minutes: string) => string) {
+    if (forMs < this.afterMs) {
+      this.toldAt.delete(key);
+      return;
+    }
+    const now = this.now(), last = this.toldAt.get(key);
+    if (last !== undefined && now - last < this.repeatMs) return;
+    this.toldAt.set(key, now);
+    const text = '[authz] alert: ' + message(String(Math.floor(forMs / 60_000)));
+    try {
+      this.alert(text);
+    } catch {
+      this.log(text + ' (the on-call notice could not be sent)');
+    }
+  }
+
+  /** Forgets what on-call was told. */
+  clear() {
+    this.toldAt.clear();
   }
 }
 
