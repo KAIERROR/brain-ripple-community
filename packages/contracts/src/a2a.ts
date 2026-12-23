@@ -267,6 +267,7 @@ export const taskTimelineMemberLabel = '一位成員';
 
 export const agentApiPaths = {
   computerUseGrants: '/api/computer-use/grants',
+  computerUseProofNeeded: '/api/computer-use/proof-needed', // GET → desktopProofNeeded
   computerUseGrant: (grantId: string) => `/api/computer-use/grants/${grantId}`,
   mcpChanges: '/api/mcp/changes', // POST mcpChangeRequest → 201 mcpChangeRecord
   mcpChangeConfirm: (changeId: string) => `/api/mcp/changes/${changeId}/confirm`, // POST mcpChangeConfirm → mcpChangeResult
@@ -480,6 +481,9 @@ export const mcpGrant = computerUseGrant.omit({ app: true }).extend({
   mcp: z.object({ server_key: z.string().regex(/^[0-9a-f]{32}$/), tool: z.string().min(1).max(128) }),
 });
 export const computerUseGrantList = z.object({ items: computerUseGrant.array(), mcp_items: mcpGrant.array().default([]) });
+/** Whether an approve of the caller needs the desktop app's proof now (their Computer Use may run). The page asks the app
+ *  to sign only then, as the app asks Touch ID for each signature; the server checks it again on the approve itself. */
+export const desktopProofNeeded = z.object({ needed: z.boolean() });
 
 // ---- Accepting MCP tools and marking one read only (asked first, then confirmed with a desktop proof) --------------
 const mcpServerKeyField = z.string().regex(/^[0-9a-f]{32}$/);
