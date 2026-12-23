@@ -167,7 +167,7 @@ export default [
     table: 'agent_tasks', columns: ['status'],
     readBy: {
       br_dispatch_cap_hit: 'only names dispatch_cards.status (c.status <> needs_confirm); it counts a card\'s later ' +
-        'tasks whatever their status',
+        'tasks whatever their status. The other status it names is the card\'s too (c.status = stopped)',
       br_dispatch_task_due: 'names a dispatch card\'s unfinished tasks to stop, and whether the last one ended (the card ' +
         'then gets another after a redo, or its asker a notice), to the card\'s own asker or the sweep; the asker can only ' +
         'finish their own',
