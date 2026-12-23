@@ -787,15 +787,29 @@ void test('a stop whose new task did not end is not reported as complete', async
 void test('someone else who confirms a stopped card learns nothing new', async () => {
   const f = await fixture(['boss', 'doer'], { boss: 'core' });
   const helper = await f.agent('doer');
-  const { lead } = await waitingCard(f);
+  // One card that went out to doer's Agent, and one held at the cap for boss's confirmation.
+  const { id: sent, lead } = await waitingCard(f, 'boss', helper);
   const from = await f.task(lead, 'boss');
   const id = await overCap(f, from, bot(helper));
   await f.finish('boss', from);
   assert.equal((await f.stop('boss')).complete, true);
-  assert.equal((await f.card(id)).status, 'stopped');
-  const confirmed = await f.call('doer', '/dispatch-cards/' + id + '/confirm', { expected_version: (await f.card(id)).version });
-  assert.equal(confirmed.status, 403, confirmed.text);
+  const before = { sent: await f.card(sent), unsent: await f.card(id) };
+  assert.deepEqual([before.sent.status, before.unsent.status], ['stopped', 'stopped']);
+  const events = async () => (await sql<{ card_id: string; n: string }>`select card_id, count(*) as n from dispatch_card_events
+    where tenant_id = ${f.tenantId} and card_id in (${sent}, ${id}) group by card_id order by card_id`.execute(admin)).rows;
+  const eventsBefore = await events();
+  // A card that went out is doer's to read: confirming it is not theirs to do, and says nothing of the stop.
+  const other = await f.call('doer', '/dispatch-cards/' + sent + '/confirm', { expected_version: before.sent.version });
+  assert.equal(other.status, 403, other.text);
+  assert.equal(other.text.includes('已停止'), false, other.text);
+  // Stopped before it was confirmed, the card never went out: to the owner of its Agent it is as a card that does not exist.
+  const confirmed = await f.call('doer', '/dispatch-cards/' + id + '/confirm', { expected_version: before.unsent.version });
+  const none = await f.call('doer', '/dispatch-cards/dsp_' + randomUUID() + '/confirm', { expected_version: before.unsent.version });
+  assert.equal(none.status, 404, 'control: a card that does not exist');
+  assert.deepEqual([confirmed.status, confirmed.text], [none.status, none.text]);
   assert.equal(confirmed.text.includes('已停止'), false, confirmed.text);
+  assert.deepEqual({ sent: await f.card(sent), unsent: await f.card(id) }, before);
+  assert.deepEqual(await events(), eventsBefore);
 });
 
 void test('an older copy of a stopped card cannot be changed', async () => {
