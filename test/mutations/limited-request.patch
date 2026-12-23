@@ -3,7 +3,7 @@
 # expect-red: a team Agent that read a limited document dispatches to nobody
 # expect-red: a card that waits for its confirmation has the same readers and the same record
 diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
-index e67dd3d7..4a68b658 100644
+index 2e3e47c6..ffacd742 100644
 --- a/apps/api/src/dispatch-bridge.ts
 +++ b/apps/api/src/dispatch-bridge.ts
 @@ -318,7 +318,7 @@ export class DispatchBridge {

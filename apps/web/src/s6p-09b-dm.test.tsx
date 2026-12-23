@@ -151,7 +151,7 @@ async function channelView(closed?: string) {
   const chat: ChatState = {
     me: me.id, members: [], memberMap: new Map(), channels: [channel], dms: [], listed: true, unread: new Map(), status: 'open',
     resync: 0, error: '', setError: vi.fn(), fail: vi.fn(), subscribe: () => () => undefined, refresh: vi.fn(),
-    markRead: vi.fn(), addChannel: vi.fn(), changeChannel: vi.fn(), addDm: vi.fn(),
+    markRead: vi.fn(), readInFlight: vi.fn(), addChannel: vi.fn(), changeChannel: vi.fn(), addDm: vi.fn(),
   };
   const html = renderToStaticMarkup(<Conversation api={api} chat={chat} kind="channel" id={channel.id} title={channel.name}
     onTopic={vi.fn()} closed={closed} headerExtra={<a href="#/org-unit/unit_demo">專案頁</a>} />);
@@ -194,7 +194,7 @@ test(' the channel composer passes my own 幕僚 to the notice; the same text in
     draftStore.set(draftKey, '');
     return html;
   };
-  expect(composer('channel')).toContain('交給在 Brain Bridge 上執行的 Agent 時，');
+  expect(composer('channel')).toContain('交給在你自己的電腦上執行的 Agent 時，');
   expect(composer('channel')).toContain(channelThreadText);
   expect(composer('dm')).not.toContain(channelThreadText);
 });
@@ -205,7 +205,8 @@ function dmView(dm: Dm, here: readonly string[]) {
   const chat: ChatState = {
     me: me.id, members, memberMap: new Map(members.map(member => [member.id, member])), channels: [], dms: [dm],
     listed: true, unread: new Map(), status: 'open', resync: 0, error: '', setError: vi.fn(), fail: vi.fn(),
-    subscribe: () => () => undefined, refresh: vi.fn(), markRead: vi.fn(), addChannel: vi.fn(), changeChannel: vi.fn(), addDm: vi.fn(),
+    subscribe: () => () => undefined, refresh: vi.fn(), markRead: vi.fn(), readInFlight: vi.fn(),
+    addChannel: vi.fn(), changeChannel: vi.fn(), addDm: vi.fn(),
   };
   return renderToStaticMarkup(<Conversation api={api} chat={chat} kind="dm" id={dm.id} title="私訊" onTopic={vi.fn()} />);
 }
