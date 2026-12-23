@@ -646,6 +646,29 @@ void test('OpenFGA down or slow: team agents disappear, team creation fails clos
   }
 });
 
+void test('the answer to a team Agent request stays the same, and the server log names the reason', async () => {
+  const home = await channel('dave', 'private', ['bob']);
+  const input = teamInput(home.id);
+  const lines: string[] = [];
+  const original = console.error;
+  console.error = (...args: unknown[]) => { lines.push(args.map(String).join(' ')); };
+  fga.failWrites = true;
+  try {
+    const { status, json, text } = await call('dave', '/agents', input);
+    assert.equal(status, 503, text);
+    assert.deepEqual(json, { error: { code: 'UNAVAILABLE', message: '服務暫時無法使用，請稍後再試。', retryable: true } });
+    assert.ok(!text.includes('call_failed'), text);
+  } finally {
+    fga.failWrites = false;
+    console.error = original;
+  }
+  assert.deepEqual(lines.filter((line) => line.startsWith('[onError]')), ['[onError] ApiError | code=UNAVAILABLE | reason=call_failed']);
+  assert.ok(await sync.reconcile(tenantId));
+  assert.ok(!(await listIds('dave')).some((item) => item.name === input.name), 'nothing was created');
+  const created = await call('dave', '/agents', input);
+  assert.equal(created.status, 201, created.text);
+});
+
 void test('private channel names collide only with the same creator\'s private channels', async () => {
   const name = unique('Same');
   await channel('alice', 'private', [], name);

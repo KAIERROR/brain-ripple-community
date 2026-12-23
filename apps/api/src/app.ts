@@ -167,8 +167,10 @@ export function createApp(
       : error instanceof AuthzUnavailable ? 'UNAVAILABLE'
       : dbCode === '23503' || dbCode === '23514' || dbCode === '23505' ? 'CONFLICT'
       : uploadLimitCode(dbCode) ?? (dbCode === '40P01' || dbCode === '40001' ? 'UNAVAILABLE' : 'INTERNAL');
-    console.error('[onError]', error instanceof ApiError ? 'ApiError | code=' + error.code
-      : error.constructor.name + ' | code=' + (typeof dbCode === 'string' ? dbCode : ''));
+    console.error('[onError]', error instanceof ApiError
+      ? 'ApiError | code=' + error.code + (error.cause instanceof AuthzUnavailable ? ' | reason=' + error.cause.reason : '')
+      : error.constructor.name + ' | code='
+        + (error instanceof AuthzUnavailable ? error.reason : typeof dbCode === 'string' ? dbCode : ''));
     return c.json(errorBodyOf(code, error), errors[code][0]);
   });
   app.notFound((c) => c.json(errorBody('NOT_FOUND'), 404));

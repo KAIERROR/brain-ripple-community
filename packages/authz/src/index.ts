@@ -351,11 +351,14 @@ export function storeName(tenantId: string, namespace?: string) {
   return `brain-ripple/h-${createHash('sha256').update(key).digest('hex').slice(0, 48)}`;
 }
 
+/** The AuthzError of withDeadline. */
+export class AuthzTimeout extends AuthzError {}
+
 // ---- Client ------------------------------------------------------------------
 function withDeadline<T>(promise: Promise<T>, ms: number, operation: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => { reject(new AuthzError(`${operation} timed out after ${String(ms)} ms`)); }, ms);
+    timer = setTimeout(() => { reject(new AuthzTimeout(`${operation} timed out after ${String(ms)} ms`)); }, ms);
   });
   return Promise.race([promise, deadline]).finally(() => { clearTimeout(timer); });
 }

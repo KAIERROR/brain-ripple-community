@@ -48,7 +48,11 @@ interface AgentSnapshot {
 }
 
 /** The agent's mark, committed before its change, was confirmed by another push before the change locked it. */
-export class AgentMarkCleared extends AuthzUnavailable {}
+export class AgentMarkCleared extends AuthzUnavailable {
+  constructor() {
+    super('mark_cleared');
+  }
+}
 
 /** An agent whose change is under way (withAgentHeld). `key` is written like the keys of a RetryRound. */
 interface AgentHold { tenantId: string; key: string }
@@ -220,12 +224,12 @@ export class AuthzSync {
       const { rows } = await sql<{ version: string; synced_version: string }>`select version, synced_version
         from authz_sync where tenant_id = ${tenantId} and (${sql.join(keys, sql` or `)})
         order by object_type, object_id`.execute(tx);
-      if (rows.some((row) => row.version !== row.synced_version)) throw new AuthzUnavailable();
+      if (rows.some((row) => row.version !== row.synced_version)) throw new AuthzUnavailable('unsynced');
       return rows.map((row) => row.version).join('|');
     };
     const before = await versions();
     const allowed = await check();
-    if (before !== await versions()) throw new AuthzUnavailable();
+    if (before !== await versions()) throw new AuthzUnavailable('changed');
     return allowed;
   }
 

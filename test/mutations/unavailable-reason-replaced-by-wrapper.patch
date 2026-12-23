@@ -1,0 +1,17 @@
+# test: apps/api/test/authz-unavailable-reason.integration.ts
+# expect-red: the wrapper of the permission service keeps the reason of the call inside
+diff --git a/apps/api/src/authz.ts b/apps/api/src/authz.ts
+--- a/apps/api/src/authz.ts
++++ b/apps/api/src/authz.ts
+@@ -111,9 +111,9 @@ export function withTimeout(inner: Authz, timeoutMs = 2000): Authz {
+     operation().then((value) => {
+       clearTimeout(timer);
+       resolve(value);
+-    }, (error: unknown) => {
++    }, () => {
+       clearTimeout(timer);
+-      reject(new AuthzUnavailable(unavailableReason(error)));
++      reject(new AuthzUnavailable('call_failed'));
+     });
+   });
+   return {

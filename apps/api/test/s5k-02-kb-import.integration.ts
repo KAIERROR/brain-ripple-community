@@ -85,7 +85,7 @@ const resolveSession = (request: Request): Promise<DbSession | null> => {
   const who = Object.values(people).find((person) => person.id === userId);
   return Promise.resolve(who ? { tenantId, userId: who.id } : null);
 };
-const kb = new KbService(db, sync, () => undefined);
+const kb = new KbService(db, sync, (message) => { console.warn(message); });
 const audited: AuditInput[] = [];
 const purgeRecordSawDoc: boolean[] = [];
 const recordingAudit = { async record(tx: Parameters<typeof audit.record>[0], input: AuditInput) {

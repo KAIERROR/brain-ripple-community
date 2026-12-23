@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { tierAtLeast, tiers as allTiers } from '@brain-ripple/contracts/members';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
+import { AuthzTimeout } from '@brain-ripple/authz';
 import type {
   AgentPolicy, AgentPositionTuples, DataTablePermission, DataTableSnapshot, KbDoc, KbPreviewDocs, KbShare, KbSpace, OrgUnitPeople, SyncedType,
   SyncFence, TenantPermission, Tier,
@@ -66,9 +67,35 @@ export interface Authz {
   previewKbReaders(tenantId: string, userIds: readonly string[], space: KbSpace, docs: readonly KbPreviewDocs[]): Promise<string[][]>;
 }
 
+/**
+ * Why there is no answer. Fixed words for the server log only, never part of a response or an audit entry.
+ * mark_cleared is AgentMarkCleared (authz-sync.ts); unspecified: whoever threw it did not say.
+ */
+export type UnavailableReason =
+  'timeout' | 'call_failed' | 'unsynced' | 'changed' | 'mark_cleared' | 'not_configured' | 'unspecified';
+
 export class AuthzUnavailable extends Error {
-  constructor() {
+  readonly reason: UnavailableReason;
+
+  constructor(reason: UnavailableReason = 'unspecified') {
     super('Authorization service unavailable');
+    this.reason = reason;
+  }
+}
+
+/** The reason for a failed call: the one the error already has, or what kind of error it is. Nothing else of it is kept. */
+export function unavailableReason(error: unknown): UnavailableReason {
+  if (error instanceof AuthzUnavailable) return error.reason;
+  return error instanceof AuthzTimeout ? 'timeout' : 'call_failed';
+}
+
+/** The work as it is, except that an AuthzUnavailable without a reason leaves with this one. */
+export async function withReason<T>(work: Promise<T>, reason: () => UnavailableReason | undefined): Promise<T> {
+  try {
+    return await work;
+  } catch (error) {
+    if (error instanceof AuthzUnavailable && error.reason === 'unspecified') throw new AuthzUnavailable(reason());
+    throw error;
   }
 }
 
@@ -79,14 +106,14 @@ const previewTimeoutMs = 20_000;
 
 export function withTimeout(inner: Authz, timeoutMs = 2000): Authz {
   const bounded = <T>(operation: () => Promise<T>, ms = timeoutMs) => new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => { reject(new AuthzUnavailable()); }, ms);
+    const timer = setTimeout(() => { reject(new AuthzUnavailable('timeout')); }, ms);
     timer.unref();
     operation().then((value) => {
       clearTimeout(timer);
       resolve(value);
-    }, () => {
+    }, (error: unknown) => {
       clearTimeout(timer);
-      reject(new AuthzUnavailable());
+      reject(new AuthzUnavailable(unavailableReason(error)));
     });
   });
   return {
@@ -117,27 +144,27 @@ export function withTimeout(inner: Authz, timeoutMs = 2000): Authz {
 // No authorisation service configured: every check fails, so only the caller's own 幕僚 and personal agents
 // are visible (they are recognised from local ownership).
 export const unavailableAuthz: Authz = {
-  ensureStore: () => Promise.reject(new AuthzUnavailable()),
-  syncFence: () => Promise.reject(new AuthzUnavailable()),
-  writeAgentGrants: () => Promise.reject(new AuthzUnavailable()),
-  syncChannelMembers: () => Promise.reject(new AuthzUnavailable()),
-  syncGroupMembers: () => Promise.reject(new AuthzUnavailable()),
-  syncOrgUnit: () => Promise.reject(new AuthzUnavailable()),
-  syncTenantTiers: () => Promise.reject(new AuthzUnavailable()),
-  checkTenant: () => Promise.reject(new AuthzUnavailable()),
-  canJoinPublic: () => Promise.reject(new AuthzUnavailable()),
-  useLevel: () => Promise.reject(new AuthzUnavailable()),
-  agentPosition: () => Promise.reject(new AuthzUnavailable()),
-  checkAgentTenant: () => Promise.reject(new AuthzUnavailable()),
-  agentUseLevel: () => Promise.reject(new AuthzUnavailable()),
-  listUsableAgents: () => Promise.reject(new AuthzUnavailable()),
-  syncKbSpace: () => Promise.reject(new AuthzUnavailable()),
-  syncKbDoc: () => Promise.reject(new AuthzUnavailable()),
-  syncDataTable: () => Promise.reject(new AuthzUnavailable()),
-  checkDataTable: () => Promise.reject(new AuthzUnavailable()),
-  canReadKbDoc: () => Promise.reject(new AuthzUnavailable()),
-  listReadableKbDocs: () => Promise.reject(new AuthzUnavailable()),
-  previewKbReaders: () => Promise.reject(new AuthzUnavailable()),
+  ensureStore: () => Promise.reject(new AuthzUnavailable('not_configured')),
+  syncFence: () => Promise.reject(new AuthzUnavailable('not_configured')),
+  writeAgentGrants: () => Promise.reject(new AuthzUnavailable('not_configured')),
+  syncChannelMembers: () => Promise.reject(new AuthzUnavailable('not_configured')),
+  syncGroupMembers: () => Promise.reject(new AuthzUnavailable('not_configured')),
+  syncOrgUnit: () => Promise.reject(new AuthzUnavailable('not_configured')),
+  syncTenantTiers: () => Promise.reject(new AuthzUnavailable('not_configured')),
+  checkTenant: () => Promise.reject(new AuthzUnavailable('not_configured')),
+  canJoinPublic: () => Promise.reject(new AuthzUnavailable('not_configured')),
+  useLevel: () => Promise.reject(new AuthzUnavailable('not_configured')),
+  agentPosition: () => Promise.reject(new AuthzUnavailable('not_configured')),
+  checkAgentTenant: () => Promise.reject(new AuthzUnavailable('not_configured')),
+  agentUseLevel: () => Promise.reject(new AuthzUnavailable('not_configured')),
+  listUsableAgents: () => Promise.reject(new AuthzUnavailable('not_configured')),
+  syncKbSpace: () => Promise.reject(new AuthzUnavailable('not_configured')),
+  syncKbDoc: () => Promise.reject(new AuthzUnavailable('not_configured')),
+  syncDataTable: () => Promise.reject(new AuthzUnavailable('not_configured')),
+  checkDataTable: () => Promise.reject(new AuthzUnavailable('not_configured')),
+  canReadKbDoc: () => Promise.reject(new AuthzUnavailable('not_configured')),
+  listReadableKbDocs: () => Promise.reject(new AuthzUnavailable('not_configured')),
+  previewKbReaders: () => Promise.reject(new AuthzUnavailable('not_configured')),
 };
 
 interface TenantState {
@@ -215,7 +242,7 @@ export function memoryAuthz(): MemoryAuthz {
   const control = { down: false, failWrites: false, delayMs: 0 };
   const gate = async (write: boolean) => {
     if (control.delayMs > 0) await new Promise((resolve) => { setTimeout(resolve, control.delayMs); });
-    if (control.down || (write && control.failWrites)) throw new AuthzUnavailable();
+    if (control.down || (write && control.failWrites)) throw new AuthzUnavailable('call_failed');
   };
   // like a fenced Write in OpenFGA: refused unless the object's mark is still the one the push started from.
   const write = async (tenantId: string, type: SyncedType, id: string, given: SyncFence | undefined) => {
@@ -375,7 +402,7 @@ export function memoryAuthz(): MemoryAuthz {
         .map(([docId]) => docId).sort();
     },
     // Only OpenFGA answers this one: the rules above are not a second place that decides who reads a new folder.
-    previewKbReaders: () => Promise.reject(new AuthzUnavailable()),
+    previewKbReaders: () => Promise.reject(new AuthzUnavailable('not_configured')),
   });
 }
 
@@ -384,7 +411,7 @@ export function withFaults(inner: Authz): MemoryAuthz {
   const gate = async (write: boolean) => {
     if (control.delayMs > 0) await new Promise((resolve) => { setTimeout(resolve, control.delayMs); });
     if (write && control.writeDelayMs > 0) await new Promise((resolve) => { setTimeout(resolve, control.writeDelayMs); });
-    if (control.down || (write && control.failWrites)) throw new AuthzUnavailable();
+    if (control.down || (write && control.failWrites)) throw new AuthzUnavailable('call_failed');
   };
   return Object.assign(control, {
     ensureStore: async (...args: Parameters<Authz['ensureStore']>) => { await gate(true); await inner.ensureStore(...args); },

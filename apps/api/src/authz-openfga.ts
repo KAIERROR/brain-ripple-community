@@ -2,8 +2,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createAuthz } from '@brain-ripple/authz';
 import type { AuthzOptions, TenantAuthz, TenantRole } from '@brain-ripple/authz';
 import type { UseGrant } from '@brain-ripple/contracts/agents';
-import { AuthzUnavailable } from './authz.ts';
-import type { Authz, GrantTuple } from './authz.ts';
+import { AuthzUnavailable, unavailableReason, withReason } from './authz.ts';
+import type { Authz, GrantTuple, UnavailableReason } from './authz.ts';
 import type { KbDoc, KbSpace } from './authz.ts';
 
 const toUseGrant = (tuple: GrantTuple): UseGrant => {
@@ -26,23 +26,34 @@ type Fenced<T> = {
 export function openFgaAuthz(options: AuthzOptions): Authz {
   // The client answers a failed check with null ("no access"). Running work must tell an outage apart from a
   // denial, so a check that hit an error is reported to its caller as AuthzUnavailable instead.
-  const failures = new AsyncLocalStorage<{ failed: boolean }>();
+  const failures = new AsyncLocalStorage<{ reason?: UnavailableReason }>();
   const client = createAuthz({
     ...options,
     onError: (operation, error) => {
       const call = failures.getStore();
-      if (call) call.failed = true;
+      if (call) call.reason ??= unavailableReason(error);
       options.onError?.(operation, error);
     },
   });
   const store = (tenantId: string): Promise<Fenced<TenantAuthz>> => client.ensureStore(tenantId);
   const confirmed = async <T>(operation: () => Promise<T>) => {
-    const call = { failed: false };
-    const value = await failures.run(call, operation);
-    if (call.failed) throw new AuthzUnavailable();
-    return value;
+    const call: { reason?: UnavailableReason } = failures.getStore() ?? {};
+    try {
+      const value = await failures.run(call, operation);
+      if (call.reason === undefined) return value;
+    } catch (error) {
+      call.reason ??= unavailableReason(error);
+      throw error;
+    }
+    throw new AuthzUnavailable(call.reason);
   };
-  return {
+  // For an answer that fails without a reason: the one its confirmed call ended with.
+  // One confirmed call at most inside: a second one would start with the reason of the first.
+  const explained = <T>(operation: () => Promise<T>) => {
+    const call: { reason?: UnavailableReason } = {};
+    return withReason(failures.run(call, operation), () => call.reason);
+  };
+  const answers: Authz = {
     async ensureStore(tenantId) {
       await store(tenantId);
     },
@@ -94,8 +105,8 @@ export function openFgaAuthz(options: AuthzOptions): Authz {
     async agentPosition(tenantId, agentId) {
       try {
         return await (await store(tenantId)).readAgentPosition(agentId);
-      } catch {
-        throw new AuthzUnavailable();
+      } catch (error) {
+        throw new AuthzUnavailable(unavailableReason(error));
       }
     },
     async checkAgentTenant(tenantId, agentId, permission) {
@@ -133,6 +144,7 @@ export function openFgaAuthz(options: AuthzOptions): Authz {
       }
     },
   };
+  return { ...answers, previewKbReaders: (...args) => explained(() => answers.previewKbReaders(...args)) };
 }
 
 /** OpenFGA from OPENFGA_API_URL / OPENFGA_API_TOKEN, or undefined when not configured. */

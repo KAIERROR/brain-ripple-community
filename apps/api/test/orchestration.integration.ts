@@ -3073,6 +3073,38 @@ void test('an agent on the chain that is not found is refused and audited, never
   JSON.stringify(audited.slice(from)));
 });
 
+void test('the readers of a channel answer and the permission stamp each give their own reason', async () => {
+  const alice = { tenantId, userId: people.alice.id };
+  const { room } = fixtures;
+  const helper = await agent('alice', { kind: 'team', runtime: 'cloud', home_channel_id: room.id });
+  const asked = await ask('alice', mention(helper) + ' 原因代碼 ' + run, { action_level: 'A1', data_level: 'internal' });
+  assert.ok(asked.task);
+  const taskId = asked.task.id;
+  await settle('alice', taskId, ['succeeded', 'failed']);
+  await settled(admin, tenantId);
+  const reasonOf = (work: Promise<unknown>) => work.then(() => 'answered', (error: unknown) => {
+    assert.ok(error instanceof AuthzUnavailable, String(error));
+    return error.reason;
+  });
+  const found: string[] = [];
+  const undo = new Error('undo');
+  await withSession(db, alice, async (tx) => {
+    const row = await readTaskRow(tx, alice, taskId);
+    assert.ok(row);
+    const entry = { kind: 'channel' as const, channel_id: room.id, topic: '需求', message_id: 'msg_' + randomUUID() };
+    const inChannel = { ...row, handoff: { ...row.handoff, entry } };
+    const stamp = await orchestrator.authzStamp(tx, alice);
+    assert.ok((await orchestrator.kbAudience(tx, alice, inChannel))?.docs instanceof Set, 'control: answered before the change');
+    await orchestrator.sameAuthz(tx, alice, stamp);
+    // Only this transaction sees the change, and it is rolled back: nothing confirms it meanwhile, and nothing is left.
+    await sync.markPending(tx, tenantId, [{ type: 'channel', id: room.id }]);
+    found.push(await reasonOf(orchestrator.kbAudience(tx, alice, inChannel)));
+    found.push(await reasonOf(orchestrator.sameAuthz(tx, alice, stamp)));
+    throw undo;
+  }).catch((error: unknown) => { if (error !== undo) throw error; });
+  assert.deepEqual(found, ['unsynced', 'changed']);
+});
+
 const refsWorld = await startWorld('s5b104r');
 after(refsWorld.close);
 

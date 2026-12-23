@@ -271,7 +271,7 @@ export class DispatchTasks {
     const card = await loadCard(tx, asker, cardId, false);
     const found = await access.confirmedLevelOf(tx, asker, agentId);
     // The answers were about the level read before the locks.
-    if (!card || !found || level === undefined || cardLevel(card) !== level) throw new AuthzUnavailable();
+    if (!card || !found || level === undefined || cardLevel(card) !== level) throw new AuthzUnavailable('changed');
     const parent = card.parent_task_id === null ? undefined : await readTaskRow(tx, asker, card.parent_task_id);
     const words = await cardWords(tx, asker, card.id);
     await orchestrator.createHandoff(tx, asker, {
