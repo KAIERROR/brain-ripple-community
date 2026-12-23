@@ -72,7 +72,7 @@ test('a conversation says what its connection does: too many tabs is not a lost 
     const chat: ChatState = {
       me: me.id, members: [], memberMap: new Map(), channels: [channel], dms: [], listed: true, unread: new Map(), status,
       resync: 0, error: '', setError: vi.fn(), fail: vi.fn(), subscribe: () => () => undefined, refresh: vi.fn(),
-      markRead: vi.fn(), addChannel: vi.fn(), changeChannel: vi.fn(), addDm: vi.fn(),
+      markRead: vi.fn(), readInFlight: vi.fn(), addChannel: vi.fn(), changeChannel: vi.fn(), addDm: vi.fn(),
     };
     return renderToStaticMarkup(<Conversation api={api} chat={chat} kind="channel" id={channel.id} title={channel.name} onTopic={vi.fn()} />);
   };

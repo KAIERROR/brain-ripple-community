@@ -41,17 +41,17 @@ export interface RealtimeOptions {
 
 export function connectRealtime(options: RealtimeOptions): () => void {
   const create = options.createSocket ?? ((url: string) => new WebSocket(url));
+  const onReturn = options.onReturn ?? ((run: () => void) => watchReturn(run));
   const timers = options.timers ?? {
     set: (run: () => void, ms: number) => setTimeout(run, ms),
     clear: (handle: unknown) => { clearTimeout(handle as ReturnType<typeof setTimeout>); },
   };
-  const onReturn = options.onReturn ?? ((run: () => void) => watchReturn(run));
   let socket: SocketLike | undefined;
   let attempt = 0;
-  let tooMany = false;
   let stopped = false;
   let retry: unknown;
   let watchdog: unknown;
+  let tooMany = false;
   let stopWatching: (() => void) | undefined;
 
   // The server pings every 25 s; if nothing arrives for well over that, treat the socket as dead.
