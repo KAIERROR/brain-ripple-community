@@ -25,8 +25,12 @@ export interface PendingWaitOptions {
 export interface PassedOverOptions {
   /** Rounds in a row an object may be passed over before `alert` is told, once. Default 10. */
   alertAfterRounds?: number;
-  /** Most objects whose rounds in a row are counted; past it the one passed over longest ago is dropped. Default 1000. */
+  /** Most objects of one tenant whose rounds in a row are counted. Past it a new one is counted only in place of the one
+   *  passed over longest ago, and only when that was not in the last two rounds. Default 1000. */
   maxRefusals?: number;
+  /** Most tenants whose objects are counted at once. Past it another tenant's are counted once the count of one of them
+   *  is empty, or once one of them had no object passed over in its last two rounds. Default 100. */
+  maxCountedTenants?: number;
   /** Where the on-call notice goes; it holds only the tenant id and the object type and id, no names. Default
    *  console.error. */
   alert?: Log;
@@ -95,6 +99,109 @@ const marksToCheck = new WeakMap<DbTransaction, Set<string>>();
 
 const isDeadlock = (error: unknown) => typeof error === 'object' && error !== null && 'code' in error && error.code === '40P01';
 
+/** The objects of one tenant that reconcile passed over. Every tenant has a count of its own, so that many objects of one
+ *  do not take the place of another's, nor what on-call was told about them. */
+class PassedOverCount {
+  private readonly log: Log;
+  private readonly alert: Log;
+  private readonly alertAfterRounds: number;
+  private readonly maxRefusals: number;
+  /** Rounds in a row an object was passed over by reconcile; gone once it is confirmed. The one passed over longest
+   *  ago comes first. */
+  private readonly refusals = new Map<string, number>();
+  /** Whether `alert` was told that more than `maxRefusals` are passed over; told again once fewer are counted. */
+  private refusalsFullTold = false;
+  /** The counted objects that were passed over in the round under way, and in the one before it. */
+  private thisRound = new Set<string>();
+  private lastRound = new Set<string>();
+
+  constructor(log: Log, alert: Log, alertAfterRounds: number, maxRefusals: number) {
+    this.log = log;
+    this.alert = alert;
+    this.alertAfterRounds = alertAfterRounds;
+    this.maxRefusals = maxRefusals;
+  }
+
+  /** Counts the rounds in a row in which `object` failed while the service took the next one, and says so; at
+   *  `alertAfterRounds` it also tells on-call, and once when more than `maxRefusals` are passed over. */
+  private passedOver(tenantId: string, object: AuthzObject) {
+    const key = tenantId + ' ' + object.type + ':' + object.id;
+    const rounds = (this.refusals.get(key) ?? 0) + 1;
+    if (this.refusals.size < this.maxRefusals) this.refusalsFullTold = false;
+    // Set last, so that the first one is the one passed over longest ago.
+    this.refusals.delete(key);
+    this.refusals.set(key, rounds);
+    if (this.refusals.size > this.maxRefusals) {
+      const oldest = this.refusals.keys().next();
+      if (!oldest.done) this.refusals.delete(oldest.value);
+      if (!this.refusalsFullTold) {
+        this.refusalsFullTold = true;
+        this.tellOnCall('[authz] alert: more than ' + String(this.maxRefusals) + ' objects are passed over at once; the one '
+          + 'passed over longest ago counts its rounds in a row from one again');
+      }
+    }
+    this.log('[authz] ' + object.type + ' ' + object.id + ' failed ' + String(rounds) + ' rounds in a row while the next one '
+      + 'went through; it stays pending and the rest go on');
+    if (rounds === this.alertAfterRounds) {
+      this.tellOnCall('[authz] alert: ' + object.type + ' ' + object.id + ' of ' + tenantId + ' failed ' + String(rounds)
+        + ' rounds in a row while the next one went through; it stays pending until the permission service takes it');
+    }
+  }
+
+  /** Tells on-call; when `alert` throws, the message goes to the log and the retry goes on. */
+  private tellOnCall(message: string) {
+    try {
+      this.alert(message);
+    } catch {
+      this.log(message + ' (the on-call notice could not be sent)');
+    }
+  }
+
+  /**
+   * Counts an object that was passed over. When `maxRefusals` are counted and all of them were passed over in this round
+   * or the last, those keep their places: a new one is not counted, and on-call is told so once.
+   */
+  pass(tenantId: string, object: AuthzObject) {
+    const key = tenantId + ' ' + object.type + ':' + object.id;
+    if (!this.refusals.has(key) && this.refusals.size >= this.maxRefusals && this.isOldestRecent()) {
+      if (!this.refusalsFullTold) {
+        this.refusalsFullTold = true;
+        this.tellOnCall('[authz] alert: more than ' + String(this.maxRefusals) + ' objects are passed over at once; those of '
+          + tenantId + ' past that number are not counted one by one');
+      }
+      return;
+    }
+    this.thisRound.add(key);
+    this.passedOver(tenantId, object);
+  }
+
+  /** Ends the rounds in a row of an object that was confirmed. */
+  confirmed(key: string) {
+    this.refusals.delete(key);
+  }
+
+  /** A round of the tenant begins; it counts as one however it ends. */
+  nextRound() {
+    this.lastRound = this.thisRound;
+    this.thisRound = new Set();
+  }
+
+  get isEmpty() {
+    return this.refusals.size === 0;
+  }
+
+  /** Whether no object was passed over in this round and the last. */
+  get isQuiet() {
+    return this.thisRound.size === 0 && this.lastRound.size === 0;
+  }
+
+  /** Whether the one passed over longest ago, and so every one counted, was passed over in this round or the last. */
+  private isOldestRecent() {
+    const oldest = this.refusals.keys().next();
+    return !oldest.done && (this.thisRound.has(oldest.value) || this.lastRound.has(oldest.value));
+  }
+}
+
 export class AuthzSync {
   readonly authz: Authz;
   /** What has waited for the permission service for too long. */
@@ -104,16 +211,24 @@ export class AuthzSync {
   private readonly alert: Log;
   private readonly alertAfterRounds: number;
   private readonly maxRefusals: number;
+  private readonly maxCountedTenants: number;
   private timer: NodeJS.Timeout | undefined;
   private lookTimer: NodeJS.Timeout | undefined;
   private looking = Promise.resolve();
   private running = Promise.resolve();
   private stopped = false;
-  /** Rounds in a row an object was passed over by reconcile; gone once it is confirmed. The one passed over longest
-   *  ago comes first, and is dropped past `maxRefusals`. */
-  private readonly refusals = new Map<string, number>();
-  /** Whether `alert` was told that more than `maxRefusals` are passed over; told again once fewer are counted. */
-  private refusalsFullTold = false;
+  /** By tenant: its objects that were passed over. A tenant without any has no entry. */
+  private readonly counts = new Map<string, PassedOverCount>();
+  /** Ends the rounds in a row of a confirmed object, and with the last one of its tenant the count. The key starts with
+   *  the tenant id. */
+  private readonly refusals = {
+    delete: (key: string) => {
+      const tenantId = key.slice(0, key.indexOf(' '));
+      const count = this.counts.get(tenantId);
+      count?.confirmed(key);
+      if (count?.isEmpty) this.counts.delete(tenantId);
+    },
+  };
   /** Objects that ended a reconcile round as the second failed push in a row; they go last until one is confirmed. */
   private readonly deferred = new Set<string>();
   /** One entry per change under way, so that two changes of one agent hold it until both have ended. */
@@ -136,7 +251,12 @@ export class AuthzSync {
     this.alert = options.alert ?? ((message) => { console.error(message); });
     this.alertAfterRounds = options.alertAfterRounds ?? 10;
     this.maxRefusals = options.maxRefusals ?? 1000;
-    for (const [name, value] of [['alertAfterRounds', this.alertAfterRounds], ['maxRefusals', this.maxRefusals]] as const) {
+    this.maxCountedTenants = options.maxCountedTenants ?? 100;
+    for (const [name, value] of [
+      ['alertAfterRounds', this.alertAfterRounds],
+      ['maxRefusals', this.maxRefusals],
+      ['maxCountedTenants', this.maxCountedTenants],
+    ] as const) {
       if (!Number.isInteger(value) || value < 1) throw new Error(name + ' must be a whole number of 1 or more');
     }
     this.pendingWaitMs = options.pendingWaitMs ?? 2000;
@@ -349,6 +469,7 @@ export class AuthzSync {
    */
   async reconcile(tenantId: string) {
     const round = new RetryRound(tenantId, this.holds);
+    this.counts.get(tenantId)?.nextRound();
     this.rounds.add(round);
     try {
       const confirmed = await this.retryPending(tenantId, round);
@@ -397,38 +518,27 @@ export class AuthzSync {
     }
   }
 
-  /** Counts the rounds in a row in which `object` failed while the service took the next one, and says so; at
-   *  `alertAfterRounds` it also tells on-call, and once when more than `maxRefusals` are passed over. */
+  /** Counts `object` in the count of its own tenant. While all places are taken, a tenant without one has none. */
   private passedOver(tenantId: string, object: AuthzObject) {
-    const key = tenantId + ' ' + object.type + ':' + object.id;
-    const rounds = (this.refusals.get(key) ?? 0) + 1;
-    if (this.refusals.size < this.maxRefusals) this.refusalsFullTold = false;
-    // Set last, so that the first one is the one passed over longest ago.
-    this.refusals.delete(key);
-    this.refusals.set(key, rounds);
-    if (this.refusals.size > this.maxRefusals) {
-      const oldest = this.refusals.keys().next();
-      if (!oldest.done) this.refusals.delete(oldest.value);
-      if (!this.refusalsFullTold) {
-        this.refusalsFullTold = true;
-        this.tellOnCall('[authz] alert: more than ' + String(this.maxRefusals) + ' objects are passed over at once; the one '
-          + 'passed over longest ago counts its rounds in a row from one again');
-      }
-    }
-    this.log('[authz] ' + object.type + ' ' + object.id + ' failed ' + String(rounds) + ' rounds in a row while the next one '
-      + 'went through; it stays pending and the rest go on');
-    if (rounds === this.alertAfterRounds) {
-      this.tellOnCall('[authz] alert: ' + object.type + ' ' + object.id + ' of ' + tenantId + ' failed ' + String(rounds)
-        + ' rounds in a row while the next one went through; it stays pending until the permission service takes it');
-    }
+    const count = this.counts.get(tenantId) ?? this.newCount(tenantId);
+    count?.pass(tenantId, object);
   }
 
-  /** Tells on-call; when `alert` throws, the message goes to the log and the retry goes on. */
-  private tellOnCall(message: string) {
-    try {
-      this.alert(message);
-    } catch {
-      this.log(message + ' (the on-call notice could not be sent)');
+  /** The count of a tenant that had none, unless `maxCountedTenants` have one. */
+  private newCount(tenantId: string) {
+    if (this.counts.size >= this.maxCountedTenants) this.endQuietCount();
+    if (this.counts.size >= this.maxCountedTenants) return undefined;
+    const count = new PassedOverCount(this.log, this.alert, this.alertAfterRounds, this.maxRefusals);
+    this.counts.set(tenantId, count);
+    return count;
+  }
+
+  /** Ends the count of one tenant in whose last two rounds no object was passed over, so that another gets its place. */
+  private endQuietCount() {
+    for (const [tenantId, count] of this.counts) {
+      if (!count.isQuiet) continue;
+      this.counts.delete(tenantId);
+      return;
     }
   }
 
