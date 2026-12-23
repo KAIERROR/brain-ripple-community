@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
+import type { Channel } from '@brain-ripple/contracts/chat';
 import { dataLevelRank } from '@brain-ripple/contracts/policy';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 
@@ -346,13 +347,21 @@ function FolderEditor({ api, importApi, space, choices, me, onSaved, onCancel }:
   );
 }
 
+export type ChannelChoice = Choice & Pick<Channel, 'visibility' | 'my_role'>;
+
+/** The channels a folder can be given to: the server takes a private one only from a member of it. `current`: the one
+ *  the folder is set to stays listed. */
+export const folderChannels = (channels: readonly ChannelChoice[], current?: string | null) =>
+  channels.filter(channel => channel.visibility === 'public' || channel.my_role !== null || channel.id === current);
+
 export interface FolderSetupContext {
   api: KbSetupApi;
   /** The first setting of a folder: preview, then apply. */
   importApi?: KbImportApi | undefined;
   me: string;
   people: readonly Choice[];
-  channels: readonly Choice[];
+  /** Every one in use; folderChannels picks what a form lists. */
+  channels: readonly ChannelChoice[];
   /** GET /api/members: says who the workspace admin is. */
   loadAdmin: () => Promise<Choice | undefined>;
 }
@@ -408,7 +417,7 @@ export function FolderSetup({ sourceId, waiting, context, onChanged }: {
         {spaces?.map(space => (
           <li key={space.folder}>
             <WaitingFolder space={space} onOpen={open === space.folder ? undefined : () => { setOpen(space.folder); setSaved(''); }} />
-            {open === space.folder && <FolderEditor api={api} importApi={importApi} space={space} choices={{ people, channels, projects, admin }} me={me}
+            {open === space.folder && <FolderEditor api={api} importApi={importApi} space={space} choices={{ people, channels: folderChannels(channels), projects, admin }} me={me}
               onCancel={() => { setOpen(undefined); }}
               onSaved={() => {
                 setOpen(undefined);

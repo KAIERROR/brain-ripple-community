@@ -69,6 +69,11 @@ test('A3 來源與檔案可以點：知識庫開在站內，雲端硬碟開新�
   const answer = thread(page).locator('.staff-staff').last();
   await expect(answer.getByRole('link', { name: '計畫', exact: true })).toHaveAttribute('href', /#\/kb-doc\/kbd_mock_plan/, slow);
   await expect(answer.getByRole('link', { name: '會議紀錄' })).toHaveAttribute('href', /^https:\/\/drive\.google\.com\/open\?id=mock_drive_file$/);
+  // The words of an outside link are the Agent's, so the site it opens follows them; the one inside the app gets nothing.
+  await expect(answer.locator('.link-site')).toHaveText(['（drive.google.com）']);
+  await expect(answer.locator('.drive-link + .link-site')).toBeVisible();
+  await answer.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath('agent-link-site.png') });
 });
 
 test('回答超過私訊上限：提示裡的「工作」打開完整結果，看得到第 8,001 字以後的內容', async ({ page }) => {

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { invitationCreated, memberApiPaths } from '@brain-ripple/contracts/members';
 import { sidebarApiPaths, sidebarPrefs } from '@brain-ripple/contracts/sidebar';
-import { category, moreList, rail } from './nav.ts';
+import { category, moreList, rail, signInHere } from './nav.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -21,8 +21,7 @@ async function newMember(browser: Browser, local: string[], prepare?: (context: 
   const id = Math.random().toString(36).slice(2, 10);
   const alice = await newPage(browser);
   await alice.goto('/?as=alice');
-  await alice.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(rail(alice)).toBeVisible();
+  await signInHere(alice);
   const created = await alice.request.post(memberApiPaths.invitations, { data: { email: `invitee-${id}@example.test`, tier: 'outer' } });
   expect(created.status()).toBe(201);
   const link = invitationCreated.parse(await created.json()).invite_url;
@@ -47,8 +46,7 @@ async function anotherComputer(browser: Browser, id: string, local: string[]) {
   const page = await newPage(browser);
   await page.goto('/?as=invitee-' + id);
   await page.evaluate((pins) => { localStorage.setItem('br-nav-pins', JSON.stringify(pins)); }, local);
-  await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(rail(page)).toBeVisible();
+  await signInHere(page);
   return page;
 }
 

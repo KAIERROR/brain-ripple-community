@@ -1,0 +1,20 @@
+# test: apps/api/test/authz-pending.integration.ts
+# expect-red: agent create: a retry that confirms the mark just before the change does not stop the change; it is marked again and goes through
+# expect-red: agent scope: a retry that confirms the mark just before the change does not stop the change; it is marked again and goes through
+# expect-red: agent use list: a retry that confirms the mark just before the change does not stop the change; it is marked again and goes through
+# expect-red: agent position: a retry that confirms the mark just before the change does not stop the change; it is marked again and goes through
+# expect-red: agent position down: a retry that confirms the mark just before the change does not stop the change; it is marked again and goes through
+# expect-red: agent position to core: a retry that confirms the mark just before the change does not stop the change; it is marked again and goes through
+# expect-red: agent review: a retry that confirms the mark just before the change does not stop the change; it is marked again and goes through
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -499,7 +499,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
+    * the agent (expectAgentMark). A retry that confirmed it in between: marked again and run once more, then 503.
+    */
+   const marked = async <T>(tenantId: string, agentId: string, change: () => Promise<T>): Promise<T> => {
+-    for (let left = 2; ; left -= 1) {
++    for (let left = 1; ; left -= 1) {
+       await sync.markPendingCommitted(tenantId, { type: 'agent', id: agentId });
+       try {
+         return await settled(tenantId, agentId, change);

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext } from '@playwright/test';
 import type { DesktopOutput } from '@brain-ripple/contracts/desktop';
 import { DESKTOP_PROTOCOL } from '../src/desktop-ipc.tsx';
-import { rail } from './nav.ts';
+import { rail, signInHere } from './nav.ts';
 
 const webUrl = () => String((test.info().config.metadata as Record<string, unknown>)['webUrl']);
 const contexts: BrowserContext[] = [];
@@ -35,8 +35,7 @@ async function extensions(browser: Browser, listed: Extensions, narrow = false) 
   contexts.push(context);
   const page = await context.newPage();
   await page.goto(webUrl() + '/?as=bob');
-  await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(rail(page)).toBeVisible();
+  await signInHere(page);
   await context.addInitScript(({ protocol, list }: { protocol: number; list: Extensions }) => {
     Object.assign(window, {
       isTauri: true,

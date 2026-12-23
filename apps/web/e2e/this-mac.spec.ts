@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { desktopOnlyText, folderRefusalText } from '@brain-ripple/contracts/desktop';
 
-import { rail, sidebar } from './nav.ts';
+import { rail, sidebar, signInHere } from './nav.ts';
 
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
 const contexts: BrowserContext[] = [];
@@ -15,8 +15,7 @@ async function settings(browser: Browser, where: 'webUrl' | 'mockUrl') {
   contexts.push(context);
   const page = await context.newPage();
   await page.goto(configUrl('webUrl') + '/?as=bob');
-  await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(rail(page)).toBeVisible();
+  await signInHere(page);
   if (where === 'mockUrl') {
     await page.goto(configUrl('mockUrl'));
     await expect(rail(page)).toBeVisible();

@@ -62,13 +62,14 @@ test('ticking takes at most 20 messages; unticking always works; 下一步 needs
   expect(form(open, { gone: 1 })).toContain('有 1 則選過的訊息已被移除');
 });
 
-test('誰看得到 names the tiers of the copy: the channel level, 機密 for a DM and for every decision', () => {
+test('誰看得到 names the tiers of the copy: the channel level, 內部 for a public channel, 機密 for a DM and for every decision', () => {
   expect(whoReads(internal, 'work_item', 2, tierName)).toBe(`這 2 則訊息會複製成一筆工作項，資料等級是「內部」，${defaultTierLabels.core}、${defaultTierLabels.inner}和${defaultTierLabels.outer}看得到，不只這個頻道的成員。`);
   expect(whoReads({ kind: 'channel', level: 'secret' }, 'work_item', 1, tierName)).toContain(`「極機密」，${defaultTierLabels.core}看得到`);
   expect(whoReads(dm, 'work_item', 1, tierName)).toContain(`「機密」，${defaultTierLabels.core}和${defaultTierLabels.inner}看得到，不只這個私訊裡的人`);
-  expect(whoReads(open, 'work_item', 1, tierName)).toContain(`全公司都看得到，包含${defaultTierLabels.guest}`);
+  // A public channel's work item is internal unless a core or inner member picks 公開 (contracts promotionLevels).
+  expect(whoReads(open, 'work_item', 1, tierName)).toContain(`資料等級是「內部」，${defaultTierLabels.core}、${defaultTierLabels.inner}和${defaultTierLabels.outer}看得到`);
   // The server: promotions.integration.ts reads a decision made from a public channel as inner (200) and as guest (404).
-  expect(whoReads(open, 'decision', 1, tierName)).toBe(`這 1 則訊息會複製成一筆決策，資料等級是「機密」，${defaultTierLabels.core}和${defaultTierLabels.inner}看得到，你自己也看得到。`);
+  expect(whoReads(open, 'decision', 1, tierName)).toBe(`這 1 則訊息會複製成一筆決策，資料等級是「機密」，${defaultTierLabels.core}和${defaultTierLabels.inner}看得到，不只這個頻道的成員。`);
   expect(whoReads(internal, 'work_item', 1, tier => tier === 'outer' ? '夥伴' : tierName(tier))).toContain(`${defaultTierLabels.inner}和夥伴`);
 });
 

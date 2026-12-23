@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { messagePage } from '@brain-ripple/contracts/chat';
 import type { Locator } from '@playwright/test';
 import type { Link } from './s6p-95-shared.ts';
+import { sidebar } from './nav.ts';
 import { signIn, slow, received, cuttable, missed, missedRename, reconnect, thread, opened, tagged, hold, firstOnly, acted, go, shortPages, inNoBox, room, post, edit, remove, dmWith, postDm, editDm, deleteDm, closeContexts } from './s6p-95-shared.ts';
 
 test.afterEach(closeContexts);
@@ -456,6 +457,12 @@ test('頻道（全部主題）：第一頁還在路上時來了一則新訊息�
   await go(bob, '#/channel/' + channel.id);
   await expect(thread(bob).getByText('第 13 則 ' + tag)).toBeVisible(slow);
   await seen;
+  // The view puts its unread divider where this page's own unread count says when the view opens. That count moves a
+  // little after the read is answered (with the answer, or with the event the server sends for it); opened again before
+  // then, the divider sits above the old lines and the view opens up there.
+  const row = sidebar(bob).getByRole('button', { name: new RegExp('# ' + channel.name) });
+  await expect(row).toBeVisible();
+  await expect(row.getByLabel(/ 則未讀$/)).toHaveCount(0, slow);
   await go(bob, '#/');
   await expect(thread(bob)).toHaveCount(0);
 

@@ -11,7 +11,7 @@ import { ApiFailure } from './api.ts';
 import { pressedByHuman } from './human-press.ts';
 import { levelNames } from './kb-api.ts';
 import { adminOf, mayChangeMember, tierChoices, tierLabel, visibleTiers } from './members-api.ts';
-import type { Invitation, MemberDetail, MembersApi, MemberWithTier, Tier, TierChange, TierSettings } from './members-api.ts';
+import type { Invitation, LateChanges, MemberDetail, MembersApi, MemberWithTier, Tier, TierChange, TierSettings } from './members-api.ts';
 import { actionProblem, InvitationRows, leavingText, removalText, useRereadOnReturn } from './members-views.tsx';
 import { Modal } from './modal.tsx';
 import { PeopleAdvanced, waitingChanges } from './people-advanced.tsx';
@@ -364,6 +364,28 @@ function People({ api, me, permissions, settings, channels, onStale }: {
   );
 }
 
+/** What the admin is told while permission changes wait for the permission service for more than five minutes. */
+export function lateText({ count, since }: LateChanges) {
+  if (count === 0 || since === null) return undefined;
+  const from = new Date(since).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  return `有 ${String(count)} 筆權限變更還沒生效，最早的一筆從 ${from} 等到現在。這段時間有些文件可能打不開，Agent 在頻道回答也可能不引用文件。`
+    + '系統會一直重試，生效後這段話會自己消失。超過一小時還在，請找負責主機的人。';
+}
+
+/** Read apart from the page's lists: those ask the permission service, and this is about its not answering. */
+function LateNotice({ api }: { api: MembersApi }) {
+  const [late, setLate] = useState<LateChanges>();
+  const read = useCallback(() => { api.lateChanges().then(setLate, () => { /* The last answer stays. */ }); }, [api]);
+  useEffect(() => {
+    read();
+    const timer = setInterval(read, 60_000);
+    return () => { clearInterval(timer); };
+  }, [read]);
+  useRereadOnReturn(read);
+  const text = late && lateText(late);
+  return text ? <p className="notice" role="status">{text}</p> : null;
+}
+
 export type PeopleTab = 'people' | 'advanced';
 
 /** The page with its tabs. The changes waiting for a confirmation are read here: their number is on 「進階」 on every tab. */
@@ -398,6 +420,7 @@ function PeopleTabs({ api, me, permissions, settings, channels, tab, onTab, onIn
         {button('people', '人員')}
         {button('advanced', '進階', waiting > 0 && <> <span className="badge" title={`${String(waiting)} 項等確認`}>{waiting}</span></>)}
       </nav>
+      {settings?.admin_user_id === me && <LateNotice api={api} />}
       {tab === 'advanced'
         ? <PeopleAdvanced api={api} me={me} settings={settings} changes={changes} changesProblem={changesProblem}
           onChanges={readChanges} onSettings={onSettings} onPeople={() => { onTab('people'); }} onOrgUnits={onOrgUnits} onStale={onStale} />

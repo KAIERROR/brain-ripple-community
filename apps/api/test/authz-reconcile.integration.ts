@@ -439,3 +439,61 @@ void test('when the process ends between the commit and the push, the new docume
     }
   }
 });
+
+/** Records the objects of every mark that takes more than one object (the restart's), and rolls the first `deadlocks`
+ *  of them back the way Postgres does when two transactions wait on each other. */
+class MarkingSync extends TestAuthzSync {
+  readonly marked: string[][] = [];
+  deadlocks = 0;
+  override async markPending(tx: Parameters<TestAuthzSync['markPending']>[0], tenantId: string, objects: readonly AuthzObject[]) {
+    await super.markPending(tx, tenantId, objects);
+    if (objects.length < 2) return;
+    this.marked.push(names(objects));
+    if (this.deadlocks === 0) return;
+    this.deadlocks -= 1;
+    await sql`do $$ begin raise exception 'deadlock detected' using errcode = '40P01'; end $$`.execute(tx);
+  }
+}
+
+/** A workspace with a few confirmed objects of several kinds, the ids in an order that differs by collation. */
+async function restartFixture() {
+  const authz = memoryAuthz();
+  const home = await workspace(authz);
+  const objects: AuthzObject[] = [
+    { type: 'channel', id: 'chn_a' }, { type: 'agent', id: 'agt_a' }, { type: 'org_unit', id: 'oun_a' },
+    { type: 'channel', id: 'chn_B' }, { type: 'agent', id: 'agt_B' }, { type: 'org_unit', id: 'oun_B' },
+  ];
+  for (const object of objects) await home.confirm(object);
+  const logged: string[] = [];
+  const sync = new MarkingSync(db, authz, (line) => { logged.push(line); }, { retry });
+  return { ...home, sync, logged };
+}
+
+void test('a restart marks departments first, then by kind, each kind by id in byte order (upper case before lower)', async () => {
+  const { tenantId, sync, waiting } = await restartFixture();
+  assert.equal(await sync.rebuild(tenantId), true);
+  assert.deepEqual(sync.marked, [[
+    'tenant ' + tenantId, 'org_unit oun_B', 'org_unit oun_a',
+    'agent agt_B', 'agent agt_a', 'channel chn_B', 'channel chn_a',
+  ]]);
+  assert.deepEqual(await waiting(), []);
+});
+
+void test('a restart whose marking is rolled back once by a deadlock marks again and confirms everything', async () => {
+  const { tenantId, sync, logged, waiting } = await restartFixture();
+  sync.deadlocks = 1;
+  assert.equal(await sync.rebuild(tenantId), true);
+  assert.equal(sync.marked.length, 2, 'marked twice');
+  assert.deepEqual(sync.marked[1], sync.marked[0], 'in the same order');
+  assert.ok(logged.includes('[authz] rebuild met a deadlock; marking again'), logged.join('\n'));
+  assert.equal(sync.deadlocks, 0);
+  assert.deepEqual(await waiting(), []);
+});
+
+void test('a restart rolled back by a deadlock twice gives up with that error and leaves nothing half marked', async () => {
+  const { tenantId, sync, waiting } = await restartFixture();
+  sync.deadlocks = 2;
+  await assert.rejects(sync.rebuild(tenantId), { code: '40P01' });
+  assert.equal(sync.marked.length, 2, 'tried once more, not again after that');
+  assert.deepEqual(await waiting(), []);
+});
