@@ -2789,3 +2789,4 @@ export function agentMentionIds(body: string) {
   for (const match of body.matchAll(agentMentionPattern)) if (match[2] && !ids.includes(match[2])) ids.push(match[2]);
   return ids;
 }
+

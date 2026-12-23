@@ -46,3 +46,4 @@ export function serverSecrets(env: NodeJS.ProcessEnv, bridgeTokenPepper?: string
     env.GITHUB_CLIENT_SECRET, env.OPENFGA_API_TOKEN, ...databaseUrlSettings.map((name) => password(env[name]))];
   return [...new Set(values.filter((value): value is string => typeof value === 'string' && value.length >= minExactLength))];
 }
+

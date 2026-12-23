@@ -52,3 +52,4 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION br_admin_resolve_channel_row(text, text, boolean) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION br_admin_resolve_channel_row(text, text, boolean) TO brain_ripple_app;
+
