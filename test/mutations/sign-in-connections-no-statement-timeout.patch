@@ -1,0 +1,15 @@
+# test: apps/api/test/sign-in-connections.integration.ts
+# expect-red: the sign-in connections differ from the main pool only in their number, their name and how long one waits for them
+diff --git a/apps/api/src/sign-in-db.ts b/apps/api/src/sign-in-db.ts
+index 5694ec81c..55a015fdb 100644
+--- a/apps/api/src/sign-in-db.ts
++++ b/apps/api/src/sign-in-db.ts
+@@ -31,7 +31,7 @@ export function signInPoolOptions(env: NodeJS.ProcessEnv) {
+  * other request needs. Pass the main pool's URL: the role and the database's own settings stay the same.
+  */
+ export function openSignInDb(connectionString: string, log?: (message: string) => void) {
+-  return openDb(connectionString, log, signInPoolOptions(process.env));
++  return openDb(connectionString, log, { ...signInPoolOptions(process.env), statementTimeoutMs: 0 });
+ }
+ 
+ /** `startedAt` is a performance.now(): a change of the system clock does not move the end. */

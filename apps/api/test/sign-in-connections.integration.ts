@@ -7,6 +7,7 @@ import { sql } from 'kysely';
 import { audit } from '@brain-ripple/audit';
 import { createAuthenticatedApp } from '../src/auth.ts';
 import { memoryAuthz } from '../src/authz.ts';
+import { serverDbTimeouts, serverPoolOptions } from '../src/db-timeouts.ts';
 import { openDb, withSystemTenant } from '../src/db.ts';
 import { challengeOf, desktopLoginPaths, issueCode } from '../src/desktop-login.ts';
 import { lockMembership } from '../src/members.ts';
@@ -15,7 +16,7 @@ import { openSignInDb, signInApplication, signInLimits } from '../src/sign-in-db
 const url = process.env.DATABASE_URL ?? '';
 const mainApplication = 'br-main-' + randomUUID().slice(0, 8);
 // Two connections: a sign-in that waits on the main pool would show at once.
-const db = openDb(url, undefined, { max: 2, applicationName: mainApplication });
+const db = openDb(url, undefined, { max: 2, applicationName: mainApplication, ...serverPoolOptions(process.env).request });
 const signInDb = openSignInDb(url);
 const admin = openDb(process.env.DATABASE_ADMIN_TEST_URL ?? '');
 after(async () => { await db.destroy(); await signInDb.destroy(); await admin.destroy(); });
@@ -134,9 +135,14 @@ void test('the sign-in connections differ from the main pool only in their numbe
   const settings = (pool: typeof db) => withSystemTenant(pool, tenant, async (tx) => ({
     role: (await sql`select current_user as role, session_user as login`.execute(tx)).rows,
     // Every setting of the session: the timeouts, and whether row security applies.
-    all: (await sql`select name, setting from pg_settings where name <> 'application_name' order by name`.execute(tx)).rows,
+    all: (await sql<{ name: string; setting: string }>`select name, setting from pg_settings
+      where name <> 'application_name' order by name`.execute(tx)).rows,
   }));
-  assert.deepEqual(await settings(signInDb), await settings(db));
+  const signIn = await settings(signInDb);
+  assert.deepEqual(signIn, await settings(db));
+  // Named on its own: a limit missing on both would still be equal.
+  assert.deepEqual(signIn.all.filter((row) => row.name === 'statement_timeout'),
+    [{ name: 'statement_timeout', setting: String(serverDbTimeouts(process.env).statementTimeoutMs) }]);
   const name = await withSystemTenant(signInDb, tenant, (tx) =>
     sql<{ name: string }>`select current_setting('application_name') as name`.execute(tx));
   assert.equal(name.rows[0]?.name, signInApplication);

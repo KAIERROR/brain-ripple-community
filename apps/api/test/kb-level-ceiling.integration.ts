@@ -1378,10 +1378,13 @@ void test('the upgrade holds what is above a ceiling already, without its vector
 // The sync writer's role sees every row, held ones too. Each place that takes that role is on this list by hand, once per
 // transaction it opens. (Functions with their owner's rights: kb-folder-setup-lock.integration.ts.)
 const writerTransactions = [
+  'kb-link-backfill.ts allFailed', 'kb-link-backfill.ts batch', 'kb-link-backfill.ts batch', 'kb-link-backfill.ts places',
+  'kb-link-backfill.ts work', 'kb-link-backfill.ts work',
+  'kb-link-repairs.ts pathsBefore', 'kb-link-repairs.ts retryLinkRepairs',
   'kb-vectors.ts indexDoc', 'kb-vectors.ts indexDoc', 'kb-vectors.ts indexDoc', 'kb-vectors.ts reindex', 'kb-vectors.ts reindex',
   'kb-vectors.ts search', 'kb-vectors.ts start',
   'kb.ts applyChanges', 'kb.ts claim', 'kb.ts complete', 'kb.ts queueReleased', 'kb.ts queueReleased', 'kb.ts readAhead',
-  'kb.ts refreshSourceStatus', 'kb.ts relinkDoc', 'kb.ts resolveFileKeys', 'kb.ts sweepTenant',
+  'kb.ts refreshSourceStatus', 'kb.ts relinkDocs', 'kb.ts sweepTenant',
 ];
 
 void test('every place that reads the knowledge tables as the sync writer is known', () => {
