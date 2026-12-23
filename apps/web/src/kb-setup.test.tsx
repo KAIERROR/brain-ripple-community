@@ -1,12 +1,13 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, test, vi } from 'vitest';
+import { computerUseRunningText } from '@brain-ripple/contracts/desktop';
 import { kbImportPreview, kbSpaceRecord } from '@brain-ripple/contracts/kb';
 import { defaultTierLabels } from '@brain-ripple/contracts/members';
 
 import { ApiFailure } from './api.ts';
 import { httpKbImportApi, httpKbSetupApi, importRefusalTexts, isAboveOwner, previewRefusal, previewTooOften, projectSetupMessages, setupErrorText, setupMessages } from './kb-setup-api.ts';
 import type { KbImportApi, KbImportPreview, KbSetupApi, KbSpace, KbSpaceInput } from './kb-setup-api.ts';
-import { afterRefusal, allowedOwner, FolderSetupForm, HandOverWarning, levelsFor, maySave, mayUseKind, needsSecondLook, notForThisPerson, notYoursToHandOver, outcomeText, previewFolder, settingOf, startDraft, WaitingFolder } from './kb-setup.tsx';
+import { afterPreviewRefusal, afterRefusal, allowedOwner, FolderSetupForm, HandOverWarning, levelsFor, maySave, mayUseKind, needsSecondLook, notForThisPerson, notYoursToHandOver, outcomeText, previewFolder, settingOf, startDraft, WaitingFolder } from './kb-setup.tsx';
 import type { Draft, SetupChoices } from './kb-setup.tsx';
 
 const space = (extra: Partial<KbSpace> = {}): KbSpace => kbSpaceRecord.parse({
@@ -300,6 +301,18 @@ test('each refusal of a preview says what happened, and a new preview is offered
   expect(previewRefusal(new Error(setupMessages[409]))).toEqual({ error: setupMessages[409], again: false });
   expect(previewRefusal(failure(403, 'FORBIDDEN'))).toEqual({ error: setupMessages[403], again: false });
   expect(previewRefusal(new Error('network'))).toEqual({ error: '設定沒有存，請稍後再試。', again: false });
+});
+
+test('a refusal that only asks to wait for Computer Use leaves the preview as it was; any other closes it', () => {
+  const open = { closed: false, again: false };
+  const waits = new ApiFailure(400, { 400: computerUseRunningText }, 'BAD_REQUEST');
+  expect(afterPreviewRefusal(open, waits)).toEqual(open);
+  expect(previewRefusal(waits).error).toBe(computerUseRunningText);
+  // One already refused for good stays closed, and still offers a new preview.
+  expect(afterPreviewRefusal({ closed: true, again: true }, waits)).toEqual({ closed: true, again: true });
+  expect(afterPreviewRefusal(open, failure(409, 'PREVIEW_EXPIRED'))).toEqual({ closed: true, again: true });
+  expect(afterPreviewRefusal(open, failure(400, 'BAD_REQUEST'))).toEqual({ closed: true, again: false });
+  expect(afterPreviewRefusal(open, new Error('network'))).toEqual({ closed: true, again: false });
 });
 
 test('the client sends the folder and its setting to preview, and back only the version and the confirmed ids', async () => {
