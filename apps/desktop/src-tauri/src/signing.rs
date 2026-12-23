@@ -476,7 +476,6 @@ mod tests {
         );
     }
 
-    /// `Fields::valid` stops these first; without it there would still be nothing to say, so nothing to sign.
     #[test]
     fn the_prompt_uses_the_names_the_settings_page_uses() {
         let said = |kind| sentence(&fields(kind, Scope::Once));
@@ -484,6 +483,7 @@ mod tests {
         assert_eq!(said(Kind::McpChange), "Brain Ripple：確認擴充工具的變更");
     }
 
+    /// `Fields::valid` stops these first; without it there would still be nothing to say, so nothing to sign.
     #[test]
     fn a_yes_that_lasts_too_long_for_its_kind_has_no_sentence_and_is_not_signed() {
         for kind in KINDS.into_iter().chain([Kind::McpChange]) {
