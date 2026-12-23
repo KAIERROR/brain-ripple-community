@@ -3086,6 +3086,39 @@ void test('an answer in a private channel uses only the documents the database a
   });
 }));
 
+void test('a document one member reads in two ways is still not used in a private channel others cannot read it in', () => withRetrieval(async () => {
+  const { docs } = await scopeFixture();
+  const shared = { type: 'kb_doc', id: docs.shared.id } as const;
+  // Bob reads Alice's own document because she shared it with him, and now through a group too.
+  const groupId = await newGroup([people.bob.id]);
+  try {
+    await sql`insert into kb_doc_shares (tenant_id, doc_id, subject, subject_id) values (${tenantId}, ${shared.id}, 'group', ${groupId})`
+      .execute(admin);
+    await sync.markPendingCommitted(tenantId, shared);
+    await settled(admin, tenantId);
+    const shares = (await sql<{ subject: string }>`select subject from kb_doc_shares where tenant_id = ${tenantId}
+      and doc_id = ${shared.id} order by subject`.execute(admin)).rows.map((row) => row.subject);
+    assert.deepEqual(shares, ['group', 'user'], 'control: two ways to read it');
+    // Four members, of whom two read it: as many as the ways and the readers multiplied.
+    for (const [others, expected] of [[[], scopeKinds], [['carol', 'dave'], []]] as [Who[], readonly ScopeKind[]][]) {
+      const what = others.length > 0 ? 'with two members who cannot read it: ' : 'control, both members read all three: ';
+      const room = await scopeRoom('private', others);
+      await listedLikeBob('carol', () => listedLikeBob('dave', async () => {
+        const task = await askScope({ request: room });
+        assert.deepEqual(task.attached, expected, what + 'the attached source');
+        assert.deepEqual(task.excerpts, expected, what + 'excerpts at claim');
+        assert.deepEqual(await task.search(), expected, what + 'search');
+        assert.deepEqual(await task.opens(), expected, what + 'open');
+        assert.deepEqual(await task.complete('兩種讀法的答案'), expected, what + 'the source list at completion');
+      }));
+    }
+  } finally {
+    await sql`delete from kb_doc_shares where tenant_id = ${tenantId} and subject = 'group' and subject_id = ${groupId}`.execute(admin);
+    await sync.markPendingCommitted(tenantId, shared);
+    await settled(admin, tenantId);
+  }
+}));
+
 void test('an answer in a public channel with a guest uses only what the database lets the guest read too', () => withRetrieval(async () => {
   await scopeFixture();
   const room = await scopeRoom('public', ['dave']);
