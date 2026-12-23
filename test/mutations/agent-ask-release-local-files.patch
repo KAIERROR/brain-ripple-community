@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: approving a held question of a task that used local files posts nothing, and the card stays
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1644,7 +1644,7 @@ export class Orchestrator {
+     const channelId = task.handoff.entry?.kind === 'channel' ? task.handoff.entry.channel_id : null;
+     // Work that used files on its owner's computer, or was given words of such a run, writes nothing in a channel,
+     // approved or not.
+-    const local = localChannelRefusal(task, 'words') !== null;
++    const local = task.local_notes_read ?? false;
+     const speech = channelId && !local ? await approvedA2aSpeech(tx, session, channelId, body) : null;
+     const limited = await this.limitedToOwn(tx, session, task, targets);
+     // Again at the press: the switch, the message that started the task, the channel or its Bridge may have changed since.

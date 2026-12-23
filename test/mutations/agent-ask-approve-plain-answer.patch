@@ -1,0 +1,13 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: free text waits on the card
+diff --git a/apps/api/src/decisions.ts b/apps/api/src/decisions.ts
+--- a/apps/api/src/decisions.ts
++++ b/apps/api/src/decisions.ts
+@@ -179,7 +179,6 @@
+     // a held reply is approved only with its text, through release.
+     if (row.held_message_id !== null && input.option_id === 'approve') throw new ApiError('BAD_REQUEST');
+     // A held question too. (Any other card's own option may be called approve.)
+-    if (row.ask_agent_ids !== null && input.option_id === 'approve') throw new ApiError('BAD_REQUEST');
+     if (task?.status !== 'awaiting_decision') throw new ApiError('CONFLICT');
+     await requireDesktopProof(tx, session, { kind: 'decision', id, answer: input.option_id, issuedAt: row.created_at }, input.desktop_proof);
+     await sql`update decision_cards set status = 'answered', outcome = 'answered', answered_at = now(),

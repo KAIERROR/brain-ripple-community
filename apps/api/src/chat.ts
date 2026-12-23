@@ -9,7 +9,9 @@ import {
   messageRemovedStoredLabel,
   messageRecord, topicList, unreadEntry, unreadSummary,
 } from '@brain-ripple/contracts/chat';
-import type { Channel, Dm, DmFile, DmFileUpload, DmMessage, Message, UnreadEntry } from '@brain-ripple/contracts/chat';
+import type { AgentAskCode } from '@brain-ripple/contracts/bridge';
+import type { AgentMessageLock, Channel, Dm, DmFile, DmFileUpload, DmMessage, Message, UnreadEntry } from '@brain-ripple/contracts/chat';
+import type { AgentKind } from '@brain-ripple/contracts/agents';
 import { ChannelId, DmId } from '@brain-ripple/contracts';
 import {
   AttachmentId, attachmentDownloadHeaders, attachmentMaxBytes, attachmentName, attachmentTypeOf, attachmentUploadMaxBytes,
@@ -144,10 +146,14 @@ export async function readChannels(tx: DbTransaction, session: DbSession, channe
 
 interface MessageRow {
   id: string; channel_id: string; seq: string; topic: string; body: string; author_id: string;
-  mentions: string[]; created_at: Date; edited_at: Date | null; kind: 'user' | 'agent_summary'; via_agent_id: string | null; agent_summary_body: string | null;
+  mentions: string[]; created_at: Date; edited_at: Date | null; kind: 'user' | 'agent_summary' | 'agent_message'; via_agent_id: string | null; agent_summary_body: string | null;
   origin: 'staff' | 'direct' | null;
+  agent_id: string | null; agent_owner_id: string | null; expects_reply: boolean | null; reply_to: string | null;
+  depth: number | null; agent_lock: AgentMessageLock | null; agent_name: string | null; agent_kind: AgentKind | null;
+  ask_summary: { expected: number; replied: number; held: number; deadline_at: string; closed: boolean } | null;
   deleted_at: Date | null; deleted_by: 'author' | 'admin' | null;
   files: { id: string; name: string; mime_type: string; size: number }[];
+  agent_ask: AgentAskCode | null; work_item_id: string | null; agent_ask_owner_id: string | null; ask_owner_readable: boolean | null;
 }
 const messageColumns = sql`m.id, m.channel_id, m.seq, m.topic, m.body, m.author_id, m.created_at, m.edited_at,
   m.deleted_at, m.deleted_by,
@@ -155,6 +161,19 @@ const messageColumns = sql`m.id, m.channel_id, m.seq, m.topic, m.body, m.author_
     'mime_type', f.mime_type, 'size', f.size) order by f.created_at, f.id) from channel_files f
     where f.tenant_id = m.tenant_id and f.message_id = m.id), '[]'::json) else '[]'::json end as files,
   m.kind, m.origin, coalesce(s.agent_id, m.via_agent_id) as via_agent_id, s.body as agent_summary_body,
+  m.agent_id, m.agent_owner_id, m.expects_reply, m.reply_to, m.depth, m.agent_lock,
+  -- An Agent message carries its Agent's current name and kind, read by br_a2a_target (definer) because a
+  -- member may not read another person's personal Agent or 幕僚; m is already a row this reader may read (RLS).
+  case when m.kind = 'agent_message' then (select t.name from br_a2a_target(m.agent_id, m.channel_id) t) end as agent_name,
+  case when m.kind = 'agent_message' then (select t.kind from br_a2a_target(m.agent_id, m.channel_id) t) end as agent_kind,
+  -- How many answered a question, for every member of its channel (br_ask_summary checks that the reader is one); never
+  -- which Agents were asked.
+  case when m.ask_group_id is not null then br_ask_summary(m.id) end as ask_summary,
+  -- The owner an answer names is for a reader who may read the item now, by the link's own rule
+  -- (refs.ts: row security and the level), not for everyone who reads the message.
+  m.agent_ask, m.work_item_id, m.agent_ask_owner_id,
+  case when m.agent_ask = 'ask_owner' and m.reply_to is not null then exists (select from work_items w
+    where w.tenant_id = m.tenant_id and w.id = m.work_item_id and br_work_level_readable(w.data_level)) end as ask_owner_readable,
   case when m.kind = 'agent_summary' then '{}'::text[] else coalesce((select array_agg(mm.user_id order by mm.user_id) from message_mentions mm
     where mm.tenant_id = m.tenant_id and mm.message_id = m.id), '{}') end as mentions`;
 
@@ -168,6 +187,18 @@ function toMessage(row: MessageRow) {
     kind: row.kind, via_agent_id: row.via_agent_id, deleted_at: iso(row.deleted_at), deleted_by: row.deleted_by,
     ...(row.origin && row.deleted_at === null && { origin: row.origin }),
     ...(lineOffersTakeover(row) && { offers_takeover: true }),
+    // The Agent fields of an Agent message; a tombstone keeps none of them either.
+    ...(row.kind === 'agent_message' && row.deleted_at === null && {
+      agent_id: row.agent_id ?? undefined, agent_owner_id: row.agent_owner_id ?? undefined,
+      expects_reply: row.expects_reply ?? undefined, reply_to: row.reply_to ?? undefined, depth: row.depth ?? undefined,
+      agent_name: row.agent_name ?? undefined, agent_kind: row.agent_kind ?? undefined, locked: row.agent_lock ?? undefined,
+      ...(row.ask_summary !== null && { ask_summary: { expected: row.ask_summary.expected, replied: row.ask_summary.replied,
+        held: row.ask_summary.held, deadline_at: new Date(row.ask_summary.deadline_at).toISOString(),
+        closed: row.ask_summary.closed } }),
+      ...(row.agent_ask !== null && row.work_item_id !== null && { work_item_fact: {
+        role: row.reply_to === null ? 'question' : 'answer', ask: row.agent_ask, work_item_id: row.work_item_id,
+        ...(row.ask_owner_readable === true && { owner_id: row.agent_ask_owner_id }) } }),
+    }),
     files: row.files,
   }), agent_summary_body: row.deleted_at === null ? row.agent_summary_body : null };
 }

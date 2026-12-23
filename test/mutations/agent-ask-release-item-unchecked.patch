@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: an item raised after the question
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1441,7 +1441,7 @@
+     }
+     // The answer to a fixed question about a work item, asked again under the definer's channel lock:
+     // the approver may still exchange the item there. If not, nothing is released and the card stays.
+-    if (!result.refused && result.reply_to && (await this.askedAbout(tx, session, result.reply_to))?.readable === false) {
++    if (!result.refused && result.reply_to && (await this.askedAbout(tx, session, result.reply_to)) === undefined) {
+       await sql`rollback to savepoint a2a_held_release`.execute(tx);
+       result = { refused: 'permission' };
+     }
