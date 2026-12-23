@@ -1040,6 +1040,35 @@ void test('follow-ups that stop nothing leave the approvals and grants made sinc
   assert.deepEqual(await ends(), ['stopped', 'emergency_stop']);
 });
 
+void test('follow-ups that cannot cancel a plan leave the approvals and grants made since the stop', async () => {
+  const f = await fixture(['boss'], { boss: 'core' });
+  const worker = await f.agent('boss');
+  const ended = await f.task(worker, 'boss');
+  await f.finish('boss', ended);
+  const plan = await proposedPlan(f);
+  const lines = stopLog.length;
+  const held = await hold((tx) =>
+    sql`select from staff_plans where tenant_id = ${f.tenantId} and id = ${plan} for update`.execute(tx));
+  let ends: Awaited<ReturnType<typeof madeAfterTheStop>>;
+  try {
+    const stopping = f.stop('boss', 'tenant');
+    ends = await madeAfterTheStop(f, ended, worker);
+    assert.ok(stopLog.length < lines + 4, 'both were made before the last follow-up ended');
+    assert.equal((await stopping).complete, false);
+  } finally {
+    await held.release();
+  }
+  // No card waits here, so the plan was all that the three follow-ups tried, and each of them failed.
+  assert.deepEqual(stopLog.slice(lines), ['[stop] open plans not cancelled with the stop (57014)',
+    ...[1, 2, 3].map((attempt) => '[stop] open plans not cancelled after the stop, attempt ' + String(attempt) + ' (57014)')]);
+  assert.equal(await planStatus(f, plan), 'proposed');
+  assert.deepEqual(await ends(), ['pending', null]);
+  // Pressed again, the stop ends both: they were in its reach all along.
+  assert.equal((await f.stop('boss', 'tenant')).complete, true);
+  assert.equal(await planStatus(f, plan), 'cancelled');
+  assert.deepEqual(await ends(), ['stopped', 'emergency_stop']);
+});
+
 void test('a follow-up that stops a card also ends the approvals and grants made since the stop', async () => {
   const f = await fixture(['boss'], { boss: 'core' });
   const { id, from, worker } = await waitingCard(f);
