@@ -1,0 +1,20 @@
+# test: apps/web/src/sign-cards.test.tsx
+# expect-red: 首頁的核准卡：卡片出現時再問一次要不要證明，第一次按就叫 App 簽
+# expect-red: 對話裡的核准卡：卡片出現時再問一次要不要證明，第一次按就叫 App 簽
+# expect-red: Agent 頁的核准卡：卡片出現時再問一次要不要證明，第一次按就叫 App 簽
+# expect-red: 放寬卡：卡片出現時再問一次要不要證明，第一次按就叫 App 簽
+# expect-red: 決策卡：卡片出現時再問一次要不要證明，第一次按就叫 App 簽
+# expect-red: 職等確認：卡片出現時再問一次要不要證明，第一次按就叫 App 簽
+# expect-red: 請你接手：卡片出現時再問一次要不要證明，第一次按就叫 App 簽
+diff --git a/apps/web/src/human-press.ts b/apps/web/src/human-press.ts
+index 9b2dd8373..21caff825 100644
+--- a/apps/web/src/human-press.ts
++++ b/apps/web/src/human-press.ts
+@@ -103,7 +103,6 @@ export const signedInAs = () => signer;
+  * cards wait, so that a new one asks again. */
+ export function useProofNeededCheck(waiting: boolean | string) {
+   useEffect(() => {
+-    if (waiting && isTauri()) void refreshProofNeeded();
+   }, [waiting]);
+ }
+ 
