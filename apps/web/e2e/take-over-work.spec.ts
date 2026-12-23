@@ -34,7 +34,7 @@ test('改由我接手：三種狀態按鈕一樣、要確認、接手後原訊�
   // Confirm first (取消 backs out), then take over; the line is rewritten for everyone.
   await waiting.getByRole('button', { name: '改由我接手' }).click();
   const dialog = waiting.getByRole('alertdialog', { name: '改由我接手' });
-  await expect(dialog).toContainText('會用你的電腦（Brain Bridge）和你自己的 AI 帳號');
+  await expect(dialog).toContainText('會用你的電腦和你自己的 AI 帳號');
   await expect(dialog).toContainText('同事接手不借 Alice 的帳號、不帶 Alice 的密鑰、不另收 AI 費。');
   await waiting.screenshot({ path: test.info().outputPath('take-over-confirm.png') });
   await dialog.getByRole('button', { name: '取消' }).click();

@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-reconcile.integration.ts
+# expect-red: past the most objects counted, those counted first each tell on-call at the set number of rounds, and the rest are told of once together
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -198,7 +198,7 @@ class PassedOverCount {
+   /** Whether the one passed over longest ago, and so every one counted, was passed over in this round or the last. */
+   private isOldestRecent() {
+     const oldest = this.refusals.keys().next();
+-    return !oldest.done && (this.thisRound.has(oldest.value) || this.lastRound.has(oldest.value));
++    return !oldest.done && this.lastRound.has(oldest.value);
+   }
+ }
+ 

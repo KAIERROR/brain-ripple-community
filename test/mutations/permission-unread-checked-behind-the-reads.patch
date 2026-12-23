@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-late.integration.ts
+# expect-red: on-call is told once the changes of a tenant could not be read for ten minutes, though no read comes back
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -649,7 +649,7 @@ export class AuthzSync {
+     });
+     this.timer = setInterval(() => {
+       // Apart from both chains: a round or a read that never comes back does not hold it.
+-      this.tellUnfinished(tenantIds);
++      this.looking = this.looking.then(() => { this.tellUnfinished(tenantIds); });
+       tick();
+     }, intervalMs);
+     this.timer.unref();

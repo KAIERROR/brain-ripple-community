@@ -2382,6 +2382,31 @@ void test('a 查不到 answer is no source, even with no claim-time hit; small t
   await answerAs(question.toUpperCase(), '查不到，不能承諾。');
 });
 
+void test('an answer with a source that says 查不到 for one part only is answered, and its question is not kept', async () => {
+  for (const answer of [
+    '公司公告已發佈 [K1]。\n資料夾：查不到。',
+    '已上線：查不到\n開發中：公司公告已發佈 [K1]。',
+    '公司公告已發佈 [K1]，資料夾查不到。',
+    '| 項目 | 結果 |\n| --- | --- |\n| 公告 | 已發佈 [K1] |\n| 資料夾 | 查不到 |',
+  ]) {
+    const records = await answerAs('公司公告', answer);
+    assert.deepEqual(records.map((entry) => entry.metadata), [{ has_source: true, citation_count: 1 }], answer);
+    assert.deepEqual(await storedQuestions(records[0]?.objectId ?? ''), [], answer);
+  }
+});
+
+void test('an answer that says 查不到 for the whole question stays listed when it cites something related', async () => {
+  for (const answer of [
+    '查不到這件事的答案。相關的只有公司公告 [K1]。',
+    '知識庫裡查不到這件事。相關的只有公司公告 [K1]。',
+    '評估結果如下：\n查不到，不能承諾。相關的只有公司公告 [K1]。',
+  ]) {
+    const records = await answerAs('公司公告 公告', answer);
+    assert.deepEqual(records.map((entry) => entry.metadata), [{ has_source: false, citation_count: 1 }], answer);
+    assert.deepEqual((await storedQuestions(records[0]?.objectId ?? '')).map((row) => row.question), ['公司公告 公告'], answer);
+  }
+});
+
 void test('a key across the 200th character, half an emoji at the cut, Webhook data', async () => {
   // M2: the key check runs on the whole question, not on the 200-character cut (fake key).
   const keyed = await answerAs('請問'.repeat(83) + ' ghp_' + 'Fake0Key1'.repeat(4) + ' ' + run, '查不到，不能承諾。');

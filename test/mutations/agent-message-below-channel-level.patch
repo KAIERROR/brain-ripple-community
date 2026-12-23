@@ -1,0 +1,17 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: a member below the channel level neither asks nor is asked there
+diff --git a/apps/api/migrations/178-a2a-dispatch.sql b/apps/api/migrations/178-a2a-dispatch.sql
+--- a/apps/api/migrations/178-a2a-dispatch.sql
++++ b/apps/api/migrations/178-a2a-dispatch.sql
+@@ -29,10 +29,7 @@ BEGIN
+     RETURN 'not_usable';
+   END IF;
+   -- Each reads the channel's level (a member added later is not held to it).
+-  IF EXISTS (SELECT FROM member_tiers t WHERE t.tenant_id = p_tenant AND t.user_id IN (p_asker, v_agent.owner_id)
+-      AND br_data_level_rank(br_tier_max_level(t.tier)) < br_data_level_rank(v_level)) THEN
+-    RETURN 'not_usable';
+-  END IF;
++
+   -- (b) both members of the channel.
+   IF (SELECT count(*) FROM channel_members cm WHERE cm.tenant_id = p_tenant AND cm.channel_id = p_channel
+       AND cm.user_id IN (p_asker, v_agent.owner_id)) <> (CASE WHEN p_asker = v_agent.owner_id THEN 1 ELSE 2 END) THEN

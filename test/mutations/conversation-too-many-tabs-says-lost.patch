@@ -1,0 +1,15 @@
+# test: apps/web/src/conversation-header.test.tsx
+# expect-red: a conversation says what its connection does: too many tabs is not a lost connection, and an open one says nothing
+diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
+index 06863f25..2fb3adce 100644
+--- a/apps/web/src/conversation.tsx
++++ b/apps/web/src/conversation.tsx
+@@ -837,7 +837,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
+             ...settingsApi ? [{ label: '頻道設定', onPick: () => { setSettingsFor(id); } }] : [],
+           ]} />}
+         </div>
+-        {(chat.status === 'connecting' || chat.status === 'offline') && <span className="connection" role="status">
++        {chat.status !== 'open' && <span className="connection" role="status">
+           {chat.status === 'connecting' ? '連線中…' : '連線中斷，正在重新連線…'}
+         </span>}
+       </header>

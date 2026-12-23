@@ -584,7 +584,10 @@ fn says_change(answer: &MessageDialogResult) -> bool {
 
 /// ⑦ The version of the commands below; the server's page checks it before calling any (apps/web/src/desktop-ipc.ts).
 #[tauri::command]
-fn desktop_protocol() -> u32 {
+fn desktop_protocol(app: AppHandle, page: Option<u32>) -> u32 {
+    if page != Some(server::DESKTOP_PROTOCOL) {
+        end_agent_browser(&app);
+    }
     server::DESKTOP_PROTOCOL
 }
 
@@ -726,7 +729,7 @@ fn desktop_login_start(app: AppHandle, desktop: State<'_, Desktop>) -> Result<()
         .login
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(pending);
-    end_agent_browser(app);
+    end_agent_browser(&app);
     std::process::Command::new("/usr/bin/open")
         .arg(url.as_str())
         .stdin(std::process::Stdio::null())
@@ -740,16 +743,60 @@ fn desktop_login_start(app: AppHandle, desktop: State<'_, Desktop>) -> Result<()
 /// the page says that nobody is signed in any more (signed out, or the session ended).
 #[tauri::command]
 fn desktop_signed_out(app: AppHandle) {
-    end_agent_browser(app);
+    end_agent_browser(&app);
 }
 
-/// On its own thread: a browser that hangs takes seconds to end, and the window must not wait for it.
-fn end_agent_browser(app: AppHandle) {
-    thread::spawn(move || {
-        app.state::<computer_use_app::ComputerUse>()
+/// Taken out at once, so that nothing started later is ended here; waited for on its own thread, because a browser that
+/// hangs takes seconds to end.
+fn end_agent_browser(app: &AppHandle) {
+    let ending = app
+        .state::<computer_use_app::ComputerUse>()
+        .agent_browser
+        .signed_out();
+    thread::spawn(move || ending.wait());
+}
+
+/// The page says who is signed in. The Agent's browser starts only for the person this Mac is paired for.
+#[tauri::command(rename_all = "snake_case")]
+fn desktop_signed_in(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    tenant_id: String,
+    user_id: String,
+) -> Result<(), &'static str> {
+    if trusted_page(&window).is_none() {
+        return Err("refused");
+    }
+    let browser = &app.state::<computer_use_app::ComputerUse>().agent_browser;
+    let ending = browser.signed_in(&tenant_id, &user_id);
+    thread::spawn(move || ending.wait());
+    // This Bridge lost its one connection (somebody signed out meanwhile): a new start gets a new one. Never under an
+    // Agent's work.
+    let bridge = &app.state::<Desktop>().bridge;
+    let status = bridge.status();
+    if browser.spent() && status.phase == bridge::Phase::Running && status.running == 0 {
+        bridge.restart();
+    }
+    Ok(())
+}
+
+/// For one start of the Bridge (`ComputerUseLaunch::agent_browser`): its way to the Agent's browser, whose helper starts
+/// at the first use. None in a build without the helper.
+fn agent_browser_host(app: &AppHandle) -> Option<cua_host::CuaHost> {
+    let helper = agent_browser::bundled()?;
+    let dir = app.path().app_data_dir().ok()?.join("ab");
+    let spent = app
+        .state::<computer_use_app::ComputerUse>()
+        .agent_browser
+        .fresh();
+    let (app, at) = (app.clone(), dir.clone());
+    cua_host::CuaHost::start(&dir, move |bridge| {
+        let computer_use = app.state::<computer_use_app::ComputerUse>();
+        computer_use
             .agent_browser
-            .stop()
-    });
+            .serve(bridge, &helper, &at, || computer_use.pairing(), &spent);
+    })
+    .ok()
 }
 
 fn login_callback(app: &AppHandle, url: &Url) {
@@ -1242,6 +1289,10 @@ pub fn run() {
                 let launch = ComputerUseLaunch {
                     driver: cua_driver(&handle),
                     cua_dir: handle.path().app_data_dir().ok().map(|dir| dir.join("cua")),
+                    agent_browser: {
+                        let handle = handle.clone();
+                        Arc::new(move || agent_browser_host(&handle))
+                    },
                     settings: computer_use_settings,
                     identity: {
                         let handle = handle.clone();
@@ -1293,6 +1344,7 @@ pub fn run() {
             connect_retry,
             desktop_login_start,
             desktop_signed_out,
+            desktop_signed_in,
             engine::engine_status,
             engine::engine_login,
             engine::engine_models,
@@ -1320,6 +1372,8 @@ pub fn run() {
             computer_use_app::this_bridge,
             computer_use_app::desktop_key_new,
             computer_use_app::desktop_confirm,
+            computer_use_app::agent_browser_state,
+            computer_use_app::agent_browser_press,
             work_limits_get,
             work_limits_set
         ])
@@ -1331,7 +1385,8 @@ pub fn run() {
             app.state::<Desktop>().bridge.shutdown();
             app.state::<computer_use_app::ComputerUse>()
                 .agent_browser
-                .stop();
+                .signed_out()
+                .wait();
         }
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => show_main(app),

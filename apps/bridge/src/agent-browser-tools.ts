@@ -10,6 +10,7 @@ import { BrowserRefusal, browserGoneReason, browserKeys, closedTabReason, unknow
 import type { AgentBrowser, BrowserKey } from './agent-browser.ts';
 import { agentBrowserApp, appDecision, blockedUrl, namesBlockedHost } from './computer-use.ts';
 import type { ComputerUseSettings, CuaStep } from './computer-use.ts';
+import { isNear } from './public-address.ts';
 import { fillField } from './safe-fill.ts';
 import type { FillField } from './safe-fill.ts';
 import { notBackText, takenOverText } from './takeover.ts';
@@ -52,8 +53,10 @@ export interface AgentBrowserContext {
 }
 
 const refused = (reason: string): CuaStep => ({ kind: 'refused', reason });
-/** http and https only (D-3), and none of the addresses Computer Use may not open. */
-const openable = (address: string, hosts: readonly string[]) => /^https?:\/\//i.test(address) && !blockedUrl(address, hosts);
+/** What Computer Use may not open, and for this browser also everything that is not on the public network. */
+const closed = (address: string, hosts: readonly string[]) => blockedUrl(address, hosts) || isNear(address);
+/** http and https only (D-3). */
+const openable = (address: string, hosts: readonly string[]) => /^https?:\/\//i.test(address) && !closed(address, hosts);
 
 const noSiteReason = 'A person can only be asked on an https page whose address is known. Open the page in this tab first.';
 /** The site the card names, as the helper told it; undefined when it is not known or not https. */
@@ -84,7 +87,7 @@ export function agentBrowserStep(name: string, input: unknown, context: AgentBro
     // A tab closed to reading is just where a person is needed (the code after a password).
     if (name !== 'request_takeover' && !context.browser.allows(name, fields.tab_id)) return refused(closedTabReason);
     // Leaving or closing a page that may not be used is fine. A closed tab's address may be unknown ('').
-    if (name !== 'navigate' && name !== 'close_tab' && now !== '' && blockedUrl(now, context.blockedHosts)) {
+    if (name !== 'navigate' && name !== 'close_tab' && now !== '' && closed(now, context.blockedHosts)) {
       return refused('Computer Use may not act on this page.');
     }
   }
@@ -146,7 +149,7 @@ async function takeOver(browser: AgentBrowser, request: TakeoverRequest, card: T
 
 /** The handlers as plain functions, so they can be tested without the SDK. */
 export function agentBrowserHandlers(browser: AgentBrowser, blockedHosts: readonly string[], request?: TakeoverRequest) {
-  const blocked = (address: string) => blockedUrl(address, blockedHosts);
+  const blocked = (address: string) => closed(address, blockedHosts);
   const step = <I>(work: (input: I) => Promise<{ content: Content[] }>) => async (input: I): Promise<{ content: Content[]; isError?: true }> => {
     try {
       return await work(input);

@@ -1,0 +1,14 @@
+# test: apps/api/test/agent-limits.integration.ts
+# expect-red: the 4th round trip in one thread without a person is refused (thread_limit)
+diff --git a/apps/api/migrations/178-a2a-dispatch.sql b/apps/api/migrations/178-a2a-dispatch.sql
+--- a/apps/api/migrations/178-a2a-dispatch.sql
++++ b/apps/api/migrations/178-a2a-dispatch.sql
+@@ -164,7 +164,7 @@ BEGIN
+         AND (m.expects_reply OR EXISTS (SELECT FROM agent_message_targets t WHERE t.tenant_id = m.tenant_id
+           AND t.message_id = m.id AND t.reply_task_id IS NOT NULL))
+         AND m.seq > coalesce((SELECT max(p.seq) FROM messages p WHERE p.tenant_id = m.tenant_id
+-          AND p.channel_id = m.channel_id AND p.topic = m.topic AND p.kind = 'user'), 0)) >= 3 THEN
++          AND p.channel_id = m.channel_id AND p.topic = m.topic AND p.kind = 'user'), 0)) >= 1000000 THEN
+       RETURN jsonb_build_object('refused', 'thread_limit');
+     END IF;
+   END IF;

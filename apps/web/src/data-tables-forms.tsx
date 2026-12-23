@@ -261,8 +261,8 @@ export function TableSettings({ table, viewer, manage, busy, message, onSave, on
 
 /** Who may read and change a new table in this place. Built at each call, because the workspace's group names load after this module. */
 export function scopeNote(scope: TableScope) {
-  if (scope === 'channel') return `頻道成員裡，職等看得到這個等級的人都能看和改；${tierName('guest')}只能看。`;
-  if (scope === 'tenant') return `公司裡職等看得到這個等級的人都能看；只有你和${tierName('core')}能改。`;
+  if (scope === 'channel') return `頻道成員裡，身分看得到這個等級的人都能看和改；${tierName('guest')}只能看。`;
+  if (scope === 'tenant') return `公司裡身分看得到這個等級的人都能看；只有你和${tierName('core')}能改。`;
   return '只有你看得到，也只有你能改。';
 }
 

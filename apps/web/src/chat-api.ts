@@ -20,6 +20,7 @@ import type { DmChangesApi } from './dm-changes.ts';
 import { httpPromotions } from './promotions-api.ts';
 import type { PromotionsApi } from './promotions-api.ts';
 import { connectRealtime } from './realtime.ts';
+import type { ConnectionStatus } from './realtime.ts';
 import type { ChannelAgentSettingsApi } from './channel-agent-settings.tsx';
 
 export type Topic = ReturnType<typeof topicList.parse>['items'][number];
@@ -31,7 +32,7 @@ export interface RealtimeHandlers {
   onEvent: (event: ServerEvent) => void;
   // Called after a reconnect so the caller can catch up through REST.
   onResync: () => void;
-  onStatus: (status: 'connecting' | 'open' | 'offline') => void;
+  onStatus: (status: ConnectionStatus) => void;
   onUnauthorized: () => void;
 }
 

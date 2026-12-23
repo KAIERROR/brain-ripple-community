@@ -226,6 +226,26 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
       emit({ type: 'decision_card.requested', card });
       return;
     }
+    if (body.includes('[限定發言]') || body.includes('[限定回覆]')) {
+      // An Agent's own words held from work that read limited content (假資料): a held line, or with [限定回覆] a held
+      // reply. limited_notice stands for the server's mark, so the page shows its fixed reminder.
+      const reply = body.includes('[限定回覆]');
+      const card: DecisionCard = {
+        id: next('dcc'), task_id: taskId, agent_id: agent.id, origin_user_id: me.id,
+        question: reply ? '這則 Agent 回覆涉及承諾，頻道裡先顯示固定句。你要核准（可以改字）還是放棄？' : '這則 Agent 草稿涉及承諾，你希望怎麼處理？',
+        options: reply
+          ? [{ id: 'approve', label: '核准（可改字）', detail: '' }, { id: 'discard', label: '放棄這則回覆', detail: '' }]
+          : [{ id: 'revise', label: '請 Agent 改寫', detail: '' }, { id: 'discard', label: '放棄這則發言', detail: '' }],
+        recommended: null, risk: '', on_timeout: 'stay', status: 'pending', answer: null, answered_at: null,
+        due_at: new Date(Date.now() + 86400_000).toISOString(), created_at: now(),
+        speech_draft: '週五前回覆客戶 CLIENT-FAKE 報價（假資料）', limited_notice: true,
+        ...(reply && { held_message_id: next('msg') }),
+      };
+      cards.push(card);
+      update(taskId, { status: 'awaiting_decision' });
+      emit({ type: 'decision_card.requested', card });
+      return;
+    }
     if (body.includes('[慢]')) {
       for (let step = 1; step <= 30 && isOpen(taskId); step += 1) {
         const steer = steering.get(taskId)?.shift();
@@ -459,6 +479,19 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
       update(card.task_id, { status: 'running' });
       setTimeout(() => { finish(card.agent_id, card.task_id, `照你選的「${optionId}」完成（假資料）。`); }, stepMs);
       return Promise.resolve(card);
+    },
+
+    /** 核准（可改字） on a held reply's card (fake: always goes out, no channel message changes). */
+    releaseHeldReply(cardId: string, body: string, by = me.id) {
+      const index = cards.findIndex(card => card.id === cardId);
+      const found = cards[index];
+      if (found?.origin_user_id !== by || !found.held_message_id) return Promise.reject(new ApiFailure(404));
+      if (found.status !== 'pending' || !body.trim()) return Promise.reject(new ApiFailure(409));
+      const card: DecisionCard = { ...found, status: 'answered', answer: { option_id: 'approve', note: '' }, answered_at: now() };
+      cards[index] = card;
+      emit({ type: 'decision_card.decided', card });
+      update(card.task_id, { status: 'running' });
+      return Promise.resolve({ card });
     },
 
     isReceipt: (messageId: string) => receipts.has(messageId),

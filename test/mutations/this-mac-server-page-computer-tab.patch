@@ -1,12 +1,12 @@
 # test: apps/web/src/this-mac/this-mac.test.tsx
 # expect-red: a server page inside the desktop app keeps all four tabs
 diff --git a/apps/web/src/this-mac/this-mac.tsx b/apps/web/src/this-mac/this-mac.tsx
-index ce7f872..9419376 100644
+index e6fbcca91..f975151fe 100644
 --- a/apps/web/src/this-mac/this-mac.tsx
 +++ b/apps/web/src/this-mac/this-mac.tsx
 @@ -70,7 +70,7 @@ export function ThisMacSettings({ desktop: given, grants: givenGrants, serverPag
          <>
-           <p className="muted">只存在這台電腦、只給你自己在這個工作空間用。伺服器看得到狀態，但不能替你放寬。</p>
+           <p className="muted">只存在這台電腦、只給你自己在這個工作區用。伺服器看得到狀態，但不能替你放寬。</p>
            <nav className="dm-tabs" aria-label="這台 Mac 的設定">
 -            {tabs.map(item => (
 +            {(serverPage ? tabs.filter(item => item.key !== 'computer') : tabs).map(item => (

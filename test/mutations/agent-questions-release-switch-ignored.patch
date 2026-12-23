@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asking.integration.ts
+# expect-red: the approval looks at the switch again
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1634,7 +1634,7 @@
+     const speech = channelId && !local ? await approvedA2aSpeech(tx, session, channelId, body) : null;
+     const limited = await this.limitedToOwn(tx, session, task, targets);
+     // Again at the press: the switch, the message that started the task, the channel or its Bridge may have changed since.
+-    const askRefused = await askRefusal(this, tx, session, task, bridgeId);
++    const askRefused = await askRefusal({ agentQuestions: true }, tx, session, task, bridgeId);
+     let result: Omit<A2aPostResult, 'refused'> & { refused?: A2aReplyReason }
+       = { refused: limited ? 'limited_source' : askRefused ? askRefusalReason(askRefused) : 'permission' };
+     if (speech?.body && !limited && askRefused === null) {

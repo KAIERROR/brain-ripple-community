@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: 3 asked, 2 answer, 1 times out
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -569,7 +569,7 @@
+ -- How many Agents a message asked, how many answered or are held, and whether it is closed; for a member of the channel.
+ CREATE FUNCTION br_ask_summary(p_message_id text) RETURNS jsonb
+   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+-  AS $$ SELECT jsonb_build_object('expected', g.expected, 'replied', g.replied,
++  AS $$ SELECT jsonb_build_object('expected', g.expected, 'replied', g.expected,
+       'held', (SELECT count(*) FROM agent_message_targets t
+         WHERE t.tenant_id = g.tenant_id AND t.message_id = g.message_id AND t.state = 'held'),
+       'deadline_at', g.deadline_at, 'closed', g.merged_task_id IS NOT NULL OR g.stopped_at IS NOT NULL)
