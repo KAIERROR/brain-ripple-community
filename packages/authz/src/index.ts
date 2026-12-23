@@ -26,6 +26,8 @@ export class AuthzError extends Error {
     this.name = 'AuthzError';
   }
 }
+/** The caller ended the call. That says nothing about OpenFGA. */
+class CallerGaveUp extends AuthzError {}
 
 export interface AuthzOptions {
   /** OpenFGA HTTP API, e.g. http://127.0.0.1:8089 (OPENFGA_API_URL). */
@@ -38,7 +40,7 @@ export interface AuthzOptions {
    *  Default: timeoutMs. Tests set a short timeoutMs with a long setupTimeoutMs, so the setup never races the clock. */
   setupTimeoutMs?: number;
   /** Called when a check fails closed, a read or write fails, or a workspace's store or model cannot be opened.
-   *  `operation` is a fixed name. Never receives the token. */
+   *  `operation` is a fixed name. Never receives the token. Not called for a preview that ends because its caller gave up. */
   onError?: (operation: string, error: unknown) => void;
   /** Override the model (tests only). Default: authz/model.fga. */
   modelDsl?: string;
@@ -682,13 +684,20 @@ export function createAuthz(options: AuthzOptions): Authz {
           const end = await previewTurn();
           if (signal?.aborted) {
             end();
-            throw new AuthzError('previewKbReaders: the caller gave up');
+            throw new CallerGaveUp('previewKbReaders: the caller gave up');
           }
-          // The turn ends with the request itself, which is cut off at the deadline however slowly an answer arrives.
-          const { result } = await call('previewKbReaders', () => plainApi.batchCheck(storeId, {
-            checks: batch.map(({ item }, at) => ({ ...item, correlation_id: String(at) })),
-            authorization_model_id: modelId, consistency,
-          }, { signal: AbortSignal.timeout(timeoutMs) }).finally(end));
+          const { result } = await call('previewKbReaders', async () => {
+            // The turn ends with the request itself, which is cut off at the deadline however slowly an answer arrives.
+            // It also ends when the request cannot be made.
+            try {
+              return await plainApi.batchCheck(storeId, {
+                checks: batch.map(({ item }, at) => ({ ...item, correlation_id: String(at) })),
+                authorization_model_id: modelId, consistency,
+              }, { signal: AbortSignal.timeout(timeoutMs) });
+            } finally {
+              end();
+            }
+          });
           batch.forEach(({ index, userId }, at) => {
             const allowed = result?.[String(at)]?.allowed;
             if (typeof allowed !== 'boolean') throw new AuthzError('previewKbReaders: a check without an answer');
@@ -700,7 +709,7 @@ export function createAuthz(options: AuthzOptions): Authz {
             await ask(questions.slice(at, at + previewChecksInFlight));
           }
         } catch (error) {
-          report('previewKbReaders', error);
+          if (!(error instanceof CallerGaveUp)) report('previewKbReaders', error);
           throw error;
         }
         return readers.map(ids => ids.sort());

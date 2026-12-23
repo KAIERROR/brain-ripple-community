@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 
-import { createAuthz, loadModel, type TenantAuthz } from './index.ts';
+import { createAuthz, loadModel, type AuthzOptions, type TenantAuthz } from './index.ts';
 
 const modelId = '01JYYYYYYYYYYYYYYYYYYYYYYY';
 const stores = { tnt_first: '01JXAAAAAAAAAAAAAAAAAAAAAA', tnt_second: '01JXBBBBBBBBBBBBBBBBBBBBBB' };
@@ -53,8 +53,8 @@ afterAll(() => { server.closeAllConnections(); server.close(); });
 beforeEach(() => { asked.length = 0; serve = hold; });
 
 /** Each call makes a client of its own. */
-const client = (tenant: Tenant, timeoutMs = 10_000) => createAuthz({
-  apiUrl: `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`, timeoutMs, setupTimeoutMs: 10_000,
+const client = (tenant: Tenant, options: Pick<AuthzOptions, 'timeoutMs' | 'onError'> = {}) => createAuthz({
+  apiUrl: `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`, timeoutMs: 10_000, setupTimeoutMs: 10_000, ...options,
 }).ensureStore(tenant);
 const people = (count: number) => Array.from({ length: count }, (_, at) => `usr_${String(at).padStart(2, '0')}`);
 /** A preview of one kind of document: one check for each person. */
@@ -99,11 +99,11 @@ it('previews take turns batch by batch, so a small one does not wait for the who
 }, 30_000);
 
 it('the wait for a turn does not use up the time a batch has for its answer', async () => {
-  const [patient, brief] = await Promise.all([client('tnt_first'), client('tnt_second', 1000)]);
+  const [patient, brief] = await Promise.all([client('tnt_first'), client('tnt_second', { timeoutMs: 2000 })]);
   const before = outcome(preview(patient, 5));
   const held = await batchAt(0);
   const waiting = outcome(preview(brief, 5));
-  await new Promise(resolve => { setTimeout(resolve, 1500); });
+  await new Promise(resolve => { setTimeout(resolve, 2500); });
   expect(asked.length).toBe(1);
   serve = answer;
   answer(held);
@@ -124,6 +124,35 @@ it('a preview whose caller gave up sends no further batch, and one that still wa
   expect(await outcome(preview(second, 5))).toBe('answered');
 }, 30_000);
 
+it('a preview that ends because its caller gave up is refused and not reported', async () => {
+  const reported: string[] = [];
+  const authz = await client('tnt_first', { onError: operation => reported.push(operation) });
+  const givingUp = new AbortController();
+  const asking = outcome(preview(authz, 20, givingUp.signal));
+  const held = await batchAt(0);
+  const waiting = outcome(preview(authz, 5, givingUp.signal));
+  givingUp.abort();
+  answer(held);
+  expect(await Promise.all([asking, waiting])).toEqual(['refused', 'refused']);
+  expect(reported).toEqual([]);
+}, 30_000);
+
+it('a preview with a failed batch is reported once, also when its caller gave up before the batch failed', async () => {
+  const reported: string[] = [];
+  const authz = await client('tnt_first', { onError: operation => reported.push(operation) });
+  for (const gaveUp of [false, true]) {
+    asked.length = 0;
+    reported.length = 0;
+    const givingUp = new AbortController();
+    const failing = outcome(preview(authz, 20, givingUp.signal));
+    const held = await batchAt(0);
+    if (gaveUp) givingUp.abort();
+    refuse(held);
+    expect(await failing).toBe('refused');
+    expect(reported).toEqual(['previewKbReaders']);
+  }
+}, 30_000);
+
 it('after a failed batch a preview asks nothing more, and the other previews go on', async () => {
   const [first, second] = await Promise.all([client('tnt_first'), client('tnt_second')]);
   serve = batch => { if (asked.length === 1) refuse(batch); else answer(batch); };
@@ -134,7 +163,7 @@ it('after a failed batch a preview asks nothing more, and the other previews go 
 }, 30_000);
 
 it('a batch whose answer never ends is cut off at its deadline, and the next preview gets its turn', async () => {
-  const [brief, patient] = await Promise.all([client('tnt_first', 1000), client('tnt_second')]);
+  const [brief, patient] = await Promise.all([client('tnt_first', { timeoutMs: 1000 }), client('tnt_second')]);
   serve = ({ response }) => {
     response.writeHead(200, headers);
     const blanks = setInterval(() => { response.write(' '); }, 50);
@@ -147,4 +176,13 @@ it('a batch whose answer never ends is cut off at its deadline, and the next pre
   expect(await Promise.all([endless, next])).toEqual(['refused', 'answered']);
   expect(tenantsAsked()).toEqual(['tnt_first', 'tnt_second']);
   await vi.waitFor(() => { expect(cutOff.open).toBe(false); }, 10_000);
+}, 30_000);
+
+it('a preview whose batch cannot be sent gives its turn back', async () => {
+  // A request takes whole milliseconds only.
+  const [unsendable, other] = await Promise.all([client('tnt_first', { timeoutMs: 1000.5 }), client('tnt_second')]);
+  serve = answer;
+  expect(await outcome(preview(unsendable, 5))).toBe('refused');
+  expect(asked.length).toBe(0);
+  expect(await outcome(preview(other, 5))).toBe('answered');
 }, 30_000);
