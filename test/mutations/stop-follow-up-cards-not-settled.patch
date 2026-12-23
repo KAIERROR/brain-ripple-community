@@ -1,0 +1,14 @@
+# test: apps/api/test/stop-waiting-cards.integration.ts
+# expect-red: a follow-up that stops a card also ends the approvals and grants made since the stop
+diff --git a/apps/api/src/emergency-stop.ts b/apps/api/src/emergency-stop.ts
+--- a/apps/api/src/emergency-stop.ts
++++ b/apps/api/src/emergency-stop.ts
+@@ -214,7 +214,7 @@
+           await sql`release savepoint waiting_cards`.execute(tx);
+         }
+         // Settled only when a part got through: an attempt that did nothing leaves approvals and grants made since the stop.
+-        if ((plansLeft && plansCancelled) || (cardsLeft && cardsStopped)) await settle(o, audit, tx, session, scope, stopped);
++        if (plansLeft && plansCancelled) await settle(o, audit, tx, session, scope, stopped);
+         return { ...stopped, plansCancelled, cardsStopped };
+       });
+       o.cloud.abort(more.tasks.map((row) => row.task_id));
