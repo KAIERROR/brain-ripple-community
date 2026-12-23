@@ -38,7 +38,7 @@ import { lineOffersTakeover } from './takeover-lines.ts';
 
 type Db = ReturnType<typeof openDb>;
 export type RateBucket = 'post' | 'upload' | 'document' | 'create' | 'member' | 'read' | 'agent' | 'search' | 'webhook' | 'invitation' | 'badToken'
-  | 'importPreview';
+  | 'importPreview' | 'levelSuggest';
 export interface ChatOptions { rateLimits?: Partial<Record<RateBucket, RateLimiter>> }
 
 export function defaultRateLimits(): Record<RateBucket, RateLimiter> {
@@ -55,6 +55,8 @@ export function defaultRateLimits(): Record<RateBucket, RateLimiter> {
     invitation: slidingWindowLimiter(60, 60_000),
     badToken: slidingWindowLimiter(30, 60_000),
     importPreview: slidingWindowLimiter(10, 60_000),
+    // Each ask can reach the person's AI model.
+    levelSuggest: slidingWindowLimiter(10, 60_000),
   };
 }
 

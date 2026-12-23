@@ -1,0 +1,15 @@
+# test: apps/api/test/dispatch-unconfirmed-reads.integration.ts
+# expect-red: database: a card stopped before
+diff --git a/apps/api/migrations/202-unconfirmed-card-reads.sql b/apps/api/migrations/202-unconfirmed-card-reads.sql
+index 98cff3e3..04772508 100644
+--- a/apps/api/migrations/202-unconfirmed-card-reads.sql
++++ b/apps/api/migrations/202-unconfirmed-card-reads.sql
+@@ -27,7 +27,7 @@ CREATE OR REPLACE FUNCTION br_dispatch_party(p_tenant text, p_card text) RETURNS
+             OR (c.dispatcher_kind = 'user' AND c.dispatcher_id = br_user())
+             OR (s.sent AND ('user:' || br_user()) = ANY (c.handler_ids))
+             OR EXISTS (SELECT FROM agents a WHERE a.tenant_id = c.tenant_id AND a.owner_id = br_user()
+-                 AND ((s.sent AND ('agent:' || a.id) = ANY (c.handler_ids))
++                 AND ((('agent:' || a.id) = ANY (c.handler_ids))
+                    OR (s.sent AND c.dispatcher_kind = 'agent' AND c.dispatcher_id = a.id))))) $$;
+ REVOKE ALL ON FUNCTION br_dispatch_party(text, text) FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION br_dispatch_party(text, text) TO brain_ripple_app;

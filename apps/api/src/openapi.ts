@@ -22,6 +22,7 @@ import {
 import {
   accessRequestCreate, accessRequestDecided, accessRequestDecision, accessRequestList, accessRequestOwn,
 } from '@brain-ripple/contracts/access-requests';
+import { storageUsage } from '@brain-ripple/contracts/attachments';
 import { joinNoticeAccept, joinNoticeView, meView } from '@brain-ripple/contracts/auth';
 import {
   dispatchCardRecord, dispatchResult, dispatchReview, dispatchRollup, rollupNoteUpdate,
@@ -98,6 +99,8 @@ export function openApi() {
     const state = 'status' in entity ? entity.status.options : undefined;
     const recordProperties = Object.fromEntries(Object.entries(create.properties ?? {}).map(([name, property]) =>
       [name, create.required?.includes(name) ? property : { anyOf: [property, { type: 'null' }] }]));
+    // A work item's level is asked for when it is made, never sent back (app.ts publicGraphRow).
+    delete recordProperties.data_level;
     if (resource === 'decisions') recordProperties.superseded_by = { type: ['string', 'null'] };
     if (state) recordProperties.status = { type: 'string', enum: state };
     if (resource === 'work-items') {
@@ -263,6 +266,8 @@ function chatPaths() {
       responses: { 200: ok(aboveTierRowList), ...chatFailure } } },
     '/api/workspace/above-tier-rows/resolve': { post: { summary: 'Take the person out of the channel, or keep them as an exception (the workspace admin only; 404 when the row is no longer above the tier)',
       requestBody: body(aboveTierResolve), responses: { 200: ok(aboveTierRow), ...chatFailure } } },
+    '/api/workspace/storage-usage': { get: { summary: 'Who uses the workspace\'s room, as files and as document versions (the core tier only; bytes per person, no file or document names; user_id null for versions from a sync or an import). Personal data: names and ids of members',
+      responses: { 200: ok(storageUsage), ...chatFailure } } },
     '/api/workspace/late-changes': { get: { summary: 'How many permission changes the permission service has not taken for more than five minutes, and since when (the workspace admin only)',
       responses: { 200: ok(lateChanges), ...chatFailure } } },
     '/api/workspace/leave': { post: { summary: 'Leave the workspace (the admin hands over first; 409 when nobody can take over; 409 SUCCESSOR_CHANGED when expected_successor_id is not the one chosen now)',
@@ -580,7 +585,7 @@ function orchestrationPaths() {
 function knowledgePaths() {
   const errors = { ...failure, 403: error('Core tier required'), 503: error('Authorization temporarily unavailable') };
   const documentLimited = {
-    422: error('UPLOAD_LIMIT_MEMBER or UPLOAD_LIMIT_WORKSPACE: no room for another version, nothing was stored (no usage is returned)'),
+    422: error('UPLOAD_LIMIT_MEMBER, UPLOAD_LIMIT_WORKSPACE or DOCUMENT_LIMIT_MEMBER (all the versions this person made): no room for another version, nothing was stored (no usage is returned)'),
     429: error('More than 30 document changes in 60 seconds (save, restore, archive, trash, move, rename and share combined)'),
   };
   const ok = (schema: z.ZodType) => ({ description: 'OK', content: json(z.toJSONSchema(schema, { io: 'output' })) });
@@ -629,7 +634,8 @@ function knowledgePaths() {
       responses: { 200: ok(kbShareToCompanyResult), 201: ok(kbShareToCompanyResult), ...errors, ...documentLimited,
         409: { ...ok(kbShareConflict), description: 'The company copy was edited since it was last shared; nothing was written' } } } },
     '/api/kb/docs/{id}/share-to-company/suggest-level': { post: { summary: 'Suggest a level before sharing',
-      parameters: [pathId], responses: { 200: ok(kbShareLevelSuggestion), ...errors } } },
+      parameters: [pathId], responses: { 200: ok(kbShareLevelSuggestion), ...errors,
+        429: error('More than 10 level suggestions per person in a minute') } } },
     '/api/kb/docs/{id}/share-to-company/spaces': { get: { summary: 'Company spaces and levels you may share to',
       parameters: [pathId], responses: { 200: ok(kbShareSpaceList), ...errors } } },
     '/api/kb/docs/{id}/revisions': { get: { summary: 'Versions of a permitted document, newest first',
