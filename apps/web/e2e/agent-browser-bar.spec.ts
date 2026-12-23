@@ -23,7 +23,7 @@ const presses = async (page: Page) => (await desktopCalls(page))
 
 test('Agent 的瀏覽器停住：說原因，按「接手」換成由你操作，按「交還」就收起來', async ({ page }, info) => {
   await openInApp(page, info.config.metadata['webUrl'], { agentBrowser: 'stopped' });
-  await expect(stopped(page)).toContainText('網頁上出現保管庫裡的密碼或驗證碼');
+  await expect(stopped(page)).toContainText('網頁上出現密碼庫裡的密碼或驗證碼');
   await questionAtBothWidths(page, stopped(page), info, 'agent-browser-stopped');
   await stopped(page).getByRole('button', { name: '接手', exact: true }).click();
 
