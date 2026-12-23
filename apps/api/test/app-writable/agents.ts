@@ -112,7 +112,7 @@ export default [
       br_count_agent_mentions: 'only names agent_tasks.status (k.status), not this column',
       br_make_computer_use_grant: 'only names approvals.status (p.status = approved), never agents.status; ' + ownAgentOnly,
       br_make_mcp_grant: 'only names approvals.status (p.status = approved), never agents.status; ' + ownAgentOnly,
-      br_dispatch_party: 'only names dispatch_cards.status (c.status <> needs_confirm) and agents a.id and ' +
+      br_dispatch_party: 'only names dispatch_cards.status (needs_confirm, stopped) and agents a.id and ' +
         'a.owner_id; never reads agents.status',
       br_dispatch_reclaimable: 'only names dispatch_cards.status (c.status IN pending, in_progress, ' +
         'transfer_pending) and agents a.kind, a.position_tier, a.owner_id; never reads agents.status',

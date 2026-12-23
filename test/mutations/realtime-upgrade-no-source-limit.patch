@@ -1,17 +1,17 @@
 # test: apps/api/test/realtime.integration.ts
 # expect-red: upgrades that do not end signed in are limited per source before the handshake
 diff --git a/apps/api/src/realtime.ts b/apps/api/src/realtime.ts
-index 476058ea..f20f2805 100644
+index be176004..7bc58f4a 100644
 --- a/apps/api/src/realtime.ts
 +++ b/apps/api/src/realtime.ts
-@@ -201,10 +201,6 @@ export function attachRealtime(server: Server, options: GatewayOptions) {
-     }
-     // Every upgrade takes a slot of its source before the handshake; one that ends signed in gives it back in accept().
-     const source = sourceOf(requestHeaders(request));
--    if (!upgradeLimit.take(source)) {
+@@ -217,10 +217,6 @@ export function attachRealtime(server: Server, options: GatewayOptions) {
+     const source = sourceOf(headers);
+     const withCookie = hasSessionCookie(headers);
+     const slot = upgradeLimit.take((withCookie ? 'signed:' : 'anon:') + source);
+-    if (!slot) {
 -      socket.end('HTTP/1.1 429 Too Many Requests\r\nRetry-After: 60\r\nConnection: close\r\n\r\n');
 -      return;
 -    }
-     wss.handleUpgrade(request, socket, head, (ws) => { void accept(ws, request, source); });
+     wss.handleUpgrade(request, socket, head, (ws) => { void accept(ws, request, { slot, source, withCookie }); });
    };
    server.on('upgrade', onUpgrade);
