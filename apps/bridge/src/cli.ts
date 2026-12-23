@@ -57,7 +57,7 @@ const { values, positionals } = parseArgs({
   },
 });
 // The Claude API key is the desktop app's now. This reads nothing and writes nothing (not stdin, not any keychain), and
-// does not show what was pasted: it only says where the key is set.
+// does not show what was pasted: it only says that this mode cannot be used.
 if (positionals[0] === 'api-key') {
   console.error(apiKeyNeedsApp);
   process.exit(1);

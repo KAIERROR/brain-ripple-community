@@ -28,22 +28,22 @@ const bridge = (args: string[]) => new Promise<{ code: number | null; out: strin
   child.stdin.end(fakeKey + '\n');
 });
 
-describe('the Claude API key is set in the app, not in the terminal Bridge', () => {
+describe('the terminal Bridge has no API key mode', () => {
   for (const args of [['api-key', 'set'], ['api-key', 'remove'], ['api-key'], ['api-key', 'set', '--api-key-profile', 'work']]) {
-    it(`\`bridge ${args.join(' ')}\` refuses, says where to set it, and shows no key`, async () => {
+    it(`\`bridge ${args.join(' ')}\` refuses, says that this mode cannot be used, and shows no key`, async () => {
       const { code, out } = await bridge(args);
       expect(code).not.toBe(0);
       expect(out).toContain(apiKeyNeedsApp);
-      expect(out).toContain('請在 App 設定');
+      expect(out).toContain('App 也沒有設定它的畫面');
       expect(out).not.toContain(fakeKey);
       expect(out).not.toMatch(/sk-ant-/);
     }, 30_000);
   }
 
-  it('`--claude-auth api-key` in the terminal stops with "needs the app" and starts nothing else', async () => {
+  it('`--claude-auth api-key` in the terminal says that this mode cannot be used and starts nothing else', async () => {
     const { code, out } = await bridge(['--claude-auth', 'api-key']);
     expect(code).not.toBe(0);
-    expect(out).toContain('這個模式需要 App');
+    expect(out).toContain('API 金鑰模式現在不能用');
     expect(out).not.toContain(fakeKey);
   }, 30_000);
 });

@@ -93,7 +93,9 @@ test('keys that did not move out of the old place are named on the settings page
   const said = (status: unknown) => renderToStaticMarkup(<KeysNotMoved bridge={bridgeStatus.parse(status)} />);
   const told = said({ phase: 'running', running: 0, keys_not_moved: true });
   expect(told).toContain('還留在舊的位置');
-  expect(told).toContain('請重新設定');
+  expect(told).toContain('如果有擴充工具不能用，請重新設定它的金鑰');
+  // The app has no place to set the Claude API key, so nobody is asked to.
+  expect(told).not.toContain('API 金鑰');
   expect(told).toContain('role="status"');
   // Behavior only: no keychain names, no "this" computer, no MCP.
   for (const word of ['MCP', '這台', '鑰匙圈', 'keychain']) expect(told).not.toContain(word);

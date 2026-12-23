@@ -345,8 +345,8 @@ pub struct BridgeStatus {
     pub phase: Phase,
     pub running: usize,
     pub keys_left: bool,
-    /// Some keys did not move out of the login keychain (one differs here, or the app stopped trying): the person sets
-    /// them again.
+    /// Some keys did not move out of the login keychain (one differs here, or the app stopped trying): the settings
+    /// page says so.
     pub keys_not_moved: bool,
 }
 

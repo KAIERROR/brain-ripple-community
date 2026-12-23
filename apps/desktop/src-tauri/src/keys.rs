@@ -648,7 +648,7 @@ fn tries_done(tries: &Path) -> u32 {
         .unwrap_or(0)
 }
 
-/// Whether the person has to set keys again: one differs from the one here, or the app stopped after the last try.
+/// Whether the settings page says that keys did not move: one differs here, or the app stopped after the last try.
 pub fn keys_not_moved(moved: Move, tries: &Path) -> bool {
     moved == Move::Differ || tries_done(tries) >= MOST_MOVE_TRIES
 }

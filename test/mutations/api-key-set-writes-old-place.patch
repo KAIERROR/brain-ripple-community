@@ -6,7 +6,7 @@ index 0000000..0000000 100644
 +++ b/apps/bridge/src/cli.ts
 @@ -59,8 +59,13 @@ const { values, positionals } = parseArgs({
  // The Claude API key is the desktop app's now. This reads nothing and writes nothing (not stdin, not any keychain), and
- // does not show what was pasted: it only says where the key is set.
+ // does not show what was pasted: it only says that this mode cannot be used.
  if (positionals[0] === 'api-key') {
 -  console.error(apiKeyNeedsApp);
 -  process.exit(1);

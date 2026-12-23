@@ -13,4 +13,4 @@ export interface ApiKeyStore {
 export const apiKeyPattern = /^sk-ant-[A-Za-z0-9_-]{20,300}$/;
 
 /** What the terminal Bridge says instead of setting, reading or using an API key. */
-export const apiKeyNeedsApp = 'Claude API 金鑰改由 Brain Ripple App 保管，這個模式需要 App：終端機版的 Bridge 不能設定、讀取或使用 API 金鑰。請在 App 設定。';
+export const apiKeyNeedsApp = 'API 金鑰模式現在不能用：Claude API 金鑰改由 Brain Ripple App 保管，終端機版的 Bridge 不能設定、讀取或使用它，App 也沒有設定它的畫面。請改用 Claude 訂閱登入。';
