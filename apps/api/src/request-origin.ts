@@ -30,7 +30,19 @@ export function fromOwnPage(headers: Headers, trustedOrigins: ReadonlySet<string
 export function ownPagesOnly(trustedOrigins: ReadonlySet<string>): MiddlewareHandler {
   return async (c, next) => {
     const { headers } = c.req.raw;
-    if (checked(c.req.method, c.req.path, headers) && !fromOwnPage(headers, trustedOrigins)) throw new ApiError('FORBIDDEN');
+    const covered = checked(c.req.method, c.req.path, headers) || countedReads.some((read) => read.test(c.req.path));
+    if (covered && !fromOwnPage(headers, trustedOrigins)) throw new ApiError('FORBIDDEN');
     await next();
   };
 }
+
+/** More reads that use up the caller's limit, most of them with a record. Each is one route, whole path, HEAD as well. */
+const countedReads = [
+  /^\/api\/departed$/,
+  /^\/api\/kb\/docs\/[^/]+$/,
+  /^\/api\/kb\/docs\/[^/]+\/revisions\/[^/]+$/,
+  /^\/api\/dms\/[^/]+\/files\/[^/]+$/,
+  /^\/api\/channels\/[^/]+\/files\/[^/]+$/,
+  /^\/api\/attachments\/[^/]+$/,
+  /^\/api\/search\/messages$/,
+];
