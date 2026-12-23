@@ -63,8 +63,10 @@ export interface Authz {
   canReadKbDoc(tenantId: string, userId: string, docId: string): Promise<boolean>;
   listReadableKbDocs(tenantId: string, userId: string): Promise<string[]>;
   /** Who of `userIds` could read each of `docs` if a space had this setting. Nothing is stored. Throws when OpenFGA
-   *  cannot answer every part of it: a reader that is missing here would be one nobody is asked to confirm. */
-  previewKbReaders(tenantId: string, userIds: readonly string[], space: KbSpace, docs: readonly KbPreviewDocs[]): Promise<string[][]>;
+   *  cannot answer every part of it: a reader that is missing here would be one nobody is asked to confirm.
+   *  Once `signal` is aborted, nothing more is asked. */
+  previewKbReaders(tenantId: string, userIds: readonly string[], space: KbSpace, docs: readonly KbPreviewDocs[],
+    signal?: AbortSignal): Promise<string[][]>;
 }
 
 /**
@@ -105,10 +107,16 @@ export const isTenantAdminRole = (role: string) => role === 'owner' || role === 
 const previewTimeoutMs = 20_000;
 
 export function withTimeout(inner: Authz, timeoutMs = 2000): Authz {
-  const bounded = <T>(operation: () => Promise<T>, ms = timeoutMs) => new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => { reject(new AuthzUnavailable('timeout')); }, ms);
+  const bounded = <T>(operation: (gaveUp: AbortSignal) => Promise<T>, ms = timeoutMs) => new Promise<T>((resolve, reject) => {
+    const givingUp = new AbortController();
+    const timer = setTimeout(() => {
+      givingUp.abort();
+      reject(new AuthzUnavailable());
+    }, ms);
     timer.unref();
-    operation().then((value) => {
+    // Runs inside abort(), before the reject that follows it, so the deadline ends the call with its reason.
+    givingUp.signal.addEventListener('abort', () => { reject(new AuthzUnavailable('timeout')); }, { once: true });
+    operation(givingUp.signal).then((value) => {
       clearTimeout(timer);
       resolve(value);
     }, (error: unknown) => {
@@ -137,7 +145,8 @@ export function withTimeout(inner: Authz, timeoutMs = 2000): Authz {
     checkDataTable: (...args) => bounded(() => inner.checkDataTable(...args)),
     canReadKbDoc: (...args) => bounded(() => inner.canReadKbDoc(...args)),
     listReadableKbDocs: (...args) => bounded(() => inner.listReadableKbDocs(...args)),
-    previewKbReaders: (...args) => bounded(() => inner.previewKbReaders(...args), previewTimeoutMs),
+    previewKbReaders: (tenantId, userIds, space, docs) =>
+      bounded((gaveUp) => inner.previewKbReaders(tenantId, userIds, space, docs, gaveUp), previewTimeoutMs),
   };
 }
 

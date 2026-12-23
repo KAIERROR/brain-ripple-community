@@ -183,9 +183,22 @@ export async function emergencyStop(o: Orchestrator, audit: Audit, dispatchTasks
       const more = await o.run(session, async (tx) => {
         // What is left of the time, shared out: a plan or card that stays locked does not use it up before the last attempt.
         const until = performance.now() + (end - performance.now()) / (followUps - attempt + 1);
-        // Only the parts that failed, in the stop's order.
-        const stopped: Stopped = plansLeft ? await cancelThenStop(tx, session, scope, until - performance.now())
-          : { tasks: [], plans: [], cards: [] };
+        // Only the parts that failed, in the stop's order. Each may fail again without taking the other with it.
+        let stopped: Stopped = { tasks: [], plans: [], cards: [] };
+        let plansCancelled = true;
+        if (plansLeft) {
+          const left = until - performance.now();
+          await sql`savepoint open_plans`.execute(tx);
+          try {
+            // Half of it when cards wait as well: a plan that stays locked leaves them time of their own.
+            stopped = await cancelThenStop(tx, session, scope, cardsLeft ? left / 2 : left);
+          } catch (error) {
+            plansCancelled = false;
+            await sql`rollback to savepoint open_plans`.execute(tx);
+            o.log('[stop] ' + part + ' after the stop, attempt ' + String(attempt) + ' (' + errorCode(error) + ')');
+          }
+          await sql`release savepoint open_plans`.execute(tx);
+        }
         let cardsStopped = true;
         if (cardsLeft) {
           part = 'waiting cards not stopped';
@@ -200,13 +213,14 @@ export async function emergencyStop(o: Orchestrator, audit: Audit, dispatchTasks
           }
           await sql`release savepoint waiting_cards`.execute(tx);
         }
-        await settle(o, audit, tx, session, scope, stopped);
-        return { ...stopped, cardsStopped };
+        // Settled only when a part got through: an attempt that did nothing leaves approvals and grants made since the stop.
+        if ((plansLeft && plansCancelled) || (cardsLeft && cardsStopped)) await settle(o, audit, tx, session, scope, stopped);
+        return { ...stopped, plansCancelled, cardsStopped };
       });
-      o.cloud.abort(more.tasks.map((row) => row.task_id));
+      if (more.tasks.length > 0) o.cloud.abort(more.tasks.map((row) => row.task_id));
       tasks.push(...more.tasks);
       cards.push(...more.cards);
-      plansDone = true;
+      plansDone = more.plansCancelled;
       cardsDone = more.cardsStopped;
     } catch (error) {
       o.log('[stop] ' + part + ' after the stop, attempt ' + String(attempt) + ' (' + errorCode(error) + ')');

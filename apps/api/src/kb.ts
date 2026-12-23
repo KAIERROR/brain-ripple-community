@@ -50,6 +50,9 @@ export async function requireProject(tx: DbTransaction, session: DbSession, unit
   if (kind !== 'project') throw new ApiError('UNIT_NOT_PROJECT');
 }
 
+// requireChannelInUse relies on a public channel never being archived: it does not lock one that the caller is not in. Two
+// triggers of migration 081 keep it so, not a constraint: only a unit's channel is archived, and a unit's channel is private.
+// This lock and those triggers belong together: when other channels can be archived, this lock has to cover them.
 /** The channel a folder is set into, asked in the transaction that saves the setting, in the API's own role: one in use,
  *  and a private one has the caller among its members now. Having made it is not enough. Any other answers like one that
  *  does not exist. The row is locked first, so an archive waits for the commit. A row the caller may not change is not
@@ -993,8 +996,9 @@ export class KbService {
         from kb_docs d where d.tenant_id = ${session.tenantId} and d.id = ${docId}`.execute(tx)).rows.at(0);
       if (!doc) return null;
       const level = maxData(doc.declared_level, space.classification ?? 'public');
-      const flags = (await sql<{ can_add: boolean; ceiling: DataLevel }>`select
+      const flags = (await sql<{ can_add: boolean; channel_takes: boolean; ceiling: DataLevel }>`select
           br_kb_can_add(${session.tenantId}, ${space.id}, ${level}) as can_add,
+          br_kb_channel_takes(${session.tenantId}, ${space.id}, ${level}) as channel_takes,
           br_kb_space_ceiling(${session.tenantId}, ${space.id}) as ceiling`.execute(tx)).rows[0];
       return { doc, level, ...flags };
     });
@@ -1011,6 +1015,9 @@ export class KbService {
       return { status: 'conflict', reason: 'level_above_space', rev: -1 };
     }
     if (!target.can_add) return { status: 'forbidden' };
+    // A channel's folder also takes nothing while the channel is archived or above the channel's own level (210);
+    // the database refuses the same move on its own (kb_docs_move_channel_guard).
+    if (!target.channel_takes) return { status: 'forbidden' };
     const fileName = doc.path.includes('/') ? doc.path.slice(doc.path.indexOf('/') + 1) : doc.path;
     const path = input.path ?? (space.folder === '' ? fileName : space.folder + '/' + fileName);
     const firstFolder = path.includes('/') ? path.slice(0, path.indexOf('/')) : '';
@@ -1454,6 +1461,11 @@ export class KbService {
       if (errorCode(error) === '55P03') throw new ApiError('UNAVAILABLE');
       throw error;
     }
+  }
+
+  /** withWriteLimits for a transaction that locks rows and writes nothing: the one that reads what an import preview is about. */
+  withLockLimits<T>(session: DbSession, read: (tx: DbTransaction) => Promise<T>) {
+    return this.withWriteLimits(session, read);
   }
 
   /** Asked in the transaction that writes, whatever was answered when the request came in: the tier and the permission

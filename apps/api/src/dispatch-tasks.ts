@@ -35,6 +35,8 @@ export const dispatchTaskQueue = 'dispatch-tasks';
 export const dispatchTaskCron = '*/5 * * * *';
 /** Cards sent on from a card's task, level below level; a deeper chain is the sweep's. */
 const maxRounds = 10;
+/** The most cards br_dispatch_task_due (migration 151) lists at once, the ones changed last first. */
+const dueLimit = 200;
 /** The waits before trying again: a permission change is confirmed within about 0.1 s, so three tries in all are enough. */
 const retryWaitsMs = [100, 300];
 /** No try starts later than this after the request's first one: a permission service that hangs is not waited for again. */
@@ -155,7 +157,7 @@ export class DispatchTasks {
   /**
    * After tasks of these askers were stopped, and with them the cards they sent out: those cards' tasks stop too. True
    * only when nothing is left to stop of their cards afterwards: stopBelow also ends quietly after its last round, or when
-   * a task cannot be read.
+   * a task cannot be read. A full list may leave out an older card, so it is never proof that nothing is left.
    */
   async settleStopped(tenantId: string, askers: Iterable<string>) {
     const retries = this.retries();
@@ -164,7 +166,7 @@ export class DispatchTasks {
     for (const userId of everyone) settled = await this.attempt(retries, () => this.stopBelow({ tenantId, userId })) && settled;
     for (const userId of everyone) {
       const left = await withSession(this.db, { tenantId, userId }, (tx) => this.due(tx, null))
-        .then((due) => due.some((row) => row.stop_task_ids.length > 0), (error: unknown) => {
+        .then((due) => due.length >= dueLimit || due.some((row) => row.stop_task_ids.length > 0), (error: unknown) => {
           this.failed(error);
           return true;
         });

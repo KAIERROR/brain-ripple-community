@@ -28,7 +28,7 @@ const desktopFailureText: Record<string, string> = {
   refused: '這台 Mac 不允許這項設定。',
   in_use: '有工作正在使用，要先停止它們。',
   no_permission: 'macOS 沒有給 Brain Ripple 權限。',
-  bridge_offline: '內建 Bridge 沒有在執行，請稍後再試。',
+  bridge_offline: '這台電腦的連線沒有在執行，請稍後再試。',
   local_not_allowed: '你的身分不能用本機資料夾。',
   invalid: '設定內容不正確。',
   unsupported: '這個版本還不支援。',

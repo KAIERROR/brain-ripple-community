@@ -1,0 +1,18 @@
+# test: apps/web/src/agent-browser-bar.test.tsx
+# expect-red: a stopped browser says why
+diff --git a/apps/web/src/agent-browser-bar.tsx b/apps/web/src/agent-browser-bar.tsx
+index a8cb5dec..31630323 100644
+--- a/apps/web/src/agent-browser-bar.tsx
++++ b/apps/web/src/agent-browser-bar.tsx
+@@ -49,10 +49,9 @@ export function useAgentBrowser(asking = true) {
+   }, [on]);
+ 
+   const press = (op: 'take_over' | 'hand_back', event: MouseEvent<HTMLElement>) => {
+-    const click = clickOf(event); // Read now: React clears currentTarget once onClick returns.
+     setBusy(true);
+     setError('');
+-    tauriDesktop().call('agent_browser_press', { op, click })
++    Promise.resolve().then(() => tauriDesktop().call('agent_browser_press', { op, click: clickOf(event) }))
+       .then(answer => { setState(answer.state); }, (problem: unknown) => { setError(failed(problem)); })
+       .finally(() => { setBusy(false); });
+   };

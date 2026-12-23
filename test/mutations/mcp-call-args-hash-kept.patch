@@ -1,15 +1,14 @@
 # test: apps/api/test/computer-use.integration.ts
 # expect-red: an MCP call opens a card of its own, and its answer reaches the Mac under that card
 diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
-index 380f881..79d4e9f 100644
 --- a/apps/api/src/orchestration-routes.ts
 +++ b/apps/api/src/orchestration-routes.ts
-@@ -982,7 +982,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, aud
+@@ -1439,7 +1439,7 @@
                ...(event.type === 'action_request' && event.computer_use && { computer_use: { ...event.computer_use, text_preview: null,
                  ...(event.computer_use.fill && { fill: { field: event.computer_use.fill.field, site: event.computer_use.fill.site } }) } }),
                ...(event.type === 'action_request' && event.mcp && { mcp: { server_key: event.mcp.server_key, tool: event.mcp.tool,
--                schema_hash: event.mcp.schema_hash } }) })})`
-+                schema_hash: event.mcp.schema_hash, args_sha256: event.mcp.args_sha256 } }) })})`
-             .execute(tx);
-           if (event.type === 'engine_changed' && row.status === 'running') {
-             const moved = (row.engine !== null && row.engine !== event.engine) || event.fallback !== undefined;
+-                schema_hash: event.mcp.schema_hash } }),
++                schema_hash: event.mcp.schema_hash, args_sha256: event.mcp.args_sha256 } }),
+               // A value that is no code or no id is never kept.
+               ...(event.type === 'agent_ask' && { ask: agentAskCode.safeParse(event.ask).data ?? null,
+                 work_item_id: workItemIdFormat.test(event.work_item_id) ? event.work_item_id : null,

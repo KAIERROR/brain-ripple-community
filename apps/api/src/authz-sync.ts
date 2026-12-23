@@ -3,7 +3,8 @@ import type { Authz, GrantTuple, KbDoc, KbSpace, RoleTuple, SyncedType, Tier, Ti
 import type { DataTableSnapshot, TenantPermission } from '@brain-ripple/authz';
 import type { UseExclusion } from '@brain-ripple/contracts/agents';
 import { AuthzUnavailable } from './authz.ts';
-import { LateChanges, lateLookMs } from './authz-late.ts';
+import { LateChanges, lateLookMs, UnfinishedNotices } from './authz-late.ts';
+import type { UnfinishedOptions } from './authz-late.ts';
 import { ApiError } from './http.ts';
 import type { DbSession } from './db.ts';
 import { sharedSyncDb, withSystemTenant } from './db.ts';
@@ -25,8 +26,12 @@ export interface PendingWaitOptions {
 export interface PassedOverOptions {
   /** Rounds in a row an object may be passed over before `alert` is told, once. Default 10. */
   alertAfterRounds?: number;
-  /** Most objects whose rounds in a row are counted; past it the one passed over longest ago is dropped. Default 1000. */
+  /** Most objects of one tenant whose rounds in a row are counted. Past it a new one is counted only in place of the one
+   *  passed over longest ago, and only when that was not in the last two rounds. Default 1000. */
   maxRefusals?: number;
+  /** Most tenants whose objects are counted at once. Past it another tenant's are counted once the count of one of them
+   *  is empty, or once one of them had no object passed over in its last two rounds. Default 100. */
+  maxCountedTenants?: number;
   /** Where the on-call notice goes; it holds only the tenant id and the object type and id, no names. Default
    *  console.error. */
   alert?: Log;
@@ -99,25 +104,141 @@ const marksToCheck = new WeakMap<DbTransaction, Set<string>>();
 
 const isDeadlock = (error: unknown) => typeof error === 'object' && error !== null && 'code' in error && error.code === '40P01';
 
+/** The objects of one tenant that reconcile passed over. Every tenant has a count of its own, so that many objects of one
+ *  do not take the place of another's, nor what on-call was told about them. */
+class PassedOverCount {
+  private readonly log: Log;
+  private readonly alert: Log;
+  private readonly alertAfterRounds: number;
+  private readonly maxRefusals: number;
+  /** Rounds in a row an object was passed over by reconcile; gone once it is confirmed. The one passed over longest
+   *  ago comes first. */
+  private readonly refusals = new Map<string, number>();
+  /** Whether `alert` was told that more than `maxRefusals` are passed over; told again once fewer are counted. */
+  private refusalsFullTold = false;
+  /** The counted objects that were passed over in the round under way, and in the one before it. */
+  private thisRound = new Set<string>();
+  private lastRound = new Set<string>();
+
+  constructor(log: Log, alert: Log, alertAfterRounds: number, maxRefusals: number) {
+    this.log = log;
+    this.alert = alert;
+    this.alertAfterRounds = alertAfterRounds;
+    this.maxRefusals = maxRefusals;
+  }
+
+  /** Counts the rounds in a row in which `object` failed while the service took the next one, and says so; at
+   *  `alertAfterRounds` it also tells on-call, and once when more than `maxRefusals` are passed over. */
+  private passedOver(tenantId: string, object: AuthzObject) {
+    const key = tenantId + ' ' + object.type + ':' + object.id;
+    const rounds = (this.refusals.get(key) ?? 0) + 1;
+    if (this.refusals.size < this.maxRefusals) this.refusalsFullTold = false;
+    // Set last, so that the first one is the one passed over longest ago.
+    this.refusals.delete(key);
+    this.refusals.set(key, rounds);
+    if (this.refusals.size > this.maxRefusals) {
+      const oldest = this.refusals.keys().next();
+      if (!oldest.done) this.refusals.delete(oldest.value);
+      if (!this.refusalsFullTold) {
+        this.refusalsFullTold = true;
+        this.tellOnCall('[authz] alert: more than ' + String(this.maxRefusals) + ' objects are passed over at once; the one '
+          + 'passed over longest ago counts its rounds in a row from one again');
+      }
+    }
+    this.log('[authz] ' + object.type + ' ' + object.id + ' failed ' + String(rounds) + ' rounds in a row while the next one '
+      + 'went through; it stays pending and the rest go on');
+    if (rounds === this.alertAfterRounds) {
+      this.tellOnCall('[authz] alert: ' + object.type + ' ' + object.id + ' of ' + tenantId + ' failed ' + String(rounds)
+        + ' rounds in a row while the next one went through; it stays pending until the permission service takes it');
+    }
+  }
+
+  /** Tells on-call; when `alert` throws, the message goes to the log and the retry goes on. */
+  private tellOnCall(message: string) {
+    try {
+      this.alert(message);
+    } catch {
+      this.log(message + ' (the on-call notice could not be sent)');
+    }
+  }
+
+  /**
+   * Counts an object that was passed over. When `maxRefusals` are counted and all of them were passed over in this round
+   * or the last, those keep their places: a new one is not counted, and on-call is told so once.
+   */
+  pass(tenantId: string, object: AuthzObject) {
+    const key = tenantId + ' ' + object.type + ':' + object.id;
+    if (!this.refusals.has(key) && this.refusals.size >= this.maxRefusals && this.isOldestRecent()) {
+      if (!this.refusalsFullTold) {
+        this.refusalsFullTold = true;
+        this.tellOnCall('[authz] alert: more than ' + String(this.maxRefusals) + ' objects are passed over at once; those of '
+          + tenantId + ' past that number are not counted one by one');
+      }
+      return;
+    }
+    this.thisRound.add(key);
+    this.passedOver(tenantId, object);
+  }
+
+  /** Ends the rounds in a row of an object that was confirmed. */
+  confirmed(key: string) {
+    this.refusals.delete(key);
+  }
+
+  /** A round of the tenant begins; it counts as one however it ends. */
+  nextRound() {
+    this.lastRound = this.thisRound;
+    this.thisRound = new Set();
+  }
+
+  get isEmpty() {
+    return this.refusals.size === 0;
+  }
+
+  /** Whether no object was passed over in this round and the last. */
+  get isQuiet() {
+    return this.thisRound.size === 0 && this.lastRound.size === 0;
+  }
+
+  /** Whether the one passed over longest ago, and so every one counted, was passed over in this round or the last. */
+  private isOldestRecent() {
+    const oldest = this.refusals.keys().next();
+    return !oldest.done && (this.thisRound.has(oldest.value) || this.lastRound.has(oldest.value));
+  }
+}
+
 export class AuthzSync {
   readonly authz: Authz;
   /** What has waited for the permission service for too long. */
   readonly late: LateChanges;
+  private readonly unfinished: UnfinishedNotices;
+  /** When the retry was last started. */
+  private startedAt = 0;
+  /** The tenants whose objects the rebuild of the last start has not marked. */
+  private unmarked = new Set<string>();
   private readonly db: Db;
   private readonly log: Log;
   private readonly alert: Log;
   private readonly alertAfterRounds: number;
   private readonly maxRefusals: number;
+  private readonly maxCountedTenants: number;
   private timer: NodeJS.Timeout | undefined;
   private lookTimer: NodeJS.Timeout | undefined;
   private looking = Promise.resolve();
   private running = Promise.resolve();
   private stopped = false;
-  /** Rounds in a row an object was passed over by reconcile; gone once it is confirmed. The one passed over longest
-   *  ago comes first, and is dropped past `maxRefusals`. */
-  private readonly refusals = new Map<string, number>();
-  /** Whether `alert` was told that more than `maxRefusals` are passed over; told again once fewer are counted. */
-  private refusalsFullTold = false;
+  /** By tenant: its objects that were passed over. A tenant without any has no entry. */
+  private readonly counts = new Map<string, PassedOverCount>();
+  /** Ends the rounds in a row of a confirmed object, and with the last one of its tenant the count. The key starts with
+   *  the tenant id. */
+  private readonly refusals = {
+    delete: (key: string) => {
+      const tenantId = key.slice(0, key.indexOf(' '));
+      const count = this.counts.get(tenantId);
+      count?.confirmed(key);
+      if (count?.isEmpty) this.counts.delete(tenantId);
+    },
+  };
   /** Objects that ended a reconcile round as the second failed push in a row; they go last until one is confirmed. */
   private readonly deferred = new Set<string>();
   /** One entry per change under way, so that two changes of one agent hold it until both have ended. */
@@ -132,7 +253,7 @@ export class AuthzSync {
   private readonly ownSyncDb: Db | undefined;
 
   constructor(db: Db, authz: Authz, log: Log = (message) => { console.warn(message); },
-    options: { syncDb?: Db; now?: () => number } & PendingWaitOptions & PassedOverOptions = {}) {
+    options: { syncDb?: Db; now?: () => number } & PendingWaitOptions & PassedOverOptions & UnfinishedOptions = {}) {
     this.db = db;
     this.ownSyncDb = options.syncDb;
     this.authz = authz;
@@ -140,7 +261,15 @@ export class AuthzSync {
     this.alert = options.alert ?? ((message) => { console.error(message); });
     this.alertAfterRounds = options.alertAfterRounds ?? 10;
     this.maxRefusals = options.maxRefusals ?? 1000;
-    for (const [name, value] of [['alertAfterRounds', this.alertAfterRounds], ['maxRefusals', this.maxRefusals]] as const) {
+    this.maxCountedTenants = options.maxCountedTenants ?? 100;
+    const { alertUnfinishedAfterMs = 10 * 60_000, repeatUnfinishedMs = 60 * 60_000 } = options;
+    for (const [name, value] of [
+      ['alertAfterRounds', this.alertAfterRounds],
+      ['maxRefusals', this.maxRefusals],
+      ['maxCountedTenants', this.maxCountedTenants],
+      ['alertUnfinishedAfterMs', alertUnfinishedAfterMs],
+      ['repeatUnfinishedMs', repeatUnfinishedMs],
+    ] as const) {
       if (!Number.isInteger(value) || value < 1) throw new Error(name + ' must be a whole number of 1 or more');
     }
     this.pendingWaitMs = options.pendingWaitMs ?? 2000;
@@ -148,6 +277,7 @@ export class AuthzSync {
     this.maxWaiters = options.maxWaiters ?? 4;
     this.now = options.now ?? (() => performance.now());
     this.late = new LateChanges(() => this.syncDb, log, this.now);
+    this.unfinished = new UnfinishedNotices(log, this.alert, this.now, alertUnfinishedAfterMs, repeatUnfinishedMs);
   }
 
   get syncDb(): Db {
@@ -353,6 +483,7 @@ export class AuthzSync {
    */
   async reconcile(tenantId: string) {
     const round = new RetryRound(tenantId, this.holds);
+    this.counts.get(tenantId)?.nextRound();
     this.rounds.add(round);
     try {
       const confirmed = await this.retryPending(tenantId, round);
@@ -401,38 +532,27 @@ export class AuthzSync {
     }
   }
 
-  /** Counts the rounds in a row in which `object` failed while the service took the next one, and says so; at
-   *  `alertAfterRounds` it also tells on-call, and once when more than `maxRefusals` are passed over. */
+  /** Counts `object` in the count of its own tenant. While all places are taken, a tenant without one has none. */
   private passedOver(tenantId: string, object: AuthzObject) {
-    const key = tenantId + ' ' + object.type + ':' + object.id;
-    const rounds = (this.refusals.get(key) ?? 0) + 1;
-    if (this.refusals.size < this.maxRefusals) this.refusalsFullTold = false;
-    // Set last, so that the first one is the one passed over longest ago.
-    this.refusals.delete(key);
-    this.refusals.set(key, rounds);
-    if (this.refusals.size > this.maxRefusals) {
-      const oldest = this.refusals.keys().next();
-      if (!oldest.done) this.refusals.delete(oldest.value);
-      if (!this.refusalsFullTold) {
-        this.refusalsFullTold = true;
-        this.tellOnCall('[authz] alert: more than ' + String(this.maxRefusals) + ' objects are passed over at once; the one '
-          + 'passed over longest ago counts its rounds in a row from one again');
-      }
-    }
-    this.log('[authz] ' + object.type + ' ' + object.id + ' failed ' + String(rounds) + ' rounds in a row while the next one '
-      + 'went through; it stays pending and the rest go on');
-    if (rounds === this.alertAfterRounds) {
-      this.tellOnCall('[authz] alert: ' + object.type + ' ' + object.id + ' of ' + tenantId + ' failed ' + String(rounds)
-        + ' rounds in a row while the next one went through; it stays pending until the permission service takes it');
-    }
+    const count = this.counts.get(tenantId) ?? this.newCount(tenantId);
+    count?.pass(tenantId, object);
   }
 
-  /** Tells on-call; when `alert` throws, the message goes to the log and the retry goes on. */
-  private tellOnCall(message: string) {
-    try {
-      this.alert(message);
-    } catch {
-      this.log(message + ' (the on-call notice could not be sent)');
+  /** The count of a tenant that had none, unless `maxCountedTenants` have one. */
+  private newCount(tenantId: string) {
+    if (this.counts.size >= this.maxCountedTenants) this.endQuietCount();
+    if (this.counts.size >= this.maxCountedTenants) return undefined;
+    const count = new PassedOverCount(this.log, this.alert, this.alertAfterRounds, this.maxRefusals);
+    this.counts.set(tenantId, count);
+    return count;
+  }
+
+  /** Ends the count of one tenant in whose last two rounds no object was passed over, so that another gets its place. */
+  private endQuietCount() {
+    for (const [tenantId, count] of this.counts) {
+      if (!count.isQuiet) continue;
+      this.counts.delete(tenantId);
+      return;
     }
   }
 
@@ -456,7 +576,8 @@ export class AuthzSync {
         objects.push({ type: row.object_type, id: row.object_id });
       }
       await this.markPending(tx, tenantId, objects);
-    });
+      // Once this is committed every object waits, and `lookAt` tells of those that wait for too long.
+    }).then(() => { this.unmarked.delete(tenantId); });
     // Marking everything can still meet a write that locks some of the same rows in another order; Postgres then rolls
     // one of the two back. The rebuild runs once more rather than wait for the next start.
     try {
@@ -475,9 +596,41 @@ export class AuthzSync {
     return this.reconcile(tenantId);
   }
 
-  /** Periodic retry of pending objects. What is late is looked for apart from it, because a round can take long. */
-  start(tenantIds: readonly string[], intervalMs = 5000) {
+  /** Reads what waits of the tenant, and tells on-call while a change of it has waited for too long. */
+  async lookAt(tenantId: string) {
+    await this.late.look(tenantId);
+    const waited = this.late.longestMs(tenantId);
+    if (waited === undefined) return;
+    this.unfinished.tell(tenantId + ' waits', waited, (minutes) => 'a permission change of ' + tenantId + ' has waited '
+      + minutes + ' minutes; it stays pending until the permission service takes it');
+  }
+
+  /**
+   * Tells on-call of each tenant whose changes could not be read for too long, or else whose objects the rebuild has not
+   * marked long after the start. Only compares times, so that it also tells while neither a round nor a read comes back.
+   */
+  private tellUnfinished(tenantIds: readonly string[]) {
+    const started = this.now() - this.startedAt;
+    for (const tenantId of tenantIds) {
+      const unread = this.late.unreadMs(tenantId, this.startedAt);
+      this.unfinished.tell(tenantId + ' unread', unread, (minutes) => 'the permission changes of ' + tenantId
+        + ' could not be read for ' + minutes + ' minutes; whether any of them waits is not known');
+      // A rebuild waits for the same database: one notice for both.
+      if (this.unfinished.isTooLong(unread)) continue;
+      this.unfinished.tell(tenantId + ' unmarked', this.unmarked.has(tenantId) ? started : 0, (minutes) => minutes
+        + ' minutes after the start, the rebuild of ' + tenantId + ' has not marked its objects');
+    }
+  }
+
+  /**
+   * Periodic retry of pending objects. What is late is looked for apart from it, because a round can take long.
+   * Only tests set `lookMs`. It has to stay far below `alertUnfinishedAfterMs`, or changes that are read count as unread.
+   */
+  start(tenantIds: readonly string[], intervalMs = 5000, lookMs = lateLookMs) {
     this.stopped = false;
+    this.startedAt = this.now();
+    this.unmarked = new Set(tenantIds);
+    this.unfinished.clear();
     const tick = () => {
       this.running = this.running.then(async () => {
         for (const tenantId of tenantIds) {
@@ -488,7 +641,7 @@ export class AuthzSync {
     };
     const look = () => {
       this.looking = this.looking.then(async () => {
-        for (const tenantId of tenantIds) if (!this.stopped) await this.late.look(tenantId);
+        for (const tenantId of tenantIds) if (!this.stopped) await this.lookAt(tenantId);
       });
       return this.looking;
     };
@@ -501,9 +654,13 @@ export class AuthzSync {
         });
       }
     });
-    this.timer = setInterval(tick, intervalMs);
+    this.timer = setInterval(() => {
+      // Apart from both chains: a round or a read that never comes back does not hold it.
+      this.tellUnfinished(tenantIds);
+      tick();
+    }, intervalMs);
     this.timer.unref();
-    this.lookTimer = setInterval(() => { void look(); }, lateLookMs);
+    this.lookTimer = setInterval(() => { void look(); }, lookMs);
     this.lookTimer.unref();
   }
 

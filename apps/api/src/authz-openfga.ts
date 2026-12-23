@@ -26,33 +26,31 @@ type Fenced<T> = {
 export function openFgaAuthz(options: AuthzOptions): Authz {
   // The client answers a failed check with null ("no access"). Running work must tell an outage apart from a
   // denial, so a check that hit an error is reported to its caller as AuthzUnavailable instead.
-  const failures = new AsyncLocalStorage<{ reason?: UnavailableReason }>();
+  const failures = new AsyncLocalStorage<{ failed: boolean }>();
+  const reasons = new AsyncLocalStorage<{ reason?: UnavailableReason }>();
   const client = createAuthz({
     ...options,
     onError: (operation, error) => {
       const call = failures.getStore();
-      if (call) call.reason ??= unavailableReason(error);
+      if (call) call.failed = true;
+      const why = reasons.getStore();
+      if (why) why.reason ??= unavailableReason(error);
       options.onError?.(operation, error);
     },
   });
   const store = (tenantId: string): Promise<Fenced<TenantAuthz>> => client.ensureStore(tenantId);
   const confirmed = async <T>(operation: () => Promise<T>) => {
-    const call: { reason?: UnavailableReason } = failures.getStore() ?? {};
-    try {
-      const value = await failures.run(call, operation);
-      if (call.reason === undefined) return value;
-    } catch (error) {
-      call.reason ??= unavailableReason(error);
-      throw error;
-    }
-    throw new AuthzUnavailable(call.reason);
+    const call = { failed: false };
+    const value = await failures.run(call, operation);
+    if (call.failed) throw new AuthzUnavailable();
+    return value;
   };
-  // For an answer that fails without a reason: the one its confirmed call ended with.
-  // One confirmed call at most inside: a second one would start with the reason of the first.
-  const explained = <T>(operation: () => Promise<T>) => {
-    const call: { reason?: UnavailableReason } = {};
-    return withReason(failures.run(call, operation), () => call.reason);
+  // Adds the reason to an AuthzUnavailable: that of the first error the client reported meanwhile.
+  const explained = <T>(work: () => Promise<T>) => {
+    const why: { reason?: UnavailableReason } = {};
+    return withReason(reasons.run(why, work), () => why.reason ?? 'call_failed');
   };
+  const answered = <T>(operation: () => Promise<T>) => explained(() => confirmed(operation));
   const answers: Authz = {
     async ensureStore(tenantId) {
       await store(tenantId);
@@ -94,13 +92,13 @@ export function openFgaAuthz(options: AuthzOptions): Authz {
       await (await store(tenantId)).syncTenantTiers(members, fence);
     },
     async checkTenant(tenantId, userId, permission) {
-      return confirmed(async () => (await store(tenantId)).checkTenant(userId, permission));
+      return answered(async () => (await store(tenantId)).checkTenant(userId, permission));
     },
     async canJoinPublic(tenantId, userId, channelId) {
-      return confirmed(async () => (await store(tenantId)).canJoinPublic(userId, channelId));
+      return answered(async () => (await store(tenantId)).canJoinPublic(userId, channelId));
     },
     async useLevel(tenantId, userId, agentId) {
-      return confirmed(async () => (await store(tenantId)).useLevel(userId, agentId));
+      return answered(async () => (await store(tenantId)).useLevel(userId, agentId));
     },
     async agentPosition(tenantId, agentId) {
       try {
@@ -110,10 +108,10 @@ export function openFgaAuthz(options: AuthzOptions): Authz {
       }
     },
     async checkAgentTenant(tenantId, agentId, permission) {
-      return confirmed(async () => (await store(tenantId)).checkAgentTenant(agentId, permission));
+      return answered(async () => (await store(tenantId)).checkAgentTenant(agentId, permission));
     },
     async agentUseLevel(tenantId, actingAgentId, agentId) {
-      return confirmed(async () => (await store(tenantId)).agentUseLevel(actingAgentId, agentId));
+      return answered(async () => (await store(tenantId)).agentUseLevel(actingAgentId, agentId));
     },
     async listUsableAgents(tenantId, userId, minLevel) {
       return (await store(tenantId)).listUsableAgents(userId, minLevel);
@@ -128,17 +126,17 @@ export function openFgaAuthz(options: AuthzOptions): Authz {
       await (await store(tenantId)).syncDataTable(tableId, snapshot, fence);
     },
     async checkDataTable(tenantId, userId, tableId, permission) {
-      return confirmed(async () => (await store(tenantId)).checkDataTable(userId, tableId, permission));
+      return answered(async () => (await store(tenantId)).checkDataTable(userId, tableId, permission));
     },
     async canReadKbDoc(tenantId, userId, docId) {
-      return confirmed(async () => (await store(tenantId)).canReadKbDoc(userId, docId));
+      return answered(async () => (await store(tenantId)).canReadKbDoc(userId, docId));
     },
     async listReadableKbDocs(tenantId, userId) {
-      return confirmed(async () => (await store(tenantId)).listReadableKbDocs(userId));
+      return answered(async () => (await store(tenantId)).listReadableKbDocs(userId));
     },
-    async previewKbReaders(tenantId, userIds, space, docs) {
+    async previewKbReaders(tenantId, userIds, space, docs, signal) {
       try {
-        return await confirmed(async () => (await store(tenantId)).previewKbReaders(userIds, space, docs));
+        return await confirmed(async () => (await store(tenantId)).previewKbReaders(userIds, space, docs, signal));
       } catch {
         throw new AuthzUnavailable();
       }

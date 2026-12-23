@@ -47,7 +47,7 @@ afterEach(() => { act(() => { close(); }); vi.unstubAllGlobals(); vi.useRealTime
 /** Lets the app answer and the polls up to `ms` run. */
 const wait = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const calls = (command: string) => vi.mocked(invoke).mock.calls.filter(([name]) => name === command);
-const settingsOf = () => box.all(node => node.getAttribute('aria-label') === 'Computer Use 和瀏覽器')[0];
+const settingsOf = () => box.all(node => node.getAttribute('aria-label') === '讓 AI 操作電腦和瀏覽器')[0];
 const switchOf = () => box.all(node => node.getAttribute('role') === 'switch')[0];
 function there(node: FakeElement | undefined): FakeElement {
   if (!node) throw new Error('not on the page: ' + box.textContent);
@@ -81,7 +81,7 @@ test('the home page shows the Computer Use settings, read once while the page po
   await wait(3000);
   expect(calls('server_connection').length).toBeGreaterThanOrEqual(3);
   const settings = settingsOf();
-  expect(settings?.textContent).toContain('允許 Computer Use');
+  expect(settings?.textContent).toContain('允許 AI 操作電腦');
   expect(settings?.textContent).toContain('輔助使用');
   expect(calls('computer_use_get')).toHaveLength(1);
 });
@@ -129,7 +129,7 @@ test('a widening press on the home page keeps its place through the polls and se
 test('on the home page the settings are an h2 under the h1, and their own headings are h3', async () => {
   await open();
   expect(headings(box, 'H1')).toEqual(['Brain Ripple']);
-  expect(headings(settingsOf(), 'H2')).toEqual(['Computer Use 和瀏覽器']);
+  expect(headings(settingsOf(), 'H2')).toEqual(['讓 AI 操作電腦和瀏覽器']);
   expect(headings(settingsOf(), 'H3')).toEqual(['macOS 權限', '依 App 允許', '瀏覽器']);
   expect(headings(settingsOf(), 'H4')).toEqual([]);
 });
@@ -145,7 +145,7 @@ test('when the app cannot read the settings, the home page says so and offers no
   const settings = there(settingsOf());
   expect(settings.all(node => node.getAttribute('role') === 'alert').map(node => node.textContent)).toEqual(['讀不到這台 Mac 的設定（測試）']);
   expect(switchOf()).toBeUndefined();
-  expect(settings.textContent).not.toContain('允許 Computer Use');
+  expect(settings.textContent).not.toContain('允許 AI 操作電腦');
   expect(settings.textContent).not.toContain('已開啟');
   // The way to the server's list is still there.
   expect(settings.textContent).toContain(grantsOnServerText);
@@ -160,9 +160,9 @@ test('with the server list, the settings read it once shown and take one back', 
   expect(settings.textContent).not.toContain(grantsOnServerText);
   const list = () => settings.all(node => node.getAttribute('aria-label') === '這次對話都允許')[0];
   expect(list()?.textContent).toContain('Safari');
-  expect(list()?.textContent).toContain('MCP 工具 search_docs');
+  expect(list()?.textContent).toContain('擴充工具 search_docs');
   press(button(there(list()), '收回'));
   await wait();
   expect(list()?.textContent).not.toContain('Safari');
-  expect(list()?.textContent).toContain('MCP 工具 search_docs');
+  expect(list()?.textContent).toContain('擴充工具 search_docs');
 });

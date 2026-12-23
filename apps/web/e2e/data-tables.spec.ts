@@ -302,9 +302,9 @@ test('the notes on who may change a table use the group names of the workspace',
   await erin.getByRole('button', { name: '新增資料表' }).click();
   const note = erin.getByRole('form', { name: '新增資料表' }).locator('small');
   await erin.getByLabel('放置位置').selectOption('channel');
-  await pictures(erin, info, 'note-channel', note, '頻道成員裡，職等看得到這個等級的人都能看和改；來賓只能看。');
+  await pictures(erin, info, 'note-channel', note, '頻道成員裡，身分看得到這個等級的人都能看和改；來賓只能看。');
   await erin.getByLabel('放置位置').selectOption('tenant');
-  await pictures(erin, info, 'note-company', note, '公司裡職等看得到這個等級的人都能看；只有你和總召能改。');
+  await pictures(erin, info, 'note-company', note, '公司裡身分看得到這個等級的人都能看；只有你和總召能改。');
 });
 
 /** Someone on a table of their own, with one row in it. */

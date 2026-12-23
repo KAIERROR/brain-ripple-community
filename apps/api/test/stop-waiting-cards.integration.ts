@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
 import { sql } from 'kysely';
 import pg from 'pg';
 import { audit } from '@brain-ripple/audit';
 import { finalTaskStatuses, stopResult } from '@brain-ripple/contracts/a2a';
 import { eventsResponse } from '@brain-ripple/contracts/bridge';
+import { dispatchStopNotes } from '@brain-ripple/contracts/dispatch';
 import type { Tier } from '@brain-ripple/contracts/members';
 import { AgentAccess } from '../src/agents.ts';
 import { createApp } from '../src/app.ts';
@@ -787,15 +788,29 @@ void test('a stop whose new task did not end is not reported as complete', async
 void test('someone else who confirms a stopped card learns nothing new', async () => {
   const f = await fixture(['boss', 'doer'], { boss: 'core' });
   const helper = await f.agent('doer');
-  const { lead } = await waitingCard(f);
+  // One card that went out to doer's Agent, and one held at the cap for boss's confirmation.
+  const { id: sent, lead } = await waitingCard(f, 'boss', helper);
   const from = await f.task(lead, 'boss');
   const id = await overCap(f, from, bot(helper));
   await f.finish('boss', from);
   assert.equal((await f.stop('boss')).complete, true);
-  assert.equal((await f.card(id)).status, 'stopped');
-  const confirmed = await f.call('doer', '/dispatch-cards/' + id + '/confirm', { expected_version: (await f.card(id)).version });
-  assert.equal(confirmed.status, 403, confirmed.text);
+  const before = { sent: await f.card(sent), unsent: await f.card(id) };
+  assert.deepEqual([before.sent.status, before.unsent.status], ['stopped', 'stopped']);
+  const events = async () => (await sql<{ card_id: string; n: string }>`select card_id, count(*) as n from dispatch_card_events
+    where tenant_id = ${f.tenantId} and card_id in (${sent}, ${id}) group by card_id order by card_id`.execute(admin)).rows;
+  const eventsBefore = await events();
+  // A card that went out is doer's to read: confirming it is not theirs to do, and says nothing of the stop.
+  const other = await f.call('doer', '/dispatch-cards/' + sent + '/confirm', { expected_version: before.sent.version });
+  assert.equal(other.status, 403, other.text);
+  assert.equal(other.text.includes('已停止'), false, other.text);
+  // Stopped before it was confirmed, the card never went out: to the owner of its Agent it is as a card that does not exist.
+  const confirmed = await f.call('doer', '/dispatch-cards/' + id + '/confirm', { expected_version: before.unsent.version });
+  const none = await f.call('doer', '/dispatch-cards/dsp_' + randomUUID() + '/confirm', { expected_version: before.unsent.version });
+  assert.equal(none.status, 404, 'control: a card that does not exist');
+  assert.deepEqual([confirmed.status, confirmed.text], [none.status, none.text]);
   assert.equal(confirmed.text.includes('已停止'), false, confirmed.text);
+  assert.deepEqual({ sent: await f.card(sent), unsent: await f.card(id) }, before);
+  assert.deepEqual(await events(), eventsBefore);
 });
 
 void test('an older copy of a stopped card cannot be changed', async () => {
@@ -944,4 +959,226 @@ void test('a card that stays held does not undo the plans cancelled in the follo
   assert.equal((await f.card(id)).status, 'pending');
   assert.deepEqual(await f.audits('dispatch.stopped', id), []);
   assert.equal((await f.audits('agent.emergency_stop')).length, 1);
+});
+
+/** A plan of `who` that waits for a confirmation; its id. */
+async function proposedPlan(f: Fixture, who = 'boss') {
+  const plan = 'spl_' + randomUUID().slice(0, 8);
+  await sql`insert into staff_plans (id, tenant_id, owner_id, request_id, status, input, candidate_ids, expires_at)
+    values (${plan}, ${f.tenantId}, ${f.ids[who]}, ${'req_' + plan.slice(4)}, 'proposed', '{}'::jsonb, '{}'::text[], now() + interval '1 hour')`
+    .execute(admin);
+  return plan;
+}
+const planStatus = async (f: Fixture, plan: string) => (await sql<{ status: string }>`select status from staff_plans
+  where tenant_id = ${f.tenantId} and id = ${plan}`.execute(admin)).rows[0].status;
+
+/**
+ * Waits until the running stop is stored, then makes what a stop for everyone ends: an approval that waits for an answer,
+ * of the ended task `taskId`, and a computer use grant of boss.
+ */
+async function madeAfterTheStop(f: Fixture, taskId: string, agentId: string) {
+  const end = Date.now() + 10_000;
+  while ((await f.audits('agent.emergency_stop')).length === 0) {
+    if (Date.now() > end) assert.fail('the stop was not stored');
+    await sleep(5);
+  }
+  const [approval, used, grant] = ['apr_' + randomUUID(), 'apr_' + randomUUID(), 'cug_' + randomUUID()];
+  await sql`insert into approvals (id, tenant_id, task_id, agent_id, origin_user_id, action, detail, status)
+    select a.id, ${f.tenantId}, ${taskId}, ${agentId}, ${f.ids.boss}, 'fixture.action', 'Fixture approval', a.status
+    from (values (${approval}, 'pending'), (${used}, 'stopped')) a (id, status)`.execute(admin);
+  await sql`insert into computer_use_grants (id, tenant_id, user_id, agent_id, dm_agent_id, conversation_start_id, server_key,
+      tool, schema_hash, accepted_id, bridge_id, approval_id, created_at, expires_at)
+    values (${grant}, ${f.tenantId}, ${f.ids.boss}, ${agentId}, ${agentId}, ${'start_' + randomUUID()}, ${randomBytes(16).toString('hex')},
+      'search_docs', ${randomBytes(32).toString('hex')}, ${randomBytes(24).toString('base64url')}, 'brg_fixture', ${used},
+      clock_timestamp(), clock_timestamp() + interval '24 hours')`.execute(admin);
+  /** The approval's status and why the grant ended. */
+  return async () => {
+    const { rows: [row] } = await sql<{ approval: string; grant: string | null }>`select p.status as approval, g.end_reason as grant
+      from approvals p, computer_use_grants g where p.tenant_id = ${f.tenantId} and p.id = ${approval}
+        and g.tenant_id = ${f.tenantId} and g.id = ${grant}`.execute(admin);
+    return [row.approval, row.grant];
+  };
+}
+
+void test('a plan that stays held does not keep the waiting cards from stopping in the follow-up', async () => {
+  const f = await fixture(['boss'], { boss: 'core' });
+  const { id } = await waitingCard(f);
+  // More cards than fit into what is left when the plan alone uses up an attempt.
+  const cards = [id, ...await copyCards(f, id, 30)];
+  const plan = await proposedPlan(f);
+  const lines = stopLog.length;
+  const heldPlan = await hold((tx) =>
+    sql`select from staff_plans where tenant_id = ${f.tenantId} and id = ${plan} for update`.execute(tx));
+  let result: Awaited<ReturnType<typeof f.stop>>;
+  try {
+    const heldCard = await holdCard(f, id);
+    const stopping = f.stop('boss');
+    try {
+      await until(() => stopLog.length >= lines + 2, 'the stop said nothing about the plan and the card');
+    } finally {
+      await heldCard.release();
+    }
+    result = await stopping;
+  } finally {
+    await heldPlan.release();
+  }
+  assert.deepEqual(stopLog.slice(lines, lines + 2), ['[stop] open plans not cancelled with the stop (57014)',
+    '[stop] waiting cards not stopped with the stop (57014)']);
+  assert.deepEqual(stopLog.slice(lines + 2).filter((line) => line.startsWith('[stop] open plans')),
+    [1, 2, 3].map((attempt) => '[stop] open plans not cancelled after the stop, attempt ' + String(attempt) + ' (57014)'));
+  assert.equal(result.complete, false, 'the plan still waits for its confirmation');
+  assert.equal(await planStatus(f, plan), 'proposed');
+  const { rows } = await sql<{ status: string; n: number }>`select status, count(*)::int as n from dispatch_cards
+    where tenant_id = ${f.tenantId} and id = any (${cards}::text[]) group by status`.execute(admin);
+  assert.deepEqual(rows, [{ status: 'stopped', n: cards.length }]);
+  assert.deepEqual(await f.audits('dispatch.stopped', id), [{ status: 'pending' }]);
+});
+
+void test('follow-ups that stop nothing leave the approvals and grants made since the stop', async () => {
+  const f = await fixture(['boss'], { boss: 'core' });
+  const { id, from, worker } = await waitingCard(f);
+  const lines = stopLog.length;
+  const held = await holdCard(f, id);
+  let ends: Awaited<ReturnType<typeof madeAfterTheStop>>;
+  try {
+    const stopping = f.stop('boss', 'tenant');
+    ends = await madeAfterTheStop(f, from, worker);
+    assert.equal((await stopping).complete, false);
+  } finally {
+    await held.release();
+  }
+  assert.equal(stopLog.length, lines + 4, 'the stop and its three follow-ups all failed to get the card');
+  assert.deepEqual(await ends(), ['pending', null]);
+  // Pressed again, the stop ends both: they were in its reach all along.
+  assert.equal((await f.stop('boss', 'tenant')).complete, true);
+  assert.deepEqual(await ends(), ['stopped', 'emergency_stop']);
+});
+
+void test('follow-ups that cannot cancel a plan leave the approvals and grants made since the stop', async () => {
+  const f = await fixture(['boss'], { boss: 'core' });
+  const worker = await f.agent('boss');
+  const ended = await f.task(worker, 'boss');
+  await f.finish('boss', ended);
+  const plan = await proposedPlan(f);
+  const lines = stopLog.length;
+  const held = await hold((tx) =>
+    sql`select from staff_plans where tenant_id = ${f.tenantId} and id = ${plan} for update`.execute(tx));
+  let ends: Awaited<ReturnType<typeof madeAfterTheStop>>;
+  try {
+    const stopping = f.stop('boss', 'tenant');
+    ends = await madeAfterTheStop(f, ended, worker);
+    assert.ok(stopLog.length < lines + 4, 'both were made before the last follow-up ended');
+    assert.equal((await stopping).complete, false);
+  } finally {
+    await held.release();
+  }
+  // No card waits here, so the plan was all that the three follow-ups tried, and each of them failed.
+  assert.deepEqual(stopLog.slice(lines), ['[stop] open plans not cancelled with the stop (57014)',
+    ...[1, 2, 3].map((attempt) => '[stop] open plans not cancelled after the stop, attempt ' + String(attempt) + ' (57014)')]);
+  assert.equal(await planStatus(f, plan), 'proposed');
+  assert.deepEqual(await ends(), ['pending', null]);
+  // Pressed again, the stop ends both: they were in its reach all along.
+  assert.equal((await f.stop('boss', 'tenant')).complete, true);
+  assert.equal(await planStatus(f, plan), 'cancelled');
+  assert.deepEqual(await ends(), ['stopped', 'emergency_stop']);
+});
+
+void test('a follow-up that stops a card also ends the approvals and grants made since the stop', async () => {
+  const f = await fixture(['boss'], { boss: 'core' });
+  const { id, from, worker } = await waitingCard(f);
+  const held = await holdCard(f, id);
+  const stopping = f.stop('boss', 'tenant');
+  let ends: Awaited<ReturnType<typeof madeAfterTheStop>>;
+  try {
+    ends = await madeAfterTheStop(f, from, worker);
+  } finally {
+    await held.release();
+  }
+  assert.equal((await stopping).complete, true);
+  assert.equal((await f.card(id)).status, 'stopped');
+  assert.deepEqual(await f.audits('dispatch.stopped', id), [{ status: 'pending' }]);
+  assert.deepEqual(await ends(), ['stopped', 'emergency_stop']);
+});
+
+void test('a stopped card behind a full list of newer cards is not reported as settled', async () => {
+  const f = await fixture(['boss'], { boss: 'core' });
+  const [lead, worker] = [await f.agent('boss'), await f.agent('boss')];
+  const from = await f.task(lead, 'boss');
+  const template = await f.dispatch('boss', from, bot(worker));
+  const done = await f.start('boss', template);
+  await f.finish('boss', done);
+  const older = await f.dispatch('boss', from, bot(worker));
+  const running = await f.start('boss', older);
+  await sql`update dispatch_cards set status = 'stopped' where tenant_id = ${f.tenantId} and id = ${older}`.execute(admin);
+  // Each of these has something left to do, a notice about its ended task, and changed after the stopped card.
+  const newer = await copyCards(f, template, 200);
+  // A copy keeps the time its template last changed, which is before the stopped card's.
+  await sql`update dispatch_cards c set updated_at = s.updated_at + interval '1 millisecond' from dispatch_cards s
+    where s.tenant_id = ${f.tenantId} and s.id = ${older} and c.tenant_id = ${f.tenantId} and c.id = any (${newer}::text[])`.execute(admin);
+  await copyTasks(f, done, newer, 'succeeded');
+  const listed = await f.as('boss', async (tx) =>
+    (await sql<{ card_id: string }>`select card_id from br_dispatch_task_due(null)`.execute(tx)).rows.map((row) => row.card_id));
+  assert.deepEqual([listed.length, listed.includes(older)], [200, false], 'the list is full without the stopped card');
+  const statusOf = async () => (await f.cardTasks(older)).map((task) => [task.id, task.status]);
+
+  assert.equal(await tasks.settleStopped(f.tenantId, [f.ids.boss]), false);
+  assert.deepEqual(await statusOf(), [[running, 'running']]);
+  await sql`update dispatch_cards set status = 'stopped' where tenant_id = ${f.tenantId} and id = any (${newer}::text[])`.execute(admin);
+  assert.equal(await tasks.settleStopped(f.tenantId, [f.ids.boss]), true);
+  assert.deepEqual(await statusOf(), [[running, 'cancelled']]);
+});
+
+void test('a waiting card whose dispatching task ends in the same stop is recorded once, as a waiting card', async () => {
+  const f = await fixture(['boss'], { boss: 'core' });
+  const [lead, worker] = [await f.agent('boss'), await f.agent('boss')];
+  const from = await f.task(lead, 'boss');
+  const waiting = await f.dispatch('boss', from, bot(worker));
+  await f.forget(waiting);
+  const started = await f.dispatch('boss', from, bot(worker));
+  assert.deepEqual(await f.said('boss', await f.start('boss', started), on('dispatch_accept', await f.card(started))), ['allowed', undefined]);
+  assert.equal((await f.stop('boss')).complete, true);
+  assert.deepEqual([(await f.card(waiting)).status, (await f.card(started)).status], ['stopped', 'stopped']);
+  assert.deepEqual(await f.audits('dispatch.stopped', waiting), [{ status: 'pending' }]);
+  assert.deepEqual(await f.audits('dispatch.stopped', started), [{ status: 'in_progress', upstream: true }]);
+  // The dispatching task has a record of its own.
+  assert.deepEqual(await f.audits('task.status_changed', from), [{ from: 'open', to: 'stopped' }]);
+  // The page tells the two apart by these notes.
+  const by = { actor_kind: 'user', actor_id: f.ids.boss };
+  assert.deepEqual(await f.stops(waiting), [{ ...by, note: dispatchStopNotes.waiting }]);
+  assert.deepEqual(await f.stops(started), [{ ...by, note: dispatchStopNotes.upstream }]);
+});
+
+// No time limit is asserted in the two below: they print what a stop of many waiting cards takes, to be read where they run.
+void test('stopping one hundred to two thousand waiting cards stops every one of them', async (t) => {
+  const f = await fixture(['boss'], { boss: 'core' });
+  const { id: template } = await waitingCard(f);
+  await sql`update dispatch_cards set status = 'stopped' where tenant_id = ${f.tenantId} and id = ${template}`.execute(admin);
+  for (const count of [100, 500, 1000, 2000]) {
+    const cards = await copyCards(f, template, count);
+    await sql`analyze dispatch_cards`.execute(admin);
+    const { ms, stopped } = await f.as('boss', async (tx) => {
+      const started = performance.now();
+      const { rows } = await sql<Waiting>`select * from br_stop_waiting_cards(false)`.execute(tx);
+      return { ms: performance.now() - started, stopped: rows.map((row) => row.card_id) };
+    });
+    t.diagnostic('stopping ' + String(count) + ' waiting cards took ' + ms.toFixed(1) + ' ms');
+    assert.deepEqual(stopped.sort(), cards.sort());
+  }
+});
+
+void test('a stop with five hundred waiting cards is complete exactly when none of them waits any more', async (t) => {
+  const f = await fixture(['boss'], { boss: 'core' });
+  const { id: template } = await waitingCard(f);
+  const cards = [template, ...await copyCards(f, template, 499)];
+  await sql`analyze dispatch_cards`.execute(admin);
+  const lines = stopLog.length;
+  const started = performance.now();
+  const { complete } = await f.stop('boss');
+  const ms = performance.now() - started;
+  const { rows: [{ n: left }] } = await sql<{ n: number }>`select count(*)::int as n from dispatch_cards
+    where tenant_id = ${f.tenantId} and id = any (${cards}::text[]) and status <> 'stopped'`.execute(admin);
+  t.diagnostic('a stop with 500 waiting cards took ' + ms.toFixed(1) + ' ms, left ' + String(left) + ', and logged '
+    + String(stopLog.length - lines) + ' failed tries');
+  assert.equal(complete, left === 0);
+  assert.equal((await f.audits('dispatch.stopped')).length, cards.length - left);
 });

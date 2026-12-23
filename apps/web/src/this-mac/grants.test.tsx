@@ -98,9 +98,9 @@ describe('GrantList', () => {
 
   test('an MCP grant shows who, which tool, whose MCP and its own 收回', () => {
     const html = render([grant('cug_a', 'Safari'), mcpGrant('cug_m', 'search_docs'), mcpGrant('cug_n', 'search_docs', 'b2'.repeat(16))]);
-    expect(html.match(/測試助理（假資料） · MCP 工具 search_docs/g)).toHaveLength(2);
-    expect(html).toContain('MCP 代號 a1a1a1a1。');
-    expect(html).toContain('MCP 代號 b2b2b2b2。');
+    expect(html.match(/測試助理（假資料） · 擴充工具 search_docs/g)).toHaveLength(2);
+    expect(html).toContain('擴充工具代號 a1a1a1a1。');
+    expect(html).toContain('擴充工具代號 b2b2b2b2。');
     expect(html.match(/>收回</g)).toHaveLength(3);
   });
 
