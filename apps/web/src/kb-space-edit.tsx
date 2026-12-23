@@ -6,7 +6,7 @@ import { ApiFailure } from './api.ts';
 import { levelNames, spaceName } from './kb-api.ts';
 import { isAboveOwner, projectSetupMessages, setupErrorText, setupMessages } from './kb-setup-api.ts';
 import type { Choice, KbSetupApi, KbSpace, KbSpaceInput, ProjectChoice } from './kb-setup-api.ts';
-import { FolderSetupForm, notForThisPerson, settingOf } from './kb-setup.tsx';
+import { folderChannels, FolderSetupForm, notForThisPerson, settingOf } from './kb-setup.tsx';
 import type { Draft, FolderSetupContext, SetupChoices } from './kb-setup.tsx';
 
 /** The folder as it is set now, in the shape the form sends. */
@@ -221,7 +221,8 @@ export function SetFolders({ sourceId, reloadKey, context, onChanged }: {
                       : open !== space.folder && <button type="button" className="outline" aria-label={'修改資料夾「' + folder + '」'}
                         onClick={() => { setOpen(space.folder); setSaved(''); }}>修改</button>}
                   </div>
-                  {open === space.folder && <FolderChange api={api} space={space} choices={choices} me={me}
+                  {open === space.folder && <FolderChange api={api} space={space} me={me}
+                    choices={{ ...choices, channels: folderChannels(channels, space.channel_id) }}
                     onCancel={() => { setOpen(undefined); }}
                     onSaved={() => {
                       setOpen(undefined);
