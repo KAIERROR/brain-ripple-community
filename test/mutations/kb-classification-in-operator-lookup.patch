@@ -1,0 +1,15 @@
+# test: apps/api/test/kb.integration.ts
+# expect-red: documents with an unlisted level name sync as confidential, next to a document with a listed one
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -265,7 +265,8 @@
+     body = close > 0 ? lines.slice(close + 1).join('\n') : '';
+   }
+   body = body.replace(/^\r?\n/, '');
+-  const declared = levelByName.get(String(fields.classification).trim()) ?? 'confidential';
++  const named = String(fields.classification).trim();
++  const declared = (named in levelNames ? levelNames[named] : undefined) ?? 'confidential';
+   const share = (Array.isArray(fields.share) ? fields.share : fields.share ? [fields.share] : [])
+     .map((entry) => entry.trim()).filter(Boolean);
+   const headings: KbHeading[] = [];

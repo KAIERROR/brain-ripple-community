@@ -3,7 +3,7 @@ import { agentApiPaths, staffMessagePage, staffRequestResult } from '@brain-ripp
 import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
 import { bridgePairResult, bridgePaths, claimResponse, completeRequest, eventsRequest } from '@brain-ripple/contracts/bridge';
 import type { Browser, BrowserContext } from '@playwright/test';
-import { category, rail } from './nav.ts';
+import { category, signInHere } from './nav.ts';
 import { asBridge } from './synced-read.ts';
 
 const contexts: BrowserContext[] = [];
@@ -16,8 +16,7 @@ async function signIn(browser: Browser, who: string) {
   contexts.push(context);
   const page = await context.newPage();
   await page.goto(`/?as=${who}`);
-  await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(rail(page)).toBeVisible();
+  await signInHere(page);
   return page;
 }
 
