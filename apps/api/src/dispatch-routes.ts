@@ -713,7 +713,9 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
     const links = [];
     for (const { card_id: cardKey } of children) {
       const card = visible.get(cardKey);
-      links.push(card !== undefined && card.status !== 'needs_confirm' && await mayReadLevel(sync, tx, session, cardLevel(card))
+      // As in the list and the detail, a card its asker never sent on is theirs alone; while it waits, no link shows it.
+      links.push(card !== undefined && card.status !== 'needs_confirm' && (!card.unsent || card.origin_user_id === session.userId)
+        && await mayReadLevel(sync, tx, session, cardLevel(card))
         ? { visible: true as const, card_id: card.id, work_item_id: card.work_item_id, title: card.title, status: card.status,
           accepted_at: isoOrNull(card.accepted_at) }
         : { visible: false as const });

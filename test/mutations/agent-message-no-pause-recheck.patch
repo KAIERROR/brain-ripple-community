@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: a pause added after the question holds the waiting reply: its claim does not run (agent_paused)
+diff --git a/apps/api/migrations/178-a2a-dispatch.sql b/apps/api/migrations/178-a2a-dispatch.sql
+--- a/apps/api/migrations/178-a2a-dispatch.sql
++++ b/apps/api/migrations/178-a2a-dispatch.sql
+@@ -295,9 +295,6 @@ BEGIN
+   IF v_reason IS NOT NULL THEN
+     RETURN v_reason;
+   END IF;
+-  IF (SELECT a.paused FROM br_a2a_target(v_task.agent_id, v_task.channel_id) a) THEN
+-    RETURN 'agent_paused';
+-  END IF;
+   IF br_data_level_rank(br_a2a_ceiling(v_tenant, v_task.a2a_asker_id, v_owner, v_task.channel_id, 'secret'))
+       < br_data_level_rank(v_task.a2a_data_ceiling) THEN
+     RETURN 'level';

@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-preview-turns.integration.ts
+# expect-red: a preview is told that its caller gave up after 20 seconds, and not before
+diff --git a/apps/api/src/authz.ts b/apps/api/src/authz.ts
+index 2545c4e40..5e7a16857 100644
+--- a/apps/api/src/authz.ts
++++ b/apps/api/src/authz.ts
+@@ -83,7 +83,6 @@ export function withTimeout(inner: Authz, timeoutMs = 2000): Authz {
+   const bounded = <T>(operation: (gaveUp: AbortSignal) => Promise<T>, ms = timeoutMs) => new Promise<T>((resolve, reject) => {
+     const givingUp = new AbortController();
+     const timer = setTimeout(() => {
+-      givingUp.abort();
+       reject(new AuthzUnavailable());
+     }, ms);
+     timer.unref();

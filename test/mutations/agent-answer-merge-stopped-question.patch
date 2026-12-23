@@ -1,0 +1,24 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: after a stop, answers are still posted
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -76,7 +76,7 @@
+ BEGIN
+   SELECT g.id, g.message_id, g.merged_task_id, g.stopped_at INTO v_group FROM agent_ask_groups g
+     WHERE g.tenant_id = p_tenant AND g.id = p_group FOR UPDATE;
+-  IF NOT FOUND OR v_group.merged_task_id IS NOT NULL OR v_group.stopped_at IS NOT NULL THEN
++  IF NOT FOUND OR v_group.merged_task_id IS NOT NULL THEN
+     RETURN NULL;
+   END IF;
+   SELECT m.id, m.channel_id, m.topic, m.author_id, m.agent_id, k.data_level, k.limited_touched INTO v_ask
+@@ -126,8 +126,7 @@
+   v_group text;
+ BEGIN
+   SELECT g.id INTO v_group FROM agent_ask_groups g
+-    WHERE g.tenant_id = p_tenant AND g.message_id = p_message AND g.merged_task_id IS NULL
+-      AND g.stopped_at IS NULL FOR UPDATE;
++    WHERE g.tenant_id = p_tenant AND g.message_id = p_message AND g.merged_task_id IS NULL FOR UPDATE;
+   IF NOT FOUND OR EXISTS (SELECT FROM agent_message_targets t
+       WHERE t.tenant_id = p_tenant AND t.message_id = p_message AND t.state = 'waiting') THEN
+     RETURN NULL;

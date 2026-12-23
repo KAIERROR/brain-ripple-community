@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: four questions: the server writes
+diff --git a/apps/api/migrations/196-agent-ask.sql b/apps/api/migrations/196-agent-ask.sql
+--- a/apps/api/migrations/196-agent-ask.sql
++++ b/apps/api/migrations/196-agent-ask.sql
+@@ -245,7 +245,7 @@
+     RETURN jsonb_build_object('refused', v_probe -> 'refused');
+   END IF;
+ 
+-  IF NOT v_auto THEN
++  IF true THEN
+     -- ask_blocked, ask_verified: the same road as agent_message, with the server's sentence.
+     v_posted := br_post_agent_message(p_task_id, v_question, true, p_targets, p_company_allowed);
+     IF v_posted ? 'refused' THEN

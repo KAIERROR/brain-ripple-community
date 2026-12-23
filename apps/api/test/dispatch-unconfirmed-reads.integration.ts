@@ -4,6 +4,7 @@ import { after, test } from 'node:test';
 import { sql } from 'kysely';
 import { audit } from '@brain-ripple/audit';
 import { eventsResponse } from '@brain-ripple/contracts/bridge';
+import { dispatchRollup } from '@brain-ripple/contracts/dispatch';
 import { createApp } from '../src/app.ts';
 import { memoryAuthz } from '../src/authz.ts';
 import { openFgaAuthz } from '../src/authz-openfga.ts';
@@ -324,5 +325,121 @@ void test('routes alone: with the database open, the routes still keep a card st
       assert.ok(waiting.includes(id), 'the asker lists it');
       await readable(w, 'boss', id);
     }
+  });
+});
+
+/** The rollup of `parent` as `who` reads it, or as the note route answers them once they wrote `note`. */
+async function rollup(w: World, who: Name, parent: string, note?: { expected_version: number; note: string }) {
+  const response = await app.request('/api/work-items/' + parent + '/rollup' + (note === undefined ? '' : '/note'), {
+    headers: { cookie: w.ids[who], 'content-type': 'application/json' },
+    ...(note !== undefined && { method: 'PUT', body: JSON.stringify(note) }) });
+  const text = await response.text();
+  assert.equal(response.status, 200, who + ': ' + text);
+  const { links, version } = dispatchRollup.parse(JSON.parse(text));
+  // One link for each child card, in the order br_dispatch_rollup_cards (migration 136) gives them.
+  const children = (await sql<{ id: string }>`select id from dispatch_cards where tenant_id = ${w.tenantId}
+    and parent_work_item_id = ${parent} order by created_at, id`.execute(admin)).rows.map((row) => row.id);
+  assert.equal(links.length, children.length, who + ': one link for each child card');
+  return { text, version, linkOf: (id: string) => links[children.indexOf(id)] };
+}
+
+void test('rollup links: only the asker is shown a card stopped before confirmation, and nobody one that still waits', async () => {
+  const w = await world();
+  const item = async (owner: Name, title: string) => {
+    const id = 'wi_' + randomUUID();
+    await sql`insert into work_items (id, tenant_id, title, description, owner_id, status, created_by, data_level)
+      values (${id}, ${w.tenantId}, ${title}, '', ${w.ids[owner]}, 'open', ${w.ids[owner]}, 'internal')`.execute(admin);
+    return id;
+  };
+  // The parent is keeper's work item, and boss's task is about it: every card the Agent asks for goes under it.
+  const parent = await item('keeper', 'FAKE parent');
+  await sql`update handoffs set body = jsonb_set(body, '{context,work_item_id}', to_jsonb(${parent}::text))
+    where tenant_id = ${w.tenantId}`.execute(admin);
+
+  // The rollup is there once a card under the parent is accepted: one boss gave doer.
+  const accepted = 'dsp_' + randomUUID();
+  const work = await item('boss', 'FAKE accepted');
+  await w.as('boss', (tx) => sql`insert into dispatch_cards (id, tenant_id, work_item_id, dispatcher_kind, dispatcher_id,
+      assignee_kind, assignee_id, origin_user_id, parent_work_item_id, data_level, reason, expected_output, status, handler_ids, auto)
+    values (${accepted}, ${w.tenantId}, ${work}, 'user', ${w.ids.boss}, 'user', ${w.ids.doer}, ${w.ids.boss}, ${parent}, 'internal',
+      'FAKE reason', 'FAKE output', 'pending', ${sql`array[${'user:' + w.ids.doer}]`}, false)`.execute(tx));
+  const steps: [Name, string, object][] = [['doer', '/accept', {}], ['doer', '/submit', { summary: 'FAKE summary' }],
+    ['boss', '/review', { accept: true }]];
+  for (const [who, step, body] of steps) {
+    const answer = await w.request(who, '/dispatch-cards/' + accepted + step,
+      { expected_version: (await w.card(accepted)).version, ...body });
+    assert.equal(answer.status, 200, step + ': ' + answer.text);
+  }
+
+  const sent = async (title: string, to?: World['keeper']) => {
+    const [outcome, id] = await w.ask(title, to);
+    assert.equal(outcome, 'created', 'a new company is under every cap');
+    return { id, title };
+  };
+  /** A card held at a cap, with a title no other card has: a try that went out is a card its parties may read. */
+  const held = async (name: string, to?: World['keeper']) => {
+    for (let tries = 0; tries < 8; tries += 1) {
+      const title = name + ' ' + randomUUID();
+      const [outcome, id] = await w.ask(title, to);
+      if (outcome === 'needs_confirm') return { id, title };
+      assert.equal(outcome, 'created');
+    }
+    throw new Error('no card was held at a cap');
+  };
+  const straight = await sent('FAKE straight');
+  const straightAgent = await sent('FAKE straight to an Agent', w.keeper);
+  const unsent = await held('FAKE unsent');
+  const unsentAgent = await held('FAKE unsent to an Agent', w.keeper);
+  const confirmed = await held('FAKE confirmed');
+  const yes = await w.request('boss', '/dispatch-cards/' + confirmed.id + '/confirm',
+    { expected_version: (await w.card(confirmed.id)).version });
+  assert.equal(yes.status, 200, yes.text);
+
+  type Read = Awaited<ReturnType<typeof rollup>>;
+  const shows = ({ linkOf }: Read, cards: { id: string; title: string }[], status: string, when: string) => {
+    for (const { id, title } of cards) {
+      const link = linkOf(id);
+      assert.deepEqual(link.visible && [link.card_id, link.title, link.status], [id, title, status], title + ', ' + when);
+    }
+  };
+  const hides = ({ linkOf, text }: Read, when: string) => {
+    for (const { id, title } of [unsent, unsentAgent]) {
+      assert.deepEqual(linkOf(id), { visible: false }, title + ', ' + when);
+      assert.ok(!text.includes(id) && !text.includes(title), 'no id and no title of ' + title + ', ' + when);
+    }
+  };
+
+  // While the two cards wait, no link shows them, not even to boss, who reads the others.
+  const waiting = await rollup(w, 'boss', parent);
+  hides(waiting, 'boss, while they wait');
+  shows(waiting, [straight, straightAgent, confirmed], 'pending', 'boss, while the others wait');
+  for (const who of ['lead', 'keeper'] as const) hides(await rollup(w, who, parent), who + ', while they wait');
+
+  // Stopped: boss, who asked for them, reads all five.
+  for (const { id } of [straight, straightAgent, unsent, unsentAgent, confirmed]) await w.stop(id);
+  const asker = await rollup(w, 'boss', parent);
+  shows(asker, [straight, straightAgent, unsent, unsentAgent, confirmed], 'stopped', 'boss, after the stop');
+  // lead's Agent sent them out, and keeper owns the parent and the Agent two of them are for.
+  const leads = await rollup(w, 'lead', parent);
+  hides(leads, 'lead, after the stop');
+  shows(leads, [straight, straightAgent, confirmed], 'stopped', 'lead, after the stop');
+  const keepers = await rollup(w, 'keeper', parent);
+  hides(keepers, 'keeper, after the stop');
+  shows(keepers, [straightAgent], 'stopped', 'keeper, after the stop');
+
+  await databaseStandsOpen(w, async () => {
+    for (const who of ['lead', 'keeper'] as const) {
+      // Control: the database does hand them the two cards.
+      const seen = await database(w, who, [unsent.id, unsentAgent.id]);
+      assert.deepEqual([seen[unsent.id][0], seen[unsentAgent.id][0]], [true, true], 'control, ' + who);
+      const read = await rollup(w, who, parent);
+      hides(read, who + ', with the database open');
+      shows(read, [straight, straightAgent, confirmed], 'stopped', who + ', with the database open');
+    }
+    // The note route answers with the same links. keeper, the parent's owner, writes the note.
+    const { version } = await rollup(w, 'keeper', parent);
+    const noted = await rollup(w, 'keeper', parent, { expected_version: version, note: 'FAKE note' });
+    hides(noted, 'keeper, answered by the note route');
+    shows(noted, [straight, straightAgent, confirmed], 'stopped', 'keeper, answered by the note route');
   });
 });
