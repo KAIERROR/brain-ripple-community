@@ -18,6 +18,6 @@ index 2d6ebb45b..40d917481 100644
        <BrowserSignIn connected={connection?.phase === 'connected'} onStart={() => invoke('desktop_login_start')} />
        <BridgePairing bridge={bridge} error={bridgeError} onDisconnect={() => { ask({ action: 'disconnect' }); }} />
 +      <ComputerUseSettings desktop={desktop} heading="h2" />
-       <DesktopBehaviorSettings editable />
+       <DesktopBehaviorSettings />
      </main>
    );

@@ -241,7 +241,7 @@ test('A5 失敗保留已完成的步驟，可以重試或複製原指示；等�
 
   await input.fill('[離線] 晚點再跑');
   await input.press('Enter');
-  await expect(thread(page).locator('.turn').last()).toContainText('等待中：你的電腦（Brain Bridge）離線', slow);
+  await expect(thread(page).locator('.turn').last()).toContainText('等待中：你的電腦沒有連線', slow);
   await expect(page.getByRole('button', { name: '停止', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '停止', exact: true }).click();
   await expect(thread(page).locator('.turn').last()).toContainText('你取消了這項工作。');

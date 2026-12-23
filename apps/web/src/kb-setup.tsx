@@ -116,7 +116,7 @@ export function outcomeText(input: KbSpaceInput, choices: SetupChoices, me: stri
   }
   const who = input.kind === 'channel' ? `頻道「${name(choices.channels, input.channel_id)}」的成員`
     : input.kind === 'unit' ? `專案「${name(choices.projects, input.unit_id)}」的成員` : '全公司的人';
-  return `設好後${who}就讀得到${input.kind === 'tenant' ? '' : '，文件裡寫明分享的人也可以'}；每個人只看得到自己職等能看的等級。`;
+  return `設好後${who}就讀得到${input.kind === 'tenant' ? '' : '，文件裡寫明分享的人也可以'}；每個人只看得到自己身分能看的等級。`;
 }
 
 export function FolderSetupForm({ space, choices, me, draft, secondLook, busy, error, onDraft, onSubmit, onBack, onCancel,
