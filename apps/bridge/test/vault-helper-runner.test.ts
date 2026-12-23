@@ -107,6 +107,21 @@ describe('vault-helper test.sh', () => {
     expect(result.report).toBeUndefined();
   });
 
+  it('prints the number of passed checks last, with or without a report, and not in the report', async () => {
+    const files = ['VaultOriginTests.swift', 'VaultTOTPTests.swift'];
+    const line = 'vault-helper tests: 4 checks passed, test files: 2\n';
+    const reported = await run(files, { program: passing });
+    expect(reported.code).toBe(0);
+    expect(reported.stdout.endsWith(line)).toBe(true);
+    expect(reported.report).toBe('✓ reads a plain https origin\n✓ refuses an empty origin\n'.repeat(2));
+    const plain = await run(files, { program: passing, report: false });
+    expect(plain.code).toBe(0);
+    expect(plain.stdout.endsWith(line)).toBe(true);
+    const failed = await run(files, { program: failing, report: false });
+    expect(failed.code).toBe(1);
+    expect(failed.stdout).not.toContain('checks passed');
+  });
+
   it('skips everything off macOS', async () => {
     const result = await run([], { program: passing, uname: 'Linux' });
     expect(result.code).toBe(0);
