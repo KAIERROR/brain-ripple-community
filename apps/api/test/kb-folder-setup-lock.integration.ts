@@ -629,6 +629,45 @@ void test('a folder becomes the personal space of a member only, not of who left
   }
 });
 
+// saveSpace does not ask whether the owner of a frozen folder is a member again: a frozen folder has no reader, as
+// br_kb_can_read and br_kb_user_can_read ask for frozen_at is null. It asks for the kind and the owner, so an owner who is
+// back before their folder is unfrozen saves it as its owner, and handing it to someone else is measured as any other save.
+// A lower ceiling marks nothing in a frozen folder (br_kb_recheck_space leaves it as it is); a higher lowest level raises
+// the documents themselves, and holds them, so that is what such a save is measured by.
+void test('an owner who is back before their folder is unfrozen may not hand it on with a lowest level that holds its documents', async () => {
+  const target = await folderWith('回來的人-' + run, false);
+  const own = await setup('alice', target, { kind: 'personal', owner_id: people.alice.id });
+  assert.equal(own.status, 200, own.text);
+  const frozen = async () => (await sql<{ frozen: boolean }>`select frozen_at is not null as frozen from kb_spaces
+    where tenant_id = ${tenantId} and id = ${target.spaceId}`.execute(admin)).rows[0].frozen;
+  const state = async () => ({
+    space: await spaceRow(target),
+    audits: await auditsOf(target),
+    doc: (await sql`select data_level, held from kb_docs where tenant_id = ${tenantId} and id = ${target.docId}`.execute(admin)).rows,
+    heldAudits: (await sql`select from audit_records where tenant_id = ${tenantId} and action = 'kb.doc_held'
+      and object_id = ${target.docId}`.execute(admin)).rows.length,
+  });
+  try {
+    // A departure whose member row and tier are there already: the folder is frozen, and its owner saves it as its owner.
+    await sql`insert into member_departures (tenant_id, user_id, left_at)
+      values (${tenantId}, ${people.alice.id}, now())`.execute(admin);
+    assert.equal(await frozen(), true);
+    const before = await state();
+    assert.deepEqual([before.space, before.doc, before.heldAudits], [
+      { kind: 'personal', owner_id: people.alice.id, awaiting_setup: false }, [{ data_level: 'public', held: false }], 0]);
+    const toBoss = { kind: 'personal', owner_id: people.boss.id };
+    const refused = await setup('alice', target, { ...toBoss, classification: 'confidential' });
+    assert.equal(refused.status, 409, refused.text);
+    assert.deepEqual(await state(), before, 'the refused save changes nothing');
+    assert.equal(await frozen(), true, 'the refused save leaves the folder frozen');
+    const handed = await setup('alice', target, toBoss);
+    assert.equal(handed.status, 200, 'without the higher lowest level it is handed on: ' + handed.text);
+    assert.equal((await spaceRow(target)).owner_id, people.boss.id);
+  } finally {
+    await backToCore('alice');
+  }
+});
+
 type Level = 'public' | 'internal' | 'confidential' | 'secret';
 interface SentFile { level: Level; share?: Who[]; archived?: boolean; text?: string; heading?: string; from?: string }
 /** A source of its own that Alice's Bridge syncs from GitHub, whose one folder is already the personal space of `owner`
@@ -996,16 +1035,25 @@ const readsPastTheRules = [
   'br_attachment_refusal', 'br_document_limit', 'br_synced_document_limit',
   // The levels an owner was allowed above their tier: a count to the workspace admin, a number to other functions.
   'br_kb_allow_owner', 'br_kb_kept_rank',
-  'br_authz_kb_doc', 'br_departed_export', 'br_departed_export_held', 'br_kb_can_edit', 'br_kb_can_manage', 'br_kb_can_place',
+  'br_authz_kb_doc', 'br_departed_export', 'br_departed_export_held', 'br_departed_export_index',
+  'br_kb_can_edit', 'br_kb_can_manage', 'br_kb_can_place',
   'br_kb_can_purge', 'br_kb_can_read', 'br_kb_can_read_revision', 'br_kb_docs_held_changed', 'br_kb_docs_organize_guard',
   'br_kb_due_personal_spaces', 'br_kb_frozen_personal_spaces', 'br_kb_held_counts', 'br_kb_held_paths',
   'br_kb_move_revision_space', 'br_kb_newly_held', 'br_kb_own_held', 'br_kb_personal_purge_tenants', 'br_kb_purge',
   'br_kb_purge_personal_space', 'br_kb_recheck_space', 'br_kb_revision_level', 'br_kb_revision_level_raise', 'br_kb_set_share_links',
+  // A move into a channel's folder: the guard reads only the row being written and answers with a refusal.
+  'br_kb_docs_move_channel_guard',
   // A preview of a first setting: numbers and hashes about a waiting folder, for the core tier only; and the locks of
   // applying one, which answer nothing.
   'br_kb_lock_preview_places', 'br_kb_setup_preview_acls', 'br_kb_setup_preview_docs', 'br_kb_setup_preview_people',
   'br_kb_setup_folders', 'br_kb_share_on_mention', 'br_kb_share_revoke', 'br_kb_share_to_company',
-  'br_kb_user_can_read', 'br_remove_member_rows',
+  'br_remove_member_rows',
+  // The rule of who else reads a document (211), which refuses a waiting folder; br_kb_user_can_read and
+  // br_kb_channel_readable ask it and name no table themselves.
+  'br_kb_users_can_read',
+  // Who uses the room (208): for the core tier only, member ids and sums of bytes over the company, never a title or
+  // text, so nothing of a waiting folder is handed out.
+  'br_storage_usage',
 ];
 
 void test('every function that reads the knowledge tables past their rules is known', async () => {

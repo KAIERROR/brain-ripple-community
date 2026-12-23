@@ -21,3 +21,8 @@ export function serverDbTimeouts(env: NodeJS.ProcessEnv) {
     connectionWaitMs: milliseconds('DATABASE_CONNECTION_WAIT_MS', env.DATABASE_CONNECTION_WAIT_MS, defaultConnectionWaitMs),
   };
 }
+
+/** The openDb options of the server's two pools. Only the request pool has the limits. */
+export function serverPoolOptions(env: NodeJS.ProcessEnv) {
+  return { request: serverDbTimeouts(env), authzSync: { max: 2, name: 'authz sync pool' } };
+}

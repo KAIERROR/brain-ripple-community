@@ -1,0 +1,15 @@
+# test: apps/api/test/request-origin.integration.ts
+# expect-red: a page of another origin changes nothing, whatever else the request says
+diff --git a/apps/api/src/request-origin.ts b/apps/api/src/request-origin.ts
+--- a/apps/api/src/request-origin.ts
++++ b/apps/api/src/request-origin.ts
+@@ -21,7 +21,8 @@
+  */
+ export function fromOwnPage(headers: Headers, trustedOrigins: ReadonlySet<string>) {
+   const origin = headers.get('origin');
+-  if (origin !== null) return trustedOrigins.has(origin);
++  if (origin !== null && origin !== 'null') return true;
++  if (origin !== null) return false;
+   const site = headers.get('sec-fetch-site');
+   return site !== 'same-site' && site !== 'cross-site';
+ }

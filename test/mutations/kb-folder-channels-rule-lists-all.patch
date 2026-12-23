@@ -1,0 +1,14 @@
+# test: apps/web/src/kb-space-edit.test.tsx
+# expect-red: the channel menu lists what can be picked now, and the channel the folder is set to
+diff --git a/apps/web/src/kb-setup.tsx b/apps/web/src/kb-setup.tsx
+--- a/apps/web/src/kb-setup.tsx
++++ b/apps/web/src/kb-setup.tsx
+@@ -352,7 +352,7 @@
+ /** The channels a folder can be given to: the server takes a private one only from a member of it. `current`: the one
+  *  the folder is set to stays listed. */
+ export const folderChannels = (channels: readonly ChannelChoice[], current?: string | null) =>
+-  channels.filter(channel => channel.visibility === 'public' || channel.my_role !== null || channel.id === current);
++  channels.filter(channel => channel.id !== '');
+ 
+ export interface FolderSetupContext {
+   api: KbSetupApi;
