@@ -4,12 +4,18 @@ diff --git a/apps/desktop/src-tauri/src/keys.rs b/apps/desktop/src-tauri/src/key
 index 0000000..0000000 100644
 --- a/apps/desktop/src-tauri/src/keys.rs
 +++ b/apps/desktop/src-tauri/src/keys.rs
-@@ -544,9 +544,7 @@ pub fn keys_not_moved(moved: Move, tries: &Path) -> bool {
+@@ -714,15 +714,7 @@
 
  pub fn move_at_start(keys: &dyn Keys, old: &OldPlaces<'_>, tries: &Path) -> Move {
      let done = tries_done(tries);
 -    if done >= MOST_MOVE_TRIES {
--        return Move::Later;
+-        // Read or deleted since, each kind may have its mark by now: then nothing is left to tell the person.
+-        let kinds = [Kind::BridgeToken, Kind::ClaudeApiKey, Kind::UserMcp];
+-        if !kinds.iter().all(|kind| is_moved(keys, *kind)) {
+-            return Move::Later;
+-        }
+-        let _ = std::fs::remove_file(tries);
+-        return Move::Done;
 -    }
 +    let _ = done >= MOST_MOVE_TRIES;
      let moves = [

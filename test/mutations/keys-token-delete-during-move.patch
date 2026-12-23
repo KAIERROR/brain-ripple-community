@@ -1,0 +1,14 @@
+# test: apps/desktop/src-tauri/tests/keys_move.rs
+# expect-red: a delete during a move does not leave the token behind
+diff --git a/apps/desktop/src-tauri/src/keys.rs b/apps/desktop/src-tauri/src/keys.rs
+index 0000000..0000000 100644
+--- a/apps/desktop/src-tauri/src/keys.rs
++++ b/apps/desktop/src-tauri/src/keys.rs
+@@ -244,7 +244,6 @@
+     /// The old one first: while it may still be there nothing here is deleted, so the token still reads back and the
+     /// caller says that it was not deleted (bridge.rs `delete_token`).
+     fn remove(&self) {
+-        let _alone = self.alone();
+         if !is_moved(&self.keys, Kind::BridgeToken) {
+             self.old.delete();
+             if self.old.read() != Ok(None) {

@@ -6,6 +6,8 @@
 //! - The pairing token moves here from the login keychain once (`move_token`): read the old one, store it here, read
 //!   it back, delete the old one, see it gone, then mark the move done here. After the mark the old place is never
 //!   read again, since any program of the same user can write there.
+//! - Until that mark the old place counts too: no token here is not "not paired" (`HelperTokens`), and a token or an
+//!   MCP key is deleted only when it is gone from both places (`AndOldKeys`).
 //! - Only a debug build may keep using the old place when there is no signed helper (`dev_store`); a release build
 //!   has no such code at all, and `verify-bundle` looks for its words in the release program.
 
@@ -185,27 +187,71 @@ impl Keys for Helper {
     }
 }
 
-/// The pairing token, kept by the helper.
-pub struct HelperTokens<K: Keys> {
-    pub keys: K,
+/// The pairing token, kept by the helper. Until it is marked moved, the old place is looked at too.
+pub struct HelperTokens<K: Keys, O: OldPlace> {
+    keys: K,
+    old: O,
+    /// One at a time: a move that has read the old token must not store it after a delete.
+    one_at_a_time: std::sync::Mutex<()>,
 }
 
-impl<K: Keys> TokenStore for HelperTokens<K> {
-    fn load(&self) -> Result<Option<String>, Unreadable> {
+impl<K: Keys, O: OldPlace> HelperTokens<K, O> {
+    pub fn new(keys: K, old: O) -> Self {
+        Self {
+            keys,
+            old,
+            one_at_a_time: std::sync::Mutex::new(()),
+        }
+    }
+
+    fn alone(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.one_at_a_time
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn held(&self) -> Result<Option<String>, Unreadable> {
         match self.keys.ask(Request::Read, Kind::BridgeToken, ACCOUNT) {
             Answer::Value(bytes) => String::from_utf8(bytes).map(Some).map_err(|_| Unreadable),
             Answer::None => Ok(None),
             _ => Err(Unreadable),
         }
     }
+}
+
+impl<K: Keys, O: OldPlace + Send + Sync> TokenStore for HelperTokens<K, O> {
+    /// No token only when none is here and the old place holds none either. A token still there is moved now, so
+    /// unlocking the keychain is enough; one that cannot be moved is `Unreadable`, never "not paired".
+    fn load(&self) -> Result<Option<String>, Unreadable> {
+        let _alone = self.alone();
+        if let Some(token) = self.held()? {
+            return Ok(Some(token));
+        }
+        let moved = move_token(&self.keys, &self.old);
+        match self.held()? {
+            None if moved != Move::Done => Err(Unreadable),
+            now => Ok(now),
+        }
+    }
 
     fn store(&self, token: &str) -> bool {
+        let _alone = self.alone();
         self.keys
             .ask(Request::Store(token.as_bytes()), Kind::BridgeToken, ACCOUNT)
             == Answer::Ok
     }
 
+    /// The old one first: while it may still be there nothing here is deleted, so the token still reads back and the
+    /// caller says that it was not deleted (bridge.rs `delete_token`).
     fn remove(&self) {
+        let _alone = self.alone();
+        if !is_moved(&self.keys, Kind::BridgeToken) {
+            self.old.delete();
+            if self.old.read() != Ok(None) {
+                return;
+            }
+            let _ = mark_moved(&self.keys);
+        }
         let _ = self.keys.ask(Request::Delete, Kind::BridgeToken, ACCOUNT);
     }
 }
@@ -278,6 +324,14 @@ pub fn move_token(keys: &dyn Keys, old: &dyn OldPlace) -> Move {
 
 fn mark_moved(keys: &dyn Keys) -> Move {
     mark(keys, Kind::BridgeToken)
+}
+
+/// Whether the mark of this kind is there. False also when the helper does not say.
+fn is_moved(keys: &dyn Keys, kind: Kind) -> bool {
+    matches!(
+        keys.ask(Request::Read, Kind::Moved, kind.word()),
+        Answer::Value(_)
+    )
 }
 
 /// The mark is one item per kind, named after it.
@@ -534,7 +588,8 @@ impl OldItems for OldService {
 pub fn dev_store(helper: Option<Helper>) -> std::sync::Arc<dyn TokenStore> {
     if let Some(helper) = helper {
         if helper.ask(Request::Read, Kind::Moved, ACCOUNT) != Answer::Unsigned {
-            return std::sync::Arc::new(HelperTokens { keys: helper });
+            let old = crate::bridge::Keychain::default();
+            return std::sync::Arc::new(HelperTokens::new(helper, old));
         }
     }
     eprintln!("brain-ripple: development build without a signed helper: the pairing token stays in the login keychain");
@@ -551,7 +606,10 @@ pub fn token_store() -> std::sync::Arc<dyn TokenStore> {
     #[cfg(not(debug_assertions))]
     {
         match Helper::bundled() {
-            Some(helper) => std::sync::Arc::new(HelperTokens { keys: helper }),
+            Some(helper) => std::sync::Arc::new(HelperTokens::new(
+                helper,
+                crate::bridge::Keychain::default(),
+            )),
             None => std::sync::Arc::new(NoHelper),
         }
     }
@@ -640,7 +698,8 @@ pub struct OldPlaces<'a> {
 
 /// At each start until it is done: one try to move every old key, counted in `tries` (a plain number, no secret).
 /// After `MOST_MOVE_TRIES` failed starts it stops trying and leaves the old keys where they are for the person to deal
-/// with. Each kind is tried even when another one fails, and each keeps its own mark.
+/// with; reading the token still tries to move that one (`HelperTokens`). Each kind is tried even when another one
+/// fails, and each keeps its own mark.
 fn tries_done(tries: &Path) -> u32 {
     std::fs::read_to_string(tries)
         .ok()
@@ -656,7 +715,13 @@ pub fn keys_not_moved(moved: Move, tries: &Path) -> bool {
 pub fn move_at_start(keys: &dyn Keys, old: &OldPlaces<'_>, tries: &Path) -> Move {
     let done = tries_done(tries);
     if done >= MOST_MOVE_TRIES {
-        return Move::Later;
+        // Read or deleted since, each kind may have its mark by now: then nothing is left to tell the person.
+        let kinds = [Kind::BridgeToken, Kind::ClaudeApiKey, Kind::UserMcp];
+        if !kinds.iter().all(|kind| is_moved(keys, *kind)) {
+            return Move::Later;
+        }
+        let _ = std::fs::remove_file(tries);
+        return Move::Done;
     }
     let moves = [
         ("pairing token", move_token(keys, old.token)),
@@ -819,8 +884,59 @@ pub fn bridge_answer(line: &str, keys: &dyn Keys, line_key: &str) -> Option<Stri
 /// MCP keys (there is no old place to fall back on for them).
 pub fn bridge_keys() -> Box<dyn Keys> {
     match Helper::bundled() {
-        Some(helper) => Box::new(helper),
+        Some(helper) => Box::new(AndOldKeys {
+            keys: helper,
+            old: OldService::new(OLD_USER_MCP_SERVICE),
+        }),
         None => Box::new(NoKeys),
+    }
+}
+
+/// The helper, and the old service of the MCP keys until they are marked moved: an MCP key is deleted only when it is
+/// gone from both, or the next start would move the old one back. Every other request is the helper's alone.
+pub struct AndOldKeys<K: Keys, O: OldItems> {
+    pub keys: K,
+    pub old: O,
+}
+
+impl<K: Keys, O: OldItems> AndOldKeys<K, O> {
+    /// Deletes one old MCP key, or all of them, and sees them gone.
+    fn old_gone(&self, only: Option<&str>) -> bool {
+        if is_moved(&self.keys, Kind::UserMcp) {
+            return true;
+        }
+        if let Some(account) = only {
+            self.old.delete(account);
+            return self.old.read(account) == Ok(None);
+        }
+        let Ok(listed) = self.old.accounts() else {
+            return false;
+        };
+        for account in listed.iter().flatten().take(MOST_OLD_ACCOUNTS) {
+            if is_account(account) {
+                self.old.delete(account);
+            }
+        }
+        let gone = self.old.accounts().is_ok_and(|rest| rest.is_empty());
+        if gone {
+            let _ = mark(&self.keys, Kind::UserMcp);
+        }
+        gone
+    }
+}
+
+impl<K: Keys, O: OldItems + Send + Sync> Keys for AndOldKeys<K, O> {
+    fn ask(&self, request: Request<'_>, kind: Kind, account: &str) -> Answer {
+        let old_gone = match request {
+            Request::Delete if kind == Kind::UserMcp => self.old_gone(Some(account)),
+            Request::DeleteAll if kind == Kind::UserMcp => self.old_gone(None),
+            _ => true,
+        };
+        // The helper deletes its own also when an old one is left: as little as possible stays.
+        match self.keys.ask(request, kind, account) {
+            Answer::Ok if !old_gone => Answer::Failed,
+            answer => answer,
+        }
     }
 }
 
@@ -832,7 +948,7 @@ impl Keys for NoKeys {
     }
 }
 
-/// Unpairing: every MCP key the helper holds. True only when the helper says none is left.
+/// Unpairing: every MCP key. True only when none is left, also not in the old place (`AndOldKeys`).
 pub fn forget_user_mcp_keys(keys: &dyn Keys) -> bool {
     keys.ask(Request::DeleteAll, Kind::UserMcp, "all") == Answer::Ok
 }
@@ -1096,9 +1212,7 @@ mod tests {
 
     #[test]
     fn the_token_is_read_stored_and_removed_through_the_helper() {
-        let store = HelperTokens {
-            keys: Memory::default(),
-        };
+        let store = HelperTokens::new(Memory::default(), old(None));
         assert_eq!(store.load(), Ok(None));
         assert!(store.store("tok_1"));
         assert_eq!(store.load(), Ok(Some("tok_1".into())));
@@ -1118,7 +1232,7 @@ mod tests {
         let before = old(Some("tok_old"));
         assert_eq!(move_token(&keys, &before), Move::Done);
         assert_eq!(
-            HelperTokens { keys: keys.clone() }.load(),
+            HelperTokens::new(keys.clone(), old(None)).load(),
             Ok(Some("tok_old".into()))
         );
         assert_eq!(before.read(), Ok(None));
@@ -1127,7 +1241,7 @@ mod tests {
         *before.locked.lock().unwrap() = true;
         assert_eq!(move_token(&keys, &before), Move::Done);
         assert_eq!(
-            HelperTokens { keys: keys.clone() }.load(),
+            HelperTokens::new(keys.clone(), old(None)).load(),
             Ok(Some("tok_old".into()))
         );
         assert_eq!(*before.deleted.lock().unwrap(), 1);
@@ -1601,6 +1715,19 @@ keychain: \"/x/login.keychain-db\"\nversion: 512\nclass: \"genp\"\nattributes:\n
     }
 
     #[test]
+    fn the_app_deletes_mcp_keys_with_the_old_service_in_view() {
+        let source: String = include_str!("keys.rs").split_whitespace().collect();
+        let made = source
+            .split("pubfnbridge_keys()")
+            .nth(1)
+            .and_then(|rest| rest.split("pubstructAndOldKeys").next())
+            .unwrap();
+        assert!(made.contains(
+            "Some(helper)=>Box::new(AndOldKeys{keys:helper,old:OldService::new(OLD_USER_MCP_SERVICE),})"
+        ));
+    }
+
+    #[test]
     fn the_move_is_tried_at_most_five_starts() {
         let dir = std::env::temp_dir().join(format!("keys-tries-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -1625,7 +1752,12 @@ keychain: \"/x/login.keychain-db\"\nversion: 512\nclass: \"genp\"\nattributes:\n
         *keys.refuse.lock().unwrap() = None;
         let stopped = move_at_start(&keys, &places, &tries);
         assert_eq!(stopped, Move::Later);
-        assert_eq!(keys.asked.lock().unwrap().len(), asked, "no sixth try");
+        assert!(
+            keys.asked.lock().unwrap()[asked..]
+                .iter()
+                .all(|asked| asked == "read moved"),
+            "no sixth try: only the marks are looked at"
+        );
         assert!(
             keys_not_moved(stopped, &tries),
             "the settings page says so once the app stops trying"

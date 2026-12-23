@@ -1,5 +1,5 @@
-//! How the app moves its keys out of the login keychain (src/keys.rs move_token, move_kind, move_at_start), and
-//! answers the Bridge's keys requests only with this start's line key (bridge_answer), with the helper and the old
+//! How the app moves its keys out of the login keychain (src/keys.rs move_token, move_kind, move_at_start), reads and
+//! deletes them while the move is not done (HelperTokens, AndOldKeys), and answers the Bridge's keys requests only with this start's line key (bridge_answer), with the helper and the old
 //! places in memory: no keychain is touched.
 //!
 //! It brings its own main function and prints "✓ name" or "✖ name" for each check, also to the file
@@ -7,7 +7,11 @@
 
 use std::{
     collections::{BTreeMap, HashMap},
-    sync::{Arc, Mutex},
+    sync::{
+        mpsc::{channel, Receiver, Sender},
+        Arc, Mutex,
+    },
+    time::Duration,
 };
 
 /// What keys.rs needs of the app's bridge module, and no more.
@@ -53,11 +57,11 @@ mod bridge_lines;
 #[path = "../src/keys.rs"]
 mod keys;
 
-use bridge::Unreadable;
+use bridge::{TokenStore, Unreadable};
 use keys::{
-    bridge_answer, busy_answer, listed_accounts, move_at_start, move_kind, move_token, Answer,
-    Keys, Kind, Move, OldItems, OldPlace, OldPlaces, Request, BRIDGE_KEYS_LINE_MAX,
-    BRIDGE_KEYS_PREFIX, DUMP_MAX, MOST_MOVE_TRIES, OLD_USER_MCP_SERVICE,
+    bridge_answer, busy_answer, listed_accounts, move_at_start, move_kind, move_token, AndOldKeys,
+    Answer, HelperTokens, Keys, Kind, Move, OldItems, OldPlace, OldPlaces, Request,
+    BRIDGE_KEYS_LINE_MAX, BRIDGE_KEYS_PREFIX, DUMP_MAX, MOST_MOVE_TRIES, OLD_USER_MCP_SERVICE,
 };
 
 /// Each kind's items, by account.
@@ -141,13 +145,14 @@ impl Keys for Helper {
     }
 }
 
-/// The old pairing token in memory; `stuck` keeps it after a delete. Counts its reads.
+/// The old pairing token in memory; `stuck` keeps it after a delete, `locked` reads and deletes nothing. Counts its
+/// reads.
 #[derive(Default)]
 struct OldToken {
     token: Mutex<Option<String>>,
     reads: Mutex<u32>,
     stuck: bool,
-    locked: bool,
+    locked: Mutex<bool>,
 }
 
 impl OldToken {
@@ -165,23 +170,56 @@ impl OldToken {
 impl OldPlace for OldToken {
     fn read(&self) -> Result<Option<String>, Unreadable> {
         *self.reads.lock().unwrap() += 1;
-        if self.locked {
+        if *self.locked.lock().unwrap() {
             return Err(Unreadable);
         }
         Ok(self.held())
     }
     fn delete(&self) {
-        if !self.stuck {
+        if !self.stuck && !*self.locked.lock().unwrap() {
             *self.token.lock().unwrap() = None;
         }
     }
 }
 
-/// One old service in memory, every account; `stuck` keeps items after a delete.
+impl OldPlace for &OldToken {
+    fn read(&self) -> Result<Option<String>, Unreadable> {
+        (**self).read()
+    }
+    fn delete(&self) {
+        (**self).delete();
+    }
+}
+
+/// An old token whose first read says that it has the token, then waits until a delete ended, half a second at most.
+struct SlowOld {
+    token: OldToken,
+    read: Mutex<Option<Sender<()>>>,
+    deleted: Mutex<Receiver<()>>,
+}
+
+impl OldPlace for SlowOld {
+    fn read(&self) -> Result<Option<String>, Unreadable> {
+        let token = self.token.read();
+        let first = self.read.lock().unwrap().take();
+        if let Some(read) = first {
+            let _ = read.send(());
+            let ended = self.deleted.lock().unwrap();
+            let _ = ended.recv_timeout(Duration::from_millis(500));
+        }
+        token
+    }
+    fn delete(&self) {
+        self.token.delete();
+    }
+}
+
+/// One old service in memory, every account; `stuck` keeps items after a delete, `locked` reads and deletes nothing.
 #[derive(Default)]
 struct OldService {
     items: Mutex<BTreeMap<String, Vec<u8>>>,
     stuck: bool,
+    locked: bool,
 }
 
 impl OldService {
@@ -202,6 +240,9 @@ impl OldService {
 
 impl OldItems for OldService {
     fn accounts(&self) -> Result<Vec<Option<String>>, Unreadable> {
+        if self.locked {
+            return Err(Unreadable);
+        }
         Ok(self
             .items
             .lock()
@@ -212,12 +253,27 @@ impl OldItems for OldService {
             .collect())
     }
     fn read(&self, account: &str) -> Result<Option<Vec<u8>>, Unreadable> {
+        if self.locked {
+            return Err(Unreadable);
+        }
         Ok(self.held(account))
     }
     fn delete(&self, account: &str) {
-        if !self.stuck {
+        if !self.stuck && !self.locked {
             self.items.lock().unwrap().remove(account);
         }
+    }
+}
+
+impl OldItems for &OldService {
+    fn accounts(&self) -> Result<Vec<Option<String>>, Unreadable> {
+        (**self).accounts()
+    }
+    fn read(&self, account: &str) -> Result<Option<Vec<u8>>, Unreadable> {
+        (**self).read(account)
+    }
+    fn delete(&self, account: &str) {
+        (**self).delete(account);
     }
 }
 
@@ -281,6 +337,205 @@ fn child_run(dir: &std::path::Path) {
     for _ in 0..2 {
         let _ = move_at_start(&helper, &places, &tries);
     }
+}
+
+/// The pairing token, read and deleted while its move is not done.
+fn token_until_moved(token: &str, lines: &mut Vec<String>) {
+    let here = |helper: &Helper| helper.holds(Kind::BridgeToken, "default");
+    let kept = Some(token.as_bytes().to_vec());
+
+    let helper = Helper::new();
+    let old = OldToken {
+        locked: Mutex::new(true),
+        ..OldToken::holding(token)
+    };
+    let store = HelperTokens::new(helper.clone(), &old);
+    check(
+        "a token the old place cannot give yet is not taken as no token",
+        store.load() == Err(Unreadable) && here(&helper).is_none(),
+        lines,
+    );
+    store.remove();
+    check(
+        "a token the old place cannot give is not said to be deleted",
+        store.load() == Err(Unreadable) && old.held().as_deref() == Some(token),
+        lines,
+    );
+    *old.locked.lock().unwrap() = false;
+    check(
+        "once the old place can be read the token moves at the next read",
+        store.load() == Ok(Some(token.into()))
+            && here(&helper) == kept
+            && old.held().is_none()
+            && marked(&helper, Kind::BridgeToken),
+        lines,
+    );
+
+    let helper = Helper::new();
+    let old = OldToken::default();
+    check(
+        "no token in either place is no token",
+        HelperTokens::new(helper.clone(), &old).load() == Ok(None)
+            && marked(&helper, Kind::BridgeToken),
+        lines,
+    );
+
+    let helper = Helper::new();
+    helper.put(Kind::BridgeToken, "default", "pairing-token-fake-0002");
+    let old = OldToken::holding(token);
+    let store = HelperTokens::new(helper.clone(), &old);
+    store.remove();
+    check(
+        "a token deleted before it moved does not come back at the next start",
+        old.held().is_none()
+            && move_token(&helper, &old) == Move::Done
+            && here(&helper).is_none()
+            && store.load() == Ok(None),
+        lines,
+    );
+
+    let helper = Helper::new();
+    helper.put(Kind::BridgeToken, "default", token);
+    let old = OldToken {
+        stuck: true,
+        ..OldToken::holding(token)
+    };
+    let store = HelperTokens::new(helper.clone(), &old);
+    store.remove();
+    check(
+        "while the old token will not go the token still reads back",
+        store.load() == Ok(Some(token.into())) && !marked(&helper, Kind::BridgeToken),
+        lines,
+    );
+
+    let helper = Helper::new();
+    let _ = move_token(&helper, &OldToken::holding(token));
+    let planted = OldToken::holding("planted-by-another-program");
+    let store = HelperTokens::new(helper.clone(), &planted);
+    let read = store.load();
+    store.remove();
+    check(
+        "after the mark reading and deleting leave the old place alone",
+        read == Ok(Some(token.into()))
+            && store.load() == Ok(None)
+            && *planted.reads.lock().unwrap() == 0
+            && planted.held().is_some(),
+        lines,
+    );
+
+    // The Bridge reads the token on its own thread while the person unpairs.
+    let helper = Helper::new();
+    let (read, reading) = channel();
+    let (deleted, ended) = channel();
+    let store = Arc::new(HelperTokens::new(
+        helper.clone(),
+        SlowOld {
+            token: OldToken::holding(token),
+            read: Mutex::new(Some(read)),
+            deleted: Mutex::new(ended),
+        },
+    ));
+    let loading = {
+        let store = store.clone();
+        std::thread::spawn(move || store.load())
+    };
+    let started = reading.recv_timeout(Duration::from_secs(5)).is_ok();
+    store.remove();
+    let _ = deleted.send(());
+    let _ = loading.join();
+    check(
+        "a delete during a move does not leave the token behind",
+        started && here(&helper).is_none() && store.load() == Ok(None),
+        lines,
+    );
+}
+
+/// The MCP keys, deleted while their move is not done.
+fn mcp_keys_until_moved(lines: &mut Vec<String>) {
+    let one = "github.token";
+    let with_old = |old: OldService| {
+        let helper = Helper::new();
+        helper.put(Kind::UserMcp, one, "mcp-fake-new");
+        (helper, old)
+    };
+
+    let (helper, old) = with_old(OldService::holding(&[
+        (one, "mcp-fake-old"),
+        ("linear.token", "mcp-fake-b"),
+    ]));
+    let keys = AndOldKeys {
+        keys: helper.clone(),
+        old: &old,
+    };
+    check(
+        "an MCP key deleted before it moved does not come back at the next start",
+        keys.ask(Request::Delete, Kind::UserMcp, one) == Answer::Ok
+            && move_kind(&helper, &old, Kind::UserMcp) == Move::Done
+            && helper.holds(Kind::UserMcp, one).is_none()
+            && helper.holds(Kind::UserMcp, "linear.token") == Some(b"mcp-fake-b".to_vec()),
+        lines,
+    );
+
+    let (helper, old) = with_old(OldService::holding(&[
+        (one, "mcp-fake-old"),
+        ("linear.token", "mcp-fake-b"),
+    ]));
+    let keys = AndOldKeys {
+        keys: helper.clone(),
+        old: &old,
+    };
+    check(
+        "deleting every MCP key also deletes the ones that did not move",
+        keys.ask(Request::DeleteAll, Kind::UserMcp, "all") == Answer::Ok
+            && old.items.lock().unwrap().is_empty()
+            && helper.holds(Kind::UserMcp, one).is_none()
+            && marked(&helper, Kind::UserMcp),
+        lines,
+    );
+
+    let left = |old: OldService, request: Request<'_>, account: &str| {
+        let (helper, old) = with_old(old);
+        let keys = AndOldKeys {
+            keys: helper.clone(),
+            old: &old,
+        };
+        keys.ask(request, Kind::UserMcp, account) == Answer::Failed
+            && helper.holds(Kind::UserMcp, one).is_none()
+            && !marked(&helper, Kind::UserMcp)
+    };
+    let stuck = || OldService {
+        stuck: true,
+        ..OldService::holding(&[(one, "mcp-fake-old")])
+    };
+    let locked = || OldService {
+        locked: true,
+        ..OldService::holding(&[(one, "mcp-fake-old")])
+    };
+    check(
+        "one old MCP key that may still be there is not said to be deleted",
+        left(stuck(), Request::Delete, one) && left(locked(), Request::Delete, one),
+        lines,
+    );
+    check(
+        "old MCP keys that may still be there are not said to be all deleted",
+        left(stuck(), Request::DeleteAll, "all") && left(locked(), Request::DeleteAll, "all"),
+        lines,
+    );
+
+    let helper = Helper::new();
+    let _ = move_kind(&helper, &OldService::default(), Kind::UserMcp);
+    let planted = OldService::holding(&[(one, "planted-by-another-program")]);
+    let keys = AndOldKeys {
+        keys: helper.clone(),
+        old: &planted,
+    };
+    check(
+        "after the MCP mark a delete leaves the old service alone",
+        keys.ask(Request::Delete, Kind::UserMcp, one) == Answer::Ok
+            && keys.ask(Request::DeleteAll, Kind::UserMcp, "all") == Answer::Ok
+            && planted.held(one).is_some(),
+        lines,
+    );
 }
 
 fn main() {
@@ -358,7 +613,7 @@ fn main() {
 
     let helper = Helper::new();
     let old = OldToken {
-        locked: true,
+        locked: Mutex::new(true),
         ..OldToken::holding(token)
     };
     check(
@@ -368,6 +623,9 @@ fn main() {
             && !marked(&helper, Kind::BridgeToken),
         &mut lines,
     );
+
+    token_until_moved(token, &mut lines);
+    mcp_keys_until_moved(&mut lines);
 
     // The Claude API key and the MCP keys.
     let api_key = "sk-ant-api03-T3stOnlyNotARealKey";
@@ -596,6 +854,18 @@ fn main() {
     check(
         "a whole move clears the count of tries",
         move_at_start(&helper, &places, &tries) == Move::Done && !tries.exists(),
+        &mut lines,
+    );
+    // The last try is behind, and only the MCP keys have no mark yet.
+    std::fs::write(&tries, MOST_MOVE_TRIES.to_string()).unwrap();
+    let helper = Helper::new();
+    let _ = move_token(&helper, &OldToken::default());
+    let _ = move_kind(&helper, &empty, Kind::ClaudeApiKey);
+    let waits = move_at_start(&helper, &places, &tries) == Move::Later && tries.exists();
+    let _ = move_kind(&helper, &empty, Kind::UserMcp);
+    check(
+        "after the last try the count goes once every kind has its mark",
+        waits && move_at_start(&helper, &places, &tries) == Move::Done && !tries.exists(),
         &mut lines,
     );
 

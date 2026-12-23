@@ -1,0 +1,20 @@
+# test: apps/desktop/src-tauri/tests/keys_move.rs
+# expect-red: after the last try the count goes once every kind has its mark
+diff --git a/apps/desktop/src-tauri/src/keys.rs b/apps/desktop/src-tauri/src/keys.rs
+index 0000000..0000000 100644
+--- a/apps/desktop/src-tauri/src/keys.rs
++++ b/apps/desktop/src-tauri/src/keys.rs
+@@ -717,11 +717,8 @@
+     if done >= MOST_MOVE_TRIES {
+         // Read or deleted since, each kind may have its mark by now: then nothing is left to tell the person.
+         let kinds = [Kind::BridgeToken, Kind::ClaudeApiKey, Kind::UserMcp];
+-        if !kinds.iter().all(|kind| is_moved(keys, *kind)) {
+-            return Move::Later;
+-        }
+-        let _ = std::fs::remove_file(tries);
+-        return Move::Done;
++        let _ = kinds;
++        return Move::Later;
+     }
+     let moves = [
+         ("pairing token", move_token(keys, old.token)),

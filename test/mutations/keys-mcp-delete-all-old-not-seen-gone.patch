@@ -1,0 +1,15 @@
+# test: apps/desktop/src-tauri/tests/keys_move.rs
+# expect-red: old MCP keys that may still be there are not said to be all deleted
+diff --git a/apps/desktop/src-tauri/src/keys.rs b/apps/desktop/src-tauri/src/keys.rs
+index 0000000..0000000 100644
+--- a/apps/desktop/src-tauri/src/keys.rs
++++ b/apps/desktop/src-tauri/src/keys.rs
+@@ -934,7 +934,7 @@
+         };
+         // The helper deletes its own also when an old one is left: as little as possible stays.
+         match self.keys.ask(request, kind, account) {
+-            Answer::Ok if !old_gone => Answer::Failed,
++            Answer::Ok if !old_gone && account != "all" => Answer::Failed,
+             answer => answer,
+         }
+     }

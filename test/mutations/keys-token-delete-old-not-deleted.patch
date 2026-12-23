@@ -1,0 +1,20 @@
+# test: apps/desktop/src-tauri/tests/keys_move.rs
+# expect-red: a token deleted before it moved does not come back at the next start
+diff --git a/apps/desktop/src-tauri/src/keys.rs b/apps/desktop/src-tauri/src/keys.rs
+index 0000000..0000000 100644
+--- a/apps/desktop/src-tauri/src/keys.rs
++++ b/apps/desktop/src-tauri/src/keys.rs
+@@ -245,13 +245,6 @@
+     /// caller says that it was not deleted (bridge.rs `delete_token`).
+     fn remove(&self) {
+         let _alone = self.alone();
+-        if !is_moved(&self.keys, Kind::BridgeToken) {
+-            self.old.delete();
+-            if self.old.read() != Ok(None) {
+-                return;
+-            }
+-            let _ = mark_moved(&self.keys);
+-        }
+         let _ = self.keys.ask(Request::Delete, Kind::BridgeToken, ACCOUNT);
+     }
+ }
