@@ -59,6 +59,9 @@ const appStore = (waitMs = 200) => {
   }, lineKey, waitMs);
   return keys;
 };
+/** What `wait` ends with, or "still waiting" after a second: a wait that nobody ends fails its test there. */
+const ended = (wait: Promise<unknown>) =>
+  Promise.race([wait, new Promise(done => { setTimeout(() => { done('still waiting'); }, 1000); })]);
 
 const fake = fileURLToPath(new URL('./fake-user-mcp.ts', import.meta.url));
 const tools = async () => (await mcpTools([{ name: 'look', description: 'looks', inputSchema: { type: 'object' } }])).tools;
@@ -243,7 +246,7 @@ describe('the keys of one server, kept by the desktop app', () => {
     app.mode = 'silent';
     const waits = [keys.store.read(one, server), keys.store.remove(one)];
     keys.close();
-    for (const wait of waits) await expect(wait).rejects.toThrow('鑰匙圈');
+    for (const wait of waits) await expect(ended(wait)).rejects.toThrow('鑰匙圈');
     await expect(keys.store.save(one, server, none)).rejects.toThrow('鑰匙圈');
     expect(app.lines).toHaveLength(2);
   });
@@ -260,7 +263,7 @@ describe('the keys of one server, kept by the desktop app', () => {
       run: () => Promise.resolve({ ok: false, error: 'unsupported' }), write: line => { replies.push(line); }, secrets: () => [],
       keysAnswer: keys.answer,
     });
-    expect(await read).toEqual({ env: { API: secret }, headers: {} });
+    expect(await ended(read)).toEqual({ env: { API: secret }, headers: {} });
     expect(replies).toHaveLength(1);
     expect(replies[0]).toContain('"id":"r1"');
     expect(replies.join('')).not.toContain('T3stOnly');
