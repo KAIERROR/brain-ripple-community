@@ -1098,6 +1098,9 @@ void test('a stopped card behind a full list of newer cards is not reported as s
   await sql`update dispatch_cards set status = 'stopped' where tenant_id = ${f.tenantId} and id = ${older}`.execute(admin);
   // Each of these has something left to do, a notice about its ended task, and changed after the stopped card.
   const newer = await copyCards(f, template, 200);
+  // A copy keeps the time its template last changed, which is before the stopped card's.
+  await sql`update dispatch_cards c set updated_at = s.updated_at + interval '1 millisecond' from dispatch_cards s
+    where s.tenant_id = ${f.tenantId} and s.id = ${older} and c.tenant_id = ${f.tenantId} and c.id = any (${newer}::text[])`.execute(admin);
   await copyTasks(f, done, newer, 'succeeded');
   const listed = await f.as('boss', async (tx) =>
     (await sql<{ card_id: string }>`select card_id from br_dispatch_task_due(null)`.execute(tx)).rows.map((row) => row.card_id));

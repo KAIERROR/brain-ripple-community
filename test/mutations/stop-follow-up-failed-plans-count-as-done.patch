@@ -4,7 +4,7 @@ diff --git a/apps/api/src/emergency-stop.ts b/apps/api/src/emergency-stop.ts
 --- a/apps/api/src/emergency-stop.ts
 +++ b/apps/api/src/emergency-stop.ts
 @@ -220,7 +220,7 @@
-       o.cloud.abort(more.tasks.map((row) => row.task_id));
+       if (more.tasks.length > 0) o.cloud.abort(more.tasks.map((row) => row.task_id));
        tasks.push(...more.tasks);
        cards.push(...more.cards);
 -      plansDone = more.plansCancelled;

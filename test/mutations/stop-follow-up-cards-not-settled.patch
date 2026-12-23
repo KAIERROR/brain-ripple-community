@@ -11,4 +11,4 @@ diff --git a/apps/api/src/emergency-stop.ts b/apps/api/src/emergency-stop.ts
 +        if (plansLeft && plansCancelled) await settle(o, audit, tx, session, scope, stopped);
          return { ...stopped, plansCancelled, cardsStopped };
        });
-       o.cloud.abort(more.tasks.map((row) => row.task_id));
+       if (more.tasks.length > 0) o.cloud.abort(more.tasks.map((row) => row.task_id));

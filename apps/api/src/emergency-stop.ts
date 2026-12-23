@@ -217,7 +217,7 @@ export async function emergencyStop(o: Orchestrator, audit: Audit, dispatchTasks
         if ((plansLeft && plansCancelled) || (cardsLeft && cardsStopped)) await settle(o, audit, tx, session, scope, stopped);
         return { ...stopped, plansCancelled, cardsStopped };
       });
-      o.cloud.abort(more.tasks.map((row) => row.task_id));
+      if (more.tasks.length > 0) o.cloud.abort(more.tasks.map((row) => row.task_id));
       tasks.push(...more.tasks);
       cards.push(...more.cards);
       plansDone = more.plansCancelled;
