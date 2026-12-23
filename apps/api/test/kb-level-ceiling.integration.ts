@@ -73,7 +73,8 @@ async function push(objects: Parameters<typeof sync.flush>[1] & object) {
 
 async function person(tier: Tier): Promise<Person> {
   const id = 'usr_kbceil_' + hex().slice(0, 16);
-  const made = { id, name: '測試' + id.slice(-6) };
+  // The whole random part of the id, so a member's name is as unique as the id.
+  const made = { id, name: '測試' + id.slice(-16) };
   await admin.transaction().execute(async (tx) => {
     await tx.insertInto('user').values({ id, name: made.name, email: id + '@example.test', emailVerified: true }).execute();
     await tx.insertInto('member').values({ id: randomUUID(), organizationId: tenantId, userId: id, role: 'member', createdAt: new Date() }).execute();
