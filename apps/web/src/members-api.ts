@@ -146,3 +146,4 @@ export function tierChoices(member: MemberWithTier, isAdmin: boolean, settings: 
   return [...new Set([...visibleTiers(settings), ...(member.tier ? [member.tier] : [])])]
     .filter(tier => isAdmin || tier !== 'core' || member.tier === 'core');
 }
+

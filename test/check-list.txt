@@ -1,0 +1,17 @@
+test/mutations/member-group-names-two-alike-unsaid.patch
+test/mutations/member-request-channel-not-mine.patch
+test/mutations/member-request-channel-unseen.patch
+test/mutations/member-request-choose-before-read.patch
+test/mutations/member-request-closed-still-decides.patch
+test/mutations/member-request-closed-waits.patch
+test/mutations/member-request-core-by-anyone.patch
+test/mutations/member-request-failed-as-nothing.patch
+test/mutations/member-request-failed-own-as-nothing.patch
+test/mutations/member-request-guest-asks.patch
+test/mutations/member-request-preview-leaves-out-docs.patch
+test/mutations/member-request-remove-any-comment.patch
+test/mutations/member-request-removed-by-hidden.patch
+test/mutations/member-request-seen-not-said.patch
+test/mutations/member-request-sent-before-press.patch
+test/mutations/member-request-stale-not-reread.patch
+test/mutations/member-request-unit-channel.patch
