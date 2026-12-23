@@ -7,6 +7,7 @@ use crate::{
     notch::{Action, DomClick},
     person::{self, Needs},
     signing,
+    vault::{self, Vault},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -14,7 +15,7 @@ use std::{
     process::{Command, Stdio},
     sync::{
         atomic::{AtomicBool, Ordering},
-        Mutex, OnceLock,
+        Arc, Mutex, OnceLock,
     },
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -42,6 +43,8 @@ pub struct ComputerUse {
     repair_needed: AtomicBool,
     /// the Agent's browser belongs to the pairing, so a change of that ends it first.
     pub agent_browser: AgentBrowser,
+    /// So does the vault's window.
+    pub vault: Arc<Vault>,
 }
 
 fn guard<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -66,6 +69,7 @@ impl ComputerUse {
             writing: Mutex::new(0),
             repair_needed: AtomicBool::new(false),
             agent_browser: AgentBrowser::default(),
+            vault: Arc::new(Vault::new(dir.join("vault-wipes.json"))),
         }
     }
 
@@ -108,9 +112,11 @@ impl ComputerUse {
         Ok(())
     }
 
-    /// The Agent's browser was the old pairing's: the callers end it first, and here one that started in between.
+    /// The Agent's browser was the old pairing's: the callers end it first, and here one that started in between. The
+    /// vault's window goes with the pairing too.
     fn now_paired(&self, pairing: Option<desktop_key::Pairing>) {
         *guard(&self.pairing) = pairing;
+        self.vault.close().wait();
         self.agent_browser.stop();
     }
 
@@ -136,6 +142,45 @@ impl ComputerUse {
     pub fn pairing(&self) -> Option<desktop_key::Pairing> {
         self.ensure_loaded();
         guard(&self.pairing).clone()
+    }
+
+    /// The pairing the Agent's browser may run for: none while a vault is still to be wiped, because that deletes the
+    /// browser's folder too.
+    pub fn browser_pairing(&self) -> Option<desktop_key::Pairing> {
+        self.pairing().filter(|_| self.vault.clear())
+    }
+
+    /// The server said that the person of this identity line (`stdin_identity`) is no member any more. False: their
+    /// vault could not be put on the list.
+    pub fn left(&self, identity: &str) -> bool {
+        vault::Owner::of_identity(identity).is_none_or(|owner| self.vault.add(&owner))
+    }
+
+    /// Wipes the vaults on the list. Not finished stays on it, for the next try.
+    pub fn finish_wipes(&self) -> bool {
+        let helper = agent_browser::bundled();
+        self.vault
+            .finish(helper.as_deref(), || self.agent_browser.stop())
+    }
+
+    /// `told` signs the settings for the Bridge again: off while the window is open.
+    fn open_vault(&self, told: impl Fn() + Send + 'static) -> Result<(), &'static str> {
+        self.stdin_identity().ok_or(signing::NOT_PAIRED)?;
+        let owner = self.pairing().as_ref().and_then(vault::Owner::of);
+        let owner = owner.ok_or(signing::NOT_PAIRED)?;
+        let still = || {
+            let pairing = self.pairing();
+            pairing.as_ref().and_then(vault::Owner::of).as_ref() == Some(&owner)
+                && self.agent_browser.belongs_to(pairing.as_ref())
+        };
+        if !still() {
+            return Err("not_signed_in");
+        }
+        let Some(helper) = agent_browser::bundled() else {
+            self.vault.no_helper();
+            return Ok(());
+        };
+        self.vault.open(&helper, owner.clone(), still, told)
     }
 
     /// The key and pairing that may sign for the workspace and person in `fields`. None: not paired, a pairing from
@@ -187,13 +232,18 @@ impl ComputerUse {
             .duration_since(UNIX_EPOCH)
             .map_or(0, |since| since.as_millis());
         let issued_at_ms = computer_use::next_issued_at(now_ms, *last);
+        // The page shows the person's own choices; the Agent has nothing while the vault's window is open.
+        let for_bridge = computer_use::forced_off(settings.clone(), self.vault.pause.held());
         let file = {
             let seed = guard(&self.seed);
             let pairing = guard(&self.pairing);
             seed.as_ref().zip(pairing.as_ref()).map(|(seed, pairing)| {
-                computer_use::bridge_file(&settings, &pairing.bridge_id, issued_at_ms, |message| {
-                    seed.sign(message)
-                })
+                computer_use::bridge_file(
+                    &for_bridge,
+                    &pairing.bridge_id,
+                    issued_at_ms,
+                    |message| seed.sign(message),
+                )
             })
         };
         match file {
@@ -502,6 +552,13 @@ impl signing::Steps for Signing {
     fn hand_back(&self) -> Result<(), &'static str> {
         self.app.state::<ComputerUse>().agent_browser.hand_back()
     }
+
+    fn open_vault(&self) -> Result<(), &'static str> {
+        let app = self.app.clone();
+        self.app.state::<ComputerUse>().open_vault(move || {
+            app.state::<ComputerUse>().settings();
+        })
+    }
 }
 
 /// Signs an answer on this Mac: the click is checked like confirm_human_click (refused while Computer Use runs),
@@ -566,6 +623,38 @@ pub async fn agent_browser_press(
     Ok(agent_browser_state(app.state()))
 }
 
+/// Contract `vaultOpen`: whose vault it is comes from the pairing, never from the page.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VaultOpenInput {
+    click: DomClick,
+}
+
+#[derive(Serialize)]
+pub struct VaultOpened {
+    vault: vault::Said,
+}
+
+/// Opens the vault's own window, only for a person's own press on the app's own page (signing.rs).
+#[tauri::command]
+pub async fn vault_open(
+    app: AppHandle,
+    window: WebviewWindow,
+    input: VaultOpenInput,
+) -> Result<VaultOpened, &'static str> {
+    let steps = Signing {
+        app: app.clone(),
+        window,
+        click: input.click,
+        fields: None,
+    };
+    signing::open_vault(&steps).await?;
+    tauri::async_runtime::spawn_blocking(move || app.state::<ComputerUse>().vault.first_word())
+        .await
+        .map(|vault| VaultOpened { vault })
+        .map_err(|_| "refused")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -613,6 +702,41 @@ mod tests {
         );
     }
 
+    /// Whose vault: the pairing's, and only while that person is signed in. A vault that is still to be wiped keeps the
+    /// Agent's browser away too, because both go together.
+    #[test]
+    fn the_vault_and_the_browser_wait_for_a_wipe() {
+        let dir = PathBuf::from("/tmp").join(format!(
+            "br-state-{}",
+            crate::cua_host::random_hex(6).unwrap()
+        ));
+        let state = ComputerUse::new(&dir);
+        let _ = state.loaded.set(()); // the real keychain is never read here
+        assert_eq!(state.open_vault(|| {}), Err("not_paired"));
+        *guard(&state.pairing) = Some(desktop_key::Pairing {
+            bridge_id: "brg_a".into(),
+            tenant_id: Some("tnt_a".into()),
+            user_id: Some("usr_a".into()),
+        });
+        *guard(&state.seed) = Some(desktop_key::Seed::for_test(7));
+        assert_eq!(state.open_vault(|| {}), Err("not_signed_in"), "nobody");
+        state.agent_browser.signed_in("tnt_a", "usr_b").wait();
+        assert_eq!(state.open_vault(|| {}), Err("not_signed_in"), "another");
+        state.agent_browser.signed_in("tnt_a", "usr_a").wait();
+        // This test program has no helper beside it, as an unsigned build may not.
+        assert_eq!(state.open_vault(|| {}), Ok(()));
+        assert_eq!(state.vault.first_word(), vault::Said::Unsigned);
+
+        assert!(state.browser_pairing().is_some());
+        assert!(state.left("{}"), "no person, so no vault");
+        assert!(state.browser_pairing().is_some());
+        assert!(state.left(&state.stdin_identity().unwrap()));
+        assert!(state.browser_pairing().is_none());
+        assert!(!state.finish_wipes(), "nothing here can wipe it");
+        assert!(state.browser_pairing().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn the_real_signing_steps_ask_the_apps_own_checks() {
         let source = include_str!("computer_use_app.rs");
@@ -629,6 +753,7 @@ mod tests {
             "let_credentials=desktop.bridge.try_credentials()?;then()",
             "{self.app.state::<ComputerUse>().agent_browser.take_over()}",
             "{self.app.state::<ComputerUse>().agent_browser.hand_back()}",
+            "self.app.state::<ComputerUse>().open_vault(move||{app.state::<ComputerUse>().settings();})",
         ] {
             assert!(steps.contains(step), "{step}");
         }
@@ -643,6 +768,7 @@ mod tests {
             ),
             // A key press on 接手 or 交還 always asks Touch ID (tests/keyboard_stop.rs).
             ("agent_browser_press(", "keyboard: false,"),
+            ("vault_open(", "signing::open_vault(&steps).await?;"),
         ] {
             let command = &source[source.find(&format!("pub async fn {command}")).unwrap()..];
             let command = &command[..command.find("\n}\n").unwrap()];

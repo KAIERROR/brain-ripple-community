@@ -1,0 +1,15 @@
+# test: apps/desktop/vault-helper/AgentLaunchTests.swift
+# expect-red: a link in place of what holds the folders is refused
+diff --git a/apps/desktop/vault-helper/AgentLaunch.swift b/apps/desktop/vault-helper/AgentLaunch.swift
+index cf909a9a..97305263 100644
+--- a/apps/desktop/vault-helper/AgentLaunch.swift
++++ b/apps/desktop/vault-helper/AgentLaunch.swift
+@@ -25,7 +25,7 @@ struct AgentLaunch {
+     }
+ 
+     static func run(_ program: String, folder: URL, signer: String) -> Result<AgentProcess, AgentRefusal> {
+-        guard own(folder.deletingLastPathComponent()), hasEnded(folder), prepare(folder) else { return .failure(.folderUnusable) }
++        guard hasEnded(folder), prepare(folder) else { return .failure(.folderUnusable) }
+         // The way out first: without it there is no browser.
+         guard let proxy = AgentProxy() else { return .failure(.chromeUnusable) }
+         guard let child = AgentChild(program: program, arguments: arguments(folder: folder.path, proxy: proxy.port), folder: folder, wall: proxy) else {

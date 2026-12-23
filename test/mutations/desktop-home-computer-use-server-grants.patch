@@ -1,18 +1,18 @@
 # test: apps/web/src/desktop-home-computer-use.test.tsx
 # expect-red: the home page never reads the server list of grants
 diff --git a/apps/web/src/desktop-home.tsx b/apps/web/src/desktop-home.tsx
-index 2d6ebb45b..b422a0649 100644
+index 04e771d6a..54d7021bf 100644
 --- a/apps/web/src/desktop-home.tsx
 +++ b/apps/web/src/desktop-home.tsx
-@@ -7,6 +7,7 @@ import { builtInBridgeText, DesktopBehaviorSettings, readBuiltInBridge } from '.
+@@ -11,6 +11,7 @@ import { builtInBridgeText, DesktopBehaviorSettings, readBuiltInBridge } from '.
  import type { BuiltInBridge } from './desktop-settings.tsx';
  import { ComputerUseSettings } from './this-mac/computer-use.tsx';
- import { tauriDesktop } from './this-mac/desktop-api.ts';
+ import { clickOf, DesktopFailure, tauriDesktop } from './this-mac/desktop-api.ts';
 +import { serverGrants } from './this-mac/grants-api.ts';
  
  export const serverConnection = z.object({
    url: z.string().nullable(),
-@@ -191,7 +192,7 @@ export function DesktopHome() {
+@@ -234,7 +235,7 @@ export function DesktopHome() {
      <main className="desktop-home">
        <h1>Brain Ripple</h1>
        {/* Above everything the poll changes: a widening button must not move between the press and the app's check. */}

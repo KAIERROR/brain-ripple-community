@@ -1,0 +1,14 @@
+# test: apps/desktop/vault-helper/VaultModeTests.swift
+# expect-red: browser does not start
+diff --git a/apps/desktop/vault-helper/VaultMode.swift b/apps/desktop/vault-helper/VaultMode.swift
+--- a/apps/desktop/vault-helper/VaultMode.swift
++++ b/apps/desktop/vault-helper/VaultMode.swift
+@@ -91,7 +91,7 @@
+ 
+     /// The browser of someone whose sign-ins are being taken away does not start again.
+     static func start(_ vault: VaultKeychain, _ launch: (PairedOwner) -> Swift.Result<AgentProcess, AgentRefusal> = AgentLaunch.start) -> Swift.Result<AgentProcess, AgentRefusal> {
+-        vault.leaving() == errSecSuccess ? .failure(.folderUnusable) : launch(vault.owner)
++        launch(vault.owner)
+     }
+ 
+     static func removeBrowser(_ owner: PairedOwner) -> Bool { AgentLaunch.remove(AgentLaunch.folder(owner)) }

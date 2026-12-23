@@ -127,14 +127,14 @@ pub struct AgentBrowser {
     now: Mutex<Now>,
 }
 
-fn guard<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn guard<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Waits for the helper to end, and ends it when it does not.
-fn end(child: &Mutex<Process>) {
+pub(crate) fn end(child: &Mutex<Process>) {
     let until = Instant::now() + END;
     loop {
         let mut child = guard(child);
@@ -261,10 +261,21 @@ impl AgentBrowser {
         now.take()
     }
 
-    /// Ends the helper and its browser, and returns when both are gone. Nothing when none runs.
+    /// Ends the helper and its browser, and returns when both are gone, also the ones that somebody else is ending now.
     pub fn stop(&self) {
-        let ending = guard(&self.now).take();
+        let (ending, last) = {
+            let mut now = guard(&self.now);
+            (now.take(), now.last.clone())
+        };
         ending.wait();
+        if let Some(child) = last {
+            end(&child);
+        }
+    }
+
+    /// The person signed in is the one this Mac is paired for.
+    pub fn belongs_to(&self, pairing: Option<&Pairing>) -> bool {
+        guard(&self.now).may_start(pairing)
     }
 
     pub fn state(&self) -> State {
@@ -317,7 +328,7 @@ impl AgentBrowser {
             if now.running.as_ref().is_some_and(ended) {
                 drop(now.take());
             }
-            now.last.take()
+            now.last.clone()
         };
         if let Some(child) = before {
             end(&child);
@@ -730,6 +741,32 @@ mod tests {
         browser.stop();
     }
 
+    /// A wipe deletes the browser's folder right after `stop`.
+    #[test]
+    fn stop_also_waits_for_one_that_is_ending_already() {
+        let world = World::new("echo '{\"ready\":true}'\nexec /bin/sleep 60");
+        let browser = Arc::new(AgentBrowser::default());
+        let _bridge = world.running(&browser, &pairing("tnt_a", "usr_1"));
+        let ending = browser.signed_out();
+        assert!(alive(world.pids()[0]));
+        browser.stop();
+        assert!(!alive(world.pids()[0]), "it still has the folder");
+        ending.wait();
+        browser.stop();
+    }
+
+    #[test]
+    fn it_belongs_to_the_paired_person_who_is_signed_in() {
+        let browser = AgentBrowser::default();
+        let paired = pairing("tnt_a", "usr_1");
+        assert!(!browser.belongs_to(Some(&paired)), "nobody is signed in");
+        browser.signed_in("tnt_a", "usr_2").wait();
+        assert!(!browser.belongs_to(Some(&paired)), "somebody else");
+        browser.signed_in("tnt_a", "usr_1").wait();
+        assert!(browser.belongs_to(Some(&paired)));
+        assert!(!browser.belongs_to(None), "not paired");
+    }
+
     #[test]
     fn a_helper_that_does_not_end_is_ended() {
         let world = World::new("echo '{\"ready\":true}'\nexec /bin/sleep 60");
@@ -893,7 +930,9 @@ mod tests {
         }
         let now = body(PAIRINGS, "fn now_paired(", "\n    }\n");
         assert!(
-            now.ends_with("*guard(&self.pairing)=pairing;self.agent_browser.stop();"),
+            now.ends_with(
+                "*guard(&self.pairing)=pairing;self.vault.close().wait();self.agent_browser.stop();"
+            ),
             "{now}"
         );
     }
@@ -921,7 +960,18 @@ mod tests {
     fn only_the_bridges_connection_starts_it() {
         let host = body(APP, "fn agent_browser_host(", "\n}\n");
         assert!(host.contains("agent_browser::bundled()?"), "{host}");
-        assert!(host.contains("||computer_use.pairing()"), "{host}");
+        for part in [
+            "letpairing=||computer_use.browser_pairing();",
+            ".serve(bridge,&helper,&at,pairing,&spent)",
+        ] {
+            assert!(host.contains(part), "{host}");
+        }
+        // Not while a vault is still to be wiped: that deletes the browser's folder.
+        let of = body(PAIRINGS, "pub fn browser_pairing(", "\n    }\n");
+        assert!(
+            of.ends_with("{self.pairing().filter(|_|self.vault.clear())"),
+            "{of}"
+        );
         let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut serves = 0;
         for file in fs::read_dir(source).unwrap().flatten() {

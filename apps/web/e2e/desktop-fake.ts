@@ -44,6 +44,8 @@ export const desktopCalls = (page: Page) =>
 export interface Fake {
   phase?: string; keysLeft?: boolean; refuse?: string; login?: string; server?: string; kept?: string[];
   computerUse?: DesktopOutput<'computer_use_get'>;
+  /** 'open', or the code the app refuses the press with. */
+  vault?: string;
   /** The Agent's own browser on this Mac; pressing its buttons moves it on, or fails with refusePress. */
   agentBrowser?: 'agent' | 'stopped' | 'person'; refusePress?: string;
 }
@@ -74,6 +76,10 @@ function fakeApp(fake: Fake & { protocol: number }) {
         if (command === 'server_connection' && server) return connection();
         if (command === 'bridge_kept' && fake.kept) return Promise.resolve(fake.kept);
         if (command === 'computer_use_get' && fake.computerUse) return Promise.resolve(fake.computerUse);
+        if (command === 'vault_open' && fake.vault) {
+          // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+          return fake.vault === 'open' ? Promise.resolve({ vault: 'open' }) : Promise.reject(fake.vault);
+        }
         // Both delete the token, so the Mac is not paired afterwards (lib.rs).
         if (command === 'bridge_disconnect') { phase = 'not_paired'; return Promise.resolve(null); }
         if (command === 'set_server_url') {

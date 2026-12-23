@@ -6,9 +6,10 @@ const { invoke } = await import('@tauri-apps/api/core');
 
 const {
   asksBeforeTokenEnd, BridgePairing, desktopHomeAt, KeptDataQuestion, keptQuestionText, pickSurface, ServerForm, serverConnection,
-  startTokenEnd,
+  openVault, startTokenEnd, VaultSection, vaultText,
 } =
   await import('./desktop-home.tsx');
+const { DESKTOP_PROTOCOL, resetDesktopReady } = await import('./desktop-ipc.tsx');
 
 const render = (phase: 'none' | 'checking' | 'unreachable' | 'connected', url: string | null = 'https://brain.bell-tech.com') =>
   renderToStaticMarkup(<ServerForm connection={serverConnection.parse({ url, host: url && new URL(url).host, phase })}
@@ -107,6 +108,56 @@ test('the question says the deletion will not be retried and lists the kept fold
     kept={[]} onConfirm={vi.fn()} onCancel={vi.fn()} />);
   expect(server).toContain('仍要變更伺服器');
   expect(server).toContain('（位置不明）');
+});
+
+test('the vault opens only from a paired Mac, and the page says what happened', () => {
+  const page = (phase: Parameters<typeof BridgePairing>[0]['bridge'], said = {}, busy = false) =>
+    renderToStaticMarkup(<VaultSection bridge={phase} said={said} busy={busy} onOpen={vi.fn()} />);
+  expect(page(undefined)).toBe('');
+  for (const phase of ['not_paired', 'keychain_unreadable', 'token_damaged', 'member_left', 'member_left_data_kept'] as const) {
+    expect(page({ phase, running: 0 }), phase).toBe('');
+  }
+  const html = page({ phase: 'running', running: 0 });
+  expect(html).toContain('>打開密碼庫</button>');
+  expect(html).toContain('視窗開著時，Agent 不能操作這台 Mac');
+  expect(page({ phase: 'running', running: 0 }, { notice: vaultText.open })).toContain(`role="status">${vaultText.open}`);
+  expect(page({ phase: 'running', running: 0 }, { error: vaultText.unsigned })).toContain(`role="alert">${vaultText.unsigned}`);
+  expect(page({ phase: 'running', running: 0 }, {}, true), 'one press at a time').toContain('disabled');
+});
+
+test('the press goes to the app once, names nobody, and a refusal is said in plain words', async () => {
+  let answer: () => Promise<unknown> = () => Promise.resolve({ vault: 'open' });
+  resetDesktopReady();
+  vi.mocked(invoke).mockReset().mockImplementation(command => command === 'desktop_protocol' ? Promise.resolve(DESKTOP_PROTOCOL) : answer());
+  /** The press as React gives it: currentTarget is gone once onClick returns. */
+  const press = () => {
+    const event: { currentTarget: unknown } & Record<string, unknown> = {
+      detail: 1, clientX: 30, clientY: 12, currentTarget: { getBoundingClientRect: () => ({ left: 10, top: 5, width: 80, height: 24 }) },
+    };
+    const said = openVault(event as unknown as Parameters<typeof openVault>[0]);
+    event.currentTarget = null;
+    return said;
+  };
+  expect(await press()).toEqual({ notice: vaultText.open });
+  const click = { detail: 1, x: 30, y: 12, rect: { left: 10, top: 5, width: 80, height: 24 } };
+  expect(vi.mocked(invoke).mock.calls.filter(([name]) => name !== 'desktop_protocol')).toEqual([['vault_open', { input: { click } }]]);
+
+  for (const vault of ['unsigned', 'failed'] as const) {
+    answer = () => Promise.resolve({ vault });
+    expect(await press()).toEqual({ error: vaultText[vault] });
+  }
+  for (const [code, says] of [['vault_wiping', '還沒刪完'], ['not_signed_in', '用配對時的帳號登入'], ['not_paired', '配對不完整'],
+    ['computer_use_running', 'Agent 正在操作'], ['another problem', vaultText.failed]] as const) {
+    // Tauri rejects with the command's error value, a plain string.
+    // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+    answer = () => Promise.reject(code);
+    expect((await press()).error, code).toContain(says);
+  }
+  // An answer with more in it than the word is no answer.
+  answer = () => Promise.resolve({ vault: 'open', title: 'bank.example' });
+  expect(await press()).toEqual({ error: vaultText.failed });
+  vi.mocked(invoke).mockReset();
+  resetDesktopReady();
 });
 
 test('the app\'s own page: tauri://localhost, or the tauri dev Vite; never the server\'s page or a browser', () => {

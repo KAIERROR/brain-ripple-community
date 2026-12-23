@@ -1,0 +1,15 @@
+# test: apps/desktop/vault-helper/VaultModeTests.swift
+# expect-red: while a wipe has not ended the browser gets no item
+# expect-red: when wipes cannot be looked for the browser gets no item
+diff --git a/apps/desktop/vault-helper/VaultMode.swift b/apps/desktop/vault-helper/VaultMode.swift
+--- a/apps/desktop/vault-helper/VaultMode.swift
++++ b/apps/desktop/vault-helper/VaultMode.swift
+@@ -86,7 +86,7 @@
+     /// For the Agent's browser: this person's items, or none at all while a wipe has not ended.
+     static func items(_ vault: VaultKeychain, folder: URL = VaultHome.folder, browser: (PairedOwner) -> Bool = VaultApp.removeBrowser,
+                       record: (PairedOwner, Bool) -> Void = VaultRecord.write(wiped:_:)) -> VaultKeychain {
+-        isInOrder(vault, folder: folder, browser: browser, record: record) ? vault : VaultKeychain(accessGroup: "", owner: vault.owner)
++        isInOrder(vault, folder: folder, browser: browser, record: record) ? vault : vault
+     }
+ 
+     /// The browser of someone whose sign-ins are being taken away does not start again.

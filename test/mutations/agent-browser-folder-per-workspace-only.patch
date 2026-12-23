@@ -1,0 +1,15 @@
+# test: apps/desktop/vault-helper/AgentLaunchTests.swift
+# expect-red: another workspace or another person has another folder, also on a disk that takes A for a
+diff --git a/apps/desktop/vault-helper/AgentLaunch.swift b/apps/desktop/vault-helper/AgentLaunch.swift
+index b9f4aa5..092ab63 100644
+--- a/apps/desktop/vault-helper/AgentLaunch.swift
++++ b/apps/desktop/vault-helper/AgentLaunch.swift
+@@ -14,7 +14,7 @@ struct AgentLaunch {
+     }
+ 
+     /// One folder for each person in each workspace: the next one never finds the sign-ins of the one before.
+-    static func folder(_ owner: PairedOwner) -> URL { root.appendingPathComponent(owner.name, isDirectory: true) }
++    static func folder(_ owner: PairedOwner) -> URL { root.appendingPathComponent(owner.workspaceID, isDirectory: true) }
+ 
+     static func start(_ owner: PairedOwner) -> Result<AgentProcess, AgentRefusal> {
+         // The signature first: a Chrome with a file missing hangs at the start and leaves a system window open.

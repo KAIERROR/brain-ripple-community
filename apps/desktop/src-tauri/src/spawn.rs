@@ -29,6 +29,8 @@ pub enum Program {
     CuaDriver,
     /// The vault helper, which opens the Agent's browser (agent_browser.rs).
     AgentBrowser,
+    /// The vault helper with the owner's window, or wiping (vault.rs).
+    Vault,
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -38,7 +40,8 @@ pub fn disclaims(program: Program) -> bool {
         Program::BridgeNode
         | Program::LoginShell
         | Program::EngineCheck
-        | Program::AgentBrowser => true,
+        | Program::AgentBrowser
+        | Program::Vault => true,
     }
 }
 
@@ -407,6 +410,7 @@ mod tests {
             Program::LoginShell,
             Program::EngineCheck,
             Program::AgentBrowser,
+            Program::Vault,
         ] {
             assert!(
                 disclaims(program),

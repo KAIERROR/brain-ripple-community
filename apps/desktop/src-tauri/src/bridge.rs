@@ -485,12 +485,18 @@ pub struct ComputerUseLaunch {
     /// The cua-driver inside the app bundle, if this build has one.
     pub driver: Option<PathBuf>,
     pub cua_dir: Option<PathBuf>,
+    /// Held while the vault's window is open: no cua-driver runs then.
+    pub pause: Arc<crate::cua_host::Pause>,
     /// Opens the socket of the Agent's browser for one start of the Bridge; None without the vault helper.
     pub agent_browser: Arc<dyn Fn() -> Option<crate::cua_host::CuaHost> + Send + Sync>,
     /// computer-use.json (contract `computerUseSettings`), rewritten by the app whenever it changes.
     pub settings: PathBuf,
     /// stdin line 2 (contract bridgeStdinIdentity), or None; read at each start.
     pub identity: Arc<dyn Fn() -> Option<String> + Send + Sync>,
+    /// The server said that the person of this identity line is no member any more: their vault on this Mac must go.
+    /// Before `unpaired`, also when some data was kept. False: that could not be written down, so the token must stay
+    /// for the Bridge to hear it again.
+    pub left: Arc<dyn Fn(&str) -> bool + Send + Sync>,
     /// The person left the workspace and the token is about to be deleted: drop the pairing's desktop key and ids,
     /// the same as bridge_disconnect does.
     pub unpaired: Arc<dyn Fn() + Send + Sync>,
@@ -791,9 +797,10 @@ impl Supervisor {
             let identity = (launch.identity)();
             let cua = match (&identity, &launch.driver, &launch.cua_dir) {
                 (Some(_), Some(driver), Some(dir)) => {
-                    let driver = driver.clone();
+                    let (driver, pause) = (driver.clone(), launch.pause.clone());
                     crate::cua_host::CuaHost::start(dir, move |stream| {
-                        crate::cua_host::drive(stream, &driver, crate::cua_host::CUA_DRIVER_PINS)
+                        let pins = crate::cua_host::CUA_DRIVER_PINS;
+                        crate::cua_host::drive(stream, &driver, pins, &pause)
                     })
                     .ok()
                 }
@@ -852,7 +859,11 @@ impl Supervisor {
             if self.lock().stopping {
                 break;
             }
-            if let Some(paths) = left {
+            if let Some(mut paths) = left {
+                let told = identity.as_deref().is_none_or(|line| (launch.left)(line));
+                if !told && paths.is_empty() {
+                    paths.push(KEPT_UNKNOWN.to_owned());
+                }
                 let kept = !paths.is_empty();
                 let credentials = self
                     .credentials
@@ -1272,9 +1283,11 @@ esac
         ComputerUseLaunch {
             driver: None,
             cua_dir: None,
+            pause: Arc::default(),
             agent_browser: Arc::new(|| None),
             settings: "/app-data/computer-use.json".into(),
             identity: Arc::new(|| None),
+            left: Arc::new(|_: &str| true),
             unpaired: Arc::new(|| {}),
         }
     }
@@ -1507,9 +1520,11 @@ esac
             let launch = ComputerUseLaunch {
                 driver: None,
                 cua_dir: None,
+                pause: Arc::default(),
                 agent_browser: Arc::new(|| panic!("no Bridge starts without a token")),
                 settings: dir.join("settings.json"),
                 identity: Arc::new(|| panic!("no Bridge starts without a token")),
+                left: Arc::new(|_: &str| panic!("no Bridge runs, so nobody left")),
                 unpaired: Arc::new(|| panic!("no Bridge runs, so nobody left")),
             };
             let worker = supervisor.clone();
@@ -1818,9 +1833,11 @@ esac
         let launch = ComputerUseLaunch {
             driver: None,
             cua_dir: None,
+            pause: Arc::default(),
             agent_browser: Arc::new(|| panic!("an unverified Bridge must never reach a browser")),
             settings: dir.join("settings.json"),
             identity: Arc::new(|| panic!("an unverified Bridge must never get an identity")),
+            left: Arc::new(|_: &str| panic!("an unverified Bridge cannot say the member left")),
             unpaired: Arc::new(|| panic!("an unverified Bridge cannot say the member left")),
         };
         let first_phase = |pin: String| {
@@ -1917,11 +1934,14 @@ esac
         dir
     }
 
+    const IDENTITY: &str = r#"{"bridge_id":"brg_1","tenant_id":"tnt_a","user_id":"usr_1"}"#;
+
     fn run_until_member_left(
         name: &str,
         data_kept: bool,
         repaired: Option<&str>,
         locked: bool,
+        told: bool,
     ) -> (Vec<Phase>, usize, Option<String>) {
         let dir = scratch(name);
         let node = dir.join("node");
@@ -1947,6 +1967,8 @@ esac
         let seen = phases.clone();
         // One entry for each time the desktop pairing was dropped: was the token still there?
         let unpaired = Arc::new(Mutex::new(Vec::<bool>::new()));
+        // Whose vault must go, and how often the pairing was dropped before that.
+        let vaults = Arc::new(Mutex::new(Vec::<(String, usize)>::new()));
         let supervisor = Supervisor::new(
             Arc::new(move |status: BridgeStatus| seen.lock().unwrap().push(status.phase)),
             store.clone(),
@@ -1962,7 +1984,14 @@ esac
         let runner = {
             let supervisor = supervisor.clone();
             let (unpaired, store) = (unpaired.clone(), store.clone());
+            let (vaults, dropped) = (vaults.clone(), unpaired.clone());
             let launch = ComputerUseLaunch {
+                identity: Arc::new(|| Some(IDENTITY.into())),
+                left: Arc::new(move |line: &str| {
+                    let before = dropped.lock().unwrap().len();
+                    vaults.lock().unwrap().push((line.into(), before));
+                    told
+                }),
                 unpaired: Arc::new(move || unpaired.lock().unwrap().push(store.value().is_some())),
                 ..launch()
             };
@@ -2003,8 +2032,10 @@ esac
         let token = store.value();
         let kept: &[&str] = if data_kept {
             &["/Users/fake/kept"]
-        } else {
+        } else if told {
             &[]
+        } else {
+            &[super::KEPT_UNKNOWN]
         };
         assert_eq!(supervisor.kept(), kept, "kept folders");
         supervisor.shutdown();
@@ -2013,6 +2044,11 @@ esac
         let phases = phases.lock().unwrap().clone();
         let expected: &[bool] = if token.is_none() { &[true] } else { &[] };
         assert_eq!(*unpaired.lock().unwrap(), expected, "desktop pairing");
+        assert_eq!(
+            *vaults.lock().unwrap(),
+            [(IDENTITY.to_string(), 0)],
+            "the vault of the person who left"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
         (phases, launches, token)
     }
@@ -2096,7 +2132,7 @@ esac
 
     #[test]
     fn after_the_member_left_the_bridge_is_not_restarted_and_its_token_is_deleted() {
-        let (phases, launches, token) = run_until_member_left("left", false, None, false);
+        let (phases, launches, token) = run_until_member_left("left", false, None, false, true);
         assert_eq!(launches, 1, "started again after leaving: {phases:?}");
         assert_eq!(
             token, None,
@@ -2114,9 +2150,19 @@ esac
         assert!(!phases.contains(&Phase::Restarting), "{phases:?}");
     }
 
+    /// The vault is still there and nothing would remember it: the next start of the Bridge must say it again.
+    #[test]
+    fn a_vault_that_could_not_be_noted_keeps_the_token() {
+        let (phases, launches, token) =
+            run_until_member_left("left-vault", false, None, false, false);
+        assert_eq!(launches, 1, "{phases:?}");
+        assert_eq!(token, Some("t".repeat(43)));
+        assert!(phases.contains(&Phase::MemberLeftDataKept), "{phases:?}");
+    }
+
     #[test]
     fn when_some_data_was_kept_the_token_stays_for_the_retry_and_there_is_still_no_restart() {
-        let (phases, launches, token) = run_until_member_left("left-kept", true, None, false);
+        let (phases, launches, token) = run_until_member_left("left-kept", true, None, false, true);
         assert_eq!(launches, 1, "started again after leaving: {phases:?}");
         assert_eq!(
             token,
@@ -2300,7 +2346,8 @@ esac
 
     #[test]
     fn member_left_with_an_unreadable_keychain_deletes_no_token() {
-        let (phases, launches, token) = run_until_member_left("left-locked", false, None, true);
+        let (phases, launches, token) =
+            run_until_member_left("left-locked", false, None, true, true);
         assert_eq!(launches, 1, "{phases:?}");
         assert_eq!(
             token,
@@ -2377,7 +2424,7 @@ esac
     fn member_left_deletes_only_the_token_that_bridge_was_given() {
         let fresh = "n".repeat(43);
         let (phases, launches, token) =
-            run_until_member_left("left-repaired", false, Some(&fresh), false);
+            run_until_member_left("left-repaired", false, Some(&fresh), false, true);
         assert_eq!(launches, 1, "{phases:?}");
         assert_eq!(
             token,

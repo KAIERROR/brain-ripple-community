@@ -1,0 +1,12 @@
+# test: apps/desktop/vault-helper/VaultModeTests.swift
+# expect-red: started with an unknown word it ends
+diff --git a/apps/desktop/vault-helper/helper/main.swift b/apps/desktop/vault-helper/helper/main.swift
+--- a/apps/desktop/vault-helper/helper/main.swift
++++ b/apps/desktop/vault-helper/helper/main.swift
+@@ -14,5 +14,5 @@
+     exit(AgentApp.run(input: 0, output: 1, start: { VaultApp.start(VaultKeychain(accessGroup: group, owner: $0)) }) { owner in
+         VaultApp.items(VaultKeychain(accessGroup: group, owner: owner))
+     })
+-case nil: exit(1)
++case nil: exit(VaultApp.window())
+ }

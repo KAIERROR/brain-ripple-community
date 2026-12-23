@@ -1,12 +1,16 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { useEffect, useState } from 'react';
+import type { MouseEvent } from 'react';
 import { z } from 'zod';
+import { desktopConfirmNotPaired } from '@brain-ripple/contracts/desktop';
+import type { VaultOpened } from '@brain-ripple/contracts/desktop';
 
 import { desktopSignInText } from './api.ts';
+import { DesktopMismatch } from './desktop-ipc.tsx';
 import { builtInBridgeText, DesktopBehaviorSettings, readBuiltInBridge } from './desktop-settings.tsx';
 import type { BuiltInBridge } from './desktop-settings.tsx';
 import { ComputerUseSettings } from './this-mac/computer-use.tsx';
-import { tauriDesktop } from './this-mac/desktop-api.ts';
+import { clickOf, DesktopFailure, tauriDesktop } from './this-mac/desktop-api.ts';
 
 export const serverConnection = z.object({
   url: z.string().nullable(),
@@ -156,6 +160,44 @@ export function BridgePairing({ bridge, error, onDisconnect }: {
   );
 }
 
+export const vaultText: Record<VaultOpened | 'not_paired', string> = {
+  open: '密碼庫已在另一個視窗打開。做完請關掉那個視窗，Agent 才能繼續操作這台 Mac。',
+  unsigned: '這個版本的 App 不能用密碼庫，請安裝正式版的 Brain Ripple 桌面版。',
+  failed: '密碼庫沒有打開，請再試一次。',
+  not_paired: '這台 Mac 的配對不完整，不能用密碼庫。請先中斷配對，再到伺服器的「設定：Brain Bridge」重新配對。',
+};
+export interface VaultSaid { notice?: string; error?: string }
+
+/** The app checks the press itself and opens its own window: only a fixed word comes back, nothing of the vault. */
+export async function openVault(event: MouseEvent<HTMLElement>): Promise<VaultSaid> {
+  const click = clickOf(event); // Read now: React clears currentTarget once onClick returns.
+  try {
+    const { vault } = await tauriDesktop().call('vault_open', { click });
+    return vault === 'open' ? { notice: vaultText.open } : { error: vaultText[vault] };
+  } catch (problem) {
+    if (problem === desktopConfirmNotPaired) return { error: vaultText.not_paired };
+    return { error: problem instanceof DesktopFailure || problem instanceof DesktopMismatch ? problem.message : vaultText.failed };
+  }
+}
+
+const NO_VAULT = new Set<BuiltInBridge['phase']>(['not_paired', 'keychain_unreadable', 'token_damaged', 'member_left', 'member_left_data_kept']);
+
+/** Whose vault it is comes from the pairing, so without one there is none. */
+export function VaultSection({ bridge, said, busy, onOpen }: {
+  bridge: BuiltInBridge | undefined; said: VaultSaid; busy: boolean; onOpen: (event: MouseEvent<HTMLElement>) => void;
+}) {
+  if (!bridge || NO_VAULT.has(bridge.phase)) return null;
+  return (
+    <section aria-labelledby="desktop-vault">
+      <h2 id="desktop-vault">密碼庫</h2>
+      <p className="muted">你存在這台 Mac 的登入資料，可以在這裡新增、修改、刪除和查看。它會開在自己的視窗；視窗開著時，Agent 不能操作這台 Mac。</p>
+      {said.notice && <p role="status">{said.notice}</p>}
+      {said.error && <p className="error" role="alert">{said.error}</p>}
+      <button type="button" disabled={busy} onClick={onOpen}>打開密碼庫</button>
+    </section>
+  );
+}
+
 export function DesktopHome() {
   const [connection, setConnection] = useState<ServerConnection>();
   const [error, setError] = useState('');
@@ -164,6 +206,7 @@ export function DesktopHome() {
   const [question, setQuestion] = useState<KeptQuestion>();
   // The app answers the Computer Use commands only on this page. Made once.
   const [desktop] = useState(tauriDesktop);
+  const [vault, setVault] = useState<VaultSaid & { busy: boolean }>({ busy: false });
   useEffect(() => {
     let active = true;
     const poll = () => {
@@ -199,6 +242,10 @@ export function DesktopHome() {
         onRetry={() => { update(invoke('connect_retry')); }} />}
       <BrowserSignIn connected={connection?.phase === 'connected'} onStart={() => invoke('desktop_login_start')} />
       <BridgePairing bridge={bridge} error={bridgeError} onDisconnect={() => { ask({ action: 'disconnect' }); }} />
+      <VaultSection bridge={bridge} said={vault} busy={vault.busy} onOpen={event => {
+        setVault({ busy: true });
+        void openVault(event).then(said => { setVault({ ...said, busy: false }); });
+      }} />
       <DesktopBehaviorSettings />
     </main>
   );

@@ -75,9 +75,21 @@ private final class FakeKeychain {
 private let site = "https://login.example.test"
 private func item(_ origin: String = site) -> VaultLoginItem { VaultLoginItem(origins: [origin], username: "someone", password: "Fake-pw-0001", totp: nil) }
 
+/// The Agent's browser folders and the records, both only written down here.
+private final class Wiped {
+    var goes = true
+    var folders: [String] = []
+    var records: [String] = []
+    /// Runs when a folder is asked to go.
+    var onRemove: () -> Void = {}
+    func browser(_ owner: PairedOwner) -> Bool { onRemove(); folders.append(owner.name); return goes }
+    func record(_ owner: PairedOwner, _ gone: Bool) { records.append(VaultRecord.line(wiped: owner, gone)) }
+}
+
 /// One person's vault in one workspace, with its own lock file.
 private struct Person {
     let vault: VaultKeychain
+    let wiped = Wiped()
     let lockFile = NSTemporaryDirectory() + "vault-delete-\(UUID().uuidString).lock"
     func save(_ name: String, _ id: UUID = UUID(), _ login: VaultLoginItem = item()) -> VaultIndex.Saved {
         VaultIndex.save(login, name: name, id: id, lockFile: lockFile, wait: 0.1, read: vault.read, store: { vault.store($0, id: $1) })
@@ -88,7 +100,10 @@ private struct Person {
     func tidy() -> Bool {
         VaultIndex.tidy(lockFile: lockFile, wait: 0.1, numbers: vault.numbers, read: vault.read, store: { vault.store($0, id: $1) }, remove: vault.delete, look: vault.look)
     }
-    func wipe() -> Bool { VaultIndex.wipe(vault, lockFile: lockFile, wait: 0.1) }
+    func wipe() -> Bool { VaultIndex.wipe(vault, lockFile: lockFile, wait: 0.1, browser: wiped.browser, record: wiped.record) }
+    func finishWipes(_ lockFile: (VaultKeychain) -> String) -> Bool {
+        VaultIndex.finishWipes(vault, lockFile: lockFile, wait: 0.1, browser: wiped.browser, record: wiped.record)
+    }
     var names: [String] { VaultIndex.list(vault.load(VaultIndex.number), for: site).compactMap { $0["name"] as? String } }
 }
 
@@ -98,6 +113,7 @@ private struct VaultDeleteTests {
         one()
         halfway()
         leaving()
+        signIns()
         sites()
         if failures > 0 { print("✖ \(failures) check(s) failed"); exit(1) }
     }
@@ -193,10 +209,11 @@ private struct VaultDeleteTests {
         keychain.removing = { _ in true }
 
         // The next start, signed in somewhere else.
-        check(VaultIndex.finishWipes(elsewhere.vault, lockFile: { $0.owner.userID == user ? me.lockFile : "" }, wait: 0.1) && me.vault.lookAll() == errSecItemNotFound
+        check(elsewhere.finishWipes { $0.owner.userID == user ? me.lockFile : "" } && me.vault.lookAll() == errSecItemNotFound
               && me.vault.leaving() == errSecItemNotFound, "the next start ends it, whoever is signed in")
         check(elsewhere.names == ["Elsewhere"] && colleague.names == ["Colleague"] && keychain.data.count == 4, "and touches no other vault")
-        check(VaultIndex.finishWipes(elsewhere.vault, lockFile: { _ in me.lockFile }), "with nothing left to end it is done")
+        check(elsewhere.wiped.folders == [me.vault.owner.name], "the sign-ins of the one who left go with it, and nobody else's")
+        check(elsewhere.finishWipes { _ in me.lockFile }, "with nothing left to end it is done")
 
         keychain.data = whole
         check(me.wipe() && me.vault.lookAll() == errSecItemNotFound && keychain.data.count == 4 && colleague.names == ["Colleague"], "a wipe takes every item and the index of one vault")
@@ -211,7 +228,28 @@ private struct VaultDeleteTests {
         check(!me.wipe() && me.vault.look(VaultIndex.number) == errSecSuccess && me.names.isEmpty, "a wipe that does not get its turn waits for the next start, closed")
         close(held)
         keychain.finding = errSecInteractionNotAllowed
-        check(!VaultIndex.finishWipes(me.vault, lockFile: { _ in me.lockFile }), "marks that cannot be read are not no marks")
+        check(!me.finishWipes { _ in me.lockFile }, "marks that cannot be read are not no marks")
+    }
+
+    static func signIns() {
+        let keychain = FakeKeychain()
+        let me = Person(vault: keychain.vault())
+        _ = me.save("Work")
+        var marked = false
+        me.wiped.onRemove = { marked = me.vault.leaving() == errSecSuccess }
+        me.wiped.goes = false
+        check(!me.wipe() && me.vault.lookAll() == errSecItemNotFound, "while the browser's sign-ins are still there the wipe has not ended")
+        check(marked && me.vault.leaving() == errSecSuccess && me.save("New") == .failed, "and the vault stays closed")
+        check(!me.finishWipes { _ in me.lockFile }, "nor has it at a next start that cannot take them away either")
+        me.wiped.goes = true
+        check(me.finishWipes { _ in me.lockFile } && me.vault.leaving() == errSecItemNotFound && me.wiped.folders.count == 3, "the start that can ends it")
+
+        // An item that stays does not keep the sign-ins.
+        _ = me.save("Work")
+        keychain.removing = { _ in false }
+        check(!me.wipe() && me.wiped.folders.count == 4, "what the Keychain keeps does not keep the browser's folder")
+        let name = me.vault.owner.name
+        check(me.wiped.records == ["failed", "failed", "done", "failed"].map { "wipe \(name) \($0)" }, "every wipe leaves a record, also one that failed: two ids and a result")
     }
 
     static func sites() {

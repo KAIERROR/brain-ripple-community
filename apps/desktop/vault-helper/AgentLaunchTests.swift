@@ -152,6 +152,30 @@ private struct AgentLaunchTests {
         if case .failure(.folderUnusable) = AgentLaunch.run("/bin/cat", folder: turned.appendingPathComponent("tnt_a.usr_1"), signer: "anchor apple") { check(true, "a link in place of what holds the folders is refused") } else { check(false, "a link in place of what holds the folders is refused") }
         check(try files.contentsOfDirectory(atPath: led.path).isEmpty, "and nothing is made where it led")
 
+        // Someone who left the workspace: the whole folder goes, with the two places that nothing can be written to.
+        check(AgentLaunch.remove(people[0]) && !files.fileExists(atPath: people[0].path) && files.fileExists(atPath: people[1].path), "one person's sign-ins are taken away, and nobody else's")
+        check(AgentLaunch.remove(people[0]) && AgentLaunch.remove(base.appendingPathComponent("none/tnt_a.usr_1")), "a folder that is not there is gone")
+        let crashed = AgentLaunch.home(people[1])
+        chmod(crashed.path, 0o700)
+        try Data("memory".utf8).write(to: crashed.appendingPathComponent("crash"))
+        chmod(crashed.path, 0o500)
+        check(AgentLaunch.remove(people[1]) && !files.fileExists(atPath: people[1].path), "what a crash left goes too")
+        try files.createSymbolicLink(at: people[1], withDestinationURL: led)
+        try Data("theirs".utf8).write(to: led.appendingPathComponent("file"))
+        check(!AgentLaunch.remove(people[1]) && files.fileExists(atPath: led.path + "/file"), "a link in its place is not called gone, and where it led stays as it was")
+        try files.removeItem(at: led.appendingPathComponent("file"))
+        check(!AgentLaunch.remove(turned.appendingPathComponent("tnt_a.usr_1")), "nor is anything behind a link in place of what holds the folders")
+        let holder = Process()
+        holder.executableURL = other.appendingPathComponent("Other")
+        holder.arguments = ["--stay"]
+        try holder.run()
+        try files.createSymbolicLink(atPath: people[2].appendingPathComponent("SingletonLock").path, withDestinationPath: "my-mac.local-\(holder.processIdentifier)")
+        usleep(300_000)
+        check(!AgentLaunch.remove(people[2], seconds: 0) && files.fileExists(atPath: people[2].path), "while a browser has the folder it is not taken away")
+        holder.terminate()
+        holder.waitUntilExit()
+        check(AgentLaunch.remove(people[2]), "once that browser ended it is")
+
         // The process: what it gets, and that it ends.
         setenv("SSLKEYLOGFILE", base.path + "/keys", 1)
         setenv("DYLD_PROBE", "1", 1)

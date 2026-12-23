@@ -161,6 +161,10 @@ export function createMockDesktop(now: () => Date = () => new Date()): DesktopAp
       agentBrowser = input.op === 'take_over' ? 'person' : 'agent';
       return Promise.resolve({ state: agentBrowser });
     },
+    vault_open: input => {
+      const refused = clickRefusal(input.click);
+      return refused ? fail(refused) : Promise.resolve({ vault: 'open' });
+    },
     work_limits_set: input => { limits = copy(input); return Promise.resolve(copy(limits)); },
   };
 

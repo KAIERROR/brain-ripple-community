@@ -26,6 +26,7 @@ mod spawn;
 #[cfg(all(target_os = "macos", feature = "tcc-self-test"))]
 mod tcc_self_test;
 mod tray;
+mod vault;
 mod work_limits;
 
 use bridge::{BridgeStatus, ComputerUseLaunch, Entry, NodeBinary, Supervisor};
@@ -747,8 +748,10 @@ fn desktop_signed_out(app: AppHandle) {
 }
 
 /// Taken out at once, so that nothing started later is ended here; waited for on its own thread, because a browser that
-/// hangs takes seconds to end.
+/// hangs takes seconds to end. The vault's window is the same person's, so it closes too.
 fn end_agent_browser(app: &AppHandle) {
+    let closing = app.state::<computer_use_app::ComputerUse>().vault.close();
+    thread::spawn(move || closing.wait());
     let ending = app
         .state::<computer_use_app::ComputerUse>()
         .agent_browser
@@ -756,7 +759,8 @@ fn end_agent_browser(app: &AppHandle) {
     thread::spawn(move || ending.wait());
 }
 
-/// The page says who is signed in. The Agent's browser starts only for the person this Mac is paired for.
+/// The page says who is signed in. The Agent's browser and the vault's window open only for the person this Mac is
+/// paired for.
 #[tauri::command(rename_all = "snake_case")]
 fn desktop_signed_in(
     app: AppHandle,
@@ -767,7 +771,10 @@ fn desktop_signed_in(
     if trusted_page(&window).is_none() {
         return Err("refused");
     }
-    let browser = &app.state::<computer_use_app::ComputerUse>().agent_browser;
+    let computer_use = app.state::<computer_use_app::ComputerUse>();
+    let closing = computer_use.vault.close_for_others(&tenant_id, &user_id);
+    thread::spawn(move || closing.wait());
+    let browser = &computer_use.agent_browser;
     let ending = browser.signed_in(&tenant_id, &user_id);
     thread::spawn(move || ending.wait());
     // This Bridge lost its one connection (somebody signed out meanwhile): a new start gets a new one. Never under an
@@ -792,9 +799,10 @@ fn agent_browser_host(app: &AppHandle) -> Option<cua_host::CuaHost> {
     let (app, at) = (app.clone(), dir.clone());
     cua_host::CuaHost::start(&dir, move |bridge| {
         let computer_use = app.state::<computer_use_app::ComputerUse>();
+        let pairing = || computer_use.browser_pairing();
         computer_use
             .agent_browser
-            .serve(bridge, &helper, &at, || computer_use.pairing(), &spent);
+            .serve(bridge, &helper, &at, pairing, &spent);
     })
     .ok()
 }
@@ -1285,8 +1293,21 @@ pub fn run() {
                 notch_panel::create(&handle)?;
                 notch_panel::watch(handle.clone());
             }
+            // What an earlier start could not wipe, before the Bridge runs, and again until it is done.
+            let wipes_handle = handle.clone();
+            thread::spawn(move || loop {
+                wipes_handle
+                    .state::<computer_use_app::ComputerUse>()
+                    .finish_wipes();
+                thread::sleep(vault::AGAIN);
+            });
             if let Some(entry) = bridge_entry(&handle) {
                 let launch = ComputerUseLaunch {
+                    pause: handle
+                        .state::<computer_use_app::ComputerUse>()
+                        .vault
+                        .pause
+                        .clone(),
                     driver: cua_driver(&handle),
                     cua_dir: handle.path().app_data_dir().ok().map(|dir| dir.join("cua")),
                     agent_browser: {
@@ -1300,6 +1321,22 @@ pub fn run() {
                             handle
                                 .state::<computer_use_app::ComputerUse>()
                                 .stdin_identity()
+                        })
+                    },
+                    left: {
+                        let handle = handle.clone();
+                        Arc::new(move |identity: &str| {
+                            let noted = handle
+                                .state::<computer_use_app::ComputerUse>()
+                                .left(identity);
+                            // Never on this thread: a wipe takes a while, and the list is what counts.
+                            let handle = handle.clone();
+                            thread::spawn(move || {
+                                handle
+                                    .state::<computer_use_app::ComputerUse>()
+                                    .finish_wipes()
+                            });
+                            noted
                         })
                     },
                     unpaired: {
@@ -1374,6 +1411,7 @@ pub fn run() {
             computer_use_app::desktop_confirm,
             computer_use_app::agent_browser_state,
             computer_use_app::agent_browser_press,
+            computer_use_app::vault_open,
             work_limits_get,
             work_limits_set
         ])
@@ -1382,6 +1420,7 @@ pub fn run() {
 
     app.run(|app, event| match event {
         RunEvent::Exit => {
+            app.state::<computer_use_app::ComputerUse>().vault.quit();
             app.state::<Desktop>().bridge.shutdown();
             app.state::<computer_use_app::ComputerUse>()
                 .agent_browser

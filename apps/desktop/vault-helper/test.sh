@@ -34,3 +34,6 @@ for test in "${tests[@]}"; do
 done | tee "$out/printed.txt"
 # Only printed, so that two machines can be compared: not a result for the report.
 echo "vault-helper tests: $(grep -c '^✓ ' "$out/printed.txt" || true) checks passed, test files: ${#tests[@]}"
+
+# The rule on who may start the signed helper (scripts/vault-helper.mjs): macOS must know every key in it.
+[[ $# -gt 0 ]] || codesign --validate-constraint ../src-tauri/vault-helper-parent.plist

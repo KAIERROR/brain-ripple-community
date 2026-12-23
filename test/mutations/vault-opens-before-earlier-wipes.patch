@@ -1,0 +1,15 @@
+# test: apps/desktop/vault-helper/VaultModeTests.swift
+# expect-red: begins with a look for wipes that did not end
+# expect-red: when earlier wipes cannot be looked for: no vault
+diff --git a/apps/desktop/vault-helper/VaultMode.swift b/apps/desktop/vault-helper/VaultMode.swift
+--- a/apps/desktop/vault-helper/VaultMode.swift
++++ b/apps/desktop/vault-helper/VaultMode.swift
+@@ -102,7 +102,7 @@
+         guard isApp, !accessGroup.isEmpty else { return .failure(.init(word: .unsigned)) }
+         guard let setup = line.flatMap(VaultSetup.parse) else { return .failure(.init(word: .failed)) }
+         let vault = make(setup)
+-        guard isInOrder(vault, folder: folder, browser: browser, record: record) else { return .failure(.init(word: .failed)) }
++        guard VaultHome.isReady(folder) else { return .failure(.init(word: .failed)) }
+         return .success(vault)
+     }
+     struct Refusal: Error, Equatable { let word: Word }

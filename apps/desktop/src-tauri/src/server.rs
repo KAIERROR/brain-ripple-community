@@ -317,6 +317,7 @@ mod tests {
             "computer_use_set",
             "computer_use_active",
             "open_system_settings",
+            "vault_open",
         ] {
             assert!(build.contains(&format!("\"{local_only}\"")));
             assert!(!REMOTE_COMMANDS.contains(&local_only), "{local_only}");

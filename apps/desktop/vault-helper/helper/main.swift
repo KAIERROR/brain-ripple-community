@@ -6,6 +6,13 @@ signal(SIGPIPE, SIG_IGN)
 var none = rlimit(rlim_cur: 0, rlim_max: 0)
 setrlimit(RLIMIT_CORE, &none)
 
-exit(AgentApp.run(input: 0, output: 1, start: AgentLaunch.start) { owner in
-    VaultKeychain(accessGroup: AgentApp.accessGroup(), owner: owner)
-})
+switch VaultMode.from(Array(CommandLine.arguments.dropFirst())) {
+case .window: exit(VaultApp.window())
+case .wipe: exit(VaultApp.wipe())
+case .browser:
+    let group = AgentApp.accessGroup()
+    exit(AgentApp.run(input: 0, output: 1, start: { VaultApp.start(VaultKeychain(accessGroup: group, owner: $0)) }) { owner in
+        VaultApp.items(VaultKeychain(accessGroup: group, owner: owner))
+    })
+case nil: exit(1)
+}

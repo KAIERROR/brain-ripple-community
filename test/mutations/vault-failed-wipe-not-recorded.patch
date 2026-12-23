@@ -1,0 +1,14 @@
+# test: apps/desktop/vault-helper/VaultDeleteTests.swift
+# expect-red: every wipe leaves a record
+diff --git a/apps/desktop/vault-helper/VaultIndex.swift b/apps/desktop/vault-helper/VaultIndex.swift
+--- a/apps/desktop/vault-helper/VaultIndex.swift
++++ b/apps/desktop/vault-helper/VaultIndex.swift
+@@ -100,7 +100,7 @@
+     /// go too: `browser` is true once its folder is gone. False: not all is gone.
+     static func wipe(_ vault: VaultKeychain, lockFile: String, wait: TimeInterval = 5, browser: (PairedOwner) -> Bool, record: (PairedOwner, Bool) -> Void) -> Bool {
+         let gone = isWiped(vault, lockFile: lockFile, wait: wait, browser: browser)
+-        record(vault.owner, gone)
++        if gone { record(vault.owner, gone) }
+         return gone
+     }
+ 

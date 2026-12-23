@@ -290,6 +290,17 @@ export const workLimits = z.strictObject({
   keep_days: z.number().int().min(1).max(3650).default(90),
 });
 
+// ---- The vault's own window --------------------------------------------------------------------------------------
+/** 「打開密碼庫」, only on the desktop app's own page and only for the person's own press (checked in Rust). Whose vault it
+ *  is comes from the pairing: the page names nobody, and nothing of the vault ever comes back. */
+export const vaultOpen = z.strictObject({ click: domClick });
+/** unsigned: this build of the app is not signed, so there is no vault. */
+export const vaultOpened = z.strictObject({ vault: z.enum(['open', 'unsigned', 'failed']) });
+export type VaultOpened = z.infer<typeof vaultOpened>['vault'];
+/** Besides desktopConfirmNotPaired. vault_wiping: the vault of somebody who left is not deleted yet, and no vault opens
+ *  until it is. */
+export const vaultOpenRefusal = z.enum(['not_signed_in', 'vault_wiping']);
+
 // ---- Commands --------------------------------------------------------------------------------------------------------
 export const desktopCommands = {
   folders_list: { input: empty, output: z.object({ items: authorizedFolder.array() }) },
@@ -314,6 +325,7 @@ export const desktopCommands = {
   work_limits_set: { input: workLimits, output: workLimits },
   agent_browser_state: { input: empty, output: agentBrowserState },
   agent_browser_press: { input: agentBrowserPress, output: agentBrowserState },
+  vault_open: { input: vaultOpen, output: vaultOpened },
 } as const;
 export type DesktopCommand = keyof typeof desktopCommands;
 export type DesktopInput<C extends DesktopCommand> = z.input<(typeof desktopCommands)[C]['input']>;

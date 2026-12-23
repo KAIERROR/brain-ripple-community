@@ -1,0 +1,14 @@
+# test: apps/web/src/desktop-home.test.tsx
+# expect-red: the vault opens only from a paired Mac
+diff --git a/apps/web/src/desktop-home.tsx b/apps/web/src/desktop-home.tsx
+--- a/apps/web/src/desktop-home.tsx
++++ b/apps/web/src/desktop-home.tsx
+@@ -179,7 +179,7 @@
+   }
+ }
+ 
+-const NO_VAULT = new Set<BuiltInBridge['phase']>(['not_paired', 'keychain_unreadable', 'token_damaged', 'member_left', 'member_left_data_kept']);
++const NO_VAULT = new Set<BuiltInBridge['phase']>(['not_paired', 'keychain_unreadable', 'token_damaged']);
+ 
+ /** Whose vault it is comes from the pairing, so without one there is none. */
+ export function VaultSection({ bridge, said, busy, onOpen }: {

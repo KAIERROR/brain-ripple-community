@@ -1,0 +1,15 @@
+# test: apps/web/src/desktop-home.test.tsx
+# expect-red: the press goes to the app once
+diff --git a/apps/web/src/desktop-home.tsx b/apps/web/src/desktop-home.tsx
+--- a/apps/web/src/desktop-home.tsx
++++ b/apps/web/src/desktop-home.tsx
+@@ -169,7 +169,8 @@
+ 
+ /** The app checks the press itself and opens its own window: only a fixed word comes back, nothing of the vault. */
+ export async function openVault(event: MouseEvent<HTMLElement>): Promise<VaultSaid> {
+-  const click = clickOf(event); // Read now: React clears currentTarget once onClick returns.
++  await Promise.resolve();
++  const click = clickOf(event);
+   try {
+     const { vault } = await tauriDesktop().call('vault_open', { click });
+     return vault === 'open' ? { notice: vaultText.open } : { error: vaultText[vault] };

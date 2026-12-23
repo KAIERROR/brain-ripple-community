@@ -10,10 +10,10 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc,
+        Arc, Condvar, Mutex, MutexGuard,
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 /// cua-driver-rs-v0.73.1, universal `cua-driver` (apps/desktop/scripts/fetch-cua-driver.mjs; shipped unchanged).
@@ -30,6 +30,8 @@ const DRIVER_ENV: &[(&str, &str)] = &[
 
 /// How long a connection has to send the token.
 const TOKEN_WAIT: Duration = Duration::from_secs(2);
+/// How long a stopped cua-driver has to be seen as stopped.
+const STOP_WAIT: Duration = Duration::from_secs(2);
 /// A unix socket path must fit in sockaddr_un (104 bytes on macOS, with the NUL).
 pub(crate) const SOCKET_PATH_MAX: usize = 103;
 
@@ -141,8 +143,105 @@ impl Drop for CuaHost {
     }
 }
 
-/// Runs cua-driver for one connection: only a file matching a pin, ended when the connection ends.
-pub fn drive(stream: UnixStream, driver: &Path, pins: &[&str]) {
+/// Computer Use stands still while the vault's window is open: a step that already runs is stopped in the middle, and no
+/// cua-driver starts.
+#[derive(Default)]
+pub struct Pause {
+    now: Mutex<Paused>,
+    over: Condvar,
+}
+
+#[derive(Default)]
+struct Paused {
+    on: bool,
+    /// Started and not reaped yet, so none of these numbers can belong to another program.
+    drivers: Vec<libc::pid_t>,
+}
+
+impl Pause {
+    fn lock(&self) -> MutexGuard<'_, Paused> {
+        self.now
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// True once every cua-driver was seen to stand still. On false the caller must not go on.
+    pub fn hold(&self) -> bool {
+        let mut now = self.lock();
+        now.on = true;
+        now.drivers.iter().all(|pid| stands_still(*pid))
+    }
+
+    pub fn resume(&self) {
+        let mut now = self.lock();
+        now.on = false;
+        for pid in &now.drivers {
+            // SAFETY: our unreaped child.
+            unsafe { libc::kill(*pid, libc::SIGCONT) };
+        }
+        drop(now);
+        self.over.notify_all();
+    }
+
+    pub fn held(&self) -> bool {
+        self.lock().on
+    }
+
+    /// One that cannot stop what runs: no child of this process has that number.
+    #[cfg(test)]
+    pub(crate) fn that_fails() -> Self {
+        let pause = Self::default();
+        pause.lock().drivers.push(libc::pid_t::MAX);
+        pause
+    }
+
+    /// Starts one, after the pause when there is one. `hold` sees it from its first moment.
+    fn start(&self, launch: Launch<'_>) -> io::Result<spawn::Process> {
+        let mut now = self
+            .over
+            .wait_while(self.lock(), |now| now.on)
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let child = spawn::spawn(launch)?;
+        now.drivers.push(child.id() as libc::pid_t);
+        Ok(child)
+    }
+
+    fn end(&self, child: &mut spawn::Process) {
+        let mut now = self.lock();
+        let _ = child.kill();
+        let _ = child.wait();
+        now.drivers.retain(|pid| *pid != child.id() as libc::pid_t);
+    }
+}
+
+/// Stops our child `pid`, or ends it when it does not stop. True once it was seen stopped or ended.
+fn stands_still(pid: libc::pid_t) -> bool {
+    [libc::SIGSTOP, libc::SIGKILL].into_iter().any(|signal| {
+        // SAFETY: our unreaped child.
+        unsafe { libc::kill(pid, signal) };
+        let until = Instant::now() + STOP_WAIT;
+        loop {
+            // SAFETY: siginfo_t is plain data, filled by waitid; WNOWAIT leaves the child to be reaped by `end`.
+            let seen = unsafe {
+                let mut info: libc::siginfo_t = std::mem::zeroed();
+                let asked = libc::waitid(
+                    libc::P_PID,
+                    pid as libc::id_t,
+                    &mut info,
+                    libc::WSTOPPED | libc::WEXITED | libc::WNOWAIT | libc::WNOHANG,
+                );
+                asked == 0 && info.si_signo == libc::SIGCHLD
+            };
+            if seen || Instant::now() >= until {
+                return seen;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+    })
+}
+
+/// Runs cua-driver for one connection: only a file matching a pin, never during `pause`, ended when the connection ends.
+pub fn drive(stream: UnixStream, driver: &Path, pins: &[&str], pause: &Pause) {
     let pinned = crate::runtime::sha256_file(driver)
         .ok()
         .is_some_and(|sha| pins.contains(&sha.as_str()));
@@ -166,28 +265,30 @@ pub fn drive(stream: UnixStream, driver: &Path, pins: &[&str]) {
         .push(("PATH".into(), "/usr/bin:/bin:/usr/sbin:/sbin".into()));
     launch.stdin = true;
     launch.stdout = true;
-    let Ok(mut child) = spawn::spawn(launch) else {
+    let Ok(mut child) = pause.start(launch) else {
         return;
     };
     pump(stream, &mut child);
+    pause.end(&mut child);
 }
 
-/// Copies the connection to the child's stdin and its stdout back, then ends the child.
+/// Copies the connection to the child's stdin and its stdout back, until one of them ends. The caller ends the child.
 fn pump(stream: UnixStream, child: &mut spawn::Process) {
     let (Some(mut stdin), Some(mut stdout), Ok(mut reader)) =
         (child.stdin.take(), child.stdout.take(), stream.try_clone())
     else {
-        let _ = child.kill();
-        let _ = child.wait();
         return;
     };
     let pid = child.id() as libc::pid_t;
     let (finished, output_ended) = std::sync::mpsc::channel::<()>();
     let incoming = thread::spawn(move || {
-        let _ = io::copy(&mut reader, &mut stdin);
+        // As `dyn`: for a socket and a pipe, Linux would copy inside the kernel, where waiting for the next bytes keeps
+        // the reader of the pipe from getting the last ones.
+        let from: &mut dyn Read = &mut reader;
+        let _ = io::copy(from, &mut stdin);
         drop(stdin);
         // The connection ended: cua-driver gets 2 s to finish its answers, then it is ended. The pid is not reaped
-        // (or reused) before `wait` below.
+        // (or reused) before `Pause::end`.
         if output_ended.recv_timeout(Duration::from_secs(2)).is_err() {
             // SAFETY: pid is our unreaped child.
             unsafe { libc::kill(pid, libc::SIGKILL) };
@@ -199,20 +300,16 @@ fn pump(stream: UnixStream, child: &mut spawn::Process) {
     let _ = writer.shutdown(std::net::Shutdown::Both);
     let _ = finished.send(());
     let _ = incoming.join();
-    let _ = child.kill();
-    let _ = child.wait();
 }
 
 #[cfg(test)]
 mod tests {
-    #[cfg(target_os = "macos")]
-    use super::drive;
-    use super::CuaHost;
+    use super::{drive, CuaHost, Pause};
     use std::{
         io::{BufRead, BufReader, Read, Write},
         os::unix::{fs::PermissionsExt, net::UnixStream},
         path::PathBuf,
-        sync::mpsc,
+        sync::{mpsc, Arc},
         time::Duration,
     };
 
@@ -307,7 +404,7 @@ mod tests {
                 let pins: Vec<String> = pins.iter().map(|pin| pin.to_string()).collect();
                 std::thread::spawn(move || {
                     let pins: Vec<&str> = pins.iter().map(String::as_str).collect();
-                    drive(app, cat, &pins);
+                    drive(app, cat, &pins, &Pause::default());
                 })
             };
             let _ = bridge.write_all(b"ping\n");
@@ -321,5 +418,94 @@ mod tests {
             assert_eq!(out, echoed);
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A script that echoes stands in for cua-driver; `ask` is one step of the Agent.
+    struct Driven {
+        bridge: UnixStream,
+        pause: Arc<Pause>,
+        over: std::thread::JoinHandle<()>,
+        dir: PathBuf,
+    }
+
+    impl Driven {
+        fn new(name: &str, pause: Arc<Pause>) -> Self {
+            let dir = dir(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            let script = dir.join("cua-driver");
+            crate::tests::write_script(&script, "#!/bin/sh\nexec /bin/cat\n");
+            let pin = crate::runtime::sha256_file(&script).unwrap();
+            let (bridge, app) = UnixStream::pair().unwrap();
+            let held = pause.clone();
+            Driven {
+                bridge,
+                pause,
+                over: std::thread::spawn(move || drive(app, &script, &[pin.as_str()], &held)),
+                dir,
+            }
+        }
+
+        /// None: no answer within `wait`.
+        fn ask(&self, line: &str, wait: Duration) -> Option<String> {
+            (&self.bridge).write_all(line.as_bytes()).unwrap();
+            self.hear(wait)
+        }
+
+        fn hear(&self, wait: Duration) -> Option<String> {
+            self.bridge.set_read_timeout(Some(wait)).unwrap();
+            let mut answer = String::new();
+            let heard = BufReader::new(&self.bridge).read_line(&mut answer);
+            heard.is_ok_and(|bytes| bytes > 0).then_some(answer)
+        }
+
+        fn end(self) {
+            let _ = self.bridge.shutdown(std::net::Shutdown::Both);
+            self.over.join().unwrap();
+            assert!(self.pause.lock().drivers.is_empty());
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    const LONG: Duration = Duration::from_secs(15);
+    const SHORT: Duration = Duration::from_millis(700);
+
+    /// The step that runs now stops too, and goes on after the pause.
+    #[test]
+    fn a_running_step_stands_still_until_the_pause_is_over() {
+        let driven = Driven::new("pause-running", Arc::default());
+        assert_eq!(driven.ask("one\n", LONG).as_deref(), Some("one\n"));
+        assert!(!driven.pause.held());
+        assert!(driven.pause.hold());
+        assert!(driven.pause.held());
+        assert_eq!(driven.ask("two\n", SHORT), None, "it still works");
+        driven.pause.resume();
+        assert_eq!(driven.hear(LONG).as_deref(), Some("two\n"));
+        driven.end();
+    }
+
+    #[test]
+    fn no_driver_starts_during_the_pause() {
+        let pause = Arc::new(Pause::default());
+        assert!(pause.hold(), "nothing runs");
+        let driven = Driven::new("pause-start", pause.clone());
+        assert_eq!(driven.ask("one\n", SHORT), None);
+        assert!(pause.lock().drivers.is_empty(), "it started");
+        pause.resume();
+        assert_eq!(driven.hear(LONG).as_deref(), Some("one\n"));
+        driven.end();
+    }
+
+    /// The Bridge may go away while its cua-driver is stopped.
+    #[test]
+    fn a_stopped_driver_ends_with_its_connection() {
+        let driven = Driven::new("pause-end", Arc::default());
+        assert_eq!(driven.ask("one\n", LONG).as_deref(), Some("one\n"));
+        assert!(driven.pause.hold());
+        driven.end();
+    }
+
+    #[test]
+    fn a_child_that_cannot_be_seen_is_no_pause() {
+        assert!(!Pause::that_fails().hold());
     }
 }

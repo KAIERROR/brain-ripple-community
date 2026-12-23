@@ -15,6 +15,7 @@ private struct VaultModeTests {
         modes()
         callers()
         setups()
+        browsers()
         records()
         program()
         if failures > 0 { print("✖ \(failures) check(s) failed"); exit(1) }
@@ -22,8 +23,9 @@ private struct VaultModeTests {
 
     static func modes() {
         check(VaultMode.from([]) == .browser && VaultMode.from(["--vault-window"]) == .window && VaultMode.from(["--vault-wipe"]) == .wipe, "one word chooses what the program does")
-        for arguments in [[""], ["window"], ["--vault-window "], ["--vault-window", "--vault-wipe"], ["--vault-window", ""], ["--vault-window=1"], ["-x"]] {
-            check(VaultMode.from(arguments) == nil, "ends at \(arguments)")
+        for (arguments, name) in [([""], "an empty word"), (["window"], "half a word"), (["--vault-window "], "a word with a space"), (["--vault-window", "--vault-wipe"], "two words"),
+                                  (["--vault-window", ""], "a word and an empty one"), (["--vault-window=1"], "a word with a value"), (["-x"], "a word nobody knows")] {
+            check(VaultMode.from(arguments) == nil, "chooses nothing for " + name)
         }
     }
 
@@ -62,7 +64,7 @@ private struct VaultModeTests {
         var status = errSecItemNotFound, looked = 0
         func begin(_ line: String? = good, isApp: Bool = true, group: String = "EXAMPLE.vault.tests", folder: URL = folder) -> Result<VaultKeychain, VaultApp.Refusal> {
             looked = 0
-            return VaultApp.begin(line: line.map { Data($0.utf8) }, isApp: isApp, accessGroup: group, folder: folder) {
+            return VaultApp.begin(line: line.map { Data($0.utf8) }, isApp: isApp, accessGroup: group, folder: folder, browser: { _ in false }, record: { _, _ in }) {
                 VaultKeychain(accessGroup: group, owner: $0.owner, find: { _, _ in looked += 1; return status }, remove: { _ in errSecItemNotFound },
                               add: { _ in errSecParam }, update: { _, _ in errSecParam })
             }
@@ -85,9 +87,49 @@ private struct VaultModeTests {
         check(VaultHome.folder.path.hasSuffix("/Library/Application Support/Brain Ripple/Vault"), "in the app's own folder")
     }
 
-    /// The program itself, built here and not signed: with either argument it is still only the browser's, and says what
-    /// it says without one. The line it gets is a whole one for the window, and not one for the browser.
+    /// The Agent's browser starts with the same look, and gets no item while a wipe has not ended.
+    static func browsers() {
+        let owner = PairedOwner(workspaceID: "tnt_a", userID: "usr_1")!, left = PairedOwner(workspaceID: "tnt_a", userID: "usr_2")!
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("vault-browser-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var marks: Set<String> = [], status = errSecSuccess
+        func vault(_ owner: PairedOwner, group: String = "EXAMPLE.vault.tests") -> VaultKeychain {
+            VaultKeychain(accessGroup: group, owner: owner, find: { query, result in
+                guard status == errSecSuccess else { return status }
+                let query = query as! [String: Any]
+                guard (query[kSecAttrService as String] as? String)?.hasSuffix(".leaving") == true else { return errSecItemNotFound }
+                let found = marks.filter { $0 == query[kSecAttrAccount as String] as? String ?? $0 }
+                result?.pointee = found.map { [kSecAttrAccount as String: $0] } as CFArray
+                return found.isEmpty ? errSecItemNotFound : errSecSuccess
+            }, remove: { query in
+                marks.remove((query as! [String: Any])[kSecAttrAccount as String] as? String ?? "")
+                return errSecSuccess
+            }, add: { _ in errSecDuplicateItem }, update: { _, _ in errSecParam })
+        }
+        var goes = false, removed: [PairedOwner] = []
+        func items(_ owner: PairedOwner) -> VaultKeychain {
+            VaultApp.items(vault(owner), folder: folder, browser: { removed.append($0); return goes }, record: { _, _ in })
+        }
+        func starts(_ vault: VaultKeychain) -> Bool {
+            var asked = false
+            _ = VaultApp.start(vault) { _ in asked = true; return .failure(.chromeMissing) }
+            return asked
+        }
+        check(!items(owner).accessGroup.isEmpty && removed.isEmpty && starts(vault(owner)), "the browser gets this person's items")
+        marks = [left.name]
+        check(items(owner).accessGroup.isEmpty && removed == [left], "while a wipe has not ended the browser gets no item")
+        check(!starts(vault(left)) && starts(vault(owner)), "and that person's browser does not start")
+        goes = true
+        check(!items(owner).accessGroup.isEmpty && marks.isEmpty, "a wipe that ends at this start opens the vault again")
+        status = errSecInteractionNotAllowed
+        check(items(owner).accessGroup.isEmpty, "when wipes cannot be looked for the browser gets no item")
+        check(starts(vault(owner, group: "")), "a helper that is not signed still browses")
+    }
+
+    /// The program itself, built here and not signed: it opens no window and wipes nothing. The line it gets is a whole
+    /// one for the window and for the wipe, and not one for the browser.
     static func program() {
+        signal(SIGPIPE, SIG_IGN)
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("vault-program-\(UUID().uuidString)", isDirectory: true)
         try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -97,7 +139,8 @@ private struct VaultModeTests {
             let process = Process(), input = Pipe(), output = Pipe()
             (process.executableURL, process.arguments, process.standardInput, process.standardOutput) = (URL(fileURLWithPath: program), arguments, input, output)
             try! process.run()
-            input.fileHandleForWriting.write(Data(line.utf8))
+            // It may have ended already, without reading.
+            try? input.fileHandleForWriting.write(contentsOf: Data(line.utf8))
             try! input.fileHandleForWriting.close()
             let said = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
             process.waitUntilExit()
@@ -105,15 +148,20 @@ private struct VaultModeTests {
         }
         check(run("/usr/bin/xcrun", ["swiftc", "-swift-version", "5"] + sources + ["helper/main.swift", "-o", built]).code == 0, "the program builds")
         let line = "{\"userId\":\"usr_\(UUID())\",\"workspaceId\":\"tnt_\(UUID())\"}\n"
-        for arguments in [[], ["--vault-window"], ["--vault-wipe"]] {
+        for (arguments, answer, name) in [([], "{\"error\":\"setup\"}\n", "started for the browser it wants the setup of a browser"),
+                                          (["--vault-window"], "{\"vault\":\"unsigned\"}\n", "without our app and its signature no window opens"),
+                                          (["--vault-wipe"], "{\"vault\":\"unsigned\"}\n", "without our app and its signature nothing is wiped"),
+                                          (["--vault-window", "--vault-wipe"], "", "started with two words it ends"),
+                                          (["--vault"], "", "started with an unknown word it ends")] as [([String], String, String)] {
             let (code, said) = run(built, arguments, line)
-            check(code == 1 && said == "{\"error\":\"setup\"}\n", "no argument opens the window or wipes: \(arguments)")
+            check(code == 1 && said == answer, name)
         }
     }
 
     static func records() {
         let id = UUID()
         check(VaultRecord.line(.change, id, .failed) == "change \(id.uuidString.lowercased()) failed", "a record is an action, a number and a result")
+        check(VaultRecord.line(wiped: PairedOwner(workspaceID: "tnt_a", userID: "usr_1")!, true) == "wipe tnt_a.usr_1 done", "a wipe is recorded with its two ids")
         let pipe = Pipe()
         for word in [VaultApp.Word.open, .closed, .changed, .wiped, .unsigned, .failed] { VaultApp.tell(word, to: pipe.fileHandleForWriting.fileDescriptor) }
         check(String(decoding: pipe.fileHandleForReading.availableData, as: UTF8.self)

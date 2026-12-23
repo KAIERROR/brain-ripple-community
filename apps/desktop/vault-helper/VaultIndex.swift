@@ -96,20 +96,30 @@ enum VaultIndex {
 
     /// Everything this person has in this workspace, for someone who is no longer a member. Only the app knows that, from
     /// the server's own answer; a lost connection or a sign-out is not it. The mark comes first: from then on nothing is
-    /// read or saved, and a wipe that fails or is cut off is found by `finishWipes`. False: not all is gone.
-    static func wipe(_ vault: VaultKeychain, lockFile: String, wait: TimeInterval = 5) -> Bool {
+    /// read or saved, and a wipe that fails or is cut off is found by `finishWipes`. The sign-ins of the Agent's browser
+    /// go too: `browser` is true once its folder is gone. False: not all is gone.
+    static func wipe(_ vault: VaultKeychain, lockFile: String, wait: TimeInterval = 5, browser: (PairedOwner) -> Bool, record: (PairedOwner, Bool) -> Void) -> Bool {
+        let gone = isWiped(vault, lockFile: lockFile, wait: wait, browser: browser)
+        record(vault.owner, gone)
+        return gone
+    }
+
+    private static func isWiped(_ vault: VaultKeychain, lockFile: String, wait: TimeInterval, browser: (PairedOwner) -> Bool) -> Bool {
         guard vault.markLeaving() == errSecSuccess, let lock = locked(lockFile, wait: wait) else { return false }
         defer { close(lock) }
         _ = vault.deleteAll()
-        guard vault.lookAll() == errSecItemNotFound else { return false }
+        // Both are tried, whatever the other one does.
+        let signIns = browser(vault.owner)
+        guard vault.lookAll() == errSecItemNotFound, signIns else { return false }
         _ = vault.unmarkLeaving()
         return vault.leaving() == errSecItemNotFound
     }
 
     /// At every start, before anything else: the wipes that did not end, also of a vault nobody is signed in to now.
-    static func finishWipes(_ vault: VaultKeychain, lockFile: (VaultKeychain) -> String, wait: TimeInterval = 5) -> Bool {
+    static func finishWipes(_ vault: VaultKeychain, lockFile: (VaultKeychain) -> String, wait: TimeInterval = 5, browser: (PairedOwner) -> Bool,
+                            record: (PairedOwner, Bool) -> Void) -> Bool {
         guard let unfinished = vault.unfinished() else { return false }
-        return unfinished.map { wipe($0, lockFile: lockFile($0), wait: wait) }.allSatisfy { $0 }
+        return unfinished.map { wipe($0, lockFile: lockFile($0), wait: wait, browser: browser, record: record) }.allSatisfy { $0 }
     }
 
     /// For a tab whose main frame is at `url`: three fields for each item, and nothing about items of other sites.

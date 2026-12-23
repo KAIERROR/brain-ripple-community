@@ -1,0 +1,15 @@
+# test: apps/desktop/vault-helper/VaultDeleteTests.swift
+# expect-red: sign-ins are still there the wipe has not ended
+diff --git a/apps/desktop/vault-helper/VaultIndex.swift b/apps/desktop/vault-helper/VaultIndex.swift
+--- a/apps/desktop/vault-helper/VaultIndex.swift
++++ b/apps/desktop/vault-helper/VaultIndex.swift
+@@ -110,7 +110,8 @@
+         _ = vault.deleteAll()
+         // Both are tried, whatever the other one does.
+         let signIns = browser(vault.owner)
+-        guard vault.lookAll() == errSecItemNotFound, signIns else { return false }
++        _ = signIns
++        guard vault.lookAll() == errSecItemNotFound else { return false }
+         _ = vault.unmarkLeaving()
+         return vault.leaving() == errSecItemNotFound
+     }

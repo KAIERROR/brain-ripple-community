@@ -262,7 +262,12 @@ fn with_token(socket: &str, token: &str) -> String {
 fn cua_checks(driver: &Path, dir: &Path) -> (String, String) {
     let driver = driver.to_path_buf();
     let host = match CuaHost::start(dir, move |stream| {
-        cua_host::drive(stream, &driver, cua_host::CUA_DRIVER_PINS)
+        cua_host::drive(
+            stream,
+            &driver,
+            cua_host::CUA_DRIVER_PINS,
+            &cua_host::Pause::default(),
+        )
     }) {
         Ok(host) => host,
         Err(error) => return (format!("socket failed: {error}"), String::new()),

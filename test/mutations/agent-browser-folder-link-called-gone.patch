@@ -1,0 +1,14 @@
+# test: apps/desktop/vault-helper/AgentLaunchTests.swift
+# expect-red: a link in its place is not called gone
+diff --git a/apps/desktop/vault-helper/AgentLaunch.swift b/apps/desktop/vault-helper/AgentLaunch.swift
+--- a/apps/desktop/vault-helper/AgentLaunch.swift
++++ b/apps/desktop/vault-helper/AgentLaunch.swift
+@@ -118,7 +118,7 @@
+     /// The folder with every sign-in in it, for someone who left the workspace, once no browser has it. True only when
+     /// it is not there any more.
+     static func remove(_ folder: URL, seconds: Int = 5) -> Bool {
+-        guard !isLink(folder.deletingLastPathComponent()), !isLink(folder), hasEnded(folder, seconds: seconds) else { return false }
++        guard !isLink(folder.deletingLastPathComponent()), hasEnded(folder, seconds: seconds) else { return false }
+         // `prepare` closed these two: a crash may have left something in them.
+         for place in [sessions(folder), home(folder)] { fchmodat(AT_FDCWD, place.path, 0o700, AT_SYMLINK_NOFOLLOW) }
+         try? FileManager.default.removeItem(at: folder)

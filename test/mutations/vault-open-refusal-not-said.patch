@@ -1,0 +1,14 @@
+# test: apps/web/src/desktop-home.test.tsx
+# expect-red: the press goes to the app once
+diff --git a/apps/web/src/this-mac/desktop-api.ts b/apps/web/src/this-mac/desktop-api.ts
+--- a/apps/web/src/this-mac/desktop-api.ts
++++ b/apps/web/src/this-mac/desktop-api.ts
+@@ -55,7 +55,7 @@
+       try {
+         return shape.output.parse(await desktopInvoke(command, { input: parsed })) as DesktopOutput<typeof command>;
+       } catch (problem) {
+-        const code = desktopError.or(humanClickRefusal).or(vaultOpenRefusal).safeParse(problem);
++        const code = desktopError.or(humanClickRefusal).safeParse(problem);
+         throw code.success ? new DesktopFailure(code.data) : problem;
+       }
+     },

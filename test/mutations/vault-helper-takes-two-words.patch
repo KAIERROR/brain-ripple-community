@@ -1,0 +1,14 @@
+# test: apps/desktop/vault-helper/VaultModeTests.swift
+# expect-red: started with two words it ends
+diff --git a/apps/desktop/vault-helper/VaultMode.swift b/apps/desktop/vault-helper/VaultMode.swift
+--- a/apps/desktop/vault-helper/VaultMode.swift
++++ b/apps/desktop/vault-helper/VaultMode.swift
+@@ -13,7 +13,7 @@
+         switch arguments.count {
+         case 0: return .browser
+         case 1: return arguments[0].isEmpty ? nil : VaultMode(rawValue: arguments[0])
+-        default: return nil
++        default: return VaultMode(rawValue: arguments[0])
+         }
+     }
+ }

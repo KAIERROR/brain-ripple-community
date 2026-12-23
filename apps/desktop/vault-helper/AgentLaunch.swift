@@ -123,6 +123,17 @@ struct AgentLaunch {
         return chmod(file.path, 0o600) == 0
     }
 
+    /// The folder with every sign-in in it, for someone who left the workspace, once no browser has it. True only when
+    /// it is not there any more.
+    static func remove(_ folder: URL, seconds: Int = 5) -> Bool {
+        guard !isLink(folder.deletingLastPathComponent()), !isLink(folder), hasEnded(folder, seconds: seconds) else { return false }
+        // `prepare` closed these two: a crash may have left something in them.
+        for place in [sessions(folder), home(folder)] { fchmodat(AT_FDCWD, place.path, 0o700, AT_SYMLINK_NOFOLLOW) }
+        try? FileManager.default.removeItem(at: folder)
+        var info = stat()
+        return lstat(folder.path, &info) != 0 && errno == ENOENT
+    }
+
     private static func isLink(_ place: URL) -> Bool {
         var info = stat()
         return lstat(place.path, &info) == 0 && info.st_mode & S_IFMT == S_IFLNK

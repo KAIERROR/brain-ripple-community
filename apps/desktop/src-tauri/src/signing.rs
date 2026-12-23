@@ -40,6 +40,8 @@ pub trait Steps: Sync {
     fn take_over(&self) -> Result<(), &'static str>;
     /// The Agent may use it again.
     fn hand_back(&self) -> Result<(), &'static str>;
+    /// Opens the vault's own window, for the person this Mac is paired for and who is signed in.
+    fn open_vault(&self) -> Result<(), &'static str>;
 }
 
 /// The prompt's sentence: only words written here, nothing from the page, the card or an Agent. None for a yes that lasts
@@ -164,6 +166,29 @@ pub async fn browser_button(steps: &impl Steps, button: BrowserButton) -> Result
             steps.hand_back()
         }),
     }
+}
+
+/// 「打開密碼庫」: only a person's own press on the app's own page. A page of the server may not even ask, and it leaves
+/// the click.
+pub async fn open_vault(steps: &impl Steps) -> Result<(), &'static str> {
+    let own = || steps.page() == Some(TrustedPage::Own);
+    if !own() {
+        return Err("refused");
+    }
+    if by_keyboard(press(steps, Action::Approve))?
+        && !steps.touch_id("Brain Ripple：打開密碼庫").await
+    {
+        return Err(Refusal::NotMouse.code());
+    }
+    steps.locked(|| {
+        if !own() {
+            return Err("refused");
+        }
+        if steps.computer_use_running() {
+            return Err(Refusal::ComputerUseRunning.code());
+        }
+        steps.open_vault()
+    })
 }
 
 // ---- Pairing ---------------------------------------------------------------------------------------------------------
@@ -343,6 +368,10 @@ mod tests {
             self.did("hand back");
             self.0.lock().unwrap().browser
         }
+        fn open_vault(&self) -> Result<(), &'static str> {
+            self.did("open vault");
+            Ok(())
+        }
     }
 
     fn run(mac: Mac, fields: &Fields) -> (Result<Proof, &'static str>, Vec<String>) {
@@ -389,6 +418,89 @@ mod tests {
                 assert_eq!(done[..2], [press, "sign brg_a"], "{kind:?}");
                 assert_eq!(done[2..], *after, "{kind:?}");
             }
+        }
+    }
+
+    const OPEN_VAULT: &str = "Brain Ripple：打開密碼庫";
+
+    fn open(mac: Mac) -> (Result<(), &'static str>, Vec<String>) {
+        let pretend = Pretend(Mutex::new(mac));
+        let answer = tauri::async_runtime::block_on(open_vault(&pretend));
+        (answer, pretend.0.into_inner().unwrap().done)
+    }
+
+    fn own() -> Mac {
+        Mac {
+            page: Some(TrustedPage::Own),
+            ..mac()
+        }
+    }
+
+    #[test]
+    fn a_persons_press_on_the_apps_own_page_opens_the_vault() {
+        let (answer, done) = open(own());
+        assert_eq!(answer, Ok(()));
+        assert_eq!(done, ["press Approve", "open vault"]);
+    }
+
+    #[test]
+    fn no_other_page_can_ask_for_the_vault() {
+        for page in [server(SERVER), None] {
+            assert_eq!(open(Mac { page, ..mac() }), (Err("refused"), vec![]));
+        }
+    }
+
+    #[test]
+    fn a_press_that_no_person_made_never_opens_the_vault() {
+        let robot = Mac {
+            press: Err("not_human"),
+            ..own()
+        };
+        assert_eq!(
+            open(robot),
+            (Err("not_human"), vec!["press Approve".to_owned()])
+        );
+        let running = Mac {
+            running: true,
+            ..own()
+        };
+        assert_eq!(
+            open(running),
+            (Err("computer_use_running"), vec!["drop click".to_owned()])
+        );
+        let switching = Mac {
+            switching: true,
+            ..own()
+        };
+        assert_eq!(
+            open(switching),
+            (Err("switching"), vec!["press Approve".to_owned()])
+        );
+    }
+
+    #[test]
+    fn a_keyboard_press_opens_the_vault_only_after_touch_id() {
+        type Change = (fn(&mut Mac), &'static str);
+
+        let keyboard = || Mac {
+            press: Err("not_mouse"),
+            ..own()
+        };
+        let (answer, done) = open(keyboard());
+        assert_eq!(answer, Ok(()));
+        assert_eq!(done, ["press Approve", OPEN_VAULT, "open vault"]);
+        let changes: [Change; 3] = [
+            (|mac| mac.passes = false, "not_mouse"),
+            (|mac| mac.page = server(SERVER), "refused"),
+            (|mac| mac.running = true, "computer_use_running"),
+        ];
+        for (during_prompt, refusal) in changes {
+            let (answer, done) = open(Mac {
+                during_prompt,
+                ..keyboard()
+            });
+            assert_eq!(answer, Err(refusal));
+            assert_eq!(done, ["press Approve", OPEN_VAULT], "{refusal}");
         }
     }
 

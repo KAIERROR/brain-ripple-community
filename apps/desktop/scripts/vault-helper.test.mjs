@@ -16,10 +16,12 @@ import {
   helperName,
   helperSigning,
   infoPlist,
+  parentConstraint,
   profileProblems,
   readDict,
   signArgs,
   sourceFiles,
+  startProblem,
 } from './vault-helper.mjs';
 
 const now = Date.parse('2026-12-16T00:00:00Z');
@@ -53,7 +55,9 @@ test('the Info.plist names the helper, its program and the oldest macOS, and kee
   assert.equal(info.CFBundleExecutable, helperName);
   assert.equal(info.CFBundleShortVersionString, '0.1.0');
   assert.equal(info.LSMinimumSystemVersion, '13.3');
-  assert.equal(info.LSBackgroundOnly, true);
+  assert.equal(info.LSUIElement, true);
+  // A background-only program may not show the vault window.
+  assert.equal(info.LSBackgroundOnly, undefined);
 });
 
 test('the helper is built from every source file and no test', () => {
@@ -71,8 +75,21 @@ test('a Developer ID build signs from the temporary keychain with the group and 
   const plan = helperSigning({ ...signed, BRAIN_RIPPLE_VAULT_PROFILE: '/x.provisionprofile' }, (file) => (file === '/x.provisionprofile' ? bytes : assert.fail(file)), now);
   assert.equal(plan.profile, bytes);
   assert.deepEqual(signArgs(plan, '/h.app'), ['--force', '--sign', signed.APPLE_SIGNING_IDENTITY, '--options', 'runtime',
-    '--entitlements', entitlements, '--timestamp', '--keychain', keychain, '/h.app']);
+    '--entitlements', entitlements, '--timestamp', '--keychain', keychain, '--launch-constraint-parent', parentConstraint, '/h.app']);
   assert.throws(() => helperSigning({ ...signed, BRAIN_RIPPLE_SIGN_KEYCHAIN: '', BRAIN_RIPPLE_VAULT_PROFILE: '/x' }, () => bytes, now), /temporary keychain/);
+});
+
+test('macOS lets only our app start the signed helper, and the build proves it', () => {
+  const app = JSON.parse(read('../src-tauri/tauri.conf.json')).identifier;
+  assert.deepEqual(readDict(readFileSync(parentConstraint, 'utf8')), { 'signing-identifier': app, 'team-identifier': '6NJPF28Y92' });
+  const answers = { status: 1, signal: null, stdout: '{"error":"setup"}\n' };
+  const killed = { status: null, signal: 'SIGKILL', stdout: '' };
+  assert.equal(startProblem(answers, false), null);
+  assert.equal(startProblem(killed, false), 'does not start');
+  assert.equal(startProblem(killed, true), null);
+  assert.equal(startProblem(answers, true), 'starts for a program that is not our app');
+  // A program that hangs is not one that macOS refused.
+  assert.equal(startProblem({ status: null, signal: 'SIGTERM', stdout: '' }, true), 'starts for a program that is not our app');
 });
 
 test('a Developer ID build stops without a profile that fits', () => {

@@ -16,9 +16,11 @@ export const helperBinary = helperApp + '/Contents/MacOS/' + helperName;
 const path = (relative) => fileURLToPath(new URL(relative, import.meta.url));
 const sources = path('../vault-helper/');
 export const entitlements = path('../src-tauri/vault-helper.entitlements');
+/** Who may start the helper: only our app, signed by our team. macOS itself refuses any other parent. */
+export const parentConstraint = path('../src-tauri/vault-helper-parent.plist');
 const out = path('../src-tauri/resources/vault-helper/');
 
-/** The helper's Info.plist: no Dock icon and no window of its own. */
+/** The helper's Info.plist: no Dock icon. The vault window is its only window. */
 export function infoPlist(version, minimumSystem) {
   const strings = {
     CFBundleDevelopmentRegion: 'en',
@@ -35,7 +37,7 @@ export function infoPlist(version, minimumSystem) {
     + '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
     + '<plist version="1.0">\n<dict>\n'
     + Object.entries(strings).map(([key, value]) => '  <key>' + key + '</key>\n  <string>' + value + '</string>\n').join('')
-    + '  <key>LSBackgroundOnly</key>\n  <true/>\n</dict>\n</plist>\n';
+    + '  <key>LSUIElement</key>\n  <true/>\n</dict>\n</plist>\n';
 }
 
 /**
@@ -118,11 +120,23 @@ export function helperSigning(env, read = readFileSync, now = Date.now()) {
   return { identity, keychain, profile };
 }
 
-/** codesign arguments (exported for the test). Only a Developer ID signature carries the keychain group. */
-export function signArgs({ identity, keychain }, app) {
+/**
+ * codesign arguments (exported for the test). Only a Developer ID signature carries the keychain group. `parent`: with
+ * the rule on who may start it, which every signature that is shipped carries.
+ */
+export function signArgs({ identity, keychain }, app, parent = true) {
   const args = ['--force', '--sign', identity, '--options', 'runtime'];
-  if (identity !== '-') args.push('--entitlements', entitlements, '--timestamp', '--keychain', keychain);
+  if (identity !== '-') {
+    args.push('--entitlements', entitlements, '--timestamp', '--keychain', keychain);
+    if (parent) args.push('--launch-constraint-parent', parentConstraint);
+  }
   return [...args, app];
+}
+
+/** What is wrong with how the signed helper started here, where its parent is not our app. */
+export function startProblem({ signal, stdout }, constrained) {
+  if (!constrained) return stdout === '{"error":"setup"}\n' ? null : 'does not start';
+  return signal === 'SIGKILL' && stdout === '' ? null : 'starts for a program that is not our app';
 }
 
 /** The Swift files of the helper, without its tests. */
@@ -143,12 +157,18 @@ function main() {
     ...sourceFiles(readdirSync(sources)), '-o', binary], { cwd: sources, stdio: 'inherit' });
   writeFileSync(join(contents, 'Info.plist'), infoPlist(config.version, minimum));
   if (signing.profile) writeFileSync(join(contents, 'embedded.provisionprofile'), signing.profile);
-  execFileSync('/usr/bin/codesign', signArgs(signing, app), { stdio: ['ignore', 'ignore', 'inherit'] });
-  execFileSync('/usr/bin/codesign', ['--verify', '--strict', app], { stdio: 'inherit' });
+  const sign = (parent) => {
+    execFileSync('/usr/bin/codesign', signArgs(signing, app, parent), { stdio: ['ignore', 'ignore', 'inherit'] });
+    execFileSync('/usr/bin/codesign', ['--verify', '--strict', app], { stdio: 'inherit' });
+    const started = spawnSync(binary, [], { input: '', encoding: 'utf8', env: {}, timeout: 30_000 });
+    const problem = startProblem(started, parent);
+    if (problem) throw new Error('the signed helper ' + problem + ' (' + (started.signal ?? 'exit ' + started.status) + ')');
+  };
   // Starts, and says no to an empty setup. No browser, no keychain: both come after a setup line. macOS kills a program
   // whose entitlements its profile does not cover, so this also proves the profile and the certificate fit.
-  const started = spawnSync(binary, [], { input: '', encoding: 'utf8', env: {}, timeout: 30_000 });
-  if (started.stdout !== '{"error":"setup"}\n') throw new Error('the signed helper does not start (' + (started.signal ?? 'exit ' + started.status) + ')');
+  sign(false);
+  // Then as it is shipped: this script is not our app, so macOS must refuse to start the same program now.
+  if (signing.profile) sign(true);
   console.log('Agent browser helper (' + (signing.profile ? 'Developer ID, can fill' : 'ad-hoc, browses but cannot fill') + ') → src-tauri/resources/vault-helper/');
 }
 

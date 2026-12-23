@@ -52,6 +52,7 @@
     "allow-desktop-confirm",
     "allow-agent-browser-state",
     "allow-agent-browser-press",
+    "allow-vault-open",
     "allow-work-limits-get",
     "allow-work-limits-set"
   ]

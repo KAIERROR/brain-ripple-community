@@ -1,0 +1,14 @@
+# test: apps/desktop/vault-helper/VaultModeTests.swift
+# expect-red: refuses a setup with more in it
+diff --git a/apps/desktop/vault-helper/VaultMode.swift b/apps/desktop/vault-helper/VaultMode.swift
+--- a/apps/desktop/vault-helper/VaultMode.swift
++++ b/apps/desktop/vault-helper/VaultMode.swift
+@@ -50,7 +50,7 @@
+ 
+     /// Exactly these two fields.
+     static func parse(_ line: Data) -> VaultSetup? {
+-        guard let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any], object.count == 2,
++        guard let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any], object.count >= 2,
+               let user = object["userId"] as? String, let workspace = object["workspaceId"] as? String,
+               let owner = PairedOwner(workspaceID: workspace, userID: user) else { return nil }
+         return VaultSetup(owner: owner)

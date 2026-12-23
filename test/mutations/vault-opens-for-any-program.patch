@@ -1,0 +1,14 @@
+# test: apps/desktop/vault-helper/VaultModeTests.swift
+# expect-red: not started by our app: no vault
+diff --git a/apps/desktop/vault-helper/VaultMode.swift b/apps/desktop/vault-helper/VaultMode.swift
+--- a/apps/desktop/vault-helper/VaultMode.swift
++++ b/apps/desktop/vault-helper/VaultMode.swift
+@@ -99,7 +99,7 @@
+     /// The vault the app asks for, once everything that must hold does. Earlier wipes are ended first.
+     static func begin(line: Data?, isApp: Bool, accessGroup: String, folder: URL = VaultHome.folder, browser: (PairedOwner) -> Bool = VaultApp.removeBrowser,
+                       record: (PairedOwner, Bool) -> Void = VaultRecord.write(wiped:_:), make: (VaultSetup) -> VaultKeychain) -> Swift.Result<VaultKeychain, Refusal> {
+-        guard isApp, !accessGroup.isEmpty else { return .failure(.init(word: .unsigned)) }
++        guard !accessGroup.isEmpty else { return .failure(.init(word: .unsigned)) }
+         guard let setup = line.flatMap(VaultSetup.parse) else { return .failure(.init(word: .failed)) }
+         let vault = make(setup)
+         guard isInOrder(vault, folder: folder, browser: browser, record: record) else { return .failure(.init(word: .failed)) }

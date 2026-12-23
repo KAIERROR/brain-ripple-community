@@ -1,0 +1,15 @@
+# test: apps/desktop/vault-helper/VaultModeTests.swift
+# expect-red: another program may not
+diff --git a/apps/desktop/vault-helper/VaultMode.swift b/apps/desktop/vault-helper/VaultMode.swift
+--- a/apps/desktop/vault-helper/VaultMode.swift
++++ b/apps/desktop/vault-helper/VaultMode.swift
+@@ -31,7 +31,8 @@
+ 
+     static func isApp(team: String = team(), parent: () -> Int32 = getppid, signed: (Int32, String) -> Bool = AgentLaunch.isSigned(running:by:)) -> Bool {
+         let pid = parent()
+-        guard pid > 1, let rule = requirement(team: team), signed(pid, rule) else { return false }
++        guard pid > 1, let rule = requirement(team: team) else { return false }
++        _ = signed(pid, rule)
+         return parent() == pid
+     }
+ 

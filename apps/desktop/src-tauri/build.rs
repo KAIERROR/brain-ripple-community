@@ -43,6 +43,7 @@ const COMMANDS: &[&str] = &[
     "desktop_confirm",
     "agent_browser_state",
     "agent_browser_press",
+    "vault_open",
     "work_limits_get",
     "work_limits_set",
 ];

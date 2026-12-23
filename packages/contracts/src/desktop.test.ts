@@ -7,7 +7,7 @@ import {
   asksEachTime, authorizedFolder, bridgeStdinCua, bridgeStdinIdentity, computerUseActive, computerUseSettingsFile, computerUseSettingsFileMessage,
   computerUseSettingsPayload, desktopKeyMismatchLine, desktopKeyRepair, desktopKeyRepairEvent, computerUseRequest, computerUseSet, computerUseUpdate, desktopConfirm, desktopKey, desktopProofFields,
   desktopProofMessage, humanClickRefusal, touchIdConfirm, desktopCommands, desktopError, extensionToggle, folderAdd, folderAddInput, folderLogEntry, folderPickInput, folderRevoke,
-  localExtensions, localMcpServer, vaultItemName, workLimits,
+  localExtensions, localMcpServer, vaultItemName, vaultOpenRefusal, workLimits,
 } from './desktop.ts';
 
 const at = '2026-12-05T08:00:00.000Z';
@@ -220,6 +220,16 @@ describe('desktop settings contract', () => {
     for (const now of ['off', 'agent', 'person', 'stopped', 'unavailable']) expect(state.output.parse({ state: now })).toEqual({ state: now });
     expect(state.output.safeParse({ state: 'free' }).success).toBe(false);
     expect(state.output.safeParse({ state: 'agent', url: 'https://bank.example' }).success).toBe(false);
+  });
+
+  test('opening the vault takes a click and names nobody; the answer is one of three words', () => {
+    const click = { detail: 1, x: 30, y: 12, rect: { left: 10, top: 5, width: 80, height: 24 } };
+    const { input, output } = desktopCommands.vault_open;
+    expect(input.parse({ click })).toEqual({ click });
+    for (const wrong of [{}, { click, user_id: 'usr_1' }, { click, workspace_id: 'tnt_a' }]) expect(input.safeParse(wrong).success).toBe(false);
+    for (const vault of ['open', 'unsigned', 'failed']) expect(output.parse({ vault })).toEqual({ vault });
+    for (const wrong of [{ vault: 'wiped' }, { vault: 'open', title: 'bank' }]) expect(output.safeParse(wrong).success).toBe(false);
+    expect(vaultOpenRefusal.options).toEqual(['not_signed_in', 'vault_wiping']);
   });
 
   test('limits: none by default, kept 90 days; every command has an input and an output', () => {
