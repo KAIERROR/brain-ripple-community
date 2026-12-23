@@ -437,6 +437,11 @@ test('套用時電腦操作還在用這台電腦：卡片留著、勾好的不�
       expect(await fits(card), size).toBe(true);
       await card.screenshot({ path: test.info().outputPath('folder-preview-waits-' + size + '.png') });
     }
+    // The card is taller than a phone's screen: one more picture, of the phone's whole screen with the message in the middle.
+    await alice.setViewportSize({ width: 390, height: 844 });
+    await card.getByRole('alert').evaluate(shown => { shown.scrollIntoView({ block: 'center' }); });
+    await alice.screenshot({ path: test.info().outputPath('folder-preview-waits-phone.png') });
+    await alice.setViewportSize({ width: 1280, height: 800 });
 
     await apply.click();
     await expect(folders.getByRole('status')).toHaveText('已設定「營運」。');
