@@ -1,14 +1,13 @@
 # test: apps/web/src/this-mac/grants.test.tsx
 # expect-red: an MCP grant shows who, which tool, whose MCP and its own
 diff --git a/apps/web/src/this-mac/computer-use.tsx b/apps/web/src/this-mac/computer-use.tsx
-index eeb39d5..4294cea 100644
 --- a/apps/web/src/this-mac/computer-use.tsx
 +++ b/apps/web/src/this-mac/computer-use.tsx
-@@ -161,7 +161,7 @@ export function GrantList({ items, error, busy, onRevoke }: {
+@@ -162,7 +162,7 @@
            {items.map(grant => (
              <li key={grant.id}>
-               <div><strong>{grant.agent_name} · {'app' in grant ? grant.app.name : `MCP 工具 ${grant.mcp.tool}`}</strong>
--                <small className="muted">{'mcp' in grant && `MCP 代號 ${grant.mcp.server_key.slice(0, 8)}。`}只在這段對話有效；對話結束、停止工作或改了授權就失效。</small></div>
+               <div><strong>{grant.agent_name} · {'app' in grant ? grant.app.name : `擴充工具 ${grant.mcp.tool}`}</strong>
+-                <small className="muted">{'mcp' in grant && `擴充工具代號 ${grant.mcp.server_key.slice(0, 8)}。`}只在這段對話有效；對話結束、停止工作或改了授權就失效。</small></div>
 +                <small className="muted">只在這段對話有效；對話結束、停止工作或改了授權就失效。</small></div>
                <button type="button" disabled={busy} onClick={() => { onRevoke(grant.id); }}>收回</button>
              </li>
