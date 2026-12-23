@@ -7,11 +7,10 @@
 # expect-red: 職等確認：卡片出現時再問一次要不要證明，第一次按就叫 App 簽
 # expect-red: 請你接手：卡片出現時再問一次要不要證明，第一次按就叫 App 簽
 diff --git a/apps/web/src/human-press.ts b/apps/web/src/human-press.ts
-index 9b2dd8373..21caff825 100644
 --- a/apps/web/src/human-press.ts
 +++ b/apps/web/src/human-press.ts
 @@ -103,7 +103,6 @@ export const signedInAs = () => signer;
-  * cards wait, so that a new one asks again. */
+  * change. */
  export function useProofNeededCheck(waiting: boolean | string) {
    useEffect(() => {
 -    if (waiting && isTauri()) void refreshProofNeeded();
