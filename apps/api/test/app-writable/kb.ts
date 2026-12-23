@@ -82,6 +82,8 @@ export default [
         'unarchiving needs br_kb_can_manage, which does not read archived',
       br_kb_docs_organize_guard: 'compares NEW with OLD to tell which change this is (it needs the edit right on the old row); archiving needs br_kb_can_edit, leaving the archive only the policy\'s ' +
         'br_kb_can_manage',
+      br_kb_docs_move_channel_guard: 'only its error text has the word, about the channel; it reads no archived of a ' +
+        'document, and channels.archived is read by br_kb_channel_takes, listed there',
     },
     why: organize,
   },
@@ -114,6 +116,9 @@ export default [
         'as br_kb_share_on_mention; the trigger only accepts max(declared_level, space classification)',
       br_kb_docs_organize_guard: 'checks a changed level equals max(declared, space floor) and passes it to ' +
         'br_kb_can_add (ceiling and the mover\'s clearance)',
+      br_kb_docs_move_channel_guard: 'when the space changes, passes the new level to br_kb_channel_takes, which compares ' +
+        'it with the level of the target folder\'s channel; it only refuses, and the organize guard accepts only ' +
+        'max(declared, space floor) as the new level',
     },
     why: organize,
   },
@@ -190,6 +195,8 @@ export default [
         'br_kb_can_add; earlier versions keep theirs',
       br_kb_revision_level: 'stamps the document\'s space on a new version, whose insert needs br_kb_can_edit',
       br_kb_docs_organize_guard: 'reads the new space to check the folder, the level and br_kb_can_add',
+      br_kb_docs_move_channel_guard: 'compares the new space with the old one to tell a move, and passes the new one to ' +
+        'br_kb_channel_takes; it only refuses, on top of br_kb_can_add in the organize guard',
       br_remove_member_rows: 'finds the removed member\'s personal-space documents to drop their shares; a document ' +
         'moves into a personal space only by its owner (br_kb_can_add)',
     },
