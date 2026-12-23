@@ -1,0 +1,17 @@
+# test: apps/api/test/s5b2-04-refs.integration.ts
+# expect-red: @ shares: only company members of the conversation count; an agent or a departed person is never counted or shared with
+diff --git a/apps/api/migrations/218-kb-share-check-yes-no.sql b/apps/api/migrations/218-kb-share-check-yes-no.sql
+index af18c9fca..7424c2470 100644
+--- a/apps/api/migrations/218-kb-share-check-yes-no.sql
++++ b/apps/api/migrations/218-kb-share-check-yes-no.sql
+@@ -7,8 +7,8 @@ CREATE FUNCTION br_kb_share_check(p_scope text, p_conversation text, p_docs text
+   RETURNS TABLE (doc_id text, someone_cannot_read boolean)
+   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+   AS $$
+-    SELECT d.doc, EXISTS (SELECT FROM br_ref_conversation_people(p_scope, p_conversation) p
+-                           WHERE NOT br_kb_user_can_read(br_tenant(), d.doc, p.user_id))
++    SELECT d.doc, EXISTS (SELECT FROM channel_members p
++                           WHERE p.tenant_id = br_tenant() AND p.channel_id = p_conversation AND NOT br_kb_user_can_read(br_tenant(), d.doc, p.user_id))
+       FROM (SELECT DISTINCT unnest(p_docs) AS doc) d
+      WHERE br_tenant() IS NOT NULL AND br_user() IS NOT NULL AND cardinality(p_docs) BETWEEN 1 AND 10
+        AND br_kb_user_can_read(br_tenant(), d.doc, br_user())

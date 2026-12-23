@@ -1,0 +1,15 @@
+# test: apps/api/test/s5b2-04-refs.integration.ts
+# expect-red: the share check and the @ share have a rate limit of their own: 20 a minute together, search stays open
+diff --git a/apps/api/src/refs.ts b/apps/api/src/refs.ts
+index 0ec74aee0..fc14d4c67 100644
+--- a/apps/api/src/refs.ts
++++ b/apps/api/src/refs.ts
+@@ -123,7 +123,7 @@ export function refRoutes(db: Db, { audit, sync, kb, searchLimiter, postLimiter,
+ 
+   routes.post('/refs/share-check', async (c) => {
+     const session = c.get('session');
+-    take(shareLimiter, session);
++    take(searchLimiter, session);
+     const input = refShareCheck.safeParse(await readBody(c.req.raw));
+     if (!input.success) throw new ApiError('BAD_REQUEST');
+     const { conversation, doc_ids } = input.data;

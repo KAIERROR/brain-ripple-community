@@ -1,0 +1,14 @@
+# test: apps/api/test/s5b2-04-refs.integration.ts
+# expect-red: revoke: one answer whether the person had a share, never had one, or was skipped by the @ share
+diff --git a/apps/api/src/refs.ts b/apps/api/src/refs.ts
+index 0ec74aee0..d91fe2842 100644
+--- a/apps/api/src/refs.ts
++++ b/apps/api/src/refs.ts
+@@ -191,6 +191,7 @@ export function refRoutes(db: Db, { audit, sync, kb, searchLimiter, postLimiter,
+       return row;
+     });
+     if (result.removed_count > 0) await sync.flush(session.tenantId, [{ type: 'kb_doc', id: doc_id }]);
++    if (result.removed_count === 0) return c.body(null, 204);
+     // The same answer whether or not there was a share to take back.
+     return c.json(refShareRevokeResult.parse({ still_in_frontmatter: result.still_in_frontmatter }));
+   });

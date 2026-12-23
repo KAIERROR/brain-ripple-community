@@ -434,7 +434,7 @@ export function createApp(
     limiter: options.rateLimits?.importPreview ?? defaultRateLimits().importPreview }));
   graph.route('/', tableRoutes({ db, audit, sync, limiter: routeOptions.limiter, readLimiter }));
   graph.route('/', refRoutes(db, { audit, sync, kb, searchLimiter: options.rateLimits?.search ?? defaultRateLimits().search,
-    postLimiter: routeOptions.limiter }));
+    postLimiter: routeOptions.limiter, shareLimiter: options.rateLimits?.share ?? defaultRateLimits().share }));
   graph.route('/', noticeRoutes(db, options.notice));
   // Agent to Agent pauses and the caller's own usage.
   graph.route('/', agentLimitRoutes(db, audit));

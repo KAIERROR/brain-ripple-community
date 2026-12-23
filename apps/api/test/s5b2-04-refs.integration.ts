@@ -87,6 +87,22 @@ const page = async <W extends string>(company: Company<W>, who: W, channelId: st
   messagePage.parse(await company.ok(company.call(who, '/channels/' + channelId + '/messages'), 200)).items;
 const revoke = <W extends string>(company: Company<W>, who: W, docId: string, userId: string) =>
   company.call(who, '/kb/docs/' + docId + '/shares/' + userId, undefined, 'DELETE');
+/** The share check's answer as it was sent, not parsed: parsing drops a field the contract does not know. */
+const checked = async <W extends string>(company: Company<W>, who: W, conversation: object, docIds: string[]) => {
+  const answer = await company.call(who, '/refs/share-check', { conversation, doc_ids: docIds });
+  assert.equal(answer.status, 200, answer.text);
+  refShareCheckResult.parse(JSON.parse(answer.text));
+  return answer.text;
+};
+const checkText = (docId: string, someoneCannotRead: boolean) =>
+  JSON.stringify({ items: [{ doc_id: docId, someone_cannot_read: someoneCannotRead }] });
+/** The @ share's answer as it was sent. */
+const sharedText = async <W extends string>(company: Company<W>, who: W, conversation: object, docId: string) => {
+  const answer = await company.call(who, '/refs/share', { conversation, doc_id: docId });
+  assert.equal(answer.status, 200, answer.text);
+  refShareResult.parse(JSON.parse(answer.text));
+  return answer.text;
+};
 
 void test('@ only what the author can read; missing, other-company or unreadable ids get the same 404', async () => {
   const s = await setup();
@@ -157,7 +173,7 @@ void test('each reader sees a ref by their own rights; hidden is visible false w
     { visible: true, type: 'doc', id: s.annNotes, title: '安的筆記 假資料', status: null });
   // Taken back by Ann, the owner (no longer by admin SQL).
   assert.deepEqual(refShareRevokeResult.parse(await s.ours.ok(revoke(s.ours, 'ann', s.annNotes, s.ours.ids.bob), 200)),
-    { revoked: 1, still_in_frontmatter: false });
+    { still_in_frontmatter: false });
   assert.deepEqual((await page(s.ours, 'bob', s.room.id))[0]?.refs[3], { visible: false, type: 'doc', id: null });
   // Shared again, then Bob's tier drops to guest (below internal): the same ref goes hidden.
   await sql`insert into kb_doc_shares (tenant_id, doc_id, subject, subject_id) values (${s.ours.tenantId}, ${s.annNotes}, 'user',
@@ -226,11 +242,16 @@ void test('row security: refs of readable messages only, written only to a messa
 void test('@ shares: checked first, only a personal document of the owner, a too-low tier skipped, audited', async () => {
   const s = await setup();
   const conversation = { scope: 'channel', id: s.room.id };
-  const check = await s.ours.ok(s.ours.call('ann', '/refs/share-check', { conversation, doc_ids: [s.annNotes, s.secret, s.bobNotes] }), 200);
-  assert.deepEqual(refShareCheckResult.parse(check).items.sort((a, b) => a.doc_id.localeCompare(b.doc_id)), [
-    { doc_id: s.annNotes, missing_count: 2, member_ids: [s.ours.ids.bob, s.ours.ids.cat].sort() },
-    { doc_id: s.secret, missing_count: 2, member_ids: [s.ours.ids.bob, s.ours.ids.cat].sort() },
+  // Bob and Cat cannot read these two; everyone reads the announcement. Bob's notes are left out: Ann cannot read them.
+  const items = (JSON.parse(await checked(s.ours, 'ann', conversation, [s.annNotes, s.secret, s.open, s.bobNotes])) as
+    { items: { doc_id: string }[] }).items;
+  assert.deepEqual(items.sort((a, b) => a.doc_id.localeCompare(b.doc_id)), [
+    { doc_id: s.annNotes, someone_cannot_read: true },
+    { doc_id: s.secret, someone_cannot_read: true },
+    { doc_id: s.open, someone_cannot_read: false },
   ].sort((a, b) => a.doc_id.localeCompare(b.doc_id)));
+  // Only documents the caller cannot read: the same 404 as outside the conversation.
+  assert.equal((await s.ours.call('ann', '/refs/share-check', { conversation, doc_ids: [s.bobNotes] })).status, 404);
   // Not in the conversation, or another company: 404.
   assert.equal((await s.ours.call('dan', '/refs/share-check', { conversation, doc_ids: [s.open] })).status, 404);
   assert.equal((await s.theirs.call('ben', '/refs/share-check', { conversation, doc_ids: [s.theirDoc] })).status, 404);
@@ -240,9 +261,8 @@ void test('@ shares: checked first, only a personal document of the owner, a too
   await s.ours.ok(send(s.ours, 'ann', s.room.id, [{ type: 'doc', id: s.annNotes }, { type: 'doc', id: s.secret }]), 201);
   // Ann may read secret, but it is not her personal document: 403, nothing written.
   assert.equal((await s.ours.call('ann', '/refs/share', { conversation, doc_id: s.secret })).status, 403);
-  const shared = refShareResult.parse(await s.ours.ok(s.ours.call('ann', '/refs/share', { conversation, doc_id: s.annNotes }), 200));
   // Cat (guest) is below internal: skipped, never shared with.
-  assert.deepEqual(shared, { shared: 1, skipped: 1 });
+  assert.equal(await sharedText(s.ours, 'ann', conversation, s.annNotes), '{"someone_cannot_read":true}');
   assert.deepEqual((await sql<{ subject_id: string; via: string; role: string }>`select subject_id, via, role from kb_doc_shares
     where tenant_id = ${s.ours.tenantId} and doc_id in (${s.annNotes}, ${s.secret})`.execute(world.admin)).rows,
   [{ subject_id: s.ours.ids.bob, via: 'mention', role: 'edit' }]);
@@ -267,47 +287,60 @@ void test('@ shares: checked first, only a personal document of the owner, a too
   assert.equal((await s.theirs.call('ben', '/refs/share', { conversation, doc_id: s.annNotes })).status, 404);
   // The share answered by a DM works the same way (Ann's draft, Bob in the DM).
   await s.ours.ok(s.ours.call('ann', '/dms/' + dm.id + '/messages', { body: 'FAKE', refs: [{ type: 'doc', id: s.annDraft }] }), 201);
-  assert.deepEqual(refShareResult.parse(await s.ours.ok(s.ours.call('ann', '/refs/share',
-    { conversation: { scope: 'dm', id: dm.id }, doc_id: s.annDraft }), 200)), { shared: 1, skipped: 0 });
+  assert.equal(await sharedText(s.ours, 'ann', { scope: 'dm', id: dm.id }, s.annDraft), '{"someone_cannot_read":false}');
   await s.ours.auditChain();
 });
 
-void test('@ shares: only company members of the conversation count; an agent or a departed person is never listed or shared with', async () => {
+void test('@ shares: only company members of the conversation count; an agent or a departed person is never counted or shared with', async () => {
   const s = await setup();
   const conversation = { scope: 'channel', id: s.room.id };
-  const bobAndCat = [s.ours.ids.bob, s.ours.ids.cat].sort();
+  // A second room with Ann alone, where a departed person and an agent are the only others.
+  const alone = await s.ours.channel('ann', 'private', []);
+  const aloneConversation = { scope: 'channel', id: alone.id };
   const departed = 'usr_s5b204_departed_' + hex();
   await world.admin.insertInto('user').values({ id: departed, name: 'departed', email: departed + '@example.test', emailVerified: true }).execute();
   await sql`insert into member_tiers (tenant_id, user_id, tier) values (${s.ours.tenantId}, ${departed}, 'core')`.execute(world.admin);
   await sql`insert into channel_members (tenant_id, channel_id, user_id, role) values
-    (${s.ours.tenantId}, ${s.room.id}, ${departed}, 'member')`.execute(world.admin);
-  const checkOf = async () => refShareCheckResult.parse(await s.ours.ok(s.ours.call('ann', '/refs/share-check',
-    { conversation, doc_ids: [s.annNotes] }), 200)).items;
-  assert.deepEqual(await checkOf(), [{ doc_id: s.annNotes, missing_count: 2, member_ids: bobAndCat }]);
-  // Then Ann's own Agent in the room too. Its id is no user id, so the people list is read from the function itself
-  // (as the app role): an agent there would otherwise only show as the contract refusing the API's answer.
+    (${s.ours.tenantId}, ${s.room.id}, ${departed}, 'member'), (${s.ours.tenantId}, ${alone.id}, ${departed}, 'member')`.execute(world.admin);
+  assert.equal(await checked(s.ours, 'ann', aloneConversation, [s.annNotes]), checkText(s.annNotes, false), 'the departed person does not count');
+  // Then Ann's own Agent in both rooms too.
   const agent = (await sql<{ id: string }>`select id from agents where tenant_id = ${s.ours.tenantId} and owner_id = ${s.ours.ids.ann}
     and kind = 'staff'`.execute(world.admin)).rows[0]?.id;
   assert.ok(agent);
   await sql`insert into channel_members (tenant_id, channel_id, user_id, role) values
-    (${s.ours.tenantId}, ${s.room.id}, ${agent}, 'member')`.execute(world.admin);
-  const missing = (await withSession(world.db, s.ours.sessionOf('ann'), (tx) => sql<{ doc_id: string; missing: string[] }>`
-    select doc_id, missing from br_kb_share_check('channel', ${s.room.id}, ${[s.annNotes]}::text[])`.execute(tx))).rows;
-  assert.deepEqual(missing, [{ doc_id: s.annNotes, missing: bobAndCat }]);
-  assert.deepEqual(await checkOf(), [{ doc_id: s.annNotes, missing_count: 2, member_ids: bobAndCat }]);
+    (${s.ours.tenantId}, ${s.room.id}, ${agent}, 'member'), (${s.ours.tenantId}, ${alone.id}, ${agent}, 'member')`.execute(world.admin);
+  assert.equal(await checked(s.ours, 'ann', aloneConversation, [s.annNotes]), checkText(s.annNotes, false), 'an agent does not count');
+  // The room also has Bob and Cat, who are members now and cannot read it.
+  assert.equal(await checked(s.ours, 'ann', conversation, [s.annNotes]), checkText(s.annNotes, true));
   await s.ours.ok(send(s.ours, 'ann', s.room.id, [{ type: 'doc', id: s.annNotes }]), 201);
-  assert.deepEqual(refShareResult.parse(await s.ours.ok(s.ours.call('ann', '/refs/share', { conversation, doc_id: s.annNotes }), 200)),
-    { shared: 1, skipped: 1 });
+  assert.equal(await sharedText(s.ours, 'ann', conversation, s.annNotes), '{"someone_cannot_read":true}');
   assert.deepEqual((await sql<{ subject_id: string }>`select subject_id from kb_doc_shares where tenant_id = ${s.ours.tenantId}
     and doc_id = ${s.annNotes}`.execute(world.admin)).rows, [{ subject_id: s.ours.ids.bob }]);
+});
+
+void test('the @ share answers yes or no: the same for one person who still cannot read it and for two', async () => {
+  const s = await setup();
+  await s.ours.setTier('dan', 'guest');
+  // Cat alone is below internal in the room; Cat and Dan are in the wide one.
+  const wide = await s.ours.channel('ann', 'private', ['bob', 'cat', 'dan']);
+  await s.ours.ok(send(s.ours, 'ann', s.room.id, [{ type: 'doc', id: s.annNotes }]), 201);
+  await s.ours.ok(send(s.ours, 'ann', wide.id, [{ type: 'doc', id: s.annDraft }]), 201);
+  const one = await sharedText(s.ours, 'ann', { scope: 'channel', id: s.room.id }, s.annNotes);
+  assert.equal(one, '{"someone_cannot_read":true}');
+  assert.equal(await sharedText(s.ours, 'ann', { scope: 'channel', id: wide.id }, s.annDraft), one);
+  // The audit keeps the counts.
+  const counts = (await s.ours.auditRows('kb.doc_shared_by_mention')).map((row) => [row.object_id, row.metadata] as const);
+  assert.deepEqual(Object.fromEntries(counts), {
+    [s.annNotes]: { conversation_id: s.room.id, shared_count: 1, skipped_count: 1 },
+    [s.annDraft]: { conversation_id: wide.id, shared_count: 1, skipped_count: 2 },
+  });
 });
 
 /** Ann @-s her notes in the room and shares them by @: Bob (inner) gets a share made by @. */
 async function sharedByMention(s: Awaited<ReturnType<typeof setup>>) {
   const conversation = { scope: 'channel', id: s.room.id };
   await s.ours.ok(send(s.ours, 'ann', s.room.id, [{ type: 'doc', id: s.annNotes }]), 201);
-  assert.deepEqual(refShareResult.parse(await s.ours.ok(s.ours.call('ann', '/refs/share', { conversation, doc_id: s.annNotes }), 200)),
-    { shared: 1, skipped: 1 });
+  assert.equal(await sharedText(s.ours, 'ann', conversation, s.annNotes), '{"someone_cannot_read":true}');
   assert.equal((await page(s.ours, 'bob', s.room.id))[0]?.refs[0]?.visible, !world.failing.has('syncKbDoc'));
 }
 const sharesOf = async (s: Awaited<ReturnType<typeof setup>>, docId: string) => (await sql<{ subject_id: string; via: string }>`
@@ -319,16 +352,16 @@ void test('revoke: the owner takes back a share made by @, and the person then s
   await sharedByMention(s);
   assert.equal((await s.ours.call('bob', '/kb/docs/' + s.annNotes)).status, 200);
   assert.deepEqual(refShareRevokeResult.parse(await s.ours.ok(revoke(s.ours, 'ann', s.annNotes, s.ours.ids.bob), 200)),
-    { revoked: 1, still_in_frontmatter: false });
+    { still_in_frontmatter: false });
   assert.deepEqual(await sharesOf(s, s.annNotes), []);
   assert.deepEqual((await page(s.ours, 'bob', s.room.id))[0]?.refs[0], { visible: false, type: 'doc', id: null });
   assert.equal((await s.ours.call('bob', '/kb/docs/' + s.annNotes)).status, 404, 'the permission service took it back too');
   assert.deepEqual(await s.ours.auditRows('kb.share_revoked'), [{ actor_id: s.ours.ids.ann, object_id: s.annNotes,
     metadata: { user_id: s.ours.ids.bob, removed_count: 1, removed_via: ['mention'] } }]);
-  // Nothing left to take back: 204, nothing recorded.
+  // Nothing left to take back: the same answer, nothing recorded.
   const again = await revoke(s.ours, 'ann', s.annNotes, s.ours.ids.bob);
-  assert.equal(again.status, 204);
-  assert.equal(again.text, '');
+  assert.equal(again.status, 200);
+  assert.equal(again.text, '{"still_in_frontmatter":false}');
   assert.equal((await s.ours.auditRows('kb.share_revoked')).length, 1);
   // A share the frontmatter still names goes too, but the owner is told the next sync brings it back.
   await sql`update kb_docs set share = ${JSON.stringify(['user:' + s.ours.ids.dan + '@example.test'])}::jsonb
@@ -336,11 +369,38 @@ void test('revoke: the owner takes back a share made by @, and the person then s
   await sql`insert into kb_doc_shares (tenant_id, doc_id, subject, subject_id) values (${s.ours.tenantId}, ${s.annDraft}, 'user',
     ${s.ours.ids.dan})`.execute(world.admin);
   assert.deepEqual(refShareRevokeResult.parse(await s.ours.ok(revoke(s.ours, 'ann', s.annDraft, s.ours.ids.dan), 200)),
-    { revoked: 1, still_in_frontmatter: true });
+    { still_in_frontmatter: true });
   assert.deepEqual(await sharesOf(s, s.annDraft), []);
   assert.deepEqual((await s.ours.auditRows('kb.share_revoked')).find((row) => row.object_id === s.annDraft)?.metadata,
     { user_id: s.ours.ids.dan, removed_count: 1, removed_via: ['sync'] });
   await s.ours.auditChain();
+});
+
+void test('revoke: one answer whether the person had a share, never had one, or was skipped by the @ share', async () => {
+  const s = await setup();
+  await sharedByMention(s);
+  // Bob has a share; Dan was never in the conversation; Cat was in it and got none.
+  const answers: { status: number; text: string }[] = [];
+  for (const who of ['bob', 'dan', 'cat'] as const) {
+    const { status, text } = await revoke(s.ours, 'ann', s.annNotes, s.ours.ids[who]);
+    answers.push({ status, text });
+  }
+  assert.deepEqual(answers, Array.from({ length: 3 }, () => ({ status: 200, text: '{"still_in_frontmatter":false}' })));
+  // Only the share that was there is recorded.
+  assert.deepEqual((await s.ours.auditRows('kb.share_revoked')).map((row) => row.metadata),
+    [{ user_id: s.ours.ids.bob, removed_count: 1, removed_via: ['mention'] }]);
+  await s.ours.auditChain();
+});
+
+void test('the share check and the @ share have a rate limit of their own: 20 a minute together, search stays open', async () => {
+  const s = await setup();
+  const conversation = { scope: 'channel', id: s.room.id };
+  for (let at = 0; at < 20; at++) await checked(s.ours, 'ann', conversation, [s.open]);
+  assert.equal((await s.ours.call('ann', '/refs/share-check', { conversation, doc_ids: [s.open] })).status, 429);
+  assert.equal((await s.ours.call('ann', '/refs/share', { conversation, doc_id: s.annNotes })).status, 429);
+  assert.equal((await s.ours.call('ann', '/refs/search?q=FAKE')).status, 200);
+  // Another person's requests are counted apart.
+  assert.equal(await checked(s.ours, 'bob', conversation, [s.open]), checkText(s.open, false));
 });
 
 /** The document's row in the permission-service queue (authz_sync): pending while version is past synced_version. */
@@ -380,7 +440,7 @@ void test('revoke queues the document for the permission service: a failed push 
   await sharedByMention(s);
   await queuedThroughFailure(s, s.annNotes, async () => {
     assert.deepEqual(refShareRevokeResult.parse(await s.ours.ok(revoke(s.ours, 'ann', s.annNotes, s.ours.ids.bob), 200)),
-      { revoked: 1, still_in_frontmatter: false });
+      { still_in_frontmatter: false });
   });
   assert.deepEqual(await sharesOf(s, s.annNotes), []);
 });
@@ -621,24 +681,43 @@ void test('group DM: share-check and @ share read the people of the group (all t
   // Ann opens a group with Bob and Dan; Cat (a member of the company, not of the group) is the fourth person.
   const group = (await s.ours.ok(s.ours.call('ann', '/dms', { user_ids: [s.ours.ids.bob, s.ours.ids.dan] }), 201)) as { id: string };
   const conversation = { scope: 'dm', id: group.id };
-  // Each of the three is in it: a document they can all read comes back with nobody missing.
+  // Each of the three is in it: a document they can all read comes back with a no.
   for (const who of ['ann', 'bob', 'dan'] as const) {
-    assert.deepEqual(refShareCheckResult.parse(await s.ours.ok(s.ours.call(who, '/refs/share-check', { conversation, doc_ids: [s.open] }),
-      200)).items, [{ doc_id: s.open, missing_count: 0, member_ids: [] }], who);
+    assert.equal(await checked(s.ours, who, conversation, [s.open]), checkText(s.open, false), who);
   }
-  // Ann's personal document: the other two are missing (096 read user_a/user_b, empty for a group: 404 here).
+  // Ann's personal document: the other two cannot read it (096 read user_a/user_b, empty for a group: 404 here).
   const others = [s.ours.ids.bob, s.ours.ids.dan].sort();
-  assert.deepEqual(refShareCheckResult.parse(await s.ours.ok(s.ours.call('ann', '/refs/share-check',
-    { conversation, doc_ids: [s.annDraft] }), 200)).items, [{ doc_id: s.annDraft, missing_count: 2, member_ids: others }]);
+  const two = await checked(s.ours, 'ann', conversation, [s.annDraft]);
+  assert.equal(two, checkText(s.annDraft, true));
   assert.equal((await s.ours.call('cat', '/refs/share-check', { conversation, doc_ids: [s.open] })).status, 404);
   assert.equal((await s.theirs.call('ben', '/refs/share-check', { conversation, doc_ids: [s.theirDoc] })).status, 404);
   // The @ share in the group reaches both others; Cat cannot share through it.
   await s.ours.ok(s.ours.call('ann', '/dms/' + group.id + '/messages', { body: 'FAKE', refs: [{ type: 'doc', id: s.annDraft }] }), 201);
   assert.equal((await s.ours.call('cat', '/refs/share', { conversation, doc_id: s.annDraft })).status, 404);
-  assert.deepEqual(refShareResult.parse(await s.ours.ok(s.ours.call('ann', '/refs/share', { conversation, doc_id: s.annDraft }), 200)),
-    { shared: 2, skipped: 0 });
+  assert.equal(await sharedText(s.ours, 'ann', conversation, s.annDraft), '{"someone_cannot_read":false}');
   const shared = (await sql<{ user_id: string }>`select subject_id as user_id from kb_doc_shares where tenant_id = ${s.ours.tenantId}
     and doc_id = ${s.annDraft} and subject = 'user' order by subject_id`.execute(world.admin)).rows.map((row) => row.user_id);
   assert.deepEqual(shared, others);
+  // Both can read it now; with Dan's share taken back one of the two cannot, and the answer is the same as for two.
+  assert.equal(await checked(s.ours, 'ann', conversation, [s.annDraft]), checkText(s.annDraft, false));
+  assert.equal((await revoke(s.ours, 'ann', s.annDraft, s.ours.ids.dan)).status, 200);
+  assert.equal(await checked(s.ours, 'ann', conversation, [s.annDraft]), two, 'one person or two: one answer');
   await s.ours.auditChain();
+});
+
+void test('br_kb_share_check: only the app role may run it, and it returns the document and one yes or no', async () => {
+  const s = await setup();
+  const rights = (await sql<{ app: boolean; everyone: boolean }>`select has_function_privilege('brain_ripple_app', p.oid, 'execute') as app,
+    exists (select from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0) as everyone
+    from pg_proc p where p.proname = 'br_kb_share_check'`.execute(world.admin)).rows;
+  assert.deepEqual(rights, [{ app: true, everyone: false }], 'one function of this name');
+  const asked = (who: 'ann' | 'dan', docs: string[]) => withSession(world.db, s.ours.sessionOf(who), async (tx) =>
+    (await sql`select * from br_kb_share_check('channel', ${s.room.id}, ${docs}::text[])`.execute(tx)).rows);
+  assert.deepEqual(await asked('ann', [s.annNotes]), [{ doc_id: s.annNotes, someone_cannot_read: true }]);
+  // Dan reads the announcement but is not in the room; Ann is in the room but cannot read Bob's notes.
+  assert.deepEqual(await asked('dan', [s.open]), []);
+  assert.deepEqual(await asked('ann', [s.bobNotes]), []);
+  // No document, or more than 10: no rows.
+  assert.deepEqual(await asked('ann', []), []);
+  assert.deepEqual(await asked('ann', [s.annNotes, ...Array.from({ length: 10 }, () => 'kbd_' + hex())]), []);
 });

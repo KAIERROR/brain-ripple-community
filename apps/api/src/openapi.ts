@@ -387,17 +387,17 @@ function chatPaths() {
       responses: { 200: ok(refSearchResult), ...chatFailure },
     } },
     '/api/refs/share-check': { post: {
-      summary: 'Members of a conversation I am in who cannot read these documents (ids only)',
+      summary: 'Whether someone in a conversation I am in cannot read these documents (yes or no for each one I can read)',
       requestBody: body(refShareCheck), responses: { 200: ok(refShareCheckResult), ...chatFailure },
     } },
     '/api/refs/share': { post: {
-      summary: 'Share my personal document @-ed in my sent message with the conversation (tier too low: skipped)',
+      summary: 'Share my personal document @-ed in my sent message with the conversation; whether someone in it still cannot read it',
       requestBody: body(refShare), responses: { 200: ok(refShareResult), ...chatFailure },
     } },
     '/api/kb/docs/{id}/shares/{userId}': { delete: {
-      summary: 'Take back the share a person has of my personal document (by @ or frontmatter); 404 unless I own it',
+      summary: 'Take back the share a person has of my personal document (by @ or frontmatter), if any; 404 unless I own it',
       parameters: [pathId, { name: 'userId', in: 'path', required: true, schema: string }],
-      responses: { 200: ok(refShareRevokeResult), 204: { description: 'No share to take back' }, ...chatFailure },
+      responses: { 200: ok(refShareRevokeResult), ...chatFailure },
     } },
   };
 }

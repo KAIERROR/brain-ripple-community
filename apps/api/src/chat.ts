@@ -40,7 +40,7 @@ import { lineOffersTakeover } from './takeover-lines.ts';
 
 type Db = ReturnType<typeof openDb>;
 export type RateBucket = 'post' | 'upload' | 'document' | 'create' | 'member' | 'read' | 'agent' | 'search' | 'webhook' | 'invitation' | 'badToken'
-  | 'importPreview' | 'levelSuggest';
+  | 'importPreview' | 'levelSuggest' | 'share';
 export interface ChatOptions { rateLimits?: Partial<Record<RateBucket, RateLimiter>> }
 
 export function defaultRateLimits(): Record<RateBucket, RateLimiter> {
@@ -59,6 +59,8 @@ export function defaultRateLimits(): Record<RateBucket, RateLimiter> {
     importPreview: slidingWindowLimiter(10, 60_000),
     // Each ask can reach the person's AI model.
     levelSuggest: slidingWindowLimiter(10, 60_000),
+    // The share check before sending and the share by @: one message has at most 10 documents.
+    share: slidingWindowLimiter(20, 60_000),
   };
 }
 
