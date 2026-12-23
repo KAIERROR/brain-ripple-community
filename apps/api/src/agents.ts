@@ -508,6 +508,10 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
       }
     }
   };
+  /** marked, with the agent held from before its mark until the change has ended: reconcile of this AuthzSync passes
+   *  it over meanwhile (withAgentHeld). */
+  const markedAndHeld = <T>(tenantId: string, agentId: string, change: () => Promise<T>) =>
+    sync.withAgentHeld(tenantId, agentId, () => marked(tenantId, agentId, change));
   const requireAdmin = async (tx: DbTransaction, session: DbSession) => {
     await sync.require(tx, session, 'manage_tiers');
   };
@@ -674,7 +678,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
       if (team) await pushOrUnavailable(tx, session.tenantId, { type: 'agent', id });
       return detail(tx, session, id);
     });
-    const created = team ? await marked(session.tenantId, id, create) : await create();
+    const created = team ? await markedAndHeld(session.tenantId, id, create) : await create();
     return c.json(created, 201);
   });
 
@@ -697,7 +701,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
       });
       if (widening) {
         if (Object.keys(input).length !== 1) throw new ApiError('BAD_REQUEST');
-        const result = await marked(session.tenantId, agentId, () => run(session, async (tx) => {
+        const result = await markedAndHeld(session.tenantId, agentId, () => run(session, async (tx) => {
           const row = await managedAgent(tx, session, agentId, true);
           if (row.channel_scope_id === null || row.channel_scope_id === scopeTo) throw new ApiError('CONFLICT');
           await refuseOpenChange(tx, session, agentId);
@@ -797,7 +801,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
       }
       return detail(tx, session, agentId);
     });
-    const updated = regrant ? await marked(session.tenantId, agentId, update) : await update();
+    const updated = regrant ? await markedAndHeld(session.tenantId, agentId, update) : await update();
     return c.json(updated);
   });
 
@@ -808,7 +812,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
     const { position } = await parse(c.req.raw, agentPositionUpdate);
     // Pending first (committed), so a push that lands before a failed commit stays visible as pending.
     await run(session, (tx) => managedAgent(tx, session, agentId));
-    const result = await marked(session.tenantId, agentId, () => run(session, async (tx) => {
+    const result = await markedAndHeld(session.tenantId, agentId, () => run(session, async (tx) => {
       if (position === 'core') await lockMembership(tx, session.tenantId);
       const row = await managedAgent(tx, session, agentId, true);
       const before = row.position_tier;
@@ -903,7 +907,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
       if (!found) throw new ApiError('NOT_FOUND');
       return found.agent_id;
     });
-    const review = await marked(session.tenantId, target, () => run(session, async (tx) => {
+    const review = await markedAndHeld(session.tenantId, target, () => run(session, async (tx) => {
       const agent = await managedAgent(tx, session, target, true);
       const row = (await lockedRows(tx, session, sql`r.id = ${reviewId}`)).at(0);
       if (!row) throw new ApiError('NOT_FOUND');
