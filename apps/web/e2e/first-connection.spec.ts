@@ -323,7 +323,7 @@ test('伺服器連續兩次說同時開著的分頁太多：第一次照常顯�
     else socket.connectToServer();
   });
   await page.goto('/#/channel/' + channelRecord.parse(await created.json()).id);
-  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible(slow);
+  await expect(page.getByRole('heading', { name: '# ' + name, exact: true })).toBeVisible(slow);
   const paused = page.getByRole('status').filter({ hasText: '同時開著的分頁太多，這一頁先暫停連線。' });
   await expect(page.getByText('連線中斷，正在重新連線…')).toBeVisible(slow);
   await expect(paused).toHaveCount(0);
