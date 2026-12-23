@@ -93,7 +93,7 @@ test('keys that did not move out of the old place are named on the settings page
   const said = (status: unknown) => renderToStaticMarkup(<KeysNotMoved bridge={bridgeStatus.parse(status)} />);
   const told = said({ phase: 'running', running: 0, keys_not_moved: true });
   expect(told).toContain('還留在舊的位置');
-  expect(told).toContain('如果有擴充工具不能用，請重新設定它的金鑰');
+  expect(told).toContain('如果有擴充工具不能用，請到設定的「擴充工具（進階）」把它關掉再打開');
   // The app has no place to set the Claude API key, so nobody is asked to.
   expect(told).not.toContain('API 金鑰');
   expect(told).toContain('role="status"');

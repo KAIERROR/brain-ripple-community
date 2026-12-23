@@ -102,10 +102,10 @@ test('桌面版：重新配對後舊的 MCP 金鑰還沒刪掉，設定頁說下
   await page.screenshot({ path: testInfo.outputPath('mcp-keys-left-paired.png') });
 });
 
-test('桌面版：有些金鑰沒能從舊的位置搬過來，設定頁會說，擴充工具不能用時請人重新設定', async ({ browser }, testInfo) => {
+test('桌面版：有些金鑰沒能從舊的位置搬過來，設定頁會說，擴充工具不能用時請人關掉再打開', async ({ browser }, testInfo) => {
   const page = await desktopApp(browser, contexts, { phase: 'running', keysNotMoved: true });
   const told = page.getByRole('status').filter({ hasText: '還留在舊的位置' });
-  await expect(told).toContainText('如果有擴充工具不能用，請重新設定它的金鑰');
+  await expect(told).toContainText('如果有擴充工具不能用，請到設定的「擴充工具（進階）」把它關掉再打開');
   await told.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath('keys-not-moved.png') });
 });

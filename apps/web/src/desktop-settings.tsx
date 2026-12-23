@@ -59,7 +59,7 @@ export const KeysLeft = ({ bridge }: { bridge: BuiltInBridge | undefined }) => b
   ? <p className="warning" role="status">{keysLeftText(bridge.phase)}</p>
   : null;
 
-export const keysNotMovedText = '有些金鑰沒能搬進 Brain Ripple 自己保管的地方，還留在舊的位置。如果有擴充工具不能用，請重新設定它的金鑰。';
+export const keysNotMovedText = '有些金鑰沒能搬進 Brain Ripple 自己保管的地方，還留在舊的位置。如果有擴充工具不能用，請到設定的「擴充工具（進階）」把它關掉再打開。';
 
 export const KeysNotMoved = ({ bridge }: { bridge: BuiltInBridge | undefined }) => bridge?.keys_not_moved
   ? <p className="warning" role="status">{keysNotMovedText}</p>
