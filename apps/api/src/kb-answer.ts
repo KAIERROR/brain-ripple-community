@@ -223,13 +223,20 @@ export function liveCitationCount(text: string) {
   return new Set(Array.from(text.matchAll(/\[\[(kb|drive):([^\]|\n]{1,200})/g), (match) => match[1] + ':' + match[2])).size;
 }
 
+/**
+ * Whether the answer as a whole says 查不到: in its opening words, or as the fixed phrase kbAnswerStyles asks for. The styles
+ * also ask for 查不到 beside a single part ("資料夾：查不到"), so a colon, a table bar or a citation before it means a part.
+ */
+const wholeAnswerNotFound = (answer: string) =>
+  answer.includes('查不到，不能承諾') || /^[^。！？!?\n：:|[]*查不到/.test(answer.trimStart());
+
 export function knowledgeOutcome(input: { answer: string; resolvedClaimCitations: number; claimHits: number;
   liveRead: boolean }) {
   const citationCount = input.resolvedClaimCitations + liveCitationCount(input.answer);
   const notFound = input.answer.includes('查不到');
   return {
     knowledge: input.claimHits > 0 || input.liveRead || citationCount > 0 || notFound,
-    hasSource: citationCount > 0 && !notFound,
+    hasSource: citationCount > 0 && !wholeAnswerNotFound(input.answer),
     citationCount,
   };
 }
