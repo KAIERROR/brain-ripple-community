@@ -163,13 +163,16 @@ export class KbImportPreviews {
 
   async create(session: DbSession, sourceId: string, asked: readonly AskedFolder[]): Promise<KbImportPreview | PreviewRefusal> {
     const key = this.requireKey();
-    const inputs = await withKb(this.db, session, async (tx) => {
+    const inputs = await this.kb.withLockLimits(session, async (tx) => {
       await this.kb.requireCoreNow(tx, session);
       if (asked.length > kbImportMaxFolders) throw new ApiError('PAYLOAD_TOO_LARGE');
       const source = await sql`select 1 from kb_sources where tenant_id = ${session.tenantId} and id = ${sourceId}`.execute(tx);
       if (source.rows.length === 0) throw new ApiError('NOT_FOUND');
-      await asApp(tx, () => requirePlaces(tx, session, asked));
-      return previewInputs(tx, session, sourceId, asked, false);
+      await asApp(tx, () => requireProjects(tx, session, asked));
+      const read = await previewInputs(tx, session, sourceId, asked, false);
+      // Asked last: it locks the channels, and a message in one of them waits for that lock.
+      await asApp(tx, () => requireChannels(tx, session, asked));
+      return read;
     });
     if (inputs.folders.some(({ space }) => !space?.awaiting)) return { refused: 'NOT_AWAITING' };
     if (inputs.mark.pending) throw syncing();
@@ -448,10 +451,9 @@ async function ceilingAfter(tx: DbTransaction, session: DbSession, setting: KbIm
   return own !== null && project !== null && dataLevelRank[own] < dataLevelRank[project] ? own : project;
 }
 
-/** The projects and channels the settings name. */
-async function requirePlaces(tx: DbTransaction, session: DbSession, asked: readonly AskedFolder[]) {
+/** The projects the settings name. */
+async function requireProjects(tx: DbTransaction, session: DbSession, asked: readonly AskedFolder[]) {
   for (const { setting } of asked) if (setting.kind === 'unit') await requireProject(tx, session, setting.unit_id);
-  await requireChannels(tx, session, asked);
 }
 
 /** Every channel the settings name is one the caller may set a folder into now (requireChannelInUse). Each is locked once,
