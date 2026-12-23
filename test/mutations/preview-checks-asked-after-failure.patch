@@ -1,10 +1,10 @@
 # test: packages/authz/src/preview-turns.test.ts
 # expect-red: after a failed batch a preview asks nothing more, and the other previews go on
 diff --git a/packages/authz/src/index.ts b/packages/authz/src/index.ts
-index d77ee9a6e..1ebb17cd8 100644
+index 3a27f44df..cd4f4890a 100644
 --- a/packages/authz/src/index.ts
 +++ b/packages/authz/src/index.ts
-@@ -695,10 +695,12 @@ export function createAuthz(options: AuthzOptions): Authz {
+@@ -704,10 +704,12 @@ export function createAuthz(options: AuthzOptions): Authz {
              if (allowed) readers[index]?.push(userId);
            });
          };
@@ -16,5 +16,5 @@ index d77ee9a6e..1ebb17cd8 100644
            }
 +          if (failure) throw failure;
          } catch (error) {
-           report('previewKbReaders', error);
+           if (!(error instanceof CallerGaveUp)) report('previewKbReaders', error);
            throw error;

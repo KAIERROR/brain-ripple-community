@@ -1,17 +1,17 @@
 # test: packages/authz/src/preview-turns.test.ts
 # expect-red: a preview whose caller gave up sends no further batch, and one that still waits for a turn sends none
 diff --git a/packages/authz/src/index.ts b/packages/authz/src/index.ts
-index d77ee9a6e..018896799 100644
+index 3a27f44df..b05780316 100644
 --- a/packages/authz/src/index.ts
 +++ b/packages/authz/src/index.ts
-@@ -680,10 +680,6 @@ export function createAuthz(options: AuthzOptions): Authz {
+@@ -682,10 +682,6 @@ export function createAuthz(options: AuthzOptions): Authz {
          const readers = docs.map((): string[] => []);
          const ask = async (batch: typeof questions) => {
            const end = await previewTurn();
 -          if (signal?.aborted) {
 -            end();
--            throw new AuthzError('previewKbReaders: the caller gave up');
+-            throw new CallerGaveUp('previewKbReaders: the caller gave up');
 -          }
-           // The turn ends with the request itself, which is cut off at the deadline however slowly an answer arrives.
-           const { result } = await call('previewKbReaders', () => plainApi.batchCheck(storeId, {
-             checks: batch.map(({ item }, at) => ({ ...item, correlation_id: String(at) })),
+           const { result } = await call('previewKbReaders', async () => {
+             // The turn ends with the request itself, which is cut off at the deadline however slowly an answer arrives.
+             // It also ends when the request cannot be made.

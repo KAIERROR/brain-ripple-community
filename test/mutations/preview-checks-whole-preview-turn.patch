@@ -1,27 +1,37 @@
 # test: packages/authz/src/preview-turns.test.ts
 # expect-red: previews take turns batch by batch, so a small one does not wait for the whole of a large one
 diff --git a/packages/authz/src/index.ts b/packages/authz/src/index.ts
-index d77ee9a6e..0506f0d7b 100644
+index 3a27f44df..798d94d21 100644
 --- a/packages/authz/src/index.ts
 +++ b/packages/authz/src/index.ts
-@@ -679,22 +679,21 @@ export function createAuthz(options: AuthzOptions): Authz {
+@@ -681,22 +681,16 @@ export function createAuthz(options: AuthzOptions): Authz {
          });
          const readers = docs.map((): string[] => []);
          const ask = async (batch: typeof questions) => {
 -          const end = await previewTurn();
            if (signal?.aborted) {
 -            end();
-             throw new AuthzError('previewKbReaders: the caller gave up');
+             throw new CallerGaveUp('previewKbReaders: the caller gave up');
            }
-           // The turn ends with the request itself, which is cut off at the deadline however slowly an answer arrives.
-           const { result } = await call('previewKbReaders', () => plainApi.batchCheck(storeId, {
-             checks: batch.map(({ item }, at) => ({ ...item, correlation_id: String(at) })),
-             authorization_model_id: modelId, consistency,
--          }, { signal: AbortSignal.timeout(timeoutMs) }).finally(end));
-+          }, { signal: AbortSignal.timeout(timeoutMs) }));
+           const { result } = await call('previewKbReaders', async () => {
+             // The turn ends with the request itself, which is cut off at the deadline however slowly an answer arrives.
+             // It also ends when the request cannot be made.
+-            try {
+-              return await plainApi.batchCheck(storeId, {
+-                checks: batch.map(({ item }, at) => ({ ...item, correlation_id: String(at) })),
+-                authorization_model_id: modelId, consistency,
+-              }, { signal: AbortSignal.timeout(timeoutMs) });
+-            } finally {
+-              end();
+-            }
++            return plainApi.batchCheck(storeId, {
++              checks: batch.map(({ item }, at) => ({ ...item, correlation_id: String(at) })),
++              authorization_model_id: modelId, consistency,
++            }, { signal: AbortSignal.timeout(timeoutMs) });
+           });
            batch.forEach(({ index, userId }, at) => {
              const allowed = result?.[String(at)]?.allowed;
-             if (typeof allowed !== 'boolean') throw new AuthzError('previewKbReaders: a check without an answer');
+@@ -704,6 +698,7 @@ export function createAuthz(options: AuthzOptions): Authz {
              if (allowed) readers[index]?.push(userId);
            });
          };
@@ -29,9 +39,9 @@ index d77ee9a6e..0506f0d7b 100644
          try {
            for (let at = 0; at < questions.length; at += previewChecksInFlight) {
              await ask(questions.slice(at, at + previewChecksInFlight));
-@@ -702,6 +701,8 @@ export function createAuthz(options: AuthzOptions): Authz {
+@@ -711,6 +706,8 @@ export function createAuthz(options: AuthzOptions): Authz {
          } catch (error) {
-           report('previewKbReaders', error);
+           if (!(error instanceof CallerGaveUp)) report('previewKbReaders', error);
            throw error;
 +        } finally {
 +          end();
