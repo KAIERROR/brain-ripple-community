@@ -1,6 +1,7 @@
 # test: apps/web/e2e/conversation-phone.spec.ts
 # expect-red: 頻道（窄畫面）：全部讀過的頻道打開時停在最新的訊息
 # expect-red: 私訊（窄畫面）：全部讀過的私訊打開時停在最新的訊息
+# expect-red: 頻道（窄畫面）：回報已讀還在路上時離開再回來，畫面停在最新的訊息，不是最上面
 diff --git a/apps/web/src/style.css b/apps/web/src/style.css
 index c380f54de..06be3c8a1 100644
 --- a/apps/web/src/style.css
