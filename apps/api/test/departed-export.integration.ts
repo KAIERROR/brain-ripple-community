@@ -79,7 +79,7 @@ const people = {
   liam: { id: 'usr_kbdep_liam_' + run, tier: 'inner' },
   mila: { id: 'usr_kbdep_mila_' + run, tier: 'inner' },
   nell: { id: 'usr_kbdep_nell_' + run, tier: 'inner' },
-  omar: { id: 'usr_kbdep_omar_' + run, tier: 'inner' },
+  otis: { id: 'usr_kbdep_otis_' + run, tier: 'inner' },
   zara: { id: 'usr_kbdep_zara_' + run, tier: 'inner' },
   rex: { id: 'usr_kbdep_rex_' + run, tier: 'inner' },
   sven: { id: 'usr_kbdep_sven_' + run, tier: 'inner' },
@@ -1175,25 +1175,25 @@ void test('the database gives no document of a folder that is not set up, also w
 // ---- The version of the moment they left (migration 201) -------------------------------------------------------------
 
 void test('what changes after they left is not theirs: name, title, text, level and time are those of the moment they left', async () => {
-  const folder = 'personal-omar-' + run;
-  const id = await personal('omar', 'plan.md', 'FAKE 舊標題', 'FAKE 舊內文');
-  await remove('omar');
-  const before = await asDeparted('omar', exportIndex);
+  const folder = 'personal-otis-' + run;
+  const id = await personal('otis', 'plan.md', 'FAKE 舊標題', 'FAKE 舊內文');
+  await remove('otis');
+  const before = await asDeparted('otis', exportIndex);
   const { created_at: written } = (await sql<{ created_at: Date }>`select created_at from kb_revisions
     where tenant_id = ${tenantId} and doc_id = ${id} and rev = 1`.execute(admin)).rows[0];
   await rewrite(id, { path: folder + '/later.md', title: 'FAKE LATER TITLE', body: 'FAKE LATER BODY', level: 'public' });
   // Leaving written down once more (br_remove_member_rows updates the row that is there) sets no newer version.
-  await sql`update member_departures set left_at = left_at where tenant_id = ${tenantId} and user_id = ${people.omar.id}`.execute(admin);
+  await sql`update member_departures set left_at = left_at where tenant_id = ${tenantId} and user_id = ${people.otis.id}`.execute(admin);
 
   const days = new Map<string, string>();
-  const response = await call('omar', departedApiPaths.export(tenantId));
+  const response = await call('otis', departedApiPaths.export(tenantId));
   assert.equal(response.status, 200, response.bytes.toString());
   const files = unzip(response.bytes, days);
   assert.deepEqual([...files.keys()], [infoFile, folder + '/plan.md']);
   assert.equal(files.get(folder + '/plan.md'), '---\ntitle: "FAKE 舊標題"\nclassification: "internal"\nupdated_at: "'
     + written.toISOString() + '"\n---\n\nFAKE 舊內文');
   assert.equal(days.get(folder + '/plan.md'), [written.getFullYear(), written.getMonth() + 1, written.getDate()].join('-'));
-  assert.deepEqual(await asDeparted('omar', exportIndex), before, 'the name and the size in the list too');
+  assert.deepEqual(await asDeparted('otis', exportIndex), before, 'the name and the size in the list too');
 });
 
 void test('what others do later changes nothing for who left before: someone else leaves, and comes back', async () => {
