@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, test, vi } from 'vitest';
 import { type Dm, dmFileRefusalMessage, dmMessageRecord, dmPeerLeftMessage } from '@brain-ripple/contracts/chat';
+import { promotionCreate } from '@brain-ripple/contracts/promotions';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 
 import type { Agent, AgentTask } from './agents-api.ts';
@@ -11,6 +12,7 @@ import { draftStore } from './mentions.tsx';
 import { dmGroupLeftMessage } from './dm-names.ts';
 import { createMockChat } from './mock-chat.ts';
 import { channelThreadText } from './personal-ai-notice.tsx';
+import { levelChoices, promoteInput } from './promote-dialog.tsx';
 import type { ChatState } from './use-chat.ts';
 
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -239,4 +241,11 @@ test(' a DM between two people keeps its own words when the other person left', 
   expect(html).toContain(`<p class="notice dm-left" role="note">${dmPeerLeftMessage}</p>`);
   expect(html).not.toContain(dmGroupLeftMessage);
   expect(html).not.toContain(messageBox);
+});
+
+test('a DM message promoted to a work item never names a data level: there is no menu, and none is sent', () => {
+  for (const tier of ['core', 'inner', 'outer', 'guest'] as const) expect(levelChoices({ kind: 'dm' }, 'work_item', tier)).toEqual([]);
+  const sent = promoteInput({ kind: 'dm', id: 'dm_1' }, ['dmm_1'], { target_kind: 'work_item', title: '回覆', note: '', data_level: 'public' });
+  expect(sent).toEqual({ source_kind: 'dm', dm_id: 'dm_1', message_ids: ['dmm_1'], target_kind: 'work_item', title: '回覆' });
+  expect(promotionCreate.safeParse(sent).success).toBe(true);
 });
