@@ -1,0 +1,16 @@
+# test: apps/api/test/authz-pending.integration.ts
+# expect-red: while two changes hold an agent a retry round confirms everything else, and the agent only once both have ended
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -321,9 +321,9 @@
+     for (const round of this.rounds) if (round.tenantId === tenantId) round.leftHeld = true;
+     try {
+       return await change();
+     } finally {
+-      this.holds.delete(hold);
++      for (const other of this.holds) if (other.tenantId === tenantId && other.key === hold.key) this.holds.delete(other);
+     }
+   }
+
+   /**
