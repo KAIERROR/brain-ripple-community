@@ -256,11 +256,11 @@ private struct AgentLaunchTests {
         // /bin/cat is Apple's: the signature of the file was fine once, what runs is of another signer.
         if case .failure(.chromeUnusable) = AgentLaunch.run("/bin/cat", folder: base.appendingPathComponent("other"), signer: AgentLaunch.signer) { check(true, "what runs is checked for its signature too") } else { check(false, "what runs is checked for its signature too") }
         // The organization's settings for Chrome come first. A program that would pass the check of the signature, so only they can stop it.
-        let kept = base.appendingPathComponent("kept"), ran = base.appendingPathComponent("ran")
-        try Data("#!/bin/sh\n: > '\(ran.path)'\nexec /bin/cat <&3 >&4\n".utf8).write(to: kept)
-        chmod(kept.path, 0o700)
+        let barred = base.appendingPathComponent("barred"), ran = base.appendingPathComponent("ran")
+        try Data("#!/bin/sh\n: > '\(ran.path)'\nexec /bin/cat <&3 >&4\n".utf8).write(to: barred)
+        chmod(barred.path, 0o700)
         let refused: Bool
-        if case .failure(.chromeUnusable) = AgentLaunch.run(kept.path, folder: base.appendingPathComponent("stopped"), signer: "anchor apple", allowed: { false }) { refused = true } else { refused = false }
+        if case .failure(.chromeUnusable) = AgentLaunch.run(barred.path, folder: base.appendingPathComponent("stopped"), signer: "anchor apple", allowed: { false }) { refused = true } else { refused = false }
         usleep(500_000)
         check(refused && !files.fileExists(atPath: ran.path), "settings that do not allow it: the browser is not started")
         if failures > 0 { print("✖ \(failures) check(s) failed"); exit(1) }
