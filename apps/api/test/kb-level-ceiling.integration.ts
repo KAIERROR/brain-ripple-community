@@ -349,10 +349,19 @@ void test('who leaves exports what they could read that day; their documents are
   assert.deepEqual(await exported(owner), { paths: [top.path, low.path].sort(), held: 0 });
 });
 async function exported(who: Person) {
-  return withSession(db, as(who), async (tx) => ({
-    paths: (await sql<{ path: string }>`select path from br_departed_export(${tenantId})`.execute(tx)).rows.map((row) => row.path).sort(),
-    held: (await sql<{ n: number }>`select br_departed_export_held(${tenantId}) as n`.execute(tx)).rows[0].n,
-  }));
+  // Every document of their folders, held ones too: asked for by id, the texts must be those of the list and no more.
+  const every = (await sql<{ id: string }>`select d.id from kb_docs d
+    join kb_spaces s on s.tenant_id = d.tenant_id and s.id = d.space_id
+    where d.tenant_id = ${tenantId} and s.kind = 'personal' and s.owner_id = ${who.id}`.execute(admin)).rows.map((row) => row.id);
+  return withSession(db, as(who), async (tx) => {
+    const listed = (await sql<{ path: string }>`select path from br_departed_export_index(${tenantId})`.execute(tx)).rows;
+    const read = (await sql<{ path: string }>`select path from br_departed_export(${tenantId}, ${every}::text[])`.execute(tx)).rows;
+    assert.deepEqual(read, listed, 'the texts and the list are the same documents in the same order');
+    return {
+      paths: listed.map((row) => row.path).sort(),
+      held: (await sql<{ n: number }>`select br_departed_export_held(${tenantId}) as n`.execute(tx)).rows[0].n,
+    };
+  });
 }
 
 /** Invited back (auth.ts accept: the member row and br_apply_invitation in one transaction). */

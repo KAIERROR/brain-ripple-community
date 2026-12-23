@@ -1,14 +1,15 @@
 # test: apps/api/test/computer-use.integration.ts
 # expect-red: the database makes a grant only from the person's own approved card, for their own paired Mac
-diff --git a/apps/api/migrations/182-make-mcp-grant.sql b/apps/api/migrations/182-make-mcp-grant.sql
---- a/apps/api/migrations/182-make-mcp-grant.sql
-+++ b/apps/api/migrations/182-make-mcp-grant.sql
-@@ -52,7 +52,7 @@
+diff --git a/apps/api/migrations/205-conversation-grants-own-agents.sql b/apps/api/migrations/205-conversation-grants-own-agents.sql
+index d0a307ab..bec526ef 100644
+--- a/apps/api/migrations/205-conversation-grants-own-agents.sql
++++ b/apps/api/migrations/205-conversation-grants-own-agents.sql
+@@ -97,7 +97,7 @@ CREATE OR REPLACE FUNCTION br_make_mcp_grant(p_approval text) RETURNS TABLE (gra
          AND t.data_level NOT IN ('confidential', 'secret')
          AND coalesce(t.kb_level, 'public') NOT IN ('confidential', 'secret')
          AND NOT t.drive_touched
 -        AND b.owner_id = br_user() AND b.revoked_at IS NULL AND b.desktop_key IS NOT NULL AND NOT b.desktop_key_mismatch;
 +        AND b.owner_id = br_user() AND b.desktop_key IS NOT NULL AND NOT b.desktop_key_mismatch;
      IF NOT FOUND THEN RETURN; END IF;
-     UPDATE computer_use_grants g SET ended_at = made_at,
-         end_reason = CASE WHEN g.expires_at <= made_at THEN 'expired' ELSE 'replaced' END
+     -- Everything else holds; only the person's own 幕僚 or personal Agent, both the one at work and the one of the DM.
+     IF NOT br_own_agent(card.agent_id, br_user()) OR NOT br_own_agent(card.dm_agent, br_user()) THEN

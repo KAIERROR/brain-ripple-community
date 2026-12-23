@@ -1,13 +1,14 @@
 # test: apps/api/test/drive-revoke.integration.ts
 # expect-red: removing a member deletes the tokens and asks Google to revoke them, whatever Google answers
 diff --git a/apps/api/src/drive.ts b/apps/api/src/drive.ts
-index cc0e484f..48f7e07b 100644
+index 3f9b544e..e6fda8ef 100644
 --- a/apps/api/src/drive.ts
 +++ b/apps/api/src/drive.ts
-@@ -497,6 +497,7 @@ export class DriveService {
+@@ -543,7 +543,7 @@ export class DriveService {
      } catch (problem) {
        // The name only: a message could quote the request, and with it the token.
        console.warn('[drive] revoking a deleted grant failed: ' + (problem instanceof Error ? problem.name : 'unknown'));
+-      return false;
 +      throw problem;
      }
    }

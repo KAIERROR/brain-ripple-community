@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { inProtectedMetadata } from '../src/folders.ts';
 import { isCredentialPath, sandboxSettings, withRealPaths } from '../src/sandbox.ts';
+import { commandMayRead } from './sandbox-reads.ts';
 
 let dir = '';
 let home = '';
@@ -23,6 +24,8 @@ afterAll(async () => { await rm(dir, { recursive: true, force: true }); });
 
 const covered = (list: readonly string[], path: string) => list.some((root) => path === root || path.startsWith(root + sep));
 const settings = () => sandboxSettings({ writable: [work], probe: { available: true, reason: '' }, home });
+// The home folder opened as a task folder: its sign-ins and histories must stay closed inside it.
+const homeOpened = () => sandboxSettings({ writable: [work, home], probe: { available: true, reason: '' }, home });
 
 const protectedFiles = ['.mcp.json', '.vscode', '.husky', '.envrc', '.git/info', '.gitmodules'];
 // A file inside each (or the file itself) that a tool would load.
@@ -55,8 +58,8 @@ describe('protected files of a writable folder', () => {
       for (const file of lookalikes) expect(covered(denyWrite, join(root, file)), file).toBe(false);
     }
     // Still readable: only writing is closed.
-    const denyRead = (await settings()).filesystem?.denyRead ?? [];
-    for (const file of protectedFiles) expect(covered(denyRead, join(work, file)), file).toBe(false);
+    const { filesystem } = await settings();
+    for (const file of protectedFiles) expect(commandMayRead(filesystem, join(work, file)), file).toBe(true);
   });
 
   it('inProtectedMetadata counts the added files, in any case', () => {
@@ -71,10 +74,10 @@ describe('protected files of a writable folder', () => {
 describe('closed to commands and file tools', () => {
   it('command-line tool sign-ins are closed to commands and file tools', async () => {
     await writeAll(home, [...toolSignIns, ...toolNeighbours]);
-    const { filesystem } = await settings();
+    const { filesystem } = await homeOpened();
     for (const file of toolSignIns) {
       const path = join(home, file);
-      expect(covered(filesystem?.denyRead ?? [], path), file).toBe(true);
+      expect(commandMayRead(filesystem, path), file).toBe(false);
       expect(covered(filesystem?.denyWrite ?? [], path), file).toBe(true);
       expect(await isCredentialPath(path, home), file).toBe(true);
     }
@@ -83,10 +86,10 @@ describe('closed to commands and file tools', () => {
 
   it('command-line history files are closed to commands and file tools', async () => {
     await writeAll(home, [...histories, ...historyNeighbours]);
-    const { filesystem } = await settings();
+    const { filesystem } = await homeOpened();
     for (const file of histories) {
       const path = join(home, file);
-      expect(covered(filesystem?.denyRead ?? [], path), file).toBe(true);
+      expect(commandMayRead(filesystem, path), file).toBe(false);
       expect(covered(filesystem?.denyWrite ?? [], path), file).toBe(true);
       expect(await isCredentialPath(path, home), file).toBe(true);
     }

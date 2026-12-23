@@ -1,14 +1,15 @@
 // Command sandbox for the Claude engine's Bash tool.
 // - Commands run inside Claude Code's sandbox, which is @anthropic-ai/sandbox-runtime (Apache-2.0): they may write
-//   only to the task's folders, never read or write credential locations, and reach no network unless the owner
-//   allowed a domain. `allowUnsandboxedCommands: false` means no command escapes it.
+//   only to the task's folders, read only the task's folders and the system's (systemReadPaths), never read or
+//   write credential locations, and reach no network unless the owner allowed a domain. `allowUnsandboxedCommands:
+//   false` means no command escapes it.
 // - When this machine cannot sandbox, commands still run after an approval, but the card says so.
 // - Design notes taken from openai/codex `codex-rs/sandboxing/src/seatbelt.rs` (Apache-2.0, see apps/bridge/NOTICE):
 //   check both the written path and its resolved real path, and keep agent/VCS metadata inside a writable folder
 //   (protectedMetadata) read-only. No codex code is copied.
 import { realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { isAbsolute, join, relative, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { SandboxManager } from '@anthropic-ai/sandbox-runtime';
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
 import { cutText } from '@brain-ripple/contracts/text';
@@ -100,12 +101,78 @@ function inAppSessionStore(path: string, home: string) {
   });
 }
 
-/** Agent and VCS metadata inside a writable folder stays read-only: a command must not plant a git hook or change
- *  the agent's own settings for the next run. It also covers the files other tools run or load from a folder: MCP
- *  server settings (.mcp.json), editor tasks and settings (.vscode), git hooks kept in the folder (.husky), direnv
- *  (.envrc), git's per-repository excludes and attributes (.git/info) and submodule sources (.gitmodules). */
+/** Agent and VCS metadata inside a writable folder stays read-only, at any depth: a command must not plant a git
+ *  hook or change the agent's own settings for the next run. It also covers the files other tools run or load from a
+ *  folder: MCP server settings (.mcp.json), editor tasks and settings (.vscode), git hooks kept in the folder (.husky),
+ *  direnv (.envrc), git's per-repository excludes and attributes (.git/info) and submodule sources (.gitmodules). */
 export const protectedMetadata = ['.git/hooks', '.git/config', '.claude', '.codex',
   '.mcp.json', '.vscode', '.husky', '.envrc', '.git/info', '.gitmodules'];
+
+/** What commands may read besides the task's folders: the system's programs, libraries and settings, on macOS and
+ *  Linux, and the toolchains people install in their home folder. Everything else is closed to reading. */
+export function systemReadPaths(home = homedir()) {
+  return [
+    '/bin', '/sbin', '/usr', '/etc', '/opt', '/dev', '/nix',
+    // macOS: the system (with its libraries and dyld cache), apps, developer tools, the time zones, the link that
+    // says which developer tools to use, and the one for /bin/sh.
+    '/System', '/Applications', '/Library/Developer/CommandLineTools', '/Library/Frameworks', '/Library/Apple',
+    '/Library/Java', '/Library/Fonts', '/private/etc', '/private/var/db/timezone', '/private/var/db/xcode_select_link',
+    '/private/var/select',
+    // The TMPDIR the sandbox gives commands.
+    '/tmp/claude', '/private/tmp/claude',
+    // Linux.
+    '/lib', '/lib32', '/lib64', '/libx32', '/snap', '/proc', '/sys',
+    // For every folder in this list: only the folder itself is opened, not the places links inside it lead to (such as
+    // a project that `bun link` links into the Bun global folder).
+    // Toolchains in the home folder: only their programs and libraries where the rest is not needed to run them (nvm's
+    // Node versions, npm's global bin and lib, Bun's bin and the global packages its commands link to). rustup, Volta,
+    // pyenv and rbenv read their own settings and scripts from across their folder, so those stay whole.
+    ...['.local/bin', '.nvm/versions', '.npm-global/bin', '.npm-global/lib', '.bun/bin', '.bun/install/global', '.volta',
+      '.cargo/bin', '.rustup', '.pyenv', '.rbenv', '.deno/bin', 'Library/pnpm'].map((name) => join(home, name)),
+  ];
+}
+
+/** Data folders inside systemReadPaths (Homebrew's databases and logs): closed again. */
+export const systemDataPaths = ['/opt/homebrew/var', '/usr/local/var'];
+
+/** Package managers' and toolchains' global settings inside systemReadPaths, which may hold a registry token or other
+ *  user values (npm, Yarn 1, RubyGems, pip, conda, Bun, rbenv-vars): closed again, like a credential location. Each
+ *  tool skips a settings file it cannot read, so the tools themselves still run. */
+export function systemTokenFiles(home = homedir()) {
+  const folders = ['/etc', '/private/etc', '/usr/etc', '/usr/local/etc', '/opt/homebrew/etc', '/opt/local/etc'];
+  const rbenv = join(home, '.rbenv');
+  const python = join(home, '.pyenv', 'versions', '*');
+  const env = join(python, 'envs', '*');
+  return [
+    ...folders.flatMap((folder) => ['npmrc', 'yarnrc', 'gemrc', 'pip.conf'].map((name) => join(folder, name))),
+    '/etc/xdg/pip/pip.conf', '/private/etc/xdg/pip/pip.conf',
+    // The global npm settings of each Node version nvm and Volta install.
+    join(home, '.nvm', 'versions', 'node', '*', 'etc', 'npmrc'),
+    join(home, '.volta', 'tools', 'image', 'node', '*', 'etc', 'npmrc'),
+    // The global RubyGems settings of each Ruby version rbenv installs, and the global rbenv-vars variables.
+    join(rbenv, 'versions', '*', 'etc', 'gemrc'),
+    join(rbenv, 'vars'),
+    // The pip settings of each Python version pyenv installs, of its environments, and of a macOS framework build.
+    join(python, 'pip.conf'),
+    join(env, 'pip.conf'),
+    join(python, 'Library', 'Frameworks', 'Python.framework', 'Versions', '*', 'pip.conf'),
+    // The conda settings of a conda pyenv installs, and of its environments.
+    join(python, '.condarc'),
+    join(python, 'condarc'),
+    join(python, 'condarc.d'),
+    join(env, '.condarc'),
+    join(env, 'condarc'),
+    join(env, 'condarc.d'),
+    // The packages pyenv installs into each new Python version.
+    join(home, '.pyenv', 'default-packages'),
+    // The npm settings of a Node nodeenv installs into a Python version or environment.
+    join(python, 'etc', 'npmrc'),
+    join(env, 'etc', 'npmrc'),
+    // The npm and Bun settings in the Bun global folder.
+    join(home, '.bun', 'install', 'global', '.npmrc'),
+    join(home, '.bun', 'install', 'global', 'bunfig.toml'),
+  ];
+}
 
 /** Each path as written and as its real path (symlinks resolved), so neither spelling gets through. */
 export async function withRealPaths(paths: readonly string[]) {
@@ -115,7 +182,14 @@ export async function withRealPaths(paths: readonly string[]) {
     try {
       all.add(await realpath(path));
     } catch {
-      // Not there (yet): the written path is still denied.
+      // Not there (yet): the written path is still denied. A pattern is also added under its folder's real path.
+      const at = path.search(/[*?[\]]/u);
+      if (at > 0) {
+        const folder = dirname(path.slice(0, at));
+        try {
+          all.add(join(await realpath(folder), path.slice(folder.length)));
+        } catch { /* not there */ }
+      }
     }
   }
   return [...all];
@@ -155,6 +229,8 @@ export function probeSandbox(): Promise<SandboxProbe> {
 
 export interface CommandSandbox {
   writable: readonly string[];
+  /** Folders the agent may read but not write. */
+  readable?: readonly string[] | undefined;
   /** Domains the owner allows commands to reach; none by default. */
   allowedDomains?: readonly string[] | undefined;
   probe: SandboxProbe;
@@ -167,12 +243,19 @@ export interface CommandSandbox {
 /** Claude Code `sandbox` settings for one run. Unavailable → off, and every command needs an approval card. */
 export async function sandboxSettings(input: CommandSandbox): Promise<SandboxSettings> {
   if (!input.probe.available) return { enabled: false };
+  const home = input.home ?? homedir();
   const writable = await withRealPaths(input.writable);
-  const sessions = (await withRealPaths([input.home ?? homedir()])).flatMap((home) => appSessionData(home));
-  const credentials = [...await withRealPaths(credentialLocations(input.home, input.denied)), ...sessions];
-  const metadata = writable.flatMap((root) => protectedMetadata.map((name) => join(root, name)));
+  const sessions = (await withRealPaths([home])).flatMap((each) => appSessionData(each));
+  const credentials = [...await withRealPaths(credentialLocations(home, input.denied)), ...sessions];
+  // The top of each writable folder, and any folder below it.
+  const metadata = writable.flatMap((root) => protectedMetadata.flatMap((name) => [join(root, name), join(root, '**', name)]));
   const readOnly = await withRealPaths(input.readOnly ?? []);
   const closed = await withRealPaths(input.closed ?? []);
+  const systemData = await withRealPaths([...systemDataPaths, ...systemTokenFiles(home)]);
+  // Reading is closed from the root down and opened again for these. A credential location stays closed even where
+  // a folder around it is opened; a folder inside one is not opened at all.
+  const opened = await withRealPaths([...input.writable, ...input.readable ?? [], ...systemReadPaths(home)]);
+  const allowRead = opened.filter((path) => !credentials.some((root) => inside(root, path)));
   return {
     enabled: true,
     // If Claude Code cannot start the sandbox after all, the run stops instead of running commands unsandboxed.
@@ -182,7 +265,7 @@ export async function sandboxSettings(input: CommandSandbox): Promise<SandboxSet
     autoAllowBashIfSandboxed: false,
     network: { allowedDomains: [...(input.allowedDomains ?? [])], strictAllowlist: true },
     filesystem: { allowWrite: writable, denyWrite: [...credentials, ...metadata, ...readOnly, ...closed],
-      denyRead: [...credentials, ...closed] },
+      denyRead: ['/', ...credentials, ...closed, ...systemData], allowRead },
   };
 }
 

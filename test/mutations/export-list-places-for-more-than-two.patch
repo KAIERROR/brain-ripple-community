@@ -1,0 +1,15 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: two document lists are made at a time, for the page and for parts together; the next person gets 429 until one is done
+diff --git a/apps/api/src/departed.ts b/apps/api/src/departed.ts
+index 7dcea4c..7ff69cd 100644
+--- a/apps/api/src/departed.ts
++++ b/apps/api/src/departed.ts
+@@ -25,7 +25,7 @@
+  * Lists at once: one per person and two in this process, for the list of workspaces and for the start of a part together.
+  * With the parts being built they leave connections of the pool for the rest of the API.
+  */
+-const listsAtOnce = 2;
++const listsAtOnce = 3;
+ /** All statements of one list together. */
+ const listMs = 60 * 1000;
+ /** Retry-After when a list or a part of theirs is being made already, or all places are taken: soon, unlike the hourly limit. */

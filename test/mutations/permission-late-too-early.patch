@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-late.integration.ts
+# expect-red: a change is late after five minutes and until the permission service takes it; the log says both once
+diff --git a/apps/api/src/authz-late.ts b/apps/api/src/authz-late.ts
+--- a/apps/api/src/authz-late.ts
++++ b/apps/api/src/authz-late.ts
+@@ -67,7 +67,7 @@
+   }
+ 
+   private lateOf(tenantId: string) {
+-    return [...this.waiting.get(tenantId)?.values() ?? []].filter((change) => this.now() - change.since >= lateAfterMs);
++    return [...this.waiting.get(tenantId)?.values() ?? []].filter((change) => this.now() - change.since >= lateAfterMs / 2);
+   }
+ 
+   /** One line when changes become late and one when none is any more. */

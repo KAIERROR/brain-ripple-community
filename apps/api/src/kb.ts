@@ -50,6 +50,19 @@ export async function requireProject(tx: DbTransaction, session: DbSession, unit
   if (kind !== 'project') throw new ApiError('UNIT_NOT_PROJECT');
 }
 
+/** The channel a folder is set into, asked in the transaction that saves the setting, in the API's own role: one in use,
+ *  and a private one has the caller among its members now. Having made it is not enough. Any other answers like one that
+ *  does not exist. The row is locked first, so an archive waits for the commit. A row the caller may not change is not
+ *  locked: then it is a public channel they are not in, which is never archived, or one this refuses anyway. */
+export async function requireChannelInUse(tx: DbTransaction, session: DbSession, channelId: string) {
+  await sql`select 1 from channels where tenant_id = ${session.tenantId} and id = ${channelId} for share`.execute(tx);
+  const usable = await sql`select 1 from channels c where c.tenant_id = ${session.tenantId} and c.id = ${channelId}
+    and not c.archived
+    and (c.visibility = 'public' or exists (select from channel_members m where m.tenant_id = c.tenant_id
+      and m.channel_id = c.id and m.user_id = ${session.userId}))`.execute(tx);
+  if (usable.rows.length === 0) throw new ApiError('NOT_FOUND');
+}
+
 class CeilingBelowDocs extends Error {}
 /** A folder that would become someone's personal space holds more than their tier may read. */
 class AboveNewOwner extends Error {}
@@ -244,6 +257,9 @@ function decodeOrKeep(text: string) {
   }
 }
 
+/** parseDoc looks level names up here; a name that is not in it counts as confidential. */
+const levelByName: ReadonlyMap<string, DataLevel> = new Map(Object.entries(levelNames));
+
 export function parseDoc(path: string, raw: string): ParsedDoc {
   const fields = parseFrontmatter(raw);
   const lines = raw.split(/\r?\n/);
@@ -253,7 +269,7 @@ export function parseDoc(path: string, raw: string): ParsedDoc {
     body = close > 0 ? lines.slice(close + 1).join('\n') : '';
   }
   body = body.replace(/^\r?\n/, '');
-  const declared = levelNames[String(fields.classification).trim()] ?? 'confidential';
+  const declared = levelByName.get(String(fields.classification).trim()) ?? 'confidential';
   const share = (Array.isArray(fields.share) ? fields.share : fields.share ? [fields.share] : [])
     .map((entry) => entry.trim()).filter(Boolean);
   const headings: KbHeading[] = [];
@@ -1366,6 +1382,8 @@ export class KbService {
     Promise<{ space_id: string; max_level: DataLevel | null; held_count: number } | SaveRefusal | null> {
     const result = await this.saveFolders(session, sourceId, async (tx) => {
       await this.requireCoreNow(tx, session);
+      const channelId = input.kind === 'channel' ? input.channel_id : null;
+      if (channelId !== null) await asApp(tx, () => requireChannelInUse(tx, session, channelId));
       return { folders: [{ folder, setting: input, confirmAboveOwner: options.confirmAboveOwner === true }],
         expectAwaiting: options.expectAwaiting === true, fromPreview: null, record: options.record };
     });

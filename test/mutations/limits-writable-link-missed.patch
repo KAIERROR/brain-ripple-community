@@ -1,0 +1,15 @@
+# test: apps/bridge/test/local-scope.test.ts
+# expect-red: a file in a folder the run may write counts as unreadable: the last limits or the company caps
+diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
+index 8041b64..2e125d5 100644
+--- a/apps/bridge/src/local-scope.ts
++++ b/apps/bridge/src/local-scope.ts
+@@ -265,7 +265,7 @@ const within = (root: string, path: string) => {
+ async function inAnyFolder(path: string, folders: readonly string[]) {
+   const paths = [path, await resolved(path)];
+   for (const folder of folders) {
+-    const roots = [folder, await resolved(folder)];
++    const roots = [folder];
+     if (roots.some(root => paths.some(each => within(root, each)))) return true;
+   }
+   return false;
