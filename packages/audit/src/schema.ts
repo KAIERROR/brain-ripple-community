@@ -482,7 +482,7 @@ const metadata = z.union([
     reply_to: objectId.nullable(),
     decision: z.enum(['allowed', 'refused']),
     reason: z.enum(['permission', 'not_usable', 'not_accepting', 'agent_paused', 'guest_present', 'auto_speak_off',
-      'level', 'reply_closed']).nullable(),
+      'daily_limit', 'hourly_limit', 'level', 'reply_closed']).nullable(),
     late: z.boolean(),
     edited: z.boolean(),
   }),

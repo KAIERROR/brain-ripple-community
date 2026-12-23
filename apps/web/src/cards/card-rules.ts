@@ -156,6 +156,8 @@ const heldReleaseRefusals: Partial<Record<string, string>> = {
   level: '頻道或成員的資料等級不允許發出這則回覆。',
   not_usable: '頻道或成員的資料等級不允許發出這則回覆。',
   not_accepting: '提問的 Agent 現在不收回覆。',
+  daily_limit: 'Agent 今天的發言或點名已達上限，現在不能發出。',
+  hourly_limit: 'Agent 這一小時的發言或點名已達上限，現在不能發出。',
   reply_closed: '這則回覆已經處理過了。',
 };
 export const heldReleaseRefusalWords = (reason: string) => heldReleaseRefusals[reason] ?? '你現在不能發出這則回覆。';
