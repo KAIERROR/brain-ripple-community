@@ -49,7 +49,7 @@ async function holdConnection(page: Page) {
   };
 }
 
-/** The page's reads of the API. `settled()`: all are answered and none was sent for half a second; returns how many so far. */
+/** The page's reads of the API. `settled()`: all are answered and none was sent for half a second; returns how many so far. `asked()`: how many so far, without waiting. */
 function apiReads(page: Page) {
   const open = new Set<Request>();
   const refused: string[] = [];
@@ -68,6 +68,7 @@ function apiReads(page: Page) {
   page.on('response', response => { if (response.status() === 429) refused.push(response.request().method() + ' ' + path(response.request())); });
   return {
     refused,
+    asked: () => asked,
     settled: async () => {
       await expect.poll(() => open.size === 0 && Date.now() - last > 500, slow).toBe(true);
       return asked;
@@ -332,6 +333,8 @@ test('首頁、頻道、Agent 對話各連續重新整理 3 次：每次都多�
       await expect(sidebar(page)).toBeVisible(slow);
       const opened = await reads.settled() - start;
       await held.connect();
+      // The hello may still be on its way to the page: count only after the page has started to read again.
+      await expect.poll(() => reads.asked() - start, slow).toBeGreaterThan(opened);
       const connected = await reads.settled() - start;
       console.log('READS', JSON.stringify({ place, time, before_connection: opened, with_connection: connected }));
       expect(connected).toBeGreaterThan(opened);
