@@ -1,0 +1,16 @@
+# test: apps/api/test/kb-preview-turns.integration.ts
+# expect-red: of two previews at the same time, the one that fails leaves the other as it is
+diff --git a/apps/api/src/authz-openfga.ts b/apps/api/src/authz-openfga.ts
+index 9fec1b53e..d0b0e1b97 100644
+--- a/apps/api/src/authz-openfga.ts
++++ b/apps/api/src/authz-openfga.ts
+@@ -36,8 +36,8 @@ export function openFgaAuthz(options: AuthzOptions): Authz {
+     },
+   });
+   const store = (tenantId: string): Promise<Fenced<TenantAuthz>> => client.ensureStore(tenantId);
++  const call = { failed: false };
+   const confirmed = async <T>(operation: () => Promise<T>) => {
+-    const call = { failed: false };
+     const value = await failures.run(call, operation);
+     if (call.failed) throw new AuthzUnavailable();
+     return value;

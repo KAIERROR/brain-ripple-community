@@ -1,0 +1,13 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: the Bridge names neither the speaking Agent nor its owner (AG-1), and an Agent DM task never speaks
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -592,3 +592,7 @@
+   WITH CHECK (decision_cards.tenant_id = br_tenant() AND (held_message_id IS NULL OR EXISTS (SELECT FROM messages m
+     WHERE m.tenant_id = decision_cards.tenant_id AND m.id = decision_cards.held_message_id
+       AND m.task_id = decision_cards.task_id AND m.agent_lock IS NOT NULL AND m.agent_released_at IS NULL)));
++
++DO $weaken$ BEGIN
++  EXECUTE replace(pg_get_functiondef('br_post_agent_message'::regproc), $was$ OR v_entry ->> 'kind' <> 'channel'$was$, '');
++END $weaken$;

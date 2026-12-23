@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: nothing a reply task does reaches the channel: no answer, status line or runner notice; its owner gets them
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -880,7 +880,7 @@ export class Orchestrator {
+   /** The channel a task's summary and runner notices go to (channelSummary, runnerNotice); none for an Agent DM or a
+    *  reply task (postsInChannel). */
+   summaryChannel(task: TaskRow) {
+-    if (!postsInChannel(task) || task.handoff.entry?.kind === 'agent_dm') return undefined;
++    if (task.handoff.entry?.kind === 'agent_dm') return undefined;
+     return (task.handoff.entry?.kind === 'channel' ? task.handoff.entry.channel_id : undefined) ?? task.handoff.context.channel_id ?? undefined;
+   }
+ 

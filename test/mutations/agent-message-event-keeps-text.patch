@@ -1,0 +1,16 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: removing an Agent message clears every copy of it, before or after the output of the task that asked
+# expect-red: a refused question is kept nowhere: not its text, nor the ids it names
+# expect-red: createApp checks Agent speech itself, with no option set, and its confirm card
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1285,7 +1285,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+           // Of an Agent message only the type and the Bridge: not its text, nor the ids it names (any text fits in them).
+           // What was posted, and to whom, is in messages and agent_message_targets; a held draft is on its card.
+           await sql`insert into task_events (tenant_id, task_id, type, payload) values (${session.tenantId}, ${taskId},
+-            ${event.type}, ${JSON.stringify({ ...(event.type === 'agent_message' ? { type: event.type } : event), bridge_id: bridgeId,
++            ${event.type}, ${JSON.stringify({ ...event, bridge_id: bridgeId,
+               ...(event.type === 'action_request' && event.computer_use && { computer_use: { ...event.computer_use, text_preview: null,
+                 ...(event.computer_use.fill && { fill: { field: event.computer_use.fill.field, site: event.computer_use.fill.site } }) } }),
+               ...(event.type === 'action_request' && event.mcp && { mcp: { server_key: event.mcp.server_key, tool: event.mcp.tool,
