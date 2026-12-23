@@ -81,6 +81,7 @@ import type { OrgUnitsApi } from './org-units-api.ts';
 import { httpOrgUnitsApi } from './org-units-api.ts';
 import { OrgUnitList, OrgUnitPage, UnitChannelLinks, useOrgUnits } from './org-units.tsx';
 import { OrgUnitCreate } from './org-unit-create.tsx';
+import { QueryAndParts } from './ui/query-and-parts.tsx';
 
 export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, kbApi = httpKbApi, kbSetupApi = httpKbSetupApi, noticeApi = httpNoticeApi, removalApi = httpMessageRemovalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi, memberRequestsApi, tablesApi }: {
   chatApi?: (user: SessionUser) => ChatApi;
@@ -110,7 +111,7 @@ export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, k
   return (
     <AuthShell inviteApi={() => members()}>
       {(user, session) => <JoinNoticeGate key={user.id} api={noticeApi} onSignOut={() => { void session.signOut(); }}>
-        <Workspace user={user} api={chatApi ? chatApi(user) : httpChatApi}
+        <WorkspaceWithAnswers user={user} api={chatApi ? chatApi(user) : httpChatApi}
           agentsApi={agentsApi ? agentsApi(user) : httpAgentsApi}
           s5aApi={s5aApi ? s5aApi(user) : httpS5aApi}
           membersApi={members(user)}
@@ -131,6 +132,11 @@ export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, k
       </JoinNoticeGate>}
     </AuthShell>
   );
+}
+
+/** The workspace, with a store for the answers its screens ask for (ui/query-and-parts.tsx). */
+function WorkspaceWithAnswers(props: Parameters<typeof Workspace>[0]) {
+  return <QueryAndParts><Workspace {...props} /></QueryAndParts>;
 }
 
 function useHashRoute() {
