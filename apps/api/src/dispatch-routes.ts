@@ -39,6 +39,8 @@ export interface CardRow {
   accepted_by_kind: AcceptedByKind | null; accepted_at: Date | null;
   /** Never sent on by its asker: waiting for their confirmation, or stopped while it waited. See unsentCard. */
   unsent: boolean;
+  /** Results on the card from runs that used local files or local notes; null for anyone but the asker. */
+  local_count: number | null;
 }
 
 interface TransferRow {
@@ -79,9 +81,12 @@ const unsentCard = sql`case when c.status = 'needs_confirm' then true
 const cardColumns = sql`c.id, c.tenant_id, c.work_item_id, w.title, c.dispatcher_kind, c.dispatcher_id, c.assignee_kind,
   c.assignee_id, c.origin_user_id, c.parent_task_id, c.parent_work_item_id, c.data_level, c.reason, c.expected_output, c.status,
   c.status_before_request, c.transfer_count, c.handler_ids, c.returned_by, c.auto, c.due_at, c.submitted_at, c.auto_accept_at,
+  ${unsentCard} as unsent,
   c.version, c.created_at, c.updated_at, w.data_level as item_level, c.reviewer_kind, c.reviewer_id, c.redo_count,
-  c.accepted_by_kind, c.accepted_at, ${unsentCard} as unsent,
-  coalesce(case when c.origin_user_id = br_user() then br_dispatch_reclaimable(c.tenant_id, c.id) end, false) as reclaimable`;
+  c.accepted_by_kind, c.accepted_at,
+  coalesce(case when c.origin_user_id = br_user() then br_dispatch_reclaimable(c.tenant_id, c.id) end, false) as reclaimable,
+  case when c.origin_user_id = br_user() then (select count(*)::int from dispatch_card_events e
+    where e.tenant_id = c.tenant_id and e.card_id = c.id and (e.from_local or e.from_local_notes)) end as local_count`;
 
 function transferRecord(row: TransferRow) {
   return {
@@ -102,6 +107,8 @@ function cardRecord(row: CardRow, pending: TransferRow | undefined, now: Date): 
     overdue: row.due_at !== null && row.due_at < now && dispatchOverdueStatuses.includes(row.status),
     pending_transfer: pending ? transferRecord(pending) : null, reclaimable: row.reclaimable, version: row.version, created_at: iso(row.created_at),
     updated_at: iso(row.updated_at),
+    // The asker's alone: the dispatcher and the handlers do not learn whether the asker's own files went into the card.
+    ...(row.local_count !== null && { has_local_content: row.local_count > 0, local_content_count: row.local_count }),
   };
 }
 

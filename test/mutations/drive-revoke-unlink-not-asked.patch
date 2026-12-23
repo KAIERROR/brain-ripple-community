@@ -1,14 +1,15 @@
 # test: apps/api/test/drive-revoke.integration.ts
 # expect-red: unlinking deletes the tokens and asks Google to revoke them, whatever Google answers
 diff --git a/apps/api/src/auth.ts b/apps/api/src/auth.ts
-index a7b55cda..21f5b5ac 100644
+index 0515a8f7..7c8f5bef 100644
 --- a/apps/api/src/auth.ts
 +++ b/apps/api/src/auth.ts
-@@ -650,7 +650,6 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
+@@ -652,7 +652,7 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
        if (deleted) await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'drive.unlinked' });
        return deleted;
      });
--    await drive.revoke(grant);
-     return c.body(null, 204);
+-    if (await drive.revoke(grant)) return c.body(null, 204);
++    if (grant?.stored !== '') return c.body(null, 204);
+     await recordRevokeFailure(db, audit, { tenantId: session.tenantId, actorId: session.userId, userId: session.userId });
+     return c.json(driveUnlinked.parse({ google_confirmed: false }));
    });
- 
