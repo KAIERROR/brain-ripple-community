@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import { sql } from 'kysely';
 
-import type { KbChange, KbImportSetting, KbRevisionSummary, KbSource } from '@brain-ripple/contracts/kb';
+import type { KbChange, KbImportSetting, KbMoveMoreReaders, KbRevisionSummary, KbSource } from '@brain-ripple/contracts/kb';
 import { isAiExcluded, kbMaxFileBytes, kbSourceRecord, kbUtf8Bytes } from '@brain-ripple/contracts/kb';
 import { dataLevelRank, tierDataCeiling, type DataLevel } from '@brain-ripple/contracts/policy';
 import { cutText } from '@brain-ripple/contracts/text';
@@ -972,11 +972,15 @@ export class KbService {
     return result;
   }
 
-  async moveDoc(session: DbSession, docId: string, input: { base_rev: number; space_id: string; path?: string },
+  /** A move that lets anyone read the document who does not read it now is refused with who that is (as far as the caller
+   *  may know), until the caller confirms it. */
+  async moveDoc(session: DbSession, docId: string,
+    input: { base_rev: number; space_id: string; path?: string; confirm_more_readers?: boolean },
     record: RecordChange<{ rev: number; from_space_id: string; from_level: DataLevel; to_level: DataLevel; operation_id: string;
-      updated?: readonly string[] }>):
+      readers_grew: boolean; updated?: readonly string[] }>):
     Promise<{ status: 'not_found' } | { status: 'forbidden' } | { status: 'bad_request' } | { status: 'bad_name' }
       | { status: 'too_large' } | { status: 'conflict'; reason: 'stale' | 'level_above_space' | 'path_taken'; rev: number }
+      | { status: 'more_readers'; readers: KbMoveMoreReaders }
       | { status: 'saved' | 'unconfirmed'; rev: number; changed: boolean; from_space_id: string; from_level: DataLevel;
         to_level: DataLevel; operation_id: string | null; updated?: string[]; not_updated?: KbNotUpdated }> {
     const readable = await this.readableIds(session, 'person');
@@ -1059,6 +1063,14 @@ export class KbService {
           if (own.body === null) return { status: 'too_large' as const };
           text = renamedText(row, path, own.body);
         }
+        // The last question before anything is written, with the document and the target space locked.
+        const readers = (await sql<KbMoveMoreReaders & { grew: boolean; asks: boolean }>`select grew, asks, people, people_count, others
+          from br_kb_move_readers(${docId}, ${space.id}, ${level})`.execute(tx)).rows.at(0);
+        if (!readers) return { status: 'forbidden' as const };
+        if (readers.asks && input.confirm_more_readers !== true) {
+          return { status: 'more_readers' as const, readers: { people: readers.people, people_count: readers.people_count,
+            others: readers.others, linking: linkers.map((linker) => ({ doc_id: linker.id, path: linker.path })) } };
+        }
         // The version goes first: a moved document is pending, so the version policy (edit right) would refuse it after.
         // The database gives this version the new space when the row below moves (098 br_kb_move_revision_space).
         await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, author_id, authored_at,
@@ -1075,7 +1087,7 @@ export class KbService {
         const relinked = renamed
           ? await this.relinkLinkers(tx, session, { linkers, rows, from: doc.path, to: path, origin: 'move', operationId }) : null;
         const change = { rev, from_space_id: doc.space_id, from_level: doc.data_level, to_level: level, operation_id: operationId,
-          ...(relinked ? { updated: relinked.updated } : {}) };
+          readers_grew: readers.grew, ...(relinked ? { updated: relinked.updated } : {}) };
         // The audit rows last: they hold the tenant's audit lock until the commit.
         await this.onHeld?.(tx, session.tenantId, session.userId);
         await record(tx, change);
