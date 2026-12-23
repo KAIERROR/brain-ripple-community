@@ -303,7 +303,7 @@ pub const MEMBER_LEFT_KEPT_PAIR: &str = "你已離開這個工作區，這台 Ma
 /// same token reads back.
 pub fn save_token(store: &dyn TokenStore, token: &str) -> Result<(), &'static str> {
     if !valid_token(token) {
-        return Err("這不是 Brain Bridge 的配對權杖。");
+        return Err("這不是電腦連線的配對權杖。");
     }
     if store.store(token) && read_token(store) == Ok(Some(token.to_string())) {
         Ok(())

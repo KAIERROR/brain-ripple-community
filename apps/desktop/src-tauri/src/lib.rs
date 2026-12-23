@@ -650,7 +650,7 @@ fn switch_server(
     let moves_bridge = !bridge_from_env && *current != target;
     if moves_bridge {
         if !steps.delete_token() {
-            return Err("無法刪除舊伺服器的 Bridge 權杖，沒有切換伺服器。");
+            return Err("無法刪除舊伺服器的電腦連線權杖，沒有切換伺服器。");
         }
         if steps.unpair().is_err() {
             // The token is gone: the Bridge stops on the old server until a new pairing.
