@@ -1,0 +1,15 @@
+# test: apps/api/test/agents.integration.ts
+# expect-red: only a 幕僚 may have one of its names, at creation, from a template and at a rename, in the API and the database
+diff --git a/packages/contracts/src/agents.ts b/packages/contracts/src/agents.ts
+index 8945e36..e3a7698 100644
+--- a/packages/contracts/src/agents.ts
++++ b/packages/contracts/src/agents.ts
+@@ -17,7 +17,7 @@ const name = z.string().trim().min(1).max(60).regex(/^[^[\]\r\n]*$/u, 'Agent 名
+ const staffNames = ['我的幕僚', '幕僚agent', '幕僚'];
+ /** What of a name counts when it is compared with those: nameKey without any space, or U+2800, which shows as one. */
+ export const agentNameKey = (value: string) => nameKey(value).replace(/[\s\u2800]/gu, '');
+-export const agentNameReserved = (value: string) => staffNames.includes(agentNameKey(value));
++export const agentNameReserved = (value: string) => staffNames.includes(value);
+ export const agentNameReservedMessage = '這個名稱保留給「我的幕僚」，請換一個名稱。';
+ 
+ export const agentTitleMax = 40;

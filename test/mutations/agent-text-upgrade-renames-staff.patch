@@ -1,0 +1,15 @@
+# test: apps/api/test/agents.integration.ts
+# expect-red: the upgrade cleans the names and titles that break the rule, and only those
+diff --git a/apps/api/migrations/212-agent-text-chars.sql b/apps/api/migrations/212-agent-text-chars.sql
+index 75ed249..d3cc441 100644
+--- a/apps/api/migrations/212-agent-text-chars.sql
++++ b/apps/api/migrations/212-agent-text-chars.sql
+@@ -49,7 +49,7 @@ BEGIN
+     WHERE a.tenant_id = c.tenant_id AND a.id = c.id;
+   GET DIAGNOSTICS titles = ROW_COUNT;
+ 
+-  UPDATE agents SET name = '未命名 Agent' WHERE kind <> 'staff' AND br_agent_name_reserved(name);
++  UPDATE agents SET name = '未命名 Agent' WHERE br_agent_name_reserved(name);
+   GET DIAGNOSTICS reserved = ROW_COUNT;
+ 
+   RAISE LOG 'agent text: % names and % titles cleaned, % reserved names replaced', names, titles, reserved;

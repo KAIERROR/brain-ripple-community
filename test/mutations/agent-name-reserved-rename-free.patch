@@ -1,0 +1,15 @@
+# test: apps/api/test/agents.integration.ts
+# expect-red: only a 幕僚 may have one of its names, at creation, from a template and at a rename, in the API and the database
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+index 61a0772..a1b3db9 100644
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -730,7 +730,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
+     });
+     const regrant = sharing && precheck === 'team';
+     // The 幕僚 itself may be called so; the kind of an Agent never changes.
+-    if (input.name !== undefined && precheck !== 'staff' && agentNameReserved(input.name)) {
++    if (input.name !== undefined && precheck === 'staff' && agentNameReserved(input.name)) {
+       throw new ApiError('BAD_REQUEST', agentNameReservedMessage);
+     }
+     const update = () => run(session, async (tx) => {

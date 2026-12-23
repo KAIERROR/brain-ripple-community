@@ -1,0 +1,15 @@
+# test: apps/api/test/agents.integration.ts
+# expect-red: Agent names and titles with control or format characters are refused by the API and the database alike
+diff --git a/packages/contracts/src/sidebar.ts b/packages/contracts/src/sidebar.ts
+index 89cc5f2..7bd4243 100644
+--- a/packages/contracts/src/sidebar.ts
++++ b/packages/contracts/src/sidebar.ts
+@@ -42,7 +42,7 @@ export const stripInvisible = (text: string) => text.replace(/\p{Default_Ignorab
+  *  U+2800 (it shows as a space) and default-ignorable characters. Agent names
+  *  and titles have the same rule in the database: br_text_readable, migration 212. */
+ export const readableText = (text: string) =>
+-  /^(?:[^\p{Cc}\p{Cf}]|\u200d|\ufe0f)*$/u.test(text) && /[^\s\u2800]/u.test(stripInvisible(text));
++  /[^\s\u2800]/u.test(stripInvisible(text));
+ /** What counts when two names are compared: not the width, the letter case or a default-ignorable character. */
+ export const nameKey = (name: string) => stripInvisible(stripInvisible(name).normalize('NFKC').toLowerCase());
+ export const agentFolderName = z.string().trim().min(1).max(40)

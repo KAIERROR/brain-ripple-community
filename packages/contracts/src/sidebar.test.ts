@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import {
-  agentFiling, agentFolderCreate, agentFolderOrder, agentFolderRefusal, agentFolderRefusalMessages, defaultPinned, navCategory,
+  agentFiling, agentFolderCreate, agentFolderOrder, agentFolderRefusal, agentFolderRefusalMessages, defaultPinned, nameKey, navCategory,
   sidebarApiPaths, sidebarPrefsUpdate, systemFolderNames,
 } from './sidebar.ts';
 
@@ -41,11 +41,18 @@ describe('Agent folders', () => {
     }
     expect(agentFolderCreate.safeParse({ name: '\u200d' }).success).toBe(false);
     expect(agentFolderCreate.safeParse({ name: '\ufe0f\u200d' }).success).toBe(false);
+    expect(agentFolderCreate.safeParse({ name: '\u2800' }).success).toBe(false);
+    expect(agentFolderCreate.safeParse({ name: '\u200d \u200d' }).success, 'only a space between them').toBe(false);
     for (const name of ['\u3164', '\u034f\ufe00', '\u{e0100}']) expect(agentFolderCreate.safeParse({ name }).success).toBe(false);
     // Still format characters, still refused: U+200C and the tag characters.
     for (const mark of ['\u200c', '\u{e0041}', '\u{e007f}']) {
       expect(agentFolderCreate.safeParse({ name: '甲' + mark + '乙' }).success).toBe(false);
     }
+  });
+
+  test('a name has one key whatever its width, letter case and default-ignorable characters; spaces count', () => {
+    for (const name of ['ＱＡ 組', 'qa 組', 'Q\u200dA 組']) expect(nameKey(name)).toBe('qa 組');
+    expect(nameKey('QA組')).not.toBe('qa 組');
   });
 
   test('the two system folders are 置頂 and 封存', () => {
