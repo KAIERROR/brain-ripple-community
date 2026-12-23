@@ -1007,6 +1007,9 @@ const readsPastTheRules = [
   'br_kb_lock_preview_places', 'br_kb_setup_preview_acls', 'br_kb_setup_preview_docs', 'br_kb_setup_preview_people',
   'br_kb_setup_folders', 'br_kb_share_on_mention', 'br_kb_share_revoke', 'br_kb_share_to_company',
   'br_kb_user_can_read', 'br_remove_member_rows',
+  // Who uses the room (208): for the core tier only, member ids and sums of bytes over the company, never a title or
+  // text, so nothing of a waiting folder is handed out.
+  'br_storage_usage',
 ];
 
 void test('every function that reads the knowledge tables past their rules is known', async () => {

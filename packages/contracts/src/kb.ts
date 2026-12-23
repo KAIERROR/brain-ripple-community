@@ -299,11 +299,13 @@ export const kbDocSave = z.strictObject({
 /** JSON may write one character of the text as up to 6 bytes (\u001f); the rest of the request is small. */
 export const kbSaveRequestMaxBytes = 6 * kbMaxFileBytes + 1024;
 export const kbDocRestore = z.strictObject({ rev: z.int().min(1), base_rev: z.int().min(0) });
-/** Every version is a full copy, so one is refused when there is no room: ApiError code → what the person reads. Neither
- *  says how much is used. */
+/** Every version is a full copy, so one is refused when there is no room: ApiError code → what the person reads. None
+ *  says how much is used. DOCUMENT_LIMIT_MEMBER: all the versions this person made, kept for good (208); the trash
+ *  does not free them, only deleting a document for good does. */
 export const kbLimitMessages = {
   UPLOAD_LIMIT_MEMBER: '你在 24 小時內存的文件和上傳的檔案已達上限，這次沒有存。畫面上的內容不受影響，請稍後再試。',
   UPLOAD_LIMIT_WORKSPACE: '工作區的空間已滿，這次沒有存。畫面上的內容不受影響，請先刪除不需要的附檔，或聯絡管理員。',
+  DOCUMENT_LIMIT_MEMBER: '你保存的文件版本已達上限，這次沒有存。畫面上的內容還在。移到垃圾桶不會空出空間，請聯絡管理員。',
 } as const;
 /** changed: false when the text was already the same (no new version). */
 export const kbDocSaved = z.object({ rev: z.int().min(0), changed: z.boolean() });
@@ -434,6 +436,9 @@ export const kbUnansweredReport = z.strictObject({
   items: z.array(kbUnansweredItem).max(100),
 });
 export type KbUnansweredReport = z.infer<typeof kbUnansweredReport>;
+/** Questions without a source: the admin list shows the last `shown` days; br_purge_kb_unanswered (037) deletes the
+ *  text after `kept` days. The join notice and the list's own sentence are built from these two numbers. */
+export const kbUnansweredDays = { shown: 7, kept: 30 } as const;
 
 export const kbPersonalSpaceKeepDays = 30;
 export const personalSpaceExportGraceDays = 14;

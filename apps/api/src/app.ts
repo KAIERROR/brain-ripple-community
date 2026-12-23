@@ -69,6 +69,7 @@ import { FolderRefused, sidebarRoutes } from './sidebar.ts';
 import { TableRefused, tableRoutes } from './tables.ts';
 import { tableTools } from './tables-agent.ts';
 import { routeStaffRequest, staffTargets } from './staff.ts';
+import { storageUsageRoutes } from './storage-usage.ts';
 import { mayReadLevel, readableLevels, workClaimRoutes } from './work-claims.ts';
 
 import { TierChanges } from './members.ts';
@@ -390,6 +391,7 @@ export function createApp(
   const tierChanges = options.tierChanges ?? new TierChanges(db, audit, sync, orchestrator, options.drive);
   kb.onUnresolvedShares ??= (tenantId, items) => tierChanges.notifyUnresolvedShares(tenantId, items);
   graph.route('/', memberRoutes(db, audit, sync, tierChanges));
+  graph.route('/', storageUsageRoutes(db, sync));
   graph.route('/', memberRequestRoutes(db, audit, { sync, changes: tierChanges, keep: options.memberRequestKeep }));
   graph.route('/', accessRequestRoutes(db, audit, { sync, changes: tierChanges }));
   const readLimiter = options.rateLimits?.read ?? defaultRateLimits().read;
@@ -422,7 +424,8 @@ export function createApp(
   graph.route('/', dispatchRoutes(db, audit, { sync, access, orchestrator, limiter: routeOptions.limiter, tasks: dispatchTasks }));
   graph.route('/', promotionRoutes(db, audit, { limiter: routeOptions.limiter, agents: access, sync }));
   graph.route('/', workClaimRoutes(db, audit, { sync, access, orchestrator, limiter: routeOptions.limiter, publicRow: publicGraphRow }));
-  graph.route('/', kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, documentLimiter, orchestrator }));
+  graph.route('/', kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, documentLimiter, orchestrator,
+    suggestLimiter: options.rateLimits?.levelSuggest ?? defaultRateLimits().levelSuggest }));
   graph.route('/', kbImportRoutes({ previews: new KbImportPreviews(db, kb, sync, audit, options.sourceEmailHmacKey), audit, orchestrator,
     limiter: options.rateLimits?.importPreview ?? defaultRateLimits().importPreview }));
   graph.route('/', tableRoutes({ db, audit, sync, limiter: routeOptions.limiter, readLimiter }));
