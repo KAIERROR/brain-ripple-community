@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 
 import { safeLink } from './agent-mentions.ts';
+import { OutsideLink } from './outside-link.tsx';
 
 const tokens = /@\[([^\]\n]{1,80})\]\(((?:usr|agt)_[A-Za-z0-9_-]{1,64})\)|https:\/\/[^\s<>"'）)\]]+|\[\[kb:([A-Za-z0-9_-]{1,64})(?:#([^\]\n|]{1,200}))?\|([^\]\n]{1,200})\]\]|\[\[drive:([A-Za-z0-9_-]{1,200})\|([^\]\n]{1,200})\]\]/g;
 
@@ -16,7 +17,7 @@ export function AgentText({ text, me, className = 'body' }: { text: string; me?:
         {...(agent ? { 'data-agent': id } : { 'data-user': id })}>@{name}</span>);
     } else if (driveId !== undefined && driveLabel !== undefined) {
       const href = 'https://drive.google.com/open?id=' + encodeURIComponent(driveId);
-      parts.push(<a key={match.index} className="drive-link" href={href} target="_blank" rel="noopener noreferrer nofollow">{driveLabel}</a>);
+      parts.push(<OutsideLink key={match.index} className="drive-link" href={href} label={driveLabel} />);
     } else if (docId !== undefined && label !== undefined) {
       const href = '#/kb-doc/' + encodeURIComponent(docId) + (anchor ? '/' + encodeURIComponent(anchor) : '');
       parts.push(<a key={match.index} className="kb-link" href={href}>{label}</a>);
