@@ -720,9 +720,15 @@ void test('a stop goes through and tells no Agent, nobody who can no longer read
   const task = await f.task(await f.agent('boss'), 'boss');
   const [byAgent, unread, read] = [await f.dispatch('boss', task, bot(await f.agent('boss'))),
     await f.dispatch('boss', task, user(f.ids.lowered)), await f.dispatch('boss', task, user(f.ids.doer))];
-  const [capped] = await f.send('boss', task, request(user(f.ids.late)));
-  assert.equal(capped.outcome, 'needs_confirm', capped.reason);
-  const waiting = capped.card_id ?? '';
+  // The cards above use up the hour's cap. Should a new hour begin meanwhile, at most one more cap goes out by itself, so
+  // sending that many more than `count` leaves at least `count` waiting for the asker.
+  const held = async (from: string, to: string, count: number) => {
+    const results = await f.send('boss', from, ...Array.from({ length: dispatchAutoCaps.perHour + count }, () => request(user(to))));
+    const ids = results.flatMap((result) => result.outcome === 'needs_confirm' && result.card_id ? [result.card_id] : []);
+    assert.ok(ids.length >= count, JSON.stringify(results));
+    return ids.slice(0, count);
+  };
+  const [waiting] = await held(task, f.ids.late, 1);
   await f.tier('lowered', 'guest');
   const cancelled = await f.call('boss', '/tasks/' + task + '/cancel', {});
   assert.equal(cancelled.status, 200, cancelled.text);
@@ -751,14 +757,8 @@ void test('a stop goes through and tells no Agent, nobody who can no longer read
   assert.equal(claimed.status, 200, claimed.text);
   const asked = claimResponse.parse(claimed.json).task?.task_id;
   assert.ok(asked, 'the asker\'s Bridge has the work');
-  // Over the hour's three automatic cards by now: both wait for the asker, who confirms one.
-  const own: string[] = [];
-  for (const result of await f.send('boss', asked, request(user(f.ids.boss)), request(user(f.ids.boss)))) {
-    assert.equal(result.outcome, 'needs_confirm', result.reason);
-    assert.ok(result.card_id);
-    own.push(result.card_id);
-  }
-  const [confirmed, unconfirmed] = own;
+  // Two cards that wait for the asker, who confirms one.
+  const [confirmed, unconfirmed] = await held(asked, f.ids.boss, 2);
   const confirm = await f.call('boss', '/dispatch-cards/' + confirmed + '/confirm', { expected_version: (await f.card(confirmed)).version });
   assert.equal(confirm.status, 200, confirm.text);
   const failed = await f.bridgeCall('boss', '/tasks/' + asked + '/complete', { status: 'failed', text: '沒有完成', summary: '',
