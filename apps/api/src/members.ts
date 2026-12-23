@@ -1,5 +1,5 @@
 import { notify } from './chat.ts';
-import { deleteDriveGrant } from './drive.ts';
+import { deleteDriveGrant, recordRevokeFailure } from './drive.ts';
 import type { DeletedDriveGrant, DriveService } from './drive.ts';
 import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
@@ -9,6 +9,7 @@ import {
   workspaceAdminResult, workspaceAdminTransfer, workspaceApiPaths, workspaceLeave, workspaceLeaveRefusal,
 } from '@brain-ripple/contracts/members';
 import { tierAtLeast } from '@brain-ripple/contracts/members';
+import { googleAccessPage } from '@brain-ripple/contracts/drive';
 import type { AboveTierResolve, AboveTierRow, Tier, TierChange } from '@brain-ripple/contracts/members';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 import { cutText } from '@brain-ripple/contracts/text';
@@ -116,7 +117,11 @@ interface ChangeRow {
   target_name: string; requested_by_name: string;
   created_at: Date; expires_at: Date | null; effective_at: Date | null;
 }
-interface Revocation { objects: AuthzObject[]; taskIds: string[]; driveGrant?: DeletedDriveGrant | null }
+interface Revocation {
+  objects: AuthzObject[]; taskIds: string[];
+  /** The Drive grant this change deleted, whose it was and who made the change. */
+  drive?: { grant: DeletedDriveGrant; userId: string; actorId: string } | null;
+}
 type ChangeDecision = 'confirm' | 'reject' | 'withdraw';
 type Resolution = 'confirmed' | 'rejected' | 'withdrawn' | 'expired' | 'void';
 const activeStates = ['pending_confirmation', 'cooling_down'];
@@ -217,6 +222,9 @@ function sweepView(row: SweepRow, names: ReadonlyMap<string, string>): AboveTier
 async function tierLabel(tx: DbTransaction, tenantId: string, tier: Tier) {
   return (await settingsFor(tx, tenantId)).tier_labels[tier];
 }
+
+const driveRemovalNotice = (name: string) => `${name} 已移出工作區。這邊存的 Google Drive 授權已刪除，但 Google 沒有確認取消。`
+  + `請轉告對方：到 Google 帳號的存取權頁面，移除 Brain Ripple 的存取權。${googleAccessPage}`;
 
 export class TierChanges {
   private readonly drive: Pick<DriveService, 'revoke'> | undefined;
@@ -501,7 +509,7 @@ export class TierChanges {
       await asUser(tx, userId);
     }
     let objects: AuthzObject[];
-    let driveGrant: DeletedDriveGrant | null = null;
+    let drive: Revocation['drive'] = null;
     if (to === null) {
       const rows = (await sql<{ object_type: AuthzObjectType | 'org_unit_vacant'; object_id: string }>`
         select distinct object_type, object_id from br_remove_member(${target}) order by object_type, object_id
@@ -517,8 +525,9 @@ export class TierChanges {
       await auditHeld(tx, this.audit, tenantId, userId);
       await this.auditInviterCancellations(tx, tenantId, userId, target, 'inviter_removed');
       // Review 3: a removed member's Google Drive grant goes too (they can no longer press 「中斷連結」 themselves).
-      driveGrant = await deleteDriveGrant(tx, target);
-      if (driveGrant) {
+      const grant = await deleteDriveGrant(tx, target);
+      if (grant) {
+        drive = { grant, userId: target, actorId: userId };
         await this.audit.record(tx, { tenantId, actorId: userId, action: 'drive.unlinked', objectId: target });
       }
     } else {
@@ -546,13 +555,31 @@ export class TierChanges {
     await asUser(tx, target);
     const taskIds = await this.orchestrator.revokeMemberWork(tx, { tenantId, userId: target });
     await asUser(tx, userId);
-    return { objects, taskIds, driveGrant };
+    return { objects, taskIds, drive };
   }
 
   async publish(tenantId: string, work?: Revocation) {
     if (!work) return;
     this.orchestrator.cloud.abort(work.taskIds);
-    await Promise.all([this.sync.flush(tenantId, work.objects), this.drive?.revoke(work.driveGrant)]);
+    await Promise.all([this.sync.flush(tenantId, work.objects), this.endDrive(tenantId, work.drive)]);
+  }
+
+  /** Never rejects: the change is committed, whatever becomes of the grant at Google. */
+  private async endDrive(tenantId: string, ended: Revocation['drive']) {
+    if (!ended || await this.drive?.revoke(ended.grant)) return;
+    const { userId, actorId } = ended;
+    await recordRevokeFailure(this.db, this.audit, { tenantId, actorId, userId });
+    // Someone who leaves was told before they left, and cannot read anything here now.
+    if (userId === actorId) return;
+    try {
+      await withSystemTenant(this.db, tenantId, async (tx) => {
+        const admin = await workspaceAdmin(tx);
+        if (admin) await this.notify(tx, { tenantId, userId: actorId }, [admin], driveRemovalNotice(await nameOf(tx, userId)));
+      });
+    } catch (problem) {
+      console.warn('[drive] telling the admin about an unconfirmed revoke failed: '
+        + (problem instanceof Error ? problem.name : 'unknown'));
+    }
   }
 
   private async resolve(tx: DbTransaction, tenantId: string, row: ChangeRow, status: Resolution, actorId: string | null) {
@@ -706,8 +733,8 @@ export class TierChanges {
       await this.audit.record(tx, { tenantId, actorId: userId, action: 'member.left', objectId: userId, metadata: { tier } });
       await auditHeld(tx, this.audit, tenantId, userId);
       await this.auditInviterCancellations(tx, tenantId, userId, userId, 'inviter_removed');
-      const driveGrant = await deleteDriveGrant(tx, userId);
-      if (driveGrant) {
+      const grant = await deleteDriveGrant(tx, userId);
+      if (grant) {
         await this.audit.record(tx, { tenantId, actorId: userId, action: 'drive.unlinked', objectId: userId });
       }
       await this.voidStaleRequests(tx, tenantId);
@@ -716,7 +743,7 @@ export class TierChanges {
         if (row.requested_by === userId) await this.resolve(tx, tenantId, row, 'void', null);
       }
       const taskIds = await this.orchestrator.revokeMemberWork(tx, session);
-      return [...revocations, { objects, taskIds, driveGrant }];
+      return [...revocations, { objects, taskIds, drive: grant && { grant, userId, actorId: userId } }];
     });
     for (const entry of work) await this.publish(tenantId, entry);
   }

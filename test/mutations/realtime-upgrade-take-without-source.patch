@@ -1,0 +1,15 @@
+# test: apps/api/test/realtime.integration.ts
+# expect-red: a source that used up its slots takes none from another source, with or without a cookie
+diff --git a/apps/api/src/realtime.ts b/apps/api/src/realtime.ts
+index be1760041..fda85e2d1 100644
+--- a/apps/api/src/realtime.ts
++++ b/apps/api/src/realtime.ts
+@@ -216,7 +216,7 @@ export function attachRealtime(server: Server, options: GatewayOptions) {
+     const headers = requestHeaders(request);
+     const source = sourceOf(headers);
+     const withCookie = hasSessionCookie(headers);
+-    const slot = upgradeLimit.take((withCookie ? 'signed:' : 'anon:') + source);
++    const slot = upgradeLimit.take(withCookie ? 'signed:' : 'anon:');
+     if (!slot) {
+       socket.end('HTTP/1.1 429 Too Many Requests\r\nRetry-After: 60\r\nConnection: close\r\n\r\n');
+       return;

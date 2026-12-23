@@ -1,0 +1,15 @@
+# test: apps/api/test/dispatch-unconfirmed-reads.integration.ts
+# expect-red: database: a card stopped before
+diff --git a/apps/api/migrations/202-unconfirmed-card-reads.sql b/apps/api/migrations/202-unconfirmed-card-reads.sql
+index 98cff3e3..800109de 100644
+--- a/apps/api/migrations/202-unconfirmed-card-reads.sql
++++ b/apps/api/migrations/202-unconfirmed-card-reads.sql
+@@ -19,7 +19,7 @@ CREATE OR REPLACE FUNCTION br_dispatch_party(p_tenant text, p_card text) RETURNS
+           CROSS JOIN LATERAL (SELECT CASE
+               WHEN c.status = 'needs_confirm' THEN false
+               WHEN c.status = 'stopped' AND c.auto THEN NOT EXISTS (SELECT FROM dispatch_card_events e
+-                WHERE e.tenant_id = c.tenant_id AND e.card_id = c.id AND e.type = 'needs_confirm')
++                WHERE e.tenant_id = c.tenant_id AND e.card_id = c.id )
+               ELSE true END AS sent) s
+           WHERE c.tenant_id = p_tenant AND c.id = p_card
+           AND br_dispatch_tier_reads(c.tenant_id, br_user(), c.data_level, c.work_item_id) AND (
