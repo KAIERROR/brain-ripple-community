@@ -274,6 +274,18 @@ const workLists = {
   done: { heading: '已完成的工作', empty: '還沒有已完成的工作。', has: (item: WorkItem, me: string) => item.owner_id === me && item.status === 'done' },
 };
 
+/** 可領取的工作項 for who the server does not let claim work (GET /api/me → permissions.claim_work): no list. */
+export function NoClaimableWork({ identity }: { identity: 'loading' | 'ok' | 'failed' }) {
+  return (
+    <main className="content">
+      <header className="section-header"><h1>{workLists.claimable.heading}</h1></header>
+      {identity === 'loading' ? <p role="status">正在載入工作區…</p>
+        : identity === 'failed' ? <p className="error" role="alert">讀不到你的權限，請重新整理頁面再試一次。</p>
+        : <p className="notice">你目前的職位不能領取工作，這裡不列出可領取的工作項。</p>}
+    </main>
+  );
+}
+
 /** Every work item and decision; with `only`, one of 「工作」's lists of work items. */
 export function Home({ user, members, onUnauthorized, only }: {
   user: SessionUser;

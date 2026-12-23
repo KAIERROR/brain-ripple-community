@@ -1,0 +1,15 @@
+# test: apps/bridge/test/sandbox-read-allowlist.test.ts
+# expect-red: the nvm global settings stay closed when the home folder is reached through a link
+diff --git a/apps/bridge/src/sandbox.ts b/apps/bridge/src/sandbox.ts
+index 82b31af..1a628aa 100644
+--- a/apps/bridge/src/sandbox.ts
++++ b/apps/bridge/src/sandbox.ts
+@@ -155,7 +155,7 @@ export async function withRealPaths(paths: readonly string[]) {
+       all.add(await realpath(path));
+     } catch {
+       // Not there (yet): the written path is still denied. A pattern is also added under its folder's real path.
+-      const at = path.search(/[*?[\]]/u);
++      const at = -1;
+       if (at > 0) {
+         const folder = dirname(path.slice(0, at));
+         try {

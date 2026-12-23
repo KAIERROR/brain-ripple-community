@@ -22,6 +22,7 @@ import type { AuditInput } from '../src/audit-port.ts';
 import { openFgaAuthz } from '../src/authz-openfga.ts';
 import { memoryAuthz } from '../src/authz.ts';
 import type { RateBucket } from '../src/chat.ts';
+import { localChannelRefusal, touchedLocal } from '../src/local-scope.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { openDb, withSession, withSystemTenant } from '../src/db.ts';
 import type { DbTransaction } from '../src/db.ts';
@@ -455,8 +456,9 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
   assert.deepEqual(helpers.rows.map((row) => row.proname),
     ['br_a2a_target', 'br_access_request_owners', 'br_access_request_tenants', 'br_access_requests_member_left',
       'br_access_requests_to_me', 'br_access_target_owned', 'br_admin_add_channel_exception', 'br_admin_channel_rows_above_tier',
-      'br_admin_resolve_channel_row', 'br_admin_successor', 'br_agent_core_by_admin',
-      'br_agent_positions', 'br_apply_first_core_invitation', 'br_apply_invitation', 'br_approval_data_level',
+      'br_admin_resolve_channel_row', 'br_admin_successor', 'br_agent_core_by_admin', 'br_agent_may_approve',
+      'br_agent_positions', 'br_apply_first_core_invitation', 'br_apply_invitation', 'br_approval_approver_may',
+      'br_approval_data_level',
       'br_attachment_limit', 'br_attachment_limit_settings', 'br_attachment_refusal', 'br_attachment_room',
       'br_attachment_sweep_tenants', 'br_authz_agent', 'br_authz_agent_confirm', 'br_authz_agent_for_admin',
       'br_authz_agent_lock', 'br_authz_channel_members', 'br_authz_channel_members_for_admin', 'br_authz_data_table',
@@ -467,7 +469,8 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
       'br_channel_file_sweep_tenants', 'br_channel_floor', 'br_channel_has_guest', 'br_channel_member_level_ok',
       'br_channel_role', 'br_channel_unit_member_guard', 'br_close_access_request', 'br_comment_member_change',
       'br_count_agent_mentions', 'br_count_agent_usage', 'br_count_open_tasks', 'br_decide_member_change',
-      'br_departed_dm_file_tenants', 'br_departed_export', 'br_departed_export_held', 'br_departed_may_sign_in',
+      'br_departed_dm_file_tenants', 'br_departed_export', 'br_departed_export_check', 'br_departed_export_held',
+      'br_departed_export_index', 'br_departed_may_sign_in',
       'br_departed_tenants', 'br_disable_auto_speak_on_guest_join', 'br_dispatch_archive', 'br_dispatch_auto_accept',
       'br_dispatch_auto_accept_due', 'br_dispatch_auto_accepted_people', 'br_dispatch_cap_hit',
       'br_dispatch_confirm_owner', 'br_dispatch_in_company', 'br_dispatch_overdue', 'br_dispatch_party',
@@ -480,7 +483,7 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
       'br_invitation_inviter_may_invite', 'br_is_admin', 'br_is_dm_member', 'br_is_first_core_invitation',
       'br_is_workspace_admin', 'br_join_as_fixture', 'br_kb_above_limit', 'br_kb_allow_owner', 'br_kb_apply_import_preview',
       'br_kb_bridge_online', 'br_kb_can_add', 'br_kb_can_edit', 'br_kb_can_manage', 'br_kb_can_place', 'br_kb_can_purge', 'br_kb_can_read', 'br_kb_can_read_revision',
-      'br_kb_can_see_space', 'br_kb_can_share_to', 'br_kb_close_import_preview', 'br_kb_create_import_preview',
+      'br_kb_can_see_space', 'br_kb_can_share_to', 'br_kb_channel_readable', 'br_kb_close_import_preview', 'br_kb_create_import_preview',
       'br_kb_delete_closed_import_previews', 'br_kb_docs_held_changed', 'br_kb_docs_hold', 'br_kb_docs_organize_guard',
       'br_kb_due_personal_spaces', 'br_kb_freeze_departed_personal_spaces', 'br_kb_frozen_personal_spaces',
       'br_kb_held_counts', 'br_kb_held_paths', 'br_kb_import_preview_tenants', 'br_kb_import_previews_member_left',
@@ -493,7 +496,8 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
       'br_kb_share_on_request', 'br_kb_share_revoke', 'br_kb_share_to_company', 'br_kb_source_acls_unused',
       'br_kb_space_ceiling', 'br_kb_space_level_limit', 'br_kb_space_owner_changed', 'br_kb_space_project_only',
       'br_kb_spaces_first_setup_guard',
-      'br_kb_tenants', 'br_kb_unfreeze_returned_personal_spaces', 'br_kb_user_can_read', 'br_keep_workspace_admin',
+      'br_kb_tenants', 'br_kb_unfreeze_returned_personal_spaces', 'br_kb_user_can_read', 'br_kb_users_can_read',
+      'br_keep_workspace_admin',
       'br_keep_workspace_admin_member',
       'br_leave_workspace', 'br_lock_message_tasks', 'br_make_computer_use_grant', 'br_make_mcp_grant', 'br_mark_digested',
       'br_member_change_access', 'br_member_change_channel_facts', 'br_member_change_tenants',
@@ -509,7 +513,7 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
       'br_set_task_status_message', 'br_set_task_status_message_id', 'br_shares_unit', 'br_snooze_member_change', 'br_space_all_done',
       'br_stale_core_invitation_tenants', 'br_stale_invitation_tenants', 'br_stop_approvals', 'br_stop_decision_cards',
       'br_stop_level_raises', 'br_stop_mine', 'br_stop_schedules', 'br_stop_schedules_apply', 'br_stop_takeovers',
-      'br_stop_tenant', 'br_stop_waiting_cards', 'br_sweep_access_requests', 'br_sweep_bridge_tasks',
+      'br_stop_tenant', 'br_stop_waiting_cards', 'br_storage_usage', 'br_sweep_access_requests', 'br_sweep_bridge_tasks',
       'br_sweep_member_changes', 'br_synced_document_limit',
       'br_takeover_begin', 'br_takeover_link', 'br_takeover_notice', 'br_task_is_scheduled', 'br_task_wait_enter',
       'br_tier', 'br_tier_change_agent', 'br_tier_lowered_channels', 'br_transfer_workspace_admin', 'br_unit_add_ok',
@@ -574,12 +578,79 @@ void test('events, audit records and notifications never contain message text', 
   }
 });
 
+/** The first `times` transactions of `userId` that mark `channelId` for the permission sync end with a deadlock error, at
+ *  the place where one was seen: after the audit record. A sequence counts them, so the count outlives the rollback. */
+async function deadlockWhenMarked(testDb: NonNullable<typeof admin>, channelId: string, userId: string, times: number) {
+  const name = 'join_fault_' + randomUUID().slice(0, 8);
+  await sql.raw(`create sequence ${name}_seq;
+    create function ${name}() returns trigger language plpgsql security definer as $f$ begin
+      if new.object_id = '${channelId}' and br_user() = '${userId}' then
+        if nextval('${name}_seq') <= ${String(times)} then
+          raise exception 'deadlock set by the test' using errcode = '40P01';
+        end if;
+      end if;
+      return new; end $f$;
+    create trigger ${name} before insert on authz_sync for each row execute function ${name}();`).execute(testDb);
+  return {
+    attempts: async () => Number((await sql<{ n: string }>`select last_value as n from ${sql.table(name + '_seq')}`.execute(testDb)).rows[0]?.n),
+    remove: () => sql.raw(`drop trigger ${name} on authz_sync; drop function ${name}(); drop sequence ${name}_seq`).execute(testDb),
+  };
+}
+
+/** What adding `userId` to the public `channelId` left behind: member rows, events and audit records. Read as that person,
+ *  who sees the member rows before and after joining; without a signed-in person no member row is ever returned. */
+const joinTraces = (channelId: string, userId: string) => withSession(db, { tenantId, userId }, async (tx) => ({
+  members: (await sql`select 1 from channel_members where channel_id = ${channelId} and user_id = ${userId}`.execute(tx)).rows.length,
+  events: (await sql`select 1 from events where object_id = ${channelId} and object_type = 'channel_member'
+    and payload->>'user_id' = ${userId}`.execute(tx)).rows.length,
+  audit: (await sql`select 1 from audit_records where object_id = ${channelId} and action = 'channel.member_added'
+    and metadata->>'member_id' = ${userId}`.execute(tx)).rows.length,
+}));
+
+void test('joining a channel starts over once after a deadlock and leaves one member, one audit record and one notice', async () => {
+  assert.ok(admin);
+  const channel = await createChannel('a', 'public');
+  const listener = await openListener();
+  const fault = await deadlockWhenMarked(admin, channel.id, people.b.id, 1);
+  try {
+    const joined = await call('b', '/channels/' + channel.id + '/members', { user_id: people.b.id });
+    assert.equal(joined.status, 201, JSON.stringify(joined.json));
+    assert.equal(await fault.attempts(), 2);
+    assert.deepEqual(await joinTraces(channel.id, people.b.id), { members: 1, events: 1, audit: 1 });
+    assert.equal((await listener.drain(1, (notice) => notice.conversation_id === channel.id)).length, 1);
+    await post('b', channel.id, 'joined');
+  } finally {
+    await fault.remove();
+    await listener.close();
+  }
+});
+
+void test('joining a channel answers 503 after a second deadlock and leaves nothing behind', async () => {
+  assert.ok(admin);
+  const channel = await createChannel('a', 'public');
+  const join = () => call('b', '/channels/' + channel.id + '/members', { user_id: people.b.id });
+  const fault = await deadlockWhenMarked(admin, channel.id, people.b.id, 1000);
+  try {
+    const failed = await join();
+    assert.equal(failed.status, 503, JSON.stringify(failed.json));
+    assert.deepEqual(chatApiError.parse(failed.json).error,
+      { code: 'UNAVAILABLE', message: '服務暫時無法使用，請稍後再試。', retryable: true });
+    assert.equal(await fault.attempts(), 2);
+    assert.deepEqual(await joinTraces(channel.id, people.b.id), { members: 0, events: 0, audit: 0 });
+  } finally {
+    await fault.remove();
+  }
+  assert.equal((await join()).status, 201);
+});
+
 void test('while Computer Use may run, adding someone else to a channel waits; joining, posting and a DM do not', async () => {
   assert.ok(admin);
   await withSession(db, { tenantId, userId: people.b.id }, (tx) => sql`select br_create_staff(${tenantId}, ${people.b.id})`.execute(tx));
   const own = await createChannel('b', 'private');
   const open = await createChannel('a', 'public');
   const add = () => call('b', '/channels/' + own.id + '/members', { user_id: people.c.id });
+  // A new DM waits like a new channel; this one is open before the run.
+  const dm = dmRecord.parse((await call('b', '/dms', { user_id: people.c.id })).json);
   const work = await mayRunComputerUse(admin, tenantId, people.b.id);
   try {
     const waits = await add();
@@ -589,7 +660,6 @@ void test('while Computer Use may run, adding someone else to a channel waits; j
     // What opens nothing to anybody else goes on.
     assert.equal((await call('b', '/channels/' + open.id + '/members', { user_id: people.b.id })).status, 201);
     await post('b', open.id, '邊跑邊聊');
-    const dm = dmRecord.parse((await call('b', '/dms', { user_id: people.c.id })).json);
     assert.equal((await call('b', '/dms/' + dm.id + '/messages', { body: '私訊照樣送出' })).status, 201);
     // The run is b's own: it holds up nobody else.
     assert.equal((await call('a', '/channels/' + open.id + '/members', { user_id: people.c.id })).status, 201);
@@ -597,6 +667,60 @@ void test('while Computer Use may run, adding someone else to a channel waits; j
     await work.stop();
   }
   assert.equal((await add()).status, 201);
+});
+
+void test('while Computer Use may run, a new channel with someone else in it waits; one with only its creator does not', async () => {
+  assert.ok(admin);
+  await withSession(db, { tenantId, userId: people.b.id }, (tx) => sql`select br_create_staff(${tenantId}, ${people.b.id})`.execute(tx));
+  const make = (name: string, memberIds: string[]) => call('b', '/channels', { name, visibility: 'private', member_ids: memberIds });
+  const shared = channelName('shared');
+  const work = await mayRunComputerUse(admin, tenantId, people.b.id);
+  try {
+    // The same as adding Carol to a channel that exists.
+    const waits = await make(shared, [people.c.id]);
+    assert.equal(waits.status, 400, JSON.stringify(waits.json));
+    assert.equal(chatApiError.parse(waits.json).error.message, computerUseRunningText);
+    const written = await sql`select 1 from channels where tenant_id = ${tenantId} and name = ${shared}`.execute(admin);
+    assert.equal(written.rows.length, 0, 'the channel that waited was not written');
+    // Only its creator in it opens nothing to anybody else.
+    assert.equal((await make(channelName('own'), [people.b.id])).status, 201);
+    assert.equal((await make(channelName('own'), [])).status, 201);
+  } finally {
+    await work.stop();
+  }
+  assert.equal((await make(shared, [people.c.id])).status, 201);
+});
+
+void test('while Computer Use may run, a new DM or group DM waits; one that exists already opens again', async () => {
+  assert.ok(admin);
+  await withSession(db, { tenantId, userId: people.b.id }, (tx) => sql`select br_create_staff(${tenantId}, ${people.b.id})`.execute(tx));
+  // Nobody has a DM with Dan yet: each of these would be a new conversation with someone else in it.
+  const dan = await limitedPerson('dan');
+  const pair = () => call('b', '/dms', { user_id: dan.id });
+  const group = () => call('b', '/dms', { user_ids: [people.a.id, dan.id] });
+  const open = async (body: object) => dmRecord.parse((await call('b', '/dms', body)).json);
+  const known = await open({ user_id: people.c.id });
+  const knownGroup = await open({ user_ids: [people.a.id, people.c.id] });
+  const work = await mayRunComputerUse(admin, tenantId, people.b.id);
+  try {
+    for (const make of [pair, group]) {
+      const waits = await make();
+      assert.equal(waits.status, 400, JSON.stringify(waits.json));
+      assert.equal(chatApiError.parse(waits.json).error.message, computerUseRunningText);
+    }
+    const written = await sql`select 1 from dm_members where tenant_id = ${tenantId} and user_id = ${dan.id}`.execute(admin);
+    assert.equal(written.rows.length, 0, 'the DMs that waited were not written');
+    // The ones open before the run open nothing new.
+    for (const [body, dm] of [[{ user_id: people.c.id }, known], [{ user_ids: [people.a.id, people.c.id] }, knownGroup]] as const) {
+      const again = await call('b', '/dms', body);
+      assert.equal(again.status, 200, JSON.stringify(again.json));
+      assert.equal(dmRecord.parse(again.json).id, dm.id);
+    }
+  } finally {
+    await work.stop();
+  }
+  assert.equal((await pair()).status, 201);
+  assert.equal((await group()).status, 201);
 });
 
 
@@ -1236,7 +1360,7 @@ void test('an asker whose tier cannot read 機密 gets only the @ message; the c
   assert.deepEqual(created.handoff.context.message_ids, []);
   assert.equal(created.handoff.data_level, 'internal');
   assert.notEqual(created.status, 'blocked_policy');
-  assert.equal(created.context_note, '這次只帶了你這一則訊息，沒有帶前面的討論（你的職等讀不到機密資料）。');
+  assert.equal(created.context_note, '這次只帶了你這一則訊息，沒有帶前面的討論（你的身分讀不到機密資料）。');
 });
 
 void test('in a channel made with the default level (內部), an outer Agent gets the thread and no level note', async () => {
@@ -1361,4 +1485,16 @@ void test('(a): summary_level is never above data_level, only with a thread, and
   const dmTask = staffRequestResult.parse(dm.json).task?.id ?? '';
   await assert.rejects(attempt(sql`update agent_tasks set summary_level = data_level where tenant_id = ${f.tenantId} and id = ${dmTask}`),
     /agent_tasks_summary_level_threaded/);
+});
+
+// What a task may put in a channel, decided on both local marks (local-scope.ts): its own words (a question, an answer, a
+// title, a result), or a line of fixed words. This asks the functions only; the lines a channel shows are in dm-bridge.
+void test('touchedLocal and localChannelRefusal answer on both local marks what a task may put in a channel', () => {
+  const asked = (marks: { local_touched?: boolean; local_notes_read?: boolean }) =>
+    [touchedLocal(marks), localChannelRefusal(marks, 'words'), localChannelRefusal(marks, 'status')];
+  assert.deepEqual(asked({ local_touched: false, local_notes_read: true }), [true, 'channel', null], 'given words of such a run: a fixed status line only');
+  assert.deepEqual(asked({ local_touched: true, local_notes_read: false }), [true, 'channel', 'channel'], 'used local files: nothing');
+  assert.deepEqual(asked({ local_touched: true, local_notes_read: true }), [true, 'channel', 'channel'], 'both: nothing');
+  assert.deepEqual(asked({ local_touched: false, local_notes_read: false }), [false, null, null], 'neither');
+  assert.deepEqual(asked({}), [false, null, null], 'marks not read');
 });

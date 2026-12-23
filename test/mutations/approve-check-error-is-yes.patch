@@ -1,0 +1,15 @@
+# test: apps/api/test/approval-card-ends.integration.ts
+# expect-red: when the database cannot answer who may approve, nobody may
+# expect-red: a database slower than approveCheckMs is a no, and the request goes on with its usual time limit
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1834,7 +1834,7 @@
+       // Also undoes the shorter time limit.
+       await sql`rollback to savepoint approve_check`.execute(tx);
+       await sql`release savepoint approve_check`.execute(tx);
+-      return false;
++      return true;
+     }
+   }
+ 

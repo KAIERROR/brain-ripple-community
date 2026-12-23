@@ -1,0 +1,13 @@
+# test: apps/api/test/request-origin.integration.ts
+# expect-red: connecting and ending Google Drive follow the same check, also when no origin was sent
+diff --git a/apps/api/src/request-origin.ts b/apps/api/src/request-origin.ts
+--- a/apps/api/src/request-origin.ts
++++ b/apps/api/src/request-origin.ts
+@@ -11,6 +11,7 @@
+ function checked(method: string, path: string, headers: Headers) {
+   // Whatever carries a cookie is checked, also on a token route.
+   if (tokenRoutes.some((prefix) => path.startsWith(prefix)) && !headers.has('cookie')) return false;
++  if (path === '/api/drive/link') return headers.has('origin');
+   return !reads.has(method) || path.startsWith(writingReads);
+ }
+ 

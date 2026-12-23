@@ -1,0 +1,16 @@
+# test: apps/web/src/this-mac/this-mac.test.tsx
+# expect-red: on a server page the Computer Use tab keeps the grant list and leaves out the settings
+diff --git a/apps/web/src/this-mac/this-mac.tsx b/apps/web/src/this-mac/this-mac.tsx
+index ce7f872..bab2409 100644
+--- a/apps/web/src/this-mac/this-mac.tsx
++++ b/apps/web/src/this-mac/this-mac.tsx
+@@ -76,8 +76,7 @@ export function ThisMacSettings({ desktop: given, grants: givenGrants, serverPag
+             ))}
+           </nav>
+           {tab === 'folders' && <FolderSettings desktop={desktop} />}
+-          {tab === 'computer' && (serverPage ? <ServerPageComputerUse grants={grants} />
+-            : <ComputerUseSettings desktop={desktop} grants={grants} />)}
++          {tab === 'computer' && <ComputerUseSettings desktop={desktop} grants={grants} />}
+           {tab === 'extensions' && <ExtensionSettings desktop={desktop} />}
+           {tab === 'limits' && <WorkLimitsSettings desktop={desktop} />}
+         </>
