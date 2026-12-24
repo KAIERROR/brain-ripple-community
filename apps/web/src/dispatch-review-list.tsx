@@ -1,6 +1,8 @@
+import type { Agent } from '@brain-ripple/contracts/agents';
 import type { DispatchParty } from '@brain-ripple/contracts/dispatch';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 
+import { ownAgentAmong } from './dispatch-api.ts';
 import type { DispatchApi } from './dispatch-api.ts';
 import { DispatchCard } from './dispatch-card.tsx';
 import { httpReviewsApi } from './dispatch-reviews.ts';
@@ -11,11 +13,12 @@ export type Reviews = ReturnType<typeof useReviews>;
 
 /**
  * Work handed in to me, read again every minute while the page is shown (dispatch cards send no live event).
- * `on` false reads nothing: the demo has its own list (DispatchInbox).
+ * `on` false reads nothing: the demo has its own list (DispatchInbox). `agents`: all that I may use; the card asks which are mine.
  */
-export function useReviews(me: string, on: boolean) {
-  const [api] = useState<DispatchApi>(() => httpReviewsApi(me));
-  const { data, error, reload } = usePolling('reviews', () => on ? api.list() : Promise.resolve([]), 60_000);
+export function useReviews(me: string, on: boolean, agents: readonly Agent[]) {
+  const [http] = useState<DispatchApi>(() => httpReviewsApi(me));
+  const api = useMemo<DispatchApi>(() => ({ ...http, ownAgent: ownAgentAmong(agents, me) }), [http, agents, me]);
+  const { data, error, reload } = usePolling('reviews', () => on ? http.list() : Promise.resolve([]), 60_000);
   // Answered here: gone at once, not only after the next read. Handed in again it has a new version.
   const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set());
   const key = (card: { id: string; version: number }) => card.id + '@' + String(card.version);
