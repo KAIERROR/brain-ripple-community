@@ -1,0 +1,15 @@
+# test: apps/api/test/agents.integration.ts
+# expect-red: Agent names and titles with control or format characters are refused by the API and the database alike
+diff --git a/apps/api/migrations/212-agent-text-chars.sql b/apps/api/migrations/212-agent-text-chars.sql
+index 436d76b38..df5869c7a 100644
+--- a/apps/api/migrations/212-agent-text-chars.sql
++++ b/apps/api/migrations/212-agent-text-chars.sql
+@@ -18,7 +18,7 @@ CREATE FUNCTION br_text_without_blanks(p_text text) RETURNS text
+ 
+ CREATE FUNCTION br_text_readable(p_text text) RETURNS boolean
+   LANGUAGE sql IMMUTABLE PARALLEL SAFE
+-  RETURN br_text_without_controls(p_text) = p_text AND br_text_without_blanks(p_text) <> '';
++  RETURN br_text_without_blanks(p_text) <> '';
+ 
+ -- What of a name counts when it is compared with the reserved ones. COLLATE "C": the same answer in every database;
+ -- the reserved names have no letters other than A to Z that have a lower case.
