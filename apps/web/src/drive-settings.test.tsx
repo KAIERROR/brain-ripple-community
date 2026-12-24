@@ -26,16 +26,10 @@ test('without Google sign-in there is no link button', () => {
   expect(card({ available: false, linked: false })).not.toContain('<button');
 });
 
-test('while Google Drive is not in use the card says so, offers no link and does not blame the Google sign-in', () => {
-  const html = card({ available: false, linked: false, disabled: true });
-  expect(html).toContain('此環境未啟用 Google Drive。用 Google 登入不受影響。');
-  expect(html).not.toContain('尚未設定 Google 登入');
-  expect(html).not.toContain('<button');
-});
-
 test('while Google Drive is not in use an earlier link is shown as not read, and can still be ended', () => {
   const html = card({ available: false, linked: true, disabled: true });
-  expect(html).toContain('你之前的連結還在，Agent 不會讀你的 Drive');
+  expect(html).toContain('此環境未啟用 Google Drive。你之前的連結還在，Agent 不會讀你的 Drive。');
+  expect(html).not.toContain('尚未設定 Google 登入');
   expect(html).not.toContain('只有私訊 Agent 時會使用');
   expect(html).toContain('中斷連結</button>');
   expect(html).not.toContain('連結 Google Drive</button>');

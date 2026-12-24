@@ -232,7 +232,7 @@ export function createAuthenticatedApp(db: Db, config: AuthConfig, audit: Audit,
 // The app plus the pieces the realtime gateway reuses: the same session resolver, Origin list and agent access.
 export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, options: AppOptions = {}) {
   const auth = makeAuth(db, config);
-  // Off: nobody can link, and nothing is read. The Drive service below stays for what ends a stored link: unlinking and leaving.
+  // Off: nobody can link, and nothing is read. The Drive service below stays only to end a stored link: by unlinking or leaving.
   const driveOn = options.driveEnabled ?? false;
   const sync = options.authzSync ?? options.agentAccess?.sync
     ?? new AuthzSync(db, options.authz ?? unavailableAuthz, undefined, { syncDb: options.authzSyncDb, ...options.authzPendingWait });
@@ -244,6 +244,7 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
   });
   const extractors = new ExtractorRegistry(urlExtractor());
   extractors.register(kbExtractor(sync.authz));
+  if (!driveOn) drive.keepOnlyRevoke();
   const orchestrator = options.orchestrator ?? new Orchestrator(db, audit, agentAccess,
     { serverSecrets: options.serverSecrets, ...options.orchestration, extractors, knowledge: new KbAnswer(sync.authz) });
   const app = new Hono();

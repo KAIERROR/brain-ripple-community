@@ -1,7 +1,7 @@
 # test: apps/api/test/drive-revoke.integration.ts
 # expect-red: removing a member still ends the grant, here and at Google, on a server that does not use Google Drive
 diff --git a/apps/api/src/auth.ts b/apps/api/src/auth.ts
-index ef9f1d62..f75b0769 100644
+index 0f5d9d0f9..72a556422 100644
 --- a/apps/api/src/auth.ts
 +++ b/apps/api/src/auth.ts
 @@ -238,7 +238,7 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op

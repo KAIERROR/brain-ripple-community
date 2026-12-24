@@ -1,7 +1,7 @@
 # test: apps/api/test/drive.integration.ts
 # expect-red: a task claimed with Drive tools can no longer search or read once the server does not use Google Drive
 diff --git a/apps/api/src/drive.ts b/apps/api/src/drive.ts
-index d0ae6a53..d458595d 100644
+index f72391249..d7eefb5a5 100644
 --- a/apps/api/src/drive.ts
 +++ b/apps/api/src/drive.ts
 @@ -432,7 +432,7 @@ export function betterAuthDriveTokens(db: Db, api: AccessTokenApi): DriveTokens

@@ -1,10 +1,10 @@
 # test: apps/api/test/auth.integration.ts
 # expect-red: without DRIVE_ENABLED people sign in with Google as before, and nobody can start linking Google Drive
 diff --git a/apps/api/src/auth.ts b/apps/api/src/auth.ts
-index ef9f1d62..ebb98d35 100644
+index 0f5d9d0f9..948d76cb9 100644
 --- a/apps/api/src/auth.ts
 +++ b/apps/api/src/auth.ts
-@@ -647,7 +647,6 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
+@@ -648,7 +648,6 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
      const session = await requireMember(c.req.raw);
      const input = driveLinkRequest.safeParse(await readBody(c.req.raw));
      if (!input.success) throw new ApiError('BAD_REQUEST');

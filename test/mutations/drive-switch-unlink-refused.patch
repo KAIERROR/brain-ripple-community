@@ -1,10 +1,10 @@
 # test: apps/api/test/auth.integration.ts
 # expect-red: without DRIVE_ENABLED a person who linked Google Drive earlier sees that link and can end it, at Google too
 diff --git a/apps/api/src/auth.ts b/apps/api/src/auth.ts
-index ef9f1d62..8c7da80b 100644
+index 0f5d9d0f9..e6b207bd4 100644
 --- a/apps/api/src/auth.ts
 +++ b/apps/api/src/auth.ts
-@@ -669,6 +669,7 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
+@@ -670,6 +670,7 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
  
    app.delete(driveApiPaths.link, async (c) => {
      const session = await requireMember(c.req.raw);

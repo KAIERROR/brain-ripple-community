@@ -1,10 +1,10 @@
 # test: apps/web/src/drive-settings.test.tsx
 # expect-red: while Google Drive is not in use an earlier link is shown as not read, and can still be ended
 diff --git a/apps/web/src/drive-settings.tsx b/apps/web/src/drive-settings.tsx
-index 81419b5d..c0fa5849 100644
+index c7697ad08..40bfb931b 100644
 --- a/apps/web/src/drive-settings.tsx
 +++ b/apps/web/src/drive-settings.tsx
-@@ -47,7 +47,7 @@ export function DriveCard({ status, busy, onLink, onUnlink }: {
+@@ -46,7 +46,7 @@ export function DriveCard({ status, busy, onLink, onUnlink }: {
        </div>
        {status?.available && !status.linked &&
          <button type="button" className="primary" disabled={busy} onClick={onLink}>連結 Google Drive</button>}

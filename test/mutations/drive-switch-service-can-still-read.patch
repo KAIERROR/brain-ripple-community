@@ -1,0 +1,14 @@
+# test: apps/api/test/drive-revoke.integration.ts
+# expect-red: a server that does not use Google Drive sees a stored link and can end it, but cannot search or read
+diff --git a/apps/api/src/auth.ts b/apps/api/src/auth.ts
+index 0f5d9d0f9..a2c44629f 100644
+--- a/apps/api/src/auth.ts
++++ b/apps/api/src/auth.ts
+@@ -244,7 +244,6 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
+   });
+   const extractors = new ExtractorRegistry(urlExtractor());
+   extractors.register(kbExtractor(sync.authz));
+-  if (!driveOn) drive.keepOnlyRevoke();
+   const orchestrator = options.orchestrator ?? new Orchestrator(db, audit, agentAccess,
+     { serverSecrets: options.serverSecrets, ...options.orchestration, extractors, knowledge: new KbAnswer(sync.authz) });
+   const app = new Hono();

@@ -1,7 +1,7 @@
 # test: apps/web/src/drive-settings.test.tsx
 # expect-red: starting a link after Google Drive was switched off says that it is not in use
 diff --git a/apps/web/src/drive-settings.tsx b/apps/web/src/drive-settings.tsx
-index 81419b5d..108332b2 100644
+index c7697ad08..3869d4cd0 100644
 --- a/apps/web/src/drive-settings.tsx
 +++ b/apps/web/src/drive-settings.tsx
 @@ -8,7 +8,7 @@ import { request } from './api.ts';

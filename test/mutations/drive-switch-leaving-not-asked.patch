@@ -2,10 +2,10 @@
 # expect-red: removing a member still ends the grant, here and at Google, on a server that does not use Google Drive
 # expect-red: leaving the workspace still ends the grant, here and at Google, on a server that does not use Google Drive
 diff --git a/apps/api/src/auth.ts b/apps/api/src/auth.ts
-index ef9f1d62..1be9ad8f 100644
+index 0f5d9d0f9..42a851212 100644
 --- a/apps/api/src/auth.ts
 +++ b/apps/api/src/auth.ts
-@@ -680,7 +680,7 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
+@@ -681,7 +681,7 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
    });
  
    app.route('/', createApp(db, resolveSession, audit, {

@@ -47,24 +47,25 @@ test('a person links their own Google Drive in settings and can unlink it again'
   await expect(drive).toContainText('尚未連結');
 });
 
-test('settings say that Google Drive is not in use here, and an earlier link can still be ended', async ({ browser }) => {
+test('where Google Drive is not in use, settings show only an earlier link, and it can still be ended', async ({ browser }) => {
   const page = await signIn(browser, 'bob');
   let linked = false;
   // The answer of a server without DRIVE_ENABLED.
   await page.route('**/api/drive', route => route.fulfill({ json: { available: false, linked, disabled: true } }));
-  await page.getByRole('button', { name: '設定', exact: true }).click();
   const drive = page.getByRole('region', { name: '連結 Google Drive' });
-  await expect(drive).toContainText('此環境未啟用 Google Drive。用 Google 登入不受影響。');
-  await expect(drive.getByRole('button')).toHaveCount(0);
-  await drive.screenshot({ path: test.info().outputPath('drive-not-in-use.png') });
+  const answered = page.waitForResponse('**/api/drive');
+  await page.getByRole('button', { name: '設定', exact: true }).click();
+  await answered;
+  await expect(page.getByRole('list', { name: '已連線的電腦' })).toBeVisible();
+  await expect(drive).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('drive-not-in-use.png'), fullPage: true });
 
   linked = true;
   await page.reload();
-  await expect(drive).toContainText('你之前的連結還在，Agent 不會讀你的 Drive。');
+  await expect(drive).toContainText('此環境未啟用 Google Drive。你之前的連結還在，Agent 不會讀你的 Drive。');
   await expect(drive.getByRole('button')).toHaveText(['中斷連結']);
   await drive.screenshot({ path: test.info().outputPath('drive-not-in-use-linked.png') });
   linked = false;
   await drive.getByRole('button', { name: '中斷連結' }).click();
-  await expect(drive).toContainText('用 Google 登入不受影響。');
-  await expect(drive.getByRole('button')).toHaveCount(0);
+  await expect(drive).toHaveCount(0);
 });

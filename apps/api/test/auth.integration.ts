@@ -560,6 +560,7 @@ void test('a Google Drive consent that ends on a server without DRIVE_ENABLED li
   assert.deepEqual(await world.stored(), [[false, false, false]]);
   assert.equal(linkedEvents(), 0);
   assert.equal((await world.person(world.off, session)).email, world.email, 'still signed in');
+  assert.equal(world.events.filter((entry) => entry.action === 'auth.login_failed').length, 1);
 
   // Control: the same consent where Drive is in use.
   const start = await world.startLink(world.on, session);

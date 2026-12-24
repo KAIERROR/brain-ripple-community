@@ -1,10 +1,10 @@
 # test: apps/web/src/drive-settings.test.tsx
 # expect-red: while Google Drive is not in use an earlier link is shown as not read, and can still be ended
 diff --git a/apps/web/src/drive-settings.tsx b/apps/web/src/drive-settings.tsx
-index 81419b5d..bd2266ab 100644
+index c7697ad08..411b6592a 100644
 --- a/apps/web/src/drive-settings.tsx
 +++ b/apps/web/src/drive-settings.tsx
-@@ -43,7 +43,7 @@ export function DriveCard({ status, busy, onLink, onUnlink }: {
+@@ -42,7 +42,7 @@ export function DriveCard({ status, busy, onLink, onUnlink }: {
          {status?.disabled && status.linked && <p>{driveOffMessage}你之前的連結還在，Agent 不會讀你的 Drive。可以在這裡中斷連結。</p>}
          {status && !status.available && !status.disabled && <p>此環境尚未設定 Google 登入，無法連結。</p>}
          {status?.available && !status.linked && <p>尚未連結。連結後，私訊 Agent 時可以查你自己 Drive 裡的檔案（唯讀）。</p>}

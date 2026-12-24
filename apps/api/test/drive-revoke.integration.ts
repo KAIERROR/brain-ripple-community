@@ -5,7 +5,8 @@
 //  3. Unless Google confirmed, that is recorded and told: to the person who unlinks, to the workspace admin after a removal.
 //  4. Two unlinks at the same moment end the grant once.
 //  5. A rolled back change keeps the grant and asks nothing.
-//  6. A server that does not use Google Drive still ends a grant it has stored, in all three ways.
+//  6. A server that does not use Google Drive still ends a grant it has stored, in all three ways, whether or not
+//     Google confirms it. It has nothing to search or read with.
 import assert from 'node:assert/strict';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
@@ -13,14 +14,15 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { symmetricEncrypt } from 'better-auth/crypto';
 import { sql } from 'kysely';
 import { audit } from '@brain-ripple/audit';
-import { driveApiPaths, driveScope, googleAccessPage } from '@brain-ripple/contracts/drive';
+import { driveApiPaths, driveOffMessage, driveScope, googleAccessPage } from '@brain-ripple/contracts/drive';
 import { workspaceApiPaths } from '@brain-ripple/contracts/members';
 import type { AuditInput } from '../src/audit-port.ts';
 import { createAuthenticated, makeAuth } from '../src/auth.ts';
 import { memoryAuthz, withTimeout } from '../src/authz.ts';
 import { openFgaAuthz } from '../src/authz-openfga.ts';
 import { openDb, withSession, withSystemTenant } from '../src/db.ts';
-import { driveRevokeTimeoutMs, fixtureDriveClient, googleDriveClient } from '../src/drive.ts';
+import { driveExcludedBy, driveRevokeTimeoutMs, fixtureDriveClient, googleDriveClient } from '../src/drive.ts';
+import type { DriveClient } from '../src/drive.ts';
 import { fgaTestOptions, TestAuthzSync } from './fga-test.ts';
 import { joinAsFixture } from './fixture-member.ts';
 
@@ -304,3 +306,48 @@ for (const way of ways) {
     assert.deepEqual(await recordedFailures(id), []);
   });
 }
+
+for (const way of ways) {
+  void test(way.name + ' on a server that does not use Google Drive deletes and records a grant that Google does not end', async (t) => {
+    t.mock.method(console, 'warn', () => undefined);
+    const { id } = await linked('offrefused', 'refuses');
+    await settle();
+    const ended = await way.end(id, driveOffApp);
+    const said = await ended.text();
+    if (way.leaves) assert.deepEqual([ended.status, said], [204, '']);
+    else assert.deepEqual([ended.status, JSON.parse(said) as unknown], [200, { google_confirmed: false }]);
+    assert.deepEqual(await storedTokens(id), [null, null, null]);
+    assert.equal(calls.get(id)?.length, 1);
+    assert.deepEqual(await recordedFailures(id), [{ actor_id: way.by(id), object_id: id }]);
+    assert.deepEqual(await toldAbout(id), way.tells);
+  });
+}
+
+void test('a server that does not use Google Drive sees a stored link and can end it, but cannot search or read', async () => {
+  const { id } = await linked('offreader', 'ok');
+  const asked: string[] = [];
+  const driveClient: DriveClient = {
+    search: (token) => { asked.push('search ' + token); return Promise.resolve([]); },
+    read: (token) => { asked.push('read ' + token); return Promise.resolve(null); },
+    revoke: (token) => { asked.push('revoke ' + token); return Promise.resolve(true); },
+  };
+  const driveOf = (driveEnabled: boolean) =>
+    createAuthenticated(db, config, recordingAudit, { ...appOptions, driveClient, driveEnabled }).drive;
+  const everything = driveExcludedBy([]);
+  const off = driveOf(false);
+  const notInUse = { status: 'unavailable', reason: 'drive_error', message: driveOffMessage };
+  assert.equal(await off.linked(id), true);
+  assert.deepEqual(await off.search(id, '預算', 5, everything), notInUse);
+  assert.deepEqual(await off.read(id, 'file', everything), notInUse);
+  assert.deepEqual(asked, [], 'Google was not asked');
+
+  // Control: the same person where Drive is in use.
+  const on = driveOf(true);
+  assert.deepEqual(await on.search(id, '預算', 5, everything), { status: 'ok', items: [] });
+  assert.equal((await on.read(id, 'file', everything)).status, 'unavailable');
+  assert.deepEqual(asked, ['search ' + accessToken(id), 'read ' + accessToken(id)]);
+
+  const grant = await withSession(db, { tenantId, userId: id }, (tx) => off.unlink(tx, id));
+  assert.equal(await off.revoke(grant), true);
+  assert.deepEqual(asked, ['search ' + accessToken(id), 'read ' + accessToken(id), 'revoke ' + refreshToken(id)]);
+});
