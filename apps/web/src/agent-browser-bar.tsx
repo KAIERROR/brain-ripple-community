@@ -15,7 +15,7 @@ import { DesktopMismatch } from './desktop-ipc.tsx';
 import { clickOf, DesktopFailure, tauriDesktop } from './this-mac/desktop-api.ts';
 
 export const agentBrowserText = {
-  stopped: 'Agent 的瀏覽器已停住。網頁上出現保管庫裡的密碼或驗證碼，所以 Agent 暫時看不到畫面。請按「接手」，再從 Dock 或 Mission Control 找另一個 Google Chrome 視窗（它不會自己跳到最前面），把那一步做完。做完回來按「交還」；對話裡若有「請你接手」卡片，改按卡片上的「完成了，繼續」。',
+  stopped: 'Agent 的瀏覽器已停住。網頁上出現密碼庫裡的密碼或驗證碼，所以 Agent 暫時看不到畫面。請按「接手」，再從 Dock 或 Mission Control 找另一個 Google Chrome 視窗（它不會自己跳到最前面），把那一步做完。做完回來按「交還」；對話裡若有「請你接手」卡片，改按卡片上的「完成了，繼續」。',
   person: '現在由你操作 Agent 的瀏覽器。它是另一個 Google Chrome 視窗，不會自己跳到最前面，請從 Dock 或 Mission Control 找。Agent 看不到畫面，也不能動。做完請按「交還」；對話裡若有「請你接手」卡片，改按卡片上的「完成了，繼續」。',
 } as const;
 const pressFailedText: Record<string, string> = {

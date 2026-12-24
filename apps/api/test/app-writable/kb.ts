@@ -112,6 +112,8 @@ export default [
       br_kb_can_place: 'compares the old data level with the proposed one; a change requires br_kb_can_add',
       br_kb_can_read: 'compares it with the reader\'s tier; the trigger only accepts max(declared_level, space ' +
         'classification), the sync\'s own value, and br_kb_can_add requires the mover to read that level',
+      br_kb_move_readers: 'the level before a move, to compare who reads the document now with who would; the level is held ' +
+        'by the same trigger, and the answer only makes the move wait for a confirmation',
       br_kb_users_can_read: 'the rule of br_kb_can_read for other people of the company (each one\'s tier against the ' +
         'level); the level is held by the same trigger',
       br_kb_share_on_mention: 'skips people below the level of the caller\'s own personal document; the trigger only ' +
@@ -184,6 +186,8 @@ export default [
         'rest (core only), on top of br_kb_can_manage; a new space_id passed the trigger\'s br_kb_can_add',
       br_kb_can_read: 'finds the document\'s space (members, channel, personal owner); a new space_id needs ' +
         'br_kb_can_add (add right there, the mover reads the level, level under the ceiling) in the trigger',
+      br_kb_move_readers: 'finds the folder the document is in now, to compare its people with the target\'s; it changes ' +
+        'nothing, and the move itself still passes the trigger\'s br_kb_can_add',
       br_kb_users_can_read: 'the rule of br_kb_can_read for other people of the company; a new space_id passed the ' +
         'trigger\'s br_kb_can_add',
       br_kb_share_on_mention: 'shares only from the caller\'s own personal space; a document moves into a personal ' +

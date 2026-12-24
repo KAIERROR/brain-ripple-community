@@ -1,12 +1,11 @@
 # test: apps/api/test/rls-agent-messages.integration.ts
 # expect-red: the channel level, the task label, the work item level, a pause and a guest each decide
 diff --git a/apps/api/src/a2a-speech.ts b/apps/api/src/a2a-speech.ts
-index 0cfafa2..f344602 100644
 --- a/apps/api/src/a2a-speech.ts
 +++ b/apps/api/src/a2a-speech.ts
-@@ -80,7 +80,6 @@ export async function checkTaskA2aSpeech(tx: DbTransaction, session: DbSession,
+@@ -88,7 +88,6 @@
      channel: { ...channel, audienceCeiling: channel.audience_ceiling },
-     chain: task.origin === 'person' && channel.human_started ? 'human_requested' : 'agent_initiated',
+     chain: personStarted ? 'human_requested' : 'agent_initiated',
      taskLevel,
 -    ...(workItem && { workItemLevel: workItem.data_level }),
      body,

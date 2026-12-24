@@ -1,0 +1,16 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: approval checks each Agent again
+# expect-red: refused for the thread limit, the card waits
+# expect-red: a guest or a full quota at the approval
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1677,7 +1677,7 @@ export class Orchestrator {
+         reason: result.message_id ? null : result.refused ?? 'permission', edited, message_id: result.message_id ?? null },
+     });
+     if (!result.message_id || !channelId) {
+-      return { refused: result.refused === 'already_asked' ? 'reply_closed' : result.refused ?? 'permission' };
++      return {};
+     }
+     await this.announceAsked(tx, session, channelId, [result.message_id], result.targets ?? []);
+     return { message_id: result.message_id, channel_id: channelId };

@@ -1,0 +1,13 @@
+# test: apps/api/test/agent-limits.integration.ts
+# expect-red: the 16th message of one Agent in a day is refused (daily_limit) and counts nothing; each message counts once
+diff --git a/apps/api/migrations/178-a2a-dispatch.sql b/apps/api/migrations/178-a2a-dispatch.sql
+--- a/apps/api/migrations/178-a2a-dispatch.sql
++++ b/apps/api/migrations/178-a2a-dispatch.sql
+@@ -170,6 +170,7 @@ BEGIN
+   END IF;
+   BEGIN
+     PERFORM br_count_agent_usage(p_task_id, '{}');
++    PERFORM br_count_agent_usage(p_task_id, '{}');
+   EXCEPTION WHEN program_limit_exceeded THEN
+     GET STACKED DIAGNOSTICS v_detail = PG_EXCEPTION_DETAIL;
+     RETURN jsonb_build_object('refused', CASE WHEN v_detail = 'hourly_limit' THEN 'hourly_limit' ELSE 'daily_limit' END);

@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-reconcile.integration.ts
+# expect-red: past the most objects counted, those counted first each tell on-call at the set number of rounds, and the rest are told of once together
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -163,7 +163,7 @@ class PassedOverCount {
+    */
+   pass(tenantId: string, object: AuthzObject) {
+     const key = tenantId + ' ' + object.type + ':' + object.id;
+-    if (!this.refusals.has(key) && this.refusals.size >= this.maxRefusals && this.isOldestRecent()) {
++    if (!this.refusals.has(key) && this.isOldestRecent()) {
+       if (!this.refusalsFullTold) {
+         this.refusalsFullTold = true;
+         this.tellOnCall('[authz] alert: more than ' + String(this.maxRefusals) + ' objects are passed over at once; those of '

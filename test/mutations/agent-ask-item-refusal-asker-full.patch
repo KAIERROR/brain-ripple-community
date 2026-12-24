@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: a refusal counts the asking side once
+diff --git a/apps/api/migrations/196-agent-ask.sql b/apps/api/migrations/196-agent-ask.sql
+--- a/apps/api/migrations/196-agent-ask.sql
++++ b/apps/api/migrations/196-agent-ask.sql
+@@ -233,7 +233,7 @@
+   IF v_question IS NULL THEN
+     BEGIN
+       PERFORM br_count_agent_usage(p_task_id, '{}');
+-    EXCEPTION WHEN program_limit_exceeded THEN NULL;
++    EXCEPTION WHEN program_limit_exceeded THEN RAISE;
+     END;
+     RETURN jsonb_build_object('refused', 'permission');
+   END IF;

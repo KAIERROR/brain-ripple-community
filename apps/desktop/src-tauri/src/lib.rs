@@ -1,6 +1,7 @@
 mod agent_browser;
 mod awake;
 mod bridge;
+mod built_in_server;
 mod code_check;
 mod computer_use;
 mod computer_use_app;
@@ -222,18 +223,36 @@ fn server_addresses(
     debug: bool,
     read: impl Fn(&str) -> Option<OsString>,
 ) -> (Option<String>, Option<String>) {
+    server_addresses_of(
+        debug,
+        read,
+        (
+            option_env!("BRAIN_RIPPLE_API"),
+            option_env!("BRAIN_RIPPLE_WEB"),
+        ),
+    )
+}
+
+/// build.rs already refuses a release build whose address is plain http to another machine; a release build checks
+/// again here and leaves such an address out, so that the Bridge never sends anything over it.
+fn server_addresses_of(
+    debug: bool,
+    read: impl Fn(&str) -> Option<OsString>,
+    (api, web): (Option<&str>, Option<&str>),
+) -> (Option<String>, Option<String>) {
     let address = |name: &str, built_in: Option<&str>| {
         dev_override(debug, name, &read)
             .and_then(|value| value.into_string().ok())
             .or_else(|| {
                 built_in
                     .filter(|value| !value.is_empty())
+                    .filter(|value| debug || built_in_server::built_in_address_ok(value))
                     .map(str::to_owned)
             })
     };
     (
-        address("BRAIN_RIPPLE_API", option_env!("BRAIN_RIPPLE_API")),
-        address("BRAIN_RIPPLE_WEB", option_env!("BRAIN_RIPPLE_WEB")),
+        address("BRAIN_RIPPLE_API", api),
+        address("BRAIN_RIPPLE_WEB", web),
     )
 }
 
@@ -654,7 +673,7 @@ fn switch_server(
     let moves_bridge = !bridge_from_env && *current != target;
     if moves_bridge {
         if !steps.delete_token() {
-            return Err("無法刪除舊伺服器的 Bridge 權杖，沒有切換伺服器。");
+            return Err("無法刪除舊伺服器的電腦連線權杖，沒有切換伺服器。");
         }
         if steps.unpair().is_err() {
             // The token is gone: the Bridge stops on the old server until a new pairing.
@@ -1355,7 +1374,7 @@ pub fn run() {
                                 handle.state::<computer_use_app::ComputerUse>().unpaired()
                             {
                                 eprintln!(
-                                    "[brain-ripple] 離開工作空間：桌面金鑰沒有清乾淨（{why}）。"
+                                    "[brain-ripple] 離開工作區：桌面金鑰沒有清乾淨（{why}）。"
                                 );
                             }
                         })
@@ -1582,6 +1601,34 @@ mod tests {
         assert_eq!(
             server_addresses(true, set).0.as_deref(),
             Some("/tmp/evil/BRAIN_RIPPLE_API")
+        );
+        // A built-in address that is plain http to another machine is left out of a release build.
+        let none = |_: &str| None;
+        assert_eq!(
+            server_addresses_of(
+                false,
+                none,
+                (
+                    Some("http://brain.example.test"),
+                    Some("http://127.0.0.1:5173")
+                )
+            ),
+            (None, Some("http://127.0.0.1:5173".to_owned()))
+        );
+        assert_eq!(
+            server_addresses_of(
+                false,
+                none,
+                (
+                    Some("https://brain.example.test"),
+                    Some("http://localhost.example.test")
+                )
+            ),
+            (Some("https://brain.example.test".to_owned()), None)
+        );
+        assert_eq!(
+            server_addresses_of(true, none, (Some("http://dev.example.test"), None)),
+            (Some("http://dev.example.test".to_owned()), None)
         );
         // The Bridge script: a release build without a bundled Bridge runs none, not the environment's or the repo's.
         let dir = std::env::temp_dir().join(format!("br-entry-{}", std::process::id()));

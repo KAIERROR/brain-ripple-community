@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-ask-once.integration.ts
+# expect-red: the four questions the server answers: three for one task
+diff --git a/apps/api/src/a2a-asking.ts b/apps/api/src/a2a-asking.ts
+--- a/apps/api/src/a2a-asking.ts
++++ b/apps/api/src/a2a-asking.ts
+@@ -24,7 +24,7 @@ export type AskUse = { kind: 'claim' | 'message' } | { kind: 'fixed'; ask: Agent
+ 
+ /** The fixed questions the server answers at once (br_post_agent_ask), and how many of them one task may ask. */
+ const answeredAsks: readonly AgentAskCode[] = ['ask_progress', 'ask_status', 'ask_owner', 'ask_due'];
+-const answeredAsksMax = 3;
++const answeredAsksMax = 4;
+ 
+ /**
+  * May this task ask other Agents? The one check behind the claim (role ask), every question sent and an approved question,

@@ -378,7 +378,7 @@ fn native_permissions() -> (bool, bool) {
 }
 
 /// Touch ID's sentence for a widening change: fixed here, nothing from the page or an Agent.
-const WIDEN_REASON: &str = "Brain Ripple：放寬 Computer Use 權限";
+const WIDEN_REASON: &str = "Brain Ripple：放寬「讓 AI 操作電腦」的權限";
 
 fn needs(update: &Update, check: impl FnOnce(&DomClick) -> Result<(), &'static str>) -> Needs {
     if !update.widens() {

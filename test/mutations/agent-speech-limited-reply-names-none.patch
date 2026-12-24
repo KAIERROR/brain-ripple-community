@@ -1,0 +1,13 @@
+# test: apps/api/test/rls-agent-messages.integration.ts
+# expect-red: a task that read what only some people may read speaks in the channel
+diff --git a/apps/api/src/a2a-speech.ts b/apps/api/src/a2a-speech.ts
+--- a/apps/api/src/a2a-speech.ts
++++ b/apps/api/src/a2a-speech.ts
+@@ -80,7 +80,6 @@
+   reply: boolean) {
+   if (!task.limited_touched) return false;
+   const reached = [...new Set(toAgentIds)];
+-  if (reply && reached.length === 0) return true;
+   for (const id of reached) {
+     if (!await askersOwn(tx, session.tenantId, task.origin_user_id, 'agent:' + id)) return true;
+   }
