@@ -507,7 +507,7 @@ mod tests {
     #[test]
     fn computer_use_stands_still_for_as_long_as_the_window_lives() {
         let world = World::new(
-            "echo '{\"vault\":\"open\"}'\n/bin/cat > /dev/null\n/bin/sleep 0.4",
+            "echo '{\"vault\":\"open\"}'\n/bin/cat > /dev/null\nexec > /dev/null\n/bin/sleep 0.4",
             DONE,
         );
         let (seen, pause) = (Arc::new(Mutex::new(vec![])), world.vault.pause.clone());
@@ -567,7 +567,7 @@ mod tests {
     #[test]
     fn the_persons_programs_stand_still_for_as_long_as_the_window_lives() {
         let world = World::new(
-            "echo '{\"vault\":\"open\"}'\n/bin/cat > /dev/null\n/bin/sleep 0.4",
+            "echo '{\"vault\":\"open\"}'\n/bin/cat > /dev/null\nexec > /dev/null\n/bin/sleep 0.4",
             DONE,
         );
         let pid = world.opened(&owner("tnt_a", "usr_1"));
