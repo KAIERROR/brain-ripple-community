@@ -20,6 +20,8 @@ async function signIn(browser: Browser, who: string) {
   return page;
 }
 const sidebar = (page: Page) => page.getByRole('navigation', { name: '工作區' });
+/** The part of the settings page about leaving. For an admin the sidebar has a group with the same name; only this one says who the admin is. */
+const workspaceSettings = (page: Page) => page.getByRole('region', { name: '工作區' }).filter({ hasText: '主要管理員' });
 async function openPeople(page: Page) {
   await category(page, '設定');
   await sidebar(page).locator('[data-section="settings-workspace"]').getByRole('button', { name: '人員與權限', exact: true }).click();
@@ -124,7 +126,7 @@ test('管理員：人員頁標「主要管理員」，升為核心圈先說「�
   await expect(alice.getByRole('dialog', { name: 'Carol 的身分' }).getByRole('radio', { name: new RegExp(`^${defaultTierLabels.core}`) })).toBeDisabled();
 });
 
-test('離開工作區：成員按了就登出；管理員看到會交給誰，沒人能接手時說「要離開只能解散工作空間」', async ({ browser }, testInfo) => {
+test('離開工作區：成員按了就登出；管理員看到會交給誰，沒人能接手時說「要離開只能解散工作區」', async ({ browser }, testInfo) => {
   const alice = await signIn(browser, 'alice');
   // Bob signs in so there is an inner member to take over (fixture people exist once they have signed in).
   await signIn(browser, 'bob');
@@ -143,11 +145,13 @@ test('離開工作區：成員按了就登出；管理員看到會交給誰，�
 
   // Everyone sees who the admin is; a member who is not the admin just leaves.
   await invitee.getByRole('button', { name: '設定', exact: true }).click();
-  const leave = invitee.getByRole('region', { name: '工作區' });
+  const leave = workspaceSettings(invitee);
   await expect(leave).toContainText('主要管理員：Alice');
   await leave.getByRole('button', { name: '離開工作區' }).click();
   const question = invitee.getByRole('alertdialog', { name: '確認離開工作區' });
   await expect(question).toContainText('你的個人知識庫會立刻鎖住，其他人都看不到，管理員也不行；44 天後永久刪除。');
+  await expect(question).toContainText('離開後在那一頁重新整理；Brain Ripple 還在清單上的話，請自己移除。');
+  await expect(question.getByRole('link', { name: 'Google 帳號的存取權頁面' })).toBeVisible();
   await questionAtBothWidths(invitee, question, testInfo, 'leave-workspace');
   await question.getByRole('button', { name: '確定離開' }).click();
   await expect(invitee.getByRole('button', { name: '用 Google 帳號登入' })).toBeVisible();
@@ -160,7 +164,7 @@ test('離開工作區：成員按了就登出；管理員看到會交給誰，�
   expect(real['admin_successor']).toMatchObject({ tier: 'inner' });
   const shown = real['admin_successor'] as { user_id: string; name: string };
   await alice.getByRole('button', { name: '設定', exact: true }).click();
-  const mine = alice.getByRole('region', { name: '工作區' });
+  const mine = workspaceSettings(alice);
   await expect(mine).toContainText('主要管理員：Alice（你）');
   await expect(mine.getByRole('note')).toContainText(`離開時主要管理員將交給 ${shown.name}（${defaultTierLabels.inner}），並升為${defaultTierLabels.core}，會通知對方和全體${defaultTierLabels.core}。`);
 
@@ -182,7 +186,7 @@ test('離開工作區：成員按了就登出；管理員看到會交給誰，�
   successor = null;
   await alice.reload();
   await alice.getByRole('button', { name: '設定', exact: true }).click();
-  await expect(mine.getByRole('note')).toContainText('要離開只能解散工作空間。');
+  await expect(mine.getByRole('note')).toContainText('要離開只能解散工作區。');
   await expect(mine.getByRole('button', { name: '離開工作區' })).toBeDisabled();
 
   await alice.route('**' + memberApiPaths.members, route => route.fulfill({ status: 500, json: { error: { code: 'INTERNAL', message: 'x', retryable: true } } }));

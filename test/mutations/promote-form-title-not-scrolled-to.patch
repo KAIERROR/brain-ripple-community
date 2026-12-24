@@ -1,0 +1,14 @@
+# test: apps/web/e2e/promote-form-phone.spec.ts
+# expect-red: 手機寬度打開升級表單：游標在標題欄，整個欄位在按鈕上面；390 寬也還看得到要對方同意
+diff --git a/apps/web/src/promote-dialog.tsx b/apps/web/src/promote-dialog.tsx
+index 2988fb68d..e709b0426 100644
+--- a/apps/web/src/promote-dialog.tsx
++++ b/apps/web/src/promote-dialog.tsx
+@@ -162,7 +162,6 @@ export function PromoteForm({ source, count, gone, peer, tier, busy, error, tier
+   // then who can read the copy is no longer in sight.
+   useEffect(() => {
+     titleInput.current?.focus({ preventScroll: true });
+-    titleInput.current?.scrollIntoView({ block: 'nearest' });
+   }, []);
+   const blocked = workItemRefusal(source, tier, tierName);
+   const refusal = decisionRefusal(source, tier, tierName);

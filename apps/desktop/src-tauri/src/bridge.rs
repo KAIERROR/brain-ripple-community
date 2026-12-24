@@ -297,13 +297,13 @@ pub fn may_pair(
 pub const TOKEN_DAMAGED_PAIR: &str = "這台 Mac 存的配對權杖壞了，沒有配對。請先從選單「Brain Ripple → 伺服器與桌面設定…」按「清除權杖」，再回來這裡配對。";
 
 /// Same words as desktop-settings.tsx memberLeftKeptPairText.
-pub const MEMBER_LEFT_KEPT_PAIR: &str = "你已離開這個工作空間，這台 Mac 還有本機工作資料沒刪掉。要重新配對，請先從選單「Brain Ripple → 伺服器與桌面設定…」按「中斷配對」（那裡會列出沒刪掉的資料），再回來這裡配對。";
+pub const MEMBER_LEFT_KEPT_PAIR: &str = "你已離開這個工作區，這台 Mac 還有本機工作資料沒刪掉。要重新配對，請先從選單「Brain Ripple → 伺服器與桌面設定…」按「中斷配對」（那裡會列出沒刪掉的資料），再回來這裡配對。";
 
 /// Only a token of the right shape is stored (it goes into the `security -i` line), and saving counts only when the
 /// same token reads back.
 pub fn save_token(store: &dyn TokenStore, token: &str) -> Result<(), &'static str> {
     if !valid_token(token) {
-        return Err("這不是 Brain Bridge 的配對權杖。");
+        return Err("這不是電腦連線的配對權杖。");
     }
     if store.store(token) && read_token(store) == Ok(Some(token.to_string())) {
         Ok(())
@@ -485,6 +485,8 @@ pub struct ComputerUseLaunch {
     /// The cua-driver inside the app bundle, if this build has one.
     pub driver: Option<PathBuf>,
     pub cua_dir: Option<PathBuf>,
+    /// Opens the socket of the Agent's browser for one start of the Bridge; None without the vault helper.
+    pub agent_browser: Arc<dyn Fn() -> Option<crate::cua_host::CuaHost> + Send + Sync>,
     /// computer-use.json (contract `computerUseSettings`), rewritten by the app whenever it changes.
     pub settings: PathBuf,
     /// stdin line 2 (contract bridgeStdinIdentity), or None; read at each start.
@@ -797,7 +799,11 @@ impl Supervisor {
                 }
                 _ => None,
             };
-            let cua_line = cua.as_ref().map(|cua| cua.stdin_line());
+            // The Agent's browser is part of Computer Use, so never without it.
+            let agent_browser = cua.as_ref().and_then(|_| (launch.agent_browser)());
+            let cua_line = cua
+                .as_ref()
+                .map(|cua| cua.stdin_line(agent_browser.as_ref()));
             // Lines 2 and 3 are this pairing's public identity and the cua-driver socket, each empty when there is none
             // (no Computer Use).
             if let Some(stdin) =
@@ -842,7 +848,7 @@ impl Supervisor {
             if let Some(mut child) = child {
                 let _ = child.wait();
             }
-            drop(cua);
+            drop((cua, agent_browser));
             if self.lock().stopping {
                 break;
             }
@@ -1266,6 +1272,7 @@ esac
         ComputerUseLaunch {
             driver: None,
             cua_dir: None,
+            agent_browser: Arc::new(|| None),
             settings: "/app-data/computer-use.json".into(),
             identity: Arc::new(|| None),
             unpaired: Arc::new(|| {}),
@@ -1500,6 +1507,7 @@ esac
             let launch = ComputerUseLaunch {
                 driver: None,
                 cua_dir: None,
+                agent_browser: Arc::new(|| panic!("no Bridge starts without a token")),
                 settings: dir.join("settings.json"),
                 identity: Arc::new(|| panic!("no Bridge starts without a token")),
                 unpaired: Arc::new(|| panic!("no Bridge runs, so nobody left")),
@@ -1810,6 +1818,7 @@ esac
         let launch = ComputerUseLaunch {
             driver: None,
             cua_dir: None,
+            agent_browser: Arc::new(|| panic!("an unverified Bridge must never reach a browser")),
             settings: dir.join("settings.json"),
             identity: Arc::new(|| panic!("an unverified Bridge must never get an identity")),
             unpaired: Arc::new(|| panic!("an unverified Bridge cannot say the member left")),
@@ -2006,6 +2015,83 @@ esac
         assert_eq!(*unpaired.lock().unwrap(), expected, "desktop pairing");
         std::fs::remove_dir_all(&dir).unwrap();
         (phases, launches, token)
+    }
+
+    /// The app's own Supervisor hands a Bridge with Computer Use the way to the Agent's browser, and takes it
+    /// away when that Bridge ends. Without Computer Use it is not even opened.
+    #[test]
+    fn each_bridge_gets_its_own_way_to_the_agents_browser_and_only_with_computer_use() {
+        use crate::cua_host::CuaHost;
+        for paired in [true, false] {
+            let dir = scratch(if paired { "ab-paired" } else { "ab-alone" });
+            let node = dir.join("node");
+            // Once `go` is there this Bridge ends; the next start waits a second.
+            crate::tests::write_script(
+                &node,
+                &format!(
+                    "#!/bin/sh\nread token\nread identity\nread cua\nprintf '%s\\n' \"$cua\" >> '{0}/lines'\nwhile [ ! -f '{0}/go' ]; do sleep 0.05; done\nexit 3\n",
+                    dir.display()
+                ),
+            );
+            let store = Arc::new(MemoryStore::new(Some(&"t".repeat(43)), true));
+            let supervisor = Supervisor::new(Arc::new(|_| {}), store, Arc::new(|_| {}));
+            let entry = Entry {
+                script: "/app/bridge/bridge.mjs".into(),
+                strip_types: false,
+                node: NodeBinary::Bundled(node),
+                codex: None,
+                runtime: Some(dir.join("runtime")),
+            };
+            let opened = Arc::new(Mutex::new(0));
+            // A short path: the whole socket path must fit in 103 bytes.
+            let sockets = PathBuf::from(format!("/tmp/br-ab-{}", std::process::id()));
+            let _ = std::fs::create_dir(&sockets);
+            let launch = ComputerUseLaunch {
+                driver: Some("/no/cua-driver".into()),
+                cua_dir: Some(sockets.join("cua")),
+                agent_browser: {
+                    let (opened, dir) = (opened.clone(), sockets.join("ab"));
+                    Arc::new(move || {
+                        *opened.lock().unwrap() += 1;
+                        CuaHost::start(&dir, |_| {}).ok()
+                    })
+                },
+                identity: Arc::new(move || paired.then(|| r#"{"bridge_id":"b"}"#.into())),
+                ..launch()
+            };
+            let runner = {
+                let supervisor = supervisor.clone();
+                std::thread::spawn(move || supervisor.run(entry, launch))
+            };
+            let wait = |what: &str, done: &dyn Fn() -> bool| {
+                let started = Instant::now();
+                while !done() {
+                    assert!(started.elapsed() < Duration::from_secs(20), "{what}");
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            };
+            wait("the Bridge never started", &|| {
+                !lines(&dir.join("lines")).is_empty()
+            });
+            let line = lines(&dir.join("lines"))[0].clone();
+            if paired {
+                let line: serde_json::Value = serde_json::from_str(&line).unwrap();
+                let browser = &line["agent_browser"];
+                let socket = PathBuf::from(browser["socket"].as_str().unwrap());
+                assert!(socket.exists());
+                assert_ne!(browser["token"], line["token"]);
+                assert_eq!(browser["token"].as_str().unwrap().len(), 64);
+                std::fs::write(dir.join("go"), "").unwrap();
+                wait("the socket outlived its Bridge", &|| !socket.exists());
+            } else {
+                assert_eq!(line, "");
+                assert_eq!(*opened.lock().unwrap(), 0);
+            }
+            supervisor.shutdown();
+            runner.join().unwrap();
+            std::fs::remove_dir_all(&dir).unwrap();
+            let _ = std::fs::remove_dir_all(&sockets);
+        }
     }
 
     #[test]

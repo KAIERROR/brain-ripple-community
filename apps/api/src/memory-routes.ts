@@ -271,11 +271,12 @@ export class AgentMemory {
    * MM-1, MM-3, MM-9: whether this task may use its Agent's memory at all. The asker is the Agent's owner and the
    * Bridge's (the claim takes only the Bridge owner's own tasks, but this does not lean on that: 新風險 1); not a
    * 幕僚 Agent; the work came from an allowed origin. Ids come from the task and the agents row, never the request.
+   * (W-5, N-1): never a reply task: its origin_user_id is the asked Agent's owner, though somebody else asked.
    */
   async taskGate(tx: DbTransaction, session: DbSession, task: TaskRow, lock = false) {
     const agent = (await sql<{ id: string; owner_id: string | null; kind: string }>`select id, owner_id, kind from agents
       where tenant_id = ${session.tenantId} and id = ${task.agent_id} ${lock ? sql`for update` : sql``}`.execute(tx)).rows.at(0);
-    return Boolean(agent && agent.kind !== 'staff' && agent.owner_id === task.origin_user_id
+    return Boolean(agent && task.origin !== 'a2a' && agent.kind !== 'staff' && agent.owner_id === task.origin_user_id
       && task.origin_user_id === session.userId && task.work_origin && memoryOrigins.includes(task.work_origin));
   }
 
@@ -371,10 +372,12 @@ export class AgentMemory {
     const messageId = entry?.kind === 'channel' ? entry.message_id : task.message_id ?? null;
     const id = 'mem_' + randomUUID();
     await sql`insert into agent_memories (id, tenant_id, agent_id, owner_id, body, status, written_by, data_level,
-        source_task_id, source_channel_id, source_work_item_id, source_message_id, external, from_limited)
+        source_task_id, source_channel_id, source_work_item_id, source_message_id, external, from_limited,
+        from_local)
       values (${id}, ${session.tenantId}, ${task.agent_id}, ${task.origin_user_id}, ${input.body}, ${status}, 'agent',
         ${level}, ${task.id}, ${channelId}, ${workItemId}, ${messageId}, ${external}::text[],
-        ${(task.limited_touched ?? false) || (task.local_touched ?? false)})`.execute(tx);
+        ${(task.limited_touched ?? false) || (task.local_touched ?? false)},
+        ${(task.local_touched ?? false) || (task.local_notes_read ?? false)})`.execute(tx);
     await sql`update agent_tasks set memory_saves = memory_saves + 1
       where tenant_id = ${session.tenantId} and id = ${task.id}`.execute(tx);
     await this.audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'memory.created',
@@ -393,12 +396,15 @@ export class AgentMemory {
     const terms = memoryTerms(parsed.data.query);
     if (terms.length === 0) return memoryBridgeSearchResult.parse({ outcome: 'found', items: [] });
     const levels = dataLevelSchema.options.filter((l) => dataLevelRank[l] <= dataLevelRank[this.taskLevel(task)]);
-    const rows = (await sql<MemoryRow & { from_limited: boolean }>`select ${memoryColumns}, m.from_limited from agent_memories m
+    const rows = (await sql<MemoryRow & { from_limited: boolean; from_local: boolean }>`select ${memoryColumns}, m.from_limited,
+        m.from_local
+      from agent_memories m
       where m.tenant_id = ${session.tenantId} and m.agent_id = ${task.agent_id} and m.status = 'active'
         and m.data_level = any(${levels}::text[]) ${this.scoped(task)} and ${memoryIndexed(terms)}
       order by m.pinned desc, m.updated_at desc, m.id`.execute(tx)).rows;
     const hits = rows.filter((row) => memoryHas(row.body, terms)).slice(0, parsed.data.limit);
-    await raiseTaskLevel(tx, session, task, { limited: hits.some((row) => row.from_limited) });
+    await raiseTaskLevel(tx, session, task, { limited: hits.some((row) => row.from_limited),
+      localNotes: hits.some((row) => row.from_local) });
     return memoryBridgeSearchResult.parse({
       outcome: 'found',
       items: hits.map((row) => ({ id: row.id, body: row.body, data_level: row.data_level, written_by: row.written_by })),
@@ -409,11 +415,14 @@ export class AgentMemory {
   async claimMemory(tx: DbTransaction, session: DbSession, task: TaskRow, level: DataLevel): Promise<BridgeTaskMemory | undefined> {
     if (!await this.taskGate(tx, session, task)) return undefined;
     const levels = dataLevelSchema.options.filter((l) => dataLevelRank[l] <= dataLevelRank[level]);
-    const pinned = (await sql<{ id: string; body: string; from_limited: boolean }>`select m.id, m.body, m.from_limited from agent_memories m
+    const pinned = (await sql<{ id: string; body: string; from_limited: boolean; from_local: boolean }>`select m.id, m.body,
+        m.from_limited, m.from_local
+      from agent_memories m
       where m.tenant_id = ${session.tenantId} and m.agent_id = ${task.agent_id} and m.status = 'active' and m.pinned
         and m.data_level = any(${levels}::text[]) ${this.scoped(task)}
       order by m.created_at, m.id limit ${memoryAgentMax}`.execute(tx)).rows;
-    await raiseTaskLevel(tx, session, task, { limited: pinned.some((row) => row.from_limited) });
+    await raiseTaskLevel(tx, session, task, { limited: pinned.some((row) => row.from_limited),
+      localNotes: pinned.some((row) => row.from_local) });
     return { tools: true, pinned: pinned.map(({ id, body }) => ({ id, body })) };
   }
 

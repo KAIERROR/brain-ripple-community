@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: the sweep leaves a question that is being answered
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -336,7 +336,7 @@
+       WHERE g.tenant_id = v_tenant AND g.merged_task_id IS NULL AND br_a2a_group_due(v_tenant, g.id)
+       ORDER BY g.deadline_at, g.id LIMIT 200
+   LOOP
+-    PERFORM FROM messages m WHERE m.tenant_id = v_tenant AND m.id = r.message_id FOR NO KEY UPDATE SKIP LOCKED;
++    PERFORM FROM messages m WHERE m.tenant_id = v_tenant AND m.id = r.message_id FOR NO KEY UPDATE;
+     CONTINUE WHEN NOT FOUND;
+     SELECT g.stopped_at INTO v_stopped FROM agent_ask_groups g
+       WHERE g.tenant_id = v_tenant AND g.id = r.id FOR UPDATE SKIP LOCKED;

@@ -1,14 +1,15 @@
 import { notify } from './chat.ts';
-import { deleteDriveGrant } from './drive.ts';
+import { deleteDriveGrant, recordRevokeFailure } from './drive.ts';
 import type { DeletedDriveGrant, DriveService } from './drive.ts';
 import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import { sql } from 'kysely';
 import {
-  aboveTierResolve, aboveTierRow, aboveTierRowList, defaultTierLabels, memberApiPaths, memberDetailList, memberTierList, memberWithTier, ownTierLabels, repeatsTierName, soleAdminDuty, tierChangeConfirm, tierChangeList, tierChangeRecord, tierNameTaken, tierSettings, tierSettingsUpdate, tierUpdate,
+  aboveTierResolve, aboveTierRow, aboveTierRowList, defaultTierLabels, lateChanges, memberApiPaths, memberDetailList, memberTierList, memberWithTier, ownTierLabels, repeatsTierName, soleAdminDuty, tierChangeConfirm, tierChangeList, tierChangeRecord, tierNameTaken, tierSettings, tierSettingsUpdate, tierUpdate,
   workspaceAdminResult, workspaceAdminTransfer, workspaceApiPaths, workspaceLeave, workspaceLeaveRefusal,
 } from '@brain-ripple/contracts/members';
 import { tierAtLeast } from '@brain-ripple/contracts/members';
+import { googleAccessPage } from '@brain-ripple/contracts/drive';
 import type { AboveTierResolve, AboveTierRow, Tier, TierChange } from '@brain-ripple/contracts/members';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 import { cutText } from '@brain-ripple/contracts/text';
@@ -18,6 +19,7 @@ import { refuseWhileComputerUse } from './computer-use-guard.ts';
 import type { AuthzObject, AuthzObjectType, AuthzSync } from './authz-sync.ts';
 import { withSession, withSystemTenant } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
+import { auditHeld } from './kb-held.ts';
 import type { Orchestrator } from './orchestration.ts';
 import { ApiError, readBody } from './http.ts';
 import { tierNames } from './tier-names.ts';
@@ -115,7 +117,11 @@ interface ChangeRow {
   target_name: string; requested_by_name: string;
   created_at: Date; expires_at: Date | null; effective_at: Date | null;
 }
-interface Revocation { objects: AuthzObject[]; taskIds: string[]; driveGrant?: DeletedDriveGrant | null }
+interface Revocation {
+  objects: AuthzObject[]; taskIds: string[];
+  /** The Drive grant this change deleted, whose it was and who made the change. */
+  drive?: { grant: DeletedDriveGrant; userId: string; actorId: string } | null;
+}
 type ChangeDecision = 'confirm' | 'reject' | 'withdraw';
 type Resolution = 'confirmed' | 'rejected' | 'withdrawn' | 'expired' | 'void';
 const activeStates = ['pending_confirmation', 'cooling_down'];
@@ -217,6 +223,9 @@ async function tierLabel(tx: DbTransaction, tenantId: string, tier: Tier) {
   return (await settingsFor(tx, tenantId)).tier_labels[tier];
 }
 
+const driveRemovalNotice = (name: string) => `${name} 已移出工作區。這邊存的 Google Drive 授權已刪除，但 Google 沒有確認取消。`
+  + `請轉告對方：到 Google 帳號的存取權頁面，移除 Brain Ripple 的存取權。${googleAccessPage}`;
+
 export class TierChanges {
   private readonly drive: Pick<DriveService, 'revoke'> | undefined;
   private readonly db: Db;
@@ -253,7 +262,7 @@ export class TierChanges {
         metadata: { conversation_id: row.channel_id, member_id: target, reason: 'tier_lowered' } });
       await notify(tx, { tenant_id: tenantId, scope: 'channel', conversation_id: row.channel_id, kind: 'channel.member_removed', user_id: target });
       if (row.notify_ids.length > 0) {
-        await this.notify(tx, session, row.notify_ids, `${person} 因為職等調整，已退出頻道「${row.channel_name}」。`
+        await this.notify(tx, session, row.notify_ids, `${person} 因為身分調整，已退出頻道「${row.channel_name}」。`
           + (row.in_unit ? '要讓這位成員留下，請主要管理員在這個部門或專案裡把人移除，再重新加入。' : '要讓這位成員留下，請主要管理員用「例外加入」加回來。'));
       }
     }
@@ -295,7 +304,7 @@ export class TierChanges {
       const [recipients, name] = others.length > 0 ? [others, row.notice_name]
         : [admin && admin !== target ? [admin] : [], row.channel_name];
       if (recipients.length > 0) {
-        await this.notify(tx, session, recipients, `${names.get(target) ?? ''} 的職等讀不到這個頻道，主要管理員清查後已讓這位成員退出`
+        await this.notify(tx, session, recipients, `${names.get(target) ?? ''} 的身分讀不到這個頻道，主要管理員清查後已讓這位成員退出`
           + (name === null ? '一個你沒加入的頻道。' : `頻道「${name}」。`)
           + (row.in_unit ? '這位成員仍在部門或專案裡。' : '要讓這位成員留下，請主要管理員用「例外加入」加回來。'));
       }
@@ -500,7 +509,7 @@ export class TierChanges {
       await asUser(tx, userId);
     }
     let objects: AuthzObject[];
-    let driveGrant: DeletedDriveGrant | null = null;
+    let drive: Revocation['drive'] = null;
     if (to === null) {
       const rows = (await sql<{ object_type: AuthzObjectType | 'org_unit_vacant'; object_id: string }>`
         select distinct object_type, object_id from br_remove_member(${target}) order by object_type, object_id
@@ -513,10 +522,12 @@ export class TierChanges {
       }
       await this.audit.record(tx, { tenantId, actorId: userId, action: 'member.revoked', objectId: target,
         metadata: { tier: before } });
+      await auditHeld(tx, this.audit, tenantId, userId);
       await this.auditInviterCancellations(tx, tenantId, userId, target, 'inviter_removed');
       // Review 3: a removed member's Google Drive grant goes too (they can no longer press 「中斷連結」 themselves).
-      driveGrant = await deleteDriveGrant(tx, target);
-      if (driveGrant) {
+      const grant = await deleteDriveGrant(tx, target);
+      if (grant) {
+        drive = { grant, userId: target, actorId: userId };
         await this.audit.record(tx, { tenantId, actorId: userId, action: 'drive.unlinked', objectId: target });
       }
     } else {
@@ -528,6 +539,7 @@ export class TierChanges {
       objects = [{ type: 'tenant', id: tenantId }, ...leaving.map((row) => ({ type: 'channel' as const, id: row.channel_id }))];
       await this.audit.record(tx, { tenantId, actorId: userId, action: 'member.tier_changed', objectId: target,
         metadata: { before, after: to, ...(options.succession ? { succession: true as const } : {}) } });
+      await auditHeld(tx, this.audit, tenantId, userId);
       await this.auditUnitsLeftWithoutLead(tx, session, led, target);
       await this.auditInviterCancellations(tx, tenantId, userId, target, 'inviter_demoted');
       await this.leaveChannelsAboveTier(tx, session, target, leaving);
@@ -543,13 +555,31 @@ export class TierChanges {
     await asUser(tx, target);
     const taskIds = await this.orchestrator.revokeMemberWork(tx, { tenantId, userId: target });
     await asUser(tx, userId);
-    return { objects, taskIds, driveGrant };
+    return { objects, taskIds, drive };
   }
 
   async publish(tenantId: string, work?: Revocation) {
     if (!work) return;
     this.orchestrator.cloud.abort(work.taskIds);
-    await Promise.all([this.sync.flush(tenantId, work.objects), this.drive?.revoke(work.driveGrant)]);
+    await Promise.all([this.sync.flush(tenantId, work.objects), this.endDrive(tenantId, work.drive)]);
+  }
+
+  /** Never rejects: the change is committed, whatever becomes of the grant at Google. */
+  private async endDrive(tenantId: string, ended: Revocation['drive']) {
+    if (!ended || await this.drive?.revoke(ended.grant)) return;
+    const { userId, actorId } = ended;
+    await recordRevokeFailure(this.db, this.audit, { tenantId, actorId, userId });
+    // Someone who leaves was told before they left, and cannot read anything here now.
+    if (userId === actorId) return;
+    try {
+      await withSystemTenant(this.db, tenantId, async (tx) => {
+        const admin = await workspaceAdmin(tx);
+        if (admin) await this.notify(tx, { tenantId, userId: actorId }, [admin], driveRemovalNotice(await nameOf(tx, userId)));
+      });
+    } catch (problem) {
+      console.warn('[drive] telling the admin about an unconfirmed revoke failed: '
+        + (problem instanceof Error ? problem.name : 'unknown'));
+    }
   }
 
   private async resolve(tx: DbTransaction, tenantId: string, row: ChangeRow, status: Resolution, actorId: string | null) {
@@ -701,9 +731,10 @@ export class TierChanges {
         await notify(tx, { tenant_id: tenantId, scope: 'channel', conversation_id: object.id, kind: 'channel.member_removed', user_id: userId });
       }
       await this.audit.record(tx, { tenantId, actorId: userId, action: 'member.left', objectId: userId, metadata: { tier } });
+      await auditHeld(tx, this.audit, tenantId, userId);
       await this.auditInviterCancellations(tx, tenantId, userId, userId, 'inviter_removed');
-      const driveGrant = await deleteDriveGrant(tx, userId);
-      if (driveGrant) {
+      const grant = await deleteDriveGrant(tx, userId);
+      if (grant) {
         await this.audit.record(tx, { tenantId, actorId: userId, action: 'drive.unlinked', objectId: userId });
       }
       await this.voidStaleRequests(tx, tenantId);
@@ -712,7 +743,7 @@ export class TierChanges {
         if (row.requested_by === userId) await this.resolve(tx, tenantId, row, 'void', null);
       }
       const taskIds = await this.orchestrator.revokeMemberWork(tx, session);
-      return [...revocations, { objects, taskIds, driveGrant }];
+      return [...revocations, { objects, taskIds, drive: grant && { grant, userId, actorId: userId } }];
     });
     for (const entry of work) await this.publish(tenantId, entry);
   }
@@ -785,6 +816,14 @@ export function memberRoutes(db: Db, audit: Audit, sync: AuthzSync, changes: Tie
     const input = aboveTierResolve.safeParse(await readBody(c.req.raw));
     if (!input.success) throw new ApiError('BAD_REQUEST');
     return c.json(await changes.resolveAboveTier(c.get('session'), input.data));
+  });
+
+  // Who asks is read from Postgres alone: this must answer when the permission service does not.
+  routes.get(workspaceApiPaths.lateChanges.replace(/^\/api/, ''), async (c) => {
+    const session = c.get('session');
+    await withSession(db, session, (tx) => requireWorkspaceAdmin(tx));
+    const { count, since } = sync.late.late(session.tenantId);
+    return c.json(lateChanges.parse({ count, since: since?.toISOString() ?? null }));
   });
 
   routes.get('/tier-changes', async (c) => c.json(await changes.list(c.get('session'))));

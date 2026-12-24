@@ -1,0 +1,15 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: a refused part gives its place for the document list back: 404, 409 and 429
+diff --git a/apps/api/src/departed.ts b/apps/api/src/departed.ts
+index 7dcea4c..e138264 100644
+--- a/apps/api/src/departed.ts
++++ b/apps/api/src/departed.ts
+@@ -219,8 +219,6 @@
+     } catch (error) {
+       release();
+       throw error;
+-    } finally {
+-      leaveList();
+     }
+   });
+   return routes;

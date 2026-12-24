@@ -1,0 +1,16 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: a held question made into a work item or a decision copies
+diff --git a/apps/api/src/promotions.ts b/apps/api/src/promotions.ts
+--- a/apps/api/src/promotions.ts
++++ b/apps/api/src/promotions.ts
+@@ -171,7 +171,9 @@ async function promoteChannel(tx: DbTransaction, audit: Audit, session: DbSessio
+   // m.body only: the draft of a held Agent message is on its owner's card and is never copied.
+   // agent_name: the definer br_a2a_target, because this reader may not read another person's Agent (119).
+   const rows = (await sql<CopiedMessage & { kind: string; origin: string | null; agent_name: string | null }>`select m.id,
+-      u.name as author, m.kind, m.origin, m.created_at, m.body, m.deleted_at,
++      u.name as author, m.kind, m.origin, m.created_at,
++      coalesce((select c.speech_draft from decision_cards c where c.tenant_id = m.tenant_id and c.task_id = m.task_id
++        and c.speech_draft is not null limit 1), m.body) as body, m.deleted_at,
+       case when m.kind = 'agent_message' then (select t.name from br_a2a_target(m.agent_id) t) end as agent_name,
+       exists (select from channel_files f where f.tenant_id = m.tenant_id and f.message_id = m.id) as has_files
+     from messages m left join "user" u on u.id = m.author_id

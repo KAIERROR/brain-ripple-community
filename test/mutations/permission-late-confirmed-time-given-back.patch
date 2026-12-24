@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-late.integration.ts
+# expect-red: a change confirmed while the start marks does not get its earlier time back
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -567,7 +567,7 @@ export class AuthzSync {
+           ${waited.map((row) => row.synced_version)}::bigint[], ${waited.map((row) => row.updated_at)}::timestamptz[])
+           as w(object_type, object_id, synced_version, updated_at)
+         where s.tenant_id = ${tenantId} and s.object_type = w.object_type and s.object_id = w.object_id
+-          and s.synced_version = w.synced_version`.execute(tx);
++          and s.synced_version >= w.synced_version`.execute(tx);
+     });
+   }
+ 

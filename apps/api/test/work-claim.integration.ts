@@ -249,7 +249,7 @@ void test('(5) above my level: 404 on read and claim, and missing from the list 
   assert.equal((await f.call('erin', '/work-items/' + secret + '/status', { status: 'in_progress' }, 'PATCH')).status, 404);
   assert.equal((await f.row(secret)).status, 'open');
   assert.deepEqual((await f.listIds('erin')).sort(), [internal, taken].sort());
-  assert.deepEqual(await f.listIds('erin', '?claimable=1'), [internal]);
+  assert.deepEqual(await f.listIds('erin', '?claimable=1'), [], 'outer claims nothing, see (13)');
   assert.deepEqual(await f.listIds('gus'), []);
   // inner and up see the confidential one; claimable leaves out the claimed one.
   assert.deepEqual((await f.listIds('bob', '?claimable=1')).sort(), [secret, internal].sort());
@@ -303,6 +303,7 @@ void test('(7) permission service down: 503 and nothing changes', async () => {
   assert.equal(refused.status, 503, refused.text);
   assert.equal((await f.release('bob', claimed, downBase)).status, 503);
   assert.equal((await f.call('bob', '/work-items', undefined, 'GET', downBase)).status, 503);
+  assert.equal((await f.call('erin', '/work-items?claimable=1', undefined, 'GET', downBase)).status, 503, 'outer asks for claimable work');
   assert.equal((await f.call('bob', '/work-items/' + id, undefined, 'GET', downBase)).status, 503);
   assert.equal((await f.row(id)).status, 'open');
   assert.deepEqual(await f.row(claimed), before);
@@ -387,4 +388,91 @@ void test('(12) outer and guest claim and release nothing, even what they read o
   }
   assert.equal((await f.audits('work_item.claimed')).length, 2);
   assert.equal((await f.audits('work_item.released')).length, 2);
+});
+
+void test('(13) ?claimable=1 is empty for outer and guest, even for open work they read or own; inner and core see it', async () => {
+  const f = await fixture();
+  const forOuter = await f.item('internal', 'erin');
+  const forGuest = await f.item('public', 'gus');
+  for (const [who, id] of [['erin', forOuter], ['gus', forGuest]] as const) {
+    assert.ok((await f.listIds(who)).includes(id), who + ' reads it in the plain list');
+    assert.deepEqual(await f.listIds(who, '?claimable=1'), [], who);
+    assert.deepEqual(await f.listIds(who, '?claimable=1&status=open'), [], who + ' by status');
+    assert.deepEqual(await f.listIds(who, '?claimable=1&owner_id=' + f.ids[who]), [], who + ' as its owner');
+  }
+  for (const who of ['alice', 'bob'] as const) {
+    assert.deepEqual((await f.listIds(who, '?claimable=1')).sort(), [forOuter, forGuest].sort(), who);
+  }
+});
+
+void test('(14) an outer or guest owner never releases someone else\'s claim: API 403, database 0 rows', async () => {
+  const f = await fixture();
+  const refused = { error: { code: 'FORBIDDEN', message: `${defaultTierLabels.outer}和${defaultTierLabels.guest}不能改工作資料的狀態。`, retryable: false } };
+  for (const [who, level] of [['erin', 'internal'], ['gus', 'public']] as const) {
+    const id = await f.item(level, who);
+    assert.equal((await f.claim('bob', id)).status, 200, who);
+    const released = await f.release(who, id);
+    assert.deepEqual([released.status, released.json], [403, refused], who);
+    // Past the API, as the app role: the row is the owner's to read, not to change.
+    const direct = await withSession(db, { tenantId: f.tenantId, userId: f.ids[who] }, async (tx) => Number((await sql`update
+      work_items set status = 'open', claimed_by_user_id = null, claimed_agent_id = null, claimed_at = null, claim_source = null
+      where tenant_id = ${f.tenantId} and id = ${id}`.execute(tx)).numAffectedRows));
+    assert.equal(direct, 0, who + ' database');
+    const kept = await f.row(id);
+    assert.deepEqual([kept.status, kept.claimed_by_user_id], ['in_progress', f.ids.bob], who);
+  }
+  assert.deepEqual(await f.audits('work_item.released'), []);
+  // Control: an inner owner releases it.
+  const own = await f.item('internal', 'carol');
+  assert.equal((await f.claim('bob', own)).status, 200);
+  assert.equal((await f.release('carol', own)).status, 200);
+});
+
+void test('(15) outer and guest do not see their own work above their level, made or owned by them: read, list, status, claim and release', async () => {
+  const f = await fixture();
+  const setLevel = (id: string, level: DataLevel) =>
+    sql`update work_items set data_level = ${level} where tenant_id = ${f.tenantId} and id = ${id}`.execute(admin);
+  /** An item `who` makes for themselves (stored confidential), then moved to `level`. */
+  const made = async (who: Person, level: DataLevel) => {
+    const created = await f.call(who, '/work-items', { title: 'own-' + f.suffix, description: '', owner_id: f.ids[who] });
+    assert.equal(created.status, 201, created.text);
+    const id = workItemRecord.parse(created.json).id;
+    await setLevel(id, level);
+    return id;
+  };
+  // A guest's internal item is what a public channel's promotion makes; outer's ceiling is internal.
+  const cases: [Person, string, DataLevel][] = [
+    ['gus', await made('gus', 'internal'), 'public'], ['gus', await f.item('internal', 'gus'), 'public'],
+    ['erin', await made('erin', 'confidential'), 'internal'], ['erin', await f.item('confidential', 'erin'), 'internal'],
+  ];
+  for (const [who, id, within] of cases) {
+    const step = who + ' ' + (await f.row(id)).data_level;
+    const shown = await withSession(db, { tenantId: f.tenantId, userId: f.ids[who] }, (tx) =>
+      sql`select 1 from work_items where tenant_id = ${f.tenantId} and id = ${id}`.execute(tx));
+    assert.equal(shown.rows.length, 1, step + ': the database shows the row to its maker or owner, the API does not');
+    assert.equal((await f.call(who, '/work-items/' + id)).status, 404, step + ' read');
+    assert.equal((await f.listIds(who)).includes(id), false, step + ' list');
+    assert.equal((await f.listIds(who, '?owner_id=' + f.ids[who])).includes(id), false, step + ' list by owner');
+    assert.equal((await f.call(who, '/work-items/' + id + '/status', { status: 'cancelled' }, 'PATCH')).status, 404, step + ' status');
+    assert.equal((await f.claim(who, id)).status, 404, step + ' claim');
+    assert.equal((await f.release(who, id)).status, 404, step + ' release');
+    assert.equal((await f.row(id)).status, 'open', step);
+    // Control: the same item at their level reads.
+    await setLevel(id, within);
+    assert.equal((await f.call(who, '/work-items/' + id)).status, 200, step + ' within');
+    assert.equal((await f.listIds(who)).includes(id), true, step + ' within, list');
+  }
+  assert.deepEqual([await f.audits('work_item.claimed'), await f.audits('work_item.released')], [[], []]);
+});
+
+void test('(16) GET /api/me says who may claim work with the same answer as ?claimable=1: inner and core yes, outer and guest no', async () => {
+  const f = await fixture();
+  const id = await f.item('public', 'gus');
+  for (const [who, tier] of Object.entries(people) as [Person, Tier][]) {
+    const me = await f.call(who, '/me');
+    assert.equal(me.status, 200, me.text);
+    const claims = tier === 'core' || tier === 'inner';
+    assert.equal((me.json as { permissions?: { claim_work?: boolean } }).permissions?.claim_work, claims, who);
+    assert.equal((await f.listIds(who, '?claimable=1')).includes(id), claims, who + ' list');
+  }
 });

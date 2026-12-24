@@ -15,9 +15,10 @@ export const defaultTimeoutMs = 2000;
 const modelPath = new URL('../../../authz/model.fga', import.meta.url);
 // OpenFGA accepts at most 100 tuple changes per write request; two are the mark's (SyncFence).
 const maxChangesPerWrite = 98;
-/** What OpenFGA accepts: checks in one batch, and contextual tuples in one check. More is refused as a whole. */
-export const checkLimits = { checksPerBatch: 50, contextualTuplesPerCheck: 100 } as const;
-const previewBatchesAtOnce = 8;
+/** What OpenFGA accepts: contextual tuples in one check. More is refused as a whole. */
+export const checkLimits = { contextualTuplesPerCheck: 100 } as const;
+/** How many checks the previews of this process have in flight at most, all clients and workspaces together. */
+const previewChecksInFlight = 5;
 
 export class AuthzError extends Error {
   constructor(message: string, options?: ErrorOptions) {
@@ -25,6 +26,8 @@ export class AuthzError extends Error {
     this.name = 'AuthzError';
   }
 }
+/** The caller ended the call. That says nothing about OpenFGA. */
+class CallerGaveUp extends AuthzError {}
 
 export interface AuthzOptions {
   /** OpenFGA HTTP API, e.g. http://127.0.0.1:8089 (OPENFGA_API_URL). */
@@ -36,7 +39,8 @@ export interface AuthzOptions {
   /** Deadline for each call that finds or creates a workspace's store and model (once per workspace and process).
    *  Default: timeoutMs. Tests set a short timeoutMs with a long setupTimeoutMs, so the setup never races the clock. */
   setupTimeoutMs?: number;
-  /** Called when a check fails closed or a write fails. Never receives the token. */
+  /** Called when a check fails closed, a read or write fails, or a workspace's store or model cannot be opened.
+   *  `operation` is a fixed name. Never receives the token. Not called for a preview that ends because its caller gave up. */
   onError?: (operation: string, error: unknown) => void;
   /** Override the model (tests only). Default: authz/model.fga. */
   modelDsl?: string;
@@ -168,8 +172,9 @@ export interface TenantAuthz {
   /** Document ids the user may read. [] on failure (fail closed). */
   listReadableKbDocs(userId: string): Promise<string[]>;
   /** Who of `userIds` could read each of `docs` if a space had this setting, in the order of `docs`. The space and the
-   *  documents go with the question and are not stored. Throws unless every single answer is a clear yes or no. */
-  previewKbReaders(userIds: readonly string[], space: KbSpace, docs: readonly KbPreviewDocs[]): Promise<string[][]>;
+   *  documents go with the question and are not stored. Throws unless every single answer is a clear yes or no.
+   *  Waits its turn among the previews of this process, and asks nothing more once `signal` is aborted. */
+  previewKbReaders(userIds: readonly string[], space: KbSpace, docs: readonly KbPreviewDocs[], signal?: AbortSignal): Promise<string[][]>;
 }
 
 export interface Authz {
@@ -351,6 +356,17 @@ export function storeName(tenantId: string, namespace?: string) {
 }
 
 // ---- Client ------------------------------------------------------------------
+let lastPreviewBatch = Promise.resolve();
+/** Waits for the end of every batch that asked for a turn earlier. The answer says that the batch of this turn has ended.
+ *  A batch may be as large as the limit, so one is out at a time, and previews that wait take turns batch by batch. */
+async function previewTurn(): Promise<() => void> {
+  const earlier = lastPreviewBatch;
+  let end: () => void = () => undefined;
+  lastPreviewBatch = new Promise<void>(resolve => { end = resolve; });
+  await earlier;
+  return end;
+}
+
 function withDeadline<T>(promise: Promise<T>, ms: number, operation: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const deadline = new Promise<never>((_, reject) => {
@@ -389,28 +405,39 @@ export function createAuthz(options: AuthzOptions): Authz {
     });
   }
 
+  // A failed setup is reported under a fixed name, like every other failure: no tenant, store or model id goes along.
   async function findOrCreateStore(tenantId: string) {
     const name = storeName(tenantId, options.storeNamespace);
-    const found = [];
-    let continuationToken: string | undefined;
-    do {
-      const page = await call('listStores', () => root.listStores({ name, pageSize: 100, ...(continuationToken ? { continuationToken } : {}) }), setupTimeoutMs);
-      found.push(...page.stores.filter(store => store.name === name && !store.deleted_at));
-      continuationToken = page.continuation_token || undefined;
-    } while (continuationToken);
-    // If two processes raced, every process settles on the oldest store.
-    found.sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
-    if (found[0]) return found[0].id;
-    return (await call('createStore', () => root.createStore({ name }), setupTimeoutMs)).id;
+    try {
+      const found = [];
+      let continuationToken: string | undefined;
+      do {
+        const page = await call('listStores', () => root.listStores({ name, pageSize: 100, ...(continuationToken ? { continuationToken } : {}) }), setupTimeoutMs);
+        found.push(...page.stores.filter(store => store.name === name && !store.deleted_at));
+        continuationToken = page.continuation_token || undefined;
+      } while (continuationToken);
+      // If two processes raced, every process settles on the oldest store.
+      found.sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+      if (found[0]) return found[0].id;
+      return (await call('createStore', () => root.createStore({ name }), setupTimeoutMs)).id;
+    } catch (error) {
+      report('openStore', error);
+      throw error;
+    }
   }
 
   async function ensureModel(storeId: string) {
-    const client = baseClient(storeId, undefined, setupTimeoutMs);
-    const latest = await call('readLatestAuthorizationModel', () => client.readLatestAuthorizationModel(), setupTimeoutMs);
-    const current = latest.authorization_model;
-    if (current && sameModel(current, model)) return current.id;
-    const written = await call('writeAuthorizationModel', () => client.writeAuthorizationModel(model), setupTimeoutMs);
-    return written.authorization_model_id;
+    try {
+      const client = baseClient(storeId, undefined, setupTimeoutMs);
+      const latest = await call('readLatestAuthorizationModel', () => client.readLatestAuthorizationModel(), setupTimeoutMs);
+      const current = latest.authorization_model;
+      if (current && sameModel(current, model)) return current.id;
+      const written = await call('writeAuthorizationModel', () => client.writeAuthorizationModel(model), setupTimeoutMs);
+      return written.authorization_model_id;
+    } catch (error) {
+      report('openModel', error);
+      throw error;
+    }
   }
 
   async function open(tenantId: string): Promise<TenantAuthz> {
@@ -563,8 +590,13 @@ export function createAuthz(options: AuthzOptions): Authz {
         }
       },
       async readAgentPosition(agentId) {
-        const { object, subject } = await readAgentPosition(agentId);
-        return { object, subject };
+        try {
+          const { object, subject } = await readAgentPosition(agentId);
+          return { object, subject };
+        } catch (error) {
+          report('readAgentPosition', error);
+          throw error;
+        }
       },
       async deleteLegacyAgentTuples(agentId, fence) {
         await replace('deleteLegacyAgentTuples', agentRef(agentId), legacyAgentRelations, [], fence);
@@ -638,7 +670,7 @@ export function createAuthz(options: AuthzOptions): Authz {
           return [];
         }
       },
-      async previewKbReaders(userIds, space, docs) {
+      async previewKbReaders(userIds, space, docs, signal) {
         const questions = docs.flatMap((doc, index) => {
           const previewId = `preview_${randomUUID()}`;
           const tuples = kbPreviewTuples(tenantId, previewId, space, doc);
@@ -649,26 +681,35 @@ export function createAuthz(options: AuthzOptions): Authz {
         });
         const readers = docs.map((): string[] => []);
         const ask = async (batch: typeof questions) => {
-          const { result } = await call('previewKbReaders', () => plainApi.batchCheck(storeId, {
-            checks: batch.map(({ item }, at) => ({ ...item, correlation_id: String(at) })),
-            authorization_model_id: modelId, consistency,
-          }));
+          const end = await previewTurn();
+          if (signal?.aborted) {
+            end();
+            throw new CallerGaveUp('previewKbReaders: the caller gave up');
+          }
+          const { result } = await call('previewKbReaders', async () => {
+            // The turn ends with the request itself, which is cut off at the deadline however slowly an answer arrives.
+            // It also ends when the request cannot be made.
+            try {
+              return await plainApi.batchCheck(storeId, {
+                checks: batch.map(({ item }, at) => ({ ...item, correlation_id: String(at) })),
+                authorization_model_id: modelId, consistency,
+              }, { signal: AbortSignal.timeout(timeoutMs) });
+            } finally {
+              end();
+            }
+          });
           batch.forEach(({ index, userId }, at) => {
             const allowed = result?.[String(at)]?.allowed;
             if (typeof allowed !== 'boolean') throw new AuthzError('previewKbReaders: a check without an answer');
             if (allowed) readers[index]?.push(userId);
           });
         };
-        const batches: (typeof questions)[] = [];
-        for (let at = 0; at < questions.length; at += checkLimits.checksPerBatch) {
-          batches.push(questions.slice(at, at + checkLimits.checksPerBatch));
-        }
         try {
-          for (let at = 0; at < batches.length; at += previewBatchesAtOnce) {
-            await Promise.all(batches.slice(at, at + previewBatchesAtOnce).map(ask));
+          for (let at = 0; at < questions.length; at += previewChecksInFlight) {
+            await ask(questions.slice(at, at + previewChecksInFlight));
           }
         } catch (error) {
-          report('previewKbReaders', error);
+          if (!(error instanceof CallerGaveUp)) report('previewKbReaders', error);
           throw error;
         }
         return readers.map(ids => ids.sort());

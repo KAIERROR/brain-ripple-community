@@ -1,0 +1,14 @@
+# test: apps/api/test/local-note-marks.integration.ts
+# expect-red: what a run given words of a local run writes on a card keeps the mark
+diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
+index 2e3e47c6..e21c0b66 100644
+--- a/apps/api/src/dispatch-bridge.ts
++++ b/apps/api/src/dispatch-bridge.ts
+@@ -419,6 +419,7 @@ export class DispatchBridge {
+    */
+   private async mayWrite(tx: DbTransaction, task: TaskRow, card: CardRow, level: DataLevel) {
+     if (above(levelOf(task), level)) throw new Refused('level_above_card');
++    if (task.local_notes_read) throw new Refused('local_only');
+     if (!touchedLocal(task) && !task.limited_touched) return;
+     await this.onlyAskers(tx, task, [partyKey(party(card.dispatcher_kind, card.dispatcher_id)), ...card.handler_ids]);
+   }

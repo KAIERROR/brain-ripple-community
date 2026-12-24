@@ -6,8 +6,12 @@ import { after, test } from 'node:test';
 import { serve } from '@hono/node-server';
 import { sql } from 'kysely';
 import { WebSocket } from 'ws';
+import { z } from 'zod';
 import { audit as auditLog, verifyAudit } from '@brain-ripple/audit';
-import { channelRecord, chatApiError, dmMessagePage, dmMessageRecord, dmRecord, messageRecord } from '@brain-ripple/contracts/chat';
+import {
+  channelRecord, chatApiError, dmMessagePage, dmMessageRecord, dmRecord, messagePage, messageRecord,
+} from '@brain-ripple/contracts/chat';
+import { decisionDetail } from '@brain-ripple/contracts/decisions';
 import { workspaceApiPaths } from '@brain-ripple/contracts/members';
 import { orgUnitDetail } from '@brain-ripple/contracts/org-units';
 import type { Tier } from '@brain-ripple/contracts/members';
@@ -22,13 +26,13 @@ import { AgentAccess } from '../src/agents.ts';
 import type { Audit } from '../src/audit-port.ts';
 import { AuthzSync } from '../src/authz-sync.ts';
 import { memoryAuthz } from '../src/authz.ts';
-import { openDb, withSystemTenant } from '../src/db.ts';
+import { openDb, withSession, withSystemTenant } from '../src/db.ts';
 import { syncDatabaseUrl } from '../src/deployment-guard.ts';
 import { Orchestrator } from '../src/orchestration.ts';
 import { attachRealtime, createPgRealtimeBus } from '../src/realtime.ts';
 import {
-  channelAuthor, copyTooLongMessage, decidedMessage, declinedAgainMessage, decisionLevelMessage, expiredMessage, privateChannelMessage, removedMessageMessage,
-  staleMessage, sweepPromotions,
+  channelAuthor, copyTooLongMessage, decidedMessage, declinedAgainMessage, decisionLevelMessage, expiredMessage, levelBelowSourceMessage,
+  levelPickMessage, levelUnreadMessage, privateChannelMessage, removedMessageMessage, staleMessage, sweepPromotions, unreadWorkItemMessage,
 } from '../src/promotions.ts';
 
 const url = process.env.DATABASE_URL;
@@ -187,9 +191,9 @@ void test('messages of an archived channel still become a work item and a decisi
   }
 });
 
-void test('a decision only comes from a public channel', async () => {
+void test('a decision comes from a public or internal channel, confidential unless chosen', async () => {
   const f = await fixture({ alice: 'core' });
-  for (const level of ['public']) {
+  for (const level of ['public', 'internal']) {
     const room = await f.channel('alice', 'public', level);
     const message = await f.post('alice', room.id, 'FAKE we agreed ' + randomUUID());
     const made = await f.call('alice', '/promotions', {
@@ -199,19 +203,23 @@ void test('a decision only comes from a public channel', async () => {
     assert.equal(made.status, 201, JSON.stringify(made.json));
     const objectId = promotionMade.parse(made.json).object_id;
     assert.match(objectId, /^dec_/);
-    const row = (await sql<{ context: string; decision: string; status: string; decided_by: string }>`select context,
-        decision, status, decided_by from decisions where tenant_id = ${f.tenantId} and id = ${objectId}`.execute(admin)).rows[0];
+    const row = (await sql<{ context: string; decision: string; status: string; decided_by: string; data_level: string }>`select
+        context, decision, status, decided_by, data_level from decisions where tenant_id = ${f.tenantId} and id = ${objectId}`
+      .execute(admin)).rows[0];
     assert.ok(row);
     assert.ok(row.context.includes(message.body));
-    assert.deepEqual([row.decision, row.status, row.decided_by], ['FAKE we do it', 'proposed', f.ids.alice]);
+    assert.deepEqual([row.decision, row.status, row.decided_by, row.data_level], ['FAKE we do it', 'proposed', f.ids.alice,
+      'confidential'], level);
   }
   const decisionsBefore = await count('decisions', f.tenantId);
   for (const level of ['confidential', 'secret']) {
     const room = await f.channel('alice', 'public', level);
     const message = await f.post('alice', room.id, 'FAKE secret plan ' + randomUUID());
-    await f.expectError(f.call('alice', '/promotions', {
-      source_kind: 'channel', channel_id: room.id, message_ids: [message.id], target_kind: 'decision', title: 'FAKE',
-    }), 409, 'CONFLICT', decisionLevelMessage);
+    for (const chosen of [{}, { data_level: level }]) {
+      await f.expectError(f.call('alice', '/promotions', {
+        source_kind: 'channel', channel_id: room.id, message_ids: [message.id], target_kind: 'decision', title: 'FAKE', ...chosen,
+      }), 409, 'CONFLICT', decisionLevelMessage);
+    }
     // A work item keeps the channel's level, so it may.
     const made = await f.call('alice', '/promotions', {
       source_kind: 'channel', channel_id: room.id, message_ids: [message.id], target_kind: 'work_item', title: 'FAKE',
@@ -224,32 +232,177 @@ void test('a decision only comes from a public channel', async () => {
   assert.equal(await count('decisions', f.tenantId), decisionsBefore);
 });
 
-void test('an internal channel message does not become a decision a guest could read (409, nothing made)', async () => {
-  const f = await fixture({ alice: 'core', ivan: 'inner', gus: 'guest' });
+void test('a decision is read by its level only: its outer maker and a guest do not read a confidential one, anywhere', async () => {
+  const f = await fixture({ alice: 'core', ivan: 'inner', olive: 'outer', gus: 'guest' });
   const internal = await f.channel('alice', 'public', 'internal');
+  const title = 'FAKE-DECISION-' + randomUUID();
   const said = await f.post('alice', internal.id, 'FAKE internal plan ' + randomUUID());
-  await f.expectError(f.call('alice', '/promotions', {
-    source_kind: 'channel', channel_id: internal.id, message_ids: [said.id], target_kind: 'decision',
-    title: 'FAKE decision', note: 'FAKE we do it',
-  }), 409, 'CONFLICT', decisionLevelMessage);
-  assert.deepEqual(await Promise.all([count('decisions', f.tenantId), count('message_promotions', f.tenantId)]), [0, 0]);
-  assert.equal((await f.call('gus', '/channels/' + internal.id + '/messages')).status, 404);
-
-  const open = await f.channel('alice', 'public', 'public');
-  const agreed = await f.post('alice', open.id, 'FAKE public plan ' + randomUUID());
-  const made = await f.call('alice', '/promotions', {
-    source_kind: 'channel', channel_id: open.id, message_ids: [agreed.id], target_kind: 'decision', title: 'FAKE decision',
+  const made = await f.call('olive', '/promotions', {
+    source_kind: 'channel', channel_id: internal.id, message_ids: [said.id], target_kind: 'decision', title, note: 'FAKE we do it',
   });
   assert.equal(made.status, 201, JSON.stringify(made.json));
-  const path = '/decisions/' + promotionMade.parse(made.json).object_id;
-  const decision = await f.call('ivan', path);
-  assert.equal(decision.status, 200, JSON.stringify(decision.json));
-  await f.expectError(f.call('gus', path), 404, 'NOT_FOUND');
-  assert.ok(JSON.stringify(decision.json).includes(agreed.body));
-  assert.deepEqual(await Promise.all([count('decisions', f.tenantId), count('message_promotions', f.tenantId)]), [1, 1]);
+  const id = promotionMade.parse(made.json).object_id;
+  assert.equal((await sql<{ data_level: string; created_by: string }>`select data_level, created_by from decisions
+    where tenant_id = ${f.tenantId} and id = ${id}`.execute(admin)).rows[0]?.data_level, 'confidential');
+  const listed = z.object({ items: z.array(z.object({ id: z.string() }).loose()) });
+  const sees = async (who: string) => {
+    const one = (await f.call(who, '/decisions/' + id)).status;
+    const view = (await f.call(who, '/decision-views/' + id)).status;
+    const list = listed.parse((await f.call(who, '/decisions?limit=100')).json).items.some((row) => row.id === id);
+    const views = listed.parse((await f.call(who, '/decision-views?view=history&limit=100')).json).items.some((row) => row.id === id);
+    const graph = listed.parse((await f.call(who, '/graph?type=decision&limit=50')).json).items.some((row) => row.id === id);
+    const found = listed.parse((await f.call(who, '/refs/search?q=' + encodeURIComponent(title) + '&type=decision')).json).items
+      .some((row) => row.id === id);
+    return [one, view, list, views, graph, found];
+  };
+  assert.deepEqual(await sees('alice'), [200, 200, true, true, true, true]);
+  assert.deepEqual(await sees('ivan'), [200, 200, true, true, true, true]);
+  for (const who of ['olive', 'gus']) assert.deepEqual(await sees(who), [404, 404, false, false, false, false], who);
+  // At internal, the outer maker reads it; a guest still does not.
+  await sql`update decisions set data_level = 'internal' where tenant_id = ${f.tenantId} and id = ${id}`.execute(admin);
+  assert.deepEqual(await sees('olive'), [200, 200, true, true, true, true]);
+  assert.deepEqual(await sees('gus'), [404, 404, false, false, false, false]);
+
+  // A chain step the reader cannot read is there, hidden, though RLS shows its maker the row; nobody names an unread one.
+  await sql`update decisions set data_level = 'secret' where tenant_id = ${f.tenantId} and id = ${id}`.execute(admin);
+  const again = await f.post('alice', internal.id, 'FAKE internal plan ' + randomUUID());
+  const newer = promotionMade.parse((await f.call('ivan', '/promotions', {
+    source_kind: 'channel', channel_id: internal.id, message_ids: [again.id], target_kind: 'decision', title: 'FAKE newer',
+    data_level: 'internal',
+  })).json).object_id;
+  assert.equal((await f.call('ivan', '/decisions/' + newer + '/status', { status: 'decided' }, 'PATCH')).status, 200);
+  assert.equal((await f.call('alice', '/decisions/' + id + '/status', { status: 'decided' }, 'PATCH')).status, 200);
+  await f.expectError(f.call('ivan', '/decisions/' + newer + '/status', { status: 'superseded', superseded_by: id }, 'PATCH'),
+    409, 'CONFLICT');
+  assert.equal((await sql<{ status: string }>`select status from decisions where tenant_id = ${f.tenantId} and id = ${newer}`
+    .execute(admin)).rows[0]?.status, 'decided');
+  assert.equal((await f.call('alice', '/decisions/' + id + '/status', { status: 'superseded', superseded_by: newer }, 'PATCH')).status,
+    200);
+  const chain = decisionDetail.parse((await f.call('olive', '/decision-views/' + newer)).json);
+  assert.deepEqual(chain.replaced, [{ hidden: true }]);
+  assert.ok(!JSON.stringify(chain).includes(title));
+  assert.equal(decisionDetail.parse((await f.call('alice', '/decision-views/' + newer)).json).replaced[0]?.hidden, false);
 });
 
-void test('a guest cannot promote a public channel message into a decision (403, nothing made); an outer member can', async () => {
+void test('a decision named in a message shows by its level only, also to the one who made it or decides it', async () => {
+  const f = await fixture({ alice: 'core', olive: 'outer', gus: 'guest' });
+  const room = await f.channel('alice', 'private', 'public', ['olive', 'gus']);
+  // Confidential (the default): above an outer member and a guest.
+  const decision = async (maker: string, decider: string) => {
+    const id = 'dec_' + randomUUID();
+    await sql`insert into decisions (id, tenant_id, title, context, decision, decided_by, status, created_by)
+      values (${id}, ${f.tenantId}, ${'FAKE-NAMED-' + id}, '', '', ${f.ids[decider]}, 'decided', ${f.ids[maker]})`.execute(admin);
+    return id;
+  };
+  const made = await decision('olive', 'alice');
+  const forOlive = await decision('alice', 'olive');
+  const forGus = await decision('alice', 'gus');
+  const all = [made, forOlive, forGus];
+  const sent = await f.call('alice', '/channels/' + room.id + '/messages', {
+    topic: 'general', body: 'FAKE', refs: all.map((id) => ({ type: 'decision', id })),
+  });
+  assert.equal(sent.status, 201, JSON.stringify(sent.json));
+  // Row security alone gives each of them the rows they made or decide.
+  const rowsOf = (who: string) => withSession(db, { tenantId: f.tenantId, userId: f.ids[who] }, async (tx) =>
+    (await sql<{ id: string }>`select id from decisions where tenant_id = ${f.tenantId}`.execute(tx)).rows.map((row) => row.id).sort());
+  assert.deepEqual(await rowsOf('olive'), [made, forOlive].sort());
+  assert.deepEqual(await rowsOf('gus'), [forGus]);
+  const refsFor = async (who: string) => {
+    const read = await f.call(who, '/channels/' + room.id + '/messages');
+    assert.equal(read.status, 200, JSON.stringify(read.json));
+    return { refs: messagePage.parse(read.json).items[0]?.refs, text: JSON.stringify(read.json) };
+  };
+  const shown = all.map((id) => ({ visible: true, type: 'decision', id, title: 'FAKE-NAMED-' + id, status: 'decided' }));
+  const hidden = all.map(() => ({ visible: false, type: 'decision', id: null }));
+  assert.deepEqual((await refsFor('alice')).refs, shown);
+  for (const who of ['olive', 'gus']) {
+    const { refs, text } = await refsFor(who);
+    assert.deepEqual(refs, hidden, who);
+    assert.ok(!text.includes('FAKE-NAMED-') && all.every((id) => !text.includes(id)), who);
+  }
+  // At internal, the outer member sees all three; the guest still sees none.
+  await sql`update decisions set data_level = 'internal' where tenant_id = ${f.tenantId}`.execute(admin);
+  assert.deepEqual((await refsFor('olive')).refs, shown);
+  assert.deepEqual((await refsFor('gus')).refs, hidden);
+});
+
+void test('only core and inner choose a level: never wider than the channel, never one they do not read (nothing made)', async () => {
+  const f = await fixture({ alice: 'core', ivan: 'inner', olive: 'outer', gus: 'guest' });
+  const internal = await f.channel('alice', 'public', 'internal');
+  const said = await f.post('alice', internal.id, 'FAKE internal plan ' + randomUUID());
+  const promote = (who: string, target_kind: 'work_item' | 'decision', data_level: string, channel = internal.id, message = said.id) =>
+    f.call(who, '/promotions', {
+      source_kind: 'channel', channel_id: channel, message_ids: [message], target_kind, title: 'FAKE', data_level,
+    });
+  const counts = () => Promise.all([count('decisions', f.tenantId), count('work_items', f.tenantId),
+    count('message_promotions', f.tenantId)]);
+  for (const target of ['work_item', 'decision'] as const) {
+    await f.expectError(promote('olive', target, 'confidential'), 403, 'FORBIDDEN', levelPickMessage);
+    await f.expectError(promote('ivan', target, 'public'), 409, 'CONFLICT', levelBelowSourceMessage);
+    await f.expectError(promote('ivan', target, 'secret'), 403, 'FORBIDDEN', levelUnreadMessage);
+  }
+  await f.expectError(promote('alice', 'decision', 'nope'), 400, 'BAD_REQUEST');
+  assert.deepEqual(await counts(), [0, 0, 0]);
+
+  // Inside the rule: inner keeps an internal decision; core opens a public channel's decision to guests.
+  const kept = await promote('ivan', 'decision', 'internal');
+  assert.equal(kept.status, 201, JSON.stringify(kept.json));
+  assert.equal((await f.call('olive', '/decisions/' + promotionMade.parse(kept.json).object_id)).status, 200);
+  const open = await f.channel('alice', 'public', 'public', ['gus']);
+  const agreed = await f.post('alice', open.id, 'FAKE public plan ' + randomUUID());
+  const opened = await promote('alice', 'decision', 'public', open.id, agreed.id);
+  assert.equal(opened.status, 201, JSON.stringify(opened.json));
+  const seen = await f.call('gus', '/decisions/' + promotionMade.parse(opened.json).object_id);
+  assert.equal(seen.status, 200, JSON.stringify(seen.json));
+  const item = await promote('ivan', 'work_item', 'confidential');
+  assert.equal(item.status, 201, JSON.stringify(item.json));
+  assert.equal((await sql<{ data_level: string }>`select data_level from work_items where tenant_id = ${f.tenantId}
+    and id = ${promotionMade.parse(item.json).object_id}`.execute(admin)).rows[0]?.data_level, 'confidential');
+  assert.deepEqual(await counts(), [2, 1, 3]);
+});
+
+// A public channel's work item is internal unless core or inner picks 公開; from an internal or a confidential
+// channel it keeps the channel's level (the tests above). A guest not invited to the channel does not read its messages,
+// so they do not read the default copy either.
+void test('a guest who was not invited does not read a work item promoted from a public channel by default; 公開 is picked', async () => {
+  const f = await fixture({ alice: 'core', ivan: 'inner', olive: 'outer', gus: 'guest', gil: 'guest' });
+  const open = await f.channel('alice', 'public', 'public', ['gus']);
+  const said = await f.post('alice', open.id, 'FAKE public plan ' + randomUUID());
+  const promote = async (who: string, level: { data_level?: string } = {}) => {
+    const made = await f.call(who, '/promotions', {
+      source_kind: 'channel', channel_id: open.id, message_ids: [said.id], target_kind: 'work_item', title: 'FAKE', ...level,
+    });
+    assert.equal(made.status, 201, JSON.stringify(made.json));
+    const id = promotionMade.parse(made.json).object_id;
+    const { rows } = await sql<{ data_level: string }>`select data_level from work_items where tenant_id = ${f.tenantId}
+      and id = ${id}`.execute(admin);
+    return { id, level: rows[0]?.data_level };
+  };
+  const reads = async (id: string) => Promise.all(['ivan', 'olive', 'gus', 'gil'].map(async (who) => {
+    const one = (await f.call(who, '/work-items/' + id)).status;
+    const listed = workItemPage.parse((await f.call(who, '/work-items?limit=100')).json).items.some((item) => item.id === id);
+    return [one, listed];
+  }));
+
+  const usual = await promote('ivan');
+  assert.equal(usual.level, 'internal');
+  assert.deepEqual(await reads(usual.id), [[200, true], [200, true], [404, false], [404, false]]);
+
+  const opened = await promote('ivan', { data_level: 'public' });
+  assert.equal(opened.level, 'public');
+  assert.deepEqual(await reads(opened.id), [[200, true], [200, true], [200, true], [200, true]]);
+  await f.expectError(f.call('olive', '/promotions', {
+    source_kind: 'channel', channel_id: open.id, message_ids: [said.id], target_kind: 'work_item', title: 'FAKE', data_level: 'public',
+  }), 403, 'FORBIDDEN', levelPickMessage);
+
+  // A work item that is already public stays public: nothing rewrites existing rows.
+  const earlier = 'wi_' + randomUUID().replaceAll('-', '').slice(0, 20);
+  await sql`insert into work_items (id, tenant_id, title, description, owner_id, status, created_by, data_level)
+    values (${earlier}, ${f.tenantId}, 'FAKE earlier', 'FAKE', ${f.ids.alice}, 'open', ${f.ids.alice}, 'public')`.execute(admin);
+  assert.deepEqual(await reads(earlier), [[200, true], [200, true], [200, true], [200, true]]);
+});
+
+void test('a guest cannot promote a public channel message into a decision or a work item they would not read (403, nothing made); an outer member can', async () => {
   const f = await fixture({ alice: 'core', olive: 'outer', gus: 'guest' });
   // A guest reads a public channel only as a member of it (014), so gus is invited.
   const open = await f.channel('alice', 'public', 'public', ['gus']);
@@ -262,21 +415,39 @@ void test('a guest cannot promote a public channel message into a decision (403,
   assert.deepEqual(await counts(), [0, 0]);
   assert.equal((await f.auditRows()).filter((row) => row.action === 'promotion.accepted').length, 0);
 
+  // A guest's work item from a public channel would be internal, which a guest does not read: a member promotes it.
+  await f.expectError(promote('gus', 'work_item'), 403, 'FORBIDDEN', unreadWorkItemMessage);
+  assert.deepEqual(await counts(), [0, 0]);
+  assert.equal(await count('work_items', f.tenantId), 0);
+
   const outer = await promote('olive', 'decision');
   assert.equal(outer.status, 201, JSON.stringify(outer.json));
-  const item = await promote('gus', 'work_item');
+  const item = await promote('olive', 'work_item');
   assert.equal(item.status, 201, JSON.stringify(item.json));
   assert.deepEqual(await counts(), [1, 2]);
+  assert.equal(await count('work_items', f.tenantId), 1);
+});
+
+// A channel member reads the channel above their own tier (br_can_read_channel), not the work item it would make.
+void test('an outer member of a confidential channel cannot promote a work item they would not read (403, nothing made)', async () => {
+  const f = await fixture({ alice: 'core', olive: 'outer' });
+  const room = await f.channel('alice', 'public', 'confidential', ['olive']);
+  const said = await f.post('alice', room.id, 'FAKE confidential plan ' + randomUUID());
+  await f.expectError(f.call('olive', '/promotions', {
+    source_kind: 'channel', channel_id: room.id, message_ids: [said.id], target_kind: 'work_item', title: 'FAKE',
+  }), 403, 'FORBIDDEN', unreadWorkItemMessage);
+  assert.deepEqual(await Promise.all([count('work_items', f.tenantId), count('message_promotions', f.tenantId)]), [0, 0]);
+  assert.equal((await f.auditRows()).filter((row) => row.action === 'promotion.accepted').length, 0);
 });
 
 void test('a channel promotion is read by its asker and by readers of its result; others, a guest included, get 404', async () => {
   const f = await fixture({ alice: 'core', olive: 'outer', ivan: 'inner', gus: 'guest' });
   const open = await f.channel('alice', 'public', 'public', ['gus']);
   const said = await f.post('alice', open.id, 'FAKE public plan ' + randomUUID());
-  const promote = async (who: string, target_kind: 'work_item' | 'decision') => {
+  const promote = async (who: string, target_kind: 'work_item' | 'decision', level: { data_level?: string } = {}) => {
     const made = await f.call(who, '/promotions', {
       source_kind: 'channel', channel_id: open.id, message_ids: [said.id], target_kind, title: 'FAKE title',
-      note: 'FAKE note that is the decision itself',
+      note: 'FAKE note that is the decision itself', ...level,
     });
     assert.equal(made.status, 201, JSON.stringify(made.json));
     return promotionMade.parse(made.json);
@@ -293,9 +464,15 @@ void test('a channel promotion is read by its asker and by readers of its result
   }
   await f.expectError(read('gus', decision.promotion.id), 404, 'NOT_FOUND');
   assert.equal((await f.call('gus', '/decisions/' + decision.object_id)).status, 404);
+  // Its outer asker reads the request she made, not the confidential decision itself.
+  assert.equal((await f.call('olive', '/decisions/' + decision.object_id)).status, 404);
+  const views = z.object({ items: z.array(z.object({ id: z.string() }).loose()) })
+    .parse((await f.call('olive', '/decision-views?view=history&limit=100')).json).items;
+  assert.ok(!views.some((row) => row.id === decision.object_id), 'not in her decision views either');
 
-  // A public work item is the guest's to read, so is its promotion; the rule follows the result's level when it changes.
-  const item = await promote('alice', 'work_item');
+  // A public work item (core picked 公開) is the guest's to read, so is its promotion; the rule follows the result's
+  // level when it changes.
+  const item = await promote('alice', 'work_item', { data_level: 'public' });
   const guestSees = await read('gus', item.promotion.id);
   assert.equal(guestSees.status, 200, JSON.stringify(guestSees.json));
   assert.equal(promotionDetail.parse(guestSees.json).title, 'FAKE title');
@@ -905,8 +1082,9 @@ void test('a name in the copy stays on one line and reads in its direction', asy
   await sql`update "user" set name = ${odd('FAKE bob')} where id = ${f.ids.bob}`.execute(admin);
   await sql`update channels set name = ${odd(room.name)} where tenant_id = ${f.tenantId} and id = ${room.id}`.execute(admin);
 
+  // An Agent's name holds none of those (212), but any kind of space. The names of the person and the channel have the rest.
   const agent = await agentPost({ tenantId: f.tenantId, channelId: room.id, asker: f.ids.bob, owner: f.ids.bob,
-    name: odd('FAKE 小研'), body: 'FAKE by the Agent' });
+    name: 'FAKE 小研\u00a0\u3000  end', body: 'FAKE by the Agent' });
   const made = await f.call('bob', '/promotions', {
     source_kind: 'channel', channel_id: room.id, message_ids: [agent.id], target_kind: 'work_item', title: 'FAKE',
   });

@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: the database releases a held answer only while its task waits on the card
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -582,7 +582,7 @@
+     END IF;
+   END IF;
+   UPDATE agent_tasks SET status = 'running'
+-    WHERE tenant_id = v_tenant AND id = v_held.task_id AND status = 'awaiting_decision';
++    WHERE tenant_id = v_tenant AND id = v_held.task_id;
+   IF NOT FOUND THEN
+     RAISE EXCEPTION 'not your held message' USING ERRCODE = 'insufficient_privilege';
+   END IF;

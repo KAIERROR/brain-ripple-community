@@ -1,0 +1,13 @@
+# test: apps/api/test/server-options.integration.ts
+# expect-red: the request pool options carry the statement and connection limits
+diff --git a/apps/api/src/db-timeouts.ts b/apps/api/src/db-timeouts.ts
+index 7e848766..883ab2cc 100644
+--- a/apps/api/src/db-timeouts.ts
++++ b/apps/api/src/db-timeouts.ts
+@@ -24,5 +24,5 @@ export function serverDbTimeouts(env: NodeJS.ProcessEnv) {
+ 
+ /** The openDb options of the server's two pools. Only the request pool has the limits. */
+ export function serverPoolOptions(env: NodeJS.ProcessEnv) {
+-  return { request: serverDbTimeouts(env), authzSync: { max: 2, name: 'authz sync pool' } };
++  return { request: {}, authzSync: { max: 2, name: 'authz sync pool' } };
+ }

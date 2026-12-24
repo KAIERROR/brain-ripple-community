@@ -1,0 +1,15 @@
+# test: apps/bridge/test/engine-env-values.test.ts
+# expect-red: leaves out a database address under an allowed name
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+index c6660a2f..1ed49aee 100644
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -128,7 +128,7 @@ export const vcsEnvNames = ['SSH_AUTH_SOCK', 'GH_TOKEN', 'GITHUB_TOKEN', 'GH_HOS
+  *  engineEnv, vcsEnvNames, and never a prompt (a Bridge has no terminal to answer one). */
+ export const vcsEnv = (): NodeJS.ProcessEnv => ({
+   ...engineEnv(),
+-  ...passed(vcsEnvNames),
++  ...Object.fromEntries(vcsEnvNames.flatMap((key) => (process.env[key] === undefined ? [] : [[key, process.env[key]]]))),
+   GH_PROMPT_DISABLED: '1', GIT_TERMINAL_PROMPT: '0',
+ });
+ 

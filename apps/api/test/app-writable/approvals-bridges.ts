@@ -35,6 +35,10 @@ export default [
       br_stop_approvals: 'only writes decided_by = br_user() when it stops an approval; never reads it',
       br_takeover_begin: 'same as br_stop_approvals, through br_stop_approval_rows: decided_by is the colleague who ' +
         'took the task over',
+      br_approval_approver_may: 'reads who approved the caller\'s own card (tenant = br_tenant(), origin_user_id = ' +
+        'br_user()) to ask whether that person may still approve. The API needs this yes and the permission ' +
+        'service\'s yes for the same person, so a changed decided_by cannot widen who may approve (the database does ' +
+        'not stop the app role writing it); the answer is only yes or no',
     },
     why: approvalOwn,
   },
@@ -86,6 +90,10 @@ export default [
   {
     table: 'decision_cards', columns: ['status'],
     readBy: {
+      br_release_agent_ask: 'approves only the caller\'s own pending card; the owner may end their ' +
+        'card anyway, and setting it back to pending only lets them post their own text again, each time counted',
+      br_post_agent_held: 'posts the fixed sentence only while a card holding a draft of the caller\'s own task ' +
+        'is pending; a person keeping their own card pending only repeats that fixed sentence about their own task',
       br_remove_task_output: 'only names agent_tasks.status (is the task finished); never reads this column',
       br_stop_decision_cards: stopsOnly('br_stop_decision_cards', 'cards WHERE status = pending'),
       br_takeover_begin: 'stops pending cards of the tasks it just stopped, through the shared body ' +

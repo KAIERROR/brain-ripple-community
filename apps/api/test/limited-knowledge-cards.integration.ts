@@ -89,6 +89,8 @@ void test('a card that waits for its confirmation has the same readers and the s
   const run = await f.task(await f.agent('boss'));
   // Three automatic cards an hour; the next ones wait.
   for (const to of [await f.agent('boss'), await f.agent('boss'), await f.agent('boss')]) await f.dispatch(run, bot(to));
+  // Dated a day later; they still count toward the hour's cap.
+  await sql`update dispatch_cards set created_at = created_at + interval '1 day' where tenant_id = ${f.tenantId}`.execute(admin);
   const waits = async (to: string) => {
     const result = await f.send('boss', run, request(user(to)));
     assert.equal(result.outcome, 'needs_confirm', result.reason);
@@ -271,6 +273,25 @@ void test('a card sent back with words from local files marks the runs after it 
     const row = await f.taskRow(run);
     assert.deepEqual([row.local_touched, row.limited_touched], [true, false], how);
     assert.deepEqual(await f.said('boss', run, request(user(f.ids.mate))), denied, how);
+  }
+});
+
+void test('a card sent back with words given by a local run marks the runs after it, and they hand work only to the asker\'s own', async () => {
+  const f = await world(['boss', 'mate']);
+  const theirs = await f.agent('mate', 'team');
+  for (const how of ['handed', 'again'] as const) {
+    const work = await sentBack(f, async (mine) => {
+      const id = await f.task(mine);
+      await sql`update agent_tasks set local_notes_read = true where tenant_id = ${f.tenantId} and id = ${id}`.execute(admin);
+      return id;
+    });
+    assert.equal((await f.taskRow(work)).local_notes_read, false, how);
+    const run = await nextRun(f, work, how);
+    const row = await f.taskRow(run);
+    assert.deepEqual([row.local_touched, row.limited_touched, row.local_notes_read], [false, false, true], how);
+    const handed = await f.send('boss', run, { type: 'handoff_request', to_agent_id: theirs, title: '幫忙', instructions: '接手',
+      action_level: 'A0' });
+    assert.deepEqual([handed.outcome, handed.error_kind], ['denied', 'permission'], how);
   }
 });
 

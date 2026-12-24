@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { sql } from 'kysely';
 import { staffRequestResult, takeoverResult } from '@brain-ripple/contracts/a2a';
 import { memoryBridgeSaveResult, memoryBridgeSearchResult } from '@brain-ripple/contracts/memory';
+import { settled } from './fga-test.ts';
 import { admin, bot, orchestrator, request, sync, user, world } from './limited-knowledge-world.ts';
 import { summaryOnCard } from '../src/takeover-lines.ts';
 import type { World } from './limited-knowledge-world.ts';
@@ -21,7 +22,9 @@ const said = '名單上有三家供應商';
 const setVisibility = async (f: World, id: string, visibility: Visibility) => {
   await sql`update channels set visibility = ${visibility} where tenant_id = ${f.tenantId} and id = ${id}`.execute(admin);
   await sync.markPendingCommitted(f.tenantId, { type: 'channel', id });
-  assert.equal(await sync.flush(f.tenantId, [{ type: 'channel', id }]), true);
+  // A push that fails here is retried in the background: wait until the permission service has the change.
+  await sync.flush(f.tenantId, [{ type: 'channel', id }]);
+  await settled(admin, f.tenantId);
 };
 const channel = async (f: World, visibility: Visibility, level: 'internal' | 'secret' = 'internal') => {
   const id = 'chn_' + randomUUID();
@@ -265,40 +268,63 @@ void test('the channel line of work that read a private channel says only where 
   assert.ok(open.shown.every((body) => !body.endsWith(summaryOnCard)));
 });
 
+const news = ['整理供應商報價', '丙家的報價和文件不一樣', '整理好了：先不用丙家'] as const;
+const [newsTask, newsNote, newsResult] = news;
+/**
+ * Work for a public channel dispatches a card, and is told the news of it. `before` is done with the card's own task before
+ * that one writes the news. The marks of the work at its end, and the last line in the channel with its detail.
+ */
+const lineAfterNews = async (f: World, before: (work: string) => Promise<unknown>) => {
+  const room = await channel(f, 'public');
+  const helper = await f.agent('boss');
+  const sent = await f.call('boss', '/staff/requests', { body: mention(await f.agent('boss')) + newsTask,
+    context: { channel_id: room, message_ids: [], source_ids: [] } });
+  assert.equal(sent.status, 201, sent.text);
+  const id = staffRequestResult.parse(sent.json).task?.id;
+  assert.ok(id);
+  await started(f, id);
+  const card = await f.dispatch(id, bot(helper));
+  const work = await f.start(card);
+  await before(work);
+  assert.deepEqual(await f.said('boss', work, await f.on('dispatch_return', card, { return_code: 'other', reason: newsNote })),
+    ['allowed', undefined]);
+  const marks = async () => {
+    const row = await f.taskRow(id);
+    return { local: row.local_touched, limited: row.limited_touched, localNotes: row.local_notes_read };
+  };
+  assert.deepEqual(await marks(), { local: false, limited: false, localNotes: false }, 'the news is not told yet');
+  const told = (await f.heartbeat('boss')).dispatch_updates ?? [];
+  assert.ok(told.some((update) => update.card_id === card && update.note === newsNote), 'the work is told the news');
+  // A later post, so that the result is a line of its own rather than the waiting line.
+  await post(f, 'lead', room, '另一則訊息');
+  const done = await f.bridgeCall('boss', '/tasks/' + id + '/complete', { status: 'succeeded', text: newsResult + '，' + newsNote,
+    summary: newsResult + '，' + newsNote, engine: 'claude', account: 'personal', model_used: 'sonnet' });
+  assert.equal(done.status, 204, done.text);
+  const { rows } = await sql<{ body: string; detail: string | null }>`select m.body, s.body as detail from messages m
+    left join agent_summary_details s on s.tenant_id = m.tenant_id and s.message_id = m.id
+    where m.tenant_id = ${f.tenantId} and m.channel_id = ${room} and m.kind = 'agent_summary' order by m.seq desc limit 1`.execute(admin);
+  return { marks: await marks(), ...rows[0] };
+};
+const newsLine = 'boss 的幕僚分派的工作完成。';
+
 void test('the channel line of work told the news of a card by a limited run says only where to look', async () => {
   const f = await world(people);
-  const [task, note, result] = ['整理供應商報價', '丙家的報價和文件不一樣', '整理好了：先不用丙家'];
-  const line = async (reads: string) => {
-    const room = await channel(f, 'public');
-    const helper = await f.agent('boss');
-    const sent = await f.call('boss', '/staff/requests', { body: mention(await f.agent('boss')) + task,
-      context: { channel_id: room, message_ids: [], source_ids: [] } });
-    assert.equal(sent.status, 201, sent.text);
-    const id = staffRequestResult.parse(sent.json).task?.id;
-    assert.ok(id);
-    await started(f, id);
-    const card = await f.dispatch(id, bot(helper));
-    const work = await f.start(card);
-    await f.open(work, reads);
-    assert.deepEqual(await f.said('boss', work, await f.on('dispatch_return', card, { return_code: 'other', reason: note })),
-      ['allowed', undefined]);
-    assert.equal(await f.marked(id), false, 'the news is not told yet');
-    const told = (await f.heartbeat('boss')).dispatch_updates ?? [];
-    assert.ok(told.some((update) => update.card_id === card && update.note === note), 'the work is told the news');
-    // A later post, so that the result is a line of its own rather than the waiting line.
-    await post(f, 'lead', room, '另一則訊息');
-    const done = await f.bridgeCall('boss', '/tasks/' + id + '/complete', { status: 'succeeded', text: result + '，' + note,
-      summary: result + '，' + note, engine: 'claude', account: 'personal', model_used: 'sonnet' });
-    assert.equal(done.status, 204, done.text);
-    const { rows } = await sql<{ body: string; detail: string | null }>`select m.body, s.body as detail from messages m
-      left join agent_summary_details s on s.tenant_id = m.tenant_id and s.message_id = m.id
-      where m.tenant_id = ${f.tenantId} and m.channel_id = ${room} and m.kind = 'agent_summary' order by m.seq desc limit 1`.execute(admin);
-    return { marked: await f.marked(id), ...rows[0] };
-  };
-  assert.deepEqual(await line(await f.doc('own')), { marked: true, body: 'boss 的幕僚分派的工作完成。' + summaryOnCard, detail: null });
-  const open = await line(await f.doc('open'));
-  assert.deepEqual([open.marked, open.body], [false, 'boss 的幕僚分派的工作完成。']);
-  for (const words of [task, note, result]) assert.ok(open.detail?.includes(words), 'control: without the mark the line shows ' + words);
+  const [own, shared] = [await f.doc('own'), await f.doc('open')];
+  assert.deepEqual(await lineAfterNews(f, (work) => f.open(work, own)),
+    { marks: { local: false, limited: true, localNotes: false }, body: newsLine + summaryOnCard, detail: null });
+  const open = await lineAfterNews(f, (work) => f.open(work, shared));
+  assert.deepEqual([open.marks.limited, open.body], [false, newsLine]);
+  for (const words of news) assert.ok(open.detail?.includes(words), 'control: without the mark the line shows ' + words);
+});
+
+void test('the channel line of work given words of a run on local files says only where to look', async () => {
+  const f = await world(people);
+  assert.deepEqual(await lineAfterNews(f, (work) =>
+    sql`update agent_tasks set local_notes_read = true where tenant_id = ${f.tenantId} and id = ${work}`.execute(admin)),
+  { marks: { local: false, limited: false, localNotes: true }, body: newsLine + summaryOnCard, detail: null });
+  const open = await lineAfterNews(f, () => Promise.resolve());
+  assert.deepEqual([open.marks, open.body], [{ local: false, limited: false, localNotes: false }, newsLine]);
+  for (const words of news) assert.ok(open.detail?.includes(words), 'control: without a mark the line shows ' + words);
 });
 
 void test('a question without an answer is kept in the words of the asker only when the work has no mark', async () => {

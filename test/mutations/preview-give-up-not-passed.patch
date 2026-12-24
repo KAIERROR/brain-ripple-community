@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-preview-turns.integration.ts
+# expect-red: a preview whose caller has given up asks the permission service nothing
+diff --git a/apps/api/src/authz-openfga.ts b/apps/api/src/authz-openfga.ts
+index 9fec1b53e..602152aef 100644
+--- a/apps/api/src/authz-openfga.ts
++++ b/apps/api/src/authz-openfga.ts
+@@ -127,7 +127,7 @@ export function openFgaAuthz(options: AuthzOptions): Authz {
+     },
+     async previewKbReaders(tenantId, userIds, space, docs, signal) {
+       try {
+-        return await confirmed(async () => (await store(tenantId)).previewKbReaders(userIds, space, docs, signal));
++        return await confirmed(async () => (await store(tenantId)).previewKbReaders(userIds, space, docs));
+       } catch {
+         throw new AuthzUnavailable();
+       }

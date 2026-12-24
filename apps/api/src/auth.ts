@@ -1,10 +1,10 @@
 import { ExtractorRegistry, kbExtractor, urlExtractor } from './extractors.ts';
 import { KbAnswer } from './kb-answer.ts';
 import { KbService } from './kb.ts';
-import { DriveService, betterAuthDriveTokens, googleDriveClient, hasDriveScope } from './drive.ts';
+import { DriveService, betterAuthDriveTokens, googleDriveClient, hasDriveScope, recordRevokeFailure } from './drive.ts';
 import type { DriveClient } from './drive.ts';
 import {
-  driveApiPaths, driveDefaultReturn, driveLinkRequest, driveLinkStart, driveReturnPath, driveScope, driveStatus,
+  driveApiPaths, driveDefaultReturn, driveLinkRequest, driveLinkStart, driveReturnPath, driveScope, driveStatus, driveUnlinked,
 } from '@brain-ripple/contracts/drive';
 import { randomUUID } from 'node:crypto';
 import { betterAuth } from 'better-auth';
@@ -31,11 +31,13 @@ import { AuthzSync } from './authz-sync.ts';
 import type { Audit, AuditInput } from './audit-port.ts';
 import { sql } from 'kysely';
 import { assertTierVisible, lockMembership, notifyCoreChange, requireWorkspaceAdmin, workspaceAdmin } from './members.ts';
+import { auditHeld } from './kb-held.ts';
 import { withSession, withSystemTenant } from './db.ts';
 import { defaultRateLimits } from './chat.ts';
 import { ApiError, closeAfterTooLarge, errorBody, errorBodyOf, errors, readBody } from './http.ts';
 import { refuseWhileComputerUse } from './computer-use-guard.ts';
 import { tierNames } from './tier-names.ts';
+import { ownPagesOnly } from './request-origin.ts';
 import { limitBySource } from './source-limit.ts';
 import type { DbTransaction, openDb } from './db.ts';
 import {
@@ -252,6 +254,7 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
   });
   const trustedOrigins = trustedOriginsFor(config);
   app.use('/api/*', cors({ origin: (origin) => trustedOrigins.has(origin) ? origin : undefined, credentials: true }));
+  app.use('/api/*', ownPagesOnly(trustedOrigins));
 
   const resolveSession = async (request: Request): Promise<Session | null> => {
     const data = await auth.api.getSession({ headers: request.headers, query: { disableRefresh: true } });
@@ -557,8 +560,6 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
 
   app.post('/api/invitations/:id/accept', async (c) => {
     const headers = c.req.raw.headers;
-    const origin = headers.get('origin');
-    if (origin && !trustedOrigins.has(origin)) throw new ApiError('FORBIDDEN');
     const authSession = await auth.api.getSession({ headers, query: { disableRefresh: true } });
     if (!authSession?.user.emailVerified) throw new ApiError('UNAUTHORIZED');
     const { id: userId, email } = authSession.user;
@@ -595,6 +596,7 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
           await audit.record(tx, { tenantId: bellTech, actorId: userId, action: 'invitation.accepted', objectId: id,
             metadata: { tier: invite.tier, channel_count: added.length, skipped_channel_count: skipped,
               ...firstCore && { first_core: true } } });
+          await auditHeld(tx, audit, bellTech, userId);
           if (invite.tier === 'core') {
             const name = (await sql<{ name: string }>`select name from "user" where id = ${userId}`.execute(tx)).rows.at(0)?.name ?? '';
             const { core } = await tierNames(tx, bellTech);
@@ -619,8 +621,6 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
   // Starts Google's consent for drive.readonly on the signed-in person's own Google account. The scope is fixed
   // here, never taken from the request. The callback (/api/auth/callback/google) stores the grant and audits it.
   app.post(driveApiPaths.link, async (c) => {
-    const origin = c.req.header('origin');
-    if (origin && !trustedOrigins.has(origin)) throw new ApiError('FORBIDDEN');
     const session = await requireMember(c.req.raw);
     const input = driveLinkRequest.safeParse(await readBody(c.req.raw));
     if (!input.success) throw new ApiError('BAD_REQUEST');
@@ -644,16 +644,15 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
   });
 
   app.delete(driveApiPaths.link, async (c) => {
-    const origin = c.req.header('origin');
-    if (origin && !trustedOrigins.has(origin)) throw new ApiError('FORBIDDEN');
     const session = await requireMember(c.req.raw);
     const grant = await withSession(db, session, async (tx) => {
       const deleted = await drive.unlink(tx, session.userId);
       if (deleted) await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'drive.unlinked' });
       return deleted;
     });
-    await drive.revoke(grant);
-    return c.body(null, 204);
+    if (await drive.revoke(grant)) return c.body(null, 204);
+    await recordRevokeFailure(db, audit, { tenantId: session.tenantId, actorId: session.userId, userId: session.userId });
+    return c.json(driveUnlinked.parse({ google_confirmed: false }));
   });
 
   app.route('/', createApp(db, resolveSession, audit, {

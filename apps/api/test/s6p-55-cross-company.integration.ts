@@ -313,6 +313,8 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('GET /api/channels/:id/messages', [room.id]), c('GET /api/channels/:id/topics', [room.id]),
     c('POST /api/channels/:id/messages', [room.id], { topic: 't', body: 'FAKE' }),
     c('POST /api/channels/:id/members', [room.id], { user_id: ours.ids.amy }),
+    // Ann is the room's only owner: our own call is refused (409) and changes nothing.
+    c('DELETE /api/channels/:id/members/:userId', [room.id, ours.ids.ann]),
     c('POST /api/channels/:id/read', [room.id], { last_read_message_id: message }),
     c('PATCH /api/channels/:id/agent-auto-speak', [room.id], { enabled: false }),
     c('PATCH /api/messages/:id', [message], { body: 'FAKE changed' }, 'amy'),
@@ -339,6 +341,7 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('POST /api/level-raises/:id', [levelRaise], { decision: 'approve' }),
     c('POST /api/decision-cards/:id', [card], { option_id: 'first' }),
     c('POST /api/mcp/changes/:id/confirm', [mcpChange], { desktop_proof: 'A'.repeat(86) }),
+    c('POST /api/decision-cards/:id/release', [card], { body: 'FAKE' }),
     c('GET /api/skills/:id', [skill]), c('GET /api/skills/:id/versions', [skill]),
     c('PUT /api/skills/:id', [skill], { skill_md: skillMd + 'v2\n' }),
     c('POST /api/skills/:id/restore', [skill], { version: 1 }),

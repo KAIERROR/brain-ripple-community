@@ -33,6 +33,10 @@ test('a title that the server would refuse is explained first, in words', () => 
   expect(titleProblem('長'.repeat(40))).toBeUndefined();
   expect(titleProblem('長'.repeat(41))).toBe('職稱最多 40 個字。');
   for (const text of ['前[後', '前]後', '前\n後']) expect(titleProblem(text)).toBe('職稱不能有「[」「]」或換行。');
+  for (const text of ['前\u200b後', '\u202e前後', '\u200d']) {
+    expect(titleProblem(text)).toBe('職稱要有看得見的字，而且不能有看不見的控制字元。');
+  }
+  expect(titleProblem('👨\u200d💻 工程')).toBeUndefined();
 });
 
 test('the field is optional, labelled and stops at 40 characters; the Agent page shows the title it has now', () => {

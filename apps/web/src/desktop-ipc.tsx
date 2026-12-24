@@ -2,7 +2,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 import { useEffect, useState } from 'react';
 
 /** Raise together with DESKTOP_PROTOCOL in apps/desktop/src-tauri/src/server.rs. */
-export const DESKTOP_PROTOCOL = 8;
+export const DESKTOP_PROTOCOL = 10;
 
 export type DesktopReady = 'web' | 'checking' | 'ready' | 'update_app' | 'update_server';
 
@@ -11,7 +11,7 @@ let checked: Promise<DesktopReady> | undefined;
 /** 'web' outside the desktop app. Asked once per page load. */
 export function desktopReady(): Promise<DesktopReady> {
   if (!isTauri()) return Promise.resolve('web');
-  checked ??= invoke('desktop_protocol').then(
+  checked ??= invoke('desktop_protocol', { page: DESKTOP_PROTOCOL }).then(
     version => typeof version !== 'number' ? 'update_app'
       : version === DESKTOP_PROTOCOL ? 'ready'
       : version < DESKTOP_PROTOCOL ? 'update_app' : 'update_server',
@@ -41,6 +41,11 @@ export async function desktopInvoke<T = unknown>(command: string, args?: Record<
 
 /** the person signed out (or tried to), or the session ended, so the app ends the Agent's browser. Nothing to wait for. */
 export function desktopSignedOut() { void desktopInvoke('desktop_signed_out').catch(() => undefined); }
+
+/** Who is signed in, so the Agent's browser starts only for the person this Mac is paired for. Nothing to wait for. */
+export function desktopSignedIn(who: { tenant_id: string; user_id: string }) {
+  void desktopInvoke('desktop_signed_in', { ...who }).catch(() => undefined);
+}
 
 export function useDesktopReady(): DesktopReady {
   const [ready, setReady] = useState<DesktopReady>(() => isTauri() ? 'checking' : 'web');

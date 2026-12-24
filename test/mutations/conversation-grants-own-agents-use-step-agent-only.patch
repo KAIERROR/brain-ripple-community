@@ -1,0 +1,15 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: a grant stops counting while its Agent
+diff --git a/apps/api/migrations/205-conversation-grants-own-agents.sql b/apps/api/migrations/205-conversation-grants-own-agents.sql
+index d0a307ab..8a1916dc 100644
+--- a/apps/api/migrations/205-conversation-grants-own-agents.sql
++++ b/apps/api/migrations/205-conversation-grants-own-agents.sql
+@@ -60,7 +60,7 @@ CREATE OR REPLACE FUNCTION br_use_computer_use_grant(p_task text, p_bundle text)
+     WHERE t.tenant_id = br_tenant() AND t.id = p_task AND t.origin_user_id = br_user() AND g.bundle_id = p_bundle
+       AND g.server_key IS NULL AND g.tool IS NULL AND g.schema_hash IS NULL
+       AND g.ended_at IS NULL AND g.expires_at > clock_timestamp()
+-      AND br_own_agent(g.agent_id, g.user_id) AND br_own_agent(g.dm_agent_id, g.user_id)
++      AND br_own_agent(g.agent_id, g.user_id)
+       AND b.owner_id = br_user() AND b.revoked_at IS NULL AND b.desktop_key IS NOT NULL
+       AND b.computer_use_enabled AND NOT b.desktop_key_mismatch
+     LIMIT 1

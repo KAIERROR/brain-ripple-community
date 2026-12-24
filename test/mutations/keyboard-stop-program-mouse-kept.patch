@@ -1,0 +1,14 @@
+# test: apps/desktop/src-tauri/tests/keyboard_stop.rs
+# expect-red: anything a program sends after the person
+diff --git a/apps/desktop/src-tauri/src/notch.rs b/apps/desktop/src-tauri/src/notch.rs
+index 41716c7f..f8225a57 100644
+--- a/apps/desktop/src-tauri/src/notch.rs
++++ b/apps/desktop/src-tauri/src/notch.rs
+@@ -236,7 +236,6 @@ impl ClickTracker {
+             Input::Mouse { human: false } => {
+                 self.down = None;
+                 self.click = None;
+-                self.key = None;
+             }
+             Input::Mouse { human: true } => {}
+         }

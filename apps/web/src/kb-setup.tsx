@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
+import type { Channel } from '@brain-ripple/contracts/chat';
 import { dataLevelRank } from '@brain-ripple/contracts/policy';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 
 import { levelNames, spaceName } from './kb-api.ts';
 import { ImportPreviewCard } from './kb-import-card.tsx';
-import { httpKbImportApi, isAboveOwner, previewRefusal, setupErrorText, setupMessages } from './kb-setup-api.ts';
+import { httpKbImportApi, isAboveOwner, previewRefusal, setupErrorText, setupMessages, waitsForComputerUse } from './kb-setup-api.ts';
 import type { Choice, KbImportApi, KbImportPreview, KbSetupApi, KbSpace, KbSpaceInput, ProjectChoice } from './kb-setup-api.ts';
 import { tierName } from './tier-names.ts';
 
@@ -115,7 +116,7 @@ export function outcomeText(input: KbSpaceInput, choices: SetupChoices, me: stri
   }
   const who = input.kind === 'channel' ? `頻道「${name(choices.channels, input.channel_id)}」的成員`
     : input.kind === 'unit' ? `專案「${name(choices.projects, input.unit_id)}」的成員` : '全公司的人';
-  return `設好後${who}就讀得到${input.kind === 'tenant' ? '' : '，文件裡寫明分享的人也可以'}；每個人只看得到自己職等能看的等級。`;
+  return `設好後${who}就讀得到${input.kind === 'tenant' ? '' : '，文件裡寫明分享的人也可以'}；每個人只看得到自己身分能看的等級。`;
 }
 
 export function FolderSetupForm({ space, choices, me, draft, secondLook, busy, error, onDraft, onSubmit, onBack, onCancel,
@@ -271,6 +272,11 @@ export async function previewFolder(api: KbSetupApi, importApi: KbImportApi, see
 /** The preview on screen: what it was made of, and what the server last said about it. */
 interface Shown { input: KbSpaceInput; preview: KbImportPreview; closed: boolean; again: boolean }
 
+/** A refusal closes the preview on screen, except the one given while Computer Use may still be running: then it stays as it
+ *  was, with what is ticked. */
+export const afterPreviewRefusal = <T extends Pick<Shown, 'closed' | 'again'>>(shown: T, problem: unknown): T =>
+  waitsForComputerUse(problem) ? shown : { ...shown, closed: true, again: previewRefusal(problem).again };
+
 function FolderEditor({ api, importApi, space, choices, me, onSaved, onCancel }: {
   api: KbSetupApi; importApi: KbImportApi; space: KbSpace; choices: SetupChoices; me: string; onSaved: () => void; onCancel: () => void;
 }) {
@@ -296,7 +302,7 @@ function FolderEditor({ api, importApi, space, choices, me, onSaved, onCancel }:
     const { input, preview } = shown;
     const refused = (problem: unknown) => {
       const next = previewRefusal(problem);
-      setShown({ ...shown, closed: true, again: next.again });
+      setShown(afterPreviewRefusal(shown, problem));
       setError(next.error);
     };
     return (
@@ -346,13 +352,21 @@ function FolderEditor({ api, importApi, space, choices, me, onSaved, onCancel }:
   );
 }
 
+export type ChannelChoice = Choice & Pick<Channel, 'visibility' | 'my_role'>;
+
+/** The channels a folder can be given to: the server takes a private one only from a member of it. `current`: the one
+ *  the folder is set to stays listed. */
+export const folderChannels = (channels: readonly ChannelChoice[], current?: string | null) =>
+  channels.filter(channel => channel.visibility === 'public' || channel.my_role !== null || channel.id === current);
+
 export interface FolderSetupContext {
   api: KbSetupApi;
   /** The first setting of a folder: preview, then apply. */
   importApi?: KbImportApi | undefined;
   me: string;
   people: readonly Choice[];
-  channels: readonly Choice[];
+  /** Every one in use; folderChannels picks what a form lists. */
+  channels: readonly ChannelChoice[];
   /** GET /api/members: says who the workspace admin is. */
   loadAdmin: () => Promise<Choice | undefined>;
 }
@@ -408,7 +422,7 @@ export function FolderSetup({ sourceId, waiting, context, onChanged }: {
         {spaces?.map(space => (
           <li key={space.folder}>
             <WaitingFolder space={space} onOpen={open === space.folder ? undefined : () => { setOpen(space.folder); setSaved(''); }} />
-            {open === space.folder && <FolderEditor api={api} importApi={importApi} space={space} choices={{ people, channels, projects, admin }} me={me}
+            {open === space.folder && <FolderEditor api={api} importApi={importApi} space={space} choices={{ people, channels: folderChannels(channels), projects, admin }} me={me}
               onCancel={() => { setOpen(undefined); }}
               onSaved={() => {
                 setOpen(undefined);

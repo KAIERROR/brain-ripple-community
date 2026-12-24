@@ -4,8 +4,8 @@ import type { ReactNode } from 'react';
 import { RippleMark } from '../brand/brain-ripple-logo.tsx';
 import type { Route } from '../route.ts';
 import type { KnownCount } from '../stop-work.tsx';
-import type { Category, ClickCounts, Section } from './nav-model.ts';
-import { canPin, categories, categoryLabel, clearClicks, moreCategories, movePin, readClicks, togglePin } from './nav-model.ts';
+import type { Category, Section } from './nav-model.ts';
+import { canPin, categoryLabel, moreCategories, movePin, togglePin } from './nav-model.ts';
 
 const stroke = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
 const pinShape = 'M9 4h6M10 4v6l-3 4h10l-3-4V4M12 14v6';
@@ -203,39 +203,5 @@ export function MoreList({ pins, section, view, counts, onOpen, onPage, onPins, 
       {problem && <p className="error" role="alert">{problem}</p>}
       <p className="muted nav-note">按「釘選」就固定在左欄，再按一次拿掉。手機上，釘選的排在這頁最上面。只有你看得到這個安排，換瀏覽器或電腦也會帶過去。</p>
     </div>
-  );
-}
-
-/** 設定 › 我的 › 側欄點擊次數 (trial week): local counts only; clearing asks first because it cannot be undone. */
-export function NavClicks() {
-  const [counts, setCounts] = useState<ClickCounts>(() => readClicks());
-  const [confirming, setConfirming] = useState(false);
-  const total = Object.values(counts).reduce((sum, value) => sum + value, 0);
-  return (
-    <section className="content" aria-labelledby="nav-clicks">
-      <header className="section-header"><h2 id="nav-clicks">側欄點擊次數</h2></header>
-      <p className="muted">試用週用來調整左側預設順序。只存在這個瀏覽器、只記次數，不記內容，也不會上傳。</p>
-      <div className="table-wrap">
-        <table>
-          <thead><tr><th scope="col">大類</th><th scope="col">點擊次數</th></tr></thead>
-          <tbody>
-            {categories.map(item => <tr key={item.key}><td>{item.label}</td><td>{counts[item.key] ?? 0}</td></tr>)}
-          </tbody>
-        </table>
-      </div>
-      {confirming ? (
-        <div className="confirm" role="alertdialog" aria-label="確認清除點擊次數">
-          <p>清除後不能復原。</p>
-          <div className="form-actions">
-            <button type="button" onClick={() => { setConfirming(false); }}>取消</button>
-            <button type="button" className="danger" onClick={() => { clearClicks(); setCounts({}); setConfirming(false); }}>清除</button>
-          </div>
-        </div>
-      ) : (
-        <div className="form-actions">
-          <button type="button" className="danger outline" disabled={total === 0} onClick={() => { setConfirming(true); }}>清除點擊次數</button>
-        </div>
-      )}
-    </section>
   );
 }

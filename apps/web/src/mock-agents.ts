@@ -143,7 +143,7 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
       if (target) later(raise.task_id, 1, () => { finish(raise.task_id, target); });
       return Promise.resolve(raise);
     },
-    decideApproval: (approvalId, decision, via) => s5a.decideApproval(approvalId, decision, via),
+    decideApproval: (approvalId, decision) => s5a.decideApproval(approvalId, decision),
     listen: listener => {
       raiseListeners.add(listener);
       const stop = s5a.listen(listener);
@@ -206,7 +206,7 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
       const core = tierCapabilities.core;
       return Promise.resolve({ tenant_role: options.role ?? 'admin', tier: 'core' as const, permissions: {
         create_channel: core.create_channel, manage_team_agents: core.manage_team_agents, manage_tiers: core.manage_tiers,
-        approve_high_risk: core.approve_high_risk, invite: [...core.may_invite],
+        approve_high_risk: core.approve_high_risk, invite: [...core.may_invite], claim_work: true,
       } });
     },
     agents: () => Promise.resolve(agents.map(item => {

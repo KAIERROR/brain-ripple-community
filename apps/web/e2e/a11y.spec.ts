@@ -47,7 +47,7 @@ for (const label of ['首頁', '訊息', 'Agent', '工作', '排程', '知識庫
   });
 }
 
-test('兩排側欄：預設順序、更多裡釘選與排序、點擊次數只存在本機且可以清除', async ({ browser }) => {
+test('兩排側欄：預設順序、更多裡釘選與排序，不記點擊次數', async ({ browser }) => {
   const page = await signIn(browser, 'alice');
   const pinned = rail(page).locator('.rail-pins > button .rail-label');
   await expect(pinned).toHaveText(['首頁', 'Agent', '訊息', '更多']);
@@ -75,7 +75,7 @@ test('兩排側欄：預設順序、更多裡釘選與排序、點擊次數只�
   await saved('已釘選：知識庫');
   await expect(pinned).toHaveText(['首頁', 'Agent', '訊息', '更多']);
 
-  // Each rail click counts once, locally; a category reopens on the page last seen in it.
+  // A category reopens on the page last seen in it; the clicks are not counted anywhere.
   await fromMore(page, '排程');
   await fromMore(page, '排程');
   await category(page, '訊息');
@@ -83,17 +83,12 @@ test('兩排側欄：預設順序、更多裡釘選與排序、點擊次數只�
   await category(page, '首頁');
   await category(page, '訊息');
   await expect(page).toHaveURL(/#\/browse$/);
-  const stored = await page.evaluate(() => localStorage.getItem('br-nav-clicks'));
-  expect(JSON.parse(stored ?? '{}')).toEqual({ schedules: 2, chat: 2, home: 1 });
+  expect(await page.evaluate(() => localStorage.getItem('br-nav-clicks'))).toBeNull();
 
   await category(page, '設定');
-  await sidebar(page).getByRole('button', { name: '側欄點擊次數' }).click();
-  const table = page.getByRole('region', { name: '側欄點擊次數' }).getByRole('table');
-  await expect(table.getByRole('row', { name: '排程 2' })).toBeVisible();
-  await page.getByRole('button', { name: '清除點擊次數' }).click();
-  await page.getByRole('alertdialog', { name: '確認清除點擊次數' }).getByRole('button', { name: '清除' }).click();
-  await expect(table.getByRole('row', { name: '排程 0' })).toBeVisible();
-  expect(await page.evaluate(() => localStorage.getItem('br-nav-clicks'))).toBeNull();
+  await expect(sidebar(page).getByRole('button', { name: '電腦與 AI 帳號' })).toBeVisible();
+  await expect(sidebar(page).getByRole('button', { name: '側欄點擊次數' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: '側欄點擊次數' })).toHaveCount(0);
 });
 
 test('中等寬度：「更多」的清單留一張圖', async ({ browser }) => {
@@ -164,7 +159,8 @@ test('寬窄螢幕：停止的選單和確認框不被蓋住，取消和停我�
     const stop = page.getByRole('button', { name: '停止 Agent 工作' });
     await stop.click();
     const menu = page.getByRole('dialog', { name: '要停哪些 Agent 工作？' });
-    await expect(menu.getByRole('button', { name: /^停我的/ })).toBeFocused();
+    // Not 停我的: Return or Space on it stops without Touch ID.
+    await expect(menu.getByRole('button', { name: '取消' })).toBeFocused();
     await page.screenshot({ path: test.info().outputPath(`stop-menu-${String(width)}.png`) });
     // Plain clicks, so Playwright fails if anything covers the button.
     await menu.getByRole('button', { name: /^停全公司/ }).click();

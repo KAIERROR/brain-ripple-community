@@ -32,6 +32,28 @@ export const attachmentLimitMessages = {
   UPLOAD_LIMIT_WORKSPACE: '工作區的空間不足，這個檔案沒有上傳。請先刪除不需要的檔案，或聯絡管理員。',
 } as const;
 
+/** GET → storageUsage: who uses the workspace's room, for the core tier only. Numbers only: no names of files or
+ *  documents, no text. */
+export const storageUsagePath = '/api/workspace/storage-usage';
+export const storageUsageRow = z.object({
+  /** The uploader or the version's author as stored (a person's id); null: versions from a sync or an import. */
+  user_id: z.string().min(1).max(200).nullable(),
+  /** null for those, and for someone no longer in the workspace. */
+  name: z.string().nullable(),
+  /** Task, DM and channel files this person uploaded. */
+  file_bytes: z.int().min(0),
+  /** Every version of a document this person made, including documents in the trash. */
+  version_bytes: z.int().min(0),
+});
+export type StorageUsageRow = z.infer<typeof storageUsageRow>;
+export const storageUsage = z.object({
+  workspace_bytes: z.int().min(1),
+  used_bytes: z.int().min(0),
+  /** The largest first. */
+  items: storageUsageRow.array(),
+});
+export type StorageUsage = z.infer<typeof storageUsage>;
+
 export const attachmentTypes = [
   'text/plain', 'text/markdown', 'application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp',
 ] as const;
