@@ -17,11 +17,27 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # Same pin as docker-compose.yml (checked by packages/authz tests). Images come from Google's public mirror of
-  # Docker Hub, which can refuse GitHub's runners; the digest makes sure it is the same image.
-  OPENFGA_IMAGE: mirror.gcr.io/openfga/openfga:v1.22.1@sha256:b852071314f1fda1194d341a6ebac0a4f619b3cd87a6626d2ccc7048af4ec671
+  # Same pin as docker-compose.yml (checked by packages/authz tests).
+  OPENFGA_IMAGE: openfga/openfga:v1.22.1@sha256:b852071314f1fda1194d341a6ebac0a4f619b3cd87a6626d2ccc7048af4ec671
+  # pgvector/pgvector:pg17 on 2026-12-16, the same pin as docker-compose.yml. mutations.yml and csp-firefox.yml read this line.
+  POSTGRES_IMAGE: pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
 
 jobs:
+  # Where the database image comes from: a mirror of Docker Hub when it has the pinned digest, otherwise Docker Hub
+  # (scripts/ci-image.sh). A job pulls its service container before its first step, so the choice is made here.
+  images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      postgres: ${{ steps.pick.outputs.postgres }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - id: pick
+        run: |
+          image="$(bash scripts/ci-image.sh "$POSTGRES_IMAGE")"
+          echo "postgres=$image" >> "$GITHUB_OUTPUT"
+
   lint:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -71,6 +87,7 @@ jobs:
         env: { BR_EMBED_INFERENCE: require }
 
   integration-part:
+    needs: images
     name: integration-part (${{ matrix.part }})
     # Each machine has its own database and runs its own files (scripts/ci-part.mjs).
     strategy:
@@ -86,7 +103,7 @@ jobs:
       OPENFGA_TEST_TOKEN: ci-local-openfga
     services:
       postgres:
-        image: mirror.gcr.io/pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
+        image: ${{ needs.images.outputs.postgres }}
         env:
           POSTGRES_DB: brain_ripple
           POSTGRES_USER: brain_ripple
@@ -106,14 +123,15 @@ jobs:
       - name: Start OpenFGA
         env: { POSTGRES_CONTAINER: '${{ job.services.postgres.id }}' }
         run: |
+          image="$(bash scripts/ci-image.sh "$OPENFGA_IMAGE")"
           docker exec -i "$POSTGRES_CONTAINER" psql -q -v ON_ERROR_STOP=1 -U brain_ripple -d brain_ripple < scripts/postgres/openfga.sql
           network="$(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}}{{end}}' "$POSTGRES_CONTAINER")"
           datastore=(-e OPENFGA_DATASTORE_ENGINE=postgres -e "OPENFGA_DATASTORE_URI=postgres://openfga:openfga@postgres:5432/openfga?sslmode=disable")
-          docker run --rm --network "$network" "${datastore[@]}" "$OPENFGA_IMAGE" migrate
+          docker run --rm --network "$network" "${datastore[@]}" "$image" migrate
           docker run -d --name openfga --network "$network" -p 127.0.0.1:8089:8080 "${datastore[@]}" \
             -e OPENFGA_PLAYGROUND_ENABLED=false -e OPENFGA_METRICS_ENABLED=false \
             -e OPENFGA_AUTHN_METHOD=preshared -e "OPENFGA_AUTHN_PRESHARED_KEYS=$OPENFGA_TEST_TOKEN" \
-            "$OPENFGA_IMAGE" run
+            "$image" run
           for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:8089/healthz && exit 0; sleep 1; done
           docker logs openfga; exit 1
       - if: matrix.part == 1
@@ -142,6 +160,7 @@ jobs:
         env: { RESULT: '${{ needs.integration-part.result }}' }
 
   e2e-part:
+    needs: images
     name: e2e-part (${{ matrix.part }})
     # Each machine has its own database and runs its own files (scripts/ci-part.mjs).
     strategy:
@@ -155,7 +174,7 @@ jobs:
       WEB_PORT: '5184'
     services:
       postgres:
-        image: mirror.gcr.io/pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
+        image: ${{ needs.images.outputs.postgres }}
         env:
           POSTGRES_DB: brain_ripple_e2e
           POSTGRES_USER: brain_ripple
@@ -231,11 +250,13 @@ jobs:
         with: { node-version-file: .nvmrc, package-manager-cache: false }
       - run: npm install --global pnpm@12.18.0
       - run: pnpm install --frozen-lockfile
-      - name: Postgres image for docker-compose.yml, from the mirror
+      # docker-compose.yml takes both images from where these two lines say.
+      - name: Images for docker-compose.yml, from the mirror when it has them
         run: |
-          docker pull "$IMAGE"
-          docker tag "$IMAGE" pgvector/pgvector:pg17
-        env: { IMAGE: 'mirror.gcr.io/pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061' }
+          openfga="$(bash scripts/ci-image.sh "$OPENFGA_IMAGE")"
+          postgres="$(bash scripts/ci-image.sh "$POSTGRES_IMAGE")"
+          echo "OPENFGA_IMAGE=$openfga" >> "$GITHUB_ENV"
+          echo "POSTGRES_IMAGE=$postgres" >> "$GITHUB_ENV"
       # The libraries come from Ubuntu. Microsoft's source, also set up on the runner, can refuse a request and stop the job.
       - name: Only Ubuntu's package sources
         run: grep -rl packages.microsoft.com /etc/apt/sources.list.d | xargs -r sudo rm --

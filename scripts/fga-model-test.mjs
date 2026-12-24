@@ -6,9 +6,8 @@ import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// From Google's public mirror of Docker Hub, which can refuse GitHub's runners. The digest pins the content.
 export const FGA_CLI_IMAGE =
-  'mirror.gcr.io/openfga/cli:v0.9.0@sha256:7a7f9fb0a27a788a0fa7907eb5fc751c3134ca0776245578308e011606b61091';
+  'openfga/cli:v0.9.0@sha256:7a7f9fb0a27a788a0fa7907eb5fc751c3134ca0776245578308e011606b61091';
 // Search order: earlier directories win when two files share a name.
 export const TEST_DIRS = ['authz'];
 export const D1_PREFIX = 'd1-agent-tiers';
@@ -38,10 +37,19 @@ export function parseSummary(output) {
   return summary;
 }
 
-function runFile(file, docker) {
+// On CI the image comes from a mirror of Docker Hub when it has this digest (scripts/ci-image.sh), otherwise from
+// Docker Hub. Elsewhere, and when the script gives no answer, it is Docker Hub.
+function imageSource() {
+  if (!process.env.CI) return FGA_CLI_IMAGE;
+  const picked = spawnSync('bash', [path.join(root, 'scripts/ci-image.sh'), FGA_CLI_IMAGE], { encoding: 'utf8' });
+  const answer = picked.status === 0 ? picked.stdout.trim() : '';
+  return answer === `mirror.gcr.io/${FGA_CLI_IMAGE}` ? answer : FGA_CLI_IMAGE;
+}
+
+function runFile(file, docker, image) {
   const result = spawnSync(
     docker,
-    ['run', '--rm', '--network', 'none', '-v', `${root}:/repo:ro`, '-w', '/repo', FGA_CLI_IMAGE, 'model', 'test', '--tests', file],
+    ['run', '--rm', '--network', 'none', '-v', `${root}:/repo:ro`, '-w', '/repo', image, 'model', 'test', '--tests', file],
     { encoding: 'utf8' },
   );
   const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;
@@ -53,6 +61,7 @@ function main() {
   const d1Min = minIndex > 0 ? Number(process.argv[minIndex + 1]) : D1_MIN_CHECKS;
   const docker = process.env.DOCKER ?? 'docker';
   const files = findTestFiles();
+  const image = imageSource();
   if (files.length === 0) {
     console.error('fga-model-test: no *.fga.yaml files found');
     process.exit(1);
@@ -62,7 +71,7 @@ function main() {
   let d1Checks = 0;
   let allChecks = 0;
   for (const file of files) {
-    const { status, output, error } = runFile(file, docker);
+    const { status, output, error } = runFile(file, docker, image);
     const summary = parseSummary(output);
     const checks = summary.Checks ?? { passed: 0, total: 0 };
     const ok = !error && status === 0 && checks.total > 0 && checks.passed === checks.total;

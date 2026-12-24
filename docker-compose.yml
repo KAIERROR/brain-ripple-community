@@ -1,6 +1,7 @@
 # OpenFGA (Apache-2.0) v1.22.1, released 2026-10-28 (older than the 14-day rule). Keep in sync with
 # OPENFGA_IMAGE in .github/workflows/ci.yml; packages/authz tests check that both match.
-# CI sets OPENFGA_IMAGE to take the same image from a mirror.
+# CI sets OPENFGA_IMAGE and POSTGRES_IMAGE to take the same images from a mirror of Docker Hub when it has them
+# (scripts/ci-image.sh). pgvector/pgvector:pg17 is pinned as it was on 2026-12-16, the same pin as POSTGRES_IMAGE in ci.yml.
 x-openfga: &openfga
   image: ${OPENFGA_IMAGE:-openfga/openfga:v1.22.1@sha256:b852071314f1fda1194d341a6ebac0a4f619b3cd87a6626d2ccc7048af4ec671}
   environment: &openfga-env
@@ -21,7 +22,7 @@ x-openfga: &openfga
 
 services:
   postgres:
-    image: pgvector/pgvector:pg17
+    image: ${POSTGRES_IMAGE:-pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061}
     environment:
       POSTGRES_DB: brain_ripple
       POSTGRES_USER: brain_ripple
@@ -59,7 +60,7 @@ services:
   # dev:demo only (multi-user fake-login demo). Separate port, database, and volume.
   postgres-demo:
     profiles: [demo]
-    image: pgvector/pgvector:pg17
+    image: ${POSTGRES_IMAGE:-pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061}
     environment:
       POSTGRES_DB: brain_ripple_demo
       POSTGRES_USER: brain_ripple
