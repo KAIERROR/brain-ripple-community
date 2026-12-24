@@ -5,7 +5,7 @@ import type { z } from 'zod';
 
 import { askableAgents, ownerAnswerMaxMs } from '../src/agent-part.ts';
 import type { AgentSpeech, AgentSpeechResult } from '../src/agent-part.ts';
-import { startBridge, type BridgeExecution, type BridgeKbTools, type BridgeTableTools, type RunningBridge } from '../src/bridge.ts';
+import { startBridge, type BridgeChangeDraftTools, type BridgeExecution, type BridgeKbTools, type BridgeTableTools, type RunningBridge } from '../src/bridge.ts';
 import { defaultAccounts, parseAccounts } from '../src/scenario.ts';
 import type { BridgeTask } from '../src/scenario.ts';
 import { baseTask, startFakeService, type FakeService } from './fake-service.ts';
@@ -242,6 +242,9 @@ describe('Agents that ask each other', () => {
   });
 
   describe('what such work gets', () => {
+    const notCalled = () => Promise.reject(new Error('not called'));
+    const drafts: BridgeChangeDraftTools = { people: notCalled, channels: notCalled, create: notCalled };
+
     /** What a run was given, when the service sends everything it can. */
     async function given(id: string, a2a: BridgeTask['a2a'], extra?: Parameters<typeof start>[1]) {
       const seen: { task: BridgeTask; tools: Tools; acted: boolean }[] = [];
@@ -254,7 +257,7 @@ describe('Agents that ask each other', () => {
       fake.push({
         task_id: id, prompt: 'x', action_level: 'A2', stream: true, drive: true, local: true, conversation_id: 'agt_other',
         history: [{ role: 'user', text: '私訊' }], approved_actions: [{ approval_id: 'apr_old1', action: 'mail.send', detail: '寄出' }],
-        dispatch_card: { id: 'dsp_1', version: 1 }, external_services: { web_search: true }, ...(a2a && { a2a }),
+        dispatch_card: { id: 'dsp_1', version: 1 }, external_services: { web_search: true }, change_drafts: true, ...(a2a && { a2a }),
       });
       await fake.waitFor(done(id));
       const [run] = seen;
@@ -264,7 +267,7 @@ describe('Agents that ask each other', () => {
 
     for (const role of ['reply', 'merged'] as const) {
       it(`${role}: no tool that acts, asks or reaches the owner's other sources, also when the service sends one`, async () => {
-        const { task, tools, acted } = await given('tsk_' + role, { role });
+        const { task, tools, acted } = await given('tsk_' + role, { role }, { changeDrafts: () => drafts });
         expect(acted).toBe(false);
         expect(fake.events.get('tsk_' + role)?.some(event => event.type === 'action_request') ?? false).toBe(false);
         expect(Object.keys(tools).sort()).toEqual(['emit', 'onDispatchUpdate', 'onInstruction', 'requestAction', 'signal']);
@@ -275,9 +278,8 @@ describe('Agents that ask each other', () => {
 
     for (const role of ['reply', 'merged'] as const) {
       it(`${role}: knowledge and shared tables stay, at the level that only reads them`, async () => {
-        const unused = () => Promise.reject(new Error('not called'));
-        const kb: BridgeKbTools = { list: unused, search: unused, read: unused };
-        const tables: BridgeTableTools = { list: unused, query: unused, create: unused, insert: unused, update: unused };
+        const kb: BridgeKbTools = { list: notCalled, search: notCalled, read: notCalled };
+        const tables: BridgeTableTools = { list: notCalled, query: notCalled, create: notCalled, insert: notCalled, update: notCalled };
         const { task, tools } = await given('tsk_read_' + role, { role }, { kb: () => kb, tables: () => tables });
         expect(Object.keys(tools).sort()).toEqual(['emit', 'kb', 'onDispatchUpdate', 'onInstruction', 'requestAction', 'signal', 'tables']);
         // Knowledge has no tool that writes; a table is written from A2 on (claude.ts, and the service again).
@@ -286,9 +288,10 @@ describe('Agents that ask each other', () => {
     }
 
     it('other work keeps its tools, and none of them is the one that asks', async () => {
-      const { task, tools, acted } = await given('tsk_other', undefined);
+      const { task, tools, acted } = await given('tsk_other', undefined, { changeDrafts: () => drafts });
       expect(acted).toBe(true);
       expect(tools.requestDecision).toBeDefined();
+      expect(tools.changeDrafts).toBeDefined();
       expect(tools.askAgents).toBeUndefined();
       expect(task.action_level).toBe('A2');
     });
