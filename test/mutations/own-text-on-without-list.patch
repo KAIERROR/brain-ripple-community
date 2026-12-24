@@ -1,0 +1,13 @@
+# test: apps/bridge/test/user-texts.test.ts
+# expect-red: can be turned off while the MCP settings cannot be read, but not on
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -372,7 +372,6 @@
+       : { kind: 'mcp_server' as const, enabled: true, ...commands.mcp_prepare.input.parse(input) };
+     const { state, sources, texts } = await current(root);
+     if (asked.kind !== 'mcp_server') {
+-      if (!sources && asked.enabled) throw new Refused('no_permission'); // the answer needs the whole list
+       const next = await setText(root, state, texts, asked);
+       return next ? view({ state: next, sources, texts }) : notThatFile(view({ state, sources, texts }), asked.id);
+     }

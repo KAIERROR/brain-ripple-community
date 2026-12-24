@@ -1,15 +1,14 @@
 # test: apps/bridge/test/extensions.test.ts
 # expect-red: is another server: off, its keys deleted, and the person is told until they decide again
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
-index 88cda48..2d512b0 100644
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -51,7 +51,7 @@ function matched(state: ExtensionsState, sources: readonly UserMcpSource[]): Ext
+@@ -76,7 +76,7 @@
      const old = state.mcp_servers.find(entry => isFrom(entry)(source));
      if (old?.server_key === source.server_key) return old;
      return { id: newSettingId(), source: source.source, name: source.name, server_key: source.server_key,
--      changed: old !== undefined && (old.changed || old.accepted !== null), accepted: null };
-+      changed: false, accepted: null };
+-      changed: old !== undefined && (old.changed || old.accepted !== null), ...(old?.reopen && { reopen: old.reopen }), accepted: null };
++      changed: false, ...(old?.reopen && { reopen: old.reopen }), accepted: null };
    });
    const gone = state.mcp_servers.filter(entry => !mcp_servers.includes(entry));
-   return { ...state, mcp_servers, keys_left: [...state.keys_left, ...gone.flatMap(keysOf)] };
+   return toTell({ ...state, mcp_servers, keys_left: [...state.keys_left, ...gone.flatMap(keysOf)] }, gone.filter(entry => entry.accepted), person);

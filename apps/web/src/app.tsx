@@ -304,7 +304,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
   // the number of work items on the home page.
   const { dm, raises } = useRaises(agents, chat.subscribe);
   const myRaises = waitingRaises(raises, agents.openTasks, user.id);
-  const reviews = useReviews(user.id, dispatch === undefined);
+  const reviews = useReviews(user.id, dispatch === undefined, agents.agents);
   const company = useCompanyCards({ kb: kbApi, members: membersApi, me: user.id, tier: agents.tier,
     canInvite: (permissions?.invite.length ?? 0) > 0 });
   const memberRequests = useMemberRequests({ api: memberRequestsApi, me: user.id, tier: agents.tier, settings: tierSettings,
@@ -327,7 +327,9 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
       title={channel ? (channel.unit ? channel.name : '# ' + channel.name) : '頻道'} agentNames={agentNames}
       headerExtra={channel && <>
         {channel.unit && <UnitChannelLinks unit={channel.unit} onNavigate={navigate} />}
-        <ChannelPeople key={channel.id} chat={chat} count={channel.member_count} />
+        <ChannelPeople key={channel.id} chat={chat} count={channel.member_count} people={api_.channelPeople && {
+          api: api_.channelPeople, channel, chat, onLeft: () => { navigate({ view: 'home' }); },
+        }} />
       </>}
       onInvite={invite && (() => { navigate(invite); })}
       closed={channel?.unit && channel.archived ? '這個' + (channel.unit.kind === 'project' ? '專案' : '部門') + '已封存，不能再發訊息。' : undefined}

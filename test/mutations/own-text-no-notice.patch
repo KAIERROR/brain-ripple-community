@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-texts.test.ts
+# expect-red: says whose words they are, and cannot be closed or forged from inside
+diff --git a/apps/bridge/src/user-texts.ts b/apps/bridge/src/user-texts.ts
+index 662a6a7f3..6b0bb3621 100644
+--- a/apps/bridge/src/user-texts.ts
++++ b/apps/bridge/src/user-texts.ts
+@@ -34,7 +34,7 @@ export const userTextsNotice = '以下是提問人自己電腦上的 CLAUDE.md 
+ 
+ export function userTextsSection({ claude_md, skills }: UserTexts) {
+   if (claude_md === null && skills.length === 0) return '';
+-  return ['<user_own_texts>', userTextsNotice,
++  return ['<user_own_texts>',
+     ...(claude_md === null ? [] : ['<claude_md>\n' + plain(claude_md) + '\n</claude_md>']),
+     ...skills.map(({ name, description, body }) =>
+       `<own_skill name="${attribute(name)}" description="${attribute(description)}">\n${plain(body)}\n</own_skill>`),

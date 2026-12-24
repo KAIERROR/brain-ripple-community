@@ -1,0 +1,14 @@
+# test: packages/contracts/src/contracts.test.ts
+# expect-red: an MCP change names every tool once with its format, and turning a server off can only say off
+diff --git a/packages/contracts/src/a2a.ts b/packages/contracts/src/a2a.ts
+--- a/packages/contracts/src/a2a.ts
++++ b/packages/contracts/src/a2a.ts
+@@ -477,7 +477,7 @@
+ export const mcpChangeConfirm = z.strictObject({ desktop_proof: desktopProof });
+ export const mcpChangeResult = z.object({ id: McpChangeId, op: z.enum(['accept', 'mark_readonly']), server_key: McpServerKey });
+ /** The server is off: none of its tools can be used from any of the person's Macs. The same answer when it was not there. */
+-export const mcpServerOffResult = z.object({ server_key: McpServerKey, enabled: z.literal(false) });
++export const mcpServerOffResult = z.object({ server_key: McpServerKey, enabled: z.boolean() });
+ 
+ export const takeoverPath = (channelId: string, messageId: string) =>
+   '/api/channels/' + encodeURIComponent(channelId) + '/messages/' + encodeURIComponent(messageId) + '/take-over';

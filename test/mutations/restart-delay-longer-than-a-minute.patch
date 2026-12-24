@@ -1,0 +1,15 @@
+# test: apps/desktop/src-tauri/tests/restart_delay.rs
+# expect-red: no wait is longer than a minute
+diff --git a/apps/desktop/src-tauri/src/restart.rs b/apps/desktop/src-tauri/src/restart.rs
+index 7cedcd460..2d83f38ac 100644
+--- a/apps/desktop/src-tauri/src/restart.rs
++++ b/apps/desktop/src-tauri/src/restart.rs
+@@ -8,7 +8,7 @@ const STEADY: Duration = Duration::from_secs(60);
+ 
+ /// Restart delays: 1 s, 2 s, 4 s … up to a minute.
+ pub fn backoff(attempt: u32) -> Duration {
+-    Duration::from_secs(1u64 << attempt.min(6)).min(Duration::from_secs(60))
++    Duration::from_secs(1u64 << attempt.min(6)).min(Duration::from_secs(600))
+ }
+ 
+ /// The failed starts in a row.

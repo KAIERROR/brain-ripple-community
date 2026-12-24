@@ -44,7 +44,7 @@ pub trait Steps: Sync {
 
 /// The prompt's sentence: only words written here, nothing from the page, the card or an Agent. None for a yes that lasts
 /// longer than its kind may: that has no sentence, so it is not signed.
-fn reason(fields: &Fields) -> Option<&'static str> {
+pub fn reason(fields: &Fields) -> Option<&'static str> {
     Some(match (fields.kind, fields.scope) {
         (Kind::ComputerUseStep, Scope::Once) => "Brain Ripple：讓 Agent 在這台 Mac 上操作這一步",
         (Kind::ComputerUseStep, Scope::ConversationApp) => {
@@ -54,14 +54,19 @@ fn reason(fields: &Fields) -> Option<&'static str> {
             "Brain Ripple：這次對話都讓 Agent 使用這個外部工具"
         }
         (Kind::Approval, Scope::Once) => "Brain Ripple：核准這項工作",
+        (Kind::ChangeDraft, Scope::Once) => "Brain Ripple：套用準備好的變更",
         (Kind::Decision, Scope::Once) => "Brain Ripple：送出選擇",
-        (Kind::TierChange, Scope::Once) => "Brain Ripple：確認職等變更",
+        (Kind::TierChange, Scope::Once) => "Brain Ripple：確認身分變更",
         (Kind::Takeover, Scope::Once) => "Brain Ripple：把畫面交還給 Agent",
-        (Kind::McpChange, Scope::Once) => "Brain Ripple：確認 MCP 工具的變更",
+        (Kind::McpChange, Scope::Once) => "Brain Ripple：確認擴充工具的變更",
         (Kind::ComputerUseStep, Scope::ConversationTool)
         | (Kind::Approval, Scope::ConversationApp)
         | (
-            Kind::Decision | Kind::TierChange | Kind::Takeover | Kind::McpChange,
+            Kind::Decision
+            | Kind::TierChange
+            | Kind::Takeover
+            | Kind::McpChange
+            | Kind::ChangeDraft,
             Scope::ConversationApp | Scope::ConversationTool,
         ) => return None,
     })
@@ -101,12 +106,12 @@ pub async fn confirm(steps: &impl Steps, fields: &Fields) -> Result<Proof, &'sta
         | Kind::ComputerUseStep
         | Kind::TierChange
         | Kind::Takeover
-        | Kind::McpChange => Action::Approve,
+        | Kind::McpChange
+        | Kind::ChangeDraft => Action::Approve,
     };
-    let keyboard = by_keyboard(press(steps, action))?;
-    // A step on this Mac, or a yes that lasts for the conversation, is never the click alone: Computer Use can click too.
-    let always_ask = fields.kind == Kind::ComputerUseStep || fields.scope != Scope::Once;
-    if (keyboard || always_ask) && !steps.touch_id(reason).await {
+    by_keyboard(press(steps, action))?;
+    // Every signature waits for Touch ID or the Mac's password, whatever it is for, also after a person's click.
+    if !steps.touch_id(reason).await {
         return Err(Refusal::NotMouse.code());
     }
     steps.locked(|| {
@@ -236,6 +241,7 @@ mod tests {
             Kind::TierChange => ("tch_1", "confirm"),
             Kind::Takeover => ("tko_1", "done"),
             Kind::McpChange => ("mcc_1", "accept"),
+            Kind::ChangeDraft => ("chd_1", "apply"),
         };
         Fields {
             kind,
@@ -245,16 +251,18 @@ mod tests {
             tenant_id: "tnt_a".into(),
             user_id: "usr_a".into(),
             issued_at: "2026-12-16T08:00:00.000Z".into(),
+            fingerprint: (kind == Kind::McpChange).then(|| "a".repeat(64)),
         }
     }
 
     /// Every kind a page may ask for.
-    const KINDS: [Kind; 5] = [
+    const KINDS: [Kind; 6] = [
         Kind::Approval,
         Kind::ComputerUseStep,
         Kind::Decision,
         Kind::TierChange,
         Kind::Takeover,
+        Kind::ChangeDraft,
     ];
 
     /// What the pretend app is like now. `during_prompt` happens while Touch ID is open.
@@ -362,32 +370,37 @@ mod tests {
         })
     }
 
+    /// Every kind is signed only after Touch ID, even for one time only and even after a person's click.
     #[test]
-    fn a_persons_click_signs_an_ordinary_card_without_a_prompt() {
+    fn every_kind_is_signed_only_after_touch_id_even_after_a_persons_click() {
         for page in [Some(TrustedPage::Own), server(SERVER)] {
             for kind in KINDS {
-                if kind == Kind::ComputerUseStep {
-                    continue;
-                }
-                let (answer, done) = run(
-                    Mac {
-                        page: page.clone(),
-                        ..mac()
-                    },
-                    &fields(kind, Scope::Once),
-                );
-                assert_eq!(answer, proof(), "{kind:?}");
+                let card = fields(kind, Scope::Once);
                 let press = if kind == Kind::Decision {
                     "press Decide"
                 } else {
                     "press Approve"
                 };
+                let clicked = |passes| Mac {
+                    page: page.clone(),
+                    passes,
+                    ..mac()
+                };
                 let after: &[&str] = match kind {
                     Kind::Takeover => &["hand back"],
                     _ => &[],
                 };
-                assert_eq!(done[..2], [press, "sign brg_a"], "{kind:?}");
-                assert_eq!(done[2..], *after, "{kind:?}");
+                let (answer, done) = run(clicked(true), &card);
+                assert_eq!(answer, proof(), "{kind:?}");
+                assert_eq!(
+                    done[..3],
+                    [press, sentence(&card), "sign brg_a"],
+                    "{kind:?}"
+                );
+                assert_eq!(done[3..], *after, "{kind:?}");
+                let (answer, done) = run(clicked(false), &card);
+                assert_eq!(answer, Err("not_mouse"), "{kind:?}");
+                assert_eq!(done, [press, sentence(&card)], "{kind:?}");
             }
         }
     }
@@ -423,6 +436,16 @@ mod tests {
                     ..fields(Kind::McpChange, Scope::Once)
                 };
                 assert!(change.valid(), "{answer}");
+                // A page cannot send what the person read, so what it sends is not even a change.
+                let sent = Fields {
+                    fingerprint: None,
+                    ..change.clone()
+                };
+                let on_page = Mac {
+                    page: page.clone(),
+                    ..mac()
+                };
+                assert_eq!(run(on_page, &sent), (Err("invalid"), vec![]), "{answer}");
                 for press in [Ok(()), Err("not_mouse")] {
                     let now = Mac {
                         page: page.clone(),
@@ -505,6 +528,21 @@ mod tests {
     }
 
     #[test]
+    fn a_prepared_change_always_asks_touch_id() {
+        let draft = fields(Kind::ChangeDraft, Scope::Once);
+        let (answer, done) = run(mac(), &draft);
+        assert_eq!(answer, proof());
+        assert_eq!(done, ["press Approve", sentence(&draft), "sign brg_a"]);
+        let cancelled = Mac {
+            passes: false,
+            ..mac()
+        };
+        let (answer, done) = run(cancelled, &draft);
+        assert_eq!(answer, Err("not_mouse"));
+        assert_eq!(done, ["press Approve", sentence(&draft)]);
+    }
+
+    #[test]
     fn a_tool_for_the_whole_conversation_always_asks_touch_id() {
         let tool = fields(Kind::Approval, Scope::ConversationTool);
         let (answer, done) = run(mac(), &tool);
@@ -544,6 +582,13 @@ mod tests {
         );
     }
 
+    #[test]
+    fn the_prompt_uses_the_names_the_settings_page_uses() {
+        let said = |kind| sentence(&fields(kind, Scope::Once));
+        assert_eq!(said(Kind::TierChange), "Brain Ripple：確認身分變更");
+        assert_eq!(said(Kind::McpChange), "Brain Ripple：確認擴充工具的變更");
+    }
+
     /// `Fields::valid` stops these first; without it there would still be nothing to say, so nothing to sign.
     #[test]
     fn a_yes_that_lasts_too_long_for_its_kind_has_no_sentence_and_is_not_signed() {
@@ -581,6 +626,7 @@ mod tests {
         for (during_prompt, code) in changes {
             for (kind, press) in [
                 (Kind::ComputerUseStep, Ok(())),
+                (Kind::ChangeDraft, Ok(())),
                 (Kind::Approval, Err("not_mouse")),
             ] {
                 let (answer, done) = run(
@@ -604,9 +650,13 @@ mod tests {
             browser: Err("not_found"),
             ..mac()
         };
-        let (answer, done) = run(none, &fields(Kind::Takeover, Scope::Once));
+        let card = fields(Kind::Takeover, Scope::Once);
+        let (answer, done) = run(none, &card);
         assert_eq!(answer, proof());
-        assert_eq!(done, ["press Approve", "sign brg_a", "hand back"]);
+        assert_eq!(
+            done,
+            ["press Approve", sentence(&card), "sign brg_a", "hand back"]
+        );
     }
 
     fn run_button(mac: Mac, button: BrowserButton) -> (Result<(), &'static str>, Vec<String>) {

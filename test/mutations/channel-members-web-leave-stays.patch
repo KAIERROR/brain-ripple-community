@@ -1,0 +1,14 @@
+# test: apps/web/e2e/workspace.spec.ts
+# expect-red: 頻道標題旁的人數打開成員名單；在名單裡退出頻道後回到首頁
+diff --git a/apps/web/src/app.tsx b/apps/web/src/app.tsx
+--- a/apps/web/src/app.tsx
++++ b/apps/web/src/app.tsx
+@@ -328,7 +328,7 @@
+       headerExtra={channel && <>
+         {channel.unit && <UnitChannelLinks unit={channel.unit} onNavigate={navigate} />}
+         <ChannelPeople key={channel.id} chat={chat} count={channel.member_count} people={api_.channelPeople && {
+-          api: api_.channelPeople, channel, chat, onLeft: () => { navigate({ view: 'home' }); },
++          api: api_.channelPeople, channel, chat, onLeft: () => undefined,
+         }} />
+       </>}
+       onInvite={invite && (() => { navigate(invite); })}

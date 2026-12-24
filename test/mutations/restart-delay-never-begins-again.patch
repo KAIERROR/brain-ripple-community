@@ -1,0 +1,15 @@
+# test: apps/desktop/src-tauri/tests/restart_delay.rs
+# expect-red: after a Bridge that ran a minute the waits begin again
+diff --git a/apps/desktop/src-tauri/src/restart.rs b/apps/desktop/src-tauri/src/restart.rs
+index 7cedcd460..587072d17 100644
+--- a/apps/desktop/src-tauri/src/restart.rs
++++ b/apps/desktop/src-tauri/src/restart.rs
+@@ -22,7 +22,7 @@ impl Restarts {
+     /// runs before the server has answered it.
+     pub fn wait_after(&mut self, ran: Duration) -> Duration {
+         if ran >= STEADY {
+-            self.failed = 0;
++            self.failed += 0;
+         }
+         let wait = backoff(self.failed);
+         self.failed = self.failed.saturating_add(1);

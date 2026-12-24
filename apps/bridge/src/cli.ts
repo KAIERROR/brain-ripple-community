@@ -104,7 +104,7 @@ const agentBrowser = cuaDriver && stdin?.cua?.agent_browser ? new AgentBrowser(h
 const cuHost = new ComputerUseHost();
 const settingsFile = values['computer-use-settings'];
 const apiKey = fake === undefined && claudeAuth === 'api-key' ? keychainStore(values['api-key-profile']) : undefined;
-const extensions = stdin?.desktop ? userExtensions({ store: userMcpKeyStore(values['api-key-profile']) }) : undefined;
+const extensions = stdin?.desktop ? userExtensions({ store: userMcpKeyStore(values['api-key-profile']), person: stdin.desktop }) : undefined;
 const notTidied = (problem: unknown) => { console.error('[bridge] MCP settings were not tidied: ' + (problem as Error).name); };
 void extensions?.retryKeys().catch(notTidied);
 const trustedOnly = values['trusted-executables'];
@@ -124,6 +124,7 @@ const engines = fake === undefined ? [claudeEngine('claude', undefined, {
     report: line => { if (desktop) process.stdout.write(line); },
   },
   allowedDomains: values['allow-domain'] ?? [],
+  ...(extensions && { userMcp: extensions.setup, userTexts: extensions.texts }),
   ...detect,
 }), ...codex]
   : fakeEngines(fake.trim() ? fake.split(/\s+/) : undefined);
