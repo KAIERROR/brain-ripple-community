@@ -1,16 +1,16 @@
 # test: apps/api/test/limited-knowledge-reads.integration.ts
 # expect-red: the next message also counts what a run it handed work to has read
 diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
-index fe0825f..5bd5f6a 100644
+index c5de71c..eaa7ba2 100644
 --- a/apps/api/src/dm.ts
 +++ b/apps/api/src/dm.ts
-@@ -164,8 +164,7 @@ export class AgentDm {
+@@ -166,8 +166,7 @@ export class AgentDm {
        where tenant_id = ${session.tenantId} and owner_id = ${session.userId} and agent_id = ${agentId} and context_start
          ${beforeSeq ? sql`and seq <= ${beforeSeq}` : sql``}`.execute(tx)).rows.at(0)?.seq ?? null;
      return (await sql<TurnRow>`select t.*, h.body as handoff, m.seq::text as message_seq,
 -        exists (select from agent_tasks x where x.tenant_id = t.tenant_id and x.request_id = t.request_id and x.limited_touched)
 -          as tree_limited,
 +        t.limited_touched as tree_limited,
+         exists (select from agent_tasks x where x.tenant_id = t.tenant_id and x.request_id = t.request_id and x.people_touched)
+           as tree_people,
          exists (select from agent_tasks x where x.tenant_id = t.tenant_id and x.request_id = t.request_id
-           and (x.local_touched or x.local_notes_read)) as tree_local_notes
-       from staff_messages m

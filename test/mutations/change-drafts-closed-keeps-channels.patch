@@ -1,0 +1,13 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: a closed draft keeps no address, no channel
+diff --git a/apps/api/migrations/189-staff-change-drafts.sql b/apps/api/migrations/189-staff-change-drafts.sql
+--- a/apps/api/migrations/189-staff-change-drafts.sql
++++ b/apps/api/migrations/189-staff-change-drafts.sql
+@@ -74,7 +74,6 @@
+     NEW.decided_at := now();
+     NEW.email := NULL;
+     NEW.channel_id := NULL;
+-    NEW.channel_ids := NULL;
+     NEW.facts := NULL;
+     NEW.matter := NULL;
+     RETURN NEW;
