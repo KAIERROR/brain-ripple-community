@@ -1,0 +1,13 @@
+# test: apps/bridge/test/sandbox-more-paths.test.ts
+# expect-red: on macOS commands cannot write any spelling of a protected name, and ordinary names stay writable
+diff --git a/apps/bridge/src/protected-names.ts b/apps/bridge/src/protected-names.ts
+index 0e332f722..93059028d 100644
+--- a/apps/bridge/src/protected-names.ts
++++ b/apps/bridge/src/protected-names.ts
+@@ -15,5 +15,5 @@ export const plainName = (name: string) => uncountedInNames.reduce((rest, each)
+  *  hold one of uncountedInNames and could be compared as a protected name. Those begin with a dot or with such a
+  *  character, or lie directly in a .git folder; other names stay writable. None on Linux: names there are exact. */
+ export const otherSpellings = (root: string, platform: NodeJS.Platform) => platform === 'darwin'
+-  ? uncountedInNames.flatMap((each) => [`.*${each}*`, `${each}*`, `.git/*${each}*`].map((name) => join(root, '**', name)))
++  ? uncountedInNames.flatMap((each) => [`.*${each}*`, `${each}*`].map((name) => join(root, '**', name)))
+   : [];

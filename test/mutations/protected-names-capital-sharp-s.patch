@@ -1,0 +1,15 @@
+# test: apps/bridge/test/sandbox-more-paths.test.ts
+# expect-red: plainName spells out the capital sharp s
+diff --git a/apps/bridge/src/protected-names.ts b/apps/bridge/src/protected-names.ts
+index 62746434a..17e966022 100644
+--- a/apps/bridge/src/protected-names.ts
++++ b/apps/bridge/src/protected-names.ts
+@@ -9,7 +9,7 @@ export const uncountedInNames = [
+ /** `name` for comparing with protectedMetadata, the way a Mac disk compares names: in any case, a letter that stands
+  *  for others (\u017F for s, \uFB01 for fi) counts as those, and uncountedInNames are left out. */
+ export const plainName = (name: string) => uncountedInNames.reduce((rest, each) => rest.replaceAll(each, ''), name)
+-  .toLowerCase().toUpperCase().toLowerCase();
++  .toUpperCase().toLowerCase();
+ 
+ /** What commands may not write in a writable folder besides the protected names themselves: on macOS, the names that
+  *  hold one of uncountedInNames and could be compared as a protected name. Those begin with a dot or with such a

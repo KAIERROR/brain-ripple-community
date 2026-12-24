@@ -921,6 +921,23 @@ describe('authorized folders in a local run (K-1, K-2, K-4)', () => {
     await rm(base, { recursive: true, force: true });
   });
 
+  it('Write and Edit refuse every spelling of a protected name in the task folder and in an authorized folder', async () => {
+    const { base, run } = await nested();
+    for (const place of [join(base, 'cwd'), join(base, 'rw')]) {
+      for (const file of ['.v\u017Fcode/tasks.json', '.agent\u017F/a.md', '.mcp.j\u017Fon', '.git/con\uFB01g', 'app/.hu\u017Fky/pre-commit',
+        '.cla\u200Cude/settings.json', '\uFEFF.envrc', 'app/.git/ho\u200Doks/pre-commit']) {
+        const file_path = join(place, file);
+        expect(await hookAnswer(run('personal'), 'Write', { file_path, content: 'X' }), file_path).toBe('deny');
+        expect(await hookAnswer(run('personal'), 'Edit', { file_path, old_string: '', new_string: 'X' }), file_path).toBe('deny');
+      }
+      // A family emoji and a Persian word hold such characters too: ordinary names stay writable.
+      for (const file of ['\u{1F468}\u200D\u{1F469}\u200D\u{1F467}.md', '\u0646\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645.md']) {
+        expect(await hookAnswer(run('personal'), 'Write', { file_path: join(place, file), content: 'X' }), file).toBe('allow');
+      }
+    }
+    await rm(base, { recursive: true, force: true });
+  });
+
   it('.agents is read-only in the task folder and in an authorized folder, for commands and for Write and Edit', async () => {
     const { base, run } = await nested();
     const { claudeOptions } = await import('../src/claude.ts');
