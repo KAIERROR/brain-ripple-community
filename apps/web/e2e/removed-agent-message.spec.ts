@@ -2,18 +2,21 @@ import { expect, test } from '@playwright/test';
 import { meView } from '@brain-ripple/contracts/auth';
 import { channelRecord, messagePage, messageRecord } from '@brain-ripple/contracts/chat';
 import { defaultTierLabels } from '@brain-ripple/contracts/members';
-import type { Browser, BrowserContext } from '@playwright/test';
+import type { Message } from '@brain-ripple/contracts/chat';
+import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
 import { closeContexts } from './close-contexts.ts';
+import { changeLiveMessages } from './live-messages.ts';
 import { rail } from './nav.ts';
 import { readSynced } from './synced-read.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(() => closeContexts(contexts));
 
-async function signIn(browser: Browser, who: string) {
+async function signIn(browser: Browser, who: string, before?: (page: Page) => Promise<void>) {
   const context = await browser.newContext();
   contexts.push(context);
   const page = await context.newPage();
+  await before?.(page);
   await page.goto(`/?as=${who}`);
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
   await expect(rail(page)).toBeVisible();
@@ -21,9 +24,22 @@ async function signIn(browser: Browser, who: string) {
 }
 const slow = { timeout: 10_000 };
 
-/** A channel with an Agent message and an Agent reply to it. Alice removes the first one and loads the page again. */
-async function removeAndReload(browser: Browser) {
-  const [alice, bob] = await Promise.all([signIn(browser, 'alice'), signIn(browser, 'bob')]);
+/** Alice's page shows a channel with an Agent message and an Agent reply to it. */
+async function agentMessages(browser: Browser) {
+  // No Agent posts by itself in this fixture, so Bob's messages stand in for two of his Agents'. Their kind is always
+  // agent_message; the Agent fields are there until a message is removed and absent afterwards, as the server answers
+  // (a2a-dispatch.integration.ts, 'a removed Agent message is a tombstone with none of its Agent fields').
+  // Everything else is the server's own answer, the removal too.
+  const agents = new Map<string, Partial<Message>>();
+  const asAgent = (message: Message): Message => !agents.has(message.id) ? message : {
+    ...message, kind: 'agent_message', ...(message.deleted_at === null && agents.get(message.id)),
+  };
+  const link: { live?: Awaited<ReturnType<typeof changeLiveMessages>> } = {};
+  const [alice, bob] = await Promise.all([
+    signIn(browser, 'alice', async page => { link.live = await changeLiveMessages(page, asAgent); }), signIn(browser, 'bob'),
+  ]);
+  const { live } = link;
+  if (!live) throw new Error('the live events of Alice are not changed');
   const bobId = meView.parse(await readSynced(bob, '/api/me')).user_id;
   const tag = Math.random().toString(36).slice(2, 8);
   const created = await alice.request.post('/api/channels', { data: { name: '回報 ' + tag, visibility: 'private', member_ids: [bobId] } });
@@ -37,14 +53,9 @@ async function removeAndReload(browser: Browser) {
   const question = await post('FAKE question ' + tag);
   const reply = await post('FAKE reply ' + tag);
 
-  // No Agent posts by itself in this fixture, so Bob's messages stand in for two of his Agents'. Their kind is always
-  // agent_message; the Agent fields are there until a message is removed and absent afterwards, as the server answers
-  // (a2a-dispatch.integration.ts, 'a removed Agent message is a tombstone with none of its Agent fields').
-  // Everything else is the server's own answer, the removal too.
-  const agents = new Map([
-    [question, { agent_id: 'agt_fake_asker', agent_owner_id: bobId, agent_name: '小研', agent_kind: 'personal', depth: 1 }],
-    [reply, { agent_id: 'agt_fake_helper', agent_owner_id: bobId, agent_name: '小助', agent_kind: 'personal', depth: 2, reply_to: question }],
-  ]);
+  // The page does not show the channel yet, so an event that came before this is not on it.
+  agents.set(question, { agent_id: 'agt_fake_asker', agent_owner_id: bobId, agent_name: '小研', agent_kind: 'personal', depth: 1 });
+  agents.set(reply, { agent_id: 'agt_fake_helper', agent_owner_id: bobId, agent_name: '小助', agent_kind: 'personal', depth: 2, reply_to: question });
   await alice.route('**/api/channels/' + channel + '/messages**', async route => {
     const response = await route.fetch();
     if (route.request().method() !== 'GET' || !response.ok()) {
@@ -52,26 +63,32 @@ async function removeAndReload(browser: Browser) {
       return;
     }
     const answer = messagePage.parse(await response.json());
-    await route.fulfill({ response, json: { ...answer, items: answer.items.map(item => !agents.has(item.id) ? item : {
-      ...item, kind: 'agent_message', ...(item.deleted_at === null && agents.get(item.id)),
-    }) } });
+    await route.fulfill({ response, json: { ...answer, items: answer.items.map(asAgent) } });
   });
 
   await alice.goto('/#/channel/' + channel + '/general');
   const row = alice.locator(`li[data-id="${question}"]`);
-  const link = alice.locator(`li[data-id="${reply}"]`).getByRole('button', { name: /^↩ 回覆/ });
+  const replyLink = alice.locator(`li[data-id="${reply}"]`).getByRole('button', { name: /^↩ 回覆/ });
   await expect(row).toContainText('FAKE question ' + tag, slow);
   await expect(row.locator('.meta')).toContainText('小研');
   await expect(row.locator('.meta')).toContainText('Bob 的個人 Agent');
-  await expect(link).toHaveText('↩ 回覆 小研 的訊息');
+  await expect(replyLink).toHaveText('↩ 回覆 小研 的訊息');
+  return { alice, bob, question, reply, row, link: replyLink, live, post, remove: () => removeAsAdmin(alice, row) };
+}
 
+async function removeAsAdmin(alice: Page, row: Locator) {
   await row.getByRole('button', { name: '更多：小研 的訊息' }).click();
   await alice.getByRole('menuitem', { name: `以${defaultTierLabels.core}身分移除` }).click();
   const form = alice.getByRole('form', { name: `以${defaultTierLabels.core}身分移除` });
   await form.getByRole('radio', { name: '其他' }).check();
   await form.getByRole('button', { name: '確認移除' }).click();
   await expect(row).toContainText('已由管理員移除', slow);
+}
 
+/** Alice removes the Agent message that has a reply, and loads the page again. */
+async function removeAndReload(browser: Browser) {
+  const { alice, row, link, remove } = await agentMessages(browser);
+  await remove();
   await alice.reload();
   await expect(row).toContainText('已由管理員移除', slow);
   return { alice, row, link };
@@ -92,4 +109,38 @@ test('an Agent message that was removed still reads as an Agent message after a 
 test('the reply link to a removed Agent message names an Agent, not a person', async ({ browser }) => {
   const { link } = await removeAndReload(browser);
   await expect(link).toHaveText('↩ 回覆 Agent 的訊息');
+});
+
+test('a removed Agent message still names an Agent when its removal comes live after the reload', async ({ browser }) => {
+  const { alice, bob, question, reply, row, link, live, post, remove } = await agentMessages(browser);
+  const between = 'FAKE before the connection';
+  live.keep(event => event.message.body === between || (event.type === 'message.deleted' && event.message.id === question));
+  await remove();
+  await live.hasKept('message.deleted', question);
+  const connect = live.holdNextConnection();
+  await alice.reload();
+  await expect(row).toContainText('已由管理員移除', slow);
+
+  // The page reads the messages again once it is connected. Only that read brings this one: with it there, the read is over.
+  await post(between);
+  connect();
+  await expect(alice.locator('li.message', { hasText: between })).toBeVisible(slow);
+  await expect(link).toHaveText('↩ 回覆 Agent 的訊息');
+
+  // The event takes the place of what was read: as the fixture's server sends it, the message is Bob's own.
+  live.sendKept(message => message);
+  await expect(link).toHaveText('↩ 回覆 Bob 的訊息');
+  // As it is sent for an Agent's message, both name an Agent.
+  live.sendKept();
+  await expect(link).toHaveText('↩ 回覆 Agent 的訊息');
+  const words = await row.locator('.meta').innerText();
+  expect(words, 'the words above the removed text').toContain('Agent');
+  expect(words, 'the words above the removed text').not.toContain('Bob');
+
+  // An event that is not kept is changed on its way too: Bob edits the reply, which stands in for his Agent's.
+  const edited = 'FAKE reply, edited';
+  expect((await bob.request.patch('/api/messages/' + reply, { data: { body: edited } })).status()).toBe(200);
+  const answer = alice.locator(`li[data-id="${reply}"]`);
+  await expect(answer).toContainText(edited, slow);
+  await expect(answer.locator('.meta')).toContainText('小助');
 });
