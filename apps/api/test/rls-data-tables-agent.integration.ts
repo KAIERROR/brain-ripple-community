@@ -452,11 +452,12 @@ const localTableOf = async (t: Tenant, id: string) => (await sql<{ from_local_no
 
 void test('a table that gets its mark of local words while it is queried marks the run with the rows that it is given', async () => {
   const { t, task } = await setup();
-  const agent = await t.company('ann', { position: 'outer' });
   // Before the columns are read, and between them and the rows.
   for (const [name, lock] of [['columns', columnsLock], ['rows', rowsLock]] as const) {
-    const { id, tool } = await task('A1', agent);
+    // An agent of its own: a later task in the same direct messages takes over the mark of an earlier one.
+    const { id, tool } = await task('A1', await t.company('ann', { position: 'outer' }));
     const table = await changedTable(t, 'FAKE 查詢時加記號 ' + name);
+    assert.equal(await localNotesOf(t, id), false, name + ': control, the task before the query');
     const asked: Promise<Answer>[] = [];
     await asAnn(t, async (tx, waiting) => {
       await lock.execute(tx);
