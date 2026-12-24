@@ -190,6 +190,9 @@ async function waitFor<T>(read: () => T | undefined, timeoutMs = 3000) {
 void test('GET /api/me reports the session tenant role; templates come from the package', async () => {
   assert.equal(meView.parse((await call('alice', '/me')).json).tenant_role, 'admin');
   assert.equal(meView.parse((await call('bob', '/me')).json).tenant_role, 'member');
+  // Alice is core and claims work; Bob is outer and does not (the claim routes' own check, work-claims.ts).
+  assert.equal(meView.parse((await call('alice', '/me')).json).permissions?.claim_work, true);
+  assert.equal(meView.parse((await call('bob', '/me')).json).permissions?.claim_work, false);
   const templates = agentTemplateList.parse((await call('bob', '/agent-templates')).json).items;
   assert.ok(templates.some((template) => template.name === '產品經理'));
   assert.equal(templates.length, 3);
@@ -1025,6 +1028,8 @@ void test('pnpm authz:d1-migrate: sign-off first; --apply refuses until every wi
 
     const markdown = d1ReportMarkdown(dry);
     assert.ok(markdown.includes('核准授權') && markdown.includes('試跑') && markdown.includes('失敗關閉'));
+    // The word for a member's level, as in the server's other messages.
+    assert.ok(markdown.includes('規則 × 身分整批簽') && markdown.includes('身分夠、') && !markdown.includes('職等'));
     if (process.env.D1_REPORT_OUT) {
       const { writeFile } = await import('node:fs/promises');
       // Stable ids for the committed report: people first (their ids contain the run), then the rest.
@@ -1096,4 +1101,61 @@ void test('four tiers drive channel creation, Agent use and exclusions, data rea
   assert.equal(settings.status, 200, settings.text);
   await expectError(call('alice', '/tier-settings', { hidden_tiers: ['guest'] }, 'PUT'), 409);
   await expectError(call('bob', '/tier-settings', { hidden_tiers: ['guest'] }, 'PUT'), 403);
+});
+
+void test('a company Agent created while a retry round runs right after its mark answers 201 and can be read at once', async () => {
+  const home = await channel('alice', 'public');
+  const rounds: boolean[] = [];
+  class RoundAfterEveryMark extends TestAuthzSync {
+    override async markPendingCommitted(tenant: string, object: Parameters<TestAuthzSync['markPendingCommitted']>[1]) {
+      await super.markPendingCommitted(tenant, object);
+      if (object.type === 'agent') rounds.push(await this.reconcile(tenant));
+    }
+  }
+  const retrying = new RoundAfterEveryMark(db, withTimeout(fga, timeoutMs), () => undefined,
+    { retry: { off: 'its only rounds are the ones after every mark' } });
+  const busy = createApp(db, resolveSession, recordingAudit, { authzSync: retrying, rateLimits: relaxed() });
+  // This file's own retry is paused: it is another AuthzSync, so it would not know of the change.
+  const response = await sync.withRetryPaused(async () => busy.request('/api/agents', {
+    method: 'POST', headers: { cookie: 'ag_user=' + people.alice.id, 'content-type': 'application/json' },
+    body: JSON.stringify(teamInput(home.id)),
+  }));
+  assert.equal(response.status, 201, await response.clone().text());
+  assert.deepEqual(rounds, [false], 'one mark was enough; the round left the Agent waiting for its change');
+  const created = agentDetail.parse(await response.json());
+  assert.equal((await call('alice', '/agents/' + created.id)).status, 200);
+});
+
+void test('a use list change whose mark a retry confirms before each of its two tries answers 503 retryable and changes nothing', async () => {
+  const home = await channel('alice', 'public');
+  const created = await call('alice', '/agents', teamInput(home.id));
+  assert.equal(created.status, 201, created.text);
+  const agent = agentDetail.parse(created.json);
+  // Pushes the agent and confirms its mark right after every mark, before the change's own transaction locks it.
+  let between = 0;
+  class RetryAfterEveryMark extends TestAuthzSync {
+    override async markPendingCommitted(tenant: string, object: Parameters<TestAuthzSync['markPendingCommitted']>[1]) {
+      await super.markPendingCommitted(tenant, object);
+      if (object.type !== 'agent') return;
+      between += 1;
+      assert.equal(await this.flush(tenant, [object]), true);
+    }
+  }
+  const retrying = new RetryAfterEveryMark(db, withTimeout(fga, timeoutMs), () => undefined,
+    { retry: { off: 'its only push is the one after every mark' } });
+  const busy = createApp(db, resolveSession, recordingAudit, { authzSync: retrying, rateLimits: relaxed() });
+  const change = { excluded: [{ subject: 'user', user_id: people.bob.id }] };
+  const response = await busy.request('/api/agents/' + agent.id, {
+    method: 'PATCH', headers: { cookie: 'ag_user=' + people.alice.id, 'content-type': 'application/json' }, body: JSON.stringify(change),
+  });
+  const body = await response.json() as { error?: { code: string; retryable?: boolean } };
+  assert.equal(response.status, 503, JSON.stringify(body));
+  assert.deepEqual([body.error?.code, body.error?.retryable], ['UNAVAILABLE', true]);
+  assert.equal(between, 2, 'marked and tried twice');
+  const after = agentDetail.parse((await call('alice', '/agents/' + agent.id)).json);
+  assert.deepEqual(after.excluded ?? [], agent.excluded ?? [], 'nothing changed');
+  // Without a retry in between, the same change goes through.
+  const done = await call('alice', '/agents/' + agent.id, change, 'PATCH');
+  assert.equal(done.status, 200, done.text);
+  assert.deepEqual(agentDetail.parse(done.json).excluded, change.excluded);
 });

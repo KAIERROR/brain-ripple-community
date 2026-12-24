@@ -29,6 +29,16 @@ export const dispatchStatus = z.enum(['needs_confirm', 'pending', 'in_progress',
   'done', 'stopped']);
 export type DispatchStatus = z.infer<typeof dispatchStatus>;
 
+/**
+ * The note of a card's 'stopped' event when nobody cancelled the card itself. waiting: 「停止」 ended it before it started
+ * (br_stop_waiting_cards). upstream: the work that dispatched it was stopped (dispatch-stop.ts). Any other note is the
+ * reason a person gave when they cancelled the card.
+ */
+export const dispatchStopNotes = {
+  waiting: '停止 Agent 時，這張卡還沒開工，已一起停止。',
+  upstream: '派出這張卡的工作已停止。',
+} as const;
+
 export const dispatchStatusLabels: Readonly<Record<DispatchStatus, string>> = {
   needs_confirm: '等你確認', pending: '待回應', in_progress: '進行中', transfer_pending: '轉交待同意', returned: '已退回',
   submitted: '待驗收', done: '已完成', stopped: '已停止',
@@ -74,6 +84,15 @@ const expected = z.strictObject({ expected_version: version });
 const reason = z.string().trim().min(1).max(2000);
 
 export const dispatchVersioned = expected;
+
+/**
+ * The asker takes a card back. When it holds their local content and goes back to someone else, they say yes to that first:
+ * without `share_local_content` the server answers 409 LOCAL_CONTENT_CONFIRM and changes nothing.
+ */
+export const dispatchReclaim = z.strictObject({
+  expected_version: version,
+  share_local_content: z.literal(true).optional(),
+});
 
 export const dispatchReturn = z.strictObject({
   expected_version: version,
@@ -175,6 +194,13 @@ export const dispatchCardRecord = z.strictObject({
   version,
   created_at: timestamp,
   updated_at: timestamp,
+  /**
+   * Sent to the asker (origin_user_id) only and left out for everyone else: whether results on the card came from runs that
+   * used the asker's local files or local notes, and how many. Such a card goes on only to the asker's own Agents
+   * (CARD_WORDS_LIMITED), and back to someone else who dispatched it only after the asker says yes (dispatchReclaim).
+   */
+  has_local_content: z.boolean().optional(),
+  local_content_count: z.number().int().min(0).optional(),
 });
 export type DispatchCardRecord = z.infer<typeof dispatchCardRecord>;
 
@@ -247,4 +273,5 @@ export type DispatchRollup = z.infer<typeof dispatchRollup>;
 
 /** The error codes a dispatch route answers besides 401/403/404. */
 export const dispatchErrorCode = z.enum(['CARD_CHANGED', 'TRANSFER_PENDING', 'TRANSFER_CAP', 'HANDLED_BEFORE',
-  'TARGET_CANNOT_READ', 'CARD_WORDS_LIMITED', 'REASON_REQUIRED', 'RETURNED_BY_TARGET', 'NOT_ALLOWED_NOW', 'NOT_SUBMITTED']);
+  'TARGET_CANNOT_READ', 'CARD_WORDS_LIMITED', 'REASON_REQUIRED', 'RETURNED_BY_TARGET', 'NOT_ALLOWED_NOW', 'NOT_SUBMITTED',
+  'LOCAL_CONTENT_CONFIRM']);

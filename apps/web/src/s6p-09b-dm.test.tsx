@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, test, vi } from 'vitest';
 import { type Dm, dmFileRefusalMessage, dmMessageRecord, dmPeerLeftMessage } from '@brain-ripple/contracts/chat';
+import { promotionCreate } from '@brain-ripple/contracts/promotions';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 
 import type { Agent, AgentTask } from './agents-api.ts';
@@ -11,6 +12,7 @@ import { draftStore } from './mentions.tsx';
 import { dmGroupLeftMessage } from './dm-names.ts';
 import { createMockChat } from './mock-chat.ts';
 import { channelThreadText } from './personal-ai-notice.tsx';
+import { levelChoices, promoteInput } from './promote-dialog.tsx';
 import type { ChatState } from './use-chat.ts';
 
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -143,15 +145,15 @@ test('a task whose context message was deleted afterwards says so on its card', 
   expect(renderToStaticMarkup(<TaskCard task={task} agentName="PM" />)).not.toContain('引用的訊息之後被刪除');
 });
 
-async function channelView(closed?: string) {
+async function channelView(closed?: string, status: ChatState['status'] = 'open') {
   const api = createMockChat(me);
   const [channel] = await api.channels();
   if (!channel) throw new Error('mock has a channel');
   const send = vi.spyOn(api, 'sendMessage');
   const chat: ChatState = {
-    me: me.id, members: [], memberMap: new Map(), channels: [channel], dms: [], listed: true, unread: new Map(), status: 'open',
+    me: me.id, members: [], memberMap: new Map(), channels: [channel], dms: [], listed: true, unread: new Map(), status,
     resync: 0, error: '', setError: vi.fn(), fail: vi.fn(), subscribe: () => () => undefined, refresh: vi.fn(),
-    markRead: vi.fn(), addChannel: vi.fn(), changeChannel: vi.fn(), addDm: vi.fn(),
+    markRead: vi.fn(), readInFlight: vi.fn(), addChannel: vi.fn(), changeChannel: vi.fn(), addDm: vi.fn(),
   };
   const html = renderToStaticMarkup(<Conversation api={api} chat={chat} kind="channel" id={channel.id} title={channel.name}
     onTopic={vi.fn()} closed={closed} headerExtra={<a href="#/org-unit/unit_demo">專案頁</a>} />);
@@ -178,6 +180,13 @@ test('(S5b1-F1) without closed the channel is as before: no 已封存, and the m
   expect(send).not.toHaveBeenCalled();
 });
 
+test('while too many tabs are open the conversation and its message box stay on the page', async () => {
+  const { html } = await channelView(undefined, 'too_many');
+  expect(html).toContain('同時開著的分頁太多');
+  expect(html).toContain('aria-label="發送訊息"');
+  expect(html).toContain('>送出</button>');
+});
+
 test(' the channel composer passes my own 幕僚 to the notice; the same text in a DM shows none', () => {
   const time = '2026-12-11T01:00:00.000Z';
   const agent = (id: string, name: string, kind: Agent['kind']): Agent => ({
@@ -194,7 +203,7 @@ test(' the channel composer passes my own 幕僚 to the notice; the same text in
     draftStore.set(draftKey, '');
     return html;
   };
-  expect(composer('channel')).toContain('交給在 Brain Bridge 上執行的 Agent 時，');
+  expect(composer('channel')).toContain('交給在你自己的電腦上執行的 Agent 時，');
   expect(composer('channel')).toContain(channelThreadText);
   expect(composer('dm')).not.toContain(channelThreadText);
 });
@@ -205,7 +214,8 @@ function dmView(dm: Dm, here: readonly string[]) {
   const chat: ChatState = {
     me: me.id, members, memberMap: new Map(members.map(member => [member.id, member])), channels: [], dms: [dm],
     listed: true, unread: new Map(), status: 'open', resync: 0, error: '', setError: vi.fn(), fail: vi.fn(),
-    subscribe: () => () => undefined, refresh: vi.fn(), markRead: vi.fn(), addChannel: vi.fn(), changeChannel: vi.fn(), addDm: vi.fn(),
+    subscribe: () => () => undefined, refresh: vi.fn(), markRead: vi.fn(), readInFlight: vi.fn(),
+    addChannel: vi.fn(), changeChannel: vi.fn(), addDm: vi.fn(),
   };
   return renderToStaticMarkup(<Conversation api={api} chat={chat} kind="dm" id={dm.id} title="私訊" onTopic={vi.fn()} />);
 }
@@ -238,4 +248,11 @@ test(' a DM between two people keeps its own words when the other person left', 
   expect(html).toContain(`<p class="notice dm-left" role="note">${dmPeerLeftMessage}</p>`);
   expect(html).not.toContain(dmGroupLeftMessage);
   expect(html).not.toContain(messageBox);
+});
+
+test('a DM message promoted to a work item never names a data level: there is no menu, and none is sent', () => {
+  for (const tier of ['core', 'inner', 'outer', 'guest'] as const) expect(levelChoices({ kind: 'dm' }, 'work_item', tier)).toEqual([]);
+  const sent = promoteInput({ kind: 'dm', id: 'dm_1' }, ['dmm_1'], { target_kind: 'work_item', title: '回覆', note: '', data_level: 'public' });
+  expect(sent).toEqual({ source_kind: 'dm', dm_id: 'dm_1', message_ids: ['dmm_1'], target_kind: 'work_item', title: '回覆' });
+  expect(promotionCreate.safeParse(sent).success).toBe(true);
 });

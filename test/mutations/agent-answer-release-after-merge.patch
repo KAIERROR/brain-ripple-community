@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: held reply: the fixed sentence takes the one reply
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -551,8 +551,7 @@
+     PERFORM FROM agent_ask_groups g WHERE g.tenant_id = v_tenant AND g.message_id = v_held.reply_to FOR UPDATE;
+     SELECT t.state INTO v_state FROM agent_message_targets t
+       WHERE t.tenant_id = v_tenant AND t.message_id = v_held.reply_to AND t.reply_task_id = v_held.task_id FOR UPDATE;
+-    v_late := v_state IS DISTINCT FROM 'held' OR NOT EXISTS (SELECT FROM agent_ask_groups g
+-      WHERE g.tenant_id = v_tenant AND g.message_id = v_held.reply_to AND g.merged_task_id IS NULL);
++    v_late := v_state IS DISTINCT FROM 'held';
+     IF v_state = 'held' THEN
+       UPDATE agent_message_targets SET state = CASE WHEN v_late THEN 'late' ELSE 'replied' END, updated_at = now()
+         WHERE tenant_id = v_tenant AND message_id = v_held.reply_to AND reply_task_id = v_held.task_id;

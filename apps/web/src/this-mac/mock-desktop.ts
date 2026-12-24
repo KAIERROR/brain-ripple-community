@@ -54,6 +54,7 @@ export function createMockDesktop(now: () => Date = () => new Date()): DesktopAp
       { bundle_id: 'com.apple.Passwords', name: '密碼', decision: 'deny', fixed: 'passwords' },
     ],
   };
+  let agentBrowser: DesktopOutput<'agent_browser_state'>['state'] = 'off';
   let limits = desktopCommands.work_limits_get.output.parse({});
 
   const fail = (code: string) => Promise.reject(new DesktopFailure(code));
@@ -152,6 +153,14 @@ export function createMockDesktop(now: () => Date = () => new Date()): DesktopAp
       ? Promise.resolve({ proof: fakeBase64url(86), bridge_id: 'brg_mock' })
       : fail('not_human'),
     work_limits_get: () => Promise.resolve(copy(limits)),
+    agent_browser_state: () => Promise.resolve({ state: agentBrowser }),
+    agent_browser_press: input => {
+      const refused = clickRefusal(input.click);
+      if (refused) return fail(refused);
+      if (agentBrowser === 'off' || agentBrowser === 'unavailable') return fail('not_found');
+      agentBrowser = input.op === 'take_over' ? 'person' : 'agent';
+      return Promise.resolve({ state: agentBrowser });
+    },
     work_limits_set: input => { limits = copy(input); return Promise.resolve(copy(limits)); },
   };
 

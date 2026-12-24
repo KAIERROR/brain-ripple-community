@@ -1,0 +1,13 @@
+# test: apps/bridge/test/sandbox-read-allowlist.test.ts
+# expect-red: the npm settings in the Bun global folder stay closed
+diff --git a/apps/bridge/src/sandbox.ts b/apps/bridge/src/sandbox.ts
+--- a/apps/bridge/src/sandbox.ts
++++ b/apps/bridge/src/sandbox.ts
+@@ -167,7 +167,6 @@
+     join(python, 'etc', 'npmrc'),
+     join(env, 'etc', 'npmrc'),
+     // The npm and Bun settings in the Bun global folder.
+-    join(home, '.bun', 'install', 'global', '.npmrc'),
+     join(home, '.bun', 'install', 'global', 'bunfig.toml'),
+   ];
+ }

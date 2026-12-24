@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: only a code and an item id
+diff --git a/packages/contracts/src/bridge.ts b/packages/contracts/src/bridge.ts
+--- a/packages/contracts/src/bridge.ts
++++ b/packages/contracts/src/bridge.ts
+@@ -253,7 +253,7 @@
+   // Agent to Agent: a fixed question about one work item (agentAskCode). The Bridge sends only the code and the item id; the
+   // server writes every word, so a body, reply_to, agent_id or any marker is refused (strict). ask and work_item_id are
+   // length-limited only, like handoff_request: the API refuses a bad one alone, with 'permission' whatever was wrong.
+-  z.strictObject({
++  z.object({
+     type: z.literal('agent_ask'),
+     ask: z.string().max(40),
+     work_item_id: z.string().max(200),

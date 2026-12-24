@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import { sql } from 'kysely';
 
-import type { KbChange, KbImportSetting, KbRevisionSummary, KbSource } from '@brain-ripple/contracts/kb';
+import type { KbChange, KbImportSetting, KbMoveMoreReaders, KbRevisionSummary, KbSource } from '@brain-ripple/contracts/kb';
 import { isAiExcluded, kbMaxFileBytes, kbSourceRecord, kbUtf8Bytes } from '@brain-ripple/contracts/kb';
 import { dataLevelRank, tierDataCeiling, type DataLevel } from '@brain-ripple/contracts/policy';
 import { cutText } from '@brain-ripple/contracts/text';
@@ -48,6 +48,22 @@ export async function requireProject(tx: DbTransaction, session: DbSession, unit
     where tenant_id = ${session.tenantId} and id = ${unitId}`.execute(tx)).rows.at(0)?.kind;
   if (!kind) throw new ApiError('NOT_FOUND');
   if (kind !== 'project') throw new ApiError('UNIT_NOT_PROJECT');
+}
+
+// requireChannelInUse relies on a public channel never being archived: it does not lock one that the caller is not in. Two
+// triggers of migration 081 keep it so, not a constraint: only a unit's channel is archived, and a unit's channel is private.
+// This lock and those triggers belong together: when other channels can be archived, this lock has to cover them.
+/** The channel a folder is set into, asked in the transaction that saves the setting, in the API's own role: one in use,
+ *  and a private one has the caller among its members now. Having made it is not enough. Any other answers like one that
+ *  does not exist. The row is locked first, so an archive waits for the commit. A row the caller may not change is not
+ *  locked: then it is a public channel they are not in, which is never archived, or one this refuses anyway. */
+export async function requireChannelInUse(tx: DbTransaction, session: DbSession, channelId: string) {
+  await sql`select 1 from channels where tenant_id = ${session.tenantId} and id = ${channelId} for share`.execute(tx);
+  const usable = await sql`select 1 from channels c where c.tenant_id = ${session.tenantId} and c.id = ${channelId}
+    and not c.archived
+    and (c.visibility = 'public' or exists (select from channel_members m where m.tenant_id = c.tenant_id
+      and m.channel_id = c.id and m.user_id = ${session.userId}))`.execute(tx);
+  if (usable.rows.length === 0) throw new ApiError('NOT_FOUND');
 }
 
 class CeilingBelowDocs extends Error {}
@@ -240,6 +256,9 @@ function decodeOrKeep(text: string) {
   }
 }
 
+/** parseDoc looks level names up here; a name that is not in it counts as confidential. */
+const levelByName: ReadonlyMap<string, DataLevel> = new Map(Object.entries(levelNames));
+
 export function parseDoc(path: string, raw: string): ParsedDoc {
   const fields = parseFrontmatter(raw);
   const lines = raw.split(/\r?\n/);
@@ -249,7 +268,7 @@ export function parseDoc(path: string, raw: string): ParsedDoc {
     body = close > 0 ? lines.slice(close + 1).join('\n') : '';
   }
   body = body.replace(/^\r?\n/, '');
-  const declared = levelNames[String(fields.classification).trim()] ?? 'confidential';
+  const declared = levelByName.get(String(fields.classification).trim()) ?? 'confidential';
   const share = (Array.isArray(fields.share) ? fields.share : fields.share ? [fields.share] : [])
     .map((entry) => entry.trim()).filter(Boolean);
   const headings: KbHeading[] = [];
@@ -953,11 +972,15 @@ export class KbService {
     return result;
   }
 
-  async moveDoc(session: DbSession, docId: string, input: { base_rev: number; space_id: string; path?: string },
+  /** A move that lets anyone read the document who does not read it now is refused with who that is (as far as the caller
+   *  may know), until the caller confirms it. */
+  async moveDoc(session: DbSession, docId: string,
+    input: { base_rev: number; space_id: string; path?: string; confirm_more_readers?: boolean },
     record: RecordChange<{ rev: number; from_space_id: string; from_level: DataLevel; to_level: DataLevel; operation_id: string;
-      updated?: readonly string[] }>):
+      readers_grew: boolean; updated?: readonly string[] }>):
     Promise<{ status: 'not_found' } | { status: 'forbidden' } | { status: 'bad_request' } | { status: 'bad_name' }
       | { status: 'too_large' } | { status: 'conflict'; reason: 'stale' | 'level_above_space' | 'path_taken'; rev: number }
+      | { status: 'more_readers'; readers: KbMoveMoreReaders }
       | { status: 'saved' | 'unconfirmed'; rev: number; changed: boolean; from_space_id: string; from_level: DataLevel;
         to_level: DataLevel; operation_id: string | null; updated?: string[]; not_updated?: KbNotUpdated }> {
     const readable = await this.readableIds(session, 'person');
@@ -977,8 +1000,9 @@ export class KbService {
         from kb_docs d where d.tenant_id = ${session.tenantId} and d.id = ${docId}`.execute(tx)).rows.at(0);
       if (!doc) return null;
       const level = maxData(doc.declared_level, space.classification ?? 'public');
-      const flags = (await sql<{ can_add: boolean; ceiling: DataLevel }>`select
+      const flags = (await sql<{ can_add: boolean; channel_takes: boolean; ceiling: DataLevel }>`select
           br_kb_can_add(${session.tenantId}, ${space.id}, ${level}) as can_add,
+          br_kb_channel_takes(${session.tenantId}, ${space.id}, ${level}) as channel_takes,
           br_kb_space_ceiling(${session.tenantId}, ${space.id}) as ceiling`.execute(tx)).rows[0];
       return { doc, level, ...flags };
     });
@@ -995,6 +1019,9 @@ export class KbService {
       return { status: 'conflict', reason: 'level_above_space', rev: -1 };
     }
     if (!target.can_add) return { status: 'forbidden' };
+    // A channel's folder also takes nothing while the channel is archived or above the channel's own level (210);
+    // the database refuses the same move on its own (kb_docs_move_channel_guard).
+    if (!target.channel_takes) return { status: 'forbidden' };
     const fileName = doc.path.includes('/') ? doc.path.slice(doc.path.indexOf('/') + 1) : doc.path;
     const path = input.path ?? (space.folder === '' ? fileName : space.folder + '/' + fileName);
     const firstFolder = path.includes('/') ? path.slice(0, path.indexOf('/')) : '';
@@ -1036,6 +1063,14 @@ export class KbService {
           if (own.body === null) return { status: 'too_large' as const };
           text = renamedText(row, path, own.body);
         }
+        // The last question before anything is written, with the document and the target space locked.
+        const readers = (await sql<KbMoveMoreReaders & { grew: boolean; asks: boolean }>`select grew, asks, people, people_count, others
+          from br_kb_move_readers(${docId}, ${space.id}, ${level})`.execute(tx)).rows.at(0);
+        if (!readers) return { status: 'forbidden' as const };
+        if (readers.asks && input.confirm_more_readers !== true) {
+          return { status: 'more_readers' as const, readers: { people: readers.people, people_count: readers.people_count,
+            others: readers.others, linking: linkers.map((linker) => ({ doc_id: linker.id, path: linker.path })) } };
+        }
         // The version goes first: a moved document is pending, so the version policy (edit right) would refuse it after.
         // The database gives this version the new space when the row below moves (098 br_kb_move_revision_space).
         await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, author_id, authored_at,
@@ -1052,7 +1087,7 @@ export class KbService {
         const relinked = renamed
           ? await this.relinkLinkers(tx, session, { linkers, rows, from: doc.path, to: path, origin: 'move', operationId }) : null;
         const change = { rev, from_space_id: doc.space_id, from_level: doc.data_level, to_level: level, operation_id: operationId,
-          ...(relinked ? { updated: relinked.updated } : {}) };
+          readers_grew: readers.grew, ...(relinked ? { updated: relinked.updated } : {}) };
         // The audit rows last: they hold the tenant's audit lock until the commit.
         await this.onHeld?.(tx, session.tenantId, session.userId);
         await record(tx, change);
@@ -1362,6 +1397,8 @@ export class KbService {
     Promise<{ space_id: string; max_level: DataLevel | null; held_count: number } | SaveRefusal | null> {
     const result = await this.saveFolders(session, sourceId, async (tx) => {
       await this.requireCoreNow(tx, session);
+      const channelId = input.kind === 'channel' ? input.channel_id : null;
+      if (channelId !== null) await asApp(tx, () => requireChannelInUse(tx, session, channelId));
       return { folders: [{ folder, setting: input, confirmAboveOwner: options.confirmAboveOwner === true }],
         expectAwaiting: options.expectAwaiting === true, fromPreview: null, record: options.record };
     });
@@ -1372,8 +1409,9 @@ export class KbService {
   }
 
   /** Saves the settings of a batch of folders, all of them or none, in one transaction as the caller. `prepare` runs
-   *  first in it, asks who the caller is (requireCoreNow) and says what to save; with `stop` it ends the transaction
-   *  there, and what it wrote itself is kept. null: one of the folders does not exist. */
+   *  first in it, asks who the caller is (requireCoreNow) before it locks a row, and says what to save; with `stop` it
+   *  ends the transaction there, and what it wrote itself is kept. Who the caller is is asked again before a setting is
+   *  saved, whatever `prepare` asked. null: one of the folders does not exist. */
   async saveFolders<Stop>(session: DbSession, sourceId: string,
     prepare: (tx: DbTransaction) => Promise<FolderBatch | { stop: Stop }>):
     Promise<{ saved: SavedSpace[] } | { stop: Stop } | SaveRefusal | null> {
@@ -1382,6 +1420,7 @@ export class KbService {
       result = await this.withWriteLimits(session, async (tx) => {
         const batch = await prepare(tx);
         if ('stop' in batch) return batch;
+        await this.requireCoreNow(tx, session);
         const saved: SavedSpace[] = [];
         for (const asked of batch.folders) {
           const space = await this.saveSpace(tx, session, sourceId, asked, batch);
@@ -1436,6 +1475,11 @@ export class KbService {
       if (errorCode(error) === '55P03') throw new ApiError('UNAVAILABLE');
       throw error;
     }
+  }
+
+  /** withWriteLimits for a transaction that locks rows and writes nothing: the one that reads what an import preview is about. */
+  withLockLimits<T>(session: DbSession, read: (tx: DbTransaction) => Promise<T>) {
+    return this.withWriteLimits(session, read);
   }
 
   /** Asked in the transaction that writes, whatever was answered when the request came in: the tier and the permission
@@ -1542,7 +1586,12 @@ export class KbService {
     // A setting that would hold a document people read now is refused. A folder that waited had no reader yet: its
     // documents above the ceiling are held, and the save stands. Outside personal spaces the floor stays within the ceiling.
     // A personal space that is frozen because its owner left has no reader either: a higher floor holds what it raises,
-    // which is then not in the owner's export any more, and the save stands.
+    // which is then not in the owner's export any more, and the save stands. Whether the owner is a member again is not
+    // asked: a frozen space has no reader, as br_kb_can_read and br_kb_user_can_read ask for frozen_at is null. The kind
+    // and the owner are: othersPersonal above lets anyone else through only with both unchanged, but an owner who is back
+    // before their space is unfrozen saves it as its owner, and handing it to someone else is measured as any other save.
+    // The kind is asked too, though only a personal space has an owner (kb_spaces_check): it stays as a guard of its own.
+    // The sync (indexCommit) does ask whether the owner is a member again, because there it measures files by their tier.
     const ownerLeft = input.kind === 'personal' && sameOwner && space.frozen_at !== null;
     if ((!space.awaiting_setup && !ownerLeft && marked.docs.some((doc) => doc.newly_held)) || (input.kind !== 'personal'
       && (marked.ceiling === null || dataLevelRank[input.classification ?? 'public'] > dataLevelRank[marked.ceiling]))) {
@@ -1810,6 +1859,8 @@ export class KbService {
     const newFolders: string[] = [];
     const spaceInfo = new Map<string, { kind: string; owner_id: string | null; frozen: boolean }>();
     // Frozen: its owner has left. A member who has no tier now is not that; their space takes no file above its ceiling.
+    // Unlike saveSpace, which does not ask whether the owner is a member again (nobody reads a frozen space), this does:
+    // an owner who is back while frozen_at is still set is measured by their tier, the safer of the two.
     const infoOf = async (space: string) => {
       const known = spaceInfo.get(space);
       if (known) return known;
