@@ -3,11 +3,11 @@
 diff --git a/apps/api/src/decisions.ts b/apps/api/src/decisions.ts
 --- a/apps/api/src/decisions.ts
 +++ b/apps/api/src/decisions.ts
-@@ -108,7 +108,6 @@
-     // The existing card belongs to the asker. The different-owner flow needs a dedicated owner's inbox.
-     if (!speaker?.owned) return deny;
+@@ -139,7 +139,6 @@ export class DecisionCards {
+       return deny;
+     }
      const asked = [...new Set(askAgentIds)].filter((id) => agentIdFormat.test(id));
 -    if (askAgentIds.length > 0 && asked.length === 0) return deny;
-     const card = decisionCardRequest.parse({
-       question: '這則 Agent 草稿涉及' + speechCategory[reason] + '，你希望怎麼處理？',
-       options: asked.length > 0 ? heldQuestionOptions : heldQuestionOptions.slice(1),
+     if (speaker.revised && asked.length === 0) {
+       await record('already_asked');
+       return { ...deny, reason: 'already_asked' };

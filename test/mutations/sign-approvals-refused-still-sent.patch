@@ -4,10 +4,10 @@ diff --git a/apps/web/src/human-press.ts b/apps/web/src/human-press.ts
 index 9751aff..0eeafa6 100644
 --- a/apps/web/src/human-press.ts
 +++ b/apps/web/src/human-press.ts
-@@ -64,7 +64,7 @@ export function signedByHuman(action: HumanAction, about: SignedAnswer, event: B
+@@ -65,7 +65,7 @@ export function signedByHuman(action: HumanAction, about: SignedAnswer, event: B
      fields: { ...about, scope: 'once', ...signer }, click: { detail: held.detail, x: held.clientX, y: held.clientY, rect },
    }).then(signed => signed.proof, (problem: unknown) => {
-     if (problem === desktopConfirmNotPaired) return pressedByHuman(action, held);
+     if (problem instanceof DesktopFailure && problem.code === desktopConfirmNotPaired) return pressedByHuman(action, held);
 -    throw new HumanPressRefused(whyNotSigned(problem));
 +    return undefined;
    });

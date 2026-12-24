@@ -420,6 +420,22 @@ export async function mcpTargetIsClean(transport: McpTransport, target: string) 
 export const mcpServerKey = async (transport: McpTransport, targetNorm: string) =>
   (await sha256(transport + '\n' + targetNorm)).slice(0, 32);
 
+// ---- What a person reads before a change ----------------------------------------
+export type McpChangeContent =
+  | { op: 'accept'; server: { name: string; transport: McpTransport; target: string }; tools: readonly McpTool[] }
+  | { op: 'mark_readonly'; server_key: string; tool: string; schema_hash: string };
+/**
+ * The desktop App signs this over what it showed the person, and the API works it out again from what it kept: another
+ * name, address, tool, format or order is another fingerprint. The App's own copy of this is mcp_change.rs, and both
+ * are tested on apps/desktop/src-tauri/mcp-fingerprints.json.
+ */
+export function mcpChangeFingerprint(change: McpChangeContent) {
+  return sha256(canonicalJson(change.op === 'accept'
+    ? { op: change.op, server: { name: change.server.name, transport: change.server.transport, target: change.server.target },
+        tools: change.tools.map(({ tool, schema_hash }) => ({ tool, schema_hash })) }
+    : { op: change.op, server_key: change.server_key, tool: change.tool, schema_hash: change.schema_hash }));
+}
+
 // ---- Tool identity -----------------------------------------------------------
 export const isMcpToolName = (name: string) => /^[A-Za-z0-9_.-]{1,128}$/.test(name) && !name.includes('__');
 

@@ -13,6 +13,6 @@ index d3d88e7..2798568 100644
      fields: { ...about, scope: 'once', ...signer }, click: { detail: held.detail, x: held.clientX, y: held.clientY, rect },
 -  }).then(signed => signed.proof, (problem: unknown) => {
 +  })).then(signed => signed.proof, (problem: unknown) => {
-     if (problem === desktopConfirmNotPaired) return pressedByHuman(action, held);
+     if (problem instanceof DesktopFailure && problem.code === desktopConfirmNotPaired) return pressedByHuman(action, held);
      throw new HumanPressRefused(whyNotSigned(problem));
    });

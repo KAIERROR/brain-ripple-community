@@ -596,7 +596,9 @@ void test('a removed question starts no merged run at its deadline, and one alre
   await sql`update agent_ask_groups set deadline_at = now() - interval '1 second' where message_id = ${question}`.execute(admin);
   await orchestrator.expireAskGroups();
   assert.deepEqual(await mergedRuns(question), []);
-  const second = await ask(asker, [fixtures.alicesOwn.id]);
+  // Another task of hers: one question for each.
+  const again = await asking(room);
+  const second = await ask(again, [fixtures.alicesOwn.id]);
   const secondTask = await replyTask(second, fixtures.alicesOwn.id);
   await claim(alice.token, secondTask);
   assert.equal((await answer(alice.token, secondTask, '我也知道'))[0].outcome, 'posted');
@@ -604,6 +606,7 @@ void test('a removed question starts no merged run at its deadline, and one alre
   assert.ok(run);
   await complete(alice.token, secondTask, '好');
   await complete(asker.token, asker.id, '好');
+  await complete(again.token, again.id, '好');
   await sql`update messages set body = '', deleted_at = now(), deleted_by = 'admin' where id = ${second}`.execute(admin);
   const decided = await waitUntil(async () => {
     await bridgeCall(asker.token, '/claim', {});

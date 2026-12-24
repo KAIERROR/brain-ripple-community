@@ -3,10 +3,9 @@ import { Hono } from 'hono';
 import { sql } from 'kysely';
 import {
   agentConversationList, agentConversationRead, agentFiling, agentFolderCreate, agentFolderList, agentFolderMax, agentFolderOrder, agentFolderRecord,
-  agentFolderRefusalMessages, agentFolderRename, defaultFolderNames, defaultPinned, navCategory, sidebarPrefs,
+  agentFolderRefusalMessages, agentFolderRename, defaultFolderNames, defaultPinned, nameKey, navCategory, sidebarPrefs,
   sidebarPrefsUpdate, systemFolderNames,
 } from '@brain-ripple/contracts/sidebar';
-import { stripInvisible } from '@brain-ripple/contracts/sidebar';
 import type { AgentFolderRefusal, NavCategory } from '@brain-ripple/contracts/sidebar';
 
 import { agentConversations, markConversationRead } from './agent-conversations.ts';
@@ -31,8 +30,7 @@ export class FolderRefused extends Error {
   }
 }
 
-export const folderNameKey = (name: string) =>
-  stripInvisible(stripInvisible(name).normalize('NFKC').toLowerCase());
+export const folderNameKey = nameKey;
 
 export interface SidebarRouteOptions {
   access: AgentAccess;

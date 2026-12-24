@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-ask-once.integration.ts
+# expect-red: the second card offers 核准 and 放棄 only
+diff --git a/apps/api/src/decisions.ts b/apps/api/src/decisions.ts
+--- a/apps/api/src/decisions.ts
++++ b/apps/api/src/decisions.ts
+@@ -146,8 +146,7 @@ export class DecisionCards {
+     }
+     const card = decisionCardRequest.parse({
+       question: '這則 Agent 草稿涉及' + speechCategory[reason] + '，你希望怎麼處理？',
+-      options: heldQuestionOptions.filter(({ id }) => (id !== 'approve' || asked.length > 0)
+-        && (id !== 'revise' || !speaker.revised)),
++      options: heldQuestionOptions.filter(({ id }) => id !== 'approve' || asked.length > 0),
+     });
+     return this.open(tx, session, task, card, draft, null, asked.length > 0 ? asked : null);
+   }

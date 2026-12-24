@@ -5,6 +5,7 @@ import { templates } from '@brain-ripple/agent-templates';
 import {
   agentAvatar, agentAvatars, agentCreate, agentDetail, agentKind, agentList, agentPositionUpdate, agentRecord, agentTemplateList, agentUpdate,
   d1ReviewDecision, defaultAvatarFor, fallbackModel, modelPreference, d1ReviewGroupKey, d1ReviewList, d1ReviewPaths, d1ReviewRecord, grantRefusalMessages, groupCreate, groupList, groupRecord,
+  agentNameReserved, agentNameReservedMessage,
 } from '@brain-ripple/contracts/agents';
 import type {
   Agent, AgentAvatar, D1Review, D1ReviewRemedy, FallbackModel, ReasoningEffort, UseExclusion, UseGrant,
@@ -735,6 +736,10 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
       return found.row.kind;
     });
     const regrant = sharing && precheck === 'team';
+    // The 幕僚 itself may be called so; the kind of an Agent never changes.
+    if (input.name !== undefined && precheck !== 'staff' && agentNameReserved(input.name)) {
+      throw new ApiError('BAD_REQUEST', agentNameReservedMessage);
+    }
     const update = () => run(session, async (tx) => {
       const before = (await sql<AgentRow>`select * from agents where tenant_id = ${session.tenantId} and id = ${agentId}
         for update`.execute(tx)).rows.at(0);

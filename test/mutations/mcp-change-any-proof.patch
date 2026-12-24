@@ -1,15 +1,14 @@
 # test: apps/api/test/mcp-changes.integration.ts
 # expect-red: an accept is kept as asked and applied only with a proof over its id and time, once
 diff --git a/apps/api/src/mcp-routes.ts b/apps/api/src/mcp-routes.ts
-index eee52c75..f046d566 100644
 --- a/apps/api/src/mcp-routes.ts
 +++ b/apps/api/src/mcp-routes.ts
-@@ -173,7 +173,7 @@ export function mcpRoutes(db: ReturnType<typeof openDb>, audit: Audit) {
-           and desktop_key is not null and not desktop_key_mismatch`.execute(tx)).rows;
+@@ -208,7 +208,7 @@
+       const stored = change.content;
        const fields = { kind: 'mcp_change' as const, id, answer: change.op, scope: 'once' as const, tenant_id: session.tenantId,
-         user_id: session.userId, issued_at: change.created_at.toISOString() };
+         user_id: session.userId, issued_at: change.created_at.toISOString(), fingerprint: await mcpChangeFingerprint(stored) };
 -      if (!macs.some((mac) => desktopProofValid(mac.desktop_key, { ...fields, bridge_id: mac.id }, input.data.desktop_proof))) {
 +      if (macs.length === 0) {
          throw new ApiError('BAD_REQUEST', '請在你配對過的 Mac 上確認。');
        }
-       const stored = change.content;
+       // Checked again as asked (the target and the driver's list, or the mark's conditions), then applied as kept.

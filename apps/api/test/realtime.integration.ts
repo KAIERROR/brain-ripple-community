@@ -21,6 +21,7 @@ import { openDb, withSystemTenant } from '../src/db.ts';
 import type { DbSession } from '../src/db.ts';
 import { attachRealtime, createPgRealtimeBus } from '../src/realtime.ts';
 import type { GatewayOptions } from '../src/realtime.ts';
+import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { hasSessionCookie } from '../src/session-cookie.ts';
 import { upgradeSlots } from '../src/source-limit.ts';
 import { notify } from '../src/chat.ts';
@@ -46,7 +47,9 @@ const resolveSession = (request: Request): Promise<DbSession | null> => {
   return Promise.resolve(userId && Object.values(users).includes(userId) ? { tenantId, userId } : null);
 };
 const authzSync = new AuthzSync(db, memoryAuthz());
-const app = createApp(db, resolveSession, audit, { authzSync });
+// Only a core member may make channels here (outer may not), so a makes every channel and direct message in this file:
+// more than the 10 a minute one person may. Only that limit is widened for this file; the others stay as in production.
+const app = createApp(db, resolveSession, audit, { authzSync, rateLimits: { create: slidingWindowLimiter(100, 60_000) } });
 const bus = createPgRealtimeBus(url, (message) => warnings.push(message));
 let server: Server;
 let gateway: ReturnType<typeof attachRealtime>;
@@ -382,6 +385,55 @@ void test('leaving the workspace refreshes the private channel member lists, lik
   const left = await fetch('http://' + base + '/api/workspace/leave', { method: 'POST', headers: { 'cookie': 'rt_user=' + users.c, 'content-type': 'application/json' }, body: '{}' });
   assert.equal(left.status, 204);
   for (const client of [a, b]) assert.deepEqual((await client.next('channel.members_changed', 2000)).event, { type: 'channel.members_changed', channel_id: room.id });
+  for (const client of [a, b]) client.socket.close();
+  await Promise.all([a, b].map((client) => client.closed));
+});
+
+void test('a person taken out of a private channel gets it removed from the sidebar and none of its messages after', async () => {
+  const [a, b] = [await online('a'), await online('b')];
+  const room = channelRecord.parse(await rest('a', '/channels', { name: 'rt-out-' + run, visibility: 'private', member_ids: [users.b] }));
+  const still = channelRecord.parse(await rest('a', '/channels', { name: 'rt-still-' + run, visibility: 'private', member_ids: [users.b] }));
+  await rest('a', '/channels/' + room.id + '/messages', { body: 'before-' + run, topic: 't' });
+  const before = (await b.next('message.created')).event;
+  assert.equal(before.type === 'message.created' && before.message.channel_id, room.id);
+  // A message in the other channel arrives after everything sent before it (one notification channel, commit order):
+  // once b has it, the earlier frames can be dropped.
+  await rest('a', '/channels/' + still.id + '/messages', { body: 'barrier-' + run, topic: 't' });
+  const first = (await b.next('message.created')).event;
+  assert.equal(first.type === 'message.created' && first.message.channel_id, still.id);
+  b.frames.splice(0, b.frames.length);
+  const out = await fetch('http://' + base + '/api/channels/' + room.id + '/members/' + users.b,
+    { method: 'DELETE', headers: { cookie: 'rt_user=' + users.a, 'content-type': 'application/json' }, body: '{}' });
+  assert.equal(out.status, 204);
+  await rest('a', '/channels/' + room.id + '/messages', { body: 'after-' + run, topic: 't' });
+  await rest('a', '/channels/' + still.id + '/messages', { body: 'barrier-again-' + run, topic: 't' });
+  const next = (await b.next('message.created')).event;
+  assert.equal(next.type === 'message.created' && next.message.channel_id, still.id, 'nothing of the channel after the removal');
+  assert.deepEqual(b.frames.filter((frame) => frame.type === 'channel.left'), [{ type: 'channel.left', channel_id: room.id }]);
+  assert.equal(b.frames.some((frame) => frame.type === 'channel.joined'
+    || (frame.type === 'unread.changed' && frame.entry.conversation_id === room.id)), false);
+  for (const client of [a, b]) client.socket.close();
+  await Promise.all([a, b].map((client) => client.closed));
+});
+
+void test('a person taken out of a public channel keeps it in the sidebar as one they are not in', async () => {
+  const [a, b] = [await online('a'), await online('b')];
+  const room = channelRecord.parse(await rest('a', '/channels', { name: 'rt-open-' + run, visibility: 'public', member_ids: [users.b] }));
+  const still = channelRecord.parse(await rest('a', '/channels', { name: 'rt-open-still-' + run, visibility: 'private', member_ids: [users.b] }));
+  await rest('a', '/channels/' + still.id + '/messages', { body: 'open-barrier-' + run, topic: 't' });
+  const first = (await b.next('message.created')).event;
+  assert.equal(first.type === 'message.created' && first.message.channel_id, still.id);
+  b.frames.splice(0, b.frames.length);
+  const out = await fetch('http://' + base + '/api/channels/' + room.id + '/members/' + users.b,
+    { method: 'DELETE', headers: { cookie: 'rt_user=' + users.a, 'content-type': 'application/json' }, body: '{}' });
+  assert.equal(out.status, 204);
+  // The notices go out in commit order, so once the later message arrives, what the removal sent is in the frames.
+  await rest('a', '/channels/' + still.id + '/messages', { body: 'open-barrier-again-' + run, topic: 't' });
+  const next = (await b.next('message.created')).event;
+  assert.equal(next.type === 'message.created' && next.message.channel_id, still.id);
+  const sidebar = b.frames.filter((frame) => frame.type === 'channel.joined' || frame.type === 'channel.left')
+    .map((frame) => frame.type === 'channel.joined' ? [frame.type, frame.channel.id, frame.channel.my_role] : [frame.type, frame.channel_id]);
+  assert.deepEqual(sidebar, [['channel.joined', room.id, null]], 'still readable, no longer in it');
   for (const client of [a, b]) client.socket.close();
   await Promise.all([a, b].map((client) => client.closed));
 });

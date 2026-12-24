@@ -3,12 +3,12 @@
 diff --git a/apps/api/src/decisions.ts b/apps/api/src/decisions.ts
 --- a/apps/api/src/decisions.ts
 +++ b/apps/api/src/decisions.ts
-@@ -110,7 +110,7 @@
-     const asked = [...new Set(askAgentIds)].filter((id) => agentIdFormat.test(id));
-     if (askAgentIds.length > 0 && asked.length === 0) return deny;
+@@ -145,7 +145,7 @@ export class DecisionCards {
+       return { ...deny, reason: 'already_asked' };
+     }
      const card = decisionCardRequest.parse({
 -      question: '這則 Agent 草稿涉及' + speechCategory[reason] + '，你希望怎麼處理？',
 +      question: '這則 Agent 草稿涉及' + speechCategory[reason] + '：' + draft,
-       options: asked.length > 0 ? heldQuestionOptions : heldQuestionOptions.slice(1),
+       options: heldQuestionOptions.filter(({ id }) => (id !== 'approve' || asked.length > 0)
+         && (id !== 'revise' || !speaker.revised)),
      });
-     return this.open(tx, session, task, card, draft, null, asked.length > 0 ? asked : null);

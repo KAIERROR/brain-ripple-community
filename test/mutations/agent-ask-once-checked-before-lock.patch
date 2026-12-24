@@ -1,0 +1,40 @@
+# test: apps/api/test/a2a-ask-once.integration.ts
+# expect-red: two connections ask at the same moment
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1108,7 +1108,8 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+   };
+ 
+   const agentMessage = async (tx: DbTransaction, session: DbSession, row: TaskRow,
+-    event: Extract<BridgeEvent, { type: 'agent_message' }>, companyAllowed: string[] | undefined, bridgeId: string) => {
++    event: Extract<BridgeEvent, { type: 'agent_message' }>, companyAllowed: string[] | undefined,
++    askRefused: Awaited<ReturnType<typeof askRefusal>>) => {
+     const denied = (kind: A2aReason | 'already_asked') => ({ outcome: 'denied' as const,
+       error_kind: kind === 'already_asked' ? 'thread_limit' as const : kind === 'level' ? 'permission' as const : kind });
+     const entry = row.handoff.entry;
+@@ -1118,7 +1119,6 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+     }
+     // Every message, also one that asks nobody: it is in the channel for all to read. Before the speech check, which opens
+     // a card.
+-    const askRefused = await askRefusal(o, tx, session, row, bridgeId, { kind: 'message' });
+     if (askRefused !== null) {
+       const reason = askRefusalReason(askRefused);
+       await audit.record(tx, {
+@@ -1404,6 +1404,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+       let tail = o.streams.tail(taskId);
+       const written = await o.run(session, async (tx) => {
+         const before = await readTaskRow(tx, session, taskId);
++        const early = before ? await askRefusal(o, tx, session, before, bridgeId, { kind: 'message' }) : null;
+         const checked = before?.claimed_by_bridge === bridgeId && !isFinal(before.status)
+           ? await eventChecks(tx, session, before, events, parsed.events) : null;
+         if (events.some((event) => event.type === 'takeover_request')) await lockTakeovers(tx, session, 'open');
+@@ -1503,7 +1504,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+               || (raw.type === 'action_request' && raw.computer_use !== undefined && asksEachTime(raw.computer_use));
+             out.push({ index, outcome: 'denied', error_kind: 'permission', ...(unattended && { reason: 'unattended' as const }) });
+           } else if (event.type === 'agent_message') {
+-            out.push({ index, ...await agentMessage(tx, session, row, event, checked.agentMessages.get(index), bridgeId) });
++            out.push({ index, ...await agentMessage(tx, session, row, event, checked.agentMessages.get(index), early) });
+           } else if (event.type === 'agent_ask') {
+             // A reply task asks nobody: refused inside, with its record.
+             out.push({ index, ...await agentAsk(tx, session, row, event, checked.agentMessages.get(index),

@@ -3,12 +3,12 @@
 diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
 --- a/apps/api/src/orchestration-routes.ts
 +++ b/apps/api/src/orchestration-routes.ts
-@@ -1222,7 +1222,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+@@ -1235,7 +1235,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
      if (row.status !== 'running' || row.origin === 'a2a' || !companyAllowed || !channelId || !agentSpeechGate) {
        return refused('permission');
      }
--    const askRefused = await askRefusal(o, tx, session, row, bridgeId);
-+    const askRefused = await askRefusal({ agentQuestions: true }, tx, session, row, bridgeId);
+-    const askRefused = await askRefusal(o, tx, session, row, bridgeId, { kind: 'fixed', ask });
++    const askRefused = await askRefusal({ agentQuestions: true }, tx, session, row, bridgeId, { kind: 'fixed', ask });
      if (askRefused !== null) return refused(askRefusalReason(askRefused));
      // As for free text (agentMessage): a task that read a document not open to the whole company asks its asker's own Agents.
      if (await o.limitedToOwn(tx, session, row, event.to_agent_ids)) return refused('limited_source');

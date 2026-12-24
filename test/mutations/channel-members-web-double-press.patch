@@ -1,0 +1,13 @@
+# test: apps/web/e2e/channel-people.spec.ts
+# expect-red: 頻道成員名單：「移出」要等問句出現後再按一次，連按兩下、按住 Enter、取消都不會把人移出；自己可以退出頻道
+diff --git a/apps/web/src/channel-members.tsx b/apps/web/src/channel-members.tsx
+--- a/apps/web/src/channel-members.tsx
++++ b/apps/web/src/channel-members.tsx
+@@ -99,7 +99,6 @@
+           <button type="button" className={confirming ? 'danger' : undefined} disabled={busy}
+             aria-label={confirming ? confirm : self ? label : `移出 ${name}`} onKeyDown={second.held} onClick={event => {
+               if (!confirming) { second.asked(); setConfirming(true); return; }
+-              if (second.tooSoon(event)) return;
+               act();
+             }}>{confirming ? (self ? '確定退出' : '確定移出') : label}</button>
+           {confirming && <button type="button" aria-label={cancel} onKeyDown={second.held} onClick={event => {

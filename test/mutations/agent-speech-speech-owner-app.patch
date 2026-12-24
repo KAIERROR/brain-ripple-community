@@ -3,12 +3,12 @@
 diff --git a/apps/api/src/decisions.ts b/apps/api/src/decisions.ts
 --- a/apps/api/src/decisions.ts
 +++ b/apps/api/src/decisions.ts
-@@ -106,7 +106,7 @@
-       where a.tenant_id = ${session.tenantId} and a.id = ${task.agent_id} and a.owner_id = ${session.userId}) as owned`
+@@ -134,7 +134,7 @@ export class DecisionCards {
+         and c.speech_draft is not null and c.held_message_id is null and c.status <> 'pending') as revised`
        .execute(tx)).rows.at(0);
      // The existing card belongs to the asker. The different-owner flow needs a dedicated owner's inbox.
--    if (!speaker?.owned) return deny;
-+    if (!speaker) return deny;
-     const asked = [...new Set(askAgentIds)].filter((id) => agentIdFormat.test(id));
-     if (askAgentIds.length > 0 && asked.length === 0) return deny;
-     const card = decisionCardRequest.parse({
+-    if (!speaker?.owned) {
++    if (!speaker) {
+       await record('permission');
+       return deny;
+     }

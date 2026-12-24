@@ -1,0 +1,13 @@
+# test: apps/api/test/mcp-changes.integration.ts
+# expect-red: a server can be turned off when no more changes can be asked for
+diff --git a/apps/api/src/mcp-routes.ts b/apps/api/src/mcp-routes.ts
+--- a/apps/api/src/mcp-routes.ts
++++ b/apps/api/src/mcp-routes.ts
+@@ -230,6 +230,7 @@
+     const key = McpServerKey.safeParse(c.req.param('key'));
+     if (!key.success) throw new ApiError('BAD_REQUEST');
+     const session = c.get('session');
++    if (!limiter.take(session.tenantId + ':' + session.userId)) throw new ApiError('RATE_LIMITED');
+     await withSession(db, session, (tx) => turnOff(tx, session, audit, key.data));
+     return c.json(mcpServerOffResult.parse({ server_key: key.data, enabled: false }));
+   });

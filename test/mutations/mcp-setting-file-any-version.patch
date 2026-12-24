@@ -1,10 +1,9 @@
 # test: apps/bridge/test/extensions.test.ts
 # expect-red: turns everything off when it is damaged, of another format, or open to others
 diff --git a/apps/bridge/src/extensions-file.ts b/apps/bridge/src/extensions-file.ts
-index 14a823d..a568b76 100644
 --- a/apps/bridge/src/extensions-file.ts
 +++ b/apps/bridge/src/extensions-file.ts
-@@ -24,7 +24,7 @@ const mcpEntry = z.strictObject({
+@@ -25,7 +25,7 @@
    }).nullable(),
  });
  const extensionsFile = z.strictObject({
@@ -12,4 +11,4 @@ index 14a823d..a568b76 100644
 +  version: z.number(),
    mcp_servers: mcpEntry.array(),
    keys_left: z.strictObject({ id: settingId, name: z.string().max(200) }).array(),
- });
+   /** Servers turned off here that the server has not been told of. Whose they are: no other sign-in may send them. */

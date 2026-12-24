@@ -20,6 +20,6 @@ index d3d88e7..251d900 100644
 +  return Promise.resolve().then(() => tauriDesktop().call('desktop_confirm', {
 +    fields: { ...about, scope: 'once', ...signer }, click: { detail: held.detail, x: held.clientX, y: held.clientY, rect: held.currentTarget.getBoundingClientRect() },
 +  })).then(signed => signed.proof, (problem: unknown) => {
-     if (problem === desktopConfirmNotPaired) return pressedByHuman(action, held);
+     if (problem instanceof DesktopFailure && problem.code === desktopConfirmNotPaired) return pressedByHuman(action, held);
      throw new HumanPressRefused(whyNotSigned(problem));
    });

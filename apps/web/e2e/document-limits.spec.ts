@@ -175,7 +175,7 @@ test('a sync or an import without room says so on 「來源」, and the document
       finished_at: null }), 202);
   });
   await fromMore(page, '知識庫');
-  await sidebar(page).getByRole('button', { name: '知識庫', exact: true }).click();
+  await sidebar(page).locator('.sidebar-nav').getByRole('button', { name: '知識庫', exact: true }).click();
   const row = page.locator(`[data-source="${sourceId}"]`);
   const again = row.getByRole('button', { name: '立即同步' });
   await expect(row).toContainText('已同步');

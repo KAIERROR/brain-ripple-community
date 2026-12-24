@@ -1,0 +1,14 @@
+# test: apps/api/test/channel-member-leave.integration.ts
+# expect-red: a unit channel is managed from the unit, not here
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -494,7 +494,7 @@
+   const channel = (await sql<{ name: string; unit_id: string | null }>`select name, unit_id from channels
+     where tenant_id = ${session.tenantId} and id = ${channelId}`.execute(tx)).rows.at(0);
+   if (!channel) throw new ApiError('NOT_FOUND');
+-  if (channel.unit_id) throw new ApiError('UNIT_CHANNEL');
++  if (channel.unit_id && false) throw new ApiError('UNIT_CHANNEL');
+   const self = userId === session.userId;
+   // Removal only narrows access, so it does not wait for Computer Use (refuseWhileComputerUse guards changes that open it).
+   if (!self && access.role !== 'owner') throw new ApiError('FORBIDDEN', '只有頻道擁有者可以把人移出這個頻道。');

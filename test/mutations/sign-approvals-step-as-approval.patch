@@ -4,8 +4,8 @@ diff --git a/apps/web/src/human-press.ts b/apps/web/src/human-press.ts
 index 9751aff..4b284bd 100644
 --- a/apps/web/src/human-press.ts
 +++ b/apps/web/src/human-press.ts
-@@ -34,7 +34,7 @@ export function pressedByHuman(action: HumanAction, event: ButtonClick): Promise
- export type SignedAnswer = Pick<DesktopProofFields, 'kind' | 'id' | 'answer' | 'issued_at'>;
+@@ -35,7 +35,7 @@ export function pressedByHuman(action: HumanAction, event: ButtonClick): Promise
+ export type SignedAnswer = Pick<DesktopProofFields, 'id' | 'answer' | 'issued_at'> & { kind: Exclude<DesktopProofFields['kind'], 'mcp_change'> };
  
  export const approveOf = (card: { id: string; created_at: string; kind?: string | undefined }): SignedAnswer => ({
 -  kind: card.kind === 'computer_use' ? 'computer_use_step' : 'approval', id: card.id, answer: 'approve', issued_at: card.created_at,

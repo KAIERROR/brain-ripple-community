@@ -8,7 +8,7 @@ use tauri::Url;
 
 use crate::built_in_server::LOOPBACK;
 
-pub const DESKTOP_PROTOCOL: u32 = 10;
+pub const DESKTOP_PROTOCOL: u32 = 11;
 
 pub const REMOTE_COMMANDS: &[&str] = &[
     "desktop_protocol",
@@ -31,7 +31,10 @@ pub const REMOTE_COMMANDS: &[&str] = &[
     "folder_log",
     "extensions_list",
     "extension_set",
-    "mcp_accept_tools",
+    "mcp_change_ask",
+    "mcp_change_sign",
+    "mcp_change_done",
+    "mcp_off_sent",
     "confirm_human_click",
     "confirm_with_touch_id",
     "desktop_key_new",
@@ -333,7 +336,14 @@ mod tests {
         ] {
             assert!(REMOTE_COMMANDS.contains(&remote), "{remote}");
         }
-        for remote in ["extensions_list", "extension_set", "mcp_accept_tools"] {
+        for remote in [
+            "extensions_list",
+            "extension_set",
+            "mcp_change_ask",
+            "mcp_change_sign",
+            "mcp_change_done",
+            "mcp_off_sent",
+        ] {
             assert!(REMOTE_COMMANDS.contains(&remote), "{remote}");
         }
         // The notch commands answer only the notch window; the server's capability is for the main window.

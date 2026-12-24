@@ -44,7 +44,7 @@ pub trait Steps: Sync {
 
 /// The prompt's sentence: only words written here, nothing from the page, the card or an Agent. None for a yes that lasts
 /// longer than its kind may: that has no sentence, so it is not signed.
-fn reason(fields: &Fields) -> Option<&'static str> {
+pub fn reason(fields: &Fields) -> Option<&'static str> {
     Some(match (fields.kind, fields.scope) {
         (Kind::ComputerUseStep, Scope::Once) => "Brain Ripple：讓 Agent 在這台 Mac 上操作這一步",
         (Kind::ComputerUseStep, Scope::ConversationApp) => {
@@ -55,9 +55,9 @@ fn reason(fields: &Fields) -> Option<&'static str> {
         }
         (Kind::Approval, Scope::Once) => "Brain Ripple：核准這項工作",
         (Kind::Decision, Scope::Once) => "Brain Ripple：送出選擇",
-        (Kind::TierChange, Scope::Once) => "Brain Ripple：確認職等變更",
+        (Kind::TierChange, Scope::Once) => "Brain Ripple：確認身分變更",
         (Kind::Takeover, Scope::Once) => "Brain Ripple：把畫面交還給 Agent",
-        (Kind::McpChange, Scope::Once) => "Brain Ripple：確認 MCP 工具的變更",
+        (Kind::McpChange, Scope::Once) => "Brain Ripple：確認擴充工具的變更",
         (Kind::ComputerUseStep, Scope::ConversationTool)
         | (Kind::Approval, Scope::ConversationApp)
         | (
@@ -244,6 +244,7 @@ mod tests {
             tenant_id: "tnt_a".into(),
             user_id: "usr_a".into(),
             issued_at: "2026-12-16T08:00:00.000Z".into(),
+            fingerprint: (kind == Kind::McpChange).then(|| "a".repeat(64)),
         }
     }
 
@@ -427,6 +428,16 @@ mod tests {
                     ..fields(Kind::McpChange, Scope::Once)
                 };
                 assert!(change.valid(), "{answer}");
+                // A page cannot send what the person read, so what it sends is not even a change.
+                let sent = Fields {
+                    fingerprint: None,
+                    ..change.clone()
+                };
+                let on_page = Mac {
+                    page: page.clone(),
+                    ..mac()
+                };
+                assert_eq!(run(on_page, &sent), (Err("invalid"), vec![]), "{answer}");
                 for press in [Ok(()), Err("not_mouse")] {
                     let now = Mac {
                         page: page.clone(),
@@ -546,6 +557,13 @@ mod tests {
             run(robot, &tool),
             (Err("not_human"), vec!["press Approve".to_owned()])
         );
+    }
+
+    #[test]
+    fn the_prompt_uses_the_names_the_settings_page_uses() {
+        let said = |kind| sentence(&fields(kind, Scope::Once));
+        assert_eq!(said(Kind::TierChange), "Brain Ripple：確認身分變更");
+        assert_eq!(said(Kind::McpChange), "Brain Ripple：確認擴充工具的變更");
     }
 
     /// `Fields::valid` stops these first; without it there would still be nothing to say, so nothing to sign.

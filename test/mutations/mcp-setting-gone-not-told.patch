@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: is also for one that is gone from the settings file or is another server now, and not for a file that cannot be read
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -79,7 +79,7 @@ function matched(state: ExtensionsState, sources: readonly UserMcpSource[], pers
+       changed: old !== undefined && (old.changed || old.accepted !== null), ...(old?.reopen && { reopen: old.reopen }), accepted: null };
+   });
+   const gone = state.mcp_servers.filter(entry => !mcp_servers.includes(entry));
+-  return toTell({ ...state, mcp_servers, keys_left: [...state.keys_left, ...gone.flatMap(keysOf)] }, gone.filter(entry => entry.accepted), person);
++  return toTell({ ...state, mcp_servers, keys_left: [...state.keys_left, ...gone.flatMap(keysOf)] }, [], person);
+ }
+ 
+ /** How an open server was last seen. In memory: after a start every server that is on counts as fine until it is used. */

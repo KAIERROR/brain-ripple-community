@@ -4,11 +4,11 @@
 diff --git a/apps/api/src/a2a-asking.ts b/apps/api/src/a2a-asking.ts
 --- a/apps/api/src/a2a-asking.ts
 +++ b/apps/api/src/a2a-asking.ts
-@@ -26,7 +26,6 @@ export async function askRefusal(o: Pick<Orchestrator, 'agentQuestions'>, tx: Db
+@@ -46,7 +46,6 @@ export async function askRefusal(o: Pick<Orchestrator, 'agentQuestions'>, tx: Db
    if (!o.agentQuestions) return 'switch_off';
    if (task.origin !== 'person') return 'origin';
    if (task.work_origin !== 'channel') return 'work_origin';
 -  if (task.handoff.parent_task_id !== null) return 'handed_on';
    const entry = task.handoff.entry;
    if (entry?.kind !== 'channel') return 'entry';
-   const now = (await sql<{ started: boolean; guest: boolean; paused: boolean; own_bridge: boolean }>`select
+   const cardId = use.kind === 'release' ? use.cardId : null;

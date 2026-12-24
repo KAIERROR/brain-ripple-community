@@ -1,0 +1,13 @@
+# test: apps/api/test/channel-member-leave.integration.ts
+# expect-red: the database refuses a removal outside the rule when the table is written directly
+diff --git a/apps/api/migrations/203-channel-member-leave.sql b/apps/api/migrations/203-channel-member-leave.sql
+--- a/apps/api/migrations/203-channel-member-leave.sql
++++ b/apps/api/migrations/203-channel-member-leave.sql
+@@ -17,6 +17,6 @@ GRANT EXECUTE ON FUNCTION br_channel_has_other_owner(text,text) TO brain_ripple_
+ -- members change through the department or project.
+ CREATE POLICY channel_member_leave ON channel_members FOR DELETE TO brain_ripple_app
+   USING (tenant_id = br_tenant() AND EXISTS (SELECT FROM channels c WHERE c.tenant_id = channel_members.tenant_id
+-    AND c.id = channel_members.channel_id AND c.unit_id IS NULL) AND (
++    AND c.id = channel_members.channel_id) AND (
+       (user_id = br_user() AND (role = 'member' OR br_channel_has_other_owner(tenant_id, channel_id)))
+       OR (role = 'member' AND br_channel_role(tenant_id, channel_id) = 'owner')));

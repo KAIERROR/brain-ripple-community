@@ -4,6 +4,7 @@ import type { z } from 'zod';
 
 import type { DesktopApi } from './desktop-api.ts';
 import { DesktopFailure } from './desktop-api.ts';
+import { mockMe } from './mcp-switch.ts';
 
 type Folder = z.infer<typeof desktopCommands.folder_add.output>;
 type Extensions = z.infer<typeof desktopCommands.extensions_list.output>;
@@ -62,6 +63,11 @@ export function createMockDesktop(now: () => Date = () => new Date()): DesktopAp
   const clickRefusal = (click?: { detail: number }) => !click ? 'no_click' : click.detail < 1 ? 'not_human' : null;
   const fakeBase64url = (length: number) => 'FAKE'.padEnd(length, 'A');
   const copy = <T>(value: T): T => structuredClone(value);
+  /** Servers the (FAKE) person accepted, and whether that was signed. The real App shows its own windows; this one says yes. */
+  const asked = new Map<string, boolean>();
+  const mcpOf = (id: string) => extensions.mcp_servers.find(item => item.id === id);
+  const mcpKey = (id: string) => String(extensions.mcp_servers.findIndex(item => item.id === id)).repeat(32).slice(0, 32);
+  const offsBut = (server_key: string) => (extensions.offs_waiting ?? []).filter(off => off.server_key !== server_key);
   const handlers: { [C in DesktopCommand]: (input: z.infer<(typeof desktopCommands)[C]['input']>) => Promise<DesktopOutput<C>> } = {
     folders_list: () => Promise.resolve({ items: copy(folders) }),
     folder_pick: input => {
@@ -111,16 +117,40 @@ export function createMockDesktop(now: () => Date = () => new Date()): DesktopAp
         const list: { id: string; enabled: boolean }[] = input.kind === 'skill' ? extensions.skills : extensions.mcp_servers;
         const found = list.find(item => item.id === input.id);
         if (!found) return fail('not_found');
+        if (input.kind === 'mcp_server' && found.enabled) {
+          const server_key = mcpKey(found.id);
+          extensions.offs_waiting = [...offsBut(server_key), { server_key, name: mcpOf(found.id)?.name ?? '', ...mockMe }];
+          Object.assign(found, { status: 'off' });
+          asked.delete(found.id);
+        }
         found.enabled = input.enabled;
-        const server = extensions.mcp_servers.find(item => item.id === input.id);
-        if (server && server.status !== 'tools_changed') server.status = input.enabled ? 'ok' : 'off';
       }
       return Promise.resolve(copy(extensions));
     },
-    mcp_accept_tools: input => {
-      const server = extensions.mcp_servers.find(item => item.id === input.id);
+    mcp_change_ask: input => {
+      const server = mcpOf(input.id);
       if (!server) return fail('not_found');
-      server.status = server.enabled ? 'ok' : 'off';
+      if (input.tenant_id !== mockMe.tenant_id || input.user_id !== mockMe.user_id) return fail('other_account');
+      if (offsBut('').some(off => off.server_key === mcpKey(server.id))) return fail('off_waiting');
+      asked.set(server.id, false);
+      return Promise.resolve({ op: 'accept' as const, server: { name: server.name, transport: server.transport, target: server.target },
+        tools: server.tools.map((tool, index) => ({ tool, schema_hash: String(index % 10).repeat(64) })) });
+    },
+    mcp_change_sign: input => {
+      if (!asked.has(input.id)) return fail('refused');
+      asked.set(input.id, true);
+      return Promise.resolve({ proof: fakeBase64url(86), bridge_id: 'brg_mock' });
+    },
+    mcp_change_done: input => {
+      const server = mcpOf(input.id);
+      if (!server || !asked.get(input.id)) return fail('refused');
+      asked.delete(input.id);
+      Object.assign(server, { enabled: true, status: 'ok' });
+      return Promise.resolve(copy(extensions));
+    },
+    mcp_off_sent: input => {
+      const left = offsBut(input.server_key);
+      extensions.offs_waiting = left.length > 0 ? left : undefined;
       return Promise.resolve(copy(extensions));
     },
     computer_use_get: () => Promise.resolve(copy(computerUse)),

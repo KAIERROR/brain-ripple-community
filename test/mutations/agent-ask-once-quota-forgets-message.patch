@@ -1,0 +1,16 @@
+# test: apps/api/test/a2a-ask-once.integration.ts
+# expect-red: the quota runs out after the question:
+diff --git a/apps/api/src/a2a-asking.ts b/apps/api/src/a2a-asking.ts
+--- a/apps/api/src/a2a-asking.ts
++++ b/apps/api/src/a2a-asking.ts
+@@ -71,7 +71,9 @@ export async function askRefusal(o: Pick<Orchestrator, 'agentQuestions'>, tx: Db
+         and m.task_id = ${task.id}
+         and m.kind = 'agent_message'
+         and m.agent_lock is null
+-        and m.reply_to is null) said,
++        and m.reply_to is null
++        and not exists (select from agent_tasks t where t.tenant_id = ${session.tenantId} and t.id = ${task.id}
++          and t.error_kind = 'quota')) said,
+       (select
+         count(*) filter (where c.id is distinct from ${cardId}::text)::int as cards,
+         count(*) filter (where c.id is distinct from ${cardId}::text

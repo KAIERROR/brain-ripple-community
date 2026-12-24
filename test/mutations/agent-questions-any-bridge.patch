@@ -3,11 +3,11 @@
 diff --git a/apps/api/src/a2a-asking.ts b/apps/api/src/a2a-asking.ts
 --- a/apps/api/src/a2a-asking.ts
 +++ b/apps/api/src/a2a-asking.ts
-@@ -42,7 +42,6 @@ export async function askRefusal(o: Pick<Orchestrator, 'agentQuestions'>, tx: Db
+@@ -83,7 +83,6 @@ export async function askRefusal(o: Pick<Orchestrator, 'agentQuestions'>, tx: Db
    if (!now?.started) return 'entry_message';
    if (now.guest) return 'guest';
    if (now.paused) return 'paused';
 -  if (!now.own_bridge) return 'bridge';
-   return null;
- }
- 
+   // An approval is for a task that waits for it, and for that task's own open question card.
+   if (use.kind === 'release' && (task.status !== 'awaiting_decision' || now.approving !== 1)) return 'card';
+   if (now.asked > 0) return 'already_asked';

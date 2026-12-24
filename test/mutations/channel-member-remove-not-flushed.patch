@@ -1,0 +1,13 @@
+# test: apps/api/test/channel-member-leave.integration.ts
+# expect-red: a person taken out reads nothing of the channel: not by search, a mention, an Agent or its knowledge
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -661,7 +661,6 @@
+     const channelId = param(c.req.param('id'));
+     const userId = param(c.req.param('userId'));
+     await run(session, (tx) => removeChannelMember(tx, session, { audit, sync, orchestrator }, channelId, userId));
+-    await sync.flush(session.tenantId, [{ type: 'channel', id: channelId }]);
+     return c.body(null, 204);
+   });
+ 

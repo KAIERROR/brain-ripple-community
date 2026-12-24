@@ -4,12 +4,12 @@
 diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
 --- a/apps/api/src/orchestration-routes.ts
 +++ b/apps/api/src/orchestration-routes.ts
-@@ -1206,7 +1206,7 @@
+@@ -1226,7 +1226,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
          reply_message_id: result.answer?.reply_message_id ?? null },
      });
      const refused = async (reason: NonNullable<A2aAskResult['refused']>) => {
 -      await asked({ refused: reason });
 +      await Promise.resolve();
        return { outcome: 'denied' as const,
-         error_kind: reason === 'level' || reason === 'limited_source' || reason === 'channel_archived'
-           ? 'permission' as const : reason };
+         error_kind: reason === 'already_asked' ? 'thread_limit' as const
+           : reason === 'level' || reason === 'limited_source' || reason === 'channel_archived'

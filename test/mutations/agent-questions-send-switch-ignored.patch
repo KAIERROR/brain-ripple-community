@@ -3,12 +3,12 @@
 diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
 --- a/apps/api/src/orchestration-routes.ts
 +++ b/apps/api/src/orchestration-routes.ts
-@@ -1108,7 +1108,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
-       return denied('permission');
+@@ -1118,7 +1118,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
      }
-     // Every message, also one that asks nobody: it is in the channel for all to read.
--    const askRefused = await askRefusal(o, tx, session, row, bridgeId);
-+    const askRefused = await askRefusal({ agentQuestions: true }, tx, session, row, bridgeId);
+     // Every message, also one that asks nobody: it is in the channel for all to read. Before the speech check, which opens
+     // a card.
+-    const askRefused = await askRefusal(o, tx, session, row, bridgeId, { kind: 'message' });
++    const askRefused = await askRefusal({ agentQuestions: true }, tx, session, row, bridgeId, { kind: 'message' });
      if (askRefused !== null) {
        const reason = askRefusalReason(askRefused);
        await audit.record(tx, {

@@ -734,3 +734,32 @@ void test('a held reply on work that read limited content reminds the asker', as
     await bridge.retire();
   }
 });
+
+void test('after 改寫 a held question is given 核准 and 放棄 only, and a text that asks nobody opens no card', async () => {
+  const bridge = await rawBridge('alice');
+  try {
+    const { id } = (await send(fixtures.own.id, '請 Agent 改寫提問（假資料）')).task;
+    await claim(bridge.token, id);
+    assert.deepEqual(await holdWords(id, false, [fixtures.own.id]), { outcome: 'pending' });
+    const first = await pendingOf(id);
+    assert.deepEqual(first.options.map((option) => option.id), ['approve', 'revise', 'discard']);
+    assert.equal((await answer('alice', first.id, { option_id: 'revise' })).status, 200);
+    // The new text asks nobody: refused with a record that holds no text, and the task goes on.
+    assert.deepEqual(await holdWords(id, false), { outcome: 'denied', reason: 'already_asked' });
+    assert.equal((await cards('alice', 'pending')).some((card) => card.task_id === id), false);
+    assert.equal((await task(id)).status, 'running');
+    const records = audited.filter((entry) => entry.objectId === id && entry.action === 'a2a.dispatched');
+    assert.equal(records.length, 1);
+    assert.ok(JSON.stringify(records).includes('"already_asked"'));
+    assert.ok(!JSON.stringify(records).includes('CLIENT-FAKE'), 'the record holds ids and the reason only');
+    // The new text asks an Agent: a second card, without 改寫.
+    assert.deepEqual(await holdWords(id, false, [fixtures.own.id]), { outcome: 'pending' });
+    const second = await pendingOf(id);
+    assert.deepEqual(second.options.map((option) => option.id), ['approve', 'discard']);
+    assert.equal((await answer('alice', second.id, { option_id: 'revise' })).status, 400);
+    await discard(second.id);
+    await complete(bridge.token, id, '完成（假資料）');
+  } finally {
+    await bridge.retire();
+  }
+});

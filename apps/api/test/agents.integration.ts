@@ -10,7 +10,7 @@ import { WebSocket } from 'ws';
 import { audit } from '@brain-ripple/audit';
 import { agentApiPaths } from '@brain-ripple/contracts/a2a';
 import {
-  agentAvatars, agentDetail, agentList, agentRecord, agentTemplateList, defaultAvatarFor, d1ReviewList, d1ReviewPaths, d1ReviewRecord, grantRefusalMessages, groupRecord,
+  agentAvatars, agentDetail, agentList, agentNameKey, agentRecord, agentTemplateList, defaultAvatarFor, d1ReviewList, d1ReviewPaths, d1ReviewRecord, grantRefusalMessages, groupRecord,
 } from '@brain-ripple/contracts/agents';
 import { defaultTierLabels, tierChangeApiPaths, tierChangeList, tierChangeRecord } from '@brain-ripple/contracts/members';
 import { meView } from '@brain-ripple/contracts/auth';
@@ -18,6 +18,7 @@ import { channelRecord, chatApiError, messagePage, messageRecord } from '@brain-
 import { computerUseRunningText } from '@brain-ripple/contracts/desktop';
 import { realtimePath, serverEvent } from '@brain-ripple/contracts/realtime';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
+import { readableText } from '@brain-ripple/contracts/sidebar';
 import { createApp } from '../src/app.ts';
 import { AgentAccess } from '../src/agents.ts';
 import type { AuditInput } from '../src/audit-port.ts';
@@ -408,6 +409,140 @@ void test('(migration 148): the database refuses a malformed title, and Agents m
     throw new Error('roll back');
   }), /roll back/);
   assert.deepEqual(titles, [null, ...templates.map((template) => template.name)]);
+});
+
+void test('(migration 212): Agent names and titles with control or format characters are refused by the API and the database alike', async () => {
+  const personalInput = { ...teamInput('chn_unused'), kind: 'personal', home_channel_id: undefined, position: undefined };
+  const [template] = agentTemplateList.parse((await call('bob', '/agent-templates')).json).items;
+  assert.ok(template);
+  const mine = agentDetail.parse((await call('bob', '/agents', personalInput)).json);
+  const samples: [text: string, allowed: boolean][] = [
+    ['\u200b', false], ['甲\u200b乙', false], ['甲\u202e乙', false], ['甲\u2069乙', false], ['甲\u0007乙', false], ['甲\u0000乙', false],
+    ['\u200d', false], ['\ufe0f', false], ['\u3164', false], ['\u200d \u200d', false], ['\u2800', false], ['甲\u2800乙', true],
+    ['甲\u2028乙', false], ['甲\u2029乙', false], ['\u{13441}', false], ['\u{13442}', false], ['\u{16fe4}', false], ['\u{1d159}', false],
+    ['👨\u200d💻', true], ['❤\ufe0f', true], ['👨\u200d💻 工程助理', true], ['Ça va 助理', true],
+  ];
+  for (const [text, allowed] of samples) {
+    const label = JSON.stringify(text);
+    for (const [method, path, body] of [
+      ['POST', '/agents', { ...personalInput, name: text }],
+      ['POST', '/agents', { ...personalInput, title: text }],
+      ['POST', '/agents', { ...personalInput, template_id: template.id, name: text }],
+      ['PATCH', '/agents/' + mine.id, { name: text }],
+      ['PATCH', '/agents/' + mine.id, { title: text }],
+    ] as const) {
+      if (allowed) {
+        const taken = await call('bob', path, body, method);
+        assert.equal(taken.status, method === 'POST' ? 201 : 200, label + ' ' + taken.text);
+      } else await expectError(call('bob', path, body, method), 400, 'BAD_REQUEST');
+    }
+    // Postgres text cannot hold NUL at all, so no CHECK ever sees one: only the API can answer 400 for it.
+    if (text.includes('\u0000')) continue;
+    for (const [column, constraint] of [['name', /agents_name_visible/], ['title', /agents_title_visible/]] as const) {
+      const write = sql`update agents set ${sql.ref(column)} = ${text} where id = ${mine.id}`.execute(admin);
+      if (allowed) await write;
+      else await assert.rejects(write, constraint, column + ' ' + label);
+    }
+  }
+});
+
+void test('(migration 212): the database lists the same code points as the contracts, every one of Unicode', async () => {
+  const points = Array.from({ length: 0x10ffff }, (_, i) => i + 1).filter((point) => point < 0xd800 || point > 0xdfff);
+  const every = sql`generate_series(1, 1114111) as point where point not between 55296 and 57343`;
+  const stored = (await sql<{ inside: number[]; alone: number[] }>`select
+      coalesce(array_agg(point order by point) filter (where not br_text_readable('a' || chr(point) || 'b')), '{}') as inside,
+      coalesce(array_agg(point order by point) filter (where not br_text_readable(chr(point))), '{}') as alone
+    from ${every}`.execute(admin)).rows[0];
+  const inside = points.filter((point) => !readableText('a' + String.fromCodePoint(point) + 'b'));
+  assert.ok(inside.length > 200 && inside.includes(0x202e) && inside.includes(0x2028) && inside.includes(0x2029) && !inside.includes(0x200d));
+  assert.ok(stored);
+  assert.deepEqual(stored.inside, inside, 'refused inside a text');
+  assert.deepEqual(stored.alone, points.filter((point) => !readableText(String.fromCodePoint(point))), 'nothing to see alone');
+
+  // What one character counts as in a reserved name: nothing, or a letter of one. Postgres may know an older Unicode than
+  // Node: a character it has not heard of may count in the contracts only, so the API refuses more, never less.
+  const parts = ['', ...Array.from('我的幕僚agent')];
+  const wanted = new Map(points.map((point) => [point, agentNameKey(String.fromCodePoint(point))] as const).filter(([, key]) => parts.includes(key)));
+  const keys = (await sql<{ point: number; key: string; known: boolean }>`select * from (
+      select point, br_agent_name_key(chr(point)) as key, unicode_assigned(chr(point)) as known from ${every}) every_point
+    where key = any(${parts}::text[]) or point = any(${[...wanted.keys()]}::int[])`.execute(admin)).rows;
+  assert.ok(keys.some(({ point, key }) => point === 0xf9bb && key === '僚'), 'the compatibility form of 僚');
+  assert.deepEqual(keys.filter(({ point, key, known }) => key !== wanted.get(point) && (known || parts.includes(key))), []);
+});
+
+void test('(migration 212): only a 幕僚 may have one of its names, at creation, from a template and at a rename, in the API and the database', async () => {
+  const personalInput = { ...teamInput('chn_unused'), kind: 'personal', home_channel_id: undefined, position: undefined };
+  const [template] = agentTemplateList.parse((await call('bob', '/agent-templates')).json).items;
+  assert.ok(template);
+  const home = await channel('dave', 'private', ['bob']);
+  const personal = agentDetail.parse((await call('bob', '/agents', personalInput)).json);
+  const team = agentDetail.parse((await call('dave', '/agents', teamInput(home.id))).json);
+  const [staff] = await listIds('bob', 'staff');
+  assert.ok(staff, 'signing in still makes the 幕僚, by its reserved name');
+  const samples: [name: string, reserved: boolean][] = [
+    ['我的幕僚', true], ['幕僚 Agent', true], ['幕僚', true], ['幕 僚agent', true], ['幕僚\u3000ＡＧＥＮＴ', true], ['幕\u200d僚', true], ['幕\uf9bb', true],
+    ['幕僚\u2800', true], ['我的\u2800幕僚', true],
+    ['幕僚\u{13441}', true], ['幕僚\u{13442}', true], ['幕僚\u{16fe4}', true], ['幕僚\u{1d159}', true],
+    ['行銷幕僚', false], ['幕僚 Agents', false],
+  ];
+  for (const [name, reserved] of samples) {
+    for (const [who, method, path, body] of [
+      ['bob', 'POST', '/agents', { ...personalInput, name }],
+      ['bob', 'POST', '/agents', { ...personalInput, template_id: template.id, name }],
+      ['dave', 'POST', '/agents', teamInput(home.id, { name })],
+      ['bob', 'PATCH', '/agents/' + personal.id, { name }],
+      ['dave', 'PATCH', '/agents/' + team.id, { name }],
+    ] as const) {
+      if (reserved) await expectError(call(who, path, body, method), 400, 'BAD_REQUEST');
+      else assert.equal((await call(who, path, body, method)).status, method === 'POST' ? 201 : 200, name);
+    }
+    for (const id of [personal.id, team.id]) {
+      const write = sql`update agents set name = ${name} where id = ${id}`.execute(admin);
+      if (reserved) await assert.rejects(write, /agents_name_reserved/, name);
+      else await write;
+    }
+    assert.equal((await call('bob', '/agents/' + staff.id, { name }, 'PATCH')).status, 200, 'the 幕僚 itself: ' + name);
+  }
+  assert.equal((await call('bob', '/agents/' + staff.id, { name: '我的幕僚' }, 'PATCH')).status, 200);
+  // A title is no name: it may say so.
+  assert.equal((await call('bob', '/agents/' + personal.id, { title: '幕僚' }, 'PATCH')).status, 200);
+  // Someone else's Agent still answers as before, whatever the name.
+  await expectError(call('carol', '/agents/' + personal.id, { name: '我的幕僚' }, 'PATCH'), 404, 'NOT_FOUND');
+});
+
+void test('(migration 212): the upgrade cleans the names and titles that break the rule, and only those', async () => {
+  const migration = await readFile(new URL('../migrations/212-agent-text-chars.sql', import.meta.url), 'utf8');
+  const upgrade = migration.slice(migration.indexOf('DO $$'));
+  assert.match(upgrade, /^DO \$\$[\s\S]*ADD CONSTRAINT agents_name_reserved/);
+  const rows: [id: string, kind: string, name: string, title: string | null, nameAfter: string, titleAfter: string | null][] = [
+    ['fine', 'personal', '👨\u200d💻 工程', '❤\ufe0f 收藏', '👨\u200d💻 工程', '❤\ufe0f 收藏'],
+    ['fine_spaces', 'team', ' 前後有空白 ', null, ' 前後有空白 ', null],
+    ['inside', 'team', '財\u200b務\u202e長', '產品\u2066顧問', '財務長', '產品顧問'],
+    ['separators', 'team', '營運\u2028顧問\u2029', '客服\u2029專員', '營運顧問', '客服專員'],
+    ['edges', 'personal', '\u200b\u3000助理 \ufeff', '\u200b 顧問\u3000\u200b', '助理', '顧問'],
+    ['nothing', 'personal', '\u200b', '\u202e\u200b', '未命名 Agent', null],
+    ['joiners', 'personal', '\u200d \u200d', '\u3164', '未命名 Agent', null],
+    ['agent', 'personal', 'Ag\u200bent', null, '未命名 Agent', null],
+    ['reserved', 'team', '幕 僚ＡＧＥＮＴ', '幕僚', '未命名 Agent', '幕僚'],
+    ['reserved_hidden', 'personal', '我的\u200b幕僚', null, '未命名 Agent', null],
+    ['reserved_blank', 'team', '幕僚\u2800', '\u2800', '未命名 Agent', null],
+    ['reserved_blanks', 'personal', '幕\u{13441}僚\u{1d159}', '\u{13442}\u{16fe4}', '未命名 Agent', null],
+    ['longer', 'personal', '行銷幕僚', null, '行銷幕僚', null],
+    ['staff', 'staff', '我的幕僚', null, '我的幕僚', null],
+  ];
+  let after: unknown[] = [];
+  await assert.rejects(admin.transaction().execute(async (tx) => {
+    // A table of this session only, in front of the real one: the same columns, none of its checks yet.
+    await sql`create temporary table agents on commit drop as select * from public.agents limit 0`.execute(tx);
+    for (const [id, kind, name, title] of rows) {
+      await sql`insert into pg_temp.agents (tenant_id, id, kind, name, title) values (${tenantId}, ${id}, ${kind}, ${name}, ${title})`.execute(tx);
+    }
+    await sql.raw(upgrade).execute(tx);
+    after = (await sql<{ id: string; name: string; title: string | null; updated_at: Date | null }>`select id, name, title, updated_at
+      from pg_temp.agents`.execute(tx)).rows.map((row) => [row.id, row.name, row.title, row.updated_at]).sort();
+    throw new Error('roll back');
+  }), /roll back/);
+  assert.deepEqual(after, rows.map(([id, , , , name, title]) => [id, name, title, null]).sort());
 });
 
 void test('a personal Agent made without a look gets one none of the person\'s own Agents show, then the least used; others\' Agents do not count', async () => {

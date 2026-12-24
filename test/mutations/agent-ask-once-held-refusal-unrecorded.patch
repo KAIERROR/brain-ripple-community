@@ -1,0 +1,13 @@
+# test: apps/api/test/a2a-ask-once.integration.ts
+# expect-red: an Agent its asker does not own
+diff --git a/apps/api/src/decisions.ts b/apps/api/src/decisions.ts
+--- a/apps/api/src/decisions.ts
++++ b/apps/api/src/decisions.ts
+@@ -135,7 +135,6 @@ export class DecisionCards {
+       .execute(tx)).rows.at(0);
+     // The existing card belongs to the asker. The different-owner flow needs a dedicated owner's inbox.
+     if (!speaker?.owned) {
+-      await record('permission');
+       return deny;
+     }
+     const asked = [...new Set(askAgentIds)].filter((id) => agentIdFormat.test(id));

@@ -4,12 +4,12 @@ diff --git a/apps/web/src/human-press.ts b/apps/web/src/human-press.ts
 index 5d0ce21..3159861 100644
 --- a/apps/web/src/human-press.ts
 +++ b/apps/web/src/human-press.ts
-@@ -62,7 +62,7 @@ export function signedByHuman(action: HumanAction, about: SignedAnswer, event: B
+@@ -63,7 +63,7 @@ export function signedByHuman(action: HumanAction, about: SignedAnswer, event: B
    return tauriDesktop().call('desktop_confirm', {
      fields: { ...about, scope: 'once', ...signer }, click: { detail: held.detail, x: held.clientX, y: held.clientY, rect },
    }).then(signed => signed.proof, (problem: unknown) => {
--    if (problem === desktopConfirmNotPaired) return pressedByHuman(action, held);
-+    if (problem === desktopConfirmNotPaired) return pressedByHuman(action, event);
+-    if (problem instanceof DesktopFailure && problem.code === desktopConfirmNotPaired) return pressedByHuman(action, held);
++    if (problem instanceof DesktopFailure && problem.code === desktopConfirmNotPaired) return pressedByHuman(action, event);
      throw new HumanPressRefused(whyNotSigned(problem));
    });
  }

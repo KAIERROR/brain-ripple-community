@@ -12,7 +12,7 @@ import type { BridgeTaskA2a } from '@brain-ripple/contracts/bridge';
 import { channelRecord, messageRecord } from '@brain-ripple/contracts/chat';
 import { workOrigin } from '@brain-ripple/contracts/memory';
 import { askRefusal } from '../src/a2a-asking.ts';
-import type { AskingTask, AskRefusal } from '../src/a2a-asking.ts';
+import type { AskingTask, AskRefusal, AskUse } from '../src/a2a-asking.ts';
 import { withSession } from '../src/db.ts';
 import { readTaskRow } from '../src/orchestration.ts';
 import {
@@ -126,12 +126,12 @@ const finish = (asker: Asker) => complete(asker.token, asker.id, '好');
 
 /** The check itself, on the task as it is now with these values instead. Null: it may ask. */
 const checked = (asker: Asker, over: Partial<Omit<AskingTask, 'handoff'>> & { handoff?: Partial<AskingTask['handoff']> } = {},
-  { bridgeId = asker.bridgeId, on = true }: { bridgeId?: string | null; on?: boolean } = {}) =>
+  { bridgeId = asker.bridgeId, on = true, use = { kind: 'claim' } }: { bridgeId?: string | null; on?: boolean; use?: AskUse } = {}) =>
   withSession(db, sessionOf(asker.who), async (tx) => {
     const row = await readTaskRow(tx, sessionOf(asker.who), asker.id);
     assert.ok(row);
     return askRefusal({ agentQuestions: on }, tx, sessionOf(asker.who),
-      { ...row, ...over, handoff: { ...row.handoff, ...over.handoff } }, bridgeId);
+      { ...row, ...over, handoff: { ...row.handoff, ...over.handoff } }, bridgeId, use);
   });
 
 const write = async (asker: { id: string; token: string }, to: string[], body = '你的 Agent 知道這件事嗎？') =>
@@ -563,7 +563,8 @@ void test('the Bridge went offline while the card waited: the approval still sen
     assert.equal((await call('carol', '/decision-cards/' + cardId + '/release', { body: '好了嗎？' })).status, 409);
     assert.equal((await said(room)).length, before.length + 1);
     assert.equal((await replyTasks(asker.id)).length, 1);
-    assert.equal((await claimed(asker.token, asker.id)).a2a?.role, 'ask');
+    // The approved question was its one question: the claim gives it no part again.
+    assert.equal((await claimed(asker.token, asker.id)).a2a, undefined);
     await finish(asker);
   }
 });
@@ -575,12 +576,13 @@ void test('the Bridge was removed while the card waited: the question is not sen
   const before = await said(room);
   await bridgeOffline(asker);
   // Offline alone does not refuse; removed does, and nothing else changed.
-  assert.equal(await checked(asker), null);
+  const approval: AskUse = { kind: 'release', cardId };
+  assert.equal(await checked(asker, {}, { use: approval }), null);
   bridges.delete('carol');
   assert.equal((await call('carol', '/bridges/' + asker.bridgeId, undefined, 'DELETE')).status, 200);
   const result = await approved(cardId);
   assert.deepEqual(result, ['permission', 'pending'], 'approved with its Bridge removed: ' + JSON.stringify(result));
-  assert.equal(await checked(asker), 'bridge');
+  assert.equal(await checked(asker, {}, { use: approval }), 'bridge');
   assert.equal(lastRelease(cardId), 'permission');
   assert.deepEqual(await said(room), before);
   assert.deepEqual(await replyTasks(asker.id), []);
