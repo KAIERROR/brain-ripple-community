@@ -4,11 +4,11 @@
 # expect-red: table_update: a task on the computer of its asker changes rows in the personal tables of the asker only
 # expect-red: a task that took over from one on the computer of its asker writes to the personal tables of the asker only
 diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
-index d1cab4a..d2d19d1 100644
+index 8f58428..decb35f 100644
 --- a/apps/api/src/kb-routes.ts
 +++ b/apps/api/src/kb-routes.ts
-@@ -786,7 +786,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
-         const row = await heldTask(tx, { session, bridgeId }, taskId);
+@@ -810,7 +810,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
+         if (row.people_touched) throw new TableRefused('people_looked_up');
          return { dataLevel: row.data_level, actionCeiling: ceilingOf(row), limited: row.limited_touched ?? false,
            localNotes: row.local_notes_read ?? false,
 -          local: row.local_touched ?? false,

@@ -57,7 +57,7 @@ const tablesByCopy = {
     'message_mentions',
     'message_object_refs', 'message_promotions', 'message_removals', 'notice_acceptances', 'notifications',
     'org_unit_members', 'org_units', 'organization', 'payment_bindings', 'read_positions', 'schedule_runs',
-    'schedules', 'session', 'sidebar_prefs', 'skill_versions', 'skills', 'sources', 'spaces', 'staff_ai_usage', 'task_instructions',
+    'schedules', 'session', 'sidebar_prefs', 'skill_versions', 'skills', 'sources', 'spaces', 'staff_ai_usage', 'staff_change_drafts', 'task_instructions',
     'task_wait_entries',
     'tenant_external_services', 'tenant_settings', 'tenants', 'user', 'verification', 'waits'],
 };

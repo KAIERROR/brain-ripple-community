@@ -3,13 +3,13 @@
 # expect-red: table_insert: a marked task adds rows to the personal tables of the asker only
 # expect-red: table_update: a marked task changes rows in the personal tables of the asker only
 diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
-index d1cab4a..72dbdfd 100644
+index 8f58428..3fbd5ec 100644
 --- a/apps/api/src/kb-routes.ts
 +++ b/apps/api/src/kb-routes.ts
-@@ -784,7 +784,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
-       async (tx) => {
-         const { session, bridgeId } = c.get('bridge');
+@@ -808,7 +808,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
          const row = await heldTask(tx, { session, bridgeId }, taskId);
+         // What a run learned by looking colleagues up goes into no table, like the memory of its Agent.
+         if (row.people_touched) throw new TableRefused('people_looked_up');
 -        return { dataLevel: row.data_level, actionCeiling: ceilingOf(row), limited: row.limited_touched ?? false,
 +        return { dataLevel: row.data_level, actionCeiling: ceilingOf(row), limited: false,
            localNotes: row.local_notes_read ?? false,

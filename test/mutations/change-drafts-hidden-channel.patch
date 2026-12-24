@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: a hidden channel and one that does not exist get the same answer
+diff --git a/apps/api/migrations/189-staff-change-drafts.sql b/apps/api/migrations/189-staff-change-drafts.sql
+--- a/apps/api/migrations/189-staff-change-drafts.sql
++++ b/apps/api/migrations/189-staff-change-drafts.sql
+@@ -112,7 +112,7 @@
+ CREATE FUNCTION br_change_draft_channel_ok(p_channel text, p_tier text) RETURNS boolean
+   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+   AS $$ SELECT EXISTS (SELECT FROM channels c WHERE c.tenant_id = br_tenant() AND c.id = p_channel
+-        AND br_channel_role(c.tenant_id, c.id) = 'owner' AND c.unit_id IS NULL AND NOT c.archived
++        AND c.unit_id IS NULL AND NOT c.archived
+         AND br_data_level_rank(c.data_level) <= coalesce(br_data_level_rank(br_tier_max_level(p_tier)), -1)) $$;
+ 
+ -- Preparing one: 'ok', 'not_here', 'limit', 'duplicate' or 'not_found'. The lock is the one every tier change takes, so the

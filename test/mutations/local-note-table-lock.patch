@@ -1,12 +1,12 @@
 # test: apps/api/test/rls-data-tables-agent.integration.ts
 # expect-red: a task given words of a run on local files while its write came in writes to personal tables only
 diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
-index d1cab4a..15997c9 100644
+index 8f58428..0157569 100644
 --- a/apps/api/src/kb-routes.ts
 +++ b/apps/api/src/kb-routes.ts
-@@ -785,7 +785,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
-         const { session, bridgeId } = c.get('bridge');
-         const row = await heldTask(tx, { session, bridgeId }, taskId);
+@@ -809,7 +809,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
+         // What a run learned by looking colleagues up goes into no table, like the memory of its Agent.
+         if (row.people_touched) throw new TableRefused('people_looked_up');
          return { dataLevel: row.data_level, actionCeiling: ceilingOf(row), limited: row.limited_touched ?? false,
 -          localNotes: row.local_notes_read ?? false,
 +          localNotes: false,
