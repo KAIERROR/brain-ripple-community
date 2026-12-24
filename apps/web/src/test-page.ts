@@ -100,6 +100,8 @@ export function openPage(hash: string) {
     location, history,
   });
   Object.assign(document, {
+    // A browser that knows the input event, which is how React hears typing.
+    oninput: null,
     body, documentElement: body.parentNode, defaultView: window, activeElement: body, createElement: element,
     createElementNS: (_space: string, name: string) => element(name),
     createTextNode: (text: string) => new PageNode(3, '#text', document, text),
@@ -111,6 +113,12 @@ export function openPage(hash: string) {
     removeItem: (key: string) => { kept.delete(key); },
   };
   for (const [name, value] of Object.entries({ window, document, localStorage: storage, sessionStorage: storage })) vi.stubGlobal(name, value);
+  const formNamed = (name: string) => {
+    const [form] = root.all(node => node.nodeName === 'FORM' && node.getAttribute('aria-label') === name);
+    if (!form) throw new Error(`no form named ${name}`);
+    const [button] = form.all(node => node.nodeName === 'BUTTON' && node.getAttribute('type') === 'submit');
+    return { form, canSend: button !== undefined && !button.hasAttribute('disabled') };
+  };
 
   return {
     root: root as unknown as Element,
@@ -137,12 +145,22 @@ export function openPage(hash: string) {
       list.send(event, true);
       list.send(event, false);
     },
+    /** Fills in the text field with this label, as typing does. */
+    fill(label: string, value: string) {
+      const found = root.all(node => node.nodeName === 'LABEL' && node.textContent.trim() === label)
+        .flatMap(node => node.all(inner => inner.nodeName === 'INPUT'));
+      const [field] = found;
+      if (!field || found.length > 1) throw new Error(`${String(found.length)} fields labelled ${label}`);
+      const event = { type: 'input', target: Object.assign(field, { type: 'text', value }), bubbles: true, timeStamp: Date.now() };
+      field.send(event, true);
+      field.send(event, false);
+    },
+    /** Whether the form with this name has a send button that is on. */
+    canSend: (name: string) => formNamed(name).canSend,
     /** Sends the form with this name; as in a browser, not while its send button is off. */
     submit(name: string) {
-      const [form] = root.all(node => node.nodeName === 'FORM' && node.getAttribute('aria-label') === name);
-      if (!form) throw new Error(`no form named ${name}`);
-      const [button] = form.all(node => node.nodeName === 'BUTTON' && node.getAttribute('type') === 'submit');
-      if (!button || button.hasAttribute('disabled')) return;
+      const { form, canSend } = formNamed(name);
+      if (!canSend) return;
       const event = { type: 'submit', target: form, bubbles: true, timeStamp: Date.now(), preventDefault: () => undefined, stopPropagation: () => undefined };
       form.send(event, true);
       form.send(event, false);

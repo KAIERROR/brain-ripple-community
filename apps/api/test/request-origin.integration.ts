@@ -191,7 +191,7 @@ void test('ordinary reads stay open: a link from another site still opens', asyn
 /** One counted read: other pages do not get to it, by GET or by HEAD; our pages and a client that is no browser do. */
 async function countedRead(route: string, status: number) {
   assert.ok(app.routes.some((item) => item.method === 'GET' && item.path === route), route + ' is a route of the server');
-  const path = route.replace(/:\w+/g, 'zzz') + (route.endsWith('/search/messages') ? '?q=zzz' : '');
+  const path = route.replace(/:\w+/g, 'zzz') + (route.includes('/search') ? '?q=zzz' : '');
   for (const headers of fromOthers) {
     assert.deepEqual(await ask('GET', path, { cookie, ...headers }), refused, JSON.stringify(headers));
     // An answer to HEAD has no body.
@@ -212,13 +212,21 @@ void test('a file of a channel follows the check', () => countedRead('/api/chann
 void test('a file sent to an agent follows the check', () => countedRead('/api/attachments/:id', 404));
 void test('searching messages follows the check', () => countedRead('/api/search/messages', 200));
 void test('the list of left workspaces follows the check', () => countedRead('/api/departed', 200));
+void test('searching for something to link follows the check', () => countedRead('/api/refs/search', 200));
+void test('the list of tables follows the check', () => countedRead('/api/tables', 200));
+void test('opening a table follows the check', () => countedRead('/api/tables/:id', 404));
+void test('the memories of an agent follow the check', () => countedRead('/api/agents/:agentId/memories', 404));
+void test('looking at a folder preview again follows the check', () => countedRead('/api/kb/sources/:id/import-previews/:previewId', 404));
 
 void test('the reads next to a counted read stay open', async () => {
-  for (const path of ['/api/kb/tree', '/api/kb/docs/zzz/revisions', '/api/channels/zzz/messages', '/api/attachment-retention']) {
+  for (const path of ['/api/kb/tree', '/api/kb/docs/zzz/revisions', '/api/channels/zzz/messages', '/api/attachment-retention',
+    '/api/agents', '/api/agents/zzz', '/api/kb/sources/zzz/runs']) {
+    // The last one answers this person with a 403 of its own, after a look into the database.
+    const ours = await ask('GET', path, { cookie, origin: webOrigin });
     for (const headers of fromOthers) {
       const answer = await ask('GET', path, { cookie, ...headers });
-      assert.notEqual(answer.status, 403, path + ' ' + JSON.stringify(headers));
-      assert.ok(answer.queries > 0, path);
+      assert.equal(answer.status, ours.status, path + ' ' + JSON.stringify(headers));
+      assert.ok(answer.queries > 0, path + ' ' + JSON.stringify(headers));
     }
   }
 });

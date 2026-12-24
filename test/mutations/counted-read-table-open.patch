@@ -1,0 +1,13 @@
+# test: apps/api/test/request-origin.integration.ts
+# expect-red: opening a table follows the check
+diff --git a/apps/api/src/request-origin.ts b/apps/api/src/request-origin.ts
+--- a/apps/api/src/request-origin.ts
++++ b/apps/api/src/request-origin.ts
+@@ -52,7 +52,6 @@ const countedReads = [
+ countedReads.push(
+   /^\/api\/refs\/search$/,
+   /^\/api\/tables$/,
+-  /^\/api\/tables\/[^/]+$/,
+   /^\/api\/agents\/[^/]+\/memories$/,
+   /^\/api\/kb\/sources\/[^/]+\/import-previews\/[^/]+$/,
+ );

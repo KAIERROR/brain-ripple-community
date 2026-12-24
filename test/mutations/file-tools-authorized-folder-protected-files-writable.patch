@@ -1,0 +1,14 @@
+# test: apps/bridge/test/local-scope.test.ts
+# expect-red: Write and Edit never change a folder's .git hooks, .git config, .claude or .codex, and the refusal is logged
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index dcf6b8dd5..45b9824f9 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -304,7 +304,6 @@ async function fileCallInside(cwd: string, toolName: string, toolInput: unknown,
+       continue;
+     }
+     if (folder.access !== 'read_write') return refuse('read only folder');
+-    if (inProtectedMetadata(folder.path, target)) return refuse('protected metadata');
+     // README decision 5: changing a file there does not ask, but keeps the old version first. No copy, no change.
+     if (!folders.versions) return refuse('old version cannot be kept');
+     let copy: string | null;
