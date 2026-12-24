@@ -1100,8 +1100,9 @@ export class KbService {
           from br_kb_move_readers(${docId}, ${space.id}, ${level})`.execute(tx)).rows.at(0);
         if (!readers) return { status: 'forbidden' as const };
         if (readers.asks && input.confirm_more_readers !== true) {
+          const asked = renamed ? await this.linkersToAsk(tx, session.tenantId, row, readable, passedOver) : [];
           return { status: 'more_readers' as const, readers: { people: readers.people, people_count: readers.people_count,
-            others: readers.others, linking: linkers.map((linker) => ({ doc_id: linker.id, path: linker.path })) } };
+            others: readers.others, linking: asked.map((linker) => ({ doc_id: linker.id, path: linker.path })) } };
         }
         // The version goes first: a moved document is pending, so the version policy (edit right) would refuse it after.
         // The database gives this version the new space when the row below moves (098 br_kb_move_revision_space).
@@ -1232,6 +1233,25 @@ export class KbService {
         and exists (select from kb_links l where l.tenant_id = d.tenant_id and l.from_doc_id = d.id
           and l.to_doc_id = ${docId})
       order by d.id`.execute(tx)).rows.filter((row) => readable.has(row.id) && !passedOver.has(row.id));
+  }
+
+  /**
+   * Every document the caller reads that may link here, for the question before a move under a new name; only rewriting
+   * passes over the ones whose links failed three times. kb_links may be out of date for those, and has nothing after an
+   * import, so their present text counts as well: the old name in it, or an escaped character, is enough, as in
+   * br_kb_link_passed_over (193). So one that only mentions the name is listed too.
+   */
+  private async linkersToAsk(tx: DbTransaction, tenantId: string, doc: { id: string; path: string }, readable: Set<string>,
+    passedOver: Set<string>): Promise<{ id: string; path: string }[]> {
+    const failed = [...passedOver].filter((id) => readable.has(id));
+    return (await sql<{ id: string; path: string }>`select d.id, d.path from kb_docs d
+      where d.tenant_id = ${tenantId} and d.id <> ${doc.id} and d.id in (
+        select l.from_doc_id from kb_links l where l.tenant_id = ${tenantId} and l.to_doc_id = ${doc.id}
+        union
+        select f.id from kb_docs f where f.tenant_id = ${tenantId} and f.id = any(${failed}::text[])
+          and (f.body ~ '%[0-9A-Fa-f]{2}' or strpos(translate(lower(f.body collate "und-x-icu"), 'ς', 'σ'),
+            translate(lower(${fileKey(doc.path)}::text collate "und-x-icu"), 'ς', 'σ')) > 0))
+      order by d.id`.execute(tx)).rows.filter((row) => readable.has(row.id));
   }
 
   /**

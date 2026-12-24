@@ -2,15 +2,15 @@
 # expect-red: a move that lets more people read the document waits for a confirmation, and writes nothing before it
 # expect-red: the answer names who may read the document: by person, not by how many
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index fbaa28c9b..f5348a9f5 100644
+index 07e84f574..0d8a04082 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -1057,7 +1057,7 @@ export class KbService {
+@@ -1099,7 +1099,7 @@ export class KbService {
          const readers = (await sql<KbMoveMoreReaders & { grew: boolean; asks: boolean }>`select grew, asks, people, people_count, others
            from br_kb_move_readers(${docId}, ${space.id}, ${level})`.execute(tx)).rows.at(0);
          if (!readers) return { status: 'forbidden' as const };
 -        if (readers.asks && input.confirm_more_readers !== true) {
 +        if (readers.asks && input.confirm_more_readers === false) {
+           const asked = renamed ? await this.linkersToAsk(tx, session.tenantId, row, readable, passedOver) : [];
            return { status: 'more_readers' as const, readers: { people: readers.people, people_count: readers.people_count,
-             others: readers.others, linking: linkers.map((linker) => ({ doc_id: linker.id, path: linker.path })) } };
-         }
+             others: readers.others, linking: asked.map((linker) => ({ doc_id: linker.id, path: linker.path })) } };

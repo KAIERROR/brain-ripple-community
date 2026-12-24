@@ -18,8 +18,8 @@ import { staffRequestResult, taskRecord } from '@brain-ripple/contracts/a2a';
 import { bridgePairResult, claimResponse, eventsResponse } from '@brain-ripple/contracts/bridge';
 import { chatApiError } from '@brain-ripple/contracts/chat';
 import {
-  aiExcludeSettings, kbAnswerStyles, kbDocDetail, kbPath, kbSearchResult, kbSourceList, kbSourceRecord, kbSpaceList, kbSyncRunList, kbTree,
-  kbUnansweredDays, kbUnansweredReport,
+  aiExcludeSettings, kbAnswerStyles, kbDocDetail, kbMoveMoreReaders, kbPath, kbSearchResult, kbSourceList, kbSourceRecord, kbSpaceList,
+  kbSyncRunList, kbTree, kbUnansweredDays, kbUnansweredReport,
 } from '@brain-ripple/contracts/kb';
 import { tableDetail, tableQaPage } from '@brain-ripple/contracts/tables';
 import { createApp } from '../src/app.ts';
@@ -1038,6 +1038,146 @@ void test('a move under a file name another document of the source has leaves th
     assert.deepEqual(await stored(other), { path: '原處/同名.md', body: '假資料：另一份', rev: 1 });
   } finally {
     await sql`delete from kb_links where tenant_id = ${tenantId} and from_doc_id = any(${ids}::text[])`.execute(admin);
+    await sql`delete from kb_docs where tenant_id = ${tenantId} and source_id = ${ownSource}`.execute(admin);
+    await sql`delete from kb_sources where tenant_id = ${tenantId} and id = ${ownSource}`.execute(admin);
+    for (const id of ids) await sync.markPendingCommitted(tenantId, { type: 'kb_doc', id });
+    await sync.flush(tenantId, ids.map((id) => ({ type: 'kb_doc', id }) as const));
+  }
+});
+
+void test('the question before a move lists a linking document whose links failed three times, and none the person may not read', async () => {
+  const hex = randomUUID().replaceAll('-', '');
+  const commit = 'a'.repeat(40);
+  const ownSource = 'kbs_mvasks_' + run;
+  const [mine, theirs, company] = ['ksp_' + hex.slice(0, 24), 'ksp_' + hex.slice(8), 'ksp_' + hex.slice(4, 28)];
+  const [moving, right, failed, hidden] = ['kbd_mvasks_moving_' + run, 'kbd_mvasks_right_' + run, 'kbd_mvasks_failed_' + run,
+    'kbd_mvasks_hidden_' + run];
+  const linking = '假資料：見 [[舊名]]';
+  const docs = [[moving, mine, '個人/舊名.md', '舊名', '假資料：要搬的文件'], [right, company, '公司/連結.md', '連結', linking],
+    [failed, company, '公司/整理失敗.md', '整理失敗', linking], [hidden, theirs, '別人/私人筆記.md', '私人筆記', linking]] as const;
+  const ids = docs.map(([id]) => id);
+  const stored = async (id: string) => (await sql<{ path: string; body: string; rev: number }>`select path, body, rev
+    from kb_docs where tenant_id = ${tenantId} and id = ${id}`.execute(admin)).rows[0];
+  const move = (confirmed: object) => call('alice', '/kb/docs/' + moving + '/move',
+    { base_rev: 1, space_id: company, path: '公司/新名.md', ...confirmed });
+  try {
+    // A source of its own, edited here and not synced: the vault and the other tests' documents stay out of it.
+    await admin.transaction().execute(async (tx) => {
+      await sql`insert into kb_sources (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by,
+          canonical, imported_at, imported_commit)
+        values (${ownSource}, ${tenantId}, 'FAKE', ${'example/move-asks-' + run}, 'main', ${people.alice.id}, 60,
+          ${people.alice.id}, 'postgres', now(), ${commit})`.execute(tx);
+      for (const [id, folder, owner] of [[mine, '個人', people.alice.id], [theirs, '別人', people.bob.id], [company, '公司', null]] as const) {
+        await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id, awaiting_setup)
+          values (${id}, ${tenantId}, ${ownSource}, ${folder}, ${owner ? 'personal' : 'tenant'}, ${owner}, true)`.execute(tx);
+      }
+      await openSpaces(tx, tenantId, [mine, theirs, company]);
+      for (const [id, space, path, title, body] of docs) {
+        await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level,
+            commit, rev, links_rev)
+          values (${id}, ${tenantId}, ${ownSource}, ${space}, ${path}, ${title}, ${body}, 'internal', 'internal',
+            ${commit}, 1, 1)`.execute(tx);
+        await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, authored_at, commit)
+          values (${tenantId}, ${id}, 1, ${path}, ${title}, ${body}, 'sync', now(), ${commit})`.execute(tx);
+        if (id === moving) continue;
+        await sql`insert into kb_links (tenant_id, from_doc_id, ord, raw, target, target_key, anchor, to_doc_id)
+          values (${tenantId}, ${id}, 0, '舊名', '舊名', '舊名', null, ${moving})`.execute(tx);
+      }
+      // Two of them were edited here since, and working out the links failed three times: an edit leaves the old ones there.
+      for (const [id, author] of [[failed, people.alice.id], [hidden, people.bob.id]] as const) {
+        await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, author_id, authored_at)
+          select tenant_id, id, 2, path, title, body || '，再看一次', 'edit', ${author}, now() from kb_docs
+          where tenant_id = ${tenantId} and id = ${id}`.execute(tx);
+        await sql`update kb_docs set body = body || '，再看一次', rev = 2 where tenant_id = ${tenantId} and id = ${id}`.execute(tx);
+        await sql`insert into kb_link_attempts (tenant_id, doc_id, kind, rev, failures, error_code)
+          values (${tenantId}, ${id}, 'link', 2, 3, 'timeout')`.execute(tx);
+      }
+    });
+    const objects = [...[mine, theirs, company].map((id) => ({ type: 'kb_space', id }) as const),
+      ...ids.map((id) => ({ type: 'kb_doc', id }) as const)];
+    for (const object of objects) await sync.markPendingCommitted(tenantId, object);
+    assert.ok(await sync.flush(tenantId, objects));
+    assert.equal((await call('alice', '/kb/docs/' + hidden)).status, 404, 'control: Alice does not read it');
+    assert.equal((await call('bob', '/kb/docs/' + moving)).status, 404, 'control: the move lets Bob read the document');
+
+    const asked = await move({});
+    assert.equal(asked.status, 409, JSON.stringify(asked.json));
+    assert.deepEqual(kbMoveMoreReaders.parse(asked.json).more_readers.linking,
+      [{ doc_id: failed, path: '公司/整理失敗.md' }, { doc_id: right, path: '公司/連結.md' }]);
+    assert.ok(![hidden, '私人筆記'].some((word) => JSON.stringify(asked.json).includes(word)), 'not a word of the one Alice does not read');
+    assert.deepEqual(await stored(moving), { path: '個人/舊名.md', body: '假資料：要搬的文件', rev: 1 });
+
+    // Rewriting still passes over the one that failed, and the answer still does not tell.
+    const moved = await move({ confirm_more_readers: true });
+    assert.equal(moved.status, 200, JSON.stringify(moved.json));
+    assert.deepEqual(moved.json, { rev: 2, changed: true, updated: [right], not_updated: [] });
+    assert.deepEqual([(await stored(right)).body, (await stored(failed)).body], ['假資料：見 [[新名]]', linking + '，再看一次']);
+  } finally {
+    await sql`delete from kb_links where tenant_id = ${tenantId} and from_doc_id = any(${ids}::text[])`.execute(admin);
+    await sql`delete from kb_docs where tenant_id = ${tenantId} and source_id = ${ownSource}`.execute(admin);
+    await sql`delete from kb_sources where tenant_id = ${tenantId} and id = ${ownSource}`.execute(admin);
+    for (const id of ids) await sync.markPendingCommitted(tenantId, { type: 'kb_doc', id });
+    await sync.flush(tenantId, ids.map((id) => ({ type: 'kb_doc', id }) as const));
+  }
+});
+
+void test('the question before a move lists a document whose links failed three times after an import, by the old name in its text', async () => {
+  const hex = randomUUID().replaceAll('-', '');
+  const commit = 'a'.repeat(40);
+  const ownSource = 'kbs_mvimport_' + run;
+  const [mine, theirs, company] = ['ksp_' + hex.slice(0, 24), 'ksp_' + hex.slice(8), 'ksp_' + hex.slice(4, 28)];
+  const [moving, escaped, named] = ['kbd_mvimport_moving_' + run, 'kbd_mvimport_escaped_' + run, 'kbd_mvimport_named_' + run];
+  const [plain, hidden, upToDate] = ['kbd_mvimport_plain_' + run, 'kbd_mvimport_hidden_' + run, 'kbd_mvimport_uptodate_' + run];
+  // The same name in capitals and with .md behind it: in small letters its last sigma is another one than in the file name.
+  const linking = '假資料：見 [[ΟΔΟΣ.md]]';
+  const docs = [[moving, mine, '個人/Οδος.md', '假資料：要搬的文件'],
+    [escaped, company, '公司/跳脫字元.md', '假資料：見 [路](' + encodeURIComponent('Οδος') + '.md)'],
+    [named, company, '公司/有舊名.md', linking], [plain, company, '公司/沒提到.md', '假資料：見 [[別份]]，做了 50%'],
+    [hidden, theirs, '別人/私人筆記.md', linking], [upToDate, company, '公司/只是提到.md', '假資料：Οδος 不是連結']] as const;
+  const failed = [escaped, named, plain, hidden];
+  const ids = docs.map(([id]) => id);
+  const move = (confirmed: object) => call('alice', '/kb/docs/' + moving + '/move',
+    { base_rev: 1, space_id: company, path: '公司/新名.md', ...confirmed });
+  try {
+    // As an import leaves a source of its own: not one link is there, and for four documents working them out failed three times.
+    await admin.transaction().execute(async (tx) => {
+      await sql`insert into kb_sources (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by,
+          canonical, imported_at, imported_commit)
+        values (${ownSource}, ${tenantId}, 'FAKE', ${'example/move-import-' + run}, 'main', ${people.alice.id}, 60,
+          ${people.alice.id}, 'postgres', now(), ${commit})`.execute(tx);
+      for (const [id, folder, owner] of [[mine, '個人', people.alice.id], [theirs, '別人', people.bob.id], [company, '公司', null]] as const) {
+        await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id, awaiting_setup)
+          values (${id}, ${tenantId}, ${ownSource}, ${folder}, ${owner ? 'personal' : 'tenant'}, ${owner}, true)`.execute(tx);
+      }
+      await openSpaces(tx, tenantId, [mine, theirs, company]);
+      for (const [id, space, path, body] of docs) {
+        const title = path.slice(path.indexOf('/') + 1, -3);
+        await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level,
+            commit, rev, links_rev)
+          values (${id}, ${tenantId}, ${ownSource}, ${space}, ${path}, ${title}, ${body}, 'internal', 'internal',
+            ${commit}, 1, ${failed.includes(id) ? 0 : 1})`.execute(tx);
+        await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, authored_at, commit)
+          values (${tenantId}, ${id}, 1, ${path}, ${title}, ${body}, 'import', now(), ${commit})`.execute(tx);
+      }
+      await sql`insert into kb_link_attempts (tenant_id, doc_id, kind, rev, failures, error_code)
+        select ${tenantId}, f.id, 'link', 1, 3, 'timeout' from unnest(${failed}::text[]) as f(id)`.execute(tx);
+    });
+    const objects = [...[mine, theirs, company].map((id) => ({ type: 'kb_space', id }) as const),
+      ...ids.map((id) => ({ type: 'kb_doc', id }) as const)];
+    for (const object of objects) await sync.markPendingCommitted(tenantId, object);
+    assert.ok(await sync.flush(tenantId, objects));
+
+    const asked = await move({});
+    assert.equal(asked.status, 409, JSON.stringify(asked.json));
+    assert.deepEqual(kbMoveMoreReaders.parse(asked.json).more_readers.linking,
+      [{ doc_id: escaped, path: '公司/跳脫字元.md' }, { doc_id: named, path: '公司/有舊名.md' }]);
+    assert.ok(![hidden, '私人筆記'].some((word) => JSON.stringify(asked.json).includes(word)), 'not a word of the one Alice does not read');
+
+    // Rewriting passes over all of them, as it did, and the answer does not tell.
+    const moved = await move({ confirm_more_readers: true });
+    assert.equal(moved.status, 200, JSON.stringify(moved.json));
+    assert.deepEqual(moved.json, { rev: 2, changed: true, updated: [], not_updated: [] });
+  } finally {
     await sql`delete from kb_docs where tenant_id = ${tenantId} and source_id = ${ownSource}`.execute(admin);
     await sql`delete from kb_sources where tenant_id = ${tenantId} and id = ${ownSource}`.execute(admin);
     for (const id of ids) await sync.markPendingCommitted(tenantId, { type: 'kb_doc', id });

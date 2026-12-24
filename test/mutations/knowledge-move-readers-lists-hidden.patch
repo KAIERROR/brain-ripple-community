@@ -1,7 +1,7 @@
 # test: apps/api/test/kb-move-readers.integration.ts
 # expect-red: under a new name the answer lists the linking documents the person reads, and is the same without the others
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index 8ce585ae3..21b1607b5 100644
+index 07e84f574..d4e3257ab 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
 @@ -1066,6 +1066,10 @@ export class KbService {
@@ -15,12 +15,12 @@ index 8ce585ae3..21b1607b5 100644
      const operationId = 'kbo_' + randomUUID().replaceAll('-', '').slice(0, 24);
      let result: Awaited<ReturnType<KbService['moveDoc']>>;
      try {
-@@ -1101,7 +1105,8 @@ export class KbService {
-         if (!readers) return { status: 'forbidden' as const };
+@@ -1102,7 +1106,8 @@ export class KbService {
          if (readers.asks && input.confirm_more_readers !== true) {
+           const asked = renamed ? await this.linkersToAsk(tx, session.tenantId, row, readable, passedOver) : [];
            return { status: 'more_readers' as const, readers: { people: readers.people, people_count: readers.people_count,
--            others: readers.others, linking: linkers.map((linker) => ({ doc_id: linker.id, path: linker.path })) } };
-+            others: readers.others, linking: [...linkers, ...linking.filter((row) => !linkers.some((linker) => linker.id === row.id))]
+-            others: readers.others, linking: asked.map((linker) => ({ doc_id: linker.id, path: linker.path })) } };
++            others: readers.others, linking: [...asked, ...linking.filter((row) => !asked.some((linker) => linker.id === row.id))]
 +              .map((linker) => ({ doc_id: linker.id, path: linker.path })) } };
          }
          // The version goes first: a moved document is pending, so the version policy (edit right) would refuse it after.
