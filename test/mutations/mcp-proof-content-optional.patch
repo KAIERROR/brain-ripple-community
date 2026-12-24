@@ -1,0 +1,14 @@
+# test: packages/contracts/src/desktop.test.ts
+# expect-red: desktop proof: fixed fields in a fixed order; the app adds its own Bridge
+diff --git a/packages/contracts/src/desktop.ts b/packages/contracts/src/desktop.ts
+--- a/packages/contracts/src/desktop.ts
++++ b/packages/contracts/src/desktop.ts
+@@ -276,7 +276,7 @@
+   /** mcp_change only, and always there: the content the person read (mcpChangeFingerprint). */
+   fingerprint: fileHash.optional(),
+ });
+-export const desktopProofFields = proofFields.refine(fields => (fields.kind === 'mcp_change') === (fields.fingerprint !== undefined),
++export const desktopProofFields = proofFields.refine(fields => fields.kind === 'mcp_change' || fields.fingerprint === undefined,
+   'a fingerprint for an MCP change, and for nothing else');
+ export type DesktopProofFields = z.infer<typeof desktopProofFields>;
+ /** Nothing is signed or checked without the fingerprint it needs, nor with one it must not have. */

@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import { sql } from 'kysely';
-import { agentApiPaths, mcpChangeConfirm, mcpChangeRecord, mcpChangeRequest, mcpChangeResult } from '@brain-ripple/contracts/a2a';
+import { agentApiPaths, mcpChangeConfirm, mcpChangeRecord, mcpChangeRequest, mcpChangeResult, mcpServerOffResult } from '@brain-ripple/contracts/a2a';
 import type { McpChangeRequest } from '@brain-ripple/contracts/a2a';
-import { mcpReservedTarget, mcpServerKey, mcpTargetIsClean, type McpTransport } from '@brain-ripple/contracts/mcp-identity';
+import { McpServerKey } from '@brain-ripple/contracts/desktop';
+import { mcpChangeFingerprint, mcpReservedTarget, mcpServerKey, mcpTargetIsClean, type McpTransport } from '@brain-ripple/contracts/mcp-identity';
 import type { Audit } from './audit-port.ts';
 import { endGrants, grantsEnded } from './computer-use.ts';
 import { withSession } from './db.ts';
@@ -123,10 +124,35 @@ async function applyMark(tx: DbTransaction, session: DbSession, audit: Audit, ma
 }
 
 /**
- * POST /api/mcp/changes and /api/mcp/changes/:id/confirm. Accepting a server's tools or marking one read
+ * Turns one server of this person off, with every tool, mark and grant of it, and drops what they asked for on it and
+ * did not confirm yet, so an accept that is on its way cannot turn it on again. The changes are locked before the
+ * server, as a confirm does. Nothing there, or off already, is the same answer and no second audit line.
+ */
+async function turnOff(tx: DbTransaction, session: DbSession, audit: Audit, serverKey: string) {
+  const { tenantId, userId } = session;
+  await sql`select id from mcp_changes where tenant_id = ${tenantId} and user_id = ${userId} and used_at is null
+    and content is not null and content->>'server_key' = ${serverKey} order by id for update`.execute(tx);
+  await sql`update mcp_changes set content = null where tenant_id = ${tenantId} and user_id = ${userId} and used_at is null
+    and content is not null and content->>'server_key' = ${serverKey}`.execute(tx);
+  const server = (await sql<{ enabled: boolean }>`select enabled from mcp_servers where tenant_id = ${tenantId}
+      and user_id = ${userId} and server_key = ${serverKey} for update`.execute(tx)).rows.at(0);
+  if (!server) return;
+  const tools = (await sql<{ tool: string }>`update mcp_tools_accepted set enabled = false where tenant_id = ${tenantId}
+      and user_id = ${userId} and server_key = ${serverKey} and enabled returning tool`.execute(tx)).rows.map((row) => row.tool);
+  if (!server.enabled && tools.length === 0) return;
+  await sql`update mcp_servers set enabled = false where tenant_id = ${tenantId} and user_id = ${userId}
+    and server_key = ${serverKey}`.execute(tx);
+  await takeBack(tx, session, audit, serverKey, tools, 'tool_off');
+  await audit.record(tx, { tenantId, actorId: userId, action: 'mcp.server_off', metadata: { server_key: serverKey, turned_off: tools.length } });
+}
+
+/**
+ * POST /api/mcp/changes and /api/mcp/changes/:id/confirm, and /api/mcp/servers/:key/off. Accepting a server's tools or marking one read
  * only is asked for first: the API checks it, keeps it as it is, and gives back an id and a time. The desktop App signs
- * those (kind mcp_change, answer the op, scope once) after the person's click, and the confirm applies what was kept,
- * once, within 5 minutes, after checking everything again. Only the person's session: a Bridge token never gets here.
+ * those with the fingerprint of what the person read in it (kind mcp_change, answer the op, scope once), and the confirm
+ * applies what was kept, once, within 5 minutes, after checking everything again. The fingerprint is worked out here from
+ * what was kept, never taken from the request. Turning a server off needs no proof and no limit: it only takes away.
+ * Only the person's session: a Bridge token never gets here.
  */
 export interface McpRouteOptions { limiter: RateLimiter }
 
@@ -179,12 +205,12 @@ export function mcpRoutes(db: ReturnType<typeof openDb>, audit: Audit, { limiter
       const macs = (await sql<{ id: string; desktop_key: string }>`select id, desktop_key from bridges
         where tenant_id = ${session.tenantId} and owner_id = ${session.userId} and revoked_at is null
           and desktop_key is not null and not desktop_key_mismatch`.execute(tx)).rows;
+      const stored = change.content;
       const fields = { kind: 'mcp_change' as const, id, answer: change.op, scope: 'once' as const, tenant_id: session.tenantId,
-        user_id: session.userId, issued_at: change.created_at.toISOString() };
+        user_id: session.userId, issued_at: change.created_at.toISOString(), fingerprint: await mcpChangeFingerprint(stored) };
       if (!macs.some((mac) => desktopProofValid(mac.desktop_key, { ...fields, bridge_id: mac.id }, input.data.desktop_proof))) {
         throw new ApiError('BAD_REQUEST', '請在你配對過的 Mac 上確認。');
       }
-      const stored = change.content;
       // Checked again as asked (the target and the driver's list, or the mark's conditions), then applied as kept.
       if (stored.op === 'accept') {
         const again = await acceptable({ op: 'accept', server: stored.server, tools: stored.tools }, 'CONFLICT');
@@ -198,6 +224,14 @@ export function mcpRoutes(db: ReturnType<typeof openDb>, audit: Audit, { limiter
       return mcpChangeResult.parse({ id, op: stored.op, server_key: stored.server_key });
     });
     return c.json(result);
+  });
+
+  routes.post(strip(agentApiPaths.mcpServerOff(':key')), async (c) => {
+    const key = McpServerKey.safeParse(c.req.param('key'));
+    if (!key.success) throw new ApiError('BAD_REQUEST');
+    const session = c.get('session');
+    await withSession(db, session, (tx) => turnOff(tx, session, audit, key.data));
+    return c.json(mcpServerOffResult.parse({ server_key: key.data, enabled: false }));
   });
 
   return routes;
