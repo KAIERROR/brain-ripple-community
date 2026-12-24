@@ -473,9 +473,10 @@ export function startBridge(options: BridgeOptions): RunningBridge {
   }
 
   /**
-   * The memory, table and change-draft tools of one run, held to the contract like every task call: 503 and lost
-   * connections are retried (backoff ≤ 5 s); 401, 403, 404 and 409 stop the run and reach endTask (401 stops the
-   * Bridge). A `refused` answer is no error: the runner tells the model the fixed sentence.
+   * The memory, table and change-draft tools of one run. An error that a tool throws is handled like on every task
+   * call: 503 and lost connections are retried (backoff ≤ 5 s); 401, 403, 404 and 409 stop the run and reach endTask
+   * (401 stops the Bridge). The table and change-draft clients answer some of these themselves instead of throwing.
+   * A `refused` answer is no error: the runner tells the model the fixed sentence.
    */
   function taskCall(taskId: string, kind: 'memory' | 'table' | 'change draft', abort: AbortController, ended: { error?: Error }) {
     return async <T>(what: string, work: () => Promise<T>) => {

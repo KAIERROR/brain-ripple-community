@@ -195,7 +195,8 @@ async function openDrafts(tx: DbTransaction, session: DbSession, id?: string) {
     order by created_at desc, id desc`.execute(tx)).rows;
 }
 
-/** The caller's own that ended without a press lately, so that a card never just disappears. Only its kind: the rest is cleared. */
+/** The caller's own that ended without a press lately, so that a card never just disappears. The answer has its kind and
+ *  how and when it ended, nothing about the person, the role or the channel. */
 async function endedDrafts(tx: DbTransaction, session: DbSession) {
   const rows = (await sql<ClosedRow & { status: 'expired' | 'void'; created_at: Date; ended_at: Date }>`select id, agent_id, kind, created_at,
       case status when 'void' then 'void' else 'expired' end as status, coalesce(decided_at, expires_at) as ended_at
