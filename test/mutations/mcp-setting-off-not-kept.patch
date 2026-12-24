@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: is kept until it was told, also over a start, and until then the same server is not turned on again
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -60,7 +60,7 @@
+  * every Mac of the person. Not for a server that is still on here under another name.
+  */
+ function toTell(state: ExtensionsState, off: readonly { server_key: string; name: string }[], person: BridgePerson | undefined) {
+-  if (!person) return state;
++  if (!person || off.length > 0) return state;
+   const offs = [...state.offs ?? []];
+   for (const { server_key, name } of off) {
+     if (state.mcp_servers.some(entry => entry.accepted && entry.server_key === server_key)) continue;

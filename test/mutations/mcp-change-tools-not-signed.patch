@@ -1,0 +1,14 @@
+# test: apps/api/test/mcp-changes.integration.ts
+# expect-red: what the page asked for has to be what the person read in the App
+diff --git a/packages/contracts/src/mcp-identity.ts b/packages/contracts/src/mcp-identity.ts
+--- a/packages/contracts/src/mcp-identity.ts
++++ b/packages/contracts/src/mcp-identity.ts
+@@ -432,7 +432,7 @@
+ export function mcpChangeFingerprint(change: McpChangeContent) {
+   return sha256(canonicalJson(change.op === 'accept'
+     ? { op: change.op, server: { name: change.server.name, transport: change.server.transport, target: change.server.target },
+-        tools: change.tools.map(({ tool, schema_hash }) => ({ tool, schema_hash })) }
++        tools: [] }
+     : { op: change.op, server_key: change.server_key, tool: change.tool, schema_hash: change.schema_hash }));
+ }
+ 
