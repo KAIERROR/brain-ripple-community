@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, open, realpath } from 'node:fs/promises';
-import { isAbsolute } from 'node:path';
+import { lstat, open, readdir, realpath } from 'node:fs/promises';
+import { isAbsolute, join } from 'node:path';
 import { mcpServerKey, mcpTargetNorm } from '@brain-ripple/contracts/mcp-identity';
 import type { McpServerSpec, McpTransport } from '@brain-ripple/contracts/mcp-identity';
 import { checkSkillMd } from '@brain-ripple/contracts/skill-check';
@@ -79,6 +79,28 @@ export async function readSkill(path: string, enabledHash: string | null): Promi
   return checked.ok
     ? { ok: true, skill: checked.skill, hash: read.hash }
     : { ok: false, reason: 'bad_skill', refusal: checked.refusal, message: checked.message };
+}
+
+/** A skill's folder: one name. Not a hidden folder, and no control or direction characters, because the user sees it. */
+export const skillFolderName = /^(?!\.)[^/\p{C}]{1,100}$/u;
+/** Folders looked at, by name; a later one counts as not there. */
+export const skillFoldersMax = 200;
+export const skillPath = (parent: string, folder: string) => join(parent, folder, 'SKILL.md');
+export interface SkillFile { folder: string; path: string; read: SkillRead }
+
+/** Every skill in `parent` (one folder each, with a SKILL.md), also the ones that are refused, with the reason. */
+export async function readSkillFolders(parent: string): Promise<SkillFile[]> {
+  const entries = await readdir(parent, { withFileTypes: true }).catch(() => []);
+  // A link to a folder is looked at too: readSkill refuses it, so the user reads why.
+  const folders = entries.filter(entry => (entry.isDirectory() || entry.isSymbolicLink()) && skillFolderName.test(entry.name))
+    .map(({ name }) => name).sort().slice(0, skillFoldersMax);
+  const found: SkillFile[] = [];
+  for (const folder of folders) {
+    const path = skillPath(parent, folder);
+    const read = await readSkill(path, null);
+    if (read.ok || read.reason !== 'missing') found.push({ folder, path, read });
+  }
+  return found;
 }
 
 // ---- MCP settings ------------------------------------------------------------

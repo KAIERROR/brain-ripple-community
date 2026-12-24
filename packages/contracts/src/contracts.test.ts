@@ -147,6 +147,24 @@ test('the refusal of a folder above its new owner\'s limit has its own code, and
   }
 });
 
+// The Agent API's side of it: what the App asks about, the Bridge reads and the server keeps is one shape.
+test('an MCP change names every tool once with its format, and turning a server off can only say off', async () => {
+  const { agentApiPaths, mcpChangeRequest, mcpServerOffResult } = await import('./a2a.ts');
+  const { mcpAcceptChange } = await import('./desktop.ts');
+  const tool = { tool: 'search', schema_hash: 'a'.repeat(64) };
+  const accept = { op: 'accept', server: { name: 'notes', transport: 'http', target: 'https://mcp.example.test:443/' }, tools: [tool] };
+  const mark = { op: 'mark_readonly', server_key: 'b'.repeat(32), ...tool };
+  expect(mcpChangeRequest.parse(accept)).toEqual(mcpAcceptChange.parse(accept));
+  expect(mcpChangeRequest.parse(mark)).toEqual(mark);
+  for (const refused of [{ ...accept, tools: [tool, tool] }, { ...accept, tools: [{ ...tool, tool: 'a__b' }] }, { ...accept, tools: [{ tool: 'search' }] },
+    { ...accept, server_key: mark.server_key }, { ...accept, fingerprint: 'a'.repeat(64) }, { ...mark, server_key: 'notes' }, { ...mark, risk: 'A0' }]) {
+    expect(mcpChangeRequest.safeParse(refused).success, JSON.stringify(refused)).toBe(false);
+  }
+  expect(agentApiPaths.mcpServerOff(mark.server_key)).toBe('/api/mcp/servers/' + mark.server_key + '/off');
+  expect(mcpServerOffResult.safeParse({ server_key: mark.server_key, enabled: false }).success).toBe(true);
+  expect(mcpServerOffResult.safeParse({ server_key: mark.server_key, enabled: true }).success).toBe(false);
+});
+
 // Taking back a card that holds the asker's local content: only a plain yes counts, and the refusal that asks for it is an
 // error code both the dispatch routes and the web's shared error envelope know.
 test('taking a dispatch card back: the yes to local content is true or left out, and its refusal is a known error', async () => {
@@ -253,4 +271,13 @@ test('message mark and question card: optional for older servers, the release re
   for (const kind of ['daily_limit', 'hourly_limit', 'thread_limit']) {
     expect(decisionCardReleaseRefusal.safeParse(kind).success).toBe(true);
   }
+});
+
+
+test('an address at a public mail provider is outside the company even for somebody at the same provider', async () => {
+  const { outsideDomain } = await import('./change-drafts.ts');
+  const at = (name: string, domain: string) => [name, domain].join('@');
+  expect(outsideDomain(at('fake', 'gmail.com'), at('alice', 'gmail.com'))).toBe(true);
+  expect(outsideDomain(at('fake', 'GMAIL.com'), at('alice', 'gmail.com'))).toBe(true);
+  expect(outsideDomain('fake@example.test', 'alice@example.test')).toBe(false);
 });

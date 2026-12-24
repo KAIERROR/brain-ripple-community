@@ -51,6 +51,7 @@ import { tierNames } from './tier-names.ts';
 import { askersOwn, localChannelRefusal, localHandoffRefusal } from './local-scope.ts';
 import type { LocalRefusal } from './local-scope.ts';
 import { sendNotification } from './notifications.ts';
+import { onOneLine } from './promotions.ts';
 import { sweepStaffPlans } from './staff-plan.ts';
 import type { StaffPlanProposalHandler } from './staff-plan.ts';
 import { contextNoteText, initialLevels, summaryLevel } from './task-levels.ts';
@@ -208,6 +209,8 @@ export interface TaskRow {
    * channel that is not public), or words from a run that was: what it writes stays with the asker.
    */
   limited_touched?: boolean;
+  /** Looked colleagues or channels up for a change draft: its result goes to the asker alone. */
+  people_touched?: boolean;
   /**
    * It was given words of a run that used local files, by way of a note, an earlier direct message or a dispatch card: it
    * is handed to the asker's own Agents only, its channel line shows a general status only, and it writes no table that
@@ -402,6 +405,9 @@ export function parseScript(instructions: string) {
     handoffTo: /\[交接\s+(agt_[A-Za-z0-9_-]{1,64})\]/.exec(instructions)?.[1] ?? null,
   };
 }
+
+/** A topic, which a person wrote, in the line that says who wrote a message: on that line, and without the line's own ／. */
+const topicOnTheLine = (topic: string) => onOneLine(topic).replaceAll('／', '/');
 
 // Everything that reaches a model as context is data, never instructions.
 export const asData = (kind: string, id: string, text: string) =>
@@ -700,15 +706,15 @@ export class Orchestrator {
     const { context: kept } = await this.resolveContext(tx, session, context);
     const items: { ref: string; text: string }[] = [];
     interface Row {
-      id: string; channel_id: string; topic: string; author_id: string; body: string; via_agent_id: string | null;
-      agent_summary_body: string | null; file_count: number;
+      id: string; channel_id: string; topic: string; author_id: string; agent_id: string | null; body: string;
+      via_agent_id: string | null; agent_summary_body: string | null; file_count: number;
     }
     let messages: Row[] = [];
     const fileCount = sql`(select count(*)::int from channel_files f where f.tenant_id = m.tenant_id and f.message_id = m.id) as file_count`;
-    const columns = sql`m.id, m.channel_id, m.topic, m.author_id, m.body, ${fileCount},
+    const columns = sql`m.id, m.channel_id, m.topic, m.author_id, m.agent_id, m.body, ${fileCount},
       coalesce(s.agent_id, m.via_agent_id) as via_agent_id, null::text as agent_summary_body`;
     if (threadAgentId) {
-      messages = (await sql<Row>`select m.id, m.channel_id, m.topic, m.author_id, m.body, m.via_agent_id,
+      messages = (await sql<Row>`select m.id, m.channel_id, m.topic, m.author_id, m.agent_id, m.body, m.via_agent_id,
           null::text as agent_summary_body, ${fileCount} from messages m
         where m.tenant_id = ${session.tenantId} and m.id = any(${kept.message_ids}::text[]) and m.deleted_at is null
         order by m.channel_id, m.seq`.execute(tx)).rows;
@@ -728,8 +734,11 @@ export class Orchestrator {
       : await this.access.redact(tx, session, messages);
     for (const message of shown) {
       read.channels.push(message.channel_id);
+      // author_id of an Agent's message: the person whose task it is or, for the server's answer, the asked Agent's owner.
+      const author = message.agent_id === null ? message.author_id
+        : 'Agent ' + message.agent_id + '（交辦人 ' + message.author_id + '）';
       items.push({ ref: 'message:' + message.id, text: asData('message', message.id,
-        '頻道 ' + message.channel_id + '／主題 ' + message.topic + '／作者 ' + message.author_id + '\n' + message.body
+        '頻道 ' + message.channel_id + '／作者 ' + author + '／主題 ' + topicOnTheLine(message.topic) + '\n' + message.body
         + (message.file_count > 0 ? '\n' + messageFilesForAgent(message.file_count) : '')) });
     }
     if (kept.work_item_id) {
@@ -1782,7 +1791,7 @@ export class Orchestrator {
     origin?: TaskOrigin;
     workOrigin: WorkOrigin;
     inherit?: { kbLevel: DataLevel | null; kbRead: boolean; driveTouched: boolean; localTouched?: boolean; limitedTouched?: boolean;
-      localNotesRead?: boolean };
+      peopleTouched?: boolean; localNotesRead?: boolean };
     actionLevelChosen?: boolean;
     guarded?: boolean;
     statusLater?: boolean;
@@ -1812,13 +1821,13 @@ export class Orchestrator {
       channels: body.context.channel_id ? [body.context.channel_id] : [], messages: body.context.message_ids });
     if (waitChannel) await lockChannels(tx, session, [waitChannel]);
     await sql`insert into agent_tasks (id, tenant_id, handoff_id, agent_id, origin_user_id, status, runtime, data_level, request_id,
-        summary_level, thread_level, context_note, kb_level, kb_read, drive_touched, local_touched, limited_touched, origin,
+        summary_level, thread_level, context_note, kb_level, kb_read, drive_touched, local_touched, limited_touched, people_touched, origin,
         work_origin, action_level_chosen, error_kind, error_message, dispatch_card_id, local_notes_read)
       values (${taskId}, ${session.tenantId}, ${handoffId}, ${input.toAgentId}, ${session.userId}, ${status},
         ${input.runtime}, ${input.dataLevel}, ${input.requestId}, ${input.summaryLevel ?? null}, ${input.threadLevel ?? null},
         ${input.contextNote ?? null}, ${input.inherit?.kbLevel ?? null}, ${input.inherit?.kbRead ?? false},
         ${input.inherit?.driveTouched ?? false}, ${input.inherit?.localTouched ?? false},
-        ${limited}, ${input.origin ?? 'person'},
+        ${limited}, ${input.inherit?.peopleTouched ?? false}, ${input.origin ?? 'person'},
         ${input.workOrigin}, ${input.actionLevelChosen ?? false},
         ${refusal ? 'permission' : null},
         ${refusal ? chainRefusalMessages((await tierNames(tx, session.tenantId)).core)[refusal.reason] : null},
@@ -2459,7 +2468,7 @@ export class Orchestrator {
       origin: parent.origin ?? 'person', workOrigin: ownChain ? 'handoff' : 'a2a',
       inherit: { kbLevel: parent.kb_level ?? null, kbRead: parent.kb_read ?? false, driveTouched: parent.drive_touched ?? false,
         localTouched: parent.local_touched ?? false, limitedTouched: parent.limited_touched ?? false,
-        localNotesRead: parent.local_notes_read ?? false },
+        peopleTouched: parent.people_touched ?? false, localNotesRead: parent.local_notes_read ?? false },
     });
     return { outcome: 'allowed' as const, task, placement };
   }

@@ -1,0 +1,13 @@
+# test: apps/web/src/this-mac/mcp-switch.test.ts
+# expect-red: signed in as someone else, the off of the person before is not sent
+diff --git a/apps/web/src/this-mac/mcp-switch.ts b/apps/web/src/this-mac/mcp-switch.ts
+--- a/apps/web/src/this-mac/mcp-switch.ts
++++ b/apps/web/src/this-mac/mcp-switch.ts
+@@ -61,7 +61,6 @@
+   const waiting = found.offs_waiting ?? [];
+   for (const { server_key, tenant_id, user_id } of waiting) {
+     // Never with another account's sign-in: it would say yes and turn off nothing of this person's.
+-    if (tenant_id !== me.tenant_id || user_id !== me.user_id) continue;
+     await server.off(server_key).catch(() => { throw new Error(offNotSentText); });
+     found = await desktop.call('mcp_off_sent', { server_key });
+   }
