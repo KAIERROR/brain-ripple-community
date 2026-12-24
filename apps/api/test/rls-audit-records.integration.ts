@@ -9,7 +9,7 @@ import { AgentAccess } from '../src/agents.ts';
 import { auditRecordRoutes } from '../src/audit-routes.ts';
 import type { AuditRecordOptions } from '../src/audit-routes.ts';
 import type { AuthzSync } from '../src/authz-sync.ts';
-import { withSession } from '../src/db.ts';
+import { openDb, withSession } from '../src/db.ts';
 import type { DbSession, DbTransaction } from '../src/db.ts';
 import { ApiError, errorBodyOf, errors } from '../src/http.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
@@ -39,7 +39,7 @@ async function put(tenantId: string, entries: readonly Entry[]) {
 }
 
 /** The route by itself, for one signed-in person. */
-function routeFor(session: DbSession, options: Partial<AuditRecordOptions> = {}) {
+function routeFor(session: DbSession, options: Partial<AuditRecordOptions> = {}, db = world.db) {
   const app = new Hono<{ Variables: { session: DbSession } }>();
   app.onError((error, c) => {
     const code = error instanceof ApiError ? error.code : 'INTERNAL';
@@ -49,7 +49,7 @@ function routeFor(session: DbSession, options: Partial<AuditRecordOptions> = {})
     c.set('session', session);
     await next();
   });
-  app.route('/api', auditRecordRoutes(world.db, {
+  app.route('/api', auditRecordRoutes(db, {
     sync: world.sync, agents: new AgentAccess(world.sync), limiter: slidingWindowLimiter(10_000, 60_000), ...options,
   }));
   return async (query = '') => {
@@ -135,6 +135,25 @@ void test('audit records: an admin replaced while the records are read gets none
   assert.equal(scanned, 1);
   assert.equal(answer.status, 403, answer.text);
   assert.ok(!answer.text.includes(mine));
+});
+
+void test('audit records: an admin replaced during the read gets none of them, also when the database has a stricter default', async () => {
+  const f = await company();
+  const [mine = ''] = await put(f.tenantId, [{ action: 'auth.logout', actor: f.ids.ana }]);
+  const address = new URL(process.env.DATABASE_URL ?? '');
+  address.searchParams.set('options', '-c default_transaction_isolation=serializable');
+  const db = openDb(address.href);
+  try {
+    const usual = await sql<{ level: string }>`select current_setting('transaction_isolation') as level`.execute(db);
+    assert.equal(usual.rows[0]?.level, 'serializable');
+    const answer = await routeFor(f.sessionOf('ana'), { onScanned: async () => {
+      await sql`update tenant_settings set admin_user_id = ${f.ids.ben} where tenant_id = ${f.tenantId}`.execute(world.admin);
+    } }, db)();
+    assert.equal(answer.status, 403, answer.text);
+    assert.ok(!answer.text.includes(mine));
+  } finally {
+    await db.destroy();
+  }
 });
 
 void test('audit records: only those of the own company; a cursor of another company is as wrong as one that does not exist', async () => {
@@ -320,6 +339,19 @@ void test('audit records: an Agent the admin cannot see has no id anywhere, and 
   assert.ok(idsOf((await pageOf(read, '?object_id=' + mine)).items).includes(seen));
 });
 
+void test('audit records: an actor that is not the id of a person is left empty, and the page is still given', async () => {
+  const f = await company();
+  const agent = (await f.personal('ana')).id;
+  const actors = [agent, 'FAKE actor', 'usr_fake actor', 'usr_' + 'x'.repeat(65)];
+  const odd = await put(f.tenantId, actors.map((actor) => ({ action: 'auth.logout', actor })));
+  const [mine = ''] = await put(f.tenantId, [{ action: 'auth.logout', actor: f.ids.ana }]);
+  const answer = await routeFor(f.sessionOf('ana'))('?action=auth.logout');
+  assert.equal(answer.status, 200, answer.text);
+  const { items } = auditRecordPage.parse(JSON.parse(answer.text));
+  assert.deepEqual(items.map((item) => [item.id, item.actor_id]), [[mine, f.ids.ana], ...odd.toReversed().map((id) => [id, null])]);
+  for (const actor of actors) assert.ok(!answer.text.includes(actor), actor);
+});
+
 void test('audit records: a conversation that is not a channel is left empty', async () => {
   const f = await company();
   const about = (id: string) => [
@@ -388,6 +420,16 @@ void test('audit records: a scan that stops early says so, and the pages after i
   assert.deepEqual(small, idsOf(whole.items));
   const single = (await pagesOf(routeFor(f.sessionOf('ana')), 'limit=1')).flatMap((page) => idsOf(page.items));
   assert.deepEqual(single, small);
+});
+
+void test('audit records: with no time left to look for the end of the period, the pages still give each record once', async () => {
+  const f = await company();
+  // Later than what making the company recorded: record times follow the order of the records.
+  const at = (hour: number) => new Date(Date.parse('2099-01-01T00:00:00Z') + hour * 3_600_000).toISOString();
+  const ids = await put(f.tenantId, Array.from({ length: 12 }, (_, hour) => ({ action: 'auth.logout', actor: f.ids.ana, at: at(hour) })));
+  const pages = await pagesOf(routeFor(f.sessionOf('ana'), { scan: { rows: 3, budgetMs: 0 } }), 'from=' + at(2) + '&to=' + at(5));
+  assert.deepEqual(pages.map((page) => [idsOf(page.items).map((id) => ids.indexOf(id)), page.scan_stopped]),
+    [[[], true], [[], true], [[4, 3], true], [[2], false]]);
 });
 
 void test('audit records: a scan the database ends for time answers 503, to be tried again, with no records', async () => {

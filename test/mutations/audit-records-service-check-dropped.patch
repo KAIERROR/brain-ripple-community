@@ -1,11 +1,11 @@
 # test: apps/api/test/rls-audit-records.integration.ts
 # expect-red: audit records: the permission service must agree too, and no record is given while it cannot answer
 diff --git a/apps/api/src/audit-routes.ts b/apps/api/src/audit-routes.ts
-index 7781a7adc..ec5a2715b 100644
+index 76473144b..5c5f9deff 100644
 --- a/apps/api/src/audit-routes.ts
 +++ b/apps/api/src/audit-routes.ts
-@@ -293,7 +293,6 @@ export function auditRecordRoutes(db: Db, options: AuditRecordOptions) {
-     const page = await withSessionReadOnly(db, session, async (tx) => {
+@@ -305,7 +305,6 @@ export function auditRecordRoutes(db: Db, options: AuditRecordOptions) {
+     const page = await run(session, async (tx) => {
        // Both before the query is read, so that the answer to anybody else does not tell whether it is well formed.
        await requireWorkspaceAdmin(tx);
 -      await sync.require(tx, session, 'manage_tiers');

@@ -2,13 +2,12 @@ import { Hono } from 'hono';
 import { sql } from 'kysely';
 import { auditOutcome, auditParts, auditShownRule, shownAuditActions } from '@brain-ripple/audit';
 import type { AuditMetadata, AuditReadableKind } from '@brain-ripple/audit';
-import { hiddenAgentId } from '@brain-ripple/contracts';
+import { AgentId, hiddenAgentId, UserId } from '@brain-ripple/contracts';
 import { auditRecordApiPaths, auditRecordPage, auditRecordQuery } from '@brain-ripple/contracts/audit-records';
 import type { AuditRecordQuery, AuditRecordView } from '@brain-ripple/contracts/audit-records';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 import type { AgentAccess } from './agents.ts';
 import type { AuthzSync } from './authz-sync.ts';
-import { withSessionReadOnly } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { openableCardIds } from './dispatch-routes.ts';
 import { ApiError } from './http.ts';
@@ -185,8 +184,11 @@ async function batchOf(tx: DbTransaction, tenantId: string, query: AuditRecordQu
     from batch order by seq desc`.execute(tx)).rows;
 }
 
-/** Every record older than `to` is before this place, if the clocks differ by no more than clockSlackMs. null: there is no record. */
-async function startBefore(tx: DbTransaction, tenantId: string, to: string, ready: () => Promise<void>) {
+/**
+ * Every record older than `to` is before this place, if the clocks differ by no more than clockSlackMs. null: there is no record.
+ * After `until` it stops at the place found so far: more records than needed may be before that one, but none of these is missed.
+ */
+async function startBefore(tx: DbTransaction, tenantId: string, to: string, until: number, ready: () => Promise<void>) {
   const limit = Date.parse(to) + clockSlackMs;
   await ready();
   const newest = (await sql<{ seq: string }>`select seq from audit_records where tenant_id = ${tenantId}
@@ -195,14 +197,14 @@ async function startBefore(tx: DbTransaction, tenantId: string, to: string, read
   // The last record at or before `low`, if any, is older than the limit. Once `high` has moved, the last at or before `high + 1` is not.
   let low = 0n;
   let high = BigInt(newest.seq);
-  while (low < high) {
+  while (low < high && performance.now() < until) {
     const middle = (low + high + 1n) / 2n;
     await ready();
     const row = (await sql<{ recorded_at: Date }>`select recorded_at from audit_records
       where tenant_id = ${tenantId} and seq <= ${middle.toString()}::bigint order by seq desc limit 1`.execute(tx)).rows.at(0);
     if (!row || row.recorded_at.getTime() < limit) low = middle; else high = middle - 1n;
   }
-  return (low + 1n).toString();
+  return (high + 1n).toString();
 }
 
 async function placeOf(tx: DbTransaction, tenantId: string, cursor: string) {
@@ -224,7 +226,7 @@ async function scanRecords(
   const none: Scanned = { found: [], cursor: null, stopped: false };
   // As for an id that does not exist, though some records of such an Agent are shown under another id.
   if (query.object_id?.startsWith('agt_') && (await reader.seesAgents([query.object_id])).size === 0) return none;
-  if (before === null && query.to) before = await startBefore(tx, tenantId, query.to, ready);
+  if (before === null && query.to) before = await startBefore(tx, tenantId, query.to, until, ready);
   const found: ShownRecord[] = [];
   let last: string | null = null;
   for (let batch = 0; batch < scan.batches && (batch === 0 || performance.now() < until); batch++) {
@@ -244,11 +246,14 @@ async function scanRecords(
   return { found, cursor: last, stopped: true };
 }
 
-/** Every id with this start in what is returned: as the actor, the object, the Agent or a detail. */
-function idsIn(records: readonly ShownRecord[], start: 'usr_' | 'agt_') {
+/** The person that the record names. An actor_id that is not the id of a person is left out, as if there were none. */
+const actorOf = (row: Candidate) => UserId.safeParse(row.actor_id).data ?? null;
+
+/** Every id of this form in what is returned: as the actor, the object, the Agent or a detail. */
+function idsIn(records: readonly ShownRecord[], form: { safeParse(value: unknown): { success: boolean } }) {
   return [...new Set(records.flatMap(({ row, parts }) =>
-    [row.actor_id, row.object_id, parts.agentId, ...parts.details.flatMap(([, value]) => value)])
-    .filter((value) => typeof value === 'string' && value.startsWith(start)))] as string[];
+    [actorOf(row), row.object_id, parts.agentId, ...parts.details.flatMap(([, value]) => value)])
+    .filter((value) => form.safeParse(value).success))] as string[];
 }
 
 async function peopleOf(tx: DbTransaction, tenantId: string, ids: readonly string[]) {
@@ -271,7 +276,7 @@ function toView({ row, parts, blocked }: ShownRecord, seen: ReadonlySet<string>)
     details[key] = typeof value === 'string' ? masked(value) : Array.isArray(value) ? value.map(masked) : value;
   }
   return {
-    id: row.id, recorded_at: row.recorded_at.toISOString(), action: row.action, actor_id: row.actor_id,
+    id: row.id, recorded_at: row.recorded_at.toISOString(), action: row.action, actor_id: actorOf(row),
     object: kind !== null && row.object_id !== null ? { kind, id: masked(row.object_id) } : null,
     agent_id: parts.agentId === null ? null : masked(parts.agentId), conversation_id: parts.conversationId,
     result: blocked ? 'blocked' : 'other', reason: parts.reason, details,
@@ -283,6 +288,13 @@ export function auditRecordRoutes(db: Db, options: AuditRecordOptions) {
   const limiter = options.limiter ?? slidingWindowLimiter(30, 60_000);
   const scan = { ...usualScan, ...options.scan };
   const routes = new Hono<{ Variables: { session: DbSession } }>();
+  // As withSessionReadOnly, but with the isolation level written out: the last check below must see a change of admin made during
+  // the read. At a stricter level, which a database can have as its default, it would not.
+  const run = <T>(session: DbSession, operation: (tx: DbTransaction) => Promise<T>) =>
+    db.transaction().setIsolationLevel('read committed').setAccessMode('read only').execute(async (tx) => {
+      await sql`select set_config('app.tenant_id', ${session.tenantId}, true), set_config('app.user_id', ${session.userId}, true)`.execute(tx);
+      return operation(tx);
+    });
 
   routes.get(auditRecordApiPaths.list.slice('/api'.length), async (c) => {
     c.header('cache-control', 'no-store');
@@ -290,7 +302,7 @@ export function auditRecordRoutes(db: Db, options: AuditRecordOptions) {
     if (!limiter.take(session.tenantId + ':' + session.userId)) {
       throw new ApiError('RATE_LIMITED', '查詢太頻繁，請稍後再試。');
     }
-    const page = await withSessionReadOnly(db, session, async (tx) => {
+    const page = await run(session, async (tx) => {
       // Both before the query is read, so that the answer to anybody else does not tell whether it is well formed.
       await requireWorkspaceAdmin(tx);
       await sync.require(tx, session, 'manage_tiers');
@@ -298,8 +310,8 @@ export function auditRecordRoutes(db: Db, options: AuditRecordOptions) {
       const reader = new Reader(tx, session, sync, agents);
       const { found, cursor, stopped } = await scanRecords(tx, session.tenantId, query, reader, scan);
       await limitStatements(tx, closingMs);
-      const seen = await reader.seesAgents(idsIn(found, 'agt_'));
-      const people = await peopleOf(tx, session.tenantId, idsIn(found, 'usr_'));
+      const seen = await reader.seesAgents(idsIn(found, AgentId));
+      const people = await peopleOf(tx, session.tenantId, idsIn(found, UserId));
       await onScanned?.();
       // The admin may have changed since the first check. What was read is then thrown away.
       await requireWorkspaceAdmin(tx);

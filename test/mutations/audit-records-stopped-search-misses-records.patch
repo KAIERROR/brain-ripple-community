@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-records.integration.ts
+# expect-red: audit records: with no time left to look for the end of the period, the pages still give each record once
+diff --git a/apps/api/src/audit-routes.ts b/apps/api/src/audit-routes.ts
+index 76473144b..388e5b1d6 100644
+--- a/apps/api/src/audit-routes.ts
++++ b/apps/api/src/audit-routes.ts
+@@ -204,7 +204,7 @@ async function startBefore(tx: DbTransaction, tenantId: string, to: string, unti
+       where tenant_id = ${tenantId} and seq <= ${middle.toString()}::bigint order by seq desc limit 1`.execute(tx)).rows.at(0);
+     if (!row || row.recorded_at.getTime() < limit) low = middle; else high = middle - 1n;
+   }
+-  return (high + 1n).toString();
++  return (low + 1n).toString();
+ }
+ 
+ async function placeOf(tx: DbTransaction, tenantId: string, cursor: string) {

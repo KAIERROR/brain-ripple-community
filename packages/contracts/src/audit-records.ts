@@ -43,9 +43,15 @@ export const auditRecordView = z.object({
   id: AuditId,
   recorded_at: timestamp,
   action: auditActionName,
-  /** A person, also for the work of an Agent. null: the record names none, as for work of the system itself or a failed sign-in. */
+  /**
+   * A person, also for the work of an Agent. null: the record names none, as for work of the system itself or a failed sign-in,
+   * or what it names is not the id of a person.
+   */
   actor_id: UserId.nullable(),
-  /** null: no object is given. An Agent the admin cannot see is agt_hidden, here and in every field below. */
+  /**
+   * null: no object is given. An Agent the admin cannot see is agt_hidden, here and in every field below.
+   * A payment has no id of its own: for the kind payment, the id is that of its approval card, which starts with apr_.
+   */
   object: z.object({ kind: auditObjectKind, id: z.string() }).nullable(),
   /** null: no Agent is given here, which does not mean that no Agent did it, or that the object is not one. */
   agent_id: AgentId.nullable(),

@@ -1,15 +1,15 @@
 # test: apps/api/test/rls-audit-records.integration.ts
 # expect-red: audit records: another core member gets the same 403 whether or not the query is well formed
 diff --git a/apps/api/src/audit-routes.ts b/apps/api/src/audit-routes.ts
-index 7781a7adc..2ceb947e0 100644
+index 76473144b..703d921b1 100644
 --- a/apps/api/src/audit-routes.ts
 +++ b/apps/api/src/audit-routes.ts
-@@ -290,11 +290,11 @@ export function auditRecordRoutes(db: Db, options: AuditRecordOptions) {
+@@ -302,11 +302,11 @@ export function auditRecordRoutes(db: Db, options: AuditRecordOptions) {
      if (!limiter.take(session.tenantId + ':' + session.userId)) {
        throw new ApiError('RATE_LIMITED', '查詢太頻繁，請稍後再試。');
      }
 +    const query = readQuery(c.req.queries());
-     const page = await withSessionReadOnly(db, session, async (tx) => {
+     const page = await run(session, async (tx) => {
        // Both before the query is read, so that the answer to anybody else does not tell whether it is well formed.
        await requireWorkspaceAdmin(tx);
        await sync.require(tx, session, 'manage_tiers');

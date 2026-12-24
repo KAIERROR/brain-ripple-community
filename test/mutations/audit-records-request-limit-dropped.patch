@@ -1,16 +1,16 @@
 # test: apps/api/test/rls-audit-records.integration.ts
 # expect-red: audit records: too many requests of one person answer 429 and do not count for another
 diff --git a/apps/api/src/audit-routes.ts b/apps/api/src/audit-routes.ts
-index 7781a7adc..bf66d1b9b 100644
+index 76473144b..5c4abb46e 100644
 --- a/apps/api/src/audit-routes.ts
 +++ b/apps/api/src/audit-routes.ts
-@@ -287,9 +287,6 @@ export function auditRecordRoutes(db: Db, options: AuditRecordOptions) {
+@@ -299,9 +299,6 @@ export function auditRecordRoutes(db: Db, options: AuditRecordOptions) {
    routes.get(auditRecordApiPaths.list.slice('/api'.length), async (c) => {
      c.header('cache-control', 'no-store');
      const session = c.get('session');
 -    if (!limiter.take(session.tenantId + ':' + session.userId)) {
 -      throw new ApiError('RATE_LIMITED', '查詢太頻繁，請稍後再試。');
 -    }
-     const page = await withSessionReadOnly(db, session, async (tx) => {
+     const page = await run(session, async (tx) => {
        // Both before the query is read, so that the answer to anybody else does not tell whether it is well formed.
        await requireWorkspaceAdmin(tx);

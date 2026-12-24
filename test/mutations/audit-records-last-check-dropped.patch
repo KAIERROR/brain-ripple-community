@@ -1,11 +1,11 @@
 # test: apps/api/test/rls-audit-records.integration.ts
 # expect-red: audit records: an admin replaced while the records are read gets none of them
 diff --git a/apps/api/src/audit-routes.ts b/apps/api/src/audit-routes.ts
-index 7781a7adc..abad8c2b3 100644
+index 76473144b..59abf6008 100644
 --- a/apps/api/src/audit-routes.ts
 +++ b/apps/api/src/audit-routes.ts
-@@ -302,7 +302,6 @@ export function auditRecordRoutes(db: Db, options: AuditRecordOptions) {
-       const people = await peopleOf(tx, session.tenantId, idsIn(found, 'usr_'));
+@@ -314,7 +314,6 @@ export function auditRecordRoutes(db: Db, options: AuditRecordOptions) {
+       const people = await peopleOf(tx, session.tenantId, idsIn(found, UserId));
        await onScanned?.();
        // The admin may have changed since the first check. What was read is then thrown away.
 -      await requireWorkspaceAdmin(tx);
