@@ -53,7 +53,7 @@ function keepListed<Item extends Listed>(box: Box<Item>, key: string) {
 /**
  * Keeps the pastes listed on a message box when it closes before they are sent, as its typed text is kept, and lists them
  * again (`relist`) in the box that opens next under the same key. `drop` lets go of the file that a kept paste had here.
- * Pastes on a message that is on its way wait for its answer: call what this returns with whether the message was sent.
+ * Pastes on a message that is on its way wait for its answer: call what this returns with the files that went with it, none when it failed.
  */
 export function useKeptPastes<Item extends Listed>(
   key: string, files: readonly Item[], sending: boolean, relist: (texts: readonly string[]) => void, drop?: (file: Item) => void,
@@ -74,10 +74,10 @@ export function useKeptPastes<Item extends Listed>(
       if (!here.sending) keepListed(here, key);
     };
   }, [key]);
-  return (sent: boolean) => {
+  return (went: readonly Item[]) => {
     const here = box.current;
     here.sending = false;
-    if (sent) here.files = here.files.filter(file => file.status === 'rejected');
+    here.files = here.files.filter(file => !went.includes(file));
     if (here.open) relistKept(here, key); else keepListed(here, key);
   };
 }

@@ -242,8 +242,8 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
     setAction('');
     setData('');
     setChannelId('');
-    // A paste that was not uploaded is nowhere else: it stays listed until put back or removed.
-    setFiles(items => items.filter(item => item.status === 'rejected' && item.pasted !== undefined));
+    // A paste that did not go with this message is nowhere else: it stays listed until sent, put back or removed.
+    setFiles(items => items.filter(item => item.pasted !== undefined && !attachmentIds.includes(item.record?.id ?? '')));
   }
 
   async function submit() {
@@ -310,7 +310,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
       });
     } finally {
       setSending(false);
-      answered(sent);
+      answered(sent ? files.filter(file => file.status === 'ready') : []);
     }
   }
 

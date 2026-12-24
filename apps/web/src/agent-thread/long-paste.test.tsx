@@ -71,11 +71,13 @@ function placed(key: string, node: ReactNode) {
 async function open(working = false) {
   const mock = createMockAgents({ id: 'usr_me', name: '我' }, { stepMs: 0 });
   const agent = (await mock.agents()).find(item => item.kind === 'personal' && item.owner_id === 'usr_me');
-  if (!agent) throw new Error('預期假工作區有我的 Agent');
+  const dm = mock.dm;
+  if (!agent || !dm) throw new Error('預期假工作區有我的 Agent 和它的對話');
   const key = 'agent:' + agent.id;
-  const upload = vi.fn<DmApi['upload']>((agentId, file) => mock.dm.upload(agentId, file));
+  const upload = vi.fn<DmApi['upload']>((agentId, file) => dm.upload(agentId, file));
   const send = vi.fn<DmApi['send']>(() => new Promise(() => { /* still on its way */ }));
-  const api = { ...mock, dm: { ...mock.dm, upload, send, thread: () => Promise.resolve({ items: [], has_more: false }) } };
+  const skills = vi.fn<NonNullable<DmApi['skills']>>(() => Promise.resolve([]));
+  const api = { ...mock, dm: { ...dm, upload, send, skills, thread: () => Promise.resolve({ items: [], has_more: false }) } };
   const staff = working ? [{
     id: 'stm_1', owner_id: 'usr_me', agent_id: agent.id, role: 'user', body: '整理', task_id: 'tsk_1', approval_id: null, created_at: '2026-12-24T01:00:00.000Z',
   } as unknown as StaffMessage] : [];
@@ -91,7 +93,7 @@ async function open(working = false) {
   const { host, leave, comeBack } = placed(key, <AgentDm agents={state} agent={agent} channels={[]} me="usr_me" subscribe={() => () => undefined} />);
   await answered();
   return {
-    upload, send, leave, comeBack,
+    upload, send, skills, leave, comeBack,
     text: () => draftStore.get(key),
     type: (text: string) => { act(() => { draftStore.set(key, text); }); },
     said: () => host().textContent,
@@ -159,7 +161,7 @@ test('a paste that does not fit in the box with what is typed stays a file, and 
   await paste(words(7998));
   type('字');
   expect(back().disabled).toBe(false);
-  expect(said()).not.toContain('上限');
+  expect(said()).not.toContain('放回去會超過');
   type('兩字');
   expect(back().disabled).toBe(true);
   expect(said()).toContain('放回去會超過 8,000 字的上限');
@@ -258,10 +260,49 @@ test('a long paste that comes back while another message is on its way is listed
   await submit();
   first.fail();
   await answered();
+  expect(files()).toEqual([]);
   second.arrive();
   await answered();
   expect(send).toHaveBeenCalledTimes(2);
   expect(files()).toEqual(['貼上的文字.txt']);
+});
+
+/** `/skill` was sent and the Agent's skills are still being read: nothing is on its way yet. */
+async function readingSkills({ skills, type, submit }: Awaited<ReturnType<typeof open>>) {
+  let read = () => { /* set by the read */ };
+  skills.mockImplementationOnce(() => new Promise(resolve => { read = () => { resolve([{ id: 'skl_1', name: '週報' }]); }; }));
+  type('/skill 週報');
+  await submit();
+  return async () => { read(); await answered(); };
+}
+
+test('a long paste that comes while the skills are read does not go with that message, and stays listed', async () => {
+  const conversation = await open();
+  const { upload, send, files } = conversation;
+  send.mockResolvedValueOnce(accepted);
+  await paste(words(4000));
+  const read = await readingSkills(conversation);
+  expect(await paste(words(4001))).toBe(true);
+  await read();
+  const record = await (upload.mock.results[0]?.value as ReturnType<DmApi['upload']>);
+  expect(send.mock.calls[0]?.[1]).toMatchObject({ skill_id: 'skl_1', attachment_ids: [record.id] });
+  expect(files()).toEqual(['貼上的文字 2.txt']);
+});
+
+test('such a paste is listed again when its conversation was left before the answer; the one that was sent is not', async () => {
+  const conversation = await open();
+  const { upload, send, files, leave, comeBack } = conversation;
+  const way = onItsWay(send);
+  await paste(words(4000));
+  const read = await readingSkills(conversation);
+  await paste(words(4001));
+  await read();
+  leave();
+  way.arrive();
+  await answered();
+  await comeBack();
+  expect(files()).toHaveLength(1);
+  expect(await upload.mock.calls[2]?.[1].text()).toBe(words(4001));
 });
 
 test('after a sign-out no long paste is listed again, whether its conversation was left before or after', async () => {

@@ -1095,7 +1095,7 @@ export function Composer({ kind, draftKey, members, defaultTopic, destination, o
       if (!limit.take(problem)) throw problem;
     } finally {
       setSending(false);
-      answered(sent);
+      answered(sent ? pending.filter(item => item.status === 'ready') : []);
     }
   }
 
