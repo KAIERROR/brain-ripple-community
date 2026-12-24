@@ -1,14 +1,14 @@
 # test: apps/api/test/dm.integration.ts
 # expect-red: a direct message is claimed with Drive tools only on a server that uses Google Drive
 diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
-index e15277c9..c293939a 100644
+index c0566193..d56c83f6 100644
 --- a/apps/api/src/orchestration-routes.ts
 +++ b/apps/api/src/orchestration-routes.ts
-@@ -1031,7 +1031,6 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
-           ...localFields,
-           external_services: await externalServices(tx, session.tenantId),
-           // Without this field the Bridge gives the Agent no Drive tools.
--          ...(!driveEnabled && { drive: undefined }),
-         });
-         const resuming = row.status === 'waiting_quota';
-         const fromKb = dataLevelRank[kbLevel]
+@@ -1050,7 +1050,6 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+             computer_use_seen = computer_use_seen or ${localFields.local && active.computer_use_enabled}
+           where tenant_id = ${session.tenantId} and id = ${row.id}`.execute(tx);
+         // Without this field the Bridge gives the Agent no Drive tools.
+-        if (!driveEnabled) delete job.drive;
+         await sql`update agent_tasks set restart_hold = null, restart_hold_at = null
+           where tenant_id = ${session.tenantId} and id = ${row.id} and restart_hold is not null`.execute(tx);
+         if (resuming) await o.runnerNotice(tx, session, row, '重新嘗試執行等待額度的工作。');

@@ -15,7 +15,12 @@ import type { AgentBrowser } from './agent-browser.ts';
 import type { TakeoverRequest } from './agent-browser-tools.ts';
 import { agentBrowserMcpServer, agentBrowserServer, agentBrowserStep, agentBrowserToolPrefix } from './agent-browser-tools.ts';
 import type { ApiKeyStore } from './api-key.ts';
+import {
+  changeDraftAnswers, changeDraftCallLimit, changeDraftInstructions, channelsAnswer, peopleAnswer, preparedAnswer,
+} from './change-drafts-qa.ts';
 import { memoryInstructions, saveAnswer, searchAnswer } from './memory-qa.ts';
+import { changeDraftChannelQuery, changeDraftCreate, changeDraftPeopleQuery } from '@brain-ripple/contracts/change-drafts';
+import type { ChangeDraftCreate } from '@brain-ripple/contracts/change-drafts';
 import { memoryBodyMax, memorySearchMax } from '@brain-ripple/contracts/memory';
 import { DataRowId, DataTableId } from '@brain-ripple/contracts';
 import { tableColumnKind, tableCreate, tableQaInsert, tableQaQuery, tableRefusalMessages, tableRowUpdate, tableScope } from '@brain-ripple/contracts/tables';
@@ -110,6 +115,9 @@ const stepNames: Record<string, string> = {
 const tableToolPrefix = 'mcp__tables__';
 const tableReadTools = ['table_list', 'table_query'];
 const tableWriteTools = ['table_create', 'table_insert', 'table_update'];
+/** The change-draft tools by exact name, and only in a run that has them. None of them makes a change happen. */
+const changeDraftToolPrefix = 'mcp__change_drafts__';
+const changeDraftToolNames = ['find_people', 'find_channels', 'prepare_tier', 'prepare_channel', 'prepare_invite'];
 
 type Run = Parameters<LocalEngine['run']>[0] & {
   executable?: string;
@@ -347,6 +355,11 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
     if (!tableWriteTools.includes(name)) return { allow: false, reason: 'This tool is not allowed for this task.' };
     return actionLevelRank[input.task.action_level] >= actionLevelRank.A2
       ? { allow: true, reason: '' } : { allow: false, reason: tableRefusalMessages.needs_level };
+  }
+  // Preparing is no step of its own: nothing happens until the asker presses the card, so it needs no action level.
+  if (toolName.startsWith(changeDraftToolPrefix)) {
+    return input.tools.changeDrafts && changeDraftToolNames.includes(toolName.slice(changeDraftToolPrefix.length))
+      ? { allow: true, reason: '' } : { allow: false, reason: 'This tool is not allowed for this task.' };
   }
   if (toolName.startsWith(cuaToolPrefix) || toolName.startsWith(agentBrowserToolPrefix)) return decideComputerUse(input, toolName, toolInput, onReject, toolUseId);
   if (toolName === 'mcp__task__request_level_raise') return { allow: true, reason: '' };
@@ -608,6 +621,53 @@ export function tableMcpServer(tables: NonNullable<Run['tools']['tables']>, task
   });
 }
 
+/** The change-draft tools' handlers (plain functions so they can be tested without the SDK). One call limit per run, and
+ *  one card: after a card is made, or may have been, nothing more is sent. */
+export function changeDraftToolHandlers(drafts: NonNullable<Run['tools']['changeDrafts']>) {
+  const allowed = kbCallGate(changeDraftCallLimit);
+  let prepared = false;
+  const text = (value: string) => ({ content: [{ type: 'text' as const, text: value }] });
+  const prepare = async (input: ChangeDraftCreate) => {
+    if (prepared) return text(changeDraftAnswers.one_per_run);
+    if (!allowed()) return text(changeDraftAnswers.limit_calls);
+    // Before the call: two calls in one message run side by side.
+    prepared = true;
+    const result = await drafts.create(input);
+    prepared = result.outcome === 'drafted' || result.outcome === 'unsure';
+    return text(preparedAnswer(result));
+  };
+  return {
+    people: async ({ query: words }: { query: string }) =>
+      text(allowed() ? peopleAnswer(await drafts.people(words)) : changeDraftAnswers.limit_calls),
+    channels: async ({ query: words }: { query: string }) =>
+      text(allowed() ? channelsAnswer(await drafts.channels(words)) : changeDraftAnswers.limit_calls),
+    tier: (input: Omit<Extract<ChangeDraftCreate, { kind: 'tier' }>, 'kind'>) => prepare({ ...input, kind: 'tier' }),
+    channel: (input: Omit<Extract<ChangeDraftCreate, { kind: 'channel' }>, 'kind'>) => prepare({ ...input, kind: 'channel' }),
+    invite: (input: Omit<Extract<ChangeDraftCreate, { kind: 'invite' }>, 'kind'>) => prepare({ ...input, kind: 'invite' }),
+  };
+}
+
+/** Preparing one change to a person, as Claude sees it (server "change_drafts"). */
+export function changeDraftMcpServer(drafts: NonNullable<Run['tools']['changeDrafts']>) {
+  const handlers = changeDraftToolHandlers(drafts);
+  const [tier, channel, invite] = changeDraftCreate.options;
+  return createSdkMcpServer({
+    name: 'change_drafts',
+    version: '1.0.0',
+    instructions: changeDraftInstructions,
+    tools: [
+      tool('find_people', '用名字找同事，回編號、名字、部門；身分只有提問人看得到時才有', changeDraftPeopleQuery.shape, handlers.people),
+      tool('find_channels', '用名字找頻道，回編號、名字、是不是私人頻道', changeDraftChannelQuery.shape, handlers.channels),
+      tool('prepare_tier', '準備一張確認卡：改一個人的身分（inner 主管、outer 同事、guest 外部人員）。不會生效，要提問人自己按',
+        tier.omit({ kind: true }).shape, handlers.tier),
+      tool('prepare_channel', '準備一張確認卡：把一個人加進一個頻道。不會生效，要提問人自己按',
+        channel.omit({ kind: true }).shape, handlers.channel),
+      tool('prepare_invite', '準備一張確認卡：用 Email 邀請一個人。不會寄出，也拿不到邀請連結，要提問人自己按',
+        invite.omit({ kind: true }).shape, handlers.invite),
+    ],
+  });
+}
+
 export const raiseAnswers = {
   approved: (level: string) => '提問人同意了：這件工作的動作上限現在是 ' + level + '。',
   refused: '沒有放寬（提問人拒絕，或超出可以放寬的範圍）：照原來的上限繼續，不要做超過上限的事，需要的話在回覆裡說明。',
@@ -693,6 +753,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
     // The workspace's shared tables, as the task's asker.
     ...(input.tools.tables && { tables: tableMcpServer(input.tools.tables, input.task.data_level,
       raise !== undefined || actionLevelRank[input.task.action_level] >= actionLevelRank.A2) }),
+    ...(input.tools.changeDrafts && { change_drafts: changeDraftMcpServer(input.tools.changeDrafts) }),
     ...(input.computerUse && { [cuaServerName]: input.computerUse.server() }),
     ...(computerUse?.agentBrowser && {
       [agentBrowserServer]: agentBrowserMcpServer(computerUse.agentBrowser, computerUse.blockedHosts, takeover),

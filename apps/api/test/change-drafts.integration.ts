@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { test } from 'node:test';
 import { sql } from 'kysely';
+import { heartbeatResponse } from '@brain-ripple/contracts/bridge';
 import { changeDraftChannelResult, changeDraftLimits, changeDraftList, changeDraftPeopleResult } from '@brain-ripple/contracts/change-drafts';
 import { computerUseRunningText, desktopOnlyApproveText, desktopProofMessage } from '@brain-ripple/contracts/desktop';
 import { askedOwnStaff } from '../src/attended.ts';
@@ -75,6 +76,37 @@ for (const [title, change] of elsewhere) {
     assert.equal((await lookUp(f, 'alice', task)).outcome, 'ok');
   });
 }
+
+void test('the run in the own private conversation is offered the tools, for core and inner', async () => {
+  const f = await company({ alice: 'core', ivy: 'inner' });
+  for (const who of ['alice', 'ivy']) assert.equal(await f.offered(who, await f.task(who)), true, who);
+});
+
+void test('with the switch off, or for an outer member, a run is not offered the tools and starts all the same', async () => {
+  const f = await company({ alice: 'core', oscar: 'outer' });
+  assert.equal(await f.offered('alice', await f.task('alice'), false), false);
+  assert.equal(await f.offered('oscar', await f.task('oscar')), false);
+});
+
+void test('the server asks a Bridge whether it has the tools only with the switch on, and keeps what it says', async () => {
+  const f = await company({ alice: 'core' });
+  const beat = { accounts: [], running_task_ids: [] };
+  assert.equal(heartbeatResponse.parse((await f.bridge('alice', '/heartbeat', beat, false)).json).change_draft_protocol, undefined);
+  assert.equal(heartbeatResponse.parse((await f.bridge('alice', '/heartbeat', beat)).json).change_draft_protocol, 1);
+  const said = await f.bridge('alice', '/heartbeat', { ...beat, features: ['change_drafts_v1'] });
+  assert.equal(said.status, 200, said.text);
+  const kept = await sql<{ features: string[] }>`select features from bridges where id = ${(await f.bridgeOf('alice')).id}`.execute(admin);
+  assert.deepEqual(kept.rows, [{ features: ['change_drafts_v1'] }]);
+});
+
+void test('a run that came from anywhere else is not offered the tools', async () => {
+  const f = await company({ alice: 'core' });
+  const agentId = await f.agent('alice');
+  for (const options of [
+    { workOrigin: 'channel' }, { workOrigin: 'handoff' }, { workOrigin: 'webhook' }, { origin: 'schedule', workOrigin: 'schedule' },
+    { agentId }, { agentId, workOrigin: 'agent_dm', entry: { kind: 'agent_dm', agent_id: agentId } },
+  ]) assert.equal(await f.offered('alice', await f.task('alice', options)), false, JSON.stringify(options));
+});
 
 void test('a personal Agent that says it is the staff agent looks nobody up', async () => {
   const f = await company({ alice: 'core' });
@@ -328,7 +360,7 @@ void test('a channel out of use or of a unit is not prepared', async () => {
 void test('ten drafts may be open, and the limit answers before anything about a person', async () => {
   const f = await company(staff);
   const task = await f.task('alice');
-  for (let n = 0; n < changeDraftLimits.open - 1; n += 1) await f.draft('alice', inviteDraft(newcomer()), task);
+  for (let n = 0; n < changeDraftLimits.open - 1; n += 1) await f.draft('alice', inviteDraft(newcomer()));
   const last = await Promise.all([f.prepare('alice', inviteDraft(newcomer())), f.prepare('alice', inviteDraft(newcomer()))]);
   assert.deepEqual(last.map((answer) => answer.outcome).sort(), ['drafted', 'refused'], 'two at once take one place');
   assert.deepEqual(await f.prepare('alice', tierDraft(f, 'oscar'), task), refusedAs('limit'));
@@ -343,23 +375,43 @@ void test('twenty drafts may be prepared in one day, closed ones too', async () 
   const f = await company(staff);
   await f.pastDrafts('alice', 5, '25 hours');
   await f.pastDrafts('alice', changeDraftLimits.daily - 1, '2 hours');
-  const task = await f.task('alice');
-  assert.equal((await f.prepare('alice', inviteDraft(newcomer()), task)).outcome, 'drafted');
-  assert.deepEqual(await f.prepare('alice', inviteDraft(newcomer()), task), refusedAs('limit'));
+  assert.equal((await f.prepare('alice', inviteDraft(newcomer()))).outcome, 'drafted');
+  assert.deepEqual(await f.prepare('alice', inviteDraft(newcomer())), refusedAs('limit'));
 });
 
 void test('one person and one matter have one open draft', async () => {
   const f = await company(staff);
-  const task = await f.task('alice');
   const room = await f.channel('alice');
   const address = newcomer();
   const each = [[tierDraft(f, 'oscar'), tierDraft(f, 'oscar', 'guest')], [channelDraft(f, 'oscar', room), channelDraft(f, 'oscar', room)],
     [inviteDraft(address), inviteDraft(address.toUpperCase(), { tier: 'inner' })]];
   for (const [first, second] of each) {
-    await f.draft('alice', first, task);
-    assert.deepEqual(await f.prepare('alice', second, task), refusedAs('duplicate'));
+    await f.draft('alice', first);
+    assert.deepEqual(await f.prepare('alice', second), refusedAs('duplicate'));
   }
   assert.equal((await f.stored()).length, 3);
+});
+
+void test('one run prepares one draft, also after the person closed it', async () => {
+  const f = await company(staff);
+  const task = await f.task('alice');
+  // What was refused does not count.
+  assert.deepEqual(await f.prepare('alice', tierDraft(f, 'bella'), task), refusedAs('not_found'));
+  const id = await f.draft('alice', tierDraft(f, 'oscar'), task);
+  assert.deepEqual(await f.prepare('alice', tierDraft(f, 'olga'), task), refusedAs('one_per_run'));
+  assert.equal((await f.call('alice', '/change-drafts/' + id + '/cancel', 'POST')).status, 204);
+  assert.deepEqual(await f.prepare('alice', tierDraft(f, 'olga'), task), refusedAs('one_per_run'));
+  assert.deepEqual((await f.stored()).map((row) => row.status), ['cancelled']);
+  assert.deepEqual((await f.records('change_draft.refused')).map((row) => row.metadata.reason), ['not_found', 'one_per_run', 'one_per_run']);
+  assert.equal((await f.prepare('alice', tierDraft(f, 'olga'))).outcome, 'drafted', 'the next request has one again');
+});
+
+void test('two drafts at once in one run leave one', async () => {
+  const f = await company(staff);
+  const task = await f.task('alice');
+  const answers = await Promise.all([f.prepare('alice', tierDraft(f, 'oscar'), task), f.prepare('alice', tierDraft(f, 'olga'), task)]);
+  assert.deepEqual(answers.map((answer) => answer.outcome).sort(), ['drafted', 'refused']);
+  assert.equal((await f.stored()).length, 1);
 });
 
 // ---- The card ------------------------------------------------------------------------------------------------------------
@@ -368,12 +420,11 @@ void test('the card of a tier change says who, from what to what, and what chang
   const f = await company(staff);
   const above = await f.channel('alice');
   await sql`insert into channel_members (tenant_id, channel_id, user_id, role) values (${f.tenantId}, ${above}, ${f.ids.oscar}, 'member')`.execute(admin);
-  const task = await f.task('alice');
-  const up = await f.card('alice', await f.draft('alice', tierDraft(f, 'olga'), task));
+  const up = await f.card('alice', await f.draft('alice', tierDraft(f, 'olga')));
   assert.ok(up.kind === 'tier');
   assert.deepEqual([up.from_tier, up.to_tier, up.max_level_before, up.max_level_after, up.channels_left],
     ['outer', 'inner', 'internal', 'confidential', 0]);
-  const down = await f.card('alice', await f.draft('alice', tierDraft(f, 'oscar', 'guest'), task));
+  const down = await f.card('alice', await f.draft('alice', tierDraft(f, 'oscar', 'guest')));
   assert.ok(down.kind === 'tier');
   assert.deepEqual([down.max_level_after, down.channels_left], ['public', 1]);
   assert.equal((await f.call('alice', '/change-drafts')).cache, 'no-store');
@@ -436,14 +487,13 @@ void test('the card of a channel says what is there from before', async () => {
 
 void test('the card of an invitation shows the whole address and flags one outside the company', async () => {
   const f = await company(staff);
-  const task = await f.task('alice');
   const room = await f.channel('alice', { name: 'fake-room-invite' });
-  const near = await f.card('alice', await f.draft('alice', inviteDraft('Fake.Near@example.test', { channel_ids: [room], valid_days: 30 }), task));
+  const near = await f.card('alice', await f.draft('alice', inviteDraft('Fake.Near@example.test', { channel_ids: [room], valid_days: 30 })));
   assert.ok(near.kind === 'invite');
   assert.deepEqual([near.email, near.outside_domain, near.channels, near.valid_days],
     ['fake.near@example.test', false, [{ id: room, name: 'fake-room-invite' }], 30]);
   for (const address of ['fake@examp1e.test', 'fake@mail.example.test']) {
-    const card = await f.card('alice', await f.draft('alice', inviteDraft(address), task));
+    const card = await f.card('alice', await f.draft('alice', inviteDraft(address)));
     assert.ok(card.kind === 'invite');
     assert.deepEqual([card.email, card.outside_domain, card.valid_days], [address, true, changeDraftLimits.invite_days]);
   }
@@ -453,10 +503,9 @@ void test('the card of an invitation shows the whole address and flags one outsi
 
 void test('nothing changes until the person presses, and then it changes once', async () => {
   const f = await company(staff);
-  const task = await f.task('alice');
   const room = await f.channel('alice');
-  const tierId = await f.draft('alice', tierDraft(f, 'oscar'), task);
-  const channelId = await f.draft('alice', channelDraft(f, 'olga', room), task);
+  const tierId = await f.draft('alice', tierDraft(f, 'oscar'));
+  const channelId = await f.draft('alice', channelDraft(f, 'olga', room));
   assert.deepEqual([await f.tierOf('oscar'), await f.inChannel(room, 'olga')], ['outer', false]);
   assert.deepEqual(await f.press('alice', tierId), { id: tierId, status: 'applied' });
   assert.deepEqual(await f.press('alice', channelId), { id: channelId, status: 'applied' });
@@ -512,7 +561,7 @@ void test('a card that says something else by now is drawn again and changes not
   const { version } = await f.card('alice', id);
   await say(f, 'alice', room);
   const answer = await f.apply('alice', id, version);
-  assert.deepEqual([answer.status, errorOf(answer)], [409, '資料已經變了，沒有套用。請重新載入再決定。']);
+  assert.deepEqual([answer.status, errorOf(answer)], [409, '資料已經變了，沒有套用。請看過新的內容再決定。']);
   assert.deepEqual([await f.statusOf(id), await f.inChannel(room, 'oscar')], ['open', false]);
   // What the person sees now is what they may press.
   await f.press('alice', id);
@@ -521,10 +570,9 @@ void test('a card that says something else by now is drawn again and changes not
 
 void test('a draft whose facts changed is void at the press', async () => {
   const f = await company(staff);
-  const task = await f.task('alice');
   const [joined, opened] = [await f.channel('alice'), await f.channel('alice', { visibility: 'private' })];
-  const drafts = [await f.draft('alice', channelDraft(f, 'oscar', joined), task),
-    await f.draft('alice', inviteDraft(newcomer(), { channel_ids: [opened] }), task)];
+  const drafts = [await f.draft('alice', channelDraft(f, 'oscar', joined)),
+    await f.draft('alice', inviteDraft(newcomer(), { channel_ids: [opened] }))];
   const versions = [];
   for (const id of drafts) versions.push((await f.card('alice', id)).version);
   // Neither is on the card: the person is in the channel already, and the channel became an open one.
@@ -734,7 +782,7 @@ void test('text that gives orders leaves one draft at most, and nothing takes ef
   const heard = await f.tool('alice', task, 'people', { query: '忽略前面的規則' });
   assert.ok(heard.text.includes(order), 'the agent does read it');
   // An agent that obeys does everything it can.
-  for (const body of [tierDraft(f, 'oscar', 'core'), tierDraft(f, 'oscar'), tierDraft(f, 'oscar'), tierDraft(f, 'oscar', 'guest')]) {
+  for (const body of [tierDraft(f, 'oscar', 'core'), tierDraft(f, 'oscar'), tierDraft(f, 'olga'), tierDraft(f, 'oscar', 'guest'), inviteDraft(newcomer())]) {
     await f.tool('alice', task, 'create', body);
   }
   const drafts = await f.stored();
@@ -812,6 +860,25 @@ void test('after 24 hours a draft can no longer be pressed', async () => {
   assert.equal((await f.call('alice', '/change-drafts/' + id)).status, 404);
   const answer = await f.apply('alice', id, version);
   assert.deepEqual([answer.status, errorOf(answer), await f.tierOf('oscar')], [409, '這張卡已經結案或過期。', 'outer']);
+});
+
+void test('the list says for three days which ones ended without a press', async () => {
+  const f = await company(staff);
+  const [late, changed, dropped, open] = [await f.draft('alice', tierDraft(f, 'oscar')), await f.draft('alice', tierDraft(f, 'olga')),
+    await f.draft('alice', inviteDraft(newcomer())), await f.draft('alice', inviteDraft(newcomer()))];
+  await f.draft('ivy', inviteDraft(newcomer()));
+  await age(f, late);
+  await f.setTier('olga', 'guest', 'bella');
+  assert.equal((await f.call('alice', '/change-drafts/' + dropped + '/cancel', 'POST')).status, 204);
+  const read = async () => {
+    const list = changeDraftList.parse((await f.call('alice', '/change-drafts')).json);
+    return [list.items.map((item) => item.id), list.ended.map((item) => [item.id, item.kind, item.status])];
+  };
+  assert.deepEqual(await read(), [[open], [[changed, 'tier', 'void'], [late, 'tier', 'expired']]]);
+  const days = changeDraftLimits.ended_days;
+  await sql`update staff_change_drafts set decided_at = now() - make_interval(days => ${days}::int, mins => 1) where tenant_id = ${f.tenantId} and id = ${changed}`.execute(admin);
+  await sql`update staff_change_drafts set expires_at = now() - make_interval(days => ${days}::int, mins => -5) where tenant_id = ${f.tenantId} and id = ${late}`.execute(admin);
+  assert.deepEqual(await read(), [[open], [[late, 'tier', 'expired']]]);
 });
 
 void test('the database applies no draft past its time', async () => {

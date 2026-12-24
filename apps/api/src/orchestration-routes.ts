@@ -41,6 +41,7 @@ import {
 import { mcpCallLevel, mcpCardHolds } from './mcp-accepted.ts';
 import { mcpArgsText, mcpCardDetail, mcpLevelFor, mcpMatchText, mcpRefusal, mcpToolBridges, saysMcp } from './mcp-calls.ts';
 import { mcpCallTarget } from './mcp-risk-table.ts';
+import { mayPrepareDrafts } from './change-drafts.ts';
 import type { DbSession, DbTransaction } from './db.ts';
 import { ApiError, errorBody, readBody } from './http.ts';
 import { bridgeSlotLimits, bridgeSlots } from './bridge-slots.ts';
@@ -151,6 +152,8 @@ export interface OrchestrationRouteOptions {
   /** Claim long poll. Default 25 s. */
   claimWaitMs?: number;
   attachmentRetentionDays?: number | null;
+  /** The staff agents may prepare changes (change-drafts.ts). Default off. */
+  staffChangeDrafts?: boolean;
   /** The asker's Google Drive may be offered to a task. Default off. */
   driveEnabled?: boolean;
 }
@@ -669,7 +672,7 @@ async function lockActiveBridge(tx: DbTransaction, { session, bridgeId }: Bridge
 const bridgeLimit = bodyLimit({ maxSize: 4 * 1024 * 1024, onError: (c) => c.json(errorBody('PAYLOAD_TOO_LARGE'), 413) });
 
 export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGate, dispatch, dispatchTasks, audit, bridgeGate,
-  tokenPepper, claimWaitMs = 25_000, attachmentRetentionDays = null, driveEnabled = false }: OrchestrationRouteOptions) {
+  tokenPepper, claimWaitMs = 25_000, attachmentRetentionDays = null, staffChangeDrafts = false, driveEnabled = false }: OrchestrationRouteOptions) {
   const routes = new Hono<{ Variables: { bridge: BridgeSession } }>();
   const requestToken = (c: { req: { header: (name: string) => string | undefined } }) =>
     /^Bearer ([A-Za-z0-9_-]{32,128})$/.exec(c.req.header('authorization') ?? '')?.[1];
@@ -837,6 +840,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
       const words = { approved: 'approve', rejected: 'reject', kept: 'keep_draft' } as const;
       return {
         device_capability_protocol: 1,
+        ...(staffChangeDrafts && { change_draft_protocol: 1 as const }),
         cancel_task_ids: cancel,
         desktop_public_key: paired.desktop_key,
         ...(takeover.waiting && { takeover_waiting: true }),
@@ -1030,8 +1034,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
           ...(memoryFields && { memory: memoryFields }),
           ...localFields,
           external_services: await externalServices(tx, session.tenantId),
-          // Without this field the Bridge gives the Agent no Drive tools.
-          ...(!driveEnabled && { drive: undefined }),
+          ...(staffChangeDrafts && await mayPrepareDrafts(tx, session, row) && { change_drafts: true }),
         });
         const resuming = row.status === 'waiting_quota';
         const fromKb = dataLevelRank[kbLevel]
@@ -1046,6 +1049,8 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
         await sql`update agent_tasks set claimed_local = ${localFields.local}, local_touched = local_touched or ${localFields.local},
             computer_use_seen = computer_use_seen or ${localFields.local && active.computer_use_enabled}
           where tenant_id = ${session.tenantId} and id = ${row.id}`.execute(tx);
+        // Without this field the Bridge gives the Agent no Drive tools.
+        if (!driveEnabled) delete job.drive;
         await sql`update agent_tasks set restart_hold = null, restart_hold_at = null
           where tenant_id = ${session.tenantId} and id = ${row.id} and restart_hold is not null`.execute(tx);
         if (resuming) await o.runnerNotice(tx, session, row, '重新嘗試執行等待額度的工作。');
