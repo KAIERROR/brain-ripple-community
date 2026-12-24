@@ -1,14 +1,14 @@
 # test: apps/web/src/agent-thread/long-paste.test.tsx
 # expect-red: between people, a long paste put back before its upload ends is dropped when the upload does
 diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
-index 35347cc73..12d283b96 100644
+index 431ffcc30..af2fccd18 100644
 --- a/apps/web/src/conversation.tsx
 +++ b/apps/web/src/conversation.tsx
-@@ -1133,7 +1133,6 @@ export function Composer({ kind, draftKey, members, defaultTopic, destination, o
+@@ -1140,7 +1140,6 @@ export function Composer({ kind, draftKey, members, defaultTopic, destination, o
    function remove(item: PendingFile) {
      // An uploaded file that is not sent is dropped on the server too (best effort; it expires anyway).
      if (files && item.record) void files.discard(item.record.id).catch(() => undefined);
 -    if (item.status === 'uploading') removedWhileUploading.current.add(item.key);
      setPending(current => current.filter(other => other.key !== item.key));
    }
- 
+   const answered = useKeptPastes(draftKey, pending, sending, attachPastes, remove);

@@ -1,10 +1,10 @@
 # test: apps/web/src/agent-thread/long-paste.test.tsx
 # expect-red: a paste of 4,000 characters becomes a file that goes with the message; a shorter one is typed
 diff --git a/apps/web/src/composer/pasted-text.tsx b/apps/web/src/composer/pasted-text.tsx
-index 8bb35949a..0bf6d26e0 100644
+index 272b83f39..b3cb8e7a9 100644
 --- a/apps/web/src/composer/pasted-text.tsx
 +++ b/apps/web/src/composer/pasted-text.tsx
-@@ -7,7 +7,7 @@ const longPaste = 4000;
+@@ -10,7 +10,7 @@ const longPaste = 4000;
  /** The text of a paste that is long enough to become a file, with the box's own line breaks; null for any other paste. */
  export function longPasteIn(data: Pick<DataTransfer, 'getData'> | null): string | null {
    const text = (data?.getData('text/plain') ?? '').replace(/\r\n?/g, '\n');
@@ -12,4 +12,4 @@ index 8bb35949a..0bf6d26e0 100644
 +  return text.length > longPaste && text.trim() !== '' ? text : null;
  }
  
- /** The paste as a file, under the first name that no listed file has: 「貼上的文字.txt」, then 「貼上的文字 2.txt」. */
+ /** The pastes as files, each under the first name that no listed file has: 「貼上的文字.txt」, then 「貼上的文字 2.txt」. */

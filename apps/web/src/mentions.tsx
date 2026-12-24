@@ -80,6 +80,8 @@ export function unreadDividerIndex(
 // Memory only, gone on reload: whether drafts may sit in plain text on the device (localStorage) is still being
 // decided by security, so nothing is written to storage.
 const drafts = new Map<string, string>();
+// Long pastes listed as files on a message box that closed before they were sent, by the same key: its text alone.
+const pastes = new Map<string, readonly string[]>();
 const listeners = new Set<() => void>();
 let owner: string | null = null;
 // Bumped by every clear (sign-out, 401, another user): a send that started before must not write its text back.
@@ -104,10 +106,23 @@ export const draftStore = {
     drafts.delete(from);
     changed();
   },
+  /** Changes when the drafts are cleared: what was typed or pasted before must not be written back. */
+  session: () => session,
+  keepPastes: (key: string, texts: readonly string[]) => {
+    if (texts.length === 0) return;
+    pastes.set(key, [...(pastes.get(key) ?? []), ...texts]);
+    changed();
+  },
+  /** Hands them over: the box that takes them lists them again. */
+  takePastes: (key: string) => {
+    const texts = pastes.get(key) ?? [];
+    pastes.delete(key);
+    return texts;
+  },
   // Every composer showing a conversation reads the store, so a remounted one shows what a send already cleared.
   subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
   // Sign-out, 401, or another user / tenant: drafts never outlive the session that typed them.
-  clear: () => { owner = null; session += 1; if (drafts.size > 0) { drafts.clear(); changed(); } },
+  clear: () => { owner = null; session += 1; pastes.clear(); if (drafts.size > 0) { drafts.clear(); changed(); } },
   claim: (next: string) => { if (owner !== next) { draftStore.clear(); owner = next; } },
 };
 

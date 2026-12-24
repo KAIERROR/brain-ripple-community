@@ -1,15 +1,15 @@
 # test: apps/web/src/agent-thread/long-paste.test.tsx
 # expect-red: a message to an Agent takes five files; the sixth long paste is typed
 diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
-index 131fd7273..9e93c1bc1 100644
+index fbe356bcf..23b57a86f 100644
 --- a/apps/web/src/agent-thread/agent-dm.tsx
 +++ b/apps/web/src/agent-thread/agent-dm.tsx
-@@ -349,7 +349,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+@@ -353,7 +353,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
  
    /** A queued instruction takes no files, a message takes only so many, and one on its way clears them: then the paste is typed as before. */
    function attachPaste(pasted: string) {
 -    if (busy || sending || files.filter(file => file.status !== 'rejected').length >= dmMaxAttachments) return false;
 +    if (busy || sending) return false;
-     attach([pastedFile(pasted, files.map(file => file.name))], pasted);
+     attachPastes([pasted]);
      return true;
    }

@@ -28,7 +28,7 @@ import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import type { Tier } from '@brain-ripple/contracts/members';
 import { holdsOpening, renamedFrom, renameLines } from './topic-rename.ts';
 import type { ChatState } from './use-chat.ts';
-import { BackToText, pastedFile, PastedNote } from './composer/pasted-text.tsx';
+import { BackToText, pastedFiles, PastedNote, useKeptPastes } from './composer/pasted-text.tsx';
 import { RichInput } from './composer/rich-input.tsx';
 import type { MentionCandidate } from './composer/rich-input.tsx';
 import { AgentAvatar } from './agent-avatar/agent-avatar.tsx';
@@ -1083,8 +1083,9 @@ export function Composer({ kind, draftKey, members, defaultTopic, destination, o
     if (limit.limited && Date.now() < limit.limited.retryAt) return;
     setSending(true);
     limit.clear();
+    let sent = false;
     try {
-      const sent = await sendDraft(draftKey, text, () => onSend(body, sendTopic, ready));
+      sent = await sendDraft(draftKey, text, () => onSend(body, sendTopic, ready));
       if (sent) {
         draftStore.set(topicDraftKey(draftKey), '');
         // Sent files belong to that message now; refused ones stay listed until removed.
@@ -1094,16 +1095,17 @@ export function Composer({ kind, draftKey, members, defaultTopic, destination, o
       if (!limit.take(problem)) throw problem;
     } finally {
       setSending(false);
+      answered(sent);
     }
   }
 
   const room = dmPersonMaxFiles - pending.filter(item => item.status !== 'rejected').length;
-  function attach(chosen: readonly File[], pasted?: string) {
+  function attach(chosen: readonly File[], pastes: readonly string[] = []) {
     if (!files) return;
     chosen.forEach((file, index) => {
       const key = `${file.name}:${String(Date.now())}:${String(index)}`;
       const problem = index >= room ? dmTooManyFiles : fileProblem(file);
-      setPending(current => [...current, { key, name: file.name, status: problem ? 'rejected' : 'uploading', reason: problem ?? undefined, pasted }]);
+      setPending(current => [...current, { key, name: file.name, status: problem ? 'rejected' : 'uploading', reason: problem ?? undefined, pasted: pastes[index] }]);
       if (problem) return;
       files.upload(file).then(
         result => {
@@ -1129,9 +1131,11 @@ export function Composer({ kind, draftKey, members, defaultTopic, destination, o
    */
   function attachPaste(pasted: string) {
     if (kind !== 'dm' || !files || sending || room < 1) return false;
-    attach([pastedFile(pasted, pending.map(item => item.name))], pasted);
+    attachPastes([pasted]);
     return true;
   }
+
+  function attachPastes(pastes: readonly string[]) { attach(pastedFiles(pastes, pending), pastes); }
 
   function remove(item: PendingFile) {
     // An uploaded file that is not sent is dropped on the server too (best effort; it expires anyway).
@@ -1139,6 +1143,7 @@ export function Composer({ kind, draftKey, members, defaultTopic, destination, o
     if (item.status === 'uploading') removedWhileUploading.current.add(item.key);
     setPending(current => current.filter(other => other.key !== item.key));
   }
+  const answered = useKeptPastes(draftKey, pending, sending, attachPastes, remove);
 
   return (
     <form className="composer" aria-label="發送訊息" onSubmit={event => { event.preventDefault(); void submit(); }}>

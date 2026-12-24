@@ -14,7 +14,7 @@ import { ApiFailure } from '../api.ts';
 import { approvalNotice, canDecideApproval, fillNotice, fillRows, fillTitle, hasApprovableDetail, isPaymentApproval } from '../cards/card-rules.ts';
 import { pressedByHuman } from '../human-press.ts';
 import { keyNotSentText, looksLikeKey } from '../composer/key-shapes.ts';
-import { BackToText, pastedFile, PastedNote } from '../composer/pasted-text.tsx';
+import { BackToText, pastedFiles, PastedNote, useKeptPastes } from '../composer/pasted-text.tsx';
 import { RichInput } from '../composer/rich-input.tsx';
 import { backgroundChannelLevel, PersonalAiNotice } from '../personal-ai-notice.tsx';
 import { draftStore, sendDraft, useDraft } from '../mentions.tsx';
@@ -295,8 +295,9 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
     if (limit.limited && Date.now() < limit.limited.retryAt) return;
     limit.clear();
     setSending(true);
+    let sent = false;
     try {
-      await sendDraft(draftKey, text, async () => {
+      sent = await sendDraft(draftKey, text, async () => {
         try {
           await send(body, readyFiles.map(file => file.id), true, skillId);
           return true;
@@ -309,6 +310,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
       });
     } finally {
       setSending(false);
+      answered(sent);
     }
   }
 
@@ -329,10 +331,11 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
     }
   }
 
-  function attach(chosen: readonly File[], pasted?: string) {
-    for (const file of chosen) {
+  function attach(chosen: readonly File[], pastes: readonly string[] = []) {
+    for (const [at, file] of chosen.entries()) {
       const key = crypto.randomUUID();
       const problem = attachmentProblem(file);
+      const pasted = pastes[at];
       if (problem) {
         setFiles(items => [...items, { key, name: file.name, status: 'rejected', reason: problem, pasted }]);
         continue;
@@ -351,9 +354,12 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
   /** A queued instruction takes no files, a message takes only so many, and one on its way clears them: then the paste is typed as before. */
   function attachPaste(pasted: string) {
     if (busy || sending || files.filter(file => file.status !== 'rejected').length >= dmMaxAttachments) return false;
-    attach([pastedFile(pasted, files.map(file => file.name))], pasted);
+    attachPastes([pasted]);
     return true;
   }
+
+  function attachPastes(pastes: readonly string[]) { attach(pastedFiles(pastes, files), pastes); }
+  const answered = useKeptPastes(draftKey, files, sending, attachPastes);
 
   const uploading = files.some(file => file.status === 'uploading');
   const placeholder = busy ? '補充指示，按 Enter 排入；Agent 這一輪結束後再交給它' : `對「${agent.name}」說…`;

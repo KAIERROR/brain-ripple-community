@@ -53,6 +53,20 @@ function draw(key: string, node: ReactNode) {
   return host;
 }
 
+/** What the message box under test looks like now, and how it closes and opens again: another conversation is opened and left. */
+function placed(key: string, node: ReactNode) {
+  let host = draw(key, node);
+  return {
+    host: () => host,
+    leave: () => { act(() => { close(); }); close = () => { /* closed */ }; },
+    comeBack: async () => {
+      box.options = undefined;
+      host = draw(key, node);
+      await answered();
+    },
+  };
+}
+
 /** My Agent's conversation, with its work under way when `working`. Nothing sent is ever answered. */
 async function open(working = false) {
   const mock = createMockAgents({ id: 'usr_me', name: '我' }, { stepMs: 0 });
@@ -74,19 +88,19 @@ async function open(working = false) {
     api, staff, tasks, approvals: [], agents: [agent], agentMap: new Map([[agent.id, agent]]), openTasks: [], loaded: true, resync: 0,
     addStaff: () => undefined, remember: () => undefined, settle: () => undefined, report: () => undefined, reloadAgents: () => Promise.resolve(),
   } as unknown as AgentsState;
-  const host = draw(key, <AgentDm agents={state} agent={agent} channels={[]} me="usr_me" subscribe={() => () => undefined} />);
+  const { host, leave, comeBack } = placed(key, <AgentDm agents={state} agent={agent} channels={[]} me="usr_me" subscribe={() => () => undefined} />);
   await answered();
   return {
-    upload, send,
+    upload, send, leave, comeBack,
     text: () => draftStore.get(key),
     type: (text: string) => { act(() => { draftStore.set(key, text); }); },
-    said: () => host.textContent,
+    said: () => host().textContent,
     /** The files listed on the message, by name. */
-    files: () => host.all(node => node.tagName === 'LI' && node.getAttribute('data-status') !== null)
+    files: () => host().all(node => node.tagName === 'LI' && node.getAttribute('data-status') !== null)
       .map(node => node.all(item => item.tagName === 'SPAN')[0]?.textContent),
-    back: () => button(host, '變回文字'),
+    back: () => button(host(), '變回文字'),
     submit: async () => {
-      act(() => { host.all(node => node.tagName === 'FORM')[0]?.send('submit'); });
+      act(() => { host().all(node => node.tagName === 'FORM')[0]?.send('submit'); });
       await answered();
     },
   };
@@ -180,6 +194,91 @@ test('a paste that could not be uploaded stays listed when a message goes out wi
   expect(text()).toBe(words(4000));
 });
 
+test('a long paste is still listed, whole, after another conversation was open, and goes with the message', async () => {
+  const { upload, send, files, text, type, submit, leave, comeBack } = await open();
+  await paste(words(9000));
+  await paste(words(4000));
+  type('整理這兩份');
+  leave();
+  await comeBack();
+  expect(text()).toBe('整理這兩份');
+  expect(files()).toEqual(['貼上的文字.txt', '貼上的文字 2.txt']);
+  expect(await Promise.all(upload.mock.calls.slice(2).map(([, file]) => file.text()))).toEqual([words(9000), words(4000)]);
+  await submit();
+  const records = await Promise.all(upload.mock.results.slice(2).map(result => result.value as ReturnType<DmApi['upload']>));
+  expect(send.mock.calls[0]?.[1].attachment_ids).toEqual(records.map(record => record.id));
+});
+
+/** What the server answers to a message that went out. */
+const accepted = { message: { id: 'stm_sent' }, task: { id: 'tsk_sent' } } as unknown as Awaited<ReturnType<DmApi['send']>>;
+/** The next message stays on its way until one of these is called. */
+function onItsWay(send: Awaited<ReturnType<typeof open>>['send']) {
+  const way = { arrive: () => { /* set by the send */ }, fail: () => { /* set by the send */ } };
+  send.mockImplementationOnce(() => new Promise((resolve, reject) => {
+    way.arrive = () => { resolve(accepted); };
+    way.fail = () => { reject(new Error('連不上（假資料）')); };
+  }));
+  return way;
+}
+
+test('a long paste on a message that fails after its conversation was left is listed again; on one that arrives it is not', async () => {
+  const { send, files, text, type, submit, leave, comeBack } = await open();
+  const first = onItsWay(send);
+  await paste(words(4000));
+  type('整理這份');
+  await submit();
+  leave();
+  await comeBack();
+  expect(files()).toEqual([]);
+  first.fail();
+  await answered();
+  expect(text()).toBe('整理這份');
+  expect(files()).toEqual(['貼上的文字.txt']);
+
+  const second = onItsWay(send);
+  await submit();
+  leave();
+  second.arrive();
+  await answered();
+  await comeBack();
+  expect(text()).toBe('');
+  expect(files()).toEqual([]);
+});
+
+test('a long paste that comes back while another message is on its way is listed after the answer, which clears the files', async () => {
+  const { send, files, type, submit, leave, comeBack } = await open();
+  const first = onItsWay(send);
+  await paste(words(4000));
+  type('整理這份');
+  await submit();
+  leave();
+  await comeBack();
+  const second = onItsWay(send);
+  type('先做這個');
+  await submit();
+  first.fail();
+  await answered();
+  second.arrive();
+  await answered();
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(files()).toEqual(['貼上的文字.txt']);
+});
+
+test('after a sign-out no long paste is listed again, whether its conversation was left before or after', async () => {
+  const { files, leave, comeBack } = await open();
+  await paste(words(4000));
+  draftStore.clear();
+  leave();
+  await comeBack();
+  expect(files()).toEqual([]);
+  await paste(words(4000));
+  expect(files()).toHaveLength(1);
+  leave();
+  draftStore.clear();
+  await comeBack();
+  expect(files()).toEqual([]);
+});
+
 test('while the Agent works, a long paste is typed: a queued instruction takes no files', async () => {
   const { upload, said } = await open(true);
   expect(said()).toContain('排入');
@@ -226,15 +325,15 @@ function people(given: Partial<ComposerFiles> | null, kind: 'channel' | 'dm' = '
   const upload = vi.fn<ComposerFiles['upload']>(given?.upload ?? (file => Promise.resolve(uploaded('att_1', file))));
   const discard = vi.fn<ComposerFiles['discard']>(() => Promise.resolve());
   const onSend = vi.fn(() => new Promise<boolean>(() => { /* still on its way */ }));
-  const host = draw(key, <Composer kind={kind} draftKey={key} members={[]} defaultTopic="一般" onSend={onSend}
+  const { host, leave, comeBack } = placed(key, <Composer kind={kind} draftKey={key} members={[]} defaultTopic="一般" onSend={onSend}
     files={given ? { seenBy: 'other', upload, discard } : undefined} />);
   return {
-    upload, discard, onSend,
+    upload, discard, onSend, leave, comeBack,
     text: () => draftStore.get(key),
-    said: () => host.textContent,
-    back: () => { act(() => { press(button(host, '變回文字')); }); },
+    said: () => host().textContent,
+    back: () => { act(() => { press(button(host(), '變回文字')); }); },
     submit: async () => {
-      act(() => { host.all(node => node.tagName === 'FORM')[0]?.send('submit'); });
+      act(() => { host().all(node => node.tagName === 'FORM')[0]?.send('submit'); });
       await answered();
     },
   };
@@ -265,6 +364,19 @@ test('between people, a long paste put back before its upload ends is dropped wh
   await answered();
   expect(discard).toHaveBeenCalledWith('att_late');
   expect(said()).not.toContain('貼上的文字.txt');
+});
+
+test('between people, a long paste is still listed after another conversation was open, and the file it had is dropped', async () => {
+  let ids = 0;
+  const { upload, discard, onSend, said, leave, comeBack, submit } = people({ upload: file => Promise.resolve(uploaded(`att_${String(++ids)}`, file)) });
+  await paste(words(4000));
+  leave();
+  expect(discard.mock.calls).toEqual([['att_1']]);
+  await comeBack();
+  expect(said()).toContain('貼上的文字.txt');
+  expect(await upload.mock.calls[1]?.[0].text()).toBe(words(4000));
+  await submit();
+  expect(onSend).toHaveBeenCalledWith('', '一般', ['att_2']);
 });
 
 test('while a message between people is on its way, a long paste is typed: the files are cleared when it arrives', async () => {

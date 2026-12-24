@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/long-paste.test.tsx
+# expect-red: a long paste that comes back while another message is on its way is listed after the answer, which clears the files
+diff --git a/apps/web/src/composer/pasted-text.tsx b/apps/web/src/composer/pasted-text.tsx
+index 272b83f39..cbd86756a 100644
+--- a/apps/web/src/composer/pasted-text.tsx
++++ b/apps/web/src/composer/pasted-text.tsx
+@@ -37,7 +37,7 @@ interface Box<Item> {
+ 
+ function relistKept(box: Pick<Box<never>, 'sending' | 'relist'>, key: string) {
+   // The answer to a message clears the files listed while it was on its way.
+-  const texts = box.sending ? [] : draftStore.takePastes(key);
++  const texts = draftStore.takePastes(key);
+   if (texts.length > 0) box.relist(texts);
+ }
+ 

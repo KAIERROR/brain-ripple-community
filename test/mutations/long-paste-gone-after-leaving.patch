@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/long-paste.test.tsx
+# expect-red: a long paste is still listed, whole, after another conversation was open, and goes with the message
+diff --git a/apps/web/src/composer/pasted-text.tsx b/apps/web/src/composer/pasted-text.tsx
+index 272b83f39..688dd991c 100644
+--- a/apps/web/src/composer/pasted-text.tsx
++++ b/apps/web/src/composer/pasted-text.tsx
+@@ -71,7 +71,6 @@ export function useKeptPastes<Item extends Listed>(
+     return () => {
+       stop();
+       here.open = false;
+-      if (!here.sending) keepListed(here, key);
+     };
+   }, [key]);
+   return (sent: boolean) => {

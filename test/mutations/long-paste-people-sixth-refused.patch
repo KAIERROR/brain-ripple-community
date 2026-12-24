@@ -1,15 +1,15 @@
 # test: apps/web/src/agent-thread/long-paste.test.tsx
 # expect-red: a message between people takes five files; the sixth long paste is typed
 diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
-index 8917e4aa4..cf0e735f3 100644
+index 431ffcc30..b8c274f9b 100644
 --- a/apps/web/src/conversation.tsx
 +++ b/apps/web/src/conversation.tsx
-@@ -1128,7 +1128,7 @@ export function Composer({ kind, draftKey, members, defaultTopic, destination, o
+@@ -1130,7 +1130,7 @@ export function Composer({ kind, draftKey, members, defaultTopic, destination, o
     * and in a channel: the Agents mentioned there read the text of a message, not its files.
     */
    function attachPaste(pasted: string) {
 -    if (kind !== 'dm' || !files || sending || room < 1) return false;
 +    if (kind !== 'dm' || !files || sending) return false;
-     attach([pastedFile(pasted, pending.map(item => item.name))], pasted);
+     attachPastes([pasted]);
      return true;
    }
