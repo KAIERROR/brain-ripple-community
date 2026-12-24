@@ -30,8 +30,11 @@ export interface LockedTask extends Pick<TableTask, 'dataLevel' | 'actionCeiling
   local: boolean;
   /** The task was given words of a run that used files on the asker's computer (agent_tasks.local_notes_read). */
   localNotes: boolean;
-  /** Raises the task to the level of a table, in the same transaction; `narrow` also marks it (limited_touched). */
-  raise: (level: DataLevel, narrow: boolean) => Promise<void>;
+  /**
+   * Raises the task to the level of a table, in the same transaction; `narrow` also marks it (limited_touched), and so does
+   * `fromLocal` (local_notes_read).
+   */
+  raise: (level: DataLevel, narrow: boolean, fromLocal: boolean) => Promise<void>;
 }
 /** Locks the task and refuses one that ended, or that this Bridge no longer holds. */
 export type LockTask = (tx: DbTransaction) => Promise<LockedTask>;
@@ -42,6 +45,8 @@ const rank = (level: string) => dataLevelRank[level as DataLevel];
  * reading it, its name and its columns included, marks the task.
  */
 export const narrowTable = (table: Pick<TableRecord, 'scope'>) => table.scope !== 'tenant';
+/** A table that holds words from its writer's own computer: reading its rows or its columns marks the task (local_notes_read). */
+const localTable = (table: Pick<TableRecord, 'from_local_notes' | 'name_from_local'>) => table.from_local_notes || table.name_from_local;
 /**
  * A task with any of the three marks writes only to the asker's own personal tables, which nobody else can open. A mark
  * does not say who may read what it came from, so a channel never counts.
@@ -129,6 +134,7 @@ export function tableTools(options: TableRouteOptions) {
       if (scope !== undefined) refuseWider(now, scope);
       let written: TableRecord | undefined;
       return {
+        local: now.local || now.localNotes,
         newLevel: (asked) => newLevel(task, now.dataLevel, asked),
         check: (table) => {
           if (table.data_level !== checkedAt) throw new ApiError('CONFLICT');
@@ -136,8 +142,9 @@ export function tableTools(options: TableRouteOptions) {
           refuseWider(now, table.scope);
           written = table;
         },
-        // The row that goes back is read too: from a narrow table it marks the task. Without a checked table, it does.
-        raise: (level) => now.raise(level, written === undefined || narrowTable(written)),
+        // The row that goes back is read too: from a narrow table it marks the task, and so it does from one with words from
+        // the asker's computer. Without a checked table, both.
+        raise: (level) => now.raise(level, written === undefined || narrowTable(written), written === undefined || localTable(written)),
       };
     },
   });
@@ -159,15 +166,17 @@ export function tableTools(options: TableRouteOptions) {
     },
 
     /**
-     * table_query: the caller raises the task to `level`, and marks it when the table is `narrow`, before the rows or the
-     * columns leave the service.
+     * table_query: the caller raises the task to `level`, and marks it when the table is `narrow` or holds words from the
+     * asker's computer (`local`), before the rows or the columns leave the service.
      */
     async query(task: TableTask, id: string, input: z.infer<typeof tableQaQuery>) {
       // The audience was checked at one level. If the table was read at another, both are done again, once.
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const table = await audienceTable(task, id);
-        const { page, columns, level } = await store.queryRows(asker(task), id, input);
-        if (level === table.data_level) return { page: { ...page, columns }, level: level as DataLevel, narrow: narrowTable(table) };
+        const { page, columns, level, local } = await store.queryRows(asker(task), id, input);
+        if (level === table.data_level) {
+          return { page: { ...page, columns }, level: level as DataLevel, narrow: narrowTable(table), local };
+        }
       }
       throw new ApiError('CONFLICT');
     },

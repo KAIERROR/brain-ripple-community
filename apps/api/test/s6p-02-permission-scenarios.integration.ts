@@ -962,7 +962,7 @@ void test('名稱符合「AI 不讀」規則的文件：AI 每條路都讀不到
   await act('amy', '/rename', { path: '個人-amy/密碼-小組代號.md' });
   await act('amy', '/archive', { archived: true });
   await act('amy', '/archive', { archived: false });
-  await act('amy', '/move', { space_id: shared });
+  await act('amy', '/move', { space_id: shared, confirm_more_readers: true });
   assert.equal((await open('carl', note)).ai_excluded, true, 'a colleague reads the company space as before');
   const colleague = await ask('carl', question);
   assert.ok(!colleague.payload.includes('5,528') && !(await colleague.list()).some((path) => path.includes('密碼')));

@@ -50,11 +50,11 @@ async function pictures(page: Page, part: Locator, testInfo: TestInfo, name: str
 
 test('配對要到瀏覽器確認：設定頁說明要做什麼、可以取消；確認後才配對', async ({ browser }, testInfo) => {
   const page = await signedIn(browser, '#/settings');
-  await expect(page.getByRole('heading', { name: '設定：Brain Bridge' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '設定', exact: true, level: 1 })).toBeVisible();
   const device = unique('瀏覽器確認');
   await page.getByLabel('裝置名稱').fill(device);
   const askedNow = page.waitForResponse(response => response.url().endsWith(bridgePaths.confirmations) && response.request().method() === 'POST');
-  await page.getByRole('button', { name: '配對這台電腦的 Brain Bridge' }).click();
+  await page.getByRole('button', { name: '連接這台電腦' }).click();
   const asked = bridgePairAsked.parse(await (await askedNow).json());
 
   const waiting = page.getByRole('region', { name: '在瀏覽器確認配對' });
@@ -68,7 +68,7 @@ test('配對要到瀏覽器確認：設定頁說明要做什麼、可以取消�
   // token, and the form is gone until it is over.
   expect(await page.content()).not.toContain(asked.secret);
   await expect(page.getByTestId('bridge-token')).toHaveCount(0);
-  await expect(page.getByRole('form', { name: '配對這台電腦的 Brain Bridge' })).toHaveCount(0);
+  await expect(page.getByRole('form', { name: '連接這台電腦' })).toHaveCount(0);
   await pictures(page, waiting, testInfo, 'pairing-in-browser', [...browserSizes, ...appSizes]);
 
   await waiting.getByRole('button', { name: '取消配對' }).click();
@@ -80,7 +80,7 @@ test('配對要到瀏覽器確認：設定頁說明要做什麼、可以取消�
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.getByLabel('裝置名稱').fill(device);
   const againNow = page.waitForResponse(response => response.url().endsWith(bridgePaths.confirmations) && response.request().method() === 'POST');
-  await page.getByRole('button', { name: '配對這台電腦的 Brain Bridge' }).click();
+  await page.getByRole('button', { name: '連接這台電腦' }).click();
   const again = bridgePairAsked.parse(await (await againNow).json());
   const href = await waiting.getByRole('link', { name: '在瀏覽器確認配對' }).getAttribute('href');
   // Our page in the person's own browser, after they signed in there again: it names the device and the account.
@@ -89,7 +89,7 @@ test('配對要到瀏覽器確認：設定頁說明要做什麼、可以取消�
   await expect(tab.getByRole('heading', { name: '連接這台電腦' })).toBeVisible();
   await expect(tab.locator('body')).toContainText(`要讓 ${device} 用 `);
   await expect(tab.locator('body')).toContainText('的身分執行你的 Agent 嗎？');
-  await expect(tab.locator('body')).toContainText('如果你剛才沒有在 Brain Ripple 按「配對這台電腦的 Brain Bridge」，或不認得這個裝置名稱，請關掉這一頁，不要按下面的按鈕。');
+  await expect(tab.locator('body')).toContainText('如果你剛才沒有在 Brain Ripple 按「連接這台電腦」，或不認得這個裝置名稱，請關掉這一頁，不要按下面的按鈕。');
   expect(await tab.content()).not.toContain(again.secret);
   const button = tab.getByRole('link', { name: '連接這台電腦' });
   for (const [width, height, suffix] of browserSizes) {
@@ -134,7 +134,7 @@ test('新的電腦配對：每一頁都提醒，可以撤銷，或按「知道�
   await notice.getByRole('button', { name: '知道了，是我配對的' }).click();
   await expect(notice).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole('heading', { name: '設定：Brain Bridge' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '設定', exact: true, level: 1 })).toBeVisible();
   await expect(notice).toHaveCount(0);
   expect((await mine(page, device))[0]?.revoked_at).toBeNull();
 

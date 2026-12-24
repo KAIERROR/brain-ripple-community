@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { category, sidebar } from './nav.ts';
+import { picture } from './picture.ts';
 
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
 const messages = (page: Page) => page.getByRole('list', { name: '訊息' });
@@ -34,22 +35,20 @@ test('改由我接手：三種狀態按鈕一樣、要確認、接手後原訊�
   // Confirm first (取消 backs out), then take over; the line is rewritten for everyone.
   await waiting.getByRole('button', { name: '改由我接手' }).click();
   const dialog = waiting.getByRole('alertdialog', { name: '改由我接手' });
-  await expect(dialog).toContainText('會用你的電腦（Brain Bridge）和你自己的 AI 帳號');
+  await expect(dialog).toContainText('會用你的電腦和你自己的 AI 帳號');
   await expect(dialog).toContainText('同事接手不借 Alice 的帳號、不帶 Alice 的密鑰、不另收 AI 費。');
   await waiting.screenshot({ path: test.info().outputPath('take-over-confirm.png') });
   await dialog.getByRole('button', { name: '取消' }).click();
   await expect(dialog).toHaveCount(0);
 
-  // On a phone both answers stay inside the screen and nothing covers them (a trial click checks what is on top).
+  // On a phone both answers stay inside the screen and nothing covers them.
   // Crossing the phone width draws the conversation again, so the confirm step is opened afresh.
   await page.setViewportSize({ width: 390, height: 844 });
   await waiting.getByRole('button', { name: '改由我接手' }).click();
-  for (const name of ['接手', '取消']) {
-    const answer = dialog.getByRole('button', { name, exact: true });
-    await answer.click({ trial: true });
-    await expect(answer).toBeInViewport({ ratio: 1 });
-  }
-  await page.screenshot({ path: test.info().outputPath('take-over-confirm-narrow.png') });
+  const [accept, cancel] = [dialog.getByRole('button', { name: '接手', exact: true }), dialog.getByRole('button', { name: '取消', exact: true })];
+  // A trial click brings the answer onto the screen and checks that it can be pressed.
+  for (const answer of [accept, cancel]) await answer.click({ trial: true });
+  await picture(page, 'take-over-confirm-narrow', [accept, cancel]);
   await dialog.getByRole('button', { name: '取消' }).click();
   await page.setViewportSize({ width: 1280, height: 720 });
 

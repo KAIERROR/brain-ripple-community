@@ -3,11 +3,11 @@ import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { sql } from 'kysely';
-import { agentApiPaths, mcpChangeRecord, mcpChangeResult } from '@brain-ripple/contracts/a2a';
+import { agentApiPaths, mcpChangeRecord, mcpChangeResult, mcpServerOffResult } from '@brain-ripple/contracts/a2a';
 import type { McpChangeRequest } from '@brain-ripple/contracts/a2a';
 import { bridgePairResult } from '@brain-ripple/contracts/bridge';
 import { desktopProofMessage } from '@brain-ripple/contracts/desktop';
-import { mcpServerKey } from '@brain-ripple/contracts/mcp-identity';
+import { mcpChangeFingerprint, mcpServerKey } from '@brain-ripple/contracts/mcp-identity';
 import { createApp } from '../src/app.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { access, admin, api, audited, base, call, db, orchestrator, people, recordingAudit, relaxed, resolveSession, run, tenantId,
@@ -25,7 +25,7 @@ const members = { tool: 'notion-get-users', schema_hash: hash('c') };
 // So is notion-search, which can look up people too.
 const search = { tool: 'notion-search', schema_hash: hash('e') };
 
-/** A Mac of `who` paired with a key made here; `prove` signs an MCP change as the desktop app would. */
+/** A Mac of `who` paired with a key made here; `prove` signs an MCP change as the desktop app would: over what it showed. */
 async function mac(t: TestContext, who: Who) {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const desktopKey = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('base64url');
@@ -33,17 +33,21 @@ async function mac(t: TestContext, who: Who) {
   assert.equal(response.status, 201, JSON.stringify(response.json));
   const { bridge, token } = bridgePairResult.parse(response.json);
   t.after(() => call(who, '/bridges/' + bridge.id, undefined, 'DELETE'));
-  const prove = (change: { id: string; issued_at: string }, answer: string, scope: 'once' | 'conversation_app' = 'once') =>
+  const prove = async (change: { id: string; issued_at: string; read: McpChangeRequest }, answer: string,
+    scope: 'once' | 'conversation_app' = 'once') =>
     sign(null, Buffer.from(desktopProofMessage({ kind: 'mcp_change', id: change.id, answer, scope, bridge_id: bridge.id,
-      tenant_id: tenantId, user_id: people[who].id, issued_at: change.issued_at })), privateKey).toString('base64url');
+      tenant_id: tenantId, user_id: people[who].id, issued_at: change.issued_at, fingerprint: await mcpChangeFingerprint(change.read) })),
+    privateKey).toString('base64url');
   return { token, prove };
 }
 
 async function ask(who: Who, change: McpChangeRequest) {
   const response = await call(who, api(agentApiPaths.mcpChanges), change);
   assert.equal(response.status, 201, JSON.stringify(response.json));
-  return mcpChangeRecord.parse(response.json);
+  // `read` is what the person reads in the App: the same content, unless the page asked for something else.
+  return { ...mcpChangeRecord.parse(response.json), read: change };
 }
+const off = (who: Who, serverKey: string) => call(who, api(agentApiPaths.mcpServerOff(serverKey)), {});
 const confirm = (who: Who, id: string, body: object) => call(who, api(agentApiPaths.mcpChangeConfirm(id)), body);
 const accept = (tools: readonly { tool: string; schema_hash: string }[],
   server: Extract<McpChangeRequest, { op: 'accept' }>['server'] = notion): McpChangeRequest =>
@@ -95,16 +99,16 @@ void test('an accept is kept as asked and applied only with a proof over its id 
   assert.deepEqual((await rows('erin')).servers, [], 'nothing is accepted before it is confirmed');
 
   // A proof over something else (the other op, another id, another time, a conversation scope) or none: 400, nothing written.
-  for (const proof of [own.prove(asked, 'mark_readonly'), own.prove({ ...asked, id: 'mcc_other' }, 'accept'),
-    own.prove({ ...asked, issued_at: new Date().toISOString() }, 'accept'), own.prove(asked, 'accept', 'conversation_app')]) {
+  for (const proof of [await own.prove(asked, 'mark_readonly'), await own.prove({ ...asked, id: 'mcc_other' }, 'accept'),
+    await own.prove({ ...asked, issued_at: new Date().toISOString() }, 'accept'), await own.prove(asked, 'accept', 'conversation_app')]) {
     assert.equal((await confirm('erin', asked.id, { desktop_proof: proof })).status, 400);
   }
   assert.equal((await confirm('erin', asked.id, {})).status, 400);
-  assert.equal((await confirm('erin', asked.id, { desktop_proof: own.prove(asked, 'accept'), tools: [] })).status, 400,
+  assert.equal((await confirm('erin', asked.id, { desktop_proof: await own.prove(asked, 'accept'), tools: [] })).status, 400,
     'nothing but the proof is read at confirm');
   assert.deepEqual((await rows('erin')).servers, []);
 
-  const done = await confirm('erin', asked.id, { desktop_proof: own.prove(asked, 'accept') });
+  const done = await confirm('erin', asked.id, { desktop_proof: await own.prove(asked, 'accept') });
   assert.equal(done.status, 200, JSON.stringify(done.json));
   assert.deepEqual(mcpChangeResult.parse(done.json), { id: asked.id, op: 'accept', server_key: asked.server_key });
   const after = await rows('erin');
@@ -114,7 +118,7 @@ void test('an accept is kept as asked and applied only with a proof over its id 
   assert.ok(audited.some((entry) => entry.action === 'mcp.server_accepted' && entry.objectId === asked.id
     && JSON.stringify(entry.metadata) === JSON.stringify({ server_key: asked.server_key, tool_count: 2, turned_off: 0 })));
 
-  const again = await confirm('erin', asked.id, { desktop_proof: own.prove(asked, 'accept') });
+  const again = await confirm('erin', asked.id, { desktop_proof: await own.prove(asked, 'accept') });
   assert.equal(again.status, 409, 'a change is used once');
   const kept = (await sql<{ content: unknown; used_at: Date | null }>`select content, used_at from mcp_changes
     where tenant_id = ${tenantId} and id = ${asked.id}`.execute(admin)).rows[0];
@@ -127,17 +131,17 @@ void test('only the person, with their session, on their own change; an expired 
   const other = await mac(t, 'gina');
   const asked = await ask('frank', accept([read]));
   // Someone else's change is not found, even with a proof of their own Mac over it.
-  assert.equal((await confirm('gina', asked.id, { desktop_proof: other.prove(asked, 'accept') })).status, 404);
+  assert.equal((await confirm('gina', asked.id, { desktop_proof: await other.prove(asked, 'accept') })).status, 404);
   // A Bridge token is not a session.
-  for (const path of [agentApiPaths.mcpChanges, agentApiPaths.mcpChangeConfirm(asked.id)]) {
+  for (const path of [agentApiPaths.mcpChanges, agentApiPaths.mcpChangeConfirm(asked.id), agentApiPaths.mcpServerOff(asked.server_key)]) {
     const response = await fetch('http://' + base + path, { method: 'POST',
       headers: { authorization: 'Bearer ' + own.token, 'content-type': 'application/json' },
-      body: JSON.stringify(path === agentApiPaths.mcpChanges ? accept([read]) : { desktop_proof: own.prove(asked, 'accept') }) });
+      body: JSON.stringify(path === agentApiPaths.mcpChanges ? accept([read]) : { desktop_proof: await own.prove(asked, 'accept') }) });
     assert.equal(response.status, 401, path);
   }
   await sql`update mcp_changes set expires_at = now() - interval '1 second'
     where tenant_id = ${tenantId} and id = ${asked.id}`.execute(admin);
-  assert.equal((await confirm('frank', asked.id, { desktop_proof: own.prove(asked, 'accept') })).status, 409);
+  assert.equal((await confirm('frank', asked.id, { desktop_proof: await own.prove(asked, 'accept') })).status, 409);
   assert.deepEqual((await rows('frank')).servers, []);
 
   // Asking again clears what expired; the new ask keeps its own.
@@ -176,7 +180,7 @@ void test('a target not in its normal form, with a key shape, or the Computer Us
 void test('only an accepted tool the table puts at A0 or A1 is marked, checked again at confirm', async (t) => {
   const own = await mac(t, 'bob');
   const accepted = await ask('bob', accept([read, write, members, search]));
-  assert.equal((await confirm('bob', accepted.id, { desktop_proof: own.prove(accepted, 'accept') })).status, 200);
+  assert.equal((await confirm('bob', accepted.id, { desktop_proof: await own.prove(accepted, 'accept') })).status, 200);
   const key = accepted.server_key;
   const mark = (tool: { tool: string; schema_hash: string }) => ({ op: 'mark_readonly' as const, server_key: key, ...tool });
   for (const tool of [write, members, search, { ...read, schema_hash: hash('9') }, { tool: 'notion-not-listed', schema_hash: hash('a') }]) {
@@ -189,20 +193,20 @@ void test('only an accepted tool the table puts at A0 or A1 is marked, checked a
   assert.match(first.summary, /notion-fetch/);
   await sql`update mcp_tools_accepted set enabled = false where tenant_id = ${tenantId} and user_id = ${people.bob.id}
     and tool = ${read.tool}`.execute(admin);
-  assert.equal((await confirm('bob', first.id, { desktop_proof: own.prove(first, 'mark_readonly') })).status, 409);
+  assert.equal((await confirm('bob', first.id, { desktop_proof: await own.prove(first, 'mark_readonly') })).status, 409);
   assert.deepEqual((await rows('bob')).marks, []);
   await sql`update mcp_tools_accepted set enabled = true where tenant_id = ${tenantId} and user_id = ${people.bob.id}
     and tool = ${read.tool}`.execute(admin);
 
   const second = await ask('bob', mark(read));
-  assert.equal((await confirm('bob', second.id, { desktop_proof: own.prove(second, 'accept') })).status, 400, 'the proof names the op');
-  assert.equal((await confirm('bob', second.id, { desktop_proof: own.prove(second, 'mark_readonly') })).status, 200);
+  assert.equal((await confirm('bob', second.id, { desktop_proof: await own.prove(second, 'accept') })).status, 400, 'the proof names the op');
+  assert.equal((await confirm('bob', second.id, { desktop_proof: await own.prove(second, 'mark_readonly') })).status, 200);
   const [made] = (await rows('bob')).marks;
   assert.deepEqual({ tool: made.tool, schema_hash: made.schema_hash, revoked_at: made.revoked_at }, { ...read, revoked_at: null });
   assert.ok(audited.some((entry) => entry.action === 'mcp.tool_marked' && entry.objectId === made.id));
   // A second mark of the same tool is refused at confirm, the first one stays.
   const third = await ask('bob', mark(read));
-  assert.equal((await confirm('bob', third.id, { desktop_proof: own.prove(third, 'mark_readonly') })).status, 409);
+  assert.equal((await confirm('bob', third.id, { desktop_proof: await own.prove(third, 'mark_readonly') })).status, 409);
   assert.equal((await rows('bob')).marks.length, 1);
 });
 
@@ -210,7 +214,7 @@ void test('accepting again is exactly the new list; a changed hash or a tool lef
   const own = await mac(t, 'alice');
   const ok = async (change: McpChangeRequest, answer: string) => {
     const asked = await ask('alice', change);
-    const response = await confirm('alice', asked.id, { desktop_proof: own.prove(asked, answer) });
+    const response = await confirm('alice', asked.id, { desktop_proof: await own.prove(asked, answer) });
     assert.equal(response.status, 200, JSON.stringify(response.json));
     return asked;
   };
@@ -254,4 +258,116 @@ void test('accepting again is exactly the new list; a changed hash or a tool lef
   assert.ok(back && writeBefore);
   assert.equal(back.enabled, true);
   assert.ok(back.accepted_at > writeBefore.accepted_at);
+});
+
+void test('what the page asked for has to be what the person read in the App', async (t) => {
+  const own = await mac(t, 'hank');
+  const shown = accept([read, members]);
+  for (const [what, sent] of Object.entries({
+    'one more tool': accept([read, members, write]),
+    'one tool less': accept([read]),
+    'another order': accept([members, read]),
+    'another format hash': accept([read, { ...members, schema_hash: hash('d') }]),
+    'another address': accept([read, members], { ...notion, target: 'https://mcp.example.test:443/mcp' }),
+    'another name': accept([read, members], { ...notion, name: 'Calendar' }),
+  })) {
+    const asked = await ask('hank', sent);
+    assert.equal((await confirm('hank', asked.id, { desktop_proof: await own.prove({ ...asked, read: shown }, 'accept') })).status, 400, what);
+  }
+  // What was shown cannot be added at confirm either: nothing but the proof is read there.
+  const asked = await ask('hank', accept([read, members, write]));
+  const proof = await own.prove({ ...asked, read: shown }, 'accept');
+  assert.equal((await confirm('hank', asked.id, { desktop_proof: proof, fingerprint: await mcpChangeFingerprint(shown) })).status, 400);
+  // A mark: another format of the same tool than the one read.
+  const same = await ask('hank', shown);
+  assert.equal((await confirm('hank', same.id, { desktop_proof: await own.prove(same, 'accept') })).status, 200, 'control: what was read');
+  const mark = { op: 'mark_readonly' as const, server_key: same.server_key, ...read };
+  const marking = await ask('hank', mark);
+  const other = { ...marking, read: { ...mark, schema_hash: hash('d') } };
+  assert.equal((await confirm('hank', marking.id, { desktop_proof: await own.prove(other, 'mark_readonly') })).status, 400);
+  const now = await rows('hank');
+  assert.deepEqual([now.servers.length, now.tools.map((row) => row.tool).sort(), now.marks.length],
+    [1, [members.tool, read.tool].sort(), 0]);
+});
+
+void test('a confirm sent again after its answer was lost keeps the one accept and its time', async (t) => {
+  const own = await mac(t, 'ivan');
+  const first = await ask('ivan', accept([read]));
+  assert.equal((await confirm('ivan', first.id, { desktop_proof: await own.prove(first, 'accept') })).status, 200);
+  const before = await rows('ivan');
+  // The App never heard the answer, so the page asks again for the same content and confirms that.
+  const again = await ask('ivan', accept([read]));
+  assert.equal((await confirm('ivan', again.id, { desktop_proof: await own.prove(again, 'accept') })).status, 200);
+  assert.deepEqual(await rows('ivan'), before, 'nothing moved, so a card made in between can still be used');
+});
+
+void test('off takes the tools, marks, grants and unconfirmed changes of that server, for that person only', async (t) => {
+  const [own, others] = [await mac(t, 'alice'), await mac(t, 'judy')];
+  const second = { name: 'Files', transport: 'http' as const, target: 'https://files.example.test:443/mcp' };
+  const turnOn = async (who: 'alice' | 'judy', server = notion, tools = [read, write]) => {
+    const asked = await ask(who, accept(tools, server));
+    const proof = await (who === 'alice' ? own : others).prove(asked, 'accept');
+    assert.equal((await confirm(who, asked.id, { desktop_proof: proof })).status, 200);
+    return asked.server_key;
+  };
+  const key = await turnOn('alice');
+  const secondKey = await turnOn('alice', second, [{ tool: 'look', schema_hash: hash('f') }]);
+  assert.equal(await turnOn('judy'), key, 'control: the same server of someone else');
+  if (!(await rows('alice')).marks.some((mark) => mark.revoked_at === null)) {
+    const mark = await ask('alice', { op: 'mark_readonly', server_key: key, ...read });
+    assert.equal((await confirm('alice', mark.id, { desktop_proof: await own.prove(mark, 'mark_readonly') })).status, 200);
+  }
+  const grant = await grantOn(key, write);
+  // Signed before the off, sent after it.
+  const waiting = await ask('alice', accept([read, write]));
+  const waitingMark = await ask('alice', { op: 'mark_readonly', server_key: key, ...read });
+  const waitingSecond = await ask('alice', accept([{ tool: 'look', schema_hash: hash('f') }], second));
+  const proof = await own.prove(waiting, 'accept');
+  const audits = () => audited.filter((entry) => entry.action === 'mcp.server_off').length;
+  const before = audits();
+
+  const done = await off('alice', key);
+  assert.equal(done.status, 200, JSON.stringify(done.json));
+  assert.deepEqual(mcpServerOffResult.parse(done.json), { server_key: key, enabled: false });
+  const now = await rows('alice');
+  assert.deepEqual(new Map(now.servers.map((row) => [row.server_key, row.enabled])), new Map([[key, false], [secondKey, true]]));
+  assert.deepEqual(now.tools.filter((row) => row.enabled).map((row) => row.tool), ['look']);
+  assert.ok(now.marks.every((mark) => mark.revoked_at !== null));
+  assert.equal(await grantEnd(grant), 'taken_back');
+  assert.equal(audits(), before + 1);
+  assert.ok((await rows('judy')).tools.every((row) => row.enabled), 'nobody else is turned off');
+
+  // The accept that was on its way does not turn it on again; the one for the other server still works.
+  assert.equal((await confirm('alice', waiting.id, { desktop_proof: proof })).status, 409);
+  assert.equal((await confirm('alice', waitingMark.id, { desktop_proof: await own.prove(waitingMark, 'mark_readonly') })).status, 409);
+  assert.equal((await rows('alice')).servers.find((row) => row.server_key === key)?.enabled, false);
+  assert.equal((await confirm('alice', waitingSecond.id, { desktop_proof: await own.prove(waitingSecond, 'accept') })).status, 200);
+
+  // Again, and one that was never there: the same answer, nothing more is taken back or written down.
+  for (const one of [key, '0'.repeat(32)]) {
+    const again = await off('alice', one);
+    assert.deepEqual([again.status, again.json], [200, { server_key: one, enabled: false }]);
+  }
+  assert.equal(audits(), before + 1);
+  assert.deepEqual(await rows('alice').then(({ marks }) => marks), now.marks);
+  assert.equal((await off('alice', 'notion')).status, 400);
+
+  // On again only by another accept, with a new time for every tool.
+  const old = now.tools.find((row) => row.tool === read.tool);
+  await turnOn('alice');
+  const back = (await rows('alice')).tools.find((row) => row.tool === read.tool);
+  assert.ok(old && back?.enabled && back.accepted_at > old.accepted_at);
+});
+
+void test('a server can be turned off when no more changes can be asked for', async (t) => {
+  const own = await mac(t, 'carol');
+  const asked = await ask('carol', accept([read]));
+  assert.equal((await confirm('carol', asked.id, { desktop_proof: await own.prove(asked, 'accept') })).status, 200);
+  const none = createApp(db, resolveSession, recordingAudit, { agentAccess: access, orchestrator, bridgeTokenPepper: 'test-pepper-' + run,
+    claimWaitMs: 500, attachmentRetentionDays: 365, rateLimits: { ...relaxed(), agent: slidingWindowLimiter(1, 60_000) } });
+  const send = async (path: string, body: object) => (await none.request(path, { method: 'POST',
+    headers: { cookie: 'dm_user=' + people.carol.id, 'content-type': 'application/json' }, body: JSON.stringify(body) })).status;
+  assert.deepEqual([await send(agentApiPaths.mcpChanges, accept([read])), await send(agentApiPaths.mcpChanges, accept([read]))], [201, 429]);
+  assert.equal(await send(agentApiPaths.mcpServerOff(asked.server_key), {}), 200);
+  assert.deepEqual((await rows('carol')).servers, [{ server_key: asked.server_key, enabled: false }]);
 });

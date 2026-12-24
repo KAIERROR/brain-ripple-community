@@ -14,6 +14,11 @@ const overdue = 'who is owed an overdue reminder (ids only, to the system job; b
 const acceptedPeople = 'who hears that the 72-hour job accepted the card (ids only, to the system job; ' +
   'br_notify_system checks each recipient again through br_dispatch_party_of): ';
 const review = card + '; trigger dispatch_cards_review_guard';
+// A card that waited for its asker's confirmation and was stopped before it (migration 202): auto, from the guard, plus a
+// 'needs_confirm' event, which nobody deletes.
+const unconfirmed = 'a stopped card that is still auto and has a needs_confirm event was stopped before its asker ' +
+  'confirmed it, and is the asker\'s alone. Only the asker\'s confirmation clears auto (trigger dispatch_cards_guard), so a ' +
+  'party cannot set it to show such a card; clearing it is that confirmation, refused once the card is stopped';
 const autoAccept = 'br_dispatch_auto_accept (the 72-hour job, system session only) locks the card and reads ' +
   'status = submitted and auto_accept_at <= the server clock, then writes done, accepted_by_kind auto, clears the reviewer, ' +
   'version + 1 and updated_at itself';
@@ -22,8 +27,10 @@ const rollup = 'policy dispatch_rollup_change (USING and WITH CHECK tenant_id = 
   'a dispatcher of one of its child cards writes the note, as themselves (an Agent through its owner or the asker); ' +
   'version and updated_at come from the stored row and the server clock; a definer only replaces a removed note';
 const capCount = 'br_dispatch_cap_hit counts the asker\'s own automatic cards (auto AND status <> needs_confirm) of today ' +
-  '(Asia/Taipei), this hour and per assignee, and the task of each Agent they were sent on to; it answers only for the session\'s own user (p_origin = br_user()), so a ' +
-  'change can only lower the caller\'s own count';
+  '(Asia/Taipei), this hour and per assignee, and the task of each Agent they were sent on to. A stopped card that has a ' +
+  'needs_confirm record and no created one is left out: it waited and was never released. One sent when it was made keeps its ' +
+  'created record, so it counts; one its asker confirmed is not auto. It answers only for the session\'s own user ' +
+  '(p_origin = br_user()), so a change can only alter the caller\'s own count';
 
 const cardTask = 'br_dispatch_task_guard lets a card\'s task be made only for the Agent that holds the card, for its ' +
   'asker, while it is pending or was sent back (br_dispatch_task_next); it can only refuse, and sets the task\'s own created_at';
@@ -38,7 +45,12 @@ const confirmOwner = 'br_dispatch_confirm_owner, the trigger that hands a confir
   'confirms, and the executor is the one the card was made with';
 const clears = 'a core member removes a task\'s output (through plain helper br_clear_task_copies, 169): ';
 const onlyClears = clears + 'it replaces words on cards that task sent out or wrote on, and never reads or writes this column. ';
-const stopWaiting = 'br_stop_waiting_cards, a core member\'s stop: it locks the waiting cards of the stop\'s scope and ' +
+const stopWaiting = 'br_stop_waiting_card_batch, a core member\'s stop: it locks the waiting cards of the stop\'s scope in id ' +
+  'order and stops the ones that would start by themselves (asker\'s confirmation, or an Agent that would get a task now), ' +
+  'one batch a call, and writes stopped as the table owner; after a full batch it only says whether another card of that ' +
+  'scope, by its status, asker and executor, may be left; ';
+// The function the server of the version before calls, kept as it was.
+const stopWaitingAll = 'br_stop_waiting_cards, a core member\'s stop: it locks the waiting cards of the stop\'s scope and ' +
   'stops the ones that would start by themselves (asker\'s confirmation, or an Agent that would get a task now), then ' +
   'writes stopped as the table owner; ';
 
@@ -67,8 +79,9 @@ export default [
     readBy: {
       br_dispatch_cap_hit: capCount + '. The guard allows only the transitions of dispatchTransitions: nothing goes back to ' +
         'needs_confirm, so an automatic card cannot leave the count by its status',
-      br_dispatch_party: 'a handler is a party only once the card left needs_confirm; the guard never lets a card ' +
-        'go back to needs_confirm, and only the asker confirms it',
+      br_dispatch_party: 'a handler is a party only once the card left needs_confirm for pending, not when it was ' +
+        'stopped from there (see dispatch_cards.auto); the guard never lets a card go back to needs_confirm or leave ' +
+        'stopped, and only the asker confirms it',
       br_dispatch_archive: 'archives only a card whose status is done and accepted_at is in this transaction; ' +
         'done comes only from submitted through the current reviewer (review guard) or the job, and a done card never ' +
         'moves again (done: [] in the transition table)',
@@ -84,15 +97,18 @@ export default [
       br_dispatch_task_guard: cardTask,
       br_dispatch_task_due: cardDue + '. The guard allows only the transitions of dispatchTransitions',
       br_remove_task_output: onlyClears + 'It only names agent_tasks.status and staff_plans.status',
-      br_notify: notifyParty + 'the same needs_confirm rule as br_dispatch_party',
-      br_notify_system: notifyParty + 'the same needs_confirm rule as br_dispatch_party; an automatic ' +
+      br_notify: notifyParty + 'the same needs_confirm and stopped-before-confirmation rule as br_dispatch_party',
+      br_notify_system: notifyParty + 'the same needs_confirm and stopped-before-confirmation rule as ' +
+        'br_dispatch_party; an automatic ' +
         'acceptance is told only about a done card with accepted_by_kind auto, which only the job writes',
       br_dispatch_auto_accepted_people: acceptedPeople + 'only a done card with accepted_by_kind auto, which only the job ' +
         'writes, and a done card never moves again',
       br_dispatch_overdue: overdue + 'only cards in pending, in_progress or transfer_pending are owed reminders; the guard ' +
         'allows only the transitions of dispatchTransitions, so a party moves a card in or out of that set only the way ' +
         'the buttons do, and a reminder goes only to the card\'s own parties',
-      br_stop_waiting_cards: stopWaiting + 'it picks cards by status. The guard allows only the transitions of ' +
+      br_stop_waiting_card_batch: stopWaiting + 'it picks cards by status. The guard allows only the transitions of ' +
+        'dispatchTransitions, so a party can only move a card the way the buttons do; it also names agent_tasks.status',
+      br_stop_waiting_cards: stopWaitingAll + 'it picks cards by status. The guard allows only the transitions of ' +
         'dispatchTransitions, so a party can only move a card the way the buttons do; it also names agent_tasks.status',
     },
     why: review + ': status follows the transition table; submitted → done or in_progress only by the current reviewer',
@@ -124,11 +140,13 @@ export default [
     readBy: {
       br_dispatch_cap_hit: capCount + '. The guard lets auto change only from true to false when the asker confirms a ' +
         'needs_confirm card (which is not counted either way)',
+      br_dispatch_party: unconfirmed,
       br_dispatch_auto_accept: 'only mentions the word auto (accepted_by_kind = \'auto\', auto_accept_at); ' +
         'never reads dispatch_cards.auto',
-      br_notify_system: 'only mentions the word auto (accepted_by_kind = \'auto\'); never reads dispatch_cards.auto',
-      br_dispatch_auto_accepted_people: 'only mentions the word auto (accepted_by_kind = \'auto\'); never reads ' +
-        'dispatch_cards.auto',
+      br_notify: notifyParty + unconfirmed,
+      br_notify_system: notifyParty + unconfirmed + '. Its own words name accepted_by_kind = \'auto\' only',
+      br_dispatch_auto_accepted_people: acceptedPeople + unconfirmed + '. Its own words name accepted_by_kind = ' +
+        '\'auto\' only',
     },
     why: card + ': auto changes only on the asker\'s confirmation',
   },
@@ -144,7 +162,9 @@ export default [
       br_dispatch_reclaimable: reclaimable + '. It names whose level is checked (a person, or an Agent by its position or ' +
         'its owner); the guard changes the executor only on an approved transfer or a new dispatch',
       br_dispatch_confirm_owner: confirmOwner,
-      br_stop_waiting_cards: stopWaiting + 'an Agent\'s card is in scope when the caller owns that Agent. The guard ' +
+      br_stop_waiting_card_batch: stopWaiting + 'an Agent\'s card is in scope when the caller owns that Agent. The guard ' +
+        'changes the executor only on an approved transfer or a new dispatch, same company',
+      br_stop_waiting_cards: stopWaitingAll + 'an Agent\'s card is in scope when the caller owns that Agent. The guard ' +
         'changes the executor only on an approved transfer or a new dispatch, same company',
     },
     why: card + ': a new executor only through a transfer or a new dispatch, same company, never a previous handler',
@@ -162,7 +182,9 @@ export default [
       br_dispatch_reclaimable: reclaimable + '. It names whose level is checked (a person, or an Agent by its position or ' +
         'its owner); the guard changes the executor only on an approved transfer or a new dispatch',
       br_dispatch_confirm_owner: confirmOwner,
-      br_stop_waiting_cards: stopWaiting + 'an Agent\'s card is in scope when the caller owns that Agent. The guard ' +
+      br_stop_waiting_card_batch: stopWaiting + 'an Agent\'s card is in scope when the caller owns that Agent. The guard ' +
+        'changes the executor only on an approved transfer or a new dispatch, same company',
+      br_stop_waiting_cards: stopWaitingAll + 'an Agent\'s card is in scope when the caller owns that Agent. The guard ' +
         'changes the executor only on an approved transfer or a new dispatch, same company',
     },
     why: card + ': a new executor only through a transfer or a new dispatch, same company, never a previous handler',
@@ -176,7 +198,9 @@ export default [
         'still pending (WHERE status = pending), sets the database timestamp and clears the decision actor; it decides ' +
         'nothing from these columns',
       ...(column === 'status' && { br_remove_task_output: onlyClears + 'A request of that Agent loses its reason whatever its status',
-        br_stop_waiting_cards: stopWaiting + 'it only reports whether the card\'s pending request was withdrawn by ' +
+        br_stop_waiting_card_batch: stopWaiting + 'it only reports whether the card\'s pending request was withdrawn by ' +
+          'trigger dispatch_cards_withdraw_on_close; it decides nothing from this column',
+        br_stop_waiting_cards: stopWaitingAll + 'it only reports whether the card\'s pending request was withdrawn by ' +
           'trigger dispatch_cards_withdraw_on_close; it decides nothing from this column' }),
     },
     why: 'policy dispatch_transfer_change (USING and WITH CHECK tenant_id = br_tenant() AND br_dispatch_party(tenant_id, ' +
@@ -199,7 +223,9 @@ export default [
       ...(column === 'updated_at' && { br_dispatch_task_due: cardDue + '. It only orders the cards, newest change first',
         br_dispatch_task_guard: cardTask + '; br_dispatch_task_next names only agent_tasks.updated_at, not this column',
         br_remove_task_output: onlyClears + 'It only names agent_tasks.updated_at and dispatch_rollups.updated_at' }),
-      br_stop_waiting_cards: stopWaiting + 'it writes ' + column + ' from the locked row and the clock, never reads it to ' +
+      br_stop_waiting_card_batch: stopWaiting + 'it writes ' + column + ' from the locked row and the clock, never reads it to ' +
+        'decide' + (column === 'updated_at' ? '; br_dispatch_task_next names only agent_tasks.updated_at' : ''),
+      br_stop_waiting_cards: stopWaitingAll + 'it writes ' + column + ' from the locked row and the clock, never reads it to ' +
         'decide' + (column === 'updated_at' ? '; br_dispatch_task_next names only agent_tasks.updated_at' : ''),
     },
     why: card + ': version and updated_at are set by the trigger from the stored row and the server clock',
@@ -210,7 +236,9 @@ export default [
       br_dispatch_task_due: cardDue + '. Through br_dispatch_task_next: from the fourth time an Agent sends the work back no ' +
         'task is opened, and the asker is told',
       br_dispatch_task_guard: cardTask + '. Through br_dispatch_task_next, the same limit',
-      br_stop_waiting_cards: stopWaiting + 'through br_dispatch_task_next (and its copy for a transfer), the same limit: a ' +
+      br_stop_waiting_card_batch: stopWaiting + 'through br_dispatch_task_next (and its copy for a transfer), the same limit: a ' +
+        'card an Agent sent back a fourth time would not start, so it is left as it is',
+      br_stop_waiting_cards: stopWaitingAll + 'through br_dispatch_task_next (and its copy for a transfer), the same limit: a ' +
         'card an Agent sent back a fourth time would not start, so it is left as it is',
       br_remove_task_output: clears + 'how many request ids of notices to compute (one per time the work was sent back); the ' +
         'guard counts it, at most one more on a redo',
@@ -245,7 +273,9 @@ export default [
   {
     table: 'dispatch_cards', columns: ['status_before_request'],
     readBy: {
-      br_stop_waiting_cards: stopWaiting + 'a card waiting for a transfer decision stops when it would start on going back ' +
+      br_stop_waiting_card_batch: stopWaiting + 'a card waiting for a transfer decision stops when it would start on going back ' +
+        'to this status; it then clears it. The trigger sets it from the stored status on a transfer request only',
+      br_stop_waiting_cards: stopWaitingAll + 'a card waiting for a transfer decision stops when it would start on going back ' +
         'to this status; it then clears it. The trigger sets it from the stored status on a transfer request only',
     },
     why: card + ': status_before_request is set by the trigger from the stored row on a transfer request and cleared when ' +

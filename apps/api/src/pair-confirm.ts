@@ -65,12 +65,12 @@ export const pairConfirmed = (secret: string, pending: PendingPair, userId: stri
 export function pairPage(secret: string, pending: PendingPair, person: { userId: string; email: string }, device: string) {
   const href = `${pairPaths.finish}?confirm=${encodeURIComponent(confirmToken(secret, pending, person.userId))}`;
   return page('連接這台電腦', `<p>要讓 <strong>${escape(device)}</strong> 用 <strong>${escape(person.email)}</strong> 的身分執行你的 Agent 嗎？</p>
-<p>如果你剛才沒有在 Brain Ripple 按「配對這台電腦的 Brain Bridge」，或不認得這個裝置名稱，請關掉這一頁，不要按下面的按鈕。</p>
+<p>如果你剛才沒有在 Brain Ripple 按「連接這台電腦」，或不認得這個裝置名稱，請關掉這一頁，不要按下面的按鈕。</p>
 <p><a href="${escape(href)}">連接這台電腦</a></p>`);
 }
 
-// The button the person pressed in Brain Ripple (settings page); 「連接這台電腦」 is only this page's own button.
-const again = '請回到 Brain Ripple，再按一次「配對這台電腦的 Brain Bridge」。';
+// The button the person pressed in Brain Ripple (settings page). This page's own button has the same name.
+const again = '請回到 Brain Ripple，再按一次「連接這台電腦」。';
 export const pairPages = {
   done: page('確認好了', '<p>請回到 Brain Ripple，連接會自動完成。這一頁可以關掉。</p>'),
   start: page('沒有開始確認', `<p>這個連結不完整或已失效。${again}</p>`),

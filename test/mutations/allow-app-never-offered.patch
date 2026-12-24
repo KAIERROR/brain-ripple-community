@@ -1,0 +1,15 @@
+# test: apps/web/src/cards/allow-app.test.tsx
+# expect-red: own Agent DM on the Mac that opened the step card
+diff --git a/apps/web/src/cards/card-rules.ts b/apps/web/src/cards/card-rules.ts
+index 7baab59e..0b4f040d 100644
+--- a/apps/web/src/cards/card-rules.ts
++++ b/apps/web/src/cards/card-rules.ts
+@@ -222,7 +222,7 @@ export function allowAppMac(
+   if (!step || asksEachTime(step) || !approval.bridge_id || !current) return null;
+   if (approval.status !== 'pending' || Date.parse(approval.expires_at) <= now || !canDecideApproval(approval, me)) return null;
+   const ownDm = approval.agent_id === dmAgent.id && dmAgent.owner_id === me && (dmAgent.kind === 'staff' || dmAgent.kind === 'personal');
+-  return ownDm ? approval.bridge_id : null;
++  return ownDm ? null : null;
+ }
+ 
+ /** Whether the person's message `id` is in the DM's current conversation: none of their later messages in `asked` (the

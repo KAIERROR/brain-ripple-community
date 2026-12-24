@@ -372,6 +372,7 @@ void test('disconnecting Google Drive asks Google to revoke that grant only; the
   const email = randomUUID() + '@example.test';
   const tokens = new Map<string, string>();
   const revoked: (string | null)[] = [];
+  let googleRefuses = false;
   t.mock.method(globalThis, 'fetch', (input: RequestInfo | URL, init?: RequestInit) => {
     const href = input instanceof Request ? input.url : String(input);
     const fields = new URLSearchParams(typeof init?.body === 'string' || init?.body instanceof URLSearchParams ? init.body : '');
@@ -382,7 +383,7 @@ void test('disconnecting Google Drive asks Google to revoke that grant only; the
     }
     if (href === 'https://oauth2.googleapis.com/revoke') {
       revoked.push(fields.get('token'));
-      return Promise.resolve(Response.json({}));
+      return Promise.resolve(Response.json({}, { status: googleRefuses ? 403 : 200 }));
     }
     return Promise.reject(new Error('Unexpected external request'));
   });
@@ -426,6 +427,15 @@ void test('disconnecting Google Drive asks Google to revoke that grant only; the
   assert.equal((await signedInAs(session)).email, email, 'still signed in');
   assert.equal((await signedInAs(await login())).id, id, 'the same person after signing in again');
   assert.deepEqual(revoked, ['fixture-drive-grant'], 'signing in revokes nothing');
+
+  // Google refuses: the answer says it is not confirmed (200, not 204), and nothing else about the sign-in changes.
+  await sql`update "account" set "refreshToken" = ${stored}, scope = ${'openid,email,profile,' + driveScope}
+    where "userId" = ${id} and "providerId" = 'google'`.execute(admin);
+  googleRefuses = true;
+  t.mock.method(console, 'warn', () => undefined);
+  assert.equal(await disconnect(session), 200);
+  assert.equal(revoked.length, 2);
+  assert.equal((await signedInAs(session)).email, email, 'still signed in');
 });
 
 void test('only a verified invitee can join; cancellation, expiry, guest channels and member revocation', async (t) => {
@@ -540,6 +550,17 @@ void test('only a verified invitee can join; cancellation, expiry, guest channel
   const invitation = z.object({ id: z.string(), expires_at: z.string(), invite_url: z.string() }).parse(await created.json());
   assert.equal(invitation.expires_at, expiresAt);
   assert.equal(invitation.invite_url, webOrigin + '/invite/' + invitation.id);
+  // One audit entry per invitation, and the library's own refusals keep their code and leave nothing behind.
+  const inviteRecords = async () => (await sql<{ actor_id: string; metadata: unknown }>`select actor_id, metadata from audit_records
+    where tenant_id = ${coreUser.tenant_id} and action = 'invitation.created' and object_id = ${invitation.id}`.execute(admin)).rows;
+  assert.deepEqual(await inviteRecords(), [{ actor_id: coreUser.id, metadata: { tier: 'guest', channel_count: 1 } }]);
+  for (const body of [{ email: guestEmail, tier: 'guest', channel_ids: [roomId] }, { email: outerEmail, tier: 'outer' }]) {
+    const refused = await call(core, '/invitations', 'POST', body);
+    assert.equal(refused.status, 400, await refused.clone().text());
+    assert.equal(z.object({ error: z.object({ code: z.string() }) }).parse(await refused.json()).error.code, 'BAD_REQUEST');
+  }
+  assert.deepEqual((await sql<{ email: string }>`select email from "invitation" where email in (${guestEmail}, ${outerEmail})`
+    .execute(admin)).rows, [{ email: guestEmail }]);
   assert.equal((await call(outer, '/invitations/' + invitation.id + '/accept', 'POST')).status, 403);
   const guest = await login(guestEmail);
   assert.ok(guest);

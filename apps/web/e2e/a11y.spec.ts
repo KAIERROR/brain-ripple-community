@@ -47,8 +47,10 @@ for (const label of ['首頁', '訊息', 'Agent', '工作', '排程', '知識庫
   });
 }
 
-test('兩排側欄：預設順序、更多裡釘選與排序、點擊次數只存在本機且可以清除', async ({ browser }) => {
-  const page = await signIn(browser, 'alice');
+test('兩排側欄：預設順序、更多裡釘選與排序，不記點擊次數', async ({ browser }) => {
+  // The list is kept on the server. Tests in other files run at the same time, and many of them look for 知識庫 as Alice:
+  // pinned, it is there twice. Nobody looks at what is pinned for Ivan in another file.
+  const page = await signIn(browser, 'ivan');
   const pinned = rail(page).locator('.rail-pins > button .rail-label');
   await expect(pinned).toHaveText(['首頁', 'Agent', '訊息', '更多']);
 
@@ -69,13 +71,13 @@ test('兩排側欄：預設順序、更多裡釘選與排序、點擊次數只�
   await expect(pinned).toHaveText(['首頁', 'Agent', '訊息', '排程', '知識庫', '更多']);
   await page.reload();
   await expect(pinned).toHaveText(['首頁', 'Agent', '訊息', '排程', '知識庫', '更多']);
-  // Back to the default: this person's list is on the server and the other tests here use it.
+  // Back to the default, for a test after this one that signs in as Ivan.
   await category(page, '更多');
   await saved('已釘選：排程');
   await saved('已釘選：知識庫');
   await expect(pinned).toHaveText(['首頁', 'Agent', '訊息', '更多']);
 
-  // Each rail click counts once, locally; a category reopens on the page last seen in it.
+  // A category reopens on the page last seen in it; the clicks are not counted anywhere.
   await fromMore(page, '排程');
   await fromMore(page, '排程');
   await category(page, '訊息');
@@ -83,17 +85,12 @@ test('兩排側欄：預設順序、更多裡釘選與排序、點擊次數只�
   await category(page, '首頁');
   await category(page, '訊息');
   await expect(page).toHaveURL(/#\/browse$/);
-  const stored = await page.evaluate(() => localStorage.getItem('br-nav-clicks'));
-  expect(JSON.parse(stored ?? '{}')).toEqual({ schedules: 2, chat: 2, home: 1 });
+  expect(await page.evaluate(() => localStorage.getItem('br-nav-clicks'))).toBeNull();
 
   await category(page, '設定');
-  await sidebar(page).getByRole('button', { name: '側欄點擊次數' }).click();
-  const table = page.getByRole('region', { name: '側欄點擊次數' }).getByRole('table');
-  await expect(table.getByRole('row', { name: '排程 2' })).toBeVisible();
-  await page.getByRole('button', { name: '清除點擊次數' }).click();
-  await page.getByRole('alertdialog', { name: '確認清除點擊次數' }).getByRole('button', { name: '清除' }).click();
-  await expect(table.getByRole('row', { name: '排程 0' })).toBeVisible();
-  expect(await page.evaluate(() => localStorage.getItem('br-nav-clicks'))).toBeNull();
+  await expect(sidebar(page).getByRole('button', { name: '電腦與 AI 帳號' })).toBeVisible();
+  await expect(sidebar(page).getByRole('button', { name: '側欄點擊次數' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: '側欄點擊次數' })).toHaveCount(0);
 });
 
 test('中等寬度：「更多」的清單留一張圖', async ({ browser }) => {
@@ -104,39 +101,40 @@ test('中等寬度：「更多」的清單留一張圖', async ({ browser }) => 
 });
 
 test('訊息清單：頻道在上、私訊在下，未讀看得到；各寬度留一張圖', async ({ browser }) => {
-  const heidi = await signIn(browser, 'heidi');
+  // Ivan reads: no test in another file opens what Heidi writes to him, so nobody else clears the counts looked at here.
   const ivan = await signIn(browser, 'ivan');
+  const heidi = await signIn(browser, 'heidi');
   const post = async (page: Page, path: string, data: object) => {
     const response = await page.request.post(path, { headers: { origin: new URL(page.url()).origin }, data });
     expect(response.ok(), path + ' ' + String(response.status())).toBe(true);
     return await response.json() as { id: string };
   };
   const unique = crypto.randomUUID().slice(0, 4);
-  const people = await (await ivan.request.get('/api/members')).json() as { items: { id: string; name: string }[] };
+  const people = await (await heidi.request.get('/api/members')).json() as { items: { id: string; name: string }[] };
   const idOf = (name: string) => people.items.find(person => person.name === name)?.id;
-  const talk = await post(heidi, '/api/channels', { name: '產品討論-' + unique, visibility: 'public', member_ids: [idOf('Ivan')] });
-  const review = await post(heidi, '/api/channels', { name: '設計審查-' + unique, visibility: 'public', member_ids: [] });
-  await post(ivan, `/api/channels/${talk.id}/messages`, { topic: '假資料', body: '假資料三' });
-  const dm = await post(ivan, '/api/dms', { user_id: idOf('Heidi') });
-  for (const body of ['假資料一', '假資料二']) await post(ivan, `/api/dms/${dm.id}/messages`, { body });
+  const talk = await post(ivan, '/api/channels', { name: '產品討論-' + unique, visibility: 'public', member_ids: [idOf('Heidi')] });
+  const review = await post(ivan, '/api/channels', { name: '設計審查-' + unique, visibility: 'public', member_ids: [] });
+  await post(heidi, `/api/channels/${talk.id}/messages`, { topic: '假資料', body: '假資料三' });
+  const dm = await post(heidi, '/api/dms', { user_id: idOf('Ivan') });
+  for (const body of ['假資料一', '假資料二']) await post(heidi, `/api/dms/${dm.id}/messages`, { body });
   for (const width of [1280, 900, 390]) {
-    await heidi.setViewportSize({ width, height: 800 });
-    await heidi.goto('/');
+    await ivan.setViewportSize({ width, height: 800 });
+    await ivan.goto('/');
     // 「訊息」 opens the conversation seen last; it is not the one whose unread count is looked at here.
-    await heidi.evaluate(id => { localStorage.setItem('br-chat-last', JSON.stringify({ view: 'channel', id })); }, review.id);
-    await heidi.reload();
-    await category(heidi, '訊息');
-    await expect(heidi.getByRole('heading', { level: 1, name: '# 設計審查-' + unique })).toBeVisible();
-    const list = sidebar(heidi);
+    await ivan.evaluate(id => { localStorage.setItem('br-chat-last', JSON.stringify({ view: 'channel', id })); }, review.id);
+    await ivan.reload();
+    await category(ivan, '訊息');
+    await expect(ivan.getByRole('heading', { level: 1, name: '# 設計審查-' + unique })).toBeVisible();
+    const list = sidebar(ivan);
     const channel = list.getByTitle('# 產品討論-' + unique, { exact: true });
-    const person = list.getByTitle('Ivan', { exact: true });
+    const person = list.getByTitle('Heidi', { exact: true });
     await expect(channel.getByLabel('1 則未讀', { exact: true })).toBeVisible();
     await expect(channel.locator('time')).toHaveCount(0);
     await expect(person.getByLabel(/則未讀$/)).toBeVisible();
     await expect(person.locator('time')).toBeVisible();
     const [above, below] = [await channel.boundingBox(), await person.boundingBox()];
     expect(above && below && above.y < below.y, `${String(width)} wide: channels above direct messages`).toBe(true);
-    await heidi.screenshot({ path: test.info().outputPath(`messages-${String(width)}.png`) });
+    await ivan.screenshot({ path: test.info().outputPath(`messages-${String(width)}.png`) });
   }
 });
 

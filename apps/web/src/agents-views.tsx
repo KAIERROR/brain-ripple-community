@@ -1,6 +1,6 @@
 import { AgentA2aSettings, showsA2aSettings } from './agent-a2a-settings.tsx';
 import { AiSettings } from './ai-settings.tsx';
-import { BuiltInBridgeRefused, DesktopBehaviorSettings, pairThisComputer } from './desktop-settings.tsx';
+import { BuiltInBridgeRefused, BuiltInBridgeStatus, pairThisComputer } from './desktop-settings.tsx';
 import { DesktopMismatch } from './desktop-ipc.tsx';
 import { DriveSettings } from './drive-settings.tsx';
 import { ThisMacSettings } from './this-mac/this-mac.tsx';
@@ -22,7 +22,9 @@ import type { z } from 'zod';
 
 import { ApiFailure } from './api.ts';
 import { ActionLimitField } from './action-limit.tsx';
-import { HumanPressRefused, approveOf, pressedByHuman, signedByHuman } from './human-press.ts';
+import { ChangeDraftItems, ChangeDraftNotice, useChangeDrafts } from './change-drafts.tsx';
+import type { ChangeDraftsApi } from './change-drafts-api.ts';
+import { HumanPressRefused, approveOf, pressedByHuman, signedByHuman, useProofNeededCheck } from './human-press.ts';
 import { matchAgents, mentionUse } from './agent-mentions.ts';
 import { PersonalAiNotice, requestLevel, taskLevel, taskPersonalAiText } from './personal-ai-notice.tsx';
 import { staffJob, staffName } from './agent-name.ts';
@@ -144,7 +146,7 @@ export function modelLabel(task: Pick<AgentTask, 'status' | 'executor' | 'hidden
   return task.hidden ? '—' : '未執行';
 }
 
-export const bridgeOfflineText = '等待中：你的電腦（Brain Bridge）離線，上線後會繼續。工作照常等待，不會取消。';
+export const bridgeOfflineText = '等待中：你的電腦沒有連線，連上後會繼續。工作照常等待，不會取消。';
 
 /** Said of running work that may control the asker's computer. The record tells that it may, not that it does. */
 export const computerText = '可以操作你的電腦';
@@ -163,7 +165,7 @@ export function TaskCard({ task, agentName, agent, onCancel, busy, timeline, age
   agents?: Pick<AgentsState, 'api' | 'tier'>;
 }) {
   const executor = task.executor;
-  const where = executor.runtime === 'bridge' ? '你的 Brain Bridge' : '雲端（示範用）';
+  const where = executor.runtime === 'bridge' ? '你的電腦' : '雲端（示範用）';
   const reason = taskReason(task);
   const entry = task.handoff.entry?.kind === 'channel' ? '頻道' : task.handoff.entry?.kind === 'agent_dm' ? '私訊'
     : task.handoff.entry?.kind === 'dispatch' ? '派工' : '幕僚';
@@ -250,6 +252,7 @@ export function ApprovalCard({ approval, agentName, me, busy, onDecide, onCancel
 }) {
   const canDecide = canDecideApproval(approval, me);
   const { enabled, open } = approvalButtons(approval, canDecide, busy);
+  useProofNeededCheck(open && canDecide);
   const notice = approvalNotice(approval, me);
   const fill = fillRows(approval);
   const cancel = open && !canDecide && canCancelApprovalTask(approval, me) && onCancel;
@@ -409,7 +412,7 @@ export function AgentWork({ agents, subscribe }: { agents: AgentsState; subscrib
   return (
     <section className="agent-work content" aria-label="我在等：Agent 工作">
       <header className="section-header"><h2 id="home-waiting">我在等</h2></header>
-      {noAccount && <p>Brain Bridge 在線，但沒有可用的 AI。<a href="#settings">連接我的 AI</a></p>}
+      {noAccount && <p>你的電腦已連線，但沒有可用的 AI。<a href="#settings">連接我的 AI</a></p>}
       {groups.length === 0
         ? <p className="muted">目前沒有你發起、還沒結束的 Agent 工作。</p>
         : groups.map(group => <Fragment key={group.requestId}>
@@ -426,10 +429,13 @@ export function AgentWork({ agents, subscribe }: { agents: AgentsState; subscrib
 
 export interface StaffContext { channelId?: string | undefined; topic?: string | undefined }
 
-export function StaffChat({ agents, channels, context, draft = '', fixedAgent, title = staffName, subscribe, onOpen, facts }: {
+export function StaffChat({ agents, channels, context, draft = '', fixedAgent, title = staffName, subscribe, onOpen, facts, changeDraftsApi, settings }: {
   agents: AgentsState;
   /** For the first steps in my own 幕僚 conversation. */
   facts?: StartFacts | undefined;
+  /** The changes my own 幕僚 prepared for me to confirm; never read in a conversation with another Agent. */
+  changeDraftsApi?: ChangeDraftsApi | undefined;
+  settings?: TierSettings | undefined;
   subscribe: (onEvent: (event: ServerEvent) => void) => () => void;
   onOpen?: (route: Route) => void;
   channels: readonly Channel[];
@@ -519,7 +525,14 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
     void reloadAgents();
   }, [agentMap, agents.loaded, reloadAgents, shown, tasks]);
 
-  useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight }); }, [shown.length]);
+  // Who answers here; my 幕僚 has a picture before the list of Agents is read.
+  const shownAgent = fixedAgent ?? agents.agents.find(agent => agent.kind === 'staff');
+  const me = myId(agents);
+  const changeDrafts = useChangeDrafts({
+    api: fixedAgent ? undefined : changeDraftsApi, me, tier: agents.tier, agentId: shownAgent?.id, seen: shown.length,
+  });
+  const cardCount = changeDrafts.items.length;
+  useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight }); }, [shown.length, cardCount]);
 
   // The automatic action limit: one Agent's (a fixed DM), else the most any Agent's task gets (dmDefaultAction ≤ A1).
   const autoAction = dmDefaultAction(fixedAgent ? fixedAgent.my_use : 'approve');
@@ -551,8 +564,6 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
   }
 
   const decider = useDecide(agents);
-  // Who answers here; my 幕僚 has a picture before the list of Agents is read.
-  const shownAgent = fixedAgent ?? agents.agents.find(agent => agent.kind === 'staff');
   const talker = shownAgent ?? { id: 'staff', kind: 'staff' as const };
   return (
     <section className="content chat-view staff">
@@ -604,9 +615,11 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
             </li>
           );
         })}
+        <ChangeDraftItems drafts={changeDrafts} settings={settings} />
       </ol>
       <form className="composer staff-composer" aria-label={fixedId ? '私訊 Agent' : '對幕僚說'} onSubmit={event => { event.preventDefault(); submit(); }}>
         <PersonalAiNotice level={requestLevel(data || autoData, channelId, joined)} runtime={fixedAgent?.runtime} />
+        {changeDrafts.on && me && <ChangeDraftNotice key={me} me={me} />}
         <div className="composer-box">
           <RichInput draftKey={draftKey} ariaLabel={fixedId ? '給 Agent 的訊息' : '給幕僚的訊息'} maxLength={8000}
             placeholder={fixedAgent ? `對「${fixedAgent.name}」說…` : facts && !['loading', 'failed', 'connected'].includes(link.state) ? `先接上 AI，${staffName}才能回答` : `跟${staffName}說要做什麼…`}
@@ -705,7 +718,7 @@ export function AgentPage({ agents, id, me, toMemory = false, onDirect }: {
       <p>{agent.capability.summary}</p>
       <dl className="facts">
         <div><dt>我的使用等級</dt><dd>{useLevelNames[agent.my_use]}</dd></div>
-        <div><dt>執行方式</dt><dd>{agent.runtime === 'bridge' ? '提問人的 Brain Bridge' : '雲端（示範用：回覆是固定的假內容）'}</dd></div>
+        <div><dt>執行方式</dt><dd>{agent.runtime === 'bridge' ? '提問人的電腦' : '雲端（示範用：回覆是固定的假內容）'}</dd></div>
         {agent.capability.skills.length > 0 && <div><dt>能力</dt><dd>{agent.capability.skills.join('、')}</dd></div>}
         {agent.capability.examples.length > 0 && <div><dt>例子</dt><dd>{agent.capability.examples.join('；')}</dd></div>}
         {waitingNotes > 0 && <div><dt>記憶</dt><dd>
@@ -887,7 +900,7 @@ export function NewAgent({ agents, kind, channels, members, onNavigate, settings
         <fieldset className="choices">
           <legend>執行方式</legend>
           <label><input type="radio" name="runtime" checked readOnly />
-            本機 Brain Bridge：用提問人自己的 AI 帳號</label>
+            提問人的電腦：用提問人自己的 AI 帳號</label>
           <label className="muted"><input type="radio" name="runtime" disabled />
             雲端：不開放（假引擎；已建立的雲端 Agent 會標「示範用」）</label>
         </fieldset>
@@ -922,7 +935,7 @@ export function NewAgent({ agents, kind, channels, members, onNavigate, settings
               </select>
             </label>
             <fieldset className="choices">
-              <legend>職位（必選）：職等在這一級或更高的人可以交辦它</legend>
+              <legend>職位（必選）：身分在這一級或更高的人可以交辦它</legend>
               {positionChoices(settings).map(choice => (
                 <label key={choice.tier}><input type="radio" name="position" required value={choice.tier}
                   checked={position === choice.tier} onChange={() => { setPosition(choice.tier); }} />
@@ -1044,17 +1057,17 @@ export function BridgeSettings({ agents }: { agents: AgentsState }) {
 
   return (
     <section className="content settings">
-      <header className="section-header"><h1>設定：Brain Bridge</h1></header>
-      <p className="muted">Brain Bridge 讓 Agent 在你的電腦上，用你自己的 AI 帳號執行。帳號密碼不會離開你的電腦。</p>
+      <header className="section-header"><h1>設定</h1></header>
+      <p className="muted">連接你的電腦後，Agent 會在你的電腦上，用你自己的 AI 帳號執行。帳號密碼不會離開你的電腦。</p>
       {error && <p className="error" role="alert">{error}</p>}
       {error && leftBehind && <p><a href={new URL('/#/settings', window.location.origin).href} target="_blank" rel="noreferrer">在瀏覽器開啟網頁版設定頁</a></p>}
-      {builtIn && <p role="status">已把 <strong>{builtIn}</strong> 配對給這個 App 的內建 Bridge，權杖存在這台 Mac 的鑰匙圈。</p>}
+      {builtIn && <p role="status">已把 <strong>{builtIn}</strong> 連接到這個 App，權杖存在這台 Mac 的鑰匙圈。</p>}
       {token ? (
         <div className="token-once" role="region" aria-label="配對權杖">
           <p><strong>{token.device}</strong> 的配對權杖（只會顯示這一次）：</p>
           <code className="token" data-testid="bridge-token">{token.value}</code>
           <ol>
-            <li>在這台電腦開啟 Brain Bridge。</li>
+            <li>在這台電腦開啟電腦連線。</li>
             <li>把上面的權杖貼到配對欄位。</li>
             <li>配對完成後，這裡會顯示「在線」和可用的帳號與模型。</li>
           </ol>
@@ -1064,7 +1077,7 @@ export function BridgeSettings({ agents }: { agents: AgentsState }) {
       ) : confirmAt ? (
         <PairingInBrowser url={confirmAt} onCancel={() => { giveUp.current?.abort(); }} />
       ) : (
-        <form className="entry-form" aria-label="配對這台電腦的 Brain Bridge" onSubmit={event => {
+        <form className="entry-form" aria-label="連接這台電腦" onSubmit={event => {
           event.preventDefault();
           void run(async () => {
             setLeftBehind(false);
@@ -1086,18 +1099,18 @@ export function BridgeSettings({ agents }: { agents: AgentsState }) {
         }}>
           <label>裝置名稱<input required maxLength={60} value={device} placeholder="例如：Alice 的 MacBook"
             onChange={event => { setDevice(event.currentTarget.value); }} /></label>
-          <div className="form-actions"><button className="primary" type="submit" disabled={busy || !device.trim()}>配對這台電腦的 Brain Bridge</button></div>
+          <div className="form-actions"><button className="primary" type="submit" disabled={busy || !device.trim()}>連接這台電腦</button></div>
         </form>
       )}
       <AiSettings />
-      <DesktopBehaviorSettings />
+      <BuiltInBridgeStatus />
       <DriveSettings />
       <ThisMacSettings />
       <KbUnansweredSettings />
       <AiExcludeSettingsSection />
-      <h2>已配對的 Bridge</h2>
-      <ul className="card-list" aria-label="已配對的 Bridge">
-        {bridges.length === 0 && <li className="empty">還沒有配對的 Bridge。</li>}
+      <h2>已連線的電腦</h2>
+      <ul className="card-list" aria-label="已連線的電腦">
+        {bridges.length === 0 && <li className="empty">還沒有連線的電腦。</li>}
         {sortBridges(bridges).map(bridge => (
           <BridgeItem key={bridge.id} bridge={bridge} revoking={revoking === bridge.id} busy={busy}
             onAskRevoke={() => { setRevoking(bridge.id); }}

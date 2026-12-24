@@ -206,7 +206,7 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
       const core = tierCapabilities.core;
       return Promise.resolve({ tenant_role: options.role ?? 'admin', tier: 'core' as const, permissions: {
         create_channel: core.create_channel, manage_team_agents: core.manage_team_agents, manage_tiers: core.manage_tiers,
-        approve_high_risk: core.approve_high_risk, invite: [...core.may_invite],
+        approve_high_risk: core.approve_high_risk, invite: [...core.may_invite], claim_work: true,
       } });
     },
     agents: () => Promise.resolve(agents.map(item => {

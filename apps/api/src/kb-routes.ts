@@ -8,10 +8,11 @@ import { sql } from 'kysely';
 import {
   KbDocId, kbChangesRequest, kbChangesResponse, kbClaimResponse, kbCompleteRequest, kbDocArchive, kbDocDetail, kbDocRestore,
   kbDocSave, kbDocMove, kbDocMoved, kbDocPurged, kbDocRename, kbDocRenamed, kbDocSaved, kbDocTrash, kbQaSearchRequest, kbRevision,
-  kbRevisionList,
+  kbRevisionList, kbMoveMoreReaders, kbMoveMoreReadersMessage,
   kbSearchQuery, kbSearchResult, kbSpaceList, kbSpaceRecord, kbSpaceUpdate, kbSourceCreate, kbSourceList,
   kbShareConflict, kbShareLevelSuggestion, kbShareSpaceList, kbShareToCompanyRequest, kbShareToCompanyResult,
-  kbSourceRecord, kbSourceUpdate, kbSyncRunList, kbTrashList, kbTrashQuery, kbTree, kbTreeQuery, kbUnansweredReport,
+  kbSourceRecord, kbSourceUpdate, kbSyncRunList, kbTrashList, kbTrashQuery, kbTree, kbTreeQuery, kbUnansweredDays,
+  kbUnansweredReport,
 } from '@brain-ripple/contracts/kb';
 import type { AuthzUnavailable } from './authz.ts';
 import type { DbSession, DbTransaction } from './db.ts';
@@ -20,7 +21,7 @@ import { uploadLimitOf } from './attachment-limits.ts';
 import { ApiError, errorBody, readBody } from './http.ts';
 import type { Audit } from './audit-port.ts';
 import type { WithDenialAudit } from './access-denial-audit.ts';
-import { coreMemberIds, notifyPeople } from './members.ts';
+import { coreMemberIds, lockMembership, notifyPeople } from './members.ts';
 import { requireProject, spaceSettingOf } from './kb.ts';
 import type { FolderSetting, KbService, KbSpaceSetting, SavedSpace, SaveRefusal } from './kb.ts';
 import type { AuthzSync } from './authz-sync.ts';
@@ -28,12 +29,15 @@ import type { Orchestrator } from './orchestration.ts';
 import { ceilingOf, maxData, readTaskRow } from './orchestration.ts';
 import type { TaskRow } from './orchestration.ts';
 import { mayHoldWebSearch } from './external-services.ts';
-import { idParam, parseBody, tableSummaryOf } from './tables.ts';
+import { idParam, parseBody, TableRefused, tableSummaryOf } from './tables.ts';
 import { narrowTable } from './tables-agent.ts';
 import type { LockTask, TableTools } from './tables-agent.ts';
 import { inAudience } from './kb-answer.ts';
+import type { ChangeDraftTools } from './change-drafts.ts';
 import { recordPassagesDelivered } from './kb-delivery-audit.ts';
 import type { DeliveredDoc } from './kb-delivery-audit.ts';
+import { retryDeadlockOnce } from './message-removal.ts';
+import { slidingWindowLimiter } from './rate-limit.ts';
 import { raiseTaskLevel } from './task-levels.ts';
 import { refuseWhileComputerUse } from './computer-use-guard.ts';
 import type { LevelRaiseCause } from './task-levels.ts';
@@ -46,6 +50,10 @@ import {
   tableCreate, tableList, tableQaInsert, tableQaPage, tableQaQuery, tableRowList, tableRowUpdate,
 } from '@brain-ripple/contracts/tables';
 import { DataRowId, DataTableId } from '@brain-ripple/contracts';
+import {
+  changeDraftChannelQuery, changeDraftChannelResult, changeDraftCreate, changeDraftCreateResult, changeDraftPeopleQuery,
+  changeDraftPeopleResult,
+} from '@brain-ripple/contracts/change-drafts';
 import { finalTaskStatuses } from '@brain-ripple/contracts/a2a';
 import { DriveFileId, driveReadResult, driveSearchRequest, driveSearchResult } from '@brain-ripple/contracts/drive';
 import { aiExcludeDefaults, aiExcludeSettings, aiExcludeUpdate, kbFrozenPersonalSpaces, kbLimitMessages } from '@brain-ripple/contracts/kb';
@@ -67,6 +75,8 @@ export interface KbRouteOptions {
   db: Db; audit: Audit; kb: KbService; sync: AuthzSync; readLimiter: RateLimiter; withDenialAudit: WithDenialAudit;
   /** Every request that stores a version of a document takes a slot here, one count per person for all of them. */
   documentLimiter: RateLimiter;
+  /** A level suggestion can reach the person's AI model: one count per person, taken before anything is read. */
+  suggestLimiter: RateLimiter;
   orchestrator: Orchestrator;
 }
 
@@ -111,7 +121,9 @@ export const spaceRecordOf = (sourceId: string, { folder, setting }: FolderSetti
     held_count: heldCount,
   });
 
-export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, documentLimiter, orchestrator }: KbRouteOptions) {
+export function kbRoutes({
+  db, audit, kb, sync, readLimiter, withDenialAudit, documentLimiter, suggestLimiter, orchestrator,
+}: KbRouteOptions) {
   const routes = new Hono<Session>();
 
   /**
@@ -289,6 +301,7 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
 
   routes.post('/kb/docs/:id/share-to-company/suggest-level', async (c) => {
     const session = c.get('session');
+    if (!suggestLimiter.take(session.tenantId + ':' + session.userId)) throw new ApiError('RATE_LIMITED');
     await readBody(c.req.raw);
     const suggestion = await kb.suggestShareLevel(session, c.req.param('id'));
     if (!suggestion) throw new ApiError('NOT_FOUND');
@@ -380,6 +393,7 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
       tenantId: session.tenantId, actorId: session.userId, action: 'kb.doc_moved', objectId: docId,
       metadata: { rev: change.rev, from_space_id: change.from_space_id, to_space_id: input.data.space_id,
         from_level: change.from_level, to_level: change.to_level, operation_id: change.operation_id,
+        readers_grew: change.readers_grew,
         // Under a new file name, like a rename: how many documents had their links rewritten (hidden ones are not counted).
         ...(change.updated ? { updated_doc_count: change.updated.length } : {}) },
     })));
@@ -388,6 +402,9 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
     if (result.status === 'bad_request') throw new ApiError('BAD_REQUEST', '只能在同一個來源裡移動，路徑的第一層要是目標空間的資料夾。');
     if (result.status === 'bad_name') throw new ApiError('BAD_REQUEST', badNameMessage);
     if (result.status === 'too_large') throw new ApiError('PAYLOAD_TOO_LARGE', tooLargeMessage);
+    if (result.status === 'more_readers') {
+      return c.json(kbMoveMoreReaders.parse({ ...errorBody('CONFLICT', kbMoveMoreReadersMessage), more_readers: result.readers }), 409);
+    }
     if (result.status === 'conflict') {
       throw new ApiError('CONFLICT', result.reason === 'stale' ? '這份文件已有人存了新版本，請重新載入再改。'
         : result.reason === 'level_above_space' ? '這份文件的資料等級高於目標空間的上限，不能搬進去。'
@@ -445,7 +462,8 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
     const session = c.get('session');
     const report = await withSession(db, session, async (tx) => {
       await sync.require(tx, session, 'manage_knowledge');
-      const window = (await sql<{ since: Date; until: Date }>`select now() - interval '7 days' as since, now() as until`
+      const window = (await sql<{ since: Date; until: Date }>`select
+          now() - make_interval(days => ${kbUnansweredDays.shown}::int) as since, now() as until`
         .execute(tx)).rows[0];
       const totals = (await sql<{ questions: number; with_source: number }>`select count(*)::int as questions,
           count(*) filter (where (metadata->>'has_source')::boolean)::int as with_source
@@ -523,7 +541,7 @@ const kbBridgeLimit = bodyLimit({ maxSize: 256 * 1024, onError: (c) => c.json(er
  *  The limits that cover a whole group run for it too, so they must skip it. */
 export const kbChangesRoute = '/api/bridge/kb/runs/:id/changes';
 export const kbBridgePaths = ['/api/bridge/kb/*', '/api/bridge/tasks/:taskId/kb/*', '/api/bridge/tasks/:taskId/drive/*',
-  '/api/bridge/tasks/:taskId/memories/*', '/api/bridge/tasks/:taskId/tables/*'];
+  '/api/bridge/tasks/:taskId/memories/*', '/api/bridge/tasks/:taskId/tables/*', '/api/bridge/tasks/:taskId/change-drafts/*'];
 
 export function kbBridgeRoutes({ db, kb, tokenLookup }: {
   db: Db;
@@ -580,11 +598,13 @@ export function kbBridgeRoutes({ db, kb, tokenLookup }: {
 
 export const taskToolCallLimit = 24;
 
-export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, tables }: {
+export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, tables, changeDrafts }: {
   kb: KbService;
   orchestrator: Orchestrator;
   /** The shared-table tools (undefined: not mounted). */
   tables?: TableTools;
+  /** The staff agent's tools that prepare a change (undefined: they answer 404). */
+  changeDrafts?: ChangeDraftTools;
   drive?: DriveService;
   audit: Audit;
   tokenLookup: (token: string) => Promise<{ tenantId: string; userId: string; bridgeId: string } | null>;
@@ -661,10 +681,12 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, 
    * `cause` goes into the audit record, which can never be corrected: each caller names what it read. `docs` are the
    * documents the answer names: one not open to the whole company marks the task (limited_touched), and so does Drive.
    * `narrow`: the answer names a table that not the whole company reads (tables-agent narrowTable), which marks it too.
+   * `fromLocal`: the answer has words from the asker's own computer, kept in a table: they mark it as well (local_notes_read).
    */
   async function raiseLevel(c: { get: (key: 'bridge') => { session: DbSession; bridgeId: string } }, taskId: string,
-    levels: DataLevel[], cause: LevelRaiseCause, passagesOf: DeliveredDoc[] = [], docs: string[] = [], narrow = false) {
-    if (!levels.length && !docs.length && !narrow) return;
+    levels: DataLevel[], cause: LevelRaiseCause, passagesOf: DeliveredDoc[] = [], docs: string[] = [], narrow = false,
+    fromLocal = false) {
+    if (!levels.length && !docs.length && !narrow && !fromLocal) return;
     const { session, bridgeId } = c.get('bridge');
     await orchestrator.run(session, async (tx) => {
       const row = await readTaskRow(tx, session, taskId, true);
@@ -672,8 +694,8 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, 
       if (isFinal(row.status)) throw new ApiError('CONFLICT');
       const limited = narrow || cause === 'drive' || await orchestrator.limitedDocs(tx, session, docs);
       // A list names documents without raising the level: only the mark.
-      if (levels.length) await raiseLocked(tx, session, row, levels.reduce(maxData), cause, limited);
-      else await raiseTaskLevel(tx, session, row, { limited });
+      if (levels.length) await raiseLocked(tx, session, row, levels.reduce(maxData), cause, limited, fromLocal);
+      else await raiseTaskLevel(tx, session, row, { limited, localNotes: fromLocal });
       // Search results only; a whole document and Drive content have their own records.
       await recordPassagesDelivered(audit, tx, row, 'search', passagesOf);
     });
@@ -681,9 +703,9 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, 
 
   /** The raise itself, for a caller that holds the task's row lock. */
   async function raiseLocked(tx: DbTransaction, session: DbSession, row: TaskRow, level: DataLevel, cause: LevelRaiseCause,
-    limited = false) {
+    limited = false, localNotes = false) {
     const before = row.data_level;
-    await raiseTaskLevel(tx, session, row, { level, kb: true, kbRead: cause === 'kb', drive: cause === 'drive', limited,
+    await raiseTaskLevel(tx, session, row, { level, kb: true, kbRead: cause === 'kb', drive: cause === 'drive', limited, localNotes,
       readAudit: { audit, actorId: row.origin_user_id, cause } });
     if (row.data_level !== before) await orchestrator.notice(tx, session, 'task.updated', row.id, row.origin_user_id);
   }
@@ -784,9 +806,12 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, 
       async (tx) => {
         const { session, bridgeId } = c.get('bridge');
         const row = await heldTask(tx, { session, bridgeId }, taskId);
+        // What a run learned by looking colleagues up goes into no table, like the memory of its Agent.
+        if (row.people_touched) throw new TableRefused('people_looked_up');
         return { dataLevel: row.data_level, actionCeiling: ceilingOf(row), limited: row.limited_touched ?? false,
           localNotes: row.local_notes_read ?? false,
-          local: row.local_touched ?? false, raise: (level, narrow) => raiseLocked(tx, session, row, level, 'table', narrow) };
+          local: row.local_touched ?? false,
+          raise: (level, narrow, fromLocal) => raiseLocked(tx, session, row, level, 'table', narrow, fromLocal) };
       };
     const tableId = (c: { req: { param: (name: 'tableId') => string | undefined } }) => idParam(DataTableId, c.req.param('tableId'));
     routes.post('/tasks/:taskId/tables/list', async (c) => {
@@ -795,8 +820,9 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, 
       tables.takeRead(task);
       await readBody(c.req.raw);
       const listed = await tables.list(task);
-      // Names are content too: naming a narrow table marks the task. A list does not raise its level.
-      await raiseLevel(c, taskId, [], 'table', [], [], listed.some(narrowTable));
+      // Names are content too: naming a narrow table marks the task, and so does a name from the asker's computer. A list does
+      // not raise its level.
+      await raiseLevel(c, taskId, [], 'table', [], [], listed.some(narrowTable), listed.some((table) => table.name_from_local));
       return c.json(tableList.parse({ items: listed.map(tableSummaryOf) }));
     });
     routes.post('/tasks/:taskId/tables/create', async (c) => {
@@ -808,8 +834,8 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, 
       const taskId = c.req.param('taskId');
       const task = await claimedTask(c, taskId);
       tables.takeRead(task);
-      const { page, level, narrow } = await tables.query(task, tableId(c), await parseBody(c.req.raw, tableQaQuery));
-      await raiseLevel(c, taskId, [level], 'table', [], [], narrow);
+      const { page, level, narrow, local } = await tables.query(task, tableId(c), await parseBody(c.req.raw, tableQaQuery));
+      await raiseLevel(c, taskId, [level], 'table', [], [], narrow, local);
       return c.json(tableQaPage.parse(page));
     });
     routes.post('/tasks/:taskId/tables/:tableId/rows', async (c) => {
@@ -826,6 +852,45 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, 
       return c.json(await tables.update(task, tableId(c), rowId, await parseBody(c.req.raw, tableRowUpdate),
         lockTask(c, task.taskId)));
     });
+  }
+
+  // Changes a person's own staff agent prepares (change-drafts.ts). Each call asks where the task came from, under the task's
+  // lock. A refusal is an answer, so that its record is kept.
+  if (changeDrafts) {
+    const slots = slidingWindowLimiter(30, 60_000);
+    const takeSlot = (task: ClaimedTask) => {
+      if (!slots.take(task.tenantId + ':' + task.originUserId)) throw new ApiError('RATE_LIMITED');
+    };
+    routes.post('/tasks/:taskId/change-drafts/people', async (c) => {
+      const task = await claimedTask(c, c.req.param('taskId'));
+      takeSlot(task);
+      const { query } = await parseBody(c.req.raw, changeDraftPeopleQuery);
+      const { session, bridgeId } = c.get('bridge');
+      return c.json(changeDraftPeopleResult.parse(await orchestrator.run(session, async (tx) =>
+        changeDrafts.people(tx, session, await heldTask(tx, { session, bridgeId }, task.taskId), query))));
+    });
+    routes.post('/tasks/:taskId/change-drafts/channels', async (c) => {
+      const task = await claimedTask(c, c.req.param('taskId'));
+      takeSlot(task);
+      const { query } = await parseBody(c.req.raw, changeDraftChannelQuery);
+      const { session, bridgeId } = c.get('bridge');
+      return c.json(changeDraftChannelResult.parse(await orchestrator.run(session, async (tx) =>
+        changeDrafts.channels(tx, session, await heldTask(tx, { session, bridgeId }, task.taskId), query))));
+    });
+    routes.post('/tasks/:taskId/change-drafts/create', async (c) => {
+      const task = await claimedTask(c, c.req.param('taskId'));
+      takeSlot(task);
+      const input = await parseBody(c.req.raw, changeDraftCreate);
+      const { session, bridgeId } = c.get('bridge');
+      return c.json(changeDraftCreateResult.parse(await retryDeadlockOnce(() => orchestrator.run(session, async (tx) => {
+        // Before the task's row, as every tier change does.
+        await lockMembership(tx, session.tenantId);
+        return changeDrafts.create(tx, session, await heldTask(tx, { session, bridgeId }, task.taskId), input);
+      }))));
+    });
+  } else {
+    // Not left to the sign-in after these routes: its 401 tells a Bridge that it was revoked, and the whole Bridge stops.
+    routes.post('/tasks/:taskId/change-drafts/*', () => { throw new ApiError('NOT_FOUND'); });
   }
 
   return routes;

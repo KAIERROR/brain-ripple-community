@@ -305,7 +305,7 @@ test('Carol 自己的 Bridge 離線時，首頁顯示等待中', async ({ browse
   await carol.reload();
   const task = await ask(carol, agent, '整理待辦');
   await sidebar(carol).getByRole('button', { name: named('首頁') }).click();
-  await expect(taskCard(carol, task.id)).toContainText('等待中：你的電腦（Brain Bridge）離線', live);
+  await expect(taskCard(carol, task.id)).toContainText('等待中：你的電腦沒有連線', live);
 });
 
 const mentionToken = (agent: { name: string; id: string }) => `@[${agent.name}](${agent.id})`;

@@ -1,0 +1,21 @@
+# test: apps/api/test/authz-reconcile.integration.ts
+# expect-red: past the most objects counted, one that was not passed over in the last two rounds is dropped and counts from one again
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -288,15 +288,6 @@ export class AuthzSync {
+     // Set last, so that the first one is the one passed over longest ago.
+     this.refusals.delete(key);
+     this.refusals.set(key, rounds);
+-    if (this.refusals.size > this.maxRefusals) {
+-      const oldest = this.refusals.keys().next();
+-      if (!oldest.done) this.refusals.delete(oldest.value);
+-      if (!this.refusalsFullTold) {
+-        this.refusalsFullTold = true;
+-        this.tellOnCall('[authz] alert: more than ' + String(this.maxRefusals) + ' objects are passed over at once; the one '
+-          + 'passed over longest ago counts its rounds in a row from one again');
+-      }
+-    }
+     this.log('[authz] ' + object.type + ' ' + object.id + ' failed ' + String(rounds) + ' rounds in a row while the next one '
+       + 'went through; it stays pending and the rest go on');
+     if (rounds === this.alertAfterRounds) {

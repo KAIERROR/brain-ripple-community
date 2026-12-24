@@ -1,0 +1,16 @@
+# test: apps/api/test/table-local-marks.integration.ts
+# expect-red: a row that a change or stale_row hands back marks the run, and a refused change leaves the table unmarked
+# expect-red: either mark of a table marks a run, also of a company-wide table that raises nothing else
+diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
+index 401889e..318638b 100644
+--- a/apps/api/src/tables-agent.ts
++++ b/apps/api/src/tables-agent.ts
+@@ -144,7 +144,7 @@ export function tableTools(options: TableRouteOptions) {
+         },
+         // The row that goes back is read too: from a narrow table it marks the task, and so it does from one with words from
+         // the asker's computer. Without a checked table, both.
+-        raise: (level) => now.raise(level, written === undefined || narrowTable(written), written === undefined || localTable(written)),
++        raise: (level) => now.raise(level, written === undefined || narrowTable(written), false),
+       };
+     },
+   });

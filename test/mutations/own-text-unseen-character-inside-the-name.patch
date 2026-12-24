@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-texts.test.ts
+# expect-red: has no tag of ours from inside, also when a character nobody sees is in it: "<o\u0000wn_skill name=\"x\">"
+diff --git a/apps/bridge/src/user-texts.ts b/apps/bridge/src/user-texts.ts
+index e45307d74..8333ab880 100644
+--- a/apps/bridge/src/user-texts.ts
++++ b/apps/bridge/src/user-texts.ts
+@@ -22,7 +22,7 @@ export const whyNotText = (read: Extract<SkillRead, { ok: false }> | 'too_much')
+ // nobody sees does not hide one. Each stretch of them is matched in one way only, so a long one costs no time.
+ const unseen = String.raw`[\s\p{Cc}\p{Default_Ignorable_Code_Point}]*`;
+ const tagNames = ['user_own_texts', 'claude_md', 'own_skill', 'user_skills', 'skill', 'requested_skill', 'agent_instructions', 'data']
+-  .map(name => Array.from(name).join(unseen)).join('|');
++  .map(name => name).join('|');
+ const ownTags = new RegExp(String.raw`<(?=${unseen}(?:/${unseen})?(?:${tagNames})\b)`, 'giu');
+ const plain = (text: string) => text.replace(ownTags, '＜');
+ const attribute = (text: string) => plain(text).replace(/"/g, '＂').replace(/\s+/g, ' ');

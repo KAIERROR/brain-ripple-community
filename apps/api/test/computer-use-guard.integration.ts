@@ -618,7 +618,7 @@ void test('while Computer Use may run, a document keeps its space and stays in t
 
   await ok(change(note, 'untrash'));
   await ok(change(binned, 'untrash'));
-  await ok(change(note, 'move', { space_id: shared }));
+  await ok(change(note, 'move', { space_id: shared, confirm_more_readers: true }));
   assert.equal((await state(note)).space_id, shared);
   await ok(toCompany(), 201);
   assert.equal(await copies(), 1);

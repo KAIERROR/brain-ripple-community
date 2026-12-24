@@ -12,9 +12,13 @@ export type ServerParts = Required<Pick<AppOptions, 'authz' | 'bridgeTokenPepper
 export function serverAppOptions(env: NodeJS.ProcessEnv, parts: ServerParts): AppOptions & { attachmentRetentionDays: number; memberRequestKeep: MemberRequestKeep } {
   return { ...parts, attachmentRetentionDays: attachmentRetentionDays(env.ATTACHMENT_RETENTION_DAYS),
     memberRequestKeep: memberRequestKeep(env),
+    staffChangeDrafts: onOrOff('STAFF_CHANGE_DRAFTS', env.STAFF_CHANGE_DRAFTS),
     serverSecrets: serverSecrets(env, parts.bridgeTokenPepper),
     sourceEmailHmacKey: env.KB_SOURCE_EMAIL_HMAC_KEY,
-    orchestration: { staffAiPlan: staffAiPlan(env.STAFF_AI_PLAN),
+    // AGENT_QUESTIONS stays off in production until a task can ask only once: before that, a task that is claimed again
+    // may post its question a second time.
+    orchestration: { agentQuestions: onOrOff('AGENT_QUESTIONS', env.AGENT_QUESTIONS),
+      staffAiPlan: staffAiPlan(env.STAFF_AI_PLAN),
       takeoverApprovalWaitMs: takeoverApprovalWaitSetting(env.TAKEOVER_APPROVAL_WAIT_MS),
       limitBridgeRequests: onOrOff('BRIDGE_REQUEST_LIMIT', env.BRIDGE_REQUEST_LIMIT) } };
 }

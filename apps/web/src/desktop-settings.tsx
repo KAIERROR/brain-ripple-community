@@ -36,20 +36,20 @@ export const bridgeStatus = z.object({
 export type BuiltInBridge = z.infer<typeof bridgeStatus>;
 
 export const builtInBridgeText = (status: BuiltInBridge) => ({
-  not_paired: '這台電腦的內建 Bridge 尚未配對。',
-  keychain_unreadable: '讀不到鑰匙圈，內建 Bridge 還沒連線。請先解鎖鑰匙圈，大約半分鐘內會自動再試。',
-  token_damaged: '這台 Mac 存的配對權杖壞了，內建 Bridge 沒辦法連線。請從選單「Brain Ripple → 伺服器與桌面設定…」按「清除權杖」，再重新配對。',
-  no_node: '內建 Bridge 需要 Node 22 以上，請先安裝 Node。',
-  starting: '內建 Bridge 連線中…',
-  restarting: '內建 Bridge 重新連線中…',
-  stopped: '內建 Bridge 已停止。',
-  member_left: '你已離開這個工作空間，這台電腦上的工作資料已刪除，內建 Bridge 停止接工作。',
-  member_left_data_kept: '你已離開這個工作空間，內建 Bridge 停止接工作。有本機工作資料沒刪掉，下次開啟 App 會再試一次（中斷配對或變更伺服器之後就不會再自動刪除）。',
-  running: status.running ? `內建 Bridge 在線，${String(status.running)} 件工作進行中。` : '內建 Bridge 在線。',
+  not_paired: '這台電腦還沒有連線。',
+  keychain_unreadable: '讀不到鑰匙圈，這台電腦還沒連線。請先解鎖鑰匙圈，大約半分鐘內會自動再試。',
+  token_damaged: '這台 Mac 存的配對權杖壞了，這台電腦沒辦法連線。請從選單「Brain Ripple → 伺服器與桌面設定…」按「清除權杖」，再重新連接。',
+  no_node: '電腦連線需要 Node 22 以上，請先安裝 Node。',
+  starting: '這台電腦連線中…',
+  restarting: '這台電腦重新連線中…',
+  stopped: '這台電腦的連線已停止。',
+  member_left: '你已離開這個工作區，這台電腦上的工作資料已刪除，這台電腦停止接工作。',
+  member_left_data_kept: '你已離開這個工作區，這台電腦停止接工作。有本機工作資料沒刪掉，下次開啟 App 會再試一次（中斷配對或變更伺服器之後就不會再自動刪除）。',
+  running: status.running ? `這台電腦已連線，${String(status.running)} 件工作進行中。` : '這台電腦已連線。',
 })[status.phase];
 
 export const KeysLeft = ({ bridge }: { bridge: BuiltInBridge | undefined }) => bridge?.keys_left
-  ? <p className="warning" role="status">金鑰沒有刪掉：鑰匙圈裡可能還有你的 MCP 金鑰。Brain Ripple 下次啟動時會再刪一次，也可以自己在「鑰匙圈存取」App 裡刪除名稱是「Brain Ripple MCP」的項目。</p>
+  ? <p className="warning" role="status">金鑰還沒刪掉：Brain Ripple 替擴充工具保管的金鑰可能還留在你的電腦上。下次開啟 Brain Ripple 時會自動再刪一次。</p>
   : null;
 
 export class BuiltInBridgeRefused extends Error {
@@ -57,12 +57,12 @@ export class BuiltInBridgeRefused extends Error {
 }
 
 export const leftBehindText = (device: string) =>
-  `剛建立的裝置「${device}」也沒能自動撤銷（伺服器連不上或回了錯誤）。請到網頁版設定頁的「已配對的 Bridge」手動撤銷這台電腦。`;
+  `剛建立的裝置「${device}」也沒能自動撤銷（伺服器連不上或回了錯誤）。請到網頁版設定頁的「已連線的電腦」手動撤銷這台電腦。`;
 
 /** Same words as bridge.rs may_pair. */
 export const alreadyPairedText = '這台 Mac 已經配對。要換帳號，請先從選單「Brain Ripple → 伺服器與桌面設定…」中斷配對。';
 
-export const memberLeftKeptPairText = '你已離開這個工作空間，這台 Mac 還有本機工作資料沒刪掉。要重新配對，請先從選單「Brain Ripple → 伺服器與桌面設定…」按「中斷配對」（那裡會列出沒刪掉的資料），再回來這裡配對。';
+export const memberLeftKeptPairText = '你已離開這個工作區，這台 Mac 還有本機工作資料沒刪掉。要重新配對，請先從選單「Brain Ripple → 伺服器與桌面設定…」按「中斷配對」（那裡會列出沒刪掉的資料），再回來這裡配對。';
 
 export const tokenDamagedPairText = '這台 Mac 存的配對權杖壞了，沒有配對。請先從選單「Brain Ripple → 伺服器與桌面設定…」按「清除權杖」，再回來這裡配對。';
 
@@ -75,7 +75,7 @@ export function pairingRefusal(phase: BuiltInBridge['phase']): string | undefine
 /** The page does not know who is signed in: the pairing could not say whose approvals this Mac signs. */
 export const pairAgainSignedInText = '還沒讀到你的帳號，沒有配對。請重新整理頁面，再試一次。';
 
-export const pairExpiredText = '這次確認已逾時或已經用過，沒有配對。請再按一次「配對這台電腦的 Brain Bridge」。';
+export const pairExpiredText = '這次確認已逾時或已經用過，沒有配對。請再按一次「連接這台電腦」。';
 export const pairCancelledText = '已取消，沒有配對。';
 
 export interface PairingApi {
@@ -172,16 +172,14 @@ function Toggle({ label, hint, checked, disabled = false, onChange }: {
   );
 }
 
-export function DesktopBehaviorForm({ settings, onChange, readOnly = false }: {
-  settings: DesktopSettings; onChange: (next: DesktopSettings) => void; readOnly?: boolean;
-}) {
+export function DesktopBehaviorForm({ settings, onChange }: { settings: DesktopSettings; onChange: (next: DesktopSettings) => void }) {
   const set = (patch: Partial<DesktopSettings>) => { onChange({ ...settings, ...patch }); };
   const setNotch = (patch: Partial<DesktopSettings['notch']>) => { set({ notch: { ...settings.notch, ...patch } }); };
   return (
     <section aria-label="應用行為">
-      <fieldset className="setting-group" disabled={readOnly}>
+      <fieldset className="setting-group">
       <h2>應用行為</h2>
-      <p className="muted">只影響這台 Mac。{readOnly && desktopMenuHint}</p>
+      <p className="muted">只影響這台 Mac。</p>
       <h3>啟動和退出</h3>
       <Toggle label="登入 Mac 時自動啟動" hint="開機登入後在背景開啟，不搶畫面" checked={settings.launch_at_login}
         onChange={value => { set({ launch_at_login: value }); }} />
@@ -246,17 +244,14 @@ export function KeepAwakeSuggestion({ hasSchedules }: { hasSchedules: boolean })
   return <KeepAwakeSuggestionView />;
 }
 
-/** editable: only on the app's own page (desktop-home.tsx); the server's page shows them read-only. */
-export function DesktopBehaviorSettings({ editable = false }: { editable?: boolean }) {
+/** The built-in Bridge's state and any keys left behind by unpairing. Shown on the settings page and, above the form,
+ *  on the app's own page; nothing outside the desktop app. */
+export function BuiltInBridgeStatus() {
   const ready = useDesktopReady();
-  const [settings, setSettings] = useState<DesktopSettings>();
   const [bridge, setBridge] = useState<BuiltInBridge>();
-  const [error, setError] = useState('');
   useEffect(() => {
     if (ready !== 'ready') return;
     let active = true;
-    void desktopInvoke('desktop_settings').then(value => { if (active) setSettings(desktopSettings.parse(value)); },
-      () => { if (active) setError('無法讀取桌面設定。'); });
     const poll = () => { void readBuiltInBridge().then(value => { if (active) setBridge(value); }, () => undefined); };
     poll();
     const timer = setInterval(poll, 5000);
@@ -268,9 +263,28 @@ export function DesktopBehaviorSettings({ editable = false }: { editable?: boole
       <DesktopMismatchNotice ready={ready} />
       {bridge && <p role="status">{builtInBridgeText(bridge)}</p>}
       <KeysLeft bridge={bridge} />
+    </>
+  );
+}
+
+/** Only on the app's own page (desktop-home.tsx): the settings page shows the Bridge's state alone. */
+export function DesktopBehaviorSettings() {
+  const ready = useDesktopReady();
+  const [settings, setSettings] = useState<DesktopSettings>();
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (ready !== 'ready') return;
+    let active = true;
+    void desktopInvoke('desktop_settings').then(value => { if (active) setSettings(desktopSettings.parse(value)); },
+      () => { if (active) setError('無法讀取桌面設定。'); });
+    return () => { active = false; };
+  }, [ready]);
+  if (!isTauri()) return null;
+  return (
+    <>
+      <BuiltInBridgeStatus />
       {error && <p className="error" role="alert">{error}</p>}
-      {settings && <DesktopBehaviorForm settings={settings} readOnly={!editable} onChange={next => {
-        if (!editable) return;
+      {settings && <DesktopBehaviorForm settings={settings} onChange={next => {
         setError('');
         void desktopInvoke('set_desktop_settings', { settings: next }).then(
           value => { setSettings(desktopSettings.parse(value)); },

@@ -2,10 +2,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
 
 import { defaultTierLabels, invitationRecord } from '@brain-ripple/contracts/members';
+import type { TierSettings } from '@brain-ripple/contracts/members';
 
 import { mayChangeMember, tierChoices } from './members-api.ts';
 import type { MemberDetail, MembersApi } from './members-api.ts';
-import { departmentsOf, firstPeople, memberLine, PeopleAccessPage, PeopleGroup, peopleGroups, TierDialog, tierEffect, tierMeans } from './people-access.tsx';
+import { departmentsOf, firstPeople, lateText, memberLine, PeopleAccessPage, PeopleGroup, peopleGroups, TierDialog, tierEffect, tierMeans } from './people-access.tsx';
+import { openPage } from './test-page.ts';
 
 const nothing = () => { /* Rendering only. */ };
 const person = (name: string, tier: MemberDetail['tier'], extra: Partial<MemberDetail> = {}): MemberDetail => ({ id: 'usr_' + name.toLowerCase(),
@@ -120,6 +122,15 @@ test('a long group starts short and says how many are left; a search shows every
   expect(group(many, true)).not.toContain('全部顯示');
 });
 
+test('late permission changes: how many, since when and what to do; nothing is said when none is late', () => {
+  expect(lateText({ count: 0, since: null })).toBeUndefined();
+  const text = lateText({ count: 3, since: new Date(2026, 11, 21, 14, 5).toISOString() });
+  expect(text).toContain('有 3 筆權限變更還沒生效');
+  expect(text).toMatch(/最早的一筆從 12\/21\s.*2:05 等到現在/);
+  expect(text).toContain('系統會一直重試');
+  expect(text).toContain('請找負責主機的人');
+});
+
 test('without the permission to manage tiers the page shows no one and asks the server for nothing', () => {
   const members = vi.fn();
   const api = { members, details: members, invitations: members, tierChanges: members } as unknown as MembersApi;
@@ -130,4 +141,58 @@ test('without the permission to manage tiers the page shows no one and asks the 
   expect(page(false)).not.toContain('搜尋');
   expect(page(true)).toContain('搜尋姓名或 Email');
   expect(members).not.toHaveBeenCalled();
+});
+
+/** The page while the server has not said what this person may do; `admin` is the workspace admin. */
+async function openWithoutPermissions(me: string, admin: string | null) {
+  // React looks for a page when it loads, so it is loaded after openPage.
+  vi.resetModules();
+  const page = openPage('#/people');
+  const { createRoot } = await import('react-dom/client');
+  const { PeopleAccessPage: Page } = await import('./people-access.tsx');
+  const lateChanges = vi.fn(() => Promise.resolve({ count: 3, since: '2026-12-21T06:05:00Z' }));
+  const lists = vi.fn(() => new Promise<never>(nothing));
+  const api = { lateChanges, members: lists, details: lists, invitations: lists, tierChanges: lists } as unknown as MembersApi;
+  const root = createRoot(page.root);
+  const show = (settings: TierSettings | undefined) => {
+    root.render(<Page api={api} me={me} settings={settings} permissions={undefined} channels={[]} onInvite={nothing} onTab={nothing}
+      onSettings={nothing} onOrgUnits={nothing} onStale={nothing} />);
+  };
+  return { page, lateChanges, lists, close: () => { root.unmount(); },
+    showWithoutSettings: () => { show(undefined); },
+    showWithSettings: () => { show({ tier_labels: defaultTierLabels, hidden_tiers: [], admin_user_id: admin }); } };
+}
+
+test('while the permission service does not answer, the admin is told on the loading page what waits for it', async () => {
+  const { page, lateChanges, lists, showWithoutSettings, showWithSettings, close } = await openWithoutPermissions('usr_alice', 'usr_alice');
+  try {
+    // Who the admin is comes with the settings; before that nothing is asked.
+    showWithoutSettings();
+    await vi.waitFor(() => { expect(page.shown()).toContain('載入中…'); });
+    expect(lateChanges).not.toHaveBeenCalled();
+    showWithSettings();
+    await vi.waitFor(() => { expect(page.shown()).toContain('有 3 筆權限變更還沒生效'); });
+    expect(page.shown()).toContain('載入中…');
+    // No list is asked for before the permissions are known.
+    expect(lists).not.toHaveBeenCalled();
+  } finally {
+    close();
+  }
+});
+
+test('while the permission service does not answer, someone who is not the admin only sees that the page loads', async () => {
+  for (const admin of ['usr_alice', null]) {
+    const { page, lateChanges, showWithSettings, close } = await openWithoutPermissions('usr_erin', admin);
+    try {
+      showWithSettings();
+      await vi.waitFor(() => { expect(page.shown()).toContain('載入中…'); });
+      // What the page would ask for when it opens, and again when the person comes back to it.
+      page.comeBack();
+      await new Promise(resolve => { setTimeout(resolve, 20); });
+      expect(lateChanges).not.toHaveBeenCalled();
+      expect(page.shown()).not.toContain('還沒生效');
+    } finally {
+      close();
+    }
+  }
 });

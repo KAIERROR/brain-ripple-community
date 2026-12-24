@@ -84,7 +84,7 @@ test('進階：身分權限表、身分名稱、部門與專案、交接主要�
   await expect(table.getByRole('columnheader', { name: defaultTierLabels.core, exact: true })).toBeVisible();
   await inside(defaultTierLabels.core);
   await expect(table.getByRole('columnheader', { name: defaultTierLabels.outer, exact: true })).toBeHidden();
-  await expect(table.getByRole('row', { name: /^調整別人的職等/ }).locator('td:visible')).toHaveText(['✓']);
+  await expect(table.getByRole('row', { name: /^調整別人的身分/ }).locator('td:visible')).toHaveText(['✓']);
   await picture(alice, testInfo, 'people-advanced-phone');
 
   // The way to departments and projects, and from the handover card to 人員.

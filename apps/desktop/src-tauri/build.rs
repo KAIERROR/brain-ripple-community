@@ -5,6 +5,7 @@ const COMMANDS: &[&str] = &[
     "connect_retry",
     "desktop_login_start",
     "desktop_signed_out",
+    "desktop_signed_in",
     "engine_status",
     "engine_login",
     "engine_models",
@@ -24,7 +25,10 @@ const COMMANDS: &[&str] = &[
     "folder_log",
     "extensions_list",
     "extension_set",
-    "mcp_accept_tools",
+    "mcp_change_ask",
+    "mcp_change_sign",
+    "mcp_change_done",
+    "mcp_off_sent",
     "notch_view",
     "notch_expand",
     "notch_collapse",
@@ -40,11 +44,16 @@ const COMMANDS: &[&str] = &[
     "this_bridge",
     "desktop_key_new",
     "desktop_confirm",
+    "agent_browser_state",
+    "agent_browser_press",
     "work_limits_get",
     "work_limits_set",
 ];
 
+include!("src/built_in_server.rs");
+
 fn check_server_addresses() {
+    println!("cargo:rerun-if-changed=src/built_in_server.rs");
     for name in ["BRAIN_RIPPLE_API", "BRAIN_RIPPLE_WEB"] {
         println!("cargo:rerun-if-env-changed={name}");
     }
@@ -53,18 +62,11 @@ fn check_server_addresses() {
     }
     for name in ["BRAIN_RIPPLE_API", "BRAIN_RIPPLE_WEB"] {
         let value = std::env::var(name).unwrap_or_default();
-        let address = value
-            .strip_prefix("https://")
-            .or_else(|| value.strip_prefix("http://"))
-            .unwrap_or_default();
-        let host_ok = !address.is_empty()
-            && address
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || b"-._~:/[]%".contains(&byte));
-        if !host_ok {
+        if !built_in_address_ok(&value) {
             panic!(
-                "a release build needs {name} set to the server's http(s) address at build time \
-                 (apps/desktop/scripts/build-internal.mjs); debug builds don't"
+                "a release build needs {name} set at build time to the server's https address, or to an http \
+                 address on this Mac (localhost or 127.0.0.1) (apps/desktop/scripts/build-internal.mjs); debug \
+                 builds don't"
             );
         }
     }

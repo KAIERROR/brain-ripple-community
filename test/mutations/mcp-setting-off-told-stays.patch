@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: is kept until it was told, also over a start, and until then the same server is not turned on again
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -359,7 +359,7 @@
+     if (name === 'mcp_off_sent') {
+       const { server_key } = commands.mcp_off_sent.input.parse(input);
+       const { state, ...now } = await current(root);
+-      const left = withOffs(state, (state.offs ?? []).filter(off => off.server_key !== server_key || !isOffOf(person)(off)));
++      const left = withOffs(state, (state.offs ?? []).filter(off => server_key && isOffOf(person)(off)));
+       await saveExtensions(root, left);
+       return view({ ...now, state: left });
+     }

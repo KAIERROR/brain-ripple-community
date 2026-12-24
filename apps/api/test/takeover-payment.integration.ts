@@ -303,6 +303,8 @@ let postedForA2a: string | undefined;
 /**
  * A channel message for an a2a task to point at (agent_tasks_a2a_message_fkey). This file posts no channel message of
  * its own and its company is new, so looking one up finds none on a fresh database; one is written once (admin role).
+ * Alice is in the channel: asks at every events batch whether the asker may still ask there (br_a2a_recheck), and
+ * a task it refuses fails before the payment rule this test is about.
  */
 async function a2aMessage() {
   if (postedForA2a) return postedForA2a;
@@ -310,6 +312,8 @@ async function a2aMessage() {
   const message = 'msg_speech_' + randomUUID().slice(0, 8);
   await sql`insert into channels (id, tenant_id, name, visibility, created_by)
     values (${channel}, ${tenantId}, '付款測試頻道', 'private', ${alice})`.execute(admin);
+  await sql`insert into channel_members (tenant_id, channel_id, user_id, role)
+    values (${tenantId}, ${channel}, ${alice}, 'owner') on conflict do nothing`.execute(admin);
   await sql`insert into messages (id, tenant_id, channel_id, seq, topic, body, author_id, kind)
     values (${message}, ${tenantId}, ${channel}, 1, '空', '另一個 Agent 的請求（假資料）', ${alice}, 'user')`.execute(admin);
   postedForA2a = message;
@@ -319,8 +323,8 @@ async function a2aMessage() {
 async function reorigin(task: string, origin: 'a2a' | 'staff_plan') {
   const a2a = origin === 'a2a';
   const message = a2a ? await a2aMessage() : null;
-  await sql`update agent_tasks set origin = ${origin}, a2a_asker_id = ${a2a ? agentId : null},
-    a2a_message_id = ${message ?? null}, a2a_data_ceiling = ${a2a ? 'secret' : null}
+  await sql`update agent_tasks set origin = ${origin}, a2a_asker_id = ${a2a ? alice : null},
+    a2a_message_id = ${message ?? null}, a2a_data_ceiling = ${a2a ? 'internal' : null}
     where tenant_id = ${tenantId} and id = ${task}`.execute(admin);
 }
 

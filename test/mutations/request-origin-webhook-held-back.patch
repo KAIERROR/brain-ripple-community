@@ -1,0 +1,14 @@
+# test: apps/api/test/request-origin.integration.ts
+# expect-red: a webhook call is not held back, and a cookie on its route brings the check back
+diff --git a/apps/api/src/request-origin.ts b/apps/api/src/request-origin.ts
+--- a/apps/api/src/request-origin.ts
++++ b/apps/api/src/request-origin.ts
+@@ -6,7 +6,7 @@
+ /** Reads that also write a record and use up the caller's limit. Hono answers HEAD with the GET handler. */
+ const writingReads = '/api/departed/';
+ /** Routes with their own token instead of a sign-in cookie. /api/bridges, the pairing, is not one of them. */
+-const tokenRoutes = ['/api/bridge/', '/api/hooks/'];
++const tokenRoutes = ['/api/bridge/'];
+ 
+ function checked(method: string, path: string, headers: Headers) {
+   // Whatever carries a cookie is checked, also on a token route.

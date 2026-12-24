@@ -1,0 +1,13 @@
+# test: apps/api/test/authz-late.integration.ts
+# expect-red: when the database cannot be read the operator is told so, and the admin keeps the last answer
+diff --git a/apps/api/src/authz-late.ts b/apps/api/src/authz-late.ts
+--- a/apps/api/src/authz-late.ts
++++ b/apps/api/src/authz-late.ts
+@@ -38,7 +38,6 @@
+           (extract(epoch from clock_timestamp() - updated_at) * 1000)::float8 as age_ms
+         from authz_sync where tenant_id = ${tenantId} and synced_version < version`.execute(tx)).rows);
+     } catch {
+-      this.known = false;
+       this.log('[authz] could not read which permission changes wait');
+       return;
+     }

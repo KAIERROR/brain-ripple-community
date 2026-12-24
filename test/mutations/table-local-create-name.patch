@@ -1,0 +1,16 @@
+# test: apps/api/test/table-local-marks.integration.ts
+# expect-red: what a run with local words writes in a table marks the run that reads it, which hands no work to others
+# expect-red: a list marks the run for a name that a run with local words chose, and for nothing else in a table
+diff --git a/apps/api/src/tables.ts b/apps/api/src/tables.ts
+index 9a28254..fbc9738 100644
+--- a/apps/api/src/tables.ts
++++ b/apps/api/src/tables.ts
+@@ -297,7 +297,7 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
+           from_local_notes, name_from_local)
+         values (${session.tenantId}, ${id}, ${input.name}, ${input.description ?? ''}, ${level},
+           ${input.scope}, ${input.scope === 'channel' ? input.channel_id : null}, ${agent?.agentId ?? null},
+-          ${local}, ${local})`.execute(tx);
++          ${local}, ${false})`.execute(tx);
+       for (const column of input.columns) {
+         await sql`insert into data_table_columns (tenant_id, table_id, id, name, kind, options, position, required)
+           values (${session.tenantId}, ${id}, ${'dc_' + randomUUID()}, ${column.name}, ${column.kind},

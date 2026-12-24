@@ -580,6 +580,11 @@ void test('internal Agent summaries keep work details private in history, push, 
     const context = { channel_id: fixtures.room.id, topic, message_ids: rich.map((item) => item.id), source_ids: [] };
     const compile = (who: Who) => withSession(db, { tenantId, userId: people[who].id }, (tx) =>
       orchestrator.assembleContext(tx, { tenantId, userId: people[who].id }, context));
+    // The server writes these lines for the person who asked: they name that person, also to a reader who may use the Agent.
+    const authorLines = rich.map((item) => '頻道 ' + fixtures.room.id + '／作者 ' + item.author_id + '／主題 ' + topic);
+    for (const who of ['bob', 'carol'] as const) {
+      assert.deepEqual((await compile(who)).map((entry) => entry.text.split('\n')[1]), authorLines, who);
+    }
     const compiledRich = JSON.stringify(await compile('bob'));
     assert.ok(compiledRich.includes('工作完成'));
     for (const secret of [title, summary]) assert.ok(!compiledRich.includes(secret), secret);
@@ -1130,7 +1135,7 @@ void test('offline Bridge: the task waits, then runs by itself when the Bridge c
   const result = await ask('dave', mention(dave) + ' 寫週報');
   assert.ok(result.task);
   assert.equal(result.task.status, 'waiting_bridge');
-  assert.ok((await staffMessages('dave')).some((message) => message.task_id === result.task?.id && message.body.includes('Bridge 上線後自動開始')));
+  assert.ok((await staffMessages('dave')).some((message) => message.task_id === result.task?.id && message.body.includes('電腦連線後自動開始')));
   assert.equal(agentDetail.parse((await call('dave', '/agents/' + dave.id)).json).status, 'waiting');
   const laptop = await bridge('dave', [{ engine: 'claude', account: 'personal', models: ['sonnet'] }]);
   try {

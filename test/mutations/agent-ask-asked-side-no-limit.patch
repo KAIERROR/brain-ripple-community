@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: a refusal counts the asking side once
+diff --git a/apps/api/migrations/196-agent-ask.sql b/apps/api/migrations/196-agent-ask.sql
+--- a/apps/api/migrations/196-agent-ask.sql
++++ b/apps/api/migrations/196-agent-ask.sql
+@@ -118,7 +118,7 @@
+       VALUES (p_tenant, r.subject_kind, r.subject_id, r.start, r.kind, r.counted_for, 1)
+       ON CONFLICT (tenant_id, subject_kind, subject_id, window_start, window_kind) DO UPDATE SET count = c.count + 1
+       RETURNING c.count INTO v_count;
+-    IF v_count > r.cap THEN
++    IF false THEN
+       RAISE EXCEPTION 'agent message limit reached (asked % %)', r.subject_kind, r.kind
+         USING ERRCODE = 'program_limit_exceeded', DETAIL = CASE r.kind WHEN 'day' THEN 'daily_limit' ELSE 'hourly_limit' END;
+     END IF;

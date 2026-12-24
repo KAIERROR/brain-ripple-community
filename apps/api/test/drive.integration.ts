@@ -36,7 +36,7 @@ import type { RateBucket } from '../src/chat.ts';
 import { openDb, withSession, withSystemTenant } from '../src/db.ts';
 import type { DbSession } from '../src/db.ts';
 import {
-  DriveService, betterAuthDriveTokens, driveCallTimeoutMs, driveDeadlineMs, driveExcludedBy, driveFolderDepth,
+  DriveService, DriveUnavailableError, betterAuthDriveTokens, driveCallTimeoutMs, driveDeadlineMs, driveExcludedBy, driveFolderDepth,
   driveFolderPaths, driveTokenTimeoutMs, fixtureDriveClient, fixtureDriveToken, googleDriveClient,
 } from '../src/drive.ts';
 import type { FixtureDriveFile, FixtureDriveFolder } from '../src/drive.ts';
@@ -879,11 +879,17 @@ void test('the Google client sends a token to revoke in the body only, and never
   assert.equal(await revoke(), true);
   answer = () => new Response(null, { status: 400 });
   assert.equal(await revoke(), false, 'Google refused');
-  assert.deepEqual(asked, [sent, sent]);
+  answer = () => Response.json({ error: 'invalid_request' }, { status: 400 });
+  assert.equal(await revoke(), false, 'Google refused, for another reason');
+  answer = () => Response.json({ error: 'invalid_token' }, { status: 400 });
+  assert.equal(await revoke(), true, 'the grant was over before');
+  answer = () => new Response(null, { status: 503 });
+  await assert.rejects(revoke(), DriveUnavailableError, 'no answer that settles it');
+  assert.deepEqual(asked.splice(0), [sent, sent, sent, sent, sent]);
   // 307 repeats the method and the body at the new address, so following it would hand the token on.
   answer = () => new Response(null, { status: 307, headers: { location: origin + '/elsewhere' } });
   await assert.rejects(revoke());
-  assert.deepEqual(asked, [sent, sent, sent], 'nothing arrives at the other address');
+  assert.deepEqual(asked, [sent], 'nothing arrives at the other address');
 });
 
 void test('a folder pattern hides Drive files under that folder from search and read; NFD names match', async () => {

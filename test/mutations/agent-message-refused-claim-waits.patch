@@ -1,0 +1,13 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: the claim of a reply task checks W-1 again: the asker left the channel, the task fails for permission
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -923,7 +923,6 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+           await o.setStatus(tx, session, row, 'failed', { error_kind: 'permission',
+             error_message: a2aReason === 'agent_paused' ? '這個 Agent 已被暫停，未回答這個提問。'
+               : a2aReason === 'removed' ? '這個提問已被移除，未回答。' : '權限已變更，未回答這個提問。' });
+-          await o.a2aRefused(tx, row, a2aReason ?? 'permission');
+           return 'retry';
+         }
+         if (!access) {

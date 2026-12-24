@@ -1,0 +1,15 @@
+# test: apps/api/test/channel-member-leave.integration.ts
+# expect-red: a plain member cannot take anyone else out
+# expect-red: core who is not in a public channel cannot take its members out
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -497,7 +497,7 @@
+   if (channel.unit_id) throw new ApiError('UNIT_CHANNEL');
+   const self = userId === session.userId;
+   // Removal only narrows access, so it does not wait for Computer Use (refuseWhileComputerUse guards changes that open it).
+-  if (!self && access.role !== 'owner') throw new ApiError('FORBIDDEN', '只有頻道擁有者可以把人移出這個頻道。');
++  if (!self && access.role !== 'owner' && false) throw new ApiError('FORBIDDEN', '只有頻道擁有者可以把人移出這個頻道。');
+   // One change to a channel's members at a time, so two owners leaving together cannot leave it without one.
+   await sql`select pg_advisory_xact_lock(hashtextextended(${'channel-members:' + session.tenantId + ':' + channelId}, 0))`
+     .execute(tx);

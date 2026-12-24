@@ -49,7 +49,7 @@ test('桌面版：App 拒收權杖、伺服器又撤銷不了剛建的裝置時�
     route.request().method() === 'DELETE' ? route.fulfill({ status: 503, json: { error: { code: 'UNAVAILABLE', message: '', retryable: true } } }) : route.continue());
   const device = `Bob 的 MacBook（撤銷失敗 ${String(Date.now())}）`;
   await page.getByLabel('裝置名稱').fill(device);
-  await page.getByRole('button', { name: '配對這台電腦的 Brain Bridge' }).click();
+  await page.getByRole('button', { name: '連接這台電腦' }).click();
   await confirmShownPairing(page);
   const alert = page.getByRole('alert').filter({ hasText: refuse });
   await expect(alert).toContainText(`剛建立的裝置「${device}」也沒能自動撤銷`);
