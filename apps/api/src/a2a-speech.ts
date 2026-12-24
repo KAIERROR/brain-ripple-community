@@ -167,12 +167,14 @@ export async function approvedA2aSpeech(tx: DbTransaction, session: DbSession, c
   return { body: text, mentions: rows.map(({ id }) => id) };
 }
 
-type DispatchSpeechDecision = SpeechDecision | { outcome: 'confirm_card'; reason: A2aSpeechReviewReason };
+type DispatchSpeechDecision = SpeechDecision | { outcome: 'confirm_card'; reason: A2aSpeechReviewReason }
+  | { outcome: 'denied'; reason: 'thread_limit' };
 
 /**
  * A question ('ask') under review opens the owner's card here (核准（可改字）／請 Agent 改寫／放棄), which keeps the Agents it
  * asks (askAgentIds). A reply under review comes back as 'review': the reply route posts the held sentence first, then
  * opens its own card, because the reply's one place is taken and only the owner's approved text can fill it.
+ * thread_limit: the text after a 改寫 that asks nobody gets no card.
  */
 export async function gateA2aChannelMessage(tx: DbTransaction, session: DbSession, task: TaskRow, body: string,
   cards: Pick<DecisionCards, 'requestA2aSpeechReview'>, kind: 'ask' | 'reply' = 'ask',
@@ -184,5 +186,5 @@ export async function gateA2aChannelMessage(tx: DbTransaction, session: DbSessio
   const review = await cards.requestA2aSpeechReview(tx, session, task, body, decision.reason, askAgentIds);
   return review.outcome === 'pending'
     ? { outcome: 'confirm_card', reason: decision.reason }
-    : { outcome: 'denied', reason: 'permission' };
+    : { outcome: 'denied', reason: review.reason === 'already_asked' ? 'thread_limit' : 'permission' };
 }

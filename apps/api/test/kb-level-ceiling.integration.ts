@@ -15,7 +15,6 @@ import { createApp } from '../src/app.ts';
 import type { Authz } from '../src/authz.ts';
 import type { RateBucket } from '../src/chat.ts';
 import { openDb, withSession } from '../src/db.ts';
-import { ApiError } from '../src/http.ts';
 import type { DbTransaction } from '../src/db.ts';
 import { folderOwner } from '../src/kb-folder-owner.ts';
 import type { FolderMember } from '../src/kb-folder-owner.ts';
@@ -76,7 +75,8 @@ async function push(objects: Parameters<typeof sync.flush>[1] & object) {
 
 async function person(tier: Tier): Promise<Person> {
   const id = 'usr_kbceil_' + hex().slice(0, 16);
-  const made = { id, name: '測試' + id.slice(-6) };
+  // The whole random part of the id, so a member's name is as unique as the id.
+  const made = { id, name: '測試' + id.slice(-16) };
   await admin.transaction().execute(async (tx) => {
     await tx.insertInto('user').values({ id, name: made.name, email: id + '@example.test', emailVerified: true }).execute();
     await tx.insertInto('member').values({ id: randomUUID(), organizationId: tenantId, userId: id, role: 'member', createdAt: new Date() }).execute();
@@ -547,14 +547,14 @@ void test('an owner who is back before their folder is unfrozen may not hand it 
   const ownerOf = async () => (await sql<{ owner_id: string | null }>`select owner_id from kb_spaces
     where tenant_id = ${tenantId} and id = ${own.id}`.execute(admin)).rows[0].owner_id;
   const refused = await save(owner, own, { kind: 'personal', owner_id: heir.id, max_level: 'public' });
-  assert.equal(refused.status, 409, refused.text);
+  assert.equal(refused.status, 403, refused.text);
   assert.equal(await ownerOf(), owner.id);
   assert.deepEqual(await spaceRow(own), { kind: 'personal', unit_id: null, max_level: null });
   assert.deepEqual(await marksOf([low]), [['internal', false]]);
   assert.deepEqual(await heldAudits(low.id), []);
   assert.ok(await frozenAt(own), 'the refused save leaves the folder frozen');
   const kept = await save(owner, own, { kind: 'personal', owner_id: heir.id });
-  assert.equal(kept.status, 409, 'without the lower ceiling it is not handed on either: ' + kept.text);
+  assert.equal(kept.status, 403, 'without the lower ceiling it is not handed on either: ' + kept.text);
   assert.equal(await ownerOf(), owner.id);
   assert.ok(await frozenAt(own), 'and it stays frozen');
 });
@@ -693,15 +693,15 @@ void test('a folder that is unfrozen is handed on as any other: the new owner re
   assert.deepEqual(await waysIn(owner, low), []);
 });
 
-void test('a frozen folder does not become another kind: it is refused, not an error', async () => {
+void test('a frozen folder does not become another kind: its owner is refused, and the database takes no other kind with the owner kept', async () => {
   const owner = await person('core');
   const own = await frozenWhileBack(owner);
   const refused = await save(owner, own, { kind: 'tenant', classification: null });
-  assert.equal(refused.status, 409, refused.text);
-  // Asked directly, also with the owner kept: the kind alone is refused.
+  assert.equal(refused.status, 403, refused.text);
+  // No request keeps the owner with another kind. Asked directly, the row's own checks refuse the kind alone.
   await assert.rejects(kb.updateSpace(as(owner), own.sourceId, own.folder,
     { kind: 'tenant', channel_id: null, owner_id: owner.id, classification: null }, { record: () => Promise.resolve() }),
-  (error) => error instanceof ApiError && error.code === 'CONFLICT');
+  { code: '23514' });
   assert.deepEqual(await spaceRow(own), { kind: 'personal', unit_id: null, max_level: null });
   assert.ok(await frozenAt(own));
 });
@@ -1223,9 +1223,9 @@ void test('a confirmed document is held in another space of the same owner, and 
   assert.deepEqual(await allowedIn(where), allowed([notes.archived, notes.trashed, notes.older]));
 });
 
-/** Asks for a move of a document that has two versions, as the page does. */
+/** Asks for a move of a document that has two versions, as the page does once the person confirmed who else will read it. */
 const move = (who: Person, target: Doc, to: Space) =>
-  call(who, '/kb/docs/' + target.id + '/move', { base_rev: 2, space_id: to.id }, 'POST');
+  call(who, '/kb/docs/' + target.id + '/move', { base_rev: 2, space_id: to.id, confirm_more_readers: true }, 'POST');
 const placeOf = async (target: Doc) => (await sql<{ space_id: string; path: string; data_level: string; held: boolean; rev: number }>`
   select space_id, path, data_level, held, rev from kb_docs where tenant_id = ${tenantId} and id = ${target.id}`.execute(admin)).rows[0];
 /** Of the versions 3, 2 and 1: which the list has for `who`, and which open. */

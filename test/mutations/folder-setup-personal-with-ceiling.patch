@@ -1,15 +1,15 @@
 # test: apps/api/test/kb-folder-setup-lock.integration.ts
 # expect-red: handing a folder to its owner takes no ceiling; above what they may read it is the admin's, who has to say so
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index b4cd84e9..211a1ffa 100644
+index f9003d3e..93b4c7c2 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -1486,7 +1486,7 @@ export class KbService {
-     if (othersPersonal && (input.kind !== 'personal' || input.owner_id !== space.owner_id)) throw new ApiError('FORBIDDEN');
+@@ -1534,7 +1534,7 @@ export class KbService {
+     if (space.frozen_at !== null && input.owner_id !== space.owner_id) throw new ApiError('FORBIDDEN');
      const maxLevel = input.max_level === undefined ? space.max_level : input.max_level;
      const becomesOthersPersonal = space.awaiting_setup && input.kind === 'personal' && input.owner_id !== session.userId;
 -    if ((othersPersonal || becomesOthersPersonal) && maxLevel !== space.max_level) throw new ApiError('FORBIDDEN');
 +    if (othersPersonal && maxLevel !== space.max_level) throw new ApiError('FORBIDDEN');
-     // A frozen folder keeps its kind and its owner: unfreezing looks for the folders of the owner who comes back, so one
-     // handed on would stay frozen for good. Its owner, back as a member, gets a conflict here; anyone else, the workspace
-     // admin too, is refused above (othersPersonal). Unfrozen, it is handed on as any.
+     // A higher lowest level for a frozen folder holds what it raises, with nobody to undo it: the workspace admin's only,
+     // its owner's too. The same level or a lower one is anyone's who may save the folder (no level means public).
+     // Its own query: level-ceiling-setting-passes-a-sync.patch names the select above line by line. That one locked the row.

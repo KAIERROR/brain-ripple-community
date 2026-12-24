@@ -1,16 +1,14 @@
 # test: apps/api/test/kb-level-ceiling.integration.ts
 # expect-red: an owner who is back before their folder is unfrozen may not hand it on with a ceiling below its documents, nor without one
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index 74961125..0623f834 100644
+index f9003d3e..038f00f4 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -1520,9 +1520,6 @@ export class KbService {
-     // A frozen folder keeps its kind and its owner: unfreezing looks for the folders of the owner who comes back, so one
-     // handed on would stay frozen for good. Its owner, back as a member, gets a conflict here; anyone else, the workspace
-     // admin too, is refused above (othersPersonal). Unfrozen, it is handed on as any.
--    if (space.frozen_at !== null && (input.kind !== space.kind || input.owner_id !== space.owner_id)) {
--      throw new ApiError('CONFLICT', '這個資料夾已凍結（主人離開或正在恢復成員資格），凍結期間不能轉手。');
--    }
-     // A higher lowest level for a frozen folder holds what it raises, with nobody to undo it: the workspace admin's only,
-     // its owner's too. The same level or a lower one is anyone's who may save the folder (no level means public).
-     // Its own query: level-ceiling-setting-passes-a-sync.patch names the select above line by line. That one locked the row.
+@@ -1531,7 +1531,6 @@ export class KbService {
+     // A frozen space keeps its owner: only the end of their departure unfreezes it, and with another owner it would stay
+     // closed to them. An owner who is back hands it on once it is unfrozen. Turning it into another kind is refused too.
+     // The row is locked above, so a departure that commits meanwhile is seen. The answer does not say why.
+-    if (space.frozen_at !== null && input.owner_id !== space.owner_id) throw new ApiError('FORBIDDEN');
+     const maxLevel = input.max_level === undefined ? space.max_level : input.max_level;
+     const becomesOthersPersonal = space.awaiting_setup && input.kind === 'personal' && input.owner_id !== session.userId;
+     if ((othersPersonal || becomesOthersPersonal) && maxLevel !== space.max_level) throw new ApiError('FORBIDDEN');

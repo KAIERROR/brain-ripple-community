@@ -307,7 +307,9 @@ const metadata = z.union([
   z.strictObject({ rev: z.number().int().positive(), from_space_id: objectId, to_space_id: objectId,
     from_level: z.enum(['public', 'internal', 'confidential', 'secret']),
     to_level: z.enum(['public', 'internal', 'confidential', 'secret']),
-    operation_id: z.string().regex(/^kbo_[0-9a-f]{24}$/), updated_doc_count: z.number().int().min(0).optional() }),
+    operation_id: z.string().regex(/^kbo_[0-9a-f]{24}$/), updated_doc_count: z.number().int().min(0).optional(),
+    // Whether somebody reads the document since the move who did not before. Records from before it was asked have none.
+    readers_grew: z.boolean().optional() }),
   z.strictObject({ rev: z.number().int().positive(), from_path_hash: z.string().regex(/^[0-9a-f]{64}$/),
     to_path_hash: z.string().regex(/^[0-9a-f]{64}$/), operation_id: z.string().regex(/^kbo_[0-9a-f]{24}$/),
     updated_doc_count: z.number().int().min(0) }),
@@ -431,7 +433,8 @@ const metadata = z.union([
     }).array().min(1).max(maskRuleCodes.length),
   }),
   // a2a.dispatched / a2a.claim_checked. agent_id is null for an asked id that is no Agent id at all. limited_source: the
-  // asking task read a document not open to the whole company (its Bridge is told 'permission' only).
+  // asking task read a document not open to the whole company (its Bridge is told 'permission' only). already_asked: the
+  // task had its one question before (its Bridge is told 'thread_limit').
   z.strictObject({
     asker_id: objectId,
     task_id: objectId,
@@ -440,7 +443,8 @@ const metadata = z.union([
     owner_id: objectId.nullable(),
     decision: z.enum(['allowed', 'refused']),
     reason: z.enum(['permission', 'not_usable', 'not_accepting', 'agent_paused', 'guest_present', 'auto_speak_off',
-      'daily_limit', 'hourly_limit', 'thread_limit', 'level', 'removed', 'limited_source', 'channel_archived']).nullable(),
+      'daily_limit', 'hourly_limit', 'thread_limit', 'level', 'removed', 'limited_source', 'channel_archived',
+      'already_asked']).nullable(),
     ceiling: z.enum(['public', 'internal', 'confidential', 'secret']).nullable(),
     message_id: objectId.nullable(),
     reply_task_id: objectId.nullable(),
@@ -491,7 +495,8 @@ const metadata = z.union([
     edited: z.boolean(),
   }),
   // a2a.asked. bad_format: ask is none of the six codes or work_item_id no item id; the field is then null and the value
-  // sent is written nowhere. Anything wrong with the item itself is 'permission'. limited_source: as for a2a.dispatched.
+  // sent is written nowhere. Anything wrong with the item itself is 'permission'. limited_source and already_asked: as for
+  // a2a.dispatched.
   z.strictObject({
     asker_id: objectId,
     task_id: objectId,
@@ -502,11 +507,13 @@ const metadata = z.union([
     agent_ids: objectId.array().max(5),
     decision: z.enum(['allowed', 'refused']),
     reason: z.enum(['permission', 'not_usable', 'not_accepting', 'agent_paused', 'guest_present', 'auto_speak_off',
-      'daily_limit', 'hourly_limit', 'thread_limit', 'fanout_limit', 'level', 'limited_source', 'channel_archived']).nullable(),
+      'daily_limit', 'hourly_limit', 'thread_limit', 'fanout_limit', 'level', 'limited_source', 'channel_archived',
+      'already_asked']).nullable(),
     message_id: objectId.nullable(),
     reply_message_id: objectId.nullable(),
   }),
-  // a2a.ask_released. The approver is the actor; agent_ids is the card's stored list.
+  // a2a.ask_released. The approver is the actor; agent_ids is the card's stored list. already_asked: the approver is told
+  // 'reply_closed'.
   z.strictObject({
     card_id: objectId,
     task_id: objectId,
@@ -514,7 +521,7 @@ const metadata = z.union([
     agent_ids: objectId.array().max(5),
     decision: z.enum(['allowed', 'refused']),
     reason: z.enum(['permission', 'not_usable', 'not_accepting', 'agent_paused', 'guest_present', 'auto_speak_off',
-      'daily_limit', 'hourly_limit', 'thread_limit', 'level', 'reply_closed', 'limited_source']).nullable(),
+      'daily_limit', 'hourly_limit', 'thread_limit', 'level', 'reply_closed', 'limited_source', 'already_asked']).nullable(),
     edited: z.boolean(),
     message_id: objectId.nullable(),
   }),

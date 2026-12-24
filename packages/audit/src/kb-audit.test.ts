@@ -32,6 +32,16 @@ describe('knowledge move and rename audit records', () => {
     }
   });
 
+  it('a move record says whether more people read the document, or nothing in a record from before it was asked', () => {
+    for (const grew of [true, false]) expect(move({ ...moved, readers_grew: grew })).not.toThrow();
+    expect(parseAuditInput({ ...base, action: 'kb.doc_moved', metadata: { ...moved, readers_grew: true } }).metadata)
+      .toEqual({ ...moved, readers_grew: true });
+    for (const other of [3, 'true', null, ['usr_fakekbaudit']]) {
+      expect(move({ ...moved, readers_grew: other }), JSON.stringify(other)).toThrow();
+    }
+    expect(rename({ ...renamed, updated_doc_count: 0, readers_grew: true })).toThrow();
+  });
+
   it('a move or rename record that names a document or its path is refused', () => {
     const named = [{ path: '別處/新名.md' }, { name: '新名' }, { from_path: '原處/舊名.md' }, { to_path: '別處/新名.md' },
       { updated: ['kbd_fakelinker'] }];

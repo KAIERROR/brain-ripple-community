@@ -1,0 +1,15 @@
+# test: apps/api/test/channel-member-leave.integration.ts
+# expect-red: the database refuses a removal outside the rule when the table is written directly
+# expect-red: whether a channel has another owner is told only to a member of that channel
+diff --git a/apps/api/migrations/203-channel-member-leave.sql b/apps/api/migrations/203-channel-member-leave.sql
+--- a/apps/api/migrations/203-channel-member-leave.sql
++++ b/apps/api/migrations/203-channel-member-leave.sql
+@@ -8,7 +8,7 @@ CREATE FUNCTION br_channel_has_other_owner(p_tenant text, p_channel text) RETURN
+           AND s.user_id = br_user())
+         AND EXISTS (SELECT FROM channel_members o
+         WHERE o.tenant_id = p_tenant AND o.channel_id = p_channel
+-          AND o.role = 'owner' AND o.user_id <> br_user()) $$;
++          AND o.role = 'owner') $$;
+ REVOKE ALL ON FUNCTION br_channel_has_other_owner(text,text) FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION br_channel_has_other_owner(text,text) TO brain_ripple_app;
+ -- A plain channel (no department or project behind it) loses a member row in two ways: the person leaves on their own,

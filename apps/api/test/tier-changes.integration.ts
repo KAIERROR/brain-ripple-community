@@ -994,10 +994,17 @@ void test('a creator lowered below their channel no longer reads it through crea
   assert.deepEqual(await reads(f, 'bob', [mine]), [false]);
   // As the only owner, the workspace admin hears of it.
   assert.deepEqual(await notices(f, ['alice'], '因為身分調整，已退出頻道'), [1]);
-  // The creator branch alone (no member row ever): a creator whose tier reads the level still reads it.
-  const own = await channelOf(f, 'alice', 'secret');
-  await sql`delete from channel_members where tenant_id = ${f.tenantId} and channel_id = ${own}`.execute(admin);
-  assert.deepEqual(await reads(f, 'alice', [own]), [true]);
+  // The creator branch alone (no member row ever). These rows are written without an owner row, since a channel that
+  // has had one is read only by being in it (204). Now outer, bob does not read a confidential channel of their own
+  // that nobody has been in: only the data level ceiling stops them. A creator whose tier reads the level still does.
+  const neverJoined = async (owner: string, level: Level) => {
+    const id = 'chn_creator_' + randomUUID().slice(0, 8);
+    await sql`insert into channels (id, tenant_id, name, description, visibility, data_level, created_by)
+      values (${id}, ${f.tenantId}, ${'creator-only ' + level}, '', 'private', ${level}, ${f.ids[owner]})`.execute(admin);
+    return id;
+  };
+  assert.deepEqual(await reads(f, 'bob', [await neverJoined('bob', 'confidential')]), [false]);
+  assert.deepEqual(await reads(f, 'alice', [await neverJoined('alice', 'secret')]), [true]);
   await f.auditActions();
 });
 

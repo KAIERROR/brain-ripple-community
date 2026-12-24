@@ -1,15 +1,15 @@
 # test: packages/audit/src/kb-audit.test.ts
 # expect-red: updated_doc_count takes a whole number of 0 or more only
 diff --git a/packages/audit/src/schema.ts b/packages/audit/src/schema.ts
-index 6ac9ce3..3ddf184 100644
+index a4f979ebe..a1a00dbf3 100644
 --- a/packages/audit/src/schema.ts
 +++ b/packages/audit/src/schema.ts
-@@ -236,7 +236,7 @@ const metadata = z.union([
+@@ -294,7 +294,7 @@ const metadata = z.union([
    z.strictObject({ rev: z.number().int().positive(), from_space_id: objectId, to_space_id: objectId,
      from_level: z.enum(['public', 'internal', 'confidential', 'secret']),
      to_level: z.enum(['public', 'internal', 'confidential', 'secret']),
--    operation_id: z.string().regex(/^kbo_[0-9a-f]{24}$/), updated_doc_count: z.number().int().min(0).optional() }),
-+    operation_id: z.string().regex(/^kbo_[0-9a-f]{24}$/), updated_doc_count: z.number().int().optional() }),
+-    operation_id: z.string().regex(/^kbo_[0-9a-f]{24}$/), updated_doc_count: z.number().int().min(0).optional(),
++    operation_id: z.string().regex(/^kbo_[0-9a-f]{24}$/), updated_doc_count: z.number().int().optional(),
+     // Whether somebody reads the document since the move who did not before. Records from before it was asked have none.
+     readers_grew: z.boolean().optional() }),
    z.strictObject({ rev: z.number().int().positive(), from_path_hash: z.string().regex(/^[0-9a-f]{64}$/),
-     to_path_hash: z.string().regex(/^[0-9a-f]{64}$/), operation_id: z.string().regex(/^kbo_[0-9a-f]{24}$/),
-     updated_doc_count: z.number().int().min(0) }),
