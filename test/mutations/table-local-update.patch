@@ -1,0 +1,14 @@
+# test: apps/api/test/table-local-marks.integration.ts
+# expect-red: what a run with local words writes in a table marks the run that reads it, which hands no work to others
+diff --git a/apps/api/src/tables.ts b/apps/api/src/tables.ts
+index 9a28254..3473032 100644
+--- a/apps/api/src/tables.ts
++++ b/apps/api/src/tables.ts
+@@ -409,7 +409,6 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
+       where tenant_id = ${session.tenantId} and table_id = ${id} and id = ${rowId} and version = ${input.version}
+       returning ${rowFields}`.execute(tx)).rows.at(0);
+     if (updated) {
+-      await markLocal(tx, session, id, write);
+       if (agent) await record(tx, session, 'table.row_updated', id, { row_id: rowId, ...byAgent(agent) });
+       return answer(updated, false);
+     }

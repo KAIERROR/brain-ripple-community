@@ -1,14 +1,14 @@
 # test: apps/api/test/table-tools-personal-only.integration.ts
 # expect-red: table_create: a marked task makes a personal table only, and is not told whether a name is taken
 diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
-index 0d3ce85..ec59806 100644
+index 401889e..758cc1d 100644
 --- a/apps/api/src/tables-agent.ts
 +++ b/apps/api/src/tables-agent.ts
-@@ -123,7 +123,6 @@ export function tableTools(options: TableRouteOptions) {
+@@ -131,7 +131,6 @@ export function tableTools(options: TableRouteOptions) {
      begin: async (tx) => {
        const now = await lock(tx);
        needsA2(now);
 -      if (scope !== undefined) refuseWider(now, scope);
        let written: TableRecord | undefined;
        return {
-         newLevel: (asked) => newLevel(task, now.dataLevel, asked),
+         local: now.local || now.localNotes,

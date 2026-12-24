@@ -1,0 +1,17 @@
+# test: apps/api/test/table-local-marks.integration.ts
+# expect-red: what a run copied from such a table into another one, before there were marks, marks the run that reads the copy
+# expect-red: a note that a run saved from such a table, before there were marks, marks the run that finds it
+# expect-red: what a run wrote on a card from such a table, before there were marks, marks the next run of the card
+diff --git a/apps/api/migrations/197-table-local-marks.sql b/apps/api/migrations/197-table-local-marks.sql
+index 47d98e7..da205c2 100644
+--- a/apps/api/migrations/197-table-local-marks.sql
++++ b/apps/api/migrations/197-table-local-marks.sql
+@@ -54,7 +54,7 @@ CREATE TEMP VIEW agent_table_writes AS
+ -- Each run of the owner of a personal table that had not ended by such a write gets the mark. Five minutes more, since the
+ -- audit records and the ends of runs are timed by different clocks.
+ UPDATE agent_tasks t SET local_notes_read = true
+-  WHERE NOT t.local_notes_read AND EXISTS (SELECT FROM data_tables d
++  WHERE false AND EXISTS (SELECT FROM data_tables d
+       JOIN agent_table_writes w ON w.tenant_id = d.tenant_id AND w.table_id = d.id AND w.local
+     WHERE d.tenant_id = t.tenant_id AND d.scope = 'personal' AND d.owner_id = t.origin_user_id
+       AND (t.finished_at IS NULL OR t.finished_at >= w.since - interval '5 minutes'));

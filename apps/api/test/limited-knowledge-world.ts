@@ -17,6 +17,7 @@ import { KbAnswer } from '../src/kb-answer.ts';
 import { KbService, withKbSync } from '../src/kb.ts';
 import { Orchestrator } from '../src/orchestration.ts';
 import { bridgeTokenHash } from '../src/orchestration-routes.ts';
+import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { settled, TestAuthzSync } from './fga-test.ts';
 import { openSpaces } from './kb-space-fixture.ts';
 
@@ -47,6 +48,8 @@ const app = createApp(db, (request) => {
   const tenantId = tenantOf.get(userId);
   return Promise.resolve(tenantId ? { tenantId, userId } : null);
 }, audit, { authzSync: sync, agentAccess: access, orchestrator, bridgeTokenPepper: pepper, claimWaitMs: 0, driveEnabled: true,
+  // One test may write more than the 20 times in ten seconds that a person has.
+  rateLimits: { post: slidingWindowLimiter(1000, 1000) },
   kb: new KbService(db, sync, () => undefined),
   drive: new DriveService(db, fixtureDriveClient([driveFile]), (userId) => Promise.resolve(fixtureDriveToken(userId + '@example.test'))) });
 after(async () => {

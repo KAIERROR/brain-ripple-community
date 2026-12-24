@@ -1,0 +1,15 @@
+# test: apps/api/test/table-local-marks.integration.ts
+# expect-red: the marks of a table are never taken back, and the app sets the one of its name only on a new table
+diff --git a/apps/api/migrations/197-table-local-marks.sql b/apps/api/migrations/197-table-local-marks.sql
+index 8eccce6..95ccc86 100644
+--- a/apps/api/migrations/197-table-local-marks.sql
++++ b/apps/api/migrations/197-table-local-marks.sql
+@@ -11,7 +11,7 @@ CREATE FUNCTION br_dt_local_marks_stay() RETURNS trigger LANGUAGE plpgsql
+   SET search_path = pg_catalog, public, pg_temp
+   AS $$ BEGIN
+     NEW.from_local_notes := OLD.from_local_notes OR NEW.from_local_notes;
+-    NEW.name_from_local := OLD.name_from_local OR NEW.name_from_local;
++    NEW.name_from_local := NEW.name_from_local;
+     RETURN NEW;
+   END $$;
+ REVOKE ALL ON FUNCTION br_dt_local_marks_stay() FROM PUBLIC;

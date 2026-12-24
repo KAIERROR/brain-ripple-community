@@ -443,6 +443,56 @@ void test('a table raised while it is queried: the task is raised to the level i
   assert.deepEqual(await raises(), [[t.ids.ann, { from: 'internal', to: 'confidential', cause: 'table' }]]);
 });
 
+/** The task was given words of a run that used the asker's computer. */
+const localNotesOf = async (t: Tenant, id: string) => (await sql<{ local_notes_read: boolean }>`select local_notes_read from agent_tasks
+  where tenant_id = ${t.tenantId} and id = ${id}`.execute(world.admin)).rows[0].local_notes_read;
+/** The table holds such words. */
+const localTableOf = async (t: Tenant, id: string) => (await sql<{ from_local_notes: boolean }>`select from_local_notes from data_tables
+  where tenant_id = ${t.tenantId} and id = ${id}`.execute(world.admin)).rows[0].from_local_notes;
+
+void test('a table that gets its mark of local words while it is queried marks the run with the rows that it is given', async () => {
+  const { t, task } = await setup();
+  // Before the columns are read, and between them and the rows.
+  for (const [name, lock] of [['columns', columnsLock], ['rows', rowsLock]] as const) {
+    // An agent of its own: the next task of the same conversation in direct messages takes over the mark of the one before it.
+    const { id, tool } = await task('A1', await t.company('ann', { position: 'outer' }));
+    const table = await changedTable(t, 'FAKE 查詢時加記號 ' + name);
+    assert.equal(await localNotesOf(t, id), false, name + ': control, the task before the query');
+    const asked: Promise<Answer>[] = [];
+    await asAnn(t, async (tx, waiting) => {
+      await lock.execute(tx);
+      asked.push(tool('/' + table.id + '/query'));
+      await waiting();
+      await sql`update data_tables set from_local_notes = true where tenant_id = ${t.tenantId} and id = ${table.id}`.execute(tx);
+    });
+    const [answer] = await Promise.all(asked);
+    assert.equal(answer.status, 200, answer.text);
+    assert.deepEqual(tableRowsPage.parse(answer.json).items.map((item) => item.id), [table.row.id]);
+    assert.equal(await localNotesOf(t, id), true, name);
+  }
+});
+
+void test('the mark of local words is stored with the write or not at all', async () => {
+  const { t, task } = await setup();
+  const { id, tool } = await task('A2');
+  await sql`update agent_tasks set local_notes_read = true where tenant_id = ${t.tenantId} and id = ${id}`.execute(world.admin);
+  for (const action of ['table.rows_added', 'table.row_updated']) {
+    const table = await changedTable(t, 'FAKE 寫不成 ' + action, { scope: 'personal' });
+    const write = () => action === 'table.rows_added' ? tool('/' + table.id + '/rows', { rows: [{ [table.note]: 'FAKE 新的' }] })
+      : tool('/' + table.id + '/rows/' + table.row.id, { cells: { [table.note]: 'FAKE 改過' }, version: table.row.version });
+    const before = await stored(t.tenantId);
+    const seen = refusedRecords;
+    refusing = action;
+    const failed = await write().finally(() => { refusing = null; });
+    assert.equal(failed.status, 500, action + ': ' + failed.text);
+    assert.equal(refusedRecords, seen + 1, action + ': the record is what failed');
+    assert.deepEqual(await stored(t.tenantId), before, action + ': neither the write nor the mark');
+    const done = await write();
+    assert.equal(done.status, action === 'table.rows_added' ? 201 : 200, done.text);
+    assert.equal(await localTableOf(t, table.id), true, action + ': control, the same write once it can be recorded');
+  }
+});
+
 void test('a table made secret while a run that may hold web search queries it: the same answer as for a missing table', async () => {
   const { t, task } = await setup();
   await setExternalService(world.admin, audit, t.tenantId, 'web_search', true);
