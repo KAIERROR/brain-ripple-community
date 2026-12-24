@@ -1,9 +1,10 @@
 # test: apps/api/test/kb-import-preview-voids.integration.ts
 # expect-red: applying, and changing a folder that is set, answer within seconds while the members are locked, and save nothing
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index c3a27687f..fdfc99dc1 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -1307,7 +1307,7 @@ export class KbService {
+@@ -1395,7 +1395,7 @@ export class KbService {
      Promise<{ saved: SavedSpace[] } | { stop: Stop } | SaveRefusal | null> {
      let result: { saved: SavedSpace[] } | { stop: Stop };
      try {
@@ -11,4 +12,4 @@ diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
 +      result = await withKb(this.db, session, async (tx) => {
          const batch = await prepare(tx);
          if ('stop' in batch) return batch;
-         const saved: SavedSpace[] = [];
+         await this.requireCoreNow(tx, session);

@@ -8,7 +8,7 @@ import { sql } from 'kysely';
 import {
   KbDocId, kbChangesRequest, kbChangesResponse, kbClaimResponse, kbCompleteRequest, kbDocArchive, kbDocDetail, kbDocRestore,
   kbDocSave, kbDocMove, kbDocMoved, kbDocPurged, kbDocRename, kbDocRenamed, kbDocSaved, kbDocTrash, kbQaSearchRequest, kbRevision,
-  kbRevisionList,
+  kbRevisionList, kbMoveMoreReaders, kbMoveMoreReadersMessage,
   kbSearchQuery, kbSearchResult, kbSpaceList, kbSpaceRecord, kbSpaceUpdate, kbSourceCreate, kbSourceList,
   kbIndexRetried, kbLinkConfirm, kbLinkConfirmed, kbLinkRepairList, kbLinkRetried,
   kbShareConflict, kbShareLevelSuggestion, kbShareSpaceList, kbShareToCompanyRequest, kbShareToCompanyResult,
@@ -390,6 +390,7 @@ export function kbRoutes({
       tenantId: session.tenantId, actorId: session.userId, action: 'kb.doc_moved', objectId: docId,
       metadata: { rev: change.rev, from_space_id: change.from_space_id, to_space_id: input.data.space_id,
         from_level: change.from_level, to_level: change.to_level, operation_id: change.operation_id,
+        readers_grew: change.readers_grew,
         // Under a new file name, like a rename: how many documents had their links rewritten (hidden ones are not counted).
         ...(change.updated ? { updated_doc_count: change.updated.length } : {}) },
     })));
@@ -398,6 +399,9 @@ export function kbRoutes({
     if (result.status === 'bad_request') throw new ApiError('BAD_REQUEST', '只能在同一個來源裡移動，路徑的第一層要是目標空間的資料夾。');
     if (result.status === 'bad_name') throw new ApiError('BAD_REQUEST', badNameMessage);
     if (result.status === 'too_large') throw new ApiError('PAYLOAD_TOO_LARGE', tooLargeMessage);
+    if (result.status === 'more_readers') {
+      return c.json(kbMoveMoreReaders.parse({ ...errorBody('CONFLICT', kbMoveMoreReadersMessage), more_readers: result.readers }), 409);
+    }
     if (result.status === 'conflict') {
       throw new ApiError('CONFLICT', result.reason === 'stale' ? '這份文件已有人存了新版本，請重新載入再改。'
         : result.reason === 'links_pending' ? linksPendingMessage

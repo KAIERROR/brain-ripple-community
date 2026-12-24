@@ -1,0 +1,16 @@
+# test: apps/web/e2e/removed-agent-message.spec.ts
+# expect-red: the reply link to a removed Agent message names an Agent, not a person
+diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
+index d038d08f8..1652fcd0d 100644
+--- a/apps/web/src/conversation.tsx
++++ b/apps/web/src/conversation.tsx
+@@ -792,8 +792,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
+   };
+   const agentNameOf = (line: Line & { agent: AgentMessageFields }) => line.agent.agent_name ?? agentNames?.get(line.agent.agent_id) ?? 'Agent';
+   /** Who a line's controls name: an Agent's own line is that Agent's, not its owner's. A removed one no longer says which. */
+-  const speaker = (line: Line) => isAgentLine(line) ? agentNameOf(line)
+-    : isRemovedAgentLine(line) ? 'Agent' : name(line.author_id);
++  const speaker = (line: Line) => isAgentLine(line) ? agentNameOf(line) : name(line.author_id);
+   // 「↩ 回覆 小研 的訊息」 names the message only when it is loaded; otherwise the line says 「較早的訊息」.
+   const authorOf = (messageId: string | undefined) => {
+     const replied = messageId === undefined ? undefined : lines.find(item => item.id === messageId);

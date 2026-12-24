@@ -1,0 +1,28 @@
+# test: apps/api/test/kb-move-readers.integration.ts
+# expect-red: a move that lets more people read the document waits for a confirmation, and writes nothing before it
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index fbaa28c9b..61465e029 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1057,10 +1057,6 @@ export class KbService {
+         const readers = (await sql<KbMoveMoreReaders & { grew: boolean; asks: boolean }>`select grew, asks, people, people_count, others
+           from br_kb_move_readers(${docId}, ${space.id}, ${level})`.execute(tx)).rows.at(0);
+         if (!readers) return { status: 'forbidden' as const };
+-        if (readers.asks && input.confirm_more_readers !== true) {
+-          return { status: 'more_readers' as const, readers: { people: readers.people, people_count: readers.people_count,
+-            others: readers.others, linking: linkers.map((linker) => ({ doc_id: linker.id, path: linker.path })) } };
+-        }
+         // The version goes first: a moved document is pending, so the version policy (edit right) would refuse it after.
+         // The database gives this version the new space when the row below moves (098 br_kb_move_revision_space).
+         await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, author_id, authored_at,
+@@ -1081,6 +1077,10 @@ export class KbService {
+         // The audit rows last: they hold the tenant's audit lock until the commit.
+         await this.onHeld?.(tx, session.tenantId, session.userId);
+         await record(tx, change);
++        if (readers.asks && input.confirm_more_readers !== true) {
++          return { status: 'more_readers' as const, readers: { people: readers.people, people_count: readers.people_count,
++            others: readers.others, linking: linkers.map((linker) => ({ doc_id: linker.id, path: linker.path })) } };
++        }
+         return { status: 'saved' as const, changed: true, ...change, ...(relinked ? { not_updated: relinked.not_updated } : {}) };
+       }));
+     } catch (error) {

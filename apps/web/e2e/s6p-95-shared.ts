@@ -221,8 +221,9 @@ export async function inNoBox(page: Page, text: string) {
 let shared: Promise<{ id: string; name: string }> | undefined;
 /** The channels made by this worker (`room`): the ones whose renames reach a cuttable reader. */
 const ownChannels = new Set<string>();
-async function createShared(alice: Page, bob: Page) {
-  const data = { name: '載入中 ' + tagged(), visibility: 'private', member_ids: [await userId(bob)] };
+/** A private channel of Alice's with Bob in it, for one test alone; `room` is the one a worker's tests share. */
+export async function newRoom(alice: Page, bob: Page, name = '載入中 ' + tagged()) {
+  const data = { name, visibility: 'private', member_ids: [await userId(bob)] };
   const created = await untilNotBusy(() => alice.request.post('/api/channels', { data }), 2000, 70_000, 75_000);
   expect(created.status()).toBe(201);
   const channel = channelRecord.parse(await created.json());
@@ -230,7 +231,7 @@ async function createShared(alice: Page, bob: Page) {
   return { id: channel.id, name: channel.name };
 }
 export async function room(alice: Page, bob: Page) {
-  shared ??= createShared(alice, bob).catch((problem: unknown) => { shared = undefined; throw problem; });
+  shared ??= newRoom(alice, bob).catch((problem: unknown) => { shared = undefined; throw problem; });
   return shared;
 }
 /**
@@ -259,7 +260,7 @@ export async function remove(alice: Page, messageId: string) {
 // chat.ts defaultRateLimits, the count new channels use) and the full suite shares Alice. On a 429 this waits for that
 // window, at most 65 s.
 let dm: Promise<string> | undefined;
-async function openDm(alice: Page, bob: Page) {
+export async function openDm(alice: Page, bob: Page) {
   const opened = await write(alice, 'post', '/api/dms', { user_id: await userId(bob) }, 65_000);
   expect(opened.ok()).toBe(true);
   return dmRecord.parse(await opened.json()).id;

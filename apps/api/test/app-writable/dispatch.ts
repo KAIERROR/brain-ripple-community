@@ -27,8 +27,10 @@ const rollup = 'policy dispatch_rollup_change (USING and WITH CHECK tenant_id = 
   'a dispatcher of one of its child cards writes the note, as themselves (an Agent through its owner or the asker); ' +
   'version and updated_at come from the stored row and the server clock; a definer only replaces a removed note';
 const capCount = 'br_dispatch_cap_hit counts the asker\'s own automatic cards (auto AND status <> needs_confirm) of today ' +
-  '(Asia/Taipei), this hour and per assignee, and the task of each Agent they were sent on to; it answers only for the session\'s own user (p_origin = br_user()), so a ' +
-  'change can only lower the caller\'s own count';
+  '(Asia/Taipei), this hour and per assignee, and the task of each Agent they were sent on to. A stopped card that has a ' +
+  'needs_confirm record and no created one is left out: it waited and was never released. One sent when it was made keeps its ' +
+  'created record, so it counts; one its asker confirmed is not auto. It answers only for the session\'s own user ' +
+  '(p_origin = br_user()), so a change can only alter the caller\'s own count';
 
 const cardTask = 'br_dispatch_task_guard lets a card\'s task be made only for the Agent that holds the card, for its ' +
   'asker, while it is pending or was sent back (br_dispatch_task_next); it can only refuse, and sets the task\'s own created_at';

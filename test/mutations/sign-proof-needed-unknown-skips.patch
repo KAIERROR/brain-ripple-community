@@ -1,0 +1,15 @@
+# test: apps/web/src/sign-cards.test.tsx
+# expect-red: 問不到就請 App 簽
+diff --git a/apps/web/src/human-press.ts b/apps/web/src/human-press.ts
+index d3d88e7..5f2c8cc 100644
+--- a/apps/web/src/human-press.ts
++++ b/apps/web/src/human-press.ts
+@@ -57,7 +57,7 @@ export function setSigner(next: typeof signer) {
+ export function refreshProofNeeded(): Promise<void> {
+   return request(agentApiPaths.computerUseProofNeeded).then(
+     answer => { proofNeeded = desktopProofNeeded.parse(answer).needed; },
+-    () => { proofNeeded = true; },
++    () => { proofNeeded = false; },
+   );
+ }
+ export const signedInAs = () => signer;

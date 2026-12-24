@@ -1,6 +1,8 @@
 // Fake data for VITE_CHAT_MOCK only. The future HTTP adapter must use the server's candidate list and version checks.
-import { dispatchCancel, dispatchCardDetail, dispatchRedispatch, dispatchReturn, dispatchReview, dispatchSubmit, transferDecide, transferRequestCreate }
-  from '@brain-ripple/contracts/dispatch';
+import {
+  dispatchCancel, dispatchCardDetail, dispatchReclaim, dispatchRedispatch, dispatchReturn, dispatchReview, dispatchSubmit, transferDecide,
+  transferRequestCreate,
+} from '@brain-ripple/contracts/dispatch';
 import type { DispatchCardDetail, DispatchParty, DispatchStatus } from '@brain-ripple/contracts/dispatch';
 import { taskRemovedLabel } from '@brain-ripple/contracts/dm';
 
@@ -70,7 +72,7 @@ export function createMockDispatch(me: { id: string; name: string }, rollupOwner
     [taskRemovedLabel, 'done', { reason: taskRemovedLabel, expected_output: taskRemovedLabel }],
     // 停止 Agent ends this card just before 確認派工 reaches the server, so the preview can show the refusal.
     ['示範：確認前已被停止', 'needs_confirm', { assignee: peer.party, origin_user_id: me.id }],
-    // Results on it came from runs on the asker's local files: it goes on only to the asker's own Agents.
+    // Results on it came from runs on the asker's local files; the asker is asked before it goes to someone else.
     ['含本機內容的報價比較', 'in_progress', { dispatcher: viewer.party, assignee: peer.party, origin_user_id: me.id, handlers: [peer.party],
       data_level: 'confidential', reclaimable: true, has_local_content: true, local_content_count: 2 }],
     // The same, but an Agent that is not the asker's own dispatched it: 收回 gives it back to that Agent, so it asks first.
@@ -297,6 +299,10 @@ export function createMockDispatch(me: { id: string; name: string }, rollupOwner
           if (current.origin_user_id !== me.id) throw new ApiFailure(403);
           if (!ongoing && current.status !== 'transfer_pending') throw new ApiFailure(409, undefined, 'NOT_ALLOWED_NOW');
           if (!current.reclaimable) throw new ApiFailure(409, undefined, 'NOT_ALLOWED_NOW');
+          const body = dispatchReclaim.parse({ expected_version: current.version, share_local_content: command.shareLocal });
+          if (!body.share_local_content && sharesLocalContent(current, me.id, current.dispatcher, { ownAgent: isOwn })) {
+            throw new ApiFailure(409, undefined, 'LOCAL_CONTENT_CONFIRM');
+          }
           const withdrawn = current.status === 'transfer_pending' ? [{
             id: 'dce_demo_' + String(++serial), type: 'transfer_withdrawn' as const, actor: viewer.party,
             return_code: null, note: null, occurred_at: received,

@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-late.integration.ts
+# expect-red: a row that was confirmed before a start has not waited after it
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -560,7 +560,7 @@ export class AuthzSync {
+     return withSystemTenant(this.syncDb, tenantId, async (tx) => {
+       const waited = (await sql<{ object_type: string; object_id: string; synced_version: string; updated_at: string }>`
+         select object_type, object_id, synced_version, updated_at::text as updated_at from authz_sync
+-        where tenant_id = ${tenantId} and synced_version < version`.execute(tx)).rows;
++        where tenant_id = ${tenantId}`.execute(tx)).rows;
+       await mark(tx);
+       await sql`update authz_sync s set updated_at = w.updated_at
+         from unnest(${waited.map((row) => row.object_type)}::text[], ${waited.map((row) => row.object_id)}::text[],

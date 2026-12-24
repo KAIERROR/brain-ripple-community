@@ -1,0 +1,15 @@
+# test: apps/web/src/people-access.test.tsx
+# expect-red: while the permission service does not answer, someone who is not the admin only sees that the page loads
+diff --git a/apps/web/src/people-access.tsx b/apps/web/src/people-access.tsx
+index 81f0ee9d9..dac234926 100644
+--- a/apps/web/src/people-access.tsx
++++ b/apps/web/src/people-access.tsx
+@@ -388,7 +388,7 @@ function LateNotice({ api }: { api: MembersApi }) {
+ 
+ /** For the workspace admin only: who that is comes with the tier settings, which the database answers alone. */
+ function AdminLateNotice({ api, me, settings }: { api: MembersApi; me: string; settings: TierSettings | undefined }) {
+-  return settings?.admin_user_id === me ? <LateNotice api={api} /> : null;
++  return settings ? <LateNotice api={api} /> : null;
+ }
+ 
+ export type PeopleTab = 'people' | 'advanced';

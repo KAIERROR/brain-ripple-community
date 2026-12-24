@@ -1,0 +1,14 @@
+# test: apps/api/test/s5b1-02-dispatch.integration.ts
+# expect-red: an automatic pending card keeps its slot whatever is recorded on it
+diff --git a/apps/api/migrations/214-dispatch-cap-released-cards.sql b/apps/api/migrations/214-dispatch-cap-released-cards.sql
+--- a/apps/api/migrations/214-dispatch-cap-released-cards.sql
++++ b/apps/api/migrations/214-dispatch-cap-released-cards.sql
+@@ -14,7 +14,7 @@
+           FROM dispatch_cards c
+           WHERE c.tenant_id = p_tenant AND c.origin_user_id = p_origin AND c.auto AND c.status <> 'needs_confirm'
+             AND NOT (
+-              c.status = 'stopped'
++              true
+               AND EXISTS (SELECT FROM dispatch_card_events e
+                 WHERE e.tenant_id = c.tenant_id
+                   AND e.card_id = c.id

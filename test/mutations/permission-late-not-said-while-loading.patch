@@ -1,0 +1,15 @@
+# test: apps/web/src/people-access.test.tsx
+# expect-red: while the permission service does not answer, the admin is told on the loading page what waits for it
+diff --git a/apps/web/src/people-access.tsx b/apps/web/src/people-access.tsx
+index 81f0ee9d9..e28bc9867 100644
+--- a/apps/web/src/people-access.tsx
++++ b/apps/web/src/people-access.tsx
+@@ -441,7 +441,7 @@ export function PeopleAccessPage({ permissions, tab = 'people', ...rest }: {
+ }) {
+   // My permissions come from the permission service. While it does not answer, the admin still reads here what waits for it.
+   if (!permissions) return <section className="content people-page">
+-    <AdminLateNotice api={rest.api} me={rest.me} settings={rest.settings} /><p className="muted">載入中…</p></section>;
++    <p className="muted">載入中…</p></section>;
+   if (!permissions.manage_tiers) {
+     return <section className="content"><header className="section-header"><h1>人員與權限</h1></header>
+       <p role="alert">找不到這個頁面，或你沒有權限。</p></section>;

@@ -28,22 +28,24 @@ test('三人即時聊天：頻道、主題、提及、未讀、私訊隔離、�
   // Unique per run: reruns and parallel workers share the same people and their DM.
   const suffix = Math.random().toString(36).slice(2, 8);
   const channelName = '產品 ' + suffix;
-  const [alice, bob, carol] = await Promise.all(['alice', 'bob', 'carol'].map(who => signIn(browser, who)));
-  if (!alice || !bob || !carol) throw new Error('sign-in failed');
-  for (const page of [alice, bob, carol]) await category(page, '訊息');
+  // Mina's count is what this test reads. 「訊息」 opens a person's first channel and reads it, and a read clears the count
+  // on all their pages: no test in another file opens 「訊息」 as Mina.
+  const [alice, bob, mina] = await Promise.all(['alice', 'bob', 'mina'].map(who => signIn(browser, who)));
+  if (!alice || !bob || !mina) throw new Error('sign-in failed');
+  for (const page of [alice, bob, mina]) await category(page, '訊息');
 
-  // 1. Alice creates the public channel; Bob and Carol join it.
+  // 1. Alice creates the public channel; Bob and Mina join it.
   await (await messageAdd(alice)).getByRole('button', { name: '建立頻道' }).click();
   await alice.getByLabel('名稱').fill(channelName);
   await alice.getByRole('button', { name: '建立頻道', exact: true }).click();
   await expect(alice.getByRole('heading', { name: '# ' + channelName })).toBeVisible();
-  for (const page of [bob, carol]) {
+  for (const page of [bob, mina]) {
     await (await messageAdd(page)).getByRole('button', { name: '瀏覽公開頻道' }).click();
     await page.getByRole('button', { name: '加入 ' + channelName }).click();
     await expect(page.getByRole('heading', { name: '# ' + channelName })).toBeVisible();
   }
   // Out of the channel but still in 對話, so its count shows in the second column.
-  await (await messageAdd(carol)).getByRole('button', { name: '新私訊' }).click();
+  await (await messageAdd(mina)).getByRole('button', { name: '新私訊' }).click();
 
   await newTopic(alice, 'S2 驗收');
   const box = alice.getByRole('textbox', { name: '訊息' });
@@ -59,16 +61,16 @@ test('三人即時聊天：頻道、主題、提及、未讀、私訊隔離、�
   // Said in words beside the name, not only by the color of the line.
   await expect(mention.locator('.meta .mention-tag')).toHaveText('提到你');
   await expect(mention.locator('.mention.me')).toHaveText('@Bob');
-  const carolChannel = sidebar(carol).getByRole('button', { name: new RegExp('# ' + channelName) });
-  await expect(carolChannel.getByLabel('1 則未讀')).toBeVisible(live);
+  const minaChannel = sidebar(mina).getByRole('button', { name: new RegExp('# ' + channelName) });
+  await expect(minaChannel.getByLabel('1 則未讀')).toBeVisible(live);
 
   // 3. Bob replies; Alice sees it live.
   await bob.getByRole('textbox', { name: '訊息' }).fill('收到，我來看' + suffix);
   await bob.getByRole('textbox', { name: '訊息' }).press('Enter');
   await expect(messages(alice).getByText('收到，我來看' + suffix)).toBeVisible(live);
-  await expect(carolChannel.getByLabel('2 則未讀')).toBeVisible(live);
+  await expect(minaChannel.getByLabel('2 則未讀')).toBeVisible(live);
 
-  // 4. Alice and Bob message privately; Carol cannot see or open it.
+  // 4. Alice and Bob message privately; Mina cannot see or open it.
   await (await messageAdd(alice)).getByRole('button', { name: '新私訊' }).click();
   await alice.getByRole('button', { name: '傳私訊給 Bob' }).click();
   await alice.getByRole('textbox', { name: '訊息' }).fill('私下問：預算表在哪？' + suffix);
@@ -83,10 +85,10 @@ test('三人即時聊天：頻道、主題、提及、未讀、私訊隔離、�
   await bob.getByRole('textbox', { name: '訊息' }).fill('在共用資料夾' + suffix);
   await bob.getByRole('textbox', { name: '訊息' }).press('Enter');
   await expect(messages(alice).getByText('在共用資料夾' + suffix)).toBeVisible(live);
-  await expect(sidebar(carol).getByRole('button', { name: /^(Alice|Bob)/ })).toHaveCount(0);
-  await carol.goto('/' + dmHash);
-  await expect(carol.getByText('找不到這個對話，或你沒有權限。')).toBeVisible();
-  await expect(carol.getByText('私下問：預算表在哪？' + suffix)).toHaveCount(0);
+  await expect(sidebar(mina).getByRole('button', { name: /^(Alice|Bob)/ })).toHaveCount(0);
+  await mina.goto('/' + dmHash);
+  await expect(mina.getByText('找不到這個對話，或你沒有權限。')).toBeVisible();
+  await expect(mina.getByText('私下問：預算表在哪？' + suffix)).toHaveCount(0);
 
   // 5. Bob edits his channel message; Alice sees "已編輯".
   await sidebar(bob).getByRole('button', { name: new RegExp('# ' + channelName) }).click();

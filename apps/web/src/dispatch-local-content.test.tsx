@@ -3,7 +3,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { assert, beforeEach, expect, test, vi } from 'vitest';
 
-import { sharesLocalContent } from './dispatch-api.ts';
+import { ownAgentAmong, sharesLocalContent } from './dispatch-api.ts';
 import type { DispatchApi, DispatchCommand } from './dispatch-api.ts';
 import { DispatchCard } from './dispatch-card.tsx';
 import { createMockDispatch } from './mock-dispatch.ts';
@@ -53,6 +53,16 @@ test('a card without the field, or without local content, shows no label and goe
   expect(sharesLocalContent(none, me.id, { kind: 'user', id: 'usr_demo_other' }, api)).toBe(false);
 });
 
+test("the real client's own Agents are my staff and personal ones, as on the server", () => {
+  const own = ownAgentAmong([
+    { id: 'agt_staff', kind: 'staff', owner_id: me.id }, { id: 'agt_personal', kind: 'personal', owner_id: me.id },
+    { id: 'agt_team', kind: 'team', owner_id: me.id }, { id: 'agt_theirs', kind: 'personal', owner_id: 'usr_demo_other' },
+  ], me.id);
+  const ids = ['agt_staff', 'agt_personal', 'agt_team', 'agt_theirs', 'agt_unknown'];
+  expect(ids.filter(id => own({ kind: 'agent', id }))).toEqual(['agt_staff', 'agt_personal']);
+  expect(own({ kind: 'user', id: 'agt_staff' })).toBe(false);
+});
+
 const onlyOwn = '這張卡含你的本機內容，只能派給你自己的 Agent。';
 
 /** The card on a page that runs. `answer`: what the server says to a command; the commands sent are kept in `sent`. */
@@ -72,6 +82,12 @@ async function open(card: Awaited<ReturnType<typeof find>>, api: DispatchApi, an
   };
   show(card);
   return { page, sent, show, onReload, onChanged, close: () => { root.unmount(); } };
+}
+
+/** A refusal as the card sees it: the class has to be the one this page loaded. */
+async function refuse(status: number, code: string) {
+  const { ApiFailure } = await import('./api.ts');
+  return Promise.reject(new ApiFailure(status, undefined, code));
 }
 
 test('redispatching to another person says that only my own Agents may have it, and sends nothing', async () => {
@@ -94,7 +110,27 @@ test('redispatching to another person says that only my own Agents may have it, 
   }
 });
 
-test('taking a card back asks before local content goes to someone else', async () => {
+test('a 422 for the words on the card says why, not that it failed, and offers no second try', async () => {
+  const api = createMockDispatch(me);
+  const card = await find(api, '確認待派出的工作');
+  // Only the asker is told of local content; a card that does not say so gets the sentence without it.
+  for (const [shown, sentence] of [[{ ...card, has_local_content: true, local_content_count: 1 }, onlyOwn],
+    [card, '這項工作有只給部分人看的內容，只能派給提問人自己的 Agent。']] as const) {
+    vi.resetModules();
+    const { page, sent, close } = await open(shown, api, () => refuse(422, 'CARD_WORDS_LIMITED'));
+    try {
+      await vi.waitFor(() => { page.press('確認派工'); });
+      await vi.waitFor(() => { expect(page.shown()).toContain(sentence); });
+      expect(sent).toHaveLength(1);
+      expect(page.shown()).not.toContain('操作沒有成功。');
+      expect(page.shown()).not.toContain('再試一次');
+    } finally {
+      close();
+    }
+  }
+});
+
+test('taking a card back asks before local content goes to someone else, and sends the yes with it', async () => {
   const api = createMockDispatch(me);
   const card = { ...await find(api, '含本機內容的報價比較'), dispatcher: { kind: 'user' as const, id: 'usr_demo_other' } };
   const { page, sent, close } = await open(card, api, current => Promise.resolve(current));
@@ -107,7 +143,27 @@ test('taking a card back asks before local content goes to someone else', async 
     });
     expect(sent).toEqual([]);
     page.submit('收回並改派');
-    await vi.waitFor(() => { expect(sent).toEqual([{ type: 'reclaim' }]); });
+    await vi.waitFor(() => { expect(sent).toEqual([{ type: 'reclaim', shareLocal: true }]); });
+  } finally {
+    close();
+  }
+});
+
+test('taking a card back asks when the server says it has local content that this page did not know of', async () => {
+  const api = createMockDispatch(me);
+  const card = { ...await find(api, '含本機內容的報價比較'), dispatcher: { kind: 'user' as const, id: 'usr_demo_other' },
+    has_local_content: false, local_content_count: 0 };
+  const { page, sent, onReload, close } = await open(card, api, (current, command) =>
+    command.type === 'reclaim' && command.shareLocal ? Promise.resolve(current) : refuse(409, 'LOCAL_CONTENT_CONFIRM'));
+  try {
+    await vi.waitFor(() => { page.press('收回並改派'); });
+    await vi.waitFor(() => { expect(page.shown()).toContain('確認收回'); });
+    page.submit('收回並改派');
+    await vi.waitFor(() => { expect(page.shown()).toContain('仍要收回'); });
+    expect(onReload).toHaveBeenCalledOnce();
+    expect(page.shown()).not.toContain('操作沒有成功。');
+    await vi.waitFor(() => { page.submit('收回並改派'); expect(sent).toHaveLength(2); });
+    expect(sent).toEqual([{ type: 'reclaim' }, { type: 'reclaim', shareLocal: true }]);
   } finally {
     close();
   }
@@ -117,6 +173,7 @@ test('taking a card back asks for a card that a shared Agent dispatched, in the 
   const api = createMockDispatch(me);
   const card = await find(api, '比對舊版合約的條文');
   expect(card.dispatcher).toEqual({ kind: 'agent', id: 'agt_demo_dispatch' });
+  await expect(api.act(card, { type: 'reclaim' })).rejects.toMatchObject({ status: 409, code: 'LOCAL_CONTENT_CONFIRM' });
   const { page, sent, close } = await open(card, api, (current, command) => api.act(current, command));
   try {
     await vi.waitFor(() => { page.press('收回並改派'); });
@@ -127,7 +184,7 @@ test('taking a card back asks for a card that a shared Agent dispatched, in the 
     });
     expect(sent).toEqual([]);
     page.submit('收回並改派');
-    await vi.waitFor(() => { expect(sent).toEqual([{ type: 'reclaim' }]); });
+    await vi.waitFor(() => { expect(sent).toEqual([{ type: 'reclaim', shareLocal: true }]); });
     await vi.waitFor(async () => { expect((await find(api, '比對舊版合約的條文')).status).toBe('returned'); });
   } finally {
     close();

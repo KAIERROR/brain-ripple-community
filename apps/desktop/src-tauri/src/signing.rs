@@ -103,10 +103,9 @@ pub async fn confirm(steps: &impl Steps, fields: &Fields) -> Result<Proof, &'sta
         | Kind::Takeover
         | Kind::McpChange => Action::Approve,
     };
-    let keyboard = by_keyboard(press(steps, action))?;
-    // A step on this Mac, or a yes that lasts for the conversation, is never the click alone: Computer Use can click too.
-    let always_ask = fields.kind == Kind::ComputerUseStep || fields.scope != Scope::Once;
-    if (keyboard || always_ask) && !steps.touch_id(reason).await {
+    by_keyboard(press(steps, action))?;
+    // Every signature waits for Touch ID or the Mac's password, whatever it is for, also after a person's click.
+    if !steps.touch_id(reason).await {
         return Err(Refusal::NotMouse.code());
     }
     steps.locked(|| {
@@ -362,32 +361,37 @@ mod tests {
         })
     }
 
+    /// Every kind is signed only after Touch ID, even for one time only and even after a person's click.
     #[test]
-    fn a_persons_click_signs_an_ordinary_card_without_a_prompt() {
+    fn every_kind_is_signed_only_after_touch_id_even_after_a_persons_click() {
         for page in [Some(TrustedPage::Own), server(SERVER)] {
             for kind in KINDS {
-                if kind == Kind::ComputerUseStep {
-                    continue;
-                }
-                let (answer, done) = run(
-                    Mac {
-                        page: page.clone(),
-                        ..mac()
-                    },
-                    &fields(kind, Scope::Once),
-                );
-                assert_eq!(answer, proof(), "{kind:?}");
+                let card = fields(kind, Scope::Once);
                 let press = if kind == Kind::Decision {
                     "press Decide"
                 } else {
                     "press Approve"
                 };
+                let clicked = |passes| Mac {
+                    page: page.clone(),
+                    passes,
+                    ..mac()
+                };
                 let after: &[&str] = match kind {
                     Kind::Takeover => &["hand back"],
                     _ => &[],
                 };
-                assert_eq!(done[..2], [press, "sign brg_a"], "{kind:?}");
-                assert_eq!(done[2..], *after, "{kind:?}");
+                let (answer, done) = run(clicked(true), &card);
+                assert_eq!(answer, proof(), "{kind:?}");
+                assert_eq!(
+                    done[..3],
+                    [press, sentence(&card), "sign brg_a"],
+                    "{kind:?}"
+                );
+                assert_eq!(done[3..], *after, "{kind:?}");
+                let (answer, done) = run(clicked(false), &card);
+                assert_eq!(answer, Err("not_mouse"), "{kind:?}");
+                assert_eq!(done, [press, sentence(&card)], "{kind:?}");
             }
         }
     }
@@ -604,9 +608,13 @@ mod tests {
             browser: Err("not_found"),
             ..mac()
         };
-        let (answer, done) = run(none, &fields(Kind::Takeover, Scope::Once));
+        let card = fields(Kind::Takeover, Scope::Once);
+        let (answer, done) = run(none, &card);
         assert_eq!(answer, proof());
-        assert_eq!(done, ["press Approve", "sign brg_a", "hand back"]);
+        assert_eq!(
+            done,
+            ["press Approve", sentence(&card), "sign brg_a", "hand back"]
+        );
     }
 
     fn run_button(mac: Mac, button: BrowserButton) -> (Result<(), &'static str>, Vec<String>) {

@@ -83,6 +83,9 @@ export default [
         'a tier only changes through tier_change, never by the person themselves',
       br_kb_users_can_read: 'compares each person\'s tier with the document level, only in the caller\'s company ' +
         '(p_tenant = br_tenant()); nobody can change their own tier (tier_change USING user_id <> br_user())',
+      br_kb_move_readers: 'compares each member\'s tier with the level of a document before and after a move, only in the ' +
+        'caller\'s company (br_tenant()) and only for a document the caller may edit; it returns no tier, and nobody can ' +
+        'change their own (tier_change USING user_id <> br_user())',
       br_memory_channel_has_guest: 'returns whether a readable channel in the caller\'s company has any guest. ' +
         'It returns no tier or member ID. Tiers only change through tier_change',
       br_keep_workspace_admin: 'trigger member_tiers_keep_workspace_admin: refuses when NEW.tier <> core on the ' +

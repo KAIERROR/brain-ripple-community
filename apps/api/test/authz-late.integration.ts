@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
 import { sql } from 'kysely';
 import { audit } from '@brain-ripple/audit';
-import { lateChanges, memberApiPaths, workspaceApiPaths } from '@brain-ripple/contracts/members';
+import { agentApiPaths } from '@brain-ripple/contracts/a2a';
+import { lateChanges, memberApiPaths, tierSettings, workspaceApiPaths } from '@brain-ripple/contracts/members';
 import { createApp } from '../src/app.ts';
 import { memoryAuthz, withFaults } from '../src/authz.ts';
 import { lateAfterMs } from '../src/authz-late.ts';
@@ -70,6 +71,8 @@ function server(workspaces: readonly Workspace[], syncDb?: ReturnType<typeof ope
 const waitedFor = (tenantId: string, { type, id }: AuthzObject, ms: number) => sql`update authz_sync
   set updated_at = clock_timestamp() - make_interval(secs => ${ms / 1000}) where tenant_id = ${tenantId}
   and object_type = ${type} and object_id = ${id}`.execute(admin);
+const versionOf = async (tenantId: string, { type, id }: AuthzObject) => Number((await sql<{ version: string }>`select version
+  from authz_sync where tenant_id = ${tenantId} and object_type = ${type} and object_id = ${id}`.execute(admin)).rows.at(0)?.version);
 const near = (since: Date | null, ago: number) => since !== null && Math.abs(Date.now() - since.getTime() - ago) < minute;
 
 /** What on-call is told of a change that waits, of changes that could not be read, and of a rebuild that has not marked. */
@@ -209,18 +212,136 @@ void test('a start remembers how long a change has waited, though it marks every
   fga.failWrites = true;
   const age = async () => Number((await sql<{ ms: string }>`select extract(epoch from clock_timestamp() - updated_at) * 1000 as ms
     from authz_sync where tenant_id = ${tenantId} and object_type = 'channel' and object_id = ${channel.id}`.execute(admin)).rows.at(0)?.ms);
-  sync.start([tenantId], 60 * minute);
+  const before = await versionOf(tenantId, channel);
+  sync.start([tenantId], 60 * minute, 60 * minute);
   try {
     // The store is asked for after everything is marked.
     while (!lines.includes('[authz] store unavailable; will retry')) await new Promise((resolve) => setTimeout(resolve, 10));
   } finally {
     await sync.stop();
   }
-  assert.ok(await age() < minute, 'control: the start marked it again');
+  assert.ok(await versionOf(tenantId, channel) > before, 'control: the start marked it again');
+  // A later change gives the row a new time: from here on only what the start read says how long it has waited.
+  await sync.markPendingCommitted(tenantId, channel);
+  assert.ok(await age() < minute, 'control: the row has a new time');
   await sync.late.look(tenantId);
   const late = sync.late.late(tenantId);
   assert.equal(late.count, 1, 'only the channel: the company was marked just now');
   assert.ok(near(late.since, 7 * minute));
+});
+
+void test('the time a change has waited goes on after each new start of the server', { timeout: 60_000 }, async () => {
+  const { tenantId } = await workspace();
+  await server([]).sync.markPendingCommitted(tenantId, channel);
+  await waitedFor(tenantId, channel, 7 * minute);
+  // Two servers one after the other, each a new one that cannot make the store.
+  for (let start = 1; start <= 2; start++) {
+    const before = await versionOf(tenantId, channel);
+    const { sync, fga, lines } = server([]);
+    fga.failWrites = true;
+    sync.start([tenantId], 60 * minute);
+    try {
+      await until('the store is asked for', () => lines.includes('[authz] store unavailable; will retry'));
+    } finally {
+      await sync.stop();
+    }
+    assert.ok(await versionOf(tenantId, channel) > before, 'control: the start marked it again');
+  }
+  const { sync } = server([]);
+  await sync.late.look(tenantId);
+  const late = sync.late.late(tenantId);
+  assert.equal(late.count, 1, 'only the channel: the company was marked just now');
+  assert.ok(near(late.since, 7 * minute));
+});
+
+void test('a change of the company that waited before a start is not waited for by requests after it', { timeout: 60_000 }, async () => {
+  const { tenantId } = await workspace();
+  const company: AuthzObject = { type: 'tenant', id: tenantId };
+  await server([]).sync.markPendingCommitted(tenantId, company);
+  await waitedFor(tenantId, company, 7 * minute);
+  const before = await versionOf(tenantId, company);
+  const { sync, fga, lines } = server([]);
+  fga.failWrites = true;
+  sync.start([tenantId], 60 * minute);
+  try {
+    await until('the store is asked for', () => lines.includes('[authz] store unavailable; will retry'));
+  } finally {
+    await sync.stop();
+  }
+  assert.ok(await versionOf(tenantId, company) > before, 'control: the start marked it again');
+  await sync.awaitTenantSynced(tenantId);
+  assert.equal(lines.filter((line) => /^\[authz\] pending for \d+ ms \(sync stuck\); not waiting$/.test(line)).length, 1);
+});
+
+/** Thirty days in milliseconds. */
+const thirtyDays = 30 * 24 * 60 * minute;
+
+void test('a company that has waited thirty days is confirmed by the next rebuild', async () => {
+  const { tenantId } = await workspace();
+  const company: AuthzObject = { type: 'tenant', id: tenantId };
+  const { sync } = server([]);
+  await sync.markPendingCommitted(tenantId, company);
+  await waitedFor(tenantId, company, thirtyDays);
+  assert.equal(await sync.rebuild(tenantId), true);
+});
+
+void test('a request after a start goes on when the company has waited thirty days', { timeout: 60_000 }, async () => {
+  const { tenantId } = await workspace();
+  const company: AuthzObject = { type: 'tenant', id: tenantId };
+  await server([]).sync.markPendingCommitted(tenantId, company);
+  await waitedFor(tenantId, company, thirtyDays);
+  const { sync, fga, lines } = server([]);
+  fga.failWrites = true;
+  sync.start([tenantId], 60 * minute);
+  try {
+    await until('the store is asked for', () => lines.includes('[authz] store unavailable; will retry'));
+  } finally {
+    await sync.stop();
+  }
+  await assert.doesNotReject(sync.awaitTenantSynced(tenantId));
+});
+
+void test('a row that was confirmed before a start has not waited after it', { timeout: 60_000 }, async () => {
+  const { tenantId } = await workspace();
+  const company: AuthzObject = { type: 'tenant', id: tenantId };
+  await server([]).sync.markPendingCommitted(tenantId, channel);
+  await sql`update authz_sync set synced_version = version where tenant_id = ${tenantId}`.execute(admin);
+  await waitedFor(tenantId, company, 7 * minute);
+  await waitedFor(tenantId, channel, 7 * minute);
+  const before = await versionOf(tenantId, channel);
+  const { sync, fga, lines } = server([]);
+  fga.failWrites = true;
+  sync.start([tenantId], 60 * minute);
+  try {
+    await until('the store is asked for', () => lines.includes('[authz] store unavailable; will retry'));
+  } finally {
+    await sync.stop();
+  }
+  assert.ok(await versionOf(tenantId, channel) > before, 'control: the start marked it again');
+  const reader = server([]).sync;
+  await reader.late.look(tenantId);
+  assert.equal(reader.late.late(tenantId).count, 0);
+});
+
+/** The permission service confirms the channel after the start has read what waits and before it marks. */
+class ConfirmedMeanwhile extends TestAuthzSync {
+  override async markPending(tx: Parameters<TestAuthzSync['markPending']>[0], tenantId: string, objects: readonly AuthzObject[]) {
+    await sql`update authz_sync set synced_version = version, updated_at = clock_timestamp()
+      where tenant_id = ${tenantId} and object_type = ${channel.type} and object_id = ${channel.id}`.execute(admin);
+    await super.markPending(tx, tenantId, objects);
+  }
+}
+
+void test('a change confirmed while the start marks does not get its earlier time back', async () => {
+  const { tenantId } = await workspace();
+  const { sync } = server([]);
+  await sync.markPendingCommitted(tenantId, channel);
+  await waitedFor(tenantId, channel, 7 * minute);
+  const fga = withFaults(memoryAuthz());
+  fga.failWrites = true;
+  assert.equal(await new ConfirmedMeanwhile(db, fga, () => undefined, { retry }).rebuild(tenantId), false, 'control: nothing is pushed');
+  await sync.late.look(tenantId);
+  assert.equal(sync.late.late(tenantId).count, 0, 'the change marked after that confirmation has not waited long');
 });
 
 void test('the admin is told how many and since when, also when the permission service does not answer; others are not', async () => {
@@ -236,6 +357,13 @@ void test('the admin is told how many and since when, also when the permission s
   await sync.late.look(here.tenantId);
   await sync.late.look(there.tenantId);
   assert.equal((await get(memberApiPaths.members, here.boss)).status, 503, 'control: the people list needs the permission service');
+  assert.equal((await get(agentApiPaths.me, here.boss)).status, 503, 'control: so does what I may do');
+  // A page opened now still learns who the admin is, and with that whom to tell.
+  for (const reader of [here.boss, here.other]) {
+    const settings = await get(memberApiPaths.tierSettings, reader);
+    assert.equal(settings.status, 200, JSON.stringify(settings.json));
+    assert.equal(tierSettings.parse(settings.json).admin_user_id, here.boss);
+  }
 
   const told = await get(workspaceApiPaths.lateChanges, here.boss);
   assert.equal(told.status, 200, JSON.stringify(told.json));

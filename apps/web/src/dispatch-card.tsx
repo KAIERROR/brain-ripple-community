@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from 'react';
 
 import { ApiFailure } from './api.ts';
 import {
-  changedUnderYou, confirmRefusal, isSelfDispatch, localContentSentence, maxCancelReason, maxDispatchFiles, maxRedoNote, sharesLocalContent,
+  asksLocalConfirm, changedUnderYou, confirmRefusal, isSelfDispatch, limitedRefusal, localContentSentence, maxCancelReason, maxDispatchFiles,
+  maxRedoNote, sharesLocalContent,
 } from './dispatch-api.ts';
 import type { DispatchApi, DispatchChoice, DispatchCommand, DispatchOutcome } from './dispatch-api.ts';
 import { RollupPanel } from './dispatch-rollup.tsx';
@@ -147,9 +148,16 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
       if (command.type === 'reclaim' && dispatchActions(next, me).redispatch) setForm('redispatch');
     } catch (failure) {
       const refused = confirmRefusal(command, failure);
+      const limited = limitedRefusal(card, failure);
       if (changedUnderYou(failure)) {
         setError('這項工作已經變了。請確認最新狀態再試一次。');
         await onReload();
+      } else if (command.type === 'reclaim' && asksLocalConfirm(failure)) {
+        // The card got local content after this page read it: read it again and ask.
+        setAskLocal(true);
+        await onReload();
+      } else if (limited !== undefined) {
+        setError(limited);
       } else if (refused !== undefined) {
         // A stopped card stays stopped: read it again, so it shows as it is now, and say why.
         setError(refused);
@@ -249,7 +257,7 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
         {card.has_local_content ? '這張卡含你的本機內容，只能改派給你自己的 Agent' : '你可以改派給別人'}；不能再派給退回過的人。
       </p>}
       {choices.reclaim && <p className="notice">
-        {name(card.assignee)}已經讀不到這項工作的等級，沒辦法繼續做。{card.has_local_content
+        {name(card.assignee)}現在的權限看不到這項工作，沒辦法繼續做。{card.has_local_content
           ? '你可以收回，之後只能再派給你自己的 Agent。' : '你可以收回，再改派給別人。'}
       </p>}
       {card.status === 'returned' && !choices.redispatch && card.dispatcher.kind === 'agent' && <p className="muted">
@@ -293,7 +301,7 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
             if (form === 'reclaim') {
               // Local content goes back only after the asker says so in the box below; 先不要 sends nothing.
               if (asksLocal && !asking) setAskLocal(true);
-              else void act({ type: 'reclaim' });
+              else void act({ type: 'reclaim', ...(asking ? { shareLocal: true } : {}) });
               return;
             }
             if (!reason.trim()) return;
@@ -319,7 +327,7 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
               <button type="button" className="link" onClick={() => { setCandidateError(false); setAttempt(current => current + 1); }}>重試</button>
             </p> : <label>{form === 'redispatch' ? '新的接手人' : '接手人'}
               <select value={target} disabled={busy || !offered?.length} required
-                onChange={event => { setTarget(event.currentTarget.value); }}>
+                onChange={event => { setTarget(event.currentTarget.value); if (!failed) setError(''); }}>
                 <option value="">{!offered ? '正在讀取…' : offered.length > 0 ? '選一位接手人'
                   : form === 'redispatch' ? '沒有可改派的對象' : '沒有可轉交的對象'}</option>
                 {offered?.map(choice => <option key={choice.party.id} value={choice.party.id}>{choice.name}</option>)}
@@ -346,7 +354,7 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
             <p className="muted">示範資料：只記下檔名，不會上傳檔案。</p>
           </div>}
           {asking && <div role="alertdialog" aria-label="交出本機內容" className="notice">
-            <p>{`這張卡含你的本機內容 ${String(localCount)} 項。收回後會交回給${name(card.dispatcher)}，`
+            <p>{`這張卡含你的本機內容${localCount > 0 ? ` ${String(localCount)} 項` : ''}。收回後會交回給${name(card.dispatcher)}，`
               + `${name(card.dispatcher)}看得到這些內容；之後這張卡只能派給你自己的 Agent。`}</p>
             <div className="form-actions">
               <button type="submit" className="primary" disabled={busy}>仍要收回</button>

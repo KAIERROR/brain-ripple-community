@@ -1,18 +1,23 @@
 import { expect, test } from '@playwright/test';
 import { category, sidebar } from './nav.ts';
-import { signIn, slow, thread, tagged, go, room, post, signal, closeContexts, dmWith, postDm } from './s6p-95-shared.ts';
+import { signIn, slow, thread, tagged, go, newRoom, post, signal, closeContexts, openDm, postDm } from './s6p-95-shared.ts';
 
 test.afterEach(closeContexts);
 
+// Tests in other files run at the same time, some signed in as Bob too. A read from any of his pages clears the count
+// on all of them, and these tests hold the reads of one page only: each reads a conversation no other test opens.
+
 test('頻道：回報已讀還在路上時離開再回來，畫面停在最新的訊息，不是最上面', async ({ browser }) => {
   const [alice, bob] = await Promise.all([signIn(browser, 'alice'), signIn(browser, 'bob')]);
-  const channel = await room(alice, bob);
+  // 「訊息」 opens the first channel by name on a page that opened none before. A name that goes on where another
+  // one ends sorts after it, so `channel` is never the first on Bob's other pages.
+  const first = await newRoom(alice, bob);
+  const channel = await newRoom(alice, bob, first.name + ' 之後');
   const tag = tagged();
   const topic = '還沒回報完-' + tag;
   // More lines than the list shows at once.
   for (let line = 0; line < 14; line += 1) await post(alice, channel.id, topic, '第 ' + String(line) + ' 則 ' + tag);
-  // Every read the reader reports here stays on its way till the end of the test, also one
-  // sent when the messages section opens on this channel.
+  // Every read the reader reports here stays on its way till the end of the test.
   const gate = signal();
   const reported = signal();
   let open = false;
@@ -48,11 +53,12 @@ test('頻道：回報已讀還在路上時離開再回來，畫面停在最新�
 });
 
 test('私訊：回報已讀還在路上時離開再回來，畫面停在最新的訊息，不是最上面', async ({ browser }) => {
-  const [alice, bob] = await Promise.all([signIn(browser, 'alice'), signIn(browser, 'bob')]);
-  const dmId = await dmWith(alice, bob);
+  const [ivan, bob] = await Promise.all([signIn(browser, 'ivan'), signIn(browser, 'bob')]);
+  // Not Bob's DM with Alice: other tests open that one as Bob.
+  const dmId = await openDm(ivan, bob);
   const tag = tagged();
   // More lines than the list shows at once.
-  for (let line = 0; line < 14; line += 1) await postDm(alice, dmId, '第 ' + String(line) + ' 則 ' + tag);
+  for (let line = 0; line < 14; line += 1) await postDm(ivan, dmId, '第 ' + String(line) + ' 則 ' + tag);
   // Every read the reader reports here stays on its way till the end of the test, also one
   // sent when the messages section opens on this conversation.
   const gate = signal();
@@ -67,7 +73,7 @@ test('私訊：回報已讀還在路上時離開再回來，畫面停在最新�
 
   // The reader's own list counts them as unread before the reader opens the conversation.
   await category(bob, '訊息');
-  const row = sidebar(bob).locator('[data-section="dms"]').getByTitle('Alice', { exact: true });
+  const row = sidebar(bob).locator('[data-section="dms"]').getByTitle('Ivan', { exact: true });
   await expect(row.getByLabel(/ 則未讀$/)).toBeVisible(slow);
 
   await go(bob, '#/dm/' + dmId);

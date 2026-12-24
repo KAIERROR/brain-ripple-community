@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler, sql } from 'kysely';
 import type { DatabaseConnection } from 'kysely';
-import { agentApiPaths, approvalRecord, computerUseGrantList } from '@brain-ripple/contracts/a2a';
+import { agentApiPaths, approvalRecord, computerUseGrantList, desktopProofNeeded } from '@brain-ripple/contracts/a2a';
 import type { Approval } from '@brain-ripple/contracts/a2a';
 import { bridgePairResult, heartbeatResponse } from '@brain-ripple/contracts/bridge';
 import { dmApiPaths, levelRaiseList, raiseNeedsButton } from '@brain-ripple/contracts/dm';
@@ -458,6 +458,30 @@ void test('while Computer Use may run, plain cards need a proof from any of the 
   const free = list.items.find((item) => item.task_id === later.id);
   assert.ok(free);
   assert.equal((await decide(free.id, {})).status, 200);
+});
+
+void test('the page is told that a proof is needed exactly while an approve without one is refused', async (t) => {
+  const needed = async (who: Who = 'alice') => desktopProofNeeded.parse((await call(who, api(agentApiPaths.computerUseProofNeeded))).json).needed;
+  const here = await mac(t, 'alice');
+  const off = await mac(t, 'alice', false);
+  const ask = { type: 'action_request', level: 'A3', action: 'mail.send', detail: '寄信' } as const;
+  const card = async (taskId: string) => {
+    const list = (await call('alice', '/approvals?status=pending')).json as { items: Approval[] };
+    const found = list.items.find((item) => item.task_id === taskId);
+    assert.ok(found);
+    return found;
+  };
+  // A run on a Mac with Computer Use off asks; only the other run can make the proof needed.
+  const quiet = await work(t, off);
+  await one(off, quiet.id, ask);
+  const plain = await card(quiet.id);
+  const { id } = await work(t, here);
+  assert.equal(await needed(), true);
+  assert.equal(await needed('bob'), false, 'only for the person whose Computer Use may run');
+  await expectError(decide(plain.id, {}), 400, desktopOnlyApproveText);
+  await complete(here.token, id, '好');
+  assert.equal(await needed(), false);
+  assert.equal((await decide(plain.id, {})).status, 200);
 });
 
 void test('within 10 seconds after a run was stopped, another run\'s plain card still needs a proof; after them it does not', async (t) => {

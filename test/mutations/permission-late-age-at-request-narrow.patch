@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-late.integration.ts
+# expect-red: a request after a start goes on when the company has waited thirty days
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -282,7 +282,7 @@ export class AuthzSync {
+ 
+   async awaitTenantSynced(tenantId: string) {
+     const read = () => withSystemTenant(this.db, tenantId, async (tx) => (await sql<{ pending: boolean; age_ms: number }>`
+-      select version <> synced_version as pending, (extract(epoch from clock_timestamp() - updated_at) * 1000)::float8 as age_ms
++      select version <> synced_version as pending, (extract(epoch from clock_timestamp() - updated_at) * 1000)::int as age_ms
+       from authz_sync where tenant_id = ${tenantId} and object_type = 'tenant' and object_id = ${tenantId}`.execute(tx)).rows.at(0));
+     let state = await read();
+     if (!state?.pending) return;

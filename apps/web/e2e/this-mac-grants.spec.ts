@@ -89,7 +89,10 @@ test('the list comes from the server; 收回 sends DELETE, reads the list again,
   await expect(list.getByRole('listitem')).toHaveCount(1);
   await expect(list).toContainText('測試助理（假資料） · Mail');
   await expect(cu.getByRole('alert')).toHaveCount(0);
-  expect(sent).toEqual(['GET /api/computer-use/grants', 'DELETE /api/computer-use/grants/cug_a', 'GET /api/computer-use/grants']);
+  // Signed in in the app, the page also asks once whether an approve needs the app's signature, at a time of its own.
+  expect(sent.filter(request => request !== 'GET /api/computer-use/proof-needed'))
+    .toEqual(['GET /api/computer-use/grants', 'DELETE /api/computer-use/grants/cug_a', 'GET /api/computer-use/grants']);
+  await expect.poll(() => sent).toContain('GET /api/computer-use/proof-needed');
   const calls = await page.evaluate(() => (window as unknown as { __desktopCalls: string[] }).__desktopCalls);
   expect(calls.filter(call => call.includes('grant'))).toEqual([]);
 });

@@ -729,6 +729,83 @@ void test('a stop goes through and tells no Agent, nobody who can no longer read
   assert.deepEqual(await f.told(read, 'dispatch.stopped'), [stopNotice('doer')], 'the others are told all the same');
 });
 
+// ---- What a stop does to the automatic caps ----
+type Company = Awaited<ReturnType<typeof fixture>>;
+/** The cap a new automatic card from boss to `to` would be over now, or null. */
+const capFor = async (f: Company, to: string) => (await withSession(db, { tenantId: f.tenantId, userId: f.ids.boss }, (tx) =>
+  sql<{ hit: string | null }>`select br_dispatch_cap_hit(${f.tenantId}, ${f.ids.boss}, 'user', ${f.ids[to]}) as hit`.execute(tx))).rows[0].hit;
+/** As the owner: `n` more of boss's automatic cards to `to`, sent at the start of today in Taipei. */
+const sentEarlierToday = async (f: Company, to: string, n: number) => {
+  for (let index = 0; index < n; index += 1) {
+    await sql`insert into dispatch_cards (id, tenant_id, work_item_id, dispatcher_kind, dispatcher_id, assignee_kind, assignee_id,
+        origin_user_id, data_level, reason, expected_output, status, handler_ids, auto, created_at)
+      values (${'dsp_' + randomUUID().slice(0, 12)}, ${f.tenantId}, ${await f.item('boss')}, 'user', ${f.ids.boss}, 'user', ${f.ids[to]},
+        ${f.ids.boss}, 'internal', '早上派的', '一份摘要', 'pending', ${sql`array[${'user:' + f.ids[to]}]`}, true,
+        date_trunc('day', now() at time zone 'Asia/Taipei') at time zone 'Asia/Taipei')`.execute(admin);
+  }
+};
+const firstTaipeiHour = () => new Date(Date.now() + 8 * 3_600_000).getUTCHours() === 0;
+const press = async (f: Company, who: string, path: string, body: object) => {
+  const answer = await f.call(who, path, body);
+  assert.equal(answer.status, 200, answer.text);
+};
+/** Each way the cards of a running task are stopped with it. */
+const stopsWithTask: [string, (f: Company, task: string) => Promise<void>][] = [
+  ['the task is cancelled', (f, task) => press(f, 'boss', '/tasks/' + task + '/cancel', {})],
+  ['an emergency stop of their own work', (f) => press(f, 'boss', '/stop', { scope: 'mine' })],
+  ['an emergency stop of the workspace', (f) => press(f, 'chief', '/stop', { scope: 'tenant' })],
+];
+/** boss's Agent sends doer all the hour allows and one more, which waits for boss. */
+const fullHour = async () => {
+  const f = await fixture(['boss', 'chief', 'doer', 'other'], { boss: 'core', chief: 'core' });
+  const task = await f.task(await f.agent('boss'), 'boss');
+  const results = await f.send('boss', task, ...Array.from({ length: dispatchAutoCaps.perHour + 1 }, () => request(user(f.ids.doer))));
+  assert.deepEqual(results.map((result) => result.outcome), ['created', 'created', 'created', 'needs_confirm']);
+  const ids = results.map((result) => result.card_id ?? '');
+  return { f, task, sent: ids.slice(0, -1), waiting: ids[ids.length - 1] };
+};
+
+void test('a card stopped while it waited for the asker takes no slot, whichever stop ended it', async () => {
+  const afterItsTask: typeof stopsWithTask[number] = ['an emergency stop after the task ended', async (f, task) => {
+    await sql`update agent_tasks set status = 'succeeded', finished_at = now() where id = ${task}`.execute(admin);
+    await press(f, 'boss', '/stop', { scope: 'mine' });
+  }];
+  for (const [way, stop] of [...stopsWithTask, afterItsTask]) {
+    const { f, task, sent, waiting } = await fullHour();
+    await stop(f, task);
+    assert.equal((await f.card(waiting)).status, 'stopped', way);
+    // One of the three was sent yesterday: two count today, for the hour and for doer.
+    await sql`update dispatch_cards set created_at = created_at - interval '1 day' where tenant_id = ${f.tenantId}
+      and id = ${sent[0]}`.execute(admin);
+    assert.deepEqual([await capFor(f, 'other'), await capFor(f, 'doer')], [null, null], way);
+    const next = await f.task(await f.agent('boss'), 'boss');
+    const again = await f.send('boss', next, request(user(f.ids.doer)), request(user(f.ids.doer)));
+    assert.deepEqual(again.map((result) => result.outcome), ['created', 'needs_confirm'], way);
+    // Three sent today and six more: nine of ten.
+    await sentEarlierToday(f, 'chief', 6);
+    assert.equal(await capFor(f, 'other'), 'hour', way);
+    await sentEarlierToday(f, 'chief', 1);
+    assert.equal(await capFor(f, 'other'), 'day', way);
+  }
+});
+
+void test('an automatic card sent without waiting and then stopped keeps its slot, whichever stop ended it', async () => {
+  for (const [way, stop] of stopsWithTask) {
+    const { f, task, sent } = await fullHour();
+    await stop(f, task);
+    for (const id of sent) assert.equal((await f.card(id)).status, 'stopped', way);
+    const [again] = await f.send('boss', await f.task(await f.agent('boss'), 'boss'), request(user(f.ids.other)));
+    assert.equal(again.outcome, 'needs_confirm', way);
+    assert.equal(await capFor(f, 'other'), 'hour', way);
+    // The same three, sent at the start of the day.
+    await sql`update dispatch_cards set created_at = date_trunc('day', now() at time zone 'Asia/Taipei') at time zone 'Asia/Taipei'
+      where tenant_id = ${f.tenantId} and id = any(${sent}::text[])`.execute(admin);
+    assert.equal(await capFor(f, 'doer'), firstTaipeiHour() ? 'hour' : 'assignee', way);
+    await sentEarlierToday(f, 'chief', 7);
+    assert.equal(await capFor(f, 'other'), 'day', way);
+  }
+});
+
 void test('an Agent that leaves its review to the asker tells the asker once, at once, and the 72 hours run on', async () => {
   const f = await fixture(['boss', 'doer']);
   const lead = await f.agent('boss');

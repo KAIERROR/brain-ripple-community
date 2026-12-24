@@ -152,6 +152,8 @@ export default [
         'never reads "user"',
       br_kb_share_revoke: 'only mentions id of kb_docs and kb_spaces and the share subject \'user\'; through ' +
         'br_kb_resolve_share (a definer, listed here) it only learns whether the frontmatter still names p_user',
+      br_kb_move_readers: 'joins u.id = member_tiers.user_id of the caller\'s own company, for the names of people who ' +
+        'may read a moved document; no permission depends on it',
       br_kb_users_can_read: 'only mentions id of kb_docs and kb_spaces (d.id, s.id) and the share subject \'user\'; ' +
         'never reads "user"',
       br_kb_resolve_share: 'returns u.id for "user:<email>" joined to "member" of this company',
@@ -180,6 +182,8 @@ export default [
     table: 'user', columns: ['name'],
     readBy: {
       br_departed_tenants: 'only mentions name of tenants (t.name, the workspace name it lists); never reads "user"',
+      br_kb_move_readers: 'returns the names of people who may read a document after a move, to someone who may move ' +
+        'it; a name is shown as data and decides nothing',
       br_make_computer_use_grant: 'only reads the app\'s name from the card (computer_use->\'app\'->>\'name\'); ' +
         'never reads "user"',
       br_kb_resolve_share: 'only mentions name of channels and groups (c.name, g.name); matches users by email, not name',

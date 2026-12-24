@@ -1,11 +1,11 @@
 # test: apps/web/src/dispatch-local-content.test.tsx
-# expect-red: taking a card back asks before local content goes to someone else
+# expect-red: taking a card back asks before local content goes to someone else, and sends the yes with it
 # expect-red: taking a card back asks for a card that a shared Agent dispatched, in the preview too
 diff --git a/apps/web/src/dispatch-card.tsx b/apps/web/src/dispatch-card.tsx
-index c03704825..aed599dec 100644
+index 3e882d4e5..5359606aa 100644
 --- a/apps/web/src/dispatch-card.tsx
 +++ b/apps/web/src/dispatch-card.tsx
-@@ -168,7 +168,7 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
+@@ -176,7 +176,7 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
    // 改派 cannot send local content to anyone but the asker's own Agents, so it says so and sends nothing.
    const keepsLocal = form === 'redispatch' && candidate !== undefined && sharesLocalContent(card, me, candidate.party, api);
    // 收回 gives the card back to the dispatcher (the asker when they dispatched it): someone else gets it only after a yes.

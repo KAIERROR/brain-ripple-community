@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { sql } from 'kysely';
-import { agentApiPaths, computerUseGrantList } from '@brain-ripple/contracts/a2a';
+import { agentApiPaths, computerUseGrantList, desktopProofNeeded } from '@brain-ripple/contracts/a2a';
 import type { McpCall } from '@brain-ripple/contracts/bridge';
 import { asksEachTime, computerUseElsewhereText, desktopOnlyApproveText } from '@brain-ripple/contracts/desktop';
 import type { ComputerUseRequest, DesktopProofFields } from '@brain-ripple/contracts/desktop';
@@ -161,7 +161,8 @@ export async function grantsEnded(tx: DbTransaction, session: DbSession, audit: 
   }
 }
 
-/** GET and DELETE /api/computer-use/grants: the caller's own, live ones. */
+/** GET and DELETE /api/computer-use/grants: the caller's own, live ones. GET /api/computer-use/proof-needed: whether the
+ *  caller's approves need a desktop proof now (requireDesktopProof's own test). */
 export function computerUseRoutes(db: ReturnType<typeof openDb>, audit: Audit) {
   const routes = new Hono<{ Variables: { session: DbSession } }>();
   const strip = (path: string) => path.replace(/^\/api/, '');
@@ -187,6 +188,12 @@ export function computerUseRoutes(db: ReturnType<typeof openDb>, audit: Audit) {
       mcp_items: rows.filter((row) => row.server_key !== null)
         .map((row) => ({ ...shown(row), mcp: { server_key: row.server_key, tool: row.tool } })),
     }));
+  });
+
+  routes.get(strip(agentApiPaths.computerUseProofNeeded), async (c) => {
+    const session = c.get('session');
+    const needed = await withSession(db, session, (tx) => computerUseMayRun(tx, session));
+    return c.json(desktopProofNeeded.parse({ needed }));
   });
 
   routes.delete(strip(agentApiPaths.computerUseGrant(':id')), async (c) => {

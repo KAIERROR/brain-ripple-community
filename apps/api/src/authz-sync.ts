@@ -282,12 +282,12 @@ export class AuthzSync {
 
   async awaitTenantSynced(tenantId: string) {
     const read = () => withSystemTenant(this.db, tenantId, async (tx) => (await sql<{ pending: boolean; age_ms: number }>`
-      select version <> synced_version as pending, (extract(epoch from clock_timestamp() - updated_at) * 1000)::int as age_ms
+      select version <> synced_version as pending, (extract(epoch from clock_timestamp() - updated_at) * 1000)::float8 as age_ms
       from authz_sync where tenant_id = ${tenantId} and object_type = 'tenant' and object_id = ${tenantId}`.execute(tx)).rows.at(0));
     let state = await read();
     if (!state?.pending) return;
     if (state.age_ms >= this.stalePendingMs) {
-      this.log('[authz] pending for ' + String(state.age_ms) + ' ms (sync stuck); not waiting');
+      this.log('[authz] pending for ' + String(Math.round(state.age_ms)) + ' ms (sync stuck); not waiting');
       return;
     }
     if (this.waiters >= this.maxWaiters) {
@@ -553,11 +553,30 @@ export class AuthzSync {
   }
 
   /**
+   * Runs `mark` in a transaction of the tenant. Marking sets the time of a row anew; what already waited gets its time back,
+   * so that how long it has waited goes on after a start, unless a version of it was confirmed in between.
+   */
+  private keepingWaitTimes(tenantId: string, mark: (tx: DbTransaction) => Promise<void>) {
+    return withSystemTenant(this.syncDb, tenantId, async (tx) => {
+      const waited = (await sql<{ object_type: string; object_id: string; synced_version: string; updated_at: string }>`
+        select object_type, object_id, synced_version, updated_at::text as updated_at from authz_sync
+        where tenant_id = ${tenantId} and synced_version < version`.execute(tx)).rows;
+      await mark(tx);
+      await sql`update authz_sync s set updated_at = w.updated_at
+        from unnest(${waited.map((row) => row.object_type)}::text[], ${waited.map((row) => row.object_id)}::text[],
+          ${waited.map((row) => row.synced_version)}::bigint[], ${waited.map((row) => row.updated_at)}::timestamptz[])
+          as w(object_type, object_id, synced_version, updated_at)
+        where s.tenant_id = ${tenantId} and s.object_type = w.object_type and s.object_id = w.object_id
+          and s.synced_version = w.synced_version`.execute(tx);
+    });
+  }
+
+  /**
    * Startup check: marks every object of the tenant pending and pushes it again from Postgres. Rebuilds an
    * empty in-memory store and repairs any drift in OpenFGA. Team agents stay hidden until it completes.
    */
   async rebuild(tenantId: string) {
-    const markAll = () => withSystemTenant(this.syncDb, tenantId, async (tx) => {
+    const markAll = () => this.keepingWaitTimes(tenantId, async (tx) => {
       const objects: AuthzObject[] = [{ type: 'tenant', id: tenantId }];
       for (const row of (await sql<{ id: string }>`select id from groups where tenant_id = ${tenantId} order by id collate "C"`.execute(tx)).rows) {
         objects.push({ type: 'group', id: row.id });
@@ -680,10 +699,10 @@ export class AuthzSync {
 
   private async markSynced(tx: DbTransaction, tenantId: string, object: AuthzObject, version: string) {
     if (object.type === 'tenant') {
-      const pending = (await sql<{ ms: number }>`select (extract(epoch from clock_timestamp() - updated_at) * 1000)::int as ms
+      const pending = (await sql<{ ms: number }>`select (extract(epoch from clock_timestamp() - updated_at) * 1000)::float8 as ms
         from authz_sync where tenant_id = ${tenantId} and object_type = 'tenant' and object_id = ${object.id}
         and synced_version < version`.execute(tx)).rows.at(0);
-      if (pending) this.log('[authz] tenant confirmed ' + String(pending.ms) + ' ms after it went pending');
+      if (pending) this.log('[authz] tenant confirmed ' + String(Math.round(pending.ms)) + ' ms after it went pending');
     }
     await sql`update authz_sync set synced_version = greatest(synced_version, ${version}::bigint), updated_at = now()
       where tenant_id = ${tenantId} and object_type = ${object.type} and object_id = ${object.id}`.execute(tx);

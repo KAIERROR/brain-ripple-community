@@ -185,6 +185,18 @@ test('an Agent message removed by 核心圈 shows only the tombstone: not its te
   }
 });
 
+test('a removed Agent message without its Agent fields is still marked as an Agent message', async () => {
+  const { fromChannel, isAgentLine, isRemovedAgentLine } = await import('./conversation.tsx');
+  const row = fromChannel(messageRecord.parse({
+    id: 'msg_9', channel_id: 'chn_1', topic: 't', body: '', author_id: 'usr_bob', mentions: [], created_at: at, edited_at: null,
+    deleted_at: at, deleted_by: 'admin', kind: 'agent_message',
+  }));
+  expect(row.kind).toBe('agent_message');
+  expect(isAgentLine(row)).toBe(false);
+  expect(isRemovedAgentLine(row)).toBe(true);
+  expect(isRemovedAgentLine({ ...row, kind: 'user' })).toBe(false);
+});
+
 test('an Agent whose message 核心圈 removed can still be paused and no other private Agent is listed', async () => {
   const { fromChannel } = await import('./conversation.tsx');
   const { pauseCandidatesOf } = await import('./channel-agent-settings.tsx');

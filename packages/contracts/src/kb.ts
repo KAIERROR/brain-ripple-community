@@ -311,8 +311,28 @@ export const kbLimitMessages = {
 export const kbDocSaved = z.object({ rev: z.int().min(0), changed: z.boolean() });
 export const kbDocArchive = z.strictObject({ archived: z.boolean(), base_rev: z.int().min(0) });
 export const kbDocTrash = z.strictObject({ base_rev: z.int().min(0) });
+/** confirm_more_readers: the person has seen who else may read the document (kbMoveMoreReaders) and wants it moved. */
 export const kbDocMove = z.strictObject({ base_rev: z.int().min(0), space_id: z.string().min(1).max(80),
-  path: kbPath.optional() });
+  path: kbPath.optional(), confirm_more_readers: z.boolean().optional() });
+/** What a person reads when a move waits for their confirmation. The same words every time: whether there really are
+ *  documents they cannot open is never said. */
+export const kbMoveMoreReadersMessage = '搬過去之後，可能會有更多人看到這份文件，所以還沒有搬。請先看過可能多讓誰看到，確認後再搬。'
+  + '可能還有你看不到的文件連到它。';
+/** 409 of a move that may let more people read the document and was not confirmed; nothing was written. */
+export const kbMoveMoreReaders = z.object({
+  error: z.object({ code: z.literal('CONFLICT'), message: z.string(), retryable: z.boolean() }),
+  more_readers: z.strictObject({
+    /** The first 50 by name; people_count is how many there are by name. Only the core tier is told who will read it;
+     *  anyone else is told who may, whatever tier those people have. */
+    people: z.array(z.strictObject({ user_id: UserId, name: z.string() })).max(50),
+    people_count: z.int().min(0),
+    /** There may be more people than those. They are not named and not counted. */
+    others: z.boolean(),
+    /** Under a new file name: the documents linking here that the caller reads. Others are never listed or counted. */
+    linking: z.array(z.strictObject({ doc_id: z.string(), path: z.string() })).max(10_000),
+  }),
+});
+export type KbMoveMoreReaders = z.infer<typeof kbMoveMoreReaders>['more_readers'];
 export const kbDocRename = z.strictObject({ base_rev: z.int().min(0), path: kbPath });
 export const kbDocRenamed = kbDocSaved.extend({
   updated: z.array(z.string()).max(10_000),
