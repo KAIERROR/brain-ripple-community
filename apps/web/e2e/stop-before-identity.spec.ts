@@ -56,6 +56,8 @@ for (const viewport of widths) {
     await page.reload();
     await known;
     await expect(stop).toHaveCount(0);
+    // The staff picture loads after the page. A screenshot taken before that shows an empty space in its place.
+    await page.locator('.home-ask .agent-avatar img').evaluate((image: HTMLImageElement) => image.decode());
     await page.screenshot({ path: test.info().outputPath(`stop-member-${String(viewport.width)}.png`) });
   });
 }
