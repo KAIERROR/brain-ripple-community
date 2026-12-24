@@ -527,3 +527,26 @@ test('首頁的核准卡：伺服器說現在不用證明，就不叫 App 簽；
   expect(await toSign(page)).toEqual([]);
   expect((await calls(page, 'confirm_human_click')).map(call => call.args['action'])).toEqual(['approve']);
 });
+
+test('對話裡新出現的核准卡：頁面先前聽到不用證明，卡片出現時再問一次，第一次按就叫 App 簽', async ({ page }) => {
+  await page.setViewportSize(tall);
+  let needed = false;
+  await page.route('**/api/computer-use/proof-needed', route => route.fulfill({ json: { needed } }));
+  await openMock(page);
+  const input = await openDm(page, '研究助理');
+  // From here the server wants a proof, as it does once a run that uses Computer Use has started.
+  needed = true;
+  await input.fill('[A3] 寄驗收摘要給客戶');
+  const askedAgain = page.waitForResponse('**/api/computer-use/proof-needed');
+  await input.press('Enter');
+  const card = page.getByRole('region', { name: '核准卡：對外寄出郵件（假資料）' });
+  await expect(card).toBeVisible(slow);
+  await askedAgain;
+  await refuseToSign(page, 'refused');
+  await card.getByRole('button', { name: '核准這一次' }).click();
+  await expect(card.getByRole('alert')).toHaveText(notSigned);
+  await expect(card).toContainText('等你核准');
+  await questionAtBothWidths(page, card, test.info(), 'asked-again-card');
+  expect((await toSign(page)).map(fields => [fields['kind'], fields['answer']])).toEqual([['approval', 'approve']]);
+  expect(await calls(page, 'confirm_human_click')).toEqual([]);
+});
