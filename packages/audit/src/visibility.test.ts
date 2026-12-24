@@ -7,7 +7,8 @@ const direct = ['dm.created', 'dm_message.created', 'dm_message.edited', 'dm_mes
   'dm_file.deleted', 'dm_file.downloaded'];
 const fixed = ['agent_id', 'conversation_id', 'channel_id', 'reason', 'refused', 'refusal', 'end_reason'];
 /** Every key that a rule names, and keys that none may name. */
-const heldBack = ['tool', 'title', 'name', 'email', 'note', 'site_origin', 'amount_minor', 'currency', 'message_ids', 'prev_hash'];
+const heldBack = ['tool', 'server_key', 'title', 'name', 'email', 'note', 'site_origin', 'amount_minor', 'currency', 'message_ids',
+  'prev_hash'];
 const everyKey = [...new Set([
   ...shownAuditActions.flatMap((action): readonly string[] => auditShownRule(action)?.keys ?? []), ...heldBack,
 ])];

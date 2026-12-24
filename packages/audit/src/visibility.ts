@@ -81,6 +81,8 @@ export const auditVisibility = {
   'mcp.grant_made': always('grant'),
   'mcp.call_allowed_by_mark': always('task', 'via'),
   'mcp.server_accepted': always('mcp_change', 'tool_count', 'turned_off'),
+  // Not server_key: it is a hash of the address without a secret, so a known address tells which service somebody used.
+  'mcp.server_off': always(null, 'turned_off'),
   'mcp.tool_marked': always('mcp_mark'),
   'mcp.mark_revoked': always('mcp_mark', 'reason'),
   'member.tier_changed': always('user', 'before', 'after', 'succession'),
