@@ -159,3 +159,4 @@ function countsOf(objects: readonly { type: SyncedType }[]) {
   for (const { type } of objects) counts.set(type, (counts.get(type) ?? 0) + 1);
   return [...counts].map(([type, count]) => type + ' ' + String(count)).join(', ');
 }
+
