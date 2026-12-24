@@ -3,8 +3,7 @@
 diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
 --- a/apps/bridge/src/cli.ts
 +++ b/apps/bridge/src/cli.ts
-@@ -24,7 +24,6 @@
- import { driveQaTools, fixtureRepoTools, ghRepoTools, kbQaTools } from './kb-qa.ts';
+@@ -25,6 +25,5 @@
  import { memoryQaTools } from './memory-qa.ts';
  import { tableQaTools } from './tables-qa.ts';
 -import { probeSandbox } from './sandbox.ts';
