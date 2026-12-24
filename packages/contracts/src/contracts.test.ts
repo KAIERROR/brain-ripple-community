@@ -147,6 +147,22 @@ test('the refusal of a folder above its new owner\'s limit has its own code, and
   }
 });
 
+// Taking back a card that holds the asker's local content: only a plain yes counts, and the refusal that asks for it is an
+// error code both the dispatch routes and the web's shared error envelope know.
+test('taking a dispatch card back: the yes to local content is true or left out, and its refusal is a known error', async () => {
+  const { dispatchErrorCode, dispatchReclaim } = await import('./dispatch.ts');
+  const { chatApiError } = await import('./chat.ts');
+  expect(dispatchReclaim.safeParse({ expected_version: 1 }).success).toBe(true);
+  expect(dispatchReclaim.safeParse({ expected_version: 1, share_local_content: true }).success).toBe(true);
+  expect(dispatchReclaim.safeParse({ share_local_content: true }).success).toBe(false);
+  for (const share of [false, null, 'true', 1]) {
+    expect(dispatchReclaim.safeParse({ expected_version: 1, share_local_content: share }).success).toBe(false);
+  }
+  const code = 'LOCAL_CONTENT_CONFIRM';
+  expect(dispatchErrorCode.safeParse(code).success).toBe(true);
+  expect(chatApiError.safeParse({ error: { code, message: '請先確認', retryable: false } }).success).toBe(true);
+});
+
 // The Bridge sends a code and an item id, never a word of the question.
 test('agent_ask event: strict shape, loose strings, and answers only for the four server questions', async () => {
   const { agentAskAnswer, agentAskCode, bridgeEvent, eventsResponse } = await import('./bridge.ts');
