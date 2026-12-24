@@ -1243,12 +1243,13 @@ void test('the query that checks an upgrade counts the vectors of waiting folder
   }), /rolled back on purpose/);
 });
 
-/** FAKE: a channel made straight in the database, with `members` in it (who made it too, only when listed). */
-async function channel(name: string, visibility: 'public' | 'private', by: Who, members: Who[]) {
+/** FAKE: a channel made straight in the database, with `members` in it (who made it too, only when listed). `unitId`: the
+ *  unit whose channel it is. */
+async function channel(name: string, visibility: 'public' | 'private', by: Who, members: Who[], unitId: string | null = null) {
   const id = 'chn_kblock_' + name + '_' + randomUUID().replaceAll('-', '').slice(0, 16);
   await admin.transaction().execute(async (tx) => {
-    await sql`insert into channels (id, tenant_id, name, visibility, created_by, data_level)
-      values (${id}, ${tenantId}, ${'FAKE ' + id}, ${visibility}, ${people[by].id}, 'internal')`.execute(tx);
+    await sql`insert into channels (id, tenant_id, name, visibility, created_by, data_level, unit_id)
+      values (${id}, ${tenantId}, ${'FAKE ' + id}, ${visibility}, ${people[by].id}, 'internal', ${unitId})`.execute(tx);
     for (const who of members) {
       await sql`insert into channel_members (tenant_id, channel_id, user_id, role)
         values (${tenantId}, ${id}, ${people[who].id}, ${who === by ? 'owner' : 'member'})`.execute(tx);
@@ -1267,9 +1268,21 @@ void test('a folder is set into a channel in use only, and into a private one on
   const left = await channel('left', 'private', 'boss', ['alice']);
   const archived = await channel('archived', 'private', 'boss', ['boss']);
   await sql`update channels set archived = true where tenant_id = ${tenantId} and id = ${archived}`.execute(admin);
+  // The channel of a project that Alice is in and Boss is not: a core member reads its row (081) and is not among its members.
+  const project = 'ou_kblock_' + run;
+  await admin.transaction().execute(async (tx) => {
+    await sql`insert into org_units (id, tenant_id, kind, name, created_by)
+      values (${project}, ${tenantId}, 'project', ${'FAKE ' + project}, ${people.boss.id})`.execute(tx);
+    await sql`insert into org_unit_members (tenant_id, unit_id, member_kind, member_id, role, added_by)
+      values (${tenantId}, ${project}, 'user', ${people.alice.id}, 'member', ${people.boss.id})`.execute(tx);
+  });
+  const unit = await channel('unit', 'private', 'boss', ['alice'], project);
+  const shown = await withSession(db, as('boss'), (tx) =>
+    sql`select 1 from channels where tenant_id = ${tenantId} and id = ${unit}`.execute(tx));
+  assert.equal(shown.rows.length, 1, 'the database shows Boss the row');
   const kept = await channel('kept', 'private', 'boss', ['boss', 'alice']);
   const open = await channel('open', 'public', 'alice', ['alice']);
-  for (const [name, channelId] of [['left', left], ['archived', archived]] as const) {
+  for (const [name, channelId] of [['left', left], ['archived', archived], ['unit', unit]] as const) {
     const target = await folderWith('頻道-' + name + '-' + run, false);
     const refused = await putChannel(target, channelId);
     assert.equal(refused.status, 404, name + ': ' + refused.text);
