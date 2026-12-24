@@ -22,7 +22,7 @@ import type { z } from 'zod';
 
 import { ApiFailure } from './api.ts';
 import { ActionLimitField } from './action-limit.tsx';
-import { HumanPressRefused, approveOf, pressedByHuman, signedByHuman } from './human-press.ts';
+import { HumanPressRefused, approveOf, pressedByHuman, signedByHuman, useProofNeededCheck } from './human-press.ts';
 import { matchAgents, mentionUse } from './agent-mentions.ts';
 import { PersonalAiNotice, requestLevel, taskLevel, taskPersonalAiText } from './personal-ai-notice.tsx';
 import { staffJob, staffName } from './agent-name.ts';
@@ -250,6 +250,7 @@ export function ApprovalCard({ approval, agentName, me, busy, onDecide, onCancel
 }) {
   const canDecide = canDecideApproval(approval, me);
   const { enabled, open } = approvalButtons(approval, canDecide, busy);
+  useProofNeededCheck(open && canDecide);
   const notice = approvalNotice(approval, me);
   const fill = fillRows(approval);
   const cancel = open && !canDecide && canCancelApprovalTask(approval, me) && onCancel;

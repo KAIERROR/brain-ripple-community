@@ -1,0 +1,15 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: a draft whose facts changed is void
+diff --git a/apps/api/migrations/189-staff-change-drafts.sql b/apps/api/migrations/189-staff-change-drafts.sql
+--- a/apps/api/migrations/189-staff-change-drafts.sql
++++ b/apps/api/migrations/189-staff-change-drafts.sql
+@@ -101,8 +101,7 @@
+     RETURN encode(sha256(convert_to(jsonb_build_object(
+       'tier', (SELECT t.tier FROM member_tiers t WHERE t.tenant_id = br_tenant() AND t.user_id = p_subject),
+       'channels', (SELECT jsonb_agg(jsonb_build_array(c.id, c.visibility, c.data_level, c.archived, c.unit_id,
+-          br_channel_role(c.tenant_id, c.id),
+-          EXISTS (SELECT FROM channel_members m WHERE m.tenant_id = c.tenant_id AND m.channel_id = c.id AND m.user_id = p_subject))
++          br_channel_role(c.tenant_id, c.id))
+           ORDER BY c.id)
+         FROM channels c WHERE c.tenant_id = br_tenant() AND c.id = ANY (p_channels)))::text, 'UTF8')), 'hex');
+   END $$;

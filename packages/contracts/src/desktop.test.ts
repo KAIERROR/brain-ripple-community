@@ -48,6 +48,14 @@ describe('desktop settings contract', () => {
     expect(extensionToggle.safeParse({ kind: 'claude_md', enabled: true }).success).toBe(true);
     expect(extensionToggle.safeParse({ kind: 'claude_md', id: 'skl_abcd', enabled: true }).success).toBe(false);
     expect(extensionToggle.safeParse({ kind: 'mcp_server', enabled: true }).success).toBe(false);
+    const hash = 'a'.repeat(64);
+    expect(extensionToggle.safeParse({ kind: 'claude_md', enabled: true, hash }).success).toBe(false);
+    const fromApp = (input: object) => appExtensionToggle.safeParse(input).success;
+    expect([{ kind: 'claude_md', enabled: true, hash }, { kind: 'skill', id: 'skill_abcd', enabled: true, hash }, { kind: 'claude_md', enabled: false },
+      { kind: 'mcp_server', id: 'mcp_abcd', enabled: false }].map(fromApp)).toEqual([true, true, true, true]);
+    expect([{ kind: 'claude_md', enabled: true }, { kind: 'skill', id: 'skill_abcd', enabled: true }, { kind: 'claude_md', enabled: true, hash: 'a' },
+      { kind: 'claude_md', enabled: false, hash }, { kind: 'mcp_server', id: 'mcp_abcd', enabled: true, hash },
+      { kind: 'claude_md', id: 'skill_abcd', enabled: true, hash }].map(fromApp)).toEqual([false, false, false, false, false, false]);
   });
 
   test('an MCP server is turned off with extension_set and on only with the four steps of mcp_change', () => {
@@ -144,6 +152,8 @@ describe('desktop settings contract', () => {
     expect(desktopConfirm.safeParse({ fields, click }).success).toBe(false);
     expect(desktopProofMessage(desktopProofFields.parse({ ...fields, kind: 'takeover', id: 'tko_1', answer: 'done', scope: 'once' })))
       .toBe(['brain-ripple/desktop-confirm/v1', 'takeover', 'tko_1', 'done', 'once', 'brg_1', 'tnt_1', 'usr_1', at].join('\n'));
+    expect(desktopProofMessage(desktopProofFields.parse({ ...fields, kind: 'change_draft', id: 'chd_1', answer: 'apply', scope: 'once' })))
+      .toBe(['brain-ripple/desktop-confirm/v1', 'change_draft', 'chd_1', 'apply', 'once', 'brg_1', 'tnt_1', 'usr_1', at].join('\n'));
     expect(desktopProofMessage(desktopProofFields.parse({ ...fields, kind: 'approval', scope: 'conversation_tool' })))
       .toBe(['brain-ripple/desktop-confirm/v1', 'approval', 'apr_1', 'approve', 'conversation_tool', 'brg_1', 'tnt_1', 'usr_1', at].join('\n'));
     // An MCP change also signs the content the person read. It is never left out, and never in another kind's proof.

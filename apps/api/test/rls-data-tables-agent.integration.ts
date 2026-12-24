@@ -1204,6 +1204,8 @@ void test('the API description names exactly the 403 and 409 codes that the tabl
   // This run is local to Amy's computer, which alone refuses what follows; table-tools-personal-only tests what stale_row marks.
   await refused(writer.tool, 'create', 403, 'personal_only');
   for (const name of ['insert', 'update'] as const) await refused(writer.tool, name, 403, 'personal_only', amys);
+  await sql`update agent_tasks set people_touched = true where tenant_id = ${t.tenantId} and id = ${writer.id}`.execute(world.admin);
+  for (const name of ['create', 'insert', 'update'] as const) await refused(writer.tool, name, 403, 'people_looked_up');
   await t.setTier('amy', 'outer');
   await refused(writer.tool, 'query', 403, 'FORBIDDEN');
   assert.equal((await t.taskRow(writer.id)).status, 'failed', 'that answer also ended the task');
@@ -1213,7 +1215,7 @@ void test('the API description names exactly the 403 and 409 codes that the tabl
   const described = (name: Tool, status: 403 | 409) =>
     paths['/api/bridge/tasks/{taskId}/tables' + tools[name].path]?.post?.responses[String(status)]?.description ?? '';
   const documented = names.flatMap((name) => ([403, 409] as const).flatMap((status) =>
-    [...new Set(described(name, status).match(/\b(?:FORBIDDEN|CONFLICT|needs_level|level_down|personal_only|stale_row)\b/g))]
+    [...new Set(described(name, status).match(/\b(?:FORBIDDEN|CONFLICT|needs_level|level_down|personal_only|people_looked_up|stale_row)\b/g))]
       .map((code) => [name, status, code].join(' '))));
   assert.deepEqual(documented.sort(), [...answered].sort());
 

@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 
 import { agentApiPaths, desktopProofNeeded } from '@brain-ripple/contracts/a2a';
@@ -96,6 +97,16 @@ export function refreshProofNeeded(): Promise<void> {
   );
 }
 export const signedInAs = () => signer;
+
+/** For a card whose approve goes through signedByHuman: asks again when the card starts to wait for the person. What
+ * the server said at sign-in or at the last press may be out of date, and a press goes by what was learned last.
+ * `waiting` is false or '' while nothing waits; a list passes which of its cards wait, so that it asks again when those
+ * change. */
+export function useProofNeededCheck(waiting: boolean | string) {
+  useEffect(() => {
+    if (waiting && isTauri()) void refreshProofNeeded();
+  }, [waiting]);
+}
 
 export const notSignedText = '這台 Mac 沒有簽名，沒有送出。請重新整理頁面，再試一次。';
 

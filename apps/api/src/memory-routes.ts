@@ -353,6 +353,8 @@ export class AgentMemory {
       && memoryBridgeSave.safeParse({ ...raw, body: '-' }).success;
     if (!parsed.success && !tooLong) throw new ApiError('BAD_REQUEST');
     if (!await this.taskGate(tx, session, task, true)) return this.refuseTask(tx, session, task, 'not_allowed');
+    // What a run learned by looking colleagues up is not kept.
+    if (task.people_touched) return this.refuseTask(tx, session, task, 'not_allowed');
     const level = this.taskLevel(task);
     if (dataLevelRank[level] >= dataLevelRank.confidential) return this.refuseTask(tx, session, task, 'confidential');
     if (!parsed.success) return this.refuseTask(tx, session, task, 'body_too_long');

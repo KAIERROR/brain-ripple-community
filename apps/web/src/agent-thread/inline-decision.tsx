@@ -8,7 +8,7 @@
 import { Fragment, useState } from 'react';
 
 import { AgentText } from '../agent-text.tsx';
-import { approveOf, pressedByHuman, signedByHuman } from '../human-press.ts';
+import { approveOf, pressedByHuman, signedByHuman, useProofNeededCheck } from '../human-press.ts';
 
 export type DecisionValue = 'approve' | 'reject' | 'keep_draft';
 export interface DecisionChoice {
@@ -47,6 +47,7 @@ export function InlineDecision({ kind, card, title, caption, detail, rows, detai
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [answered, setAnswered] = useState<DecisionValue>();
+  useProofNeededCheck(status === 'pending' && canDecide);
   const label = kind === 'approval' ? '核准卡：' + title : '放寬卡：' + title;
   // The server's answer wins once it arrives (another tab, expiry); until then the press shown here.
   const shown = status === 'pending' && answered ? answeredStatus[answered] : status;

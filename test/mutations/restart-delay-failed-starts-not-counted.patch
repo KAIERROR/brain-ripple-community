@@ -1,0 +1,15 @@
+# test: apps/desktop/src-tauri/tests/restart_delay.rs
+# expect-red: each failed start waits longer
+diff --git a/apps/desktop/src-tauri/src/restart.rs b/apps/desktop/src-tauri/src/restart.rs
+index 7cedcd460..0f7fd0696 100644
+--- a/apps/desktop/src-tauri/src/restart.rs
++++ b/apps/desktop/src-tauri/src/restart.rs
+@@ -25,7 +25,7 @@ impl Restarts {
+             self.failed = 0;
+         }
+         let wait = backoff(self.failed);
+-        self.failed = self.failed.saturating_add(1);
++        self.failed = self.failed.saturating_add(0);
+         wait
+     }
+ }

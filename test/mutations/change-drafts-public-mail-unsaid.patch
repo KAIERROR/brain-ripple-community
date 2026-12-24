@@ -1,0 +1,11 @@
+# test: packages/contracts/src/contracts.test.ts
+# expect-red: an address at a public mail provider is outside the company
+diff --git a/packages/contracts/src/change-drafts.ts b/packages/contracts/src/change-drafts.ts
+--- a/packages/contracts/src/change-drafts.ts
++++ b/packages/contracts/src/change-drafts.ts
+@@ -146,4 +146,4 @@
+ const domainOf = (email: string) => email.slice(email.lastIndexOf('@') + 1).toLowerCase();
+ /** No workspace setting names the company's domain, so the presser's own address stands for it. */
+ export const outsideDomain = (email: string, own: string) =>
+-  domainOf(email) !== domainOf(own) || publicMail.has(domainOf(email));
++  domainOf(email) !== domainOf(own);

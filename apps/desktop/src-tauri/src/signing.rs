@@ -54,6 +54,7 @@ pub fn reason(fields: &Fields) -> Option<&'static str> {
             "Brain Ripple：這次對話都讓 Agent 使用這個外部工具"
         }
         (Kind::Approval, Scope::Once) => "Brain Ripple：核准這項工作",
+        (Kind::ChangeDraft, Scope::Once) => "Brain Ripple：套用準備好的變更",
         (Kind::Decision, Scope::Once) => "Brain Ripple：送出選擇",
         (Kind::TierChange, Scope::Once) => "Brain Ripple：確認身分變更",
         (Kind::Takeover, Scope::Once) => "Brain Ripple：把畫面交還給 Agent",
@@ -61,7 +62,11 @@ pub fn reason(fields: &Fields) -> Option<&'static str> {
         (Kind::ComputerUseStep, Scope::ConversationTool)
         | (Kind::Approval, Scope::ConversationApp)
         | (
-            Kind::Decision | Kind::TierChange | Kind::Takeover | Kind::McpChange,
+            Kind::Decision
+            | Kind::TierChange
+            | Kind::Takeover
+            | Kind::McpChange
+            | Kind::ChangeDraft,
             Scope::ConversationApp | Scope::ConversationTool,
         ) => return None,
     })
@@ -101,7 +106,8 @@ pub async fn confirm(steps: &impl Steps, fields: &Fields) -> Result<Proof, &'sta
         | Kind::ComputerUseStep
         | Kind::TierChange
         | Kind::Takeover
-        | Kind::McpChange => Action::Approve,
+        | Kind::McpChange
+        | Kind::ChangeDraft => Action::Approve,
     };
     by_keyboard(press(steps, action))?;
     // Every signature waits for Touch ID or the Mac's password, whatever it is for, also after a person's click.
@@ -235,6 +241,7 @@ mod tests {
             Kind::TierChange => ("tch_1", "confirm"),
             Kind::Takeover => ("tko_1", "done"),
             Kind::McpChange => ("mcc_1", "accept"),
+            Kind::ChangeDraft => ("chd_1", "apply"),
         };
         Fields {
             kind,
@@ -249,12 +256,13 @@ mod tests {
     }
 
     /// Every kind a page may ask for.
-    const KINDS: [Kind; 5] = [
+    const KINDS: [Kind; 6] = [
         Kind::Approval,
         Kind::ComputerUseStep,
         Kind::Decision,
         Kind::TierChange,
         Kind::Takeover,
+        Kind::ChangeDraft,
     ];
 
     /// What the pretend app is like now. `during_prompt` happens while Touch ID is open.
@@ -520,6 +528,21 @@ mod tests {
     }
 
     #[test]
+    fn a_prepared_change_always_asks_touch_id() {
+        let draft = fields(Kind::ChangeDraft, Scope::Once);
+        let (answer, done) = run(mac(), &draft);
+        assert_eq!(answer, proof());
+        assert_eq!(done, ["press Approve", sentence(&draft), "sign brg_a"]);
+        let cancelled = Mac {
+            passes: false,
+            ..mac()
+        };
+        let (answer, done) = run(cancelled, &draft);
+        assert_eq!(answer, Err("not_mouse"));
+        assert_eq!(done, ["press Approve", sentence(&draft)]);
+    }
+
+    #[test]
     fn a_tool_for_the_whole_conversation_always_asks_touch_id() {
         let tool = fields(Kind::Approval, Scope::ConversationTool);
         let (answer, done) = run(mac(), &tool);
@@ -603,6 +626,7 @@ mod tests {
         for (during_prompt, code) in changes {
             for (kind, press) in [
                 (Kind::ComputerUseStep, Ok(())),
+                (Kind::ChangeDraft, Ok(())),
                 (Kind::Approval, Err("not_mouse")),
             ] {
                 let (answer, done) = run(

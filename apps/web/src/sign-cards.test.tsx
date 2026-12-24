@@ -21,6 +21,8 @@ vi.mock('@tauri-apps/api/core', () => ({
 }));
 
 const states: unknown[] = [];
+// A server render runs no effects, so they are kept here and a test runs them, as React does once a card is on screen.
+const effects: (() => unknown)[] = [];
 vi.mock('react', async original => {
   const react = await original<typeof React>();
   return {
@@ -29,6 +31,7 @@ vi.mock('react', async original => {
       const [value, set] = react.useState(initial);
       return [value, (next: unknown) => { states.push(next); set(next); }];
     },
+    useEffect: (effect: () => unknown) => { effects.push(effect); },
   };
 });
 
@@ -154,6 +157,7 @@ beforeEach(async () => {
   settled.mockReset();
   sent.length = 0;
   states.length = 0;
+  effects.length = 0;
   app();
   server(desktopOnlyApproveText);
   setSigner({ tenant_id: 'tnt_belltech', user_id: me });
@@ -202,6 +206,7 @@ const members = () => {
   }));
   const onAction = given(page, TierChangePanel, 'onAction') as Parameters<typeof TierChangePanel>[0]['onAction'];
   const panel = TierChangePanel({ changes: [change], me, settings: undefined, error: '', onAction });
+  effects.length = 0; // The page above has effects of its own (it needs a window): only the list's are kept.
   return TierChangeList(find(panel, item => item.type === TierChangeList)?.props as unknown as Parameters<typeof TierChangeList>[0]);
 };
 
@@ -259,6 +264,30 @@ test.each(places)('$name：伺服器說現在不用證明，就不叫 App 簽（
   // A decision card is pressed as a choice, every other card as an approve.
   const action = 'kind' in about && about.kind === 'decision' ? 'decide' : 'approve';
   expect(asked('confirm_human_click')).toEqual([{ action, click }]);
+});
+
+/** Runs what the rendered components do once on screen, then undoes it (timers). */
+function appear() {
+  for (const effect of effects.splice(0)) {
+    const undo = effect();
+    if (typeof undo === 'function') (undo as () => void)();
+  }
+}
+
+test.each(places)('$name：卡片出現時再問一次要不要證明，第一次按就叫 App 簽', async ({ tree, button }) => {
+  // Learned before the run that uses Computer Use started.
+  proofs.needed = false;
+  await refreshProofNeeded();
+  proofs.needed = true;
+  proofs.asked = 0;
+  const card = tree();
+  appear();
+  // The decision card renders twice here (the test picks an option), so its effect is kept twice.
+  await vi.waitFor(() => { expect(proofs.asked).toBeGreaterThan(0); });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  pressButton(card, button);
+  await vi.waitFor(() => { expect(sent).toHaveLength(1); });
+  expect(sent[0]?.body).toMatchObject({ desktop_proof: proof });
 });
 
 test('每按一次就再問伺服器要不要證明，下一次照新的答案；問不到就請 App 簽', async () => {

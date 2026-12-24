@@ -1,0 +1,14 @@
+# test: apps/bridge/test/user-texts.test.ts
+# expect-red: puts them after the Agent
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 600c68c14..f175115b2 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -936,7 +936,6 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
+       try {
+         if (input.task.local === true && local && options.userTexts) {
+           userTexts = await options.userTexts(local.key);
+-          for (const label of userTexts.notices) await input.tools.emit([{ type: 'step', label: cutText(label, 200) }]);
+         }
+         if (input.task.local === true && local && options.userMcp) {
+           // Also when this run has no Computer Use: the person has the whole Mac.

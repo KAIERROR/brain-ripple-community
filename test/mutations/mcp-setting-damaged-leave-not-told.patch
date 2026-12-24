@@ -1,12 +1,12 @@
 # test: apps/bridge/test/extensions.test.ts
 # expect-red: leaving with a damaged list tells the person where to look for keys
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
-index 88cda48..1784546 100644
+index e12c27b20..8138af245 100644
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -272,7 +272,7 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles }: Exte
-         const { state: saved, lost } = await takeExtensions(root);
-         const state = allOff(saved);
+@@ -433,7 +433,7 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
+         // Off is written first, also when it has no keys: the folder may stay. A write that fails does not keep the folder.
+         if (state.keys_left.length === 0 && !isNothing(saved)) await saveExtensions(root, state).catch(() => undefined);
          const { keys_left } = state.keys_left.length > 0 ? await write(root, state) : state;
 -        const kept: string[] = lost || keys_left.length > 0 ? [keychainPlace] : [];
 +        const kept: string[] = keys_left.length > 0 ? [keychainPlace] : [];

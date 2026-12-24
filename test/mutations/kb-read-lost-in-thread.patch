@@ -1,15 +1,15 @@
 # test: apps/api/test/kb.integration.ts
 # expect-red: a follow-up in the same thread and a handoff carry on whether the knowledge base was read
 diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
-index fe0825f..9ba6052 100644
+index c5de71c..df7e8f5 100644
 --- a/apps/api/src/dm.ts
 +++ b/apps/api/src/dm.ts
-@@ -237,7 +237,7 @@ export class AgentDm {
+@@ -241,7 +241,7 @@ export class AgentDm {
        entry: { kind: 'agent_dm', agent_id: agentId }, workOrigin: 'agent_dm',
        // What earlier turns read (knowledge, Drive) counts for this task too: a demotion fails it (taskAccess).
        // Only the asker reads an attached file. Words typed in the message are the asker's to give away.
 -      inherit: { kbLevel, kbRead: turns.some((turn) => turn.kbRead), driveTouched: turns.some((turn) => turn.drive),
 +      inherit: { kbLevel, kbRead: false, driveTouched: turns.some((turn) => turn.drive),
          limitedTouched: files.length > 0 || turns.some((turn) => turn.limited),
+         peopleTouched: turns.some((turn) => turn.people),
          localNotesRead: turns.some((turn) => turn.localNotes) },
-     });

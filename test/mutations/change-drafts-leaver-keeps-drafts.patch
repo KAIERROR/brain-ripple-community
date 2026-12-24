@@ -1,0 +1,13 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: the drafts of somebody who leaves end with them
+diff --git a/apps/api/migrations/189-staff-change-drafts.sql b/apps/api/migrations/189-staff-change-drafts.sql
+--- a/apps/api/migrations/189-staff-change-drafts.sql
++++ b/apps/api/migrations/189-staff-change-drafts.sql
+@@ -346,7 +346,6 @@
+       AND r.tenant_id = c.tenant_id AND r.id = c.request_id AND p_user IN (r.subject_id, r.requested_by);
+     DELETE FROM member_change_snoozes WHERE tenant_id = br_tenant() AND user_id = p_user;
+     -- Drafts this person asked for or is named in, and an invitation prepared for their address.
+-    PERFORM br_void_stale_change_drafts();
+     UPDATE staff_change_drafts d SET status = 'void' WHERE d.tenant_id = br_tenant() AND d.status = 'open'
+       AND d.email = (SELECT lower(u.email) FROM "user" u WHERE u.id = p_user);
+     RETURN QUERY SELECT 'tenant'::text, br_tenant();

@@ -14,6 +14,7 @@ import { errorCode } from './attachment-retention.ts';
 import type { SweepScheduler } from './attachment-retention.ts';
 import type { Audit } from './audit-port.ts';
 import type { AuthzSync } from './authz-sync.ts';
+import { expireDrafts } from './change-drafts.ts';
 import { addChannelMember, requirePlainAdd } from './chat.ts';
 import { sharedSyncDb, withSession, withSystemTenant } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
@@ -420,7 +421,8 @@ export class MemberRequestRetention {
     const { openDays, closedDays } = this.keep;
     // Requests to see a channel or document keep the same times and are swept in the same pass.
     const tenants = (await sql<{ tenant_id: string }>`select br_member_change_tenants(${openDays}, ${closedDays}) as tenant_id
-      union select br_access_request_tenants(${openDays}, ${closedDays})`.execute(this.ownSyncDb ?? sharedSyncDb())).rows;
+      union select br_access_request_tenants(${openDays}, ${closedDays})
+      union select br_change_draft_tenants(${closedDays})`.execute(this.ownSyncDb ?? sharedSyncDb())).rows;
     const result = { tenants: tenants.length, expired: 0, failed: 0 };
     for (const { tenant_id: tenantId } of tenants) {
       try {
@@ -437,7 +439,10 @@ export class MemberRequestRetention {
             await this.audit.record(tx, { tenantId, actorId: null, action: 'access_request.expired', objectId: row.id,
               metadata: { kind: row.kind, requester_id: row.requested_by } });
           }
-          return rows.length + asked.length;
+          // Changes staff agents prepared end after 24 hours and go with the closed requests.
+          const drafts = await expireDrafts(tx, this.audit, tenantId);
+          await sql`select br_drop_closed_change_drafts(${closedDays})`.execute(tx);
+          return rows.length + asked.length + drafts;
         });
       } catch (error) {
         result.failed += 1;

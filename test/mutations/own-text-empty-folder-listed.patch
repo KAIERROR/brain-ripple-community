@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-texts.test.ts
+# expect-red: lists only folders with a SKILL.md and a plain name, up to the limit
+diff --git a/apps/bridge/src/user-extensions.ts b/apps/bridge/src/user-extensions.ts
+index 5b79df0a3..1768cd962 100644
+--- a/apps/bridge/src/user-extensions.ts
++++ b/apps/bridge/src/user-extensions.ts
+@@ -98,7 +98,7 @@ export async function readSkillFolders(parent: string): Promise<SkillFile[]> {
+   for (const folder of folders) {
+     const path = skillPath(parent, folder);
+     const read = await readSkill(path, null);
+-    if (read.ok || read.reason !== 'missing') found.push({ folder, path, read });
++    found.push({ folder, path, read });
+   }
+   return found;
+ }

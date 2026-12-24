@@ -1,0 +1,13 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: drops closed ones after 30 days
+diff --git a/apps/api/src/member-requests.ts b/apps/api/src/member-requests.ts
+--- a/apps/api/src/member-requests.ts
++++ b/apps/api/src/member-requests.ts
+@@ -441,7 +441,6 @@
+           }
+           // Changes staff agents prepared end after 24 hours and go with the closed requests.
+           const drafts = await expireDrafts(tx, this.audit, tenantId);
+-          await sql`select br_drop_closed_change_drafts(${closedDays})`.execute(tx);
+           return rows.length + asked.length + drafts;
+         });
+       } catch (error) {

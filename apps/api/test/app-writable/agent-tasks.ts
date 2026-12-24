@@ -225,6 +225,8 @@ export default [
         'could itself',
       br_release_agent_held: 'the caller\'s own task that waits on its own held reply\'s card; set to running for ' +
         'br_count_agent_mentions and back to awaiting_decision in the same call, as br_release_agent_ask',
+      br_create_change_draft: 'only names staff_change_drafts.status (d.status = open), for the limits; never reads ' +
+        'agent_tasks.status',
       br_dispatch_cap_hit: 'only names dispatch_cards.status (c.status <> needs_confirm); it counts a card\'s later ' +
         'tasks whatever their status. The other status it names is the card\'s too (c.status = stopped)',
       br_dispatch_task_due: 'names a dispatch card\'s unfinished tasks to stop, and whether the last one ended (the card ' +
@@ -387,6 +389,15 @@ export default [
     },
     why: asker + '; trigger agent_tasks_limited_stays (168) keeps limited_touched on: a change can set the mark, never ' +
       'take it off',
+  },
+  {
+    table: 'agent_tasks', columns: ['people_touched'],
+    readBy: {
+      br_create_change_draft: 'prepares a change only for a task that already carries the mark, so what the run learned ' +
+        'stays with the asker; an asker setting it on their own task only keeps more of it to themselves',
+      br_task_people_inherited: 'a task that takes over from a marked one starts marked; it only adds the mark',
+    },
+    why: asker + '; trigger agent_tasks_people_stays keeps the mark on once it is set',
   },
   {
     table: 'agent_tasks', columns: ['action_ceiling', 'computer_use_seen',

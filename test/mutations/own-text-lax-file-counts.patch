@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-texts.test.ts
+# expect-red: that others could write, or that names a path, turns them off
+diff --git a/apps/bridge/src/extensions-file.ts b/apps/bridge/src/extensions-file.ts
+index 28e493b9a..0c1d8701e 100644
+--- a/apps/bridge/src/extensions-file.ts
++++ b/apps/bridge/src/extensions-file.ts
+@@ -51,7 +51,7 @@ export const newAcceptedId = () => randomBytes(24).toString('base64url');
+ /** This entry's keychain item, when it has one, as an item nobody uses. */
+ export const keysOf = ({ id, name, accepted }: McpEntry) => (accepted?.has_keys ? [{ id, name }] : []);
+ export const allOff = (state: ExtensionsState): ExtensionsState => ({
+-  ...state, claude_md: null, skills: [],
++  ...state,
+   mcp_servers: state.mcp_servers.map(entry => ({ ...entry, accepted: null })),
+   keys_left: [...state.keys_left, ...state.mcp_servers.flatMap(keysOf)],
+ });
