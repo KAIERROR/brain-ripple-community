@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { sql } from 'kysely';
 import { agentApiPaths, decisionCardList, decisionCardReleaseResult } from '@brain-ripple/contracts/a2a';
-import { channelArchivedMessage, channelRecord, messagePage, messageRecord } from '@brain-ripple/contracts/chat';
+import { channelArchivedMessage, channelRecord, limits, mentionToken, messagePage, messageRecord } from '@brain-ripple/contracts/chat';
 import { computerUseRunningText } from '@brain-ripple/contracts/desktop';
 import { promotionMade } from '@brain-ripple/contracts/promotions';
 import { serverSentencePasses } from '../src/a2a-locked.ts';
@@ -1012,6 +1012,46 @@ void test('the posted text of an approved question holds only mentions the serve
   const mentions = Object.entries(await counts()).filter(([key]) => key.startsWith('agent_mention:'));
   assert.ok(mentions.length > 0);
   assert.ok(mentions.every(([, count]) => count === 1), JSON.stringify(mentions));
+  await complete(asker.token, asker.id, '好');
+});
+
+void test('an approved question calls no audience by a word with hidden characters or spaces in it: refused, the card stays', async () => {
+  const room = await channel(['carol', 'bob'], { visibility: 'public' });
+  const { asker, card } = await heldQuestion(room, [bobsOwn.id]);
+  const before = await said(room);
+  // The fourth in a name the server replaces; the last one only once the mention of nobody is taken out.
+  for (const body of ['@\u200b所有人 好了嗎？', '@ 全体 好了嗎？', '好了嗎？ @every\u2060one',
+    '@[\u200b所有人](' + people.bob.id + ') 好了嗎？', '@@[x](usr_nobody)\u200b所有人 好了嗎？']) {
+    assert.deepEqual(await approved('carol', card.id, body), ['permission', 'pending'], JSON.stringify(body));
+    assert.deepEqual(await said(room), before, JSON.stringify(body));
+    assert.deepEqual(await counts(), {}, JSON.stringify(body));
+  }
+  const text = '大家好了嗎？請寫信到 amy@example.com 或找 @Allison';
+  assert.deepEqual(await approved('carol', card.id, text), [undefined, 'answered']);
+  assert.equal((await rowOf((await said(room)).at(-1)))?.body, text);
+  await complete(asker.token, asker.id, '好');
+});
+
+void test('an approved question is at most as long as a message once the server wrote its names: refused, the card stays, nothing is cut', async () => {
+  const room = await channel(['carol', 'bob'], { visibility: 'public' });
+  const { asker, card } = await heldQuestion(room, [bobsOwn.id]);
+  const before = await said(room);
+  const rename = (to: string) => sql`update "user" set name = ${to} where id = ${people.bob.id}`.execute(admin);
+  // The same person many times under a short name, and plain text up to this length once the server wrote the real name.
+  const [name, mentions] = ['長'.repeat(80), 80];
+  const written = mentionToken({ id: people.bob.id, name }).repeat(mentions);
+  const bodyOf = (length: number) => ('@[x](' + people.bob.id + ')').repeat(mentions) + '好'.repeat(length - written.length);
+  await rename(name);
+  try {
+    assert.deepEqual(await approved('carol', card.id, bodyOf(limits.body + 1)), ['permission', 'pending']);
+    assert.deepEqual(await said(room), before);
+    assert.deepEqual(await counts(), {});
+    // The same card posts the text at the limit, all of it.
+    assert.deepEqual(await approved('carol', card.id, bodyOf(limits.body)), [undefined, 'answered']);
+    assert.equal((await rowOf((await said(room)).at(-1)))?.body, written + '好'.repeat(limits.body - written.length));
+  } finally {
+    await rename('bob');
+  }
   await complete(asker.token, asker.id, '好');
 });
 

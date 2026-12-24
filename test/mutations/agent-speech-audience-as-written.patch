@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-speech-authz.integration.ts
+# expect-red: an audience mention is read without hidden characters and spaces, in both scripts
+diff --git a/apps/api/src/a2a-speech.ts b/apps/api/src/a2a-speech.ts
+--- a/apps/api/src/a2a-speech.ts
++++ b/apps/api/src/a2a-speech.ts
+@@ -31,7 +31,7 @@
+  * Whether a text (NFKC) calls everybody at once. It is read as it is written, where a hidden character ends a word, and
+  * as people see it, without the hidden characters.
+  */
+-const audienceMention = { test: (text: string) => audienceWord.test(text) || audienceWord.test(memoryCleanText(text)) };
++const audienceMention = { test: (text: string) => audienceWord.test(memoryCleanText(text)) };
+ 
+ /** Apply the policy before opening reply tasks, recording usage or writing a channel message. */
+ export function checkA2aSpeech({ channel, chain, taskLevel, workItemLevel, body }: SpeechInput): SpeechDecision {

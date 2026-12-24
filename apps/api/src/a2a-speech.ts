@@ -1,5 +1,6 @@
 import { sql } from 'kysely';
-import { extractMentions, mentionPattern, mentionToken } from '@brain-ripple/contracts/chat';
+import { extractMentions, limits, mentionPattern, mentionToken } from '@brain-ripple/contracts/chat';
+import { memoryCleanText } from '@brain-ripple/contracts/memory';
 import { dataLevelRank, type DataLevel } from '@brain-ripple/contracts/policy';
 import { a2aFixedSentence, a2aSpeechReviewReason, type A2aSpeechReviewReason } from './a2a-locked.ts';
 import { lockChannels } from './chat.ts';
@@ -25,7 +26,12 @@ type SpeechDecision =
 type SpeechTask = Pick<TaskRow, 'origin_user_id' | 'origin' | 'agent_id' | 'status' | 'data_level' | 'kb_level'
   | 'thread_level' | 'local_touched' | 'limited_touched' | 'local_notes_read'> & { handoff: Pick<TaskRow['handoff'], 'entry' | 'context'> };
 
-const audienceMention = /@\[?(?:(?:所有人|頻道|全體|大家|此頻道)|(?:everyone|channel|here|all)\b)/iu;
+const audienceWord = /@\s*(?:\[\s*)?(?:所有人|此?[頻频]道|全[體体]|大家|(?:everyone|channel|here|all)\b)/iu;
+/**
+ * Whether a text (NFKC) calls everybody at once. It is read as it is written, where a hidden character ends a word, and
+ * as people see it, without the hidden characters.
+ */
+const audienceMention = { test: (text: string) => audienceWord.test(text) || audienceWord.test(memoryCleanText(text)) };
 
 /** Apply the policy before opening reply tasks, recording usage or writing a channel message. */
 export function checkA2aSpeech({ channel, chain, taskLevel, workItemLevel, body }: SpeechInput): SpeechDecision {
@@ -149,9 +155,11 @@ const namedByServer = (text: string, people: ReadonlyMap<string, { id: string; n
 /**
  * The text the owner of a held question's or a held reply's card approves. The category is the owner's decision; what
  * the owner cannot decide is checked again, on the text as it was sent and on the text that is posted: no audience
- * mention, and every mention in the posted text is one of this channel's people as the server writes it, so the people
- * counted are the people it names. Otherwise null = refused. The rest of the text stays as the owner wrote it. Guests
- * need no check here, and member_tiers gives none (tier_read shows a person their own tier only): br_release_agent_ask
+ * mention, and every person mention in the posted text is one of this channel's people as the server writes it, so the
+ * people counted are the people it names. With those names it is at most as long as a person's own message may be,
+ * counted the same way (limits.body, in UTF-16 units), so the database keeps all of it. Otherwise null = refused. The
+ * rest of the text stays as the owner wrote it.
+ * Guests need no check here, and member_tiers gives none (tier_read shows a person their own tier only): br_release_agent_ask
  * and br_release_agent_held post nothing while the channel has a guest.
  */
 export async function approvedA2aSpeech(tx: DbTransaction, session: DbSession, channelId: string, body: string) {
@@ -164,6 +172,7 @@ export async function approvedA2aSpeech(tx: DbTransaction, session: DbSession, c
   const text = namedByServer(body, members);
   if (audienceMention.test(text.normalize('NFKC'))) return null;
   if (namedByServer(text, members) !== text) return null;
+  if (text.length > limits.body) return null;
   return { body: text, mentions: rows.map(({ id }) => id) };
 }
 

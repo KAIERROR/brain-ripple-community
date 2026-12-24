@@ -6,7 +6,7 @@ import type { RawBuilder } from 'kysely';
 import { eventsResponse } from '@brain-ripple/contracts/bridge';
 import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
 import { decisionCardList, decisionCardReleaseResult } from '@brain-ripple/contracts/a2a';
-import { channelArchivedMessage, channelRecord, messagePage, messageRecord } from '@brain-ripple/contracts/chat';
+import { channelArchivedMessage, channelRecord, limits, mentionToken, messagePage, messageRecord } from '@brain-ripple/contracts/chat';
 import { computerUseRunningText } from '@brain-ripple/contracts/desktop';
 import { createApp } from '../src/app.ts';
 import { withSession } from '../src/db.ts';
@@ -1707,6 +1707,91 @@ void test('the posted text of an approved answer holds only mentions the server 
   await complete((await bridgeOf('bob')).token, task, '好');
 });
 
+void test('an approved answer calls no audience by a word with hidden characters or spaces in it; an address is posted', async () => {
+  // The fourth in a name the server replaces; the last two only once the mention of nobody is taken out.
+  const bodies = ['@\u200b所有人 我答應下週交付', '@ 全体 我答應下週交付', '我答應下週交付 @every\u2060one',
+    mentionOf('carol', '\u200b所有人') + ' 我答應下週交付',
+    '@@[x](usr_nobody)\u200b所有人 我答應下週交付', '我答應下週交付 @ @[x](usr_nobody)频道'];
+  const { shown, kept, task, heldId, cardId } = await heldForBob();
+  const [messages, before] = [await shown(), await kept()];
+  for (const body of bodies) {
+    assert.deepEqual(await approved('bob', cardId, body), ['permission', 'pending'], JSON.stringify(body));
+    assert.deepEqual(await shown(), messages, 'the fixed sentence stays: ' + JSON.stringify(body));
+    assert.deepEqual(await kept(), before, 'nothing counted, no Agent moved on: ' + JSON.stringify(body));
+  }
+  assert.deepEqual(releaseReasons(heldId), bodies.map(() => 'permission'));
+  const text = '大家好，我答應下週交付，請寫信到 amy@example.com 或找 @Allison';
+  assert.deepEqual(await approved('bob', cardId, text), [undefined, 'answered']);
+  assert.equal((await heldRow(heldId))?.body, text);
+  await complete((await bridgeOf('bob')).token, task, '好');
+});
+
+/** While the test runs, this person has this name. */
+async function named(who: Who, name: string, during: () => Promise<void>) {
+  const rename = (to: string) => sql`update "user" set name = ${to} where id = ${people[who].id}`.execute(admin);
+  await rename(name);
+  try {
+    await during();
+  } finally {
+    await rename(who);
+  }
+}
+
+void test('an approved answer is at most as long as a message once the server wrote its names: refused, the card stays, nothing is cut', async () => {
+  const { shown, kept, task, heldId, cardId } = await heldForBob();
+  const [messages, before] = [await shown(), await kept()];
+  // The same person many times under a short name, and plain text up to this length once the server wrote the real name.
+  const mentions = 80;
+  const bodyOf = (name: string, length: number) => {
+    const written = mentionToken({ id: people.carol.id, name }).repeat(mentions);
+    return [mentionOf('carol', 'x').repeat(mentions), written].map((text) => text + '好'.repeat(length - written.length));
+  };
+  // Eighty characters, and forty that are two UTF-16 units each: the length is a person's message's, in those units.
+  const names = ['長'.repeat(80), '😀'.repeat(40)];
+  for (const name of names) {
+    await named('carol', name, async () => {
+      const [body, posted] = bodyOf(name, limits.body + 1);
+      assert.equal(posted.length, limits.body + 1);
+      assert.deepEqual(await approved('bob', cardId, body), ['permission', 'pending'], name);
+      assert.deepEqual(await shown(), messages, 'the fixed sentence stays: ' + name);
+      assert.deepEqual(await kept(), before, 'nothing counted, no Agent moved on: ' + name);
+      assert.equal((await statusOf(task))?.status, 'awaiting_decision', name);
+    });
+  }
+  assert.deepEqual(releaseReasons(heldId), names.map(() => 'permission'));
+  // The same card posts the text at the limit, all of it.
+  await named('carol', names[0], async () => {
+    const [body, posted] = bodyOf(names[0], limits.body);
+    assert.equal(posted.length, limits.body);
+    assert.deepEqual(await approved('bob', cardId, body), [undefined, 'answered']);
+    assert.equal((await heldRow(heldId))?.body, posted);
+  });
+  assert.deepEqual(await mentionsOf(bobsOwn.id), { day: 1, hour: 1 });
+  await complete((await bridgeOf('bob')).token, task, '好');
+});
+
+void test('a member whose name begins like an audience word is not named in an approved answer: refused, the card stays', async () => {
+  const { shown, kept, task, heldId, cardId } = await heldForBob();
+  const [messages, before] = [await shown(), await kept()];
+  const names = ['大家長', 'All Chen'];
+  for (const name of names) {
+    await named('carol', name, async () => {
+      // Under the real name, and under another one the server replaces with it.
+      for (const label of [name, 'carol']) {
+        assert.deepEqual(await approved('bob', cardId, mentionOf('carol', label) + ' 我答應下週交付'),
+          ['permission', 'pending'], name + ' ' + label);
+        assert.deepEqual(await shown(), messages, 'the fixed sentence stays: ' + name);
+        assert.deepEqual(await kept(), before, 'nothing counted, no Agent moved on: ' + name);
+      }
+    });
+  }
+  assert.deepEqual(releaseReasons(heldId), Array<string>(4).fill('permission'));
+  // Written without the mention, the text goes out.
+  assert.deepEqual(await approved('bob', cardId, '大家長，我答應下週交付'), [undefined, 'answered']);
+  assert.equal((await heldRow(heldId))?.body, '大家長，我答應下週交付');
+  await complete((await bridgeOf('bob')).token, task, '好');
+});
+
 void test('an approved answer over the personal mention limit is taken back whole: the text, the counts and the group', async () => {
   const { shown, kept, question, task, heldId, cardId } = await heldForBob();
   const text = mentionOf('carol') + ' 我答應下週交付';
@@ -1814,6 +1899,24 @@ void test('br_post_agent_reply answers for the person of the task only: anyone e
   assert.deepEqual(await shown(), messages);
   assert.deepEqual(await kept(), before);
   await complete(bob.token, task, '好');
+});
+
+void test('br_release_agent_held refuses an empty text itself: the held answer, its card and its task stay', async () => {
+  const { shown, kept, task, heldId, cardId } = await heldForBob();
+  const [messages, before] = [await shown(), await kept()];
+  const releasing = (body: string | null) =>
+    direct('bob', sql<{ r: unknown }>`select br_release_agent_held(${heldId}, ${body}, false, 0) as r`);
+  for (const body of ['', '   ', null]) {
+    await assert.doesNotReject(async () => {
+      assert.deepEqual(await releasing(body), { refused: 'permission' }, JSON.stringify(body));
+    }, 'the function answers by itself: ' + JSON.stringify(body));
+    assert.deepEqual(await shown(), messages, JSON.stringify(body));
+    assert.deepEqual(await kept(), before, JSON.stringify(body));
+    assert.equal((await statusOf(task))?.status, 'awaiting_decision', JSON.stringify(body));
+  }
+  assert.equal((await heldRow(heldId))?.agent_lock, 'commitment');
+  assert.deepEqual(await approved('bob', cardId, '我答應下週交付'), [undefined, 'answered']);
+  await complete((await bridgeOf('bob')).token, task, '好');
 });
 
 void test('the limited mark refused only in the tests about it: every other refusal here is by the rule its test names', () => {
