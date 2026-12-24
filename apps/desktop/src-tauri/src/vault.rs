@@ -817,6 +817,7 @@ mod tests {
 
     const APP: &str = include_str!("lib.rs");
     const STATE: &str = include_str!("computer_use_app.rs");
+    const BRIDGE: &str = include_str!("bridge.rs");
 
     /// The Bridge goes after the window, so its cua-driver never runs on while the window is still there.
     #[test]
@@ -843,6 +844,19 @@ mod tests {
         let launch = body(APP, "vault_closes: {", "driver: cua_driver");
         let closes = "computer_use.vault.close().wait();";
         assert!(launch.contains(closes), "{launch}");
+    }
+
+    /// The pause that opening the window holds is the one that every cua-driver of the Bridge starts under.
+    #[test]
+    fn the_bridges_computer_use_stands_still_under_the_same_pause() {
+        let launch = body(APP, "let launch = ComputerUseLaunch {", "vault_closes: {");
+        let same = "pause:handle.state::<computer_use_app::ComputerUse>().vault.pause.clone(),";
+        assert!(launch.contains(same), "{launch}");
+        let start = body(BRIDGE, "let cua = match (", "let agent_browser =");
+        let kept = "let(driver,pause)=(driver.clone(),launch.pause.clone());";
+        assert!(start.contains(kept), "{start}");
+        let under = "cua_host::drive(stream,&driver,pins,&pause)";
+        assert!(start.contains(under), "{start}");
     }
 
     /// An earlier start may have been stopped in the middle of a wipe. The Bridge does not wait for this one.
