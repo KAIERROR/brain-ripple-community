@@ -23,7 +23,7 @@ import { departedRoutes, sentBody } from '../src/departed.ts';
 import type { ExportDoc } from '../src/departed-parts.ts';
 import { buildExportPart, exportPlan } from '../src/departed-parts.ts';
 import { ApiError, errorBody, errorBodyOf, errors } from '../src/http.ts';
-import { withKbSync } from '../src/kb.ts';
+import { KbService, withKbSync } from '../src/kb.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { joinAsFixture } from './fixture-member.ts';
 import { openSpaces } from './kb-space-fixture.ts';
@@ -97,6 +97,7 @@ const people = {
   nia: { id: 'usr_kbdep_nia_' + run, tier: 'inner' },
   rita: { id: 'usr_kbdep_rita_' + run, tier: 'inner' },
   omar: { id: 'usr_kbdep_omar_' + run, tier: 'inner' },
+  theo: { id: 'usr_kbdep_theo_' + run, tier: 'inner' },
 } as const;
 type Who = keyof typeof people;
 
@@ -1235,6 +1236,46 @@ void test('every personal folder of the person is given as it was when they left
   assert.deepEqual((await asDeparted('zara', (tx) => exportDocs(tx, ids))).map((row) => [row.path, row.body]),
     [['personal-zara-' + run + '/one.md', 'FAKE 一'], [folder + '/two.md', 'FAKE 二']]);
   assert.equal((await asDeparted('zara', exportIndex)).length, 2);
+});
+
+void test('a document that a sync renamed and raised above them before they left is not given under its old name, and is counted', async () => {
+  const kb = new KbService(db, sync, () => undefined);
+  const folder = 'personal-theo-' + run;
+  const alice = { tenantId, userId: people.alice.id }, bridge = 'brg_kbdep_' + hex().slice(0, 16);
+  const file = (level: string, text: string) => '---\nclassification: ' + level + '\n---\n\n# FAKE Theo\n\n' + text + '\n';
+  /** One whole run of the source, as Alice's Bridge brings it. */
+  const synced = async (round: string, changes: Parameters<typeof kb.applyChanges>[4]) => {
+    const runId = 'kbr_kbdep_' + hex().slice(0, 16), head = round.repeat(40);
+    await sql`insert into kb_sync_runs (id, tenant_id, source_id, trigger, status)
+      values (${runId}, ${tenantId}, ${sourceId}, 'schedule', 'queued')`.execute(admin);
+    assert.equal((await kb.claim(alice, bridge))?.run_id, runId);
+    assert.equal(await kb.applyChanges(alice, bridge, runId, head, changes), changes.length);
+    assert.equal(await kb.complete(alice, bridge, runId, 'succeeded', head, null), true);
+  };
+  const docs = async () => (await sql<{ id: string; path: string; held: boolean }>`select id, path, held from kb_docs
+    where tenant_id = ${tenantId} and space_id = ${spaces.theo} order by path`.execute(admin)).rows;
+
+  await synced('1', [{ op: 'upsert', path: folder + '/mine.md', content: file('internal', 'FAKE MINE') },
+    { op: 'upsert', path: folder + '/old-name.md', content: file('internal', 'FAKE OLD BODY') }]);
+  const [mine, renamed] = await docs();
+  assert.deepEqual([mine, renamed].map(({ path, held }) => [path, held]),
+    [[folder + '/mine.md', false], [folder + '/old-name.md', false]], 'control: both are theirs');
+  await synced('2', [{ op: 'rename', from: folder + '/old-name.md', path: folder + '/raised-name.md',
+    content: file('secret', 'FAKE NEW BODY') }]);
+  assert.deepEqual(await docs(), [mine, { id: renamed.id, path: folder + '/raised-name.md', held: true }],
+    'the same document, held before they leave');
+
+  await remove('theo');
+  assert.deepEqual((await asDeparted('theo', exportIndex)).map((row) => row.id), [mine.id]);
+  assert.deepEqual((await asDeparted('theo', (tx) => exportDocs(tx, [mine.id, renamed.id]))).map((row) => row.path), [folder + '/mine.md']);
+  assert.equal(await asDeparted('theo', exportHeld), 1);
+  const response = await call('theo', departedApiPaths.export(tenantId));
+  assert.equal(response.status, 200, response.bytes.toString());
+  const files = unzip(response.bytes);
+  assert.deepEqual([...files.keys()].sort(), [infoFile, 'not-included.txt', folder + '/mine.md']);
+  assert.ok(files.get('not-included.txt')?.startsWith('這次匯出共有 1 篇文件'));
+  const all = [...files.keys(), ...files.values()].join('\n');
+  assert.ok(!['old-name', 'raised-name', 'OLD BODY', 'NEW BODY'].some((word) => all.includes(word)), 'neither name and no text');
 });
 
 void test('a document that rose above them after they left stays back when it is lowered again, and is counted', async () => {
