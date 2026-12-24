@@ -113,6 +113,14 @@ test.each([
   expect(refused).not.toMatch(/tsk_1|Bob|<table|1 筆|還沒有紀錄/);
 });
 
+test('the signal that gives a read up reaches the request', async () => {
+  const sent: RequestInit[] = [];
+  vi.stubGlobal('fetch', (_path: string, init: RequestInit) => { sent.push(init); return Promise.resolve(Response.json(pageOf([]))); });
+  const { signal } = new AbortController();
+  await httpAuditRecordsApi.list({}, signal);
+  expect(sent.map(init => init.signal === signal)).toEqual([true]);
+});
+
 test('the page has an address of its own', () => {
   expect(parseRoute('#/audit')).toEqual({ view: 'audit' });
   expect(routeHash({ view: 'audit' })).toBe('#/audit');

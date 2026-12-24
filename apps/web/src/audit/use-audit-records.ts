@@ -20,14 +20,18 @@ export interface AuditList {
   restart: () => void;
 }
 
-/** The records of one search, a page at a time. Nothing is kept after the search changes or the page closes. */
+/**
+ * The records of one search, a page at a time. Nothing is kept after the search changes or the page closes: a read still
+ * under way is then given up.
+ */
 export function useAuditRecords(api: AuditRecordsApi, search: AuditSearch): AuditList {
   const client = useQueryClient();
   const queryKey = ['audit-records', search];
   const { data, error, isPending, isFetching, isFetchingNextPage, hasNextPage, fetchNextPage } = useInfiniteQuery({
     queryKey,
-    queryFn: async ({ pageParam }) => {
-      const page = await api.list({ ...search, ...(pageParam !== undefined && { cursor: pageParam }) });
+    // Without `signal` a read that nobody waits for any more would go on, and keep the old pages until it ends.
+    queryFn: async ({ pageParam, signal }) => {
+      const page = await api.list({ ...search, ...(pageParam !== undefined && { cursor: pageParam }) }, signal);
       if (page.next_cursor !== null && page.next_cursor === pageParam) throw new Error('The cursor did not advance');
       return page;
     },
@@ -36,7 +40,7 @@ export function useAuditRecords(api: AuditRecordsApi, search: AuditSearch): Audi
     gcTime: 0,
     refetchOnWindowFocus: false,
   });
-  // A refusal also takes away the pages that were listed before it.
+  // A refusal also takes the pages that were listed before it off the list.
   const pages = data && !(error && clearsRecords(error)) ? data.pages : [];
   return {
     pages,

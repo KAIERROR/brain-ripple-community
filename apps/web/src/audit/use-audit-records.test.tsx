@@ -16,23 +16,25 @@ beforeEach(() => { vi.resetModules(); });
 afterEach(() => { close(); close = () => undefined; vi.unstubAllGlobals(); });
 
 type Failure = new (status: number) => Error;
-/** The list on a page that runs. `answers` are given one for each question, in turn; `asked` holds the questions. */
-async function openList(search: AuditSearch, answers: (failure: Failure) => (Promise<AuditPageOfRecords> | AuditPageOfRecords)[]) {
+/** The list on a page that runs. `answers` are given one for each question, in turn; `asked` holds the questions, `signals` what gives each one up. */
+async function openList(opened: AuditSearch, answers: (failure: Failure) => (Promise<AuditPageOfRecords> | AuditPageOfRecords)[]) {
   const page = openPage('#/audit');
   const { createRoot } = await import('react-dom/client');
   const { QueryAndParts: Around } = await import('../ui/query-and-parts.tsx');
   const { useAuditRecords } = await import('./use-audit-records.ts');
   const { ApiFailure } = await import('../api.ts');
   const asked: AuditSearch[] = [];
+  const signals: (AbortSignal | undefined)[] = [];
   const left = [...answers(ApiFailure)];
   const api: AuditRecordsApi = {
-    list(question) {
+    list(question, signal) {
       asked.push(question);
+      signals.push(signal);
       const answer = left.shift();
       return answer ? Promise.resolve(answer) : Promise.reject(new Error('Not expected'));
     },
   };
-  function List() {
+  function List({ search }: { search: AuditSearch }) {
     const list = useAuditRecords(api, search);
     return (
       <div>
@@ -46,8 +48,9 @@ async function openList(search: AuditSearch, answers: (failure: Failure) => (Pro
   }
   const root = createRoot(page.root);
   close = () => { root.unmount(); };
-  root.render(<Around><List /></Around>);
-  return { asked, press: page.press, shows: (...texts: string[]) => vi.waitFor(() => { for (const text of texts) expect(page.shown()).toContain(text); }), shown: page.shown };
+  const choose = (search: AuditSearch) => { root.render(<Around><List search={search} /></Around>); };
+  choose(opened);
+  return { asked, signals, choose, press: page.press, shows: (...texts: string[]) => vi.waitFor(() => { for (const text of texts) expect(page.shown()).toContain(text); }), shown: page.shown };
 }
 const refused = (failure: Failure, status: number) => {
   const answer = Promise.reject<AuditPageOfRecords>(new failure(status));
@@ -95,6 +98,29 @@ test('reading again starts at the newest record and shows nothing old until the 
   answer(pageOf('aud_newest'));
   await shows('aud_newest', '讀好了');
   expect(asked).toEqual([{}, {}]);
+});
+
+test('a search left while older records were on their way starts over when it is chosen again', async () => {
+  let older: (page: AuditPageOfRecords) => void = () => undefined;
+  let again: (page: AuditPageOfRecords) => void = () => undefined;
+  const { asked, signals, choose, press, shows, shown } = await openList({}, () => [
+    first, new Promise<AuditPageOfRecords>(resolve => { older = resolve; }),
+    pageOf('aud_blocked'), new Promise<AuditPageOfRecords>(resolve => { again = resolve; }),
+  ]);
+  await shows('aud_new');
+  press('更早');
+  await vi.waitFor(() => { expect(asked).toHaveLength(2); });
+  choose({ result: 'blocked' });
+  await shows('aud_blocked');
+  expect(signals.map(signal => signal?.aborted)).toEqual([false, true, false]);
+  choose({});
+  await shows('讀取中');
+  expect(shown()).not.toContain('aud_new');
+  older(pageOf('aud_old'));
+  again(pageOf('aud_latest'));
+  await shows('aud_latest', '讀好了');
+  expect(shown()).not.toContain('aud_old');
+  expect(asked).toEqual([{}, { cursor: 'aud_new' }, { result: 'blocked' }, {}]);
 });
 
 test('a cursor that comes back unchanged is an error, not the same page over and over', async () => {

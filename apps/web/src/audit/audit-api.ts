@@ -18,8 +18,8 @@ export type AuditRecord = AuditPageOfRecords['items'][number];
 export type AuditSearch = Partial<AuditRecordQuery>;
 
 export interface AuditRecordsApi {
-  /** Newest first. The next page needs the same search with the `cursor` of the page before. */
-  list(search: AuditSearch): Promise<AuditPageOfRecords>;
+  /** Newest first. The next page needs the same search with the `cursor` of the page before. `signal` gives the read up. */
+  list(search: AuditSearch, signal?: AbortSignal): Promise<AuditPageOfRecords>;
 }
 
 const words: Readonly<Record<number, string>> = {
@@ -42,7 +42,7 @@ export function auditAddress(search: AuditSearch): string {
 export const parseAuditPage = (value: unknown): AuditPageOfRecords => readablePage.parse(value);
 
 export const httpAuditRecordsApi: AuditRecordsApi = {
-  async list(search) { return parseAuditPage(await request(auditAddress(search), undefined, 'GET', words)); },
+  async list(search, signal) { return parseAuditPage(await request(auditAddress(search), undefined, 'GET', words, [], signal)); },
 };
 
 /** What to show for a failed read. */

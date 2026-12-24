@@ -3,13 +3,13 @@
 # expect-red: an answer of 403 takes the records already listed off the screen
 # expect-red: an answer of 503 takes the records already listed off the screen
 diff --git a/apps/web/src/audit/use-audit-records.ts b/apps/web/src/audit/use-audit-records.ts
-index c3bd96e37..c02463f30 100644
+index 5486a7789..ab8b0bd79 100644
 --- a/apps/web/src/audit/use-audit-records.ts
 +++ b/apps/web/src/audit/use-audit-records.ts
-@@ -37,7 +37,7 @@ export function useAuditRecords(api: AuditRecordsApi, search: AuditSearch): Audi
+@@ -41,7 +41,7 @@ export function useAuditRecords(api: AuditRecordsApi, search: AuditSearch): Audi
      refetchOnWindowFocus: false,
    });
-   // A refusal also takes away the pages that were listed before it.
+   // A refusal also takes the pages that were listed before it off the list.
 -  const pages = data && !(error && clearsRecords(error)) ? data.pages : [];
 +  const pages = data ? data.pages : [];
    return {

@@ -75,7 +75,7 @@ export const auditRecordPage = z.object({
   agents: z.object({ id: AgentId, name: z.string() }).array(),
   /** Send it back unchanged as cursor for older records. An opaque string: do not read it, keep it or use it elsewhere. */
   next_cursor: z.string().nullable(),
-  /** true: the server stopped before it reached the end, so a short or empty page is not the end. Go on with next_cursor. */
+  /** true: the server stopped before it reached the end, so a short or empty page may not be the end. Go on with next_cursor. */
   scan_stopped: z.boolean(),
 });
 export type AuditRecordPage = z.infer<typeof auditRecordPage>;

@@ -1,15 +1,15 @@
 # test: apps/web/src/audit/use-audit-records.test.tsx
 # expect-red: older records are added below, asked for with the same conditions and the cursor of the page before
 diff --git a/apps/web/src/audit/use-audit-records.ts b/apps/web/src/audit/use-audit-records.ts
-index c3bd96e37..9075edf03 100644
+index 5486a7789..a818a99d2 100644
 --- a/apps/web/src/audit/use-audit-records.ts
 +++ b/apps/web/src/audit/use-audit-records.ts
-@@ -27,7 +27,7 @@ export function useAuditRecords(api: AuditRecordsApi, search: AuditSearch): Audi
-   const { data, error, isPending, isFetching, isFetchingNextPage, hasNextPage, fetchNextPage } = useInfiniteQuery({
+@@ -31,7 +31,7 @@ export function useAuditRecords(api: AuditRecordsApi, search: AuditSearch): Audi
      queryKey,
-     queryFn: async ({ pageParam }) => {
--      const page = await api.list({ ...search, ...(pageParam !== undefined && { cursor: pageParam }) });
-+      const page = await api.list(pageParam === undefined ? search : { cursor: pageParam });
+     // Without `signal` a read that nobody waits for any more would go on, and keep the old pages until it ends.
+     queryFn: async ({ pageParam, signal }) => {
+-      const page = await api.list({ ...search, ...(pageParam !== undefined && { cursor: pageParam }) }, signal);
++      const page = await api.list(pageParam === undefined ? search : { cursor: pageParam }, signal);
        if (page.next_cursor !== null && page.next_cursor === pageParam) throw new Error('The cursor did not advance');
        return page;
      },
