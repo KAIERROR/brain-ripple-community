@@ -90,8 +90,11 @@ it('a Bridge whose app is gone ends, and the MCP server that it runs ends with i
     args: [fileURLToPath(new URL('./fake-user-mcp.ts', import.meta.url)), join(dir, 'seen'), 'silent'] } } }));
   const { child, ask, list } = start();
   const id = (await list()).mcp_servers[0]?.id;
-  ask('extension_set', { kind: 'mcp_server', id, enabled: true });
-  const { pid, child: own } = await vi.waitFor(async () => JSON.parse(await readFile(join(dir, 'seen'), 'utf8')) as { pid: number; child: number }, 10_000);
+  const answer = ask('mcp_prepare', { id });
+  const { pid, child: own } = await vi.waitFor(async () => {
+    expect(answer()).toBeUndefined(); // an answer this early is a refusal: the server was not started
+    return JSON.parse(await readFile(join(dir, 'seen'), 'utf8')) as { pid: number; child: number };
+  }, 10_000);
   expect([alive(pid), alive(own)]).toEqual([true, true]);
   child.stdin.end();
   await vi.waitFor(() => { expect(child.exitCode).toBe(0); }, 20_000);
