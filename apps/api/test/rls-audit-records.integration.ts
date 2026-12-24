@@ -432,6 +432,29 @@ void test('audit records: with no time left to look for the end of the period, t
     [[[], true], [[], true], [[4, 3], true], [[2], false]]);
 });
 
+void test('audit records: with time for only a part of that search, the pages go on from the place found and miss nothing', async () => {
+  const f = await company();
+  const before = await f.count(sql`select coalesce(max(seq), 0) as n from audit_records where tenant_id = ${f.tenantId}`);
+  // Later than what making the company recorded: record times follow the order of the records.
+  const at = (hour: number) => new Date(Date.parse('2099-01-01T00:00:00Z') + hour * 3_600_000).toISOString();
+  const ids = await put(f.tenantId, Array.from({ length: 100 }, (_, hour) => ({ action: 'auth.logout', actor: f.ids.ana, at: at(hour) })));
+  // Between a quarter and a half of all the records: the first step of the search moves its upper end, the second its lower end.
+  const wanted = Math.floor((before + 100) * 3 / 8) - before;
+  assert.ok(wanted > 0, 'the company began with too many records: ' + String(before));
+  // Each look at this clock is a second later, so the budget ends after two steps.
+  let time = 0;
+  const now = () => {
+    time += 1000;
+    return time;
+  };
+  const read = routeFor(f.sessionOf('ana'), { scan: { rows: 4, budgetMs: 6000, now } });
+  const pages = await pagesOf(read, 'from=' + at(wanted) + '&to=' + at(wanted + 3));
+  const place = ids.indexOf(pages[0]?.next_cursor ?? '');
+  assert.deepEqual([pages[0]?.items, pages[0]?.scan_stopped], [[], true]);
+  assert.ok(place > wanted + 3 && place < ids.length - 4, 'the search began and did not end: ' + String(place));
+  assert.deepEqual(pages.flatMap((page) => idsOf(page.items)).map((id) => ids.indexOf(id)), [wanted + 2, wanted + 1, wanted]);
+});
+
 void test('audit records: a scan the database ends for time answers 503, to be tried again, with no records', async () => {
   const f = await company();
   const item = await madeId(f, 'ana', '/work-items', { title: 'FAKE', description: '', owner_id: f.ids.ana });

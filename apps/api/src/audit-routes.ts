@@ -25,8 +25,10 @@ export interface AuditScan {
   batches: number;
   /** For the whole scan. At its start, and before each read of records and each kind checked, a statement may take what is left of it, or leastMs if that is more. */
   budgetMs: number;
+  /** The clock of the budget, in milliseconds. */
+  now: () => number;
 }
-const usualScan: AuditScan = { rows: 500, batches: 10, budgetMs: 2000 };
+const usualScan: AuditScan = { rows: 500, batches: 10, budgetMs: 2000, now: () => performance.now() };
 /** A statement of the scan is allowed at least this, so that a short one does not fail when the budget is nearly used. */
 const leastMs = 250;
 /** The limit of each statement after the scan: the names, and whether the caller is still the admin. */
@@ -186,9 +188,9 @@ async function batchOf(tx: DbTransaction, tenantId: string, query: AuditRecordQu
 
 /**
  * Every record older than `to` is before this place, if the clocks differ by no more than clockSlackMs. null: there is no record.
- * After `until` it stops at the place found so far: more records than needed may be before that one, but none of these is missed.
+ * With no time left it stops at the place found so far: more records than needed may be before that one, but none of these is missed.
  */
-async function startBefore(tx: DbTransaction, tenantId: string, to: string, until: number, ready: () => Promise<void>) {
+async function startBefore(tx: DbTransaction, tenantId: string, to: string, timeLeft: () => number, ready: () => Promise<void>) {
   const limit = Date.parse(to) + clockSlackMs;
   await ready();
   const newest = (await sql<{ seq: string }>`select seq from audit_records where tenant_id = ${tenantId}
@@ -197,7 +199,7 @@ async function startBefore(tx: DbTransaction, tenantId: string, to: string, unti
   // The last record at or before `low`, if any, is older than the limit. Once `high` has moved, the last at or before `high + 1` is not.
   let low = 0n;
   let high = BigInt(newest.seq);
-  while (low < high && performance.now() < until) {
+  while (low < high && timeLeft() > 0) {
     const middle = (low + high + 1n) / 2n;
     await ready();
     const row = (await sql<{ recorded_at: Date }>`select recorded_at from audit_records
@@ -219,17 +221,18 @@ interface Scanned { found: ShownRecord[]; cursor: string | null; stopped: boolea
 async function scanRecords(
   tx: DbTransaction, tenantId: string, query: AuditRecordQuery, reader: Reader, scan: AuditScan,
 ): Promise<Scanned> {
-  const until = performance.now() + scan.budgetMs;
-  const ready = async () => { await limitStatements(tx, Math.max(until - performance.now(), leastMs)); };
+  const until = scan.now() + scan.budgetMs;
+  const timeLeft = () => until - scan.now();
+  const ready = async () => { await limitStatements(tx, Math.max(timeLeft(), leastMs)); };
   await ready();
   let before = query.cursor ? await placeOf(tx, tenantId, query.cursor) : null;
   const none: Scanned = { found: [], cursor: null, stopped: false };
   // As for an id that does not exist, though some records of such an Agent are shown under another id.
   if (query.object_id?.startsWith('agt_') && (await reader.seesAgents([query.object_id])).size === 0) return none;
-  if (before === null && query.to) before = await startBefore(tx, tenantId, query.to, until, ready);
+  if (before === null && query.to) before = await startBefore(tx, tenantId, query.to, timeLeft, ready);
   const found: ShownRecord[] = [];
   let last: string | null = null;
-  for (let batch = 0; batch < scan.batches && (batch === 0 || performance.now() < until); batch++) {
+  for (let batch = 0; batch < scan.batches && (batch === 0 || timeLeft() > 0); batch++) {
     await ready();
     const rows = await batchOf(tx, tenantId, query, before, scan.rows);
     const shown = await reader.shown(rows.filter((row) => row.matches), ready);

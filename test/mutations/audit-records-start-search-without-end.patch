@@ -1,14 +1,15 @@
 # test: apps/api/test/rls-audit-records.integration.ts
 # expect-red: audit records: with no time left to look for the end of the period, the pages still give each record once
+# expect-red: audit records: with time for only a part of that search, the pages go on from the place found and miss nothing
 diff --git a/apps/api/src/audit-routes.ts b/apps/api/src/audit-routes.ts
-index 76473144b..42126a30b 100644
+index 9f11df95c..4670d1112 100644
 --- a/apps/api/src/audit-routes.ts
 +++ b/apps/api/src/audit-routes.ts
-@@ -197,7 +197,7 @@ async function startBefore(tx: DbTransaction, tenantId: string, to: string, unti
+@@ -199,7 +199,7 @@ async function startBefore(tx: DbTransaction, tenantId: string, to: string, time
    // The last record at or before `low`, if any, is older than the limit. Once `high` has moved, the last at or before `high + 1` is not.
    let low = 0n;
    let high = BigInt(newest.seq);
--  while (low < high && performance.now() < until) {
+-  while (low < high && timeLeft() > 0) {
 +  while (low < high) {
      const middle = (low + high + 1n) / 2n;
      await ready();

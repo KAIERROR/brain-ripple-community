@@ -1,5 +1,6 @@
 # test: apps/api/test/rls-audit-records.integration.ts
 # expect-red: audit records: with no time left to look for the end of the period, the pages still give each record once
+# expect-red: audit records: with time for only a part of that search, the pages go on from the place found and miss nothing
 diff --git a/apps/api/src/audit-routes.ts b/apps/api/src/audit-routes.ts
 index 76473144b..388e5b1d6 100644
 --- a/apps/api/src/audit-routes.ts
