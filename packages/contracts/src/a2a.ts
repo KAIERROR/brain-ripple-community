@@ -523,3 +523,4 @@ export const takeoverRefusedText = (askerName: string) => `請 ${askerName} 停�
 /** What the asker reads on the task card and in their 幕僚 DM when a colleague took over. */
 export const takenOverNoticeText = (takerName: string, channelName: string) =>
   `${takerName} 接手了你在 #${channelName} 交辦的工作。原工作已停止，待核准和待決定的卡已作廢。`;
+
