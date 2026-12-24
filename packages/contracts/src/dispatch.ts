@@ -31,8 +31,8 @@ export type DispatchStatus = z.infer<typeof dispatchStatus>;
 
 /**
  * The note of a card's 'stopped' event when nobody cancelled the card itself. waiting: 「停止」 ended it before it started
- * (br_stop_waiting_cards). upstream: the work that dispatched it was stopped (dispatch-stop.ts). Any other note is the
- * reason a person gave when they cancelled the card.
+ * (br_stop_waiting_card_batch). upstream: the work that dispatched it was stopped (dispatch-stop.ts). Any other note is
+ * the reason a person gave when they cancelled the card.
  */
 export const dispatchStopNotes = {
   waiting: '停止 Agent 時，這張卡還沒開工，已一起停止。',

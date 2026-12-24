@@ -56,7 +56,7 @@ interface Card {
   status_before_request: string | null; auto: boolean; redo_count: number;
 }
 interface CardTask { id: string; agent_id: string; status: string }
-interface Waiting { card_id: string; origin_user_id: string; previous_status: string; transfer_withdrawn: boolean }
+interface Waiting { card_id: string; origin_user_id: string; previous_status: string; transfer_withdrawn: boolean; more: boolean }
 
 const open = ['queued', 'waiting_bridge', 'running'];
 const ended = (status: string) => (finalTaskStatuses as readonly string[]).includes(status);
@@ -206,7 +206,7 @@ async function fixture(names: string[], tiers: Record<string, Tier> = {}) {
   };
   /** The database function on its own, as `who`. */
   const stopWaiting = (who: string, everyone = false) => as(who, async (tx) =>
-    (await sql<Waiting>`select * from br_stop_waiting_cards(${everyone}::boolean)`.execute(tx)).rows);
+    (await sql<Waiting>`select * from br_stop_waiting_card_batch(${everyone}::boolean)`.execute(tx)).rows);
   /** The card's 'stopped' events. */
   const stops = async (id: string) => (await sql<{ actor_kind: string; actor_id: string; note: string | null }>`select actor_kind,
       actor_id, note from dispatch_card_events where tenant_id = ${tenantId} and card_id = ${id} and type = 'stopped'
@@ -356,9 +356,12 @@ async function until(check: () => boolean, what: string) {
   }
 }
 
-/** `count` copies of a card, each with a work item of its own, written straight to the database; their ids. */
-async function copyCards(f: Fixture, template: string, count: number, status: (n: number) => string = () => 'pending') {
-  const tag = randomUUID().slice(0, 8);
+/**
+ * `count` copies of a card, each with a work item of its own, written straight to the database; their ids. In id order, the
+ * copies with one `first` letter come before those with a later one.
+ */
+async function copyCards(f: Fixture, template: string, count: number, status: (n: number) => string = () => 'pending', first = '') {
+  const tag = first + randomUUID().slice(0, 8);
   const ids = Array.from({ length: count }, (_, n) => 'dsp_copy_' + tag + '_' + String(n + 1));
   const statuses = Array.from({ length: count }, (_, n) => status(n + 1));
   await sql`insert into work_items select (jsonb_populate_record(null::work_items, to_jsonb(w)
@@ -383,7 +386,7 @@ async function copyTasks(f: Fixture, taskId: string, cards: readonly string[], s
   return ids;
 }
 
-/** The plan of the statement that locks the cards inside br_stop_waiting_cards, logged by auto_explain; rolled back. */
+/** The plan of the statement that locks the cards inside br_stop_waiting_card_batch, logged by auto_explain; rolled back. */
 async function stopPlan(f: Fixture, who: string) {
   const client = new pg.Client({ connectionString: adminUrl });
   await client.connect();
@@ -397,7 +400,7 @@ async function stopPlan(f: Fixture, who: string) {
     await client.query(`set local auto_explain.log_nested_statements = on`);
     await client.query(`set local auto_explain.log_analyze = on`);
     await client.query(`set local client_min_messages = log`);
-    const { rows } = await client.query<{ card_id: string }>(`select card_id from br_stop_waiting_cards(false)`);
+    const { rows } = await client.query<{ card_id: string }>(`select card_id from br_stop_waiting_card_batch(false)`);
     await client.query('rollback');
     return { plan: lines.filter((line) => line.includes('WITH picked')).join('\n'), cards: rows.map((row) => row.card_id) };
   } finally {
@@ -445,7 +448,7 @@ void test('an opening that waits for the stop opens no task and logs no failure'
   const failures = logged.length;
   const stopping = await hold(async (tx) => {
     await sql`select set_config('app.tenant_id', ${f.tenantId}, true), set_config('app.user_id', ${f.ids.boss}, true)`.execute(tx);
-    assert.deepEqual((await sql<Waiting>`select * from br_stop_waiting_cards(false)`.execute(tx)).rows.map((row) => row.card_id), [id]);
+    assert.deepEqual((await sql<Waiting>`select * from br_stop_waiting_card_batch(false)`.execute(tx)).rows.map((row) => row.card_id), [id]);
   }, db);
   const settling = f.settle('boss', id);
   try {
@@ -469,7 +472,7 @@ void test('a task opened just before the stop ends with it', async () => {
     // The opening holds the card and waits for the Agent's row.
     await waitsFor(agentRow.pid, '%br_refresh_agent_status%');
     stopping = f.stop('boss');
-    await waitsFor(agentRow.pid, '%br_stop_waiting_cards%');
+    await waitsFor(agentRow.pid, '%br_stop_waiting_card_batch%');
   } finally {
     await agentRow.release();
   }
@@ -548,7 +551,7 @@ void test('a stop for everyone leaves the cards of another company', async () =>
   assert.deepEqual([await f.told('boss'), await f.notified('boss')], [said, notices]);
   assert.deepEqual([(await g.card(other)).status, await g.stops(other)], ['pending', []]);
   assert.deepEqual(await g.stopWaiting('boss', true), [{ card_id: other, origin_user_id: g.ids.boss, previous_status: 'pending',
-    transfer_withdrawn: false }]);
+    transfer_withdrawn: false, more: false }]);
 });
 
 void test('each stopped card has one audit record with its earlier status and a second stop adds none', async () => {
@@ -611,7 +614,8 @@ void test('a stopped transfer is withdrawn and has one audit record', async () =
   const offered = await f.transferOf(id);
   assert.equal(offered?.status, 'pending');
   const [row] = await f.stopWaiting('boss');
-  assert.deepEqual(row, { card_id: id, origin_user_id: f.ids.boss, previous_status: 'transfer_pending', transfer_withdrawn: true });
+  assert.deepEqual(row, { card_id: id, origin_user_id: f.ids.boss, previous_status: 'transfer_pending', transfer_withdrawn: true,
+    more: false });
   assert.deepEqual(await f.transferOf(id), { id: offered.id, status: 'withdrawn' });
   const card = await f.card(id);
   assert.deepEqual([card.status, card.status_before_request], ['stopped', null]);
@@ -657,7 +661,7 @@ void test('a card confirmed while the stop waits for it stops too', async () => 
   // The confirmation holds the card and waits to write its audit record.
   const [confirmed, rows] = await inTurn(await holdAudit(f),
     () => f.call('boss', '/dispatch-cards/' + id + '/confirm', { expected_version: version }), '%pg_advisory_xact_lock(hashtextextended(%',
-    () => f.stopWaiting('boss'), '%br_stop_waiting_cards%');
+    () => f.stopWaiting('boss'), '%br_stop_waiting_card_batch%');
   assert.equal(confirmed.status, 200, confirmed.text);
   assert.deepEqual(rows.filter((row) => row.card_id === id).map((row) => row.previous_status), ['pending']);
   assert.equal((await f.card(id)).status, 'stopped');
@@ -673,7 +677,7 @@ void test('a transfer rejected while the stop waits for the card stops too', asy
   const [rejected, rows] = await inTurn(await holdAudit(f),
     () => f.call('boss', '/dispatch-cards/' + id + '/transfer-requests/' + (offered?.id ?? '') + '/decide',
       { expected_version: version, approve: false }), '%pg_advisory_xact_lock(hashtextextended(%',
-    () => f.stopWaiting('boss'), '%br_stop_waiting_cards%');
+    () => f.stopWaiting('boss'), '%br_stop_waiting_card_batch%');
   assert.equal(rejected.status, 200, rejected.text);
   assert.deepEqual(rows.filter((row) => row.card_id === id).map((row) => [row.previous_status, row.transfer_withdrawn]),
     [['in_progress', false]]);
@@ -685,14 +689,14 @@ void test('the database refuses the stop of waiting cards below the core tier', 
   const f = await fixture(['boss', 'amy'], { boss: 'core' });
   const { id } = await waitingCard(f);
   for (const everyone of [false, true]) await assert.rejects(f.stopWaiting('amy', everyone), { code: '42501' });
-  await assert.rejects(withSystemTenant(db, f.tenantId, (tx) => sql`select * from br_stop_waiting_cards(false)`.execute(tx)),
+  await assert.rejects(withSystemTenant(db, f.tenantId, (tx) => sql`select * from br_stop_waiting_card_batch(false)`.execute(tx)),
     { code: '42501' }, 'no signed-in person');
-  await assert.rejects(f.as('boss', (tx) => sql`select * from br_stop_waiting_cards(null::boolean)`.execute(tx)), { code: '22004' });
+  await assert.rejects(f.as('boss', (tx) => sql`select * from br_stop_waiting_card_batch(null::boolean)`.execute(tx)), { code: '22004' });
   for (const role of ['brain_ripple_knowledge', 'brain_ripple_sync']) {
     await assert.rejects(admin.transaction().execute(async (tx) => {
       await sql.raw('set local role ' + role).execute(tx);
       await sql`select set_config('app.tenant_id', ${f.tenantId}, true), set_config('app.user_id', ${f.ids.boss}, true)`.execute(tx);
-      await sql`select * from br_stop_waiting_cards(false)`.execute(tx);
+      await sql`select * from br_stop_waiting_card_batch(false)`.execute(tx);
     }), { code: '42501' }, role);
   }
   assert.deepEqual([(await f.card(id)).status, await f.stops(id)], ['pending', []]);
@@ -917,7 +921,7 @@ void test('stopping leaves two thousand started cards whose task ended in under 
   await sql`analyze agent_tasks`.execute(admin);
   const { ms, rows } = await f.as('boss', async (tx) => {
     const started = performance.now();
-    const { rows: stopped } = await sql<Waiting>`select * from br_stop_waiting_cards(false)`.execute(tx);
+    const { rows: stopped } = await sql<Waiting>`select * from br_stop_waiting_card_batch(false)`.execute(tx);
     return { ms: performance.now() - started, rows: stopped };
   });
   t.diagnostic('stopping beside 2000 started cards took ' + ms.toFixed(1) + ' ms');
@@ -1148,21 +1152,214 @@ void test('a waiting card whose dispatching task ends in the same stop is record
   assert.deepEqual(await f.stops(started), [{ ...by, note: dispatchStopNotes.upstream }]);
 });
 
-// No time limit is asserted in the two below: they print what a stop of many waiting cards takes, to be read where they run.
-void test('stopping one hundred to two thousand waiting cards stops every one of them', async (t) => {
+/** How many cards one call of br_stop_waiting_card_batch stops at most. */
+const batch = 100;
+/** These cards in the order the stop goes through them, with their status. */
+const inOrder = async (f: Fixture, cards: readonly string[]) => (await sql<{ id: string; status: string }>`select id, status
+  from dispatch_cards where tenant_id = ${f.tenantId} and id = any (${cards}::text[]) order by id`.execute(admin)).rows;
+const notStopped = async (f: Fixture, cards: readonly string[]) =>
+  (await inOrder(f, cards)).filter((card) => card.status !== 'stopped').map((card) => card.id);
+/** The records and events of these cards' stops, and of how many different cards. */
+async function recorded(f: Fixture, cards: readonly string[]) {
+  const { rows: [row] } = await sql<{ audits: number; audited: number; events: number; noted: number }>`select
+      (select count(*)::int from audit_records where tenant_id = ${f.tenantId} and action = 'dispatch.stopped'
+        and object_id = any (${cards}::text[])) as audits,
+      (select count(distinct object_id)::int from audit_records where tenant_id = ${f.tenantId} and action = 'dispatch.stopped'
+        and object_id = any (${cards}::text[])) as audited,
+      (select count(*)::int from dispatch_card_events where tenant_id = ${f.tenantId} and type = 'stopped'
+        and card_id = any (${cards}::text[])) as events,
+      (select count(distinct card_id)::int from dispatch_card_events where tenant_id = ${f.tenantId} and type = 'stopped'
+        and card_id = any (${cards}::text[])) as noted`.execute(admin);
+  return row;
+}
+const once = (count: number) => ({ audits: count, audited: count, events: count, noted: count });
+/** A pending card to copy, itself stopped. */
+async function stoppedTemplate(f: Fixture, asker = 'boss') {
+  const { id } = await waitingCard(f, asker);
+  await sql`update dispatch_cards set status = 'stopped' where tenant_id = ${f.tenantId} and id = ${id}`.execute(admin);
+  return id;
+}
+
+void test('a stop of more than six hundred waiting cards gets further with every press and ends complete', async () => {
   const f = await fixture(['boss'], { boss: 'core' });
-  const { id: template } = await waitingCard(f);
-  await sql`update dispatch_cards set status = 'stopped' where tenant_id = ${f.tenantId} and id = ${template}`.execute(admin);
-  for (const count of [100, 500, 1000, 2000]) {
+  const cards = await copyCards(f, await stoppedTemplate(f), 650);
+  await sql`analyze dispatch_cards`.execute(admin);
+  let waiting = cards.length;
+  for (let press = 1; waiting > 0; press += 1) {
+    assert.ok(press <= Math.ceil(cards.length / batch), String(waiting) + ' cards still wait after ' + String(press - 1) + ' presses');
+    const { complete } = await f.stop('boss');
+    const left = (await notStopped(f, cards)).length;
+    // The batch of the stop itself has its own time, however long the follow-ups take.
+    assert.ok(left <= Math.max(0, waiting - batch), 'press ' + String(press) + ' left ' + String(left) + ' of ' + String(waiting));
+    assert.equal(complete, left === 0, 'press ' + String(press) + ' left ' + String(left));
+    assert.deepEqual(await recorded(f, cards), once(cards.length - left));
+    waiting = left;
+  }
+});
+
+void test('waiting cards behind a batch of cards that need no stop are stopped', async () => {
+  const f = await fixture(['boss'], { boss: 'core' });
+  const template = await stoppedTemplate(f);
+  // In progress without a task and with nothing sent back: such a card gets no task, so the stop leaves it.
+  const passed = await copyCards(f, template, 150, () => 'in_progress', 'a');
+  const cards = await copyCards(f, template, 120, () => 'pending', 'b');
+  assert.deepEqual((await inOrder(f, [...passed, ...cards])).map((card) => card.status),
+    [...passed.map(() => 'in_progress'), ...cards.map(() => 'pending')]);
+  const rows = await f.stopWaiting('boss');
+  assert.deepEqual([rows.length, rows.filter((row) => !cards.includes(row.card_id))], [batch, []]);
+  // The batch was full in the middle of the cards locked last, so the ones behind it still have to stop.
+  assert.ok(rows.every((row) => row.more), 'cards behind the full batch still wait');
+  assert.equal((await f.stop('boss')).complete, true);
+  assert.deepEqual(await notStopped(f, cards), []);
+  assert.deepEqual((await inOrder(f, passed)).filter((card) => card.status !== 'in_progress'), []);
+  assert.deepEqual(await recorded(f, passed), once(0));
+});
+
+void test('a full batch says that more may be left only when another card waits behind it', async () => {
+  const f = await fixture(['boss'], { boss: 'core' });
+  const template = await stoppedTemplate(f);
+  const said = (rows: Waiting[]) => [rows.length, [...new Set(rows.map((row) => row.more))]];
+  await copyCards(f, template, batch);
+  assert.deepEqual(said(await f.stopWaiting('boss')), [batch, [false]], 'exactly one batch');
+  assert.deepEqual(await f.stopWaiting('boss'), []);
+  const cards = await copyCards(f, template, batch + 1);
+  const order = (await inOrder(f, cards)).map((card) => card.id);
+  const first = await f.stopWaiting('boss');
+  assert.deepEqual(said(first), [batch, [true]], 'one card more than a batch');
+  assert.deepEqual(first.map((row) => row.card_id), order.slice(0, batch));
+  const second = await f.stopWaiting('boss');
+  assert.deepEqual([said(second), second.map((row) => row.card_id)], [[1, [false]], order.slice(batch)]);
+});
+
+void test('a stop of one batch, or of one card more, is complete with one press', async () => {
+  const f = await fixture(['boss'], { boss: 'core' });
+  const template = await stoppedTemplate(f);
+  for (const count of [batch, batch + 1]) {
     const cards = await copyCards(f, template, count);
+    assert.equal((await f.stop('boss')).complete, true, String(count));
+    assert.deepEqual([await notStopped(f, cards), await recorded(f, cards)], [[], once(count)], String(count));
+  }
+  // A card behind a full batch that needs no stop: the next batch finds nothing, and the stop is complete.
+  const cards = await copyCards(f, template, batch, () => 'pending', 'a');
+  const [passed] = await copyCards(f, template, 1, () => 'in_progress', 'b');
+  assert.equal((await f.stop('boss')).complete, true);
+  assert.deepEqual([await notStopped(f, cards), (await f.card(passed)).status], [[], 'in_progress']);
+});
+
+void test('a batch of cards stays stopped when the next one cannot get its card', async () => {
+  const f = await fixture(['boss'], { boss: 'core' });
+  const cards = await copyCards(f, await stoppedTemplate(f), 150);
+  const order = (await inOrder(f, cards)).map((card) => card.id);
+  const lines = stopLog.length;
+  // The first card behind the batch.
+  const held = await holdCard(f, order[batch]);
+  let result: Awaited<ReturnType<typeof f.stop>>;
+  try {
+    result = await f.stop('boss');
+  } finally {
+    await held.release();
+  }
+  assert.equal(result.complete, false);
+  assert.deepEqual(await notStopped(f, cards), order.slice(batch));
+  assert.deepEqual([await recorded(f, order.slice(0, batch)), await recorded(f, order.slice(batch))], [once(batch), once(0)]);
+  assert.deepEqual(stopLog.slice(lines),
+    [1, 2, 3].map((attempt) => '[stop] waiting cards not stopped after the stop, attempt ' + String(attempt) + ' (57014)'));
+  // Pressed again, the stop goes on with the rest, and says nothing twice of the first batch.
+  assert.equal((await f.stop('boss')).complete, true);
+  assert.deepEqual([await notStopped(f, cards), await recorded(f, cards)], [[], once(cards.length)]);
+});
+
+void test('a plan that stays held does not undo a batch of cards or keep the next one from stopping', async () => {
+  const f = await fixture(['boss'], { boss: 'core' });
+  const cards = await copyCards(f, await stoppedTemplate(f), 120);
+  const plan = await proposedPlan(f);
+  const held = await hold((tx) =>
+    sql`select from staff_plans where tenant_id = ${f.tenantId} and id = ${plan} for update`.execute(tx));
+  let result: Awaited<ReturnType<typeof f.stop>>;
+  try {
+    result = await f.stop('boss');
+  } finally {
+    await held.release();
+  }
+  assert.equal(result.complete, false, 'the plan still waits for its confirmation');
+  assert.equal(await planStatus(f, plan), 'proposed');
+  assert.deepEqual([await notStopped(f, cards), await recorded(f, cards)], [[], once(cards.length)]);
+});
+
+void test('batches leave the cards of others and of another company, and say nothing of them', async () => {
+  const f = await fixture(['boss', 'ben'], { boss: 'core' });
+  const g = await fixture(['boss'], { boss: 'core' });
+  const [mine, bens, others] = [await stoppedTemplate(f), await stoppedTemplate(f, 'ben'), await stoppedTemplate(g)];
+  // In the order the stop goes through them: boss's cards, ben's, then those of the other company.
+  await copyCards(f, mine, batch, () => 'pending', 'a');
+  const toBen = await copyCards(f, bens, 4, () => 'pending', 'b');
+  const elsewhere = await copyCards(g, others, 3, () => 'pending', 'c');
+  const own = await f.stopWaiting('boss');
+  assert.deepEqual([own.length, own.filter((row) => row.origin_user_id !== f.ids.boss), own.some((row) => row.more)], [batch, [], false]);
+  assert.deepEqual([(await notStopped(f, toBen)).length, (await notStopped(g, elsewhere)).length], [4, 3]);
+
+  await copyCards(f, mine, batch - toBen.length, () => 'pending', 'a');
+  const all = await f.stopWaiting('boss', true);
+  assert.deepEqual([all.length, all.some((row) => row.more)], [batch, false]);
+  assert.deepEqual([(await notStopped(f, toBen)).length, (await notStopped(g, elsewhere)).length], [0, 3]);
+  assert.deepEqual(await recorded(g, elsewhere), once(0));
+  for (const id of elsewhere) assert.equal((await g.card(id)).version, 1);
+});
+
+void test('a card is stopped once when another company has a card with the same id', async () => {
+  const f = await fixture(['boss'], { boss: 'core' });
+  const g = await fixture(['boss'], { boss: 'core' });
+  const [id] = await copyCards(f, await stoppedTemplate(f), 1);
+  const [other] = await copyCards(g, await stoppedTemplate(g), 1);
+  // An id is unique within its company only. The server makes random ones, so the test writes the same one itself.
+  await sql`update dispatch_cards set id = ${id} where tenant_id = ${g.tenantId} and id = ${other}`.execute(admin);
+  assert.deepEqual(await f.stopWaiting('boss', true), [{ card_id: id, origin_user_id: f.ids.boss, previous_status: 'pending',
+    transfer_withdrawn: false, more: false }]);
+  assert.deepEqual([(await f.stops(id)).length, (await f.card(id)).version], [1, 2]);
+  assert.deepEqual([(await g.card(id)).status, await g.stops(id)], ['pending', []]);
+
+  // One that needs no stop, and the other company's with its id does: each is judged by its own company's card.
+  const [passed] = await copyCards(f, await stoppedTemplate(f), 1, () => 'in_progress');
+  const [waiting] = await copyCards(g, await stoppedTemplate(g), 1);
+  await sql`update dispatch_cards set id = ${passed} where tenant_id = ${g.tenantId} and id = ${waiting}`.execute(admin);
+  assert.deepEqual(await f.stopWaiting('boss', true), []);
+  assert.deepEqual([(await f.card(passed)).status, (await f.card(passed)).version, await f.stops(passed)], ['in_progress', 1, []]);
+  assert.deepEqual([(await g.card(passed)).status, await g.stops(passed)], ['pending', []]);
+});
+
+void test('the function of the version before still stops every waiting card at once, for the core tier only', async () => {
+  const f = await fixture(['boss', 'amy'], { boss: 'core' });
+  const cards = await copyCards(f, await stoppedTemplate(f), batch + 20);
+  const order = (await inOrder(f, cards)).map((card) => card.id);
+  const stopAll = (who: string, everyone = false) => f.as(who, async (tx) =>
+    (await sql<Omit<Waiting, 'more'>>`select * from br_stop_waiting_cards(${everyone}::boolean)`.execute(tx)).rows);
+  for (const everyone of [false, true]) await assert.rejects(stopAll('amy', everyone), { code: '42501' });
+  assert.deepEqual([await notStopped(f, cards), (await recorded(f, cards)).events], [order, 0]);
+  // The same four columns as before, for all of them in one call.
+  assert.deepEqual(await stopAll('boss'), order.map((id) => ({ card_id: id, origin_user_id: f.ids.boss, previous_status: 'pending',
+    transfer_withdrawn: false })));
+  assert.deepEqual([await notStopped(f, cards), (await recorded(f, cards)).events], [[], cards.length]);
+});
+
+// No time limit is asserted in the two below: they print what a stop of many waiting cards takes, to be read where they run.
+void test('one hundred to two thousand waiting cards stop one hundred at a time, in order', async (t) => {
+  const f = await fixture(['boss'], { boss: 'core' });
+  const template = await stoppedTemplate(f);
+  for (const count of [100, 500, 1000, 2000]) {
+    const order = (await inOrder(f, await copyCards(f, template, count))).map((card) => card.id);
     await sql`analyze dispatch_cards`.execute(admin);
-    const { ms, stopped } = await f.as('boss', async (tx) => {
-      const started = performance.now();
-      const { rows } = await sql<Waiting>`select * from br_stop_waiting_cards(false)`.execute(tx);
-      return { ms: performance.now() - started, stopped: rows.map((row) => row.card_id) };
-    });
-    t.diagnostic('stopping ' + String(count) + ' waiting cards took ' + ms.toFixed(1) + ' ms');
-    assert.deepEqual(stopped.sort(), cards.sort());
+    const took: number[] = [];
+    for (let from = 0; from < count; from += batch) {
+      const { ms, rows } = await f.as('boss', async (tx) => {
+        const started = performance.now();
+        const { rows: stopped } = await sql<Waiting>`select * from br_stop_waiting_card_batch(false)`.execute(tx);
+        return { ms: performance.now() - started, rows: stopped };
+      });
+      took.push(ms);
+      assert.deepEqual(rows.map((row) => row.card_id), order.slice(from, from + batch));
+    }
+    t.diagnostic('each batch of ' + String(count) + ' waiting cards took at most ' + Math.max(...took).toFixed(1) + ' ms, together '
+      + took.reduce((sum, ms) => sum + ms, 0).toFixed(1) + ' ms');
   }
 });
 
