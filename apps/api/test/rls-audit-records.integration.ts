@@ -444,3 +444,23 @@ void test('audit records: the filters by action, person, object and time, and th
   const state = (id: string) => people.filter((person) => person.id === id).map((person) => [person.name?.slice(0, 4), person.state]);
   assert.deepEqual([state(f.ids.ben)[0]?.[1], state(f.ids.cora)], ['member', [['cora', 'left']]]);
 });
+
+void test('audit records: the kind of the object fits the id that the program recorded, for the records made here', async () => {
+  const f = await company();
+  const name = 'FAKE ' + randomUUID().slice(0, 6);
+  const room = await f.channel('ana', 'private', ['ben']);
+  await madeId(f, 'ana', '/channels/' + room.id + '/messages', { topic: 't', body: 'FAKE' });
+  await fileIn(f, 'ana', room.id);
+  await madeId(f, 'ana', '/tables', { name, data_level: 'internal', scope: 'tenant', columns: [{ name: 'FAKE', kind: 'text', position: 0 }] });
+  await madeId(f, 'ana', '/work-items', { title: 'FAKE', description: '', owner_id: f.ids.ana });
+  await madeId(f, 'ana', '/groups', { name });
+  await madeId(f, 'ana', '/org-units', { kind: 'project', name });
+  await madeId(f, 'ana', '/schedules', { agent_id: (await f.personal('ana')).id, title: 'FAKE', instructions: 'FAKE',
+    trigger: { kind: 'cron', cron: '0 9 * * 1', timezone: 'Asia/Taipei' } });
+  const first = await pageOf(routeFor(f.sessionOf('ana')), '?limit=100');
+  await f.ok(f.call('ana', '/workspace/admin', { user_id: f.ids.ben }), 200);
+  const next = await pageOf(routeFor(f.sessionOf('ben')), '?limit=100');
+  const kinds = [...first.items, ...next.items].flatMap(({ object }) => object ? [object.kind + ' ' + object.id.replace(/_.*$/u, '')] : []);
+  assert.deepEqual([...new Set(kinds)].sort(), ['agent agt', 'channel chn', 'channel_file att', 'group grp', 'message msg',
+    'org_unit ou', 'schedule sch', 'table dt', 'tenant tnt', 'work_item wi']);
+});

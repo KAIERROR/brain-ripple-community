@@ -111,7 +111,7 @@ export const auditVisibility = {
   'invitation.canceled': always('invitation', 'reason'),
   'invitation.accepted': always('invitation', 'tier', 'channel_count', 'first_core'),
   'invitation.first_core_created': always('invitation', 'reason'),
-  'workspace.admin_transferred': always('user', 'from_user_id', 'to_user_id', 'reason'),
+  'workspace.admin_transferred': always('tenant', 'from_user_id', 'to_user_id', 'reason'),
   'member.left': always('user', 'tier'),
   'task.engine_changed': later,
   'kb.source_created': always('kb_source'),
