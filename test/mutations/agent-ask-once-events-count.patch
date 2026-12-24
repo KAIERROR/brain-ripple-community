@@ -1,0 +1,16 @@
+# test: apps/api/test/a2a-ask-once.integration.ts
+# expect-red: a question nobody took does not count
+diff --git a/apps/api/src/a2a-asking.ts b/apps/api/src/a2a-asking.ts
+--- a/apps/api/src/a2a-asking.ts
++++ b/apps/api/src/a2a-asking.ts
+@@ -62,7 +62,9 @@ export async function askRefusal(o: Pick<Orchestrator, 'agentQuestions'>, tx: Db
+       exists (select from bridges b where b.tenant_id = ${session.tenantId} and b.id = ${bridgeId}
+         and b.owner_id = ${task.origin_user_id}
+         and b.revoked_at is null) as own_bridge,
+-      said.asked, said.answered, held.cards, held.revised, held.approving
++      (select greatest(count(*) - 1, 0)::int from task_events e where e.tenant_id = ${session.tenantId}
++        and e.task_id = ${task.id} and e.type = 'agent_message') as asked,
++      said.answered, held.cards, held.revised, held.approving
+     from (select
+         count(*) filter (where m.agent_ask is null or m.agent_ask <> all(${answeredAsks}::text[]))::int as asked,
+         count(*) filter (where m.agent_ask = any(${answeredAsks}::text[]))::int as answered

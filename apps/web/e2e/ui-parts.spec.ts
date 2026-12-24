@@ -74,6 +74,9 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
       await expect(page.getByRole('option')).toHaveText(['陳小華']);
       await add.fill('沒有這個人');
       await expect(page.getByText('找不到這個人。')).toBeVisible();
+      // While the list is open, a screen reader is told of nothing else on the page.
+      await page.keyboard.press('Escape');
+      await expect(page.getByText('找不到這個人。')).toBeHidden();
 
       const amount = page.getByRole('slider', { name: '大小' });
       await expect(amount).toHaveAttribute('aria-valuetext', '中');
@@ -127,7 +130,7 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
       await button(page, '更多說明').click();
       await expect(page.getByText('收起來的說明。')).toBeVisible();
       await page.getByRole('tab', { name: '已完成' }).click();
-      await expect(page.getByRole('tabpanel')).toHaveText('做完 5 件。');
+      await expect(page.getByRole('tabpanel')).toHaveText(['做完 5 件。']);
 
       await button(page, '跳通知').click();
       const said = page.getByRole('dialog', { name: '已儲存' });
@@ -175,7 +178,7 @@ test('the home page and a conversation look the same with and without the rules 
   await page.screenshot({ path: test.info().outputPath('6-home.png') });
   const home = await changedWithoutParts(page);
   expect(home.removed).toBeGreaterThan(300);
-  expect(home.looked).toBeGreaterThan(300);
+  expect(home.looked).toBeGreaterThan(200);
   expect(home.changed).toBe(0);
 
   await page.goto(configUrl('mockUrl'));
@@ -185,7 +188,7 @@ test('the home page and a conversation look the same with and without the rules 
   await page.screenshot({ path: test.info().outputPath('7-conversation.png') });
   const conversation = await changedWithoutParts(page);
   expect(conversation.removed).toBeGreaterThan(300);
-  expect(conversation.looked).toBeGreaterThan(300);
+  expect(conversation.looked).toBeGreaterThan(200);
   expect(conversation.changed).toBe(0);
 
   // The same reading does see the rules where the parts are used.

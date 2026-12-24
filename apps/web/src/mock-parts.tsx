@@ -46,7 +46,7 @@ const sizeName = (_: string, stop: number) => sizes[stop] ?? '';
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <Card aria-label={title} role="region">
+    <Card aria-label={title} role="region" className="flex flex-col gap-4 p-4">
       <CardHeader><CardTitle>{title}</CardTitle></CardHeader>
       <CardContent className={column}>{children}</CardContent>
     </Card>
