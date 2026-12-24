@@ -1123,9 +1123,12 @@ export function Composer({ kind, draftKey, members, defaultTopic, destination, o
     });
   }
 
-  /** No room for one more file, or a message on its way that clears them: the paste is typed as before. */
+  /**
+   * The paste is typed as before with no room for one more file, with a message on its way that clears them,
+   * and in a channel: the Agents mentioned there read the text of a message, not its files.
+   */
   function attachPaste(pasted: string) {
-    if (!files || sending || room < 1) return false;
+    if (kind !== 'dm' || !files || sending || room < 1) return false;
     attach([pastedFile(pasted, pending.map(item => item.name))], pasted);
     return true;
   }

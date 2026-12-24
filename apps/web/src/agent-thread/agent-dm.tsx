@@ -242,7 +242,8 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
     setAction('');
     setData('');
     setChannelId('');
-    setFiles([]);
+    // A paste that was not uploaded is nowhere else: it stays listed until put back or removed.
+    setFiles(items => items.filter(item => item.status === 'rejected' && item.pasted !== undefined));
   }
 
   async function submit() {

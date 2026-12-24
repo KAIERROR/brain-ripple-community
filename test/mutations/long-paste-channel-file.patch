@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/long-paste.test.tsx
+# expect-red: in a channel that takes files, a long paste is typed: the Agents mentioned there do not read files
+diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
+index 8917e4aa4..ffdf483d4 100644
+--- a/apps/web/src/conversation.tsx
++++ b/apps/web/src/conversation.tsx
+@@ -1128,7 +1128,7 @@ export function Composer({ kind, draftKey, members, defaultTopic, destination, o
+    * and in a channel: the Agents mentioned there read the text of a message, not its files.
+    */
+   function attachPaste(pasted: string) {
+-    if (kind !== 'dm' || !files || sending || room < 1) return false;
++    if (!files || sending || room < 1) return false;
+     attach([pastedFile(pasted, pending.map(item => item.name))], pasted);
+     return true;
+   }

@@ -164,6 +164,22 @@ test('a paste that could not be uploaded can still be put back', async () => {
   expect(text()).toBe(words(4000));
 });
 
+test('a paste that could not be uploaded stays listed when a message goes out without it; the uploaded one goes with the message', async () => {
+  const { upload, send, files, text, type, back, submit } = await open();
+  upload.mockRejectedValueOnce(new Error('連不上（假資料）'));
+  send.mockResolvedValueOnce({ message: { id: 'stm_sent' }, task: { id: 'tsk_sent' } } as unknown as Awaited<ReturnType<DmApi['send']>>);
+  await paste(words(4000));
+  await paste(words(4001));
+  expect(files()).toEqual(['貼上的文字.txt', '貼上的文字 2.txt']);
+  type('整理這份');
+  await submit();
+  expect(send.mock.calls[0]?.[1].attachment_ids).toHaveLength(1);
+  expect(text()).toBe('');
+  expect(files()).toEqual(['貼上的文字.txt']);
+  act(() => { press(back()); });
+  expect(text()).toBe(words(4000));
+});
+
 test('while the Agent works, a long paste is typed: a queued instruction takes no files', async () => {
   const { upload, said } = await open(true);
   expect(said()).toContain('排入');
@@ -205,12 +221,12 @@ test('a box that takes no files types a long paste', async () => {
 
 const uploaded = (id: string, file: File) => ({ status: 'ready' as const, id, name: file.name, mime_type: 'text/plain' as const, size: file.size });
 /** The message box between people. A message sent from it is never answered. */
-function people(given: Partial<ComposerFiles> | null) {
+function people(given: Partial<ComposerFiles> | null, kind: 'channel' | 'dm' = 'dm') {
   const key = 'test:people';
   const upload = vi.fn<ComposerFiles['upload']>(given?.upload ?? (file => Promise.resolve(uploaded('att_1', file))));
   const discard = vi.fn<ComposerFiles['discard']>(() => Promise.resolve());
   const onSend = vi.fn(() => new Promise<boolean>(() => { /* still on its way */ }));
-  const host = draw(key, <Composer kind="dm" draftKey={key} members={[]} defaultTopic="一般" onSend={onSend}
+  const host = draw(key, <Composer kind={kind} draftKey={key} members={[]} defaultTopic="一般" onSend={onSend}
     files={given ? { seenBy: 'other', upload, discard } : undefined} />);
   return {
     upload, discard, onSend,
@@ -270,5 +286,12 @@ test('a message between people takes five files; the sixth long paste is typed',
 test('between people where no file is taken, a long paste is typed', async () => {
   const { said } = people(null);
   expect(await paste(words(4000))).toBe(false);
+  expect(said()).not.toContain('貼上的文字.txt');
+});
+
+test('in a channel that takes files, a long paste is typed: the Agents mentioned there do not read files', async () => {
+  const { upload, said } = people({}, 'channel');
+  expect(await paste(words(4000))).toBe(false);
+  expect(upload).not.toHaveBeenCalled();
   expect(said()).not.toContain('貼上的文字.txt');
 });
