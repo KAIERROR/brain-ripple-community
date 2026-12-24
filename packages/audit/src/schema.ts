@@ -305,7 +305,9 @@ const metadata = z.union([
   z.strictObject({ rev: z.number().int().positive(), from_space_id: objectId, to_space_id: objectId,
     from_level: z.enum(['public', 'internal', 'confidential', 'secret']),
     to_level: z.enum(['public', 'internal', 'confidential', 'secret']),
-    operation_id: z.string().regex(/^kbo_[0-9a-f]{24}$/), updated_doc_count: z.number().int().min(0).optional() }),
+    operation_id: z.string().regex(/^kbo_[0-9a-f]{24}$/), updated_doc_count: z.number().int().min(0).optional(),
+    // Whether somebody reads the document since the move who did not before. Records from before it was asked have none.
+    readers_grew: z.boolean().optional() }),
   z.strictObject({ rev: z.number().int().positive(), from_path_hash: z.string().regex(/^[0-9a-f]{64}$/),
     to_path_hash: z.string().regex(/^[0-9a-f]{64}$/), operation_id: z.string().regex(/^kbo_[0-9a-f]{24}$/),
     updated_doc_count: z.number().int().min(0) }),
