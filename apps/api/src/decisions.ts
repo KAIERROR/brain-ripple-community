@@ -34,7 +34,10 @@ export const heldReplyOptions = [
   { id: 'approve', label: '核准（可改字）' },
   { id: 'discard', label: '放棄這則回覆' },
 ] as const;
-/** A held question's card. 核准 goes through release only; a held line that asks nobody has no 核准, only 改寫／放棄. */
+/**
+ * A held question's card. 核准 goes through release only; a held line that asks nobody has no 核准, only 改寫／放棄. A task's
+ * second card has no 改寫: the one more text it gave is this one.
+ */
 export const heldQuestionOptions = [
   { id: 'approve', label: '核准送出（可改字）' },
   { id: 'revise', label: '請 Agent 改寫' },
@@ -110,23 +113,44 @@ export class DecisionCards {
   /**
    * A held draft stays in the owner's inbox, outside the task's channel and its staff history. askAgentIds, the
    * Agents the held question asks (none: a held line), are kept on the card for its release; a question whose ids are
-   * all malformed asks nobody and opens no card.
+   * all malformed asks nobody and opens no card. The text after a 改寫 gets no 改寫 again; one that asks nobody would have
+   * 放棄 left alone, so it is refused here with no card and no sentence in the channel (already_asked).
    */
   async requestA2aSpeechReview(tx: DbTransaction, session: DbSession, task: TaskRow, draft: string,
-    reason: A2aSpeechReviewReason, askAgentIds: readonly string[] = []) {
+    reason: A2aSpeechReviewReason, askAgentIds: readonly string[] = []):
+    Promise<{ outcome: 'pending' } | { outcome: 'denied'; reason?: 'already_asked' }> {
     const deny = { outcome: 'denied' as const };
     if (!task.claimed_by_bridge || task.tenant_id !== session.tenantId || task.origin_user_id !== session.userId
       || task.handoff.entry?.kind !== 'channel' || !draft.trim() || draft.length > 4000 || draft.includes('\0')) return deny;
-    const speaker = (await sql<{ owned: boolean }>`select exists (select from agents a
-      where a.tenant_id = ${session.tenantId} and a.id = ${task.agent_id} and a.owner_id = ${session.userId}) as owned`
+    const channelId = task.handoff.entry.channel_id;
+    // The speech check's refusals have no record of their own: ids and the reason only, nothing of the draft.
+    const record = (why: 'permission' | 'already_asked') => this.audit.record(tx, {
+      tenantId: session.tenantId, actorId: session.userId, action: 'a2a.dispatched', objectId: task.id,
+      metadata: {
+        asker_id: session.userId, task_id: task.id, channel_id: channelId, agent_id: null, owner_id: null,
+        decision: 'refused', reason: why, ceiling: null, message_id: null, reply_task_id: null,
+      },
+    });
+    const speaker = (await sql<{ owned: boolean; revised: boolean }>`select exists (select from agents a
+        where a.tenant_id = ${session.tenantId} and a.id = ${task.agent_id} and a.owner_id = ${session.userId}) as owned,
+      exists (select from decision_cards c where c.tenant_id = ${session.tenantId} and c.task_id = ${task.id}
+        and c.speech_draft is not null and c.held_message_id is null and c.status <> 'pending') as revised`
       .execute(tx)).rows.at(0);
     // The existing card belongs to the asker. The different-owner flow needs a dedicated owner's inbox.
-    if (!speaker?.owned) return deny;
+    if (!speaker?.owned) {
+      await record('permission');
+      return deny;
+    }
     const asked = [...new Set(askAgentIds)].filter((id) => agentIdFormat.test(id));
     if (askAgentIds.length > 0 && asked.length === 0) return deny;
+    if (speaker.revised && asked.length === 0) {
+      await record('already_asked');
+      return { ...deny, reason: 'already_asked' };
+    }
     const card = decisionCardRequest.parse({
       question: '這則 Agent 草稿涉及' + speechCategory[reason] + '，你希望怎麼處理？',
-      options: asked.length > 0 ? heldQuestionOptions : heldQuestionOptions.slice(1),
+      options: heldQuestionOptions.filter(({ id }) => (id !== 'approve' || asked.length > 0)
+        && (id !== 'revise' || !speaker.revised)),
     });
     return this.open(tx, session, task, card, draft, null, asked.length > 0 ? asked : null);
   }
@@ -240,7 +264,7 @@ export class DecisionCards {
     const edited = body !== row.speech_draft.trim();
     const result = row.held_message_id !== null
       ? await this.releaseHeld(tx, session, task, row.held_message_id, body, edited)
-      : await this.o.releaseAgentAsk(tx, session, task, id, row.ask_agent_ids ?? [], body, edited, companyAllowed,
+      : await this.o.releaseAgentAsk(tx, session, task, row.id, row.ask_agent_ids ?? [], body, edited, companyAllowed,
         row.requested_by_bridge);
     const refused = decisionCardReleaseRefusal.safeParse(result.refused);
     if (result.refused !== undefined) {

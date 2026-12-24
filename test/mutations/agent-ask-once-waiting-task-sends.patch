@@ -1,0 +1,26 @@
+# test: apps/api/test/a2a-ask-once.integration.ts
+# expect-red: while the card waits, and after it ran out of time
+diff --git a/apps/api/src/a2a-asking.ts b/apps/api/src/a2a-asking.ts
+--- a/apps/api/src/a2a-asking.ts
++++ b/apps/api/src/a2a-asking.ts
+@@ -87,8 +87,6 @@ export async function askRefusal(o: Pick<Orchestrator, 'agentQuestions'>, tx: Db
+   // An approval is for a task that waits for it, and for that task's own open question card.
+   if (use.kind === 'release' && (task.status !== 'awaiting_decision' || now.approving !== 1)) return 'card';
+   if (now.asked > 0) return 'already_asked';
+-  if (now.cards > 1) return 'already_asked';
+-  if (now.cards !== now.revised) return 'already_asked';
+   if (use.kind === 'fixed' && use.ask !== null && answeredAsks.includes(use.ask)
+     && now.answered >= answeredAsksMax) return 'already_asked';
+   return null;
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1113,7 +1113,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+       error_kind: kind === 'already_asked' ? 'thread_limit' as const : kind === 'level' ? 'permission' as const : kind });
+     const entry = row.handoff.entry;
+     // reply_to is only a reply's (agentReply); a question starts a chain at depth 1.
+-    if (row.status !== 'running' || !companyAllowed || event.reply_to !== undefined || entry?.kind !== 'channel') {
++    if (!companyAllowed || event.reply_to !== undefined || entry?.kind !== 'channel') {
+       return denied('permission');
+     }
+     // Every message, also one that asks nobody: it is in the channel for all to read. Before the speech check, which opens

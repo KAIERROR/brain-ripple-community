@@ -310,7 +310,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
   // the number of work items on the home page.
   const { dm, raises } = useRaises(agents, chat.subscribe);
   const myRaises = waitingRaises(raises, agents.openTasks, user.id);
-  const reviews = useReviews(user.id, dispatch === undefined);
+  const reviews = useReviews(user.id, dispatch === undefined, agents.agents);
   const company = useCompanyCards({ kb: kbApi, members: membersApi, me: user.id, tier: agents.tier,
     canInvite: (permissions?.invite.length ?? 0) > 0 });
   const memberRequests = useMemberRequests({ api: memberRequestsApi, me: user.id, tier: agents.tier, settings: tierSettings,
