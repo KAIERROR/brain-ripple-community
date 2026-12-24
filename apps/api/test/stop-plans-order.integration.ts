@@ -17,6 +17,13 @@ function watch<T>(sent: Promise<T>) {
   return watched;
 }
 
+/** Lets go of a held plan after a while in any case, so that a stop that waits for the plan ends and is seen. */
+function letGoInAnyCase(held: Awaited<ReturnType<typeof w.holdPlan>>) {
+  const letGo = { inAnyCase: false };
+  const timer = setTimeout(() => { letGo.inAnyCase = true; void held.release(); }, 10_000);
+  return { letGo, cancel: () => { clearTimeout(timer); } };
+}
+
 void test('cloud work is told to end before the plans are tried again, and a held plan does not hold the stop', async () => {
   const t = await w.company();
   const kai = await w.planner(t, 'kai');
@@ -65,6 +72,7 @@ void test('work opened after the stop and ended by a follow-up is told to end as
   const { cloud } = w.world.orchestrator;
   const abort = cloud.abort.bind(cloud);
   const plan = await w.holdPlan(t, planId);
+  const { letGo, cancel } = letGoInAnyCase(plan);
   w.stopLog.length = 0;
   try {
     const told = new Promise<void>((resolve) => {
@@ -77,6 +85,8 @@ void test('work opened after the stop and ended by a follow-up is told to end as
     const stop = w.stop(t, 'kai', 'mine');
     // The stop is stored and has named its own tasks. The follow-up waits for the plan, and finds this task once it has it.
     await Promise.race([told, stop]);
+    cancel();
+    assert.equal(letGo.inAnyCase, false, 'the stop waited for the plan before it was stored');
     const [late] = await w.openTasks(kai, 1);
     assert.ok(late);
     await plan.release();
@@ -88,6 +98,7 @@ void test('work opened after the stop and ended by a follow-up is told to end as
     assert.equal((await t.taskRow(late)).status, 'stopped');
     assert.equal(await w.statusOf(t, planId), 'cancelled');
   } finally {
+    cancel();
     cloud.abort = abort;
     await plan.release();
   }
@@ -101,8 +112,11 @@ void test('a schedule the stop paused stays paused when a held plan could not be
     instructions: '整理假資料', trigger: { kind: 'cron', cron: '0 9 * * 1', timezone: 'Asia/Taipei' } }), 201));
   assert.equal(schedule.enabled, true);
   const plan = await w.holdPlan(t, planId);
+  const { letGo, cancel } = letGoInAnyCase(plan);
   try {
     const answer = await w.stop(t, 'kai', 'mine');
+    cancel();
+    assert.equal(letGo.inAnyCase, false, 'the stop waited for the plan');
     assert.equal(answer.complete, false);
     assert.equal(answer.paused_schedule_count, 1);
     const stored = (await sql<{ enabled: boolean; disabled_reason: string | null }>`select enabled, disabled_reason from schedules
@@ -110,6 +124,7 @@ void test('a schedule the stop paused stays paused when a held plan could not be
     assert.deepEqual(stored, [{ enabled: false, disabled_reason: 'emergency_stop' }]);
     assert.equal(await w.statusOf(t, planId), 'proposed');
   } finally {
+    cancel();
     await plan.release();
   }
 });

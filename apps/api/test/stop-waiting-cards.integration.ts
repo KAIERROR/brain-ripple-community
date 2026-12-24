@@ -1253,12 +1253,17 @@ void test('a batch of cards stays stopped when the next one cannot get its card'
   const lines = stopLog.length;
   // The first card behind the batch.
   const held = await holdCard(f, order[batch]);
+  // Let go after a while in any case, so that a stop that waits for the card ends and is seen.
+  const letGo = { inAnyCase: false };
+  const timer = setTimeout(() => { letGo.inAnyCase = true; void held.release(); }, 10_000);
   let result: Awaited<ReturnType<typeof f.stop>>;
   try {
     result = await f.stop('boss');
   } finally {
+    clearTimeout(timer);
     await held.release();
   }
+  assert.equal(letGo.inAnyCase, false, 'the stop waited for the card');
   assert.equal(result.complete, false);
   assert.deepEqual(await notStopped(f, cards), order.slice(batch));
   assert.deepEqual([await recorded(f, order.slice(0, batch)), await recorded(f, order.slice(batch))], [once(batch), once(0)]);
