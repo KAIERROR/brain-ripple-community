@@ -41,6 +41,7 @@ describe('categories', () => {
     expect(sectionsOf({ view: 'staff' })).toEqual(['agents']);
     expect(sectionsOf({ view: 'agent-dm', id: 'agt_1' })).toEqual(['agents']);
     expect(sectionsOf({ view: 'org-units' })).toEqual(['settings']);
+    expect(sectionsOf({ view: 'audit' })).toEqual(['settings']);
     expect(sectionsOf({ view: 'org-unit', id: 'ou_1' })).toEqual(['settings']);
     expect(sectionsOf({ view: 'new-org-unit', kind: 'project' })).toEqual(['settings']);
     // A category's first page is in that category, so clicking it never shows another one's column.

@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SessionUser } from '@brain-ripple/contracts/auth';
 
 import { AgentLimitNotices } from './agent-a2a-settings.tsx';
+import { httpAuditRecordsApi } from './audit/audit-api.ts';
+import type { AuditRecordsApi } from './audit/audit-api.ts';
+import { AuditPage } from './audit/audit-page.tsx';
 import { AuthShell } from './auth-shell.tsx';
 import type { AuthSession } from './auth-shell.tsx';
 import { agentSubtitle } from './agent-list.tsx';
@@ -83,7 +86,7 @@ import { OrgUnitList, OrgUnitPage, UnitChannelLinks, useOrgUnits } from './org-u
 import { OrgUnitCreate } from './org-unit-create.tsx';
 import { QueryAndParts } from './ui/query-and-parts.tsx';
 
-export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, kbApi = httpKbApi, kbSetupApi = httpKbSetupApi, noticeApi = httpNoticeApi, removalApi = httpMessageRemovalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi, memberRequestsApi, tablesApi }: {
+export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, kbApi = httpKbApi, kbSetupApi = httpKbSetupApi, noticeApi = httpNoticeApi, removalApi = httpMessageRemovalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi, memberRequestsApi, tablesApi, auditApi }: {
   chatApi?: (user: SessionUser) => ChatApi;
   agentsApi?: (user: SessionUser) => AgentsApi;
   s5aApi?: (user: SessionUser) => S5aApi;
@@ -101,6 +104,7 @@ export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, k
   memberRequestsApi?: (user: SessionUser) => MemberRequestsApi;
   /** Shared tables; the HTTP client when absent. */
   tablesApi?: (user: SessionUser) => DataTablesApi;
+  auditApi?: (user: SessionUser) => AuditRecordsApi;
 }) {
   // A factory membersApi (mock preview) needs a user; the invite flow runs before one is known, and its
   // accept() call does not use it.
@@ -125,6 +129,7 @@ export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, k
           dispatchApi={dispatchApi?.(user)}
           orgUnitsApi={orgUnitsApi ? orgUnitsApi(user) : httpOrgUnitsApi}
           memberRequestsApi={memberRequestsApi ? memberRequestsApi(user) : httpMemberRequestsApi}
+          auditApi={auditApi ? auditApi(user) : httpAuditRecordsApi}
           tablesApi={tablesApi ? tablesApi(user) : httpDataTablesApi}
           onUnauthorized={session.onUnauthorized}
           onSignedOut={session.onSignedOut}
@@ -182,7 +187,7 @@ function useHashRoute() {
   return [route, navigate, { asked: waiting !== undefined, hold, stay, go }] as const;
 }
 
-function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi, noticeApi, removalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi, memberRequestsApi, tablesApi, onUnauthorized, onSignedOut, signOut }: {
+function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi, noticeApi, removalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi, memberRequestsApi, tablesApi, auditApi, onUnauthorized, onSignedOut, signOut }: {
   user: SessionUser;
   api: ChatApi;
   agentsApi: AgentsApi;
@@ -199,6 +204,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
   orgUnitsApi: OrgUnitsApi;
   memberRequestsApi: MemberRequestsApi;
   tablesApi: DataTablesApi;
+  auditApi: AuditRecordsApi;
   onUnauthorized: AuthSession['onUnauthorized'];
   onSignedOut: AuthSession['onSignedOut'];
   signOut: AuthSession['signOut'];
@@ -267,6 +273,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
   useEffect(() => { lastSeen.current.set(section, route); }, [section, route]);
   const [pinsApi] = useState(() => sidebarApi);
   const [tables] = useState(() => tablesApi);
+  const [audit] = useState(() => auditApi);
   const { pins, change: changePins, problem: pinProblem } = usePins(pinsApi);
   const [foldersApi] = useState(() => agentFoldersApi);
   const agentFolders = useAgentFolders(foldersApi);
@@ -399,7 +406,10 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
       channels={chat.channels} {...(route.tab && { tab: route.tab })}
       onTab={tab => { navigate(tab === 'advanced' ? { view: 'people', tab } : { view: 'people' }); }}
       onInvite={() => { navigate({ view: 'invites' }); }} onSettings={setTierSettings}
-      onOrgUnits={() => { navigate({ view: 'org-units' }); }} onStale={refreshAgents} />;
+      onOrgUnits={() => { navigate({ view: 'org-units' }); }} onAudit={() => { navigate({ view: 'audit' }); }} onStale={refreshAgents} />;
+  } else if (route.view === 'audit') {
+    main = <AuditPage api={audit} channelName={workspaceNames.channel}
+      members={people.some(person => person.id === user.id) ? people : [...people, { id: user.id, name: user.name }]} />;
   } else if (route.view === 'invites') {
     main = <InvitePage api={membersApi} permissions={permissions} settings={tierSettings} channels={chat.channels}
       onStale={refreshAgents} />;

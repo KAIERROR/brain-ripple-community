@@ -13,10 +13,10 @@ const styles: Record<string, () => string> = {
   'tw-animate-css': () => read('../../node_modules/tw-animate-css/dist/tw-animate.css'),
 };
 
-/** Every word of the parts: the build looks for class names in the same files (@source in ui.css). */
+/** Every word of the parts and of the screens built from them: the build looks for class names in the same files (@source in ui.css). */
 function wordsOfTheParts() {
-  const files = readdirSync(new URL('.', import.meta.url)).filter(file => /\.tsx?$/.test(file) && !file.includes('.test.'));
-  return files.flatMap(file => read('./' + file).split(/[\s'"`]+/));
+  return ['./', '../audit/'].flatMap(folder => readdirSync(new URL(folder, import.meta.url))
+    .filter(file => /\.tsx?$/.test(file) && !file.includes('.test.')).flatMap(file => read(folder + file).split(/[\s'"`]+/)));
 }
 
 /** The style rules of a sheet as [selector, declarations], out of whatever layer, media or support rule holds them. */
@@ -96,6 +96,7 @@ test('the variables it sets have names the app does not use', () => {
 test('a class name the parts use has its rule, and one they do not use has none', () => {
   expect(built).toContain('.bg-primary');
   expect(built).toContain('\\:animate-in');
+  expect(built).toContain('\\@2xl\\:table-cell');
   expect(built).not.toContain('.bg-fuchsia-500');
 });
 

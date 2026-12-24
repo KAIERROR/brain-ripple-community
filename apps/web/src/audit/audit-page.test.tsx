@@ -1,0 +1,93 @@
+// What the audit page says about a record and about the list. Made-up records only.
+import { renderToStaticMarkup } from 'react-dom/server';
+import { expect, test, vi } from 'vitest';
+
+import { parseRoute, routeHash } from '../route.ts';
+import { QueryAndParts } from '../ui/query-and-parts.tsx';
+import { parseAuditPage } from './audit-api.ts';
+import type { AuditPageOfRecords, AuditRecord, AuditRecordsApi } from './audit-api.ts';
+import { AuditPage, listWords } from './audit-page.tsx';
+import { namesOf, personChoices } from './audit-rows.ts';
+import { AuditTable } from './audit-table.tsx';
+
+const record = (id: string, extra: Partial<AuditRecord> = {}): AuditRecord => ({
+  id, recorded_at: '2026-12-24T00:07:31.000Z', action: 'auth.login', actor_id: 'usr_bob', object: null, agent_id: null,
+  conversation_id: null, tool: null, result: 'other', reason: null, details: {}, ...extra,
+});
+const pageOf = (items: AuditRecord[], extra: Partial<AuditPageOfRecords> = {}) => parseAuditPage({
+  items, people: [{ id: 'usr_bob', name: 'Bob', state: 'member' }, { id: 'usr_dana', name: 'Dana', state: 'left' }, { id: 'usr_gone', name: null, state: 'left' }],
+  agents: [{ id: 'agt_qa', name: '測試助理' }], next_cursor: null, scan_stopped: false, ...extra,
+});
+const table = (...items: AuditRecord[]) => renderToStaticMarkup(
+  <AuditTable records={items} names={namesOf([pageOf(items)], id => id === 'chn_site' ? '官網改版' : undefined)} />);
+
+test('a blocked tool call says who, what, about what, with which Agent and tool, that it was blocked, and why', () => {
+  const markup = table(record('aud_1', { action: 'mcp.call_voided', object: { kind: 'task', id: 'tsk_1' }, agent_id: 'agt_qa', tool: 'files.delete',
+    result: 'blocked', reason: 'tool_off' }));
+  for (const words of ['Bob', '一次工具呼叫作廢，沒有執行', '工作：tsk_1', '測試助理', 'files.delete', '擋下', '原因：工具已關閉']) expect(markup).toContain(words);
+});
+
+test('a record that was not blocked does not say it went well', () => {
+  const markup = table(record('aud_1'));
+  expect(markup).toContain('其他');
+  expect(markup).not.toMatch(/擋下|成功|原因/);
+});
+
+test('an event, an object and a detail this page does not know still make a row, in general words', () => {
+  const items = pageOf([record('aud_1', { action: 'robot.arrived', object: { kind: 'robot', id: 'rob_1' }, details: { wheels: 4 } })]).items;
+  const markup = table(...items);
+  expect(markup).toContain('其他事件');
+  expect(markup).toContain('其他：rob_1');
+  expect(markup).not.toContain('robot');
+});
+
+test('names that are missing are said, not guessed: the system, a failed sign-in, someone who left, a channel I am not in', () => {
+  expect(table(record('aud_1', { actor_id: null, action: 'schedule.fired' }))).toContain('系統');
+  expect(table(record('aud_1', { actor_id: null, action: 'auth.login_failed' }))).toContain('還不知道是誰');
+  expect(table(record('aud_1', { actor_id: 'usr_dana' }))).toContain('Dana（已離開）');
+  expect(table(record('aud_1', { actor_id: 'usr_gone' }))).toContain('查不到的人');
+  expect(table(record('aud_1', { conversation_id: 'chn_site' }))).toContain('官網改版');
+  expect(table(record('aud_1', { conversation_id: 'chn_other' }))).toContain('你沒加入的頻道');
+});
+
+test('the person whom a record is also about is named', () => {
+  const markup = table(record('aud_1', { action: 'channel.member_added', object: { kind: 'channel', id: 'chn_site' }, details: { member_id: 'usr_dana' } }));
+  expect(markup).toContain('頻道：官網改版');
+  expect(markup).toContain('相關的人：Dana（已離開）');
+});
+
+test('there is a column for Agents and tools only when a listed record has one', () => {
+  expect(table(record('aud_1'))).not.toContain('Agent 與工具');
+  expect(table(record('aud_1'), record('aud_2', { agent_id: 'agt_qa' }))).toContain('Agent 與工具');
+});
+
+test('whom the list can be narrowed to: members, people on the page, and the one chosen now; nobody without a name, nobody twice', () => {
+  const members = [{ id: 'usr_bob', name: 'Bob' }, { id: 'usr_al', name: 'Al' }];
+  expect(personChoices(members, [pageOf([])], undefined).map(person => person.name)).toEqual(['Al', 'Bob', 'Dana（已離開）']);
+  expect(personChoices(members, [], { id: 'usr_dana', name: 'Dana（已離開）' }).map(person => person.id)).toEqual(['usr_al', 'usr_bob', 'usr_dana']);
+});
+
+test('the line above the list never calls an unfinished search finished', () => {
+  const list = { pages: [], loading: false, loadingMore: false, problem: undefined, more: false, stopped: false, loadMore: vi.fn(), restart: vi.fn() };
+  expect(listWords(list, 3, false)).toBe('3 筆');
+  expect(listWords({ ...list, more: true }, 50, false)).toBe('目前列出 50 筆，可能還有更早的');
+  expect(listWords({ ...list, more: true, stopped: true }, 5, true)).toBe('已查到 5 筆，還沒查完');
+  expect(listWords({ ...list, more: true, stopped: true }, 0, true)).toBe('查到這裡還沒有符合的紀錄，可以繼續往前查。');
+  expect(listWords({ ...list, stopped: true }, 0, true)).toBe('這段時間太長，沒有查完。請縮小時間範圍再查一次。');
+  expect(listWords(list, 0, true)).toBe('沒有符合條件的紀錄。');
+  expect(listWords(list, 0, false)).toBe('還沒有紀錄。');
+  expect(listWords({ ...list, problem: '讀不到' }, 0, false)).toBe('');
+});
+
+test('the page says at once that it is reading, and that private messages are not listed', () => {
+  const api: AuditRecordsApi = { list: () => new Promise(() => undefined) };
+  const markup = renderToStaticMarkup(<QueryAndParts><AuditPage api={api} members={[]} channelName={() => undefined} /></QueryAndParts>);
+  expect(markup).toContain('正在讀稽核紀錄…');
+  expect(markup).toContain('私訊的紀錄不會列在這裡');
+  expect(markup).not.toContain('還沒有紀錄');
+});
+
+test('the page has an address of its own', () => {
+  expect(parseRoute('#/audit')).toEqual({ view: 'audit' });
+  expect(routeHash({ view: 'audit' })).toBe('#/audit');
+});

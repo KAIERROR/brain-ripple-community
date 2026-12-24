@@ -38,7 +38,8 @@
     "./takeover-payment": "./src/takeover-payment.ts",
     "./text": "./src/text.ts",
     "./sheet-text": "./src/sheet-text.ts",
-    "./refs": "./src/refs.ts"
+    "./refs": "./src/refs.ts",
+    "./audit-records": "./src/audit-records.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"

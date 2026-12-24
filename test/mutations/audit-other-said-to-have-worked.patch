@@ -1,0 +1,15 @@
+# test: apps/web/src/audit/audit-page.test.tsx
+# expect-red: a record that was not blocked does not say it went well
+diff --git a/apps/web/src/audit/audit-table.tsx b/apps/web/src/audit/audit-table.tsx
+index 5c8899c7c..a22ac315a 100644
+--- a/apps/web/src/audit/audit-table.tsx
++++ b/apps/web/src/audit/audit-table.tsx
+@@ -24,7 +24,7 @@ function Outcome({ record }: { record: AuditRecord }) {
+   const blocked = record.result === 'blocked';
+   return (
+     <div className="flex flex-col items-start gap-1">
+-      <Badge variant={blocked ? 'destructive' : 'muted'}>{blocked ? '擋下' : '其他'}</Badge>
++      <Badge variant={blocked ? 'destructive' : 'muted'}>{blocked ? '擋下' : '成功'}</Badge>
+       {record.reason !== null && <span className="text-muted-foreground text-xs">原因：{reasonWord(record.reason)}</span>}
+     </div>
+   );

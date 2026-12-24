@@ -198,7 +198,7 @@ const staff = () => {
 const members = () => {
   const page = shown(() => PeopleAdvanced({
     api: httpMembersApi, me, settings: undefined, changes: [change], changesProblem: '',
-    onChanges: vi.fn(), onSettings: vi.fn(), onPeople: vi.fn(), onOrgUnits: vi.fn(), onStale: vi.fn(),
+    onChanges: vi.fn(), onSettings: vi.fn(), onPeople: vi.fn(), onOrgUnits: vi.fn(), onAudit: vi.fn(), onStale: vi.fn(),
   }));
   const onAction = given(page, TierChangePanel, 'onAction') as Parameters<typeof TierChangePanel>[0]['onAction'];
   const panel = TierChangePanel({ changes: [change], me, settings: undefined, error: '', onAction });

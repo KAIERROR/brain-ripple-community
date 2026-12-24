@@ -1,0 +1,15 @@
+# test: apps/web/src/audit/audit-page.test.tsx
+# expect-red: an event, an object and a detail this page does not know still make a row, in general words
+diff --git a/apps/web/src/audit/audit-table.tsx b/apps/web/src/audit/audit-table.tsx
+index 5c8899c7c..5495adcca 100644
+--- a/apps/web/src/audit/audit-table.tsx
++++ b/apps/web/src/audit/audit-table.tsx
+@@ -83,7 +83,7 @@ export function AuditTable({ records, names }: { records: readonly AuditRecord[]
+           </TableRow>
+         </TableHeader>
+         <TableBody>
+-          {records.map(record => <Row key={record.id} record={record} names={names} withAgent={withAgent} />)}
++          {records.filter(record => eventWord(record.action) !== '其他事件').map(record => <Row key={record.id} record={record} names={names} withAgent={withAgent} />)}
+         </TableBody>
+       </Table>
+     </div>
