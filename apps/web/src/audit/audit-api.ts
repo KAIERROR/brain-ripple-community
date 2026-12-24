@@ -11,7 +11,7 @@ const readablePage = auditRecordPage.extend({
   items: auditRecordView.extend({
     object: z.object({ kind: z.string(), id: z.string() }).nullable(),
     details: z.record(z.string(), z.unknown()),
-  }).array(),
+  }).array().max(100),
 });
 export type AuditPageOfRecords = z.infer<typeof readablePage>;
 export type AuditRecord = AuditPageOfRecords['items'][number];

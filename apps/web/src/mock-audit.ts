@@ -14,16 +14,16 @@ const minutesApart = 47;
 
 export function createMockAudit(me: { id: string; name: string }): AuditRecordsApi {
   const base: Omit<AuditRecord, 'id' | 'recorded_at'> = {
-    action: 'auth.login', actor_id: me.id, object: null, agent_id: null, conversation_id: null, tool: null, result: 'other', reason: null, details: {},
+    action: 'auth.login', actor_id: me.id, object: null, agent_id: null, conversation_id: null, result: 'other', reason: null, details: {},
   };
   const samples: Partial<AuditRecord>[] = [
     { action: 'computer_use.step_allowed', object: { kind: 'approval', id: 'apr_mock_31' }, agent_id: tester },
-    { action: 'mcp.call_allowed', object: { kind: 'task', id: 'tsk_mock_quote' }, agent_id: researcher, tool: 'calendar.create_event' },
+    { action: 'mcp.call_allowed', object: { kind: 'task', id: 'tsk_mock_quote' }, agent_id: researcher },
     { action: 'access.denied', actor_id: bob, object: { kind: 'work_item', id: 'wi_mock_7' }, result: 'blocked', reason: 'permission' },
     { action: 'message.created', actor_id: bob, object: { kind: 'message', id: 'msg_mock_12' }, conversation_id: 'chn_mock_unit_site' },
     { action: 'member.tier_changed', object: { kind: 'user', id: carol } },
     { action: 'auth.login_failed', actor_id: null },
-    { action: 'mcp.call_voided', object: { kind: 'task', id: 'tsk_mock_trial' }, agent_id: tester, tool: 'files.delete', result: 'blocked', reason: 'tool_off' },
+    { action: 'mcp.call_voided', object: { kind: 'task', id: 'tsk_mock_trial' }, agent_id: tester, result: 'blocked', reason: 'tool_off' },
     { action: 'channel.member_added', object: { kind: 'channel', id: 'chn_mock_unit_site' }, conversation_id: 'chn_mock_unit_site', details: { member_id: carol } },
     { action: 'schedule.fired', actor_id: null, object: { kind: 'schedule', id: 'sch_mock_company' }, agent_id: 'agt_mock_gone' },
     { action: 'agent.updated', actor_id: dana, object: { kind: 'agent', id: tester } },
@@ -38,9 +38,9 @@ export function createMockAudit(me: { id: string; name: string }): AuditRecordsA
   }));
   return {
     list(search) {
-      const { action, actor_id: actor, tool, result, from, to, cursor, limit } = auditRecordQuery.parse(search);
+      const { action, actor_id: actor, result, from, to, cursor, limit } = auditRecordQuery.parse(search);
       const found = records.filter(record => (!action || action.includes(record.action)) && (!actor || record.actor_id === actor)
-        && (!tool || record.tool === tool) && (!result || record.result === result)
+        && (!result || record.result === result)
         && (!from || record.recorded_at >= from) && (!to || record.recorded_at < to) && (!cursor || record.id > cursor));
       const items = found.slice(0, limit);
       return Promise.resolve(parseAuditPage({

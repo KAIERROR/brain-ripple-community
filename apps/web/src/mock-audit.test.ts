@@ -26,7 +26,6 @@ test('each condition narrows the fake records as the server does', async () => {
   expect(new Set((await api.list({ actor_id: 'usr_mock_dana' })).items.map(item => item.action))).toEqual(new Set(['agent.updated']));
   expect(new Set((await api.list({ action: ['auth.login_failed', 'access.denied'] })).items.map(item => item.action)))
     .toEqual(new Set(['auth.login_failed', 'access.denied']));
-  expect(new Set((await api.list({ tool: 'files.delete' })).items.map(item => item.tool))).toEqual(new Set(['files.delete']));
   const [newest, second] = (await api.list({})).items;
   expect((await api.list({ from: newest?.recorded_at ?? '' })).items).toHaveLength(1);
   expect((await api.list({ to: newest?.recorded_at ?? '' })).items[0]?.id).toBe(second?.id);

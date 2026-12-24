@@ -20,7 +20,7 @@ export function namesOf(pages: readonly AuditPageOfRecords[], channelName: (id: 
       return person.state === 'left' ? `${person.name}（已離開）` : person.name;
     },
     agent: id => agents.get(id) ?? '看不到或已刪除的 Agent',
-    channel: id => channelName(id) ?? '你沒加入的頻道',
+    channel: id => channelName(id) ?? '查不到名稱的頻道',
   };
 }
 

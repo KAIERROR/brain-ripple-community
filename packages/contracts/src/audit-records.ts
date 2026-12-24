@@ -1,15 +1,12 @@
 import { z } from 'zod';
-
-import { AgentId, AuditId, UserId } from './ids.ts';
-
-/** Audit records as the workspace admin reads them: `GET /api/audit-records`. */
+import { AgentId, AuditId, ChannelId, UserId } from './ids.ts';
 
 const timestamp = z.iso.datetime({ offset: true });
 
-/** Only the shape of an event name is checked. A screen that does not know a name shows a general row, not an error. */
+/** Only the form of a name is checked. A client shows a name it does not know as a general entry, not as an error. */
 export const auditActionName = z.string().max(64).regex(/^[a-z][a-z0-9_]*\.[a-z0-9_]+$/);
 
-/** What kind of thing a record is about. The server decides it by the event, never by the start of the id. */
+/** What the object is. The server takes it from the action, never from the start of the id. */
 export const auditObjectKind = z.enum([
   'user', 'agent', 'group', 'channel', 'message', 'channel_file', 'org_unit',
   'goal', 'space', 'work_item', 'wait', 'source', 'decision', 'run_record',
@@ -20,10 +17,13 @@ export const auditObjectKind = z.enum([
 ]);
 export type AuditObjectKind = z.infer<typeof auditObjectKind>;
 
-/** `blocked`: this record itself says that something was refused, sent back or voided. `other`: every other record. It does not mean success. */
+/**
+ * blocked: the record itself says something was refused, sent back, or voided without being used.
+ * other: everything else. It does not mean that anything succeeded.
+ */
 export const auditResult = z.enum(['blocked', 'other']);
 
-/** The only keys that `details` can have. The server narrows them further for each event. */
+/** The only keys that details can hold. The server allows fewer for each action, and leaves out the others silently. */
 export const auditDetailKey = z.enum([
   'accepted', 'act', 'action_level', 'added_count', 'after', 'agent_count', 'approval_id', 'approved', 'author_id',
   'before', 'by_rule', 'cause', 'channel_count', 'classification', 'client', 'data_level', 'decision',
@@ -43,17 +43,16 @@ export const auditRecordView = z.object({
   id: AuditId,
   recorded_at: timestamp,
   action: auditActionName,
-  /** Who did it. Null: the system did, or a sign-in failed before it was known who it was. For an Agent's work: the person who asked. */
+  /** null: the system itself, or a failed sign-in by nobody known. For an Agent's work it is the person who asked. */
   actor_id: UserId.nullable(),
-  /** Null: this kind of event is about nothing in particular. An Agent that the reader cannot see is `agt_hidden`. */
+  /** null: this action has no object. An Agent the admin cannot see is agt_hidden, here and in every field below. */
   object: z.object({ kind: auditObjectKind, id: z.string() }).nullable(),
-  /** Set only when the record names an Agent. Null does not say that no Agent was involved. */
+  /** null: the record names no Agent, which does not mean that no Agent did it. */
   agent_id: AgentId.nullable(),
-  conversation_id: z.string().regex(/^chn_[A-Za-z0-9_-]{1,64}$/).nullable(),
-  /** The tool of an MCP server. Only the events about such tools have one. */
-  tool: z.string().nullable(),
+  /** A channel, never a direct message. The admin may not be in it, so a client may have no name for it. */
+  conversation_id: ChannelId.nullable(),
   result: auditResult,
-  /** A code, for example `permission`. */
+  /** A code such as permission or expired, never free text. */
   reason: z.string().max(64).nullable(),
   details: z.partialRecord(auditDetailKey, auditDetailValue),
 });
@@ -61,45 +60,44 @@ export type AuditRecordView = z.infer<typeof auditRecordView>;
 
 export const auditPersonView = z.object({
   id: UserId,
-  /** The name now, not at the time of the record. Null: not found. */
+  /** The name now, not at the time of the record. null: nobody has this id any more. */
   name: z.string().nullable(),
-  /** `left`: not a member of this workspace now. */
+  /** left: not a member of this workspace now. */
   state: z.enum(['member', 'left']),
 });
-export type AuditPersonView = z.infer<typeof auditPersonView>;
 
 export const auditRecordPage = z.object({
   /** Newest first. */
   items: auditRecordView.array().max(100),
-  /** Each person that this page mentions, once. */
+  /** Everybody named on this page, once each, without an email address. */
   people: auditPersonView.array(),
-  /** Each Agent that this page mentions and the reader can see. */
+  /** The Agents named on this page that the admin can see now. */
   agents: z.object({ id: AgentId, name: z.string() }).array(),
-  /** Set when there may be older records. Send it back as it is, as `cursor`; it says nothing else. */
-  next_cursor: AuditId.nullable(),
-  /** True: this request stopped at its limit before the end of the range. The page may then be short or empty. */
+  /** Send it back unchanged as cursor for older records. An opaque string: do not read it, keep it or use it elsewhere. */
+  next_cursor: z.string().nullable(),
+  /** true: the server stopped before it reached the end, so a short or empty page is not the end. Go on with next_cursor. */
   scan_stopped: z.boolean(),
 });
 export type AuditRecordPage = z.infer<typeof auditRecordPage>;
 
-/** A repeated name in the address means any of these: `?action=mcp.call_allowed&action=approval.decided`. */
+/** A name repeated in the address means any of them: ?action=approval.decided&action=approval.requested */
 export const auditRecordQuery = z.strictObject({
   action: auditActionName.array().max(50).optional(),
   exclude_action: auditActionName.array().max(50).optional(),
   actor_id: UserId.optional(),
   object_id: z.string().max(80).regex(/^[a-z]+_[A-Za-z0-9_:-]{1,75}$/).optional(),
-  /** This moment included. */
+  /** This moment and later. */
   from: timestamp.optional(),
-  /** This moment not included. */
+  /** Before this moment. */
   to: timestamp.optional(),
-  tool: z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/).optional(),
+  /** Only the records whose result is blocked. There is no filter for the others. */
   result: z.literal('blocked').optional(),
+  /** next_cursor of the page before. */
   cursor: AuditId.optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
-}).refine(query => !query.from || !query.to || Date.parse(query.from) < Date.parse(query.to), {
+}).refine((query) => !query.from || !query.to || Date.parse(query.from) < Date.parse(query.to), {
   message: 'from must be before to',
 });
 export type AuditRecordQuery = z.infer<typeof auditRecordQuery>;
 
-/** Answers 400, 401, 403, 429 or 503 besides the page. After 401, 403 or 503 a screen keeps no records. */
 export const auditRecordApiPaths = { list: '/api/audit-records' } as const;

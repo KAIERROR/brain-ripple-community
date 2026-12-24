@@ -6,7 +6,7 @@ import type { AuditPageOfRecords, AuditRecordsApi, AuditSearch } from './audit-a
 
 const pageOf = (id: string, next: string | null = null): AuditPageOfRecords => ({
   items: [{ id, recorded_at: '2026-12-24T00:07:31.000Z', action: 'auth.login', actor_id: 'usr_bob', object: null, agent_id: null,
-    conversation_id: null, tool: null, result: 'other', reason: null, details: {} }],
+    conversation_id: null, result: 'other', reason: null, details: {} }],
   people: [], agents: [], next_cursor: next, scan_stopped: false,
 });
 

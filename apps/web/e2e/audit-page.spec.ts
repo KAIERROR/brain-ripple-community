@@ -38,16 +38,16 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
       await button(page, '打開稽核紀錄').click();
       await expect(page).toHaveURL(/#\/audit$/);
       await expect(found(page)).toHaveText('目前列出 50 筆，可能還有更早的');
-      await expect(table(page).getByRole('columnheader')).toHaveText(size === 'desktop' ? ['時間', '誰', '做了什麼', 'Agent 與工具', '結果'] : ['時間', '做了什麼']);
+      await expect(table(page).getByRole('columnheader')).toHaveText(size === 'desktop' ? ['時間', '誰', '做了什麼', 'Agent', '結果'] : ['時間', '做了什麼']);
 
       const denied = record(page, 3);
       for (const words of ['沒有權限，被擋下', '工作項目：wi_mock_7', '原因：沒有權限']) {
         await expect(denied.getByText(words, { exact: true }).filter({ visible: true })).toHaveCount(1);
       }
       await expect(denied.getByText(size === 'desktop' ? 'Bob' : '誰：Bob', { exact: true }).filter({ visible: true })).toHaveCount(1);
-      await expect(record(page, 7).getByText('工具：files.delete', { exact: true }).filter({ visible: true })).toHaveCount(1);
+      await expect(record(page, 7).getByText('一次工具呼叫作廢，沒有執行', { exact: true }).filter({ visible: true })).toHaveCount(1);
       // An event this screen does not know is listed too.
-      for (const words of ['其他事件', '其他：rob_mock_1', '頻道：你沒加入的頻道']) await expect(record(page, 13).getByText(words, { exact: true })).toBeVisible();
+      for (const words of ['其他事件', '其他：rob_mock_1', '頻道：查不到名稱的頻道']) await expect(record(page, 13).getByText(words, { exact: true })).toBeVisible();
 
       expect(await fits(page)).toBe(true);
       const { violations } = await new AxeBuilder({ page }).withRules(['color-contrast', 'nested-interactive', 'button-name', 'label']).analyze();
@@ -102,29 +102,15 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
       expect(await refused(page)).toEqual([]);
     });
 
-    test(`a tool and a time are asked for in a small window, which says what is wrong with them (${size})`, async ({ page }) => {
+    test(`a time is asked for in a small window, which says what is wrong with it (${size})`, async ({ page }) => {
       await openAudit(page);
-      await button(page, '工具：不限').click();
-      const tool = page.getByRole('dialog', { name: '工具', exact: true });
-      const name = tool.getByRole('textbox', { name: '完整的工具名稱' });
-      await name.fill('刪除 檔案');
-      await name.press('Enter');
-      await expect(tool.getByRole('alert')).toHaveText('工具的名稱只有英文、數字、點、底線和減號，最多 128 個字。');
-      await shot(page, '3-tool');
-      await name.fill('files.delete');
-      await name.press('Enter');
-      await expect(tool).toHaveCount(0);
-      await expect(found(page)).toHaveText('12 筆');
-      await expect(button(page, '工具：files.delete')).toBeFocused();
-      await button(page, '清除篩選').click();
-
       await button(page, '時間：不限').click();
       const time = page.getByRole('dialog', { name: '時間', exact: true });
       await time.getByLabel('從', { exact: true }).fill('2026-12-21T10:00');
       await time.getByLabel('早於', { exact: true }).fill('2026-12-20T10:00');
       await time.getByRole('button', { name: '套用', exact: true }).click();
       await expect(time.getByRole('alert')).toHaveText('「從」要早於「早於」的時間。');
-      await shot(page, '4-time');
+      await shot(page, '3-time');
       expect(await fits(page)).toBe(true);
       await page.keyboard.press('Escape');
       await expect(time).toHaveCount(0);

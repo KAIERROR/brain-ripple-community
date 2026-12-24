@@ -52,16 +52,10 @@ function Row({ record, names, withAgent }: { record: AuditRecord; names: AuditNa
         <div className="mt-1 flex flex-col gap-1 @2xl:hidden">
           <Line name="誰">{actor}</Line>
           {agent !== undefined && <Line name="Agent">{agent}</Line>}
-          {record.tool !== null && <Line name="工具">{record.tool}</Line>}
           <Outcome record={record} />
         </div>
       </TableCell>
-      {withAgent && (
-        <TableCell className="hidden wrap-anywhere @2xl:table-cell">
-          {agent !== undefined && <p>{agent}</p>}
-          {record.tool !== null && <Line name="工具">{record.tool}</Line>}
-        </TableCell>
-      )}
+      {withAgent && <TableCell className="hidden wrap-anywhere @2xl:table-cell">{agent}</TableCell>}
       <TableCell className="hidden @2xl:table-cell"><Outcome record={record} /></TableCell>
     </TableRow>
   );
@@ -69,7 +63,7 @@ function Row({ record, names, withAgent }: { record: AuditRecord; names: AuditNa
 
 /** One row a record. Where the page is narrow, a row has two cells and the second one holds the rest. */
 export function AuditTable({ records, names }: { records: readonly AuditRecord[]; names: AuditNames }) {
-  const withAgent = records.some(record => record.agent_id !== null || record.tool !== null);
+  const withAgent = records.some(record => record.agent_id !== null);
   return (
     <div className="@container">
       <Table aria-label="稽核紀錄" containerClassName="rounded-lg border border-border">
@@ -78,7 +72,7 @@ export function AuditTable({ records, names }: { records: readonly AuditRecord[]
             <TableHead>時間</TableHead>
             <TableHead className="hidden @2xl:table-cell">誰</TableHead>
             <TableHead>做了什麼</TableHead>
-            {withAgent && <TableHead className="hidden @2xl:table-cell">Agent 與工具</TableHead>}
+            {withAgent && <TableHead className="hidden @2xl:table-cell">Agent</TableHead>}
             <TableHead className="hidden @2xl:table-cell">結果</TableHead>
           </TableRow>
         </TableHeader>

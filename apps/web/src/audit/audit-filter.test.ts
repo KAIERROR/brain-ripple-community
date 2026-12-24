@@ -8,8 +8,8 @@ import { auditEventGroups } from './audit-words.ts';
 
 const computer = Object.keys(auditEventGroups.find(group => group.id === 'computer')?.words ?? {});
 
-test('a view sets the events and the outcome, and leaves who, which tool and when as they are', () => {
-  const kept: AuditFilter = { person: 'usr_bob', tool: 'files.delete', from: '2026-12-20T00:00:00.000Z' };
+test('a view sets the events and the outcome, and leaves who and when as they are', () => {
+  const kept: AuditFilter = { person: 'usr_bob', from: '2026-12-20T00:00:00.000Z' };
   expect(withView({ ...kept, events: 'members' }, 'computer')).toEqual({ ...kept, events: 'computer' });
   expect(withView({ ...kept, events: 'computer' }, 'blocked')).toEqual({ ...kept, blocked: true });
   expect(withView({ ...kept, blocked: true }, 'all')).toEqual(kept);
@@ -25,9 +25,9 @@ test('the pressed view is the one the conditions make; other conditions press no
 
 test('what is asked of the server holds each condition and nothing else, and the contract takes it', () => {
   expect(searchOf({})).toEqual({});
-  const search = searchOf({ events: 'computer', blocked: true, person: 'usr_bob', tool: 'files.delete',
+  const search = searchOf({ events: 'computer', blocked: true, person: 'usr_bob',
     from: '2026-12-20T00:00:00.000Z', to: '2026-12-21T00:00:00.000Z' });
-  expect(search).toEqual({ action: computer, result: 'blocked', actor_id: 'usr_bob', tool: 'files.delete',
+  expect(search).toEqual({ action: computer, result: 'blocked', actor_id: 'usr_bob',
     from: '2026-12-20T00:00:00.000Z', to: '2026-12-21T00:00:00.000Z' });
   expect(auditRecordQuery.safeParse(search).success).toBe(true);
 });

@@ -1,4 +1,3 @@
-import { auditRecordQuery } from '@brain-ripple/contracts/audit-records';
 import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
 
@@ -59,27 +58,6 @@ function Form({ name, value, children }: { name: string; value: string | undefin
   );
 }
 
-function ToolForm({ filter, onDone }: { filter: AuditFilter; onDone: Change }) {
-  const [draft, setDraft] = useState(filter.tool ?? '');
-  const [problem, setProblem] = useState('');
-  const field = useId();
-  return (
-    <form className="flex flex-col gap-2.5" onSubmit={event => {
-      event.preventDefault();
-      const tool = draft.trim();
-      if (tool === '') onDone(without(filter, 'tool'));
-      else if (auditRecordQuery.shape.tool.safeParse(tool).success) onDone({ ...filter, tool });
-      else setProblem('工具的名稱只有英文、數字、點、底線和減號，最多 128 個字。');
-    }}>
-      <Label htmlFor={field}>完整的工具名稱</Label>
-      <Input id={field} value={draft} autoComplete="off" spellCheck={false} aria-invalid={problem !== ''}
-        onChange={event => { setDraft(event.target.value); }} />
-      {problem && <p role="alert" className="text-destructive text-xs">{problem}</p>}
-      <Button type="submit" size="sm">套用</Button>
-    </form>
-  );
-}
-
 function TimeForm({ filter, onDone }: { filter: AuditFilter; onDone: Change }) {
   const [from, setFrom] = useState(() => localTime(filter.from));
   const [to, setTo] = useState(() => localTime(filter.to));
@@ -125,7 +103,6 @@ export function AuditFilters({ filter, people, onChange }: { filter: AuditFilter
           choices={auditEventGroups.map(({ id, label }) => ({ id, name: label }))} onValue={choose('events')} />
         <OneOf name="誰" value={filter.person} shown={people.find(person => person.id === filter.person)?.name}
           choices={people} onValue={choose('person')} />
-        <Form name="工具" value={filter.tool}>{close => <ToolForm filter={filter} onDone={form(close)} />}</Form>
         <Form name="時間" value={rangeLabel(filter)}>{close => <TimeForm filter={filter} onDone={form(close)} />}</Form>
         {Object.keys(filter).length > 0 && <Button variant="ghost" size="sm" onClick={() => { onChange({}); }}>清除篩選</Button>}
       </div>

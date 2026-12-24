@@ -9,7 +9,6 @@ export interface AuditFilter {
   blocked?: true;
   /** Who did it. */
   person?: string;
-  tool?: string;
   /** This moment included. */
   from?: string;
   /** This moment not included. */
@@ -32,7 +31,7 @@ export function viewOf(filter: AuditFilter): AuditView | undefined {
   return filter.events === 'computer' ? 'computer' : undefined;
 }
 
-/** A view sets the events and the outcome; who, which tool and when stay. */
+/** A view sets the events and the outcome; who and when stay. */
 export function withView(filter: AuditFilter, view: AuditView): AuditFilter {
   const rest = without(filter, 'events', 'blocked');
   if (view === 'computer') return { ...rest, events: 'computer' };
@@ -47,7 +46,6 @@ export function searchOf(filter: AuditFilter): AuditSearch {
     ...(group && { action: Object.keys(group.words) }),
     ...(filter.blocked && { result: 'blocked' as const }),
     ...(filter.person !== undefined && { actor_id: filter.person }),
-    ...(filter.tool !== undefined && { tool: filter.tool }),
     ...(filter.from !== undefined && { from: filter.from }),
     ...(filter.to !== undefined && { to: filter.to }),
   };
