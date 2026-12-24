@@ -312,6 +312,16 @@ void test('the admin hands over to a core member; the old admin loses the right 
   await f.auditActions();
 });
 
+void test('only the workspace admin reads the audit records, and the next one right after a handover', async () => {
+  const f = await fixture({ alice: 'core', bob: 'core', carol: 'inner', otto: 'outer', guest: 'guest' });
+  const statuses = async () => Object.fromEntries(await Promise.all(Object.keys(f.ids).map(async (who) =>
+    [who, (await f.call(who, '/audit-records')).status] as const)));
+  assert.deepEqual(await statuses(), { alice: 200, bob: 403, carol: 403, otto: 403, guest: 403 });
+  assert.equal((await f.call('alice', workspaceApiPaths.admin.replace('/api', ''), 'POST', { user_id: f.ids.bob })).status, 200);
+  assert.deepEqual(await statuses(), { alice: 403, bob: 200, carol: 403, otto: 403, guest: 403 });
+  assert.match(JSON.stringify((await f.call('bob', '/audit-records')).body), /"workspace\.admin_transferred"/u);
+});
+
 async function leaveAs(f: Fixture, who: string, body?: object) {
   return f.call(who, workspaceApiPaths.leave.replace('/api', ''), 'POST', body);
 }

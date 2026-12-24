@@ -145,6 +145,18 @@ async function readCard(tx: DbTransaction, session: DbSession, sync: AuthzSync, 
   return row;
 }
 
+/**
+ * The ids whose detail page the person can open: as row security and their levels allow, and a card not sent on is its
+ * asker's alone.
+ */
+export async function openableCardIds(tx: DbTransaction, session: DbSession, levels: readonly DataLevel[], ids: readonly string[]) {
+  const rows = (await sql<CardRow>`select ${cardColumns} from dispatch_cards c
+      join work_items w on w.tenant_id = c.tenant_id and w.id = c.work_item_id
+    where c.tenant_id = ${session.tenantId} and c.id = any(${ids}::text[])`.execute(tx)).rows;
+  return new Set(rows.filter((row) => levels.includes(cardLevel(row)) && !(row.unsent && row.origin_user_id !== session.userId))
+    .map((row) => row.id));
+}
+
 function cardId(value: string | undefined) {
   const parsed = DispatchCardId.safeParse(value);
   if (!parsed.success) throw new ApiError('NOT_FOUND');

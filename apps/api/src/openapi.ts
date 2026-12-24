@@ -23,6 +23,7 @@ import {
   accessRequestCreate, accessRequestDecided, accessRequestDecision, accessRequestList, accessRequestOwn,
 } from '@brain-ripple/contracts/access-requests';
 import { storageUsage } from '@brain-ripple/contracts/attachments';
+import { auditRecordPage } from '@brain-ripple/contracts/audit-records';
 import { joinNoticeAccept, joinNoticeView, meView } from '@brain-ripple/contracts/auth';
 import {
   dispatchCardRecord, dispatchResult, dispatchReview, dispatchRollup, rollupNoteUpdate,
@@ -380,6 +381,17 @@ function chatPaths() {
         scalarQuery('limit', { type: 'integer', minimum: 1, maximum: 50, default: 20 }),
       ],
       responses: { 200: ok(messageSearchResult), ...chatFailure, 429: chatError('More than 60 searches per minute') },
+    } },
+    '/api/audit-records': { get: {
+      summary: 'Audit records the workspace admin can see, newest first (workspace admin only)',
+      parameters: [
+        scalarQuery('action', { type: 'array', maxItems: 50, items: string }),
+        scalarQuery('exclude_action', { type: 'array', maxItems: 50, items: string }),
+        scalarQuery('actor_id', string), scalarQuery('object_id', string), scalarQuery('from', timestamp), scalarQuery('to', timestamp),
+        scalarQuery('result', { type: 'string', enum: ['blocked'] }), scalarQuery('cursor', string),
+        scalarQuery('limit', { type: 'integer', minimum: 1, maximum: 100, default: 50 }),
+      ],
+      responses: { 200: ok(auditRecordPage), ...chatFailure, 429: chatError('More than 30 requests per minute') },
     } },
     '/api/refs/search': { get: {
       summary: 'Work items, decisions and documents I can read, to @ in a message (at most 20)',
