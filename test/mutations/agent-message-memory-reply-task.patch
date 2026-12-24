@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: a reply task gets no pinned note, saves none and finds none, whatever its work_origin says
+diff --git a/apps/api/src/memory-routes.ts b/apps/api/src/memory-routes.ts
+--- a/apps/api/src/memory-routes.ts
++++ b/apps/api/src/memory-routes.ts
+@@ -262,7 +262,7 @@ export class AgentMemory {
+   async taskGate(tx: DbTransaction, session: DbSession, task: TaskRow, lock = false) {
+     const agent = (await sql<{ id: string; owner_id: string | null; kind: string }>`select id, owner_id, kind from agents
+       where tenant_id = ${session.tenantId} and id = ${task.agent_id} ${lock ? sql`for update` : sql``}`.execute(tx)).rows.at(0);
+-    return Boolean(agent && task.origin !== 'a2a' && agent.kind !== 'staff' && agent.owner_id === task.origin_user_id
++    return Boolean(agent && agent.kind !== 'staff' && agent.owner_id === task.origin_user_id
+       && task.origin_user_id === session.userId && task.work_origin && memoryOrigins.includes(task.work_origin));
+   }
+ 

@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: only a code and an item id
+# expect-red: an item the asker may not name here
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1206,7 +1206,7 @@
+         reply_message_id: result.answer?.reply_message_id ?? null },
+     });
+     const refused = async (reason: NonNullable<A2aAskResult['refused']>) => {
+-      await asked({ refused: reason });
++      await Promise.resolve();
+       return { outcome: 'denied' as const,
+         error_kind: reason === 'level' || reason === 'limited_source' || reason === 'channel_archived'
+           ? 'permission' as const : reason };

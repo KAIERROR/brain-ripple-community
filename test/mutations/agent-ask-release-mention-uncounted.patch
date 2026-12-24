@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: the edited text: no @所有人
+diff --git a/apps/api/migrations/196-agent-ask.sql b/apps/api/migrations/196-agent-ask.sql
+--- a/apps/api/migrations/196-agent-ask.sql
++++ b/apps/api/migrations/196-agent-ask.sql
+@@ -352,7 +352,7 @@
+   UPDATE agent_tasks SET status = 'running' WHERE tenant_id = v_tenant AND id = v_card.task_id;
+   v_result := br_post_agent_message(v_card.task_id, p_body, true, v_card.ask_agent_ids, p_company_allowed);
+   IF v_result ? 'message_id' THEN
+-    PERFORM br_count_agent_mentions(v_card.task_id, p_mentions);
++    NULL;
+   END IF;
+   UPDATE agent_tasks SET status = 'awaiting_decision' WHERE tenant_id = v_tenant AND id = v_card.task_id;
+   RETURN v_result;

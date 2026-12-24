@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: held reply: no release with a guest in the channel
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -535,9 +535,6 @@
+       AND p.deleted_at IS NOT NULL) THEN
+     v_reason := 'reply_closed';
+   END IF;
+-  IF v_reason IS NOT NULL THEN
+-    RETURN jsonb_build_object('refused', v_reason);
+-  END IF;
+   IF coalesce((SELECT a.paused FROM br_a2a_target(v_held.agent_id, v_held.channel_id) a), true) THEN
+     RETURN jsonb_build_object('refused', 'agent_paused');
+   END IF;

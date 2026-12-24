@@ -1,8 +1,8 @@
 name: Mutations
 
 # Runs the patches in test/mutations/ that a pull request adds or changes: each one removes a guard, and the test it
-# names must turn red (scripts/mutation-check.mjs). No cache of any kind here: something built from patched code must
-# never reach another run.
+# names must turn red (scripts/mutation-check.mjs). It reads one cache, the embedding model that ci.yml saves on main, and
+# may save none: something built from patched code must never reach another run.
 on:
   pull_request:
     paths:
@@ -16,6 +16,8 @@ on:
 
 permissions:
   contents: read
+
+cache-mode: read
 
 concurrency:
   group: mutations-${{ github.ref }}
@@ -88,6 +90,13 @@ jobs:
         with: { node-version-file: .nvmrc, package-manager-cache: false }
       - run: npm install --global pnpm@12.18.0
       - run: pnpm install --frozen-lockfile
+      # The next step checks every file against models.lock.json and downloads what is missing or differs.
+      - name: Embedding model from the cache
+        if: matrix.env == 'unit'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/models
+          key: embedding-models-${{ hashFiles('packages/embed/models.lock.json') }}
       - name: Embedding model
         if: matrix.env == 'unit'
         run: |

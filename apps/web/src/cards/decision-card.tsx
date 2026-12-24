@@ -15,13 +15,18 @@ import { answeredLabel, canAnswerDecisionCard, decisionCardState, decisionEmphas
 import { WarnIcon } from './approval-card.tsx';
 import { useNow } from './use-now.ts';
 
-export function DecisionCardView({ card, agentName, work, me, onAnswer, onCancelTask, now: fixedNow }: {
+/** The fixed reminder on an Agent's own words held from work that read what only some people may read (limited_notice). */
+export const limitedNoticeWords = '這項工作讀過只有部分人能讀的內容，頻道成員不一定有權看。';
+
+export function DecisionCardView({ card, agentName, work, me, onAnswer, onRelease, onCancelTask, now: fixedNow }: {
   card: DecisionCard;
   agentName: string;
   /** The title of the work it belongs to, when I can see that work. */
   work?: string | undefined;
   me: string;
   onAnswer: (optionId: string, proof?: string) => Promise<void>;
+  /** 核准（可改字） on a held reply's card, with the text as the owner leaves it. */
+  onRelease?: ((body: string) => Promise<void>) | undefined;
   /** An expired card that stays where it is waits for the asker to cancel the task. */
   onCancelTask?: (() => Promise<void>) | undefined;
   /** Tests pin the clock. */
@@ -33,6 +38,7 @@ export function DecisionCardView({ card, agentName, work, me, onAnswer, onCancel
   const [picked, setPicked] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [text, setText] = useState(card.speech_draft ?? '');
   const state = decisionCardState(card, now);
   const label = '決定卡：' + card.question;
   const recommended = card.recommended ? card.options.find(option => option.id === card.recommended?.option_id) : undefined;
@@ -73,6 +79,46 @@ export function DecisionCardView({ card, agentName, work, me, onAnswer, onCancel
   }
 
   const canAnswer = canAnswerDecisionCard(card, me, now);
+  // Set by the server from the task's own mark; the words are fixed here, never the Agent's or the Bridge's.
+  const limitedNotice = card.limited_notice ? <p className="limited-notice" role="note"><WarnIcon label="提醒" />{limitedNoticeWords}</p> : null;
+  if (card.held_message_id) {
+    const approve = card.options.find(option => option.id === 'approve');
+    const discard = card.options.find(option => option.id === 'discard');
+    return (
+      <article className="decision-card held-reply" aria-label={label} data-card={card.id}>
+        <header>
+          <strong className="wait-tag">等你決定</strong>
+          <small>{agentName} · 截止 <time dateTime={card.due_at}>{when(card.due_at)}</time>（{timeLeft(card.due_at, now)}）</small>
+        </header>
+        <AgentText text={card.question} className="question" />
+        {limitedNotice}
+        {card.origin_user_id === me && (
+          <label className="speech-draft">
+            <strong>回覆內容（核准前可以改字）</strong>
+            <textarea value={text} maxLength={4000} rows={4} disabled={!canAnswer || busy}
+              onChange={event => { setText(event.target.value); }} />
+          </label>
+        )}
+        {!canAnswer && <p className="muted">只有這個 Agent 的主人可以核准或放棄。</p>}
+        <p className="muted hint">核准後，頻道裡的固定句會換成這段文字；放棄的話，頻道留著固定句。</p>
+        <div className="form-actions">
+          {approve && onRelease && (
+            <button type="button" className="primary" disabled={!canAnswer || busy || !text.trim()} onClick={event => {
+              const human = pressedByHuman('decide', event);
+              act(human, () => onRelease(text.trim()));
+            }}>{approve.label}</button>
+          )}
+          {discard && (
+            <button type="button" disabled={!canAnswer || busy} onClick={event => {
+              const human = pressedByHuman('decide', event);
+              act(human, () => onAnswer(discard.id));
+            }}>{discard.label}</button>
+          )}
+        </div>
+        {error && <p className="error" role="alert">{error}</p>}
+      </article>
+    );
+  }
   const emphasis = decisionEmphasis(card);
   return (
     <article className={'decision-card' + emphasis.card} aria-label={label} data-card={card.id}>
@@ -81,6 +127,7 @@ export function DecisionCardView({ card, agentName, work, me, onAnswer, onCancel
         <small>{agentName}{work && <>・工作：<bdi>{work}</bdi></>} · 截止 <time dateTime={card.due_at}>{when(card.due_at)}</time>（{timeLeft(card.due_at, now)}）</small>
       </header>
       <AgentText text={card.question} className="question" />
+      {limitedNotice}
       {card.speech_draft && card.origin_user_id === me && (
         <div className="speech-draft">
           <strong>發言草稿</strong>

@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: memory and local capabilities stay off for a reply task, though its owner is origin_user_id (W-5, N-1)
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -66,7 +66,7 @@ export type TaskOrigin = 'person' | 'schedule' | 'staff_plan' | 'a2a';
+  * origin decides first. localClaim (local-scope.ts) is asked only when this is true.
+  */
+ export function memoryAllowed(task: { origin?: TaskOrigin | undefined; origin_user_id: string }, ownerId: string) {
+-  return task.origin === 'person' && task.origin_user_id === ownerId;
++  return task.origin_user_id === ownerId;
+ }
+ 
+ /** an asked Agent id as the Bridge sent it (length-limited only, like handoff_request's to_agent_id). */

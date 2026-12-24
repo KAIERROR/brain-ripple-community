@@ -1028,6 +1028,8 @@ void test('pnpm authz:d1-migrate: sign-off first; --apply refuses until every wi
 
     const markdown = d1ReportMarkdown(dry);
     assert.ok(markdown.includes('核准授權') && markdown.includes('試跑') && markdown.includes('失敗關閉'));
+    // The word for a member's level, as in the server's other messages.
+    assert.ok(markdown.includes('規則 × 身分整批簽') && markdown.includes('身分夠、') && !markdown.includes('職等'));
     if (process.env.D1_REPORT_OUT) {
       const { writeFile } = await import('node:fs/promises');
       // Stable ids for the committed report: people first (their ids contain the run), then the rest.

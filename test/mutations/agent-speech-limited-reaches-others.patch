@@ -1,0 +1,13 @@
+# test: apps/api/test/rls-agent-messages.integration.ts
+# expect-red: a task that read what only some people may read speaks in the channel
+diff --git a/apps/api/src/a2a-speech.ts b/apps/api/src/a2a-speech.ts
+--- a/apps/api/src/a2a-speech.ts
++++ b/apps/api/src/a2a-speech.ts
+@@ -68,7 +68,6 @@ export async function checkTaskA2aSpeech(tx: DbTransaction, session: DbSession,
+   // message, no confirm card.
+   if (localChannelRefusal(task, 'words')) return { outcome: 'denied', reason: 'permission' };
+   // Work that read what only some people may read reaches its asker's own Agents only: no message, no confirm card.
+-  if (await reachesOthers(tx, session, task, toAgentIds, replyTaskId !== undefined)) return { outcome: 'denied', reason: 'permission' };
+   return checkChannelSpeech(tx, session, task, body, replyTaskId);
+ }
+ 
