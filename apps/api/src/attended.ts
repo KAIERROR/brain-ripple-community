@@ -43,3 +43,21 @@ export async function attended(tx: DbTransaction, session: DbSession,
   if (forDispatchCard(task)) return false;
   return task.work_origin !== 'staff' || !await fromStaffPlan(tx, session, task);
 }
+
+/**
+ * True only when the asker gave this task to their own staff agent themselves, in the private conversation of the two, for
+ * the change drafts (change-drafts.ts). An allow list as well, and narrower than `attended`: only that one origin, only
+ * the first task of the request, and only when the agent is the asker's own staff agent now. Everything else is refused: a
+ * dispatch card, a handoff, a schedule, a webhook, another company's agent, one task of a split plan, a channel, and
+ * whatever is added later. Fail closed: a missing field is false.
+ */
+export async function askedOwnStaff(tx: DbTransaction, session: DbSession, task: Pick<TaskRow, 'request_id' | 'origin_user_id'
+  | 'origin' | 'work_origin' | 'dispatch_card_id' | 'handoff' | 'agent_id'>) {
+  if (task.origin !== 'person' || task.work_origin !== 'staff' || task.origin_user_id !== session.userId) return false;
+  const { hop, parent_task_id: parent, entry, context } = task.handoff;
+  if (hop !== 1 || parent !== null || entry !== undefined || context.channel_id !== undefined) return false;
+  if (forDispatchCard(task)) return false;
+  const own = (await sql`select 1 from agents where tenant_id = ${session.tenantId} and id = ${task.agent_id}
+    and kind = 'staff' and owner_id = ${session.userId}`.execute(tx)).rows.length > 0;
+  return own && !await fromStaffPlan(tx, session, task);
+}

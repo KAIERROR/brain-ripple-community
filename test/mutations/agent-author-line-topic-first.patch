@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: the line about a message names its author before the topic, and the topic stays on that line
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index 736c6fe2..9daa9728 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -734,7 +734,7 @@ export class Orchestrator {
+       const author = message.agent_id === null ? message.author_id
+         : 'Agent ' + message.agent_id + '（交辦人 ' + message.author_id + '）';
+       items.push({ ref: 'message:' + message.id, text: asData('message', message.id,
+-        '頻道 ' + message.channel_id + '／作者 ' + author + '／主題 ' + topicOnTheLine(message.topic) + '\n' + message.body
++        '頻道 ' + message.channel_id + '／主題 ' + topicOnTheLine(message.topic) + '／作者 ' + author + '\n' + message.body
+         + (message.file_count > 0 ? '\n' + messageFilesForAgent(message.file_count) : '')) });
+     }
+     if (kept.work_item_id) {

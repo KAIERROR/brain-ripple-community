@@ -512,3 +512,5 @@ export function promotionRoutes(db: Db, audit: Audit, { limiter, agents, sync }:
 
   return routes;
 }
+
+export { onOneLine };
