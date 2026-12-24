@@ -156,6 +156,19 @@ void test('audit records: an admin replaced during the read gets none of them, a
   }
 });
 
+void test('audit records: they are read in a transaction in which the database refuses every write', async () => {
+  const f = await company();
+  const setting = sql<{ mode: string }>`select current_setting('transaction_read_only') as mode`;
+  assert.equal((await setting.execute(world.db)).rows[0]?.mode, 'off');
+  const modes: (string | undefined)[] = [];
+  const asked = Object.create(world.sync, { require: { value: async (tx: DbTransaction, session: DbSession, permission: 'manage_tiers') => {
+    modes.push((await setting.execute(tx)).rows[0]?.mode);
+    await world.sync.require(tx, session, permission);
+  } } }) as AuthzSync;
+  await pageOf(routeFor(f.sessionOf('ana'), { sync: asked }));
+  assert.deepEqual(modes, ['on']);
+});
+
 void test('audit records: only those of the own company; a cursor of another company is as wrong as one that does not exist', async () => {
   const ours = await company();
   const theirs = await company();
