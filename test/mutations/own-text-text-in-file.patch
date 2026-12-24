@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-texts.test.ts
+# expect-red: gives a run the whole text, and keeps only its hash in the file
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index 08f6acb10..ecfa0ee32 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -263,7 +263,7 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles, texts:
+     if (hash !== null && hash !== askedAbout) return null;
+     const others = state.skills.filter(({ folder }) => folder !== skill?.folder);
+     const next: ExtensionsState = !skill ? { ...state, claude_md: hash }
+-      : { ...state, skills: hash === null || !skill.read.ok ? others : [...others, { folder: skill.folder, name: skill.read.skill.name, hash }] };
++      : { ...state, skills: hash === null || !skill.read.ok ? others : [...others, { folder: skill.folder, name: skill.read.skill.body, hash }] };
+     await saveExtensions(root, next);
+     return next;
+   }
