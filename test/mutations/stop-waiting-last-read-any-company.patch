@@ -1,0 +1,14 @@
+# test: apps/api/test/stop-waiting-cards.integration.ts
+# expect-red: a card is stopped once when another company has a card with the same id
+diff --git a/apps/api/migrations/216-stop-waiting-cards-in-batches.sql b/apps/api/migrations/216-stop-waiting-cards-in-batches.sql
+--- a/apps/api/migrations/216-stop-waiting-cards-in-batches.sql
++++ b/apps/api/migrations/216-stop-waiting-cards-in-batches.sql
+@@ -106,7 +106,7 @@ CREATE FUNCTION br_stop_waiting_cards(p_everyone boolean)
+     v_at := clock_timestamp();
+     FOR v_card IN
+       SELECT c.id, c.origin_user_id, c.status FROM dispatch_cards c
+-       WHERE c.tenant_id = v_tenant AND c.id = ANY (v_stop) ORDER BY c.id
++       WHERE c.id = ANY (v_stop) ORDER BY c.id
+     LOOP
+       SELECT r.id INTO v_request FROM dispatch_transfer_requests r
+         WHERE r.tenant_id = v_tenant AND r.card_id = v_card.id AND r.status = 'pending';

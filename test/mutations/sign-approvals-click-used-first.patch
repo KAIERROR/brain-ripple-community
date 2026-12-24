@@ -7,12 +7,12 @@ index d3d88e7..2798568 100644
 @@ -83,9 +83,9 @@ export function signedByHuman(action: HumanAction, about: SignedAnswer, event: B
    const needed = proofNeeded || about.kind === 'computer_use_step';
    if (signer) void refreshProofNeeded(); // for the next press
-   if (!signer || !needed) return pressedByHuman(action, held);
+   if (!signer || !needed) return confirmedUnsigned(action, about, held);
 -  return tauriDesktop().call('desktop_confirm', {
 +  return confirmHumanClick(action, held).then(() => tauriDesktop().call('desktop_confirm', {
      fields: { ...about, scope: 'once', ...signer }, click: { detail: held.detail, x: held.clientX, y: held.clientY, rect },
 -  }).then(signed => signed.proof, (problem: unknown) => {
 +  })).then(signed => signed.proof, (problem: unknown) => {
-     if (problem instanceof DesktopFailure && problem.code === desktopConfirmNotPaired) return pressedByHuman(action, held);
+     if (problem instanceof DesktopFailure && problem.code === desktopConfirmNotPaired) return confirmedUnsigned(action, about, held);
      throw new HumanPressRefused(whyNotSigned(problem));
    });

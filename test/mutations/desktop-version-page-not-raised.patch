@@ -1,0 +1,15 @@
+# test: apps/web/src/desktop-ipc.test.tsx
+# expect-red: an app from before it could confirm a prepared change is told to update, and is not asked to confirm one
+diff --git a/apps/web/src/desktop-ipc.tsx b/apps/web/src/desktop-ipc.tsx
+index 1dec4cf3c..c41625b8a 100644
+--- a/apps/web/src/desktop-ipc.tsx
++++ b/apps/web/src/desktop-ipc.tsx
+@@ -2,7 +2,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
+ import { useEffect, useState } from 'react';
+ 
+ /** Raise together with DESKTOP_PROTOCOL in apps/desktop/src-tauri/src/server.rs. */
+-export const DESKTOP_PROTOCOL = 12;
++export const DESKTOP_PROTOCOL = 11;
+ 
+ export type DesktopReady = 'web' | 'checking' | 'ready' | 'update_app' | 'update_server';
+ 

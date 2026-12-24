@@ -1,0 +1,14 @@
+# test: apps/web/src/change-drafts.test.tsx
+# expect-red: one that ended without a press is still told after
+diff --git a/apps/web/src/change-drafts.tsx b/apps/web/src/change-drafts.tsx
+--- a/apps/web/src/change-drafts.tsx
++++ b/apps/web/src/change-drafts.tsx
+@@ -46,7 +46,7 @@
+   open: readonly ChangeDraftView[]; ended: readonly ChangeDraftEnded[]; mine: ReadonlyMap<string, Outcome>; agentId: string | undefined;
+ }): ChangeDraftItem[] {
+   const items = new Map<string, ChangeDraftItem>();
+-  for (const item of ended) if (item.agent_id === agentId) items.set(item.id, { kind: 'ended', id: item.id, at: item.created_at, ended: item });
++  for (const item of ended) if (item.agent_id === '') items.set(item.id, { kind: 'ended', id: item.id, at: item.created_at, ended: item });
+   for (const [id, outcome] of mine) if (outcome.view.agent_id === agentId) items.set(id, { kind: 'done', id, at: outcome.view.created_at, outcome });
+   for (const view of open) {
+     const answered = mine.get(view.id);

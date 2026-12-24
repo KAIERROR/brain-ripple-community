@@ -1,0 +1,11 @@
+# test: apps/api/test/rls-staff-ai.integration.ts
+# expect-red: Bridge writes only names the contract knows
+diff --git a/apps/api/migrations/190-bridge-change-drafts-feature.sql b/apps/api/migrations/190-bridge-change-drafts-feature.sql
+--- a/apps/api/migrations/190-bridge-change-drafts-feature.sql
++++ b/apps/api/migrations/190-bridge-change-drafts-feature.sql
+@@ -3,4 +3,4 @@
+ ALTER TABLE bridges
+   DROP CONSTRAINT bridges_features_check,
+   ADD CONSTRAINT bridges_features_check
+-    CHECK (cardinality(features) <= 8 AND features <@ ARRAY['staff_plan_v1', 'change_drafts_v1']::text[]);
++    CHECK (cardinality(features) <= 8 AND features <@ ARRAY['staff_plan_v1']::text[]);
