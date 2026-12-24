@@ -128,7 +128,8 @@ export default [
       br_kb_owner_tier_changed: 'trigger member_tiers_recheck_spaces: a lower tier than before ends what the person was allowed ' +
         'above it; any change marks their documents again. Nothing is allowed here',
       br_member_default_tier: 'writes core for an owner or admin "member" row, else outer, on insert only',
-      br_read_rank: 'returns the caller\'s own tier as a read rank for the Work Graph policies; the caller ' +
+      br_read_rank: 'returns the caller\'s own tier as a read rank for the Work Graph policies and for who writes a rollup note ' +
+        '(br_dispatch_rollup_guard: inner and core); the caller ' +
         'cannot change their own tier (tier_change USING user_id <> br_user()), and raising another person is an admin\'s ' +
         'tier change, which already widens what that person reads everywhere',
       br_reads_space: 'a guest\'s item or wait opens a space only when its creator\'s tier is core, inner ' +

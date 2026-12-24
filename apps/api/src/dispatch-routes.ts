@@ -24,7 +24,7 @@ import { ApiError, readBody } from './http.ts';
 import { askersOwn } from './local-scope.ts';
 import type { Orchestrator } from './orchestration.ts';
 import type { RateLimiter } from './rate-limit.ts';
-import { agentTakeRefusal, mayReadLevel, readableLevels } from './work-claims.ts';
+import { agentTakeRefusal, changesWork, mayReadLevel, readableLevels } from './work-claims.ts';
 
 type Db = ReturnType<typeof openDb>;
 
@@ -388,7 +388,8 @@ export function dispatchCards(audit: Audit, { sync, access, orchestrator }: Disp
     if (row.version !== input.expected_version) throw new ApiError('CARD_CHANGED');
     const writes = await may();
     if (!writes) throw new ApiError('FORBIDDEN');
-    // Who wrote it last, also when they cleared it (migration 104 checks note_by is the caller).
+    // Who wrote it last, also when they cleared it. br_dispatch_rollup_guard (migration 215) checks it: a person only as themselves,
+    // an Agent only when it dispatched a card under the parent and the caller is that card's asker or the Agent's owner.
     await sql`update dispatch_rollups set note = ${input.note}, note_by_kind = ${writer.kind}, note_by_id = ${writer.id}
       where tenant_id = ${session.tenantId} and id = ${row.id}`.execute(tx);
     await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'dispatch.rollup_noted',
@@ -700,6 +701,7 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
   });
 
   const mayWriteNote = async (tx: DbTransaction, session: DbSession, parent: string) =>
+    await changesWork(tx) &&
     (await sql<{ ok: boolean }>`select exists (select from work_items w where w.tenant_id = ${session.tenantId}
         and w.id = ${parent} and w.owner_id = ${session.userId})
       or exists (select from dispatch_cards c where c.tenant_id = ${session.tenantId} and c.parent_work_item_id = ${parent}

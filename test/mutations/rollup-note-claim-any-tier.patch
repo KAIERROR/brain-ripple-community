@@ -1,0 +1,15 @@
+# test: apps/api/test/dispatch-agent-tools.integration.ts
+# expect-red: a claim names the parent work for its note only while the asker is inner or core
+diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
+index b87ad61..22d5a8a 100644
+--- a/apps/api/src/dispatch-bridge.ts
++++ b/apps/api/src/dispatch-bridge.ts
+@@ -112,7 +112,7 @@ export class DispatchBridge {
+       ...(targets && { dispatch_targets: targets }),
+       ...(dispatched.length > 0 && { dispatched }),
+       // The rollup is made, at version 1, when the first card under the item is accepted (migration 104).
+-      ...(workItem !== undefined && await changesWork(tx) && { dispatch_parent: { work_item_id: workItem, version: rollup?.version ?? 1 } }),
++      ...(workItem !== undefined && { dispatch_parent: { work_item_id: workItem, version: rollup?.version ?? 1 } }),
+     };
+   }
+ 

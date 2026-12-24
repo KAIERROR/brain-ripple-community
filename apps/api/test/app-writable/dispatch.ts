@@ -24,7 +24,8 @@ const autoAccept = 'br_dispatch_auto_accept (the 72-hour job, system session onl
   'version + 1 and updated_at itself';
 const rollup = 'policy dispatch_rollup_change (USING and WITH CHECK tenant_id = br_tenant() AND ' +
   'br_dispatch_rollup_reader(parent_work_item_id)); trigger dispatch_rollups_guard: only the parent work item\'s owner or ' +
-  'a dispatcher of one of its child cards writes the note, as themselves (an Agent through its owner or the asker); ' +
+  'a dispatcher of one of its child cards writes the note, as themselves (an Agent through its owner or the asker), only ' +
+  'while that person is inner or core (br_read_rank), and the row names a writer after each such write; ' +
   'version and updated_at come from the stored row and the server clock; a definer only replaces a removed note';
 const capCount = 'br_dispatch_cap_hit counts the asker\'s own automatic cards (auto AND status <> needs_confirm) of today ' +
   '(Asia/Taipei), this hour and per assignee, and the task of each Agent they were sent on to. A stopped card that has a ' +
