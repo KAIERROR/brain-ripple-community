@@ -115,6 +115,12 @@ export const auditEventGroups: readonly AuditEventGroup[] = [
     'access_request.withdrawn': '收回看一個項目的請求',
     'access_request.expired': '看一個項目的請求過期',
     'access_request.void': '看一個項目的請求作廢',
+    'change_draft.created': 'Agent 備好一張更改成員的卡',
+    'change_draft.refused': 'Agent 想備更改成員的卡，沒有備成',
+    'change_draft.applied': '本人按下更改成員的卡，已套用',
+    'change_draft.cancelled': '本人取消更改成員的卡',
+    'change_draft.expired': '更改成員的卡過期',
+    'change_draft.void': '更改成員的卡作廢',
     'invitation.created': '發出邀請',
     'invitation.canceled': '取消邀請',
     'invitation.accepted': '接受邀請',
@@ -291,13 +297,14 @@ const objects = new Map(Object.entries({
   task: '工作', approval: '核准卡', question: '詢問', dispatch_card: '派工', promotion: '把訊息建成紀錄的請求', schedule: '排程', table: '資料表',
   bridge: '電腦連線', grant: '許可', mcp_change: '工具伺服器的變更', mcp_mark: '工具的設定', takeover: '接手請求', payment: '付款',
   level_raise: '提高資料等級的請求', agent_pause: 'Agent 的暫停', change_request: '更改提議', member_request: '提高身分的請求',
-  access_request: '看項目的請求', invitation: '邀請', permission_review: '權限檢查', kb_source: '知識來源', kb_space: '知識庫的資料夾',
+  change_draft: '更改成員的卡', access_request: '看項目的請求', invitation: '邀請', permission_review: '權限檢查', kb_source: '知識來源', kb_space: '知識庫的資料夾',
   kb_import_preview: '匯入前的預覽', tenant: '工作區',
 }));
 export const objectWord = (kind: string): string => objects.get(kind) ?? '其他';
 
 const reasons = new Map(Object.entries({
   permission: '沒有權限', not_allowed: '不允許', not_found: '找不到', other: '其他原因', failed: '沒有成功', timeout: '等太久',
+  not_here: '這裡不能做', limit: '到上限了', duplicate: '已經有一張一樣的',
   task_ended: '工作已結束', ended: '已結束', removed: '已移除', expired: '過期了', unsent_expired: '沒送出就過期了', retention: '超過保存期限',
   emergency_stop: '緊急停止', agent_paused: 'Agent 暫停中', schema_changed: '工具的格式改了', tool_off: '工具已關閉', switch_off: '開關已關閉',
   taken_back: '被收回', replaced: '被新的取代', new_conversation: '換了對話', new_pairing: '電腦重新連線', bridge_revoked: '電腦已中斷連線',
