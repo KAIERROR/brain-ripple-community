@@ -1,13 +1,12 @@
 # test: apps/web/src/sign-cards.test.tsx
 # expect-red: App 拒絕簽：說原因，什麼都不送；Touch ID 由 App 自己問，網頁不再問一次
 diff --git a/apps/web/src/human-press.ts b/apps/web/src/human-press.ts
-index 9751aff..4992452 100644
 --- a/apps/web/src/human-press.ts
 +++ b/apps/web/src/human-press.ts
-@@ -65,6 +65,7 @@ export function signedByHuman(action: HumanAction, about: SignedAnswer, event: B
+@@ -74,6 +74,7 @@
      fields: { ...about, scope: 'once', ...signer }, click: { detail: held.detail, x: held.clientX, y: held.clientY, rect },
    }).then(signed => signed.proof, (problem: unknown) => {
-     if (problem instanceof DesktopFailure && problem.code === desktopConfirmNotPaired) return pressedByHuman(action, held);
+     if (problem instanceof DesktopFailure && problem.code === desktopConfirmNotPaired) return confirmedUnsigned(action, about, held);
 +    if (problem instanceof DesktopFailure && problem.code === 'not_mouse') return undefined;
      throw new HumanPressRefused(whyNotSigned(problem));
    });
