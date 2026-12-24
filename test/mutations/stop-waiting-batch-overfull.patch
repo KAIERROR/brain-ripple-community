@@ -1,0 +1,16 @@
+# test: apps/api/test/stop-waiting-cards.integration.ts
+# expect-red: waiting cards behind a batch of cards that need no stop are stopped
+diff --git a/apps/api/migrations/216-stop-waiting-cards-in-batches.sql b/apps/api/migrations/216-stop-waiting-cards-in-batches.sql
+--- a/apps/api/migrations/216-stop-waiting-cards-in-batches.sql
++++ b/apps/api/migrations/216-stop-waiting-cards-in-batches.sql
+@@ -87,9 +87,9 @@ CREATE FUNCTION br_stop_waiting_cards(p_everyone boolean)
+                    WHEN c.status_before_request = 'in_progress' AND redo.occurred_at > coalesce(last.created_at, '-infinity')
+                      THEN CASE WHEN redo.actor_kind = 'user' OR c.redo_count <= 3 THEN 'open' ELSE 'redo_limit' END
+                    WHEN last.status IS NOT NULL THEN 'ended'
+                    WHEN c.status_before_request = 'pending' THEN 'open' END = 'open'))))
+-         ORDER BY c.id LIMIT v_batch - cardinality(v_stop)) due;
++         ORDER BY c.id) due;
+       EXIT WHEN cardinality(v_stop) = v_batch;
+     END LOOP;
+
+     -- After a full batch only: is there a card behind the last one that the first statement would lock? It is not locked or

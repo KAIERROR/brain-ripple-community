@@ -4,7 +4,7 @@
 // card. The real speech check runs here. Shared world: dm-world.ts. Fake data.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { test } from 'node:test';
+import { beforeEach, test } from 'node:test';
 import { sql } from 'kysely';
 import { agentApiPaths, decisionCardList, decisionCardReleaseResult } from '@brain-ripple/contracts/a2a';
 import { channelArchivedMessage, channelRecord, limits, mentionToken, messagePage, messageRecord } from '@brain-ripple/contracts/chat';
@@ -22,7 +22,10 @@ import {
 } from './dm-world.ts';
 import type { Who } from './dm-world.ts';
 import { mayRunComputerUse } from './computer-use-run.ts';
+import { clearOfTheHour } from './hour-edge.ts';
 import { overlap } from './lock-overlap.ts';
+
+beforeEach(() => clearOfTheHour());
 
 type Bridge = Awaited<ReturnType<typeof rawBridge>>;
 const bridges = new Map<Who, Bridge>();
