@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: what an Agent reads of a channel says which Agent wrote a message
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index 736c6fe2..74cccfcc 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -707,7 +707,7 @@ export class Orchestrator {
+     }
+     let messages: Row[] = [];
+     const fileCount = sql`(select count(*)::int from channel_files f where f.tenant_id = m.tenant_id and f.message_id = m.id) as file_count`;
+-    const columns = sql`m.id, m.channel_id, m.topic, m.author_id, m.agent_id, m.body, ${fileCount},
++    const columns = sql`m.id, m.channel_id, m.topic, m.author_id, null::text as agent_id, m.body, ${fileCount},
+       coalesce(s.agent_id, m.via_agent_id) as via_agent_id, null::text as agent_summary_body`;
+     if (threadAgentId) {
+       messages = (await sql<Row>`select m.id, m.channel_id, m.topic, m.author_id, m.agent_id, m.body, m.via_agent_id,

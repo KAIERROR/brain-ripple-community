@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-texts.test.ts
+# expect-red: is listed with the reason, and cannot be turned on
+diff --git a/apps/bridge/src/user-extensions.ts b/apps/bridge/src/user-extensions.ts
+index 5b79df0a3..d9486b05b 100644
+--- a/apps/bridge/src/user-extensions.ts
++++ b/apps/bridge/src/user-extensions.ts
+@@ -92,7 +92,7 @@ export interface SkillFile { folder: string; path: string; read: SkillRead }
+ export async function readSkillFolders(parent: string): Promise<SkillFile[]> {
+   const entries = await readdir(parent, { withFileTypes: true }).catch(() => []);
+   // A link to a folder is looked at too: readSkill refuses it, so the user reads why.
+-  const folders = entries.filter(entry => (entry.isDirectory() || entry.isSymbolicLink()) && skillFolderName.test(entry.name))
++  const folders = entries.filter(entry => entry.isDirectory() && skillFolderName.test(entry.name))
+     .map(({ name }) => name).sort().slice(0, skillFoldersMax);
+   const found: SkillFile[] = [];
+   for (const folder of folders) {

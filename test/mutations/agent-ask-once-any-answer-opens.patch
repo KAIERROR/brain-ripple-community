@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-ask-once.integration.ts
+# expect-red: a card an admin took the output of gives no second question
+diff --git a/apps/api/src/a2a-asking.ts b/apps/api/src/a2a-asking.ts
+--- a/apps/api/src/a2a-asking.ts
++++ b/apps/api/src/a2a-asking.ts
+@@ -75,7 +75,7 @@ export async function askRefusal(o: Pick<Orchestrator, 'agentQuestions'>, tx: Db
+       (select
+         count(*) filter (where c.id is distinct from ${cardId}::text)::int as cards,
+         count(*) filter (where c.id is distinct from ${cardId}::text
+-          and c.status = 'answered' and c.answer ->> 'option_id' = 'revise')::int as revised,
++          and c.status = 'answered')::int as revised,
+         count(*) filter (where c.id = ${cardId}::text
+           and c.status = 'pending' and c.ask_agent_ids is not null)::int as approving
+       from decision_cards c where c.tenant_id = ${session.tenantId} and c.task_id = ${task.id}

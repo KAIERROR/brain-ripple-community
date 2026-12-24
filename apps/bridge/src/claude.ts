@@ -45,6 +45,7 @@ import { closedInsideWritable, closedToAgent, folderFor, holdsClosedFolder, inPr
 import type { FolderLogNote, StoredFolder } from './folders.ts';
 import { companyLimits, sessionInScope } from './local-scope.ts';
 import type { LocalRun } from './local-scope.ts';
+import type { UserTextsRun } from './user-texts.ts';
 import { isCredentialPath, noSandboxWarning, probeSandbox, sandboxSettings } from './sandbox.ts';
 import type { SandboxProbe } from './sandbox.ts';
 import { cliDetectTimeoutMs, execPath, finder } from './exec.ts';
@@ -121,6 +122,7 @@ type Run = Parameters<LocalEngine['run']>[0] & {
   local?: (LocalRun & { resume?: string | undefined }) | undefined;
   toolsUsed?: Set<string> | undefined;
   userMcps?: UserMcps | undefined;
+  userTexts?: string | undefined;
 };
 
 export interface ComputerUseRun extends CuaContext {
@@ -246,7 +248,8 @@ const writeTools = new Set(['Write', 'Edit', 'NotebookEdit']);
 /** Tools that read everything below their start folder. */
 const searchTools = new Set(['Glob', 'Grep']);
 
-async function fileCallInside(cwd: string, toolName: string, toolInput: unknown, folders?: LocalRun['folders']) {
+async function fileCallInside(cwd: string, toolName: string, toolInput: unknown, folders?: LocalRun['folders'],
+  denied: readonly string[] = []) {
   const fields = (toolInput && typeof toolInput === 'object' ? toolInput : {}) as Record<string, unknown>;
   const needsPath = ['Read', 'Write', 'Edit'].includes(toolName);
   const paths = ['file_path', 'path', 'notebook_path'].map(key => fields[key]).filter(value => value !== undefined);
@@ -270,8 +273,9 @@ async function fileCallInside(cwd: string, toolName: string, toolInput: unknown,
     const holdsClosed = async () => folders !== undefined && searchTools.has(toolName)
       && await holdsClosedFolder(await foldersNow(folders), target, folders.agent);
     if (await insideTaskFolder(cwd, target)) {
-      // K-4: never a credential location.
-      if (await isCredentialPath(target)) return false;
+      // K-4: never a credential location, nor a path this run is denied.
+      if (await isCredentialPath(target, undefined, denied)) return false;
+      if (writeTools.has(toolName) && inProtectedMetadata(await realpath(cwd), target)) return false;
       if (await holdsClosed()) return false;
       continue;
     }
@@ -295,7 +299,7 @@ async function fileCallInside(cwd: string, toolName: string, toolInput: unknown,
       return false;
     };
     // K-4: never a credential location, even if one were reachable from the folder.
-    if (await isCredentialPath(target)) return refuse('credential location');
+    if (await isCredentialPath(target, undefined, denied)) return refuse('credential location');
     if (await holdsClosed()) return refuse('closed folder inside');
     if (!writeTools.has(toolName)) {
       if (!await record({ action: 'read', warning: null, reason: null })) return false;
@@ -354,7 +358,7 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
   if (!claudeTools(input.task.action_level, webSearchOn(input.task)).includes(toolName)) return { allow: false, reason: 'This tool is not allowed for this task.' };
   if (toolName === 'WebSearch') return { allow: true, reason: '' };
   if (!externalTools.includes(toolName)) {
-    return await fileCallInside(input.cwd, toolName, toolInput, input.local?.folders)
+    return await fileCallInside(input.cwd, toolName, toolInput, input.local?.folders, input.denied)
       ? { allow: true, reason: '' } : { allow: false, reason: input.local?.folders
         ? 'This path is outside the task folder and the authorized folders (or the folder is read only, or a search'
           + ' would reach a folder this agent may not use: search a smaller folder).'
@@ -735,7 +739,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
     // Local conversations are kept so the next task resumes them; everything else leaves nothing behind.
     persistSession: Boolean(local),
     ...(local?.resume && { resume: local.resume }),
-    systemPrompt: agentInstructionsOf(input.task),
+    systemPrompt: [agentInstructionsOf(input.task), input.task.local === true && input.userTexts].filter(Boolean).join('\n\n'),
   };
 }
 
@@ -826,6 +830,7 @@ export interface ClaudeEngineOptions {
     agentBrowser?: AgentBrowser | undefined;
   };
   userMcp?: (key: string) => UserMcpSetup;
+  userTexts?: (key: string) => Promise<UserTextsRun>;
   log?: (message: string) => void;
   detectTimeoutMs?: number;
 }
@@ -950,7 +955,12 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
       }
       const unsubscribe = input.tools.onInstruction?.(body => { instructions.push(body); queue?.push(instructionPrompt(body)); });
       let userMcps: UserMcps | undefined;
+      let userTexts: UserTextsRun | undefined;
       try {
+        if (input.task.local === true && local && options.userTexts) {
+          userTexts = await options.userTexts(local.key);
+          for (const label of userTexts.notices) await input.tools.emit([{ type: 'step', label: cutText(label, 200) }]);
+        }
         if (input.task.local === true && local && options.userMcp) {
           // Also when this run has no Computer Use: the person has the whole Mac.
           const state = options.computerUse?.agentBrowser?.takeover;
@@ -960,7 +970,7 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
         for (;;) {
           const sdkOptions = await claudeOptions({
             ...input, ...(dispatch && { dispatch }), task, tools, executable, sandbox, allowedDomains: options.allowedDomains,
-            toolsUsed, computerUse, userMcps,
+            toolsUsed, computerUse, userMcps, userTexts: userTexts?.text,
             ...(options.apiKey && { apiKeyHelper: options.apiKey.helper() }),
             ...(local && { local: { ...local, resume } }),
           }, abortController, () => { approval.rejected = true; });

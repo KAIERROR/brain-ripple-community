@@ -6,7 +6,7 @@ import {
 } from './ids.ts';
 import { actionLevel, aiAccountKind, dataLevel, maxFanOut, maxHops, maxTasksPerRequest } from './policy.ts';
 import { engineId } from './agents.ts';
-import { computerUseRequest, desktopProof } from './desktop.ts';
+import { computerUseRequest, desktopProof, McpChangeId, mcpAcceptChange, mcpAcceptedTool, McpServerKey } from './desktop.ts';
 import { notificationKind, notificationRecord } from './notifications.ts';
 
 const timestamp = z.iso.datetime({ offset: true });
@@ -271,6 +271,7 @@ export const agentApiPaths = {
   computerUseGrant: (grantId: string) => `/api/computer-use/grants/${grantId}`,
   mcpChanges: '/api/mcp/changes', // POST mcpChangeRequest → 201 mcpChangeRecord
   mcpChangeConfirm: (changeId: string) => `/api/mcp/changes/${changeId}/confirm`, // POST mcpChangeConfirm → mcpChangeResult
+  mcpServerOff: (serverKey: string) => `/api/mcp/servers/${serverKey}/off`, // POST nothing → mcpServerOffResult; no proof, off only
   staffMessages: '/api/staff/messages', // GET staffMessageListQuery → staffMessagePage
   agentDm: (agentId: string) => `/api/agents/${agentId}/direct-messages`,
   staffRequests: '/api/staff/requests', // POST staffRequest → 201 staffRequestResult
@@ -486,40 +487,29 @@ export const computerUseGrantList = z.object({ items: computerUseGrant.array(), 
 export const desktopProofNeeded = z.object({ needed: z.boolean() });
 
 // ---- Accepting MCP tools and marking one read only (asked first, then confirmed with a desktop proof) --------------
-const mcpServerKeyField = z.string().regex(/^[0-9a-f]{32}$/);
-const mcpToolField = z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/).refine((name) => !name.includes('__'));
-const mcpSchemaHashField = z.string().regex(/^[0-9a-f]{64}$/);
-export const McpChangeId = z.string().regex(/^mcc_[A-Za-z0-9_-]{1,64}$/);
 /**
  * accept: the person's server (the name only shown; target is its normal form, mcp-identity mcpTargetNorm, which the
  * API checks again and turns into server_key) and exactly the tools now accepted on it; a tool left out is turned off.
  * mark_readonly: one accepted tool the risk table puts at A0 or A1. Sent by the desktop App with the person's session.
  */
 export const mcpChangeRequest = z.discriminatedUnion('op', [
-  z.strictObject({
-    op: z.literal('accept'),
-    server: z.strictObject({
-      name: z.string().trim().min(1).max(100),
-      transport: z.enum(['stdio', 'http', 'sse']),
-      target: z.string().min(1).max(2000),
-    }),
-    tools: z.strictObject({ tool: mcpToolField, schema_hash: mcpSchemaHashField }).array().max(500)
-      .refine((tools) => new Set(tools.map((one) => one.tool)).size === tools.length),
-  }),
-  z.strictObject({ op: z.literal('mark_readonly'), server_key: mcpServerKeyField, tool: mcpToolField, schema_hash: mcpSchemaHashField }),
+  mcpAcceptChange,
+  mcpAcceptedTool.extend({ op: z.literal('mark_readonly'), server_key: McpServerKey }),
 ]);
 export type McpChangeRequest = z.infer<typeof mcpChangeRequest>;
-/** issued_at is what the desktop proof signs; the change can be confirmed once, before expires_at (5 minutes). */
+/** issued_at and the fingerprint of what was asked (mcp-identity mcpChangeFingerprint) are what the desktop proof signs; the change can be confirmed once, before expires_at (5 minutes). */
 export const mcpChangeRecord = z.object({
   id: McpChangeId,
   op: z.enum(['accept', 'mark_readonly']),
-  server_key: mcpServerKeyField,
+  server_key: McpServerKey,
   summary: z.string().max(300),
   issued_at: timestamp,
   expires_at: timestamp,
 });
 export const mcpChangeConfirm = z.strictObject({ desktop_proof: desktopProof });
-export const mcpChangeResult = z.object({ id: McpChangeId, op: z.enum(['accept', 'mark_readonly']), server_key: mcpServerKeyField });
+export const mcpChangeResult = z.object({ id: McpChangeId, op: z.enum(['accept', 'mark_readonly']), server_key: McpServerKey });
+/** The server is off: none of its tools can be used from any of the person's Macs. The same answer when it was not there. */
+export const mcpServerOffResult = z.object({ server_key: McpServerKey, enabled: z.literal(false) });
 
 export const takeoverPath = (channelId: string, messageId: string) =>
   '/api/channels/' + encodeURIComponent(channelId) + '/messages/' + encodeURIComponent(messageId) + '/take-over';
