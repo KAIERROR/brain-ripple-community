@@ -121,6 +121,8 @@ test('a removed Agent message still names an Agent when its removal comes live a
   const { alice, bob, question, reply, row, link, live, post, topicNow, remove } = await agentMessages(browser);
   const between = 'FAKE before the connection';
   live.keep(event => event.message.body === between || (event.type === 'message.deleted' && event.message.id === question));
+  // Only a connection that is there gets the events of the removal; they are not sent again.
+  await expect(alice.locator('.connection')).toHaveCount(0, slow);
   await remove();
   await live.hasKept('message.deleted', question);
   // The removed message was the first of its topic, so the server gave the topic a new name, and the page goes there.
