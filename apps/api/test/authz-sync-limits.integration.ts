@@ -6,6 +6,7 @@ import { AuthzUnavailable, memoryAuthz } from '../src/authz.ts';
 import type { AuthzObject } from '../src/authz-sync.ts';
 import type { SyncLimits } from '../src/authz-sync-limits.ts';
 import { openDb, withSession, withSystemTenant } from '../src/db.ts';
+import { syncDatabaseUrl } from '../src/deployment-guard.ts';
 import { TestAuthzSync } from './fga-test.ts';
 
 // How long the permission sync waits for its database, for a round that does not come back and when it stops. A limit that
@@ -13,6 +14,9 @@ import { TestAuthzSync } from './fga-test.ts';
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
 if (!url || !adminUrl) throw new Error('Set the local migrated fixture database URLs');
+// The role of the permission sync: the one of the requests may not confirm what waits.
+const syncUrl = syncDatabaseUrl(process.env);
+if (!syncUrl) throw new Error('Run locally or in CI, or set DATABASE_SYNC_URL');
 const db = openDb(url);
 const admin = openDb(adminUrl);
 after(async () => {
@@ -75,7 +79,7 @@ async function isPending(tenantId: string, { type, id }: AuthzObject) {
   const { rows } = await sql<{ pending: boolean }>`select synced_version < version as pending from authz_sync
     where tenant_id = ${tenantId} and object_type = ${type} and object_id = ${id}`.execute(admin);
   assert.equal(rows.length, 1, 'the object has a row');
-  return rows[0]?.pending === true;
+  return rows[0]?.pending;
 }
 
 /** Asks whether a member may join the channel. */
@@ -163,7 +167,7 @@ void test('a push whose statement takes too long is cut off and its object stays
 
 void test('a push that gets no database connection in time gives up and its object stays pending', { timeout: 60_000 }, async () => {
   const tenantId = await workspace();
-  const own = openDb(url, undefined, { max: 1 });
+  const own = openDb(syncUrl, undefined, { max: 1 });
   const { sync } = syncWith({ connectionWaitMs: 200 }, own);
   const patient = syncWith().sync;
   await patient.markPendingCommitted(tenantId, channel);
@@ -182,20 +186,29 @@ void test('a push that gets no database connection in time gives up and its obje
 
 void test('a push that has given up waiting for a connection does nothing once it gets one', { timeout: 60_000 }, async () => {
   const tenantId = await workspace();
-  const own = openDb(url, undefined, { max: 1 });
-  const { sync, pushed } = syncWith({ connectionWaitMs: 200 }, own);
-  await syncWith().sync.markPendingCommitted(tenantId, channel);
-  const connection = await takeConnection(own);
+  const own = openDb(syncUrl, undefined, { max: 1 });
   try {
-    assert.equal(await answer('the push ends', sync.flush(tenantId, [channel])), false);
+    const { sync, pushed } = syncWith({ connectionWaitMs: 200 }, own);
+    const patient = syncWith({}, own);
+    await patient.sync.markPendingCommitted(tenantId, channel);
+    const connection = await takeConnection(own);
+    try {
+      assert.equal(await answer('the push ends', sync.flush(tenantId, [channel])), false);
+    } finally {
+      await connection.release();
+    }
+    // The pool has one connection and serves in order: when this is answered, the turn of the push is over.
+    await sql`select 1`.execute(own);
+    assert.deepEqual(pushed, []);
+    assert.equal(await isPending(tenantId, channel), true);
+
+    assert.equal(await answer('the push of the control ends', patient.sync.flush(tenantId, [channel])), true,
+      'control: a push that has not given up goes through on the same connection');
+    assert.deepEqual(patient.pushed, ['channel:' + channel.id]);
+    assert.equal(await isPending(tenantId, channel), false);
   } finally {
-    await connection.release();
+    await own.destroy();
   }
-  // The pool has one connection and serves in order: when this is answered, the turn of the push is over.
-  await sql`select 1`.execute(own);
-  await own.destroy();
-  assert.deepEqual(pushed, []);
-  assert.equal(await isPending(tenantId, channel), true);
 });
 
 void test('the rebuild waits longer than other statements for a row it marks', { timeout: 60_000 }, async () => {
