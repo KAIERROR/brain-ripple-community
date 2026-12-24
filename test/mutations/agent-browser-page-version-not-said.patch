@@ -1,0 +1,15 @@
+# test: apps/web/src/desktop-ipc.test.tsx
+# expect-red: the same version: calls go through
+diff --git a/apps/web/src/desktop-ipc.tsx b/apps/web/src/desktop-ipc.tsx
+index c514a4cf..b09a62f4 100644
+--- a/apps/web/src/desktop-ipc.tsx
++++ b/apps/web/src/desktop-ipc.tsx
+@@ -11,7 +11,7 @@ let checked: Promise<DesktopReady> | undefined;
+ /** 'web' outside the desktop app. Asked once per page load. */
+ export function desktopReady(): Promise<DesktopReady> {
+   if (!isTauri()) return Promise.resolve('web');
+-  checked ??= invoke('desktop_protocol', { page: DESKTOP_PROTOCOL }).then(
++  checked ??= invoke('desktop_protocol').then(
+     version => typeof version !== 'number' ? 'update_app'
+       : version === DESKTOP_PROTOCOL ? 'ready'
+       : version < DESKTOP_PROTOCOL ? 'update_app' : 'update_server',

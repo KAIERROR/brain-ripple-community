@@ -8,10 +8,11 @@ import { sql } from 'kysely';
 import {
   KbDocId, kbChangesRequest, kbChangesResponse, kbClaimResponse, kbCompleteRequest, kbDocArchive, kbDocDetail, kbDocRestore,
   kbDocSave, kbDocMove, kbDocMoved, kbDocPurged, kbDocRename, kbDocRenamed, kbDocSaved, kbDocTrash, kbQaSearchRequest, kbRevision,
-  kbRevisionList,
+  kbRevisionList, kbMoveMoreReaders, kbMoveMoreReadersMessage,
   kbSearchQuery, kbSearchResult, kbSpaceList, kbSpaceRecord, kbSpaceUpdate, kbSourceCreate, kbSourceList,
   kbShareConflict, kbShareLevelSuggestion, kbShareSpaceList, kbShareToCompanyRequest, kbShareToCompanyResult,
-  kbSourceRecord, kbSourceUpdate, kbSyncRunList, kbTrashList, kbTrashQuery, kbTree, kbTreeQuery, kbUnansweredReport,
+  kbSourceRecord, kbSourceUpdate, kbSyncRunList, kbTrashList, kbTrashQuery, kbTree, kbTreeQuery, kbUnansweredDays,
+  kbUnansweredReport,
 } from '@brain-ripple/contracts/kb';
 import type { AuthzUnavailable } from './authz.ts';
 import type { DbSession, DbTransaction } from './db.ts';
@@ -67,6 +68,8 @@ export interface KbRouteOptions {
   db: Db; audit: Audit; kb: KbService; sync: AuthzSync; readLimiter: RateLimiter; withDenialAudit: WithDenialAudit;
   /** Every request that stores a version of a document takes a slot here, one count per person for all of them. */
   documentLimiter: RateLimiter;
+  /** A level suggestion can reach the person's AI model: one count per person, taken before anything is read. */
+  suggestLimiter: RateLimiter;
   orchestrator: Orchestrator;
 }
 
@@ -111,7 +114,9 @@ export const spaceRecordOf = (sourceId: string, { folder, setting }: FolderSetti
     held_count: heldCount,
   });
 
-export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, documentLimiter, orchestrator }: KbRouteOptions) {
+export function kbRoutes({
+  db, audit, kb, sync, readLimiter, withDenialAudit, documentLimiter, suggestLimiter, orchestrator,
+}: KbRouteOptions) {
   const routes = new Hono<Session>();
 
   /**
@@ -289,6 +294,7 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
 
   routes.post('/kb/docs/:id/share-to-company/suggest-level', async (c) => {
     const session = c.get('session');
+    if (!suggestLimiter.take(session.tenantId + ':' + session.userId)) throw new ApiError('RATE_LIMITED');
     await readBody(c.req.raw);
     const suggestion = await kb.suggestShareLevel(session, c.req.param('id'));
     if (!suggestion) throw new ApiError('NOT_FOUND');
@@ -380,6 +386,7 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
       tenantId: session.tenantId, actorId: session.userId, action: 'kb.doc_moved', objectId: docId,
       metadata: { rev: change.rev, from_space_id: change.from_space_id, to_space_id: input.data.space_id,
         from_level: change.from_level, to_level: change.to_level, operation_id: change.operation_id,
+        readers_grew: change.readers_grew,
         // Under a new file name, like a rename: how many documents had their links rewritten (hidden ones are not counted).
         ...(change.updated ? { updated_doc_count: change.updated.length } : {}) },
     })));
@@ -388,6 +395,9 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
     if (result.status === 'bad_request') throw new ApiError('BAD_REQUEST', '只能在同一個來源裡移動，路徑的第一層要是目標空間的資料夾。');
     if (result.status === 'bad_name') throw new ApiError('BAD_REQUEST', badNameMessage);
     if (result.status === 'too_large') throw new ApiError('PAYLOAD_TOO_LARGE', tooLargeMessage);
+    if (result.status === 'more_readers') {
+      return c.json(kbMoveMoreReaders.parse({ ...errorBody('CONFLICT', kbMoveMoreReadersMessage), more_readers: result.readers }), 409);
+    }
     if (result.status === 'conflict') {
       throw new ApiError('CONFLICT', result.reason === 'stale' ? '這份文件已有人存了新版本，請重新載入再改。'
         : result.reason === 'level_above_space' ? '這份文件的資料等級高於目標空間的上限，不能搬進去。'
@@ -445,7 +455,8 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
     const session = c.get('session');
     const report = await withSession(db, session, async (tx) => {
       await sync.require(tx, session, 'manage_knowledge');
-      const window = (await sql<{ since: Date; until: Date }>`select now() - interval '7 days' as since, now() as until`
+      const window = (await sql<{ since: Date; until: Date }>`select
+          now() - make_interval(days => ${kbUnansweredDays.shown}::int) as since, now() as until`
         .execute(tx)).rows[0];
       const totals = (await sql<{ questions: number; with_source: number }>`select count(*)::int as questions,
           count(*) filter (where (metadata->>'has_source')::boolean)::int as with_source

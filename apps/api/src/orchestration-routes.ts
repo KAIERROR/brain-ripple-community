@@ -11,13 +11,16 @@ import {
 import type { TakeoverResult, TaskStatus } from '@brain-ripple/contracts/a2a';
 import { accountSummary } from '@brain-ripple/contracts/agents';
 import {
-  bridgeList, bridgePair, bridgePairResult, bridgeRecord, claimResponse, completeRequest, eventsRequest,
+  agentAskAnswer, agentAskCode, bridgeList, bridgePair, bridgePairResult, bridgeRecord, claimResponse, completeRequest, eventsRequest,
   eventsResponse, fallbackReasonLabels, heartbeatRequest, heartbeatResponse,
 } from '@brain-ripple/contracts/bridge';
 import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
+import { agentMessageLock } from '@brain-ripple/contracts/chat';
 import { bridgeNotMemberError, bridgeTask } from '@brain-ripple/contracts/bridge';
 import { asksEachTime } from '@brain-ripple/contracts/desktop';
-import { actionLevelRank, dataLevelRank, defaultActionCeiling, emergencyStopDeadlineMs, useAllows } from '@brain-ripple/contracts/policy';
+import {
+  actionLevelRank, dataLevel as dataLevelSchema, dataLevelRank, defaultActionCeiling, emergencyStopDeadlineMs, useAllows,
+} from '@brain-ripple/contracts/policy';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 import {
   bridgeTakeoverState, paymentAction, paymentDetail, paymentVerifyRequest, paymentVerifyResponse, takeoverList,
@@ -26,6 +29,8 @@ import {
 import { cutText } from '@brain-ripple/contracts/text';
 import type { z } from 'zod';
 import { readFallbackModels } from './agents.ts';
+import { askRefusal, askRefusalReason, claimedA2a, refusedCount } from './a2a-asking.ts';
+import { serverSentencePasses } from './a2a-locked.ts';
 import { attended } from './attended.ts';
 import { AuthzUnavailable } from './authz.ts';
 import type { Audit } from './audit-port.ts';
@@ -41,14 +46,16 @@ import { ApiError, errorBody, readBody } from './http.ts';
 import { bridgeSlotLimits, bridgeSlots } from './bridge-slots.ts';
 import { recordDocsOpened, recordPassagesDelivered } from './kb-delivery-audit.ts';
 import { kbBridgePaths, kbChangesRoute } from './kb-routes.ts';
-import { heartbeatLocalKey, localClaim, localKey } from './local-scope.ts';
+import { askersOwn, heartbeatLocalKey, localClaim, localKey } from './local-scope.ts';
 import {
   approvalSelect, lockTaskChannels, maxData, readApprovalRow, readTaskRow, staffMessageSelect, toApproval,
   toStaffMessage, toTask,
 } from './orchestration.ts';
 import type { AgentMemory } from './memory-routes.ts';
 import type { ActionChecks, HandoffChecks, Orchestrator, SourceDoc, TaskRow } from './orchestration.ts';
-import { approvalMatch, ceilingOf } from './orchestration.ts';
+import { agentIdFormat, approvalMatch, ceilingOf, lockAgentAsks, memoryAllowed, mentionLimit, workItemIdFormat } from './orchestration.ts';
+import type { A2aAskResult, A2aClaimReason, A2aReason, A2aReplyReason, A2aReplyResult } from './orchestration.ts';
+import { notify } from './chat.ts';
 import { raiseTaskLevel, summaryLevel } from './task-levels.ts';
 import {
   cancelStaffPlan, confirmStaffPlan, endStoppedPlans, expireStaffPlans, listStaffPlans, readStaffPlanRecord,
@@ -78,6 +85,11 @@ const iso = (value: Date | string | null) => value === null ? null : new Date(va
 const isFinal = (status: string) => (finalTaskStatuses as readonly string[]).includes(status);
 const openStatuses: TaskStatus[] = ['queued', 'waiting_bridge', 'waiting_quota', 'running', 'awaiting_approval',
   'awaiting_decision', 'on_hold'];
+/**
+ * The only events a reply task (origin a2a) may send: it answers in text. Any other type, also one added later, is
+ * refused for permission, so a reply asks for no action, raise, decision, handoff, card or Agent message.
+ */
+const a2aReplyEvents: ReadonlySet<BridgeEvent['type']> = new Set(['text', 'step', 'text_delta', 'usage', 'engine_changed']);
 
 async function parse<T>(request: Request, schema: { safeParse(value: unknown): { success: true; data: T } | { success: false } }) {
   const result = schema.safeParse(await readBody(request));
@@ -105,10 +117,28 @@ const toBridge = (row: BridgeRow) => {
   });
 };
 
+/**
+ * The speech gate's decision on an Agent message. 'allow' carries the body to post (mention tokens rewritten by the gate)
+ * and the validated personal mentions to count (W-7); 'confirm_card' means the owner's private card is already open.
+ */
+export type A2aSpeechGateResult =
+  | { outcome: 'allow'; body: string; level: string; mentions: readonly string[] }
+  | { outcome: 'confirm_card'; reason: string }
+  | { outcome: 'review'; reason: string }
+  | { outcome: 'denied'; reason: 'auto_speak_off' | 'guest_present' | 'agent_paused' | 'thread_limit' | 'permission' };
+
 export interface OrchestrationRouteOptions {
   orchestrator: Orchestrator;
   dm: AgentDm;
   cards: DecisionCards;
+  /**
+   * gateA2aChannelMessage (bound to its cards): checks speech on the locked, server-read task inside the
+   * posting transaction. createApp binds it; unset = every agent_message is refused (fail closed). 'ask' opens the
+   * question's card (with the Agents it asks) and answers 'confirm_card'; 'reply' answers 'review' and the reply route
+   * opens the held reply's card. askAgentIds: the Agents the message reaches (for a reply, the Agent it answers).
+   */
+  agentSpeechGate?: (tx: DbTransaction, session: DbSession, task: TaskRow, body: string, kind: 'ask' | 'reply',
+    askAgentIds?: readonly string[]) => Promise<A2aSpeechGateResult>;
   dispatch: DispatchBridge;
   /** Opens and stops the tasks of the Agents that hold dispatch cards, after a change committed. */
   dispatchTasks: DispatchTasks;
@@ -296,6 +326,7 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
       if (row?.origin_user_id !== session.userId) throw new ApiError('NOT_FOUND');
       if (isFinal(row.status)) throw new ApiError('CONFLICT');
       const below = await o.openDescendants(tx, session, taskId);
+      await sql`select br_a2a_asks_cancelled(${[row, ...below].map((task) => task.id)}::text[])`.execute(tx);
       const stopped = await o.stopTasks(tx, session, [row, ...below], 'cancelled', '提問人取消了工作。');
       const cancelled = await readTaskRow(tx, session, taskId);
       if (!cancelled) throw new Error('Cancelled task is missing');
@@ -635,8 +666,8 @@ async function lockActiveBridge(tx: DbTransaction, { session, bridgeId }: Bridge
 
 const bridgeLimit = bodyLimit({ maxSize: 4 * 1024 * 1024, onError: (c) => c.json(errorBody('PAYLOAD_TOO_LARGE'), 413) });
 
-export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dispatchTasks, audit, bridgeGate, tokenPepper,
-  claimWaitMs = 25_000, attachmentRetentionDays = null }: OrchestrationRouteOptions) {
+export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGate, dispatch, dispatchTasks, audit, bridgeGate,
+  tokenPepper, claimWaitMs = 25_000, attachmentRetentionDays = null }: OrchestrationRouteOptions) {
   const routes = new Hono<{ Variables: { bridge: BridgeSession } }>();
   const requestToken = (c: { req: { header: (name: string) => string | undefined } }) =>
     /^Bearer ([A-Za-z0-9_-]{32,128})$/.exec(c.req.header('authorization') ?? '')?.[1];
@@ -873,12 +904,36 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
         if (row.status === 'waiting_quota') await o.lockSummaryChannel(tx, session, row);
         await o.lockDependents(tx, session, [row.id]);
         let access;
+        let a2aReason: A2aClaimReason | null = null;
         try {
-          access = await o.taskAccess(tx, session, row);
+          // a reply task checks W-1 again, for its asker and its owner (taskAccess asks it too).
+          if (row.origin === 'a2a') a2aReason = await o.a2aRecheck(tx, session, row);
+          access = a2aReason === null ? await o.taskAccess(tx, session, row) : null;
         } catch (error) {
           // Cannot confirm right now: leave the work queued for the next claim.
           if (error instanceof AuthzUnavailable) return null;
           throw error;
+        }
+        const a2aChecked = async (reason: A2aClaimReason | null) => {
+          if (row.origin !== 'a2a') return;
+          const entry = row.handoff.entry;
+          await audit.record(tx, {
+            tenantId: session.tenantId, actorId: session.userId, action: 'a2a.claim_checked', objectId: row.id,
+            metadata: {
+              asker_id: row.a2a_asker_id ?? session.userId, task_id: row.id,
+              channel_id: entry?.kind === 'channel' ? entry.channel_id : row.id, agent_id: row.agent_id,
+              owner_id: session.userId, decision: reason === null ? 'allowed' : 'refused', reason,
+              ceiling: row.a2a_data_ceiling ?? null, message_id: row.a2a_message_id ?? null, reply_task_id: row.id,
+            },
+          });
+        };
+        if (!access && row.origin === 'a2a') {
+          await a2aChecked(a2aReason ?? 'permission');
+          await o.setStatus(tx, session, row, 'failed', { error_kind: 'permission',
+            error_message: a2aReason === 'agent_paused' ? '這個 Agent 已被暫停，未回答這個提問。'
+              : a2aReason === 'removed' ? '這個提問已被移除，未回答。' : '權限已變更，未回答這個提問。' });
+          await o.a2aRefused(tx, row, a2aReason ?? 'permission');
+          return 'retry';
         }
         if (!access) {
           await o.setStatus(tx, session, row, 'failed', { error_kind: 'permission', error_message: '權限已變更，工作未執行。' });
@@ -922,8 +977,18 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
           const forDocs = dataLevelRank[levelWith(knowledge.level)] <= ceiling;
           await o.setStatus(tx, session, row, 'failed', { error_kind: 'permission',
             error_message: forDocs ? sourceAboveAgent : '權限已變更，工作未執行。' });
+          await o.a2aRefused(tx, row, 'permission');
           return 'retry';
         }
+        // SF-3: a reply task never above its data ceiling.
+        const a2a = row.origin === 'a2a';
+        if (a2a && (!row.a2a_data_ceiling || dataLevelRank[level] > dataLevelRank[row.a2a_data_ceiling])) {
+          await a2aChecked('level');
+          await o.setStatus(tx, session, row, 'failed', { error_kind: 'permission', error_message: '權限已變更，未回答這個提問。' });
+          await o.a2aRefused(tx, row, 'level');
+          return 'retry';
+        }
+        await a2aChecked(null);
         const { instructions, handedOver, ...extras } = await dm.claimExtras(tx, session, row, level);
         let added = instructions.length > 0
           ? '\n\n提問人在工作開始後的補充指示（依序）：\n' + instructions.map((body, index) => String(index + 1) + '. ' + body).join('\n') : '';
@@ -943,9 +1008,10 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
           returning id as approval_id, action, detail`.execute(tx)).rows.slice(0, 10);
         const prompt = (knowledge.notice ? compiled.prompt + '\n\n' + knowledge.notice : compiled.prompt) + added;
         const context = [...compiled.context, ...knowledge.items];
-        const github = await o.githubSources(tx, session, allowedContext.source_ids);
-        const localFields = await localClaim(tx, session, row, found.row, { pepper: tokenPepper, attachmentRetentionDays,
-          dataLevel: level, mayRead: (readLevel) => o.mayRead(tx, session, readLevel) });
+        const github = a2a ? [] : await o.githubSources(tx, session, allowedContext.source_ids);
+        const localFields = a2a && !memoryAllowed(row, found.row.owner_id) ? { local: false as const }
+          : await localClaim(tx, session, row, found.row, { pepper: tokenPepper, attachmentRetentionDays,
+            dataLevel: level, mayRead: (readLevel) => o.mayRead(tx, session, readLevel) });
         const memoryFields = await memory.claimMemory(tx, session, row, level);
         request.signal.throwIfAborted();
         const job = bridgeTask.parse({
@@ -953,12 +1019,12 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
           agent: { id: found.row.id, name: found.row.name, system_prompt: await withRequestedSkill(tx, session, found.row.id, row.skill_id,
             await agentInstructions(tx, session, found.row)), model: found.row.model,
             reasoning_effort: found.row.reasoning_effort, fallback_models: readFallbackModels(found.row.fallback_models, found.row.id) },
-          prompt, context, action_level: ceilingOf(row), data_level: level, allowed_accounts: [...kinds],
+          prompt, context, action_level: a2a ? 'A0' : ceilingOf(row), data_level: level, allowed_accounts: [...kinds],
           ...(github.length > 0 && { github }),
-          ...(await o.driveAllowed(tx, session, row) && { drive: true }),
+          ...(!a2a && await o.driveAllowed(tx, session, row) && { drive: true }),
           ...extras,
-          ...(approved.length > 0 && { approved_actions: approved }),
-          ...await dispatch.claimed(tx, session, row, { level, workItem: allowedContext.work_item_id }),
+          ...(!a2a && approved.length > 0 && { approved_actions: approved }),
+          ...(!a2a && await dispatch.claimed(tx, session, row, { level, workItem: allowedContext.work_item_id })),
           ...(memoryFields && { memory: memoryFields }),
           ...localFields,
           external_services: await externalServices(tx, session.tenantId),
@@ -982,7 +1048,9 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
         await dm.recordHandedOver(tx, session, row, handedOver);
         await recordPassagesDelivered(audit, tx, row, 'claim', knowledge.docs);
         await recordDocsOpened(audit, tx, row, opened);
-        return job;
+        // Last: every write above that marks the task is done. claimResponse checks it again with the rest.
+        const asking = await claimedA2a(o, tx, session, row, bridgeId);
+        return asking ? { ...job, a2a: asking } : job;
       });
       if (task === 'retry') continue;
       if (task || Date.now() >= deadline) return c.json(claimResponse.parse({ task }));
@@ -1012,7 +1080,10 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
     const access = granted !== null;
     const actions = new Map<number, ActionChecks>();
     const handoffs = new Map<number, HandoffChecks>();
-    if (access) {
+    const agentMessages = new Map<number, string[]>();
+    // A reply task's other events are refused below without a question: none is checked, no card is read or locked.
+    const asks = access && task.origin !== 'a2a';
+    if (asks) {
       for (const [index, event] of events.entries()) {
         if (event.type === 'action_request') {
           const raw = raws[index];
@@ -1025,10 +1096,293 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
           actions.set(index, await o.actionChecks(tx, session, task, { level: 'A3' }));
         }
         else if (event.type === 'handoff_request') handoffs.set(index, await o.handoffChecks(tx, session, task, event));
+        else if (event.type === 'agent_message' || event.type === 'agent_ask') agentMessages.set(index, await o.a2aCompanyAllowed(tx, session, event.to_agent_ids));
       }
     }
-    const dispatches: DispatchChecks = access ? await dispatch.prepare(tx, session, task, events) : new Map<number, never>();
-    return { stamp, access, refusal, actions, handoffs, dispatches };
+    const dispatches: DispatchChecks = asks ? await dispatch.prepare(tx, session, task, events) : new Map<number, never>();
+    // The server's answer to an agent_ask brings its item's facts to the task, so the task's level rises to the item's,
+    // within what every company Agent on its chain may hold, asked here.
+    const askCeiling = access && events.some((event) => event.type === 'agent_ask')
+      ? await o.chainCeiling(tx, session, task.handoff.chain) : null;
+    return { stamp, access, refusal, actions, handoffs, agentMessages, dispatches, askCeiling };
+  };
+
+  const agentMessage = async (tx: DbTransaction, session: DbSession, row: TaskRow,
+    event: Extract<BridgeEvent, { type: 'agent_message' }>, companyAllowed: string[] | undefined, bridgeId: string) => {
+    const denied = (kind: A2aReason | 'already_asked') => ({ outcome: 'denied' as const,
+      error_kind: kind === 'already_asked' ? 'thread_limit' as const : kind === 'level' ? 'permission' as const : kind });
+    const entry = row.handoff.entry;
+    // reply_to is only a reply's (agentReply); a question starts a chain at depth 1.
+    if (row.status !== 'running' || !companyAllowed || event.reply_to !== undefined || entry?.kind !== 'channel') {
+      return denied('permission');
+    }
+    // Every message, also one that asks nobody: it is in the channel for all to read. Before the speech check, which opens
+    // a card.
+    const askRefused = await askRefusal(o, tx, session, row, bridgeId, { kind: 'message' });
+    if (askRefused !== null) {
+      const reason = askRefusalReason(askRefused);
+      await audit.record(tx, {
+        tenantId: session.tenantId, actorId: session.userId, action: 'a2a.dispatched', objectId: row.id,
+        metadata: {
+          asker_id: session.userId, task_id: row.id, channel_id: entry.channel_id, agent_id: null, owner_id: null,
+          decision: 'refused', reason, ceiling: null, message_id: null, reply_task_id: null,
+        },
+      });
+      return denied(reason);
+    }
+    // A task that read a document not open to the whole company asks only its asker's own Agents: one other Agent among
+    // the asked (a company Agent too) refuses the message. Before the speech check, so no card offers it either.
+    if (row.limited_touched) {
+      const asked = [...new Set(event.to_agent_ids)];
+      let others = false;
+      for (const id of asked) others ||= !await askersOwn(tx, session.tenantId, row.origin_user_id, 'agent:' + id);
+      if (others) {
+        for (const id of asked) {
+          await audit.record(tx, {
+            tenantId: session.tenantId, actorId: session.userId, action: 'a2a.dispatched', objectId: row.id,
+            metadata: {
+              asker_id: session.userId, task_id: row.id, channel_id: entry.channel_id,
+              agent_id: agentIdFormat.test(id) ? id : null, owner_id: null,
+              decision: 'refused', reason: 'limited_source', ceiling: null, message_id: null, reply_task_id: null,
+            },
+          });
+        }
+        return denied('permission');
+      }
+    }
+    if (!agentSpeechGate) return denied('permission');
+    const gate = await agentSpeechGate(tx, session, row, event.body, 'ask', event.to_agent_ids);
+    if (gate.outcome === 'review') return denied('permission');
+    if (gate.outcome === 'confirm_card') {
+      const lock = agentMessageLock.safeParse(gate.reason);
+      const held = await o.postAgentHeld(tx, row, lock.success ? lock.data : 'unclassified');
+      if (held) {
+        await audit.record(tx, {
+          tenantId: session.tenantId, actorId: session.userId, action: 'message.created', objectId: held,
+          metadata: { conversation_id: entry.channel_id, mention_count: 0 },
+        });
+        await notify(tx, { tenant_id: session.tenantId, scope: 'channel', conversation_id: entry.channel_id,
+          kind: 'message.created', message_id: held });
+      }
+      return { outcome: 'confirm_card' as const };
+    }
+    if (gate.outcome !== 'allow') return denied(gate.reason);
+    await sql`savepoint a2a_post`.execute(tx);
+    const result = await o.postAgentMessage(tx, session, row, {
+      body: gate.body, expectsReply: event.expects_reply, targets: event.to_agent_ids, companyAllowed,
+    });
+    if (result.message_id && gate.mentions.length > 0) {
+      try {
+        await sql`select br_count_agent_mentions(${row.id}, ${gate.mentions.length})`.execute(tx);
+      } catch (error) {
+        const limit = mentionLimit(error);
+        if (!limit) throw error;
+        await sql`rollback to savepoint a2a_post`.execute(tx);
+        return denied(limit);
+      }
+    }
+    await sql`release savepoint a2a_post`.execute(tx);
+    const channelId = result.channel_id ?? entry.channel_id;
+    const targets = result.targets ?? [];
+    await o.auditAsked(tx, session, row.id, channelId, result);
+    if (!result.message_id) {
+      if (targets.length === 0) {
+        await audit.record(tx, {
+          tenantId: session.tenantId, actorId: session.userId, action: 'a2a.dispatched', objectId: row.id,
+          metadata: {
+            asker_id: session.userId, task_id: row.id, channel_id: channelId, agent_id: null, owner_id: null,
+            decision: 'refused', reason: result.refused ?? 'permission', ceiling: null, message_id: null, reply_task_id: null,
+          },
+        });
+      }
+      // The audit row above has the reason; the Bridge contract has no kind for an archived channel.
+      return denied(result.refused === 'channel_archived' ? 'permission' : result.refused ?? 'permission');
+    }
+    await o.announceAsked(tx, session, channelId, [result.message_id], targets);
+    return { outcome: 'posted' as const, message_id: result.message_id,
+      refused_count: refusedCount(event.to_agent_ids, targets) };
+  };
+
+  /**
+   * A fixed question about a work item. The Bridge sends a code and an item id only; who asks, the words, the item's facts
+   * and the links are br_post_agent_ask's. The gate runs on a fixed word first, for what it knows of the channel and the
+   * task (guests, the switch, a pause, levels). The server answers the first four questions in this transaction;
+   * ask_blocked and ask_verified wait for the asked Agent (agentReply). One a2a.asked record for each event, refused or
+   * not: a value that is no code, or not an item id, is never written.
+   */
+  const agentAsk = async (tx: DbTransaction, session: DbSession, row: TaskRow,
+    event: Extract<BridgeEvent, { type: 'agent_ask' }>, companyAllowed: string[] | undefined, ceiling: DataLevel | null,
+    bridgeId: string) => {
+    const ask = agentAskCode.safeParse(event.ask).data ?? null;
+    const item = workItemIdFormat.test(event.work_item_id) ? event.work_item_id : null;
+    const entry = row.handoff.entry;
+    const channelId = entry?.kind === 'channel' ? entry.channel_id : null;
+    const asked = (result: A2aAskResult) => audit.record(tx, {
+      tenantId: session.tenantId, actorId: session.userId, action: 'a2a.asked', objectId: row.id,
+      metadata: { asker_id: session.userId, task_id: row.id, channel_id: channelId, ask, work_item_id: item,
+        bad_format: ask === null || item === null, agent_ids: [...new Set(event.to_agent_ids)].filter((id) => agentIdFormat.test(id)),
+        decision: result.message_id ? 'allowed' : 'refused',
+        reason: result.message_id ? null : result.refused ?? 'permission', message_id: result.message_id ?? null,
+        reply_message_id: result.answer?.reply_message_id ?? null },
+    });
+    const refused = async (reason: NonNullable<A2aAskResult['refused']>) => {
+      await asked({ refused: reason });
+      return { outcome: 'denied' as const,
+        error_kind: reason === 'already_asked' ? 'thread_limit' as const
+          : reason === 'level' || reason === 'limited_source' || reason === 'channel_archived'
+            ? 'permission' as const : reason };
+    };
+    if (row.status !== 'running' || row.origin === 'a2a' || !companyAllowed || !channelId || !agentSpeechGate) {
+      return refused('permission');
+    }
+    const askRefused = await askRefusal(o, tx, session, row, bridgeId, { kind: 'fixed', ask });
+    if (askRefused !== null) return refused(askRefusalReason(askRefused));
+    // As for free text (agentMessage): a task that read a document not open to the whole company asks its asker's own Agents.
+    if (await o.limitedToOwn(tx, session, row, event.to_agent_ids)) return refused('limited_source');
+    const gate = await agentSpeechGate(tx, session, row, '進行中', 'reply', event.to_agent_ids);
+    if (gate.outcome === 'denied') return refused(gate.reason);
+    if (gate.outcome !== 'allow') return refused('permission');
+    await sql`savepoint a2a_ask`.execute(tx);
+    const result = await o.postAgentAsk(tx, row, { ask, item, companyAllowed,
+      targets: event.to_agent_ids.map((id) => agentIdFormat.test(id) ? id : 'invalid') });
+    if (!result.message_id || !ask || !item) {
+      await sql`release savepoint a2a_ask`.execute(tx);
+      return refused(result.refused ?? 'permission');
+    }
+    // The five locked categories once more on the server's own sentences. Refused: the asker's one count stays, nothing else.
+    if (![result.question, ...(result.answer ? [result.answer.body] : [])].every((body) => serverSentencePasses(body ?? ''))) {
+      await sql`rollback to savepoint a2a_ask`.execute(tx);
+      await sql`select br_count_agent_usage(${row.id}, '{}')`.execute(tx);
+      return refused('permission');
+    }
+    // The server's answer puts the item's facts in the task. Above what an Agent on its chain may hold (an unknown level
+    // too): taken back as above, 'level'. Else the task rises to the item's level (threadFor's rule), so its summary and
+    // answers go by it.
+    if (result.answer) {
+      const level = dataLevelSchema.safeParse(result.item_level).data;
+      if (!level || !ceiling || dataLevelRank[level] > dataLevelRank[ceiling]) {
+        await sql`rollback to savepoint a2a_ask`.execute(tx);
+        await sql`select br_count_agent_usage(${row.id}, '{}')`.execute(tx);
+        return refused('level');
+      }
+      await raiseTaskLevel(tx, session, row, { level });
+    }
+    await sql`release savepoint a2a_ask`.execute(tx);
+    const targets = result.targets ?? [];
+    await asked(result);
+    await o.auditAsked(tx, session, row.id, channelId, result);
+    await o.announceAsked(tx, session, channelId,
+      [result.message_id, ...(result.answer ? [result.answer.reply_message_id] : [])], targets);
+    const group = targets.filter((target) => target.reply_task_id).length > 1
+      ? (await sql<{ ask_group_id: string | null }>`select ask_group_id from messages
+        where tenant_id = ${session.tenantId} and id = ${result.message_id}`.execute(tx)).rows.at(0)?.ask_group_id : null;
+    return { outcome: 'posted' as const, message_id: result.message_id,
+      refused_count: refusedCount(event.to_agent_ids, targets), ...(group && { ask_group_id: group }),
+      ...(result.answer && { answer: agentAskAnswer.parse({ ask, ...result.answer }) }) };
+  };
+
+  /**
+   * An agent_message event of a reply task: its answer. The asker's merged run posts nothing here. It asks no Agent
+   * (to_agent_ids empty). Which message it answers, the depth and whether it may ask back are the server's
+   * (br_post_agent_reply). The same speech check and daily count as a question; each outcome is audited with ids only.
+   */
+  const agentReply = async (tx: DbTransaction, session: DbSession, row: TaskRow,
+    event: Extract<BridgeEvent, { type: 'agent_message' }>) => {
+    const denied = (kind: A2aReplyReason) => ({ outcome: 'denied' as const,
+      error_kind: kind === 'level' || kind === 'limited_source' || kind === 'channel_archived' ? 'permission' as const : kind });
+    const refused = async (reason: A2aReplyReason) => {
+      await audit.record(tx, {
+        tenantId: session.tenantId, actorId: session.userId, action: 'a2a.replied', objectId: row.id,
+        metadata: { task_id: row.id, channel_id: null, reply_to: null, decision: 'refused', reason, message_id: null,
+          late: false, merged_task_id: null },
+      });
+      return denied(reason);
+    };
+    if (event.to_agent_ids.length > 0 || row.handoff.entry?.kind !== 'channel') return denied('permission');
+    // The sum of the replies stays in the task's own result, whether or not the channel lets Agents speak by themselves.
+    if (await o.mergedGroup(tx, session, row.id)) return refused('permission');
+    const answering = event.reply_to ?? row.a2a_message_id;
+    if (answering && (await sql<{ id: string }>`select id from messages
+        where tenant_id = ${session.tenantId} and reply_to = ${answering} and agent_id = ${row.agent_id}`
+      .execute(tx)).rows.length > 0) {
+      return refused('reply_closed');
+    }
+    if (row.status !== 'running' || !agentSpeechGate) return denied('permission');
+    // As for a question (agentMessage): a task that read a document not open to the whole company answers only an Agent of
+    // its own person. Before the speech check, so no card offers it either.
+    const asker = row.limited_touched ? (await sql<{ agent_id: string | null }>`select agent_id from messages
+      where tenant_id = ${session.tenantId} and id = ${answering ?? null}`.execute(tx)).rows.at(0)?.agent_id : undefined;
+    if (row.limited_touched) {
+      if (!asker || !await askersOwn(tx, session.tenantId, row.origin_user_id, 'agent:' + asker)) return refused('limited_source');
+    }
+    // A posted reply (held or not): audited with ids only, shown in the channel, and the merged run it started noticed.
+    const posted = async (result: A2aReplyResult & { message_id: string; channel_id: string },
+      action: 'a2a.replied' | 'a2a.held') => {
+      const replyTo = (await sql<{ reply_to: string }>`select reply_to from messages where tenant_id = ${session.tenantId}
+        and id = ${result.message_id}`.execute(tx)).rows.at(0)?.reply_to ?? null;
+      await audit.record(tx, {
+        tenantId: session.tenantId, actorId: session.userId, action, objectId: row.id,
+        metadata: { task_id: row.id, channel_id: result.channel_id, reply_to: replyTo, decision: 'allowed', reason: null,
+          message_id: result.message_id, late: result.late === true, merged_task_id: result.merged_task_id ?? null },
+      });
+      await audit.record(tx, {
+        tenantId: session.tenantId, actorId: session.userId, action: 'message.created', objectId: result.message_id,
+        metadata: { conversation_id: result.channel_id, mention_count: 0 },
+      });
+      await notify(tx, { tenant_id: session.tenantId, scope: 'channel', conversation_id: result.channel_id,
+        kind: 'message.created', message_id: result.message_id });
+      if (result.merged_task_id && result.asker_id) {
+        await o.notice(tx, session, 'task.updated', result.merged_task_id, result.asker_id);
+        if (result.asker_agent_id) await o.notice(tx, session, 'agent.status', result.asker_agent_id, result.asker_id);
+      }
+    };
+    // The speech check asks the mark again, of the Agent this reply answers.
+    const checked = await agentSpeechGate(tx, session, row, event.body, 'reply', asker ? [asker] : []);
+    if (checked.outcome === 'confirm_card') return refused('permission');
+    // The answer to ask_blocked or ask_verified is the Agent's free text, so its owner always sees it first, even a text the
+    // speech check lets through. The owner may exchange the item in this channel now.
+    const about = answering ? await o.askedAbout(tx, session, answering) : null;
+    if (about && !about.readable) return refused('permission');
+    const gate = about && checked.outcome === 'allow' ? { outcome: 'review' as const, reason: 'unclassified' } : checked;
+    if (gate.outcome === 'review') {
+      const lock = agentMessageLock.safeParse(gate.reason);
+      const reason = lock.success ? lock.data : 'unclassified';
+      await sql`savepoint a2a_held`.execute(tx);
+      const held = await o.postAgentReply(tx, session, row, {
+        body: '', expectsReply: false, replyTo: event.reply_to, lock: reason,
+      });
+      if (!held.message_id || !held.channel_id) {
+        await sql`rollback to savepoint a2a_held`.execute(tx);
+        return refused(held.refused ?? 'permission');
+      }
+      const card = await cards.requestA2aReplyReview(tx, session, row, event.body, reason, held.message_id);
+      if (card.outcome !== 'pending') {
+        await sql`rollback to savepoint a2a_held`.execute(tx);
+        return refused('permission');
+      }
+      await sql`release savepoint a2a_held`.execute(tx);
+      await posted({ ...held, message_id: held.message_id, channel_id: held.channel_id }, 'a2a.held');
+      return { outcome: 'confirm_card' as const };
+    }
+    if (gate.outcome !== 'allow') return refused(gate.reason);
+    await sql`savepoint a2a_reply`.execute(tx);
+    const result = await o.postAgentReply(tx, session, row, {
+      body: gate.body, expectsReply: event.expects_reply, replyTo: event.reply_to,
+    });
+    if (result.message_id && gate.mentions.length > 0) {
+      try {
+        await sql`select br_count_agent_mentions(${row.id}, ${gate.mentions.length})`.execute(tx);
+      } catch (error) {
+        const limit = mentionLimit(error);
+        if (!limit) throw error;
+        await sql`rollback to savepoint a2a_reply`.execute(tx);
+        return refused(limit);
+      }
+    }
+    await sql`release savepoint a2a_reply`.execute(tx);
+    if (!result.message_id || !result.channel_id) return refused(result.refused ?? 'permission');
+    await posted({ ...result, message_id: result.message_id, channel_id: result.channel_id }, 'a2a.replied');
+    return { outcome: 'posted' as const, message_id: result.message_id };
   };
 
   routes.post('/tasks/:id/events', async (c) => {
@@ -1072,7 +1426,11 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
         }
         if (events.some((event) => event.type !== 'step' && event.type !== 'text_delta')) {
           if (events.some((event) => event.type === 'engine_changed')) await o.lockSummaryChannel(tx, session, row);
-          if (events.some((event) => event.type === 'handoff_request')) await lockTaskChannels(tx, session, [row.id]);
+          if (events.some((event) => event.type === 'handoff_request' || event.type === 'agent_message'
+            || event.type === 'agent_ask')) {
+            if (events.some((event) => event.type === 'agent_ask')) await lockAgentAsks(tx, session);
+            await lockTaskChannels(tx, session, [row.id]);
+          }
           else if (events.some((event) => event.type === 'decision_request' || event.type === 'action_request'
             || event.type === 'payment_request')) {
             await o.lockWaitChannel(tx, session, row);
@@ -1110,12 +1468,18 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
           const onFallback = event.type === 'engine_changed' && !event.fallback && (await sql<{ fallback: boolean }>`
             select (payload ? 'fallback') as fallback from task_events where tenant_id = ${session.tenantId}
               and task_id = ${taskId} and type = 'engine_changed' order by id desc limit 1`.execute(tx)).rows.at(0)?.fallback === true;
+          // Of an Agent message only the type and the Bridge: not its text, nor the ids it names (any text fits in them).
+          // What was posted, and to whom, is in messages and agent_message_targets; a held draft is on its card.
           await sql`insert into task_events (tenant_id, task_id, type, payload) values (${session.tenantId}, ${taskId},
-            ${event.type}, ${JSON.stringify({ ...event, bridge_id: bridgeId,
+            ${event.type}, ${JSON.stringify({ ...(event.type === 'agent_message' ? { type: event.type } : event), bridge_id: bridgeId,
               ...(event.type === 'action_request' && event.computer_use && { computer_use: { ...event.computer_use, text_preview: null,
                 ...(event.computer_use.fill && { fill: { field: event.computer_use.fill.field, site: event.computer_use.fill.site } }) } }),
               ...(event.type === 'action_request' && event.mcp && { mcp: { server_key: event.mcp.server_key, tool: event.mcp.tool,
-                schema_hash: event.mcp.schema_hash } }) })})`
+                schema_hash: event.mcp.schema_hash } }),
+              // A value that is no code or no id is never kept.
+              ...(event.type === 'agent_ask' && { ask: agentAskCode.safeParse(event.ask).data ?? null,
+                work_item_id: workItemIdFormat.test(event.work_item_id) ? event.work_item_id : null,
+                to_agent_ids: event.to_agent_ids.filter((id) => agentIdFormat.test(id)) }) })})`
             .execute(tx);
           if (event.type === 'engine_changed' && row.status === 'running') {
             const moved = (row.engine !== null && row.engine !== event.engine) || event.fallback !== undefined;
@@ -1129,6 +1493,21 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
               });
             }
             if (announced) await o.runnerNotice(tx, session, row, engineChangedNotice(event));
+          } else if (row.origin === 'a2a' && event.type === 'agent_message') {
+            // a reply task's answer in the channel; it asks nobody new. A merged run is refused inside.
+            out.push({ index, ...await agentReply(tx, session, row, event) });
+          } else if (row.origin === 'a2a' && !a2aReplyEvents.has(event.type)) {
+            // A page handover, a payment or a fill that asks each time also says why, as in any run without its person.
+            const raw = parsed.events[index];
+            const unattended = event.type === 'takeover_request' || event.type === 'payment_request'
+              || (raw.type === 'action_request' && raw.computer_use !== undefined && asksEachTime(raw.computer_use));
+            out.push({ index, outcome: 'denied', error_kind: 'permission', ...(unattended && { reason: 'unattended' as const }) });
+          } else if (event.type === 'agent_message') {
+            out.push({ index, ...await agentMessage(tx, session, row, event, checked.agentMessages.get(index), bridgeId) });
+          } else if (event.type === 'agent_ask') {
+            // A reply task asks nobody: refused inside, with its record.
+            out.push({ index, ...await agentAsk(tx, session, row, event, checked.agentMessages.get(index),
+              checked.askCeiling, bridgeId) });
           } else if (event.type === 'level_raise_request') {
             out.push({ index, outcome: (await dm.requestRaise(tx, session, row, event)).outcome });
           } else if (event.type === 'decision_request') {

@@ -20,7 +20,7 @@ test('the same version: calls go through, the version is asked once', async () =
   answer(DESKTOP_PROTOCOL);
   expect(await desktopInvoke('bridge_status')).toBe('ok');
   expect(await desktopInvoke('engine_status', { engine: 'claude' })).toBe('ok');
-  expect(invoke.mock.calls).toEqual([['desktop_protocol'], ['bridge_status', undefined], ['engine_status', { engine: 'claude' }]]);
+  expect(invoke.mock.calls).toEqual([['desktop_protocol', { page: DESKTOP_PROTOCOL }], ['bridge_status', undefined], ['engine_status', { engine: 'claude' }]]);
 });
 
 test.each([
@@ -32,7 +32,7 @@ test.each([
   answer(version);
   expect(await desktopReady()).toBe(ready);
   await expect(desktopInvoke('bridge_connect', { token: 'brb_secret' })).rejects.toBeInstanceOf(DesktopMismatch);
-  expect(invoke.mock.calls).toEqual([['desktop_protocol']]);
+  expect(invoke.mock.calls).toEqual([['desktop_protocol', { page: DESKTOP_PROTOCOL }]]);
   expect(renderToStaticMarkup(<DesktopMismatchNotice ready={ready as 'update_app'} />)).toContain(text);
 });
 

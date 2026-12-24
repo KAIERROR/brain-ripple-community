@@ -14,6 +14,11 @@ const overdue = 'who is owed an overdue reminder (ids only, to the system job; b
 const acceptedPeople = 'who hears that the 72-hour job accepted the card (ids only, to the system job; ' +
   'br_notify_system checks each recipient again through br_dispatch_party_of): ';
 const review = card + '; trigger dispatch_cards_review_guard';
+// A card that waited for its asker's confirmation and was stopped before it (migration 202): auto, from the guard, plus a
+// 'needs_confirm' event, which nobody deletes.
+const unconfirmed = 'a stopped card that is still auto and has a needs_confirm event was stopped before its asker ' +
+  'confirmed it, and is the asker\'s alone. Only the asker\'s confirmation clears auto (trigger dispatch_cards_guard), so a ' +
+  'party cannot set it to show such a card; clearing it is that confirmation, refused once the card is stopped';
 const autoAccept = 'br_dispatch_auto_accept (the 72-hour job, system session only) locks the card and reads ' +
   'status = submitted and auto_accept_at <= the server clock, then writes done, accepted_by_kind auto, clears the reviewer, ' +
   'version + 1 and updated_at itself';
@@ -22,8 +27,10 @@ const rollup = 'policy dispatch_rollup_change (USING and WITH CHECK tenant_id = 
   'a dispatcher of one of its child cards writes the note, as themselves (an Agent through its owner or the asker); ' +
   'version and updated_at come from the stored row and the server clock; a definer only replaces a removed note';
 const capCount = 'br_dispatch_cap_hit counts the asker\'s own automatic cards (auto AND status <> needs_confirm) of today ' +
-  '(Asia/Taipei), this hour and per assignee, and the task of each Agent they were sent on to; it answers only for the session\'s own user (p_origin = br_user()), so a ' +
-  'change can only lower the caller\'s own count';
+  '(Asia/Taipei), this hour and per assignee, and the task of each Agent they were sent on to. A stopped card that has a ' +
+  'needs_confirm record and no created one is left out: it waited and was never released. One sent when it was made keeps its ' +
+  'created record, so it counts; one its asker confirmed is not auto. It answers only for the session\'s own user ' +
+  '(p_origin = br_user()), so a change can only alter the caller\'s own count';
 
 const cardTask = 'br_dispatch_task_guard lets a card\'s task be made only for the Agent that holds the card, for its ' +
   'asker, while it is pending or was sent back (br_dispatch_task_next); it can only refuse, and sets the task\'s own created_at';
@@ -67,8 +74,9 @@ export default [
     readBy: {
       br_dispatch_cap_hit: capCount + '. The guard allows only the transitions of dispatchTransitions: nothing goes back to ' +
         'needs_confirm, so an automatic card cannot leave the count by its status',
-      br_dispatch_party: 'a handler is a party only once the card left needs_confirm; the guard never lets a card ' +
-        'go back to needs_confirm, and only the asker confirms it',
+      br_dispatch_party: 'a handler is a party only once the card left needs_confirm for pending, not when it was ' +
+        'stopped from there (see dispatch_cards.auto); the guard never lets a card go back to needs_confirm or leave ' +
+        'stopped, and only the asker confirms it',
       br_dispatch_archive: 'archives only a card whose status is done and accepted_at is in this transaction; ' +
         'done comes only from submitted through the current reviewer (review guard) or the job, and a done card never ' +
         'moves again (done: [] in the transition table)',
@@ -84,8 +92,9 @@ export default [
       br_dispatch_task_guard: cardTask,
       br_dispatch_task_due: cardDue + '. The guard allows only the transitions of dispatchTransitions',
       br_remove_task_output: onlyClears + 'It only names agent_tasks.status and staff_plans.status',
-      br_notify: notifyParty + 'the same needs_confirm rule as br_dispatch_party',
-      br_notify_system: notifyParty + 'the same needs_confirm rule as br_dispatch_party; an automatic ' +
+      br_notify: notifyParty + 'the same needs_confirm and stopped-before-confirmation rule as br_dispatch_party',
+      br_notify_system: notifyParty + 'the same needs_confirm and stopped-before-confirmation rule as ' +
+        'br_dispatch_party; an automatic ' +
         'acceptance is told only about a done card with accepted_by_kind auto, which only the job writes',
       br_dispatch_auto_accepted_people: acceptedPeople + 'only a done card with accepted_by_kind auto, which only the job ' +
         'writes, and a done card never moves again',
@@ -124,11 +133,13 @@ export default [
     readBy: {
       br_dispatch_cap_hit: capCount + '. The guard lets auto change only from true to false when the asker confirms a ' +
         'needs_confirm card (which is not counted either way)',
+      br_dispatch_party: unconfirmed,
       br_dispatch_auto_accept: 'only mentions the word auto (accepted_by_kind = \'auto\', auto_accept_at); ' +
         'never reads dispatch_cards.auto',
-      br_notify_system: 'only mentions the word auto (accepted_by_kind = \'auto\'); never reads dispatch_cards.auto',
-      br_dispatch_auto_accepted_people: 'only mentions the word auto (accepted_by_kind = \'auto\'); never reads ' +
-        'dispatch_cards.auto',
+      br_notify: notifyParty + unconfirmed,
+      br_notify_system: notifyParty + unconfirmed + '. Its own words name accepted_by_kind = \'auto\' only',
+      br_dispatch_auto_accepted_people: acceptedPeople + unconfirmed + '. Its own words name accepted_by_kind = ' +
+        '\'auto\' only',
     },
     why: card + ': auto changes only on the asker\'s confirmation',
   },

@@ -12,6 +12,7 @@ import { createApp } from '../src/app.ts';
 import { AuthzUnavailable } from '../src/authz.ts';
 import { openDb, withSession } from '../src/db.ts';
 import type { DbTransaction } from '../src/db.ts';
+import { ApiError } from '../src/http.ts';
 import { KbService, withKb } from '../src/kb.ts';
 import { Orchestrator } from '../src/orchestration.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
@@ -629,6 +630,48 @@ void test('a folder becomes the personal space of a member only, not of who left
   }
 });
 
+// saveSpace does not ask whether the owner of a frozen folder is a member again: a frozen folder has no reader, as
+// br_kb_can_read and br_kb_user_can_read ask for frozen_at is null. It asks for the owner: an owner who is back before
+// their folder is unfrozen saves it as its owner, and hands it on only once it is unfrozen.
+void test('an owner who is back may hand their folder on only once it is unfrozen', async () => {
+  const target = await folderWith('回來的人-' + run, false);
+  const own = await setup('alice', target, { kind: 'personal', owner_id: people.alice.id });
+  assert.equal(own.status, 200, own.text);
+  const frozen = async () => (await sql<{ frozen: boolean }>`select frozen_at is not null as frozen from kb_spaces
+    where tenant_id = ${tenantId} and id = ${target.spaceId}`.execute(admin)).rows[0].frozen;
+  const state = async () => ({
+    space: await spaceRow(target),
+    audits: await auditsOf(target),
+    doc: (await sql`select data_level, held from kb_docs where tenant_id = ${tenantId} and id = ${target.docId}`.execute(admin)).rows,
+    heldAudits: (await sql`select from audit_records where tenant_id = ${tenantId} and action = 'kb.doc_held'
+      and object_id = ${target.docId}`.execute(admin)).rows.length,
+  });
+  try {
+    // A departure whose member row and tier are there already: the folder is frozen, and its owner saves it as its owner.
+    await sql`insert into member_departures (tenant_id, user_id, left_at)
+      values (${tenantId}, ${people.alice.id}, now())`.execute(admin);
+    assert.equal(await frozen(), true);
+    const before = await state();
+    assert.deepEqual([before.space, before.doc, before.heldAudits], [
+      { kind: 'personal', owner_id: people.alice.id, awaiting_setup: false }, [{ data_level: 'public', held: false }], 0]);
+    const toBoss = { kind: 'personal', owner_id: people.boss.id };
+    for (const setting of [toBoss, { ...toBoss, classification: 'confidential' }]) {
+      const refused = await setup('alice', target, setting);
+      assert.equal(refused.status, 403, refused.text);
+      assert.equal(refused.text.includes('凍結'), false, 'the answer does not say the folder is frozen');
+      assert.deepEqual(await state(), before, 'the refused save changes nothing');
+      assert.equal(await frozen(), true, 'the refused save leaves the folder frozen');
+    }
+    await backToCore('alice');
+    assert.equal(await frozen(), false);
+    const handed = await setup('alice', target, toBoss);
+    assert.equal(handed.status, 200, 'once unfrozen it is handed on: ' + handed.text);
+    assert.equal((await spaceRow(target)).owner_id, people.boss.id);
+  } finally {
+    await backToCore('alice');
+  }
+});
+
 type Level = 'public' | 'internal' | 'confidential' | 'secret';
 interface SentFile { level: Level; share?: Who[]; archived?: boolean; text?: string; heading?: string; from?: string }
 /** A source of its own that Alice's Bridge syncs from GitHub, whose one folder is already the personal space of `owner`
@@ -996,16 +1039,28 @@ const readsPastTheRules = [
   'br_attachment_refusal', 'br_document_limit', 'br_synced_document_limit',
   // The levels an owner was allowed above their tier: a count to the workspace admin, a number to other functions.
   'br_kb_allow_owner', 'br_kb_kept_rank',
-  'br_authz_kb_doc', 'br_departed_export', 'br_departed_export_held', 'br_kb_can_edit', 'br_kb_can_manage', 'br_kb_can_place',
+  'br_authz_kb_doc', 'br_departed_export', 'br_departed_export_held', 'br_departed_export_index',
+  'br_kb_can_edit', 'br_kb_can_manage', 'br_kb_can_place',
   'br_kb_can_purge', 'br_kb_can_read', 'br_kb_can_read_revision', 'br_kb_docs_held_changed', 'br_kb_docs_organize_guard',
   'br_kb_due_personal_spaces', 'br_kb_frozen_personal_spaces', 'br_kb_held_counts', 'br_kb_held_paths',
   'br_kb_move_revision_space', 'br_kb_newly_held', 'br_kb_own_held', 'br_kb_personal_purge_tenants', 'br_kb_purge',
   'br_kb_purge_personal_space', 'br_kb_recheck_space', 'br_kb_revision_level', 'br_kb_revision_level_raise', 'br_kb_set_share_links',
+  // A move into a channel's folder: the guard reads only the row being written and answers with a refusal.
+  'br_kb_docs_move_channel_guard',
   // A preview of a first setting: numbers and hashes about a waiting folder, for the core tier only; and the locks of
   // applying one, which answer nothing.
   'br_kb_lock_preview_places', 'br_kb_setup_preview_acls', 'br_kb_setup_preview_docs', 'br_kb_setup_preview_people',
   'br_kb_setup_folders', 'br_kb_share_on_mention', 'br_kb_share_revoke', 'br_kb_share_to_company',
-  'br_kb_user_can_read', 'br_remove_member_rows',
+  // Who would read a document after a move: people, never its text, and only for someone who may edit the document and
+  // sees the target folder; nobody has either right in a folder that waits for its setup.
+  'br_kb_move_readers',
+  'br_remove_member_rows',
+  // The rule of who else reads a document (211), which refuses a waiting folder; br_kb_user_can_read and
+  // br_kb_channel_readable ask it and name no table themselves.
+  'br_kb_users_can_read',
+  // Who uses the room (208): for the core tier only, member ids and sums of bytes over the company, never a title or
+  // text, so nothing of a waiting folder is handed out.
+  'br_storage_usage',
 ];
 
 void test('every function that reads the knowledge tables past their rules is known', async () => {
@@ -1257,4 +1312,38 @@ void test('a channel archived while the setting is on its way is not taken', asy
   assert.equal(sent.waited, true, 'the setting waited for the archive to commit');
   assert.equal(answer.status, 404, answer.text);
   assert.deepEqual(await channelRow(target), { kind: 'tenant', channel_id: null }, 'nothing was written');
+});
+
+void test('a batch of folders is saved by a core member only, also when what prepares it asks nobody', async () => {
+  const target = await folderWith('整批-' + run, false);
+  let prepared = 0;
+  let recorded = 0;
+  // Straight to the service: both callers ask for themselves, so only a direct call shows what saveFolders asks.
+  const save = (who: Who) => kb.saveFolders(as(who), sourceId, () => {
+    prepared += 1;
+    return Promise.resolve({ folders: [{ folder: target.folder,
+      setting: { kind: 'tenant' as const, channel_id: null, owner_id: null, classification: 'confidential' as const } }],
+    expectAwaiting: false, fromPreview: null, record: () => { recorded += 1; return Promise.resolve(); } });
+  });
+  const classification = async () => (await sql<{ classification: string | null }>`select classification from kb_spaces
+    where tenant_id = ${tenantId} and id = ${target.spaceId}`.execute(admin)).rows[0].classification;
+  const before = await classification();
+  assert.notEqual(before, 'confidential');
+  const isForbidden = (error: unknown) => error instanceof ApiError && error.code === 'FORBIDDEN';
+
+  await assert.rejects(save('bob'), isForbidden, 'never a core member');
+  try {
+    const { answer, waited } = await during(tierOf('alice', 'inner'),
+      () => save('alice').then(() => 'saved', (error: unknown) => isForbidden(error) ? 'forbidden' : error));
+    assert.equal(answer, 'forbidden', 'moved to the inner tier while it was on its way');
+    assert.ok(waited, 'the save waits for the change');
+  } finally {
+    await backToCore('alice');
+  }
+  assert.deepEqual([prepared, recorded, await classification()], [2, 0, before], 'nothing was written');
+
+  // Control: the same batch from a core member is saved.
+  const saved = await save('alice');
+  assert.ok(saved !== null && typeof saved === 'object' && 'saved' in saved);
+  assert.deepEqual([prepared, recorded, await classification()], [3, 1, 'confidential']);
 });

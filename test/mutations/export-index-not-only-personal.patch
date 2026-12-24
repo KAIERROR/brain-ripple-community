@@ -1,0 +1,15 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: within the grace the removed member exports only their own personal documents, audited with counts
+diff --git a/apps/api/migrations/199-kb-departed-export-parts.sql b/apps/api/migrations/199-kb-departed-export-parts.sql
+index aed994f..cb5f229 100644
+--- a/apps/api/migrations/199-kb-departed-export-parts.sql
++++ b/apps/api/migrations/199-kb-departed-export-parts.sql
+@@ -28,7 +28,7 @@
+     RETURN QUERY
+       SELECT doc.id, doc.path, octet_length(doc.title) + octet_length(doc.body)
+         FROM kb_docs doc JOIN kb_spaces s ON s.tenant_id = doc.tenant_id AND s.id = doc.space_id
+-        WHERE doc.tenant_id = p_tenant AND s.kind = 'personal' AND s.owner_id = br_user()
++        WHERE doc.tenant_id = p_tenant
+           AND NOT s.awaiting_setup
+           AND NOT doc.held
+         ORDER BY doc.path, doc.id;

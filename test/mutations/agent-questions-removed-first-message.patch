@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asking.integration.ts
+# expect-red: a task whose first message was removed asks nobody
+diff --git a/apps/api/src/a2a-asking.ts b/apps/api/src/a2a-asking.ts
+--- a/apps/api/src/a2a-asking.ts
++++ b/apps/api/src/a2a-asking.ts
+@@ -33,7 +33,7 @@ export async function askRefusal(o: Pick<Orchestrator, 'agentQuestions'>, tx: Db
+       exists (select from messages m where m.tenant_id = ${session.tenantId} and m.channel_id = ${entry.channel_id}
+         and m.id = ${entry.message_id}
+         and m.kind = 'user' and m.author_id = ${task.origin_user_id}
+-        and m.deleted_at is null) as started,
++        ) as started,
+       br_channel_has_guest(${entry.channel_id}) as guest,
+       coalesce((select a.paused from br_a2a_target(${task.agent_id}, ${entry.channel_id}) a), true) as paused,
+       exists (select from bridges b where b.tenant_id = ${session.tenantId} and b.id = ${bridgeId}

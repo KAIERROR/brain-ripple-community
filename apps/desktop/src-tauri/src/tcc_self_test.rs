@@ -267,7 +267,7 @@ fn cua_checks(driver: &Path, dir: &Path) -> (String, String) {
         Ok(host) => host,
         Err(error) => return (format!("socket failed: {error}"), String::new()),
     };
-    let line: serde_json::Value = serde_json::from_str(&host.stdin_line()).unwrap_or_default();
+    let line: serde_json::Value = serde_json::from_str(&host.stdin_line(None)).unwrap_or_default();
     let socket = line["socket"].as_str().unwrap_or_default().to_string();
     let token = line["token"].as_str().unwrap_or_default().to_string();
     let g = format!(
@@ -411,7 +411,7 @@ mod tests {
     fn a_socket_without_the_token_gets_nothing() {
         let dir = std::env::temp_dir().join(format!("br-tcc-g-{}", std::process::id()));
         let host = CuaHost::start(&dir, |_| panic!("served without the token")).unwrap();
-        let line: serde_json::Value = serde_json::from_str(&host.stdin_line()).unwrap();
+        let line: serde_json::Value = serde_json::from_str(&host.stdin_line(None)).unwrap();
         let socket = line["socket"].as_str().unwrap();
         assert!(without_token(socket, &"0".repeat(64)).starts_with("rejected"));
         assert!(without_token(socket, &initialize()).starts_with("rejected"));

@@ -18,7 +18,7 @@ import type { MessageRemovalApi, RemovalDecision } from './message-removal.tsx';
 import { AutoSpeakWords, autoSpeakOf, ChannelMoreMenu, startedTopic, startTopic, TopicMenu } from './conversation-header.tsx';
 import { MessageMenu } from './message-menu.tsx';
 import type { MessageAction } from './message-menu.tsx';
-import { PromoteBar, PromoteForm, promoteLabel, PromoteResult, promoteSource, togglePick } from './promote-dialog.tsx';
+import { PromoteBar, PromoteForm, promoteInput, promoteLabel, PromoteResult, promoteSource, togglePick } from './promote-dialog.tsx';
 import type { PromoteDraft } from './promote-dialog.tsx';
 import { DmPromotions } from './cards/promotion-card.tsx';
 import type { PromotionRequests } from './cards/use-promotions.ts';
@@ -59,6 +59,11 @@ export interface Line {
   files_expired?: number | undefined;
   origin?: 'staff' | 'direct' | undefined;
   offers_takeover?: true | undefined;
+}
+
+/** An Agent's message after its removal: it comes without the Agent fields, so its line says only that an Agent wrote it. */
+export function isRemovedAgentLine(line: Line) {
+  return line.kind === 'agent_message' && line.agent === undefined && !!line.deleted_by;
 }
 
 export function summaryActor(line: Pick<Line, 'origin'>) {
@@ -781,16 +786,14 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
     if (!api.promotions) return;
     setPromoteBusy(true);
     setPromoteError('');
-    const { note, title: promotedTitle } = draft;
-    const rest = { message_ids: pickedIds, title: promotedTitle, ...(note.trim() && { note }) };
-    api.promotions.promote(kind === 'dm' ? { source_kind: 'dm', dm_id: id, target_kind: 'work_item', ...rest }
-      : { source_kind: 'channel', channel_id: id, target_kind: draft.target_kind, ...rest })
+    api.promotions.promote(promoteInput({ kind, id }, pickedIds, draft))
       .then(answer => { stopPicking(); setPromoted(answer); }, (problem: unknown) => { setPromoteError(failureText(problem)); })
       .finally(() => { setPromoteBusy(false); });
   };
   const agentNameOf = (line: Line & { agent: AgentMessageFields }) => line.agent.agent_name ?? agentNames?.get(line.agent.agent_id) ?? 'Agent';
-  /** Who a line's controls name: an Agent's own line is that Agent's, not its owner's. */
-  const speaker = (line: Line) => isAgentLine(line) ? agentNameOf(line) : name(line.author_id);
+  /** Who a line's controls name: an Agent's own line is that Agent's, not its owner's. A removed one no longer says which. */
+  const speaker = (line: Line) => isAgentLine(line) ? agentNameOf(line)
+    : isRemovedAgentLine(line) ? 'Agent' : name(line.author_id);
   // 「↩ 回覆 小研 的訊息」 names the message only when it is loaded; otherwise the line says 「較早的訊息」.
   const authorOf = (messageId: string | undefined) => {
     const replied = messageId === undefined ? undefined : lines.find(item => item.id === messageId);
@@ -840,10 +843,11 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
             ...settingsApi ? [{ label: '頻道設定', onPick: () => { setSettingsFor(id); } }] : [],
           ]} />}
         </div>
-        {chat.status !== 'open' && <span className="connection" role="status">
+        {(chat.status === 'connecting' || chat.status === 'offline') && <span className="connection" role="status">
           {chat.status === 'connecting' ? '連線中…' : '連線中斷，正在重新連線…'}
         </span>}
       </header>
+      {chat.status === 'too_many' && <p className="connection" role="status">{tooManyTabsText}</p>}
       {[...new Set([error, topicsProblem])].filter(text => text && text !== rereadProblem).map(text => <p key={text} className="error" role="alert">{text}</p>)}
       {rereadProblem && <p className="error reread-failed" role="alert">{rereadProblem}{maybeStale}
         <button type="button" onClick={() => { setError(''); setTopicsProblem(''); clearReread(); setLoading(true); setReloads(count => count + 1); }}>重新載入</button></p>}
@@ -908,6 +912,16 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
                       <time dateTime={line.created_at}>{timeFormat.format(new Date(line.created_at))}</time>
                     </div>
                     <p className="tombstone">{deletedLabel({ deleted_by: line.deleted_by ?? 'author' })}</p>
+                  </li>
+                ) : isRemovedAgentLine(line) ? (
+                  <li key={line.id} className={'message' + (mentionsMe ? ' mentions-me' : '') + (line.id === focus ? ' focused' : '')}
+                    data-id={line.id} aria-current={line.id === focus ? 'true' : undefined}>
+                    <div className="meta">
+                      <span className="agent-badge">Agent</span>
+                      {mentionsMe && <span className="mention-tag">提到你</span>}
+                      <time dateTime={line.created_at}>{timeFormat.format(new Date(line.created_at))}</time>
+                    </div>
+                    <p className="removed">{messageRemovedLabel}</p>
                   </li>
                 ) : <li key={line.id} className={'message' + (mentionsMe ? ' mentions-me' : '') + (line.id === focus ? ' focused' : '') + pickClass(line)}
                   {...pickRow(line)} data-id={line.id} aria-current={line.id === focus ? 'true' : undefined}>
@@ -977,6 +991,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
   );
 }
 
+export const tooManyTabsText = '同時開著的分頁太多，這一頁先暫停連線。關掉不用的分頁再回到這頁，就會重新連線。';
 export const topicDraftKey = (draftKey: string) => 'topic-draft:' + draftKey;
 
 const memberCache = new Map<string, { ids: readonly string[]; at: number }>();

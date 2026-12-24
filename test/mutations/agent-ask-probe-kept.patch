@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: four questions: the server writes
+diff --git a/apps/api/migrations/196-agent-ask.sql b/apps/api/migrations/196-agent-ask.sql
+--- a/apps/api/migrations/196-agent-ask.sql
++++ b/apps/api/migrations/196-agent-ask.sql
+@@ -217,7 +217,7 @@
+   -- what it wrote goes with the block, its answer stays in the variable. The text is never seen by anyone.
+   BEGIN
+     v_probe := br_post_agent_message(p_task_id, '進行中', true, p_targets, p_company_allowed);
+-    RAISE EXCEPTION 'asked only' USING ERRCODE = 'BR196';
++    NULL;
+   EXCEPTION WHEN SQLSTATE 'BR196' THEN NULL;
+   END;
+   -- Before the item: what stops the Agent from speaking here at all. 178 names targets once the asker was counted.

@@ -1,10 +1,10 @@
 # test: apps/api/test/s5k-02-kb-import.integration.ts
 # expect-red: 2.3: a move under a new file name points the links at it like a rename; hidden ones are not named or counted
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index 06e962d8..9f020b78 100644
+index fbaa28c9b..9518f52b0 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -1010,6 +1010,10 @@
+@@ -1027,6 +1027,10 @@ export class KbService {
      const renamed = splitPath(path).name !== splitPath(doc.path).name;
      if (renamed && !linkableName(doc.path, path)) return { status: 'bad_name' };
      const linkers = renamed ? await withSession(this.db, session, (tx) => this.linkersOf(tx, session.tenantId, docId, readable)) : [];
@@ -15,8 +15,8 @@ index 06e962d8..9f020b78 100644
      const operationId = 'kbo_' + randomUUID().replaceAll('-', '').slice(0, 24);
      let result: Awaited<ReturnType<KbService['moveDoc']>>;
      try {
-@@ -1055,7 +1059,7 @@
-           ...(relinked ? { updated: relinked.updated } : {}) };
+@@ -1080,7 +1084,7 @@ export class KbService {
+           readers_grew: readers.grew, ...(relinked ? { updated: relinked.updated } : {}) };
          // The audit rows last: they hold the tenant's audit lock until the commit.
          await this.onHeld?.(tx, session.tenantId, session.userId);
 -        await record(tx, change);

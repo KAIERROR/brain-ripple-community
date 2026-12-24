@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: a question removed before its answer starts is not answered: the claim fails and its wait ends
+diff --git a/apps/api/migrations/178-a2a-dispatch.sql b/apps/api/migrations/178-a2a-dispatch.sql
+--- a/apps/api/migrations/178-a2a-dispatch.sql
++++ b/apps/api/migrations/178-a2a-dispatch.sql
+@@ -285,9 +285,6 @@ BEGIN
+   IF v_task.owner_id IS DISTINCT FROM v_owner THEN
+     RETURN 'not_usable';
+   END IF;
+-  IF v_task.removed THEN
+-    RETURN 'removed';
+-  END IF;
+   IF br_channel_has_guest(v_task.channel_id) THEN
+     RETURN 'guest_present';
+   END IF;

@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-late.integration.ts
+# expect-red: on-call is told of the tenant whose reads fail and not of the one that is read
+diff --git a/apps/api/src/authz-late.ts b/apps/api/src/authz-late.ts
+--- a/apps/api/src/authz-late.ts
++++ b/apps/api/src/authz-late.ts
+@@ -80,7 +80,7 @@ export class LateChanges {
+ 
+   /** For how long the changes of the tenant have not been read, counted from `since` at the earliest. */
+   unreadMs(tenantId: string, since: number) {
+-    return this.now() - Math.max(since, this.readAt.get(tenantId) ?? since);
++    return this.now() - Math.max(since, ...this.readAt.values());
+   }
+ 
+   /** For the operator's check on the server itself, which asks for no sign-in: no numbers and no names. */

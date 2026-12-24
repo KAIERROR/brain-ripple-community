@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asking.integration.ts
+# expect-red: the check is an allow list
+# expect-red: work a schedule started asks nobody
+diff --git a/apps/api/src/a2a-asking.ts b/apps/api/src/a2a-asking.ts
+--- a/apps/api/src/a2a-asking.ts
++++ b/apps/api/src/a2a-asking.ts
+@@ -44,7 +44,6 @@ const answeredAsksMax = 3;
+ export async function askRefusal(o: Pick<Orchestrator, 'agentQuestions'>, tx: DbTransaction, session: DbSession,
+   task: AskingTask, bridgeId: string | null, use: AskUse): Promise<AskRefusal | null> {
+   if (!o.agentQuestions) return 'switch_off';
+-  if (task.origin !== 'person') return 'origin';
+   if (task.work_origin !== 'channel') return 'work_origin';
+   if (task.handoff.parent_task_id !== null) return 'handed_on';
+   const entry = task.handoff.entry;

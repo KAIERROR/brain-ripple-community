@@ -8,7 +8,7 @@ import { attachmentRetentionDefaultDays } from '@brain-ripple/contracts/attachme
 import { memoryAuthz } from '../src/authz.ts';
 import { databaseUrlSettings } from '../src/deployment-guard.ts';
 import { attachmentLimits } from '../src/attachment-limits.ts';
-import { defaultConnectionWaitMs, defaultStatementTimeoutMs, serverDbTimeouts } from '../src/db-timeouts.ts';
+import { defaultConnectionWaitMs, defaultStatementTimeoutMs, serverDbTimeouts, serverPoolOptions } from '../src/db-timeouts.ts';
 import { serverAppOptions } from '../src/server-options.ts';
 import type { ServerParts } from '../src/server-options.ts';
 
@@ -83,6 +83,22 @@ void test('BRIDGE_REQUEST_LIMIT reaches the orchestrator options, off by default
 void test('a BRIDGE_REQUEST_LIMIT that is not on or off stops the server', () => {
   for (const value of ['32', 'yes please', 'onn', 'disabled']) {
     assert.throws(() => serverAppOptions({ BRIDGE_REQUEST_LIMIT: value }, parts), /BRIDGE_REQUEST_LIMIT must be on or off/, value);
+  }
+});
+
+void test('AGENT_QUESTIONS reaches the orchestrator options, off by default', () => {
+  assert.equal(serverAppOptions({}, parts).orchestration?.agentQuestions, false);
+  for (const value of ['', ' ', 'off', 'OFF', '0', 'false']) {
+    assert.equal(serverAppOptions({ AGENT_QUESTIONS: value }, parts).orchestration?.agentQuestions, false, value);
+  }
+  for (const value of ['on', 'On', '1', 'true', ' true ']) {
+    assert.equal(serverAppOptions({ AGENT_QUESTIONS: value }, parts).orchestration?.agentQuestions, true, value);
+  }
+});
+
+void test('an AGENT_QUESTIONS that is not on or off stops the server', () => {
+  for (const value of ['32', 'yes please', 'onn', 'disabled']) {
+    assert.throws(() => serverAppOptions({ AGENT_QUESTIONS: value }, parts), /AGENT_QUESTIONS must be on or off/, value);
   }
 });
 
@@ -171,7 +187,7 @@ void test('with the scheduler on, the server starts the daily expired session cl
   const started = /^if \(scheduler\) \{\n([\s\S]*?)^\}$/m.exec(server)?.[1] ?? '';
   assert.match(started, /^ {2}await new SessionRetention\(db, \{ log: warn \}\)\.start\(scheduler\);$/m);
   assert.equal(server.match(/\bSessionRetention\(/g)?.length, 1, 'started in that block only');
-  assert.match(server, /^const db = openDb\(url, undefined, serverDbTimeouts\(process\.env\)\);$/m, 'as the app role');
+  assert.match(server, /^const db = openDb\(url, /m, 'as the app role');
 });
 
 void test('the request pool has database limits unless the environment turns one off; a wrong value stops the server', () => {
@@ -187,10 +203,22 @@ void test('the request pool has database limits unless the environment turns one
   }
 });
 
-void test('only the request pool gets the database limits; the authz sync pool keeps none', () => {
+void test('the request pool options carry the statement and connection limits', () => {
+  assert.deepEqual(serverPoolOptions({}).request, { statementTimeoutMs: 60_000, connectionWaitMs: 30_000 });
+  assert.deepEqual(serverPoolOptions({ DATABASE_STATEMENT_TIMEOUT_MS: '0', DATABASE_CONNECTION_WAIT_MS: '5000' }).request,
+    { statementTimeoutMs: 0, connectionWaitMs: 5000 });
+});
+
+void test('the authz sync pool options carry no statement or connection limit', () => {
   // The authz sync pool runs the sweeps, which may take longer statements.
+  for (const env of [{}, { DATABASE_STATEMENT_TIMEOUT_MS: '5000', DATABASE_CONNECTION_WAIT_MS: '5000' }]) {
+    assert.deepEqual(serverPoolOptions(env).authzSync, { max: 2, name: 'authz sync pool' });
+  }
+});
+
+void test('only the request pool gets the database limits; the authz sync pool keeps none', () => {
   const server = readFileSync(new URL('../src/server.ts', import.meta.url), 'utf8');
-  assert.equal(server.match(/serverDbTimeouts\(/g)?.length, 1);
-  assert.match(server, /^const db = openDb\(url, undefined, serverDbTimeouts\(process\.env\)\);$/m);
-  assert.match(server, /^const authzSyncDb = openDb\(syncUrl, undefined, \{ max: 2, name: 'authz sync pool' \}\);$/m);
+  const pools = [...server.matchAll(/^const (\w+) = openDb\((\w+), undefined, serverPoolOptions\(process\.env\)\.(\w+)\);$/gm)];
+  assert.deepEqual(pools.map((pool) => pool.slice(1)), [['db', 'url', 'request'], ['authzSyncDb', 'syncUrl', 'authzSync']]);
+  assert.equal(server.match(/\bopenDb\(/g)?.length, pools.length, 'the server opens no other pool');
 });
