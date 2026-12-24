@@ -1009,6 +1009,11 @@ button.channel-people:hover, button.channel-people[aria-expanded="true"] { borde
 .channel-member-action { display: flex; gap: 6px; justify-content: flex-start; }
 .channel-member-problem, .channel-members-note { grid-column: 1 / -1; margin: 4px 0; color: var(--c-text-2); font-size: .85rem; }
 .channel-member-problem { color: var(--c-danger-text); }
+/* On a phone the list hangs from the title row, not from the people count, whose place depends on what stands after it. */
+@media (max-width: 740px) {
+  .channel-people-wrap { position: static; }
+  .channel-members { width: min(380px, 100%); }
+}
 .skeleton-row { height: 22px; margin: 4px 8px; border-radius: 6px; background: var(--c-text-3); opacity: .18; }
 .sidebar-nav .archived .nav-item, .unit-row.archived, .org-unit-page.archived { color: var(--c-text-2); }
 .archived-badge, .kind-badge { display: inline-block; margin-left: 8px; padding: 0 7px; border: 1px solid currentColor; border-radius: 999px; font-size: .74rem; font-weight: 600; opacity: .8; vertical-align: middle; }

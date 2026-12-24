@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import type { Browser } from '@playwright/test';
+import type { Browser, Locator } from '@playwright/test';
 import { agentApiPaths } from '@brain-ripple/contracts/a2a';
 import { meView } from '@brain-ripple/contracts/auth';
 import { category, channelMore, messageAdd, sidebar, signInHere } from './nav.ts';
@@ -184,7 +184,8 @@ test('頻道成員名單：「移出」要等問句出現後再按一次，連�
   await Promise.all([alice, bob].map(page => page.context().close()));
 });
 
-test('頻道成員名單：手機寬度（390）打開時，成員的名字和「移出」都在畫面內', async ({ browser }) => {
+/** Alice's own channel with Bob in it, at phone width with the member list open: all of it is on the screen, under the people count. */
+async function listOnPhone(browser: Browser, autoSpeak: boolean) {
   const name = '手機名單 ' + Math.random().toString(36).slice(2, 8);
   const alice = await signIn(browser, 'alice');
   await (await messageAdd(alice)).getByRole('button', { name: '建立頻道' }).click();
@@ -195,26 +196,53 @@ test('頻道成員名單：手機寬度（390）打開時，成員的名字和�
   await (await messageAdd(bob)).getByRole('button', { name: '瀏覽公開頻道' }).click();
   await bob.getByRole('button', { name: '加入 ' + name }).click();
   await expect(bob.getByText('2 人', { exact: true })).toBeVisible();
+  if (autoSpeak) {
+    const { items } = await (await alice.request.get('/api/channels')).json() as { items: { id: string; name: string }[] };
+    const id = items.find(item => item.name === name)?.id ?? '';
+    const on = await alice.request.patch(agentApiPaths.channelAgentAutoSpeak(encodeURIComponent(id)), {
+      headers: { origin: new URL(alice.url()).origin }, data: { enabled: true },
+    });
+    expect(on.status()).toBe(200);
+  }
 
   // Picking the channel closes the second column, so at phone width nothing lies over the conversation.
   await category(alice, '首頁');
   await category(alice, '訊息');
   await sidebar(alice).getByRole('button', { name: '# ' + name }).click();
   await alice.setViewportSize({ width: 390, height: 844 });
-  await alice.getByRole('button', { name: '2 人', exact: true }).click();
-  const list = alice.getByRole('region', { name: '頻道成員' }).getByRole('list', { name: '成員名單' });
+  // The words stand between the count and 「⋯」, so they push the count to the left.
+  await expect(alice.getByText('自動發言（還沒開放）', { exact: true }).filter({ visible: true })).toHaveCount(autoSpeak ? 1 : 0);
+  const count = alice.getByRole('button', { name: '2 人', exact: true });
+  await count.click();
+  const region = alice.getByRole('region', { name: '頻道成員' });
+  const list = region.getByRole('list', { name: '成員名單' });
   await expect(list.getByRole('listitem')).toHaveCount(2);
-  await alice.screenshot({ path: test.info().outputPath('channel-members-owner-list-phone.png') });
-  for (const [what, item] of [
-    ['the name', list.getByText('Bob', { exact: true })], ['移出', list.getByRole('button', { name: '移出 Bob', exact: true })],
-  ] as const) {
+  await alice.screenshot({ path: test.info().outputPath(`channel-members-owner-list-phone${autoSpeak ? '-auto-speak' : ''}.png`) });
+  const place = async (what: string, item: Locator) => {
     await expect(item).toBeVisible();
     const box = await item.boundingBox();
     if (!box) throw new Error(`${what} is not on the screen`);
+    return box;
+  };
+  for (const [what, item] of [
+    ['the list', region], ['the name', list.getByText('Bob', { exact: true })], ['移出', list.getByRole('button', { name: '移出 Bob', exact: true })],
+  ] as const) {
+    const box = await place(what, item);
     expect(box.x, `${what} starts left of the screen`).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width, `${what} ends right of the screen`).toBeLessThanOrEqual(390);
+    expect(box.y + box.height, `${what} ends below the screen`).toBeLessThanOrEqual(844);
   }
+  const button = await place('the people count', count);
+  expect((await place('the list', region)).y, 'the list covers the people count').toBeGreaterThanOrEqual(button.y + button.height);
   await Promise.all([alice, bob].map(page => page.context().close()));
+}
+
+test('頻道成員名單：手機寬度（390）打開時，整個名單、成員的名字和「移出」都在畫面內', async ({ browser }) => {
+  await listOnPhone(browser, false);
+});
+
+test('頻道成員名單：手機寬度（390）且標題列有「自動發言」時，整個名單、成員的名字和「移出」也都在畫面內', async ({ browser }) => {
+  await listOnPhone(browser, true);
 });
 
 test('頻道成員名單：一般成員只看到自己的「退出頻道」，看不到別人的「移出」', async ({ browser }) => {
