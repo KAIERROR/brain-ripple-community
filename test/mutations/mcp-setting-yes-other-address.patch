@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: another server in the settings since then stays off, and the server is told about the one it agreed to
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -257,7 +257,7 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
+     }
+     const copy = prepared.get(id);
+     const address = source?.launch()?.address;
+-    if (entry && address && copy?.fingerprint === fingerprint && copy.server_key === entry.server_key && copy.address === codeOf('', address)) {
++    if (entry && address && copy?.fingerprint === fingerprint && copy.server_key === entry.server_key) {
+       prepared.delete(id);
+       const named = { ...now.state, keys_left: [...now.state.keys_left.filter(item => item.id !== id), { id, name: entry.name }] };
+       const on: McpEntry = { ...entry, changed: false, reopen: undefined,
