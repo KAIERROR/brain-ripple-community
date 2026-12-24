@@ -93,8 +93,11 @@ private struct AgentConnectionsTests {
         _ = proc_pidpath(getpid(), &path, UInt32(path.count))
         let folder = (String(cString: path) as NSString).deletingLastPathComponent
         check(system.children(getpid()) == [], "this Mac tells the children of a process")
-        check(system.group(getpgrp(), folder)?.contains(getpid()) == true && system.group(getpgrp(), "/nowhere")?.isEmpty == true,
-              "and the processes of a group, by this user and app")
+        // In a group of its own, like the browser: the group a test is started in may hold a process of another user,
+        // which this user cannot read.
+        check(setpgid(0, 0) == 0 && getpgrp() == getpid(), "this test leads a group of its own")
+        check(system.group(getpgrp(), folder) == [getpid()], "and the processes of a group, by this user and app")
+        check(system.group(getpgrp(), "/nowhere") == [], "and none of them for another app")
         check(system.sockets(getpid()) != nil, "and the sockets of a process")
         let packets = socket(AF_INET, SOCK_DGRAM, 0)
         defer { close(packets) }
