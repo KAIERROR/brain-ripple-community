@@ -106,7 +106,7 @@ fn question(server: &Value, change: Change) -> Option<Question> {
     let server_lines = format!("名稱：{name}\n{what}：{target}{keys}");
     Some(match change {
         Change::TurnOn => Question {
-            title: "要打開這台 MCP 伺服器嗎？",
+            title: "要打開這個擴充工具嗎？",
             text: format!(
                 "{server_lines}\n\n{does}打開後，你的幕僚和個人 Agent 可以使用它的工具。只有你在這裡按「打開」才會生效。"
             ),
@@ -126,7 +126,7 @@ fn question(server: &Value, change: Change) -> Option<Question> {
                 more => format!("，還有 {more} 個沒有列在這裡"),
             };
             Question {
-                title: "要接受這台 MCP 伺服器的新工具清單嗎？",
+                title: "要接受這個擴充工具的新工具清單嗎？",
                 text: format!(
                     "{server_lines}\n現在的工具（{} 個）：{names}{others}\n\n這份清單或工具的用法，和你上次同意的不一樣。{does}只有你在這裡按「接受」才會生效。",
                     tools.len()
@@ -144,9 +144,9 @@ fn text_question(entry: &Value, is_skill: bool) -> Option<Question> {
     let path = plain(text("path").filter(|path| !path.is_empty())?);
     let chars = entry.get("chars").and_then(Value::as_u64)?;
     let (title, name) = if is_skill {
-        ("要打開這個 skill 嗎？", plain(text("name")?))
+        ("要打開這個擴充工具嗎？", plain(text("name")?))
     } else {
-        ("要打開這份 CLAUDE.md 嗎？", "CLAUDE.md".to_string())
+        ("要打開這個擴充工具嗎？", "CLAUDE.md".to_string())
     };
     Some(Question {
         title,
@@ -618,11 +618,11 @@ mod tests {
             .into_iter()
             .zip([
                 (
-                    "要打開這份 CLAUDE.md 嗎？",
+                    "要打開這個擴充工具嗎？",
                     "名稱：CLAUDE.md\n檔案：/Users/fake/.claude/CLAUDE.md\n長度：1840 字",
                 ),
                 (
-                    "要打開這個 skill 嗎？",
+                    "要打開這個擴充工具嗎？",
                     "名稱：weekly\n檔案：/Users/fake/.claude/skills/weekly/SKILL.md\n長度：320 字",
                 ),
             ])
@@ -836,6 +836,16 @@ mod tests {
             .unwrap()
             .text
             .contains("：read\\u{a}ok\n"));
+    }
+
+    #[test]
+    fn the_questions_use_the_name_the_settings_page_uses() {
+        let title = |change| question(&changed_files(), change).unwrap().title;
+        assert_eq!(title(Change::TurnOn), "要打開這個擴充工具嗎？");
+        assert_eq!(
+            title(Change::AcceptTools),
+            "要接受這個擴充工具的新工具清單嗎？"
+        );
     }
 
     #[test]
