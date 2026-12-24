@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { messageRemovedLabel } from '@brain-ripple/contracts/chat';
 import type { Channel } from '@brain-ripple/contracts/chat';
-import { attachmentRejectionMessages, dmCutNotice, dmDataLevel, dmDefaultAction, slashCommands } from '@brain-ripple/contracts/dm';
+import { attachmentRejectionMessages, dmCutNotice, dmDataLevel, dmDefaultAction, dmMaxAttachments, slashCommands } from '@brain-ripple/contracts/dm';
 import type { Attachment, DmLimits, DmSend } from '@brain-ripple/contracts/dm';
 import type { ActionLevel, DataLevel } from '@brain-ripple/contracts/policy';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
@@ -14,6 +14,7 @@ import { ApiFailure } from '../api.ts';
 import { approvalNotice, canDecideApproval, fillNotice, fillRows, fillTitle, hasApprovableDetail, isPaymentApproval } from '../cards/card-rules.ts';
 import { pressedByHuman } from '../human-press.ts';
 import { keyNotSentText, looksLikeKey } from '../composer/key-shapes.ts';
+import { BackToText, pastedFile, PastedNote } from '../composer/pasted-text.tsx';
 import { RichInput } from '../composer/rich-input.tsx';
 import { backgroundChannelLevel, PersonalAiNotice } from '../personal-ai-notice.tsx';
 import { draftStore, sendDraft, useDraft } from '../mentions.tsx';
@@ -47,7 +48,11 @@ interface PendingFile {
   status: 'uploading' | 'ready' | 'rejected';
   reason?: string | undefined;
   record?: Attachment | undefined;
+  /** The text, when this file was made from a paste. */
+  pasted?: string | undefined;
 }
+/** How much one message to an Agent holds. */
+const boxLimit = 8000;
 
 function message(problem: unknown, fallback: string) {
   return problem instanceof ApiFailure || problem instanceof Error ? problem.message || fallback : fallback;
@@ -323,15 +328,15 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
     }
   }
 
-  function attach(chosen: FileList | null) {
-    for (const file of [...(chosen ?? [])]) {
+  function attach(chosen: readonly File[], pasted?: string) {
+    for (const file of chosen) {
       const key = crypto.randomUUID();
       const problem = attachmentProblem(file);
       if (problem) {
-        setFiles(items => [...items, { key, name: file.name, status: 'rejected', reason: problem }]);
+        setFiles(items => [...items, { key, name: file.name, status: 'rejected', reason: problem, pasted }]);
         continue;
       }
-      setFiles(items => [...items, { key, name: file.name, status: 'uploading' }]);
+      setFiles(items => [...items, { key, name: file.name, status: 'uploading', pasted }]);
       dm.upload(agent.id, file).then(record => {
         setFiles(items => items.map(item => item.key !== key ? item : record.status === 'ready'
           ? { ...item, status: 'ready', record }
@@ -340,6 +345,13 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
         setFiles(items => items.map(item => item.key === key ? { ...item, status: 'rejected', reason: message(failure, '上傳失敗。') } : item));
       });
     }
+  }
+
+  /** A queued instruction takes no files, a message takes only so many, and one on its way clears them: then the paste is typed as before. */
+  function attachPaste(pasted: string) {
+    if (busy || sending || files.filter(file => file.status !== 'rejected').length >= dmMaxAttachments) return false;
+    attach([pastedFile(pasted, files.map(file => file.name))], pasted);
+    return true;
   }
 
   const uploading = files.some(file => file.status === 'uploading');
@@ -411,13 +423,20 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
                   {file.record && <small>{dataWords[file.record.data_level]}</small>}
                   <small>{{ uploading: '上傳中…', ready: '已上傳', rejected: '不能附' }[file.status]}</small>
                   {file.reason && <small className="reason">{file.reason}</small>}
+                  {file.pasted !== undefined && (
+                    <BackToText name={file.name} pasted={file.pasted} typed={text} limit={boxLimit} disabled={sending} onBack={back => {
+                      setFiles(items => items.filter(entry => entry.key !== file.key));
+                      draftStore.set(draftKey, back);
+                    }} />
+                  )}
                   <button type="button" aria-label={'移除 ' + file.name} onClick={() => { setFiles(items => items.filter(entry => entry.key !== file.key)); }}>×</button>
                 </li>
               ))}
             </ul>
           )}
-          <RichInput draftKey={draftKey} ariaLabel="給 Agent 的訊息" placeholder={placeholder} maxLength={8000} refuseKeys
-            candidates={() => []} onEnter={() => { void submit(); }} disabled={historyError} />
+          <PastedNote files={files}>{text.trim() === '' && '寫一句要 Agent 做什麼，就能送出。'}</PastedNote>
+          <RichInput draftKey={draftKey} ariaLabel="給 Agent 的訊息" placeholder={placeholder} maxLength={boxLimit} refuseKeys
+            onLongPaste={attachPaste} candidates={() => []} onEnter={() => { void submit(); }} disabled={historyError} />
           {/^\/[^\s/]*$/.test(text.trim()) && (
             <ul className="slash-menu" aria-label="指令">
               {slashCommands.filter(command => command.name.startsWith(text.trim().slice(1).toLowerCase())).map(command => (
@@ -454,7 +473,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
               </label>
             </ComposerMenu>
             <input ref={fileInput} type="file" multiple hidden aria-label="選擇附檔" accept=".txt,.md,.markdown,.pdf,image/*"
-              onChange={event => { attach(event.currentTarget.files); event.currentTarget.value = ''; }} />
+              onChange={event => { attach([...(event.currentTarget.files ?? [])]); event.currentTarget.value = ''; }} />
             <LevelsMenu data={data && dataWords[data]} action={action && actionWords[action]} automatic={
               <p className="muted dm-auto">
                 自動判斷：資料等級最高到「{dataWords[autoData]}」 · {actionPromise(onlyAsk ? 'ask' : action || effective.action_level)}

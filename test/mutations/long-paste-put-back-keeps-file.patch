@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/long-paste.test.tsx
+# expect-red: put back, the paste follows what is typed and its file does not go with the message
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 131fd7273..b8436c5f3 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -425,7 +425,6 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+                   {file.reason && <small className="reason">{file.reason}</small>}
+                   {file.pasted !== undefined && (
+                     <BackToText name={file.name} pasted={file.pasted} typed={text} limit={boxLimit} disabled={sending} onBack={back => {
+-                      setFiles(items => items.filter(entry => entry.key !== file.key));
+                       draftStore.set(draftKey, back);
+                     }} />
+                   )}

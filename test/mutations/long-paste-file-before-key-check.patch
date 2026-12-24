@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/long-paste.test.tsx
+# expect-red: a long paste with a key in it is refused before it can become a file
+diff --git a/apps/web/src/composer/rich-input.tsx b/apps/web/src/composer/rich-input.tsx
+index 87029a54d..db78a5237 100644
+--- a/apps/web/src/composer/rich-input.tsx
++++ b/apps/web/src/composer/rich-input.tsx
+@@ -125,7 +125,7 @@ export function RichInput({
+     extensions,
+     editorProps: {
+       attributes: { 'role': 'textbox', 'aria-label': ariaLabel, 'aria-multiline': 'true', 'class': 'rich-input' },
+-      handlePaste: (_view, event) => refuse(event.clipboardData) || takenAsFile(event.clipboardData),
++      handlePaste: (_view, event) => takenAsFile(event.clipboardData) || refuse(event.clipboardData),
+       handleDrop: (_view, event) => refuse(event.dataTransfer),
+     },
+     onUpdate: ({ editor: current }) => { setRefused(false); live.setText(docToText(current.getJSON())); },

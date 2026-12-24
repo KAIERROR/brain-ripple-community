@@ -1083,6 +1083,8 @@ button.channel-people:hover, button.channel-people[aria-expanded="true"] { borde
 .composer-box .dm-files li { max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 0 0 0 12px; border-radius: 20px; }
 .composer-box .dm-files li span, .composer-box .dm-files .reason { min-width: 0; overflow-wrap: anywhere; }
 .composer-box .dm-files li button { flex: none; margin-left: auto; padding: 0; border: 0; border-radius: 50%; background: none; }
+.composer-box .dm-files li .back-to-text { padding: 0 6px; border-radius: 8px; }
+.composer-box .dm-files li .back-to-text + button { margin-left: 0; }
 .composer-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .composer-chip { min-width: 0; display: inline-flex; align-items: center; padding-left: 12px; border-radius: 999px; background: var(--c-chip); color: var(--c-chip-text); font-size: .82rem; overflow-wrap: anywhere; }
 .composer-chip button { flex: none; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: none; }

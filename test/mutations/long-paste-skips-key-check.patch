@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/long-paste.test.tsx
+# expect-red: a box that takes no files types a long paste
+diff --git a/apps/web/src/composer/rich-input.tsx b/apps/web/src/composer/rich-input.tsx
+index 87029a54d..f16c46433 100644
+--- a/apps/web/src/composer/rich-input.tsx
++++ b/apps/web/src/composer/rich-input.tsx
+@@ -125,7 +125,7 @@ export function RichInput({
+     extensions,
+     editorProps: {
+       attributes: { 'role': 'textbox', 'aria-label': ariaLabel, 'aria-multiline': 'true', 'class': 'rich-input' },
+-      handlePaste: (_view, event) => refuse(event.clipboardData) || takenAsFile(event.clipboardData),
++      handlePaste: (_view, event) => longPasteIn(event.clipboardData) === null ? refuse(event.clipboardData) : takenAsFile(event.clipboardData),
+       handleDrop: (_view, event) => refuse(event.dataTransfer),
+     },
+     onUpdate: ({ editor: current }) => { setRefused(false); live.setText(docToText(current.getJSON())); },

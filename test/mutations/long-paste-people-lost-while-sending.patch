@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/long-paste.test.tsx
+# expect-red: while a message between people is on its way, a long paste is typed: the files are cleared when it arrives
+diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
+index 35347cc73..379de2956 100644
+--- a/apps/web/src/conversation.tsx
++++ b/apps/web/src/conversation.tsx
+@@ -1125,7 +1125,7 @@ export function Composer({ kind, draftKey, members, defaultTopic, destination, o
+ 
+   /** No room for one more file, or a message on its way that clears them: the paste is typed as before. */
+   function attachPaste(pasted: string) {
+-    if (!files || sending || room < 1) return false;
++    if (!files || room < 1) return false;
+     attach([pastedFile(pasted, pending.map(item => item.name))], pasted);
+     return true;
+   }
