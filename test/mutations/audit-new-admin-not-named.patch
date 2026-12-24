@@ -1,0 +1,15 @@
+# test: apps/web/src/audit/audit-page.test.tsx
+# expect-red: a new primary admin is named, and the workspace is shown without its id
+diff --git a/apps/web/src/audit/audit-rows.ts b/apps/web/src/audit/audit-rows.ts
+index c0d76e7..1564c19 100644
+--- a/apps/web/src/audit/audit-rows.ts
++++ b/apps/web/src/audit/audit-rows.ts
+@@ -45,7 +45,7 @@ export function objectWords({ object }: AuditRecord, names: AuditNames): string
+ 
+ /** The person whom the record names besides the one who acted and the one it is about. */
+ export function concernedPerson(record: AuditRecord): string | undefined {
+-  return [record.details['target_id'], record.details['member_id'], record.details['to_user_id']].find((id): id is string =>
++  return [record.details['target_id'], record.details['member_id']].find((id): id is string =>
+     typeof id === 'string' && id.startsWith('usr_') && id !== record.actor_id && id !== record.object?.id);
+ }
+ 

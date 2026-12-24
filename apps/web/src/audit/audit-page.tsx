@@ -51,7 +51,7 @@ export function AuditPage({ api, members, channelName }: {
         <h1>稽核紀錄</h1>
         <button type="button" className="outline" onClick={list.restart}>重新整理</button>
       </header>
-      <p className="muted">查誰在什麼時候做了什麼，以及哪些事被擋下。私訊的紀錄不會列在這裡。</p>
+      <p className="muted">查誰在什麼時候做了什麼，以及哪些事被擋下。「被擋下」只列出一部分被拒絕、退回或作廢的事，找不到時請看「全部」。私訊的紀錄不會列在這裡。</p>
       <div className={uiScope}><div className="mt-4 flex flex-col gap-3">
         <AuditFilters filter={filter} people={people} onChange={next => {
           setFilter(next);

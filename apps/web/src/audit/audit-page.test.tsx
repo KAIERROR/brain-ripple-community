@@ -59,6 +59,14 @@ test('the person whom a record is also about is named', () => {
   expect(markup).toContain('相關的人：Dana（已離開）');
 });
 
+test('a new primary admin is named, and the workspace is shown without its id', () => {
+  const markup = table(record('aud_1', { action: 'workspace.admin_transferred', object: { kind: 'tenant', id: 'tnt_1' },
+    details: { from_user_id: 'usr_bob', to_user_id: 'usr_dana', reason: 'handover' } }));
+  expect(markup).toContain('工作區');
+  expect(markup).not.toContain('tnt_1');
+  expect(markup).toContain('相關的人：Dana（已離開）');
+});
+
 test('there is a column for Agents only when a listed record has one', () => {
   expect(table(record('aud_1'))).not.toContain('Agent');
   expect(table(record('aud_1'), record('aud_2', { agent_id: 'agt_qa' }))).toMatch(/<th[^>]*>Agent<\/th>/);
@@ -82,11 +90,12 @@ test('the line above the list never calls an unfinished search finished', () => 
   expect(listWords({ ...list, problem: '讀不到' }, 0, false)).toBe('');
 });
 
-test('the page says at once that it is reading, and that private messages are not listed', () => {
+test('the page says at once that it is reading, that private messages are not listed, and that not every refusal counts as blocked', () => {
   const api: AuditRecordsApi = { list: () => new Promise(() => undefined) };
   const markup = renderToStaticMarkup(<QueryAndParts><AuditPage api={api} members={[]} channelName={() => undefined} /></QueryAndParts>);
   expect(markup).toContain('正在讀稽核紀錄…');
   expect(markup).toContain('私訊的紀錄不會列在這裡');
+  expect(markup).toContain('「被擋下」只列出一部分被拒絕、退回或作廢的事，找不到時請看「全部」。');
   expect(markup).not.toContain('還沒有紀錄');
 });
 

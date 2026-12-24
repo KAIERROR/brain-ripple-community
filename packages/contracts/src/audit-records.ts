@@ -3,10 +3,10 @@ import { AgentId, AuditId, ChannelId, UserId } from './ids.ts';
 
 const timestamp = z.iso.datetime({ offset: true });
 
-/** Only the form of a name is checked. A client shows a name it does not know as a general entry, not as an error. */
+/** Only the form of a name is checked here. A client should show a name it does not know as a general entry, not as an error. */
 export const auditActionName = z.string().max(64).regex(/^[a-z][a-z0-9_]*\.[a-z0-9_]+$/);
 
-/** What the object is. The server takes it from the action, never from the start of the id. */
+/** The kind of object that the action is about. The server takes it from the action, never from the start of the id. */
 export const auditObjectKind = z.enum([
   'user', 'agent', 'group', 'channel', 'message', 'channel_file', 'org_unit',
   'goal', 'space', 'work_item', 'wait', 'source', 'decision', 'run_record',
@@ -18,8 +18,8 @@ export const auditObjectKind = z.enum([
 export type AuditObjectKind = z.infer<typeof auditObjectKind>;
 
 /**
- * blocked: the record itself says something was refused, sent back, or voided without being used.
- * other: everything else. It does not mean that anything succeeded.
+ * blocked: one of the refusals and voidings listed in auditOutcome.
+ * other: every record not on that list, even one that declines or returns something. It does not mean that anything succeeded.
  */
 export const auditResult = z.enum(['blocked', 'other']);
 
@@ -43,16 +43,16 @@ export const auditRecordView = z.object({
   id: AuditId,
   recorded_at: timestamp,
   action: auditActionName,
-  /** null: the system itself, or a failed sign-in by nobody known. For an Agent's work it is the person who asked. */
+  /** A person, also for the work of an Agent. null: the record names none, as for work of the system itself or a failed sign-in. */
   actor_id: UserId.nullable(),
-  /** null: this action has no object. An Agent the admin cannot see is agt_hidden, here and in every field below. */
+  /** null: no object is given. An Agent the admin cannot see is agt_hidden, here and in every field below. */
   object: z.object({ kind: auditObjectKind, id: z.string() }).nullable(),
-  /** null: the record names no Agent, which does not mean that no Agent did it. */
+  /** null: no Agent is given here, which does not mean that no Agent did it, or that the object is not one. */
   agent_id: AgentId.nullable(),
   /** A channel, never a direct message. The admin may not be in it, so a client may have no name for it. */
   conversation_id: ChannelId.nullable(),
   result: auditResult,
-  /** A code such as permission or expired, never free text. */
+  /** A code such as permission or expired: small letters, digits and underscores. */
   reason: z.string().max(64).nullable(),
   details: z.partialRecord(auditDetailKey, auditDetailValue),
 });
@@ -60,27 +60,27 @@ export type AuditRecordView = z.infer<typeof auditRecordView>;
 
 export const auditPersonView = z.object({
   id: UserId,
-  /** The name now, not at the time of the record. null: nobody has this id any more. */
+  /** The name now, not at the time of the record. null: there is no account with this id now. */
   name: z.string().nullable(),
   /** left: not a member of this workspace now. */
   state: z.enum(['member', 'left']),
 });
 
 export const auditRecordPage = z.object({
-  /** Newest first. */
+  /** Newest first, in the order they were written. */
   items: auditRecordView.array().max(100),
-  /** Everybody named on this page, once each, without an email address. */
+  /** The people whose ids are on this page, once each. There is no field for an email address. */
   people: auditPersonView.array(),
-  /** The Agents named on this page that the admin can see now. */
+  /** The Agents whose ids are on this page. One the admin cannot see now is not among them. */
   agents: z.object({ id: AgentId, name: z.string() }).array(),
   /** Send it back unchanged as cursor for older records. An opaque string: do not read it, keep it or use it elsewhere. */
-  next_cursor: z.string().nullable(),
-  /** true: the server stopped before it reached the end, so a short or empty page may not be the end. Go on with next_cursor. */
+  next_cursor: AuditId.nullable(),
+  /** true: the server stopped at its own limit, so a short or empty page may not be the end. Go on with next_cursor. */
   scan_stopped: z.boolean(),
 });
 export type AuditRecordPage = z.infer<typeof auditRecordPage>;
 
-/** A name repeated in the address means any of them: ?action=approval.decided&action=approval.requested */
+/** action and exclude_action may be repeated in the address, for any of the names: ?action=approval.decided&action=approval.requested */
 export const auditRecordQuery = z.strictObject({
   action: auditActionName.array().max(50).optional(),
   exclude_action: auditActionName.array().max(50).optional(),

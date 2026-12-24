@@ -32,10 +32,11 @@ export function actorWords(record: AuditRecord, names: AuditNames): string {
 export const agentWords = (record: AuditRecord, names: AuditNames): string | undefined =>
   record.agent_id === null ? undefined : names.agent(record.agent_id);
 
-/** What the record is about: its kind, and its name, or its id where no name is known here. */
+/** What the record is about: its kind, and its name, or its id where no name is known here. The workspace is always this one, so its id is left out. */
 export function objectWords({ object }: AuditRecord, names: AuditNames): string | undefined {
   if (object === null) return undefined;
   const kind = objectWord(object.kind);
+  if (object.kind === 'tenant') return kind;
   if (object.kind === 'user') return `${kind}：${names.person(object.id)}`;
   if (object.kind === 'agent' || object.id === hiddenAgentId) return `${kind}：${names.agent(object.id)}`;
   if (object.kind === 'channel') return `${kind}：${names.channel(object.id)}`;
@@ -44,7 +45,7 @@ export function objectWords({ object }: AuditRecord, names: AuditNames): string 
 
 /** The person whom the record names besides the one who acted and the one it is about. */
 export function concernedPerson(record: AuditRecord): string | undefined {
-  return [record.details['target_id'], record.details['member_id']].find((id): id is string =>
+  return [record.details['target_id'], record.details['member_id'], record.details['to_user_id']].find((id): id is string =>
     typeof id === 'string' && id.startsWith('usr_') && id !== record.actor_id && id !== record.object?.id);
 }
 
