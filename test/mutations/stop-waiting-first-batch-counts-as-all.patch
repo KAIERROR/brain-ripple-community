@@ -1,0 +1,16 @@
+# test: apps/api/test/stop-waiting-cards.integration.ts
+# expect-red: a stop of more than six hundred waiting cards gets further with every press and ends complete
+diff --git a/apps/api/src/emergency-stop.ts b/apps/api/src/emergency-stop.ts
+--- a/apps/api/src/emergency-stop.ts
++++ b/apps/api/src/emergency-stop.ts
+@@ -158,9 +158,9 @@ function stopOnce(o: Orchestrator, audit: Audit, session: DbSession, scope: Stop
+       tenantId: session.tenantId, actorId: session.userId, action: 'agent.emergency_stop',
+       metadata: { scope, task_count: stopped.tasks.length, schedule_count: paused.length },
+     });
+     return { tasks: stopped.tasks, cards: stopped.cards, pausedCount: paused.length, plansDone,
+-      cardsDone: cardsDone && !cardsMayBeLeft(stopped.cards) };
++      cardsDone };
+   });
+ }
+
+ /**
