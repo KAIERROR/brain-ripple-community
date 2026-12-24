@@ -1,0 +1,6 @@
+test/mutations/promote-dm-names-a-level.patch
+test/mutations/promote-form-drops-picked-level.patch
+test/mutations/promote-form-title-not-scrolled-to.patch
+test/mutations/promote-level-wider-than-channel-offered.patch
+test/mutations/promote-picked-level-not-sent.patch
+test/mutations/promote-unreadable-work-item-not-locked.patch
