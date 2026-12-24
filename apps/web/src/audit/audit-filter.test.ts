@@ -4,7 +4,7 @@ import { expect, test } from 'vitest';
 import { auditAddress } from './audit-api.ts';
 import { localTime, readRange, searchOf, since, viewOf, withView } from './audit-filter.ts';
 import type { AuditFilter } from './audit-filter.ts';
-import { auditEventGroups } from './audit-words.ts';
+import { auditEventGroups, auditEventsWithoutFilter } from './audit-words.ts';
 
 const computer = Object.keys(auditEventGroups.find(group => group.id === 'computer')?.words ?? {});
 
@@ -30,6 +30,13 @@ test('what is asked of the server holds each condition and nothing else, and the
   expect(search).toEqual({ action: computer, result: 'blocked', actor_id: 'usr_bob',
     from: '2026-12-20T00:00:00.000Z', to: '2026-12-21T00:00:00.000Z' });
   expect(auditRecordQuery.safeParse(search).success).toBe(true);
+});
+
+test('no kind of event asks for an event that is no filter; the server would refuse the whole question', () => {
+  const asked = auditEventGroups.flatMap(group => searchOf({ events: group.id }).action ?? []);
+  expect(asked.length).toBeGreaterThan(100);
+  expect(asked.filter(name => name in auditEventsWithoutFilter)).toEqual([]);
+  for (const name of ['channel_file.deleted', 'schedule.deleted', 'table.archived']) expect(asked, name).not.toContain(name);
 });
 
 test('the address repeats the name of a condition with several values', () => {

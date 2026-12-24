@@ -35,12 +35,12 @@
     "./decisions": "./src/decisions.ts",
     "./promotions": "./src/promotions.ts",
     "./search": "./src/search.ts",
+    "./audit-records": "./src/audit-records.ts",
     "./desktop": "./src/desktop.ts",
     "./takeover-payment": "./src/takeover-payment.ts",
     "./text": "./src/text.ts",
     "./sheet-text": "./src/sheet-text.ts",
-    "./refs": "./src/refs.ts",
-    "./audit-records": "./src/audit-records.ts"
+    "./refs": "./src/refs.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"

@@ -9,7 +9,7 @@ export interface AuditEventGroup {
   words: Words;
 }
 
-/** What the reader can filter by. Each event is in one group only. */
+/** What the reader can filter by. Each event is in one group only. The server refuses a question that names an event it does not list. */
 export const auditEventGroups: readonly AuditEventGroup[] = [
   { id: 'computer', label: '電腦操作', words: {
     'computer_use.step_allowed': '准了一步電腦操作',
@@ -79,7 +79,6 @@ export const auditEventGroups: readonly AuditEventGroup[] = [
     'task.level_raised': '提高了工作的資料等級',
     'schedule.created': '新增排程',
     'schedule.updated': '修改排程',
-    'schedule.deleted': '刪除排程',
     'schedule.fired': '排程開始執行',
     'schedule.completed': '排程執行結束',
     'schedule.webhook_token_rotated': '換了排程的觸發網址',
@@ -145,7 +144,6 @@ export const auditEventGroups: readonly AuditEventGroup[] = [
     'message.removal_expired': '移除訊息的請求過期',
     'message.removed': '移除了一則訊息',
     'channel_file.uploaded': '上傳頻道檔案',
-    'channel_file.deleted': '刪除頻道檔案',
     'channel_file.downloaded': '下載頻道檔案',
   } },
   { id: 'dispatch', label: '部門與派工', words: {
@@ -199,7 +197,6 @@ export const auditEventGroups: readonly AuditEventGroup[] = [
     'table.created': '新增資料表',
     'table.renamed': '資料表改名',
     'table.level_changed': '改了資料表的等級',
-    'table.archived': '封存資料表',
     'table.column_added': '資料表加了欄位',
     'table.column_updated': '修改資料表的欄位',
     'table.column_removed': '移除資料表的欄位',
@@ -222,7 +219,7 @@ export const auditEventGroups: readonly AuditEventGroup[] = [
   } },
 ];
 
-/** Events that are no filter on this page. Their words are ready for a record that has one. */
+/** Events that the server does not list, so they are no filter on this page. Their words are ready for a record that has one. */
 export const auditEventsWithoutFilter: Words = {
   'dm.created': '開始私訊',
   'dm_message.created': '發出私訊',
@@ -231,6 +228,7 @@ export const auditEventsWithoutFilter: Words = {
   'dm_file.uploaded': '上傳私訊檔案',
   'dm_file.deleted': '刪除私訊檔案',
   'dm_file.downloaded': '下載私訊檔案',
+  'channel_file.deleted': '刪除頻道檔案',
   'handoff.created': '交接工作',
   'task.status_changed': '工作的狀態改變',
   'task.engine_changed': '換了工作用的 AI',
@@ -239,6 +237,8 @@ export const auditEventsWithoutFilter: Words = {
   'task.attachment_removed': '移除工作的附檔',
   'task.taken_over': '有人接手工作',
   'task.takeover_refused': '接手工作被擋下',
+  'schedule.deleted': '刪除排程',
+  'table.archived': '封存資料表',
   'tenant.admin_designee_changed': '改了指定的管理員',
   'kb.doc_shared_to_company': '文件分享到公司',
   'kb.doc_edited': '修改文件',

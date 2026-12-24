@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 
 import { auditObjectKind } from '@brain-ripple/contracts/audit-records';
+import { changeDraftRefusal } from '@brain-ripple/contracts/change-drafts';
 import { expect, test } from 'vitest';
 
 import { auditEventGroups, auditEventsWithoutFilter, eventWord, objectWord, reasonWord } from './audit-words.ts';
@@ -30,4 +31,5 @@ test('a code this page does not know gets general words, never the code itself',
   expect(objectWord('robot')).toBe('其他');
   expect(reasonWord('robot_tired')).toBe('其他原因');
   for (const kind of auditObjectKind.options) expect(objectWord(kind), kind).not.toBe('其他');
+  for (const code of changeDraftRefusal.options) expect(reasonWord(code), code).not.toBe('其他原因');
 });
