@@ -1,0 +1,14 @@
+# test: packages/contracts/src/desktop.test.ts
+# expect-red: desktop proof: fixed fields in a fixed order; the app adds its own Bridge
+diff --git a/packages/contracts/src/desktop.ts b/packages/contracts/src/desktop.ts
+--- a/packages/contracts/src/desktop.ts
++++ b/packages/contracts/src/desktop.ts
+@@ -303,7 +303,7 @@
+ 
+ export const desktopConfirm = z.strictObject({
+   /** Never an MCP change: that one is signed by mcp_change_sign only, over what the person read in the App. */
+-  fields: proofFields.omit({ bridge_id: true, fingerprint: true }).extend({ kind: proofFields.shape.kind.exclude(['mcp_change']) }),
++  fields: proofFields.omit({ bridge_id: true, fingerprint: true }),
+   click: domClick,
+ });
+ /** Only the Mac that runs a computer_use card's task can approve it: elsewhere the card says this (rejecting works

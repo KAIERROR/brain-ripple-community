@@ -1,0 +1,14 @@
+# test: apps/api/test/channel-member-leave.integration.ts
+# expect-red: a creator who left a private channel stays out once everyone else is gone, and cannot add themselves back
+diff --git a/apps/api/migrations/204-channel-creator-reads-as-member.sql b/apps/api/migrations/204-channel-creator-reads-as-member.sql
+--- a/apps/api/migrations/204-channel-creator-reads-as-member.sql
++++ b/apps/api/migrations/204-channel-creator-reads-as-member.sql
+@@ -12,7 +12,7 @@ ALTER TABLE channels ALTER COLUMN had_member SET DEFAULT false;
+ CREATE FUNCTION br_channel_had_member() RETURNS trigger
+   LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+   AS $$ BEGIN
+-    UPDATE channels SET had_member = true WHERE tenant_id = NEW.tenant_id AND id = NEW.channel_id AND NOT had_member;
++    UPDATE channels SET had_member = false WHERE tenant_id = NEW.tenant_id AND id = NEW.channel_id AND NOT had_member;
+     RETURN NEW;
+   END $$;
+ REVOKE ALL ON FUNCTION br_channel_had_member() FROM PUBLIC;

@@ -10,7 +10,7 @@ import type { Channel } from '@brain-ripple/contracts/chat';
 
 import { ApiFailure, desktopSignInText, signIn, signInProblem } from './api.ts';
 import { GoogleAccessLink } from './drive-settings.tsx';
-import { HumanPressRefused, pressedByHuman, signedByHuman } from './human-press.ts';
+import { HumanPressRefused, pressedByHuman, signedByHuman, useProofNeededCheck } from './human-press.ts';
 import { SignInButtons } from './sign-in-buttons.tsx';
 import type { Invitation, MembersApi, MemberWithTier, Tier, TierChange, TierSettings } from './members-api.ts';
 import { adminOf, confirmAllowed, tierLabel, visibleTiers } from './members-api.ts';
@@ -112,6 +112,7 @@ export function TierChangeList({ changes, me, settings, onConfirm, onReject, onW
   onWithdraw: (change: TierChange) => void;
 }) {
   const active = changes.filter(change => change.status === 'pending_confirmation');
+  useProofNeededCheck(active.filter(change => confirmAllowed(change, me)).map(change => change.id).join());
   if (active.length === 0) return <p className="muted">目前沒有等確認的變更。</p>;
   return (
     <ul className="tier-changes" aria-label="待確認的公司 Agent 變更">

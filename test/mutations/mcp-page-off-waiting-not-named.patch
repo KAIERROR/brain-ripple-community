@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/this-mac.test.tsx
+# expect-red: MCP: turning on and off says what it does, an off the server has not got is named, one question at a time
+diff --git a/apps/web/src/this-mac/extensions.tsx b/apps/web/src/this-mac/extensions.tsx
+--- a/apps/web/src/this-mac/extensions.tsx
++++ b/apps/web/src/this-mac/extensions.tsx
+@@ -113,7 +113,7 @@
+ 
+       <h4>MCP</h4>
+       <p className="muted">打開前，App 會列出它的工具，要你接受才會打開。關掉一個 MCP，你的每一台 Mac 都會停。</p>
+-      {waits(found) && (
++      {waits(found) && found.mcp_servers.length === 0 && (
+         <p className="warning">這台 Mac 已關掉，伺服器還沒停用：{found.offs_waiting?.map(off => off.name).join('、')}。 <button type="button" onClick={mcp.sendAgain}>再試一次</button></p>
+       )}
+       {found.keys_left && found.keys_left.length > 0 && (
