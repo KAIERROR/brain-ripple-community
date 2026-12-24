@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { workItemRecord } from '@brain-ripple/contracts/work-graph';
 import { dmOpen, dmRecord, memberList } from '@brain-ripple/contracts/chat';
-import { category, fromMore, rail } from './nav.ts';
+import { category, fromMore, messageAdd, rail, signInHere } from './nav.ts';
 
 test('模擬登入、建立並完成工作項、決定提案、登出', async ({ page }) => {
   const suffix = String(Date.now());
@@ -152,4 +152,38 @@ test('Agent 欄點一列打開它的私訊，多一步；按上一頁回到原�
   expect(await page.evaluate(() => history.length)).toBe(steps + 1);
   await page.goBack();
   await expect.poll(() => page.evaluate(() => location.hash)).toBe(before);
+});
+
+test('頻道標題旁的人數打開成員名單；在名單裡退出頻道後回到首頁', async ({ browser }) => {
+  const signIn = async (who: string) => {
+    const page = await (await browser.newContext()).newPage();
+    await page.goto('/?as=' + who);
+    await signInHere(page);
+    await category(page, '訊息');
+    return page;
+  };
+  const name = '退出回首頁 ' + Math.random().toString(36).slice(2, 8);
+  const alice = await signIn('alice');
+  await (await messageAdd(alice)).getByRole('button', { name: '建立頻道' }).click();
+  await alice.getByLabel('名稱').fill(name);
+  await alice.getByRole('button', { name: '建立頻道', exact: true }).click();
+  await expect(alice.getByRole('heading', { name: '# ' + name })).toBeVisible();
+  const bob = await signIn('bob');
+  await (await messageAdd(bob)).getByRole('button', { name: '瀏覽公開頻道' }).click();
+  await bob.getByRole('button', { name: '加入 ' + name }).click();
+  // The count beside the channel's title opens its member list.
+  await bob.getByRole('button', { name: '2 人', exact: true }).click();
+  const list = bob.getByRole('region', { name: '頻道成員' }).getByRole('list', { name: '成員名單' });
+  await expect(list.getByRole('listitem')).toHaveCount(2);
+  await list.getByRole('button', { name: '退出頻道', exact: true }).click();
+  const confirm = list.getByRole('button', { name: '確定退出頻道' });
+  await expect(confirm).toHaveClass(/danger/);
+  // A press before the question has settled answers nothing, so press again until the screen has moved on. Leaving takes
+  // the screen to the home page, not to the channel the person is no longer in.
+  await expect(async () => {
+    if (await confirm.isVisible()) await confirm.click({ timeout: 1_000 });
+    expect(await bob.evaluate(() => location.hash)).toBe('#/home');
+  }).toPass({ intervals: [250, 250, 500], timeout: 15_000 });
+  await expect(bob.getByRole('heading', { name: '# ' + name })).toHaveCount(0);
+  await Promise.all([alice, bob].map(page => page.context().close()));
 });
