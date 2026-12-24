@@ -1,0 +1,13 @@
+# test: apps/web/src/this-mac/mcp-switch.test.ts
+# expect-red: opening the server again sends the last off first, and never after
+diff --git a/apps/web/src/this-mac/mcp-switch.ts b/apps/web/src/this-mac/mcp-switch.ts
+--- a/apps/web/src/this-mac/mcp-switch.ts
++++ b/apps/web/src/this-mac/mcp-switch.ts
+@@ -79,7 +79,6 @@
+ /** Turns a server on, or accepts its changed tools. The offs go first: sent later, one could turn this off again. */
+ export const turnOnMcp = (desktop: DesktopApi, server: McpServerApi, id: string) => inTurn(async () => {
+   const me = await signedInAs(server);
+-  await tellOffs(desktop, server, me);
+   const content = await desktop.call('mcp_change_ask', { id, ...me });
+   try {
+     const change = await server.change(content);
