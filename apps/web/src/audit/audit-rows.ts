@@ -24,9 +24,10 @@ export function namesOf(pages: readonly AuditPageOfRecords[], channelName: (id: 
   };
 }
 
+/** No person is given for work of the system, and also where the record names something else. The two look the same here, so neither is claimed. */
 export function actorWords(record: AuditRecord, names: AuditNames): string {
   if (record.actor_id !== null) return names.person(record.actor_id);
-  return record.action === 'auth.login_failed' ? '還不知道是誰' : '系統';
+  return record.action === 'auth.login_failed' ? '還不知道是誰' : '沒有對應的人';
 }
 
 export const agentWords = (record: AuditRecord, names: AuditNames): string | undefined =>
@@ -40,6 +41,8 @@ export function objectWords({ object }: AuditRecord, names: AuditNames): string 
   if (object.kind === 'user') return `${kind}：${names.person(object.id)}`;
   if (object.kind === 'agent' || object.id === hiddenAgentId) return `${kind}：${names.agent(object.id)}`;
   if (object.kind === 'channel') return `${kind}：${names.channel(object.id)}`;
+  // A payment has no id of its own: the id is that of its approval card.
+  if (object.kind === 'payment') return `${kind}，核准卡：${object.id}`;
   return `${kind}：${object.id}`;
 }
 

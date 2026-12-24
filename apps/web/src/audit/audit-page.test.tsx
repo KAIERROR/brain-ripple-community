@@ -44,8 +44,10 @@ test('an event and an object this page does not know get general words, and a de
   expect(markup).not.toContain('robot');
 });
 
-test('names that are missing are said, not guessed: the system, a failed sign-in, someone who left, a channel without a name here', () => {
-  expect(table(record('aud_1', { actor_id: null, action: 'schedule.fired' }))).toContain('系統');
+test('names that are missing are said, not guessed: a record that names no person, a failed sign-in, someone who left, a channel without a name here', () => {
+  const nobody = table(record('aud_1', { actor_id: null, action: 'schedule.fired' }));
+  expect(nobody).toContain('沒有對應的人');
+  expect(nobody).not.toContain('系統');
   expect(table(record('aud_1', { actor_id: null, action: 'auth.login_failed' }))).toContain('還不知道是誰');
   expect(table(record('aud_1', { actor_id: 'usr_dana' }))).toContain('Dana（已離開）');
   expect(table(record('aud_1', { actor_id: 'usr_gone' }))).toContain('查不到的人');
@@ -65,6 +67,12 @@ test('a new primary admin is named, and the workspace is shown without its id', 
   expect(markup).toContain('工作區');
   expect(markup).not.toContain('tnt_1');
   expect(markup).toContain('相關的人：Dana（已離開）');
+});
+
+test('the id on a record of a payment is said to be that of its approval card', () => {
+  const markup = table(record('aud_1', { action: 'payment.submitted', object: { kind: 'payment', id: 'apr_1' } }));
+  expect(markup).toContain('付款，核准卡：apr_1');
+  expect(markup).not.toContain('付款：apr_1');
 });
 
 test('there is a column for Agents only when a listed record has one', () => {
@@ -95,7 +103,7 @@ test('the page says at once that it is reading, that private messages are not li
   const markup = renderToStaticMarkup(<QueryAndParts><AuditPage api={api} members={[]} channelName={() => undefined} /></QueryAndParts>);
   expect(markup).toContain('正在讀稽核紀錄…');
   expect(markup).toContain('私訊的紀錄不會列在這裡');
-  expect(markup).toContain('「被擋下」只列出一部分被拒絕、退回或作廢的事，找不到時請看「全部」。');
+  expect(markup).toContain('「被擋下」只列出一部分被拒絕、退回或作廢的事，找不到時可以再看「全部」。');
   expect(markup).not.toContain('還沒有紀錄');
 });
 

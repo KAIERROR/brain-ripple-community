@@ -19,7 +19,7 @@ export function createMockAudit(me: { id: string; name: string }): AuditRecordsA
   const samples: Partial<AuditRecord>[] = [
     { action: 'computer_use.step_allowed', object: { kind: 'approval', id: 'apr_mock_31' }, agent_id: tester },
     { action: 'mcp.call_allowed', object: { kind: 'task', id: 'tsk_mock_quote' }, agent_id: researcher },
-    { action: 'access.denied', actor_id: bob, object: { kind: 'work_item', id: 'wi_mock_7' }, result: 'blocked', reason: 'permission' },
+    { action: 'access.denied', actor_id: bob, object: { kind: 'channel_file', id: 'att_mock_7' }, conversation_id: 'chn_mock_unit_site', result: 'blocked', reason: 'permission' },
     { action: 'message.created', actor_id: bob, object: { kind: 'message', id: 'msg_mock_12' }, conversation_id: 'chn_mock_unit_site' },
     { action: 'member.tier_changed', object: { kind: 'user', id: carol } },
     { action: 'auth.login_failed', actor_id: null },
