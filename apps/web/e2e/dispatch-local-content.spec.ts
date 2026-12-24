@@ -71,6 +71,7 @@ test('派工卡：收回含本機內容的卡，會先問要不要交回給派�
   test.skip(process.env['PLAYWRIGHT_USE_DEMO'] === '1', '派工卡的假資料只在本機預覽供應。');
   const inbox = await openCards(page);
   const card = inbox.getByRole('article', { name: '比對舊版合約的條文', exact: true });
+  await expect(card).toContainText('小林現在的權限看不到這項工作，沒辦法繼續做。你可以收回，之後只能再派給你自己的 Agent。');
   await card.getByRole('button', { name: '收回並改派' }).click();
   const form = card.getByRole('form', { name: '收回並改派' });
   const ask = form.getByRole('alertdialog', { name: '交出本機內容' });
