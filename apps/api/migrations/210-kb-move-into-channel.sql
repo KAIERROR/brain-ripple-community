@@ -29,3 +29,4 @@ CREATE FUNCTION br_kb_docs_move_channel_guard() RETURNS trigger LANGUAGE plpgsql
 REVOKE ALL ON FUNCTION br_kb_docs_move_channel_guard() FROM PUBLIC;
 CREATE TRIGGER kb_docs_move_channel_guard BEFORE UPDATE ON kb_docs
   FOR EACH ROW WHEN (current_user = 'brain_ripple_app') EXECUTE FUNCTION br_kb_docs_move_channel_guard();
+

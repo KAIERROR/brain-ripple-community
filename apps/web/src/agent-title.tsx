@@ -49,3 +49,4 @@ export function AgentTitleSettings({ agent, onSave }: { agent: Pick<Agent, 'titl
     </section>
   );
 }
+

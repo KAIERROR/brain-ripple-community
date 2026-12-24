@@ -145,3 +145,4 @@ export function openFgaFromEnv(env: NodeJS.ProcessEnv, log: (message: string) =>
     onError: (operation) => { log('[authz] OpenFGA ' + operation + ' failed; failing closed'); },
   });
 }
+

@@ -476,3 +476,4 @@ const previewOf = (previewId: string, version: string, expiresAt: Date, folders:
   preview_id: previewId, preview_version: version, expires_at: expiresAt.toISOString(), folders,
   needs_confirmation: folders.reduce((sum, folder) => sum + folder.items.length, 0),
 });
+
