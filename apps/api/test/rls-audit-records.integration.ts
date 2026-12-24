@@ -365,6 +365,20 @@ void test('audit records: an actor that is not the id of a person is left empty,
   for (const actor of actors) assert.ok(!answer.text.includes(actor), actor);
 });
 
+void test('audit records: the server is told which records had their actor left empty, and not what was recorded there', async () => {
+  const f = await company();
+  const actors = ['FAKE actor', 'usr_fake actor'];
+  const odd = await put(f.tenantId, actors.map((actor) => ({ action: 'auth.logout', actor })));
+  await put(f.tenantId, [{ action: 'auth.logout', actor: f.ids.ana }, { action: 'auth.login_failed', metadata: { stage: 'callback' } }]);
+  const lines: string[] = [];
+  const read = routeFor(f.sessionOf('ana'), { log: (line) => { lines.push(line); } });
+  assert.equal((await pageOf(read, '?action=auth.logout&action=auth.login_failed')).items.length, 4);
+  for (const actor of actors) assert.ok(!lines.join('\n').includes(actor), actor);
+  assert.deepEqual(lines, ['[audit] the actor of these records is not the id of a person: ' + odd.toReversed().join(', ')]);
+  await pageOf(read, '?action=auth.login_failed');
+  assert.equal(lines.length, 1);
+});
+
 void test('audit records: a conversation that is not a channel is left empty', async () => {
   const f = await company();
   const about = (id: string) => [

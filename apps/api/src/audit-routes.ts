@@ -44,6 +44,8 @@ export interface AuditRecordOptions {
   scan?: Partial<AuditScan>;
   /** Called between the scan and the last check that the caller is still the admin. */
   onScanned?: () => Promise<void>;
+  /** Told the ids of the returned records whose actor_id is left out, never what it is. Default: a warning of the server. */
+  log?: (message: string) => void;
 }
 
 interface Candidate {
@@ -287,7 +289,7 @@ function toView({ row, parts, blocked }: ShownRecord, seen: ReadonlySet<string>)
 }
 
 export function auditRecordRoutes(db: Db, options: AuditRecordOptions) {
-  const { sync, agents, onScanned } = options;
+  const { sync, agents, onScanned, log = (message: string) => { console.warn(message); } } = options;
   const limiter = options.limiter ?? slidingWindowLimiter(30, 60_000);
   const scan = { ...usualScan, ...options.scan };
   const routes = new Hono<{ Variables: { session: DbSession } }>();
@@ -318,6 +320,8 @@ export function auditRecordRoutes(db: Db, options: AuditRecordOptions) {
       await onScanned?.();
       // The admin may have changed since the first check. What was read is then thrown away.
       await requireWorkspaceAdmin(tx);
+      const odd = found.filter(({ row }) => row.actor_id !== null && actorOf(row) === null).map(({ row }) => row.id);
+      if (odd.length > 0) log('[audit] the actor of these records is not the id of a person: ' + odd.join(', '));
       return auditRecordPage.parse({
         items: found.map((record) => toView(record, seen)), people,
         agents: [...seen].map((id) => ({ id, name: reader.agentNames.get(id) })), next_cursor: cursor, scan_stopped: stopped,

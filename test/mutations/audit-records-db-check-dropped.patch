@@ -1,10 +1,10 @@
 # test: apps/api/test/tier-changes.integration.ts
 # expect-red: only the workspace admin reads the audit records, and the next one right after a handover
 diff --git a/apps/api/src/audit-routes.ts b/apps/api/src/audit-routes.ts
-index 76473144b..8d8feda85 100644
+index 4eef478b7..cd1d1b40d 100644
 --- a/apps/api/src/audit-routes.ts
 +++ b/apps/api/src/audit-routes.ts
-@@ -304,7 +304,6 @@ export function auditRecordRoutes(db: Db, options: AuditRecordOptions) {
+@@ -309,7 +309,6 @@ export function auditRecordRoutes(db: Db, options: AuditRecordOptions) {
      }
      const page = await run(session, async (tx) => {
        // Both before the query is read, so that the answer to anybody else does not tell whether it is well formed.
@@ -12,11 +12,11 @@ index 76473144b..8d8feda85 100644
        await sync.require(tx, session, 'manage_tiers');
        const query = readQuery(c.req.queries());
        const reader = new Reader(tx, session, sync, agents);
-@@ -314,7 +313,6 @@ export function auditRecordRoutes(db: Db, options: AuditRecordOptions) {
+@@ -319,7 +318,6 @@ export function auditRecordRoutes(db: Db, options: AuditRecordOptions) {
        const people = await peopleOf(tx, session.tenantId, idsIn(found, UserId));
        await onScanned?.();
        // The admin may have changed since the first check. What was read is then thrown away.
 -      await requireWorkspaceAdmin(tx);
+       const odd = found.filter(({ row }) => row.actor_id !== null && actorOf(row) === null).map(({ row }) => row.id);
+       if (odd.length > 0) log('[audit] the actor of these records is not the id of a person: ' + odd.join(', '));
        return auditRecordPage.parse({
-         items: found.map((record) => toView(record, seen)), people,
-         agents: [...seen].map((id) => ({ id, name: reader.agentNames.get(id) })), next_cursor: cursor, scan_stopped: stopped,
