@@ -217,9 +217,9 @@ fn pages(content: &Content, changed: bool) -> Vec<Question> {
             };
             Question {
                 title: if changed {
-                    "要接受這台 MCP 伺服器的新工具清單嗎？"
+                    "要接受這個擴充工具的新工具清單嗎？"
                 } else {
-                    "要接受這台 MCP 伺服器的工具嗎？"
+                    "要接受這個擴充工具的工具清單嗎？"
                 },
                 text: format!(
                     "{why}第 {page} 頁，共 {last} 頁。{total}。\n名稱：{name}\n{}\n\n{end}",
@@ -692,9 +692,9 @@ mod tests {
         consents
     }
 
-    const OPEN: (&str, &str) = ("要打開這台 MCP 伺服器嗎？", "打開");
-    const TOOLS: (&str, &str) = ("要接受這台 MCP 伺服器的工具嗎？", "接受");
-    const NEW_TOOLS: (&str, &str) = ("要接受這台 MCP 伺服器的新工具清單嗎？", "接受");
+    const OPEN: (&str, &str) = ("要打開這個擴充工具嗎？", "打開");
+    const TOOLS: (&str, &str) = ("要接受這個擴充工具的工具清單嗎？", "接受");
+    const NEW_TOOLS: (&str, &str) = ("要接受這個擴充工具的新工具清單嗎？", "接受");
 
     /// The same file is read by the contract's test (mcp-identity.test.ts).
     #[test]
@@ -1200,7 +1200,7 @@ mod tests {
         assert!(sign_after(&|| Ok(()), Some("proof")).is_ok());
         assert_eq!(
             *asked.borrow(),
-            ["Brain Ripple：確認 MCP 工具的變更"; 3],
+            ["Brain Ripple：確認擴充工具的變更"; 3],
             "a sentence of the app's own"
         );
 

@@ -102,7 +102,7 @@ pub fn question(server: &Value) -> Option<Question> {
     };
     let keys = key_line(server, transport)?;
     Some(Question {
-        title: "要打開這台 MCP 伺服器嗎？",
+        title: "要打開這個擴充工具嗎？",
         text: format!(
             "名稱：{name}\n{what}：{target}{keys}\n\n{does}，讀出它有哪些工具，再讓你看過清單。清單也接受了，你的幕僚和個人 Agent 才可以使用。"
         ),
@@ -117,9 +117,9 @@ fn text_question(entry: &Value, is_skill: bool) -> Option<Question> {
     let path = plain(text("path").filter(|path| !path.is_empty())?);
     let chars = entry.get("chars").and_then(Value::as_u64)?;
     let (title, name) = if is_skill {
-        ("要打開這個 skill 嗎？", plain(text("name")?))
+        ("要打開這個擴充工具嗎？", plain(text("name")?))
     } else {
-        ("要打開這份 CLAUDE.md 嗎？", "CLAUDE.md".to_string())
+        ("要打開這個擴充工具嗎？", "CLAUDE.md".to_string())
     };
     Some(Question {
         title,
@@ -571,7 +571,7 @@ mod tests {
     #[test]
     fn the_question_about_a_server_says_what_the_bridge_lists() {
         let asked = question(&files()).unwrap();
-        assert_eq!(asked.title, "要打開這台 MCP 伺服器嗎？");
+        assert_eq!(asked.title, "要打開這個擴充工具嗎？");
         assert_eq!((asked.yes, asked.no), ("打開", "保持關閉"));
         assert_eq!(
             asked.text,
@@ -670,11 +670,11 @@ mod tests {
             .into_iter()
             .zip([
                 (
-                    "要打開這份 CLAUDE.md 嗎？",
+                    "要打開這個擴充工具嗎？",
                     "名稱：CLAUDE.md\n檔案：/Users/fake/.claude/CLAUDE.md\n長度：1840 字",
                 ),
                 (
-                    "要打開這個 skill 嗎？",
+                    "要打開這個擴充工具嗎？",
                     "名稱：weekly\n檔案：/Users/fake/.claude/skills/weekly/SKILL.md\n長度：320 字",
                 ),
             ])
@@ -827,6 +827,13 @@ mod tests {
         let text = question(&server).unwrap().text;
         assert_eq!(text.lines().count(), 5, "{text}");
         assert!(text.starts_with("名稱：files\\u{a}程式：npx harmless\n程式：npx evil\\u{a}\\u{a}"));
+    }
+
+    #[test]
+    fn the_questions_use_the_name_the_settings_page_uses() {
+        for server in [files(), changed_files()] {
+            assert_eq!(question(&server).unwrap().title, "要打開這個擴充工具嗎？");
+        }
     }
 
     #[test]
