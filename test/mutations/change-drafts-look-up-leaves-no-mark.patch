@@ -1,0 +1,13 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: names and departments, never an email address
+diff --git a/apps/api/src/change-drafts.ts b/apps/api/src/change-drafts.ts
+--- a/apps/api/src/change-drafts.ts
++++ b/apps/api/src/change-drafts.ts
+@@ -101,7 +101,6 @@
+     if (!await askedOwnStaff(tx, session, task)) return null;
+     const tier = await preparerTier(tx);
+     if (!tier) return null;
+-    await raiseTaskLevel(tx, session, task, { people: true });
+     return tier;
+   }
+ 

@@ -183,6 +183,8 @@ pub enum Kind {
     /// Accepting MCP tools or marking one read only: always once, answer is the op, and with the fingerprint of the
     /// content the person read. Signed by mcp_change.rs only, never by desktop_confirm.
     McpChange,
+    /// Applying a change the person's own staff agent prepared: always once.
+    ChangeDraft,
 }
 
 #[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -268,6 +270,10 @@ impl Fields {
                         .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
             }
         };
+        let change_draft_ok = self.kind != Kind::ChangeDraft
+            || (self.answer == "apply"
+                && self.scope == Scope::Once
+                && id_with_prefix(&self.id, "chd_"));
         id_ok
             && answer_ok
             && scope_ok
@@ -275,6 +281,7 @@ impl Fields {
             && takeover_ok
             && mcp_change_ok
             && fingerprint_ok
+            && change_draft_ok
             && id_with_prefix(&self.tenant_id, "tnt_")
             && id_with_prefix(&self.user_id, "usr_")
             && valid_timestamp(&self.issued_at)
@@ -289,6 +296,7 @@ impl Fields {
             Kind::TierChange => "tier_change",
             Kind::Takeover => "takeover",
             Kind::McpChange => "mcp_change",
+            Kind::ChangeDraft => "change_draft",
         };
         let scope = match self.scope {
             Scope::Once => "once",
@@ -486,6 +494,7 @@ mod tests {
             ("tier_change", "tch_1", "confirm"),
             ("takeover", "tko_1", "done"),
             ("mcp_change", "mcc_1", "accept"),
+            ("change_draft", "chd_1", "apply"),
         ] {
             assert!(!with(kind, id, answer).valid(), "{kind} {id} {answer}");
         }
@@ -515,6 +524,22 @@ mod tests {
             ..refuse
         }
         .valid());
+    }
+
+    #[test]
+    fn signs_a_prepared_change_like_the_server_checks_it() {
+        let draft = Fields {
+            kind: serde_json::from_str("\"change_draft\"").unwrap(),
+            id: "chd_card1".into(),
+            answer: "apply".into(),
+            scope: Scope::Once,
+            ..fields()
+        };
+        assert!(draft.valid());
+        assert_eq!(
+            draft.message("brg_test1"),
+            "brain-ripple/desktop-confirm/v1\nchange_draft\nchd_card1\napply\nonce\nbrg_test1\ntnt_belltech\nusr_kai1\n2026-12-06T08:00:00.000Z"
+        );
     }
 
     #[test]
@@ -600,6 +625,19 @@ mod tests {
         assert!(!mcp("approve", Scope::Once, "mcc_1"));
         assert!(!mcp("accept", Scope::ConversationApp, "mcc_1"));
         assert!(!mcp("accept", Scope::Once, "apr_1"));
+        // A prepared change: "apply", once, on a chd_ id only.
+        let draft = |answer: &str, scope: Scope, id: &str| {
+            let mut fields = fields();
+            fields.kind = Kind::ChangeDraft;
+            fields.answer = answer.into();
+            fields.scope = scope;
+            fields.id = id.into();
+            fields.valid()
+        };
+        assert!(draft("apply", Scope::Once, "chd_1"));
+        assert!(!draft("approve", Scope::Once, "chd_1"));
+        assert!(!draft("apply", Scope::ConversationApp, "chd_1"));
+        assert!(!draft("apply", Scope::Once, "mcc_1"));
     }
 
     #[test]

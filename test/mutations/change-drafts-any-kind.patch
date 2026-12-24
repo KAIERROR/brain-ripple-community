@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: anything but the three kinds
+diff --git a/packages/contracts/src/change-drafts.ts b/packages/contracts/src/change-drafts.ts
+index effeebb..3a17071 100644
+--- a/packages/contracts/src/change-drafts.ts
++++ b/packages/contracts/src/change-drafts.ts
+@@ -52,6 +52,7 @@ export const changeDraftChannel = z.strictObject({ id: ChannelId, name: z.string
+ export const changeDraftCreate = z.discriminatedUnion('kind', [
+   z.strictObject({ kind: z.literal('tier'), member_id: UserId, to_tier: changeDraftTier }),
+   z.strictObject({ kind: z.literal('channel'), member_id: UserId, channel_id: ChannelId }),
++  z.strictObject({ kind: z.literal('remove'), member_id: UserId }),
+   z.strictObject({
+     kind: z.literal('invite'),
+     email: z.email().max(254),
