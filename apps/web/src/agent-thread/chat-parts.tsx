@@ -105,7 +105,7 @@ export function LevelsMenu({ data, action, automatic, children }: {
       {automatic}
       <strong>進階（只影響這一則）</strong>
       <div className="composer-options">{children}</div>
-      <p className="muted">只能調低，不能高於自動判斷的上限。A3 對外動作不能預先開放，每次都會跳核准卡。</p>
+      <p className="muted">只能調低，不能高於自動判斷的上限。A3 對外動作會跳核准卡；你先前允許過的工具或 App，可能不再問。</p>
     </ComposerMenu>
   );
 }

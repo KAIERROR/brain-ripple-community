@@ -189,8 +189,8 @@ export function NeedsMe({ agents, inbox, api, me, dispatch, meName, members, req
         {agents.approvals.map(approval => (
           <div key={approval.id} className="card-with-stop">
             <ApprovalCardView approval={approval} agentName={name(approval.agent_id)} work={work(approval.task_id)} me={me}
-              onDecide={async (decision, proof) => {
-                const decided = await api.decideApproval(approval.id, decision, proof);
+              onDecide={async (decision, proof, scope) => {
+                const decided = await api.decideApproval(approval.id, decision, proof, scope);
                 agents.settle(decided);
                 if (decided.status === 'kept') inbox.keep(decided);
               }}

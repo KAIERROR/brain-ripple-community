@@ -8,7 +8,7 @@ const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.meta
 const slow = { timeout: 15_000 };
 
 interface Call { cmd: string; args: Record<string, unknown> }
-interface FakeDesktop { calls: Call[]; click: string; touchId: boolean; signing: string }
+interface FakeDesktop { calls: Call[]; click: string; touchId: boolean; signing: string; bridge: string | null }
 declare global {
   interface Window { __k5: FakeDesktop }
 }
@@ -20,7 +20,7 @@ function fakeDesktop({ mockOrigin, protocol }: { mockOrigin: string; protocol: n
     not_human: '這個點擊不是真人操作，已拒絕。',
     not_mouse: '請直接用滑鼠或觸控板按這個按鈕。',
   };
-  const k5: FakeDesktop = { calls: [], click: 'ok', touchId: true, signing: 'not_paired' };
+  const k5: FakeDesktop = { calls: [], click: 'ok', touchId: true, signing: 'not_paired', bridge: null };
   window.__k5 = k5;
   Object.assign(window, {
     isTauri: true,
@@ -36,7 +36,9 @@ function fakeDesktop({ mockOrigin, protocol }: { mockOrigin: string; protocol: n
           // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
           return k5.click === 'ok' || keyed ? Promise.resolve(null) : Promise.reject({ code: k5.click, message: messages[k5.click] ?? '拒絕' });
         }
-        // It never signs. 'not_paired' (unless a test says otherwise): the page confirms the same click the old way.
+        if (cmd === 'this_bridge') return Promise.resolve({ bridge_id: k5.bridge, repair_needed: false });
+        if (cmd === 'desktop_confirm' && k5.signing === 'signed') return Promise.resolve({ proof: 'P'.repeat(86), bridge_id: k5.bridge });
+        // Otherwise it does not sign. 'not_paired' (unless a test says otherwise): the page confirms the same click the old way.
         // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
         if (cmd === 'desktop_confirm') return Promise.reject(k5.signing);
         if (cmd === 'confirm_with_touch_id') return Promise.resolve(k5.touchId);
@@ -498,6 +500,52 @@ test('對話裡的核准卡和放寬卡：App 不簽就不送，卡片說原因�
   await questionAtBothWidths(page, raise, test.info(), 'not-signed-raise');
   expect((await toSign(page)).map(fields => fields['kind'])).toEqual(['approval', 'approval', 'approval']);
   expect(await calls(page, 'confirm_human_click')).toHaveLength(1);
+});
+
+const thisMac = (page: Page, bridge: string) => page.evaluate(value => { window.__k5.bridge = value; }, bridge);
+const allowTool = '這次對話、這個工具都允許';
+
+test('MCP 核准卡：開卡的那台 Mac 才有整段對話的按鈕；App 不簽就不送，簽了才送', async ({ page }) => {
+  await page.setViewportSize(tall);
+  await openMock(page);
+  await thisMac(page, 'brg_mock');
+  const input = await openDm(page, '研究助理');
+  await input.fill('[MCP] 找週報');
+  await input.press('Enter');
+  const card = page.getByRole('region', { name: '核准卡：mcp.mock.search' });
+  await expect(card).toBeVisible(slow);
+  const allow = card.getByRole('button', { name: allowTool });
+  await expect(allow).toBeVisible();
+  await expect(card).toContainText('24 小時內，這段對話用這個工具時不管內容是什麼都不會再問。讀過機密資料或雲端硬碟的工作，仍然每次都問。');
+  await questionAtBothWidths(page, card, test.info(), 'allow-tool');
+  for (const [answer, words] of [['not_mouse', noTouchId], ['not_paired', notSigned]] as const) {
+    await refuseToSign(page, answer);
+    await allow.click();
+    await expect(card.getByRole('alert')).toHaveText(words);
+  }
+  await expect(card).toContainText('等你核准');
+  await refuseToSign(page, 'signed');
+  await allow.click();
+  await expect(page.getByRole('status', { name: '核准卡：mcp.mock.search' })).toContainText('已同意');
+  expect((await toSign(page)).map(fields => [fields['kind'], fields['scope']])).toEqual(Array(3).fill(['approval', 'conversation_tool']));
+  expect(await calls(page, 'confirm_human_click')).toEqual([]);
+});
+
+test('MCP 核准卡在別台 Mac：首頁和對話裡都只有原本的按鈕', async ({ page }) => {
+  await openMock(page);
+  await thisMac(page, 'brg_another');
+  const input = await openDm(page, '研究助理');
+  await input.fill('[MCP] 找週報');
+  await input.press('Enter');
+  const card = page.getByRole('region', { name: '核准卡：mcp.mock.search' });
+  await expect(card.getByRole('button', { name: '核准這一次' })).toBeVisible(slow);
+  // The page asked the app, and the answer was another Mac.
+  await expect.poll(async () => (await calls(page, 'this_bridge')).length).toBeGreaterThan(0);
+  await expect(card.getByRole('button', { name: allowTool })).toHaveCount(0);
+  await category(page, '首頁');
+  const home = page.getByRole('article', { name: '核准卡：mcp.mock.search' });
+  await expect(home.getByRole('button', { name: '核准', exact: true })).toBeVisible();
+  await expect(home.getByRole('button', { name: allowTool })).toHaveCount(0);
 });
 
 test('公司 Agent 變更的確認：App 不簽就不送，畫面說原因、變更還在等', async ({ page }) => {

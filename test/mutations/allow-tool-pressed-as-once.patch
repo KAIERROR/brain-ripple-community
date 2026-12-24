@@ -1,0 +1,14 @@
+# test: apps/web/src/cards/allow-tool.test.tsx
+# expect-red: 按下去：請 App 簽這張卡的 conversation_tool，證明交給卡片送出
+diff --git a/apps/web/src/cards/allow-tool.tsx b/apps/web/src/cards/allow-tool.tsx
+--- a/apps/web/src/cards/allow-tool.tsx
++++ b/apps/web/src/cards/allow-tool.tsx
+@@ -33,7 +33,7 @@
+   return (
+     <div className="allow-tool">
+       <button type="button" disabled={disabled} aria-describedby={note}
+-        onClick={event => { onPress(signedByHuman('approve', approveOf(card), event, 'conversation_tool')); }}>這次對話、這個工具都允許</button>
++        onClick={event => { onPress(signedByHuman('approve', approveOf(card), event)); }}>這次對話、這個工具都允許</button>
+       <span id={note} className="muted">{allowToolNote}</span>
+     </div>
+   );

@@ -28,6 +28,7 @@ import type { ApprovalRevision, EditableDraft } from './approval-edit.ts';
 import { ApiFailure, apiFailure, approveRefusals, fetchWithLimits, refusalMessages, request } from './api.ts';
 import { graphPath, graphSearch } from './graph-api.ts';
 import type { GraphApi } from './graph-api.ts';
+import type { SignedScope } from './human-press.ts';
 
 export type ScheduleRun = z.infer<typeof scheduleRun>;
 export type ScheduleCreateInput = z.input<typeof scheduleCreate>;
@@ -47,7 +48,7 @@ export interface S5aApi {
   releaseHeldReply(cardId: string, body: string): Promise<{ card: DecisionCard; refused?: string | undefined }>;
   /** My A3 cards kept as drafts (status kept): resubmit once, or cancel the task. */
   keptApprovals(): Promise<Approval[]>;
-  decideApproval(approvalId: string, decision: ApprovalChoice, proof?: string): Promise<Approval>;
+  decideApproval(approvalId: string, decision: ApprovalChoice, proof?: string, scope?: SignedScope): Promise<Approval>;
   resubmitApproval(approvalId: string): Promise<Approval>;
   takeovers(): Promise<TakeoverCard[]>;
   resolveTakeover(cardId: string, result: 'done' | 'cancel', proof?: string): Promise<TakeoverCard>;
@@ -149,8 +150,8 @@ export const httpS5aApi: S5aApi = {
   async keptApprovals() {
     return approvalList.parse(await send(`${agentApiPaths.approvals}?status=kept`)).items;
   },
-  async decideApproval(approvalId, decision, proof) {
-    return approvalRecord.parse(await request(agentApiPaths.decideApproval(id(approvalId)), approvalDecision.parse({ decision, desktop_proof: proof }),
+  async decideApproval(approvalId, decision, proof, scope) {
+    return approvalRecord.parse(await request(agentApiPaths.decideApproval(id(approvalId)), approvalDecision.parse({ decision, scope, desktop_proof: proof }),
       'POST', { ...messages, 404: '找不到這張核准卡，或你不能決定它。', 409: '這張核准卡已經處理過或過期了。' }, approveRefusals));
   },
   async resubmitApproval(approvalId) {

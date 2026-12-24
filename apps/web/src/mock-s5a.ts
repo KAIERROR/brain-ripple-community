@@ -181,6 +181,19 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
       emit({ type: 'task.approval_requested', task_id: taskId, approval });
       return;
     }
+    if (body.includes('[MCP]')) {
+      const approval: Approval = {
+        id: next('apr'), tenant_id: tenant, task_id: taskId, agent_id: agent.id, origin_user_id: me.id,
+        action: 'mcp.mock.search', detail: 'MCP 工具（假資料）：在「示範筆記」搜尋「週報」。', status: 'pending',
+        decided_by: null, decided_at: null, created_at: now(), expires_at: new Date(Date.now() + 86400_000).toISOString(),
+      };
+      // As from the server: the list says which Mac opened it, the events below do not.
+      approvals.push({ ...approval, allow_tool_bridge_id: 'brg_mock' });
+      update(taskId, { status: 'awaiting_approval' });
+      emit({ type: 'approval.requested', approval });
+      emit({ type: 'task.approval_requested', task_id: taskId, approval });
+      return;
+    }
     if (body.includes('[A3]')) {
       const approval: Approval & { editable_fields: EditableField[] } = {
         id: next('apr'), tenant_id: tenant, task_id: taskId, agent_id: agent.id, origin_user_id: me.id,

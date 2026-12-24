@@ -1,0 +1,14 @@
+# test: apps/web/src/sign-cards.test.tsx
+# expect-red: 對話裡的核准卡：可以允許整段對話的卡，不說每次都要你核准
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -621,7 +621,7 @@
+   return (
+     <InlineDecision kind="approval" card={approval} title={fill ? fillTitle : approval.action}
+       // Not 「每次」 on a card that may be answered for the whole conversation (cards/allow-tool.tsx).
+-      caption={fillNotice(approval) ?? (approval.allow_tool_bridge_id === undefined ? '這是 A3 對外動作，每次都要你核准。' : '這是 A3 對外動作，要你核准。')}
++      caption={fillNotice(approval) ?? '這是 A3 對外動作，每次都要你核准。'}
+       detail={approval.detail} rows={fill ?? undefined}
+       expiresAt={approval.expires_at} status={approval.status} canDecide={mine}
+       cannotReason={approvalNotice(approval, me) ?? undefined}
