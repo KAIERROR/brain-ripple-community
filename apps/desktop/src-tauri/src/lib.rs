@@ -19,6 +19,7 @@ mod notch;
 mod notch_panel;
 mod person;
 mod quit;
+mod restart;
 mod runtime;
 mod server;
 mod settings;
