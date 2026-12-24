@@ -1,0 +1,13 @@
+# test: apps/api/test/realtime.integration.ts
+# expect-red: a person taken out of a private channel gets it removed from the sidebar and none of its messages after
+diff --git a/apps/api/src/realtime.ts b/apps/api/src/realtime.ts
+--- a/apps/api/src/realtime.ts
++++ b/apps/api/src/realtime.ts
+@@ -337,7 +337,6 @@
+         // The person's sidebar follows: a channel they joined, or one they still read without being in it (public, so
+         // my_role changes), is put in again; one they no longer read goes.
+         if (channel) sendAll(targets, [{ type: 'channel.joined', channel }]);
+-        else if (!added) sendAll(targets, [{ type: 'channel.left', channel_id: notice.conversation_id }]);
+       }
+       await membersChanged(notice, recipients);
+       return;

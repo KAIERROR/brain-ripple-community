@@ -1,0 +1,15 @@
+# test: apps/api/test/agents.integration.ts
+# expect-red: only a 幕僚 may have one of its names, at creation, from a template and at a rename, in the API and the database
+diff --git a/packages/contracts/src/agents.ts b/packages/contracts/src/agents.ts
+index 995fd9669..d00e440ee 100644
+--- a/packages/contracts/src/agents.ts
++++ b/packages/contracts/src/agents.ts
+@@ -14,7 +14,7 @@ const name = z.string().trim().min(1).max(60).regex(/^[^[\]\r\n]*$/u, 'Agent 名
+ 
+ /** The names of a person's own 幕僚. No personal or company Agent may have one; a longer name
+  *  with 幕僚 in it is fine. Only for kinds other than staff, so not part of `name`. In the database: br_agent_name_reserved. */
+-const staffNames = ['我的幕僚', '幕僚agent', '幕僚'];
++const staffNames: string[] = [];
+ /** What of a name counts when it is compared with those: nameKey without any space, or character that shows as one (readableText lists them). */
+ export const agentNameKey = (value: string) => nameKey(value).replace(/[\s\u{16fe4}\u2800\u{13441}\u{13442}\u{1d159}]/gu, '');
+ export const agentNameReserved = (value: string) => staffNames.includes(agentNameKey(value));
