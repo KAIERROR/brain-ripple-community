@@ -1087,9 +1087,9 @@ void test('a confirmed document is held in another space of the same owner, and 
   assert.deepEqual(await allowedIn(where), allowed([notes.archived, notes.trashed, notes.older]));
 });
 
-/** Asks for a move of a document that has two versions, as the page does. */
+/** Asks for a move of a document that has two versions, as the page does once the person confirmed who else will read it. */
 const move = (who: Person, target: Doc, to: Space) =>
-  call(who, '/kb/docs/' + target.id + '/move', { base_rev: 2, space_id: to.id }, 'POST');
+  call(who, '/kb/docs/' + target.id + '/move', { base_rev: 2, space_id: to.id, confirm_more_readers: true }, 'POST');
 const placeOf = async (target: Doc) => (await sql<{ space_id: string; path: string; data_level: string; held: boolean; rev: number }>`
   select space_id, path, data_level, held, rev from kb_docs where tenant_id = ${tenantId} and id = ${target.id}`.execute(admin)).rows[0];
 /** Of the versions 3, 2 and 1: which the list has for `who`, and which open. */

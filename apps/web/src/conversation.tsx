@@ -61,6 +61,11 @@ export interface Line {
   offers_takeover?: true | undefined;
 }
 
+/** An Agent's message after its removal: it comes without the Agent fields, so its line says only that an Agent wrote it. */
+export function isRemovedAgentLine(line: Line) {
+  return line.kind === 'agent_message' && line.agent === undefined && !!line.deleted_by;
+}
+
 export function summaryActor(line: Pick<Line, 'origin'>) {
   return line.origin === 'direct' ? ' 直接交辦' : ' 的幕僚';
 }
@@ -786,8 +791,9 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
       .finally(() => { setPromoteBusy(false); });
   };
   const agentNameOf = (line: Line & { agent: AgentMessageFields }) => line.agent.agent_name ?? agentNames?.get(line.agent.agent_id) ?? 'Agent';
-  /** Who a line's controls name: an Agent's own line is that Agent's, not its owner's. */
-  const speaker = (line: Line) => isAgentLine(line) ? agentNameOf(line) : name(line.author_id);
+  /** Who a line's controls name: an Agent's own line is that Agent's, not its owner's. A removed one no longer says which. */
+  const speaker = (line: Line) => isAgentLine(line) ? agentNameOf(line)
+    : isRemovedAgentLine(line) ? 'Agent' : name(line.author_id);
   // 「↩ 回覆 小研 的訊息」 names the message only when it is loaded; otherwise the line says 「較早的訊息」.
   const authorOf = (messageId: string | undefined) => {
     const replied = messageId === undefined ? undefined : lines.find(item => item.id === messageId);
@@ -906,6 +912,16 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
                       <time dateTime={line.created_at}>{timeFormat.format(new Date(line.created_at))}</time>
                     </div>
                     <p className="tombstone">{deletedLabel({ deleted_by: line.deleted_by ?? 'author' })}</p>
+                  </li>
+                ) : isRemovedAgentLine(line) ? (
+                  <li key={line.id} className={'message' + (mentionsMe ? ' mentions-me' : '') + (line.id === focus ? ' focused' : '')}
+                    data-id={line.id} aria-current={line.id === focus ? 'true' : undefined}>
+                    <div className="meta">
+                      <span className="agent-badge">Agent</span>
+                      {mentionsMe && <span className="mention-tag">提到你</span>}
+                      <time dateTime={line.created_at}>{timeFormat.format(new Date(line.created_at))}</time>
+                    </div>
+                    <p className="removed">{messageRemovedLabel}</p>
                   </li>
                 ) : <li key={line.id} className={'message' + (mentionsMe ? ' mentions-me' : '') + (line.id === focus ? ' focused' : '') + pickClass(line)}
                   {...pickRow(line)} data-id={line.id} aria-current={line.id === focus ? 'true' : undefined}>
