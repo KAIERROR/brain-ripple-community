@@ -1,5 +1,5 @@
 // The words of one audit record: who, about what, and how it ended. A name that is missing is said, never guessed.
-import { hiddenAgentId } from '@brain-ripple/contracts/ids';
+import { hiddenAgentId } from '@brain-ripple/contracts/a2a';
 
 import type { AuditPageOfRecords, AuditRecord } from './audit-api.ts';
 import { objectWord } from './audit-words.ts';

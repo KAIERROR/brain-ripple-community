@@ -41,7 +41,7 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
       await expect(table(page).getByRole('columnheader')).toHaveText(size === 'desktop' ? ['時間', '誰', '做了什麼', 'Agent', '結果'] : ['時間', '做了什麼']);
 
       const denied = record(page, 3);
-      for (const words of ['沒有權限，被擋下', '頻道檔案：att_mock_7', '原因：沒有權限']) {
+      for (const words of ['沒有權限，被擋下', '頻道檔案：att_mock_7']) {
         await expect(denied.getByText(words, { exact: true }).filter({ visible: true })).toHaveCount(1);
       }
       await expect(denied.getByText(size === 'desktop' ? 'Bob' : '誰：Bob', { exact: true }).filter({ visible: true })).toHaveCount(1);

@@ -13,7 +13,7 @@ const pageOf = (id: string, next: string | null = null): AuditPageOfRecords => (
 let close: () => void = () => undefined;
 // React looks for a page when it loads, so each test loads it after openPage.
 beforeEach(() => { vi.resetModules(); });
-afterEach(() => { close(); close = () => undefined; vi.unstubAllGlobals(); });
+afterEach(() => { close(); close = () => undefined; });
 
 type Failure = new (status: number) => Error;
 /** The list on a page that runs. `answers` are given one for each question, in turn; `asked` holds the questions, `signals` what gives each one up. */
@@ -50,7 +50,7 @@ async function openList(opened: AuditSearch, answers: (failure: Failure) => (Pro
   close = () => { root.unmount(); };
   const choose = (search: AuditSearch) => { root.render(<Around><List search={search} /></Around>); };
   choose(opened);
-  return { asked, signals, choose, press: page.press, shows: (...texts: string[]) => vi.waitFor(() => { for (const text of texts) expect(page.shown()).toContain(text); }), shown: page.shown };
+  return { asked, signals, choose, press: (name: string) => { page.press(name); }, shows: (...texts: string[]) => vi.waitFor(() => { for (const text of texts) expect(page.shown()).toContain(text); }), shown: page.shown };
 }
 const refused = (failure: Failure, status: number) => {
   const answer = Promise.reject<AuditPageOfRecords>(new failure(status));

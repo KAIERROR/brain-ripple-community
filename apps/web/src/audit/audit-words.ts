@@ -311,7 +311,7 @@ const reasons = new Map(Object.entries({
   handoff_other_agent: '要交給別的 Agent', handoff_other_agent_notes: '是別的 Agent 的交接筆記', channel: '和頻道有關', other_person: '和別人有關',
   credential: '含有密碼或金鑰', personal_data: '含有個人資料', confidential: '含有機密內容', secret: '機密資料', local: '只能留在本機的資料',
   a0: '動作等級是 A0', guest_present: '有更外圈的人在場', auto_speak_off: '沒有開放主動發言', daily_limit: '到了每天的上限', hourly_limit: '到了每小時的上限',
-  thread_limit: '到了討論串的上限', fanout_limit: '一次問太多個', limited_source: '來源的資料有限制', channel_archived: '頻道已封存',
+  thread_limit: '到了討論串的上限', already_asked: '這份工作已經問過了', fanout_limit: '一次問太多個', limited_source: '來源的資料有限制', channel_archived: '頻道已封存',
   reply_closed: '已經不能回覆', reply_depth: '來回太多層', no_feature: '沒有這項功能', quota: '額度用完了', engine_failed: 'AI 沒有完成',
   bad_format: '格式不對', no_target: '沒有對象', approval_wait: '在等核准', sign_in: '需要登入', verification_code: '需要驗證碼', passkey: '需要通行金鑰',
   captcha: '需要通過真人驗證', card_security_code: '需要卡片安全碼', origin_mismatch: '網站不符', total_mismatch: '金額不符', personal_id: '含有身分證件資料',
