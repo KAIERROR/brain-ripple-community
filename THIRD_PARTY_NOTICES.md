@@ -9,6 +9,7 @@ license header.
 - License: MIT
 - Copied (with changes): `app/src/lib/organizations/invitation-link.ts` → `apps/web/src/invitation-link.ts`
   - Changes: the invitation path is `/invite/<id>` (our accept route) and the storage key is renamed.
+- Adapted in part, from later versions: `apps/web/src/shortcuts.ts`
 - Not copied: the members, sent-invitation and accept-invitation screens were rewritten from scratch
   (`apps/web/src/members-views.tsx`, `apps/web/src/members-api.ts`); only their interaction flow was used
   as a reference.

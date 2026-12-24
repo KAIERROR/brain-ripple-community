@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { RippleMark } from '../brand/brain-ripple-logo.tsx';
@@ -68,14 +68,16 @@ export interface RailProps {
   onMore: () => void;
   onSettings: () => void;
   onRunStatus: () => void;
+  onShortcuts: () => void;
   onSignOut: () => void;
 }
 
 export function Rail({
   pins, section, moreOpen, counts, running, quotaOut, userName, signingOut, stop, onCategory, onHome, onMore, onSettings,
-  onRunStatus, onSignOut,
+  onRunStatus, onShortcuts, onSignOut,
 }: RailProps) {
   const [account, setAccount] = useState(false);
+  const avatar = useRef<HTMLButtonElement>(null);
   const countOf = (keys: readonly Category[]) => keys.reduce((sum, key) => sum + (counts[key] ?? 0), 0);
   const listed = moreCategories(pins);
   // The phone's bottom bar has the fixed ones only, so there 「更多」 also stands for the pinned ones.
@@ -108,11 +110,17 @@ export function Rail({
           <Icon name="settings" /><span className="rail-label">設定</span>
         </button>
         <div className="rail-account">
-          <button type="button" className="avatar" aria-label={'帳號：' + userName} aria-expanded={account}
+          <button type="button" className="avatar" ref={avatar} aria-label={'帳號：' + userName} aria-expanded={account}
             onClick={() => { setAccount(open => !open); }}>{firstCharacter(userName)}</button>
           {account && (
             <div className="account-menu" role="group" aria-label="帳號">
               <strong>{userName}</strong>
+              {/* The menu closes, so the avatar takes the focus: closing the list gives it back there. */}
+              <button type="button" className="shortcut-entry" onClick={() => {
+                avatar.current?.focus();
+                setAccount(false);
+                onShortcuts();
+              }}>快捷鍵</button>
               <button type="button" disabled={signingOut} onClick={onSignOut}>登出</button>
             </div>
           )}

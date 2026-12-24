@@ -2,11 +2,14 @@
 // without a browser or a new package. It knows no layout, CSS or HTML parsing, and only the default actions written in
 // `press`, `enter` and `typeIn`; the real browser's behaviour is in apps/web/e2e.
 // Call `installFakeDom()` before react-dom/client is loaded: it checks for a DOM once, on import.
-interface FakeEvent {
+interface FakeEvent extends Keys {
   type: string; bubbles: boolean; cancelable: boolean; defaultPrevented: boolean; cancelBubble: boolean;
   target: FakeNode; currentTarget: FakeNode | null; timeStamp: number; eventPhase: number;
   preventDefault: () => void; stopPropagation: () => void;
-  key?: string; repeat?: boolean;
+}
+interface Keys {
+  key?: string; code?: string; repeat?: boolean; metaKey?: boolean; ctrlKey?: boolean; shiftKey?: boolean; altKey?: boolean;
+  isComposing?: boolean; keyCode?: number;
 }
 type Listener = (event: FakeEvent) => void;
 
@@ -59,7 +62,7 @@ export class FakeNode {
     if (at >= 0) this.listeners.splice(at, 1);
   }
   /** Sends an event down and up the tree; false when something called preventDefault. */
-  send(type: string, keys: { key?: string; repeat?: boolean } = {}): boolean {
+  send(type: string, keys: Keys = {}): boolean {
     const path: FakeNode[] = [this];
     for (let node = this.parentNode; node; node = node.parentNode) path.push(node);
     const event: FakeEvent = {
@@ -79,6 +82,15 @@ export class FakeNode {
     visit(path, false);
     return !event.defaultPrevented;
   }
+}
+
+/** Whether the element fits a selector of this shape: a tag, `[attribute]` or `[attribute="value"]`, and `:checked`. */
+function fits(node: FakeElement, selector: string) {
+  const parts = /^([a-z]*)(?:\[([a-z-]+)(?:="([^"]*)")?\])?(:checked)?$/.exec(selector);
+  if (!parts) throw new Error(`the test page cannot look for ${selector}`);
+  const [, tag, attribute, value, checked] = parts;
+  return (!tag || node.tagName === tag.toUpperCase()) && (!checked || node.checked)
+    && (!attribute || (value === undefined ? node.hasAttribute(attribute) : node.getAttribute(attribute) === value));
 }
 
 export class FakeElement extends FakeNode {
@@ -114,6 +126,10 @@ export class FakeElement extends FakeNode {
     const natural = ['BUTTON', 'INPUT', 'TEXTAREA', 'SELECT'].includes(this.tagName);
     if (this.ownerDocument && !this.disabled && (natural || this.attributes.has('tabindex'))) this.ownerDocument.activeElement = this;
   }
+  querySelector(selectors: string) { return this.all(node => selectors.split(', ').some(selector => fits(node, selector)))[0] ?? null; }
+  // A dialog. It does not keep the focus inside, and closing it does not give the focus back.
+  showModal() { this.setAttribute('open', ''); }
+  close() { this.removeAttribute('open'); }
   scrollIntoView() { /* no layout */ }
   scrollTo() { /* no layout */ }
   all(pick: (node: FakeElement) => boolean): FakeElement[] {
@@ -137,6 +153,7 @@ export class FakeDocument extends FakeNode {
     this.appendChild(this.documentElement);
     this.documentElement.appendChild(this.body);
   }
+  querySelector(selectors: string) { return this.documentElement.querySelector(selectors); }
   createElement(name: string) { return new FakeElement(this, name); }
   createElementNS(_space: string, name: string) { return new FakeElement(this, name); }
   createTextNode(text: string) {

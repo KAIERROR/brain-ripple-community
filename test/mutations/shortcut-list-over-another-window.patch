@@ -1,0 +1,15 @@
+# test: apps/web/src/shortcut-list.test.tsx
+# expect-red: does not open over another window
+diff --git a/apps/web/src/shortcut-list.tsx b/apps/web/src/shortcut-list.tsx
+index add4e7379..4ad2b7488 100644
+--- a/apps/web/src/shortcut-list.tsx
++++ b/apps/web/src/shortcut-list.tsx
+@@ -5,7 +5,7 @@ import { Modal } from './modal.tsx';
+ import { holdKey, shortcuts, useShortcut } from './shortcuts.ts';
+ 
+ /** A question or another window on the page has the person's attention: no shortcut opens anything over it. */
+-const windowOpen = () => document.querySelector('dialog[open], [role="dialog"], [role="alertdialog"]') !== null;
++const windowOpen = () => document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
+ 
+ const groups = (): { name: string; rows: { label: string; keys: string[] }[] }[] => [
+   { name: '通用', rows: [
