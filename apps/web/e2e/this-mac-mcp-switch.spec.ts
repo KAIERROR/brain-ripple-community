@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext } from '@playwright/test';
 import { DESKTOP_PROTOCOL } from '../src/desktop-ipc.tsx';
+import { rail, signInHere } from './nav.ts';
 
 const webUrl = () => String((test.info().config.metadata as Record<string, unknown>)['webUrl']);
 const contexts: BrowserContext[] = [];
@@ -8,14 +9,13 @@ test.afterEach(async () => { await Promise.all(contexts.splice(0).map(context =>
 
 const key = 'a1'.repeat(16);
 
-/** 設定 › Skills 與 MCP in a FAKE App with one own MCP server, and a FAKE server behind /api/mcp that can be out of reach. */
+/** 設定 › 這台 Mac › 擴充工具（進階） in a FAKE App with one own MCP server, and a FAKE server behind /api/mcp that can be out of reach. */
 async function mcpPage(browser: Browser) {
   const context = await browser.newContext();
   contexts.push(context);
   const page = await context.newPage();
   await page.goto(webUrl() + '/?as=bob');
-  await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await signInHere(page);
 
   const server = { reachable: true, asked: [] as string[] };
   await page.route('**/api/mcp/**', async route => {
@@ -68,11 +68,11 @@ async function mcpPage(browser: Browser) {
     });
   }, { protocol: DESKTOP_PROTOCOL, server_key: key });
   await page.reload();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   await page.getByRole('button', { name: '設定', exact: true }).click();
   const mac = page.getByRole('region', { name: '這台 Mac' });
-  await mac.getByRole('navigation', { name: '這台 Mac 的設定' }).getByRole('button', { name: 'Skills 與 MCP', exact: true }).click();
-  const ext = mac.getByRole('region', { name: '我的 skills、CLAUDE.md、MCP' });
+  await mac.getByRole('navigation', { name: '這台 Mac 的設定' }).getByRole('button', { name: '擴充工具（進階）', exact: true }).click();
+  const ext = mac.getByRole('region', { name: '我的擴充工具' });
   return { ext, server, crm: ext.getByRole('switch', { name: '啟用 crm-fake' }), again: ext.getByRole('button', { name: '再試一次' }) };
 }
 
