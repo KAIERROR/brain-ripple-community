@@ -51,6 +51,13 @@ describe('what the workspace admin gets of an audit record', () => {
     }
   });
 
+  it('names the person of a prepared change only once the change was made', () => {
+    const metadata = { change_kind: 'tier', agent_id: 'agt_fake', member_id: 'usr_fake' };
+    const drafts = auditActions.filter((action) => action.startsWith('change_draft.'));
+    expect(drafts).toHaveLength(6);
+    expect(drafts.filter((action) => JSON.stringify(auditParts(action, metadata)).includes('usr_fake'))).toEqual(['change_draft.applied']);
+  });
+
   it('gives a conversation only when it is a channel', () => {
     for (const action of shownAuditActions) {
       for (const id of ['dmc_fake', 'tsk_fake', 'chn_', 'CHN_fake', 'chn_fake ', '', 7, null]) {
@@ -81,6 +88,7 @@ describe('what the workspace admin gets of an audit record', () => {
       ['a2a.dispatched', { decision: 'refused' }, 'blocked'], ['a2a.dispatched', { decision: 'allowed' }, 'other'],
       ['dispatch.reviewed', { refused: 'not_reviewer' }, 'blocked'], ['dispatch.reviewed', { accepted: false }, 'other'],
       ['approval.decided', { to: 'rejected' }, 'blocked'], ['approval.decided', { to: 'approved' }, 'other'],
+      ['change_draft.refused', { reason: 'limit' }, 'blocked'], ['change_draft.void', {}, 'other'],
       ['auth.login', {}, 'other'], ['schedule.fired', { status: 'refused' }, 'other'],
     ];
     for (const [action, metadata, outcome] of cases) expect(auditOutcome(action, metadata), action).toBe(outcome);

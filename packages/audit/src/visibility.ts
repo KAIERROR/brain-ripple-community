@@ -103,6 +103,14 @@ export const auditVisibility = {
   'member_request.expired': always('member_request', 'member_id', 'requester_id', 'to_tier'),
   'member_request.void': always('member_request', 'member_id', 'requester_id', 'to_tier'),
   'member_request.comment_removed': always('member_request', 'author_id'),
+  // A change that a staff agent prepared for its own person. Whom it is about is given only once it was made: before that nothing
+  // happened to them, and only the person who asked can open the draft. A refusal names the task, for there is no draft then.
+  'change_draft.created': always('change_draft', 'change_kind', 'agent_id'),
+  'change_draft.refused': always('task', 'change_kind', 'agent_id', 'reason'),
+  'change_draft.applied': always('change_draft', 'change_kind', 'agent_id', 'member_id'),
+  'change_draft.cancelled': always('change_draft', 'change_kind', 'agent_id'),
+  'change_draft.expired': always('change_draft', 'change_kind', 'agent_id'),
+  'change_draft.void': always('change_draft', 'change_kind', 'agent_id'),
   'access_request.created': always('access_request', 'kind', 'requester_id'),
   'access_request.granted': always('access_request', 'kind', 'requester_id'),
   'access_request.declined': always('access_request', 'kind', 'requester_id'),
@@ -299,7 +307,7 @@ export const shownAuditActions = (Object.keys(auditVisibility) as AuditAction[])
 const blockedActions: readonly string[] = [
   'auth.login_failed', 'access.denied', 'approval.reaction_refused', 'approval.delivery_refused', 'task.local_refused',
   'computer_use.step_voided', 'mcp.call_voided', 'authz.agent_refused', 'dispatch.cap_blocked', 'dispatch.task_refused',
-  'payment.voided',
+  'payment.voided', 'change_draft.refused',
 ] satisfies AuditAction[];
 
 /** blocked: a refusal or voiding listed here. other: every other record, even a decline or a return. It does not mean success. */

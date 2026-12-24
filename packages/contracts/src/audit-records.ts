@@ -12,7 +12,7 @@ export const auditObjectKind = z.enum([
   'goal', 'space', 'work_item', 'wait', 'source', 'decision', 'run_record',
   'task', 'approval', 'question', 'dispatch_card', 'promotion', 'schedule', 'table',
   'bridge', 'grant', 'mcp_change', 'mcp_mark', 'takeover', 'payment', 'level_raise', 'agent_pause',
-  'change_request', 'member_request', 'access_request', 'invitation', 'permission_review',
+  'change_request', 'change_draft', 'member_request', 'access_request', 'invitation', 'permission_review',
   'kb_source', 'kb_space', 'kb_import_preview', 'tenant',
 ]);
 export type AuditObjectKind = z.infer<typeof auditObjectKind>;
@@ -26,7 +26,7 @@ export const auditResult = z.enum(['blocked', 'other']);
 /** The only keys that details can hold. The server allows fewer for each action, and leaves out the others silently. */
 export const auditDetailKey = z.enum([
   'accepted', 'act', 'action_level', 'added_count', 'after', 'agent_count', 'approval_id', 'approved', 'author_id',
-  'before', 'by_rule', 'cause', 'channel_count', 'classification', 'client', 'data_level', 'decision',
+  'before', 'by_rule', 'cause', 'change_kind', 'channel_count', 'classification', 'client', 'data_level', 'decision',
   'dropped_count', 'edited', 'enabled', 'exception', 'excluded_count', 'fields', 'first_core', 'first_setup',
   'folded', 'folder_count', 'from', 'from_level', 'from_user_id', 'grant_count', 'kind', 'late', 'lead_id',
   'max_level', 'member_count', 'member_id', 'member_kind', 'mention_count', 'message_count', 'outcome',
