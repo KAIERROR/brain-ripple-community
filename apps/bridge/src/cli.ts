@@ -22,6 +22,7 @@ import { fakeEngines, fakeStaffPlan } from './fake.ts';
 import { bridgeFeatures, claudeStaffPlan, staffPlanExecution } from './staff-plan.ts';
 import { repoKey, runKnowledgeSync } from './kb-sync.ts';
 import { driveQaTools, fixtureRepoTools, ghRepoTools, kbQaTools } from './kb-qa.ts';
+import { changeDraftTools } from './change-drafts-qa.ts';
 import { memoryQaTools } from './memory-qa.ts';
 import { tableQaTools } from './tables-qa.ts';
 import { probeSandbox } from './sandbox.ts';
@@ -171,6 +172,8 @@ const bridge = startBridge({
   memory: taskId => memoryQaTools(api.origin, token, taskId),
   // Shared tables, read and written as the task's asker; the service decides every rule.
   tables: (taskId, signal) => tableQaTools(api.origin, token, taskId, signal),
+  // Changes to people that the asker's own staff agent prepares; a claim without the word for them gets none.
+  changeDrafts: (taskId, signal) => changeDraftTools(api.origin, token, taskId, signal),
   ...(values['repo-fixture'] ? { repo: fixtureRepoTools(values['repo-fixture']) } : !trustedOnly && { repo: ghRepoTools() }),
   log: message => { console.log('[bridge]', message); },
   onRunning: status,

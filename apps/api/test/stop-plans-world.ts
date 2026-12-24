@@ -14,8 +14,12 @@ export type Who = 'kai' | 'ben' | 'amy';
 export async function startPlanWorld(label: string) {
   /** What the server logs about a stop, oldest first. */
   const stopLog: string[] = [];
+  /** When it last logged one of them, as performance.now(). */
+  const stopLogged = { at: 0 };
   const world = await startWorld(label, { orchestration: { staffAiPlan: true, log: (line) => {
-    if (line.startsWith('[stop] ')) stopLog.push(line);
+    if (!line.startsWith('[stop] ')) return;
+    stopLogged.at = performance.now();
+    stopLog.push(line);
   } } });
   const { admin } = world;
   type Tenant = Awaited<ReturnType<typeof world.tenant<Who>>>;
@@ -148,6 +152,6 @@ export async function startPlanWorld(label: string) {
     }
   }
 
-  return { world, admin, stopLog, company, planner, planning, planIn, card, statusOf, sentOf, openTasks, stop, confirm, refused,
-    failCancels, hold, holdPlan, holdAgent, holdAudit, waiting };
+  return { world, admin, stopLog, stopLogged, company, planner, planning, planIn, card, statusOf, sentOf, openTasks, stop, confirm,
+    refused, failCancels, hold, holdPlan, holdAgent, holdAudit, waiting };
 }

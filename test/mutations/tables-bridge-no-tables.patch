@@ -1,14 +1,13 @@
 # test: apps/bridge/test/tables-mcp.test.ts
 # expect-red: while the service is away a read is retried, and a write is sent once
 diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
-index 23386643..4fb4c4a5 100644
 --- a/apps/bridge-mock/src/bridge.ts
 +++ b/apps/bridge-mock/src/bridge.ts
-@@ -557,7 +557,6 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+@@ -603,7 +603,6 @@
            ...(repo && { repo }),
            ...(drive && { drive }),
            ...(memory && { memory }),
 -          ...(tables && { tables }),
+           ...(changeDrafts && { changeDrafts }),
            // Like a Computer Use step: only on local tasks of a Bridge with a desktop key.
            ...(task.local === true && options.desktop && {
-             requestTakeover: (card: TakeoverAsk) => requestTakeover(task.task_id, abort, ended, () => emit([{ type: 'takeover_request', ...card }])),
