@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdir, open, rename, rm, rmdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { TenantId, UserId } from '@brain-ripple/contracts';
 import { z } from 'zod';
 
 const settingId = z.string().regex(/^mcp_[A-Za-z0-9_-]{16}$/);
@@ -14,6 +15,8 @@ const mcpEntry = z.strictObject({
   server_key: z.string().regex(/^[0-9a-f]{32}$/),
   /** It was on until its server_key became another one; the person is told until they decide again. */
   changed: z.boolean(),
+  /** It was on from before the App showed the person its tools; as with `changed`, told until it is turned on again. */
+  reopen: z.literal(true).optional(),
   /** Null: off. Else what the person turned on. */
   accepted: z.strictObject({
     /** The random value of this one decision, never used twice. */
@@ -21,12 +24,18 @@ const mcpEntry = z.strictObject({
     /** Its keys are in the keychain. The server is never started without them. */
     has_keys: z.boolean(),
     tools: z.strictObject({ tool: z.string().max(128), schema_hash: z.string().regex(/^[0-9a-f]{64}$/) }).array(),
+    /** The person read these tools in the App's own windows and the server agreed. Without it, it does not count as on. */
+    confirmed: z.literal(true).optional(),
   }).nullable(),
 });
 const extensionsFile = z.strictObject({
   version: z.literal(1),
   mcp_servers: mcpEntry.array(),
   keys_left: z.strictObject({ id: settingId, name: z.string().max(200) }).array(),
+  /** Servers turned off here that the server has not been told of. Whose they are: no other sign-in may send them. */
+  offs: z.strictObject({
+    server_key: z.string().regex(/^[0-9a-f]{32}$/), name: z.string().max(200), tenant_id: TenantId, user_id: UserId,
+  }).array().optional(),
 });
 export type ExtensionsState = z.infer<typeof extensionsFile>;
 export type McpEntry = ExtensionsState['mcp_servers'][number];
@@ -42,13 +51,21 @@ export const allOff = (state: ExtensionsState): ExtensionsState => ({
   keys_left: [...state.keys_left, ...state.mcp_servers.flatMap(keysOf)],
 });
 
+const isOld = ({ accepted }: McpEntry) => accepted !== null && accepted.confirmed !== true;
+/** A file of an earlier build: what it turned on is off, and its keys are for nobody. The server never knew of it, so it is not told. */
+const onlyConfirmed = (state: ExtensionsState): ExtensionsState => (state.mcp_servers.some(isOld) ? {
+  ...state,
+  mcp_servers: state.mcp_servers.map(entry => (isOld(entry) ? { ...entry, accepted: null, reopen: true as const } : entry)),
+  keys_left: [...state.keys_left, ...state.mcp_servers.filter(isOld).flatMap(keysOf)],
+} : state);
+
 const fileOf = (root: string) => join(root, 'extensions.json');
 const damagedOf = (root: string) => join(root, 'extensions.damaged.json');
 const nothing = (): ExtensionsState => ({ version: 1, mcp_servers: [], keys_left: [] });
 
 interface Read {
   state: ExtensionsState;
-  /** False for a file that others could have written: it has to be written again. */
+  /** False for a file that others could have written, or an earlier build: it has to be written again. */
   own: boolean;
   /** The file is there and says nothing this Bridge can read. */
   damaged: boolean;
@@ -58,10 +75,11 @@ async function readExtensions(root: string): Promise<Read> {
   try {
     file = await open(fileOf(root), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     const { mode, uid } = await file.stat();
-    const state = extensionsFile.parse(JSON.parse(await file.readFile('utf8')));
+    const written = extensionsFile.parse(JSON.parse(await file.readFile('utf8')));
+    const state = onlyConfirmed(written);
     // What it says may be someone else's choice, so nothing is on. Its ids are only used to delete keys.
     const own = (mode & 0o077) === 0 && uid === process.getuid?.();
-    return { state: own ? state : allOff(state), own, damaged: false };
+    return { state: own ? state : allOff(state), own: own && state === written, damaged: false };
   } catch (problem) {
     // Only the code is looked at: the problem may quote the file. These two: there is no file, or no folder for one.
     const missing = ['ENOENT', 'ENOTDIR'].includes((problem as NodeJS.ErrnoException).code ?? '');
@@ -85,7 +103,7 @@ export async function takeExtensions(root: string): Promise<{ state: ExtensionsS
 
 /** In place whole or not at all. With nothing left to keep, the file goes, and its folder when nothing else is in it. */
 export async function saveExtensions(root: string, state: ExtensionsState) {
-  if (state.mcp_servers.length === 0 && state.keys_left.length === 0) {
+  if (state.mcp_servers.length === 0 && state.keys_left.length === 0 && !state.offs?.length) {
     await rm(fileOf(root), { force: true });
     await rmdir(root).catch(() => undefined);
     return;

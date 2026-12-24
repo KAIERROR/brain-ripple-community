@@ -1,0 +1,14 @@
+# test: packages/contracts/src/desktop.test.ts
+# expect-red: an MCP server is turned off with extension_set and on only with the four steps of mcp_change
+diff --git a/packages/contracts/src/desktop.ts b/packages/contracts/src/desktop.ts
+--- a/packages/contracts/src/desktop.ts
++++ b/packages/contracts/src/desktop.ts
+@@ -144,7 +144,7 @@
+ const idRule = 'id for skills and MCP servers only';
+ /** What the page may ask of the App. It never names a hash: which file the person was asked about is not the page's to say.
+  *  An MCP server is only turned off here; turning it on is mcp_change_ask, because the server has to agree first. */
+-const mcpOffOnly = (input: { kind: string; enabled: boolean }) => input.kind !== 'mcp_server' || !input.enabled;
++const mcpOffOnly = () => true;
+ const mcpOffRule = 'an MCP server is turned on with mcp_change_ask';
+ export const extensionToggle = z.strictObject(toggle).refine(idFits, idRule).refine(mcpOffOnly, mcpOffRule);
+ export const appExtensionToggle = z.strictObject({ ...toggle, hash: fileHash.optional() }).refine(idFits, idRule).refine(mcpOffOnly, mcpOffRule)

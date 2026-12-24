@@ -32,7 +32,7 @@ import {
   refSearchResult, refShare, refShareCheck, refShareCheckResult, refShareResult, refShareRevokeResult,
 } from '@brain-ripple/contracts/refs';
 import {
-  agentApiPaths, agentLimitsMe, agentPauseCreate, agentPauseCreated, agentPauseList, approvalDecision, approvalList, approvalRecord, computerUseGrantList, desktopProofNeeded, mcpChangeConfirm, mcpChangeRecord, mcpChangeRequest, mcpChangeResult, decisionCardAnswer, decisionCardList, decisionCardRecord,
+  agentApiPaths, agentLimitsMe, agentPauseCreate, agentPauseCreated, agentPauseList, approvalDecision, approvalList, approvalRecord, computerUseGrantList, desktopProofNeeded, mcpChangeConfirm, mcpChangeRecord, mcpChangeRequest, mcpChangeResult, mcpServerOffResult, decisionCardAnswer, decisionCardList, decisionCardRecord,
   decisionCardRelease, decisionCardReleaseResult,
   staffMessagePage, staffPlanCancelResult, staffPlanConfirm, staffPlanConfirmResult, staffPlanList, staffPlanRecord,
   staffRequest, staffRequestResult, stopCount, stopRequest, stopResult,
@@ -524,6 +524,8 @@ function orchestrationPaths() {
       requestBody: body(mcpChangeRequest), responses: { 201: ok(mcpChangeRecord), ...failure } } },
     [agentApiPaths.mcpChangeConfirm('{id}')]: { post: { summary: 'Apply an MCP change once, with a desktop proof over its id and time; checked again first',
       parameters: [pathId], requestBody: body(mcpChangeConfirm), responses: { 200: ok(mcpChangeResult), ...failure } } },
+    [agentApiPaths.mcpServerOff('{id}')]: { post: { summary: 'Turn my MCP server off for all my Macs, with its tools, marks, grants and unconfirmed changes',
+      parameters: [pathId], responses: { 200: ok(mcpServerOffResult), ...failure } } },
     [decisionApiPaths.list]: { get: { summary: 'Decisions: current (proposed, decided) by default; view=history adds superseded and withdrawn',
       parameters: [scalarQuery('view', { type: 'string', enum: ['current', 'history'], default: 'current' }),
         scalarQuery('space_id', string), scalarQuery('after', string),

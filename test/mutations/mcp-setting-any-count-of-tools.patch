@@ -1,0 +1,13 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: a server with more tools than the App can list is not turned on
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -226,7 +226,6 @@
+     }
+     if (!entry.accepted) seen.delete(entry.id);
+     else seen.set(entry.id, { status: sameTools(tools, entry.accepted.tools) ? 'ok' : 'tools_changed', tools });
+-    if (tools.length > maxMcpTools) throw new Refused('too_many_tools');
+     const change = mcpPrepared.parse({ op: 'accept', server: { name, transport: source.transport, target: source.target },
+       tools: tools.map(({ tool, schema_hash }) => ({ tool, schema_hash })) });
+     prepared.set(entry.id, { fingerprint: await mcpChangeFingerprint(change), server_key: entry.server_key, name: entry.name,

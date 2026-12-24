@@ -44,7 +44,7 @@ pub trait Steps: Sync {
 
 /// The prompt's sentence: only words written here, nothing from the page, the card or an Agent. None for a yes that lasts
 /// longer than its kind may: that has no sentence, so it is not signed.
-fn reason(fields: &Fields) -> Option<&'static str> {
+pub fn reason(fields: &Fields) -> Option<&'static str> {
     Some(match (fields.kind, fields.scope) {
         (Kind::ComputerUseStep, Scope::Once) => "Brain Ripple：讓 Agent 在這台 Mac 上操作這一步",
         (Kind::ComputerUseStep, Scope::ConversationApp) => {
@@ -251,6 +251,7 @@ mod tests {
             tenant_id: "tnt_a".into(),
             user_id: "usr_a".into(),
             issued_at: "2026-12-16T08:00:00.000Z".into(),
+            fingerprint: (kind == Kind::McpChange).then(|| "a".repeat(64)),
         }
     }
 
@@ -435,6 +436,16 @@ mod tests {
                     ..fields(Kind::McpChange, Scope::Once)
                 };
                 assert!(change.valid(), "{answer}");
+                // A page cannot send what the person read, so what it sends is not even a change.
+                let sent = Fields {
+                    fingerprint: None,
+                    ..change.clone()
+                };
+                let on_page = Mac {
+                    page: page.clone(),
+                    ..mac()
+                };
+                assert_eq!(run(on_page, &sent), (Err("invalid"), vec![]), "{answer}");
                 for press in [Ok(()), Err("not_mouse")] {
                     let now = Mac {
                         page: page.clone(),

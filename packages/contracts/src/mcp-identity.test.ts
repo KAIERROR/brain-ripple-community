@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
+import fingerprints from '../../../apps/desktop/src-tauri/mcp-fingerprints.json' with { type: 'json' };
+import { mcpChangeRequest } from './a2a.ts';
 import { bridgeEvent } from './bridge.ts';
+import { mcpPrepared } from './desktop.ts';
 import {
-  canonicalJson, compareMcpTools, isMcpToolName, maskArgv, mcpAction, mcpArgsHash, mcpReservedTarget, mcpSchemaHash, mcpServerKey, mcpTargetIsClean,
+  canonicalJson, compareMcpTools, isMcpToolName, maskArgv, mcpAction, mcpArgsHash, mcpChangeFingerprint, mcpReservedTarget, mcpSchemaHash, mcpServerKey, mcpTargetIsClean,
   mcpTargetNorm, mcpTools,
 } from './mcp-identity.ts';
 
@@ -709,5 +712,34 @@ describe('mcpReservedTarget', () => {
       expect(mcpReservedTarget('stdio', target), target).toBe(false);
     }
     expect(mcpReservedTarget('http', 'https://cua-driver.example.test:443/mcp')).toBe(false);
+  });
+});
+
+// The same file is read by the App's test (mcp_change.rs); its hashes were worked out with Python's hashlib.
+describe('mcpChangeFingerprint', () => {
+  it.each(fingerprints)('is the one the App signs: $what', async ({ content, fingerprint, server_hash }) => {
+    const read = mcpPrepared.parse(content);
+    expect(read).toEqual(content);
+    expect(await mcpChangeFingerprint(read)).toBe(fingerprint);
+    expect(await mcpServerKey(read.server.transport, read.server.target)).toBe(server_hash);
+  });
+
+  it('every one of them is another', () => {
+    expect(new Set(fingerprints.map((one) => one.fingerprint)).size).toBe(fingerprints.length);
+  });
+
+  it('is over the name without the white space around it, as the API keeps it and the App gets it', async () => {
+    const [{ content, fingerprint }] = fingerprints as [typeof fingerprints[number]];
+    const untidy = mcpChangeRequest.parse({ ...content, server: { ...content.server, name: ` ${content.server.name}\n` } });
+    expect(await mcpChangeFingerprint(untidy)).toBe(fingerprint);
+  });
+
+  it('a mark is another change than an accept, and changes with its server, tool and format', async () => {
+    const mark = { op: 'mark_readonly', server_key: '0'.repeat(32), tool: 'look', schema_hash: 'a'.repeat(64) } as const;
+    // Python: sha256 of {"op":"mark_readonly","schema_hash":"aa…","server_key":"00…","tool":"look"}.
+    expect(await mcpChangeFingerprint(mark)).toBe('82f16b4d9ae5b1ec3f257d334fcbb0224724eb2bed180a7821711fb21e7e435f');
+    const others = await Promise.all([{ ...mark, tool: 'write' }, { ...mark, server_key: '1'.repeat(32) }, { ...mark, schema_hash: 'b'.repeat(64) }]
+      .map(mcpChangeFingerprint));
+    expect(new Set([await mcpChangeFingerprint(mark), ...others]).size).toBe(4);
   });
 });
