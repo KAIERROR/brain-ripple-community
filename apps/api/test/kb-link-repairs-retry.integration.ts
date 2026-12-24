@@ -72,13 +72,14 @@ async function passedOver(place?: Folder, level: 'public' | 'internal' = 'intern
   return { given, target };
 }
 
-/** A transaction of somebody else that holds what `lock` takes while `request` runs. A request that would wait for good
- *  is given up here, so that the test fails and does not hang. */
+/** A request that would wait for good is given up here, so that the test fails and does not hang. */
+const inTime = <T>(answer: Promise<T>) => Promise.race([answer, new Promise<never>((_resolve, reject) => {
+  setTimeout(() => { reject(new Error('fixture: it still waits for the lock')); }, 12_000).unref();
+})]);
+/** A transaction of somebody else that holds what `lock` takes while `request` runs. */
 const whileHeld = <T>(lock: (tx: DbTransaction) => Promise<unknown>, request: () => Promise<T>) => admin.transaction().execute(async (tx) => {
   await lock(tx);
-  return Promise.race([request(), new Promise<never>((_resolve, reject) => {
-    setTimeout(() => { reject(new Error('fixture: it still waits for the lock')); }, 12_000).unref();
-  })]);
+  return inTime(request());
 });
 const lockSource = (tx: DbTransaction) => sql`select from kb_sources where tenant_id = ${tenantId} and id = ${source}
   for no key update`.execute(tx);
@@ -308,7 +309,7 @@ void test('a source that somebody takes right after the text was written does no
     holding.catch(failed);
   });
   try {
-    assert.deepEqual(await again('bob', given), { status: 'behind', rev: 3, changed: true });
+    assert.deepEqual(await inTime(again('bob', given)), { status: 'behind', rev: 3, changed: true });
   } finally {
     letGo();
     await holding;

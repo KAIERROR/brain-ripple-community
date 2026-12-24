@@ -239,6 +239,11 @@ void test('a missing, unreadable, foreign, archived or trashed document and one 
 });
 
 // ---- Putting right -------------------------------------------------------------------------------------------------
+/** A request that would wait for good is given up here, so that the test fails and does not hang. */
+const inTime = <T>(answer: Promise<T>) => Promise.race([answer, new Promise<never>((_resolve, reject) => {
+  setTimeout(() => { reject(new Error('fixture: it still waits for the lock')); }, 12_000).unref();
+})]);
+
 void test('trying the links again gives the new name to the text, and the document is off the list', async () => {
   const { given } = await passedOver(await folder(source, 'channel', ['bob']));
   await known();
@@ -262,7 +267,7 @@ void test('links that are not worked out yet are told as such, with the text alr
   await known();
   const answer = await admin.transaction().execute(async (tx) => {
     await sql`select from kb_links where tenant_id = ${tenantId} and from_doc_id = ${given} for update`.execute(tx);
-    return call('bob', kbApiPaths.docLinksRetry(given), {});
+    return inTime(call('bob', kbApiPaths.docLinksRetry(given), {}));
   });
   assert.deepEqual(answer, { status: 200, json: { status: 'behind', rev: 3, changed: true } });
 });
@@ -272,7 +277,7 @@ void test('trying the links again while somebody else works in the source is ref
   await known();
   const { status, json } = await admin.transaction().execute(async (tx) => {
     await sql`select from kb_sources where tenant_id = ${tenantId} and id = ${source} for no key update`.execute(tx);
-    return call('bob', kbApiPaths.docLinksRetry(given), {});
+    return inTime(call('bob', kbApiPaths.docLinksRetry(given), {}));
   });
   assert.deepEqual([status, messageOf(json)], [409, '連結還在整理，請稍後再試。']);
   assert.deepEqual((await repairs(source)).map((repair) => [repair.doc_id, repair.status]), [[given, 'retryable']]);
