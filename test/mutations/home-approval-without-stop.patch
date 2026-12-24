@@ -1,0 +1,15 @@
+# test: apps/web/src/home-board.test.tsx
+# expect-red: work that waits for my approval is only its card and can be stopped there; the same for a raised limit
+diff --git a/apps/web/src/home.tsx b/apps/web/src/home.tsx
+index ff4ea6a..4c56c97 100644
+--- a/apps/web/src/home.tsx
++++ b/apps/web/src/home.tsx
+@@ -188,7 +188,7 @@ export function NeedsMe({ agents, inbox, api, me, dispatch, meName, members, req
+               }}
+               onResubmit={() => Promise.resolve()} onCancelTask={() => cancel(approval.task_id)} edit={editFor(approval)} />
+             {/* The card of an Agent I can no longer see has its own 取消工作. */}
+-            {canDecideApproval(approval, me) && stop(approval.task_id, () => { agents.settle(approval); })}
++            {false && canDecideApproval(approval, me) && stop(approval.task_id, () => { agents.settle(approval); })}
+           </div>
+         ))}
+         {revised.map(sent => (

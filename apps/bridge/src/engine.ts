@@ -10,7 +10,9 @@ import type { FallbackReason } from '@brain-ripple/contracts/bridge';
 import { cutForSending, cutText } from '@brain-ripple/contracts/text';
 import type { z } from 'zod';
 
-import { folderLog, folderStore, pruneVersions } from './folders.ts';
+import { dispatchRun } from './dispatch-tools.ts';
+import type { DispatchRun } from './dispatch-tools.ts';
+import { folderLog, folderStore, pruneVersions, writableFolders } from './folders.ts';
 import type { FolderLogNote, StoredFolder } from './folders.ts';
 import { githubContext, runGh } from './github.ts';
 import type { RunGh } from './github.ts';
@@ -32,8 +34,10 @@ export interface LocalEngine {
     local?: LocalRun | undefined;
     denied?: readonly string[] | undefined;
     effort?: ReasoningEffort;
+    dispatch?: DispatchRun | undefined;
   }) => Promise<{ text: string; model: string }>;
   covers?: (task: Task, tools: Tools) => boolean;
+  takesCards?: boolean;
 }
 
 const quota = /usage limit|limit reached|rate.?limit|quota|credit balance|insufficient|too many requests|\b429\b|out of (credits|tokens)|overloaded/i;
@@ -67,6 +71,8 @@ export const fallbackFailure = (reason: FallbackReason, message: string, retryAt
 
 const fallbackOf = (problem: unknown) => problem instanceof EngineFailure ? problem.fallback : undefined;
 
+export const approvalDetailMax = 3900;
+
 export const tooLongText = '這件工作超過時間上限被停下，請拆小一點再試。';
 export const timeLimitFailure = (minutes: number) =>
   new EngineFailure('other', 'Claude run exceeded ' + String(minutes) + ' minutes', undefined, null, tooLongText);
@@ -87,8 +93,10 @@ export function classifyEngine(problem: unknown): FailureKind {
   return 'other';
 }
 
-const messages: Record<FailureKind | 'provider' | 'acted', string> = {
+export const failureMessages: Readonly<Record<FailureKind | 'provider' | 'acted' | 'no_cards' | 'handed', string>> = {
   provider: '本機 AI 的服務暫時出錯（過載或伺服器錯誤），備用模型也沒能完成。請稍後再試。',
+  no_cards: '這個 Agent 能用的本機 AI 不能處理派工卡（Codex 沒有交件工具）。請把它的模型改成 Claude，或把卡片改派給別人。',
+  handed: '這件工作已經派工、驗收或交出派工卡，之後本機 AI 中斷。為了避免重複，這件工作不自動重跑，請手動決定要不要重新交辦。',
   acted: '已經做過核准的對外動作，為了避免重複，這件工作不自動重跑，請手動決定要不要重新交辦。',
   auth: '登入失效。請到「連接我的 AI」重新登入。',
   quota: '本機 AI 帳號的額度用完。',
@@ -101,10 +109,18 @@ const messages: Record<FailureKind | 'provider' | 'acted', string> = {
 export const localNeedsClaudeText = '這件工作會用到這台電腦上的資料夾，目前只能由 Claude 執行（Codex 還不能限制在授權的資料夾內），'
   + '但這次 Claude 沒能接手。請確認這台電腦的 Claude 已登入、額度還沒用完，或把這個 Agent 的主要模型改成 Claude。';
 
+/** A value that names a PostgreSQL database: postgres://, postgresql:// or jdbc:postgresql://, also with a driver
+ *  (postgresql+asyncpg://), in any case, after any spaces. Such a value is never passed on, whatever its name.
+ *  scripts/child-env.mjs holds the same pattern. */
+export const databaseUrlValue = /^\s*(?:jdbc:)?postgres(?:ql)?(?:\+[a-z0-9]+)?:\/\//i;
+/** The variables of `names` that this process has, without a database address. */
+const passed = (names: readonly string[]): Record<string, string> => Object.fromEntries(names.flatMap((key) => {
+  const value = process.env[key];
+  return value === undefined || databaseUrlValue.test(value) ? [] : [[key, value]];
+}));
+
 const allowedEnv = ['HOME', 'USER', 'LOGNAME', 'PATH', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TMPDIR', 'TERM'];
-export const engineEnv = () => Object.fromEntries(
-  allowedEnv.flatMap(key => process.env[key] === undefined ? [] : [[key, process.env[key]]]),
-);
+export const engineEnv = () => passed(allowedEnv);
 
 export const vcsEnvNames = ['SSH_AUTH_SOCK', 'GH_TOKEN', 'GITHUB_TOKEN', 'GH_HOST', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY',
   'http_proxy', 'https_proxy', 'no_proxy'] as const;
@@ -112,7 +128,7 @@ export const vcsEnvNames = ['SSH_AUTH_SOCK', 'GH_TOKEN', 'GITHUB_TOKEN', 'GH_HOS
  *  engineEnv, vcsEnvNames, and never a prompt (a Bridge has no terminal to answer one). */
 export const vcsEnv = (): NodeJS.ProcessEnv => ({
   ...engineEnv(),
-  ...Object.fromEntries(vcsEnvNames.flatMap(key => process.env[key] === undefined ? [] : [[key, process.env[key]]])),
+  ...passed(vcsEnvNames),
   GH_PROMPT_DISABLED: '1', GIT_TERMINAL_PROMPT: '0',
 });
 
@@ -171,8 +187,9 @@ async function attachmentBytes(task: Task, tools: Tools) {
 
 export interface LocalSetup {
   scopeOf: (task: Task) => LocalScope | undefined;
-  /** The user's own limits (Bridge settings file, next to allowedDomains); read for every task. */
-  limits?: () => Promise<RunLimits>;
+  /** The user's own limits (Bridge settings file, next to allowedDomains); read for every task, with the folders the
+   *  run may write. */
+  limits?: (writable: readonly string[]) => Promise<RunLimits>;
   roots?: ScopeRoots;
   /** Option (a): each key gets its own CLAUDE_CONFIG_DIR (needs `claude auth login` per key). Default (b). */
   scopedConfig?: boolean;
@@ -183,11 +200,21 @@ export interface LocalSetup {
 interface Choice { engine: LocalEngineId; model: string | undefined }
 
 export function executeWithEngines(engines: readonly LocalEngine[], order: ReadonlyMap<string, readonly LocalEngineId[]> = new Map(),
-  localSetup?: LocalSetup, options: { now?: () => number; github?: RunGh } = {}): BridgeExecution {
+  localSetup?: LocalSetup, options: {
+    now?: () => number;
+    github?: RunGh;
+    staffPlan?: BridgeExecution;
+  } = {}): BridgeExecution {
   const now = options.now ?? Date.now;
   // The main model of an agent with fallback models that failed recently (key agent/engine/model): when, and why.
   const failedAt = new Map<string, { at: number; reason: FallbackReason; model: string }>();
   return async (claimed, tools) => {
+    if (claimed.staff_plan) {
+      return options.staffPlan ? options.staffPlan(claimed, tools) : {
+        status: 'failed', text: failureMessages.unsupported, summary: '', error_kind: 'unsupported',
+        engine: 'claude', account: claimed.allowed_accounts[0] ?? 'personal', model_used: '',
+      };
+    }
     let task = claimed;
     if (task.github?.length) {
       try {
@@ -211,8 +238,13 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
       chain = ids.map(id => ({ engine: id, model: preference === id ? task.agent.model.model : undefined }));
     }
     const legacy = fallbacks.length === 0;
-    const scope = localSetup?.scopeOf(task);
     const chosen = chain[0];
+    if (task.dispatch_card) {
+      chain = chain.filter(item => engines.find(engine => engine.id === item.engine)?.takesCards === true);
+      if (chain.length === 0) return { status: 'failed', text: failureMessages.no_cards, summary: '', account: task.allowed_accounts[0] ?? 'personal',
+        engine: 'mock', model_used: '', error_kind: 'unsupported' };
+    }
+    const scope = localSetup?.scopeOf(task);
     const codexRefused = scope !== undefined && chain.some(choice => choice.engine === 'codex');
     if (codexRefused) {
       chain = chain.filter(choice => choice.engine !== 'codex');
@@ -245,6 +277,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
     let primaryAccount: Account['account'] | undefined =
       mainAccount && task.allowed_accounts.includes(mainAccount.account) ? mainAccount.account : undefined;
     const done = { approvedA3: false };
+    const dispatch = dispatchRun(task, tools);
     const attemptTools: typeof tools = {
       ...tools,
       requestAction: async (request, takenOver) => {
@@ -295,9 +328,11 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
           [...folders.map(folder => folder.path), ...await (localSetup?.authorizedFolders ?? (() => Promise.resolve([])))()]);
         if (problem) {
           console.warn('[bridge] ' + task.task_id + ': local working folder ' + problem);
-          return { status: 'failed', text: messages.blocked, summary: '', error_kind: 'blocked', ...lastAttempt };
+          return { status: 'failed', text: failureMessages.blocked, summary: '', error_kind: 'blocked', ...lastAttempt };
         }
-        const limits = await (localSetup?.limits ?? (() => Promise.resolve(unlimited)))();
+        // Where the run's commands may write: the task folder, its writable folders and the sandbox's TMPDIR.
+        const writable = [paths.cwd, ...await writableFolders(folders, scope.agent), '/tmp/claude'];
+        const limits = await (localSetup?.limits ?? (() => Promise.resolve(unlimited)))(writable);
         try {
           await pruneScope(scope, limits.keep_days, { ...localSetup?.roots, scopedConfig: localSetup?.scopedConfig });
           await pruneVersions(join(paths.root, 'versions'));
@@ -305,7 +340,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
           // Clean-up never fails a task; it runs again next time.
         }
         local = {
-          conversationId: scope.conversationId, sessions: sessionStore(paths.sessions), limits,
+          key: scope.key, conversationId: scope.conversationId, sessions: sessionStore(paths.sessions), limits,
           projectsRoot: localSetup?.roots?.projectsRoot ?? (localSetup?.scopedConfig ? join(paths.configDir, 'projects') : defaultProjectsRoot()),
           ...(localSetup?.scopedConfig && { configDir: paths.configDir }),
           ...(folders.length > 0 && { folders: {
@@ -320,7 +355,8 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
       const denied = await otherScopeFolders(scope, localSetup?.roots);
       try {
         for (const file of files.values()) await writeFile(join(cwd, file.name), file.bytes, { mode: 0o600 });
-        const result = await engine.run({ model, cwd, task, tools: attemptTools, saved, denied, ...(local && { local }), ...(effort && { effort }) });
+        const result = await engine.run({ model, cwd, task, tools: attemptTools, saved, denied, ...(local && { local }), ...(effort && { effort }),
+          ...(dispatch && engine.takesCards && { dispatch }) });
         tools.signal.throwIfAborted();
         if (isMain && mainKey) failedAt.delete(mainKey);
         const text = cutForSending(result.text.trim(), 20000);
@@ -336,12 +372,15 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
         // prompt and knowledge text (codex.ts never prints it), so only Claude's SDK-built reason is shown.
         const detail = engine.id === 'claude' && problem instanceof EngineFailure ? ': ' + cutText(problem.message, 300) : '';
         console.warn('[bridge] ' + task.task_id + ': ' + engine.id + ' failed (' + error_kind + (reason ? ', ' + reason : '') + ')' + detail);
+        if (dispatch?.acted() && (reason || error_kind === 'quota')) {
+          return { status: 'failed', text: failureMessages.handed, summary: '', ...lastAttempt, error_kind: 'blocked' };
+        }
         if (done.approvedA3 && (reason || error_kind === 'quota')) {
-          return { status: 'failed', text: messages.acted, summary: '', ...lastAttempt, error_kind: 'blocked' };
+          return { status: 'failed', text: failureMessages.acted, summary: '', ...lastAttempt, error_kind: 'blocked' };
         }
         if (legacy || !reason) {
           if (error_kind !== 'quota') {
-            const text = problem instanceof EngineFailure && problem.userText ? problem.userText : messages[error_kind];
+            const text = problem instanceof EngineFailure && problem.userText ? problem.userText : failureMessages[error_kind];
             return { status: 'failed', text, summary: '', error_kind, ...lastAttempt };
           }
           quotaSeen = true;
@@ -365,13 +404,13 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
       }
     }
     if (quotaSeen && lastAttempt) return {
-      status: 'waiting_quota', text: messages.quota, summary: '', ...lastAttempt, error_kind: 'quota',
+      status: 'waiting_quota', text: failureMessages.quota, summary: '', ...lastAttempt, error_kind: 'quota',
       ...(retryAt && { retry_at: retryAt.toISOString() }),
     };
-    if (fallbackSeen && lastAttempt) return { status: 'failed', text: messages.provider, summary: '', ...lastAttempt, error_kind: 'other' };
+    if (fallbackSeen && lastAttempt) return { status: 'failed', text: failureMessages.provider, summary: '', ...lastAttempt, error_kind: 'other' };
     if (codexRefused && !lastAttempt) return { status: 'failed', text: localNeedsClaudeText, summary: '',
       account: task.allowed_accounts[0] ?? 'personal', engine: 'mock', model_used: '', error_kind: 'unsupported' };
-    return { status: 'failed', text: messages.auth, summary: '', account: task.allowed_accounts[0] ?? 'personal',
+    return { status: 'failed', text: failureMessages.auth, summary: '', account: task.allowed_accounts[0] ?? 'personal',
       engine: 'mock', model_used: '', error_kind: 'auth' };
   };
 }

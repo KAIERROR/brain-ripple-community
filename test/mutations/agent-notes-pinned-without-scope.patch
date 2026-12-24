@@ -1,0 +1,17 @@
+# test: apps/api/test/s6p-138-memory.integration.ts
+# expect-red: MM-2, M-2: a channel task reads only that channel's notes and the owner's; nothing above its level
+# expect-red: work with a channel and a work item reads only that channel's notes and the owner's; without a channel, the item's
+# expect-red: a channel mention that carries a work item reads only that channel's notes and the owner's
+diff --git a/apps/api/src/memory-routes.ts b/apps/api/src/memory-routes.ts
+index 6cdf647d..8e707763 100644
+--- a/apps/api/src/memory-routes.ts
++++ b/apps/api/src/memory-routes.ts
+@@ -418,7 +418,7 @@ export class AgentMemory {
+         m.from_limited, m.from_local
+       from agent_memories m
+       where m.tenant_id = ${session.tenantId} and m.agent_id = ${task.agent_id} and m.status = 'active' and m.pinned
+-        and m.data_level = any(${levels}::text[]) ${this.scoped(task)}
++        and m.data_level = any(${levels}::text[]) 
+       order by m.created_at, m.id limit ${memoryAgentMax}`.execute(tx)).rows;
+     await raiseTaskLevel(tx, session, task, { limited: pinned.some((row) => row.from_limited),
+       localNotes: pinned.some((row) => row.from_local) });

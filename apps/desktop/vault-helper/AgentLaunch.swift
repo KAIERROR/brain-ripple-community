@@ -9,21 +9,30 @@ struct AgentLaunch {
     /// Google's own signature, whatever the version.
     static let signer = "anchor apple generic and identifier \"com.google.Chrome\" and certificate leaf[subject.OU] = \"EQHXZ8M8AV\""
     /// Inside the app's own folder, which the Agent's command sandbox may neither read nor write.
-    static var folder: URL {
+    static var root: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Brain Ripple/AgentBrowser", isDirectory: true)
     }
 
-    static func start() -> Result<AgentProcess, AgentRefusal> {
+    /// One folder for each person in each workspace: the next one never finds the sign-ins of the one before.
+    static func folder(_ owner: PairedOwner) -> URL { root.appendingPathComponent(owner.name, isDirectory: true) }
+
+    static func start(_ owner: PairedOwner) -> Result<AgentProcess, AgentRefusal> {
         // The signature first: a Chrome with a file missing hangs at the start and leaves a system window open.
         switch choose(apps, signer: signer) {
         case let .failure(refusal): return .failure(refusal)
-        case let .success(app): return run(app + "/" + program, folder: folder, signer: signer)
+        case let .success(app): return run(app + "/" + program, folder: folder(owner), signer: signer)
         }
     }
 
     static func run(_ program: String, folder: URL, signer: String) -> Result<AgentProcess, AgentRefusal> {
-        guard hasEnded(folder), prepare(folder) else { return .failure(.folderUnusable) }
-        guard let child = AgentChild(program: program, arguments: arguments(folder: folder.path), folder: folder) else { return .failure(.chromeUnusable) }
+        guard own(folder.deletingLastPathComponent()), hasEnded(folder), prepare(folder) else { return .failure(.folderUnusable) }
+        // The way out first: without it there is no browser.
+        guard let proxy = AgentProxy() else { return .failure(.chromeUnusable) }
+        guard let child = AgentChild(program: program, arguments: arguments(folder: folder.path, proxy: proxy.port), folder: folder, wall: proxy) else {
+            proxy.close()
+            return .failure(.chromeUnusable)
+        }
+        proxy.whenBroken { [weak child] in child?.close() }
         // Again, for what really runs: the file may have been changed since.
         guard isSigned(running: child.pid, by: signer) else { child.read({ _ in false }, ended: {}); child.close(); return .failure(.chromeUnusable) }
         return .success(child)
@@ -36,12 +45,14 @@ struct AgentLaunch {
     }
 
     /// A private pipe and no TCP port. `--use-mock-keychain`: no Keychain window; the folder is the protection.
-    static func arguments(folder: String) -> [String] {
+    /// Everything through the proxy, also what Chrome would open by itself: this Mac (`<-loopback>`), QUIC, and what a call between browsers uses (see `settings`).
+    static func arguments(folder: String, proxy: UInt16) -> [String] {
         ["--remote-debugging-pipe", "--user-data-dir=" + folder, "--use-mock-keychain", "--no-first-run", "--no-default-browser-check",
          "--no-startup-window", "--disable-sync", "--disable-extensions", "--disable-component-extensions-with-background-pages",
          "--disable-breakpad", "--disable-crash-reporter", "--disable-background-networking", "--disable-component-update",
          "--disable-back-forward-cache", "--disable-session-crashed-bubble", "--hide-crash-restore-bubble",
          "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
+         "--proxy-server=http://127.0.0.1:\(proxy)", "--proxy-bypass-list=<-loopback>", "--disable-quic", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
          "--disable-features=MediaRouter,DialMediaRouteProvider,AutofillServerCommunication,Prerender2,OptimizationHints,Translate"]
     }
 
@@ -118,7 +129,7 @@ struct AgentLaunch {
     }
 
     /// A folder of this user alone, and not a link to somewhere else.
-    private static func own(_ folder: URL) -> Bool {
+    static func own(_ folder: URL) -> Bool {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         var info = stat()
         return lstat(folder.path, &info) == 0 && info.st_mode & S_IFMT == S_IFDIR && info.st_uid == getuid() && chmod(folder.path, 0o700) == 0
@@ -134,6 +145,9 @@ struct AgentLaunch {
                                                        "midi_sysex": 2, "window_placement": 2, "local_fonts": 2, "idle_detection": 2, "sensors": 2]] as [String: Any],
         "autofill": ["enabled": false, "profile_enabled": false, "credit_card_enabled": false],
         "session": ["restore_on_startup": 5], "signin": ["allowed": false],
+        // Calls between browsers send no UDP of their own: UDP does not go through the proxy.
+        // Chrome takes this only from its settings: `--force-webrtc-ip-handling-policy` is read by the content shell alone (Chromium source).
+        "webrtc": ["ip_handling_policy": "disable_non_proxied_udp"],
     ]
 
     private static func merge(_ old: [String: Any], _ new: [String: Any]) -> [String: Any] {
@@ -147,6 +161,7 @@ struct AgentLaunch {
 /// The browser's process and its two pipes (file descriptors 3 and 4 on its side).
 final class AgentChild: AgentProcess {
     let pid: Int32
+    let wall: AgentWall
     private let folder: URL
     var keepsNothing: Bool { AgentLaunch.keepsNothing(folder) }
     private let input: Int32
@@ -158,8 +173,9 @@ final class AgentChild: AgentProcess {
     private var closing = false
 
     /// Nothing of this process goes along: no environment (`SSLKEYLOGFILE`, `DYLD_*`) but the home folder, no other open file.
-    init?(program: String, arguments: [String], folder: URL) {
+    init?(program: String, arguments: [String], folder: URL, wall: AgentWall) {
         self.folder = folder
+        self.wall = wall
         var down: [Int32] = [-1, -1], up: [Int32] = [-1, -1]
         guard pipe(&down) == 0 else { return nil }
         guard pipe(&up) == 0 else { down.forEach { Darwin.close($0) }; return nil }
@@ -221,6 +237,7 @@ final class AgentChild: AgentProcess {
             while waitpid(pid, &status, 0) < 0, errno == EINTR {}
             lock.withLock { gone = true }
             Darwin.close(output)
+            wall.close()
             ended()
         }
         thread.stackSize = 4 << 20

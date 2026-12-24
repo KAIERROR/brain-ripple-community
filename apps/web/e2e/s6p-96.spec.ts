@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext } from '@playwright/test';
 import { channelCreate, messageCreate } from '@brain-ripple/contracts/chat';
+import { rail } from './nav.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -14,7 +15,7 @@ async function ownChannel(browser: Browser, who: 'alice' | 'lena', name: string)
   const page = await context.newPage();
   await page.goto('/?as=' + who);
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByRole('textbox', { name: '訊息' }).or(page.getByText('Bell Tech', { exact: true })).first()).toBeVisible();
+  await expect(page.getByRole('textbox', { name: '訊息' }).or(rail(page)).first()).toBeVisible();
   const created = await page.request.post('/api/channels', { data: channelCreate.parse({ name, visibility: 'private', member_ids: [] }) });
   expect(created.status(), await created.text()).toBe(201);
   return { page, id: (await created.json() as { id: string }).id };

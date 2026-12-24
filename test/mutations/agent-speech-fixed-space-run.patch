@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-locked.integration.ts
+# expect-red: a fixed sentence holds nothing the Agent can choose
+diff --git a/apps/api/src/a2a-locked.ts b/apps/api/src/a2a-locked.ts
+--- a/apps/api/src/a2a-locked.ts
++++ b/apps/api/src/a2a-locked.ts
+@@ -20,7 +20,7 @@ const enSentence: Record<string, string> = {
+ };
+ const automaticSpeech: readonly (readonly [RegExp, (said: string) => string])[] = [
+   [new RegExp(`^${zhStatus}[。.!]?$`, 'u'), (said) => `${said}。`],
+-  [new RegExp(`^目前進度[:：] ?${zhStatus}[。.!]?$`, 'u'), (said) => `目前進度：${said}。`],
++  [new RegExp(`^目前進度[:：]\\s*${zhStatus}[。.!]?$`, 'u'), (said) => `目前進度：${said}。`],
+   [/^請問(目前進度如何|這項工作的狀態是什麼|驗證已完成了嗎)[?？]$/u, (said) => `請問${said}？`],
+   [/^(completed|not started|in progress|testing|awaiting review)[.!]?$/u, (said) => enSentence[said] ?? said],
+   [/^(what is the current status|is verification complete)\?$/u, (said) => enSentence[said] ?? said],

@@ -1,0 +1,15 @@
+# test: apps/api/test/dm.integration.ts
+# expect-red: the mark of a limited document stays in the DM with the Agent that read it
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index c5de71c..d89d977 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -166,7 +166,7 @@ export class AgentDm {
+       where tenant_id = ${session.tenantId} and owner_id = ${session.userId} and agent_id = ${agentId} and context_start
+         ${beforeSeq ? sql`and seq <= ${beforeSeq}` : sql``}`.execute(tx)).rows.at(0)?.seq ?? null;
+     return (await sql<TurnRow>`select t.*, h.body as handoff, m.seq::text as message_seq,
+-        exists (select from agent_tasks x where x.tenant_id = t.tenant_id and x.request_id = t.request_id and x.limited_touched)
++        exists (select from agent_tasks x where x.tenant_id = t.tenant_id and x.origin_user_id = t.origin_user_id and x.limited_touched)
+           as tree_limited,
+         exists (select from agent_tasks x where x.tenant_id = t.tenant_id and x.request_id = t.request_id and x.people_touched)
+           as tree_people,

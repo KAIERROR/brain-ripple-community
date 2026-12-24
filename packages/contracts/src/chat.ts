@@ -2,7 +2,8 @@ import { z } from 'zod';
 
 import { agentKind } from './agents.ts';
 import { AttachmentId, attachmentMaxBytes, attachmentName, attachmentType } from './attachments.ts';
-import { AgentId, ChannelId, DmId, DmMessageId, MessageId, OrgUnitId, TaskId, TenantId, UserId } from './ids.ts';
+import { agentAskCode } from './bridge.ts';
+import { AgentId, ChannelId, DmId, DmMessageId, MessageId, OrgUnitId, TaskId, TenantId, UserId, WorkItemId } from './ids.ts';
 import { dataLevel } from './policy.ts';
 import { promotionMaxMessages } from './promotions.ts';
 import { messageRef, refInputs, refMaxPerMessage } from './refs.ts';
@@ -58,6 +59,7 @@ export const channelCreate = z.strictObject({
   // The creator is always added as owner; extra members are optional.
   member_ids: UserId.array().max(200).default([]),
 });
+export const channelAgentAutoSpeakUpdate = z.strictObject({ enabled: z.boolean() });
 
 export const channelRecord = z.object({
   id: ChannelId,
@@ -66,6 +68,9 @@ export const channelRecord = z.object({
   description: z.string(),
   visibility: channelVisibility,
   data_level: dataLevel,
+  agent_auto_speak: z.boolean().optional(),
+  // Only owners need to know why they cannot enable the setting.
+  agent_auto_speak_blocked: z.boolean().optional(),
   archived: z.boolean(),
   created_by: UserId,
   created_at: timestamp,
@@ -153,17 +158,29 @@ export const messageRecord = z.object({
   agent_kind: agentKind.optional(),
   locked: agentMessageLock.optional(),
   ask_summary: z.object({
-    expected: z.number().int().min(1).max(5), replied: z.number().int().min(0).max(5), deadline_at: timestamp,
+    expected: z.number().int().min(1).max(5), replied: z.number().int().min(0).max(5),
+    held: z.number().int().min(0).max(5).default(0), deadline_at: timestamp,
+    // Merged or stopped before the deadline: nobody is waited for any more. Older servers omit it.
+    closed: z.boolean().optional(),
+  }).optional(),
+  // agent_message only: a fixed question about a work item, or the server's own answer to one (「系統依工作項目
+  // 資料回覆」). Written by the server's function, never from a request. owner_id only on an ask_owner answer, and only
+  // for a reader who may read the item now; null when the owner is not a current member.
+  work_item_fact: z.object({
+    role: z.enum(['question', 'answer']), ask: agentAskCode, work_item_id: WorkItemId,
+    owner_id: UserId.nullable().optional(),
   }).optional(),
   origin: z.enum(['staff', 'direct']).optional(),
+  offers_takeover: z.literal(true).optional(),
   deleted_at: timestamp.nullable().default(null),
   deleted_by: z.enum(['author', 'admin']).nullable().default(null),
   files: messageFile.array().max(messageMaxFiles).default([]),
   refs: messageRef.array().max(refMaxPerMessage).default([]),
 }).refine((message) => (message.deleted_at === null) === (message.deleted_by === null)
   && (message.deleted_at === null || (message.body === '' && message.mentions.length === 0 && message.origin === undefined
+    && message.offers_takeover === undefined
     && message.files.length === 0 && message.refs.length === 0)),
-{ message: 'a tombstone has deleted_at and deleted_by, no text, no mentions, no origin, no files and no refs' });
+{ message: 'a tombstone has deleted_at and deleted_by, no text, no mentions, no origin, no takeover, no files and no refs' });
 export type Message = z.infer<typeof messageRecord>;
 
 // Cursor pagination by message id. Results are ordered oldest → newest.
@@ -209,6 +226,10 @@ export const dmRecord = z.object({
 export type Dm = z.infer<typeof dmRecord>;
 export const dmPeerLeftMessage = '對方已離開工作區，這則私訊只能讀，不能再發訊息。';
 export const dmList = z.object({ items: dmRecord.array() });
+/** 409 CHANNEL_ARCHIVED: a member posts, uploads or edits in an archived channel. */
+export const channelArchivedMessage = '頻道已封存，只能讀，不能再發言、上傳檔案或編輯訊息。';
+/** The step on a task's page, for its asker, when its channel is archived and takes no line of it. */
+export const channelArchivedStep = '頻道封存期間，這項工作的狀態和結果不會貼到頻道，請在這裡看。';
 
 export const dmPersonMaxFiles = 5;
 
@@ -254,7 +275,7 @@ export const dmMessageRecord = z.object({
   created_at: timestamp,
   /** Set by every edit (「已編輯」). */
   edited_at: timestamp.nullable(),
-  /** Set on the tombstone (「已刪除」, or 「已由核心圈移除」 when deleted_by is admin). */
+  /** Set on the tombstone (「已刪除」, or 「已由管理員移除」 when deleted_by is admin). */
   deleted_at: timestamp.nullable().default(null),
   deleted_by: z.enum(['author', 'admin']).nullable().default(null),
   files: dmFile.array().max(dmPersonMaxFiles).default([]),
@@ -274,7 +295,7 @@ export const dmFilesExpiredLabel = '附檔已過保存期限';
 /** What the screens show in place of a deleted message, and where a task or reference used one. */
 export const dmDeletedLabels = {
   author: '已刪除',
-  admin: '已由核心圈移除',
+  admin: '已由管理員移除',
   quoted: '引用的訊息已刪除',
   taskContext: '引用的訊息之後被刪除',
 } as const;
@@ -306,8 +327,9 @@ export const messageRemovalReasonLabels: Record<MessageRemovalReason, string> = 
   confidential: '機密內容',
   other: '其他',
 };
-export const messageRemovedLabel = '已由核心圈移除';
 export const messageRemovedStoredLabel = '已由管理員移除';
+/** What a removed message reads as. Workspace-wide and the same as the stored text: it does not follow renamed tiers. */
+export const messageRemovedLabel = messageRemovedStoredLabel;
 
 export const MessageRemovalId = z.string().regex(/^mrm_[a-f0-9]{32}$/);
 export const messageRemovalCreate = z.strictObject({ reason: messageRemovalReason });
@@ -387,12 +409,19 @@ export const chatApiError = z.strictObject({
       'PAYLOAD_TOO_LARGE', 'RATE_LIMITED', 'INTERNAL', 'UNAVAILABLE',
       'SUCCESSOR_CHANGED',
       'DM_PEER_LEFT',
+      'CHANNEL_ARCHIVED',
+      'guest_present',
+      'NO_TARGET',
       'INVITATION_CHANNEL_LEVEL',
       'NAME_TAKEN', 'UNIT_ARCHIVED', 'LAST_LEAD', 'UNIT_CHANNEL', 'UNIT_NOT_PROJECT', 'NOT_COMPANY_AGENT',
-      'CARD_CHANGED', 'TRANSFER_PENDING', 'TRANSFER_CAP', 'HANDLED_BEFORE', 'TARGET_CANNOT_READ', 'REASON_REQUIRED',
+      'CARD_CHANGED', 'TRANSFER_PENDING', 'TRANSFER_CAP', 'HANDLED_BEFORE', 'TARGET_CANNOT_READ', 'CARD_WORDS_LIMITED', 'REASON_REQUIRED',
       'RETURNED_BY_TARGET', 'NOT_ALLOWED_NOW',
-      'NOT_SUBMITTED',
+      'NOT_SUBMITTED', 'LOCAL_CONTENT_CONFIRM',
       'TAKEOVER_NOT_ALLOWED',
+      'EXPORT_CHANGED',
+      'ABOVE_OWNER_LEVEL',
+      'UPLOAD_LIMIT_MEMBER', 'UPLOAD_LIMIT_WORKSPACE', 'DOCUMENT_LIMIT_MEMBER',
+      'NOT_AWAITING', 'PREVIEW_REQUIRED', 'PREVIEW_STALE', 'PREVIEW_EXPIRED', 'UNCONFIRMED',
     ]),
     message: z.string(),
     retryable: z.boolean(),

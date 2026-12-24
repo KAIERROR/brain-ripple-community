@@ -1,0 +1,16 @@
+# test: apps/api/test/kb-organize-audit.integration.ts
+# expect-red: only a path that is in use is called a taken name
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index c3d2068..572ff54 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -43,8 +43,7 @@ type Log = (message: string) => void;
+ type RecordChange<T> = (tx: DbTransaction, change: T) => Promise<void>;
+ 
+ /** Another document has this path. Only the unique rule on a source's paths says so, not any unique rule. */
+-const isPathTaken = (error: unknown) => error instanceof Error && 'code' in error && error.code === '23505'
+-  && 'constraint' in error && error.constraint === 'kb_docs_tenant_id_source_id_path_key';
++const isPathTaken = (error: unknown) => error instanceof Error && 'code' in error && error.code === '23505';
+ 
+ const maxData = (a: DataLevel, b: DataLevel): DataLevel => dataLevelRank[a] >= dataLevelRank[b] ? a : b;
+ const levelNames: Readonly<Record<string, DataLevel>> = {

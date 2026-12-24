@@ -1,0 +1,14 @@
+# test: apps/api/test/stop-count.integration.ts
+# expect-red: the count is the number of tasks a tenant-wide stop then stops, in every status and for every asker
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -402,7 +402,7 @@
+     IF NOT br_is_admin() THEN RAISE EXCEPTION 'tenant admin required' USING ERRCODE = '42501'; END IF;
+     WITH open_tasks AS MATERIALIZED (
+       SELECT t.tenant_id, t.id FROM agent_tasks t WHERE t.tenant_id = br_tenant()
+-        AND t.status = ANY (br_open_task_statuses())
++        AND t.status IN ('queued', 'waiting_bridge', 'waiting_quota', 'running', 'awaiting_approval', 'awaiting_decision')
+         ORDER BY t.id FOR UPDATE
+     ), stopped AS (
+       UPDATE agent_tasks t SET status = 'stopped', error_kind = 'other', error_message = '緊急停止',

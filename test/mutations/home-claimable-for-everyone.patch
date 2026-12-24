@@ -1,0 +1,14 @@
+# test: apps/web/src/home-company.test.tsx
+# expect-red: only who the server lets claim work is pointed at it; not yet known counts as no
+diff --git a/apps/web/src/home-columns.ts b/apps/web/src/home-columns.ts
+--- a/apps/web/src/home-columns.ts
++++ b/apps/web/src/home-columns.ts
+@@ -59,7 +59,7 @@ export function workInColumn(work: readonly WorkItem[], me: string, column: 'doi
+ /** How much open work to point at under 進行中. Only who the server lets claim work (GET /api/me →
+  *  permissions.claim_work) is told about it; unknown counts as no. */
+ export function claimableCount(claimWork: boolean | undefined, work: readonly Pick<WorkItem, 'status'>[] | undefined) {
+-  if (claimWork !== true) return 0;
++  if (claimWork === false) return 0;
+   return work?.filter(item => item.status === 'open').length ?? 0;
+ }
+ 

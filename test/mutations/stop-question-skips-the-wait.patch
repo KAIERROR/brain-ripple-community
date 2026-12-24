@@ -1,0 +1,14 @@
+# test: apps/web/src/stop-work.test.tsx
+# expect-red: a press on 確定停全公司 that came too soon sends nothing and asks the app nothing
+diff --git a/apps/web/src/stop-work.tsx b/apps/web/src/stop-work.tsx
+index e42f605a..d16f2692 100644
+--- a/apps/web/src/stop-work.tsx
++++ b/apps/web/src/stop-work.tsx
+@@ -140,7 +140,6 @@ export function StopWorkView({ state, isCore, onAction, onSend, tooSoon, trigger
+           <strong id="stop-panel-title">{question.title}</strong>
+           <p id="stop-panel-note">包含同事的工作，停掉後要重新交辦。{schedulesPausedNote}<br />{question.note}</p>
+           <button type="button" className="stop-choice danger outline" disabled={busy} onClick={event => {
+-            if (tooSoon(event)) return;
+             const human = pressedByHuman('stop_all', event);
+             onSend('tenant', human);
+           }}>{busy ? '停止中…' : '確定停全公司'}</button>

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: turns everything off when it is damaged, of another format, or open to others
+diff --git a/apps/bridge/src/extensions-file.ts b/apps/bridge/src/extensions-file.ts
+--- a/apps/bridge/src/extensions-file.ts
++++ b/apps/bridge/src/extensions-file.ts
+@@ -40,7 +40,7 @@
+   hash: fileHash,
+ });
+ const extensionsFile = z.strictObject({
+-  version: z.literal(1),
++  version: z.number(),
+   claude_md: fileHash.nullable().default(null),
+   /** Only the skills that are on. */
+   skills: skillEntry.array().default([]),

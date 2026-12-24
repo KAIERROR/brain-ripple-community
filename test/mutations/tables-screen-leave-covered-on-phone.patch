@@ -1,0 +1,15 @@
+# test: apps/web/e2e/data-tables.spec.ts
+# expect-red: leaving with an unsaved edit asks first: staying keeps the text, leaving drops it
+diff --git a/apps/web/src/app.tsx b/apps/web/src/app.tsx
+index 2379b817..cd7e78e7 100644
+--- a/apps/web/src/app.tsx
++++ b/apps/web/src/app.tsx
+@@ -419,7 +419,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
+       <WorkspaceNamesContext value={workspaceNames}>
+       <div className="workspace">
+         {/* On a phone the column covers the page, and with it the question whether to leave. */}
+-        <nav aria-label="工作區" className={'nav-shell' + (columnOpen && !leave.asked ? ' column-open' : '') + (withColumn ? '' : ' no-column')}
++        <nav aria-label="工作區" className={'nav-shell' + (columnOpen ? ' column-open' : '') + (withColumn ? '' : ' no-column')}
+           onKeyDown={event => { if (event.key === 'Escape') { setColumnOpen(false); setMoreOpen(false); } }}>
+           <Rail pins={pins} section={railSection(section, route.view, pins)} moreOpen={moreOpen} counts={counts}
+             running={running} quotaOut={quotaOut} userName={user.name} signingOut={signingOut}

@@ -2,6 +2,7 @@ import { describe, expect, test, vi } from 'vitest';
 
 import { approvalRecord, decisionCardRecord, taskRecord } from '@brain-ripple/contracts/a2a';
 import type { AgentTask } from '@brain-ripple/contracts/a2a';
+import { attachmentLimitMessages } from '@brain-ripple/contracts/attachments';
 import { decisionDetail, decisionViewPage } from '@brain-ripple/contracts/decisions';
 import { attachmentRecord, dmLimits, dmSendResult, dmThreadPage, instructionResult, levelRaiseRecord, taskStreamPage } from '@brain-ripple/contracts/dm';
 import { serverEvent } from '@brain-ripple/contracts/realtime';
@@ -154,6 +155,23 @@ describe('Agent DM states (A1–A9)', () => {
     await until(sent.task.id, task => task.status === 'succeeded');
   });
 
+  test('held Agent words from limited work: a held line and a held reply card carry limited_notice', async () => {
+    const { api, until } = setup();
+    const line = await api.send(own, { body: '[限定發言] 回覆客戶' });
+    await until(line.task.id, task => task.status === 'awaiting_decision');
+    const reply = await api.send(own, { body: '[限定回覆] 回覆客戶' });
+    await until(reply.task.id, task => task.status === 'awaiting_decision');
+    const items = (await api.decisionCards()).items.map(card => decisionCardRecord.parse(card));
+    const lineCard = items.find(card => card.task_id === line.task.id);
+    const replyCard = items.find(card => card.task_id === reply.task.id);
+    expect(lineCard?.limited_notice).toBe(true);
+    expect(lineCard?.speech_draft).toContain('假資料');
+    expect(lineCard?.held_message_id).toBeUndefined();
+    expect(replyCard?.limited_notice).toBe(true);
+    expect(replyCard?.held_message_id).toMatch(/^msg_/);
+    expect(items.filter(card => card.limited_notice)).toHaveLength(2);
+  });
+
   test('A5 failed and waiting; A6 stopped; steering while running', async () => {
     const { api, until } = setup();
     const failed = await api.send(own, { body: '[失敗] 試試看' });
@@ -194,6 +212,11 @@ describe('Agent DM states (A1–A9)', () => {
     expect((await api.upload(own, { name: 'empty.txt', type: 'text/plain', bytes: new Uint8Array() })).rejection).toBe('empty');
     expect((await api.upload(askOnly, { name: 'a.txt', type: 'text/plain', bytes: text('a') })).rejection).toBe('data_level');
     await expect(api.upload(own, { name: '../../.zshrc', type: '', bytes: text('a') })).rejects.toMatchObject({ status: 400 });
+    // As a server with no room left answers, read the way the screens read it.
+    for (const code of ['UPLOAD_LIMIT_MEMBER', 'UPLOAD_LIMIT_WORKSPACE'] as const) {
+      await expect(api.upload(own, { name: code + '.md', type: '', bytes: text('x') }))
+        .rejects.toMatchObject({ status: 422, code, message: attachmentLimitMessages[code] });
+    }
     // An attachment above the chosen level: 「進階」 cannot label the message lower than its content.
     const secret = await api.upload(own, { name: '機密.md', type: '', bytes: text('x') });
     await expect(api.send(own, { body: 'x', attachment_ids: [secret.id], advanced: { data_level: 'internal' } })).rejects.toMatchObject({ status: 400 });

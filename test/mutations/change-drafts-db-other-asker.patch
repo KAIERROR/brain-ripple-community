@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: the database prepares nothing on the task of another person
+diff --git a/apps/api/migrations/189-staff-change-drafts.sql b/apps/api/migrations/189-staff-change-drafts.sql
+--- a/apps/api/migrations/189-staff-change-drafts.sql
++++ b/apps/api/migrations/189-staff-change-drafts.sql
+@@ -134,7 +134,7 @@
+     -- Second check of the task, after the API's: the caller's own staff agent, for the caller, and already marked.
+     SELECT t.agent_id INTO v_agent FROM agent_tasks t
+       JOIN agents a ON a.tenant_id = t.tenant_id AND a.id = t.agent_id
+-      WHERE t.tenant_id = br_tenant() AND t.id = p_task AND t.origin_user_id = br_user() AND t.people_touched
++      WHERE t.tenant_id = br_tenant() AND t.id = p_task AND t.people_touched
+         AND a.kind = 'staff' AND a.owner_id = br_user();
+     IF v_agent IS NULL THEN RETURN 'not_here'; END IF;
+ 

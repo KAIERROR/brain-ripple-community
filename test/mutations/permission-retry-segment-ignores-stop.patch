@@ -1,0 +1,13 @@
+# test: apps/api/test/authz-reconcile.integration.ts
+# expect-red: the retry can be stopped while many documents wait; they are pushed after the next start
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -254,7 +254,6 @@ export class AuthzSync {
+         if (this.now() - started >= retrySegmentMs) break;
+       }
+       if (left === 0) return passed.size === 0;
+-      if (this.stopped) return false;
+     }
+   }
+ 

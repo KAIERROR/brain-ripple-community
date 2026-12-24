@@ -9,10 +9,11 @@
 // an approval.
 import { useState } from 'react';
 import type { Approval } from '@brain-ripple/contracts/a2a';
+import { isTauri } from '@tauri-apps/api/core';
 
 import { AgentText } from '../agent-text.tsx';
 import { editableFields, notEditableNotice, type EditableDraft } from '../approval-edit.ts';
-import { pressedByHuman } from '../human-press.ts';
+import { approveOf, pressedByHuman, signedByHuman, useProofNeededCheck } from '../human-press.ts';
 import type { ButtonClick, HumanAction } from '../notch.tsx';
 import type { ApprovalChoice } from '../s5a-api.ts';
 import { ApprovalEditor } from './approval-edit-view.tsx';
@@ -24,15 +25,19 @@ export interface ApprovalEditing {
   send: (draft: EditableDraft, version: { subject: string | null; body: string }) => Promise<void>;
 }
 
-export function ApprovalCardView({ approval, agentName, me, onDecide, onResubmit, onCancelTask, edit, now: fixedNow }: {
+export function ApprovalCardView({ approval, agentName, work, me, onDecide, onResubmit, onCancelTask, edit, now: fixedNow, desktop = isTauri() }: {
   approval: Approval;
   agentName: string;
+  /** The title of the work it belongs to, when I can see that work. */
+  work?: string | undefined;
   me: string;
-  onDecide: (decision: ApprovalChoice) => Promise<void>;
+  onDecide: (decision: ApprovalChoice, proof?: string) => Promise<void>;
   onResubmit: () => Promise<void>;
   onCancelTask: () => Promise<void>;
   edit?: ApprovalEditing | undefined;
   now?: number | undefined;
+  /** A payment is approved in the desktop App only. */
+  desktop?: boolean;
 }) {
   const clock = useNow();
   const now = fixedNow ?? clock;
@@ -40,9 +45,11 @@ export function ApprovalCardView({ approval, agentName, me, onDecide, onResubmit
   const [error, setError] = useState('');
   const [editing, setEditing] = useState<EditableDraft | 'none' | null>(null);
   const actions = approvalActions(approval, me, now);
+  useProofNeededCheck(actions.approve);
   const fields = editableFields(approval);
+  const elsewhere = isPaymentApproval(approval) && !desktop;
   const canEdit = edit !== undefined && fields.length > 0 && !isPaymentApproval(approval);
-  const act = (human: Promise<void>, action: () => Promise<void>) => {
+  const act = (human: Promise<string | undefined>, action: (proof?: string) => Promise<void>) => {
     setBusy(true);
     setError('');
     human.then(action).catch((problem: unknown) => {
@@ -55,7 +62,11 @@ export function ApprovalCardView({ approval, agentName, me, onDecide, onResubmit
   const fill = fillRows(approval);
   const press = (kind: HumanAction, action: () => Promise<void>) => (event: ButtonClick) => {
     const human = pressedByHuman(kind, event);
-    act(human, action);
+    act(human, () => action());
+  };
+  const approve = (event: ButtonClick) => {
+    const human = signedByHuman('approve', approveOf(approval), event);
+    act(human, proof => onDecide('approve', proof));
   };
 
   return (
@@ -67,6 +78,7 @@ export function ApprovalCardView({ approval, agentName, me, onDecide, onResubmit
       </header>
       <dl>
         <div><dt>Agent</dt><dd>{agentName}</dd></div>
+        {work && <div><dt>工作</dt><dd><bdi>{work}</bdi></dd></div>}
         {payment
           ? payment.map((row, index) => (
             <div key={String(index)} className={row.label === '總額' ? 'payment-total' : undefined}>
@@ -96,6 +108,7 @@ export function ApprovalCardView({ approval, agentName, me, onDecide, onResubmit
         <p className="muted">{payment ? paymentBoundNotice : '付款資料不完整。請拒絕這張卡，再重新提出付款。'}</p>}
       {actions.state === 'pending' && fillNotice(approval) && <p className="muted">{fillNotice(approval)}</p>}
       {actions.state === 'pending' && <p className="muted hint">只有按下按鈕才算數，在對話裡打「好」不算核准。</p>}
+      {elsewhere && actions.approve && <p><strong>到桌面 App 核准</strong></p>}
       {editing === 'none' && <p className="muted" role="status">{notEditableNotice}</p>}
       {edit && canEdit && editing !== null && editing !== 'none' && actions.state === 'pending' && actions.approve && (
         <ApprovalEditor draft={editing} fields={fields} busy={busy}
@@ -104,11 +117,11 @@ export function ApprovalCardView({ approval, agentName, me, onDecide, onResubmit
       )}
       <div className="form-actions">
         {actions.state === 'pending' && (editing === null || editing === 'none') && <>
-          <button type="button" className="primary" disabled={!actions.approve || busy} onClick={press('approve', () => onDecide('approve'))}>核准</button>
+          {!elsewhere && <button type="button" className="primary" disabled={!actions.approve || busy} onClick={approve}>核准</button>}
           {edit && canEdit && actions.approve && editing === null && (
             // Opening the editor decides nothing, so it needs no K-5 press; sending the edited version does (below).
             <button type="button" disabled={busy} title="改主旨或內文，送出就核准你改好的那一版"
-              onClick={() => { act(Promise.resolve(), async () => { setEditing((await edit.draft()) ?? 'none'); }); }}>編輯</button>
+              onClick={() => { act(Promise.resolve(undefined), async () => { setEditing((await edit.draft()) ?? 'none'); }); }}>編輯</button>
           )}
           <button type="button" disabled={!actions.reject || busy} onClick={press('reject', () => onDecide('reject'))}>拒絕</button>
           {actions.keepDraft && (

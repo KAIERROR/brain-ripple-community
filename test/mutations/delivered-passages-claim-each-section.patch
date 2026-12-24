@@ -1,0 +1,15 @@
+# test: apps/api/test/dm-bridge.integration.ts
+# expect-red: a claim records each document it hands passages of once, and every claim again
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index 9093307..e99ce28 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1594,7 +1594,7 @@ export class Orchestrator {
+         : (nothingShared ? (card ? kbCardAudienceNotice : kbEmptyAudienceNotice) : '') + (question ? kbNoHitNotice : ''),
+       level: maxKbLevel(refs),
+       // The documents in `items`, each once, for the claim to record when it hands the work out.
+-      docs: [...new Map(refs.map((ref) => [ref.doc_id, { id: ref.doc_id, data_level: ref.level }])).values()],
++      docs: refs.map((ref) => ({ id: ref.doc_id, data_level: ref.level })),
+     };
+   }
+ 

@@ -420,8 +420,47 @@ export async function mcpTargetIsClean(transport: McpTransport, target: string) 
 export const mcpServerKey = async (transport: McpTransport, targetNorm: string) =>
   (await sha256(transport + '\n' + targetNorm)).slice(0, 32);
 
+// ---- What a person reads before a change ----------------------------------------
+export type McpChangeContent =
+  | { op: 'accept'; server: { name: string; transport: McpTransport; target: string }; tools: readonly McpTool[] }
+  | { op: 'mark_readonly'; server_key: string; tool: string; schema_hash: string };
+/**
+ * The desktop App signs this over what it showed the person, and the API works it out again from what it kept: another
+ * name, address, tool, format or order is another fingerprint. The App's own copy of this is mcp_change.rs, and both
+ * are tested on apps/desktop/src-tauri/mcp-fingerprints.json.
+ */
+export function mcpChangeFingerprint(change: McpChangeContent) {
+  return sha256(canonicalJson(change.op === 'accept'
+    ? { op: change.op, server: { name: change.server.name, transport: change.server.transport, target: change.server.target },
+        tools: change.tools.map(({ tool, schema_hash }) => ({ tool, schema_hash })) }
+    : { op: change.op, server_key: change.server_key, tool: change.tool, schema_hash: change.schema_hash }));
+}
+
 // ---- Tool identity -----------------------------------------------------------
 export const isMcpToolName = (name: string) => /^[A-Za-z0-9_.-]{1,128}$/.test(name) && !name.includes('__');
+
+/**
+ * A target kept for the Computer Use driver: a stdio server whose command's file name is cua-driver (any folder, any
+ * case, with or without .exe). Such a server is never accepted, and a row of one already written is unknown when called.
+ * Only the command itself counts: a cua-driver started by another program (sh -c, npx) is that program's server.
+ */
+export function mcpReservedTarget(transport: McpTransport, targetNorm: string) {
+  if (transport !== 'stdio') return false;
+  let argv: unknown;
+  try {
+    argv = JSON.parse(targetNorm);
+  } catch {
+    return false;
+  }
+  if (!Array.isArray(argv) || typeof argv[0] !== 'string') return false;
+  const name = argv[0].split(/[\\/]/).at(-1)?.toLowerCase().replace(/\.exe$/, '');
+  return name === 'cua-driver';
+}
+
+export const mcpAction = ({ server_key, tool }: { server_key: string; tool: string }) => 'mcp.' + server_key + '.' + tool;
+
+/** What one call sends, before anything is masked: an approval is for exactly these arguments. Throws as canonicalJson. */
+export const mcpArgsHash = (args: unknown) => sha256(canonicalJson(args));
 
 /** A tool as its MCP server lists it. Every field is the server's own word. */
 export interface McpListedTool { name: string; description?: unknown; inputSchema?: unknown; annotations?: unknown }

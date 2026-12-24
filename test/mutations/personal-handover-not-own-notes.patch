@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-folder-setup-lock.integration.ts
+# expect-red: a set-up folder becomes someone else's personal space only when their tier may read all of it, archived and trashed too
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 06e962d8..e9418e74 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1528,7 +1528,7 @@
+       const ownerCeiling = tier ? tierDataCeiling[tier] : 'public';
+       aboveOwner = [input.classification ?? 'public', ...docs.flatMap((doc) => [doc.data_level, doc.kept])]
+         .some((level) => dataLevelRank[level] > dataLevelRank[ownerCeiling]);
+-      const handedOver = ownNotes && admin && confirmAboveOwner;
++      const handedOver = admin && confirmAboveOwner;
+       if (aboveOwner && !handedOver) throw new AboveNewOwner();
+       // What was confirmed: the documents that are here now stay readable to this owner. What comes later is not covered.
+       if (aboveOwner) await asApp(tx, () => sql`select br_kb_allow_owner(${space.id})`.execute(tx));

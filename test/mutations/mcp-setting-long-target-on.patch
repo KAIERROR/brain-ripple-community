@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: is refused for one the person cannot read whole, and for the old sse connection
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -203,7 +203,7 @@
+     // The last off goes first: sent after this, it would turn off what the person is about to turn on.
+     if (now.state.offs?.some(off => off.server_key === entry.server_key && isOffOf(person)(off))) throw new Refused('off_waiting');
+     const source = now.sources.find(isFrom(entry));
+-    const written = source && source.target.length <= maxTarget ? source.launch() : null;
++    const written = source ? source.launch() : null;
+     const name = entry.name.trim();
+     if (!source || !written || !name || name.length > maxName) throw new Refused('refused');
+     const has_keys = entry.accepted?.has_keys ?? source.has_keys;

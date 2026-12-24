@@ -1,0 +1,14 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: leaving the workspace oneself ends the requests of and about that person, on the record
+diff --git a/apps/api/src/members.ts b/apps/api/src/members.ts
+index 6698d577..8e3f5633 100644
+--- a/apps/api/src/members.ts
++++ b/apps/api/src/members.ts
+@@ -733,7 +733,6 @@ export class TierChanges {
+       if (grant) {
+         await this.audit.record(tx, { tenantId, actorId: userId, action: 'drive.unlinked', objectId: userId });
+       }
+-      await this.voidStaleRequests(tx, tenantId);
+       await this.sync.markPending(tx, tenantId, objects);
+       for (const row of await activeChanges(tx, tenantId)) {
+         if (row.requested_by === userId) await this.resolve(tx, tenantId, row, 'void', null);

@@ -1,7 +1,8 @@
 import { memoryAuthz } from '../src/authz.ts';
 import { AuthzSync } from '../src/authz-sync.ts';
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { after, before, test } from 'node:test';
@@ -15,9 +16,14 @@ import {
 import { closeCodes, realtimePath, serverEvent } from '@brain-ripple/contracts/realtime';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 import { createApp } from '../src/app.ts';
+import { createAuthenticated } from '../src/auth.ts';
 import { openDb, withSystemTenant } from '../src/db.ts';
 import type { DbSession } from '../src/db.ts';
 import { attachRealtime, createPgRealtimeBus } from '../src/realtime.ts';
+import type { GatewayOptions } from '../src/realtime.ts';
+import { slidingWindowLimiter } from '../src/rate-limit.ts';
+import { hasSessionCookie } from '../src/session-cookie.ts';
+import { upgradeSlots } from '../src/source-limit.ts';
 import { notify } from '../src/chat.ts';
 import { joinAsFixture } from './fixture-member.ts';
 
@@ -41,7 +47,9 @@ const resolveSession = (request: Request): Promise<DbSession | null> => {
   return Promise.resolve(userId && Object.values(users).includes(userId) ? { tenantId, userId } : null);
 };
 const authzSync = new AuthzSync(db, memoryAuthz());
-const app = createApp(db, resolveSession, audit, { authzSync });
+// Only a core member may make channels here (outer may not), so a makes every channel and direct message in this file:
+// more than the 10 a minute one person may. Only that limit is widened for this file; the others stay as in production.
+const app = createApp(db, resolveSession, audit, { authzSync, rateLimits: { create: slidingWindowLimiter(100, 60_000) } });
 const bus = createPgRealtimeBus(url, (message) => warnings.push(message));
 let server: Server;
 let gateway: ReturnType<typeof attachRealtime>;
@@ -102,7 +110,7 @@ function connect(who: Who | null, headers: Record<string, string> = { origin }):
   const closed = new Promise<number>((resolve) => { socket.on('close', (code) => { resolve(code); }); });
   return {
     socket, frames, closed,
-    async next(type, timeoutMs = 1000) {
+    async next(type, timeoutMs = 10_000) {
       const started = performance.now();
       const seen = new Set<ServerEvent>();
       while (performance.now() - started < timeoutMs) {
@@ -116,9 +124,16 @@ function connect(who: Who | null, headers: Record<string, string> = { origin }):
           setTimeout(resolve, 20);
         });
       }
-      throw new Error('Timed out waiting for ' + type);
+      throw new Error('Timed out waiting for ' + type + ': it never arrived in ' + String(timeoutMs) + ' ms; arrived: '
+        + (frames.map((frame) => frame.type).join() || 'nothing'));
     },
   };
+}
+
+/** Lost and late are two failures. next() waits long enough for a busy machine and says when an event never arrived;
+ *  this holds an event that did arrive to the one second a push may take. */
+function withinASecond({ event, ms }: { event: ServerEvent; ms: number }) {
+  assert.ok(ms < 1000, event.type + ' arrived, but late: ' + ms.toFixed(0) + ' ms (at most 1000)');
 }
 
 async function online(who: Who) {
@@ -152,7 +167,7 @@ void test('channel messages reach readable members within a second and nobody el
   const posted = messageRecord.parse(await rest('a', '/channels/' + channel.id + '/messages', { topic: 'live', body: 'hello ' + run }));
 
   const created = await b.next('message.created');
-  assert.ok(created.ms < 1000, 'latency ' + String(created.ms));
+  withinASecond(created);
   t.diagnostic('channel push latency ms ' + created.ms.toFixed(1));
   const unread = await b.next('unread.changed');
   const fromRest = messagePage.parse(await rest('b', '/channels/' + channel.id + '/messages')).items.at(-1);
@@ -166,6 +181,24 @@ void test('channel messages reach readable members within a second and nobody el
   assert.deepEqual(c.frames, []);
   for (const client of [a, b, c]) client.socket.close();
   await Promise.all([a, b, c].map((client) => client.closed));
+});
+
+void test('automatic speech notifies current channel members only', async () => {
+  const channel = channelRecord.parse(await rest('a', '/channels', {
+    name: 'rt-auto-speak-' + run, visibility: 'public', member_ids: [users.b],
+  }));
+  const [owner, member, outsider] = await Promise.all([online('a'), online('b'), online('c')]);
+  try {
+    const updated = channelRecord.parse(await rest('a', '/channels/' + channel.id + '/agent-auto-speak', { enabled: true }, 'PATCH'));
+    assert.equal(updated.agent_auto_speak, true);
+    const expected = { type: 'channel.agent_auto_speak_changed', channel_id: channel.id, enabled: true };
+    const notices = await Promise.all([owner, member].map((client) => client.next('channel.agent_auto_speak_changed')));
+    assert.deepEqual(notices.map(({ event }) => event), [expected, expected]);
+    await assert.rejects(outsider.next('channel.agent_auto_speak_changed', 300), /Timed out/);
+  } finally {
+    for (const client of [owner, member, outsider]) client.socket.close();
+    await Promise.all([owner, member, outsider].map((client) => client.closed));
+  }
 });
 
 void test('a removal pushes the tombstone (no text) to channel members and nobody else', async () => {
@@ -192,7 +225,7 @@ void test('a removal pushes the tombstone (no text) to channel members and nobod
       const types = client.frames.map((frame) => frame.type);
       assert.ok(types.includes('topic.renamed') && types.indexOf('topic.renamed') < types.indexOf('message.deleted'), types.join());
       const removed = await client.next('message.deleted');
-      assert.ok(removed.ms < 1000);
+      withinASecond(removed);
       assert.ok(removed.event.type === 'message.deleted');
       assert.deepEqual([removed.event.message.id, removed.event.message.body, removed.event.message.deleted_by], [message.id, '', 'admin']);
       const renamed = '已由管理員移除 · ' + createHash('sha256').update(message.id).digest('hex').slice(0, 6);
@@ -221,7 +254,7 @@ void test('direct messages reach only the two participants', async (t) => {
   assert.equal(opened.event.type === 'dm.created' && opened.event.dm.id, dm.id);
   await rest('a', '/dms/' + dm.id + '/messages', { body: 'private ' + run });
   const received = await b.next('dm_message.created');
-  assert.ok(received.ms < 1000);
+  withinASecond(received);
   t.diagnostic('dm push latency ms ' + received.ms.toFixed(1));
   const fromRest = dmMessagePage.parse(await rest('b', '/dms/' + dm.id + '/messages')).items.at(-1);
   assert.deepEqual(received.event.type === 'dm_message.created' && received.event.message, fromRest);
@@ -356,6 +389,55 @@ void test('leaving the workspace refreshes the private channel member lists, lik
   await Promise.all([a, b].map((client) => client.closed));
 });
 
+void test('a person taken out of a private channel gets it removed from the sidebar and none of its messages after', async () => {
+  const [a, b] = [await online('a'), await online('b')];
+  const room = channelRecord.parse(await rest('a', '/channels', { name: 'rt-out-' + run, visibility: 'private', member_ids: [users.b] }));
+  const still = channelRecord.parse(await rest('a', '/channels', { name: 'rt-still-' + run, visibility: 'private', member_ids: [users.b] }));
+  await rest('a', '/channels/' + room.id + '/messages', { body: 'before-' + run, topic: 't' });
+  const before = (await b.next('message.created')).event;
+  assert.equal(before.type === 'message.created' && before.message.channel_id, room.id);
+  // A message in the other channel arrives after everything sent before it (one notification channel, commit order):
+  // once b has it, the earlier frames can be dropped.
+  await rest('a', '/channels/' + still.id + '/messages', { body: 'barrier-' + run, topic: 't' });
+  const first = (await b.next('message.created')).event;
+  assert.equal(first.type === 'message.created' && first.message.channel_id, still.id);
+  b.frames.splice(0, b.frames.length);
+  const out = await fetch('http://' + base + '/api/channels/' + room.id + '/members/' + users.b,
+    { method: 'DELETE', headers: { cookie: 'rt_user=' + users.a, 'content-type': 'application/json' }, body: '{}' });
+  assert.equal(out.status, 204);
+  await rest('a', '/channels/' + room.id + '/messages', { body: 'after-' + run, topic: 't' });
+  await rest('a', '/channels/' + still.id + '/messages', { body: 'barrier-again-' + run, topic: 't' });
+  const next = (await b.next('message.created')).event;
+  assert.equal(next.type === 'message.created' && next.message.channel_id, still.id, 'nothing of the channel after the removal');
+  assert.deepEqual(b.frames.filter((frame) => frame.type === 'channel.left'), [{ type: 'channel.left', channel_id: room.id }]);
+  assert.equal(b.frames.some((frame) => frame.type === 'channel.joined'
+    || (frame.type === 'unread.changed' && frame.entry.conversation_id === room.id)), false);
+  for (const client of [a, b]) client.socket.close();
+  await Promise.all([a, b].map((client) => client.closed));
+});
+
+void test('a person taken out of a public channel keeps it in the sidebar as one they are not in', async () => {
+  const [a, b] = [await online('a'), await online('b')];
+  const room = channelRecord.parse(await rest('a', '/channels', { name: 'rt-open-' + run, visibility: 'public', member_ids: [users.b] }));
+  const still = channelRecord.parse(await rest('a', '/channels', { name: 'rt-open-still-' + run, visibility: 'private', member_ids: [users.b] }));
+  await rest('a', '/channels/' + still.id + '/messages', { body: 'open-barrier-' + run, topic: 't' });
+  const first = (await b.next('message.created')).event;
+  assert.equal(first.type === 'message.created' && first.message.channel_id, still.id);
+  b.frames.splice(0, b.frames.length);
+  const out = await fetch('http://' + base + '/api/channels/' + room.id + '/members/' + users.b,
+    { method: 'DELETE', headers: { cookie: 'rt_user=' + users.a, 'content-type': 'application/json' }, body: '{}' });
+  assert.equal(out.status, 204);
+  // The notices go out in commit order, so once the later message arrives, what the removal sent is in the frames.
+  await rest('a', '/channels/' + still.id + '/messages', { body: 'open-barrier-again-' + run, topic: 't' });
+  const next = (await b.next('message.created')).event;
+  assert.equal(next.type === 'message.created' && next.message.channel_id, still.id);
+  const sidebar = b.frames.filter((frame) => frame.type === 'channel.joined' || frame.type === 'channel.left')
+    .map((frame) => frame.type === 'channel.joined' ? [frame.type, frame.channel.id, frame.channel.my_role] : [frame.type, frame.channel_id]);
+  assert.deepEqual(sidebar, [['channel.joined', room.id, null]], 'still readable, no longer in it');
+  for (const client of [a, b]) client.socket.close();
+  await Promise.all([a, b].map((client) => client.closed));
+});
+
 void test('clients may only send pong; anything else closes with 1008', async () => {
   const pong = await online('a');
   pong.socket.send(JSON.stringify({ type: 'pong' }));
@@ -464,4 +546,372 @@ void test('task.updated and approval.requested for an Agent the asker cannot use
   for (const leak of [hidden, '機密助理', '機密摘要', '機密結果', '機密指示', '機密細節']) assert.equal(text.includes(leak), false, leak);
   alice.socket.close();
   await alice.closed;
+});
+
+void test('staff_plan.updated reaches only the plan\'s owner, with an Agent they cannot use now hidden', async () => {
+  // Alice's confirmation card names Bob's personal Agent, which she cannot use (now).
+  const hidden = 'agt_rt_plan_' + run;
+  const planId = 'spl_rt_' + run;
+  await withSystemTenant(admin, tenantId, async (tx) => {
+    await sql`insert into agents (id, tenant_id, kind, name, owner_id, system_prompt, runtime, model, scope, capability)
+      values (${hidden}, ${tenantId}, 'personal', '機密企劃 RT', ${users.b}, '測試', 'cloud', '{"engine":"claude","model":""}'::jsonb,
+        '{}'::jsonb, '{"summary":"測試"}'::jsonb)`.execute(tx);
+    await sql`insert into staff_plans (id, tenant_id, owner_id, request_id, status, input, candidate_ids, items, level, expires_at)
+      values (${planId}, ${tenantId}, ${users.a}, ${'req_' + randomUUID()}, 'proposed',
+        '{"action_level":null,"data_level":null,"context":{},"channel":false}'::jsonb, ${[hidden]},
+        ${JSON.stringify([{ agent_id: hidden, instructions: '機密交辦內容', level: 'A2' }])}::jsonb, 'A2', now() + interval '1 day')`.execute(tx);
+  });
+  const alice = await online('a');
+  const bob = await online('b');
+  await withSystemTenant(admin, tenantId, async (tx) => {
+    for (const userId of [users.a, users.b]) {
+      await notify(tx, { tenant_id: tenantId, scope: 'agent', conversation_id: planId, kind: 'staff_plan.updated', user_id: userId });
+    }
+    // Sent after it to Bob, so once it arrives the plan's event would have come too.
+    await notify(tx, { tenant_id: tenantId, scope: 'agent', conversation_id: hidden, kind: 'agent.status', user_id: users.b });
+  });
+  const { event } = await alice.next('staff_plan.updated', 10_000);
+  assert.ok(event.type === 'staff_plan.updated');
+  assert.equal(event.plan.id, planId);
+  assert.deepEqual(event.plan.items.map((item) => [item.agent_id, item.hidden, item.level]), [['agt_hidden', true, 'A2']]);
+  for (const leak of [hidden, '機密企劃', '機密交辦']) assert.equal(JSON.stringify(event).includes(leak), false, leak);
+  await bob.next('agent.status', 10_000);
+  assert.ok(!bob.frames.some((frame) => frame.type === 'staff_plan.updated'), 'never another person, even if the server names them');
+  for (const socket of [alice, bob]) {
+    socket.socket.close();
+    await socket.closed;
+  }
+});
+
+/** The test identity's own check: any rt_user cookie counts, whether or not it names a fixture user. */
+const hasTestCookie = (headers: Headers) => /(?:^|;\s*)rt_user=/.test(headers.get('cookie') ?? '');
+/** Headers of an upgrade that signs in as `who`, of one whose cookie signs nobody in, and of one without a cookie. */
+const signedIn = (who: Who): Record<string, string> => ({ origin, cookie: 'rt_user=' + users[who] });
+const signsNobodyIn: Record<string, string> = { origin, cookie: 'rt_user=nobody' };
+const noCookie: Record<string, string> = { origin };
+
+/**
+ * A gateway of its own with `limit` upgrades a minute per bucket (undefined: the default). Sockets come from one source
+ * unless their headers say otherwise (cameFrom). `asked` counts the session lookups.
+ */
+async function limitedGateway(limit: number | undefined, options: Partial<GatewayOptions> = { hasSessionCookie: hasTestCookie }) {
+  const limited = await new Promise<Server>((resolve) => {
+    const started = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 0 }, () => { resolve(started as Server); });
+  });
+  const quietBus = { publish: () => Promise.resolve(), subscribe: () => () => undefined, onReconnect: () => () => undefined, ready: () => Promise.resolve(), close: () => Promise.resolve() };
+  const lookup = options.resolveSession ?? resolveSession;
+  const asked = { count: 0 };
+  const limitedGateway = attachRealtime(limited, { db, bus: quietBus, trustedOrigins: new Set([origin]),
+    ...(limit === undefined ? {} : { upgradeLimit: upgradeSlots(limit) }), ...options,
+    resolveSession: (request) => { asked.count += 1; return lookup(request); } });
+  return {
+    base: '127.0.0.1:' + String((limited.address() as AddressInfo).port),
+    asked,
+    async close() {
+      await limitedGateway.close();
+      await new Promise((resolve) => { limited.close(resolve); });
+    },
+  };
+}
+
+/** The headers as the proxy in front of the API passes them on for a client at `address`. */
+const cameFrom = (address: string, headers: Record<string, string>) => ({ ...headers, 'x-forwarded-for': address });
+
+/** How an attempt ended: the close code after a handshake, 'hello' when signed in, or the HTTP status without one. */
+function attempt(at: string, headers: Record<string, string>): Promise<number | 'hello'> {
+  const socket = new WebSocket('ws://' + at + realtimePath, { headers });
+  return new Promise((resolve) => {
+    socket.on('unexpected-response', (_request, response) => { resolve(response.statusCode ?? 0); socket.terminate(); });
+    socket.on('message', () => { resolve('hello'); socket.close(); });
+    socket.on('close', (code) => { resolve(code); });
+    socket.on('error', () => undefined);
+  });
+}
+
+/** The outcomes of `times` attempts, one after the other. */
+async function attempts(at: string, headers: Record<string, string>, times: number) {
+  const outcomes: (number | 'hello')[] = [];
+  for (let n = 0; n < times; n += 1) outcomes.push(await attempt(at, headers));
+  return outcomes;
+}
+
+void test('upgrades that do not end signed in are limited per source before the handshake', async () => {
+  const limited = await limitedGateway(3);
+  try {
+    const outcomes = [];
+    const tries: Record<string, string>[] = [{ origin }, { origin: 'https://other.example' }, {}, { origin }];
+    for (const headers of tries) outcomes.push(await attempt(limited.base, headers));
+    assert.deepEqual(outcomes, [closeCodes.unauthorized, closeCodes.originRejected, closeCodes.originRejected, 429]);
+  } finally {
+    await limited.close();
+  }
+});
+
+void test('a signed-in person still connects when upgrades without a cookie from the same source used up their slots', async () => {
+  const limited = await limitedGateway(2);
+  try {
+    assert.deepEqual(await attempts(limited.base, noCookie, 3), [closeCodes.unauthorized, closeCodes.unauthorized, 429]);
+    assert.deepEqual(await attempts(limited.base, signedIn('a'), 3), ['hello', 'hello', 'hello']);
+  } finally {
+    await limited.close();
+  }
+});
+
+void test('upgrades that end signed in give their slot back', async () => {
+  const limited = await limitedGateway(2);
+  try {
+    for (const who of ['a', 'b', 'c', 'd', 'a'] as const) assert.equal(await attempt(limited.base, signedIn(who)), 'hello', who);
+    assert.deepEqual(await attempts(limited.base, noCookie, 3), [closeCodes.unauthorized, closeCodes.unauthorized, 429]);
+  } finally {
+    await limited.close();
+  }
+});
+
+void test('an upgrade whose cookie signs nobody in counts with the upgrades without a cookie', async () => {
+  const limited = await limitedGateway(2);
+  try {
+    assert.deepEqual(await attempts(limited.base, signsNobodyIn, 2), [closeCodes.unauthorized, closeCodes.unauthorized]);
+    assert.equal(await attempt(limited.base, noCookie), 429, 'both slots without a cookie are taken');
+    assert.equal(await attempt(limited.base, signedIn('a')), 'hello', 'and none with one');
+  } finally {
+    await limited.close();
+  }
+});
+
+void test('with no slot left without a cookie, cookies that sign nobody in are refused before the handshake too', async () => {
+  const limited = await limitedGateway(2);
+  try {
+    assert.deepEqual(await attempts(limited.base, noCookie, 3), [closeCodes.unauthorized, closeCodes.unauthorized, 429]);
+    assert.deepEqual(await attempts(limited.base, signsNobodyIn, 5), [closeCodes.unauthorized, closeCodes.unauthorized, 429, 429, 429]);
+    assert.equal(limited.asked.count, 4, 'a refused upgrade looks up no session');
+  } finally {
+    await limited.close();
+  }
+});
+
+void test('a source that used up its slots takes none from another source, with or without a cookie', async () => {
+  const limited = await limitedGateway(2);
+  const [one, other] = ['192.0.2.1', '198.51.100.1'];
+  try {
+    assert.deepEqual(await attempts(limited.base, cameFrom(one, noCookie), 3), [closeCodes.unauthorized, closeCodes.unauthorized, 429]);
+    assert.deepEqual(await attempts(limited.base, cameFrom(one, signsNobodyIn), 3), [closeCodes.unauthorized, closeCodes.unauthorized, 429]);
+    assert.equal(await attempt(limited.base, cameFrom(other, signedIn('a'))), 'hello');
+    assert.deepEqual(await attempts(limited.base, cameFrom(other, noCookie), 3), [closeCodes.unauthorized, closeCodes.unauthorized, 429]);
+  } finally {
+    await limited.close();
+  }
+});
+
+void test('an upgrade whose cookie signs nobody in moves to the bucket without a cookie of its own source', async () => {
+  const limited = await limitedGateway(2);
+  const [one, other] = ['192.0.2.1', '198.51.100.1'];
+  try {
+    assert.deepEqual(await attempts(limited.base, cameFrom(one, noCookie), 3), [closeCodes.unauthorized, closeCodes.unauthorized, 429]);
+    assert.deepEqual(await attempts(limited.base, cameFrom(other, signsNobodyIn), 2), [closeCodes.unauthorized, closeCodes.unauthorized]);
+    assert.equal(await attempt(limited.base, cameFrom(other, noCookie)), 429, 'both moved to the slots of their own source');
+    assert.equal(await attempt(limited.base, cameFrom(other, signedIn('a'))), 'hello', 'and left none behind');
+  } finally {
+    await limited.close();
+  }
+});
+
+void test('by default a source has at most 120 upgrades a minute that do not end signed in, with or without a cookie', async () => {
+  const orders = [[signsNobodyIn, noCookie], [noCookie, signsNobodyIn]] as const;
+  for (const [first, second] of orders) {
+    const limited = await limitedGateway(undefined);
+    try {
+      const outcomes = [...await attempts(limited.base, first, 125), ...await attempts(limited.base, second, 125)];
+      assert.equal(outcomes.filter((outcome) => outcome === closeCodes.unauthorized).length, 120);
+      assert.equal(outcomes.filter((outcome) => outcome === 429).length, 130);
+      assert.equal(limited.asked.count, 120);
+    } finally {
+      await limited.close();
+    }
+  }
+});
+
+void test('an expired session counts with the upgrades without a cookie; a valid one connects', async () => {
+  const secret = randomUUID() + randomUUID();
+  const real = createAuthenticated(db, { baseURL: 'http://localhost:4310', webOrigin: origin, secret }, audit, { authz: memoryAuthz() });
+  const cookieOf = async (expires: string) => {
+    const token = randomBytes(24).toString('base64url');
+    await sql`insert into "session" (id, token, "userId", "expiresAt", "createdAt", "updatedAt", "activeOrganizationId")
+      values (${'ses_' + randomUUID()}, ${token}, ${users.a}, now() + ${expires}::interval, now() - interval '8 days',
+        now() - interval '8 days', ${tenantId})`.execute(admin);
+    const signed = token + '.' + createHmac('sha256', secret).update(token).digest('base64');
+    return { origin, cookie: 'better-auth.session_token=' + encodeURIComponent(signed) };
+  };
+  const limited = await limitedGateway(2, { resolveSession: real.resolveSession, hasSessionCookie });
+  try {
+    for (let n = 0; n < 2; n += 1) assert.equal(await attempt(limited.base, await cookieOf('-1 minute')), closeCodes.unauthorized);
+    assert.equal(await attempt(limited.base, noCookie), 429, 'both slots without a cookie are taken');
+    const valid = await cookieOf('1 day');
+    assert.deepEqual(await attempts(limited.base, valid, 3), ['hello', 'hello', 'hello']);
+  } finally {
+    await limited.close();
+  }
+});
+
+void test('an upgrade keeps its slot when the session lookup fails', async () => {
+  const limited = await limitedGateway(2, { hasSessionCookie: hasTestCookie, resolveSession: () => Promise.reject(new Error('no database')) });
+  try {
+    for (const headers of [signedIn('a'), noCookie]) assert.deepEqual(await attempts(limited.base, headers, 3), [1011, 1011, 429]);
+  } finally {
+    await limited.close();
+  }
+});
+
+void test('an upgrade from another origin keeps its slot, with or without a cookie', async () => {
+  const limited = await limitedGateway(2);
+  try {
+    for (const headers of [signedIn('a'), noCookie]) {
+      assert.deepEqual(await attempts(limited.base, { ...headers, origin: 'https://other.example' }, 3),
+        [closeCodes.originRejected, closeCodes.originRejected, 429]);
+    }
+    assert.equal(limited.asked.count, 0);
+  } finally {
+    await limited.close();
+  }
+});
+
+void test('an upgrade keeps its slot when the socket closes before the session is known', async () => {
+  const waiting: (() => void)[] = [];
+  const limited = await limitedGateway(1, { hasSessionCookie: hasTestCookie, resolveSession: async (request) => {
+    if (waiting.length === 0) await new Promise<void>((resolve) => { waiting.push(resolve); });
+    return resolveSession(request);
+  } });
+  try {
+    const socket = new WebSocket('ws://' + limited.base + realtimePath, { headers: signedIn('a') });
+    const closed = new Promise((resolve) => { socket.on('close', resolve); });
+    await new Promise((resolve) => { socket.on('open', resolve); });
+    // The close event comes after the gateway answered the close, so its side is no longer open either.
+    socket.close();
+    await closed;
+    assert.equal(limited.asked.count, 1);
+    for (const answer of waiting) answer();
+    assert.equal(await attempt(limited.base, signedIn('a')), 429);
+  } finally {
+    await limited.close();
+  }
+});
+
+void test('an upgrade over the connection limit of its person keeps its slot', async () => {
+  const limited = await limitedGateway(2, { hasSessionCookie: hasTestCookie, maxConnectionsPerUser: 1 });
+  const open = new WebSocket('ws://' + limited.base + realtimePath, { headers: signedIn('a') });
+  try {
+    await new Promise((resolve) => { open.on('message', resolve); });
+    assert.deepEqual(await attempts(limited.base, signedIn('a'), 3), [closeCodes.tooManyConnections, closeCodes.tooManyConnections, 429]);
+  } finally {
+    open.terminate();
+    await limited.close();
+  }
+});
+
+void test('a gateway that is not told how to see a session cookie counts every upgrade as one without', async () => {
+  const limited = await limitedGateway(2, {});
+  try {
+    assert.deepEqual(await attempts(limited.base, noCookie, 2), [closeCodes.unauthorized, closeCodes.unauthorized]);
+    assert.equal(await attempt(limited.base, signedIn('a')), 429);
+  } finally {
+    await limited.close();
+  }
+});
+
+void test('the server tells its gateway how to see a session cookie', () => {
+  const server = readFileSync(new URL('../src/server.ts', import.meta.url), 'utf8');
+  assert.match(server, /^import \{ hasSessionCookie \} from '\.\/session-cookie\.ts';$/m);
+  assert.match(server, /^const gateway = attachRealtime\(server, \{[^}]*\bresolveSession, hasSessionCookie,[^}]*\}\);$/m);
+});
+
+void test('a session cookie is seen under its plain name and under the name that https uses', () => {
+  for (const cookie of ['better-auth.session_token=x.y', '__Secure-better-auth.session_token=x.y', 'theme=dark; __Secure-better-auth.session_token=x.y']) {
+    assert.equal(hasSessionCookie(new Headers({ cookie })), true, cookie);
+  }
+});
+
+void test('other cookies, an empty session cookie and no cookie are not a session cookie', () => {
+  for (const cookie of ['theme=dark', 'better-auth.state=x.y', 'session_token=x.y', 'better-auth.session_token=']) {
+    assert.equal(hasSessionCookie(new Headers({ cookie })), false, cookie);
+  }
+  assert.equal(hasSessionCookie(new Headers()), false);
+});
+
+void test('by default a bucket has 60 slots a minute, and a slot given back is free again', () => {
+  let time = 0;
+  const slots = upgradeSlots(undefined, undefined, () => time);
+  const first = slots.take('192.0.2.1');
+  assert.ok(first);
+  for (let taken = 1; taken < 60; taken += 1) assert.ok(slots.take('192.0.2.1'), String(taken));
+  assert.equal(slots.take('192.0.2.1'), null);
+  assert.ok(slots.take('192.0.2.2'), 'another bucket has its own slots');
+  assert.equal(first.giveBack(), true);
+  assert.ok(slots.take('192.0.2.1'));
+  assert.equal(slots.take('192.0.2.1'), null);
+  time = 59_999;
+  assert.equal(slots.take('192.0.2.1'), null);
+  time = 60_000;
+  assert.ok(slots.take('192.0.2.1'), 'a minute later they are free');
+});
+
+void test('a slot is given back once; doing it again frees no other slot', () => {
+  const slots = upgradeSlots(3, 60_000, () => 0);
+  const [first] = [slots.take('one'), slots.take('one'), slots.take('one')];
+  assert.ok(first);
+  assert.deepEqual([first.giveBack(), first.giveBack()], [true, false]);
+  assert.ok(slots.take('one'));
+  assert.equal(slots.take('one'), null);
+});
+
+void test('giving a slot back frees that slot, not a newer one', () => {
+  let time = 0;
+  const slots = upgradeSlots(2, 60_000, () => time);
+  const older = slots.take('one');
+  time = 30_000;
+  assert.ok(older && slots.take('one'));
+  assert.equal(older.giveBack(), true);
+  assert.ok(slots.take('one'));
+  time = 60_000;
+  assert.equal(slots.take('one'), null, 'both slots left are half a minute old');
+  time = 90_000;
+  assert.ok(slots.take('one'));
+});
+
+void test('a slot older than the window is not given back, and the others stay', () => {
+  let time = 0;
+  const slots = upgradeSlots(2, 60_000, () => time);
+  const older = slots.take('one');
+  time = 30_000;
+  assert.ok(older && slots.take('one'));
+  time = 60_000;
+  assert.equal(older.giveBack(), false);
+  assert.ok(slots.take('one'));
+  assert.equal(older.giveBack(), false);
+  assert.equal(slots.take('one'), null);
+});
+
+/** 10,000 buckets with a slot from time 0 and one ('kept') with a slot from half a minute later; one slot each. */
+function manyBuckets() {
+  const clock = { time: 0 };
+  const held = new Map<string, { at: number }[]>();
+  const slots = upgradeSlots(1, 60_000, () => clock.time, held);
+  for (let n = 0; n < 10_000; n += 1) assert.ok(slots.take('old ' + String(n)));
+  clock.time = 30_000;
+  assert.ok(slots.take('kept'));
+  return { clock, held, slots };
+}
+
+void test('with more than 10,000 buckets, those with only slots older than the window are dropped', () => {
+  const { clock, held, slots } = manyBuckets();
+  clock.time = 60_000;
+  assert.ok(slots.take('new'));
+  assert.equal([...held.keys()].filter((bucket) => bucket.startsWith('old ')).length, 0);
+});
+
+void test('dropping old buckets leaves a bucket with a slot inside the window as full as it was', () => {
+  const { clock, held, slots } = manyBuckets();
+  clock.time = 60_000;
+  assert.ok(slots.take('new'));
+  assert.ok(held.size < 10_000, 'old buckets were dropped');
+  assert.equal(slots.take('kept'), null);
+  assert.equal(slots.take('new'), null);
 });

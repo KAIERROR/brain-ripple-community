@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-limits-settings.test.tsx
+# expect-red: mock: 21／30 in all, the switch and the pause are kept, and only a personal Agent of mine has the switch
+diff --git a/apps/web/src/mock-a2a.ts b/apps/web/src/mock-a2a.ts
+index 8e9f09d..92724b7 100644
+--- a/apps/web/src/mock-a2a.ts
++++ b/apps/web/src/mock-a2a.ts
+@@ -26,7 +26,6 @@ export function createMockA2a(agents: readonly AgentDetail[], me: string, option
+     setAccept: (agentId, accept) => {
+       const found = agents.find(agent => agent.id === agentId);
+       if (!found || (found.kind === 'personal' && found.owner_id !== me)) return Promise.reject(new ApiFailure(404));
+-      if (found.kind !== 'personal') return Promise.reject(new ApiFailure(400));
+       found.accept_agent_questions = accept;
+       return Promise.resolve({ ...found });
+     },

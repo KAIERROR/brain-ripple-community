@@ -5,6 +5,8 @@ protocol AgentProcess: AnyObject {
     var pid: Int32 { get }
     /// Does the folder still keep the browser from writing down what is in its fields (F-4)?
     var keepsNothing: Bool { get }
+    /// Its way to the network.
+    var wall: AgentWall { get }
     /// One message to the browser, any thread.
     func write(_ data: Data)
     /// Starts reading. `bytes` answers false when the browser must be closed; `ended` comes once, last.
@@ -52,11 +54,14 @@ final class AgentBrowser {
         let process: AgentProcess
         let pipe: AgentPipe
         var targets: [String: String] = [:] // session → target
+        /// Before that, its only page is the one with which the wall is checked.
+        var isWalled = false
         /// How each navigation began, by document (E-8).
         var kinds: [String: String] = [:]
         /// Every site seen in a tab's document, its frames included, for the last check.
         var frames: [String: Set<String>] = [:]
         var dialogs: [String: String] = [:] // session → kind of the dialog that is open
+        var asking: [String: Bool] = [:]
         /// Frames of another site have sessions of their own, under the session of what they are in. Only for `shows`.
         var inner: [String: [String]] = [:]
         /// Not nil while `newTab` waits to learn which new tab is its own.
@@ -218,6 +223,9 @@ final class AgentBrowser {
         let pages: [String: Any] = ["autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true, "filter": [["type": "page"], ["exclude": true]]]
         guard browser.pipe.call("Browser.setDownloadBehavior", ["behavior": "deny"], seconds: 30) != nil,
               browser.pipe.call("Fetch.enable", ["handleAuthRequests": true]) != nil,
+              // Before any other page: with a setting or an argument that Chrome does not follow, there is no browser.
+              process.wall.holds(browser.pipe),
+              lock.withLock({ browser.isWalled = true; return browser.isWalled }),
               browser.pipe.call("Target.setAutoAttach", pages) != nil,
               // The Bridge may have gone while the browser was starting; nobody would close it then.
               lock.withLock({ connection == self.connection && running === browser }) else {
@@ -294,6 +302,15 @@ final class AgentBrowser {
         let info = browser.pipe.call("Target.getTargetInfo", ["targetId": target])?["targetInfo"] as? [String: Any]
         guard let url = info?["url"] as? String, let title = info?["title"] as? String else { return }
         lock.withLock { if running === browser { send(tabs.titled(target: target, url: url, title: title)) } }
+    }
+
+    private func newsOfTitle(_ target: String, _ browser: Running) {
+        guard browser.asking[target] == nil else { browser.asking[target] = true; return }
+        browser.asking[target] = false
+        lanePool.async { [self] in
+            askTitle(target, browser)
+            lock.withLock { if browser.asking.removeValue(forKey: target) == true { newsOfTitle(target, browser) } }
+        }
     }
 
     /// The text of every frame in the tab, those of other sites too. Only to compare; it goes nowhere.
@@ -431,7 +448,7 @@ final class AgentBrowser {
         case "Page.navigatedWithinDocument":
             guard params["frameId"] as? String == target, let url = params["url"] as? String else { return }
             send(tabs.moved(target: target, url: url))
-        case "Page.domContentEventFired", "Page.loadEventFired": lanePool.async { [self] in askTitle(target, browser) }
+        case "Page.domContentEventFired", "Page.loadEventFired": newsOfTitle(target, browser)
         case "Page.javascriptDialogOpening":
             let kind = params["type"] as? String ?? ""
             browser.dialogs[session] = kind
@@ -448,7 +465,7 @@ final class AgentBrowser {
         let info = params["targetInfo"] as? [String: Any]
         switch method {
         case "Target.attachedToTarget":
-            guard let session = params["sessionId"] as? String, let target = info?["targetId"] as? String, info?["type"] as? String == "page" else { return }
+            guard browser.isWalled, let session = params["sessionId"] as? String, let target = info?["targetId"] as? String, info?["type"] as? String == "page" else { return }
             if browser.arriving != nil { browser.arriving?.append((target, session)) } else { attached(target, session, ours: false, browser) }
         case "Target.detachedFromTarget":
             guard let session = params["sessionId"] as? String else { return }
@@ -458,13 +475,13 @@ final class AgentBrowser {
             browser.dialogs[session] = nil
             if let id = tabs.byTarget[target]?.id { lanes[id] = nil }
             send(tabs.closed(target: target))
-        // E-11, also during a person's turn and after a stop. What was asked for is not looked at and goes nowhere.
+        // E-11, also during a person's turn and after a stop. What was asked for goes nowhere: only the wall has an answer, for itself.
         case "Fetch.requestPaused":
             guard let request = params["requestId"] as? String else { return }
             browser.pipe.post("Fetch.continueRequest", ["requestId": request])
         case "Fetch.authRequired":
             guard let request = params["requestId"] as? String else { return }
-            browser.pipe.post("Fetch.continueWithAuth", ["requestId": request, "authChallengeResponse": ["response": "CancelAuth"]])
+            browser.pipe.post("Fetch.continueWithAuth", ["requestId": request, "authChallengeResponse": browser.process.wall.answer(params)])
         default: break
         }
     }

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: happens by itself when the server is gone from the settings file
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -86,7 +86,7 @@
+       changed: old !== undefined && (old.changed || old.accepted !== null), ...(old?.reopen && { reopen: old.reopen }), accepted: null };
+   });
+   const gone = state.mcp_servers.filter(entry => !mcp_servers.includes(entry));
+-  return toTell({ ...state, mcp_servers, keys_left: [...state.keys_left, ...gone.flatMap(keysOf)] }, gone.filter(entry => entry.accepted), person);
++  return toTell({ ...state, mcp_servers, keys_left: state.keys_left }, gone.filter(entry => entry.accepted), person);
+ }
+ 
+ /** The person's texts as they are now, on or off. */

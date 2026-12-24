@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/agent-page-memory.test.tsx
+# expect-red: no note waits: the page says nothing about waiting notes
+diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
+--- a/apps/web/src/agents-views.tsx
++++ b/apps/web/src/agents-views.tsx
+@@ -708,7 +708,7 @@
+         <div><dt>執行方式</dt><dd>{agent.runtime === 'bridge' ? '提問人的電腦' : '雲端（示範用：回覆是固定的假內容）'}</dd></div>
+         {agent.capability.skills.length > 0 && <div><dt>能力</dt><dd>{agent.capability.skills.join('、')}</dd></div>}
+         {agent.capability.examples.length > 0 && <div><dt>例子</dt><dd>{agent.capability.examples.join('；')}</dd></div>}
+-        {waitingNotes > 0 && <div><dt>記憶</dt><dd>
++        {agent.owner_id === me && <div><dt>記憶</dt><dd>
+           <button type="button" className="link" onClick={() => { setJump(true); }}>{waitingNotes} 則待你確認</button>
+         </dd></div>}
+         {agent.kind !== 'staff' && <div><dt>技能</dt><dd className="muted">尚未開放</dd></div>}

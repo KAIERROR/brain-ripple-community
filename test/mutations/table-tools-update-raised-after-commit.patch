@@ -1,0 +1,28 @@
+# test: apps/api/test/rls-data-tables-agent.integration.ts
+# expect-red: a change whose task cannot be raised answers 500 without a cell, at the current version and at an old one
+diff --git a/apps/api/src/tables.ts b/apps/api/src/tables.ts
+index eacf615..c39253d 100644
+--- a/apps/api/src/tables.ts
++++ b/apps/api/src/tables.ts
+@@ -372,8 +372,9 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
+     write?.check(table);
+     // Either way a whole row goes back, so the task is raised here: if that fails, nothing is written or handed out.
+     const answer = async (row: Record<string, unknown>, stale: boolean) => {
+-      await write?.raise(table.data_level as DataLevel);
+-      return { row: rowOut(row), stale };
++      let failed: unknown;
++      await write?.raise(table.data_level as DataLevel).catch((error: unknown) => { failed = error; });
++      return { row: rowOut(row), stale, failed };
+     };
+     const checked = cellsOrRefuse(input.cells, await columnsOf(tx, session, id), 'update');
+     await checkPeople(tx, session, checked.persons);
+@@ -398,7 +399,8 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
+   /** One changed row; an old version is stale_row with the current row. */
+   const updateRow = async (session: DbSession, id: string, rowId: string, input: z.infer<typeof tableRowUpdate>,
+     agent?: AgentWrite) => {
+-    const { row, stale } = await run(session, (tx) => changeRow(tx, session, id, rowId, input, agent));
++    const { row, stale, failed } = await run(session, (tx) => changeRow(tx, session, id, rowId, input, agent));
++    if (failed) throw failed;
+     // Thrown after the commit, so a raise for the row that goes back stays.
+     if (stale) throw new TableRefused('stale_row', row);
+     return row;

@@ -6,11 +6,15 @@ use std::{
 };
 use tauri::Url;
 
-pub const DESKTOP_PROTOCOL: u32 = 3;
+use crate::built_in_server::LOOPBACK;
+
+pub const DESKTOP_PROTOCOL: u32 = 11;
 
 pub const REMOTE_COMMANDS: &[&str] = &[
     "desktop_protocol",
     "desktop_login_start",
+    "desktop_signed_out",
+    "desktop_signed_in",
     "bridge_status",
     "bridge_connect",
     "engine_status",
@@ -25,13 +29,22 @@ pub const REMOTE_COMMANDS: &[&str] = &[
     "folder_update",
     "folder_revoke",
     "folder_log",
+    "extensions_list",
+    "extension_set",
+    "mcp_change_ask",
+    "mcp_change_sign",
+    "mcp_change_done",
+    "mcp_off_sent",
     "confirm_human_click",
     "confirm_with_touch_id",
+    "desktop_key_new",
+    "desktop_confirm",
+    // The buttons to take over and to give back are on the server's page; the app checks each press.
+    "agent_browser_state",
+    "agent_browser_press",
     "work_limits_get",
     "work_limits_set",
 ];
-
-const LOOPBACK: &[&str] = &["localhost", "127.0.0.1"];
 
 /// The server's origin, e.g. `https://brain.bell-tech.com`, from what the person typed (a trailing slash is fine).
 pub fn origin(input: &str) -> Result<String, &'static str> {
@@ -301,6 +314,12 @@ mod tests {
             "server_connection",
             "connect_retry",
             "bridge_disconnect",
+            "bridge_kept",
+            "this_bridge",
+            "computer_use_get",
+            "computer_use_set",
+            "computer_use_active",
+            "open_system_settings",
         ] {
             assert!(build.contains(&format!("\"{local_only}\"")));
             assert!(!REMOTE_COMMANDS.contains(&local_only), "{local_only}");
@@ -309,7 +328,22 @@ mod tests {
             !local.contains("\"remote\""),
             "the local capability must not reach remote pages"
         );
-        for remote in ["work_limits_get", "work_limits_set"] {
+        for remote in [
+            "work_limits_get",
+            "work_limits_set",
+            "desktop_key_new",
+            "desktop_confirm",
+        ] {
+            assert!(REMOTE_COMMANDS.contains(&remote), "{remote}");
+        }
+        for remote in [
+            "extensions_list",
+            "extension_set",
+            "mcp_change_ask",
+            "mcp_change_sign",
+            "mcp_change_done",
+            "mcp_off_sent",
+        ] {
             assert!(REMOTE_COMMANDS.contains(&remote), "{remote}");
         }
         // The notch commands answer only the notch window; the server's capability is for the main window.

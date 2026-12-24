@@ -40,12 +40,22 @@ export default [
   {
     table: 'channels', columns: ['updated_at'],
     readBy: {
+      br_post_agent_ask: 'through plain helper br_agent_ask_item, work_items.updated_at only, never ' +
+        'this column',
+      br_disable_auto_speak_on_guest_join: 'trigger on channel_members; only writes updated_at = now() when a guest join ' +
+        'turns the Agent auto-speak switch off; never reads it',
+      br_set_channel_agent_auto_speak: 'only writes updated_at = now() when the channel owner turns the switch on or off; ' +
+        'never reads it',
       br_takeover_begin: 'only locks the channel row (FOR NO KEY UPDATE) and writes agent_tasks.updated_at; ' +
         'never reads channels.updated_at',
       br_takeover_notice: 'only names agent_tasks.updated_at (the same-transaction check) and reads channels.name ' +
         'for the line; never reads channels.updated_at',
       br_kb_share_to_company: 'reads channels.data_level only; only writes kb_docs.updated_at = now() on the ' +
         'shared copy, never reads channels.updated_at',
+      br_post_agent_reply: 'only names agent_message_targets.updated_at (replied, late or timeout); never reads ' +
+        'channels.updated_at',
+      br_release_agent_held: 'only names agent_message_targets.updated_at (held becomes replied or late); never ' +
+        'reads channels.updated_at',
     },
     why: channelCounter,
   },
@@ -110,6 +120,21 @@ export default [
   {
     table: 'messages', columns: ['body'],
     readBy: {
+      br_a2a_reply_started: 'through plain helper br_a2a_speak_started, only names handoffs.body (the chain ' +
+        'root\'s entry and first link); never reads messages.body',
+      br_link_agent_message: 'only names handoffs.body (the task\'s channel), never this column',
+      br_post_agent_ask: 'writes body of the new question and of its answer, both the server\'s own ' +
+        'fixed sentences (br_agent_ask_question, br_agent_ask_answer); never reads a message\'s body',
+      br_a2a_expire_groups: 'through br_a2a_merge, only writes body of the merged run\'s handoff; never reads ' +
+        'messages.body (the API compiles the replies into the prompt, with RLS)',
+      br_post_agent_reply: 'writes body of the new reply (the Bridge\'s text) and, through br_a2a_merge, of the ' +
+        'merged run\'s handoff; never reads messages.body',
+      br_post_agent_held: 'writes body of the held message, the server\'s fixed sentence for the category; ' +
+        'never reads messages.body',
+      br_release_agent_held: 'writes body of the caller\'s own held reply (agent_owner_id = br_user()), the text ' +
+        'the owner approved; never reads messages.body. The API cannot edit agent_message rows (message_edit: kind = \'user\')',
+      br_post_agent_message: 'writes body of the new Agent message (the Bridge\'s text) and of its reply ' +
+        'handoffs; never reads messages.body',
       br_remove_message: 'writes body = \'\' on the removed message; it only reads body of handoffs, staff_messages and ' +
         'agent_summary_details, never messages.body',
       br_remove_task_output: 'only reads and rewrites body of staff_messages and agent_summary_details; it ' +
@@ -168,8 +193,18 @@ export default [
     why: topicOwn + '; WITH CHECK keeps user_id = br_user()',
   },
   {
-    table: 'channels', columns: ['last_seq'], readBy: {},
-    why: channelCounter + '; no definer mentions this column (cross-check above)',
+    table: 'channels', columns: ['last_seq'],
+    readBy: {
+      br_post_agent_ask: 'numbers the question and its answer (last_seq + 2), as br_post_agent_message ' +
+        'numbers one; a member who moved the counter only makes their channel skip numbers or the insert fail on ' +
+        'the unique seq',
+      br_post_agent_reply: 'numbers the new reply (last_seq + 1), as br_post_agent_message; a member who moved ' +
+        'the counter only leaves a gap or collides on the unique (channel_id, seq), which fails the insert',
+      br_post_agent_held: 'numbers the held message (last_seq + 1), as br_post_agent_message',
+      br_post_agent_message: 'numbers the new Agent message (last_seq + 1, as insertChannelMessage does); a member ' +
+        'who moved the counter only leaves a gap or collides on the unique (channel_id, seq), which fails the insert',
+    },
+    why: channelCounter,
   },
   {
     table: 'dm_conversations', columns: ['last_message_at', 'last_seq'], readBy: {},

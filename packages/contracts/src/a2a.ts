@@ -1,12 +1,12 @@
 import { z } from 'zod';
 
 import {
-  AgentId, ApprovalId, InputAgentId, BridgeId, ChannelId, HandoffId, MessageId, NotificationId, RequestId, RunId, SourceId,
-  StaffPlanId, TaskId, TenantId, UserId, WorkItemId,
+  AgentId, ApprovalId, InputAgentId, BridgeId, ChannelId, DispatchCardId, HandoffId, MessageId, NotificationId, RequestId, RunId,
+  SourceId, StaffPlanId, TaskId, TenantId, UserId, WorkItemId,
 } from './ids.ts';
-import { actionLevel, aiAccountKind, dataLevel, maxFanOut, maxHops } from './policy.ts';
+import { actionLevel, aiAccountKind, dataLevel, maxFanOut, maxHops, maxTasksPerRequest } from './policy.ts';
 import { engineId } from './agents.ts';
-import { computerUseRequest, desktopProof } from './desktop.ts';
+import { computerUseRequest, desktopProof, McpChangeId, mcpAcceptChange, mcpAcceptedTool, McpServerKey } from './desktop.ts';
 import { notificationKind, notificationRecord } from './notifications.ts';
 
 const timestamp = z.iso.datetime({ offset: true });
@@ -36,6 +36,8 @@ export const handoffContext = z.strictObject({
 export const taskEntry = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('channel'), channel_id: ChannelId, topic: z.string().max(60), message_id: MessageId }),
   z.object({ kind: z.literal('agent_dm'), agent_id: AgentId }),
+  // Opened by the server for the Agent that holds this dispatch card, for the card's asker.
+  z.object({ kind: z.literal('dispatch'), card_id: DispatchCardId }),
 ]);
 
 export const handoff = z.object({
@@ -114,7 +116,7 @@ const clipped = (max: number, min = 0) => z.preprocess(
   (value) => (typeof value === 'string' ? value.trim().slice(0, max).replace(/[\uD800-\uDBFF]$/, '').trim() : value),
   z.string().min(min).max(max));
 export const staffPlanProposal = z.object({
-  targets: z.object({ agentId: AgentId, instructions: clipped(8000, 1) }).array().min(1).max(maxFanOut),
+  targets: z.object({ agentId: AgentId, instructions: clipped(8000, 1) }).array().min(1).max(maxTasksPerRequest),
   level: actionLevel.optional(),
   summary: clipped(200).optional(),
 });
@@ -145,6 +147,19 @@ export const staffPlanRecord = z.object({
   task_ids: TaskId.array().max(maxFanOut),
 });
 export type StaffPlanRecord = z.infer<typeof staffPlanRecord>;
+
+export const staffPlanConfirm = z.strictObject({ level: actionLevel.optional() });
+export const staffPlanConfirmResult = z.object({ plan: staffPlanRecord, tasks: z.lazy(() => taskRecord.array()) });
+// POST agentApiPaths.staffPlanCancel(id), no fields (send {} or nothing; a body is not read) → 200 { plan }. Only a
+// proposed card of the owner, not past its time (404, 409).
+export const staffPlanCancelResult = z.object({ plan: staffPlanRecord });
+// GET agentApiPaths.staffPlans → { items }, newest first, the caller's own only. since: made at or after.
+export const staffPlanListQuery = z.strictObject({
+  status: z.enum(['proposed']).optional(),
+  since: timestamp.optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+export const staffPlanList = z.object({ items: staffPlanRecord.array() });
 
 
 export const taskStatus = z.enum([
@@ -197,6 +212,10 @@ export const taskRecord = z.object({
   hidden: z.literal(true).optional(),
   data_level: dataLevel.optional(),
   output_removed: z.boolean().optional(),
+  /** This task may control the asker's Mac: it runs there now, and the app's Computer Use switch was on during it, in this
+   *  run or an earlier one. It does not say that a step is happening. Only the original asker gets it; for anyone else the
+   *  field is absent, not false. */
+  computer_use_possible: z.boolean().optional(),
   taken_over_by: UserId.nullable().optional(),
   taken_over_from_user_id: UserId.nullable().optional(),
 });
@@ -248,10 +267,18 @@ export const taskTimelineMemberLabel = '一位成員';
 
 export const agentApiPaths = {
   computerUseGrants: '/api/computer-use/grants',
+  computerUseProofNeeded: '/api/computer-use/proof-needed', // GET → desktopProofNeeded
   computerUseGrant: (grantId: string) => `/api/computer-use/grants/${grantId}`,
+  mcpChanges: '/api/mcp/changes', // POST mcpChangeRequest → 201 mcpChangeRecord
+  mcpChangeConfirm: (changeId: string) => `/api/mcp/changes/${changeId}/confirm`, // POST mcpChangeConfirm → mcpChangeResult
+  mcpServerOff: (serverKey: string) => `/api/mcp/servers/${serverKey}/off`, // POST nothing → mcpServerOffResult; no proof, off only
   staffMessages: '/api/staff/messages', // GET staffMessageListQuery → staffMessagePage
   agentDm: (agentId: string) => `/api/agents/${agentId}/direct-messages`,
   staffRequests: '/api/staff/requests', // POST staffRequest → 201 staffRequestResult
+  staffPlans: '/api/staff/plans',
+  staffPlan: (planId: string) => `/api/staff/plans/${planId}`, // GET → staffPlanRecord (404 unless the owner)
+  staffPlanConfirm: (planId: string) => `/api/staff/plans/${planId}/confirm`, // POST staffPlanConfirm → staffPlanConfirmResult
+  staffPlanCancel: (planId: string) => `/api/staff/plans/${planId}/cancel`, // POST, no body → staffPlanCancelResult
   tasks: '/api/tasks', // GET taskListQuery → taskList
   task: (taskId: string) => `/api/tasks/${taskId}`, // GET → taskRecord (404 unless the original asker)
   // POST, no body → taskRecord. Only the original asker. Already final → 409 CONFLICT. Also cancels the
@@ -263,11 +290,13 @@ export const agentApiPaths = {
   approvals: '/api/approvals', // GET ?status=pending → approvalList
   decideApproval: (approvalId: string) => `/api/approvals/${approvalId}`, // POST approvalDecision
   stop: '/api/stop',
+  stopCount: '/api/stop/count', // GET → stopCount (core tier only)
   me: '/api/me', // GET → meView (auth.ts)
   groups: '/api/groups',
   resubmitApproval: (approvalId: string) => `/api/approvals/${approvalId}/resubmit`,
   decisionCards: '/api/decision-cards',
   answerDecisionCard: (cardId: string) => `/api/decision-cards/${cardId}`,
+  releaseDecisionCard: (cardId: string) => `/api/decision-cards/${cardId}/release`,
   groupMember: (groupId: string, userId: string) => `/api/groups/${groupId}/members/${userId}`,
   channelAgentAutoSpeak: (channelId: string) => `/api/channels/${channelId}/agent-auto-speak`,
   agentAcceptQuestions: (agentId: string) => `/api/agents/${agentId}/accept-agent-questions`,
@@ -300,6 +329,9 @@ export const approvalRecord = z.object({
   kind: z.enum(['action', 'computer_use']).optional(),
   computer_use: computerUseRequest.nullable().optional(),
   bridge_id: BridgeId.nullable().optional(),
+  // In the asker's own list of cards only: the Mac that can prove an answer for the whole conversation, on an MCP card
+  // that may have one. It says what a page offers; the decision is checked by itself.
+  allow_tool_bridge_id: BridgeId.optional(),
   hidden: z.literal(true).optional(),
 });
 export type Approval = z.infer<typeof approvalRecord>;
@@ -308,10 +340,10 @@ export const approvalDecision = z.strictObject({
   decision: z.enum(['approve', 'reject', 'keep_draft']),
   note: z.string().max(1000).optional(),
   via: z.enum(['button', 'reaction']).default('button'),
-  scope: z.enum(['once', 'conversation_app']).default('once'),
+  scope: z.enum(['once', 'conversation_app', 'conversation_tool']).default('once'),
   desktop_proof: desktopProof.optional(),
 }).refine(decision => decision.scope === 'once' || decision.decision === 'approve', {
-  message: 'conversation_app only with approve', path: ['scope'],
+  message: 'conversation_app and conversation_tool only with approve', path: ['scope'],
 });
 
 // ---- Emergency stop ------------------------------------------------------
@@ -319,7 +351,57 @@ export const approvalDecision = z.strictObject({
 // tenant: every task in the tenant (admins only).
 // All matching tasks reach `stopped` within emergencyStopDeadlineMs; pending approvals become `stopped`.
 export const stopRequest = z.strictObject({ scope: z.enum(['mine', 'tenant']) });
-export const stopResult = z.object({ stopped_task_ids: TaskId.array(), deadline_at: timestamp });
+export const stopResult = z.object({
+  stopped_task_ids: TaskId.array(),
+  deadline_at: timestamp,
+  /** Schedules this stop turned off (disabled_reason emergency_stop); each stays off until its owner turns it on. */
+  paused_schedule_count: z.number().int().nonnegative().optional(),
+  /** false when open staff plans could not be cancelled or waiting dispatch cards could not all be stopped after
+   *  retries. Listed tasks stay stopped, but related work may still run. Ask the person to press stop again. */
+  complete: z.boolean(),
+});
+// How many tasks a `tenant` stop would stop right now, for the person about to confirm it. A number and nothing else:
+// the core tier does not get to see whose tasks they are. A read that fails is an error, never 0.
+export const stopCount = z.strictObject({ count: z.number().int().nonnegative() });
+
+// A pause keeps the paused Agent from speaking in channels: it posts nothing on its own there and answers no other Agent.
+// It does not stop the Agent's work (a stop does), and it does not keep other people's Agents from speaking.
+export const agentPauseScope = z.enum(['owner', 'channel', 'tenant']);
+export const AgentPauseId = z.string().regex(/^aps_[A-Za-z0-9_-]{1,64}$/);
+export const agentPauseCreate = z.strictObject({
+  scope: agentPauseScope,
+  agent_id: InputAgentId.optional(),
+  channel_id: ChannelId.optional(),
+}).refine((input) => (input.scope === 'channel') === (input.channel_id !== undefined),
+  { message: 'channel_id is given for the channel scope only' });
+export const agentPauseCreated = z.strictObject({ id: AgentPauseId });
+// GET agentApiPaths.agentPauses?channel_id=: the channel owner reads that channel's pauses, oldest first.
+// agent_id null: every Agent in the channel. Owner and company pauses are not listed here.
+export const agentPauseListQuery = z.strictObject({ channel_id: ChannelId });
+export const agentPauseRecord = z.strictObject({
+  id: AgentPauseId,
+  scope: z.literal('channel'),
+  agent_id: AgentId.nullable(),
+  channel_id: ChannelId,
+  paused_by: UserId,
+  paused_at: timestamp,
+});
+export const agentPauseList = z.strictObject({ pauses: agentPauseRecord.array() });
+export type AgentPauseRecord = z.infer<typeof agentPauseRecord>;
+
+export const agentLimitStreakDays = 3;
+const usageCount = z.number().int().min(0);
+export const agentLimitsMe = z.strictObject({
+  agents: z.strictObject({ agent_id: AgentId, today: usageCount, limit: usageCount }).array(),
+  mine: z.strictObject({ today: usageCount, hour: usageCount }),
+  streak_days: usageCount,
+  reminder: z.boolean(),
+  /** agent_id null: every Agent of the caller. id: agentApiPaths.agentPause(id) lifts it. */
+  my_pauses: z.strictObject({ id: AgentPauseId, agent_id: AgentId.nullable(), paused_at: timestamp }).array().optional(),
+  /** Core only: the company pool's days in a row at a limit (company Agents count there, not to their creator). */
+  company: z.strictObject({ streak_days: usageCount, reminder: z.boolean() }).optional(),
+});
+export type AgentLimitsMe = z.infer<typeof agentLimitsMe>;
 
 export const DecisionCardId = z.string().regex(/^dcc_[A-Za-z0-9_-]{1,64}$/);
 export type DecisionCardId = z.infer<typeof DecisionCardId>;
@@ -351,6 +433,15 @@ export const decisionCardRecord = z.object({
   options: decisionCardOption.array(),
   recommended: z.object({ option_id: z.string(), reason: z.string() }).nullable(),
   risk: z.string(),
+  // the speaking Agent's owner can see the held text through the private decision inbox.
+  speech_draft: z.string().min(1).max(4000).optional(),
+  held_message_id: MessageId.optional(),
+  // A held question's card: the Agents it asks, stored by the server when it was held. Approved through
+  // releaseDecisionCard, which checks each again and takes no list of its own.
+  ask_agent_ids: AgentId.array().max(5).optional(),
+  // An Agent's own words held on a card of work that read what only some people may read. Set by the server from the
+  // task's own mark when the card is read; the page shows a fixed reminder. Nothing the Bridge sends sets or clears it.
+  limited_notice: z.literal(true).optional(),
   on_timeout: decisionCardTimeout,
   status: decisionCardStatus,
   answer: z.object({ option_id: z.string(), note: z.string() }).nullable(),
@@ -365,6 +456,18 @@ export const decisionCardAnswer = z.strictObject({
   note: z.string().max(1000).default(''),
   desktop_proof: desktopProof.optional(),
 });
+/** the owner's approved text for a held reply or question (the draft as it is, or edited). */
+export const decisionCardRelease = z.strictObject({
+  body: z.string().trim().min(1).max(4000).refine((body) => !body.includes('\0'), 'no NUL'),
+});
+/** Why an approval did not go out now (checked again at approval; the card stays pending). */
+export const decisionCardReleaseRefusal = z.enum([
+  'permission', 'not_usable', 'not_accepting', 'agent_paused', 'guest_present', 'auto_speak_off', 'level', 'reply_closed',
+  'daily_limit', 'hourly_limit', 'thread_limit',
+]);
+export const decisionCardReleaseResult = z.object({
+  card: decisionCardRecord, refused: decisionCardReleaseRefusal.optional(),
+});
 
 export const computerUseGrant = z.object({
   id: z.string().regex(/^cug_[A-Za-z0-9_-]{1,64}$/),
@@ -375,7 +478,38 @@ export const computerUseGrant = z.object({
   created_at: timestamp,
   expires_at: timestamp,
 });
-export const computerUseGrantList = z.object({ items: computerUseGrant.array() });
+export const mcpGrant = computerUseGrant.omit({ app: true }).extend({
+  mcp: z.object({ server_key: z.string().regex(/^[0-9a-f]{32}$/), tool: z.string().min(1).max(128) }),
+});
+export const computerUseGrantList = z.object({ items: computerUseGrant.array(), mcp_items: mcpGrant.array().default([]) });
+/** Whether an approve of the caller needs the desktop app's proof now (their Computer Use may run). The page asks the app
+ *  to sign only then, as the app asks Touch ID for each signature; the server checks it again on the approve itself. */
+export const desktopProofNeeded = z.object({ needed: z.boolean() });
+
+// ---- Accepting MCP tools and marking one read only (asked first, then confirmed with a desktop proof) --------------
+/**
+ * accept: the person's server (the name only shown; target is its normal form, mcp-identity mcpTargetNorm, which the
+ * API checks again and turns into server_key) and exactly the tools now accepted on it; a tool left out is turned off.
+ * mark_readonly: one accepted tool the risk table puts at A0 or A1. Sent by the desktop App with the person's session.
+ */
+export const mcpChangeRequest = z.discriminatedUnion('op', [
+  mcpAcceptChange,
+  mcpAcceptedTool.extend({ op: z.literal('mark_readonly'), server_key: McpServerKey }),
+]);
+export type McpChangeRequest = z.infer<typeof mcpChangeRequest>;
+/** issued_at and the fingerprint of what was asked (mcp-identity mcpChangeFingerprint) are what the desktop proof signs; the change can be confirmed once, before expires_at (5 minutes). */
+export const mcpChangeRecord = z.object({
+  id: McpChangeId,
+  op: z.enum(['accept', 'mark_readonly']),
+  server_key: McpServerKey,
+  summary: z.string().max(300),
+  issued_at: timestamp,
+  expires_at: timestamp,
+});
+export const mcpChangeConfirm = z.strictObject({ desktop_proof: desktopProof });
+export const mcpChangeResult = z.object({ id: McpChangeId, op: z.enum(['accept', 'mark_readonly']), server_key: McpServerKey });
+/** The server is off: none of its tools can be used from any of the person's Macs. The same answer when it was not there. */
+export const mcpServerOffResult = z.object({ server_key: McpServerKey, enabled: z.literal(false) });
 
 export const takeoverPath = (channelId: string, messageId: string) =>
   '/api/channels/' + encodeURIComponent(channelId) + '/messages/' + encodeURIComponent(messageId) + '/take-over';

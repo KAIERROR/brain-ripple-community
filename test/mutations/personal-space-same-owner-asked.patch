@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-folder-setup-lock.integration.ts
+# expect-red: once the owner moves down a tier, a sync brings nothing above the new tier, and what was there is held
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 06e962d8..48124788 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1516,7 +1516,7 @@
+     // membership lock taken above.
+     const sameOwner = !space.awaiting_setup && space.kind === 'personal' && space.owner_id === input.owner_id;
+     let aboveOwner = false;
+-    if (input.kind === 'personal' && !sameOwner) {
++    if (input.kind === 'personal' && (!sameOwner || sameOwner)) {
+       // Only to a member: who is none has no tier, so later documents would come in at any level, and all of them would
+       // be theirs to read on the day they join. A space whose owner has left keeps them, as before.
+       const isMember = await asApp(tx, async () => (await sql`select from "member"

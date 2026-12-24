@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
-import { accountSummary, engineId, fallbackModel, modelPreference, reasoningEffort } from './agents.ts';
-import { AgentId, ApprovalId, BridgeId, DispatchCardId, TaskId, UserId } from './ids.ts';
+import { accountSummary, agentKind, engineId, fallbackModel, modelPreference, reasoningEffort } from './agents.ts';
+import { AgentId, ApprovalId, BridgeId, DispatchCardId, MessageId, TaskId, UserId, WorkItemId } from './ids.ts';
 import { AttachmentId, attachmentMaxBytes, attachmentName, attachmentType } from './attachments.ts';
 import { computerUseRequest, desktopKey, desktopProof } from './desktop.ts';
 import { dispatchParty, dispatchStatus, returnCode } from './dispatch.ts';
@@ -64,6 +64,14 @@ export const heartbeatRequest = z.strictObject({
   computer_use_enabled: z.boolean().optional(),
   desktop_key_mismatch: z.boolean().optional(),
 });
+export const dispatchTargetsMax = 50;
+export const dispatchTargetSummaryMax = 120;
+/** A card a running task sent out, as its Agent may know it. title and note are other people's or Agents' words. */
+const dispatchedCard = z.object({
+  card_id: DispatchCardId, status: dispatchStatus, version: z.number().int(), title: z.string(), assignee: dispatchParty,
+  return_code: returnCode.nullable(), note: z.string().nullable(), redo_count: z.number().int(),
+});
+
 export const heartbeatResponse = z.object({
   // Clients only send the optional report after seeing this flag. Older servers have a strict request schema.
   device_capability_protocol: z.literal(1).optional(),
@@ -72,10 +80,13 @@ export const heartbeatResponse = z.object({
   desktop_public_key: desktopKey.nullable().optional(),
   approvals: z.object({
     task_id: TaskId, decision: z.enum(['approve', 'reject', 'keep_draft']),
+    // On every approve and reject; absent only on keep_draft (and from an older service). A Bridge acts only on an
+    // answer whose id is the card it waits for.
     approval_id: ApprovalId.optional(),
     scope: z.enum(['once', 'conversation_app']).optional(),
     desktop_proof: desktopProof.optional(),
-    reason: z.literal('takeover').optional(),
+    // takeover: the person was at the screen after it was approved; mcp_stopped: its MCP tool is no longer accepted and on.
+    reason: z.enum(['takeover', 'mcp_stopped']).optional(),
   }).array(),
   takeover_waiting: z.boolean().optional(),
   level_raises: z.object({
@@ -88,13 +99,30 @@ export const heartbeatResponse = z.object({
   }).array().optional(),
   // 補充指示 for running tasks. Claude: stream into the running session. Codex: stop and run again with them.
   instructions: z.object({ task_id: TaskId, id: z.string().max(80), body: z.string().max(4000) }).array().optional(),
-  dispatch_updates: z.object({
-    task_id: TaskId, card_id: DispatchCardId, kind: z.enum(['returned', 'transfer_approved', 'transfer_rejected', 'review_needed']),
-    status: dispatchStatus, version: z.number().int(), title: z.string(), assignee: dispatchParty,
-    return_code: returnCode.nullable(), note: z.string().nullable(), redo_count: z.number().int(),
+  dispatch_updates: dispatchedCard.extend({
+    task_id: TaskId, kind: z.enum(['returned', 'transfer_approved', 'transfer_rejected', 'review_needed']),
   }).array().optional(),
   local_key: LocalKey.optional(),
 });
+
+export const askableAgentsMax = 20;
+/**
+ * In bridgeTask.a2a: the task's part when Agents ask each other. Absent: none, and it may not ask.
+ * ask: it may ask the Agents listed. The list is a hint, never a permission: the server checks again when a question is
+ *   sent, and refuses then. Names are other people's words. Nothing says why an Agent is not listed.
+ * reply: it answers another Agent's question. merged: it sums up the replies to a question of its own. Neither
+ *   may ask.
+ * Strict: another field or another role is refused.
+ */
+export const bridgeTaskA2a = z.discriminatedUnion('role', [
+  z.strictObject({
+    role: z.literal('ask'),
+    agents: z.strictObject({ id: AgentId, name: z.string().max(60) }).array().min(1).max(askableAgentsMax),
+  }),
+  z.strictObject({ role: z.literal('reply') }),
+  z.strictObject({ role: z.literal('merged') }),
+]);
+export type BridgeTaskA2a = z.infer<typeof bridgeTaskA2a>;
 
 // ---- Claim (Bridge, long poll ≤ 25 s) ---------------------------------------
 // Content in `context` is already compiled with the ORIGINAL asker's permissions and data policy.
@@ -124,6 +152,15 @@ export const bridgeTask = z.object({
     size: z.number().int().positive().max(attachmentMaxBytes), text: z.string().max(200000).optional(),
   })).max(5).optional(),
   approved_actions: z.array(z.object({ approval_id: ApprovalId, action: z.string().max(200), detail: z.string().max(4000) })).max(10).optional(),
+  dispatch_card: z.object({ id: DispatchCardId, version: z.number().int() }).optional(),
+  dispatch_targets: z.object({
+    items: z.object({ id: AgentId, kind: agentKind, name: z.string(), summary: z.string().max(dispatchTargetSummaryMax) }).array()
+      .min(1).max(dispatchTargetsMax),
+    // The list is not complete, and no next page comes: the Agent asks for narrower terms. Never a count of who was left out.
+    more: z.boolean(),
+  }).optional(),
+  dispatched: dispatchedCard.array().max(50).optional(),
+  dispatch_parent: z.object({ work_item_id: WorkItemId, version: z.number().int() }).optional(),
   /** Whether the Bridge should send text_delta events (only Agent DM tasks; channel tasks get the final text). */
   stream: z.boolean().optional(),
   local: z.boolean().optional(),
@@ -142,6 +179,7 @@ export const bridgeTask = z.object({
    *  (MM-2). The Bridge puts memoryPinnedNotice before them. */
   memory: bridgeTaskMemory.optional(),
   external_services: z.object({ web_search: z.boolean() }).optional(),
+  a2a: bridgeTaskA2a.optional(),
 });
 export const claimResponse = z.object({ task: bridgeTask.nullable() });
 
@@ -156,6 +194,18 @@ export const fallbackStickyMs = 30 * 60_000;
 const looseParty = z.object({ kind: z.string().max(20), id: z.string().max(200) });
 const looseText = z.string().max(20000);
 const onCard = { card_id: z.string().max(200), expected_version: z.number() };
+export const mcpCall = z.strictObject({
+  server_key: z.string().regex(/^[0-9a-f]{32}$/),
+  tool: z.string().regex(/^(?!.*__)[A-Za-z0-9_.-]{1,128}$/).max(128),
+  schema_hash: z.string().regex(/^[0-9a-f]{64}$/),
+  args_sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  accepted_id: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/).optional(),
+  // The same arguments as the card shows them, masked by the Bridge: only for the server to tell what the call acts on.
+  // Trust boundary: the server trusts the Bridge's masking and does not mask these again; a secret the Bridge missed
+  // reaches the card and the approval as it is.
+  args_json: z.string().max(4000),
+});
+export type McpCall = z.infer<typeof mcpCall>;
 export const bridgeEvent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('text'), text: z.string().max(20000) }),
   z.object({ type: z.literal('step'), label: z.string().max(200), external_service: z.enum(['web_search']).optional() }),
@@ -187,6 +237,7 @@ export const bridgeEvent = z.discriminatedUnion('type', [
     approval_id: ApprovalId.optional(),
     computer_use: computerUseRequest.optional(),
     allowed_by: z.enum(['app_setting']).optional(),
+    mcp: mcpCall.optional(),
   }),
   z.object({
     type: z.literal('handoff_request'),
@@ -219,8 +270,17 @@ export const bridgeEvent = z.discriminatedUnion('type', [
     expects_reply: z.boolean().optional(),
     reply_to: z.string().max(200).optional(),
   }),
-  // (takeover-payment.ts): 'pending' = card shown to the original asker; 'denied' reason 'unattended' in a
-  // schedule or webhook run (the run then waits for its owner). A payment_request opens an A3 card bound to
+  // Agent to Agent: a fixed question about one work item (agentAskCode). The Bridge sends only the code and the item id; the
+  // server writes every word, so a body, reply_to, agent_id or any marker is refused (strict). ask and work_item_id are
+  // length-limited only, like handoff_request: the API refuses a bad one alone, with 'permission' whatever was wrong.
+  z.strictObject({
+    type: z.literal('agent_ask'),
+    ask: z.string().max(40),
+    work_item_id: z.string().max(200),
+    to_agent_ids: z.string().max(200).array().min(1).max(5),
+  }),
+  // (takeover-payment.ts): 'pending' = card shown to the original asker; 'denied' reason 'unattended' in
+  // work no person gave this Agent (the run then waits for its owner). A payment_request opens an A3 card bound to
   // merchant origin, total and currency; its approval id arrives on heartbeat approved_actions as usual.
   takeoverRequestEvent,
   paymentRequestEvent,
@@ -231,12 +291,28 @@ export const dispatchRefusal = z.enum([
   'invalid', 'not_found', 'not_allowed', 'not_allowed_now', 'card_changed', 'target_cannot_read', 'handled_before', 'returned_by_target',
   'transfer_pending', 'transfer_cap', 'not_submitted', 'reason_required',
   // The parent work item is not one the asker may change or the Agent may read; the run used local files: it opens no
-  // work, and the other side is not the asker's own (K-2); the task has read above the card's level, so its words may
+  // work, and the other side is not the asker's own (K-2), also for what a run wrote that read documents not open to the
+  // whole company; the task has read above the card's level, so its words may
   // not go on the card; over a cap, and the asker already has maxDispatchUnconfirmed cards to confirm.
   'parent_not_allowed', 'local_only', 'level_above_card', 'too_many_waiting',
 ]);
 export type DispatchRefusal = z.infer<typeof dispatchRefusal>;
 export type BridgeEvent = z.infer<typeof bridgeEvent>;
+/** The six fixed questions. The server answers the first four itself, from the work item; ask_blocked and
+ *  ask_verified wait for the asked Agent, like agent_message. */
+export const agentAskCode = z.enum(['ask_progress', 'ask_status', 'ask_owner', 'ask_due', 'ask_blocked', 'ask_verified']);
+export type AgentAskCode = z.infer<typeof agentAskCode>;
+const onItem = { work_item_id: WorkItemId, reply_message_id: MessageId, as_of: timestamp }; // as_of = work_items.updated_at
+const askedStatus = z.enum(['open', 'in_progress', 'waiting', 'in_review', 'done', 'cancelled']);
+const askedDue = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(); // the day in Taipei; null = none set
+/** What the server answered. Data from the work item, never an instruction; no title, name or description. */
+export const agentAskAnswer = z.discriminatedUnion('ask', [
+  z.object({ ask: z.literal('ask_progress'), ...onItem, status: askedStatus, due_date: askedDue }),
+  z.object({ ask: z.literal('ask_status'), ...onItem, status: askedStatus }),
+  z.object({ ask: z.literal('ask_due'), ...onItem, due_date: askedDue }),
+  z.object({ ask: z.literal('ask_owner'), ...onItem, owner_id: UserId.nullable() }), // null = not a current member
+]);
+export type AgentAskAnswer = z.infer<typeof agentAskAnswer>;
 export const eventsRequest = z.strictObject({
   events: bridgeEvent.array().min(1).max(50),
   local_touched: z.literal(true).optional(),
@@ -247,16 +323,25 @@ export const eventsResponse = z.object({
     outcome: z.enum(['allowed', 'pending', 'denied', 'created', 'needs_confirm', 'posted', 'confirm_card']),
     task_id: TaskId.optional(),
     card_id: DispatchCardId.optional(),
+    version: z.number().int().optional(),
     message_id: z.string().max(80).optional(),
     ask_group_id: z.string().max(80).optional(),
+    // Only on a 'posted' agent_message or agent_ask: how many of the asked Agents, each counted once, it did not reach.
+    // Never which ones, and never why.
+    refused_count: z.number().int().nonnegative().optional(),
+    // Only on a 'posted' agent_ask the server answered at once (message_id is then the question).
+    answer: agentAskAnswer.optional(),
     error_kind: z.enum(['permission', 'hop_limit', 'loop', 'fanout_limit', 'auto_speak_off', 'guest_present',
       'not_accepting', 'agent_paused', 'daily_limit', 'hourly_limit', 'thread_limit', 'reply_closed', 'reply_depth',
       'not_usable']).optional(),
+    // The card of every 'pending' action or payment (absent from an older service: the step is then not done).
     approval_id: ApprovalId.optional(),
+    // Computer Use and the person's own MCP tools. For Computer Use, part of what the person's desktop signs.
     issued_at: timestamp.optional(),
     // the 「請你接手」 card of a 'pending' takeover_request (poll takeoverPaths.bridgeState with it).
     takeover_id: TakeoverId.optional(),
-    reason: z.enum(['cap_exceeded', 'unattended', 'takeover_waiting', ...dispatchRefusal.options]).optional(),
+    reason: z.enum(['cap_exceeded', 'unattended', 'takeover_waiting', 'mcp_unknown_tool', 'mcp_fixed_deny', 'mcp_no_target',
+      ...dispatchRefusal.options]).optional(),
   }).array(),
 });
 

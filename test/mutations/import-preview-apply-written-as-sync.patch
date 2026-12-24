@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-import-preview.integration.ts
+# expect-red: the folders are written as the person who applies, not as the sync
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index c3a27687f..0d382d9c7 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1395,7 +1395,7 @@ export class KbService {
+     Promise<{ saved: SavedSpace[] } | { stop: Stop } | SaveRefusal | null> {
+     let result: { saved: SavedSpace[] } | { stop: Stop };
+     try {
+-      result = await this.withWriteLimits(session, async (tx) => {
++      result = await withKbSync(this.db, session.tenantId, async (tx) => {
+         const batch = await prepare(tx);
+         if ('stop' in batch) return batch;
+         await this.requireCoreNow(tx, session);

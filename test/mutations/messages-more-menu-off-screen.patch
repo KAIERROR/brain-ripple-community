@@ -1,0 +1,15 @@
+# test: apps/web/e2e/messages-header.spec.ts
+# expect-red: ⋯ 選單打開時外框在畫面內（390 寬，假資料）
+# expect-red: ⋯ 選單打開時外框在畫面內（720 寬，假資料）
+diff --git a/apps/web/src/style.css b/apps/web/src/style.css
+index 20e71400..b380b702 100644
+--- a/apps/web/src/style.css
++++ b/apps/web/src/style.css
+@@ -198,6 +198,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
+   .topic-menu { flex-basis: auto; }
+   /* 「⋯」 stays at the right edge, because its menu opens to the left. */
+   .conversation-header .header-end { flex-basis: 100%; margin-left: 0; justify-content: flex-end; }
++  .channel-more .more-menu-list { right: auto; left: 0; }
+ }
+ .auto-speak-state { margin: 0; padding: .4rem .55rem; display: grid; gap: 2px; border-bottom: 1px solid var(--c-line); white-space: normal; }
+ .auto-speak-state small { color: var(--c-text-2); }

@@ -1,0 +1,15 @@
+# test: apps/api/test/agents.integration.ts
+# expect-red: Agent names and titles with control or format characters are refused by the API and the database alike
+diff --git a/apps/api/migrations/212-agent-text-chars.sql b/apps/api/migrations/212-agent-text-chars.sql
+index 436d76b38..abae9107e 100644
+--- a/apps/api/migrations/212-agent-text-chars.sql
++++ b/apps/api/migrations/212-agent-text-chars.sql
+@@ -8,7 +8,7 @@
+ -- joined with it.
+ CREATE FUNCTION br_text_without_controls(p_text text) RETURNS text
+   LANGUAGE sql IMMUTABLE PARALLEL SAFE
+-  RETURN pg_catalog.regexp_replace(p_text, '[\u0001-\u001F\u007F-\u009F\u00AD\u0600-\u0605\u061C\u06DD\u070F\u0890-\u0891\u08E2\u180E\u200B-\u200C\u200E-\u200F\u2028-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB\U000110BD\U000110CD\U00013430-\U0001343F\U0001BCA0-\U0001BCA3\U0001D173-\U0001D17A\U000E0001\U000E0020-\U000E007F]', '', 'g');
++  RETURN pg_catalog.regexp_replace(p_text, '[\u0001-\u001F\u007F-\u009F\u00AD\u0600-\u0605\u061C\u06DD\u070F\u0890-\u0891\u08E2\u180E\u200B-\u200C\u200E-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB\U000110BD\U000110CD\U00013430-\U0001343F\U0001BCA0-\U0001BCA3\U0001D173-\U0001D17A\U000E0001\U000E0020-\U000E007F]', '', 'g');
+ 
+ -- Without what leaves nothing to see: Default_Ignorable_Code_Point, the spaces that JavaScript trims, and what shows as
+ -- one: U+2800, U+13441, U+13442, U+16FE4, U+1D159.

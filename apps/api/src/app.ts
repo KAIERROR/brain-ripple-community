@@ -9,7 +9,10 @@ import type { DataLevel } from '@brain-ripple/contracts/policy';
 import {
   decisionTransitions, graphListQuery, graphStatusPatch, workGraph, workItemTransitions,
 } from '@brain-ripple/contracts/work-graph';
+import { gateA2aChannelMessage } from './a2a-speech.ts';
+import { agentLimitRoutes } from './agent-limits.ts';
 import { AgentAccess, agentRoutes } from './agents.ts';
+import { uploadLimitCode } from './attachment-limits.ts';
 import type { Audit } from './audit-port.ts';
 import { AuthzUnavailable, unavailableAuthz } from './authz.ts';
 import type { Authz } from './authz.ts';
@@ -17,6 +20,9 @@ import { AuthzSync } from './authz-sync.ts';
 import { databaseDenialAudit } from './access-denial-audit.ts';
 import type { PendingWaitOptions } from './authz-sync.ts';
 import { chatRoutes, defaultRateLimits } from './chat.ts';
+import { accessRequestRoutes } from './access-requests.ts';
+import { memberRequestRoutes } from './member-requests.ts';
+import type { MemberRequestKeep } from './member-requests.ts';
 import { messageRemovalRoutes } from './message-removal.ts';
 import { taskRemovalRoutes } from './task-removal.ts';
 import type { ChatOptions } from './chat.ts';
@@ -25,9 +31,13 @@ import type { openDb } from './db.ts';
 import { ExtractorRegistry, kbExtractor, urlExtractor } from './extractors.ts';
 import { KbAnswer } from './kb-answer.ts';
 import { ApiError, closeAfterTooLarge, errorBody, errorBodyOf, errors, readBody } from './http.ts';
+import { tierNames } from './tier-names.ts';
 import { graphViewRoutes } from './graph-view.ts';
+import { auditHeld } from './kb-held.ts';
 import { KbService } from './kb.ts';
 import type { DriveClient, DriveService } from './drive.ts';
+import { KbImportPreviews } from './kb-import-preview.ts';
+import { kbImportRoutes } from './kb-import-routes.ts';
 import { kbBridgeRoutes, kbQaBridgeRoutes, kbRoutes } from './kb-routes.ts';
 import { departedRoutes } from './departed.ts';
 import type { ResolveUser } from './departed.ts';
@@ -38,6 +48,7 @@ import { memberRoutes } from './members.ts';
 import { orgUnitRoutes } from './org-unit-routes.ts';
 import { DispatchBridge } from './dispatch-bridge.ts';
 import { dispatchRoutes } from './dispatch-routes.ts';
+import { DispatchTasks } from './dispatch-tasks.ts';
 import { openApi } from './openapi.ts';
 import { searchRoutes } from './search.ts';
 import { refRoutes } from './refs.ts';
@@ -45,19 +56,28 @@ import { Orchestrator } from './orchestration.ts';
 import { bridgeTokenHash } from './orchestration-routes.ts';
 import type { OrchestrationOptions } from './orchestration.ts';
 import { bridgeRoutes, orchestrationRoutes } from './orchestration-routes.ts';
+import type { OrchestrationRouteOptions } from './orchestration-routes.ts';
 import { AgentDm, dmRoutes } from './dm.ts';
 import { AgentMemory, memoryBridgeRoutes, memoryRoutes } from './memory-routes.ts';
 import { hiddenAgentId, hiddenUserId } from '@brain-ripple/contracts/a2a';
 import { attachmentRetentionDefaultDays } from '@brain-ripple/contracts/attachments';
 import { computerUseRoutes } from './computer-use.ts';
+import { mcpRoutes } from './mcp-routes.ts';
+import { ChangeDraftTools, changeDraftRoutes } from './change-drafts.ts';
+import type { InvitationMaker } from './change-drafts.ts';
 import { DecisionCards, decisionRoutes } from './decisions.ts';
 import { promotionRoutes } from './promotions.ts';
 import { SkillRefused, skillRoutes } from './skills.ts';
+import { BridgeTokenGate } from './source-limit.ts';
 import { FolderRefused, sidebarRoutes } from './sidebar.ts';
+import { TableRefused, tableRoutes } from './tables.ts';
+import { tableTools } from './tables-agent.ts';
 import { routeStaffRequest, staffTargets } from './staff.ts';
+import { storageUsageRoutes } from './storage-usage.ts';
 import { mayReadLevel, readableLevels, workClaimRoutes } from './work-claims.ts';
 
 import { TierChanges } from './members.ts';
+import { changesWork, mustChangeWork } from './work-claims.ts';
 import { ScheduleService, scheduleRoutes, webhookRoutes } from './schedules.ts';
 
 export interface Session { tenantId: string; userId: string }
@@ -85,12 +105,22 @@ const structural = new Set<keyof typeof tables>(['goals', 'spaces', 'decisions']
 
 export interface AppOptions extends ChatOptions {
   tierChanges?: TierChanges;
+  /** Tests only: another speech check for agent_message. Unset (the server): gateA2aChannelMessage. */
+  agentSpeechGate?: OrchestrationRouteOptions['agentSpeechGate'];
   authz?: Authz; authzSync?: AuthzSync; agentAccess?: AgentAccess;
   authzSyncDb?: ReturnType<typeof openDb>;
   authzPendingWait?: PendingWaitOptions;
   orchestrator?: Orchestrator; orchestration?: OrchestrationOptions; bridgeTokenPepper?: string; claimWaitMs?: number;
   serverSecrets?: readonly string[];
+  /** Key of the hashes the email addresses in a source's lists are kept as. Without it import previews answer 503. */
+  sourceEmailHmacKey?: string;
   attachmentRetentionDays?: number | null;
+  /** How long member requests stay open and stay readable after they end; default 90 and 30 days. */
+  memberRequestKeep?: MemberRequestKeep;
+  /** Staff agents may prepare changes for their person to press (change-drafts.ts). Default off. */
+  staffChangeDrafts?: boolean;
+  /** Makes an invitation for one of those changes; createAuthenticated passes its own. */
+  makeInvite?: InvitationMaker;
   kb?: KbService;
   drive?: DriveService;
   /** Drive client for createAuthenticated (dev/CI: the fixture client); default googleapis when Google is set up. */
@@ -107,6 +137,7 @@ export function createApp(
     ?? new AuthzSync(db, options.authz ?? unavailableAuthz, undefined, { syncDb: options.authzSyncDb, ...options.authzPendingWait });
   const access = options.agentAccess ?? new AgentAccess(sync);
   const kb = options.kb ?? new KbService(db, sync);
+  kb.onHeld ??= (tx, tenantId, actorId) => auditHeld(tx, audit, tenantId, actorId);
   const extractors = new ExtractorRegistry(urlExtractor());
   extractors.register(kbExtractor(sync.authz));
   const orchestrator = options.orchestrator ?? new Orchestrator(db, audit, access,
@@ -114,15 +145,20 @@ export function createApp(
   const dm = new AgentDm(orchestrator, audit);
   const memory = new AgentMemory(orchestrator, audit);
   const cards = new DecisionCards(orchestrator, audit);
+  const dispatchTasks = new DispatchTasks(db, audit, { sync, access, orchestrator });
   const routeOptions = {
-    orchestrator, dm, cards, memory, dispatch: new DispatchBridge(audit, { sync, access, orchestrator }), audit,
+    orchestrator, dm, cards, memory, dispatch: new DispatchBridge(audit, { sync, access, orchestrator }), dispatchTasks, audit,
     limiter: options.rateLimits?.post ?? defaultRateLimits().post,
     tokenPepper: options.bridgeTokenPepper ?? randomBytes(32).toString('hex'), claimWaitMs: options.claimWaitMs,
     attachmentRetentionDays: options.attachmentRetentionDays ?? null,
+    bridgeGate: new BridgeTokenGate(options.rateLimits?.badToken ?? defaultRateLimits().badToken),
   };
   const app = new Hono<{ Variables: { session: Session } }>();
   app.use('*', closeAfterTooLarge);
   app.get('/health', (c) => c.json({ status: 'ok' }));
+  // For the operator, on the server itself: a proxy hands on /api/ and /health only. Late permission changes do not make the
+  // server unhealthy: a restart would not help, and documents stay closed meanwhile.
+  app.get('/health/permissions', (c) => c.json({ permissions: sync.late.health() }));
   app.get('/openapi.json', (c) => c.json(openApi()));
   app.onError((error, c) => {
     if (error instanceof SkillRefused) {
@@ -131,11 +167,16 @@ export function createApp(
     if (error instanceof FolderRefused) {
       return c.json({ error: { code: error.refusal, message: error.message, retryable: false } }, error.status);
     }
+    // table refusals, a fixed message each (never a name or a cell); stale_row also returns the current row.
+    if (error instanceof TableRefused) {
+      return c.json({ error: { code: error.refusal, message: error.message, retryable: false },
+        ...(error.row && { row: error.row }) }, error.status);
+    }
     const dbCode = 'code' in error ? error.code : undefined;
     const code = error instanceof ApiError ? error.code
       : error instanceof AuthzUnavailable ? 'UNAVAILABLE'
       : dbCode === '23503' || dbCode === '23514' || dbCode === '23505' ? 'CONFLICT'
-      : dbCode === '40P01' || dbCode === '40001' ? 'UNAVAILABLE' : 'INTERNAL';
+      : uploadLimitCode(dbCode) ?? (dbCode === '40P01' || dbCode === '40001' ? 'UNAVAILABLE' : 'INTERNAL');
     console.error('[onError]', error instanceof ApiError ? 'ApiError | code=' + error.code
       : error.constructor.name + ' | code=' + (typeof dbCode === 'string' ? dbCode : ''));
     return c.json(errorBodyOf(code, error), errors[code][0]);
@@ -186,6 +227,8 @@ export function createApp(
     const table = tables[resource];
     const statusSchema = 'status' in entity ? entity.status : undefined;
     const ownerColumn = 'owner' in entity ? entity.owner : undefined;
+    // Read by their level (read_<level>), not by RLS alone, which also lets their maker and owner read them.
+    const leveled = resource === 'work-items' || resource === 'decisions';
 
     graph.get(path, async (c) => {
       const query = graphListQuery.safeParse(c.req.query());
@@ -197,11 +240,17 @@ export function createApp(
       const { tenantId } = c.get('session');
       const items = await withSession(db, c.get('session'), async (tx) => {
         let select = tx.selectFrom(table).selectAll().where('tenant_id', '=', tenantId);
-        if (resource === 'work-items') {
+        if (leveled) {
           const levels = await readableLevels(sync, tx, c.get('session'));
           if (levels.length === 0) return [];
           select = select.where('data_level', 'in', levels);
-          if (claimable) select = select.where('status', '=', 'open').where(sql<boolean>`claimed_by_user_id is null`);
+        }
+        if (resource === 'work-items') {
+          if (claimable) {
+            // Only inner and core claim work (the claim route refuses the others), so nobody else is offered any.
+            if (!await changesWork(tx)) return [];
+            select = select.where('status', '=', 'open').where(sql<boolean>`claimed_by_user_id is null`);
+          }
         }
         if (status !== undefined) select = select.where('status', '=', status);
         if (ownerId && ownerColumn) select = select.where(ownerColumn, '=', ownerId);
@@ -218,7 +267,7 @@ export function createApp(
       if (!id) throw new ApiError('NOT_FOUND');
       const item = await withSession(db, c.get('session'), async (tx) => {
         const row = await tx.selectFrom(table).selectAll().where('tenant_id', '=', tenantId).where('id', '=', id).executeTakeFirst();
-        if (row && resource === 'work-items' && !await mayReadLevel(sync, tx, c.get('session'), row.data_level as DataLevel)) return undefined;
+        if (row && leveled && !await mayReadLevel(sync, tx, c.get('session'), row.data_level as DataLevel)) return undefined;
         return row;
       });
       if (!item) throw new ApiError('NOT_FOUND');
@@ -236,6 +285,13 @@ export function createApp(
         const parent = 'work_item_id' in input.data ? input.data.work_item_id : undefined;
         if (typeof parent === 'string' && !(await sql<{ ok: boolean }>`select br_reads_work_item(${tenantId}, ${parent}, false)
           as ok`.execute(tx)).rows[0].ok) throw new ApiError('NOT_FOUND');
+        const level = 'data_level' in input.data ? input.data.data_level as DataLevel | undefined : undefined;
+        if (level !== undefined) {
+          if (!(await sql<{ ok: boolean }>`select coalesce(br_read_rank() >= 3, false) as ok`.execute(tx)).rows[0].ok) {
+            throw new ApiError('FORBIDDEN', '要自己選資料等級，需要內圈以上。');
+          }
+          if (!await mayReadLevel(sync, tx, c.get('session'), level)) throw new ApiError('FORBIDDEN', '不能選你自己讀不到的資料等級。');
+        }
         const space = 'space_id' in input.data ? input.data.space_id : undefined;
         if (typeof space === 'string' && !(await sql<{ ok: boolean }>`select coalesce(br_reads_space(${tenantId}, ${space}),
           false) as ok`.execute(tx)).rows[0].ok) throw new ApiError('NOT_FOUND');
@@ -272,20 +328,24 @@ export function createApp(
         const readable = await tx.selectFrom(table).select('id').where('tenant_id', '=', tenantId)
           .where('id', '=', id).executeTakeFirst();
         if (!readable) throw new ApiError('NOT_FOUND');
-        if (resource === 'work-items') {
-          const row = await tx.selectFrom('work_items').select('data_level')
-            .where('tenant_id', '=', tenantId).where('id', '=', id).executeTakeFirst();
+        if (leveled) {
+          const row = resource === 'work-items'
+            ? await tx.selectFrom('work_items').select('data_level').where('tenant_id', '=', tenantId).where('id', '=', id)
+              .executeTakeFirst()
+            : await tx.selectFrom('decisions').select('data_level').where('tenant_id', '=', tenantId).where('id', '=', id)
+              .executeTakeFirst();
           if (!row || !await mayReadLevel(sync, tx, c.get('session'), row.data_level as DataLevel)) throw new ApiError('NOT_FOUND');
         }
-        if (!(await sql<{ ok: boolean }>`select coalesce(br_read_rank() >= 3, false) as ok`.execute(tx)).rows[0].ok) {
-          throw new ApiError('FORBIDDEN', '外圈和訪客不能改工作資料的狀態。');
-        }
+        await mustChangeWork(tx, tenantId);
         if (resource === 'goals' || resource === 'decisions') {
           const owner = resource === 'goals' ? 'owner_id' : 'decided_by';
           const mine = await sql<{ ok: boolean }>`select coalesce(br_read_rank() >= 4 or created_by = ${userId}
             or ${sql.ref(owner)} = ${userId}, false) as ok from ${sql.table(table)}
             where tenant_id = ${tenantId} and id = ${id}`.execute(tx);
-          if (!mine.rows[0]?.ok) throw new ApiError('FORBIDDEN', '只有建立人、擁有者或核心圈能改目標和決定的狀態。');
+          if (!mine.rows[0]?.ok) {
+            const { core } = await tierNames(tx, tenantId);
+            throw new ApiError('FORBIDDEN', `只有建立人、擁有者或${core}能改目標和決定的狀態。`);
+          }
         }
         const before = await tx.selectFrom(table).selectAll().where('tenant_id', '=', tenantId)
           .where('id', '=', id).forUpdate().executeTakeFirst();
@@ -307,6 +367,10 @@ export function createApp(
                 where chain.depth < 1000)
               select id from chain`.execute(tx);
             if (chain.rows.length === 0) throw new ApiError('CONFLICT');
+            // The newer decision has to be one this person reads, as a missing one would be.
+            const newer = await tx.selectFrom('decisions').select('data_level').where('tenant_id', '=', tenantId)
+              .where('id', '=', replacement).executeTakeFirst();
+            if (!newer || !await mayReadLevel(sync, tx, c.get('session'), newer.data_level as DataLevel)) throw new ApiError('CONFLICT');
             if (chain.rows.some((row) => row.id === id)) throw new ApiError('CONFLICT');
           }
         } else if (before.status === status) {
@@ -334,15 +398,23 @@ export function createApp(
     });
   }
 
-  const tierChanges = options.tierChanges ?? new TierChanges(db, audit, sync, orchestrator);
+  const tierChanges = options.tierChanges ?? new TierChanges(db, audit, sync, orchestrator, options.drive);
   kb.onUnresolvedShares ??= (tenantId, items) => tierChanges.notifyUnresolvedShares(tenantId, items);
   graph.route('/', memberRoutes(db, audit, sync, tierChanges));
+  graph.route('/', storageUsageRoutes(db, sync));
+  graph.route('/', memberRequestRoutes(db, audit, { sync, changes: tierChanges, keep: options.memberRequestKeep }));
+  graph.route('/', accessRequestRoutes(db, audit, { sync, changes: tierChanges }));
+  const staffChangeDrafts = options.staffChangeDrafts ?? false;
+  graph.route('/', changeDraftRoutes(db, audit, { enabled: staffChangeDrafts, sync, changes: tierChanges, invite: options.makeInvite }));
   const readLimiter = options.rateLimits?.read ?? defaultRateLimits().read;
+  // One limiter for the three kinds of upload, so they share its count.
+  const uploadLimiter = options.rateLimits?.upload ?? defaultRateLimits().upload;
+  const documentLimiter = options.rateLimits?.document ?? defaultRateLimits().document;
   const withDenialAudit = databaseDenialAudit(db, audit);
   graph.route('/', orgUnitRoutes(db, audit, sync));
   graph.route('/', chatRoutes(db, audit, {
     agents: access, sync, orchestrator, pepper: routeOptions.tokenPepper, staff: routeStaffRequest, staffTargets,
-    readLimiter, withDenialAudit,
+    readLimiter, uploadLimiter, withDenialAudit,
   }, options));
   graph.route('/', searchRoutes(db, { agents: access, limiter: options.rateLimits?.search ?? defaultRateLimits().search }));
   graph.route('/', messageRemovalRoutes(db, audit, { sync, orchestrator }));
@@ -355,31 +427,41 @@ export function createApp(
     readLimiter: options.rateLimits?.read ?? defaultRateLimits().read }));
   graph.route('/', orchestrationRoutes(routeOptions));
   graph.route('/', dmRoutes({ dm, orchestrator, limiter: routeOptions.limiter,
-    readLimiter, withDenialAudit,
+    readLimiter, uploadLimiter, withDenialAudit,
     retentionDays: options.attachmentRetentionDays ?? attachmentRetentionDefaultDays }));
   graph.route('/', memoryRoutes({ memory, orchestrator, limiter: routeOptions.limiter }));
   graph.route('/', computerUseRoutes(db, audit));
-  graph.route('/', decisionRoutes({ cards, orchestrator, limiter: routeOptions.limiter }));
-  graph.route('/', dispatchRoutes(db, audit, { sync, access, orchestrator, limiter: routeOptions.limiter }));
+  graph.route('/', mcpRoutes(db, audit, { limiter: options.rateLimits?.agent ?? defaultRateLimits().agent }));
+  graph.route('/', decisionRoutes({ cards, orchestrator, limiter: routeOptions.limiter, sync }));
+  graph.route('/', dispatchRoutes(db, audit, { sync, access, orchestrator, limiter: routeOptions.limiter, tasks: dispatchTasks }));
   graph.route('/', promotionRoutes(db, audit, { limiter: routeOptions.limiter, agents: access, sync }));
   graph.route('/', workClaimRoutes(db, audit, { sync, access, orchestrator, limiter: routeOptions.limiter, publicRow: publicGraphRow }));
-  graph.route('/', kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit }));
+  graph.route('/', kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, documentLimiter, orchestrator,
+    suggestLimiter: options.rateLimits?.levelSuggest ?? defaultRateLimits().levelSuggest }));
+  graph.route('/', kbImportRoutes({ previews: new KbImportPreviews(db, kb, sync, audit, options.sourceEmailHmacKey), audit, orchestrator,
+    limiter: options.rateLimits?.importPreview ?? defaultRateLimits().importPreview }));
+  graph.route('/', tableRoutes({ db, audit, sync, limiter: routeOptions.limiter, readLimiter }));
   graph.route('/', refRoutes(db, { audit, sync, kb, searchLimiter: options.rateLimits?.search ?? defaultRateLimits().search,
     postLimiter: routeOptions.limiter }));
   graph.route('/', noticeRoutes(db, options.notice));
+  // Agent to Agent pauses and the caller's own usage.
+  graph.route('/', agentLimitRoutes(db, audit));
   graph.route('/', notificationRoutes(db));
   const schedules = (options.schedules ?? new ScheduleService(db, audit)).bind(orchestrator);
   graph.route('/', scheduleRoutes(schedules));
   app.route('/api/departed', departedRoutes({ db, audit, resolveUser: options.resolveUser ?? (() => Promise.resolve(null)) }));
-  app.route('/api/hooks', webhookRoutes(schedules));
-  app.route('/api/bridge', bridgeRoutes(routeOptions));
+  app.route('/api/hooks', webhookRoutes(schedules, options.rateLimits?.webhook ?? defaultRateLimits().webhook));
+  app.route('/api/bridge', bridgeRoutes({ ...routeOptions, agentSpeechGate: options.agentSpeechGate
+    ?? ((tx, session, task, body, kind, askAgentIds) =>
+      gateA2aChannelMessage(tx, session, task, body, cards, kind, askAgentIds)) }));
   const kbBridge = kbBridgeRoutes({ db, kb, tokenLookup: async (token) => {
     const row = (await sql<{ id: string; tenant_id: string; owner_id: string }>`select * from br_bridge_by_token(
       ${bridgeTokenHash(routeOptions.tokenPepper, token)})`.execute(db)).rows.at(0);
     return row ? { tenantId: row.tenant_id, userId: row.owner_id, bridgeId: row.id } : null;
   } });
   app.route('/api/bridge/kb', kbBridge);
-  const kbQa = kbQaBridgeRoutes({ kb, orchestrator, audit, ...(options.drive && { drive: options.drive }), tokenLookup: async (token) => {
+  const kbQa = kbQaBridgeRoutes({ kb, orchestrator, audit, tables: tableTools({ db, audit, sync, limiter: routeOptions.limiter, readLimiter }), ...(options.drive && { drive: options.drive }),
+    ...(staffChangeDrafts && { changeDrafts: new ChangeDraftTools(audit, sync) }), tokenLookup: async (token) => {
     const row = (await sql<{ id: string; tenant_id: string; owner_id: string }>`select * from br_bridge_by_token(
       ${bridgeTokenHash(routeOptions.tokenPepper, token)})`.execute(db)).rows.at(0);
     return row ? { tenantId: row.tenant_id, userId: row.owner_id, bridgeId: row.id } : null;

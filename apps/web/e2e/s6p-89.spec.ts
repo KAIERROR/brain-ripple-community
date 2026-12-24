@@ -2,11 +2,10 @@ import { expect, test } from '@playwright/test';
 import { agentDetail } from '@brain-ripple/contracts/agents';
 import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
 import { category, sidebar, signInHere } from './nav.ts';
+import { closeContexts } from './close-contexts.ts';
 
 const contexts: BrowserContext[] = [];
-test.afterEach(async () => {
-  await Promise.all(contexts.splice(0).map(context => context.close()));
-});
+test.afterEach(() => closeContexts(contexts));
 
 async function signIn(browser: Browser, who: string) {
   const context = await browser.newContext();
@@ -66,18 +65,15 @@ test('建立時用鍵盤選形象：Agent 清單、私訊入口和私訊標題�
   const agentId = await press(bob, form);
   expect(await stored(bob, agentId)).toBe('av04');
 
-  // The Agent page, the Agent list and the DM entry: the same picture, next to the name, hidden from screen readers.
+  // The Agent page and the Agent list: the same picture, next to the name, hidden from screen readers.
   const heading = bob.getByRole('heading', { level: 1, name });
   await expect(heading.locator(picture('av04'))).toHaveAttribute('aria-hidden', 'true');
   await category(bob, 'Agent');
   const listed = sidebar(bob).getByRole('button', { name: new RegExp('^' + name) });
   await expect(listed.locator(picture('av04'))).toBeVisible();
   await expect(listed.locator('.agent-avatar')).not.toHaveClass(/av-moving/);
-  await category(bob, '對話');
-  const entry = sidebar(bob).getByRole('button', { name: new RegExp('^' + name + '（Agent）') });
-  await expect(entry.locator(picture('av04'))).toBeVisible();
   // The picture does not push the entry out of the column: a long name is cut instead.
-  const [column, row] = [await sidebar(bob).boundingBox(), await entry.boundingBox()];
+  const [column, row] = [await sidebar(bob).boundingBox(), await listed.boundingBox()];
   expect((row?.x ?? 0) + (row?.width ?? 0)).toBeLessThanOrEqual((column?.x ?? 0) + (column?.width ?? 0));
 
   // The DM header shows the same one and is the place that moves; with 「減少動態效果」it stops.
@@ -94,7 +90,7 @@ test('建立時用鍵盤選形象：Agent 清單、私訊入口和私訊標題�
   await bob.setViewportSize({ width: 1000, height: 800 });
   await expect(title).toBeVisible();
   await expect(title.locator('img')).toHaveJSProperty('naturalWidth', 192);
-  // The second column is still open from clicking 「對話」 above (moving the pointer away does not close it) and at this
+  // The second column is still open from clicking 「訊息」 above (moving the pointer away does not close it) and at this
   // width it lies over the header; once it is closed with 收起, nothing lies over the picture (a trial click only checks
   // that it would get the click).
   await bob.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: '收起' }).click();

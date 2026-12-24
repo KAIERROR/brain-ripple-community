@@ -1,0 +1,16 @@
+# test: apps/api/test/local-note-marks.integration.ts
+# expect-red: the next message also counts local files used by a run that work was handed to
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index c5de71c..7fa6e23 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -170,8 +170,7 @@ export class AgentDm {
+           as tree_limited,
+         exists (select from agent_tasks x where x.tenant_id = t.tenant_id and x.request_id = t.request_id and x.people_touched)
+           as tree_people,
+-        exists (select from agent_tasks x where x.tenant_id = t.tenant_id and x.request_id = t.request_id
+-          and (x.local_touched or x.local_notes_read)) as tree_local_notes
++        (t.local_touched or t.local_notes_read) as tree_local_notes
+       from staff_messages m
+         join agent_tasks t on t.tenant_id = m.tenant_id and t.message_id = m.id
+         join handoffs h on h.tenant_id = t.tenant_id and h.id = t.handoff_id

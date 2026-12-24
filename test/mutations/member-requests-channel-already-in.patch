@@ -1,0 +1,15 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: somebody already in the channel, or a step that fails halfway, leaves the request open
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+index 586510ce..31e0c34f 100644
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -422,7 +422,7 @@ export async function requirePlainAdd(tx: DbTransaction, session: DbSession, cha
+   if (access.role !== 'owner') throw new ApiError('FORBIDDEN', '只有頻道擁有者可以把人加進這個頻道。');
+   if (!(await tenantMembers(tx, session.tenantId, [userId])).has(userId)) throw new ApiError('CONFLICT');
+   if ((await sql`select 1 from channel_members where tenant_id = ${session.tenantId} and channel_id = ${channelId}
+-    and user_id = ${userId}`.execute(tx)).rows.length > 0) throw new ApiError('CONFLICT', '對方已經在這個頻道裡。');
++    and user_id = ${userId}`.execute(tx)).rows.length > 0) return;
+   const fits = (await sql<{ ok: boolean }>`select br_channel_member_level_ok(${session.tenantId}, ${channelId},
+     ${userId}, false) as ok`.execute(tx)).rows.at(0)?.ok === true;
+   if (!fits) throw new ApiError('FORBIDDEN', '對方的身分讀不到這個頻道的等級。');

@@ -1,0 +1,14 @@
+# test: apps/api/test/promotions.integration.ts
+# expect-red: an Agent whose name is not found is still called an Agent
+diff --git a/apps/api/src/promotions.ts b/apps/api/src/promotions.ts
+--- a/apps/api/src/promotions.ts
++++ b/apps/api/src/promotions.ts
+@@ -81,7 +81,7 @@ export function channelAuthor(message: {
+   }
+   if (message.kind !== 'agent_message') return message.author;
+   const askedBy = (message.author ?? '不明的人') + ' 交辦';
+-  return message.agent_name === null ? 'Agent（' + askedBy + '）' : message.agent_name + '（Agent，' + askedBy + '）';
++  return message.agent_name === null ? message.author : message.agent_name + '（Agent，' + askedBy + '）';
+ }
+ 
+ /** What a person or an Agent wrote, with a mark before every line of it: a line without the mark is the server's. */

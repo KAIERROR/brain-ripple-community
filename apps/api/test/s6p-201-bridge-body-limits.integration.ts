@@ -48,6 +48,13 @@ const limits: Record<string, number> = {
   'POST /api/bridge/tasks/:taskId/drive/files/:fileId': 256 * KiB,
   'POST /api/bridge/tasks/:taskId/memories/save': 256 * KiB,
   'POST /api/bridge/tasks/:taskId/memories/search': 256 * KiB,
+  // the table routes sit in the knowledge tools' group and take its 256 KiB.
+  'POST /api/bridge/tasks/:taskId/tables/list': 256 * KiB,
+  'POST /api/bridge/tasks/:taskId/tables/create': 256 * KiB,
+  'POST /api/bridge/tasks/:taskId/tables/:tableId/query': 256 * KiB,
+  'POST /api/bridge/tasks/:taskId/tables/:tableId/rows': 256 * KiB,
+  'POST /api/bridge/tasks/:taskId/tables/:tableId/rows/:rowId': 256 * KiB,
+  'POST /api/bridge/tasks/:taskId/change-drafts/*': 256 * KiB,
 };
 const signedIn = { authorization: 'Bearer ' + 'a'.repeat(40) };
 

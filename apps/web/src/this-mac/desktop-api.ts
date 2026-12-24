@@ -28,9 +28,15 @@ const desktopFailureText: Record<string, string> = {
   refused: '這台 Mac 不允許這項設定。',
   in_use: '有工作正在使用，要先停止它們。',
   no_permission: 'macOS 沒有給 Brain Ripple 權限。',
-  bridge_offline: '內建 Bridge 沒有在執行，請稍後再試。',
+  bridge_offline: '這台電腦的連線沒有在執行，請稍後再試。',
   local_not_allowed: '你的身分不能用本機資料夾。',
   invalid: '設定內容不正確。',
+  unsupported: '這個版本還不支援。',
+  // Turning on an own MCP server (mcp-switch.ts).
+  off_waiting: '伺服器還沒有收到上次的關掉，現在不能打開。',
+  too_many_tools: '這個 MCP 的工具太多，沒辦法一次列給你看，所以不能打開。',
+  not_paired: '這台 Mac 還沒有配對，請先在設定裡配對。',
+  other_account: '這台 Mac 配對的是另一個帳號，請用那個帳號登入。',
   // K-5 refusals (notch.rs Refusal::message): a widening Computer Use change the app did not take as the person's.
   no_click: '請直接用滑鼠或觸控板按這個按鈕。',
   other_window: '請直接用滑鼠或觸控板按這個按鈕。',
@@ -63,6 +69,6 @@ export function tauriDesktop(): DesktopApi {
 /** The desktop app, the FAKE preview, or nothing (ordinary browser). */
 export function currentDesktop(): DesktopApi | undefined {
   if (isTauri()) return tauriDesktop();
-  if (import.meta.env['VITE_CHAT_MOCK'] === '1') return createMockDesktop();
+  if (import.meta.env.VITE_CHAT_MOCK === '1') return createMockDesktop();
   return undefined;
 }

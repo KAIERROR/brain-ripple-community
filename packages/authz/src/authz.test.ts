@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import {
-  agentPolicyTuples, agentPositionTuples, createAuthz, defaultTimeoutMs, grantTuples, kbSpaceTuples, loadModel, orgUnitTuples, storeName,
+  AuthzError, agentPolicyTuples, agentPositionTuples, createAuthz, defaultTimeoutMs, grantTuples, kbSpaceTuples, loadModel, orgUnitTuples, storeName,
   tenantTierTuples,
 } from './index.ts';
 
@@ -46,7 +46,7 @@ describe('model', () => {
   it('parses authz/model.fga: D1 positions, exceptions and the knowledge types', () => {
     const model = loadModel();
     expect(model.type_definitions.map(type => type.type)).toEqual([
-      'user', 'group', 'tenant', 'channel', 'agent', 'org_unit', 'kb_space', 'kb_doc', 'data_table',
+      'user', 'sync_mark', 'group', 'tenant', 'channel', 'agent', 'org_unit', 'kb_space', 'kb_doc', 'data_table',
     ]);
     const relations = model.type_definitions.find(type => type.type === 'agent')?.relations ?? {};
     expect(Object.keys(relations)).toEqual(expect.arrayContaining([
@@ -207,5 +207,127 @@ describe('fail closed', () => {
   it('fails when OpenFGA is unreachable', async () => {
     await expect(createAuthz({ apiUrl: 'http://127.0.0.1:1', timeoutMs: 500 }).ensureStore('tnt_down'))
       .rejects.toThrow();
+  });
+});
+
+// A stand-in OpenFGA where one step fails: the failure is reported once, under a fixed name, and still thrown.
+describe('reports a failed setup or read', () => {
+  type Step = 'listStores' | 'createStore' | 'readModel' | 'writeModel' | 'read' | null;
+  let server: Server;
+  let url = '';
+  let failing: Step = null;
+  const tenantId = 'tnt_report_7f3a91';
+  const agentId = 'agt_report_9c2e44';
+  const storeId = '01JXAAAAAAAAAAAAAAAAAAAAAA';
+  const modelId = '01JXBBBBBBBBBBBBBBBBBBBBBB';
+  beforeAll(async () => {
+    const model = loadModel();
+    server = createServer((request, response) => {
+      const path = request.url ?? '';
+      const json = (status: number, body: unknown) => {
+        response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+      };
+      const fail = () => { json(500, { code: 'internal_error', message: 'boom' }); };
+      if (request.method === 'GET' && path.startsWith('/stores?')) {
+        if (failing === 'listStores') { fail(); return; }
+        const stores = failing === 'createStore' ? [] : [{ id: storeId, name: `brain-ripple/${tenantId}`, created_at: '2026-12-04T00:00:00Z', updated_at: '2026-12-04T00:00:00Z' }];
+        json(200, { stores, continuation_token: '' }); return;
+      }
+      if (request.method === 'POST' && path === '/stores') {
+        if (failing === 'createStore') { fail(); return; }
+        json(201, { id: storeId, name: `brain-ripple/${tenantId}`, created_at: '2026-12-04T00:00:00Z', updated_at: '2026-12-04T00:00:00Z' }); return;
+      }
+      if (request.method === 'GET' && path.startsWith(`/stores/${storeId}/authorization-models`)) {
+        if (failing === 'readModel') { fail(); return; }
+        json(200, { authorization_models: failing === 'writeModel' ? [] : [{ id: modelId, ...model }], continuation_token: '' }); return;
+      }
+      if (request.method === 'POST' && path === `/stores/${storeId}/authorization-models`) {
+        if (failing === 'writeModel') { fail(); return; }
+        json(201, { authorization_model_id: modelId }); return;
+      }
+      if (request.method === 'POST' && path === `/stores/${storeId}/read`) {
+        if (failing === 'read') { fail(); return; }
+        json(200, { tuples: [], continuation_token: '' }); return;
+      }
+      json(404, { code: 'undefined_endpoint', message: 'not here' });
+    });
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+  });
+  afterAll(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+
+  /** Runs `run` against an OpenFGA failing at `step`: what onError got, and what was thrown. */
+  async function failAt(step: Exclude<Step, null>, run: (authz: ReturnType<typeof createAuthz>) => Promise<unknown>) {
+    failing = step;
+    const reports: { operation: string; error: unknown }[] = [];
+    const authz = createAuthz({ apiUrl: url, timeoutMs: 5000, onError: (operation, error) => reports.push({ operation, error }) });
+    try {
+      const thrown = await run(authz).then(() => undefined, (error: unknown) => error);
+      return { reports, thrown };
+    } finally {
+      failing = null;
+    }
+  }
+  const openStore = (authz: ReturnType<typeof createAuthz>) => authz.ensureStore(tenantId);
+  const readPosition = async (authz: ReturnType<typeof createAuthz>) => (await authz.ensureStore(tenantId)).readAgentPosition(agentId);
+
+  it('reports a failed store lookup as openStore and still throws', async () => {
+    const { reports, thrown } = await failAt('listStores', openStore);
+    expect(thrown).toBeInstanceOf(AuthzError);
+    expect(reports.map(report => report.operation)).toEqual(['openStore']);
+    expect(reports[0]?.error).toBe(thrown);
+  });
+
+  it('reports a failed store creation as openStore and still throws', async () => {
+    const { reports, thrown } = await failAt('createStore', openStore);
+    expect(thrown).toBeInstanceOf(AuthzError);
+    expect(reports.map(report => report.operation)).toEqual(['openStore']);
+    expect(reports[0]?.error).toBe(thrown);
+  });
+
+  it('reports a failed model read as openModel and still throws', async () => {
+    const { reports, thrown } = await failAt('readModel', openStore);
+    expect(thrown).toBeInstanceOf(AuthzError);
+    expect(reports.map(report => report.operation)).toEqual(['openModel']);
+    expect(reports[0]?.error).toBe(thrown);
+  });
+
+  it('reports a failed model write as openModel and still throws', async () => {
+    const { reports, thrown } = await failAt('writeModel', openStore);
+    expect(thrown).toBeInstanceOf(AuthzError);
+    expect(reports.map(report => report.operation)).toEqual(['openModel']);
+    expect(reports[0]?.error).toBe(thrown);
+  });
+
+  it('reports a failed Agent position read as readAgentPosition and still throws', async () => {
+    const { reports, thrown } = await failAt('read', readPosition);
+    expect(thrown).toBeInstanceOf(AuthzError);
+    expect(reports.map(report => report.operation)).toEqual(['readAgentPosition']);
+    expect(reports[0]?.error).toBe(thrown);
+  });
+
+  it('opens and reads with nothing to report when no step fails', async () => {
+    const reports: string[] = [];
+    const authz = createAuthz({ apiUrl: url, timeoutMs: 5000, onError: operation => reports.push(operation) });
+    expect(await (await authz.ensureStore(tenantId)).readAgentPosition(agentId)).toEqual({ object: [], subject: [] });
+    expect(reports).toEqual([]);
+  });
+
+  it('names no workspace, Agent, store or model in what it reports', async () => {
+    const seen: string[] = [];
+    for (const step of ['listStores', 'createStore', 'readModel', 'writeModel'] as const) {
+      const { reports, thrown } = await failAt(step, openStore);
+      seen.push(...reports.map(report => report.operation), (thrown as Error).message);
+    }
+    const { reports, thrown } = await failAt('read', readPosition);
+    seen.push(...reports.map(report => report.operation), (thrown as Error).message);
+    expect(seen).toHaveLength(10);
+    for (const text of seen) {
+      for (const id of [tenantId, agentId, storeId, modelId, 'tnt_', 'agt_', 'agent:', 'tenant:', 'user:']) expect(text).not.toContain(id);
+    }
+    expect(new Set(seen.filter((_, at) => at % 2 === 0))).toEqual(new Set(['openStore', 'openModel', 'readAgentPosition']));
   });
 });

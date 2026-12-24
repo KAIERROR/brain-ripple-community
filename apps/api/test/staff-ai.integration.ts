@@ -1,16 +1,20 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { sql } from 'kysely';
 import { takeoverResult } from '@brain-ripple/contracts/a2a';
 import type { StaffPlanProposal } from '@brain-ripple/contracts/a2a';
 import { agentDetail } from '@brain-ripple/contracts/agents';
 import type { Agent } from '@brain-ripple/contracts/agents';
-import { claimResponse } from '@brain-ripple/contracts/bridge';
+import { bridgePaths, claimResponse } from '@brain-ripple/contracts/bridge';
 import { messageRecord } from '@brain-ripple/contracts/chat';
+import { attachmentRecord, dmApiPaths } from '@brain-ripple/contracts/dm';
+import { kbDocDetail, kbSearchResult, kbTree } from '@brain-ripple/contracts/kb';
 import { withSession } from '../src/db.ts';
 import { staffPlanFallbackTexts, sweepStaffPlans } from '../src/staff-plan.ts';
 import type { StaffPlanProposalHandler } from '../src/staff-plan.ts';
 import { startWorld } from './s6p-08-world.ts';
+import { saveSpace } from './kb-space-fixture.ts';
 
 const handed: Parameters<StaffPlanProposalHandler>[3][] = [];
 const hook: StaffPlanProposalHandler = (_o, _tx, _session, input) => {
@@ -52,7 +56,7 @@ async function planBridge(t: Tenant, who: Who, features: string[] = ['staff_plan
   };
   await beat();
   return {
-    send: bridge.send, beat,
+    send: bridge.send, token: bridge.token, beat,
     /** One claim, without a heartbeat in between (the world's claim() would announce no features). */
     async claim() {
       const claimed = await bridge.send('/claim', {});
@@ -467,20 +471,30 @@ void test('12: audit records hold ids and codes only; no request or AI text in a
 });
 
 void test('13: 25 requests in 10 seconds still get 429 past 20, and a refused one makes no plan', async () => {
-  const limited = await startWorld('staff-ai-limits', { productionLimits: true, orchestration: { staffAiPlan: true } });
+  const realNow = Date.now;
+  let heldAt = realNow();
+  let limited: Awaited<ReturnType<typeof startWorld>>;
+  Date.now = () => heldAt;
+  try {
+    limited = await startWorld('staff-ai-limits', { productionLimits: true, orchestration: { staffAiPlan: true } });
+  } finally {
+    Date.now = realNow;
+  }
   try {
     const t = await limited.tenant({ kai: 'core' });
     await t.company('kai', { position: 'outer', runtime: 'cloud',
       extra: { name: '行銷 Agent', capability: { summary: '活動企劃', skills: ['活動企劃'], examples: [] } } });
     const bridge = await t.bridge('kai');
     assert.equal((await bridge.send('/heartbeat', { accounts, running_task_ids: [], features: ['staff_plan_v1'] })).status, 200);
+    // The database's clock still runs: the Bridge stays online through all 25 (it counts as offline 10 s after its last word).
+    await sql`update bridges set last_seen_at = now() + interval '1 hour' where tenant_id = ${t.tenantId}`.execute(limited.admin);
+    heldAt += 60_000; // The set-up's own requests have left the window.
     const statuses: number[] = [];
     for (let index = 0; index < 25; index += 1) {
       statuses.push((await t.call('kai', '/staff/requests', { body: ask + ' #' + String(index) })).status);
     }
     const accepted = statuses.filter((status) => status === 201).length;
-    assert.ok(statuses.filter((status) => status === 429).length >= 5, statuses.join(','));
-    assert.equal(accepted + statuses.filter((status) => status === 429).length, 25, statuses.join(','));
+    assert.deepEqual(statuses, [...Array<number>(20).fill(201), ...Array<number>(5).fill(429)], statuses.join(','));
     assert.equal(await t.count(sql`select count(*) as n from agent_tasks where tenant_id = ${t.tenantId} and origin = 'staff_plan'`),
       accepted);
     assert.equal(await t.count(sql`select count(*) as n from staff_plans where tenant_id = ${t.tenantId}`), accepted);
@@ -532,4 +546,105 @@ void test('14: a colleague takes over the asker\'s channel task mid-plan: the pl
   assert.equal(steps.filter((to) => to === 'queued').length <= 1, true, JSON.stringify(steps));
   assert.equal(await second.claim(), null);
   await settled(t, requestId);
+});
+
+async function companyDoc(t: Tenant) {
+  const source = (await t.ok(t.call('kai', '/kb/sources', { name: '測試知識庫', repo: 'belltech/plan-' + randomUUID().slice(0, 8),
+    sync_user_id: t.ids.kai, interval_minutes: 60 }), 201) as { id: string }).id;
+  const folder = 'p-' + randomUUID().slice(0, 6);
+  const space = 'ksp_' + randomUUID().replaceAll('-', '').slice(0, 24);
+  const id = 'kbd_plan_' + randomUUID().replaceAll('-', '').slice(0, 16);
+  await sql`insert into kb_spaces (id, tenant_id, source_id, folder, awaiting_setup)
+    values (${space}, ${t.tenantId}, ${source}, ${folder}, true)`.execute(world.admin);
+  await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit)
+    values (${id}, ${t.tenantId}, ${source}, ${space}, ${folder + '/活動手冊.md'}, '活動手冊', '假資料：攤位在三樓', 'internal',
+      'internal', ${'0'.repeat(40)})`.execute(world.admin);
+  await t.ok(saveSpace((path, body, method) => t.call('kai', path, body, method), source,
+    { folder, kind: 'tenant', classification: 'internal' }), 200);
+  return id;
+}
+
+const errorCode = (answer: { json: unknown }) => (answer.json as { error?: { code?: string } } | null)?.error?.code;
+
+void test('the Bridge that holds a plan task reads no knowledge, Drive or memory with it; the asker\'s DM task still does', async () => {
+  const { t } = await company();
+  const docId = await companyDoc(t);
+  const bridge = await planBridge(t, 'kai');
+  const agent = await t.personal('kai');
+  const dm = await t.askDm('kai', agent.id, '活動手冊寫了什麼？');
+  const dmTask = dm.tasks[0]?.id;
+  assert.ok(dmTask);
+  assert.equal((await bridge.claim())?.task_id, dmTask);
+  const { taskId } = await planned(t, 'kai', bridge);
+  const kb = (task: string) => '/tasks/' + task + '/kb/';
+
+  // The DM task: every knowledge call answers with the document.
+  const found = await bridge.send(kb(dmTask) + 'search', { query: '活動手冊' });
+  assert.equal(found.status, 200, found.text);
+  assert.deepEqual(kbSearchResult.parse(found.json).items.map((hit) => hit.doc.id), [docId]);
+  const read = await bridge.send(kb(dmTask) + 'docs/' + docId, {});
+  assert.equal(read.status, 200, read.text);
+  assert.equal(kbDocDetail.omit({ company_copies: true }).parse(read.json).body, '假資料：攤位在三樓');
+  const listed = await bridge.send(kb(dmTask) + 'list', {});
+  assert.equal(listed.status, 200, listed.text);
+  assert.deepEqual(kbTree.parse(listed.json).items.flatMap((space) => space.docs.map((doc) => doc.id)), [docId]);
+  const drive = await bridge.send('/tasks/' + dmTask + '/drive/search', { query: '活動' });
+  assert.equal(drive.status, 200, drive.text);
+
+  // The plan task: refused before anything is read, whatever the call.
+  const before = await t.taskRow(taskId);
+  assert.equal(before.status, 'running');
+  for (const [path, body] of [
+    [kb(taskId) + 'list', {}], [kb(taskId) + 'search', { query: '活動手冊' }], [kb(taskId) + 'docs/' + docId, {}],
+    ['/tasks/' + taskId + '/drive/search', { query: '活動' }], ['/tasks/' + taskId + '/drive/files/fake-file-1', {}],
+  ] as const) {
+    const refused = await bridge.send(path, body);
+    assert.deepEqual([refused.status, errorCode(refused)], [403, 'FORBIDDEN'], path + ' ' + refused.text);
+    assert.ok(!refused.text.includes('活動手冊') && !refused.text.includes('攤位'), path);
+  }
+  // Memory refuses in its own way (200 refused, taskGate).
+  for (const [path, body] of [[bridgePaths.memorySearch(taskId), { query: '活動' }],
+    [bridgePaths.memorySave(taskId), { body: '攤位在三樓' }]] as const) {
+    const refused = await bridge.send(path.slice('/api/bridge'.length), body);
+    assert.equal(refused.status, 200, refused.text);
+    assert.deepEqual(refused.json, { outcome: 'refused', reason: 'not_allowed' });
+  }
+  // A refused call does not end the plan or raise its level.
+  assert.deepEqual(await t.taskRow(taskId), before);
+});
+
+void test('the Bridge that holds a plan task gets no attachment with it, even one bound to it; the asker\'s DM task still does', async () => {
+  const { t } = await company();
+  const bridge = await planBridge(t, 'kai');
+  const agent = await t.personal('kai');
+  const upload = async (text: string) => {
+    const form = new FormData();
+    form.append('file', new File([text], '攤位.txt', { type: 'text/plain' }));
+    const response = await fetch('http://' + world.base + dmApiPaths.attachments(agent.id),
+      { method: 'POST', headers: { cookie: 's6p08=' + t.ids.kai, origin: world.origin }, body: form });
+    const answer = await response.text();
+    assert.equal(response.status, 201, answer);
+    return attachmentRecord.parse(JSON.parse(answer)).id;
+  };
+  const download = async (taskId: string, attachmentId: string) => {
+    const response = await fetch('http://' + world.base + bridgePaths.attachment(taskId, attachmentId),
+      { headers: { authorization: 'Bearer ' + bridge.token } });
+    return { status: response.status, text: await response.text() };
+  };
+  const sent = await upload('假資料：攤位在三樓');
+  const unsent = await upload('假資料：攤位在五樓');
+  const dm = await t.askDm('kai', agent.id, '看一下附檔', { attachment_ids: [sent] });
+  const dmTask = dm.tasks[0]?.id;
+  assert.ok(dmTask);
+  assert.equal((await bridge.claim())?.task_id, dmTask);
+  const { taskId } = await planned(t, 'kai', bridge);
+  // No route binds a file to a plan task; bound by hand, so that only the origin check can refuse it.
+  await sql`update attachments set task_id = ${taskId} where tenant_id = ${t.tenantId} and id = ${unsent}`.execute(world.admin);
+
+  assert.deepEqual(await download(dmTask, sent), { status: 200, text: '假資料：攤位在三樓' });
+  const refused = await download(taskId, unsent);
+  assert.equal(refused.status, 404, refused.text);
+  assert.equal((JSON.parse(refused.text) as { error: { code: string } }).error.code, 'NOT_FOUND');
+  assert.equal((await download(taskId, sent)).status, 404);
+  assert.equal((await t.taskRow(taskId)).status, 'running');
 });

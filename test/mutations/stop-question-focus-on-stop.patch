@@ -1,0 +1,21 @@
+# test: apps/web/src/stop-work.test.tsx
+# expect-red: the menu and the question give the keyboard to 取消, never to a button that stops
+diff --git a/apps/web/src/stop-work.tsx b/apps/web/src/stop-work.tsx
+index e42f605a..b1176854 100644
+--- a/apps/web/src/stop-work.tsx
++++ b/apps/web/src/stop-work.tsx
+@@ -139,12 +139,12 @@ export function StopWorkView({ state, isCore, onAction, onSend, tooSoon, trigger
+           onKeyDown={ignoreHeldEnter}>
+           <strong id="stop-panel-title">{question.title}</strong>
+           <p id="stop-panel-note">包含同事的工作，停掉後要重新交辦。{schedulesPausedNote}<br />{question.note}</p>
+-          <button type="button" className="stop-choice danger outline" disabled={busy} onClick={event => {
++          <button type="button" className="stop-choice danger outline" autoFocus disabled={busy} onClick={event => {
+             if (tooSoon(event)) return;
+             const human = pressedByHuman('stop_all', event);
+             onSend('tenant', human);
+           }}>{busy ? '停止中…' : '確定停全公司'}</button>
+-          <button type="button" autoFocus disabled={busy} onClick={() => { onAction({ type: 'close' }); }}>取消</button>
++          <button type="button" disabled={busy} onClick={() => { onAction({ type: 'close' }); }}>取消</button>
+         </div>
+       )}
+       {state.step === 'done' && state.complete && <p className="stop-panel" role="status">{stoppedWords(state.count, state.pausedSchedules)}</p>}

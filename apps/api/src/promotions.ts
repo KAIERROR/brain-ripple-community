@@ -3,8 +3,8 @@ import { Hono } from 'hono';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import {
-  promotionApiPaths, promotionCreate, promotionDailyLimit, promotionDetail, promotionList, promotionListQuery, promotionMade,
-  promotionResult, promotionSummary,
+  promotionApiPaths, promotionCreate, promotionDailyLimit, promotionDetail, promotionLevels, promotionList, promotionListQuery,
+  promotionMade, promotionResult, promotionSummary,
 } from '@brain-ripple/contracts/promotions';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 import type { PromotionSummary } from '@brain-ripple/contracts/promotions';
@@ -14,6 +14,7 @@ import type { Audit } from './audit-port.ts';
 import type { AuthzSync } from './authz-sync.ts';
 import { notify, readDms, readDmMessagesById } from './chat.ts';
 import { withSession, withSystemTenant } from './db.ts';
+import { refuseWhileComputerUse } from './computer-use-guard.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { ApiError, readBody } from './http.ts';
 import type { RateLimiter } from './rate-limit.ts';
@@ -25,10 +26,13 @@ const emptyBody = z.strictObject({});
 
 /** Longest copied text a work item description or a decision context takes (the Work Graph input limit). */
 const copyMaxLength = 16000;
-const decisionLevels: readonly string[] = ['public'];
 
 export const privateChannelMessage = '私人頻道的訊息要等空間權限上線後才能升級。';
-export const decisionLevelMessage = '只有資料等級為「公開」的頻道，訊息才能升級成決策。';
+export const decisionLevelMessage = '只有資料等級為「公開」或「內部」的頻道，訊息才能升級成決策。';
+export const levelPickMessage = '要自己選資料等級，需要內圈以上。';
+export const levelBelowSourceMessage = '資料等級不能比來源頻道更寬。';
+export const levelUnreadMessage = '不能選你自己讀不到的資料等級。';
+export const unreadWorkItemMessage = '這個工作項目的資料等級你讀不到，請找能讀的成員代升。';
 export const removedMessageMessage = '選的訊息有已刪除的，請重新選取。';
 export const copyTooLongMessage = '選的訊息合計太長，請少選幾則。';
 
@@ -53,42 +57,72 @@ export function toPromotionSummary(row: PromotionRow): PromotionSummary {
   });
 }
 
-interface CopiedMessage { id: string; author: string | null; created_at: Date; body: string; deleted_at: Date | null }
-
-const fileNote = '（附件未複製）';
-
-function withFileNote(message: CopiedMessage & { has_files: boolean }): CopiedMessage {
-  const { has_files: hasFiles, ...copied } = message;
-  if (!hasFiles) return copied;
-  return { ...copied, body: copied.body === '' ? fileNote : copied.body + '\n' + fileNote };
+interface CopiedMessage {
+  id: string; author: string | null; created_at: Date; body: string; deleted_at: Date | null; has_files?: boolean;
 }
 
-/** The chosen messages, one block each in seq order (author, time, text), and a last line naming where they came from. */
+const fileNote = '（附件未複製）';
+const quoteMark = '> ';
+/** Every character a reader may see as the end of a line, not only the usual ones. */
+const lineEnd = /\r\n|[\n\v\f\r\u0085\u2028\u2029]/u;
+/** Control characters, line and paragraph separators, and the marks that change the reading direction. */
+const unsafeOnOneLine = /[\p{Cc}\u2028\u2029\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
+
+/** A name in a line the server writes: it stays on that line, reads in its direction, and has one space where it had several. */
+const onOneLine = (name: string) => name.replace(unsafeOnOneLine, ' ').replace(/\s+/gu, ' ');
+
+/**
+ * Who a copied channel message is by. author_id of an Agent's message is the person whose task it is, so the copy names
+ * the Agent and says who asked; an unknown Agent name never leaves that person alone on the line. A summary is said the way
+ * the channel says it (web summaryActor); without an origin it is from before that column, and the channel says 幕僚.
+ */
+export function channelAuthor(message: {
+  kind: string; origin: string | null; author: string | null; agent_name: string | null;
+}) {
+  if (message.kind === 'agent_summary') {
+    return (message.author ?? '不明的人') + (message.origin === 'direct' ? ' 直接交辦' : ' 的幕僚');
+  }
+  if (message.kind !== 'agent_message') return message.author;
+  const askedBy = (message.author ?? '不明的人') + ' 交辦';
+  return message.agent_name === null ? 'Agent（' + askedBy + '）' : message.agent_name + '（Agent，' + askedBy + '）';
+}
+
+/** What a person or an Agent wrote, with a mark before every line of it: a line without the mark is the server's. */
+const quoteLines = (text: string) => text.split(lineEnd).map((line) => quoteMark + line);
+
+/** Who and when, then the marked text. */
+function copyBlock(message: CopiedMessage) {
+  const quoted = message.body === '' ? [] : quoteLines(message.body);
+  return [onOneLine(message.author ?? '（不明）') + ' · ' + new Date(message.created_at).toISOString(), ...quoted,
+    ...(message.has_files ? [fileNote] : [])].join('\n');
+}
+
+/** The chosen messages, one block each in seq order, and a last line naming where they came from. */
 function copyText(messages: readonly CopiedMessage[], from: string) {
-  const blocks = messages.map((message) => (message.author ?? '（不明）') + ' · ' + new Date(message.created_at).toISOString() + '\n' + message.body);
-  const text = blocks.join('\n\n') + '\n\n' + from;
+  const text = [...messages.map(copyBlock), onOneLine(from)].join('\n\n');
   if (text.length > copyMaxLength) throw new ApiError('BAD_REQUEST', copyTooLongMessage);
   return text;
 }
 
 /** The work item or decision. ownerId: the asker (a DM request is made by the person who accepts it). */
 async function makeObject(tx: DbTransaction, session: DbSession, input: {
-  target: 'work_item' | 'decision'; title: string; note: string; spaceId: string | null; text: string; level: string;
+  target: 'work_item' | 'decision'; title: string; note: string; spaceId: string | null; text: string; level: DataLevel;
   ownerId?: string;
 }) {
   if (input.target === 'work_item') {
     const id = 'wi_' + randomUUID();
     await tx.insertInto('work_items').values({
       id, tenant_id: session.tenantId, created_by: session.userId, status: 'open', title: input.title,
-      description: input.note ? input.note + '\n\n' + input.text : input.text, owner_id: input.ownerId ?? session.userId,
-      space_id: input.spaceId, data_level: input.level,
+      // The note stands in the same field as the copy, so it is marked the same way, under a line of its own.
+      description: input.note ? ['備註：', ...quoteLines(input.note), '', input.text].join('\n') : input.text,
+      owner_id: input.ownerId ?? session.userId, space_id: input.spaceId, data_level: input.level,
     }).execute();
     return id;
   }
   const id = 'dec_' + randomUUID();
   await tx.insertInto('decisions').values({
     id, tenant_id: session.tenantId, created_by: session.userId, status: 'proposed', title: input.title,
-    context: input.text, decision: input.note, decided_by: session.userId, space_id: input.spaceId,
+    context: input.text, decision: input.note, decided_by: session.userId, space_id: input.spaceId, data_level: input.level,
   }).execute();
   return id;
 }
@@ -114,21 +148,33 @@ export async function lockMessageCopies(tx: DbTransaction, tenantId: string, mes
     from unnest(${messageIds}::text[]) as id`.execute(tx);
 }
 
-async function promoteChannel(tx: DbTransaction, audit: Audit, session: DbSession, input: {
+async function promoteChannel(tx: DbTransaction, audit: Audit, sync: AuthzSync, session: DbSession, input: {
   channel_id: string; message_ids: string[]; target_kind: 'work_item' | 'decision'; title: string; note?: string | undefined;
-  space_id?: string | undefined;
+  space_id?: string | undefined; data_level?: DataLevel | undefined;
 }) {
-  const channel = (await sql<{ name: string; visibility: 'public' | 'private'; data_level: string }>`select name,
+  const channel = (await sql<{ name: string; visibility: 'public' | 'private'; data_level: DataLevel }>`select name,
       visibility, data_level from channels
     where tenant_id = ${session.tenantId} and id = ${input.channel_id} and br_can_read_channel(tenant_id, id)`
     .execute(tx)).rows.at(0);
   if (!channel) throw new ApiError('NOT_FOUND');
   if (channel.visibility === 'private') throw new ApiError('CONFLICT', privateChannelMessage);
+  // Guest 1, outer 2, inner 3, core 4 (107); 0 with no tier.
+  const rank = (await sql<{ rank: number }>`select coalesce(br_read_rank(), 0) as rank`.execute(tx)).rows[0].rank;
+  const levels = promotionLevels(input.target_kind, channel.data_level);
   if (input.target_kind === 'decision') {
-    if (!(await sql<{ ok: boolean }>`select coalesce(br_read_rank() >= 2, false) as ok`.execute(tx)).rows[0].ok) {
-      throw new ApiError('FORBIDDEN');
-    }
-    if (!decisionLevels.includes(channel.data_level)) throw new ApiError('CONFLICT', decisionLevelMessage);
+    if (rank < 2) throw new ApiError('FORBIDDEN');
+    if (levels.length === 0) throw new ApiError('CONFLICT', decisionLevelMessage);
+  }
+  const level = input.data_level ?? levels[0];
+  if (input.data_level !== undefined) {
+    if (rank < 3) throw new ApiError('FORBIDDEN', levelPickMessage);
+    if (!levels.includes(level)) throw new ApiError('CONFLICT', levelBelowSourceMessage);
+    if (!await mayReadLevel(sync, tx, session, level)) throw new ApiError('FORBIDDEN', levelUnreadMessage);
+  } else if (input.target_kind === 'work_item' && !await mayReadLevel(sync, tx, session, level)) {
+    // Nobody makes a work item they cannot read right away, so a member who reads its level promotes it: a guest in a
+    // public channel (internal by default), or a channel member below the channel's level (br_can_read_channel lets
+    // members read it). A guest's decision is refused above.
+    throw new ApiError('FORBIDDEN', unreadWorkItemMessage);
   }
   if (input.space_id) {
     const space = await tx.selectFrom('spaces').select('id').where('tenant_id', '=', session.tenantId)
@@ -137,17 +183,23 @@ async function promoteChannel(tx: DbTransaction, audit: Audit, session: DbSessio
   }
   await lockMessageCopies(tx, session.tenantId, input.message_ids, 'promotion');
   // has_files under RLS: this reader reads the channel, so it sees the files of its live messages (110 channel_file_read).
-  const messages = (await sql<CopiedMessage & { has_files: boolean }>`select m.id, u.name as author, m.created_at, m.body,
-      m.deleted_at, exists (select from channel_files f where f.tenant_id = m.tenant_id and f.message_id = m.id) as has_files
+  // m.body only: the draft of a held Agent message is on its owner's card and is never copied.
+  // agent_name: the definer br_a2a_target, because this reader may not read another person's Agent (119).
+  const rows = (await sql<CopiedMessage & { kind: string; origin: string | null; agent_name: string | null }>`select m.id,
+      u.name as author, m.kind, m.origin, m.created_at, m.body, m.deleted_at,
+      case when m.kind = 'agent_message' then (select t.name from br_a2a_target(m.agent_id) t) end as agent_name,
+      exists (select from channel_files f where f.tenant_id = m.tenant_id and f.message_id = m.id) as has_files
     from messages m left join "user" u on u.id = m.author_id
     where m.tenant_id = ${session.tenantId} and m.channel_id = ${input.channel_id} and m.id = any(${input.message_ids}::text[])
     order by m.seq`.execute(tx)).rows;
+  const messages = rows.map(({ kind, origin, agent_name: agentName, ...message }) =>
+    ({ ...message, author: channelAuthor({ kind, origin, author: message.author, agent_name: agentName }) }));
   // A message of another channel, or one this reader cannot see, is not in this source.
   if (messages.length !== input.message_ids.length) throw new ApiError('NOT_FOUND');
   if (messages.some((message) => message.deleted_at !== null)) throw new ApiError('CONFLICT', removedMessageMessage);
   const objectId = await makeObject(tx, session, {
     target: input.target_kind, title: input.title, note: input.note ?? '', spaceId: input.space_id ?? null,
-    text: copyText(messages.map(withFileNote), '來自 #' + channel.name), level: channel.data_level,
+    text: copyText(messages, '來自 #' + channel.name), level,
   });
   const row = (await sql<PromotionRow>`insert into message_promotions (id, tenant_id, source_kind, channel_id,
       message_ids, target_kind, title, note, space_id, status, result_object_id)
@@ -235,7 +287,7 @@ async function requestDm(tx: DbTransaction, audit: Audit, agents: AgentAccess, s
 }
 
 async function copyDmMessages(tx: DbTransaction, session: DbSession, row: PromotionRow) {
-  const messages = (await sql<CopiedMessage & { edited_at: Date | null; has_files: boolean }>`select m.id,
+  const messages = (await sql<CopiedMessage & { edited_at: Date | null }>`select m.id,
       u.name as author, m.created_at, m.body, m.deleted_at, m.edited_at,
       exists (select from dm_files f where f.tenant_id = m.tenant_id and f.message_id = m.id) as has_files
     from dm_messages m left join "user" u on u.id = m.author_id
@@ -244,7 +296,7 @@ async function copyDmMessages(tx: DbTransaction, session: DbSession, row: Promot
   if (messages.length !== row.message_ids.length) return null;
   if (messages.some((message) => message.deleted_at !== null
     || (message.edited_at !== null && new Date(message.edited_at) > new Date(row.created_at)))) return null;
-  return copyText(messages.map(withFileNote), dmSourceLine);
+  return copyText(messages, dmSourceLine);
 }
 
 async function lockPromotion(tx: DbTransaction, session: DbSession, id: string) {
@@ -306,6 +358,7 @@ async function decide(tx: DbTransaction, audit: Audit, session: DbSession, id: s
     await notifyPerson(tx, session.tenantId, 'promotion.decided', id, other);
     return { stale: true as const };
   }
+  await refuseWhileComputerUse(tx, session);
   // The asker chose the space; a guest may not see it (107 br_reads_space). The database refuses the work item as well;
   // here it is a 403 instead of a 500, and the request stays pending: they can decline, or the asker withdraws.
   if (row.space_id) {
@@ -367,12 +420,12 @@ export interface PromotionOptions { limiter: RateLimiter; agents: AgentAccess; s
 async function mayReadPromotion(sync: AuthzSync, tx: DbTransaction, session: DbSession, row: PromotionRow) {
   if (row.source_kind !== 'channel' || row.requested_by === session.userId) return true;
   if (!row.result_object_id) return false;
-  if (row.target_kind === 'decision') {
-    return (await tx.selectFrom('decisions').select('id').where('tenant_id', '=', session.tenantId)
-      .where('id', '=', row.result_object_id).executeTakeFirst()) !== undefined;
-  }
-  const item = await tx.selectFrom('work_items').select('data_level').where('tenant_id', '=', session.tenantId)
-    .where('id', '=', row.result_object_id).executeTakeFirst();
+  // A decision is read by its level as a work item is, not by RLS alone, which also lets its maker read it.
+  const item = row.target_kind === 'decision'
+    ? await tx.selectFrom('decisions').select('data_level').where('tenant_id', '=', session.tenantId)
+      .where('id', '=', row.result_object_id).executeTakeFirst()
+    : await tx.selectFrom('work_items').select('data_level').where('tenant_id', '=', session.tenantId)
+      .where('id', '=', row.result_object_id).executeTakeFirst();
   return item !== undefined && await mayReadLevel(sync, tx, session, item.data_level as DataLevel);
 }
 
@@ -397,7 +450,7 @@ export function promotionRoutes(db: Db, audit: Audit, { limiter, agents, sync }:
     if (body.source_kind === 'dm') {
       return c.json(await withSession(db, session, (tx) => requestDm(tx, audit, agents, session, body)), 201);
     }
-    return c.json(await withSession(db, session, (tx) => promoteChannel(tx, audit, session, body)), 201);
+    return c.json(await withSession(db, session, (tx) => promoteChannel(tx, audit, sync, session, body)), 201);
   });
 
   routes.get(strip(promotionApiPaths.list), async (c) => {
@@ -445,3 +498,5 @@ export function promotionRoutes(db: Db, audit: Audit, { limiter, agents, sync }:
 
   return routes;
 }
+
+export { onOneLine };

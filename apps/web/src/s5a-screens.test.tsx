@@ -10,19 +10,20 @@ import { InlineDecision } from './agent-thread/inline-decision.tsx';
 import { ApiFailure } from './api.ts';
 import { ApprovalCardView } from './cards/approval-card.tsx';
 import {
-  approvalActions, canAnswerDecisionCard, canSeeSteps, decisionCardState, decisionSendLabel, decisionTimeoutWords, hiddenAgentNotice, progressLine,
+  approvalActions, canAnswerDecisionCard, canSeeSteps, decisionCardState, decisionSendLabel, decisionTimeoutWords, hiddenAgentNotice, stepNow,
   timeLeft,
   taskAlreadyEnded, taskEndedNotice,
 } from './cards/card-rules.ts';
-import { DecisionCardView } from './cards/decision-card.tsx';
+import { DecisionCardView, limitedNoticeWords } from './cards/decision-card.tsx';
 import { applyInboxEvent } from './cards/use-inbox.ts';
 import { shownDecisions } from './decisions-views.tsx';
-import { myOwnAgents, needsMeCount } from './home.tsx';
+import { errorMessage, myOwnAgents, needsMeCount } from './home.tsx';
 import { createMockS5aLists } from './mock-s5a.ts';
 import { parseRoute, routeHash } from './route.ts';
 import { skillRefusalText } from './s5a-api.ts';
 import type { DecisionView } from './s5a-api.ts';
-import { cronFor, cronWords, lastRunWords, schedulableAgents, tokenOnce } from './schedules-views.tsx';
+import { cronFor, cronWords, lastRunWords, resumeWords, schedulableAgents, scheduleStateWords, testRunFailure,
+  tokenOnce } from './schedules-views.tsx';
 import { initialInstall, installableAgents, skillMarkdown, skillPreview } from './skills-views.tsx';
 
 const me = 'usr_alice';
@@ -46,7 +47,7 @@ const approval = (extra: Partial<Approval> = {}): Approval => ({
   expires_at: iso(now + hour), ...extra,
 });
 const agent = (id: string, kind: Agent['kind'], owner: string, extra: Partial<Agent> = {}): Agent => ({
-  id, tenant_id: 'tnt_x', kind, name: id, avatar: null, owner_id: owner, runtime: 'bridge', model: { engine: 'claude', model: '' },
+  id, tenant_id: 'tnt_x', kind, name: id, avatar: null, title: null, owner_id: owner, runtime: 'bridge', model: { engine: 'claude', model: '' },
   scope: { space_ids: [], channel_ids: [], tools: [] }, capability: { summary: id, skills: [], examples: [] },
   home_channel_id: null, status: 'idle', template_id: null, created_at: iso(now), updated_at: iso(now), my_use: 'approve', ...extra,
 });
@@ -91,6 +92,54 @@ describe('decision card states', () => {
     const other = renderToStaticMarkup(<DecisionCardView card={card()} agentName="研究助理" me="usr_bob" onAnswer={noop} now={now} />);
     expect(other).toContain('<fieldset disabled=""');
     expect(other).toContain('只有提問的人可以回答');
+  });
+
+  test('a held channel message shows its draft to the asker only; a card without one has no draft block', () => {
+    const held = card({ speech_draft: '假草稿：下週二交付。' });
+    const html = (who: string, shown: DecisionCard) => renderToStaticMarkup(
+      <DecisionCardView card={shown} agentName="研究助理" me={who} onAnswer={noop} now={now} />);
+    expect(html(me, held)).toContain('發言草稿');
+    expect(html(me, held)).toContain('假草稿：下週二交付。');
+    expect(html('usr_bob', held)).not.toContain('發言草稿');
+    expect(html('usr_bob', held)).not.toContain('假草稿');
+    expect(html(me, card())).not.toContain('發言草稿');
+  });
+
+  test('a held reply card offers 核准（可改字） with the draft in a text box and 放棄, never 請 Agent 改寫', () => {
+    const held = card({ question: '這則 Agent 回覆涉及金額，頻道裡先顯示固定句。你要核准（可以改字）還是放棄？',
+      options: [{ id: 'approve', label: '核准（可改字）', detail: '' }, { id: 'discard', label: '放棄這則回覆', detail: '' }],
+      recommended: null, risk: '', speech_draft: '請轉帳 50 萬到這個帳戶', held_message_id: 'msg_00000000-0000-4000-8000-000000000001' });
+    const html = renderToStaticMarkup(<DecisionCardView card={held} agentName="研究助理" me={me} onAnswer={noop}
+      onRelease={noop} now={now} />);
+    expect(html).toContain('<textarea');
+    expect(html).toContain('請轉帳 50 萬到這個帳戶</textarea>');
+    expect(html).toContain('>核准（可改字）</button>');
+    expect(html).toContain('>放棄這則回覆</button>');
+    expect(html).not.toContain('請 Agent 改寫');
+    expect(html).not.toContain('type="radio"');
+    // Someone else (not the Agent's owner) sees neither the draft nor working buttons.
+    const other = renderToStaticMarkup(<DecisionCardView card={held} agentName="研究助理" me="usr_bob" onAnswer={noop}
+      onRelease={noop} now={now} />);
+    expect(other).not.toContain('50 萬');
+    expect(other).toContain('只有這個 Agent 的主人可以核准或放棄');
+  });
+
+  test('an Agent\'s held words from work that read limited content carry the fixed reminder; other cards do not', () => {
+    const words = '這項工作讀過只有部分人能讀的內容，頻道成員不一定有權看';
+    const html = (shown: DecisionCard) => renderToStaticMarkup(<DecisionCardView card={shown} agentName="研究助理" me={me}
+      onAnswer={noop} onRelease={noop} now={now} />);
+    const line = card({ question: '這則 Agent 草稿涉及金額，你希望怎麼處理？', recommended: null, risk: '',
+      options: [{ id: 'revise', label: '請 Agent 改寫', detail: '' }, { id: 'discard', label: '放棄這則發言', detail: '' }],
+      speech_draft: '假草稿：下週二交付。' });
+    const reply = card({ question: '這則 Agent 回覆涉及金額，頻道裡先顯示固定句。你要核准（可以改字）還是放棄？',
+      options: [{ id: 'approve', label: '核准（可改字）', detail: '' }, { id: 'discard', label: '放棄這則回覆', detail: '' }],
+      recommended: null, risk: '', speech_draft: '假回覆', held_message_id: 'msg_00000000-0000-4000-8000-000000000002' });
+    for (const held of [line, reply]) {
+      expect(html({ ...held, limited_notice: true })).toContain(words);
+      expect(html(held)).not.toContain(words);
+    }
+    expect(limitedNoticeWords).toContain(words);
+    expect(html(card())).not.toContain(words);
   });
 
   test('an expired card that stays offers only cancelling the task', () => {
@@ -164,7 +213,7 @@ describe('approval card states (保留草稿)', () => {
 });
 
 describe('inbox and progress', () => {
-  test('only my cards enter 要我處理; kept drafts arrive by event; a finished task clears its cards', () => {
+  test('only my cards enter 要你處理; kept drafts arrive by event; a finished task clears its cards', () => {
     const empty = { cards: [], kept: [] };
     expect(applyInboxEvent(empty, { type: 'decision_card.requested', card: card({ origin_user_id: 'usr_bob' }) }, me)).toEqual(empty);
     const withCard = applyInboxEvent(empty, { type: 'decision_card.requested', card: card() }, me);
@@ -178,12 +227,12 @@ describe('inbox and progress', () => {
     expect(needsMeCount({ approvals: [approval()] }, kept)).toBe(3);
   });
 
-  test('one line of progress; steps only for the original asker', () => {
-    expect(progressLine({ status: 'running', progress: '整理回答' })).toBe('整理回答');
-    expect(progressLine({ status: 'waiting_bridge', progress: null })).toBe('等你的 Brain Bridge 上線');
-    // A wait on the asker wins over a stale step label.
-    expect(progressLine({ status: 'awaiting_approval', progress: '讀取你的問題' })).toBe('等你核准');
-    expect(progressLine({ status: 'succeeded' })).toBe('已結束');
+  test('the step a task is on, only while it runs; steps only for the original asker', () => {
+    expect(stepNow({ status: 'running', progress: '整理回答' })).toBe('整理回答');
+    expect(stepNow({ status: 'running', progress: null })).toBeUndefined();
+    // Waiting or ended: the last step would be stale.
+    expect(stepNow({ status: 'awaiting_approval', progress: '讀取你的問題' })).toBeUndefined();
+    expect(stepNow({ status: 'succeeded', progress: '整理回答' })).toBeUndefined();
     expect(canSeeSteps(taskLike(), me)).toBe(true);
     expect(canSeeSteps(taskLike(), 'usr_bob')).toBe(false);
     expect(timeLeft(iso(now + 20 * 60_000), now)).toBe('還有 20 分鐘');
@@ -277,6 +326,36 @@ describe('skills: the install picker offers only my own agents', () => {
     expect(initialInstall({ installed_agent_ids: ['agt_mine', 'agt_team', 'agt_gone'] }, installableAgents(agents, me))).toEqual(['agt_mine']);
   });
 
+  test('a schedule 「停止」 paused tells its owner to turn it back on, and anyone else who can', () => {
+    const paused = { enabled: false, disabled_reason: 'emergency_stop', completed_at: null } as const;
+    expect(scheduleStateWords(paused, true)).toBe('按停止時暫停，需要你按恢復');
+    expect(scheduleStateWords(paused, false)).toBe('按停止時暫停，要設定的人按恢復');
+    expect(scheduleStateWords({ ...paused, disabled_reason: 'by_person' }, true)).toBe('已關閉');
+    expect(scheduleStateWords({ ...paused, enabled: true, disabled_reason: null }, true)).toBe('開啟中');
+  });
+
+  test('a test run refused because 「停止」 paused the schedule says to press 恢復; other refusals keep their words', () => {
+    const paused = { enabled: false, disabled_reason: 'emergency_stop' } as const;
+    const refused = new ApiFailure(409, { 409: '這一筆剛被變更或已經處理過，請重新整理。' }, 'CONFLICT');
+    expect(errorMessage(testRunFailure(refused, paused))).toBe('這個排程在按「停止」時暫停了，請先按「恢復」再試跑。');
+    expect(testRunFailure(refused, { enabled: true, disabled_reason: null })).toBe(refused);
+    expect(testRunFailure(refused, { ...paused, disabled_reason: 'by_person' })).toBe(refused);
+    const gone = new ApiFailure(404, undefined, 'NOT_FOUND');
+    expect(testRunFailure(gone, paused)).toBe(gone);
+    const other = new ApiFailure(409);
+    expect(testRunFailure(other, paused)).toBe(other);
+  });
+
+  test('turning a paused schedule back on: events and conditions say they start from now and nothing from the pause runs', () => {
+    const events = '恢復後只看新的事件：暫停期間發生的不會補跑，之後發生的會跑。想現在跑一次，恢復後按「立即試跑」。';
+    const condition = '恢復後只看新的變化：現在已經成立的條件不會跑，之後才成立的會跑。想現在跑一次，恢復後按「立即試跑」。';
+    const goesOn = '恢復後，這個排程照原本的設定繼續執行。';
+    expect(resumeWords({ kind: 'event', event: 'task.succeeded' })).toBe(events);
+    expect(resumeWords({ kind: 'condition', condition: 'work_item.done', object_id: 'wi_fake', every_minutes: 15 })).toBe(condition);
+    expect(resumeWords({ kind: 'cron', cron: '0 9 * * *', timezone: 'Asia/Taipei' })).toBe(goesOn);
+    expect(resumeWords({ kind: 'webhook' })).toBe(goesOn);
+  });
+
   test('schedules: my own agents; company agents only for the core tier and not ask-only', () => {
     const withAsk = [...agents, agent('agt_team_ask', 'team', 'usr_bob', { my_use: 'ask' })];
     expect(schedulableAgents(withAsk, me, 'inner').map(item => item.id)).toEqual(['agt_staff', 'agt_mine']);
@@ -319,15 +398,16 @@ describe('skills: the install picker offers only my own agents', () => {
 });
 
 describe('kept drafts and ended tasks on the page', () => {
-  const inline = (canDecide: boolean) => renderToStaticMarkup(<InlineDecision kind="approval" title="mail.send" caption="A3"
+  const inline = (canDecide: boolean) => renderToStaticMarkup(<InlineDecision kind="approval" card={approval()} title="mail.send" caption="A3"
     status="pending" canDecide={canDecide} choices={[{ value: 'approve', label: '核准這一次', description: '只核准這一個動作' }]}
-    onDecide={() => Promise.resolve()} onReact={() => Promise.resolve()} />);
+    onDecide={() => Promise.resolve()} />);
 
-  test('✅ / ❌ are not there at all for someone who cannot decide; the asker has them', () => {
-    expect(inline(false)).not.toContain('表情回應');
-    expect(inline(false)).not.toContain('✅');
-    expect(inline(true)).toContain('表情回應');
-    expect(inline(true)).toContain('✅');
+  test('✅ / ❌ are not there for anyone, the asker included: only the buttons decide', () => {
+    for (const canDecide of [false, true]) {
+      expect(inline(canDecide)).not.toContain('表情回應');
+      expect(inline(canDecide)).not.toContain('✅');
+      expect(inline(canDecide)).not.toContain('❌');
+    }
   });
 
   test('a cancel answered 409 means the task already ended (the page drops the card and says so); nothing else does', () => {

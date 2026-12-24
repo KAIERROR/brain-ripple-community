@@ -4,7 +4,7 @@ import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 
 import { attachmentMaxBytes, attachmentRetentionDefaultDays, attachmentUnsentHours } from '@brain-ripple/contracts/attachments';
 
-import { promotionExpiryDays } from '@brain-ripple/contracts/promotions';
+import { promotionExpiryDays, promotionLevels } from '@brain-ripple/contracts/promotions';
 import type { PromotionSummary } from '@brain-ripple/contracts/promotions';
 
 import { ApiFailure } from './api.ts';
@@ -14,6 +14,9 @@ import type { ChatApi, Cursor, Page, RealtimeHandlers } from './chat-api.ts';
 import { extractMentions } from '@brain-ripple/contracts/chat';
 import { containsAll, displayText, searchSnippet, searchTerms } from '@brain-ripple/contracts/search';
 import type { MessageSearchHit } from '@brain-ripple/contracts/search';
+
+import type { AgentChannelMessage, AgentMessageFields, ChannelMessage } from './agent-messages.tsx';
+import type { AgentPause, AutoSpeakState } from './channel-agent-settings.tsx';
 
 const tenant = 'tnt_demo';
 let clock = Date.parse('2026-12-04T01:00:00Z');
@@ -43,6 +46,13 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
     ...mockUnitChannels.map(item => ({ ...channel(item.name, true), id: item.id, visibility: 'private' as const, unit: item.unit,
       archived: item.archived }))];
   const messages: Message[] = [];
+  // Made-up agent_message rows, shown with the channel's own messages.
+  const agentMessages: AgentChannelMessage[] = [];
+  const pauses: AgentPause[] = [];
+  let nextSaveFails = false;
+  let heldPauses: Promise<void> | undefined;
+  let releasePauses: (() => void) | undefined;
+  const channelRows = (): ChannelMessage[] => [...messages, ...agentMessages].sort((a, b) => a.id.localeCompare(b.id));
   const dms: Dm[] = [];
   const dmMessages: DmMessage[] = [];
   const uploads = new Map<string, { dmId: string; file: DmFile; blob: Blob; sent: boolean; url?: string }>();
@@ -89,6 +99,7 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
     if (!dms.some(dm => dm.id === dmId)) throw new ApiFailure(404, { 404: '找不到這個對話，或你沒有權限。' });
   }
   const reads = new Map<string, string>();
+  const takeable = new Set<string>();
   const handlers = new Set<RealtimeHandlers>();
 
   function emit(event: ServerEvent) { for (const handler of handlers) handler.onEvent(event); }
@@ -110,6 +121,53 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
     post(product.id, alice, 'S2 驗收', '私訊隔離的測試我來寫。');
     post(engineering.id, bob?.id ?? me.id, 'CI', 'e2e 今天會加進 CI。');
     reads.set(product.id, messages[0]?.id ?? '');
+    const carol = members.find(member => member.name === 'Carol')?.id ?? me.id;
+    const summary = (author: string, body: string, origin: 'staff' | 'direct', mayTake: boolean, offers = false) => {
+      const message: Message = { ...post(product.id, author, '週報', body), kind: 'agent_summary', mentions: [], origin,
+        ...(offers && { offers_takeover: true as const }) };
+      messages[messages.length - 1] = message;
+      if (mayTake) takeable.add(message.id);
+    };
+    summary(alice, 'Alice 交辦的工作等待中。', 'direct', true, true);
+    summary(carol, '@[公司助理](agt_mock_company) 失敗：整理本週週報', 'direct', true, true);
+    summary(alice, 'Alice 交辦的工作已取消。', 'direct', false, true);
+    summary(alice, 'Alice 的幕僚分派的工作等待中。', 'staff', false);
+    summary(carol, '@[公司助理](agt_mock_company) 完成：整理上週週報\n重點三項。', 'direct', false);
+    summary(me.id, `${me.name} 交辦的工作等待中。`, 'direct', false, true);
+    // Agents asking each other in 產品, which allows Agents to speak on their own. Made-up Agents and owners;
+    // the locked reply carries only the server's fixed sentence, never an amount.
+    // You own 產品 (on) and 工程, which has a guest, so the server refuses to turn it on there.
+    Object.assign(product, { agent_auto_speak: true, my_role: 'owner' });
+    Object.assign(engineering, { agent_auto_speak: false, agent_auto_speak_blocked: true, my_role: 'owner' });
+    const say = (author: string, body: string, fields: AgentMessageFields & Pick<Message, 'ask_summary'>) => {
+      const message: AgentChannelMessage = {
+        id: next('msg'), channel_id: product.id, topic: 'Agent 互傳', body, author_id: author, mentions: [], refs: [], files: [], created_at: now(),
+        edited_at: null, via_agent_id: null, deleted_at: null, deleted_by: null, kind: 'agent_message', ...fields,
+      };
+      agentMessages.push(message);
+      return message;
+    };
+    const minutes = (count: number) => new Date(Date.now() + count * 60000).toISOString();
+    const ask = say(alice, '請問 S2 驗收清單裡的私訊隔離測試，目前誰在做、做到哪裡？', {
+      agent_id: 'agt_mock_alice_personal', agent_owner_id: alice, agent_kind: 'personal', agent_name: '小研',
+      expects_reply: true, depth: 1, ask_summary: { expected: 3, replied: 1, held: 1, deadline_at: minutes(10) },
+    });
+    say(bob?.id ?? me.id, '私訊隔離的測試由 Alice 在寫，清單第 4 項還沒勾。', {
+      agent_id: 'agt_mock_bob_staff', agent_owner_id: bob?.id ?? me.id, agent_kind: 'staff', agent_name: 'Bob 幕僚',
+      expects_reply: false, reply_to: ask.id, depth: 2,
+    });
+    say(carol, '這段文字伺服器會換掉，畫面不顯示。', {
+      agent_id: 'agt_mock_carol_personal', agent_owner_id: carol, agent_kind: 'personal', agent_name: '帳務小幫手',
+      expects_reply: false, reply_to: ask.id, depth: 2, locked: 'money',
+    });
+    say(alice, '五個 Agent 各自負責的驗收項目，請回報進度。', {
+      agent_id: 'agt_mock_alice_personal', agent_owner_id: alice, agent_kind: 'personal', agent_name: '小研',
+      expects_reply: true, depth: 1, ask_summary: { expected: 5, replied: 3, held: 0, deadline_at: minutes(-5) },
+    });
+    say(bob?.id ?? me.id, '驗收清單第 1 到 3 項都過了。', {
+      agent_id: 'agt_mock_team_qa', agent_owner_id: bob?.id ?? me.id, agent_kind: 'team', agent_name: '測試助理',
+      expects_reply: false, reply_to: ask.id, depth: 2,
+    });
   }
   let quoted: string[] = [];
   if (bob && bob.id !== me.id) {
@@ -173,6 +231,13 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
     return found;
   }
 
+  /** A new row each time, like a record read from the server: the screen must not see a change it was not told about. */
+  function changeAutoSpeak(found: Channel, change: AutoSpeakState) {
+    const changed: Channel = { ...found, ...change };
+    channels[channels.indexOf(found)] = changed;
+    return changed;
+  }
+
   return {
     members: () => Promise.resolve(members),
     channels: () => Promise.resolve([...channels]),
@@ -193,8 +258,8 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
     },
     topics: channelId => {
       find(channelId);
-      const map = new Map<string, Message[]>();
-      for (const item of messages.filter(message => message.channel_id === channelId)) {
+      const map = new Map<string, ChannelMessage[]>();
+      for (const item of channelRows().filter(message => message.channel_id === channelId)) {
         map.set(item.topic, [...(map.get(item.topic) ?? []), item]);
       }
       const lastRead = reads.get(channelId) ?? '';
@@ -206,12 +271,19 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
     },
     messages: (channelId, cursor) => {
       find(channelId);
-      return Promise.resolve(page(messages.filter(item => item.channel_id === channelId && (!cursor.topic || item.topic === cursor.topic)), cursor));
+      return Promise.resolve(page(channelRows().filter(item => item.channel_id === channelId && (!cursor.topic || item.topic === cursor.topic)), cursor));
     },
     sendMessage: (channelId, topic, body) => {
-      find(channelId);
+      const found = find(channelId);
       const message = post(channelId, me.id, topic, body);
       emit({ type: 'message.created', message });
+      // FAKE: stands for somebody adding a guest, which turns the switch off without this person doing anything.
+      const guestJoined = { agent_auto_speak: false, agent_auto_speak_blocked: true };
+      if (body.includes('[訪客加入]')) emit({ type: 'channel.joined', channel: changeAutoSpeak(found, guestJoined) });
+      if (body.includes('[設定儲存失敗]')) nextSaveFails = true;
+      // FAKE: a slow answer for the paused Agents, until the second message lets it through.
+      if (body.includes('[暫停清單讀取中]')) heldPauses = new Promise(resolve => { releasePauses = resolve; });
+      if (body.includes('[暫停清單讀完]')) releasePauses?.();
       return Promise.resolve(message);
     },
     editMessage: (messageId, body) => {
@@ -222,6 +294,19 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
       messages[index] = edited;
       return Promise.resolve(edited);
     },
+    takeOver: (channelId, messageId) => attempt(() => {
+      find(channelId);
+      const index = messages.findIndex(item => item.id === messageId && item.channel_id === channelId);
+      const found = messages[index];
+      if (!found) throw new ApiFailure(404, { 404: '找不到這則訊息，或你沒有權限。' });
+      if (found.author_id === me.id || !takeable.has(found.id)) throw new ApiFailure(409, {}, 'TAKEOVER_NOT_ALLOWED');
+      takeable.delete(found.id);
+      const asker = members.find(member => member.id === found.author_id)?.name ?? '成員';
+      const edited: Message = { ...found, body: `${asker} 交辦的工作已由 ${me.name} 接手。`, edited_at: now(), offers_takeover: undefined };
+      messages[index] = edited;
+      emit({ type: 'message.edited', message: edited });
+      return { id: next('tsk') };
+    }),
     markChannelRead: (channelId, messageId) => { // FAKE: ignores topic; marks the channel.
       if ((reads.get(channelId) ?? '') < messageId) reads.set(channelId, messageId);
       return Promise.resolve(unreadFor(channelId, 'channel'));
@@ -257,6 +342,35 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
         deleted_at: null, deleted_by: null, files: [], files_expired: 0, refs: [] };
       dmMessages.push(message);
       return Promise.resolve(message);
+    },
+    // Like the server: the owner turns 「允許 Agent 自動發言」 on or off and gets the channel record back; a channel with
+    // a guest answers 409 guest_present; pauses are kept per channel in memory.
+    channelAgentSettings: {
+      setAutoSpeak: (channelId, enabled) => attempt(() => {
+        const found = find(channelId);
+        if (found.my_role !== 'owner') throw new ApiFailure(403);
+        if (nextSaveFails) { nextSaveFails = false; throw new ApiFailure(500); }
+        if (enabled && found.agent_auto_speak_blocked === true) throw new ApiFailure(409, undefined, 'guest_present');
+        return changeAutoSpeak(found, { agent_auto_speak: enabled });
+      }),
+      pauses: async channelId => {
+        await heldPauses;
+        find(channelId);
+        return pauses.filter(item => item.channel_id === channelId);
+      },
+      pause: (channelId, agentId) => attempt(() => {
+        if (find(channelId).my_role !== 'owner') throw new ApiFailure(403);
+        const added: AgentPause = { id: next('pau'), scope: 'channel', agent_id: agentId, channel_id: channelId, paused_by: me.id, paused_at: now() };
+        pauses.push(added);
+        return added;
+      }),
+      resume: pauseId => attempt(() => {
+        const index = pauses.findIndex(item => item.id === pauseId);
+        const found = pauses[index];
+        if (!found) throw new ApiFailure(404);
+        if (find(found.channel_id).my_role !== 'owner') throw new ApiFailure(403);
+        pauses.splice(index, 1);
+      }),
     },
     // FAKE: the server's defaults (ATTACHMENT_RETENTION_DAYS unset).
     attachmentRetention: () => Promise.resolve({ sent_days: attachmentRetentionDefaultDays, unsent_hours: attachmentUnsentHours }),
@@ -321,9 +435,9 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
         if (input.source_kind === 'channel') {
           const channelFound = find(input.channel_id);
           if (channelFound.visibility === 'private') throw refuse(409, '私人頻道的訊息要等空間權限上線後才能升級。');
-          if (input.target_kind === 'decision' && channelFound.data_level !== 'public') {
-            throw refuse(409, '只有資料等級為「公開」的頻道，訊息才能升級成決策。');
-          }
+          const levels = promotionLevels(input.target_kind, channelFound.data_level);
+          if (levels.length === 0) throw refuse(409, '只有資料等級為「公開」或「內部」的頻道，訊息才能升級成決策。');
+          if (input.data_level && !levels.includes(input.data_level)) throw refuse(409, '資料等級不能比來源頻道更寬。');
         }
         if (chosen.some(item => item.deleted_at)) throw refuse(409, '選的訊息有已刪除的，請重新選取。');
         if (input.source_kind === 'dm') return { promotion: promotion({ ...base, dm_id: input.dm_id }) };

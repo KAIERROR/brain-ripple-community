@@ -1,0 +1,16 @@
+# test: apps/api/test/limited-knowledge-reads.integration.ts
+# expect-red: a note an Agent saves keeps the mark of its run, and marks each later run that finds it
+diff --git a/apps/api/src/memory-routes.ts b/apps/api/src/memory-routes.ts
+index 6cdf647d..c9ec541d 100644
+--- a/apps/api/src/memory-routes.ts
++++ b/apps/api/src/memory-routes.ts
+@@ -402,8 +402,7 @@ export class AgentMemory {
+         and m.data_level = any(${levels}::text[]) ${this.scoped(task)} and ${memoryIndexed(terms)}
+       order by m.pinned desc, m.updated_at desc, m.id`.execute(tx)).rows;
+     const hits = rows.filter((row) => memoryHas(row.body, terms)).slice(0, parsed.data.limit);
+-    await raiseTaskLevel(tx, session, task, { limited: hits.some((row) => row.from_limited),
+-      localNotes: hits.some((row) => row.from_local) });
++    await raiseTaskLevel(tx, session, task, { localNotes: hits.some((row) => row.from_local) });
+     return memoryBridgeSearchResult.parse({
+       outcome: 'found',
+       items: hits.map((row) => ({ id: row.id, body: row.body, data_level: row.data_level, written_by: row.written_by })),

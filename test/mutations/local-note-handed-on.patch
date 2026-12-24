@@ -1,0 +1,15 @@
+# test: apps/api/test/local-note-marks.integration.ts
+# expect-red: a run given words of a local run hands work to the asker's own Agents, and the new run is held to the same
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index a40539a..2384b4a 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1974,7 +1974,7 @@ export class Orchestrator {
+       origin: parent.origin ?? 'person', workOrigin: ownChain ? 'handoff' : 'a2a',
+       inherit: { kbLevel: parent.kb_level ?? null, kbRead: parent.kb_read ?? false, driveTouched: parent.drive_touched ?? false,
+         localTouched: parent.local_touched ?? false, limitedTouched: parent.limited_touched ?? false,
+-        peopleTouched: parent.people_touched ?? false, localNotesRead: parent.local_notes_read ?? false },
++        peopleTouched: parent.people_touched ?? false, localNotesRead: false },
+     });
+     return { outcome: 'allowed' as const, task, placement };
+   }

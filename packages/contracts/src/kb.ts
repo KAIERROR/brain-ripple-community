@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { ChannelId, OrgUnitId, TenantId, UserId } from './ids.ts';
+import { tier } from './members.ts';
 import { dataLevel } from './policy.ts';
 
 const timestamp = z.iso.datetime({ offset: true });
@@ -25,7 +26,7 @@ export const kbFolder = z.string().max(200).regex(/^[^/\\\0]*$/);
 // ---- Sources (core tier only: manage_knowledge) ----------------------------
 export const kbSourceStatus = z.enum(['idle', 'queued', 'waiting_bridge', 'syncing', 'failed']);
 export const kbSyncErrorKind = z.enum(['auth', 'not_found', 'network', 'too_large', 'other', 'import_incomplete',
-  'import_empty']);
+  'import_empty', 'above_owner_level', 'import_above_owner_level', 'workspace_full']);
 export const kbSourceCreate = z.strictObject({
   name: z.string().trim().min(1).max(60),
   repo: kbRepo,
@@ -59,6 +60,9 @@ export const kbSourceRecord = z.object({
   created_at: timestamp,
   awaiting_setup_folders: kbFolder.array().optional(),
   unresolved_shares: z.object({ doc_id: KbDocId, path: z.string(), names: z.string().array() }).array().optional(),
+  // Documents above their folder's level ceiling: nobody reads them. A personal folder tells levels and never paths.
+  held_folders: z.object({ folder: kbFolder, personal: z.boolean(), doc_count: z.int().positive(),
+    levels: z.object({ data_level: dataLevel, doc_count: z.int().positive() }).array(), paths: z.string().array() }).array().optional(),
   canonical: kbCanonical.default('github'),
   imported_at: timestamp.nullable().default(null),
   imported_commit: gitCommit.nullable().default(null),
@@ -87,15 +91,17 @@ export const kbSyncRun = z.object({
 export const kbSyncRunList = z.object({ items: kbSyncRun.array() });
 
 export const kbSpaceKind = z.enum(['tenant', 'channel', 'personal', 'unit']);
-const spaceCeiling = { max_level: dataLevel.nullable().optional() };
+// The folder is in the body, not the path: a path is written to the web server's access log.
+const spaceOptions = { folder: kbFolder, max_level: dataLevel.nullable().optional(), expect_awaiting: z.boolean().optional() };
 export const kbSpaceUpdate = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('tenant'), classification: dataLevel.nullable().default(null), ...spaceCeiling }),
+  z.strictObject({ kind: z.literal('tenant'), classification: dataLevel.nullable().default(null), ...spaceOptions }),
   z.strictObject({ kind: z.literal('channel'), channel_id: ChannelId, classification: dataLevel.nullable().default(null),
-    ...spaceCeiling }),
+    ...spaceOptions }),
+  // confirm_above_owner: the workspace admin has read that the folder holds more than this person's tier may read.
   z.strictObject({ kind: z.literal('personal'), owner_id: UserId, classification: dataLevel.nullable().default(null),
-    ...spaceCeiling }),
+    confirm_above_owner: z.boolean().optional(), ...spaceOptions }),
   z.strictObject({ kind: z.literal('unit'), unit_id: OrgUnitId, classification: dataLevel.nullable().default(null),
-    ...spaceCeiling }),
+    ...spaceOptions }),
 ]);
 export const kbSpaceRecord = z.object({
   source_id: KbSourceId,
@@ -107,8 +113,119 @@ export const kbSpaceRecord = z.object({
   classification: dataLevel.nullable(),
   max_level: dataLevel.nullable().optional(),
   awaiting_setup: z.boolean().optional(),
+  doc_count: z.int().nonnegative().optional(),
+  held_count: z.int().nonnegative().optional(),
+  looks_personal: z.boolean().optional(),
+  suggested_owner_id: UserId.nullable().optional(),
 });
+export type KbSpace = z.infer<typeof kbSpaceRecord>;
 export const kbSpaceList = z.object({ items: kbSpaceRecord.array() });
+
+// ---- The first setting of a folder: preview, confirm, apply (core) ----------
+// A folder that waits for its setting is only set up by applying a preview its maker confirmed. The server says what has
+// to be confirmed (`items`); what a page sends back is the ids of the items, nothing else about them counts.
+export const KbImportPreviewId = z.string().regex(/^kip_[0-9a-f]{32}$/);
+export const kbImportPreviewVersion = z.string().regex(/^[0-9a-f]{64}$/);
+/** new_readers: members who would read a document the source did not show them. below_suggestion: a document would get a
+ *  lower level than suggested. source_unreadable: the source gave no complete list of who may read a document. */
+export const kbImportItemKind = z.enum(['new_readers', 'below_suggestion', 'source_unreadable']);
+export type KbImportItemKind = z.infer<typeof kbImportItemKind>;
+export const KbImportItemId = z.string().regex(/^ksp_[0-9a-f]{24}:(?:new_readers|below_suggestion|source_unreadable)$/);
+export const kbImportMaxFolders = 50;
+/** Documents with the same level, shares and source list are one group. */
+export const kbImportMaxGroups = 200;
+
+const importOptions = { classification: dataLevel.nullable().default(null), max_level: dataLevel.nullable().optional() };
+/** kbSpaceUpdate without the folder, which stands beside it. */
+export const kbImportSetting = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('tenant'), ...importOptions }),
+  z.strictObject({ kind: z.literal('channel'), channel_id: ChannelId, ...importOptions }),
+  z.strictObject({ kind: z.literal('personal'), owner_id: UserId, confirm_above_owner: z.boolean().optional(),
+    ...importOptions }),
+  z.strictObject({ kind: z.literal('unit'), unit_id: OrgUnitId, ...importOptions }),
+]);
+export type KbImportSetting = z.infer<typeof kbImportSetting>;
+export const kbImportPreviewCreate = z.strictObject({
+  // The limit is kbImportMaxFolders (50): the server answers 413 PAYLOAD_TOO_LARGE above it. max(100) only bounds the body.
+  folders: z.strictObject({ folder: kbFolder, setting: kbImportSetting }).array().min(1).max(100),
+}).refine(({ folders }) => new Set(folders.map(({ folder }) => folder)).size === folders.length,
+  { message: 'each folder once' });
+
+export const kbImportReason = z.enum(['sensitive_name', 'looks_personal', 'source_owner_only', 'source_few',
+  'source_unreadable', 'source_domain', 'source_link']);
+export type KbImportReason = z.infer<typeof kbImportReason>;
+/** One member and what they would read: how many documents and the highest level, never which documents. */
+const importReader = {
+  user_id: UserId, name: z.string(), tier, doc_count: z.int().positive(), highest_level: dataLevel, is_you: z.boolean(),
+};
+export const kbImportReader = z.strictObject({
+  ...importReader,
+  /** Whether the source shows them all they would read. null: no document they would read has a complete list. */
+  seen_in_source: z.boolean().nullable(),
+});
+export const kbImportItem = z.discriminatedUnion('kind', [
+  z.strictObject({ item_id: KbImportItemId, kind: z.literal('new_readers'),
+    readers: z.strictObject(importReader).array(), hidden_new_readers: z.int().nonnegative() }),
+  z.strictObject({ item_id: KbImportItemId, kind: z.literal('below_suggestion'), chosen_level: dataLevel.nullable(),
+    suggested_level: dataLevel, doc_count: z.int().positive(), reasons: kbImportReason.array().min(1) }),
+  z.strictObject({ item_id: KbImportItemId, kind: z.literal('source_unreadable'), doc_count: z.int().positive(),
+    readers: z.strictObject(importReader).array(), hidden_readers: z.int().nonnegative() }),
+]);
+export type KbImportItem = z.infer<typeof kbImportItem>;
+/** A folder preview reports the number of documents with sensitive words anywhere in their path within the folder.
+ *  The paths themselves are not returned. */
+export const kbImportFolder = z.strictObject({
+  folder: kbFolder,
+  space_id: KbSpaceId,
+  setting: kbImportSetting,
+  doc_count: z.int().nonnegative(),
+  levels_after: z.strictObject({
+    public: z.int().nonnegative(), internal: z.int().nonnegative(), confidential: z.int().nonnegative(),
+    secret: z.int().nonnegative(),
+  }),
+  suggested_level: dataLevel,
+  suggestion_reasons: kbImportReason.array(),
+  /** How many file names hold a word such as 薪資 or 合約; never the names. */
+  sensitive_name_count: z.int().nonnegative(),
+  source: z.strictObject({
+    complete_docs: z.int().nonnegative(), unreadable_docs: z.int().nonnegative(),
+    /** Accounts in the source's lists that are no member's verified email. */
+    outside_accounts: z.int().nonnegative(), groups: z.int().nonnegative(), link_anyone: z.boolean(), domain_wide: z.boolean(),
+  }),
+  readers_after: kbImportReader.array(),
+  /** Members who would read a document only through a channel or group the caller cannot see into: a number, no names.
+   *  hidden_new_readers are those of them the source did not show it to. */
+  hidden_readers: z.int().nonnegative(),
+  hidden_new_readers: z.int().nonnegative(),
+  items: kbImportItem.array(),
+});
+export type KbImportFolder = z.infer<typeof kbImportFolder>;
+export const kbImportPreview = z.strictObject({
+  preview_id: KbImportPreviewId,
+  preview_version: kbImportPreviewVersion,
+  expires_at: timestamp,
+  folders: kbImportFolder.array(),
+  /** How many items have to be confirmed, over all folders. */
+  needs_confirmation: z.int().nonnegative(),
+});
+export type KbImportPreview = z.infer<typeof kbImportPreview>;
+export const kbImportPreviewApply = z.strictObject({
+  preview_version: kbImportPreviewVersion,
+  confirmed: KbImportItemId.array().max(kbImportMaxFolders * kbImportItemKind.options.length),
+});
+/** 422: nothing was changed and the preview can still be applied. missing: the items that were not confirmed; empty when
+ *  only ids were sent that this preview does not have. */
+export const kbImportUnconfirmed = z.object({
+  error: z.object({ code: z.literal('UNCONFIRMED'), message: z.string(), retryable: z.boolean() }),
+  missing: KbImportItemId.array(),
+});
+/** 409: the preview is closed. stale: something it was made of changed. tier_changed: its maker's rights changed. */
+export const kbImportStaleReason = z.enum(['stale', 'tier_changed']);
+export type KbImportStaleReason = z.infer<typeof kbImportStaleReason>;
+export const kbImportStale = z.object({
+  error: z.object({ code: z.literal('PREVIEW_STALE'), message: z.string(), retryable: z.boolean() }),
+  reason: kbImportStaleReason,
+});
 
 // ---- Reading (everyone; only documents the caller may read) ----------------
 export const kbHeading = z.object({ depth: z.int().min(1).max(6), text: z.string(), anchor: z.string() });
@@ -123,6 +240,8 @@ export const kbDocSummary = z.object({
   commit: gitCommit,
   updated_at: timestamp,
   awaiting_setup: z.boolean().optional(),
+  /** The AI never reads this document (aiExcludeSettings). Set for people only; nothing about their rights changes. */
+  ai_excluded: z.boolean().optional(),
 });
 export type KbDocSummary = z.infer<typeof kbDocSummary>;
 export const kbOutLink = z.object({
@@ -180,17 +299,47 @@ export const kbDocSave = z.strictObject({
 /** JSON may write one character of the text as up to 6 bytes (\u001f); the rest of the request is small. */
 export const kbSaveRequestMaxBytes = 6 * kbMaxFileBytes + 1024;
 export const kbDocRestore = z.strictObject({ rev: z.int().min(1), base_rev: z.int().min(0) });
+/** Every version is a full copy, so one is refused when there is no room: ApiError code → what the person reads. None
+ *  says how much is used. DOCUMENT_LIMIT_MEMBER: all the versions this person made, kept for good (208); the trash
+ *  does not free them, only deleting a document for good does. */
+export const kbLimitMessages = {
+  UPLOAD_LIMIT_MEMBER: '你在 24 小時內存的文件和上傳的檔案已達上限，這次沒有存。畫面上的內容不受影響，請稍後再試。',
+  UPLOAD_LIMIT_WORKSPACE: '工作區的空間已滿，這次沒有存。畫面上的內容不受影響，請先刪除不需要的附檔，或聯絡管理員。',
+  DOCUMENT_LIMIT_MEMBER: '你保存的文件版本已達上限，這次沒有存。畫面上的內容還在。移到垃圾桶不會空出空間，請聯絡管理員。',
+} as const;
 /** changed: false when the text was already the same (no new version). */
 export const kbDocSaved = z.object({ rev: z.int().min(0), changed: z.boolean() });
 export const kbDocArchive = z.strictObject({ archived: z.boolean(), base_rev: z.int().min(0) });
 export const kbDocTrash = z.strictObject({ base_rev: z.int().min(0) });
+/** confirm_more_readers: the person has seen who else may read the document (kbMoveMoreReaders) and wants it moved. */
 export const kbDocMove = z.strictObject({ base_rev: z.int().min(0), space_id: z.string().min(1).max(80),
-  path: kbPath.optional() });
+  path: kbPath.optional(), confirm_more_readers: z.boolean().optional() });
+/** What a person reads when a move waits for their confirmation. The same words every time: whether there really are
+ *  documents they cannot open is never said. */
+export const kbMoveMoreReadersMessage = '搬過去之後，可能會有更多人看到這份文件，所以還沒有搬。請先看過可能多讓誰看到，確認後再搬。'
+  + '可能還有你看不到的文件連到它。';
+/** 409 of a move that may let more people read the document and was not confirmed; nothing was written. */
+export const kbMoveMoreReaders = z.object({
+  error: z.object({ code: z.literal('CONFLICT'), message: z.string(), retryable: z.boolean() }),
+  more_readers: z.strictObject({
+    /** The first 50 by name; people_count is how many there are by name. Only the core tier is told who will read it;
+     *  anyone else is told who may, whatever tier those people have. */
+    people: z.array(z.strictObject({ user_id: UserId, name: z.string() })).max(50),
+    people_count: z.int().min(0),
+    /** There may be more people than those. They are not named and not counted. */
+    others: z.boolean(),
+    /** Under a new file name: the documents linking here that the caller reads. Others are never listed or counted. */
+    linking: z.array(z.strictObject({ doc_id: z.string(), path: z.string() })).max(10_000),
+  }),
+});
+export type KbMoveMoreReaders = z.infer<typeof kbMoveMoreReaders>['more_readers'];
 export const kbDocRename = z.strictObject({ base_rev: z.int().min(0), path: kbPath });
 export const kbDocRenamed = kbDocSaved.extend({
   updated: z.array(z.string()).max(10_000),
   not_updated: z.array(z.object({ doc_id: z.string(), path: z.string() })).max(10_000),
 });
+/** A move that changes the file name answers like a rename (links follow it); one that keeps the name, like a save. */
+export const kbDocMoved = z.union([kbDocRenamed, kbDocSaved]);
 export const kbDocPurged = z.object({ purged: z.literal(true), revision_count: z.int().min(0) });
 export const kbTrashItem = kbDocSummary.extend({
   rev: z.int().min(0),
@@ -204,7 +353,15 @@ export type KbDocSave = z.infer<typeof kbDocSave>;
 export type KbRevisionSummary = z.infer<typeof kbRevisionSummary>;
 export type KbRevision = z.infer<typeof kbRevision>;
 
-export const kbShareToCompanyRequest = z.strictObject({ space_id: KbSpaceId, data_level: dataLevel });
+export const kbShareToCompanyRequest = z.strictObject({
+  space_id: KbSpaceId, data_level: dataLevel,
+  expected_revision: z.int().min(1).optional(),
+  force: z.boolean().optional(),
+}).refine((input) => !input.force || input.expected_revision !== undefined, { message: 'force needs expected_revision' });
+export const kbShareConflict = z.object({
+  error: z.object({ code: z.literal('CONFLICT'), message: z.string(), retryable: z.boolean() }),
+  copy: z.strictObject({ revision: z.int().min(1), modified_at: timestamp }),
+});
 /** The company copy: created on the first share to a space; a later share adds a version. changed: false when the
  *  text was already the same and the level did not go up; data_level is always the copy's level now. */
 export const kbShareToCompanyResult = z.object({
@@ -216,13 +373,20 @@ export const kbShareToCompanyResult = z.object({
 export const kbShareLevelSuggestion = z.object({
   level: dataLevel, by: z.enum(['ai', 'default']), reason: z.enum(['confidential', 'excluded', 'no_ai']).optional(),
 });
+export const kbShareSpaceList = z.object({
+  items: z.object({
+    space_id: KbSpaceId, space: kbFolder, kind: z.enum(['tenant', 'channel']), levels: dataLevel.array().min(1),
+  }).array(),
+});
+export type KbShareSpaceList = z.infer<typeof kbShareSpaceList>;
 
 export const kbTreeQuery = z.strictObject({ source_id: KbSourceId.optional() });
 /** Spaces with no readable document are left out. Archived documents are left out. */
 export const kbTree = z.object({
-  /** awaiting_setup: see kbSpaceRecord (only core members read such a space's documents, so only they see it true). */
   items: z.object({ source_id: KbSourceId, space: kbFolder, awaiting_setup: z.boolean().optional(),
     docs: kbDocSummary.array() }).array(),
+  // The caller's own documents above their personal space's ceiling, by level. Not which ones.
+  own_held: z.object({ data_level: dataLevel, doc_count: z.int().positive() }).array().optional(),
 });
 
 export const kbSearchQuery = z.strictObject({
@@ -248,11 +412,20 @@ export const kbApiPaths = {
   sourceSync: (id: string) => `/api/kb/sources/${id}/sync`,
   sourceImport: (id: string) => `/api/kb/sources/${id}/import`,
   sourceRuns: (id: string) => `/api/kb/sources/${id}/runs`, // GET → kbSyncRunList, newest first (core)
-  sourceSpaces: (id: string) => `/api/kb/sources/${id}/spaces`, // GET → kbSpaceList (core)
-  // PUT kbSpaceUpdate → kbSpaceRecord (core). Use encodeURIComponent(folder); '' is written as '%2F'.
-  sourceSpace: (id: string, folder: string) => `/api/kb/sources/${id}/spaces/${folder === '' ? '%2F' : encodeURIComponent(folder)}`,
+  // GET → kbSpaceList (core). PUT kbSpaceUpdate, the folder in the body ('' is the root) → kbSpaceRecord (core).
+  // A folder that waits for its first setting answers 409 PREVIEW_REQUIRED here; it goes through the three below.
+  sourceSpaces: (id: string) => `/api/kb/sources/${id}/spaces`,
+  // POST kbImportPreviewCreate → 201 kbImportPreview (core). 409 NOT_AWAITING when a folder is missing or set up.
+  importPreviews: (id: string) => `/api/kb/sources/${id}/import-previews`,
+  // GET → kbImportPreview, counted again; the caller's own only, 404 otherwise. 409 kbImportStale when it changed.
+  importPreview: (id: string, previewId: string) => `/api/kb/sources/${id}/import-previews/${previewId}`,
+  // POST kbImportPreviewApply → kbSpaceList, every folder or none. 422 kbImportUnconfirmed, 409 kbImportStale.
+  importPreviewApply: (id: string, previewId: string) => `/api/kb/sources/${id}/import-previews/${previewId}/apply`,
   tree: '/api/kb/tree', // GET kbTreeQuery → kbTree
   doc: (id: string) => `/api/kb/docs/${id}`, // GET → kbDocDetail; 404 when missing or not readable
+  shareToCompany: (id: string) => `/api/kb/docs/${id}/share-to-company`,
+  shareSuggestLevel: (id: string) => `/api/kb/docs/${id}/share-to-company/suggest-level`,
+  shareSpaces: (id: string) => `/api/kb/docs/${id}/share-to-company/spaces`,
   docRevisions: (id: string) => `/api/kb/docs/${id}/revisions`,
   // GET → kbRevision (one version's title and body, for the two-column compare); 404 likewise or no such version.
   docRevision: (id: string, rev: number) => `/api/kb/docs/${id}/revisions/${String(rev)}`,
@@ -283,6 +456,9 @@ export const kbUnansweredReport = z.strictObject({
   items: z.array(kbUnansweredItem).max(100),
 });
 export type KbUnansweredReport = z.infer<typeof kbUnansweredReport>;
+/** Questions without a source: the admin list shows the last `shown` days; br_purge_kb_unanswered (037) deletes the
+ *  text after `kept` days. The join notice and the list's own sentence are built from these two numbers. */
+export const kbUnansweredDays = { shown: 7, kept: 30 } as const;
 
 export const kbPersonalSpaceKeepDays = 30;
 export const personalSpaceExportGraceDays = 14;
@@ -295,17 +471,62 @@ export const kbFrozenPersonalSpaces = z.strictObject({
 });
 export type KbFrozenPersonalSpaces = z.infer<typeof kbFrozenPersonalSpaces>;
 
+/**
+ * The export comes in parts (?part=1 to part_count, 1 without it), cut at departedExportPartDocs documents or
+ * departedExportPartBytes of text, whichever comes first; one larger document is a part of its own. Who may export is
+ * checked again for every part; everyone else gets the same 404, whatever else they send.
+ *
+ * `plan` is the code of one way to cut the documents into parts: the list, every part's header and its info file give it.
+ * All parts with one code together hold every document once. Part 1 may be asked for without it, every other part needs
+ * it. When it is missing or is not the code of now: 409 EXPORT_CHANGED, and the download starts again from part 1. A
+ * part that does not exist: 404. Too many requests: 429 with Retry-After.
+ */
 export const departedApiPaths = {
   list: '/api/departed', // GET → 200 departedTenants
-  export: (tenantId: string) => `/api/departed/${tenantId}/export`, // GET → 200 application/zip, one .md per document
+  // GET → 200 application/zip: one .md per document and an info file (part n of N, total documents, plan)
+  export: (tenantId: string, part = 1, plan?: string) => {
+    const query = [...(part === 1 ? [] : ['part=' + String(part)]), ...(plan === undefined ? [] : ['plan=' + encodeURIComponent(plan)])].join('&');
+    return `/api/departed/${tenantId}/export` + (query && '?' + query);
+  },
 } as const;
-export const departedExportsPerHour = 5;
+export const departedExportPartDocs = 5000;
+/** UTF-8 bytes of the documents' titles and texts in one part, before zipping. */
+export const departedExportPartBytes = 50 * 1024 * 1024;
+/** Parts one person may fetch from one workspace in an hour: many times what a large space needs within the grace. */
+export const departedExportPartsPerHour = 60;
+/**
+ * Every request lists the caller's documents first, also one that is refused: so many requests per person in so many
+ * minutes, for parts and for the list of workspaces each. Trying a busy server again every 5 seconds stays within it.
+ */
+export const departedExportLists = { requests: 150, minutes: 10 } as const;
+/** Parts being built or sent at once: one per person, and this many for the whole API process, so one or two slow downloads leave room. */
+export const departedExportsAtOnce = 4;
+/** The response headers of one part, and the same numbers in its info file. */
+export const departedExportHeaders = {
+  part: 'x-export-part', part_count: 'x-export-part-count', doc_count: 'x-export-doc-count', total_doc_count: 'x-export-total-doc-count',
+  plan: 'x-export-plan',
+} as const;
+const departedExportPlan = z.string().regex(/^[0-9a-f]{16}$/);
+export const departedExportInfo = z.strictObject({
+  part: z.int().positive(),
+  part_count: z.int().positive(),
+  /** Documents in this part, and in all parts together. */
+  doc_count: z.int().nonnegative(),
+  total_doc_count: z.int().nonnegative(),
+  plan: departedExportPlan,
+}).refine((info) => info.part <= info.part_count && info.doc_count <= info.total_doc_count);
+export type DepartedExportInfo = z.infer<typeof departedExportInfo>;
 export const departedTenants = z.strictObject({
   items: z.array(z.strictObject({
     tenant_id: TenantId,
     name: z.string(),
     /** End of the grace (ISO time); after it the export answers 404. */
     export_until: z.iso.datetime({ offset: true }),
+    /** How many parts the export has, and documents in all of them, so the page can offer each part. */
+    part_count: z.int().positive(),
+    doc_count: z.int().nonnegative(),
+    /** The code to ask for the parts with. */
+    plan: departedExportPlan,
   })).max(100),
 });
 export type DepartedTenants = z.infer<typeof departedTenants>;
@@ -349,7 +570,9 @@ export const kbChangesRequest = z.strictObject({
 export const kbChangesResponse = z.object({ applied: z.int() });
 export const kbCompleteRequest = z.discriminatedUnion('status', [
   z.strictObject({ status: z.literal('succeeded'), head_commit: gitCommit, skipped_too_large: z.int().min(0).default(0) }),
-  z.strictObject({ status: z.literal('failed'), error_kind: kbSyncErrorKind.exclude(['import_incomplete', 'import_empty']) }),
+  // The server alone decides these.
+  z.strictObject({ status: z.literal('failed'), error_kind: kbSyncErrorKind.exclude(['import_incomplete', 'import_empty',
+    'above_owner_level', 'import_above_owner_level', 'workspace_full']) }),
 ]);
 
 // frontmatter `share` entries (exceptions that add readers, never past the level):

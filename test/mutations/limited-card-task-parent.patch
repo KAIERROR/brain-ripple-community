@@ -1,0 +1,15 @@
+# test: apps/api/test/limited-knowledge-cards.integration.ts
+# expect-red: the task of a card starts with the mark of the run that dispatched it
+diff --git a/apps/api/src/dispatch-tasks.ts b/apps/api/src/dispatch-tasks.ts
+index 5fa3705..9bc356c 100644
+--- a/apps/api/src/dispatch-tasks.ts
++++ b/apps/api/src/dispatch-tasks.ts
+@@ -284,7 +284,7 @@ export class DispatchTasks {
+       workOrigin: cardWorkOrigin(card, parent),
+       // A schedule's work stays a schedule's, and words from local files or limited documents stay the asker's.
+       origin: parent?.origin, inherit: { kbLevel: null, kbRead: false, driveTouched: false,
+-        localTouched: (parent?.local_touched ?? false) || words.local, limitedTouched: (parent?.limited_touched ?? false) || words.limited,
++        localTouched: (parent?.local_touched ?? false) || words.local, limitedTouched: words.limited,
+         peopleTouched: parent?.people_touched ?? false, localNotesRead: (parent?.local_notes_read ?? false) || words.localNotes },
+     });
+   }

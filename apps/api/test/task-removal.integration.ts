@@ -8,6 +8,7 @@ import { agentDetail } from '@brain-ripple/contracts/agents';
 import { bridgePairResult, claimResponse } from '@brain-ripple/contracts/bridge';
 import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
 import { channelRecord, chatApiError } from '@brain-ripple/contracts/chat';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import type { Tier } from '@brain-ripple/contracts/members';
 import {
   attachmentRecord, dmApiPaths, dmCutNotice, dmReplyMax, dmSendResult, dmThreadPage, levelRaiseList, taskRemovalRecord,
@@ -22,6 +23,9 @@ import { openDb, withSession, withSystemTenant } from '../src/db.ts';
 import type { DbTransaction } from '../src/db.ts';
 import { Orchestrator } from '../src/orchestration.ts';
 import { attachmentRemovedNotice, outputRemovedNotice, taskRemovedMemoriesNotice } from '../src/task-removal.ts';
+import { clearAlreadyRemoved, removeAsBefore, rolledBack, tablesWith } from './removed-text.ts';
+
+const { core } = defaultTierLabels;
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -244,7 +248,7 @@ void test('output: one core member removes it; every read path shows the label; 
   assert.deepEqual(await f.tablesWith(output), []);
   assert.deepEqual((await f.dmRows(taskId)).sort(), [receipt, taskRemovedLabel].sort());
   // The asker hears it from their 幕僚, with the reason and no text.
-  assert.ok((await f.call('asker', '/staff/messages')).text.includes(outputRemovedNotice('personal_data')));
+  assert.ok((await f.call('asker', '/staff/messages')).text.includes(outputRemovedNotice('personal_data', core)));
 
   // Once only; an unknown task is 404, as is another workspace's.
   await f.expectError(f.call('core', '/tasks/' + taskId + '/output-removal', { reason: 'personal_data' }), 409, 'CONFLICT');
@@ -391,8 +395,8 @@ void test('what the Agent handed to other Agents goes with its output; one still
   // Not cancelled; the asker is told once. The one claimed later gets the label, not the text.
   assert.equal(taskRecord.parse((await f.call('asker', '/tasks/' + running)).json).status, 'running');
   const told = dmThreadPage.parse((await f.call('asker', '/staff/messages')).json).items.map((item) => item.body);
-  assert.equal(told.filter((body) => body === outputRemovedNotice('personal_data') + taskRemovedHandoffSentNotice).length, 1);
-  assert.equal(told.filter((body) => body === outputRemovedNotice('personal_data')).length, 1);
+  assert.equal(told.filter((body) => body === outputRemovedNotice('personal_data', core) + taskRemovedHandoffSentNotice(core)).length, 1);
+  assert.equal(told.filter((body) => body === outputRemovedNotice('personal_data', core)).length, 1);
   await bridge.complete(running, '完成', '完成');
   const later = await bridge.claim(waiting);
   assert.ok(!JSON.stringify(later).includes(pii));
@@ -408,6 +412,7 @@ void test('the text of its approval, decision and level raise cards goes; who de
   const bridge = await f.bridge('core');
   const pii = secret('cards');
   const optionId = pii.toLowerCase(); // option ids are the Agent's too
+  const draft = '報價是 ' + secret('draft');
   const taskId = (await f.send('core', agent.id, '整理並寄出')).task.id;
   await bridge.claim(taskId);
   const open = async () => ({
@@ -443,8 +448,9 @@ void test('the text of its approval, decision and level raise cards goes; who de
   await bridge.events(taskId, [{ type: 'decision_request', question: '要寄給 ' + pii + ' 嗎？', risk: '外流 ' + pii,
     options: [{ id: 'no', label: '不寄' }, { id: optionId, label: '寄給 ' + pii, detail: pii }], recommended: { option_id: optionId, reason: pii } }]);
   await decide(agentApiPaths.answerDecisionCard((await open()).decisions[0].id), { option_id: optionId, note: '快一點' });
-  await sql`update decision_cards set answer = jsonb_set(answer, '{option_id}', '"no"') where tenant_id = ${f.tenantId}
-    and task_id = ${taskId}`.execute(admin);
+  // The answered card has a draft as well.
+  await sql`update decision_cards set answer = jsonb_set(answer, '{option_id}', '"no"'), speech_draft = ${draft}
+    where tenant_id = ${f.tenantId} and task_id = ${taskId}`.execute(admin);
   // A task that did not start in an Agent DM says the question in the 幕僚 conversation (decisions.ts).
   await sql`insert into staff_messages (id, tenant_id, owner_id, role, body, task_id)
     values (${'stm_' + randomUUID()}, ${f.tenantId}, ${f.ids.core}, 'staff', ${'這件工作需要你做個決定：' + pii + '\n請在決定卡上選擇。'}, ${taskId})`.execute(admin);
@@ -462,6 +468,9 @@ void test('the text of its approval, decision and level raise cards goes; who de
         target: '帳號欄 ' + pii, text_preview: null,
         fill: { item_name: pii, field: 'username', site: 'https://shop.example.test' } })}::jsonb, 'rejected', t.origin_user_id, now()
     from agent_tasks t where t.id = ${taskId}`.execute(admin);
+  // A card keeps all four parts of its MCP call or none of them.
+  await sql`update approvals set mcp_server_key = ${'b'.repeat(32)}, mcp_tool = 'send', mcp_schema_hash = ${'c'.repeat(64)},
+    mcp_args_sha256 = ${'a'.repeat(64)} where id = ${payment.id}`.execute(admin);
   const otherNote = 'mem_other_' + randomUUID().slice(0, 8);
   for (const [id, body, source] of [['mem_task_' + randomUUID().slice(0, 8), '客戶是 ' + pii, taskId], [otherNote, '喜歡簡短', 'tsk_other']] as const) {
     await sql`insert into agent_memories (id, tenant_id, agent_id, owner_id, body, written_by, data_level, source_task_id)
@@ -470,6 +479,12 @@ void test('the text of its approval, decision and level raise cards goes; who de
   await bridge.complete(taskId, '寄出了', '寄出了');
   const before = await open();
   const handedOver = await takeovers();
+  const outcomes = async () => (await sql<{ status: string }>`select status, outcome, answered_at, delivered_at, due_at, created_at
+    from decision_cards where tenant_id = ${f.tenantId} and task_id = ${taskId}`.execute(admin)).rows;
+  const decisionBefore = await outcomes();
+  assert.deepEqual(decisionBefore.map((card) => card.status), ['answered']);
+  assert.deepEqual(await f.tablesWith(draft), ['decision_cards']);
+  assert.deepEqual(before.decisions.map((card) => card.speech_draft), [draft], 'its asker reads the draft first');
   const found = await f.tablesWith(pii);
   assert.deepEqual(found, ['agent_memories', 'approvals', 'decision_cards', 'level_raises', 'staff_messages', 'takeovers', 'task_events'], 'the fixture has the text first');
 
@@ -477,6 +492,7 @@ void test('the text of its approval, decision and level raise cards goes; who de
   assert.equal(removed.status, 200, removed.text);
   assert.deepEqual(await f.tablesWith(pii), []);
   assert.deepEqual(await f.tablesWith(optionId), []);
+  assert.deepEqual(await f.tablesWith(draft), []);
   // Every card still reads by its contract, with the label and the same decision.
   const after = await open();
   assert.deepEqual(after.approvals, before.approvals.map((card) => ({
@@ -489,17 +505,18 @@ void test('the text of its approval, decision and level raise cards goes; who de
   assert.deepEqual(await takeovers(), handedOver.map((card) => ({ ...card, note: taskRemovedLabel })));
   assert.deepEqual(after.raises, before.raises.map((card) => ({ ...card, reason: taskRemovedLabel })));
   assert.deepEqual(after.decisions, before.decisions.map((card) => ({
-    ...card, question: taskRemovedLabel, risk: taskRemovedLabel,
+    ...card, question: taskRemovedLabel, risk: taskRemovedLabel, speech_draft: taskRemovedLabel,
     options: ['option_1', 'option_2'].map((id) => ({ id, label: taskRemovedLabel, detail: '' })),
     recommended: { option_id: 'option_2', reason: taskRemovedLabel }, answer: { option_id: 'option_1', note: '快一點' },
   })));
+  assert.deepEqual(await outcomes(), decisionBefore, 'the same status, outcome and times');
   const bodies = (await sql<{ body: string }>`select body from staff_messages where tenant_id = ${f.tenantId}
     and task_id = ${taskId}`.execute(admin)).rows.map((row) => row.body);
   assert.ok(bodies.includes('決定：' + taskRemovedLabel + '\n快一點'), 'the asker keeps their own note');
   assert.ok(bodies.includes('這件工作需要你做個決定：' + taskRemovedLabel));
   assert.ok(bodies.some((body) => body.endsWith('（A3）：mail.send\n' + taskRemovedLabel)));
   assert.ok(bodies.some((body) => body.endsWith('（A3）：' + taskRemovedLabel)));
-  assert.ok(bodies.includes(outputRemovedNotice('personal_data') + taskRemovedMemoriesNotice), 'the asker hears that the notes went too');
+  assert.ok(bodies.includes(outputRemovedNotice('personal_data', core) + taskRemovedMemoriesNotice), 'the asker hears that the notes went too');
   // The fingerprint of the action and detail goes too; every event with words keeps its type and Bridge (a late
   // report), and the token count stays.
   const left = (await sql<{ prints: string; keys: string[]; kinds: string[]; tokens: number }>`select
@@ -510,11 +527,100 @@ void test('the text of its approval, decision and level raise cards goes; who de
     (select (payload->>'tokens')::int from task_events where task_id = ${taskId} and type = 'usage') as tokens`.execute(admin)).rows[0];
   assert.deepEqual(left, { prints: '0', keys: ['bridge_id', 'type'], tokens: 12, kinds: ['action_request', 'agent_message',
     'decision_request', 'level_raise_request', 'payment_request', 'takeover_request', 'usage'] });
+  assert.deepEqual((await sql`select id, mcp_args_sha256 from approvals where task_id = ${taskId} and mcp_args_sha256 is not null`
+    .execute(admin)).rows, [{ id: payment.id, mcp_args_sha256: '0'.repeat(64) }]);
   const audited = (await f.auditRows()).find((row) => row.action === 'task.output_removed')?.metadata as Record<string, unknown>;
   assert.deepEqual((await sql<{ id: string }>`select id from agent_memories where tenant_id = ${f.tenantId}`.execute(admin)).rows,
     [{ id: otherNote }], 'only the note from this task goes');
   assert.equal(audited.memory_count, 1);
   assert.equal(audited.card_count, 10, 'seven approvals, the takeover, the decision and the level raise');
+});
+
+/** A finished task with a card that has a draft; its asker answered the card, or never did. */
+async function heldDraft(f: Fixture, bridge: Awaited<ReturnType<Fixture['bridge']>>, agentId: string, status: 'pending' | 'answered') {
+  const taskId = (await f.send('core', agentId, '回覆頻道')).task.id;
+  await bridge.claim(taskId);
+  await bridge.complete(taskId, '整理好了', '整理好了');
+  const [cardId, draft] = ['dcc_' + randomUUID(), '報價是 ' + secret('draft')];
+  await sql`insert into decision_cards (id, tenant_id, task_id, agent_id, origin_user_id, question, options, speech_draft, due_at,
+      status, answer, outcome, answered_at, delivered_at)
+    select ${cardId}, t.tenant_id, t.id, t.agent_id, t.origin_user_id, '這則 Agent 草稿涉及金額，你希望怎麼處理？',
+      ${JSON.stringify([{ id: 'revise', label: '請 Agent 改寫' }, { id: 'discard', label: '放棄這則發言' }])}::jsonb, ${draft},
+      now() + interval '1 hour', ${status}, a.answer, a.outcome, a.answered_at, a.delivered_at
+    from agent_tasks t left join (select '{"option_id":"discard","note":"先不要發"}'::jsonb as answer, 'answered' as outcome,
+      now() - interval '2 minutes' as answered_at, now() - interval '1 minute' as delivered_at) a on ${status} = 'answered'
+    where t.tenant_id = ${f.tenantId} and t.id = ${taskId}`.execute(admin);
+  return { taskId, cardId, draft };
+}
+
+void test('a draft on a decision card becomes the label with the output, in the database and the API; that of another task stays', async () => {
+  const f = await fixture({ core: 'core', other: 'core' });
+  const agent = await f.personalAgent('core');
+  const bridge = await f.bridge('core');
+  // The asker never answered the first one.
+  const gone = await heldDraft(f, bridge, agent.id, 'pending');
+  const kept = await heldDraft(f, bridge, agent.id, 'answered');
+  const plain = 'dcc_' + randomUUID();
+  await sql`insert into decision_cards (id, tenant_id, task_id, agent_id, origin_user_id, question, options, status, due_at)
+    select ${plain}, tenant_id, task_id, agent_id, origin_user_id, question, options, 'stopped', due_at
+    from decision_cards where id = ${gone.cardId}`.execute(admin);
+  const cards = async (who: string) => {
+    const { text, json } = await f.call(who, agentApiPaths.decisionCards);
+    return { text, drafts: Object.fromEntries(decisionCardList.parse(json).items.map((card) => [card.id, card.speech_draft])) };
+  };
+  assert.deepEqual((await cards('core')).drafts, { [gone.cardId]: gone.draft, [kept.cardId]: kept.draft, [plain]: undefined },
+    'the asker reads both first');
+  assert.deepEqual(await f.tablesWith(gone.draft), ['decision_cards']);
+
+  const removed = await f.call('core', '/tasks/' + gone.taskId + '/output-removal', { reason: 'personal_data' });
+  assert.equal(removed.status, 200, removed.text);
+  assert.deepEqual(await f.tablesWith(gone.draft), []);
+  assert.deepEqual(await f.tablesWith(kept.draft), ['decision_cards']);
+  const after = await cards('core');
+  assert.ok(!after.text.includes(gone.draft));
+  assert.deepEqual(after.drafts, { [gone.cardId]: taskRemovedLabel, [kept.cardId]: kept.draft, [plain]: undefined });
+  // The card is still its asker's alone, and an answer that comes late does nothing.
+  assert.deepEqual((await cards('other')).drafts, {});
+  await f.expectError(f.call('core', agentApiPaths.answerDecisionCard(gone.cardId), { option_id: 'option_1' }), 409, 'CONFLICT');
+});
+
+void test('migration 183: drafts of outputs removed before it become the label in every company; a task not removed keeps its own', async () => {
+  const held = async () => {
+    const f = await fixture({ core: 'core' });
+    const agent = await f.personalAgent('core');
+    const bridge = await f.bridge('core');
+    const [answered, waiting] = [await heldDraft(f, bridge, agent.id, 'answered'), await heldDraft(f, bridge, agent.id, 'pending')];
+    return { f, removed: [answered, waiting], kept: await heldDraft(f, bridge, agent.id, 'answered') };
+  };
+  const companies = [await held(), await held()];
+  await rolledBack(admin, async (tx) => {
+    for (const { f, removed } of companies) {
+      for (const card of removed) await removeAsBefore(tx, { tenantId: f.tenantId, userId: f.ids.core }, card.taskId);
+    }
+    const others = async () => (await sql`select to_jsonb(d) - 'speech_draft' as card from decision_cards d
+      where d.tenant_id in (${companies[0].f.tenantId}, ${companies[1].f.tenantId}) order by d.id`.execute(tx)).rows;
+    const before = await others();
+    for (const { f, removed } of companies) {
+      for (const card of removed) {
+        assert.deepEqual(await tablesWith(tx, f.tenantId, card.draft), ['decision_cards'], 'the fixture has the draft first');
+      }
+    }
+    await clearAlreadyRemoved(tx, '183-task-removal-cards.sql');
+    for (const { f, removed, kept } of companies) {
+      for (const card of removed) assert.deepEqual(await tablesWith(tx, f.tenantId, card.draft), []);
+      assert.deepEqual(await tablesWith(tx, f.tenantId, kept.draft), ['decision_cards']);
+    }
+    assert.deepEqual(await others(), before, 'nothing else on a card changes: not its status, answer or times');
+    // ctid is where the row is stored: an update moves it, even one that writes the same values.
+    const stored = async () => (await sql<{ at: string; id: string; speech_draft: string }>`select d.ctid::text as at, d.id, d.speech_draft
+      from decision_cards d where d.tenant_id in (${companies[0].f.tenantId}, ${companies[1].f.tenantId}) order by d.id`.execute(tx)).rows;
+    const once = await stored();
+    for (const card of companies.flatMap(({ removed }) => removed)) {
+      assert.equal(once.find((row) => row.id === card.cardId)?.speech_draft, taskRemovedLabel);
+    }
+    await clearAlreadyRemoved(tx, '183-task-removal-cards.sql');
+    assert.deepEqual(await stored(), once, 'a second run changes no row');
+  });
 });
 
 void test('every kind of event loses its words, the dispatch ones too; only the token count and the engine stay whole', async () => {
@@ -602,7 +708,7 @@ void test('attachment: tombstone, download 404, listed as removed; unsent files 
   assert.ok(!(await f.stored()).includes(pasted));
   const size = (await sql<{ n: number }>`select octet_length(content) as n from attachments where id = ${file.id}`.execute(admin)).rows.at(0);
   assert.equal(size?.n, 0);
-  assert.ok((await f.call('asker', '/staff/messages')).text.includes(attachmentRemovedNotice('personal_data')));
+  assert.ok((await f.call('asker', '/staff/messages')).text.includes(attachmentRemovedNotice('personal_data', core)));
 
   await f.expectError(f.call('core', dmApiPaths.removeAttachment(file.id), { reason: 'personal_data' }), 409, 'CONFLICT');
   // The app role may update task_id only: it cannot move the tombstone to another task.
@@ -635,7 +741,7 @@ void test('attachment of a running task: not cancelled, the runner cannot fetch 
   assert.equal(taskRemovalRecord.parse(removed.json).sent_to_open_task, true);
   assert.equal((await bridge.send('/tasks/' + sent.task.id + '/attachments/' + file.id)).status, 404);
   assert.equal(taskRecord.parse((await f.call('asker', '/tasks/' + sent.task.id)).json).status, 'running');
-  assert.ok((await f.call('asker', '/staff/messages')).text.includes(taskRemovedAttachmentSentNotice));
+  assert.ok((await f.call('asker', '/staff/messages')).text.includes(taskRemovedAttachmentSentNotice(core)));
   // A later claim (lease expiry, restart) no longer lists it.
   await sql`update agent_tasks set claimed_by_bridge = null, status = 'queued' where id = ${sent.task.id}`.execute(admin);
   const again = await bridge.claim(sent.task.id);

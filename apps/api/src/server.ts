@@ -4,22 +4,30 @@ import { parseEnv } from 'node:util';
 import { audit } from '@brain-ripple/audit';
 import { serve } from '@hono/node-server';
 import type { Server } from 'node:http';
+import { assertAttachmentLimits, attachmentLimits } from './attachment-limits.ts';
 import { AttachmentRetention, attachmentRetentionDays } from './attachment-retention.ts';
+import { KbImportPreviewRetention } from './kb-import-preview-retention.ts';
 import { KbPersonalRetention } from './kb-retention.ts';
 import { createAuthenticated } from './auth.ts';
+import { bridgeSlotLimits } from './bridge-slots.ts';
 import { memoryAuthz, unavailableAuthz, withTimeout } from './authz.ts';
 import { openFgaFromEnv } from './authz-openfga.ts';
+import { serverPoolOptions } from './db-timeouts.ts';
 import { openDb } from './db.ts';
 import { DispatchAutoAccept } from './dispatch-auto-accept.ts';
+import { DispatchTasks } from './dispatch-tasks.ts';
 import { assertDefinerOwnersBypassRls } from './definer-owners.ts';
 import { checkProductionAuth, publicApiBase, serverAddress } from './server-env.ts';
 import { deploymentProblems, syncDatabaseUrl } from './deployment-guard.ts';
 import { TierChanges } from './members.ts';
+import { MemberRequestRetention, memberRequestKeep } from './member-requests.ts';
 import { DispatchOverdue } from './dispatch-overdue.ts';
 import { NotificationDigest } from './notification-digest.ts';
 import { startPromotionSweep } from './promotions.ts';
 import { attachRealtime, createPgRealtimeBus } from './realtime.ts';
 import { Scheduler } from './scheduler.ts';
+import { hasSessionCookie } from './session-cookie.ts';
+import { SessionRetention } from './session-retention.ts';
 import { ScheduleService } from './schedules.ts';
 import { serverAppOptions } from './server-options.ts';
 
@@ -40,10 +48,12 @@ const problems = deploymentProblems(process.env);
 if (problems.length > 0) throw new Error('Refusing to start outside local or CI:\n- ' + problems.join('\n- '));
 const syncUrl = syncDatabaseUrl(process.env);
 if (!syncUrl) throw new Error('DATABASE_SYNC_URL is required');
+const uploadLimits = attachmentLimits(process.env);
 
-const db = openDb(url);
+const db = openDb(url, undefined, serverPoolOptions(process.env).request);
 await assertDefinerOwnersBypassRls(db);
-const authzSyncDb = openDb(syncUrl, undefined, { max: 2, name: 'authz sync pool' });
+await assertAttachmentLimits(db, uploadLimits);
+const authzSyncDb = openDb(syncUrl, undefined, serverPoolOptions(process.env).authzSync);
 const pendingSetting = (name: string) => {
   const value = process.env[name];
   if (value === undefined || value === '') return undefined;
@@ -56,6 +66,7 @@ const authzPendingWait = {
   maxWaiters: pendingSetting('AUTHZ_PENDING_MAX_WAITERS'),
 };
 attachmentRetentionDays(process.env.ATTACHMENT_RETENTION_DAYS);
+memberRequestKeep(process.env);
 const clientId = process.env.GOOGLE_CLIENT_ID;
 const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
 const githubClientId = process.env.GITHUB_CLIENT_ID;
@@ -78,6 +89,9 @@ const bridgeTokenPepper = process.env.BRIDGE_TOKEN_PEPPER
 const scheduler = process.env.SCHEDULER === 'off' ? undefined : new Scheduler({ connectionString: url, log: warn });
 const schedules = new ScheduleService(db, audit, { scheduler, baseUrl: publicApiBase(process.env, webOrigin, apiPort), log: warn, syncDb: authzSyncDb });
 const appOptions = serverAppOptions(process.env, { authz, bridgeTokenPepper, schedules });
+warn('[bridge] BRIDGE_REQUEST_LIMIT is ' + (appOptions.orchestration?.limitBridgeRequests
+  ? 'on: one Bridge may have ' + String(bridgeSlotLimits.requests) + ' requests with content at the same time' : 'off'));
+warn('[bridge] AGENT_QUESTIONS is ' + (appOptions.orchestration?.agentQuestions ? 'on' : 'off'));
 const { app, resolveSession, trustedOrigins, agentAccess, authzSync, orchestrator, kb } = createAuthenticated(db, {
   baseURL: process.env.BETTER_AUTH_URL ?? 'http://localhost:' + String(apiPort),
   webOrigin,
@@ -100,14 +114,19 @@ if (scheduler) {
   await schedules.start();
   await new AttachmentRetention(db, audit, { retentionDays: appOptions.attachmentRetentionDays, log: warn, syncDb: authzSyncDb }).start(scheduler);
   await new KbPersonalRetention(db, audit, (tenantId, objects) => kb.pushSettings(tenantId, objects), warn, authzSyncDb).start(scheduler);
+  await new KbImportPreviewRetention(db, warn, authzSyncDb).start(scheduler);
+  await new MemberRequestRetention(db, audit, { keep: appOptions.memberRequestKeep, log: warn, syncDb: authzSyncDb }).start(scheduler);
+  await new SessionRetention(db, { log: warn }).start(scheduler);
   await new NotificationDigest(db, orchestrator, { log: warn }).start(scheduler);
   await new DispatchOverdue(db, orchestrator, audit, { log: warn }).start(scheduler);
   await startPromotionSweep(scheduler, db, authzSyncDb, audit, warn);
   await new DispatchAutoAccept(db, orchestrator, audit, { log: warn }).start(scheduler);
+  // Dispatch cards whose Agent has no task yet, or whose task should have stopped, every 5 minutes.
+  await new DispatchTasks(db, audit, { sync: authzSync, access: agentAccess, orchestrator }, { log: warn }).start(scheduler);
 }
 const server = serve({ fetch: app.fetch, hostname: apiHost, port: apiPort }) as Server;
 const bus = createPgRealtimeBus(url);
-const gateway = attachRealtime(server, { db, bus, resolveSession, trustedOrigins, agents: agentAccess });
+const gateway = attachRealtime(server, { db, bus, resolveSession, hasSessionCookie, trustedOrigins, agents: agentAccess });
 
 const tierChanges = new TierChanges(db, audit, authzSync, orchestrator);
 let tierChangeSweep: Promise<void> | undefined;

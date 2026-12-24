@@ -1,0 +1,32 @@
+# test: apps/api/test/authz-pending.integration.ts
+# expect-red: agent create: a retry that confirms the mark just before the change, then a write that lands and fails, ends on the agent's old grants
+# expect-red: agent scope: a retry that confirms the mark just before the change, then a write that lands and fails, ends on the agent's old grants
+# expect-red: agent use list: a retry that confirms the mark just before the change, then a write that lands and fails, ends on the agent's old grants
+# expect-red: agent position: a retry that confirms the mark just before the change, then a write that lands and fails, ends on the agent's old grants
+# expect-red: agent position down: a retry that confirms the mark just before the change, then a write that lands and fails, ends on the agent's old grants
+# expect-red: agent position to core: a retry that confirms the mark just before the change, then a write that lands and fails, ends on the agent's old grants
+# expect-red: agent review: a retry that confirms the mark just before the change, then a write that lands and fails, ends on the agent's old grants
+# expect-red: agent create: a retry round after every mark leaves the agent to its change, which goes through on the first mark
+# expect-red: agent scope: a retry round after every mark leaves the agent to its change, which goes through on the first mark
+# expect-red: agent use list: a retry round after every mark leaves the agent to its change, which goes through on the first mark
+# expect-red: agent position: a retry round after every mark leaves the agent to its change, which goes through on the first mark
+# expect-red: agent position down: a retry round after every mark leaves the agent to its change, which goes through on the first mark
+# expect-red: agent position to core: a retry round after every mark leaves the agent to its change, which goes through on the first mark
+# expect-red: agent review: a retry round after every mark leaves the agent to its change, which goes through on the first mark
+# expect-red: a change that lands and fails while a retry round is under way is set right by the rest of that round
+# expect-red: while two changes hold an agent a retry round confirms everything else, and the agent only once both have ended
+# expect-red: a retry round that does not read again after a change lands and fails does not say that all is confirmed; the next round sets the agent right
+# expect-red: an agent whose push fails while a change holds it is not pushed again in that round after the change has ended, and counts as passed over once
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -321,9 +321,8 @@
+     for (const round of this.rounds) if (round.tenantId === tenantId) round.leftHeld = true;
+     try {
+       return await change();
+     } finally {
+-      this.holds.delete(hold);
+     }
+   }
+
+   /**

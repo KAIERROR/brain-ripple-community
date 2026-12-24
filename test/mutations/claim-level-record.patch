@@ -1,0 +1,16 @@
+# test: apps/api/test/claim-levels.integration.ts
+# expect-red: each claim records the documents in its context once
+# expect-red: a claim and its read records are saved together
+# expect-red: a claim context is within the level the Agent reads
+# expect-red: a task keeps its level when its claim context is within it
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1039,7 +1039,6 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+         if (resuming) await o.runnerNotice(tx, session, row, '重新嘗試執行等待額度的工作。');
+         await dm.recordHandedOver(tx, session, row, handedOver);
+         await recordPassagesDelivered(audit, tx, row, 'claim', knowledge.docs);
+-        await recordDocsOpened(audit, tx, row, opened);
+         // Last: every write above that marks the task is done. claimResponse checks it again with the rest.
+         const asking = await claimedA2a(o, tx, session, row, bridgeId);
+         return asking ? { ...job, a2a: asking } : job;

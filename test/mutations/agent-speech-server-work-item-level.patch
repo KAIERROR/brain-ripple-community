@@ -1,0 +1,13 @@
+# test: apps/api/test/rls-agent-messages.integration.ts
+# expect-red: the channel level, the task label, the work item level, a pause and a guest each decide
+diff --git a/apps/api/src/a2a-speech.ts b/apps/api/src/a2a-speech.ts
+--- a/apps/api/src/a2a-speech.ts
++++ b/apps/api/src/a2a-speech.ts
+@@ -88,7 +88,6 @@
+     channel: { ...channel, audienceCeiling: channel.audience_ceiling },
+     chain: personStarted ? 'human_requested' : 'agent_initiated',
+     taskLevel,
+-    ...(workItem && { workItemLevel: workItem.data_level }),
+     body,
+   });
+   if (decision.outcome !== 'allow' || decision.mentions.length === 0) return decision;

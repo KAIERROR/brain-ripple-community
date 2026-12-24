@@ -15,7 +15,7 @@ import { agentDetail, agentRecord } from '@brain-ripple/contracts/agents';
 import { bridgePairResult } from '@brain-ripple/contracts/bridge';
 import { channelRecord } from '@brain-ripple/contracts/chat';
 import { kbDocDetail, kbSearchResult, kbSourceList, kbSourceRecord, kbSpaceList, kbSyncRunList, kbTree } from '@brain-ripple/contracts/kb';
-import { memberWithTier } from '@brain-ripple/contracts/members';
+import { defaultTierLabels, memberWithTier } from '@brain-ripple/contracts/members';
 import type { Tier } from '@brain-ripple/contracts/members';
 import { aiMayProcess } from '@brain-ripple/contracts/policy';
 import { syncKnowledgeOnce } from '../../bridge/src/kb-sync.ts';
@@ -23,11 +23,11 @@ import { createApp } from '../src/app.ts';
 import { AgentAccess } from '../src/agents.ts';
 import { openFgaAuthz } from '../src/authz-openfga.ts';
 import { TestAuthzSync } from './fga-test.ts';
-import { memoryAuthz } from '../src/authz.ts';
 import { openDb } from '../src/db.ts';
 import { KbService } from '../src/kb.ts';
 import { TierChanges } from '../src/members.ts';
 import { Orchestrator } from '../src/orchestration.ts';
+import { fakeSourceEmailKey, previewingMemoryAuthz, saveSpace } from './kb-space-fixture.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -35,7 +35,7 @@ if (!url || !adminUrl) throw new Error('Set the local migrated fixture database 
 const db = openDb(url);
 const admin = openDb(adminUrl);
 const fgaUrl = process.env.OPENFGA_TEST_URL;
-const sync = new TestAuthzSync(db, fgaUrl ? openFgaAuthz({ apiUrl: fgaUrl, apiToken: process.env.OPENFGA_TEST_TOKEN }) : memoryAuthz(),
+const sync = new TestAuthzSync(db, fgaUrl ? openFgaAuthz({ apiUrl: fgaUrl, apiToken: process.env.OPENFGA_TEST_TOKEN }) : previewingMemoryAuthz(),
   () => undefined);
 const kb = new KbService(db, sync, () => undefined);
 const tenantOf = new Map<string, string>();
@@ -45,7 +45,7 @@ const app = createApp(db, (request) => {
   const userId = request.headers.get('cookie') ?? '';
   const tenantId = tenantOf.get(userId);
   return Promise.resolve(tenantId ? { tenantId, userId } : null);
-}, audit, { authzSync: sync, kb, bridgeTokenPepper: 'test-pepper-' + randomUUID(), orchestrator, tierChanges });
+}, audit, { authzSync: sync, kb, sourceEmailHmacKey: fakeSourceEmailKey, bridgeTokenPepper: 'test-pepper-' + randomUUID(), orchestrator, tierChanges });
 let server: Server;
 let base = '';
 
@@ -207,7 +207,7 @@ void test('(9) 權 12: exception list, exclusion list and 「更外圈可提問�
   assert.deepEqual(await f.noticed('排除名單'), ['alice', 'carol']);
   const opened = await f.call('alice', path, { guest_ask: true }, 'PATCH');
   assert.equal(opened.status, 200, opened.text);
-  assert.deepEqual(await f.noticed('「更外圈可提問」（已開啟）'), ['bob', 'carol']);
+  assert.deepEqual(await f.noticed(`「${defaultTierLabels.guest}可提問」（已開啟）`), ['bob', 'carol']);
   // The same lists again: nothing changed, nobody is told again.
   assert.equal((await f.call('alice', path, { grants: [{ subject: 'user', user_id: f.ids.erin, level: 'assign' }] }, 'PATCH')).status, 200);
   assert.deepEqual(await f.noticed('例外名單（可交辦／可提問）'), ['bob', 'carol']);
@@ -237,7 +237,7 @@ void test('(10) 權 15 and 權 28: the only core member sets a high position dir
 });
 
 // ---- Knowledge base items: one workspace, one local vault, Alice's Bridge syncs. -----------------------------------
-void test('(4)(5)(7) knowledge base: new folders core only; a removed member\'s shares end; unmatched share names are reported', async () => {
+void test('(4)(5)(7) knowledge base: nobody reads a new folder until it is set; a removed member\'s shares end; unmatched share names are reported', async () => {
   const f = await fixture({ alice: 'core', bob: 'core', dan: 'inner', erin: 'outer' });
   const vault = mkdtempSync(join(tmpdir(), 's6p04-kb-'));
   try {
@@ -277,12 +277,12 @@ void test('(4)(5)(7) knowledge base: new folders core only; a removed member\'s 
       and path = ${path}`.execute(admin)).rows[0]?.id ?? '';
     const reads = async (who: string, path: string) => (await f.call(who, '/kb/docs/' + await docId(path))).status === 200;
     const setSpace = async (folder: string, setting: object) => {
-      const set = await f.call('alice', '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent(folder), setting, 'PUT');
+      const set = await saveSpace((path, body, method) => f.call('alice', path, body, method), sourceId, { ...setting, folder });
       assert.equal(set.status, 200, set.text);
     };
 
     await syncOnce();
-    assert.equal(await reads('alice', '公開/公告.md'), true);
+    assert.equal(await reads('alice', '公開/公告.md'), false, 'not the core tier either');
     assert.equal(await reads('dan', '公開/公告.md'), false, 'inner does not read a new folder yet');
     assert.equal(await reads('erin', '公開/公告.md'), false);
     const spacesOf = async () => kbSpaceList.parse((await f.call('alice', '/kb/sources/' + sourceId + '/spaces')).json).items;
@@ -290,23 +290,21 @@ void test('(4)(5)(7) knowledge base: new folders core only; a removed member\'s 
       [['公開', 'secret', true], ['個人', 'secret', true]].sort());
     const firstRun = kbSyncRunList.parse((await f.call('alice', '/kb/sources/' + sourceId + '/runs')).json).items[0];
     assert.deepEqual([...(firstRun.new_folders ?? [])].sort(), ['公開', '個人'].sort());
-    const treeBefore = kbTree.parse((await f.call('alice', '/kb/tree')).json).items.find((item) => item.space === '公開');
-    assert.equal(treeBefore?.awaiting_setup, true);
-    assert.equal(treeBefore.docs[0].data_level, 'secret');
+    const spaceInTree = async () => kbTree.parse((await f.call('alice', '/kb/tree')).json).items.find((item) => item.space === '公開');
+    assert.equal(await spaceInTree(), undefined);
     const sourceView = async (who: string) => kbSourceList.parse((await f.call(who, '/kb/sources')).json).items
       .find((item) => item.id === sourceId);
     const pageOf = async (path: string) => kbDocDetail.parse((await f.call('alice', '/kb/docs/' + await docId(path))).json);
     const hitOf = async (q: string) => kbSearchResult.parse((await f.call('alice', '/kb/search?q=' + encodeURIComponent(q))).json)
       .items.at(0)?.doc;
-    assert.equal((await pageOf('公開/公告.md')).awaiting_setup, true);
-    assert.equal((await hitOf('下午茶'))?.awaiting_setup, true);
+    assert.equal(await hitOf('下午茶'), undefined);
     assert.deepEqual([...((await sourceView('alice'))?.awaiting_setup_folders ?? [])].sort(), ['公開', '個人'].sort());
     await setSpace('公開', { kind: 'tenant', classification: null });
     assert.equal((await pageOf('公開/公告.md')).awaiting_setup, false);
     assert.equal((await hitOf('下午茶'))?.awaiting_setup, false);
     assert.deepEqual((await sourceView('alice'))?.awaiting_setup_folders, ['個人']);
     assert.equal(await reads('erin', '公開/公告.md'), true, 'once set, the document level decides');
-    const treeAfter = kbTree.parse((await f.call('alice', '/kb/tree')).json).items.find((item) => item.space === '公開');
+    const treeAfter = await spaceInTree();
     assert.equal(treeAfter?.awaiting_setup, false);
     assert.equal(treeAfter.docs[0].data_level, 'public', 'back to the level the document declares (公開)');
     assert.equal((await spacesOf()).find((space) => space.folder === '公開')?.awaiting_setup, false);

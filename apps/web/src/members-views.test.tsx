@@ -1,11 +1,12 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
 
-import { invitationRecord, tierChangeRecord } from '@brain-ripple/contracts/members';
+import { kbPersonalSpaceKeepDays, personalSpaceExportGraceDays } from '@brain-ripple/contracts/kb';
+import { defaultTierLabels, invitationRecord, tierChangeRecord, tierNameTaken } from '@brain-ripple/contracts/members';
 
 import { adminOf, confirmAllowed, httpMembersApi } from './members-api.ts';
 import type { MemberWithTier, TierChange } from './members-api.ts';
-import { AdminHandover, changeSummary, coreChangeText, InvitationRows, TierChangeList } from './members-views.tsx';
+import { changeSummary, coreChangeText, InvitationRows, LeavingDrive, leavingText, TierChangeList } from './members-views.tsx';
 
 const change = (extra: Partial<TierChange> = {}): TierChange => tierChangeRecord.parse({
   id: 'tch_1', kind: 'promote', subject: 'agent', target_id: 'agt_research', target_name: '研究員', from_tier: 'outer',
@@ -23,7 +24,7 @@ test('confirmAllowed excludes the proposer and settled changes', () => {
 });
 
 test('changeSummary reads a company agent promotion and a scope widening', () => {
-  expect(changeSummary(change(), undefined)).toBe('Alice 提議將公司 Agent「研究員」從 外圈 升為 內圈');
+  expect(changeSummary(change(), undefined)).toBe(`Alice 提議將公司 Agent「研究員」從 ${defaultTierLabels.outer} 升為 ${defaultTierLabels.inner}`);
   expect(changeSummary(change({ kind: 'scope', from_tier: null, to_tier: null, from_channel_scope_id: 'chn_home', to_channel_scope_id: null }), undefined))
     .toBe('Alice 提議放寬公司 Agent「研究員」的頻道範圍（全工作區）');
 });
@@ -31,7 +32,7 @@ test('changeSummary reads a company agent promotion and a scope widening', () =>
 test('TierChangeList: no cooldown any more; another core member confirms, the proposer withdraws', () => {
   const forCore = renderToStaticMarkup(<TierChangeList changes={[change()]} me="usr_core" settings={undefined}
     onConfirm={nothing} onReject={nothing} onWithdraw={nothing} />);
-  expect(forCore).toContain('待另一位核心圈確認');
+  expect(forCore).toContain(`待另一位${defaultTierLabels.core}確認`);
   expect(forCore).not.toContain('冷卻');
   expect(forCore.match(/>確認</g)?.length).toBe(1);
   expect(forCore.match(/>拒絕</g)?.length).toBe(1);
@@ -64,25 +65,12 @@ test('the admin is the member marked is_admin (sent to everyone)', () => {
 });
 
 test('the core-change confirmation says it applies at once and who hears of it', () => {
-  expect(coreChangeText({ name: 'Bob', tier: 'inner' }, 'core', undefined)).toBe('把 Bob 升為核心圈？立即生效，會通知當事人和全體核心圈。');
-  expect(coreChangeText({ name: 'Bob', tier: 'core' }, 'outer', undefined)).toBe('把 Bob 從核心圈降為外圈？立即生效，會通知當事人和全體核心圈。');
-  expect(coreChangeText({ name: 'Bob', tier: 'core' }, null, undefined)).toBe('把 Bob 移出工作區？立即生效，會通知當事人和全體核心圈。');
+  expect(coreChangeText({ name: 'Bob', tier: 'inner' }, 'core', undefined)).toBe(`把 Bob 升為${defaultTierLabels.core}？立即生效，會通知當事人和全體${defaultTierLabels.core}。`);
+  expect(coreChangeText({ name: 'Bob', tier: 'core' }, 'outer', undefined)).toBe(`把 Bob 從${defaultTierLabels.core}降為${defaultTierLabels.outer}？立即生效，會通知當事人和全體${defaultTierLabels.core}。`);
+  expect(coreChangeText({ name: 'Bob', tier: 'core' }, null, undefined)).toBe(`把 Bob 移出工作區？立即生效，會通知當事人和全體${defaultTierLabels.core}。`);
 });
 
-test('「把管理員交給…」 lists other core members only', () => {
-  const html = renderToStaticMarkup(<AdminHandover me="a" settings={undefined} busy={false} onHandOver={nothing}
-    members={[person('a', 'core', { is_admin: true }), person('b', 'core'), person('c', 'inner'), person('d', 'outer')]} />);
-  expect(html).toContain('把管理員交給…');
-  expect(html).toContain('<option value="b">b</option>');
-  expect(html).not.toContain('value="a"');
-  expect(html).not.toContain('value="c"');
-  const alone = renderToStaticMarkup(<AdminHandover me="a" settings={undefined} busy={false} onHandOver={nothing}
-    members={[person('a', 'core', { is_admin: true }), person('c', 'inner')]} />);
-  expect(alone).toContain('目前沒有其他核心圈可以接手');
-  expect(alone).not.toContain('<select');
-});
-
-test('the client hands the admin over and leaves; a 409 on leaving reads 「要離開只能解散工作空間」', async () => {
+test('the client hands the admin over and leaves; a 409 on leaving reads 「要離開只能解散工作區」', async () => {
   const calls: string[] = [];
   const answers = [new Response(JSON.stringify({ admin_user_id: 'usr_bob' }), { status: 200 }), new Response(null, { status: 409 })];
   vi.stubGlobal('fetch', (path: string, init: RequestInit) => {
@@ -91,7 +79,7 @@ test('the client hands the admin over and leaves; a 409 on leaving reads 「要�
   });
   try {
     await expect(httpMembersApi.transferAdmin('usr_bob')).resolves.toBe('usr_bob');
-    await expect(httpMembersApi.leave()).rejects.toThrow('要離開只能解散工作空間。');
+    await expect(httpMembersApi.leave()).rejects.toThrow('要離開只能解散工作區。');
     expect(calls).toEqual(['POST /api/workspace/admin {"user_id":"usr_bob"}', 'POST /api/workspace/leave {}']);
   } finally {
     vi.unstubAllGlobals();
@@ -111,4 +99,28 @@ test('an invitation its inviter can no longer make says 已失效, with no link 
   expect(row('expired')).not.toContain('到期');
   for (const status of ['pending', 'expired']) expect(row(status)).toContain('撤銷');
   vi.unstubAllGlobals();
+});
+
+test('leaving and being removed say the same about the personal knowledge base: locked now, deleted after both periods', () => {
+  const days = String(personalSpaceExportGraceDays + kbPersonalSpaceKeepDays);
+  expect(leavingText('你')).toBe(`你的個人知識庫會立刻鎖住，其他人都看不到，管理員也不行；${days} 天後永久刪除。`);
+  expect(leavingText('他')).toBe(leavingText('你').replace('你', '他'));
+  // There is no page to export from after leaving, so the question must not promise one.
+  expect(leavingText('你')).not.toContain('匯出');
+});
+
+test('leaving says beforehand where to check at Google, because nobody can be told afterwards', () => {
+  const html = renderToStaticMarkup(<LeavingDrive />);
+  expect(html).toContain('如果你連結過 Google Drive：');
+  expect(html).toContain('</a>，離開後在那一頁重新整理；Brain Ripple 還在清單上的話，請自己移除。');
+  expect(html).toContain('href="https://myaccount.google.com/permissions"');
+});
+
+test('saving a tier name that another tier carries says that each name can be used once', async () => {
+  vi.stubGlobal('fetch', () => Promise.resolve(new Response(null, { status: 400 })));
+  try {
+    await expect(httpMembersApi.saveSettings({ tier_labels: { inner: 'Same', outer: 'Same' } })).rejects.toThrow(tierNameTaken);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

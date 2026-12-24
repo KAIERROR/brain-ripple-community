@@ -1,0 +1,15 @@
+# test: apps/web/src/channel-agent-settings.test.tsx
+# expect-red: while it is off nothing here turns it on, for the owner or anyone else, and the panel says it is not open yet
+diff --git a/apps/web/src/channel-agent-settings.tsx b/apps/web/src/channel-agent-settings.tsx
+index 8f644ad8..a07c9e29 100644
+--- a/apps/web/src/channel-agent-settings.tsx
++++ b/apps/web/src/channel-agent-settings.tsx
+@@ -130,7 +130,7 @@ export function ChannelAgentSettingsView(props: ChannelAgentSettingsViewProps) {
+         <button type="button" className="link" onClick={props.onClose}>關閉</button>
+       </div>
+       {!owner && <p className="muted" role="note">{ownerOnlyText}</p>}
+-      {enabled ? (
++      {enabled || owner ? (
+         <>
+           <label className="switch-row">
+             <input type="checkbox" role="switch" checked disabled={!owner || busy} aria-describedby="auto-speak-note" onChange={props.onTurnOff} />

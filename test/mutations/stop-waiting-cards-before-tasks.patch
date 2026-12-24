@@ -1,0 +1,23 @@
+# test: apps/api/test/stop-waiting-cards.integration.ts
+# expect-red: a stop and an opening of the same cards finish without a deadlock
+diff --git a/apps/api/src/emergency-stop.ts b/apps/api/src/emergency-stop.ts
+--- a/apps/api/src/emergency-stop.ts
++++ b/apps/api/src/emergency-stop.ts
+@@ -120,7 +120,8 @@
+     // on it in a circle, and a task a firing committed just before is stopped below with the rest.
+     const paused = await pauseSchedules(tx, scope);
+     // Before the plans: a plan whose task is stopped here never becomes a card, one that ended before is a card by now.
+-    const stopped: Stopped = { tasks: await stopTasks(tx, scope), plans: [], cards: [] };
++    const early = await stopWaiting(tx, scope, statementMs);
++    const stopped: Stopped = { tasks: await stopTasks(tx, scope), plans: [], cards: early };
+     let plansDone = true;
+     await sql`savepoint open_plans`.execute(tx);
+     try {
+@@ -137,7 +138,6 @@
+     let cardsDone = true;
+     await sql`savepoint waiting_cards`.execute(tx);
+     try {
+-      stopped.cards.push(...await stopWaiting(tx, scope, statementMs));
+     } catch (error) {
+       cardsDone = false;
+       await sql`rollback to savepoint waiting_cards`.execute(tx);

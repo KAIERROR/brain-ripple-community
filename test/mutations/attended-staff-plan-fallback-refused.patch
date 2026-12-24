@@ -1,0 +1,15 @@
+# test: apps/api/test/staff-plan-dispatch.integration.ts
+# expect-red: a plan that fell back to the rules sent the person
+diff --git a/apps/api/src/attended.ts b/apps/api/src/attended.ts
+index 6680250..2db6f42 100644
+--- a/apps/api/src/attended.ts
++++ b/apps/api/src/attended.ts
+@@ -26,7 +26,7 @@ const forDispatchCard = (task: Pick<TaskRow, 'dispatch_card_id' | 'handoff'>) =>
+  */
+ async function fromStaffPlan(tx: DbTransaction, session: DbSession, task: Pick<TaskRow, 'request_id' | 'origin_user_id'>) {
+   return asUser(tx, task.origin_user_id, async () => (await sql`select 1 from staff_plans
+-    where tenant_id = ${session.tenantId} and request_id = ${task.request_id} and status in ('dispatched', 'confirmed')`
++    where tenant_id = ${session.tenantId} and request_id = ${task.request_id}`
+     .execute(tx)).rows.length > 0);
+ }
+ 

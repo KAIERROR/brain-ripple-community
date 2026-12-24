@@ -1,0 +1,13 @@
+# test: apps/api/test/tier-changes.integration.ts
+# expect-red: the only core member's Agent level, its channel scope, core and the admin wait while Computer Use may run
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -822,7 +822,6 @@
+       await refuseOpenChange(tx, session, agentId);
+       if (position === 'core') {
+         await requireWorkspaceAdmin(tx);
+-        await refuseWhileComputerUse(tx, session);
+         sync.expectAgentMark(tx, session.tenantId, agentId);
+         await changes.applyAgentPosition(tx, session, agentId, before, position);
+         await notifyAgentCore(tx, session, row.name, before);

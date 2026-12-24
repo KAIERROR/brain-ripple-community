@@ -1,10 +1,12 @@
+import type { AgentA2aApi } from './agent-a2a-settings.tsx';
 import {
   agentCreate, agentDetail, agentList, agentRecord, agentTemplateList, agentUpdate, groupList,
 } from '@brain-ripple/contracts/agents';
 import type { Agent, AgentAvatar, AgentTemplate, FallbackModel, ReasoningEffort } from '@brain-ripple/contracts/agents';
 import {
-  agentApiPaths, approvalDecision, approvalList, approvalRecord, staffMessageListQuery,
-  staffMessagePage, staffRequest, staffRequestResult, stopRequest, stopResult, taskList, taskListQuery, taskRecord, taskTimeline,
+  agentApiPaths, agentLimitsMe, agentPauseCreate, agentPauseCreated, approvalDecision, approvalList, approvalRecord,
+  staffMessageListQuery, staffMessagePage, staffRequest, staffRequestResult, stopCount, stopRequest, stopResult, taskList,
+  taskListQuery, taskRecord, taskTimeline,
 } from '@brain-ripple/contracts/a2a';
 import type { AgentTask, Approval, StaffMessage, TaskTimeline } from '@brain-ripple/contracts/a2a';
 import { meView } from '@brain-ripple/contracts/auth';
@@ -17,7 +19,11 @@ import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 import type { z } from 'zod';
 
 import type { DmApi } from './agent-thread/dm-api.ts';
-import { ApiFailure, request } from './api.ts';
+import type { MemoryApi } from './agent-thread/memory-api.ts';
+import { ApiFailure, approveRefusals, request } from './api.ts';
+import { httpRemoveWork } from './work-removal-api.ts';
+import type { RemoveWork } from './work-removal-api.ts';
+import { tierName } from './tier-names.ts';
 
 export type AgentDetail = z.infer<typeof agentDetail>;
 export type AgentCreateInput = z.input<typeof agentCreate>;
@@ -26,6 +32,8 @@ export type AgentGroup = z.infer<typeof groupList>['items'][number];
 export type Bridge = z.infer<typeof bridgeList>['items'][number];
 export type BridgePairResult = z.infer<typeof bridgePairResult>;
 export type StopResult = z.infer<typeof stopResult>;
+/** Shown instead of a plain success when the answer to a stop says `complete: false`. */
+export const stopIncompleteText = '停止沒有全部完成，請再按一次';
 export type TenantRole = Me['tenant_role'];
 export type { Agent, AgentTask, AgentTemplate, Approval, StaffMessage };
 
@@ -36,6 +44,7 @@ export interface AgentsApi {
   createAgent(input: AgentCreateInput): Promise<Agent>;
   updateModelSettings?(id: string, patch: { reasoning_effort: ReasoningEffort | null; fallback_models: FallbackModel[] }): Promise<AgentDetail>;
   updateAvatar?(id: string, avatar: AgentAvatar): Promise<AgentDetail>;
+  updateTitle?(id: string, title: string | null): Promise<AgentDetail>;
   templates(): Promise<AgentTemplate[]>;
   groups(): Promise<AgentGroup[]>;
   staffMessages(before?: string, agentId?: string): Promise<{ items: StaffMessage[]; has_more: boolean }>;
@@ -46,16 +55,23 @@ export interface AgentsApi {
   requestTasks(requestId: string): Promise<AgentTask[]>;
   task(id: string): Promise<AgentTask>;
   cancelTask(id: string): Promise<AgentTask>;
+  removeWork?: RemoveWork;
   taskTimeline?(id: string): Promise<TaskTimeline>;
   approvals(): Promise<Approval[]>;
-  decide(id: string, decision: 'approve' | 'reject' | 'keep_draft', via?: 'button' | 'reaction'): Promise<Approval>;
+  decide(id: string, decision: 'approve' | 'reject' | 'keep_draft', via?: 'button' | 'reaction', proof?: string): Promise<Approval>;
   stop(scope: 'mine' | 'tenant'): Promise<StopResult>;
+  /** How many tasks `stop('tenant')` would stop now. Core tier only. */
+  stopCount(): Promise<number>;
   bridges(): Promise<Bridge[]>;
-  pairBridge(deviceName: string): Promise<BridgePairResult>;
+  pairBridge(deviceName: string, desktopKey?: string): Promise<BridgePairResult>;
   revokeBridge(id: string): Promise<void>;
   // Only the fake API pushes its own events; the real ones arrive on the chat WebSocket.
   listen?(onEvent: (event: ServerEvent) => void): () => void;
   dm?: DmApi;
+  /** 接受別人 Agent 的提問, 暫停我所有 Agent and today's usage. Optional for older test doubles. */
+  a2a?: AgentA2aApi;
+  /** The calls for an Agent's 記憶: the mock workspace brings its own (mock-memory.ts), otherwise the real routes are used. */
+  memory?: MemoryApi;
 }
 
 export function checkAgentCreate(input: AgentCreateInput) {
@@ -92,18 +108,33 @@ export const httpAgentsApi: AgentsApi = {
   async agent(agentId) { return agentDetail.parse(await send(`/api/agents/${id(agentId)}`)); },
   async createAgent(input) {
     return agentRecord.parse(await request('/api/agents', checkAgentCreate(input), 'POST', {
-      ...messages, 403: '只有核心圈可以建立公司 Agent。', 409: '已經有同名的 Agent，請換一個名稱。',
+      ...messages, 403: `只有${tierName('core')}可以建立公司 Agent。`, 409: '已經有同名的 Agent，請換一個名稱。',
     }));
   },
   async updateModelSettings(agentId, patch) {
     return agentDetail.parse(await request(`/api/agents/${id(agentId)}`, agentUpdate.parse(patch), 'PATCH', {
-      ...messages, 400: '備用模型不能和主模型一樣，兩個備用也不能一樣。', 403: '只有這個 Agent 的建立者（公司 Agent 是核心圈）可以修改。',
+      ...messages, 400: '備用模型不能和主模型一樣，兩個備用也不能一樣。', 403: `只有這個 Agent 的建立者（公司 Agent 是${tierName('core')}）可以修改。`,
     }));
   },
   async updateAvatar(agentId, avatar) {
     return agentDetail.parse(await request(`/api/agents/${id(agentId)}`, agentUpdate.parse({ avatar }), 'PATCH', {
-      ...messages, 403: '只有這個 Agent 的建立者（公司 Agent 是核心圈）可以修改。',
+      ...messages, 403: `只有這個 Agent 的建立者（公司 Agent 是${tierName('core')}）可以修改。`,
     }));
+  },
+  async updateTitle(agentId, title) {
+    return agentDetail.parse(await request(`/api/agents/${id(agentId)}`, agentUpdate.parse({ title }), 'PATCH', {
+      ...messages, 400: '職稱最多 40 個字，不能有「[」「]」或換行。', 403: `只有這個 Agent 的建立者（公司 Agent 是${tierName('core')}）可以修改。`,
+    }));
+  },
+  a2a: {
+    async limits() { return agentLimitsMe.parse(await send(agentApiPaths.agentLimitsMe)); },
+    async setAccept(agentId, accept) {
+      return agentDetail.parse(await send(`/api/agents/${id(agentId)}`, agentUpdate.parse({ accept_agent_questions: accept }), 'PATCH'));
+    },
+    async pauseAll() {
+      agentPauseCreated.parse(await send(agentApiPaths.agentPauses, agentPauseCreate.parse({ scope: 'owner' })));
+    },
+    async resume(pauseId) { await send(agentApiPaths.agentPause(id(pauseId)), undefined, 'DELETE'); },
   },
   async templates() { return agentTemplateList.parse(await send('/api/agent-templates')).items; },
   async groups() { return groupList.parse(await send(agentApiPaths.groups)).items; },
@@ -139,19 +170,21 @@ export const httpAgentsApi: AgentsApi = {
       ...messages, 409: '這個工作已經結束，無法取消。',
     }));
   },
+  removeWork: httpRemoveWork,
   async taskTimeline(taskId) { return taskTimeline.parse(await send(agentApiPaths.taskTimeline(id(taskId)))); },
   async approvals() { return approvalList.parse(await send(`${agentApiPaths.approvals}?status=pending`)).items; },
-  async decide(approvalId, decision, via = 'button') {
-    return approvalRecord.parse(await request(agentApiPaths.decideApproval(id(approvalId)), approvalDecision.parse({ decision, via }),
+  async decide(approvalId, decision, via = 'button', proof) {
+    return approvalRecord.parse(await request(agentApiPaths.decideApproval(id(approvalId)), approvalDecision.parse({ decision, via, desktop_proof: proof }),
       'POST', {
         ...messages, 404: '找不到這張核准卡，或你不能決定它。', 409: '這張核准卡已經處理過或過期了。',
         ...(via === 'reaction' && { 400: reactionRefused }),
-      }));
+      }, approveRefusals));
   },
   async stop(scope) { return stopResult.parse(await send(agentApiPaths.stop, stopRequest.parse({ scope }))); },
+  async stopCount() { return stopCount.parse(await send(agentApiPaths.stopCount)).count; },
   async bridges() { return bridgeList.parse(await send(bridgePaths.pair)).items; },
-  async pairBridge(deviceName) {
-    return bridgePairResult.parse(await send(bridgePaths.pair, bridgePair.parse({ device_name: deviceName })));
+  async pairBridge(deviceName, desktopKey) {
+    return bridgePairResult.parse(await send(bridgePaths.pair, bridgePair.parse({ device_name: deviceName, desktop_key: desktopKey })));
   },
   async revokeBridge(bridgeId) { await send(`${bridgePaths.pair}/${id(bridgeId)}`, undefined, 'DELETE'); },
 };

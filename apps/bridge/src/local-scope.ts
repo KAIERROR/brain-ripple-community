@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { z } from 'zod';
 
 import type { AgentKind, FolderLogNote, StoredFolder } from './folders.ts';
@@ -57,6 +57,7 @@ export function localScopeOf(task: { conversation_id?: string | undefined; agent
 
 /** What a local Claude run gets from the Bridge (engine.ts → claude.ts). */
 export interface LocalRun {
+  key: string;
   conversationId: string;
   sessions: SessionStore;
   limits: RunLimits;
@@ -215,21 +216,69 @@ export type RunLimits = z.infer<typeof runLimits>;
 export const unlimited: RunLimits = { max_turns: null, max_minutes: null, max_budget_usd: null, keep_days: 90 };
 export const companyLimits: RunLimits = { max_turns: 12, max_minutes: 5, max_budget_usd: 1, keep_days: 90 };
 
-/** The user's limits file (written by the desktop app's settings). Missing → unlimited; unreadable → unlimited
- *  and a log line, so a broken file never blocks work. */
-export async function readRunLimits(file: string | undefined, log: (line: string) => void = () => undefined): Promise<RunLimits> {
-  if (!file) return unlimited;
-  let text: string;
+/** Reads the user's limits file (written by the desktop app's settings) before each run. Never set (no file yet) →
+ *  unlimited. A file that cannot be read or is broken never lifts the limits: the last limits read from it stay, or
+ *  companyLimits when there were none, with a log line. A file that was there and is gone keeps the last limits too,
+ *  or companyLimits when it never held valid ones. A file in one of the run's `writable` folders (or one that resolves
+ *  there) counts as unreadable: the agent could have changed it. */
+export function runLimitsReader(file: string | undefined, log: (line: string) => void = () => undefined) {
+  let last: RunLimits | undefined;
+  let seen = false;
+  const fallback = (why: string) => {
+    log(`[bridge] ${why}工作上限設定檔，${last ? '沿用上一次的上限' : '先用保守的上限'}。`);
+    return last ?? companyLimits;
+  };
+  return async (writable: readonly string[] = []): Promise<RunLimits> => {
+    if (!file) return unlimited;
+    if (await inAnyFolder(file, writable)) return fallback('不採用代理人能改的資料夾裡的');
+    let text: string;
+    try {
+      text = await readFile(file, 'utf8');
+    } catch (problem) {
+      if ((problem as NodeJS.ErrnoException).code === 'ENOENT') return seen ? last ?? companyLimits : unlimited;
+      seen = true;
+      return fallback('讀不到');
+    }
+    seen = true;
+    const parsed = runLimits.safeParse(parseJson(text));
+    if (!parsed.success) return fallback('讀不懂');
+    last = parsed.data;
+    return last;
+  };
+}
+
+/** `path` as written or resolved: the file itself when it is there, else its folder's real path and its name. */
+async function resolved(path: string) {
   try {
-    text = await readFile(file, 'utf8');
+    return await realpath(path);
   } catch {
-    return unlimited;
+    try {
+      return join(await realpath(dirname(path)), basename(path));
+    } catch {
+      return path;
+    }
   }
+}
+
+const within = (root: string, path: string) => {
+  const rel = relative(root, path);
+  return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel));
+};
+
+async function inAnyFolder(path: string, folders: readonly string[]) {
+  const paths = [path, await resolved(path)];
+  for (const folder of folders) {
+    const roots = [folder, await resolved(folder)];
+    if (roots.some(root => paths.some(each => within(root, each)))) return true;
+  }
+  return false;
+}
+
+function parseJson(text: string): unknown {
   try {
-    return runLimits.parse(JSON.parse(text));
+    return JSON.parse(text);
   } catch {
-    log('[bridge] 讀不懂工作上限設定檔，這次不設上限。');
-    return unlimited;
+    return undefined;
   }
 }
 

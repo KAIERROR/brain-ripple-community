@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "local",
-  "description": "the main window's own bundled page (no remote URLs) may call every command; only here can the app pair a Bridge or sign a desktop proof. The notch panel gets only capabilities/notch.json; the server's page only the runtime capability in src/lib.rs (grant).",
+  "description": "the main window's own bundled page (no remote URLs) may call every command; only here can the app switch servers, unpair, or change what Computer Use may do. The notch panel gets only capabilities/notch.json; the server's page only the runtime capability in src/lib.rs (grant).",
   "local": true,
   "windows": [
     "main"
@@ -13,6 +13,8 @@
     "allow-set-server-url",
     "allow-connect-retry",
     "allow-desktop-login-start",
+    "allow-desktop-signed-out",
+    "allow-desktop-signed-in",
     "allow-engine-status",
     "allow-engine-login",
     "allow-engine-models",
@@ -21,6 +23,7 @@
     "allow-keep-awake-suggested",
     "allow-quit-request",
     "allow-bridge-status",
+    "allow-bridge-kept",
     "allow-bridge-connect",
     "allow-bridge-disconnect",
     "allow-folders-list",
@@ -29,6 +32,12 @@
     "allow-folder-update",
     "allow-folder-revoke",
     "allow-folder-log",
+    "allow-extensions-list",
+    "allow-extension-set",
+    "allow-mcp-change-ask",
+    "allow-mcp-change-sign",
+    "allow-mcp-change-done",
+    "allow-mcp-off-sent",
     "allow-notch-view",
     "allow-notch-expand",
     "allow-notch-collapse",
@@ -44,6 +53,8 @@
     "allow-this-bridge",
     "allow-desktop-key-new",
     "allow-desktop-confirm",
+    "allow-agent-browser-state",
+    "allow-agent-browser-press",
     "allow-work-limits-get",
     "allow-work-limits-set"
   ]

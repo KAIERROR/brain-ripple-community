@@ -12,34 +12,64 @@ import {
   readSlice,
 } from './kb-qa.ts';
 import type { AgentBrowser } from './agent-browser.ts';
+import type { TakeoverRequest } from './agent-browser-tools.ts';
 import { agentBrowserMcpServer, agentBrowserServer, agentBrowserStep, agentBrowserToolPrefix } from './agent-browser-tools.ts';
 import type { ApiKeyStore } from './api-key.ts';
 import { memoryInstructions, saveAnswer, searchAnswer } from './memory-qa.ts';
 import { memoryBodyMax, memorySearchMax } from '@brain-ripple/contracts/memory';
+import { DataRowId, DataTableId } from '@brain-ripple/contracts';
+import { tableColumnKind, tableCreate, tableQaInsert, tableQaQuery, tableRefusalMessages, tableRowUpdate, tableScope } from '@brain-ripple/contracts/tables';
+import {
+  createdAnswer, insertedAnswer, tableAnswers, tableCallLimit, tableInstructions, tableListAnswer, tablePageAnswer, updatedAnswer,
+} from './tables-qa.ts';
 import { anthropicTeamId, inspectClaude, signedBy, unsignedClaudePrompt, updatePrompt } from './claude-exec.ts';
 import {
-  computerUseLine, computerUseOffered, cuaServerName, cuaStep, cuaToolPrefix, hideAgentBrowserWindows, newCuaState,
+  computerUseLine, computerUseOffered, cuaServerName, cuaStep, cuaToolPrefix, forgetBefore, hideAgentBrowserWindows, newCuaState,
   readComputerUseSettings, recordCuaResult,
 } from './computer-use.ts';
 import type { ComputerUseHost, ComputerUseSettings, CuaContext } from './computer-use.ts';
-import { cuaProxyServer, type CuaTools } from './cua-socket.ts';
+import { decideUserMcp, openRunMcps, type UserMcps, type UserMcpSetup } from './user-mcp-gate.ts';
+import { userMcpTakenOverText } from './user-mcp.ts';
+import { cuaCallTimeoutMs, cuaProxyServer, type CuaTools } from './cua-socket.ts';
+import { notBackText, takenOverText } from './takeover.ts';
 import type { BridgeStdinIdentity } from '@brain-ripple/contracts/desktop';
 import type { ClaudeInstall, Version } from './claude-exec.ts';
 import type { FallbackReason } from '@brain-ripple/contracts/bridge';
 import { cutForSending, cutText } from '@brain-ripple/contracts/text';
+import { cardToolNames, dispatchMcpServer, dispatchServerName } from './dispatch-tools.ts';
 import {
-  ActionRejected, agentInstructionsOf, compileTask, EngineFailure, engineEnv, fallbackFailure, timeLimitFailure, webSearchOn,
+  ActionRejected, agentInstructionsOf, approvalDetailMax, compileTask, EngineFailure, engineEnv, fallbackFailure, timeLimitFailure, webSearchOn,
 } from './engine.ts';
 import type { Account, LocalEngine } from './engine.ts';
 import { closedInsideWritable, closedToAgent, folderFor, holdsClosedFolder, inProtectedMetadata, isSyncedCloud, keepOldVersion, logFileName, pathFrom, realPathOf, writableFolders } from './folders.ts';
 import type { FolderLogNote, StoredFolder } from './folders.ts';
 import { companyLimits, sessionInScope } from './local-scope.ts';
 import type { LocalRun } from './local-scope.ts';
+import type { UserTextsRun } from './user-texts.ts';
 import { isCredentialPath, noSandboxWarning, probeSandbox, sandboxSettings } from './sandbox.ts';
 import type { SandboxProbe } from './sandbox.ts';
-import { cliDetectTimeoutMs, execPath } from './exec.ts';
+import { cliDetectTimeoutMs, execPath, finder } from './exec.ts';
 
 const capture = execPath;
+const gitPath = finder('git');
+
+/** The user's global git setting `key` (read here, outside the sandbox), or '' when it is not set or git is missing. */
+async function globalGitValue(key: string) {
+  try {
+    const { stdout } = await capture(await gitPath(), ['config', '--global', '--get', key], { env: engineEnv(), timeout: cliDetectTimeoutMs });
+    return stdout.trim();
+  } catch {
+    return '';
+  }
+}
+
+/** Sandboxed commands may not read the user's git settings in the home folder, and git stops when a settings file is
+ *  there but may not be read. So their git reads no global settings file. The user's email goes in EMAIL, which git
+ *  uses only when no git settings give one, so a repository's own name and email still come first. */
+export async function commandGitEnv(read = globalGitValue): Promise<Record<string, string>> {
+  const email = await read('user.email');
+  return { GIT_CONFIG_GLOBAL: '/dev/null', ...(email && { EMAIL: email }) };
+}
 export const claudeModelDefault = 'sonnet';
 
 const authShape = z.object({
@@ -76,6 +106,11 @@ const stepNames: Record<string, string> = {
   Read: '讀取檔案', Write: '寫入檔案', Edit: '修改檔案', Glob: '尋找檔案', Grep: '搜尋內容', Bash: '執行指令', WebFetch: '讀取網頁', WebSearch: '搜尋網頁（境外）',
 };
 
+/** The shared-table tools by exact name; any other name on that server is refused. */
+const tableToolPrefix = 'mcp__tables__';
+const tableReadTools = ['table_list', 'table_query'];
+const tableWriteTools = ['table_create', 'table_insert', 'table_update'];
+
 type Run = Parameters<LocalEngine['run']>[0] & {
   executable?: string;
   apiKeyHelper?: string;
@@ -86,6 +121,8 @@ type Run = Parameters<LocalEngine['run']>[0] & {
   denied?: readonly string[] | undefined;
   local?: (LocalRun & { resume?: string | undefined }) | undefined;
   toolsUsed?: Set<string> | undefined;
+  userMcps?: UserMcps | undefined;
+  userTexts?: string | undefined;
 };
 
 export interface ComputerUseRun extends CuaContext {
@@ -98,17 +135,31 @@ export interface ComputerUseRun extends CuaContext {
   host: ComputerUseHost;
   /** This Mac's settings now, from the signed file (readComputerUseSettings): read before every call, never cached. */
   reread: () => Promise<ComputerUseSettings | undefined>;
+  /** stops the run's clock while a person has the browser (the engine sets it). */
+  paused?: <T>(work: () => Promise<T>) => Promise<T>;
+}
+
+/** a step that came, waited or was allowed while a person took over: wait until they gave the browser back,
+ *  then refuse it all the same. It was chosen on a screen that is not there any more. */
+async function refusedAfterTakeover(input: Run, cu: ComputerUseRun) {
+  const wait = async () => await cu.agentBrowser?.takeover.over(input.tools.signal) ?? true;
+  return { allow: false, reason: await (cu.paused ? cu.paused(wait) : wait()) ? takenOverText : notBackText };
 }
 
 export const computerUseLeadMs = 100;
 
-export const takenOverText = 'The person used this Mac while this step waited, so it was not done. '
-  + 'Take a new screenshot or snapshot first, then ask again.';
+export { takenOverText };
 
 async function decideComputerUse(input: Run, toolName: string, toolInput: unknown, onReject: () => void, toolUseId?: string) {
   const cu = input.computerUse;
   if (!cu || input.task.local !== true) return { allow: false, reason: 'Computer Use is not available for this task.' };
   if (!cu.host.acknowledged || !cu.host.desktopKeyMatches) return { allow: false, reason: 'Computer Use is off on this Mac.' };
+  const takeover = cu.agentBrowser?.takeover;
+  // Every tool, also one that only lists windows: a title can hold what the person is doing.
+  if (takeover?.waiting) return await refusedAfterTakeover(input, cu);
+  const round = takeover?.round ?? 0;
+  const takenOver = () => takeover !== undefined && (takeover.waiting || takeover.round !== round);
+  forgetBefore(cu.state, round);
   const settings = await cu.reread();
   if (!computerUseOffered(true, settings) || !settings) return { allow: false, reason: 'Computer Use is off on this Mac.' };
   cu.settings = settings;
@@ -121,6 +172,7 @@ async function decideComputerUse(input: Run, toolName: string, toolInput: unknow
         browser, settings, blockedHosts: cu.blockedHosts, sandboxed: input.sandbox?.available === true,
       })
     : await cuaStep(toolName.slice(cuaToolPrefix.length), toolInput, browser ? { ...cu, agentBrowserPids: () => Promise.resolve(agentPids) } : cu);
+  if (takenOver()) return await refusedAfterTakeover(input, cu);
   if (step.kind === 'free') return { allow: true, reason: '' };
   if (step.kind === 'refused') return { allow: false, reason: step.reason };
   // One task at a time (cua-driver has one cursor; the COMPUTER_USE line is the whole Bridge's).
@@ -128,6 +180,8 @@ async function decideComputerUse(input: Run, toolName: string, toolInput: unknow
     return { allow: false, reason: 'Another task is using Computer Use on this Mac. Try again after it ends.' };
   }
   cu.host.owner = input.task.task_id;
+  // The card is the request's own, and the person must be able to press it: the app does not hear 「running」.
+  if (step.kind === 'takeover') return { allow: true, reason: '' };
   if (step.detail.length > approvalDetailMax) {
     return { allow: false, reason: 'This step is too long to show on an approval card. Use a shorter one.' };
   }
@@ -137,13 +191,21 @@ async function decideComputerUse(input: Run, toolName: string, toolInput: unknow
     computer_use: step.request, ...(step.allowed_by && { allowed_by: step.allowed_by }),
   }, () => { held.takenOver = true; });
   if (!ok) {
+    if (takenOver()) return await refusedAfterTakeover(input, cu);
     if (held.takenOver) return { allow: false, reason: takenOverText };
     onReject();
     return { allow: false, reason: 'The approver rejected this step.' };
   }
-  cu.host.inFlight.add(toolUseId ?? 'unknown');
+  if (takenOver()) return await refusedAfterTakeover(input, cu);
+  const inFlight = toolUseId ?? 'unknown';
+  cu.host.inFlight.add(inFlight);
   cu.report(computerUseLine(true, input.task.agent.name, step.request.app.name));
   await new Promise(resolve => setTimeout(resolve, computerUseLeadMs));
+  // Allowed, not done yet: the person may have taken over in between.
+  if (takenOver()) {
+    if (cu.host.inFlight.delete(inFlight) && cu.host.inFlight.size === 0) cu.report(computerUseLine(false, null, null));
+    return await refusedAfterTakeover(input, cu);
+  }
   return { allow: true, reason: '' };
 }
 
@@ -257,7 +319,7 @@ async function fileCallInside(cwd: string, toolName: string, toolInput: unknown,
   return true;
 }
 
-export const approvalDetailMax = 3900;
+export { approvalDetailMax };
 
 export function approvalDetail(toolInput: unknown, unsandboxed = false) {
   const fields = (toolInput && typeof toolInput === 'object' ? toolInput : {}) as Record<string, unknown>;
@@ -275,9 +337,22 @@ export async function decideTool(input: Run, toolName: string, toolInput: unknow
 async function toolDecision(input: Run, toolName: string, toolInput: unknown, onReject: () => void, toolUseId?: string) {
   if (toolName.startsWith('mcp__kb__')) return { allow: true, reason: '' };
   if (toolName.startsWith('mcp__memory__')) return { allow: true, reason: '' };
+  // The service checks who may read or write which table at every call. Reading is allowed at every level, like
+  // kb; a write needs A2 here too, at the level the task has NOW (request_level_raise changes it).
+  if (toolName.startsWith(tableToolPrefix)) {
+    const name = toolName.slice(tableToolPrefix.length);
+    if (tableReadTools.includes(name)) return { allow: true, reason: '' };
+    if (!tableWriteTools.includes(name)) return { allow: false, reason: 'This tool is not allowed for this task.' };
+    return actionLevelRank[input.task.action_level] >= actionLevelRank.A2
+      ? { allow: true, reason: '' } : { allow: false, reason: tableRefusalMessages.needs_level };
+  }
   if (toolName.startsWith(cuaToolPrefix) || toolName.startsWith(agentBrowserToolPrefix)) return decideComputerUse(input, toolName, toolInput, onReject, toolUseId);
   if (toolName === 'mcp__task__request_level_raise') return { allow: true, reason: '' };
   if (toolName === 'mcp__task__request_decision') return { allow: true, reason: '' };
+  if (input.dispatch && cardToolNames(input.dispatch).has(toolName)) return { allow: true, reason: '' };
+  if (toolName.startsWith('mcp__')) {
+    return decideUserMcp(input.userMcps, input.task.local, toolName, toolInput, input.tools.requestAction, onReject);
+  }
   if (!claudeTools(input.task.action_level, webSearchOn(input.task)).includes(toolName)) return { allow: false, reason: 'This tool is not allowed for this task.' };
   if (toolName === 'WebSearch') return { allow: true, reason: '' };
   if (!externalTools.includes(toolName)) {
@@ -332,7 +407,9 @@ export function permissionGate(input: Run, onReject: () => void = () => undefine
     if (options.blockedPath) return { behavior: 'deny', message: 'This path is outside the task folder.' };
     const decision = await decideTool(input, toolName, toolInput, onReject, options.toolUseID);
     if (decision.allow) return { behavior: 'allow', updatedInput: toolInput };
-    return { behavior: 'deny', message: decision.reason, interrupt: decision.reason !== takenOverText };
+    // Nobody said no to a step a takeover ended: the run goes on, or says what it still needs.
+    return { behavior: 'deny', message: decision.reason,
+      interrupt: decision.reason !== takenOverText && decision.reason !== notBackText && decision.reason !== userMcpTakenOverText };
   };
 }
 
@@ -470,6 +547,65 @@ export function memoryMcpServer(memory: NonNullable<Run['tools']['memory']>, too
   });
 }
 
+/** The table tools' handlers (plain functions so they can be tested without the SDK). One call limit per run. */
+export function tableToolHandlers(tables: NonNullable<Run['tools']['tables']>, taskLevel: Run['task']['data_level']) {
+  const allowed = kbCallGate(tableCallLimit);
+  const gated = <A extends unknown[]>(work: (...args: A) => Promise<string>) => async (...args: A) =>
+    ({ content: [{ type: 'text' as const, text: allowed() ? await work(...args) : tableAnswers.limit }] });
+  return {
+    list: gated(async () => tableListAnswer(await tables.list())),
+    query: gated(async ({ table_id: id, ...input }: { table_id: string } & z.input<typeof tableQaQuery>) =>
+      tablePageAnswer(id, await tables.query(id, input))),
+    create: gated(async (input: z.infer<typeof tableCreateTool>) => {
+      // Positions follow the order given. The level is at least the task's: the service raises a lower one itself.
+      const parsed = tableCreate.safeParse({
+        ...input, scope: input.scope ?? 'personal', data_level: input.data_level ?? taskLevel,
+        columns: input.columns.map(({ choices, ...column }, position) => ({ ...column, position,
+          ...((choices ?? column.kind === 'select') && { options: { choices: choices ?? [] } }) })),
+      });
+      return parsed.success ? createdAnswer(await tables.create(parsed.data)) : tableAnswers.bad_request;
+    }),
+    insert: gated(async ({ table_id: id, rows }: { table_id: string } & z.infer<typeof tableQaInsert>) =>
+      insertedAnswer(await tables.insert(id, rows))),
+    update: gated(async ({ table_id: id, row_id: row, ...input }: { table_id: string; row_id: string } & z.infer<typeof tableRowUpdate>) =>
+      updatedAnswer(await tables.update(id, row, input))),
+  };
+}
+
+const tableCreateTool = z.object({
+  name: tableCreate.options[0].shape.name,
+  description: tableCreate.options[0].shape.description,
+  scope: tableScope.optional().describe('personal 只有提問人看得到（預設）；channel 頻道成員；tenant 全公司'),
+  channel_id: z.string().max(80).optional().describe('scope 是 channel 才填'),
+  data_level: tableCreate.options[0].shape.data_level.optional().describe('不填就用這件工作的資料等級；填得比較低也會用工作的等級'),
+  columns: z.array(z.object({
+    name: z.string().trim().min(1).max(40), kind: tableColumnKind, required: z.boolean().optional(),
+    choices: z.array(z.string().max(40)).max(50).optional().describe('kind 是 select 才填'),
+  })).max(30),
+});
+
+/** The shared tables as Claude sees them (server "tables"). The write tools are listed only when the task has
+ *  A2 or its asker may raise it to A2; the gate (decideTool) still decides each call. */
+export function tableMcpServer(tables: NonNullable<Run['tools']['tables']>, taskLevel: Run['task']['data_level'], write: boolean) {
+  const handlers = tableToolHandlers(tables, taskLevel);
+  return createSdkMcpServer({
+    name: 'tables',
+    version: '1.0.0',
+    instructions: tableInstructions(write),
+    tools: [
+      tool('table_list', '列出提問人讀得到的資料表（id、名稱、資料等級、列數）', {}, handlers.list),
+      tool('table_query', '讀一張資料表的欄位和列，可以篩選、排序；一次最多 50 列，用 cursor 接著讀',
+        { table_id: DataTableId, ...tableQaQuery.shape }, handlers.query),
+      ...(write ? [
+        tool('table_create', '建立一張資料表（擁有人是提問人）', tableCreateTool.shape, handlers.create),
+        tool('table_insert', '在資料表加列，一次最多 20 列；cells 的鍵是欄位 id', { table_id: DataTableId, ...tableQaInsert.shape }, handlers.insert),
+        tool('table_update', '改一列的格子，只給要改的欄位（null 是清空）；version 用 table_query 讀到的那一個',
+          { table_id: DataTableId, row_id: DataRowId, ...tableRowUpdate.shape }, handlers.update),
+      ] : []),
+    ],
+  });
+}
+
 export const raiseAnswers = {
   approved: (level: string) => '提問人同意了：這件工作的動作上限現在是 ' + level + '。',
   refused: '沒有放寬（提問人拒絕，或超出可以放寬的範圍）：照原來的上限繼續，不要做超過上限的事，需要的話在回覆裡說明。',
@@ -537,19 +673,30 @@ export async function claudeOptions(input: Run, abortController: AbortController
   const commands = claudeTools(input.task.action_level).includes('Bash');
   const { local } = input;
   const limits = local?.limits ?? companyLimits;
-  const env = { ...engineEnv(), ...(local?.configDir && { CLAUDE_CONFIG_DIR: local.configDir }),
+  const env = { ...engineEnv(), ...(commands && input.sandbox && await commandGitEnv()),
+    ...(local?.configDir && { CLAUDE_CONFIG_DIR: local.configDir }),
     ...((!local || input.task.memory?.tools === true) && { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' }) };
   const raise = canRaise(input) ? input.tools.requestLevelRaise : undefined;
   const decide = input.tools.requestDecision;
+  const { computerUse } = input;
+  const usable = local?.folders ? await usableFolders(local.folders) : [];
+  const ask = input.tools.requestTakeover;
+  const takeover: TakeoverRequest | undefined = ask && { ask, signal: input.tools.signal };
   const servers = {
     ...((input.tools.kb ?? input.tools.drive) && { kb: kbMcpServer(input.tools.kb, input.tools.drive) }),
     ...((raise ?? decide) && { task: taskMcpServer(raise, decide) }),
+    ...(input.dispatch && { [dispatchServerName]: dispatchMcpServer(input.dispatch) }),
     ...(input.tools.memory && input.task.memory?.tools === true
       && { memory: memoryMcpServer(input.tools.memory, input.toolsUsed) }),
+    // The workspace's shared tables, as the task's asker.
+    ...(input.tools.tables && { tables: tableMcpServer(input.tools.tables, input.task.data_level,
+      raise !== undefined || actionLevelRank[input.task.action_level] >= actionLevelRank.A2) }),
     ...(input.computerUse && { [cuaServerName]: input.computerUse.server() }),
-    ...(input.computerUse?.agentBrowser && {
-      [agentBrowserServer]: agentBrowserMcpServer(input.computerUse.agentBrowser, input.computerUse.blockedHosts),
+    ...(computerUse?.agentBrowser && {
+      [agentBrowserServer]: agentBrowserMcpServer(computerUse.agentBrowser, computerUse.blockedHosts, takeover),
     }),
+    ...(input.task.local === true && Object.fromEntries((input.userMcps?.servers ?? [])
+      .map(server => [server.name, server.sdkServer(cuaCallTimeoutMs, input.userMcps?.takeover?.state)]))),
   };
   return {
     ...(input.executable && { pathToClaudeCodeExecutable: input.executable }),
@@ -558,14 +705,14 @@ export async function claudeOptions(input: Run, abortController: AbortController
     // Flag settings: only the helper command, never the key itself.
     ...(input.apiKeyHelper && { settings: { apiKeyHelper: input.apiKeyHelper } }),
     ...(commands && input.sandbox && { sandbox: await sandboxSettings({
-      writable: [input.cwd, ...await localWritable(local)], readOnly: await localReadOnly(local),
+      writable: [input.cwd, ...await localWritable(local)], readable: usable, readOnly: await localReadOnly(local),
       closed: local?.folders ? closedToAgent(local.folders.list, local.folders.agent) : [], allowedDomains: input.allowedDomains,
       probe: input.sandbox, denied: input.denied,
     }) }),
     model: input.model || claudeModelDefault,
     ...(input.effort && { effort: input.effort }),
     cwd: input.cwd,
-    additionalDirectories: local?.folders ? await usableFolders(local.folders) : [],
+    additionalDirectories: usable,
     env,
     settingSources: [],
     // A task that may be raised lists the tools of the highest level it can reach; the gate (decideTool) still
@@ -590,7 +737,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
     // Local conversations are kept so the next task resumes them; everything else leaves nothing behind.
     persistSession: Boolean(local),
     ...(local?.resume && { resume: local.resume }),
-    systemPrompt: agentInstructionsOf(input.task),
+    systemPrompt: [agentInstructionsOf(input.task), input.task.local === true && input.userTexts].filter(Boolean).join('\n\n'),
   };
 }
 
@@ -678,8 +825,10 @@ export interface ClaudeEngineOptions {
     host: ComputerUseHost;
     /** This pairing's desktop public key and ids (stdin line 2): checks the signed settings file. */
     identity: BridgeStdinIdentity | undefined;
-    agentBrowser?: AgentBrowser;
+    agentBrowser?: AgentBrowser | undefined;
   };
+  userMcp?: (key: string) => UserMcpSetup;
+  userTexts?: (key: string) => Promise<UserTextsRun>;
   log?: (message: string) => void;
   detectTimeoutMs?: number;
 }
@@ -693,7 +842,7 @@ export async function computerUseFor(local: boolean | undefined, setup: ClaudeEn
   if (!tools) return undefined;
   return {
     agentBrowser: setup.agentBrowser,
-    server: () => cuaProxyServer(tools), settings, blockedHosts: setup.blockedHosts, report: setup.report, host: setup.host, state: newCuaState(), reread,
+    server: () => cuaProxyServer(tools, setup.agentBrowser?.takeover), settings, blockedHosts: setup.blockedHosts, report: setup.report, host: setup.host, state: newCuaState(), reread,
   };
 }
 
@@ -730,6 +879,7 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
   return {
     id: 'claude',
     covers: () => true,
+    takesCards: true,
     async detect() {
       const path = await located();
       if (!path) return null;
@@ -767,16 +917,19 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
       };
       const raise = input.tools.requestLevelRaise;
       const decide = input.tools.requestDecision;
+      const takeover = input.tools.requestTakeover;
       const tools = {
         ...input.tools,
         requestAction: waiting(input.tools.requestAction),
         ...(decide && { requestDecision: waiting(decide) }),
+        ...(takeover && { requestTakeover: waiting(takeover) }),
         ...(raise && { requestLevelRaise: waiting(async (to: ActionLevel, reason: string) => {
           const level = await raise(to, reason);
           if (level && actionLevelRank[level] > actionLevelRank[task.action_level]) task.action_level = level;
           return level;
         }) }),
       };
+      const dispatch = input.dispatch && { ...input.dispatch, wait: waiting(input.dispatch.wait) };
       const executable = install?.status === 'ok' ? install.path : await located();
       if (!executable) throw new EngineFailure(install?.status === 'outdated' ? 'unsupported' : 'missing', 'Claude Code not usable');
       if (!(await trusted(executable))) throw new EngineFailure('missing', 'Claude Code is not signed by Anthropic');
@@ -794,12 +947,28 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
       const previousTools = local && resume ? await local.sessions.takeTools(local.conversationId, resume) : [];
       const toolsUsed = task.memory?.tools === true && previousTools !== undefined ? new Set(previousTools) : undefined;
       const computerUse = await computerUseFor(input.task.local, options.computerUse);
-      if (computerUse) computerUse.host.runs += 1;
+      if (computerUse) {
+        computerUse.host.runs += 1;
+        computerUse.paused = work => waiting(work)();
+      }
       const unsubscribe = input.tools.onInstruction?.(body => { instructions.push(body); queue?.push(instructionPrompt(body)); });
+      let userMcps: UserMcps | undefined;
+      let userTexts: UserTextsRun | undefined;
       try {
+        if (input.task.local === true && local && options.userTexts) {
+          userTexts = await options.userTexts(local.key);
+          for (const label of userTexts.notices) await input.tools.emit([{ type: 'step', label: cutText(label, 200) }]);
+        }
+        if (input.task.local === true && local && options.userMcp) {
+          // Also when this run has no Computer Use: the person has the whole Mac.
+          const state = options.computerUse?.agentBrowser?.takeover;
+          userMcps = await openRunMcps(options.userMcp(local.key), signal, state && { state, over: waiting(() => state.over(signal)) });
+          for (const label of userMcps.notices) await input.tools.emit([{ type: 'step', label: cutText(label, 200) }]);
+        }
         for (;;) {
           const sdkOptions = await claudeOptions({
-            ...input, task, tools, executable, sandbox, allowedDomains: options.allowedDomains, toolsUsed, computerUse,
+            ...input, ...(dispatch && { dispatch }), task, tools, executable, sandbox, allowedDomains: options.allowedDomains,
+            toolsUsed, computerUse, userMcps, userTexts: userTexts?.text,
             ...(options.apiKey && { apiKeyHelper: options.apiKey.helper() }),
             ...(local && { local: { ...local, resume } }),
           }, abortController, () => { approval.rejected = true; });
@@ -834,7 +1003,7 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
                 answered = true;
                 for (const block of message.message.content) {
                   if (block.type === 'tool_use') {
-                    await input.tools.emit([{ type: 'step', label: stepNames[block.name] ?? '使用工具',
+                    await input.tools.emit([{ type: 'step', label: stepNames[block.name] ?? (/^mcp__u[0-9]/.test(block.name) ? '使用你帶入的 MCP 工具' : '使用工具'),
                       ...(block.name === 'WebSearch' && { external_service: 'web_search' as const }) }]);
                   }
                 }
@@ -881,6 +1050,7 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
         signal.removeEventListener('abort', abort);
         clock.stop();
         if (computerUse) computerUseEnded(computerUse, input.task.task_id);
+        await userMcps?.close();
       }
       input.tools.signal.throwIfAborted();
       if (clock.signal.aborted) throw tooLong();

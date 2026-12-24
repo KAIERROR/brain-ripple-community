@@ -1,0 +1,30 @@
+# test: packages/contracts/src/memory.test.ts
+# expect-red: finds an ID right behind a circled digit
+# expect-red: finds an ID between two circled digits
+# expect-red: finds an ID right before a raised digit
+# expect-red: finds an ID right behind a Roman numeral sign
+# expect-red: finds an ID right behind a raised letter
+# expect-red: finds an ID right before a small raised letter
+# expect-red: finds an ID right behind an information sign
+# expect-red: finds a full-width ID right behind a circled digit
+# expect-red: finds a card right behind a circled digit
+# expect-red: finds a card right behind a number sign
+# expect-red: finds a card right behind a unit sign
+# expect-red: finds a card right before a trademark sign
+# expect-red: finds a card right before a raised digit
+# expect-red: finds a card right behind a raised letter
+# expect-red: finds a card right before a small raised letter
+# expect-red: finds an ID right before a keycap digit
+# expect-red: finds a card right before a keycap digit
+diff --git a/packages/contracts/src/memory.ts b/packages/contracts/src/memory.ts
+--- a/packages/contracts/src/memory.ts
++++ b/packages/contracts/src/memory.ts
+@@ -232,7 +232,7 @@
+  */
+ const numberTexts = (body: string) => {
+   const text = stripInvisible(body);
+-  return [text, text.replace(numberSign, '|')].map((reading) => reading.normalize('NFKC').toUpperCase());
++  return [text].map((reading) => reading.normalize('NFKC').toUpperCase());
+ };
+ const numberOnly = (written: string) => written.replace(/[^A-Z0-9]/gu, '');
+ 

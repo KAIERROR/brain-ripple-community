@@ -1,0 +1,16 @@
+# test: apps/api/test/private-channels.integration.ts
+# expect-red: work that the personal assistant hands on carries the mark of a private channel
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1382,8 +1382,8 @@
+     const placement = { status };
+     const waitChannel = waitingStatuses.has(status) ? statusChannelOf(body) : undefined;
+     // Marked from the start: a cloud Agent is never claimed, and the message a task was asked with is its instructions.
+-    const limited = (input.inherit?.limitedTouched ?? false) || await this.fromPrivateChannel(tx, session, { entry: body.entry,
+-      channels: body.context.channel_id ? [body.context.channel_id] : [], messages: body.context.message_ids });
++    const limited = (input.inherit?.limitedTouched ?? false) || (input.workOrigin !== 'staff' && await this.fromPrivateChannel(tx, session, { entry: body.entry,
++      channels: body.context.channel_id ? [body.context.channel_id] : [], messages: body.context.message_ids }));
+     if (waitChannel) await lockChannels(tx, session, [waitChannel]);
+     await sql`insert into agent_tasks (id, tenant_id, handoff_id, agent_id, origin_user_id, status, runtime, data_level, request_id,
+         summary_level, thread_level, context_note, kb_level, kb_read, drive_touched, local_touched, limited_touched, people_touched, origin,

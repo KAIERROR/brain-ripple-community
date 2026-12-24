@@ -1,10 +1,13 @@
 #[cfg(target_os = "macos")]
 use crate::macos;
 use crate::{
+    agent_browser::{self, AgentBrowser},
     computer_use::{self, Active, BridgeLine, Prefs, Settings, Tracker, Update},
     desktop_key,
+    mcp_change::Consents,
     notch::{Action, DomClick},
     person::{self, Needs},
+    signing,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -38,6 +41,10 @@ pub struct ComputerUse {
     /// The Bridge said its key is not the one the service registered (DESKTOP_KEY_MISMATCH): Computer Use reads as off
     /// and the pages show 「需要重新配對」 until the next pairing.
     repair_needed: AtomicBool,
+    /// the Agent's browser belongs to the pairing, so a change of that ends it first.
+    pub agent_browser: AgentBrowser,
+    /// The tools of an MCP server the person accepted last, until the server has agreed. For this pairing only.
+    pub mcp_change: Consents,
 }
 
 fn guard<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -61,6 +68,8 @@ impl ComputerUse {
             pending_key: Mutex::new(None),
             writing: Mutex::new(0),
             repair_needed: AtomicBool::new(false),
+            agent_browser: AgentBrowser::default(),
+            mcp_change: Consents::default(),
         }
     }
 
@@ -86,7 +95,9 @@ impl ComputerUse {
     /// A new pairing: its key (if desktop_key_new made one) goes to the keychain and the pairing is remembered.
     /// Without a new key the old one is dropped: the service binds a key to one pairing.
     pub fn paired(&self, pairing: Option<desktop_key::Pairing>) -> Result<(), &'static str> {
+        self.agent_browser.stop();
         self.ensure_loaded();
+        self.mcp_change.forget();
         let seed = self.pending_key().take();
         match &seed {
             Some(seed) => seed.save()?,
@@ -96,18 +107,26 @@ impl ComputerUse {
         // The choices were signed with the old key (or not at all): sign them again with the new one.
         save_prefs(seed.as_ref(), &guard(&self.prefs))?;
         *guard(&self.seed) = seed;
-        *guard(&self.pairing) = pairing;
+        self.now_paired(pairing);
         self.repair_needed.store(false, Ordering::SeqCst);
         self.settings();
         Ok(())
     }
 
+    /// The Agent's browser was the old pairing's: the callers end it first, and here one that started in between.
+    fn now_paired(&self, pairing: Option<desktop_key::Pairing>) {
+        *guard(&self.pairing) = pairing;
+        self.agent_browser.stop();
+    }
+
     /// Disconnected: no key, no pairing. Err when the keychain kept the old identity or its signed choices.
     pub fn unpaired(&self) -> Result<(), &'static str> {
+        self.agent_browser.stop();
         self.ensure_loaded();
+        self.mcp_change.forget();
         self.pending_key().take();
         *guard(&self.seed) = None;
-        *guard(&self.pairing) = None;
+        self.now_paired(None);
         self.repair_needed.store(false, Ordering::SeqCst);
         self.settings();
         let identity = desktop_key::delete();
@@ -123,6 +142,17 @@ impl ComputerUse {
     pub fn pairing(&self) -> Option<desktop_key::Pairing> {
         self.ensure_loaded();
         guard(&self.pairing).clone()
+    }
+
+    /// The key and pairing that may sign for the workspace and person in `fields`. None: not paired, a pairing from
+    /// before desktop keys, or one for another workspace or person.
+    pub fn signer(&self, fields: &desktop_key::Fields) -> Option<signing::Signer> {
+        let pairing = self.pairing().filter(|pairing| pairing.matches(fields))?;
+        let public_key = guard(&self.seed).as_ref()?.public_key();
+        Some(signing::Signer {
+            bridge_id: pairing.bridge_id,
+            public_key,
+        })
     }
 
     /// Signs with this app's key; None when there is none.
@@ -300,7 +330,7 @@ fn native_permissions() -> (bool, bool) {
 }
 
 /// Touch ID's sentence for a widening change: fixed here, nothing from the page or an Agent.
-const WIDEN_REASON: &str = "Brain Ripple：放寬 Computer Use 權限";
+const WIDEN_REASON: &str = "Brain Ripple：放寬「讓 AI 操作電腦」的權限";
 
 fn needs(update: &Update, check: impl FnOnce(&DomClick) -> Result<(), &'static str>) -> Needs {
     if !update.widens() {
@@ -381,10 +411,10 @@ pub fn desktop_key_new(
     state: State<'_, ComputerUse>,
     desktop: State<'_, crate::Desktop>,
 ) -> Result<DesktopKey, &'static str> {
-    if !crate::main_page(&window) {
+    let _credentials = desktop.bridge.try_credentials()?;
+    if crate::trusted_page(&window).is_none() {
         return Err("refused");
     }
-    let _credentials = desktop.bridge.try_credentials()?;
     let seed = desktop_key::Seed::generate().ok_or("refused")?;
     let desktop_key = seed.public_key();
     *state.pending_key() = Some(seed);
@@ -420,63 +450,126 @@ pub struct ConfirmInput {
     click: DomClick,
 }
 
-#[derive(Serialize)]
-pub struct Proof {
-    proof: String,
-    bridge_id: String,
+/// The real app behind `signing::confirm` and `signing::browser_button`.
+struct Signing {
+    app: AppHandle,
+    window: WebviewWindow,
+    click: DomClick,
+    /// None for a button that signs nothing.
+    fields: Option<desktop_key::Fields>,
 }
 
-fn signed_press(
-    kind: desktop_key::Kind,
-    computer_use_running: bool,
-    check: impl FnOnce(Action) -> Result<(), &'static str>,
-) -> Result<(), &'static str> {
-    if computer_use_running {
-        return Err(crate::notch::Refusal::ComputerUseRunning.code());
+impl signing::Steps for Signing {
+    fn page(&self) -> Option<crate::TrustedPage> {
+        crate::trusted_page(&self.window)
     }
-    check(match kind {
-        desktop_key::Kind::Decision => Action::Decide,
-        desktop_key::Kind::Approval
-        | desktop_key::Kind::TierChange
-        | desktop_key::Kind::Takeover => Action::Approve,
-    })
+
+    fn signer(&self) -> Option<signing::Signer> {
+        self.app
+            .state::<ComputerUse>()
+            .signer(self.fields.as_ref()?)
+    }
+
+    fn computer_use_running(&self) -> bool {
+        self.app.state::<ComputerUse>().blocking(Instant::now())
+    }
+
+    fn drop_click(&self) {
+        #[cfg(target_os = "macos")]
+        let _ = macos::take_click();
+    }
+
+    fn press(&self, action: Action) -> Result<(), &'static str> {
+        person::human_click(&self.app, &self.window, action, &self.click)
+    }
+
+    async fn touch_id(&self, reason: &'static str) -> bool {
+        tauri::async_runtime::spawn_blocking(move || person::touch_id(reason))
+            .await
+            .unwrap_or(false)
+    }
+
+    fn locked<T>(&self, then: impl FnOnce() -> Result<T, &'static str>) -> Result<T, &'static str> {
+        let desktop = self.app.state::<crate::Desktop>();
+        let _credentials = desktop.bridge.try_credentials()?;
+        then()
+    }
+
+    fn sign(&self, signer: &signing::Signer) -> Option<String> {
+        self.app
+            .state::<ComputerUse>()
+            .sign(&self.fields.as_ref()?.message(&signer.bridge_id))
+    }
+
+    fn take_over(&self) -> Result<(), &'static str> {
+        self.app.state::<ComputerUse>().agent_browser.take_over()
+    }
+
+    fn hand_back(&self) -> Result<(), &'static str> {
+        self.app.state::<ComputerUse>().agent_browser.hand_back()
+    }
 }
 
 /// Signs an answer on this Mac: the click is checked like confirm_human_click (refused while Computer Use runs),
 /// then `desktopProofMessage` is signed with this app's private key for its own Bridge. The key stays in Rust.
+/// Who may ask, when Touch ID is asked and what is checked again after it: signing.rs.
 #[tauri::command]
 pub async fn desktop_confirm(
     app: AppHandle,
     window: WebviewWindow,
     input: ConfirmInput,
-) -> Result<Proof, &'static str> {
-    if !crate::main_page(&window) {
-        return Err("refused");
+) -> Result<signing::Proof, &'static str> {
+    let ConfirmInput { fields, click } = input;
+    let steps = Signing {
+        app,
+        window,
+        click,
+        fields: Some(fields.clone()),
+    };
+    signing::confirm(&steps, &fields).await
+}
+
+#[derive(Serialize)]
+pub struct BrowserState {
+    state: agent_browser::State,
+}
+
+/// Who uses the Agent's browser now (contract `agentBrowserState`).
+#[tauri::command]
+pub fn agent_browser_state(state: State<'_, ComputerUse>) -> BrowserState {
+    BrowserState {
+        state: state.agent_browser.state(),
     }
-    if !input.fields.valid() {
-        return Err("invalid");
-    }
-    let running = app.state::<ComputerUse>().blocking(Instant::now());
-    #[cfg(target_os = "macos")]
-    if running {
-        let _ = macos::take_click(); // the refused press must not count for the next one
-    }
-    signed_press(input.fields.kind, running, |action| {
-        person::human_click(&app, &window, action, &input.click)
-    })?;
-    let desktop = app.state::<crate::Desktop>();
-    let _credentials = desktop.bridge.try_credentials()?;
-    let state = app.state::<ComputerUse>();
-    let pairing = state.pairing().ok_or("refused")?;
-    // Only for the workspace and person this Mac was paired for.
-    if !pairing.matches(&input.fields) {
-        return Err("refused");
-    }
-    let bridge_id = pairing.bridge_id;
-    let proof = state
-        .sign(&input.fields.message(&bridge_id))
-        .ok_or("refused")?;
-    Ok(Proof { proof, bridge_id })
+}
+
+/// Contract `agentBrowserPress`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserPressInput {
+    op: signing::BrowserButton,
+    click: DomClick,
+}
+
+/// 「接手」 and 「交還」 of the Agent's browser, each only for a person's own press (signing.rs).
+#[tauri::command]
+pub async fn agent_browser_press(
+    app: AppHandle,
+    window: WebviewWindow,
+    input: BrowserPressInput,
+) -> Result<BrowserState, &'static str> {
+    // 接手 is checked as a stop, and a stop may count a key press without Touch ID when the page says it saw one.
+    // The app does not take the page's word here: a key press on these buttons always asks Touch ID.
+    let steps = Signing {
+        app: app.clone(),
+        window,
+        click: DomClick {
+            keyboard: false,
+            ..input.click
+        },
+        fields: None,
+    };
+    signing::browser_button(&steps, input.op).await?;
+    Ok(agent_browser_state(app.state()))
 }
 
 #[cfg(test)]
@@ -486,29 +579,82 @@ mod tests {
     use crate::notch::Refusal;
 
     #[test]
-    fn a_takeover_is_signed_only_for_a_persons_press_while_computer_use_rests() {
-        for kind in [
-            desktop_key::Kind::Takeover,
-            desktop_key::Kind::Approval,
-            desktop_key::Kind::Decision,
-            desktop_key::Kind::TierChange,
-        ] {
-            assert_eq!(
-                signed_press(kind, true, |_| panic!("no check while Computer Use runs")),
-                Err("computer_use_running")
-            );
-            assert_eq!(
-                signed_press(kind, false, |_| Err(Refusal::NotHuman.code())),
-                Err("not_human")
-            );
-            assert_eq!(signed_press(kind, false, |_| Ok(())), Ok(()));
-        }
-        // The same check as approving: waits_for_computer_use, a real mouse press on the button.
-        let asked = signed_press(desktop_key::Kind::Takeover, false, |action| {
-            assert!(matches!(action, Action::Approve));
-            Ok(())
+    fn only_this_pairings_key_signs_for_its_person() {
+        let fields = |tenant: &str, user: &str| desktop_key::Fields {
+            kind: desktop_key::Kind::Approval,
+            id: "apr_1".into(),
+            answer: "approve".into(),
+            scope: desktop_key::Scope::Once,
+            tenant_id: tenant.into(),
+            user_id: user.into(),
+            issued_at: "2026-12-16T08:00:00.000Z".into(),
+            fingerprint: None,
+        };
+        let mine = fields("tnt_a", "usr_a");
+        let state = ComputerUse::new(Path::new("/nonexistent"));
+        let _ = state.loaded.set(()); // the real keychain is never read here
+        assert!(state.signer(&mine).is_none(), "not paired");
+        *guard(&state.pairing) = Some(desktop_key::Pairing {
+            bridge_id: "brg_a".into(),
+            tenant_id: Some("tnt_a".into()),
+            user_id: Some("usr_a".into()),
         });
-        assert_eq!(asked, Ok(()));
+        assert!(state.signer(&mine).is_none(), "paired before desktop keys");
+        let seed = desktop_key::Seed::for_test(7);
+        let public_key = seed.public_key();
+        *guard(&state.seed) = Some(seed);
+        assert_eq!(
+            state.signer(&mine),
+            Some(signing::Signer {
+                bridge_id: "brg_a".into(),
+                public_key
+            })
+        );
+        assert!(
+            state.signer(&fields("tnt_b", "usr_a")).is_none(),
+            "another workspace"
+        );
+        assert!(
+            state.signer(&fields("tnt_a", "usr_b")).is_none(),
+            "another person"
+        );
+    }
+
+    #[test]
+    fn the_real_signing_steps_ask_the_apps_own_checks() {
+        let source = include_str!("computer_use_app.rs");
+        let start = source.find("impl signing::Steps for Signing").unwrap();
+        let end = source[start..].find("\n}\n").unwrap();
+        let steps: String = source[start..start + end].split_whitespace().collect();
+        for step in [
+            "fnpage(&self)->Option<crate::TrustedPage>{crate::trusted_page(&self.window)}",
+            "fnsigner(&self)->Option<signing::Signer>{self.app.state::<ComputerUse>().signer(self.fields.as_ref()?)}",
+            "fncomputer_use_running(&self)->bool{self.app.state::<ComputerUse>().blocking(Instant::now())}",
+            "let_=macos::take_click();",
+            "{person::human_click(&self.app,&self.window,action,&self.click)}",
+            "{tauri::async_runtime::spawn_blocking(move||person::touch_id(reason)).await.unwrap_or(false)}",
+            "let_credentials=desktop.bridge.try_credentials()?;then()",
+            "{self.app.state::<ComputerUse>().agent_browser.take_over()}",
+            "{self.app.state::<ComputerUse>().agent_browser.hand_back()}",
+        ] {
+            assert!(steps.contains(step), "{step}");
+        }
+        for (command, calls) in [
+            (
+                "desktop_confirm(",
+                "signing::confirm(&steps, &fields).await",
+            ),
+            (
+                "agent_browser_press(",
+                "signing::browser_button(&steps, input.op).await?;",
+            ),
+            // A key press on 接手 or 交還 always asks Touch ID (tests/keyboard_stop.rs).
+            ("agent_browser_press(", "keyboard: false,"),
+        ] {
+            let command = &source[source.find(&format!("pub async fn {command}")).unwrap()..];
+            let command = &command[..command.find("\n}\n").unwrap()];
+            assert!(command.contains(calls), "{command}");
+        }
     }
 
     #[test]

@@ -1,0 +1,17 @@
+# test: apps/api/test/kb-organize-audit.integration.ts
+# expect-red: a move under a new name points the link at it in its own transaction, before the record; a failed one leaves the link
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+index b59485edc..c7c340522 100644
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -380,9 +380,7 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
+       tenantId: session.tenantId, actorId: session.userId, action: 'kb.doc_moved', objectId: docId,
+       metadata: { rev: change.rev, from_space_id: change.from_space_id, to_space_id: input.data.space_id,
+         from_level: change.from_level, to_level: change.to_level, operation_id: change.operation_id,
+-        readers_grew: change.readers_grew,
+-        // Under a new file name, like a rename: how many documents had their links rewritten (hidden ones are not counted).
+-        ...(change.updated ? { updated_doc_count: change.updated.length } : {}) },
++        readers_grew: change.readers_grew },
+     })));
+     if (result.status === 'not_found') throw new ApiError('NOT_FOUND');
+     if (result.status === 'forbidden') throw new ApiError('FORBIDDEN');

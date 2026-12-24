@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-import-preview.integration.ts
+# expect-red: who reads only through a project's channel you are not in is counted, not named
+diff --git a/apps/api/src/kb-import-preview.ts b/apps/api/src/kb-import-preview.ts
+index d3ab5ad3..5f248c21 100644
+--- a/apps/api/src/kb-import-preview.ts
++++ b/apps/api/src/kb-import-preview.ts
+@@ -102,7 +102,7 @@ async function previewInputs(tx: DbTransaction, session: DbSession, sourceId: st
+     const channels = [...new Set(folders.flatMap(({ groups }) => groups.flatMap(({ shares }) => shares
+       .filter(({ subject }) => subject === 'channel').map((share) => share.subject_id))))];
+     const openChannels = new Set((await sql<{ id: string }>`select c.id from channels c where c.tenant_id = ${session.tenantId}
+-      and c.id = any(${channels}::text[]) and br_can_read_channel(c.tenant_id, c.id)`.execute(tx)).rows.map(({ id }) => id));
++      and c.id = any(${channels}::text[])`.execute(tx)).rows.map(({ id }) => id));
+     const version = sha256(JSON.stringify([
+       sourceId,
+       mark.fingerprint,

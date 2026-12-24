@@ -1,0 +1,15 @@
+# test: apps/api/test/document-limits.integration.ts
+# expect-red: in a full workspace the database takes a trash version only of a document as it is, and only outside the trash
+diff --git a/apps/api/migrations/208-member-document-limit.sql b/apps/api/migrations/208-member-document-limit.sql
+--- a/apps/api/migrations/208-member-document-limit.sql
++++ b/apps/api/migrations/208-member-document-limit.sql
+@@ -31,8 +31,7 @@ CREATE OR REPLACE FUNCTION br_document_limit() RETURNS trigger
+     -- version is written before the document changes, so kb_docs still has the state before the trash.
+     IF v_refused IN ('workspace', 'versions') AND NEW.origin = 'trash' AND EXISTS (SELECT FROM kb_docs d
+         WHERE d.tenant_id = NEW.tenant_id AND d.id = NEW.doc_id
+-          AND d.trashed_at IS NULL
+-          AND d.path = NEW.path AND d.title = NEW.title AND d.body = NEW.body) THEN
++          AND d.trashed_at IS NULL) THEN
+       v_refused := NULL;
+     END IF;
+     IF v_refused = 'member' THEN RAISE EXCEPTION 'member upload limit reached' USING ERRCODE = 'BR001';

@@ -10,7 +10,7 @@ import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 import { skillApiPaths, skillList } from '@brain-ripple/contracts/skills';
 
 import type { AgentsApi } from '../agents-api.ts';
-import { apiFailure, fetchWithLimits, request } from '../api.ts';
+import { apiFailure, approveRefusals, fetchWithLimits, knownSentence, request, uploadFailure } from '../api.ts';
 
 export interface DmApi {
   limits(agentId: string): Promise<DmLimits>;
@@ -20,11 +20,12 @@ export interface DmApi {
   events(taskId: string, after: number): Promise<{ items: TaskStreamEvent[]; has_more: boolean }>;
   /** My own level raise cards, newest 100, ended ones too: the live events are not repeated after a reload. */
   levelRaises(): Promise<LevelRaise[]>;
-  decideLevelRaise(raiseId: string, decision: 'approve' | 'reject'): Promise<LevelRaise>;
+  /** `proof`: the desktop app's signature (human-press.ts signedByHuman); a reaction has none. */
+  decideLevelRaise(raiseId: string, decision: 'approve' | 'reject', proof?: string): Promise<LevelRaise>;
   skills?(agentId: string): Promise<{ id: string; name: string }[]>;
   pastAgents?(): Promise<DmPastAgent[]>;
-  /** via 'reaction' (✅ / ❌): A3 approval cards refuse it with 400. */
-  decideApproval(approvalId: string, decision: 'approve' | 'reject' | 'keep_draft', via?: 'button' | 'reaction'): Promise<Approval>;
+  /** Always as a button press: an approval card has no ✅ / ❌. `proof`: the desktop app's signature of an approve. */
+  decideApproval(approvalId: string, decision: 'approve' | 'reject' | 'keep_draft', proof?: string): Promise<Approval>;
   /** Stream and card events (task.step, task.text_delta, task.level_raise_*). */
   listen(onEvent: (event: ServerEvent) => void): () => void;
 }
@@ -48,15 +49,7 @@ const knownRefusals: ReadonlySet<string> = new Set([...Object.values(dmRefusalMe
  * A 400 on a send says why (dmRefusalMessages: the level, the 「進階」 limit, an attachment; or the skill). Only those
  * fixed sentences are shown: anything else the server might put in a 400 (a parse error, a name) reads as dmMessages.
  */
-async function refusal(response: Response): Promise<string | undefined> {
-  try {
-    const body = await response.json() as { error?: { message?: unknown } };
-    const reason = body.error?.message;
-    return typeof reason === 'string' && knownRefusals.has(reason) ? reason : undefined;
-  } catch {
-    return undefined;
-  }
-}
+const refusal = (response: Response) => knownSentence(response, knownRefusals);
 
 async function post(path: string, body: object | FormData): Promise<unknown> {
   const form = body instanceof FormData;
@@ -65,8 +58,9 @@ async function post(path: string, body: object | FormData): Promise<unknown> {
     ...(form ? { body } : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   });
   if (response.ok) return response.json();
-  const reason = response.status === 400 ? await refusal(response) : undefined;
-  throw apiFailure(response.status, reason ? { ...dmMessages, 400: reason } : dmMessages);
+  const reason = response.status === 400 ? await refusal(form ? response.clone() : response) : undefined;
+  const messages = reason ? { ...dmMessages, 400: reason } : dmMessages;
+  throw form ? await uploadFailure(response, messages) : apiFailure(response.status, messages);
 }
 
 export function httpDmApi(api: Pick<AgentsApi, 'decide'>, subscribe: (onEvent: (event: ServerEvent) => void) => () => void): DmApi {
@@ -94,16 +88,16 @@ export function httpDmApi(api: Pick<AgentsApi, 'decide'>, subscribe: (onEvent: (
       return taskStreamPage.parse(await request(dmApiPaths.events(id(taskId)) + '?' + search.toString(), undefined, 'GET', dmMessages));
     },
     async levelRaises() { return levelRaiseList.parse(await request(dmApiPaths.levelRaises, undefined, 'GET', dmMessages)).items; },
-    async decideLevelRaise(raiseId, decision) {
-      return levelRaiseRecord.parse(await request(dmApiPaths.decideLevelRaise(id(raiseId)), levelRaiseDecision.parse({ decision }), 'POST', {
+    async decideLevelRaise(raiseId, decision, proof) {
+      return levelRaiseRecord.parse(await request(dmApiPaths.decideLevelRaise(id(raiseId)), levelRaiseDecision.parse({ decision, desktop_proof: proof }), 'POST', {
         ...dmMessages, 409: '這張提高上限的卡已經處理過、過期，或工作已經不在執行中。',
-      }));
+      }, approveRefusals));
     },
     async skills(agentId) {
       const page = skillList.parse(await request(skillApiPaths.list));
       return page.items.filter(skill => skill.installed_agent_ids.includes(agentId)).map(({ id: skillId, name }) => ({ id: skillId, name }));
     },
-    decideApproval: (approvalId, decision, via) => api.decide(approvalId, decision, via),
+    decideApproval: (approvalId, decision, proof) => api.decide(approvalId, decision, 'button', proof),
     listen: subscribe,
   };
 }

@@ -1,0 +1,15 @@
+# test: packages/authz/src/fence.test.ts
+# expect-red: a change of several Writes: each has the mark, none passes 100 changes, and each is refused late
+diff --git a/packages/authz/src/index.ts b/packages/authz/src/index.ts
+index d77ee9a6e..970e22eb7 100644
+--- a/packages/authz/src/index.ts
++++ b/packages/authz/src/index.ts
+@@ -14,7 +14,7 @@ export const useLevels: readonly UseLevel[] = ['approve', 'assign', 'ask'];
+ export const defaultTimeoutMs = 2000;
+ const modelPath = new URL('../../../authz/model.fga', import.meta.url);
+ // OpenFGA accepts at most 100 tuple changes per write request; two are the mark's (SyncFence).
+-const maxChangesPerWrite = 98;
++const maxChangesPerWrite = 100;
+ /** What OpenFGA accepts: contextual tuples in one check. More is refused as a whole. */
+ export const checkLimits = { contextualTuplesPerCheck: 100 } as const;
+ /** How many checks the previews of this process have in flight at most, all clients and workspaces together. */

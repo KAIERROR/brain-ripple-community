@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: the database keeps what an MCP card is for whole, and 「都允許」 off a card without a proof
+diff --git a/apps/api/migrations/182-make-mcp-grant.sql b/apps/api/migrations/182-make-mcp-grant.sql
+--- a/apps/api/migrations/182-make-mcp-grant.sql
++++ b/apps/api/migrations/182-make-mcp-grant.sql
+@@ -4,7 +4,7 @@
+   ADD COLUMN mcp_accepted_id text CHECK (mcp_accepted_id ~ '^[A-Za-z0-9_-]{16,64}$'),
+   -- 176 wants the whole identity on a card that names an MCP call; here: no card has a part of one, also an ordinary one.
+   ADD CONSTRAINT approvals_mcp_whole CHECK (
+-    num_nonnulls(mcp_server_key, mcp_tool, mcp_schema_hash, mcp_args_sha256) = 4
++    num_nonnulls(mcp_server_key, mcp_tool, mcp_schema_hash, mcp_args_sha256) > 0
+     OR num_nonnulls(mcp_server_key, mcp_tool, mcp_schema_hash, mcp_args_sha256, mcp_accepted_id) = 0),
+   DROP CONSTRAINT approvals_scope_check,
+   ADD CONSTRAINT approvals_scope_check CHECK (scope IN ('once', 'conversation_app', 'conversation_tool')),

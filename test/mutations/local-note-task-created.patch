@@ -1,0 +1,15 @@
+# test: apps/api/test/local-note-marks.integration.ts
+# expect-red: a run given words of a local run hands work to the asker's own Agents, and the new run is held to the same
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index 08deb060..d300da52 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1452,7 +1452,7 @@ export class Orchestrator {
+         ${input.workOrigin}, ${input.actionLevelChosen ?? false},
+         ${refusal ? 'permission' : null},
+         ${refusal ? chainRefusalMessages((await tierNames(tx, session.tenantId)).core)[refusal.reason] : null},
+-        ${input.dispatchCardId ?? null}, ${input.inherit?.localNotesRead ?? false})`.execute(tx);
++        ${input.dispatchCardId ?? null}, ${false})`.execute(tx);
+     await sql`select br_refresh_agent_status(${input.toAgentId})`.execute(tx);
+     await this.waitEntered(tx, session, { id: taskId, origin_user_id: session.userId }, status);
+     if (refusal) await this.refuseChain(tx, session, refusal, input.parentTaskId ? 'handoff' : 'assign');

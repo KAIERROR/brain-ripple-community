@@ -9,6 +9,7 @@ import {
   dmApiPaths, dmDefaultAction, dmLimits, dmMaxRaise, dmMessageDataLevel, dmPastAgentList, dmPastAgentMax, dmRefusalMessages,
   dmSend, dmSendResult,
   dmThreadPage, instructionResult, levelRaiseAbilities, levelRaiseDecision, levelRaiseList, levelRaiseRecord, lowerData,
+  raiseNeedsButton,
   taskInstruction, taskStreamPage, taskStreamQuery,
 } from '@brain-ripple/contracts/dm';
 import type { Attachment, DmLimits, LevelRaise, TaskStreamEvent } from '@brain-ripple/contracts/dm';
@@ -20,6 +21,7 @@ import { cutText } from '@brain-ripple/contracts/text';
 import type { z } from 'zod';
 import type { Audit } from './audit-port.ts';
 import type { WithDenialAudit } from './access-denial-audit.ts';
+import { checkUploadRoom } from './attachment-limits.ts';
 import { notify } from './chat.ts';
 import { endGrants, grantsEnded, requireDesktopProof } from './computer-use.ts';
 import type { DbSession, DbTransaction } from './db.ts';
@@ -30,6 +32,7 @@ import { maskStaffMessages, maskTasks } from './task-timeline.ts';
 import type { Orchestrator, TaskRow } from './orchestration.ts';
 import type { RateLimiter } from './rate-limit.ts';
 import { installedSkills } from './skills.ts';
+import { raiseTaskLevel } from './task-levels.ts';
 
 const iso = (value: Date | string) => new Date(value).toISOString();
 const isFinal = (status: string) => (finalTaskStatuses as readonly string[]).includes(status);
@@ -98,7 +101,15 @@ const toAttachment = ({ removed_at: removed, ...row }: AttachmentRow): Attachmen
 
 // ---- History (多輪上下文) ------------------------------------------------------------------------------------
 
-interface Turn { level: DataLevel; kbLevel: DataLevel | null; drive: boolean; user: string; agent: string | null }
+/**
+ * `limited`: something in the turn's whole task tree read a document not open to the whole company. `people`: something in
+ * it looked colleagues up. `localNotes`: something in it used local files, or was given words of a run that did.
+ */
+interface Turn {
+  level: DataLevel; kbLevel: DataLevel | null; kbRead: boolean; drive: boolean; limited: boolean; people: boolean;
+  user: string; agent: string | null; localNotes: boolean;
+}
+type TurnRow = TaskRow & { message_seq: string; tree_limited: boolean; tree_people: boolean; tree_local_notes: boolean };
 
 const turnLevel = (task: TaskRow): DataLevel =>
   maxData(maxData(task.data_level, task.kb_level ?? 'public'), task.drive_touched ? 'confidential' : 'public');
@@ -155,7 +166,13 @@ export class AgentDm {
     const start = (await sql<{ seq: string | null }>`select max(seq)::text as seq from staff_messages
       where tenant_id = ${session.tenantId} and owner_id = ${session.userId} and agent_id = ${agentId} and context_start
         ${beforeSeq ? sql`and seq <= ${beforeSeq}` : sql``}`.execute(tx)).rows.at(0)?.seq ?? null;
-    return (await sql<TaskRow & { message_seq: string }>`select t.*, h.body as handoff, m.seq::text as message_seq
+    return (await sql<TurnRow>`select t.*, h.body as handoff, m.seq::text as message_seq,
+        exists (select from agent_tasks x where x.tenant_id = t.tenant_id and x.request_id = t.request_id and x.limited_touched)
+          as tree_limited,
+        exists (select from agent_tasks x where x.tenant_id = t.tenant_id and x.request_id = t.request_id and x.people_touched)
+          as tree_people,
+        exists (select from agent_tasks x where x.tenant_id = t.tenant_id and x.request_id = t.request_id
+          and (x.local_touched or x.local_notes_read)) as tree_local_notes
       from staff_messages m
         join agent_tasks t on t.tenant_id = m.tenant_id and t.message_id = m.id
         join handoffs h on h.tenant_id = t.tenant_id and h.id = t.handoff_id
@@ -170,7 +187,7 @@ export class AgentDm {
   }
 
   /** Turns within `maxLevel` and the character budget, oldest first. Unfinished turns carry the question only. */
-  private history(rows: readonly TaskRow[], maxLevel: DataLevel) {
+  private history(rows: readonly TurnRow[], maxLevel: DataLevel) {
     const kept: Turn[] = [];
     let used = 0;
     for (const task of rows) {
@@ -180,7 +197,8 @@ export class AgentDm {
       const agent = task.status === 'succeeded' ? task.result : null;
       used += user.length + (agent?.length ?? 0);
       if (used > dmHistoryChars) break;
-      kept.unshift({ level, kbLevel: task.kb_level ?? null, drive: task.drive_touched ?? false, user, agent });
+      kept.unshift({ level, kbLevel: task.kb_level ?? null, kbRead: task.kb_read ?? false, drive: task.drive_touched ?? false,
+        limited: task.tree_limited, people: task.tree_people, user, agent, localNotes: task.tree_local_notes });
     }
     return kept;
   }
@@ -223,7 +241,11 @@ export class AgentDm {
       context: background.context, parentTaskId: null, runtime: found.row.runtime, requestId,
       entry: { kind: 'agent_dm', agent_id: agentId }, workOrigin: 'agent_dm',
       // What earlier turns read (knowledge, Drive) counts for this task too: a demotion fails it (taskAccess).
-      inherit: { kbLevel, driveTouched: turns.some((turn) => turn.drive) },
+      // Only the asker reads an attached file. Words typed in the message are the asker's to give away.
+      inherit: { kbLevel, kbRead: turns.some((turn) => turn.kbRead), driveTouched: turns.some((turn) => turn.drive),
+        limitedTouched: files.length > 0 || turns.some((turn) => turn.limited),
+        peopleTouched: turns.some((turn) => turn.people),
+        localNotesRead: turns.some((turn) => turn.localNotes) },
     });
     const said = await this.o.staffSay(tx, session, 'user', task.handoff.task.instructions,
       { request_id: requestId, task_id: task.id, agent_id: agentId }, { contextStart: input.conversation === 'new' });
@@ -326,6 +348,7 @@ export class AgentDm {
     const type = attachmentTypeOf(file.bytes, file.type, file.name);
     if (!type) return rejected('type');
     if (dataLevelRank[level] > dataLevelRank[ceiling]) return rejected('data_level');
+    await checkUploadRoom(tx, file.bytes.length);
     const row = (await sql<AttachmentRow>`insert into attachments (id, tenant_id, owner_id, agent_id, name, mime_type, size,
         data_level, content)
       values (${id}, ${session.tenantId}, ${session.userId}, ${agentId}, ${file.name}, ${type}, ${file.bytes.length},
@@ -340,12 +363,13 @@ export class AgentDm {
   }
 
   /** The bytes of an attachment the caller owns; the Bridge can only read attachments on its claimed task. */
-  async download(tx: DbTransaction, session: DbSession, attachmentId: string,
-    task?: Pick<TaskRow, 'id' | 'origin_user_id' | 'agent_id'>) {
+  async download(tx: DbTransaction, session: DbSession, attachmentId: string, task?: TaskRow) {
     const row = (await sql<AttachmentRow & { content: Buffer }>`select ${attachmentColumns}, content from attachments
       where tenant_id = ${session.tenantId} and owner_id = ${session.userId} and id = ${attachmentId}
         and removed_at is null ${task ? sql`and task_id = ${task.id}` : sql``}`.execute(tx)).rows.at(0);
     if (!row) throw new ApiError('NOT_FOUND');
+    // Committed before the route answers with the bytes.
+    if (task) await raiseTaskLevel(tx, session, task, { limited: true });
     await this.audit.record(tx, {
       tenantId: session.tenantId, actorId: task?.origin_user_id ?? session.userId,
       action: 'attachment.downloaded', objectId: attachmentId,
@@ -369,7 +393,8 @@ export class AgentDm {
 
 
   async claimExtras(tx: DbTransaction, session: DbSession, task: TaskRow, level: DataLevel) {
-    const dm = task.handoff.entry?.kind === 'agent_dm';
+    // N-2: a reply task (origin a2a) never carries its owner's DM history, whatever its entry says.
+    const dm = task.handoff.entry?.kind === 'agent_dm' && task.origin !== 'a2a';
     // History only for the message that started the task (handoff children have none).
     let history: { role: 'user' | 'agent'; text: string }[] = [];
     if (dm && task.message_id && !task.handoff.parent_task_id) {
@@ -377,7 +402,12 @@ export class AgentDm {
         and owner_id = ${session.userId} and id = ${task.message_id}`.execute(tx)).rows.at(0)?.seq;
       if (seq) {
         const agentId = task.handoff.entry?.kind === 'agent_dm' ? task.handoff.entry.agent_id : task.agent_id;
-        history = this.history(await this.turns(tx, session, agentId, seq), level).flatMap((turn) => [
+        const turns = this.history(await this.turns(tx, session, agentId, seq), level);
+        // A turn that ended, or read on, after this message was sent.
+        await raiseTaskLevel(tx, session, task, { limited: turns.some((turn) => turn.limited),
+          people: turns.some((turn) => turn.people),
+          localNotes: turns.some((turn) => turn.localNotes) });
+        history = turns.flatMap((turn) => [
           { role: 'user' as const, text: cutText(turn.user, 20000) },
           ...(turn.agent ? [{ role: 'agent' as const, text: cutText(turn.agent, 20000) }] : []),
         ]).slice(-40);
@@ -387,6 +417,7 @@ export class AgentDm {
         case when mime_type in ('text/plain', 'text/markdown') then content else null end as content
       from attachments where tenant_id = ${session.tenantId} and task_id = ${task.id} and removed_at is null
       order by created_at, id`.execute(tx)).rows;
+    await raiseTaskLevel(tx, session, task, { limited: files.length > 0 });
     const attachments = files.map((file) => ({
       id: file.id, name: file.name, mime_type: file.mime_type, size: file.size,
       ...(file.content && { text: cutText(new TextDecoder('utf-8').decode(file.content), 200000) }),
@@ -449,6 +480,8 @@ export class AgentDm {
     if (task.status !== 'running' || task.handoff.parent_task_id || !raiseEntryKinds.has(entry) || !task.claimed_by_bridge) {
       return deny;
     }
+    // Started at A0, the limit of the task that sent the card out.
+    if (entry === 'dispatch' && task.handoff.action_level === 'A0') return deny;
     if (actionLevelRank[event.to_level] > actionLevelRank[dmMaxRaise] || actionLevelRank[event.to_level] <= actionLevelRank[from]) return deny;
     const found = await this.o.access.confirmedLevelOf(tx, session, task.agent_id);
     if (!found || !useAllows(found.level, event.to_level)) return deny;
@@ -481,6 +514,8 @@ export class AgentDm {
       and origin_user_id = ${session.userId} for update`.execute(tx)).rows.at(0);
     if (!card) throw new ApiError('NOT_FOUND');
     if (card.status !== 'pending') throw new ApiError('CONFLICT');
+    // A raise is decided with the card's buttons only; a reaction decides nothing either way.
+    if (via !== 'button') throw new ApiError('BAD_REQUEST', raiseNeedsButton);
     if (decision === 'approve') {
       await requireDesktopProof(tx, session, { kind: 'approval', id, answer: 'approve', issuedAt: card.created_at }, proof);
     }
@@ -571,7 +606,7 @@ export class AgentDm {
     }
     const updated = await readTaskRow(tx, session, task.id);
     if (!updated) throw new Error('Instructed task is not readable');
-    const [view] = await maskTasks(tx, session, this.o.access, [toTask(updated)]);
+    const [view] = await maskTasks(tx, session, this.o.access, [toTask(updated, session)]);
     return instructionResult.parse({ id, delivery, task: view });
   }
 
@@ -597,8 +632,8 @@ function readDmSend(value: unknown): DmSendInput {
   return dmSend.parse({ body, advanced: { action_level: action, data_level: data, context } });
 }
 
-export function dmRoutes({ dm, orchestrator: o, limiter, readLimiter, withDenialAudit, retentionDays }: {
-  dm: AgentDm; orchestrator: Orchestrator; limiter: RateLimiter; readLimiter: RateLimiter;
+export function dmRoutes({ dm, orchestrator: o, limiter, readLimiter, uploadLimiter, withDenialAudit, retentionDays }: {
+  dm: AgentDm; orchestrator: Orchestrator; limiter: RateLimiter; readLimiter: RateLimiter; uploadLimiter: RateLimiter;
   withDenialAudit: WithDenialAudit; retentionDays: number;
 }) {
   const routes = new Hono<{ Variables: { session: DbSession } }>();
@@ -642,7 +677,7 @@ export function dmRoutes({ dm, orchestrator: o, limiter, readLimiter, withDenial
     const input = readDmSend(await readBody(c.req.raw));
     const { message, task, view } = await o.run(session, async (tx) => {
       const sent = await dm.send(tx, session, agentId, input);
-      const [masked] = await maskTasks(tx, session, o.access, [toTask(sent.task)]);
+      const [masked] = await maskTasks(tx, session, o.access, [toTask(sent.task, session)]);
       return { ...sent, view: masked };
     });
     if (task.runtime === 'cloud' && task.status === 'queued') o.cloud.start(session, task.id);
@@ -659,7 +694,7 @@ export function dmRoutes({ dm, orchestrator: o, limiter, readLimiter, withDenial
 
   routes.post(strip(dmApiPaths.attachments(':agentId')), async (c) => {
     const session = c.get('session');
-    takeSlot(session);
+    if (!uploadLimiter.take(session.tenantId + ':' + session.userId)) throw new ApiError('RATE_LIMITED');
     const agentId = agentParam(c.req.param('agentId'));
     const length = Number(c.req.header('content-length') ?? 'NaN');
     if (!Number.isFinite(length)) throw new ApiError('BAD_REQUEST');
@@ -731,7 +766,7 @@ export function dmRoutes({ dm, orchestrator: o, limiter, readLimiter, withDenial
     if (!input.success) throw new ApiError('BAD_REQUEST');
     const { card, conflict } = await o.run(session, (tx) => dm.decideRaise(tx, session, id, input.data.decision, input.data.via,
       input.data.desktop_proof));
-    if (conflict) throw new ApiError('CONFLICT', '工作已結束、換了執行的 Bridge，或你已不能交辦這個 Agent：放寬未生效。');
+    if (conflict) throw new ApiError('CONFLICT', '工作已結束、換了執行的電腦，或你已不能交辦這個 Agent：放寬未生效。');
     return c.json(card);
   });
 

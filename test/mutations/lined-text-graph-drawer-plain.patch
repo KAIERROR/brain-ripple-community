@@ -1,0 +1,14 @@
+# test: apps/web/src/lined-text.test.tsx
+# expect-red: the drawer of the work graph shows its content line by line
+diff --git a/apps/web/src/graph-view.tsx b/apps/web/src/graph-view.tsx
+--- a/apps/web/src/graph-view.tsx
++++ b/apps/web/src/graph-view.tsx
+@@ -145,7 +145,7 @@
+       <dt>建立者</dt><dd>{memberName(row.created_by)}</dd>
+       {row.data_level && <><dt>資料等級</dt><dd>{levelNames[row.data_level]}</dd></>}
+       {row.parent_title && <><dt>屬於</dt><dd>{row.parent_title}</dd></>}
+-      <dt>內容</dt><dd><LinedText text={row.detail} /></dd>
++      <dt>內容</dt><dd>{row.detail}</dd>
+     </dl>
+     {route && <button type="button" className="primary" onClick={() => { onOpen(route); }}>打開原物件</button>}
+     <p className="muted">要修改，請到原本的工作或對話裡用原本的按鈕改；這裡只能看。</p>

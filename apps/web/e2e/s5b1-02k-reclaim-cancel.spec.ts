@@ -1,16 +1,17 @@
 import { expect, test } from '@playwright/test';
+import { rail } from './nav.ts';
 
 test('派工卡：發問人收回並改派、取消這一項（預覽資料）', async ({ page }) => {
   test.skip(process.env['PLAYWRIGHT_USE_DEMO'] === '1', '派工卡的假資料只在本機預覽供應。');
   await page.goto('/?as=bob');
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   await page.goto(String(test.info().config.metadata['mockUrl']));
   const inbox = page.getByRole('region', { name: '派工卡' });
 
   // 收回並改派: 小林 can no longer read it; the asker (who also dispatched it) takes it back and picks someone else.
   const quote = inbox.getByRole('article', { name: '小林讀不到的報價整理', exact: true });
-  await expect(quote).toContainText('小林已經讀不到這項工作的等級');
+  await expect(quote).toContainText('小林現在的權限看不到這項工作');
   await quote.screenshot({ path: test.info().outputPath('s5b1-02k-reclaimable.png') });
   await quote.getByRole('button', { name: '收回並改派' }).click();
   const reclaim = quote.getByRole('form', { name: '收回並改派' });

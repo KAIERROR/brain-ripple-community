@@ -1,0 +1,15 @@
+# test: apps/bridge/test/agent-browser-takeover.test.ts
+# expect-red: nothing read before counts after it: no element, no window, and no click at a point without a new read
+diff --git a/apps/bridge/src/computer-use.ts b/apps/bridge/src/computer-use.ts
+index ad8cc78f..7d26bbf6 100644
+--- a/apps/bridge/src/computer-use.ts
++++ b/apps/bridge/src/computer-use.ts
+@@ -221,7 +221,7 @@ export const newCuaState = (round = 0): CuaState => ({ snapshots: new Map(), tar
+ /** a person used the screen since: nothing learned before counts any more. */
+ export function forgetBefore(state: CuaState, round: number) {
+   if (state.round === round) return;
+-  Object.assign(state, newCuaState(round), { reads: new Set<number>() });
++  Object.assign(state, newCuaState(round), { reads: undefined });
+ }
+ 
+ export type CuaStep =

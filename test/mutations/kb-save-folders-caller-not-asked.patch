@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-folder-setup-lock.integration.ts
+# expect-red: a batch of folders is saved by a core member only, also when what prepares it asks nobody
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index c3a27687f..a2a2c1807 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1398,7 +1398,6 @@ export class KbService {
+       result = await this.withWriteLimits(session, async (tx) => {
+         const batch = await prepare(tx);
+         if ('stop' in batch) return batch;
+-        await this.requireCoreNow(tx, session);
+         const saved: SavedSpace[] = [];
+         for (const asked of batch.folders) {
+           const space = await this.saveSpace(tx, session, sourceId, asked, batch);

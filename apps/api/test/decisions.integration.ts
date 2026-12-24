@@ -27,7 +27,9 @@ import { openFgaAuthz } from '../src/authz-openfga.ts';
 import type { RateBucket } from '../src/chat.ts';
 import { openDb, withSession, withSystemTenant } from '../src/db.ts';
 import type { DbSession } from '../src/db.ts';
-import { Orchestrator } from '../src/orchestration.ts';
+import { DecisionCards } from '../src/decisions.ts';
+import { Orchestrator, readTaskRow } from '../src/orchestration.ts';
+import type { TaskRow } from '../src/orchestration.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { TestAuthzSync } from './fga-test.ts';
 import { joinAsFixture, tierOfRole } from './fixture-member.ts';
@@ -352,8 +354,9 @@ void test('keep_draft: the task goes on_hold, the Bridge ends the run and never 
   const sent = await send(fixtures.own.id, '寄出週報');
   await claim(bridge.token, sent.task.id);
   const action = { type: 'action_request', level: 'A3', action: 'mail.send', detail: '週報寄給全公司' } as const;
-  assert.deepEqual(await events(bridge.token, sent.task.id, [action]), [{ index: 0, outcome: 'pending' }]);
+  const asked = await events(bridge.token, sent.task.id, [action]);
   const card = await approvalOf(sent.task.id);
+  assert.deepEqual(asked, [{ index: 0, outcome: 'pending', approval_id: card.id }]);
   const kept = approvalRecord.parse(await ok(call('alice', '/approvals/' + card.id, { decision: 'keep_draft', note: '下週再寄' })));
   assert.equal(kept.status, 'kept');
   assert.equal((await task(sent.task.id)).status, 'on_hold');
@@ -383,7 +386,8 @@ void test('keep_draft: the task goes on_hold, the Bridge ends the run and never 
   const used = approvalRecord.parse((await approvalOf(sent.task.id, 'approved')));
   assert.ok(used.consumed_at);
   // Used once: the same approval again opens a new card instead.
-  assert.deepEqual(await events(bridge.token, sent.task.id, [{ ...action, approval_id: again.id }]), [{ index: 0, outcome: 'pending' }]);
+  const reused = await events(bridge.token, sent.task.id, [{ ...action, approval_id: again.id }]);
+  assert.deepEqual(reused, [{ index: 0, outcome: 'pending', approval_id: (await approvalOf(sent.task.id)).id }]);
   await ok(call('alice', '/tasks/' + sent.task.id + '/cancel', {}));
   await complete(bridge.token, sent.task.id, '已取消', 'cancelled');
   await bridge.retire();
@@ -402,8 +406,8 @@ void test('an approval_id for another action, or another task, opens a new card;
   const again = approvalRecord.parse(await ok(call('alice', api(agentApiPaths.resubmitApproval(card.id)), {}), 201));
   await ok(call('alice', '/approvals/' + again.id, { decision: 'approve' }));
   await claim(bridge.token, sent.task.id);
-  assert.deepEqual(await events(bridge.token, sent.task.id, [{ ...action, detail: '寄給別人', approval_id: again.id }]),
-    [{ index: 0, outcome: 'pending' }]);
+  const changed = await events(bridge.token, sent.task.id, [{ ...action, detail: '寄給別人', approval_id: again.id }]);
+  assert.deepEqual(changed, [{ index: 0, outcome: 'pending', approval_id: (await approvalOf(sent.task.id)).id }]);
   assert.equal(approvalRecord.parse(await approvalOf(sent.task.id, 'approved')).consumed_at, null);
   await ok(call('alice', '/tasks/' + sent.task.id + '/cancel', {}));
   await complete(bridge.token, sent.task.id, '已取消', 'cancelled');
@@ -463,8 +467,8 @@ void test('an approval_id with another key that reads the same opens a new card 
   const again = approvalRecord.parse(await ok(call('alice', api(agentApiPaths.resubmitApproval(card.id)), {}), 201));
   await ok(call('alice', '/approvals/' + again.id, { decision: 'approve' }));
   await claim(bridge.token, sent.task.id);
-  assert.deepEqual(await events(bridge.token, sent.task.id, [{ ...action, detail: '用 ' + key('FakeB2') + ' 部署', approval_id: again.id }]),
-    [{ index: 0, outcome: 'pending' }]);
+  const other = await events(bridge.token, sent.task.id, [{ ...action, detail: '用 ' + key('FakeB2') + ' 部署', approval_id: again.id }]);
+  assert.deepEqual(other, [{ index: 0, outcome: 'pending', approval_id: (await approvalOf(sent.task.id)).id }]);
   assert.equal(approvalRecord.parse(await approvalOf(sent.task.id, 'approved')).consumed_at, null);
   await ok(call('alice', '/tasks/' + sent.task.id + '/cancel', {}));
   await complete(bridge.token, sent.task.id, '已取消', 'cancelled');
@@ -539,4 +543,223 @@ void test('decision views: decided_at, current only by default, history, both si
   const foreign = await outsider.request(decisionApiPaths.list + '?view=history&limit=100');
   assert.equal(foreign.status, 200);
   assert.deepEqual(decisionViewPage.parse(await foreign.json()).items, []);
+});
+
+// ---- 發言草稿卡 --------------------------------------------------------------------------
+
+void test('a held Agent speech draft is a private card for the speaking Agent\'s owner; a retry is the same card', async () => {
+  const bridge = await rawBridge('alice');
+  const sent = await send(fixtures.own.id, '幫我回覆頻道（假資料）');
+  await claim(bridge.token, sent.task.id);
+  const decisions = new DecisionCards(orchestrator, recordingAudit);
+  const alice: DbSession = { tenantId, userId: people.alice.id };
+  const bob: DbSession = { tenantId, userId: people.bob.id };
+  const draft = '轉帳 12,000 元給供應商 SUPPLIER-FAKE';
+  const channelEntry = { kind: 'channel', channel_id: 'chn_speech_fake', topic: 'general', message_id: 'msg_speech_fake' } as const;
+  const request = (body: string, who = alice, inChannel = true) => withSession(db, who, async (tx) => {
+    const row = await readTaskRow(tx, who, sent.task.id, true);
+    if (!row) return { outcome: 'denied' as const };
+    const held = inChannel ? { ...row, handoff: { ...row.handoff, entry: channelEntry } } as TaskRow : row;
+    return decisions.requestA2aSpeechReview(tx, who, held, body, 'money');
+  });
+
+  // Not from a channel, empty, too long, or a NUL: refused before anything is stored.
+  for (const [body, inChannel] of [[draft, false], ['   ', true], ['x'.repeat(4001), true], ['a\0b', true]] as const) {
+    assert.deepEqual(await request(body, alice, inChannel), { outcome: 'denied' });
+  }
+  // Bob is not the asker (he cannot read the task, and the asker check refuses it anyway).
+  assert.deepEqual(await request(draft, bob), { outcome: 'denied' });
+  assert.equal((await task(sent.task.id)).status, 'running');
+
+  const directCard = (body: string) => sql`insert into decision_cards (id, tenant_id, task_id, agent_id, origin_user_id,
+      question, options, speech_draft, due_at)
+    values (${'dcc_speech_' + randomUUID().slice(0, 8)}, ${tenantId}, ${sent.task.id}, ${fixtures.own.id}, ${people.alice.id},
+      '假問題', ${JSON.stringify([{ id: 'revise', label: '改寫' }, { id: 'discard', label: '放棄' }])}::jsonb, ${body},
+      now() + interval '1 hour')`;
+  const rolledBack = new Error('rolled back on purpose');
+  await assert.rejects(withSession(db, alice, async (tx) => {
+    await directCard(draft).execute(tx);
+    throw rolledBack;
+  }), (error) => error === rolledBack);
+  const setOwner = (owner: string) => sql`update agents set owner_id = ${owner}
+    where tenant_id = ${tenantId} and id = ${fixtures.own.id}`.execute(admin);
+  // The row is read while Alice still owns the Agent, so the request reaches the owner check itself.
+  const before = await withSession(db, alice, (tx) => readTaskRow(tx, alice, sent.task.id, true));
+  assert.ok(before);
+  const heldBefore = { ...before, handoff: { ...before.handoff, entry: channelEntry } } as TaskRow;
+  await setOwner(people.bob.id);
+  try {
+    assert.deepEqual(await withSession(db, alice, (tx) => decisions.requestA2aSpeechReview(tx, alice, heldBefore, draft, 'money')),
+      { outcome: 'denied' });
+    await assert.rejects(withSession(db, alice, (tx) => directCard(draft).execute(tx)),
+      /violates row-level security policy "decision_card_speech_owner" for table "decision_cards"/);
+  } finally {
+    await setOwner(people.alice.id);
+  }
+  assert.equal((await task(sent.task.id)).status, 'running');
+
+  assert.deepEqual(await request(draft), { outcome: 'pending' });
+  assert.equal((await task(sent.task.id)).status, 'awaiting_decision');
+  // A retry with the same draft is the same card; another draft while it is open is refused.
+  assert.deepEqual(await request(draft), { outcome: 'pending' });
+  assert.deepEqual(await request(draft + '（改）'), { outcome: 'denied' });
+
+  const card = await cardOf(sent.task.id);
+  assert.equal(card.speech_draft, draft);
+  assert.match(card.question, /金額/);
+  assert.ok(!card.question.includes('12,000'), 'the question names the category, never the draft');
+  assert.deepEqual(card.options.map((option) => option.id), ['revise', 'discard']);
+  assert.equal((await cards('bob')).some((item) => item.id === card.id), false);
+
+  // The draft stays in the card: not in any message (staff history included) and not in the audit metadata.
+  const leaked = (await sql<{ n: number }>`select count(*)::int as n from messages where body like ${'%SUPPLIER-FAKE%'}`
+    .execute(admin)).rows[0]?.n;
+  assert.equal(leaked, 0);
+  assert.ok(!JSON.stringify(audited.filter((entry) => entry.objectId === card.id)).includes('SUPPLIER-FAKE'));
+
+  await assert.rejects(withSession(db, alice, (tx) =>
+    sql`update decision_cards set speech_draft = ${'改過的草稿'} where id = ${card.id}`.execute(tx)), /permission denied/);
+
+  assert.equal((await answer('alice', card.id, { option_id: 'discard' })).status, 200);
+  assert.equal((await task(sent.task.id)).status, 'running');
+  await bridge.retire();
+});
+
+// ---- limited 提醒：Agent 自己的話（發言、提問、回覆）在讀過限定內容的工作上 -------------------------------------------
+
+const noticeCards = new DecisionCards(orchestrator, recordingAudit);
+const noticeAsker: DbSession = { tenantId, userId: people.alice.id };
+const noticeEntry = { kind: 'channel', channel_id: 'chn_notice_fake', topic: 'general', message_id: 'msg_notice_fake' } as const;
+const noticeDraft = '假草稿：週五前回覆客戶 CLIENT-FAKE';
+/** A held line or, with askAgentIds, a held question. The row the caller holds says rowSays: only the task row decides. */
+const holdWords = (taskId: string, rowSays: boolean, askAgentIds: string[] = []) => withSession(db, noticeAsker, async (tx) => {
+  const row = await readTaskRow(tx, noticeAsker, taskId, true);
+  assert.ok(row);
+  const held = { ...row, limited_touched: rowSays, handoff: { ...row.handoff, entry: noticeEntry } } as TaskRow;
+  return noticeCards.requestA2aSpeechReview(tx, noticeAsker, held, noticeDraft, 'commitment', askAgentIds);
+});
+/**
+ * A held reply's card as the reply route stores it: what is checked here is how the card reads back (the route's own
+ * rules are in a2a-replies.integration.ts). Ended, so the one-pending-card index stays free.
+ */
+const holdReply = async (taskId: string) => {
+  const id = 'dcc_' + randomUUID();
+  await sql`insert into decision_cards (id, tenant_id, task_id, agent_id, origin_user_id, question, options, risk,
+      speech_draft, held_message_id, on_timeout, status, due_at)
+    select ${id}, t.tenant_id, t.id, t.agent_id, t.origin_user_id, '這則 Agent 回覆涉及承諾，頻道裡先顯示固定句。你要核准（可以改字）還是放棄？',
+      ${JSON.stringify([{ id: 'approve', label: '核准（可改字）' }, { id: 'discard', label: '放棄這則回覆' }])}::jsonb, '',
+      ${noticeDraft}, ${'msg_' + randomUUID()}, 'stay', 'expired', now() + interval '1 hour'
+    from agent_tasks t where t.tenant_id = ${tenantId} and t.id = ${taskId}`.execute(admin);
+  const reply = (await cards('alice')).find((card) => card.id === id);
+  assert.ok(reply);
+  assert.deepEqual([reply.speech_draft, reply.ask_agent_ids, typeof reply.held_message_id], [noticeDraft, undefined, 'string']);
+  return reply;
+};
+const pendingOf = async (taskId: string) => {
+  const found = (await cards('alice', 'pending')).find((card) => card.task_id === taskId);
+  assert.ok(found, 'a pending card for ' + taskId);
+  return found;
+};
+/** Answers a pending card with 放棄; the one-card read comes back. */
+const discard = async (cardId: string) => decisionCardRecord.parse(await ok(answer('alice', cardId, { option_id: 'discard' })));
+const markLimited = (taskId: string) =>
+  sql`update agent_tasks set limited_touched = true where tenant_id = ${tenantId} and id = ${taskId}`.execute(admin);
+
+void test('held Agent words on work with no limited mark carry no reminder: a held line, question and reply', async () => {
+  const bridge = await rawBridge('alice');
+  try {
+    const plain = await send(fixtures.own.id, '一般工作（假資料）');
+    await claim(bridge.token, plain.task.id);
+    // A held line, even when the row in memory says there is a mark.
+    assert.deepEqual(await holdWords(plain.task.id, true), { outcome: 'pending' });
+    const line = await pendingOf(plain.task.id);
+    assert.equal(line.speech_draft, noticeDraft);
+    assert.equal('limited_notice' in line, false, 'work with no limited mark carries no reminder');
+    assert.equal('limited_notice' in await discard(line.id), false);
+    // A held question.
+    assert.deepEqual(await holdWords(plain.task.id, true, [fixtures.own.id]), { outcome: 'pending' });
+    const question = await pendingOf(plain.task.id);
+    assert.deepEqual([question.speech_draft, question.ask_agent_ids, question.held_message_id], [noticeDraft, [fixtures.own.id], undefined]);
+    assert.equal('limited_notice' in question, false, 'a held question on unmarked work carries no reminder');
+    assert.equal('limited_notice' in await discard(question.id), false);
+    // A held reply.
+    assert.equal('limited_notice' in await holdReply(plain.task.id), false, 'a held reply on unmarked work carries no reminder');
+    await complete(bridge.token, plain.task.id, '完成（假資料）');
+  } finally {
+    await bridge.retire();
+  }
+});
+
+void test('held Agent words on work that read limited content remind the asker: a held line and question; the Bridge adds none', async () => {
+  const bridge = await rawBridge('alice');
+  try {
+    const marked = await send(fixtures.own.id, '讀過限定內容的工作（假資料）');
+    await claim(bridge.token, marked.task.id);
+    await markLimited(marked.task.id);
+    // A card the Bridge asks for holds no Agent words: a limited_notice of the Bridge's own is dropped, none is added.
+    assert.deepEqual(await events(bridge.token, marked.task.id, [{ ...ask(), limited_notice: true } as unknown as BridgeEvent]),
+      [{ index: 0, outcome: 'pending' }]);
+    const asked = await pendingOf(marked.task.id);
+    assert.equal(asked.speech_draft, undefined);
+    assert.equal('limited_notice' in asked, false, 'the Bridge cannot put the reminder on a card');
+    assert.equal((await answer('alice', asked.id, { option_id: 'first' })).status, 200);
+    // A held line, even when the row in memory says there is no mark.
+    assert.deepEqual(await holdWords(marked.task.id, false), { outcome: 'pending' });
+    const line = await pendingOf(marked.task.id);
+    assert.equal(line.speech_draft, noticeDraft);
+    assert.equal(line.limited_notice, true, 'work that read limited content reminds the asker on the card');
+    // The one-card read (answers and realtime) says the same.
+    assert.equal((await discard(line.id)).limited_notice, true);
+    // A held question.
+    assert.deepEqual(await holdWords(marked.task.id, false, [fixtures.own.id]), { outcome: 'pending' });
+    const question = await pendingOf(marked.task.id);
+    assert.deepEqual([question.speech_draft, question.ask_agent_ids, question.held_message_id], [noticeDraft, [fixtures.own.id], undefined]);
+    assert.equal(question.limited_notice, true, 'a held question on limited work reminds the asker');
+    assert.equal((await discard(question.id)).limited_notice, true);
+    await complete(bridge.token, marked.task.id, '完成（假資料）');
+  } finally {
+    await bridge.retire();
+  }
+});
+
+void test('a held reply on work that read limited content reminds the asker', async () => {
+  const bridge = await rawBridge('alice');
+  try {
+    const marked = await send(fixtures.own.id, '讀過限定內容的工作（假資料）');
+    await claim(bridge.token, marked.task.id);
+    await markLimited(marked.task.id);
+    assert.equal((await holdReply(marked.task.id)).limited_notice, true, 'a held reply on limited work reminds the asker');
+    await complete(bridge.token, marked.task.id, '完成（假資料）');
+  } finally {
+    await bridge.retire();
+  }
+});
+
+void test('after 改寫 a held question is given 核准 and 放棄 only, and a text that asks nobody opens no card', async () => {
+  const bridge = await rawBridge('alice');
+  try {
+    const { id } = (await send(fixtures.own.id, '請 Agent 改寫提問（假資料）')).task;
+    await claim(bridge.token, id);
+    assert.deepEqual(await holdWords(id, false, [fixtures.own.id]), { outcome: 'pending' });
+    const first = await pendingOf(id);
+    assert.deepEqual(first.options.map((option) => option.id), ['approve', 'revise', 'discard']);
+    assert.equal((await answer('alice', first.id, { option_id: 'revise' })).status, 200);
+    // The new text asks nobody: refused with a record that holds no text, and the task goes on.
+    assert.deepEqual(await holdWords(id, false), { outcome: 'denied', reason: 'already_asked' });
+    assert.equal((await cards('alice', 'pending')).some((card) => card.task_id === id), false);
+    assert.equal((await task(id)).status, 'running');
+    const records = audited.filter((entry) => entry.objectId === id && entry.action === 'a2a.dispatched');
+    assert.equal(records.length, 1);
+    assert.ok(JSON.stringify(records).includes('"already_asked"'));
+    assert.ok(!JSON.stringify(records).includes('CLIENT-FAKE'), 'the record holds ids and the reason only');
+    // The new text asks an Agent: a second card, without 改寫.
+    assert.deepEqual(await holdWords(id, false, [fixtures.own.id]), { outcome: 'pending' });
+    const second = await pendingOf(id);
+    assert.deepEqual(second.options.map((option) => option.id), ['approve', 'discard']);
+    assert.equal((await answer('alice', second.id, { option_id: 'revise' })).status, 400);
+    await discard(second.id);
+    await complete(bridge.token, id, '完成（假資料）');
+  } finally {
+    await bridge.retire();
+  }
 });

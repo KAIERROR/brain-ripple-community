@@ -1,0 +1,15 @@
+# test: apps/web/src/stop-work.test.tsx
+# expect-red: both ways of stopping say schedules pause too, and who turns them back on
+diff --git a/apps/web/src/stop-work.tsx b/apps/web/src/stop-work.tsx
+index e42f605a..d3312d6a 100644
+--- a/apps/web/src/stop-work.tsx
++++ b/apps/web/src/stop-work.tsx
+@@ -138,7 +138,7 @@ export function StopWorkView({ state, isCore, onAction, onSend, tooSoon, trigger
+         <div key="confirm" className="stop-panel everyone" role="alertdialog" aria-labelledby="stop-panel-title" aria-describedby="stop-panel-note"
+           onKeyDown={ignoreHeldEnter}>
+           <strong id="stop-panel-title">{question.title}</strong>
+-          <p id="stop-panel-note">包含同事的工作，停掉後要重新交辦。{schedulesPausedNote}<br />{question.note}</p>
++          <p id="stop-panel-note">包含同事的工作，停掉後要重新交辦。<br />{question.note}</p>
+           <button type="button" className="stop-choice danger outline" disabled={busy} onClick={event => {
+             if (tooSoon(event)) return;
+             const human = pressedByHuman('stop_all', event);

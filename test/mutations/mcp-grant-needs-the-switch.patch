@@ -1,0 +1,15 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: an MCP grant needs its Mac paired with a matching key, not the Computer Use switch
+diff --git a/apps/api/migrations/205-conversation-grants-own-agents.sql b/apps/api/migrations/205-conversation-grants-own-agents.sql
+index d0a307ab..7aaa92c8 100644
+--- a/apps/api/migrations/205-conversation-grants-own-agents.sql
++++ b/apps/api/migrations/205-conversation-grants-own-agents.sql
+@@ -144,7 +144,7 @@ CREATE OR REPLACE FUNCTION br_use_mcp_grant(p_task text, p_server_key text, p_to
+       AND g.ended_at IS NULL
+       AND br_own_agent(g.agent_id, g.user_id) AND br_own_agent(g.dm_agent_id, g.user_id)
+       AND g.expires_at > clock_timestamp()
+-      AND b.owner_id = br_user() AND b.revoked_at IS NULL AND b.desktop_key IS NOT NULL AND NOT b.desktop_key_mismatch
++      AND b.owner_id = br_user() AND b.revoked_at IS NULL AND b.desktop_key IS NOT NULL AND NOT b.desktop_key_mismatch AND b.computer_use_enabled
+     LIMIT 1
+   $$;
+ 

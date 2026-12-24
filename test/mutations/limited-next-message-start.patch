@@ -1,0 +1,15 @@
+# test: apps/api/test/limited-knowledge-reads.integration.ts
+# expect-red: a message sent while the one before still runs is marked when it starts
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index c5de71c..697a8d6 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -402,7 +402,7 @@ export class AgentDm {
+         const agentId = task.handoff.entry?.kind === 'agent_dm' ? task.handoff.entry.agent_id : task.agent_id;
+         const turns = this.history(await this.turns(tx, session, agentId, seq), level);
+         // A turn that ended, or read on, after this message was sent.
+-        await raiseTaskLevel(tx, session, task, { limited: turns.some((turn) => turn.limited),
++        await raiseTaskLevel(tx, session, task, {
+           people: turns.some((turn) => turn.people),
+           localNotes: turns.some((turn) => turn.localNotes) });
+         history = turns.flatMap((turn) => [

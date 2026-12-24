@@ -11,24 +11,53 @@ private func soon(_ what: () -> Bool) -> Bool {
     for _ in 0..<1000 { if what() { return true }; usleep(5000) }
     return what()
 }
+/// A value that the test sets while a queue may be reading it.
+@propertyWrapper
+private final class Guarded<Value> {
+    private let lock = NSLock()
+    private var value: Value
+    init(wrappedValue: Value) { value = wrappedValue }
+    var wrappedValue: Value {
+        get { lock.withLock { value } }
+        set { lock.withLock { value = newValue } }
+    }
+}
 
 private let form = "https://login.example.test/"
 private let home = "https://login.example.test/home"
 private let password = "Fake-pw-\"0001\"&密"
 private let itemID = UUID(uuidString: "00000000-0000-4000-8000-000000000001")!
 
+// Made once: the same item is the same bytes each time it is read.
+private let login = try? JSONEncoder().encode(VaultLoginItem(origins: ["https://login.example.test"], username: "someone", password: password,
+                                                             totp: .init(secret: "JBSWY3DPEHPK3PXP")))
 private struct Items: VaultItemSource {
-    func load(_ id: UUID) -> Data? {
-        id == itemID ? try? JSONEncoder().encode(VaultLoginItem(origins: ["https://login.example.test"], username: "someone", password: password,
-                                                                totp: .init(secret: "JBSWY3DPEHPK3PXP"))) : nil
+    func load(_ id: UUID) -> Data? { id == itemID ? login : nil }
+}
+
+/// Its way out: takes the browser or not, and has an answer for its own question only.
+private final class Wall: AgentWall {
+    var takes = true
+    /// While the browser is checked.
+    var during: () -> Void = {}
+    func holds(_ pipe: AgentPipe) -> Bool {
+        let answered = pipe.call("Test.wall") != nil
+        during()
+        return answered && takes
     }
+    func answer(_ params: [String: Any]) -> [String: String] {
+        (params["authChallenge"] as? [String: Any])?["source"] as? String == "Proxy" ? ["response": "ProvideCredentials", "password": "wall-canary"] : ["response": "CancelAuth"]
+    }
+    func close() {}
 }
 
 /// A browser of the test's own: answers what a method's entry says, and records everything sent.
 private final class FakeBrowser: AgentProcess {
     typealias Params = [String: Any]
     let pid: Int32 = 4242
-    var keepsNothing = true
+    @Guarded var keepsNothing = true
+    let guarded = Wall()
+    var wall: AgentWall { guarded }
     private let reader = DispatchQueue(label: "fake.browser")
     private let guardian = NSLock()
     private var record: [(method: String, params: Params, session: String?)] = []
@@ -36,15 +65,15 @@ private final class FakeBrowser: AgentProcess {
     private var ended: () -> Void = {}
     private var isClosed = false
     /// Asked to close, the process stays until `leave`.
-    var lingers = false
+    @Guarded var lingers = false
     /// nil answers with an error; a missing entry with an empty result.
-    var answers: [String: (Params, String?) -> Params?] = [:]
+    @Guarded var answers: [String: (Params, String?) -> Params?] = [:]
     /// Runs before the answer to a method, on the browser's side.
-    var before: [String: (Params) -> Void] = [:]
-    var silent: Set<String> = []
+    @Guarded var before: [String: (Params) -> Void] = [:]
+    @Guarded var silent: Set<String> = []
     var pages = 0
-    var tree: Params = [:]
-    var field: Params = ["tag": "input", "type": "password", "editable": false]
+    @Guarded var tree: Params = [:]
+    @Guarded var field: Params = ["tag": "input", "type": "password", "editable": false]
 
     init() {
         answers["Target.createTarget"] = { [unowned self] _, _ in
@@ -120,15 +149,15 @@ private final class FakeBrowser: AgentProcess {
 /// A Bridge of the test's own.
 private final class Bridge {
     let fake = FakeBrowser()
-    var states: [AgentBrowser.State] = []
-    private(set) var starts = 0
-    var refusal: AgentRefusal?
-    var whileListed: () -> Void = {}
+    @Guarded var states: [AgentBrowser.State] = []
+    @Guarded private(set) var starts = 0
+    @Guarded var refusal: AgentRefusal? = nil
+    @Guarded var whileListed: () -> Void = {}
     private let guardian = NSLock()
     private var got: [[String: Any]] = []
     private var number = 0
     private(set) var browser: AgentBrowser!
-    var clock = Date(timeIntervalSince1970: 1_000_000)
+    @Guarded var clock = Date(timeIntervalSince1970: 1_000_000)
 
     init(mayFill: Bool = true) {
         browser = AgentBrowser(start: { [unowned self] in starts += 1; return refusal.map { .failure($0) } ?? .success(fake) }, items: Items(),
@@ -179,6 +208,8 @@ private final class Bridge {
 @main
 private struct AgentBrowserTests {
     static func main() {
+        // Each line is written when it is printed.
+        setvbuf(stdout, nil, _IOLBF, 0)
         openAndTabs()
         commands()
         origins()
@@ -214,6 +245,20 @@ private struct AgentBrowserTests {
         check(soon { bridge.events.suffix(2) == ["document t1 2 \(form) ", "tab t1 2 \(form) Sign in"] }, "a page and its title are told")
         fake.title("P1", form, "Sign in (1)")
         check(bridge.cdp("Page.getFrameTree") != nil && bridge.events.last == "tab t1 2 \(form) Sign in (1)", "a title that changed is told with the next read")
+        fake.clear()
+        var flood = 500
+        let tab = "P\(1)", session = "S-" + tab // The fake's first tab.
+        fake.does { fake.answers["Target.getTargetInfo"] = { _, _ in
+            while flood > 0 { flood -= 1; fake.emit("Page.loadEventFired", [:], session) }
+            return ["targetInfo": ["targetId": tab, "url": form, "title": "Sign in (2)"]]
+        } }
+        fake.does { fake.emit("Page.loadEventFired", [:], "S-P1") }
+        let asked = soon { fake.sent("Target.getTargetInfo").count >= 2 }
+        usleep(200_000)
+        check(asked && fake.sent("Target.getTargetInfo").count == 2, "500 pieces of news ask for the title once more, not 500 times")
+        fake.title(tab, form, "Sign in (3)")
+        fake.does { fake.emit("Page.domContentEventFired", [:], session) }
+        check(soon { bridge.events.last == "tab t1 2 \(form) Sign in (3)" }, "and the next news asks again")
         check(bridge.ask(["op": "open"]) != nil && bridge.starts == 1 && bridge.events.last == "tab t1 2   locked", "open again starts nothing and locks what is there")
         // Another tab that arrives while newTab waits is not taken for it.
         fake.answers["Target.createTarget"] = { _, _ in fake.attach("X"); fake.attach("P9"); return ["targetId": "P9"] }
@@ -248,6 +293,25 @@ private struct AgentBrowserTests {
             if turn == "R1" { asks.browser.takeOver() }
         }
         check(!asks.told.contains { "\($0)".contains("secret") }, "what a page asked for is not told")
+        // The question of its own way out is answered by that, and is told as little.
+        asks.fake.does { asks.fake.emit("Fetch.authRequired", ["requestId": "R3", "authChallenge": ["source": "Proxy"]]) }
+        check(soon { let last = asks.fake.sent("Fetch.continueWithAuth").last; return last?["requestId"] as? String == "R3" && last?["authChallengeResponse"] as? [String: String] == ["response": "ProvideCredentials", "password": "wall-canary"] }
+              && !asks.told.contains { "\($0)".contains("canary") }, "the browser's own way out gets its password")
+
+        // The way out is checked before there is any page, and its page is nobody's tab.
+        let walled = Bridge()
+        walled.fake.guarded.during = { walled.fake.does { walled.fake.attach("W"); walled.fake.page("W", "LW", "http://check.invalid/") } }
+        check(walled.ask(["op": "open"]) != nil && walled.events.isEmpty, "the page of that check is not told")
+        let order = walled.fake.sent.map(\.method)
+        if order != ["Browser.setDownloadBehavior", "Fetch.enable", "Test.wall", "Target.setAutoAttach"] { print("  (asked in this order: \(order))") }
+        check(order == ["Browser.setDownloadBehavior", "Fetch.enable", "Test.wall", "Target.setAutoAttach"], "the way out is checked before any other page")
+        walled.fake.does { walled.fake.emit("Target.detachedFromTarget", ["sessionId": "S-W"]) }
+        check(walled.ask(["op": "newTab", "url": home])?["tabId"] as? String == "t1" && walled.events.allSatisfy { !$0.contains("t2") }, "the first tab is the first one that was asked for")
+        let open = Bridge()
+        open.fake.guarded.takes = false
+        let wanted = open.send(["op": "open"])
+        check(soon { !open.answers(wanted).isEmpty } && open.answers(wanted)[0]["result"] == nil && "\(open.answers(wanted)[0])".contains("chrome_unusable"), "a browser with another way out is refused")
+        check(soon { open.fake.closed } && open.fake.sent("Target.setAutoAttach").isEmpty && open.fake.sent("Target.createTarget").isEmpty, "and closed before it opened a page")
         // The browser ends.
         bridge.forget()
         fake.close()

@@ -1,0 +1,13 @@
+# test: apps/api/test/stop-count.integration.ts
+# expect-red: outside the core tier the database refuses the tenant-wide stop, and no task stops
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -399,7 +399,6 @@
+   DECLARE
+     v_ids text[];
+   BEGIN
+-    IF NOT br_is_admin() THEN RAISE EXCEPTION 'tenant admin required' USING ERRCODE = '42501'; END IF;
+     WITH open_tasks AS MATERIALIZED (
+       SELECT t.tenant_id, t.id FROM agent_tasks t WHERE t.tenant_id = br_tenant()
+         AND t.status = ANY (br_open_task_statuses())

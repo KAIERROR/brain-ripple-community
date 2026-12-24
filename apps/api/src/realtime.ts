@@ -20,6 +20,9 @@ import { maskApprovals, maskStaffMessages, maskTasks } from './task-timeline.ts'
 import { agentConversations, conversationOfMessage } from './agent-conversations.ts';
 import { readLevelRaise, readStreamEvent } from './dm.ts';
 import { readDecisionCard } from './decisions.ts';
+import { readStaffPlanRecord } from './staff-plan-dispatch.ts';
+import { sourceOf, upgradeSlots } from './source-limit.ts';
+import type { UpgradeSlot, UpgradeSlots } from './source-limit.ts';
 
 type Db = ReturnType<typeof openDb>;
 type Log = (message: string) => void;
@@ -30,10 +33,11 @@ const noticeSchema = z.strictObject({
   scope: z.enum(['channel', 'dm', 'agent']),
   conversation_id: objectId,
   kind: z.enum(['message.created', 'message.edited', 'message.deleted', 'topic.renamed', 'dm.created', 'dm_message.created',
-    'dm_message.edited', 'dm_message.deleted', 'channel.member_added', 'channel.member_removed', 'read.changed',
+    'dm_message.edited', 'dm_message.deleted', 'channel.member_added', 'channel.member_removed',
+    'channel.agent_auto_speak_changed', 'read.changed',
     'staff_message.created', 'task.updated', 'approval.requested', 'approval.decided', 'agent.status',
     'task.stream', 'level_raise.requested', 'level_raise.decided', 'decision_card.requested', 'decision_card.decided',
-    'promotion.requested', 'promotion.decided', 'agent_conversation.changed']),
+    'promotion.requested', 'promotion.decided', 'agent_conversation.changed', 'staff_plan.updated']),
   message_id: objectId.optional(),
   user_id: objectId.optional(),
   seq: z.number().int().positive().optional(),
@@ -145,6 +149,13 @@ export interface GatewayOptions {
   heartbeatMs?: number;
   pongTimeoutMs?: number;
   maxConnectionsPerUser?: number;
+  /**
+   * Upgrades that do not end in a connection. A source (sourceOf) has two buckets, one for upgrades with a session
+   * cookie and one for those without. Default 60 a minute each: 120 a minute per source in all.
+   */
+  upgradeLimit?: UpgradeSlots;
+  /** Whether the request carries a session cookie, good or not. Without this option every upgrade counts as one without. */
+  hasSessionCookie?: (headers: Headers) => boolean;
   log?: Log;
   agents?: AgentAccess;
 }
@@ -154,6 +165,13 @@ interface Connection {
   session: DbSession;
   headers: Headers;
   lastPong: number;
+}
+
+/** The slot an upgrade took before its handshake, and where it came from. */
+interface Upgrade {
+  slot: UpgradeSlot;
+  source: string;
+  withCookie: boolean;
 }
 
 const maxFrameBytes = 1024;
@@ -170,7 +188,8 @@ function requestHeaders(request: IncomingMessage) {
 export function attachRealtime(server: Server, options: GatewayOptions) {
   const {
     db, bus, resolveSession, trustedOrigins, heartbeatMs = defaultHeartbeatMs, pongTimeoutMs = 60_000,
-    maxConnectionsPerUser = 5, log = (message: string) => { console.warn(message); },
+    maxConnectionsPerUser = 5, upgradeLimit = upgradeSlots(), hasSessionCookie = () => false,
+    log = (message: string) => { console.warn(message); },
   } = options;
   const agents = options.agents ?? new AgentAccess(new AuthzSync(db, unavailableAuthz, log));
   const wss = new WebSocketServer({ noServer: true, maxPayload: maxFrameBytes });
@@ -192,11 +211,21 @@ export function attachRealtime(server: Server, options: GatewayOptions) {
       socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
       return;
     }
-    wss.handleUpgrade(request, socket, head, (ws) => { void accept(ws, request); });
+    // Every upgrade takes a slot of its source before the handshake; one that ends in a connection gives it back in
+    // accept(). With and without a session cookie count apart, so upgrades without one leave room for signed-in people.
+    const headers = requestHeaders(request);
+    const source = sourceOf(headers);
+    const withCookie = hasSessionCookie(headers);
+    const slot = upgradeLimit.take((withCookie ? 'signed:' : 'anon:') + source);
+    if (!slot) {
+      socket.end('HTTP/1.1 429 Too Many Requests\r\nRetry-After: 60\r\nConnection: close\r\n\r\n');
+      return;
+    }
+    wss.handleUpgrade(request, socket, head, (ws) => { void accept(ws, request, { slot, source, withCookie }); });
   };
   server.on('upgrade', onUpgrade);
 
-  async function accept(socket: WebSocket, request: IncomingMessage) {
+  async function accept(socket: WebSocket, request: IncomingMessage, upgrade: Upgrade) {
     const state: { connection?: Connection } = {};
     socket.on('error', () => undefined);
     socket.on('message', (data: RawData, isBinary: boolean) => {
@@ -240,6 +269,9 @@ export function attachRealtime(server: Server, options: GatewayOptions) {
     }
     if (socket.readyState !== socket.OPEN) return;
     if (!session) {
+      // The cookie signed nobody in, so this counts as an upgrade without one. It moves only when that bucket has a slot
+      // left; otherwise it keeps the slot it has. Either way it holds one, so a source stays within its two buckets.
+      if (upgrade.withCookie && upgradeLimit.take('anon:' + upgrade.source)) upgrade.slot.giveBack();
       socket.close(closeCodes.unauthorized, 'unauthorized');
       return;
     }
@@ -253,6 +285,7 @@ export function attachRealtime(server: Server, options: GatewayOptions) {
     state.connection = connection;
     set.add(connection);
     connections.set(key, set);
+    upgrade.slot.giveBack();
     send(connection, { type: 'hello', user_id: session.userId, server_time: new Date().toISOString() });
   }
 
@@ -329,10 +362,13 @@ export function attachRealtime(server: Server, options: GatewayOptions) {
       const added = notice.kind === 'channel.member_added';
       membership.set(notice.tenant_id + '|' + notice.conversation_id + '|' + notice.user_id, added);
       const targets = recipients.get(notice.user_id);
-      if (added && targets) {
+      if (targets) {
         const session = { tenantId: notice.tenant_id, userId: notice.user_id };
         const channel = (await asRecipient(session, (tx) => readChannels(tx, session, notice.conversation_id))).at(0);
+        // The person's sidebar follows: a channel they joined, or one they still read without being in it (public, so
+        // my_role changes), is put in again; one they no longer read goes.
         if (channel) sendAll(targets, [{ type: 'channel.joined', channel }]);
+        else if (!added) sendAll(targets, [{ type: 'channel.left', channel_id: notice.conversation_id }]);
       }
       await membersChanged(notice, recipients);
       return;
@@ -359,6 +395,16 @@ export function attachRealtime(server: Server, options: GatewayOptions) {
         if (notice.scope === 'agent') return [];
         const conversation = { scope: notice.scope, id: notice.conversation_id };
         switch (notice.kind) {
+          case 'channel.agent_auto_speak_changed': {
+            if (notice.scope !== 'channel') return [];
+            // Read membership live. Even public channels only notify their current members about this setting.
+            const setting = (await sql<{ agent_auto_speak: boolean }>`select agent_auto_speak from channels
+              where tenant_id = ${session.tenantId} and id = ${notice.conversation_id}
+                and br_channel_role(tenant_id, id) is not null`.execute(tx)).rows.at(0);
+            return setting ? [{
+              type: 'channel.agent_auto_speak_changed', channel_id: notice.conversation_id, enabled: setting.agent_auto_speak,
+            }] : [];
+          }
           case 'message.created':
           case 'message.edited':
           case 'message.deleted': {
@@ -417,7 +463,8 @@ export function attachRealtime(server: Server, options: GatewayOptions) {
     if (kind === 'staff_message.created' || kind === 'approval.requested' || kind === 'approval.decided'
       || kind === 'task.stream' || kind === 'level_raise.requested' || kind === 'level_raise.decided'
       || kind === 'decision_card.requested' || kind === 'decision_card.decided'
-      || kind === 'promotion.requested' || kind === 'promotion.decided' || kind === 'agent_conversation.changed') {
+      || kind === 'promotion.requested' || kind === 'promotion.decided' || kind === 'agent_conversation.changed'
+        || kind === 'staff_plan.updated') {
       if (!notice.user_id) return;
       const targets = recipients.get(notice.user_id);
       if (!targets) return;
@@ -448,6 +495,10 @@ export function attachRealtime(server: Server, options: GatewayOptions) {
           return [kind === 'level_raise.requested'
             ? { type: 'task.level_raise_requested', task_id: card.task_id, level_raise: card }
             : { type: 'task.level_raise_decided', task_id: card.task_id, level_raise: card }];
+        }
+        if (kind === 'staff_plan.updated') {
+          const plan = await readStaffPlanRecord(tx, session, agents, id);
+          return plan ? [{ type: kind, plan }] : [];
         }
         if (kind === 'decision_card.requested' || kind === 'decision_card.decided') {
           const card = await readDecisionCard(tx, session, id);
@@ -482,7 +533,7 @@ export function attachRealtime(server: Server, options: GatewayOptions) {
           case 'task.updated': {
             const row = await readTaskRow(tx, session, id);
             if (!row) return [];
-            const view = (await maskTasks(tx, session, agents, [toTask(row)])).at(0);
+            const view = (await maskTasks(tx, session, agents, [toTask(row, session)])).at(0);
             return view ? [{ type: 'task.updated', task: view }] : [];
           }
           case 'agent.status': {

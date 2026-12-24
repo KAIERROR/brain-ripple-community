@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: a run keeps the old list until the server agreed to the one the person read, which is a new decision
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -261,7 +261,7 @@
+       prepared.delete(id);
+       const named = { ...now.state, keys_left: [...now.state.keys_left.filter(item => item.id !== id), { id, name: entry.name }] };
+       const on: McpEntry = { ...entry, changed: false, reopen: undefined,
+-        accepted: { id: newAcceptedId(), has_keys: copy.has_keys, tools: [...copy.tools], confirmed: true } };
++        accepted: { id: entry.accepted?.id ?? newAcceptedId(), has_keys: copy.has_keys, tools: [...copy.tools], confirmed: true } };
+       try {
+         if (copy.has_keys && !entry.accepted) {
+           await saveExtensions(root, named);

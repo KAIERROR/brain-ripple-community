@@ -1,0 +1,14 @@
+# test: apps/web/src/auth-shell-desktop.test.tsx
+# expect-red: a 401 tells the app that the person signed out
+diff --git a/apps/web/src/auth-shell.tsx b/apps/web/src/auth-shell.tsx
+index 04334ed..b1dfb48 100644
+--- a/apps/web/src/auth-shell.tsx
++++ b/apps/web/src/auth-shell.tsx
+@@ -44,7 +44,6 @@ export function expire(drafts: Pick<Drafts, 'clear'>, store?: NavStore) {
+   drafts.clear();
+   setSigner(undefined);
+   forgetNav(store);
+-  desktopSignedOut();
+   return { user: undefined, error: expiredText };
+ }
+ 

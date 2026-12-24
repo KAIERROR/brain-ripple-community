@@ -6,8 +6,12 @@ import { after, test } from 'node:test';
 import { serve } from '@hono/node-server';
 import { sql } from 'kysely';
 import { WebSocket } from 'ws';
+import { z } from 'zod';
 import { audit as auditLog, verifyAudit } from '@brain-ripple/audit';
-import { channelRecord, chatApiError, dmMessagePage, dmMessageRecord, dmRecord, messageRecord } from '@brain-ripple/contracts/chat';
+import {
+  channelRecord, chatApiError, dmMessagePage, dmMessageRecord, dmRecord, messagePage, messageRecord,
+} from '@brain-ripple/contracts/chat';
+import { decisionDetail } from '@brain-ripple/contracts/decisions';
 import { workspaceApiPaths } from '@brain-ripple/contracts/members';
 import { orgUnitDetail } from '@brain-ripple/contracts/org-units';
 import type { Tier } from '@brain-ripple/contracts/members';
@@ -22,13 +26,13 @@ import { AgentAccess } from '../src/agents.ts';
 import type { Audit } from '../src/audit-port.ts';
 import { AuthzSync } from '../src/authz-sync.ts';
 import { memoryAuthz } from '../src/authz.ts';
-import { openDb, withSystemTenant } from '../src/db.ts';
+import { openDb, withSession, withSystemTenant } from '../src/db.ts';
 import { syncDatabaseUrl } from '../src/deployment-guard.ts';
 import { Orchestrator } from '../src/orchestration.ts';
 import { attachRealtime, createPgRealtimeBus } from '../src/realtime.ts';
 import {
-  decidedMessage, declinedAgainMessage, decisionLevelMessage, expiredMessage, privateChannelMessage, removedMessageMessage,
-  staleMessage, sweepPromotions,
+  channelAuthor, copyTooLongMessage, decidedMessage, declinedAgainMessage, decisionLevelMessage, expiredMessage, levelBelowSourceMessage,
+  levelPickMessage, levelUnreadMessage, privateChannelMessage, removedMessageMessage, staleMessage, sweepPromotions, unreadWorkItemMessage,
 } from '../src/promotions.ts';
 
 const url = process.env.DATABASE_URL;
@@ -164,9 +168,32 @@ void test('channel messages become a work item at once, at the channel level, wi
   for (const text of [title, first.body, third.body, room.name]) assert.ok(!logged.includes(text), 'the audit log names no text');
 });
 
-void test('a decision only comes from a public channel', async () => {
+void test('messages of an archived channel still become a work item and a decision', async () => {
   const f = await fixture({ alice: 'core' });
-  for (const level of ['public']) {
+  const room = await f.channel('alice', 'public', 'public');
+  const message = await f.post('alice', room.id, 'FAKE agreed before the archive ' + randomUUID());
+  await sql`update channels set archived = true where tenant_id = ${f.tenantId} and id = ${room.id}`.execute(admin);
+  await f.expectError(f.call('alice', '/channels/' + room.id + '/messages', { topic: 'general', body: 'FAKE late' }),
+    409, 'CHANNEL_ARCHIVED');
+  for (const [kind, prefix] of [['work_item', 'wi_'], ['decision', 'dec_']] as const) {
+    const made = await f.call('alice', '/promotions', {
+      source_kind: 'channel', channel_id: room.id, message_ids: [message.id], target_kind: kind, title: 'FAKE ' + kind,
+      ...(kind === 'decision' ? { note: 'FAKE we do it' } : {}),
+    });
+    assert.equal(made.status, 201, kind + ' ' + JSON.stringify(made.json));
+    const objectId = promotionMade.parse(made.json).object_id;
+    assert.ok(objectId.startsWith(prefix), kind);
+    const copied = (await (kind === 'work_item'
+      ? sql<{ text: string }>`select description as text from work_items where tenant_id = ${f.tenantId} and id = ${objectId}`
+      : sql<{ text: string }>`select context as text from decisions where tenant_id = ${f.tenantId} and id = ${objectId}`)
+      .execute(admin)).rows.at(0)?.text;
+    assert.ok(copied?.includes(message.body), kind + ' carries the old message');
+  }
+});
+
+void test('a decision comes from a public or internal channel, confidential unless chosen', async () => {
+  const f = await fixture({ alice: 'core' });
+  for (const level of ['public', 'internal']) {
     const room = await f.channel('alice', 'public', level);
     const message = await f.post('alice', room.id, 'FAKE we agreed ' + randomUUID());
     const made = await f.call('alice', '/promotions', {
@@ -176,19 +203,23 @@ void test('a decision only comes from a public channel', async () => {
     assert.equal(made.status, 201, JSON.stringify(made.json));
     const objectId = promotionMade.parse(made.json).object_id;
     assert.match(objectId, /^dec_/);
-    const row = (await sql<{ context: string; decision: string; status: string; decided_by: string }>`select context,
-        decision, status, decided_by from decisions where tenant_id = ${f.tenantId} and id = ${objectId}`.execute(admin)).rows[0];
+    const row = (await sql<{ context: string; decision: string; status: string; decided_by: string; data_level: string }>`select
+        context, decision, status, decided_by, data_level from decisions where tenant_id = ${f.tenantId} and id = ${objectId}`
+      .execute(admin)).rows[0];
     assert.ok(row);
     assert.ok(row.context.includes(message.body));
-    assert.deepEqual([row.decision, row.status, row.decided_by], ['FAKE we do it', 'proposed', f.ids.alice]);
+    assert.deepEqual([row.decision, row.status, row.decided_by, row.data_level], ['FAKE we do it', 'proposed', f.ids.alice,
+      'confidential'], level);
   }
   const decisionsBefore = await count('decisions', f.tenantId);
   for (const level of ['confidential', 'secret']) {
     const room = await f.channel('alice', 'public', level);
     const message = await f.post('alice', room.id, 'FAKE secret plan ' + randomUUID());
-    await f.expectError(f.call('alice', '/promotions', {
-      source_kind: 'channel', channel_id: room.id, message_ids: [message.id], target_kind: 'decision', title: 'FAKE',
-    }), 409, 'CONFLICT', decisionLevelMessage);
+    for (const chosen of [{}, { data_level: level }]) {
+      await f.expectError(f.call('alice', '/promotions', {
+        source_kind: 'channel', channel_id: room.id, message_ids: [message.id], target_kind: 'decision', title: 'FAKE', ...chosen,
+      }), 409, 'CONFLICT', decisionLevelMessage);
+    }
     // A work item keeps the channel's level, so it may.
     const made = await f.call('alice', '/promotions', {
       source_kind: 'channel', channel_id: room.id, message_ids: [message.id], target_kind: 'work_item', title: 'FAKE',
@@ -201,32 +232,177 @@ void test('a decision only comes from a public channel', async () => {
   assert.equal(await count('decisions', f.tenantId), decisionsBefore);
 });
 
-void test('an internal channel message does not become a decision a guest could read (409, nothing made)', async () => {
-  const f = await fixture({ alice: 'core', ivan: 'inner', gus: 'guest' });
+void test('a decision is read by its level only: its outer maker and a guest do not read a confidential one, anywhere', async () => {
+  const f = await fixture({ alice: 'core', ivan: 'inner', olive: 'outer', gus: 'guest' });
   const internal = await f.channel('alice', 'public', 'internal');
+  const title = 'FAKE-DECISION-' + randomUUID();
   const said = await f.post('alice', internal.id, 'FAKE internal plan ' + randomUUID());
-  await f.expectError(f.call('alice', '/promotions', {
-    source_kind: 'channel', channel_id: internal.id, message_ids: [said.id], target_kind: 'decision',
-    title: 'FAKE decision', note: 'FAKE we do it',
-  }), 409, 'CONFLICT', decisionLevelMessage);
-  assert.deepEqual(await Promise.all([count('decisions', f.tenantId), count('message_promotions', f.tenantId)]), [0, 0]);
-  assert.equal((await f.call('gus', '/channels/' + internal.id + '/messages')).status, 404);
-
-  const open = await f.channel('alice', 'public', 'public');
-  const agreed = await f.post('alice', open.id, 'FAKE public plan ' + randomUUID());
-  const made = await f.call('alice', '/promotions', {
-    source_kind: 'channel', channel_id: open.id, message_ids: [agreed.id], target_kind: 'decision', title: 'FAKE decision',
+  const made = await f.call('olive', '/promotions', {
+    source_kind: 'channel', channel_id: internal.id, message_ids: [said.id], target_kind: 'decision', title, note: 'FAKE we do it',
   });
   assert.equal(made.status, 201, JSON.stringify(made.json));
-  const path = '/decisions/' + promotionMade.parse(made.json).object_id;
-  const decision = await f.call('ivan', path);
-  assert.equal(decision.status, 200, JSON.stringify(decision.json));
-  await f.expectError(f.call('gus', path), 404, 'NOT_FOUND');
-  assert.ok(JSON.stringify(decision.json).includes(agreed.body));
-  assert.deepEqual(await Promise.all([count('decisions', f.tenantId), count('message_promotions', f.tenantId)]), [1, 1]);
+  const id = promotionMade.parse(made.json).object_id;
+  assert.equal((await sql<{ data_level: string; created_by: string }>`select data_level, created_by from decisions
+    where tenant_id = ${f.tenantId} and id = ${id}`.execute(admin)).rows[0]?.data_level, 'confidential');
+  const listed = z.object({ items: z.array(z.object({ id: z.string() }).loose()) });
+  const sees = async (who: string) => {
+    const one = (await f.call(who, '/decisions/' + id)).status;
+    const view = (await f.call(who, '/decision-views/' + id)).status;
+    const list = listed.parse((await f.call(who, '/decisions?limit=100')).json).items.some((row) => row.id === id);
+    const views = listed.parse((await f.call(who, '/decision-views?view=history&limit=100')).json).items.some((row) => row.id === id);
+    const graph = listed.parse((await f.call(who, '/graph?type=decision&limit=50')).json).items.some((row) => row.id === id);
+    const found = listed.parse((await f.call(who, '/refs/search?q=' + encodeURIComponent(title) + '&type=decision')).json).items
+      .some((row) => row.id === id);
+    return [one, view, list, views, graph, found];
+  };
+  assert.deepEqual(await sees('alice'), [200, 200, true, true, true, true]);
+  assert.deepEqual(await sees('ivan'), [200, 200, true, true, true, true]);
+  for (const who of ['olive', 'gus']) assert.deepEqual(await sees(who), [404, 404, false, false, false, false], who);
+  // At internal, the outer maker reads it; a guest still does not.
+  await sql`update decisions set data_level = 'internal' where tenant_id = ${f.tenantId} and id = ${id}`.execute(admin);
+  assert.deepEqual(await sees('olive'), [200, 200, true, true, true, true]);
+  assert.deepEqual(await sees('gus'), [404, 404, false, false, false, false]);
+
+  // A chain step the reader cannot read is there, hidden, though RLS shows its maker the row; nobody names an unread one.
+  await sql`update decisions set data_level = 'secret' where tenant_id = ${f.tenantId} and id = ${id}`.execute(admin);
+  const again = await f.post('alice', internal.id, 'FAKE internal plan ' + randomUUID());
+  const newer = promotionMade.parse((await f.call('ivan', '/promotions', {
+    source_kind: 'channel', channel_id: internal.id, message_ids: [again.id], target_kind: 'decision', title: 'FAKE newer',
+    data_level: 'internal',
+  })).json).object_id;
+  assert.equal((await f.call('ivan', '/decisions/' + newer + '/status', { status: 'decided' }, 'PATCH')).status, 200);
+  assert.equal((await f.call('alice', '/decisions/' + id + '/status', { status: 'decided' }, 'PATCH')).status, 200);
+  await f.expectError(f.call('ivan', '/decisions/' + newer + '/status', { status: 'superseded', superseded_by: id }, 'PATCH'),
+    409, 'CONFLICT');
+  assert.equal((await sql<{ status: string }>`select status from decisions where tenant_id = ${f.tenantId} and id = ${newer}`
+    .execute(admin)).rows[0]?.status, 'decided');
+  assert.equal((await f.call('alice', '/decisions/' + id + '/status', { status: 'superseded', superseded_by: newer }, 'PATCH')).status,
+    200);
+  const chain = decisionDetail.parse((await f.call('olive', '/decision-views/' + newer)).json);
+  assert.deepEqual(chain.replaced, [{ hidden: true }]);
+  assert.ok(!JSON.stringify(chain).includes(title));
+  assert.equal(decisionDetail.parse((await f.call('alice', '/decision-views/' + newer)).json).replaced[0]?.hidden, false);
 });
 
-void test('a guest cannot promote a public channel message into a decision (403, nothing made); an outer member can', async () => {
+void test('a decision named in a message shows by its level only, also to the one who made it or decides it', async () => {
+  const f = await fixture({ alice: 'core', olive: 'outer', gus: 'guest' });
+  const room = await f.channel('alice', 'private', 'public', ['olive', 'gus']);
+  // Confidential (the default): above an outer member and a guest.
+  const decision = async (maker: string, decider: string) => {
+    const id = 'dec_' + randomUUID();
+    await sql`insert into decisions (id, tenant_id, title, context, decision, decided_by, status, created_by)
+      values (${id}, ${f.tenantId}, ${'FAKE-NAMED-' + id}, '', '', ${f.ids[decider]}, 'decided', ${f.ids[maker]})`.execute(admin);
+    return id;
+  };
+  const made = await decision('olive', 'alice');
+  const forOlive = await decision('alice', 'olive');
+  const forGus = await decision('alice', 'gus');
+  const all = [made, forOlive, forGus];
+  const sent = await f.call('alice', '/channels/' + room.id + '/messages', {
+    topic: 'general', body: 'FAKE', refs: all.map((id) => ({ type: 'decision', id })),
+  });
+  assert.equal(sent.status, 201, JSON.stringify(sent.json));
+  // Row security alone gives each of them the rows they made or decide.
+  const rowsOf = (who: string) => withSession(db, { tenantId: f.tenantId, userId: f.ids[who] }, async (tx) =>
+    (await sql<{ id: string }>`select id from decisions where tenant_id = ${f.tenantId}`.execute(tx)).rows.map((row) => row.id).sort());
+  assert.deepEqual(await rowsOf('olive'), [made, forOlive].sort());
+  assert.deepEqual(await rowsOf('gus'), [forGus]);
+  const refsFor = async (who: string) => {
+    const read = await f.call(who, '/channels/' + room.id + '/messages');
+    assert.equal(read.status, 200, JSON.stringify(read.json));
+    return { refs: messagePage.parse(read.json).items[0]?.refs, text: JSON.stringify(read.json) };
+  };
+  const shown = all.map((id) => ({ visible: true, type: 'decision', id, title: 'FAKE-NAMED-' + id, status: 'decided' }));
+  const hidden = all.map(() => ({ visible: false, type: 'decision', id: null }));
+  assert.deepEqual((await refsFor('alice')).refs, shown);
+  for (const who of ['olive', 'gus']) {
+    const { refs, text } = await refsFor(who);
+    assert.deepEqual(refs, hidden, who);
+    assert.ok(!text.includes('FAKE-NAMED-') && all.every((id) => !text.includes(id)), who);
+  }
+  // At internal, the outer member sees all three; the guest still sees none.
+  await sql`update decisions set data_level = 'internal' where tenant_id = ${f.tenantId}`.execute(admin);
+  assert.deepEqual((await refsFor('olive')).refs, shown);
+  assert.deepEqual((await refsFor('gus')).refs, hidden);
+});
+
+void test('only core and inner choose a level: never wider than the channel, never one they do not read (nothing made)', async () => {
+  const f = await fixture({ alice: 'core', ivan: 'inner', olive: 'outer', gus: 'guest' });
+  const internal = await f.channel('alice', 'public', 'internal');
+  const said = await f.post('alice', internal.id, 'FAKE internal plan ' + randomUUID());
+  const promote = (who: string, target_kind: 'work_item' | 'decision', data_level: string, channel = internal.id, message = said.id) =>
+    f.call(who, '/promotions', {
+      source_kind: 'channel', channel_id: channel, message_ids: [message], target_kind, title: 'FAKE', data_level,
+    });
+  const counts = () => Promise.all([count('decisions', f.tenantId), count('work_items', f.tenantId),
+    count('message_promotions', f.tenantId)]);
+  for (const target of ['work_item', 'decision'] as const) {
+    await f.expectError(promote('olive', target, 'confidential'), 403, 'FORBIDDEN', levelPickMessage);
+    await f.expectError(promote('ivan', target, 'public'), 409, 'CONFLICT', levelBelowSourceMessage);
+    await f.expectError(promote('ivan', target, 'secret'), 403, 'FORBIDDEN', levelUnreadMessage);
+  }
+  await f.expectError(promote('alice', 'decision', 'nope'), 400, 'BAD_REQUEST');
+  assert.deepEqual(await counts(), [0, 0, 0]);
+
+  // Inside the rule: inner keeps an internal decision; core opens a public channel's decision to guests.
+  const kept = await promote('ivan', 'decision', 'internal');
+  assert.equal(kept.status, 201, JSON.stringify(kept.json));
+  assert.equal((await f.call('olive', '/decisions/' + promotionMade.parse(kept.json).object_id)).status, 200);
+  const open = await f.channel('alice', 'public', 'public', ['gus']);
+  const agreed = await f.post('alice', open.id, 'FAKE public plan ' + randomUUID());
+  const opened = await promote('alice', 'decision', 'public', open.id, agreed.id);
+  assert.equal(opened.status, 201, JSON.stringify(opened.json));
+  const seen = await f.call('gus', '/decisions/' + promotionMade.parse(opened.json).object_id);
+  assert.equal(seen.status, 200, JSON.stringify(seen.json));
+  const item = await promote('ivan', 'work_item', 'confidential');
+  assert.equal(item.status, 201, JSON.stringify(item.json));
+  assert.equal((await sql<{ data_level: string }>`select data_level from work_items where tenant_id = ${f.tenantId}
+    and id = ${promotionMade.parse(item.json).object_id}`.execute(admin)).rows[0]?.data_level, 'confidential');
+  assert.deepEqual(await counts(), [2, 1, 3]);
+});
+
+// A public channel's work item is internal unless core or inner picks 公開; from an internal or a confidential
+// channel it keeps the channel's level (the tests above). A guest not invited to the channel does not read its messages,
+// so they do not read the default copy either.
+void test('a guest who was not invited does not read a work item promoted from a public channel by default; 公開 is picked', async () => {
+  const f = await fixture({ alice: 'core', ivan: 'inner', olive: 'outer', gus: 'guest', gil: 'guest' });
+  const open = await f.channel('alice', 'public', 'public', ['gus']);
+  const said = await f.post('alice', open.id, 'FAKE public plan ' + randomUUID());
+  const promote = async (who: string, level: { data_level?: string } = {}) => {
+    const made = await f.call(who, '/promotions', {
+      source_kind: 'channel', channel_id: open.id, message_ids: [said.id], target_kind: 'work_item', title: 'FAKE', ...level,
+    });
+    assert.equal(made.status, 201, JSON.stringify(made.json));
+    const id = promotionMade.parse(made.json).object_id;
+    const { rows } = await sql<{ data_level: string }>`select data_level from work_items where tenant_id = ${f.tenantId}
+      and id = ${id}`.execute(admin);
+    return { id, level: rows[0]?.data_level };
+  };
+  const reads = async (id: string) => Promise.all(['ivan', 'olive', 'gus', 'gil'].map(async (who) => {
+    const one = (await f.call(who, '/work-items/' + id)).status;
+    const listed = workItemPage.parse((await f.call(who, '/work-items?limit=100')).json).items.some((item) => item.id === id);
+    return [one, listed];
+  }));
+
+  const usual = await promote('ivan');
+  assert.equal(usual.level, 'internal');
+  assert.deepEqual(await reads(usual.id), [[200, true], [200, true], [404, false], [404, false]]);
+
+  const opened = await promote('ivan', { data_level: 'public' });
+  assert.equal(opened.level, 'public');
+  assert.deepEqual(await reads(opened.id), [[200, true], [200, true], [200, true], [200, true]]);
+  await f.expectError(f.call('olive', '/promotions', {
+    source_kind: 'channel', channel_id: open.id, message_ids: [said.id], target_kind: 'work_item', title: 'FAKE', data_level: 'public',
+  }), 403, 'FORBIDDEN', levelPickMessage);
+
+  // A work item that is already public stays public: nothing rewrites existing rows.
+  const earlier = 'wi_' + randomUUID().replaceAll('-', '').slice(0, 20);
+  await sql`insert into work_items (id, tenant_id, title, description, owner_id, status, created_by, data_level)
+    values (${earlier}, ${f.tenantId}, 'FAKE earlier', 'FAKE', ${f.ids.alice}, 'open', ${f.ids.alice}, 'public')`.execute(admin);
+  assert.deepEqual(await reads(earlier), [[200, true], [200, true], [200, true], [200, true]]);
+});
+
+void test('a guest cannot promote a public channel message into a decision or a work item they would not read (403, nothing made); an outer member can', async () => {
   const f = await fixture({ alice: 'core', olive: 'outer', gus: 'guest' });
   // A guest reads a public channel only as a member of it (014), so gus is invited.
   const open = await f.channel('alice', 'public', 'public', ['gus']);
@@ -239,21 +415,39 @@ void test('a guest cannot promote a public channel message into a decision (403,
   assert.deepEqual(await counts(), [0, 0]);
   assert.equal((await f.auditRows()).filter((row) => row.action === 'promotion.accepted').length, 0);
 
+  // A guest's work item from a public channel would be internal, which a guest does not read: a member promotes it.
+  await f.expectError(promote('gus', 'work_item'), 403, 'FORBIDDEN', unreadWorkItemMessage);
+  assert.deepEqual(await counts(), [0, 0]);
+  assert.equal(await count('work_items', f.tenantId), 0);
+
   const outer = await promote('olive', 'decision');
   assert.equal(outer.status, 201, JSON.stringify(outer.json));
-  const item = await promote('gus', 'work_item');
+  const item = await promote('olive', 'work_item');
   assert.equal(item.status, 201, JSON.stringify(item.json));
   assert.deepEqual(await counts(), [1, 2]);
+  assert.equal(await count('work_items', f.tenantId), 1);
+});
+
+// A channel member reads the channel above their own tier (br_can_read_channel), not the work item it would make.
+void test('an outer member of a confidential channel cannot promote a work item they would not read (403, nothing made)', async () => {
+  const f = await fixture({ alice: 'core', olive: 'outer' });
+  const room = await f.channel('alice', 'public', 'confidential', ['olive']);
+  const said = await f.post('alice', room.id, 'FAKE confidential plan ' + randomUUID());
+  await f.expectError(f.call('olive', '/promotions', {
+    source_kind: 'channel', channel_id: room.id, message_ids: [said.id], target_kind: 'work_item', title: 'FAKE',
+  }), 403, 'FORBIDDEN', unreadWorkItemMessage);
+  assert.deepEqual(await Promise.all([count('work_items', f.tenantId), count('message_promotions', f.tenantId)]), [0, 0]);
+  assert.equal((await f.auditRows()).filter((row) => row.action === 'promotion.accepted').length, 0);
 });
 
 void test('a channel promotion is read by its asker and by readers of its result; others, a guest included, get 404', async () => {
   const f = await fixture({ alice: 'core', olive: 'outer', ivan: 'inner', gus: 'guest' });
   const open = await f.channel('alice', 'public', 'public', ['gus']);
   const said = await f.post('alice', open.id, 'FAKE public plan ' + randomUUID());
-  const promote = async (who: string, target_kind: 'work_item' | 'decision') => {
+  const promote = async (who: string, target_kind: 'work_item' | 'decision', level: { data_level?: string } = {}) => {
     const made = await f.call(who, '/promotions', {
       source_kind: 'channel', channel_id: open.id, message_ids: [said.id], target_kind, title: 'FAKE title',
-      note: 'FAKE note that is the decision itself',
+      note: 'FAKE note that is the decision itself', ...level,
     });
     assert.equal(made.status, 201, JSON.stringify(made.json));
     return promotionMade.parse(made.json);
@@ -270,9 +464,15 @@ void test('a channel promotion is read by its asker and by readers of its result
   }
   await f.expectError(read('gus', decision.promotion.id), 404, 'NOT_FOUND');
   assert.equal((await f.call('gus', '/decisions/' + decision.object_id)).status, 404);
+  // Its outer asker reads the request she made, not the confidential decision itself.
+  assert.equal((await f.call('olive', '/decisions/' + decision.object_id)).status, 404);
+  const views = z.object({ items: z.array(z.object({ id: z.string() }).loose()) })
+    .parse((await f.call('olive', '/decision-views?view=history&limit=100')).json).items;
+  assert.ok(!views.some((row) => row.id === decision.object_id), 'not in her decision views either');
 
-  // A public work item is the guest's to read, so is its promotion; the rule follows the result's level when it changes.
-  const item = await promote('alice', 'work_item');
+  // A public work item (core picked 公開) is the guest's to read, so is its promotion; the rule follows the result's
+  // level when it changes.
+  const item = await promote('alice', 'work_item', { data_level: 'public' });
   const guestSees = await read('gus', item.promotion.id);
   assert.equal(guestSees.status, 200, JSON.stringify(guestSees.json));
   assert.equal(promotionDetail.parse(guestSees.json).title, 'FAKE title');
@@ -366,9 +566,9 @@ async function dmFixture(more: Record<string, Tier> = {}) {
     assert.equal(sent.status, 201, JSON.stringify(sent.json));
     return dmMessageRecord.parse(sent.json);
   };
-  const ask = async (messageIds: string[], title = 'FAKE-DM-TITLE-' + randomUUID()) => {
+  const ask = async (messageIds: string[], title = 'FAKE-DM-TITLE-' + randomUUID(), note = 'FAKE note') => {
     const asked = await f.call('bob', '/promotions', {
-      source_kind: 'dm', dm_id: dm.id, message_ids: messageIds, target_kind: 'work_item', title, note: 'FAKE note',
+      source_kind: 'dm', dm_id: dm.id, message_ids: messageIds, target_kind: 'work_item', title, note,
     });
     assert.equal(asked.status, 201, JSON.stringify(asked.json));
     return promotionResult.parse(asked.json).promotion;
@@ -702,7 +902,9 @@ const attachFile = (table: 'channel_files' | 'dm_files', at: { tenantId: string;
     ? sql`insert into channel_files (id, tenant_id, channel_id, owner_id, name, mime_type, size, content, message_id) ${values}`.execute(admin)
     : sql`insert into dm_files (id, tenant_id, dm_id, owner_id, name, mime_type, size, content, message_id) ${values}`.execute(admin);
 };
-/** The text of each copied block (the line after "author · time"), in order. */
+/** A message's text the way a copy shows it: a mark before every line. */
+const quoted = (body: string) => body.split('\n').map((line) => '> ' + line).join('\n');
+/** The text of each copied block (the lines after "author · time"), in order. */
 const copiedBodies = (description: string) => description.split('\n\n').filter((block) => / · \d{4}-/.test(block))
   .map((block) => block.slice(block.indexOf('\n') + 1));
 
@@ -728,7 +930,7 @@ void test('a channel message with files is copied with a note and no file; files
   const { object_id: objectId } = promotionMade.parse(made.json);
   const description = (await sql<{ description: string }>`select description from work_items
     where tenant_id = ${f.tenantId} and id = ${objectId}`.execute(admin)).rows[0]?.description ?? '';
-  assert.deepEqual(copiedBodies(description), [withText.body + '\n（附件未複製）', '（附件未複製）', plain.body]);
+  assert.deepEqual(copiedBodies(description), [quoted(withText.body) + '\n（附件未複製）', '（附件未複製）', quoted(plain.body)]);
   assert.ok(description.endsWith('\n\n來自 #' + room.name));
   assert.ok(!description.includes('FAKE-hidden-name') && !description.includes('att_s5k01h_'), 'no file name or id');
 });
@@ -747,6 +949,191 @@ void test('a DM message of files only is copied as just the note, with no empty 
   const { object_id: objectId } = promotionMade.parse(accepted.json);
   const description = (await sql<{ description: string }>`select description from work_items
     where tenant_id = ${f.tenantId} and id = ${objectId}`.execute(admin)).rows[0]?.description ?? '';
-  assert.deepEqual(copiedBodies(description), [withText.body + '\n（附件未複製）', '（附件未複製）']);
+  assert.deepEqual(copiedBodies(description), [quoted(withText.body) + '\n（附件未複製）', '（附件未複製）']);
   assert.ok(!description.includes('FAKE-hidden-name') && !description.includes('att_s5k01h_'), 'no file name or id');
+});
+
+/** What an Agent posted in a channel for `asker`, written by the admin role: the app role cannot insert one (119). */
+async function agentPost(at: { tenantId: string; channelId: string; asker: string; owner: string; name: string; body: string }) {
+  const part = randomUUID();
+  const [agentId, handoffId, taskId, id] = ['agt_', 'hnd_', 'tsk_', 'msg_'].map((prefix) => prefix + 's5k01_' + part);
+  await admin.transaction().execute(async (tx) => {
+    await sql`insert into agents (id, tenant_id, kind, name, owner_id, system_prompt, runtime, model, scope, capability)
+      values (${agentId}, ${at.tenantId}, 'personal', ${at.name}, ${at.owner}, 'FAKE', 'bridge',
+        ${JSON.stringify({ engine: 'claude', model: '' })}, ${JSON.stringify({ space_ids: [], channel_ids: [], tools: [] })},
+        ${JSON.stringify({ summary: 'FAKE', skills: [], examples: [] })})`.execute(tx);
+    await sql`insert into handoffs (id, tenant_id, origin_user_id, to_agent_id, hop, body)
+      values (${handoffId}, ${at.tenantId}, ${at.asker}, ${agentId}, 1, '{}'::jsonb)`.execute(tx);
+    await sql`insert into agent_tasks (id, tenant_id, handoff_id, agent_id, origin_user_id, status, runtime, data_level,
+        request_id, finished_at)
+      values (${taskId}, ${at.tenantId}, ${handoffId}, ${agentId}, ${at.asker}, 'succeeded', 'bridge', 'public',
+        ${'req_' + part}, now())`.execute(tx);
+    await sql`with numbered as (update channels set last_seq = last_seq + 1
+        where tenant_id = ${at.tenantId} and id = ${at.channelId} returning last_seq)
+      insert into messages (id, tenant_id, channel_id, seq, topic, body, author_id, kind, agent_id, task_id, expects_reply, depth)
+      select ${id}, ${at.tenantId}, ${at.channelId}, last_seq, 'general', ${at.body}, ${at.asker}, 'agent_message', ${agentId},
+        ${taskId}, false, 1 from numbered`.execute(tx);
+  });
+  return { id, agentId };
+}
+
+/** The author of each copied block (the line above the text, before the time), in order. */
+const copiedAuthors = (copy: string) => copy.split('\n\n').map((block) => / · \d{4}-/.exec(block))
+  .filter((found) => found !== null).map((found) => found.input.slice(0, found.index));
+
+void test('the copy says an Agent wrote what an Agent wrote, and who asked it; people keep their own lines', async () => {
+  const f = await fixture({ alice: 'core', bob: 'inner', carol: 'inner' });
+  const room = await f.channel('alice', 'public', 'public', ['carol']);
+  const at = { tenantId: f.tenantId, channelId: room.id, asker: f.ids.alice, owner: f.ids.alice };
+  const before = await f.post('alice', room.id, 'FAKE by alice ' + randomUUID());
+  const spoken = 'FAKE by the Agent ' + randomUUID();
+  const agent = await agentPost({ ...at, name: 'FAKE 小研', body: spoken });
+  const later = await f.post('carol', room.id, 'FAKE by carol ' + randomUUID());
+  // A held message: its row stores the fixed sentence of the server and never the draft, so that is all there is to copy.
+  const fixed = '這題涉及金額，我不能自動回。已請負責人確認';
+  const held = await agentPost({ ...at, name: 'FAKE 小帳', body: fixed });
+
+  // bob cannot read alice's own Agent, and still gets its name.
+  assert.equal((await f.call('bob', '/agents/' + agent.agentId)).status, 404);
+  const authors = ['Fake alice', 'FAKE 小研（Agent，Fake alice 交辦）', 'Fake carol', 'FAKE 小帳（Agent，Fake alice 交辦）'];
+  for (const [target, table, text] of [['work_item', 'work_items', 'description'], ['decision', 'decisions', 'context']] as const) {
+    const made = await f.call('bob', '/promotions', {
+      source_kind: 'channel', channel_id: room.id, message_ids: [before.id, agent.id, later.id, held.id], target_kind: target,
+      title: 'FAKE-TITLE-' + randomUUID(),
+    });
+    assert.equal(made.status, 201, JSON.stringify(made.json));
+    const copy = (await sql<{ copy: string }>`select ${sql.ref(text)} as copy from ${sql.table(table)}
+      where tenant_id = ${f.tenantId} and id = ${promotionMade.parse(made.json).object_id}`.execute(admin)).rows[0]?.copy ?? '';
+    assert.deepEqual(copiedAuthors(copy), authors, target);
+    assert.deepEqual(copiedBodies(copy), [before.body, spoken, later.body, fixed].map(quoted), target);
+  }
+});
+
+void test('an Agent whose name is not found is still called an Agent, never the person who asked', () => {
+  const line = (kind: string, author: string | null, name: string | null) =>
+    channelAuthor({ kind, origin: null, author, agent_name: name });
+  assert.equal(line('agent_message', 'Fake alice', null), 'Agent（Fake alice 交辦）');
+  assert.equal(line('agent_message', null, null), 'Agent（不明的人 交辦）');
+  assert.equal(line('user', 'Fake alice', null), 'Fake alice');
+  assert.equal(line('user', null, null), null);
+});
+
+const nextLine = 'FAKE next line';
+/** A text with every kind of line end, each before another line. */
+const manyEnds = (marker: string) => ['\n', '\n\n', '\r\n', '\r', '\v', '\f', '\u0085', '\u2028', '\u2029']
+  .reduce((text, end) => text + end + nextLine, 'FAKE ' + marker) + '\nFAKE last';
+/** The same text in the copy: every line has the mark, the empty one too. */
+const manyEndsCopied = (marker: string) => ['FAKE ' + marker, nextLine, '', ...Array<string>(8).fill(nextLine), 'FAKE last']
+  .map((line) => '> ' + line).join('\n');
+const copyOf = async (tenantId: string, objectId: string) => (await sql<{ description: string }>`select description from work_items
+  where tenant_id = ${tenantId} and id = ${objectId}`.execute(admin)).rows[0]?.description ?? '';
+const sentAt = (message: { created_at: string }) => ' · ' + new Date(message.created_at).toISOString();
+
+void test('a channel text is quoted line by line, whatever ends its lines', async () => {
+  const f = await fixture({ alice: 'core', bob: 'inner' });
+  const room = await f.channel('alice', 'public', 'internal', ['bob']);
+  const marker = randomUUID();
+  const message = await f.post('bob', room.id, manyEnds(marker));
+  const made = await f.call('bob', '/promotions', {
+    source_kind: 'channel', channel_id: room.id, message_ids: [message.id], target_kind: 'work_item', title: 'FAKE',
+  });
+  assert.equal(made.status, 201, JSON.stringify(made.json));
+  assert.equal(await copyOf(f.tenantId, promotionMade.parse(made.json).object_id),
+    'Fake bob' + sentAt(message) + '\n' + manyEndsCopied(marker) + '\n\n來自 #' + room.name);
+});
+
+void test('a DM text is quoted line by line, whatever ends its lines', async () => {
+  const f = await dmFixture();
+  const marker = randomUUID();
+  const message = await f.send('bob', manyEnds(marker));
+  const request = await f.ask([message.id]);
+  const accepted = await f.call('alice', '/promotions/' + request.id + '/accept', {});
+  assert.equal(accepted.status, 200, JSON.stringify(accepted.json));
+  assert.equal(await copyOf(f.tenantId, promotionMade.parse(accepted.json).object_id),
+    '備註：\n> FAKE note\n\nFake bob' + sentAt(message) + '\n' + manyEndsCopied(marker) + '\n\n來自私訊（雙方同意）');
+});
+
+void test('a note is quoted line by line, in a channel and in a DM', async () => {
+  const f = await dmFixture();
+  const room = await f.channel('alice', 'public', 'internal', ['bob']);
+  const posted = await f.post('bob', room.id, 'FAKE text');
+  const inChannel = randomUUID();
+  const made = await f.call('bob', '/promotions', {
+    source_kind: 'channel', channel_id: room.id, message_ids: [posted.id], target_kind: 'work_item', title: 'FAKE', note: manyEnds(inChannel),
+  });
+  assert.equal(made.status, 201, JSON.stringify(made.json));
+  assert.equal(await copyOf(f.tenantId, promotionMade.parse(made.json).object_id),
+    '備註：\n' + manyEndsCopied(inChannel) + '\n\nFake bob' + sentAt(posted) + '\n> FAKE text\n\n來自 #' + room.name);
+
+  const sent = await f.send('bob', 'FAKE text');
+  const inDm = randomUUID();
+  const request = await f.ask([sent.id], 'FAKE', manyEnds(inDm));
+  const accepted = await f.call('alice', '/promotions/' + request.id + '/accept', {});
+  assert.equal(accepted.status, 200, JSON.stringify(accepted.json));
+  assert.equal(await copyOf(f.tenantId, promotionMade.parse(accepted.json).object_id),
+    '備註：\n' + manyEndsCopied(inDm) + '\n\nFake bob' + sentAt(sent) + '\n> FAKE text\n\n來自私訊（雙方同意）');
+});
+
+void test('a name in the copy stays on one line and reads in its direction', async () => {
+  const f = await dmFixture();
+  const room = await f.channel('alice', 'public', 'public');
+  const odd = (name: string) => name + '\u2028\u2029\u0085\v\f\u061c\u200e\u200f\u202a\u202e\u2066\u2069  end';
+  const plain = (name: string) => name + ' end';
+  await sql`update "user" set name = ${odd('FAKE bob')} where id = ${f.ids.bob}`.execute(admin);
+  await sql`update channels set name = ${odd(room.name)} where tenant_id = ${f.tenantId} and id = ${room.id}`.execute(admin);
+
+  // An Agent's name holds none of those (212), but any kind of space. The names of the person and the channel have the rest.
+  const agent = await agentPost({ tenantId: f.tenantId, channelId: room.id, asker: f.ids.bob, owner: f.ids.bob,
+    name: 'FAKE 小研\u00a0\u3000  end', body: 'FAKE by the Agent' });
+  const made = await f.call('bob', '/promotions', {
+    source_kind: 'channel', channel_id: room.id, message_ids: [agent.id], target_kind: 'work_item', title: 'FAKE',
+  });
+  assert.equal(made.status, 201, JSON.stringify(made.json));
+  const [author, text, blank, source, ...more] = (await copyOf(f.tenantId, promotionMade.parse(made.json).object_id)).split('\n');
+  assert.ok(author.startsWith(plain('FAKE 小研') + '（Agent，' + plain('FAKE bob') + ' 交辦） · '), JSON.stringify(author));
+  assert.deepEqual([text, blank, source, more], ['> FAKE by the Agent', '', '來自 #' + plain(room.name), []]);
+
+  const message = await f.send('bob', 'FAKE by bob');
+  const request = await f.ask([message.id]);
+  const accepted = await f.call('alice', '/promotions/' + request.id + '/accept', {});
+  assert.equal(accepted.status, 200, JSON.stringify(accepted.json));
+  assert.equal(await copyOf(f.tenantId, promotionMade.parse(accepted.json).object_id),
+    '備註：\n> FAKE note\n\n' + plain('FAKE bob') + sentAt(message) + '\n> FAKE by bob\n\n來自私訊（雙方同意）');
+});
+
+void test('a copied summary says whose 幕僚 or whose direct request it was, the way the channel says it', async () => {
+  const f = await fixture({ alice: 'core', bob: 'inner' });
+  const room = await f.channel('alice', 'public', 'internal');
+  const summary = async (origin: 'staff' | 'direct' | null) => {
+    const id = 'msg_' + randomUUID();
+    await sql`with numbered as (update channels set last_seq = last_seq + 1
+        where tenant_id = ${f.tenantId} and id = ${room.id} returning last_seq)
+      insert into messages (id, tenant_id, channel_id, seq, topic, body, author_id, kind, origin)
+      select ${id}, ${f.tenantId}, ${room.id}, last_seq, 'general', 'FAKE summary', ${f.ids.alice}, 'agent_summary', ${origin}
+      from numbered`.execute(admin);
+    return id;
+  };
+  const ids = [await summary('staff'), await summary('direct'), await summary(null)];
+  const made = await f.call('bob', '/promotions', {
+    source_kind: 'channel', channel_id: room.id, message_ids: ids, target_kind: 'work_item', title: 'FAKE',
+  });
+  assert.equal(made.status, 201, JSON.stringify(made.json));
+  assert.deepEqual(copiedAuthors(await copyOf(f.tenantId, promotionMade.parse(made.json).object_id)),
+    ['Fake alice 的幕僚', 'Fake alice 直接交辦', 'Fake alice 的幕僚']);
+});
+
+void test('the marks count: a text that fits only without them is refused, in a channel and in a DM', async () => {
+  const f = await dmFixture();
+  const room = await f.channel('alice', 'public', 'internal', ['bob']);
+  // 9,999 characters in 5,000 lines: 19,999 with the marks, over the 16,000 a work item takes.
+  const body = Array<string>(5000).fill('F').join('\n');
+  const message = await f.post('bob', room.id, body);
+  await f.expectError(f.call('bob', '/promotions', {
+    source_kind: 'channel', channel_id: room.id, message_ids: [message.id], target_kind: 'work_item', title: 'FAKE',
+  }), 400, 'BAD_REQUEST', copyTooLongMessage);
+  const sent = await f.send('bob', body);
+  await f.expectError(f.call('bob', '/promotions', {
+    source_kind: 'dm', dm_id: f.dm.id, message_ids: [sent.id], target_kind: 'work_item', title: 'FAKE',
+  }), 400, 'BAD_REQUEST', copyTooLongMessage);
+  assert.deepEqual(await f.objects(), [0, 0]);
 });

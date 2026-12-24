@@ -1,0 +1,15 @@
+# test: apps/web/src/desktop-settings.test.tsx
+# expect-red: else says where to disconnect
+diff --git a/apps/web/src/desktop-settings.tsx b/apps/web/src/desktop-settings.tsx
+index 5026976..9fac1dd 100644
+--- a/apps/web/src/desktop-settings.tsx
++++ b/apps/web/src/desktop-settings.tsx
+@@ -64,7 +64,7 @@ export const tokenDamagedPairText = '這台 Mac 存的配對權杖壞了，沒
+ export function pairingRefusal(phase: BuiltInBridge['phase']): string | undefined {
+   if (phase === 'not_paired' || phase === 'member_left' || phase === 'keychain_unreadable') return undefined;
+   if (phase === 'token_damaged') return tokenDamagedPairText;
+-  return phase === 'member_left_data_kept' ? memberLeftKeptPairText : alreadyPairedText;
++  return alreadyPairedText;
+ }
+ 
+ /** The page does not know who is signed in: the pairing could not say whose approvals this Mac signs. */

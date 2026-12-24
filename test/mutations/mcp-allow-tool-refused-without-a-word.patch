@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: a task that touched confidential data or Drive asks every time, with and without a grant
+diff --git a/apps/api/src/computer-use.ts b/apps/api/src/computer-use.ts
+index f07a05b1..413e4fd8 100644
+--- a/apps/api/src/computer-use.ts
++++ b/apps/api/src/computer-use.ts
+@@ -124,7 +124,6 @@ export async function makeMcpGrant(tx: DbTransaction, approvalId: string) {
+   } catch (error) {
+     return refuseNotOwnAgent(error);
+   }
+-  if (!made) throw new ApiError('BAD_REQUEST');
+   return made;
+ }
+ 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { SessionUser } from '@brain-ripple/contracts/auth';
 
+import { AgentBrowserBar } from './agent-browser-bar.tsx';
 import {
   ApiFailure, desktopSignInText, getSession, onUnauthorized as handleUnauthorized, signIn, signInProblem, signOut,
   takeSignInProvider,
@@ -9,7 +10,9 @@ import {
 import type { SignInProvider } from './api.ts';
 import { SignInButtons } from './sign-in-buttons.tsx';
 import { BrainRippleLogo } from './brand/brain-ripple-logo.tsx';
+import { desktopSignedIn, desktopSignedOut } from './desktop-ipc.tsx';
 import { errorMessage } from './home.tsx';
+import { setSigner } from './human-press.ts';
 import { invitationIn, rememberInvitationLink, takeInvitationLink } from './invitation-link.ts';
 import type { MembersApi } from './members-api.ts';
 import { AcceptInvite } from './members-views.tsx';
@@ -32,18 +35,41 @@ export interface AuthSession {
 
 interface Drafts { clear: () => void; claim: (user: string) => void }
 
+/** Who signs an approval once the session is known (exported for its test): nobody without a person and a workspace. */
+export function signAs(session: { id: string } | undefined, tenantId: string | undefined) {
+  setSigner(session && tenantId ? { user_id: session.id, tenant_id: tenantId } : undefined);
+}
+
 /** The state after a 401 (exported for its test): no user, so the sign-in page shows, with the reason. */
 export function expire(drafts: Pick<Drafts, 'clear'>, store?: NavStore) {
   drafts.clear();
+  setSigner(undefined);
   forgetNav(store);
+  desktopSignedOut();
   return { user: undefined, error: expiredText };
 }
 
 /** The state after signing out: no user and no message. */
 export function signedOut(drafts: Pick<Drafts, 'clear'>, store?: NavStore) {
   drafts.clear();
+  setSigner(undefined);
   forgetNav(store);
+  desktopSignedOut();
   return { user: undefined, error: '' };
+}
+
+/** The two ways a session ends on the page. Once the person has signed out, a request that was still on its way and is
+ *  answered 401 changes nothing: they asked to leave, so the page must not say the session expired. */
+export function sessionEnds(drafts: Pick<Drafts, 'clear'>, apply: (next: { user: undefined; error: string }) => void,
+  store?: NavStore) {
+  let left = false;
+  return {
+    expired: () => { if (!left) apply(expire(drafts, store)); },
+    signedOut: () => {
+      left = true;
+      apply(signedOut(drafts, store));
+    },
+  };
 }
 
 export function signInHere(provider?: SignInProvider) {
@@ -68,6 +94,7 @@ export function signOutFailed(problem: unknown, drafts: Pick<Drafts, 'clear'>): 
     return 'expired';
   }
   drafts.clear();
+  desktopSignedOut();
   return 'still-signed-in';
 }
 
@@ -141,7 +168,7 @@ export function AuthShell({ inviteApi, drafts = draftStore, children }: {
     let active = true;
     async function load() {
       try {
-        const { user: session, signedIn: hasSession } = await getSession();
+        const { user: session, signedIn: hasSession, tenantId } = await getSession();
         if (!active) return;
         // Signed in on the home page with an invitation still pending in this tab: go on to it once.
         const kept = !invitation && !session && hasSession ? takeInvitationLink() : undefined;
@@ -150,6 +177,10 @@ export function AuthShell({ inviteApi, drafts = draftStore, children }: {
           return;
         }
         setSignedIn(hasSession);
+        signAs(session, tenantId);
+        // Whose the Agent's browser is. A session that ended while no page was open ends it here.
+        if (session && tenantId) desktopSignedIn({ user_id: session.id, tenant_id: tenantId });
+        else desktopSignedOut();
         setUser(session);
         const callbackError = new URLSearchParams(window.location.search).get('error');
         if (callbackError && !session) {
@@ -168,17 +199,20 @@ export function AuthShell({ inviteApi, drafts = draftStore, children }: {
 
   const apply = useCallback((next: { user: undefined; error: string }) => {
     setUser(next.user);
+    // The session is over: without this the sign-in page takes the person for one who has not joined a workspace.
+    setSignedIn(false);
     setError(next.error);
     setSignOutWarning(false);
   }, []);
   // No forgetPage() here: an expired session keeps the address, so signing in again comes back to the same page.
-  const onUnauthorized = useCallback(() => { apply(expire(drafts)); }, [apply, drafts]);
+  const [ends] = useState(() => sessionEnds(drafts, apply));
+  const onUnauthorized = ends.expired;
   // Registered only while someone is signed in, so the sign-in and invitation pages never react to a 401.
   useEffect(() => user ? handleUnauthorized(onUnauthorized) : undefined, [user, onUnauthorized]);
   const ended = useCallback(() => {
-    apply(signedOut(drafts));
+    ends.signedOut();
     forgetPage();
-  }, [apply, drafts]);
+  }, [ends]);
   const leave = useCallback(() => signOut().then(ended, (problem: unknown) => {
     if (signOutFailed(problem, drafts) === 'expired') onUnauthorized();
     else setSignOutWarning(true);
@@ -222,7 +256,10 @@ export function AuthShell({ inviteApi, drafts = draftStore, children }: {
   }
 
   return <>
-    {signOutWarning && <SignOutFailed busy={retrying} onRetry={retry} />}
+    <div className="page-notices">
+      {signOutWarning && <SignOutFailed busy={retrying} onRetry={retry} />}
+      <AgentBrowserBar />
+    </div>
     <SignedIn key={user.id} user={user} drafts={drafts}>{children(user, { onUnauthorized, onSignedOut: ended, signOut: leave })}</SignedIn>
   </>;
 }

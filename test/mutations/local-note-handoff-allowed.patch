@@ -1,0 +1,15 @@
+# test: apps/api/test/local-note-marks.integration.ts
+# expect-red: a run given words of a local run hands no work to an Agent others may use, and the refusal is recorded
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index 08deb060..54ac4ad2 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1944,7 +1944,7 @@ export class Orchestrator {
+         || !useAllows(found.level, request.action_level)) {
+       return { outcome: 'denied', error_kind: 'permission' } as const;
+     }
+-    const local = localHandoffRefusal(parent, found.row);
++    const local = localHandoffRefusal({ ...parent, local_notes_read: false }, found.row);
+     if (local) {
+       await this.localRefused(tx, session, parent.id, local);
+       return { outcome: 'denied', error_kind: 'permission' } as const;

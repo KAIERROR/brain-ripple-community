@@ -1,0 +1,14 @@
+# test: apps/api/test/rls-mcp-tools.integration.ts
+# expect-red: a person removed from the company leaves no MCP rows behind, and nobody else loses theirs
+diff --git a/apps/api/migrations/189-staff-change-drafts.sql b/apps/api/migrations/189-staff-change-drafts.sql
+index 48276083a..62db96994 100644
+--- a/apps/api/migrations/189-staff-change-drafts.sql
++++ b/apps/api/migrations/189-staff-change-drafts.sql
+@@ -336,7 +336,6 @@ CREATE OR REPLACE FUNCTION br_remove_member_rows(p_user text) RETURNS TABLE (obj
+     DELETE FROM staff_ai_usage WHERE tenant_id = br_tenant() AND user_id = p_user;
+     DELETE FROM mcp_changes WHERE tenant_id = br_tenant() AND user_id = p_user;
+     DELETE FROM mcp_tool_marks WHERE tenant_id = br_tenant() AND user_id = p_user;
+-    DELETE FROM mcp_servers WHERE tenant_id = br_tenant() AND user_id = p_user;
+     INSERT INTO member_departures (tenant_id, user_id, left_at) VALUES (br_tenant(), p_user, now())
+       ON CONFLICT (tenant_id, user_id) DO UPDATE SET left_at = excluded.left_at;
+     DELETE FROM member_tiers WHERE tenant_id = br_tenant() AND user_id = p_user;

@@ -1,0 +1,14 @@
+# test: apps/api/test/approval-card-ends.integration.ts
+# expect-red: a running A3 task is stopped at its next heartbeat once the database says its asker may not approve
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1697,7 +1697,7 @@ export class Orchestrator {
+     if (task.origin === 'a2a' && await this.a2aRecheck(tx, session, task) !== null) return denied;
+     const found = await this.access.confirmedLevelOf(tx, session, task.agent_id);
+     if (!found || !useAllows(found.level, task.handoff.action_level)) return denied;
+-    if (task.handoff.action_level === 'A3' && !await this.mayApprove(tx, session, task.agent_id)) return denied;
++    if (task.handoff.action_level === 'A3' && !await this.access.sync.check(tx, session, 'approve_high_risk')) return denied;
+     if (task.kb_level && !await this.access.sync.check(tx, session, `read_${task.kb_level}`)) return denied;
+     if (task.drive_touched && !await this.access.sync.check(tx, session, 'read_confidential')) return denied;
+     const refusal = await this.chainRefusal(tx, session, {

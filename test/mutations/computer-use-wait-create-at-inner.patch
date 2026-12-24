@@ -1,0 +1,15 @@
+# test: apps/api/test/tier-changes.integration.ts
+# expect-red: the only core member creates an Agent at inner only when no Computer Use may run
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+index 4d3ce2b..9e9ae56 100644
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -615,7 +615,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
+         await validateGrants(tx, session, grants);
+         if (input.channel_scope_id) await requireChannel(tx, session, input.channel_scope_id);
+       }
+-      if (toCore || (promotion && sole)) await refuseWhileComputerUse(tx, session);
++      if (toCore) await refuseWhileComputerUse(tx, session);
+       const avatar = input.avatar === undefined && !team ? await unusedAvatar(tx, session, id, input.template_id) : input.avatar ?? null;
+       await sql`insert into agents (id, tenant_id, kind, name, owner_id, system_prompt, runtime, model, scope, capability,
+           home_channel_id, template_id, open_to_outer, guest_ask, position_tier, channel_scope_id, reasoning_effort, fallback_models, avatar,

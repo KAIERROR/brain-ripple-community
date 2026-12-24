@@ -1,0 +1,19 @@
+# test: apps/api/test/kb-organize-audit.integration.ts
+# expect-red: update source commits together with its audit record
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 657a905c..67485398 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -437,3 +437,3 @@ export class KbService {
+     record: RecordChange<string>) {
+-    return this.withCoreWrite(session, async (tx) => {
++    const saved = await this.withCoreWrite(session, async (tx) => {
+       const updated = await asKbWriter(tx, session.userId, async () => {
+@@ -454,5 +454,6 @@ export class KbService {
+       });
+-      if (updated !== null) await asApp(tx, () => record(tx, updated));
+       return updated;
+     });
++    if (saved !== null) await withKb(this.db, session, (tx) => asApp(tx, () => record(tx, saved)));
++    return saved;
+   }

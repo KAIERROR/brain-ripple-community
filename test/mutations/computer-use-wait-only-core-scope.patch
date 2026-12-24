@@ -1,0 +1,13 @@
+# test: apps/api/test/tier-changes.integration.ts
+# expect-red: the only core member's Agent level, its channel scope, core and the admin wait while Computer Use may run
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -703,7 +703,6 @@
+           await refuseOpenChange(tx, session, agentId);
+           if (scopeTo) await requireChannel(tx, session, scopeTo);
+           if (await changes.soleCore(tx, session)) {
+-            await refuseWhileComputerUse(tx, session);
+             // After soleCore: the membership lock before the sync row, as a member change takes them.
+             sync.expectAgentMark(tx, session.tenantId, agentId);
+             await changes.applyAgentScope(tx, session, agentId, scopeTo, true);

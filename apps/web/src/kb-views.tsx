@@ -5,14 +5,25 @@ import type {
   KbApi, KbDocDetail, KbDocSummary, KbRevision, KbRevisionSummary, KbSearchResult, KbSource, KbSyncRun, KbTree,
 } from './kb-api.ts';
 import { levelNames, spaceName } from './kb-api.ts';
+import { FolderSetup } from './kb-setup.tsx';
+import { SetFolders } from './kb-space-edit.tsx';
+import type { FolderSetupContext } from './kb-setup.tsx';
+import { OutsideLink, opens } from './outside-link.tsx';
 import type { Route } from './route.ts';
 import { unansweredNotice } from './kb-unanswered.tsx';
+import { ShareToCompany } from './kb-share.tsx';
+import { tierName } from './tier-names.ts';
 
 const errorText = (problem: unknown) => problem instanceof Error ? problem.message : '服務暫時無法處理請求，請稍後再試。';
 const dateTime = new Intl.DateTimeFormat('zh-TW', { dateStyle: 'medium', timeStyle: 'short' });
 
 function Level({ level }: { level: KbDocSummary['data_level'] }) {
   return <span className={'kb-level ' + level}>{levelNames[level]}</span>;
+}
+
+/** The exclusion list is about the AI only: the person still reads, edits and deletes the document. */
+function AiExcluded({ doc }: { doc: Pick<KbDocSummary, 'ai_excluded'> }) {
+  return doc.ai_excluded ? <> <span className="kb-ai-excluded">AI 不讀</span></> : null;
 }
 
 // ---- Markdown (small, safe subset) ------------------------------------------------------------
@@ -45,8 +56,8 @@ function Inline({ text, links, onOpen }: { text: string; links: Links; onOpen: (
       parts.push(vault(match.index, raw, alias === undefined || alias === '' ? raw : alias));
     } else if (mdTarget !== undefined) {
       const label = mdLabel ?? mdTarget;
-      if (/^https:\/\//i.test(mdTarget)) {
-        parts.push(<a key={match.index} href={mdTarget} target="_blank" rel="noopener noreferrer nofollow">{label}</a>);
+      if (/^https:\/\//i.test(mdTarget) && opens(mdTarget)) {
+        parts.push(<OutsideLink key={match.index} href={mdTarget} label={label} />);
       } else if (/\.md(#|$)/i.test(mdTarget) && !/^([a-z]+:|#|\/\/)/i.test(mdTarget)) {
         parts.push(vault(match.index, mdTarget, label || mdTarget));
       } else parts.push(token);
@@ -122,7 +133,7 @@ function DocRow({ doc, onOpen, children, hideLevel = false }: {
   return (
     <li className="kb-doc-row" data-doc={doc.id}>
       <a href={'#/kb-doc/' + encodeURIComponent(doc.id)} onClick={event => { event.preventDefault(); onOpen({ view: 'kb-doc', id: doc.id }); }}>
-        {doc.title}</a>{!hideLevel && <> <Level level={doc.data_level} /></>}
+        {doc.title}</a>{!hideLevel && <> <Level level={doc.data_level} /></>}<AiExcluded doc={doc} />
       <span className="muted"> · {doc.path}</span>
       {children}
     </li>
@@ -150,16 +161,30 @@ export function SearchResults({ result, query, onOpen }: { result: KbSearchResul
   );
 }
 
-export const awaitingSetupText = '新資料夾，等核心圈設定';
+export const awaitingSetupText = () => `新資料夾，等${tierName('core')}設定`;
+
+const heldLevels = (levels: NonNullable<KbTree['own_held']>) =>
+  levels.map(row => `${levelNames[row.data_level]} ${String(row.doc_count)} 份`).join('、');
+
+/** Told to the owner of a personal space: how many, by level, and what helps. Not which documents. */
+function OwnHeld({ levels }: { levels: NonNullable<KbTree['own_held']> }) {
+  const count = levels.reduce((sum, row) => sum + row.doc_count, 0);
+  return (
+    <p role="note" className="kb-own-held">你的個人空間有 {count} 份文件高於這個空間的等級上限（{heldLevels(levels)}），現在沒有人能讀，包括你自己。
+      請核心圈提高你的層級或這個空間的上限。沒有寫等級的文件會當成「{levelNames.confidential}」。</p>
+  );
+}
 
 export function KbTreeView({ tree, onOpen }: { tree: KbTree; onOpen: (route: Route) => void }) {
-  if (tree.items.length === 0) return <p className="muted">目前沒有你能閱讀的知識文件。</p>;
+  const ownHeld = tree.own_held && tree.own_held.length > 0 ? <OwnHeld levels={tree.own_held} /> : null;
+  if (tree.items.length === 0) return <>{ownHeld}<p className="muted">目前沒有你能閱讀的知識文件。</p></>;
   return (
     <div className="kb-tree">
+      {ownHeld}
       {tree.items.map(space => (
         <section key={space.source_id + '/' + space.space} aria-label={'空間：' + spaceName(space.space)}>
           <h2>{spaceName(space.space)} <span className="muted">（{space.docs.length}）</span>
-            {space.awaiting_setup && <span className="kb-awaiting">{awaitingSetupText}</span>}</h2>
+            {space.awaiting_setup && <span className="kb-awaiting">{awaitingSetupText()}</span>}</h2>
           <ul className="kb-list">{space.docs.map(doc =>
             <DocRow key={doc.id} doc={doc} onOpen={onOpen} hideLevel={space.awaiting_setup === true} />)}</ul>
         </section>
@@ -170,13 +195,19 @@ export function KbTreeView({ tree, onOpen }: { tree: KbTree; onOpen: (route: Rou
 
 
 const sourceStatus: Record<KbSource['status'], string> = {
-  idle: '已同步', queued: '排隊中', waiting_bridge: '等同步負責人的 Bridge 上線', syncing: '同步中', failed: '同步失敗',
+  idle: '已同步', queued: '排隊中', waiting_bridge: '等同步負責人的電腦上線', syncing: '同步中', failed: '同步失敗',
 };
 const errorKinds = { auth: 'GitHub 登入失效', not_found: '找不到 repo 或分支', network: '網路問題', too_large: '檔案太大', other: '其他錯誤',
-  import_incomplete: '有檔案超過 1 MiB 或是捷徑（symlink），匯入沒有完成，仍以 GitHub 為準；檔名寫在同步那台電腦的 Bridge 紀錄',
-  import_empty: '分支裡沒有可匯入的 Markdown 檔（沒有 .md，或全在「不給 AI 用」清單裡），匯入沒有完成，仍以 GitHub 為準' } as const;
+  import_incomplete: '有檔案超過 1 MiB 或是捷徑（symlink），匯入沒有完成，仍以 GitHub 為準；檔名寫在同步那台電腦的連線紀錄',
+  import_empty: '分支裡沒有可匯入的 Markdown 檔（沒有 .md，或全在「不給 AI 用」清單裡），匯入沒有完成，仍以 GitHub 為準',
+  above_owner_level: '有檔案的等級高於個人空間擁有者能看的等級，這些檔案沒有同步進來，其他照常同步',
+  import_above_owner_level: '有檔案的等級高於個人空間擁有者能看的等級，匯入沒有完成，仍以 GitHub 為準',
+  workspace_full: '工作區的空間已滿，這次的內容都沒有存進來。請先刪除不需要的附檔，或聯絡管理員，再同步一次' } as const;
 
-export function SourcesPanel({ api, sources, onChanged }: { api: KbApi; sources: KbSource[]; onChanged: () => void }) {
+export function SourcesPanel({ api, sources, onChanged, setup }: {
+  api: KbApi; sources: KbSource[]; onChanged: () => void;
+  setup?: FolderSetupContext | undefined;
+}) {
   const [runs, setRuns] = useState<Record<string, KbSyncRun[]>>({});
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState('');
@@ -189,7 +220,7 @@ export function SourcesPanel({ api, sources, onChanged }: { api: KbApi; sources:
   return (
     <section aria-labelledby="kb-sources" className="kb-sources">
       <h2 id="kb-sources">來源</h2>
-      <p className="muted">在 Obsidian 寫、推上 GitHub；由指定的核心圈成員用自己電腦上的 Bridge 同步，誰能讀由 Brain Ripple 判斷。</p>
+      <p className="muted">在 Obsidian 寫、推上 GitHub；由指定的{tierName('core')}用自己的電腦同步，誰能讀由 Brain Ripple 判斷。</p>
       {error && <p className="error" role="alert">{error}</p>}
       {sources.length === 0 ? <p className="muted">還沒有設定知識來源。</p> : (
         <ul className="kb-source-list">
@@ -211,6 +242,8 @@ export function SourcesPanel({ api, sources, onChanged }: { api: KbApi; sources:
                   )}
                   {last && <p className="muted">最近一次：新增或更新 {last.upserted}、刪除 {last.deleted}、改名 {last.renamed}</p>}
                   <SyncFindings source={source} run={last} />
+                  {setup && <FolderSetup sourceId={source.id} waiting={source.awaiting_setup_folders ?? []} context={setup} onChanged={onChanged} />}
+                  {setup && <SetFolders sourceId={source.id} reloadKey={source} context={setup} onChanged={onChanged} />}
                 </div>
                 <button type="button" className="outline" disabled={busy === source.id
                   || ['queued', 'syncing', 'waiting_bridge'].includes(source.status)} onClick={() => {
@@ -232,18 +265,19 @@ export const standingListMax = 200;
 const onlyFirst = (count: number) => count >= standingListMax ? `（只列前 ${String(standingListMax)} 筆，可能還有更多）` : '';
 
 export function SyncFindings({ source, run }: {
-  source: Pick<KbSource, 'awaiting_setup_folders' | 'unresolved_shares'>;
+  source: Pick<KbSource, 'awaiting_setup_folders' | 'unresolved_shares' | 'held_folders'>;
   run?: Pick<KbSyncRun, 'new_folders'> | undefined;
 }) {
   const fresh = run?.new_folders?.length ?? 0;
   const folders = source.awaiting_setup_folders ?? [];
   const shares = source.unresolved_shares ?? [];
-  if (fresh === 0 && folders.length === 0 && shares.length === 0) return null;
+  const held = source.held_folders ?? [];
+  if (fresh === 0 && folders.length === 0 && shares.length === 0 && held.length === 0) return null;
   return (
     <div className="kb-sync-findings">
       {fresh > 0 && <p className="muted">最近一次同步：發現 {fresh} 個新資料夾{onlyFirst(fresh)}</p>}
       {folders.length > 0 && (
-        <p role="note">{folders.length} 個資料夾等核心圈設定{onlyFirst(folders.length)}：{folders.map(spaceName).join('、')}</p>
+        <p role="note">{folders.length} 個資料夾等{tierName('core')}設定{onlyFirst(folders.length)}：{folders.map(spaceName).join('、')}</p>
       )}
       {shares.length > 0 && (
         <details>
@@ -251,11 +285,25 @@ export function SyncFindings({ source, run }: {
           <ul>{shares.map(share => <li key={share.doc_id}>{share.path}：{share.names.join('、')}</li>)}</ul>
         </details>
       )}
+      {held.length > 0 && (
+        <details className="kb-held">
+          <summary>{held.reduce((sum, folder) => sum + folder.doc_count, 0)} 份文件高於空間的等級上限，現在沒有人能讀</summary>
+          <p className="muted">把空間的上限調高，或在來源把文件的等級改低再同步一次，就會放行。沒有寫等級的文件會當成「{levelNames.confidential}」。
+            專案的等級調高之後，要再存一次這個資料夾的空間設定才會放行。個人空間不同：只列份數和等級，要提高本人的層級或那個空間的上限，在來源改低不一定會放行。
+            主人離開期間扣住的文件，調低等級也不會放回，要等本人回來。</p>
+          <ul>{held.map(folder => (
+            <li key={folder.folder}>{spaceName(folder.folder)}：{folder.personal ? heldLevels(folder.levels) : `${String(folder.doc_count)} 份`}
+              {folder.paths.length > 0 && <ul>{folder.paths.map(path => <li key={path}>{path}</li>)}</ul>}</li>
+          ))}</ul>
+        </details>
+      )}
     </div>
   );
 }
 
-export function KnowledgePage({ api, onOpen }: { api: KbApi; onOpen: (route: Route) => void }) {
+export function KnowledgePage({ api, onOpen, setup }: {
+  api: KbApi; onOpen: (route: Route) => void; setup?: FolderSetupContext;
+}) {
   const [tree, setTree] = useState<KbTree>();
   const [sources, setSources] = useState<KbSource[] | null>(null);
   const [query, setQuery] = useState('');
@@ -275,7 +323,7 @@ export function KnowledgePage({ api, onOpen }: { api: KbApi; onOpen: (route: Rou
   return (
     <section className="content kb-page">
       <header className="section-header"><h1>知識庫</h1></header>
-      <p className="muted kb-notice">{unansweredNotice}</p>
+      <p className="muted kb-notice">{unansweredNotice()}</p>
       <form role="search" aria-label="搜尋知識庫" className="kb-search" onSubmit={event => {
         event.preventDefault();
         const q = query.trim();
@@ -294,7 +342,7 @@ export function KnowledgePage({ api, onOpen }: { api: KbApi; onOpen: (route: Rou
       )}</p>}
       {searched ? <SearchResults result={searched.result} query={searched.query} onOpen={onOpen} />
         : tree ? <KbTreeView tree={tree} onOpen={onOpen} /> : !error && <p className="muted">載入中…</p>}
-      {sources && <SourcesPanel api={api} sources={sources} onChanged={() => { setVersion(current => current + 1); }} />}
+      {sources && <SourcesPanel api={api} sources={sources} setup={setup} onChanged={() => { setVersion(current => current + 1); }} />}
     </section>
   );
 }
@@ -305,30 +353,22 @@ const originNames: Record<KbRevisionSummary['origin'], string> = {
   rename: '改名', move: '移動', archive: '封存', unarchive: '取消封存', trash: '移到垃圾桶', untrash: '從垃圾桶救回',
   share: '分享到公司',
 };
-export function VersionsPanel({ api, doc, onRestored }: { api: KbApi; doc: KbDocDetail; onRestored: () => void }) {
-  const [items, setItems] = useState<KbRevisionSummary[]>();
-  const [open, setOpen] = useState<KbRevision>();
-  const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    let active = true;
-    api.revisions(doc.id).then(next => { if (active) setItems(next); }, (problem: unknown) => {
-      if (active) setError(errorText(problem));
-    });
-    return () => { active = false; };
-  }, [api, doc.id, doc.rev]);
-  const show = (rev: number) => {
-    setError(''); setConfirming(false);
-    api.revision(doc.id, rev).then(setOpen, (problem: unknown) => { setError(errorText(problem)); });
-  };
-  const restore = () => {
-    if (!open || doc.rev === undefined) return;
-    setBusy(true); setError('');
-    api.restore(doc.id, open.rev, doc.rev).then(() => {
-      setOpen(undefined); setConfirming(false); onRestored();
-    }, (problem: unknown) => { setError(errorText(problem)); }).finally(() => { setBusy(false); });
-  };
+export interface VersionsState {
+  /** The version being compared with the current text. */
+  open: KbRevision | undefined;
+  confirming: boolean;
+  error: string;
+}
+/** A restore the server refused (no room, for one): the comparison and the question stay, with the reason above. */
+export const restoreRefused = (state: VersionsState, problem: unknown): VersionsState =>
+  ({ ...state, error: errorText(problem) });
+
+/** The version list and the comparison, without loading: rendered as-is by the tests. */
+export function VersionsView({ doc, items, state, busy, onShow, onConfirming, onRestore, onClose }: {
+  doc: KbDocDetail; items: KbRevisionSummary[] | undefined; state: VersionsState; busy: boolean;
+  onShow: (rev: number) => void; onConfirming: (confirming: boolean) => void; onRestore: () => void; onClose: () => void;
+}) {
+  const { open, confirming, error } = state;
   const who = (item: KbRevisionSummary) => item.author_name ?? (item.author_id ? '成員' : '未知');
   return (
     <section aria-label="版本紀錄" className="kb-versions">
@@ -337,7 +377,7 @@ export function VersionsPanel({ api, doc, onRestored }: { api: KbApi; doc: KbDoc
       {!items ? <p className="muted">載入中…</p> : items.length === 0 ? <p className="muted">還沒有版本紀錄。</p>
         : <ol className="kb-list">{items.map(item => <li key={item.rev}>
           <button type="button" aria-pressed={open?.rev === item.rev}
-            onClick={() => { show(item.rev); }}>
+            onClick={() => { onShow(item.rev); }}>
             第 {item.rev} 版{item.rev === doc.rev ? '（目前）' : ''}
           </button>
           <span className="muted"> · {originNames[item.origin]} · {who(item)} · {dateTime.format(new Date(item.authored_at))}</span>
@@ -346,14 +386,43 @@ export function VersionsPanel({ api, doc, onRestored }: { api: KbApi; doc: KbDoc
         <div><h3>第 {open.rev} 版</h3><pre>{open.body}</pre></div>
         <div><h3>目前（第 {doc.rev ?? '—'} 版）</h3><pre>{doc.body}</pre></div>
         {doc.editable && open.rev !== doc.rev && (!confirming
-          ? <button type="button" onClick={() => { setConfirming(true); }}>還原成第 {open.rev} 版</button>
+          ? <button type="button" onClick={() => { onConfirming(true); }}>還原成第 {open.rev} 版</button>
           : <p>還原會新增一版，舊版本都會保留。
-            <button type="button" disabled={busy} onClick={restore}>確定還原</button>
-            <button type="button" disabled={busy} onClick={() => { setConfirming(false); }}>取消</button></p>)}
-        <button type="button" onClick={() => { setOpen(undefined); }}>關閉對照</button>
+            <button type="button" disabled={busy} onClick={onRestore}>確定還原</button>
+            <button type="button" disabled={busy} onClick={() => { onConfirming(false); }}>取消</button></p>)}
+        <button type="button" onClick={onClose}>關閉對照</button>
       </div>}
     </section>
   );
+}
+
+export function VersionsPanel({ api, doc, onRestored }: { api: KbApi; doc: KbDocDetail; onRestored: () => void }) {
+  const [items, setItems] = useState<KbRevisionSummary[]>();
+  const [state, setState] = useState<VersionsState>({ open: undefined, confirming: false, error: '' });
+  const [busy, setBusy] = useState(false);
+  const change = (part: Partial<VersionsState>) => { setState(current => ({ ...current, ...part })); };
+  useEffect(() => {
+    let active = true;
+    api.revisions(doc.id).then(next => { if (active) setItems(next); }, (problem: unknown) => {
+      if (active) setState(current => ({ ...current, error: errorText(problem) }));
+    });
+    return () => { active = false; };
+  }, [api, doc.id, doc.rev]);
+  const show = (rev: number) => {
+    change({ error: '', confirming: false });
+    api.revision(doc.id, rev).then(open => { change({ open }); }, (problem: unknown) => { change({ error: errorText(problem) }); });
+  };
+  const restore = () => {
+    if (!state.open || doc.rev === undefined) return;
+    setBusy(true);
+    change({ error: '' });
+    api.restore(doc.id, state.open.rev, doc.rev).then(() => {
+      change({ open: undefined, confirming: false });
+      onRestored();
+    }, (problem: unknown) => { setState(current => restoreRefused(current, problem)); }).finally(() => { setBusy(false); });
+  };
+  return <VersionsView doc={doc} items={items} state={state} busy={busy} onShow={show} onRestore={restore}
+    onConfirming={confirming => { change({ confirming }); }} onClose={() => { change({ open: undefined }); }} />;
 }
 
 export function KnowledgeDoc({ api, id, anchor, onOpen }: {
@@ -381,14 +450,17 @@ export function KnowledgeDoc({ api, id, anchor, onOpen }: {
       {back}
       <header className="section-header">
         <h1>{doc.title}</h1>
-        <p className="muted"><Level level={doc.data_level} /> · {spaceName(doc.space)} · {doc.path}
+        <p className="muted"><Level level={doc.data_level} /><AiExcluded doc={doc} /> · {spaceName(doc.space)} · {doc.path}
           {' · 更新於 ' + dateTime.format(new Date(doc.updated_at))}</p>
         <p className="kb-open">
           <a href={doc.web_url} target="_blank" rel="noopener noreferrer">在 GitHub 開啟</a>
           {' · '}<a href={doc.obsidian_url}>在 Obsidian 開啟</a>
           {!doc.editable && <span className="muted"> · 唯讀</span>}
         </p>
+        {doc.ai_excluded && <p className="muted" role="note">這份文件符合「AI 永遠不讀的檔案」規則，Agent 讀不到；你的權限不變。</p>}
       </header>
+      {doc.company_copies && <ShareToCompany api={api} doc={doc} onOpen={onOpen}
+        onShared={() => { setReload(current => current + 1); }} />}
       <div className="kb-doc-layout">
         <Markdown body={doc.body} links={links} anchors={anchors} onOpen={onOpen} />
         <aside className="kb-side">

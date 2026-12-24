@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-texts.test.ts
+# expect-red: from before these texts keeps its servers, with both of them off
+diff --git a/apps/bridge/src/extensions-file.ts b/apps/bridge/src/extensions-file.ts
+index 28e493b9a..5b71eb55e 100644
+--- a/apps/bridge/src/extensions-file.ts
++++ b/apps/bridge/src/extensions-file.ts
+@@ -36,7 +36,7 @@ const skillEntry = z.strictObject({
+ });
+ const extensionsFile = z.strictObject({
+   version: z.literal(1),
+-  claude_md: fileHash.nullable().default(null),
++  claude_md: fileHash.nullable(),
+   /** Only the skills that are on. */
+   skills: skillEntry.array().default([]),
+   mcp_servers: mcpEntry.array(),

@@ -1,0 +1,14 @@
+# test: apps/api/test/dispatch-agent-tools.integration.ts
+# expect-red: the list says when it is not complete
+diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
+--- a/apps/api/src/dispatch-bridge.ts
++++ b/apps/api/src/dispatch-bridge.ts
+@@ -131,7 +131,7 @@
+       let more = asked.length < usable.length;
+       for (const agent of asked) {
+         if (await agentTakeRefusal(access, orchestrator, tx, session, agent.id, level) !== null) continue;
+-        if (items.length === dispatchTargetsMax) { more = true; break; }
++        if (items.length === dispatchTargetsMax) break;
+         items.push({ id: agent.id, kind: agent.kind, name: agent.name, summary: cutText(agent.capability.summary, dispatchTargetSummaryMax) });
+       }
+       return items.length > 0 ? { items, more } : undefined;

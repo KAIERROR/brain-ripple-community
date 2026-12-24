@@ -196,6 +196,8 @@ export const levelRaiseDecision = z.strictObject({
   via: z.enum(['button', 'reaction']).default('button'),
   desktop_proof: desktopProof.optional(),
 });
+/** A raise sent as a reaction is refused with this; only the card's buttons decide it. */
+export const raiseNeedsButton = '放寬要按卡片上的按鈕決定，表情回應不算。';
 export const levelRaiseList = z.object({ items: levelRaiseRecord.array() });
 
 export const taskInstruction = z.strictObject({ body: z.string().trim().min(1).max(4000) });
@@ -232,9 +234,11 @@ export const taskRemovalRecord = z.strictObject({
 });
 export type TaskRemoval = z.infer<typeof taskRemovalRecord>;
 /** Left for the asker when a removed attachment had already reached the runner of a task still open. */
-export const taskRemovedAttachmentSentNotice = '這個附檔已經送給執行端，收不回來；需要時請核心圈用緊急停止。';
+export const taskRemovedAttachmentSentNotice = (core: string) => `這個附檔已經送給執行端，收不回來；需要時請${core}用「停止」。`;
 /** Left for the asker when the Agent had handed part of the work to another task that a runner still works on. */
-export const taskRemovedHandoffSentNotice = '它交給其他 Agent 的工作還在執行，交出去的內容收不回來；需要時請核心圈用緊急停止。';
+export const taskRemovedHandoffSentNotice = (core: string) => `它交給其他 Agent 的工作還在執行，交出去的內容收不回來；需要時請${core}用「停止」。`;
+/** Left for the asker when the removed output's Agent had sent out dispatch cards: their words are cleared, not the cards. */
+export const taskRemovedCardsNotice = (core: string) => `它派出的派工卡，文字也一起清掉了。卡片沒有取消，還在進行的可能要你取消或重新派；卡片開出的工作可能還有副本，需要時請${core}到那件工作分別移除。`;
 
 export const dmPastAgentMax = 50;
 export const dmPastAgent = z.object({ agent_id: AgentId, last_message_at: timestamp });

@@ -1,0 +1,14 @@
+# test: apps/web/src/sign-cards.test.tsx
+# expect-red: 決策卡：送出的內容帶證明，簽的是這張卡、這個答案、卡片建立的時間
+diff --git a/apps/web/src/home.tsx b/apps/web/src/home.tsx
+--- a/apps/web/src/home.tsx
++++ b/apps/web/src/home.tsx
+@@ -168,7 +168,7 @@ export function NeedsMe({ agents, inbox, api, me, dispatch, meName, members, req
+         {inbox.cards.map(card => (
+           <div key={card.id} className="card-with-stop">
+             <DecisionCardView card={card} agentName={name(card.agent_id)} work={work(card.task_id)} me={me}
+-              onAnswer={async (optionId, proof) => { inbox.answered(await api.answerDecisionCard(card.id, optionId, proof)); }}
++              onAnswer={async (optionId, proof) => { inbox.answered(await api.answerDecisionCard(card.id, optionId, proof && undefined)); }}
+               onRelease={async body => {
+                 const result = await api.releaseHeldReply(card.id, body);
+                 if (result.refused) throw new Error(heldReleaseRefusalWords(result.refused));

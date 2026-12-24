@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: is refused for one the person cannot read whole, and for the old sse connection
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -163,7 +163,7 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
+         const tools = last?.status === 'tools_changed' ? last.tools : entry.accepted?.tools ?? [];
+         return [{
+           id: entry.id, name: cutText(entry.name, maxName), transport: source.transport,
+-          target: source.target.length > maxTarget ? cutText(source.target, maxTarget - 1) + '…' : source.target,
++          target: source.target,
+           has_headers: source.has_keys, key_names: source.key_names.slice(0, 500).map(name => cutText(name, 100)),
+           enabled, changed: entry.changed, ...(entry.reopen && { reopen: entry.reopen }),
+           status: last?.status ?? (enabled ? 'ok' as const : 'off' as const),

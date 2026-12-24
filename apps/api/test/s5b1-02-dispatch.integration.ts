@@ -76,16 +76,17 @@ async function fixture(names: string[], tiers: Record<string, Tier> = {}) {
     const json = text ? JSON.parse(text) as { error?: { code: string } } : null;
     return { status: response.status, json, code: json?.error?.code };
   };
-  /** A team Agent owned by `owner` (only to stand as a dispatcher). */
-  const agent = async (owner: string) => {
-    const channel = 'chn_' + randomUUID();
+  /** An Agent owned by `owner` (only to stand as a dispatcher): a team Agent, or one of the owner's alone. */
+  const agent = async (owner: string, kind: 'team' | 'personal' = 'team') => {
+    const channel = kind === 'team' ? 'chn_' + randomUUID() : null;
     const id = 'agt_' + randomUUID();
-    await sql`insert into channels (id, tenant_id, name, description, visibility, created_by)
+    if (channel) await sql`insert into channels (id, tenant_id, name, description, visibility, created_by)
       values (${channel}, ${tenantId}, ${'agent-home-' + id.slice(4, 12)}, '', 'private', ${ids[owner]})`.execute(admin);
     await sql`insert into agents (id, tenant_id, kind, name, owner_id, system_prompt, runtime, model, scope, capability,
         home_channel_id, position_tier)
-      values (${id}, ${tenantId}, 'team', ${'派工 ' + id.slice(4, 12)}, ${ids[owner]}, 'test', 'bridge', '{"engine":"claude","model":""}',
-        '{"space_ids":[],"channel_ids":[],"tools":[]}', '{"summary":"test","skills":[],"examples":[]}', ${channel}, 'inner')`
+      values (${id}, ${tenantId}, ${kind}, ${'派工 ' + id.slice(4, 12)}, ${ids[owner]}, 'test', 'bridge', '{"engine":"claude","model":""}',
+        '{"space_ids":[],"channel_ids":[],"tools":[]}', '{"summary":"test","skills":[],"examples":[]}', ${channel},
+        ${kind === 'team' ? 'inner' : null})`
       .execute(admin);
     return id;
   };
@@ -413,16 +414,18 @@ void test('the state machine, withdrawal and submission time', async () => {
   await refused(f.card('asker', 'asker'), '23514');
 });
 
-/** As the owner (the guard lets it through): `n` automatic cards from `asker`, sent at the start of today in Taipei. */
+/** As the owner (the guard lets it through): `n` automatic cards from `asker`, sent at the start of today in Taipei; their ids. */
 async function sentEarlierToday(f: Awaited<ReturnType<typeof fixture>>, asker: string, to: string[], n: number) {
-  for (let index = 0; index < n; index += 1) {
+  const ids = Array.from({ length: n }, () => 'dsp_' + randomUUID().slice(0, 12));
+  for (const [index, id] of ids.entries()) {
     const target = to[index % to.length];
     await sql`insert into dispatch_cards (id, tenant_id, work_item_id, dispatcher_kind, dispatcher_id, assignee_kind, assignee_id,
         origin_user_id, data_level, reason, expected_output, status, handler_ids, auto, created_at)
-      values (${'dsp_' + randomUUID().slice(0, 12)}, ${f.tenantId}, ${await f.item(asker)}, 'user', ${f.ids[asker]}, 'user',
+      values (${id}, ${f.tenantId}, ${await f.item(asker)}, 'user', ${f.ids[asker]}, 'user',
         ${f.ids[target]}, ${f.ids[asker]}, 'internal', '早上派的', '一份摘要', 'pending', ${sql`array[${f.key(target)}]`}, true,
         date_trunc('day', now() at time zone 'Asia/Taipei') at time zone 'Asia/Taipei')`.execute(admin);
   }
+  return ids;
 }
 /** A promise the test opens by hand. */
 function gate() {
@@ -431,8 +434,16 @@ function gate() {
   return { promise, open: () => { open(); } };
 }
 const firstTaipeiHour = () => new Date(Date.now() + 8 * 3_600_000).getUTCHours() === 0;
+/** Waits, if need be, for the next hour of the database's clock, so that a test of the caps starts with 30 seconds or more of its
+ * hour left. Taipei's hours and days turn with these. */
+async function awayFromHourTurn() {
+  const left = Number((await sql<{ s: string }>`select 3600 - extract(epoch from clock_timestamp())::numeric % 3600 as s`
+    .execute(admin)).rows[0].s);
+  if (left < 30) await new Promise((resolve) => setTimeout(resolve, (left + 1) * 1000));
+}
 
 void test("automatic dispatch stops at the hour cap in the database too; confirmation is the asker's", async () => {
+  await awayFromHourTurn();
   const f = await fixture(['asker', 'a1', 'a2', 'a3', 'a4']);
   for (const to of ['a1', 'a2', 'a3']) await f.card('asker', to, { auto: true });
   // A 4th automatic card this hour, the API's own count bypassed.
@@ -458,6 +469,7 @@ void test("automatic dispatch stops at the hour cap in the database too; confirm
 });
 
 void test('the day cap and the per-executor cap count the whole Taipei day', async () => {
+  await awayFromHourTurn();
   const f = await fixture(['busy', 'tired', 'a1', 'a2', 'a3', 'a4', 'a5', 'a6']);
   await sentEarlierToday(f, 'busy', ['a1', 'a2', 'a3', 'a4', 'a5'], 10);
   await assert.rejects(f.card('busy', 'a6', { auto: true }), /over the day cap/);
@@ -467,10 +479,8 @@ void test('the day cap and the per-executor cap count the whole Taipei day', asy
   if (!firstTaipeiHour()) await f.card('tired', 'a2', { auto: true });
 });
 
-void test('two automatic dispatches at once cannot both take the last slot', async () => {
-  const f = await fixture(['asker', 'a1', 'a2', 'a3', 'a4']);
-  await f.card('asker', 'a1', { auto: true });
-  await f.card('asker', 'a2', { auto: true });
+/** With one slot of the hour left: `asker` dispatches to a3 and to a4 at once, and only one of them goes out. */
+async function lastSlotOnce(f: Awaited<ReturnType<typeof fixture>>) {
   const held = gate();
   const insertedNow = gate();
   const workItems = [await f.item('asker'), await f.item('asker')];
@@ -496,6 +506,183 @@ void test('two automatic dispatches at once cannot both take the last slot', asy
     await second.catch(() => undefined);
   }
   await assert.rejects(second, /over the hour cap/);
+}
+
+void test('two automatic dispatches at once cannot both take the last slot', async () => {
+  await awayFromHourTurn();
+  const f = await fixture(['asker', 'a1', 'a2', 'a3', 'a4']);
+  await f.card('asker', 'a1', { auto: true });
+  await f.card('asker', 'a2', { auto: true });
+  await lastSlotOnce(f);
+});
+
+// ---- A card that was never released takes no slot ----
+type Company = Awaited<ReturnType<typeof fixture>>;
+/** As `who` (the app role): a record of `type` on a card of theirs. */
+const recordOn = (f: Company, who: string, id: string, type: string) => f.as(who, (tx) => sql`insert into dispatch_card_events
+    (id, tenant_id, card_id, type, actor_kind, actor_id)
+  values (${'dce_' + randomUUID().slice(0, 12)}, ${f.tenantId}, ${id}, ${type}, 'user', ${f.ids[who]})`.execute(tx));
+/** An automatic card that goes out at once, with the record the server writes for it. */
+const sentCard = async (f: Company, asker: string, to: string) => {
+  const id = await f.card(asker, to, { auto: true });
+  await recordOn(f, asker, id, 'created');
+  return id;
+};
+/** An automatic card that waits for its asker, with the record the server writes for it. */
+const waitingCard = async (f: Company, asker: string, to: string) => {
+  const id = await f.card(asker, to, { auto: true, status: 'needs_confirm' });
+  await recordOn(f, asker, id, 'needs_confirm');
+  return id;
+};
+/** The cap a new automatic card from `asker` to `to` would be over now, or null. */
+const capFor = async (f: Company, asker: string, to: string) => (await f.as(asker, (tx) => sql<{ hit: string | null }>`select
+  br_dispatch_cap_hit(${f.tenantId}, ${f.ids[asker]}, 'user', ${f.ids[to]}) as hit`.execute(tx))).rows[0].hit;
+/** `asker` cancels the card. */
+const cancelCard = async (f: Company, asker: string, id: string) => {
+  const answer = await f.call(asker, '/dispatch-cards/' + id + '/cancel', { expected_version: (await f.row(id)).version, reason: '不用了' });
+  assert.equal(answer.status, 200, answer.code);
+  assert.equal((await f.row(id)).status, 'stopped');
+};
+/** `asker` (core) presses the emergency stop for their own work, which stops the card that waits for them. */
+const pressStop = async (f: Company, asker: string, id: string) => {
+  const answer = await f.call(asker, '/stop', { scope: 'mine' });
+  assert.equal(answer.status, 200, answer.code);
+  assert.equal((await f.row(id)).status, 'stopped');
+};
+
+/** One card short of each cap, a card that waited and was then ended by `end` leaves that last slot free. */
+async function endedWhileWaiting(end: typeof cancelCard) {
+  await awayFromHourTurn();
+  const f = await fixture(['asker', 'busy', 'tired', 'a1', 'a2', 'a3', 'a4', 'a5', 'a6'], { asker: 'core', busy: 'core', tired: 'core' });
+  await sentCard(f, 'asker', 'a1');
+  await sentCard(f, 'asker', 'a2');
+  await end(f, 'asker', await waitingCard(f, 'asker', 'a3'));
+  assert.equal(await capFor(f, 'asker', 'a4'), null, 'two of three this hour');
+  await sentCard(f, 'asker', 'a4');
+  await assert.rejects(f.card('asker', 'a5', { auto: true }), /over the hour cap/);
+
+  // In the first Taipei hour of the day the earlier cards are also this hour's.
+  await sentEarlierToday(f, 'busy', ['a1', 'a2', 'a3', 'a4', 'a5'], 9);
+  await end(f, 'busy', await waitingCard(f, 'busy', 'a6'));
+  assert.equal(await capFor(f, 'busy', 'a6'), firstTaipeiHour() ? 'hour' : null, 'nine of ten today');
+  await sentEarlierToday(f, 'busy', ['a6'], 1);
+  assert.equal(await capFor(f, 'busy', 'a6'), 'day');
+
+  await sentEarlierToday(f, 'tired', ['a1'], 2);
+  await end(f, 'tired', await waitingCard(f, 'tired', 'a1'));
+  assert.equal(await capFor(f, 'tired', 'a1'), null, 'two of three for this executor');
+  await sentEarlierToday(f, 'tired', ['a1'], 1);
+  assert.equal(await capFor(f, 'tired', 'a1'), firstTaipeiHour() ? 'hour' : 'assignee');
+}
+
+void test('a card cancelled before it was released takes no slot of the hour, day or executor cap', () => endedWhileWaiting(cancelCard));
+
+void test('a card stopped before it was released takes no slot of the hour, day or executor cap', () => endedWhileWaiting(pressStop));
+
+void test('an automatic card sent without waiting keeps its slot of the hour, day and executor cap after it is cancelled', async () => {
+  await awayFromHourTurn();
+  const f = await fixture(['asker', 'busy', 'tired', 'a1', 'a2', 'a3', 'a4', 'a5', 'a6']);
+  await sentCard(f, 'asker', 'a1');
+  await sentCard(f, 'asker', 'a2');
+  await cancelCard(f, 'asker', await sentCard(f, 'asker', 'a3'));
+  assert.equal(await capFor(f, 'asker', 'a4'), 'hour');
+  await assert.rejects(f.card('asker', 'a3', { auto: true }), /over the hour cap/);
+
+  const [today] = await sentEarlierToday(f, 'busy', ['a1', 'a2', 'a3', 'a4', 'a5'], 10);
+  await recordOn(f, 'busy', today, 'created');
+  await cancelCard(f, 'busy', today);
+  assert.equal(await capFor(f, 'busy', 'a6'), 'day');
+
+  const [theirs] = await sentEarlierToday(f, 'tired', ['a1'], 3);
+  await recordOn(f, 'tired', theirs, 'created');
+  await cancelCard(f, 'tired', theirs);
+  assert.equal(await capFor(f, 'tired', 'a1'), firstTaipeiHour() ? 'hour' : 'assignee');
+});
+
+void test('a stopped automatic card that was sent without waiting keeps its slot whatever is recorded on it later', async () => {
+  await awayFromHourTurn();
+  const f = await fixture(['asker', 'a1', 'a2', 'a3', 'a4']);
+  await sentCard(f, 'asker', 'a1');
+  await sentCard(f, 'asker', 'a2');
+  const id = await sentCard(f, 'asker', 'a3');
+  await waitingCard(f, 'asker', 'a4');
+  await cancelCard(f, 'asker', id);
+  await recordOn(f, 'asker', id, 'needs_confirm');
+  assert.equal(await capFor(f, 'asker', 'a4'), 'hour');
+});
+
+void test('a stopped card with no record that it waited keeps its slot, also next to cards that have one', async () => {
+  await awayFromHourTurn();
+  const f = await fixture(['asker', 'a1', 'a2', 'a3', 'a4']);
+  await sentCard(f, 'asker', 'a1');
+  await sentCard(f, 'asker', 'a2');
+  await waitingCard(f, 'asker', 'a4');
+  await cancelCard(f, 'asker', await f.card('asker', 'a3', { auto: true }));
+  assert.equal(await capFor(f, 'asker', 'a4'), 'hour');
+});
+
+void test('an automatic pending card keeps its slot whatever is recorded on it', async () => {
+  await awayFromHourTurn();
+  const f = await fixture(['asker', 'a1', 'a2', 'a3', 'a4']);
+  await sentCard(f, 'asker', 'a1');
+  await sentCard(f, 'asker', 'a2');
+  await recordOn(f, 'asker', await f.card('asker', 'a3', { auto: true }), 'needs_confirm');
+  assert.equal(await capFor(f, 'asker', 'a4'), 'hour');
+});
+
+void test('a card its asker confirmed takes no slot, also after it is cancelled', async () => {
+  await awayFromHourTurn();
+  const f = await fixture(['asker', 'a1', 'a2', 'a3', 'a4']);
+  await sentCard(f, 'asker', 'a1');
+  await sentCard(f, 'asker', 'a2');
+  const id = await waitingCard(f, 'asker', 'a3');
+  const confirmed = await f.call('asker', '/dispatch-cards/' + id + '/confirm', { expected_version: (await f.row(id)).version });
+  assert.equal(confirmed.status, 200, confirmed.code);
+  assert.equal(await capFor(f, 'asker', 'a4'), null);
+  await cancelCard(f, 'asker', id);
+  assert.equal(await capFor(f, 'asker', 'a4'), null);
+});
+
+/** As the owner: a card with the same id in another company, with a record of `type` on it. */
+async function sameIdElsewhere(id: string, type: string) {
+  const other = await fixture(['asker', 'a1']);
+  await sql`insert into dispatch_cards (id, tenant_id, work_item_id, dispatcher_kind, dispatcher_id, assignee_kind, assignee_id,
+      origin_user_id, data_level, reason, expected_output, status, handler_ids, auto)
+    values (${id}, ${other.tenantId}, ${await other.item('asker')}, 'user', ${other.ids.asker}, 'user', ${other.ids.a1},
+      ${other.ids.asker}, 'internal', '別家公司的卡', '一份摘要', 'pending', ${sql`array[${other.key('a1')}]`}, true)`.execute(admin);
+  await recordOn(other, 'asker', id, type);
+}
+
+void test('a card that was never released stays free when another company sent a card with the same id', async () => {
+  await awayFromHourTurn();
+  const f = await fixture(['asker', 'a1', 'a2', 'a3', 'a4']);
+  await sentCard(f, 'asker', 'a1');
+  await sentCard(f, 'asker', 'a2');
+  const id = await waitingCard(f, 'asker', 'a3');
+  await cancelCard(f, 'asker', id);
+  await sameIdElsewhere(id, 'created');
+  assert.equal(await capFor(f, 'asker', 'a4'), null);
+});
+
+void test('a stopped card keeps its slot when another company has a waiting card with the same id', async () => {
+  await awayFromHourTurn();
+  const f = await fixture(['asker', 'a1', 'a2', 'a3', 'a4']);
+  await sentCard(f, 'asker', 'a1');
+  await sentCard(f, 'asker', 'a2');
+  const id = await f.card('asker', 'a3', { auto: true });
+  await cancelCard(f, 'asker', id);
+  await sameIdElsewhere(id, 'needs_confirm');
+  assert.equal(await capFor(f, 'asker', 'a4'), 'hour');
+});
+
+void test('two automatic dispatches at once cannot both take the slot next to a card that was never released', async () => {
+  await awayFromHourTurn();
+  const f = await fixture(['asker', 'a1', 'a2', 'a3', 'a4']);
+  await sentCard(f, 'asker', 'a1');
+  await sentCard(f, 'asker', 'a2');
+  await cancelCard(f, 'asker', await waitingCard(f, 'asker', 'a3'));
+  assert.equal(await capFor(f, 'asker', 'a4'), null, 'one slot is left');
+  await lastSlotOnce(f);
 });
 
 // ---- 02b: the person routes ------------------------------------------------------------------------------------------------
@@ -1704,4 +1891,107 @@ void test("the rules still approve a transfer through the API when someone else'
   assert.deepEqual(detail.transfers.map((transfer) => [transfer.status, transfer.decided_by_kind]), [['approved', 'agent_rule']]);
   assert.deepEqual(detail.events.map((event) => [event.type, event.actor.kind, 'id' in event.actor ? event.actor.id : null]),
     [['transfer_requested', 'user', f.ids.doer], ['transfer_approved', 'agent', boss]]);
+});
+
+void test('only the asker learns that a card holds results from their local files, and how many', async () => {
+  const f = await fixture(['asker', 'lead', 'doer']);
+  const id = await f.card('asker', 'doer');
+  const plain = await f.card('asker', 'doer');
+  // A colleague dispatched it for the asker; two results came from runs on the asker's local files or notes.
+  await sql`update dispatch_cards set dispatcher_id = ${f.ids.lead} where tenant_id = ${f.tenantId} and id in (${id}, ${plain})`
+    .execute(admin);
+  const event = (type: string, marks: ReturnType<typeof sql>) => sql`insert into dispatch_card_events (id, tenant_id, card_id, type,
+      actor_kind, actor_id, from_local, from_local_notes)
+    values (${'dce_' + randomUUID().slice(0, 12)}, ${f.tenantId}, ${id}, ${type}, 'user', ${f.ids.doer}, ${marks})`.execute(admin);
+  await event('accepted', sql`false, false`);
+  await event('submitted', sql`true, false`);
+  await event('submitted', sql`false, true`);
+
+  const asker = dispatchCardDetail.parse((await f.call('asker', '/dispatch-cards/' + id)).json);
+  assert.deepEqual([asker.has_local_content, asker.local_content_count], [true, 2]);
+  const none = dispatchCardDetail.parse((await f.call('asker', '/dispatch-cards/' + plain)).json);
+  assert.deepEqual([none.has_local_content, none.local_content_count], [false, 0]);
+  // The dispatcher and the executor read the same card without either field, on the card and in their lists.
+  for (const [who, box] of [['lead', 'sent'], ['doer', 'mine']] as const) {
+    const detail = await f.call(who, '/dispatch-cards/' + id);
+    assert.equal(detail.status, 200);
+    assert.equal(dispatchCardDetail.parse(detail.json).id, id);
+    assert.equal('has_local_content' in (detail.json as object), false, who);
+    assert.equal('local_content_count' in (detail.json as object), false, who);
+    const listed = (await f.call(who, '/dispatch-cards?box=' + box)).json as { items: object[] };
+    const row = listed.items.find((item) => 'id' in item && item.id === id);
+    assert.ok(row, who);
+    assert.equal('has_local_content' in row, false, who);
+    assert.equal('local_content_count' in row, false, who);
+  }
+});
+
+void test("the asker's local content goes back to a colleague who dispatched the card only after the asker says yes", async () => {
+  const f = await fixture(['asker', 'lead', 'doer']);
+  const mine = await f.agent('asker', 'personal');
+  const mark = (id: string, marks: ReturnType<typeof sql>) => sql`insert into dispatch_card_events (id, tenant_id, card_id, type,
+      actor_kind, actor_id, from_local, from_local_notes)
+    values (${'dce_' + randomUUID().slice(0, 12)}, ${f.tenantId}, ${id}, 'accepted', 'user', ${f.ids.doer}, ${marks})`.execute(admin);
+  const card = async (by: { byAgent?: string; lead?: boolean } = {}) => {
+    const id = await f.card('asker', 'doer', { ...(by.byAgent && { byAgent: by.byAgent }), level: 'confidential', itemLevel: 'confidential' });
+    if (by.lead) await sql`update dispatch_cards set dispatcher_id = ${f.ids.lead} where tenant_id = ${f.tenantId} and id = ${id}`.execute(admin);
+    return id;
+  };
+  const local = await card({ lead: true });
+  const notes = await card({ lead: true });
+  const plain = await card({ lead: true });
+  const own = await card();
+  const agents = await card({ byAgent: mine });
+  for (const id of [local, own, agents]) await mark(id, sql`true, false`);
+  await mark(notes, sql`false, true`);
+  await demote(f, 'doer', 'outer');
+  const reclaim = async (who: string, id: string, more: object = {}) => {
+    const answer = await f.call(who, '/dispatch-cards/' + id + '/reclaim', { expected_version: (await f.row(id)).version, ...more });
+    return [answer.status, answer.code, (await f.row(id)).status];
+  };
+
+  for (const id of [local, notes]) {
+    // The colleague who dispatched it cannot take it back, whatever they send.
+    assert.deepEqual(await reclaim('lead', id), [403, 'FORBIDDEN', 'pending']);
+    assert.deepEqual(await reclaim('lead', id, { share_local_content: true }), [403, 'FORBIDDEN', 'pending']);
+    // The asker is asked first: nothing changes, on the card or in its history.
+    const before = (await view(f, 'asker', id)).events.length;
+    assert.deepEqual(await reclaim('asker', id), [409, 'LOCAL_CONTENT_CONFIRM', 'pending']);
+    assert.deepEqual(await reclaim('asker', id, { share_local_content: false }), [400, 'BAD_REQUEST', 'pending']);
+    assert.equal((await view(f, 'asker', id)).events.length, before);
+    assert.deepEqual(await reclaim('asker', id, { share_local_content: true }), [200, undefined, 'returned']);
+  }
+  // No local content, or no one else who gets it back: no question.
+  for (const id of [plain, own, agents]) assert.deepEqual(await reclaim('asker', id), [200, undefined, 'returned']);
+});
+
+void test("the asker's local content goes back to a team Agent that dispatched the card only after the asker says yes", async () => {
+  const f = await fixture(['asker', 'lead', 'doer']);
+  // A colleague's team Agent, and one the asker owns: others use a team Agent too, so neither is the asker's alone.
+  const pairs = [];
+  for (const owner of ['lead', 'asker']) {
+    const byAgent = await f.agent(owner);
+    const card = () => f.card('asker', 'doer', { byAgent, level: 'confidential', itemLevel: 'confidential' });
+    pairs.push({ owner, local: await card(), plain: await card() });
+  }
+  for (const { local } of pairs) {
+    await sql`insert into dispatch_card_events (id, tenant_id, card_id, type, actor_kind, actor_id, from_local, from_local_notes)
+      values (${'dce_' + randomUUID().slice(0, 12)}, ${f.tenantId}, ${local}, 'accepted', 'user', ${f.ids.doer}, true, false)`
+      .execute(admin);
+  }
+  await demote(f, 'doer', 'outer');
+  const reclaim = async (id: string, more: object = {}) => {
+    const answer = await f.call('asker', '/dispatch-cards/' + id + '/reclaim', { expected_version: (await f.row(id)).version, ...more });
+    return [answer.status, answer.code, (await f.row(id)).status];
+  };
+  for (const { owner, local, plain } of pairs) {
+    const before = await f.row(local);
+    const events = (await view(f, 'asker', local)).events.length;
+    assert.deepEqual(await reclaim(local), [409, 'LOCAL_CONTENT_CONFIRM', 'pending'], owner);
+    assert.deepEqual(await f.row(local), before, owner);
+    assert.equal((await view(f, 'asker', local)).events.length, events, owner);
+    assert.deepEqual(await reclaim(local, { share_local_content: true }), [200, undefined, 'returned'], owner);
+    // Without local content there is nothing to ask.
+    assert.deepEqual(await reclaim(plain), [200, undefined, 'returned'], owner);
+  }
 });

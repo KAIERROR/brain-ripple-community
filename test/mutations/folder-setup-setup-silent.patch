@@ -1,0 +1,13 @@
+# test: apps/api/test/kb-folder-setup-lock.integration.ts
+# expect-red: a waiting folder is there for nobody, by any way in; once set it opens as it was set
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -87,7 +87,6 @@
+       ...(saved.aboveOwner && { above_owner_level: true }),
+       ...(previewId !== undefined && { preview_id: previewId }) },
+   });
+-  if (saved.firstSetup) await notifyFolderSetup(tx, orchestrator, session, folder, setting);
+ }
+ 
+ export function folderSettingRefused(refusal: SaveRefusal) {

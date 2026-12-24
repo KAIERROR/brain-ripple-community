@@ -57,9 +57,9 @@ async function mcpGrant() {
   await sql`insert into approvals (id, tenant_id, task_id, agent_id, origin_user_id, action, detail, status)
     values (${card}, ${here}, ${task}, ${agentId}, ${alice}, 'fixture.action', 'Fixture approval', 'stopped')`.execute(admin);
   await sql`insert into computer_use_grants (id, tenant_id, user_id, agent_id, dm_agent_id, conversation_start_id, server_key,
-      tool, schema_hash, bridge_id, approval_id, created_at, expires_at)
+      tool, schema_hash, accepted_id, bridge_id, approval_id, created_at, expires_at)
     values (${id}, ${here}, ${alice}, ${agentId}, ${agentId}, ${'start_' + randomUUID()}, ${randomBytes(16).toString('hex')},
-      'search_docs', ${randomBytes(32).toString('hex')}, 'brg_fixture', ${card}, clock_timestamp(),
+      'search_docs', ${randomBytes(32).toString('hex')}, ${randomBytes(24).toString('base64url')}, 'brg_fixture', ${card}, clock_timestamp(),
       clock_timestamp() + interval '24 hours')`.execute(admin);
   return id;
 }
@@ -98,7 +98,20 @@ void test('nobody else ends an MCP grant, and an ordinary card makes none', asyn
   assert.equal((await as(alice, sql`select * from br_end_computer_use_grants('emergency_stop', ${id}, null, true)`)).rows.length, 0);
   const card = (await sql<{ approval_id: string }>`select approval_id from computer_use_grants where id = ${id}`.execute(admin)).rows[0];
   assert.equal((await as(alice, sql`select * from br_make_computer_use_grant(${card.approval_id})`)).rows.length, 0);
+  assert.equal((await as(alice, sql`select * from br_make_mcp_grant(${card.approval_id})`)).rows.length, 0);
   assert.equal((await row(id)).end_reason, null);
   assert.equal(await end(alice), 1, 'control: its owner');
   assert.equal((await row(id)).end_reason, 'taken_back');
+});
+
+void test('each conversation grant function has one version, and the app role may not ask whose Agent it is', async () => {
+  const versions = (await sql<{ name: string; n: number }>`select proname as name, count(*)::int as n from pg_proc
+    where proname in ('br_make_computer_use_grant', 'br_use_computer_use_grant', 'br_make_mcp_grant', 'br_use_mcp_grant', 'br_own_agent')
+    group by proname order by proname`.execute(admin)).rows;
+  assert.deepEqual(versions, ['br_make_computer_use_grant', 'br_make_mcp_grant', 'br_own_agent', 'br_use_computer_use_grant',
+    'br_use_mcp_grant'].map((name) => ({ name, n: 1 })));
+  const may = async (fn: string) => (await sql<{ ok: boolean }>`select has_function_privilege('brain_ripple_app', ${fn}, 'execute') as ok`
+    .execute(admin)).rows[0]?.ok;
+  assert.equal(await may('br_make_computer_use_grant(text)'), true, 'control: a grant function');
+  assert.equal(await may('br_own_agent(text, text)'), false);
 });

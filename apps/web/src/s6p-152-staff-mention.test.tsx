@@ -11,7 +11,7 @@ import { ChannelThreadNotice, channelThreadText, personalAiLabel } from './perso
 
 const time = '2026-12-11T01:00:00.000Z';
 const agent = (id: string, name: string, kind: Agent['kind'], owner = 'usr_alice', extra: Partial<Agent> = {}): Agent => ({
-  id, tenant_id: 'tnt_x', kind, name, avatar: null, owner_id: owner, runtime: 'bridge', model: { engine: 'claude', model: '' },
+  id, tenant_id: 'tnt_x', kind, name, avatar: null, title: null, owner_id: owner, runtime: 'bridge', model: { engine: 'claude', model: '' },
   scope: { space_ids: [], channel_ids: [], tools: [] }, capability: { summary: name, skills: [], examples: [] },
   home_channel_id: null, status: 'idle', template_id: null, created_at: time, updated_at: time, my_use: 'approve', ...extra,
 });
@@ -56,7 +56,7 @@ test("someone else's 幕僚 is never listed, and the Agent list keeps 幕僚 out
 test('the composer says my own 幕僚 may hand the topic to my AI account; someone else\'s says nothing', () => {
   const notice = (text: string, own: Agent = myStaff) =>
     renderToStaticMarkup(<ChannelThreadNotice text={text} agents={[pm]} ownStaff={{ agent: own, me: 'usr_alice' }} />);
-  const when = '交給在 Brain Bridge 上執行的 Agent 時，';
+  const when = '交給在你自己的電腦上執行的 Agent 時，';
   const sentence = '<strong>' + personalAiLabel + '</strong>：' + channelThreadText;
   const viaStaff = notice(agentToken(myStaff) + ' 幫我整理');
   expect(viaStaff).toContain(when + sentence);
@@ -69,15 +69,4 @@ test('the composer says my own 幕僚 may hand the topic to my AI account; someo
   expect(notice(agentToken(bobStaff) + ' 幫我整理')).toBe('');
   expect(notice(agentToken(bobStaff) + ' 幫我整理', bobStaff)).toBe('');
   expect(notice('@[同事](usr_carol) 你看一下')).toBe('');
-});
-
-test('with no company Agent on the Brain Bridge in the list, my own 幕僚 has none to hand it to: no sentence', () => {
-  const notice = (agents: Agent[]) => renderToStaticMarkup(
-    <ChannelThreadNotice text={agentToken(myStaff) + ' 幫我整理'} agents={agents} ownStaff={{ agent: myStaff, me: 'usr_alice' }} />);
-  const cloud = agent('agt_cloud', '雲端助理', 'team', 'usr_alice', { runtime: 'cloud' });
-  expect(notice([])).toBe('');
-  expect(notice([cloud])).toBe('');
-  // My own Agent takes no work from the 幕僚.
-  expect(notice([cloud, agent('agt_mine', '我的助理', 'personal')])).toBe('');
-  expect(notice([cloud, pm])).toContain(personalAiLabel);
 });

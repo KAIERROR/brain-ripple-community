@@ -4,7 +4,9 @@ import { channelRecord, dmMessageRecord, dmRecord, messageRecord } from '@brain-
 import { serverEvent } from '@brain-ripple/contracts/realtime';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 import type { APIResponse, Browser, BrowserContext, Page, Request, WebSocketRoute } from '@playwright/test';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import { readSynced } from './synced-read.ts';
+import { rail } from './nav.ts';
 
 const contexts: BrowserContext[] = [];
 export async function closeContexts() {
@@ -80,7 +82,7 @@ export async function signIn(browser: Browser, who: string, before?: (page: Page
   await page.goto(`/?as=${who}`);
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
   // On a busy machine the notice people read before joining can take longer than the default 5 s to step aside.
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect(rail(page)).toBeVisible({ timeout: 10_000 });
   return page;
 }
 export const slow = { timeout: 10_000 };
@@ -140,6 +142,14 @@ export async function reconnect(link: Link) {
   }, { intervals: [50], timeout: 10_000 }).toBe(true);
 }
 export const thread = (page: Page) => page.getByRole('list', { name: '訊息' });
+/**
+ * The first read of the conversation the page just opened is over, also when it failed. Lines can be there before
+ * that, each from its own live event, and the read then still brings what the server has by the time it gets there.
+ * Call it before changing something the page must not know about, unless the test holds that read itself.
+ */
+export async function opened(page: Page) {
+  await expect(thread(page)).toHaveAttribute('aria-busy', 'false', slow);
+}
 export const userId = async (page: Page) => meView.parse(await readSynced(page, '/api/me')).user_id;
 export const tagged = () => Math.random().toString(36).slice(2, 8);
 
@@ -211,8 +221,9 @@ export async function inNoBox(page: Page, text: string) {
 let shared: Promise<{ id: string; name: string }> | undefined;
 /** The channels made by this worker (`room`): the ones whose renames reach a cuttable reader. */
 const ownChannels = new Set<string>();
-async function createShared(alice: Page, bob: Page) {
-  const data = { name: '載入中 ' + tagged(), visibility: 'private', member_ids: [await userId(bob)] };
+/** A private channel of Alice's with Bob in it, for one test alone; `room` is the one a worker's tests share. */
+export async function newRoom(alice: Page, bob: Page, name = '載入中 ' + tagged()) {
+  const data = { name, visibility: 'private', member_ids: [await userId(bob)] };
   const created = await untilNotBusy(() => alice.request.post('/api/channels', { data }), 2000, 70_000, 75_000);
   expect(created.status()).toBe(201);
   const channel = channelRecord.parse(await created.json());
@@ -220,7 +231,7 @@ async function createShared(alice: Page, bob: Page) {
   return { id: channel.id, name: channel.name };
 }
 export async function room(alice: Page, bob: Page) {
-  shared ??= createShared(alice, bob).catch((problem: unknown) => { shared = undefined; throw problem; });
+  shared ??= newRoom(alice, bob).catch((problem: unknown) => { shared = undefined; throw problem; });
   return shared;
 }
 /**
@@ -249,7 +260,7 @@ export async function remove(alice: Page, messageId: string) {
 // chat.ts defaultRateLimits, the count new channels use) and the full suite shares Alice. On a 429 this waits for that
 // window, at most 65 s.
 let dm: Promise<string> | undefined;
-async function openDm(alice: Page, bob: Page) {
+export async function openDm(alice: Page, bob: Page) {
   const opened = await write(alice, 'post', '/api/dms', { user_id: await userId(bob) }, 65_000);
   expect(opened.ok()).toBe(true);
   return dmRecord.parse(await opened.json()).id;
@@ -333,7 +344,7 @@ export const nextRead = (page: Page, path: string) => page.waitForResponse(respo
 /** The error line of a read after a reconnect that failed every time. */
 export const reloadLine = (page: Page) => page.getByRole('alert').filter({ has: page.getByRole('button', { name: '重新載入' }) });
 export const hashOf = (page: Page) => page.evaluate(() => decodeURIComponent(location.hash));
-/** Alice and Bob signed in; the realtime connection of `reader` can be cut. */
+/** Alice and Bob signed in; the realtime connection of `reader` is there and can be cut. */
 export async function pair(browser: Browser, reader: 'alice' | 'bob' = 'bob') {
   const links: Link[] = [];
   const cut = async (page: Page) => { links.push(await cuttable(page)); };
@@ -341,6 +352,8 @@ export async function pair(browser: Browser, reader: 'alice' | 'bob' = 'bob') {
     signIn(browser, 'bob', reader === 'bob' ? cut : undefined)]);
   const link = links[0];
   if (!link) throw new Error('the reader has no realtime connection');
+  // The server sends events from its hello on: what somebody does before that never comes to the reader as an event.
+  await expect.poll(() => (events.get(link.page) ?? []).some(event => event.type === 'hello'), slow).toBe(true);
   return { alice, bob, link };
 }
 export const topicHash = (channelId: string, topic: string) => '#/channel/' + channelId + '/' + encodeURIComponent(topic);
@@ -355,8 +368,8 @@ export async function removeOnPage(alice: Page, messageId: string) {
     await route.fulfill({ response: await untilNotBusy(() => route.fetch(), 2000, 65_000, 70_000) });
   });
   await thread(alice).locator(`li[data-id="${messageId}"]`).getByRole('button', { name: '更多：Alice 的訊息' }).click();
-  await alice.getByRole('menuitem', { name: '以核心圈身分移除' }).click();
-  const form = alice.getByRole('form', { name: '以核心圈身分移除' });
+  await alice.getByRole('menuitem', { name: `以${defaultTierLabels.core}身分移除` }).click();
+  const form = alice.getByRole('form', { name: `以${defaultTierLabels.core}身分移除` });
   await form.getByRole('radio', { name: '金鑰、密碼或權杖' }).check();
   await form.getByRole('button', { name: '確認移除' }).click();
 }

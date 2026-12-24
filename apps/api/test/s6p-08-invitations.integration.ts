@@ -9,10 +9,12 @@ import { sql } from 'kysely';
 import { z } from 'zod';
 import { audit } from '@brain-ripple/audit';
 import { chatApiError, dmMessagePage, dmRecord } from '@brain-ripple/contracts/chat';
+import { computerUseRunningText } from '@brain-ripple/contracts/desktop';
 import { invitationList } from '@brain-ripple/contracts/members';
 import { createAuthenticatedApp } from '../src/auth.ts';
 import { openFgaAuthz } from '../src/authz-openfga.ts';
 import { memoryAuthz } from '../src/authz.ts';
+import { mayRunComputerUse } from './computer-use-run.ts';
 import { TestAuthzSync } from './fga-test.ts';
 import { openDb } from '../src/db.ts';
 
@@ -187,6 +189,23 @@ void test('(238) 內圈只能取消自己發的邀請；不是待接受的回 40
   const rows = (await sql<{ n: number }>`select count(*)::int as n from audit_records
     where tenant_id = ${tenantId} and action = 'invitation.canceled' and object_id = ${own}`.execute(admin)).rows;
   assert.equal(rows[0]?.n, 1);
+});
+
+void test('an invitation waits while the inviter\'s Computer Use may run; taking one back does not', async () => {
+  const earlier = await invite('inner', email('cubefore'));
+  const inner = (await sql<{ id: string }>`select id from "user" where email = ${email('inner')}`.execute(admin)).rows[0].id;
+  const work = await mayRunComputerUse(admin, tenantId, inner);
+  try {
+    const refused = await call(sessions.inner, '/invitations', 'POST', { email: email('cuwaits') });
+    assert.equal(refused.status, 400, refused.text);
+    assert.ok(refused.text.includes(computerUseRunningText), refused.text);
+    assert.equal((await sql`select 1 from "invitation" where email = ${email('cuwaits')}`.execute(admin)).rows.length, 0);
+    assert.equal((await call(sessions.inner, '/invitations/' + earlier, 'DELETE')).status, 204);
+    await invite('core', email('cuother')); // someone else's own computer is not in use
+  } finally {
+    await work.stop();
+  }
+  await invite('inner', email('cuwaits'));
 });
 
 void test('(邀請) 沒指定圈是外圈、預設 7 天；自訂期限要在未來且最多 30 天', async () => {
@@ -402,4 +421,19 @@ void test(' 部門頻道不能寫進邀請；寫進去的邀請接受時資料�
   const rows = (await sql<{ n: number }>`select count(*)::int as n from channel_members m join "user" u on u.id = m.user_id
     where m.tenant_id = ${tenantId} and m.channel_id = ${unitChannel} and u.email = ${email('unitguest')}`.execute(admin)).rows;
   assert.equal(rows[0]?.n, 0);
+});
+
+void test('an invitation keeps the address in small letters: the same person in other letters is not invited twice and accepts it', async () => {
+  const lower = email('mixedcase');
+  const created = await call(sessions.core, '/invitations', 'POST', { email: lower.toUpperCase() });
+  assert.equal(created.status, 201, created.text);
+  const { id, email: stored } = z.object({ id: z.string(), email: z.string() }).parse(created.json);
+  assert.equal(stored, lower);
+  assert.notEqual((await call(sessions.core, '/invitations', 'POST', { email: lower })).status, 201);
+  const pending = (await sql<{ email: string }>`select email from "invitation"
+    where "organizationId" = ${tenantId} and lower(email) = ${lower} and status = 'pending'`.execute(admin)).rows;
+  assert.deepEqual(pending.map((row) => row.email), [lower]);
+  const invitee = await login(lower);
+  assert.ok(invitee);
+  assert.equal((await call(invitee, '/invitations/' + id + '/accept', 'POST')).status, 200);
 });

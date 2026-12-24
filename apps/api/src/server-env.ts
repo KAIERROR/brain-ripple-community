@@ -40,4 +40,10 @@ export function checkProductionAuth(env: Record<string, string | undefined>) {
   const pepper = env.BRIDGE_TOKEN_PEPPER;
   if (!pepper || pepper.length < 32) throw new Error('In production set BRIDGE_TOKEN_PEPPER to its own random value of at least 32 characters');
   if (pepper === env.BETTER_AUTH_SECRET) throw new Error('BRIDGE_TOKEN_PEPPER must not be the same as BETTER_AUTH_SECRET');
+  // The email addresses in a source's lists are kept as hashes made with it. A new key only means the lists must be read again.
+  const emailKey = env.KB_SOURCE_EMAIL_HMAC_KEY;
+  if (!emailKey || emailKey.length < 32) throw new Error('In production set KB_SOURCE_EMAIL_HMAC_KEY to its own random value of at least 32 characters');
+  if (emailKey === env.BETTER_AUTH_SECRET || emailKey === pepper) {
+    throw new Error('KB_SOURCE_EMAIL_HMAC_KEY must not be the same as BETTER_AUTH_SECRET or BRIDGE_TOKEN_PEPPER');
+  }
 }

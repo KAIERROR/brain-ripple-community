@@ -1,0 +1,13 @@
+# test: apps/bridge/test/dispatch-tools.test.ts
+# expect-red: a card never runs on Codex
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -231,7 +231,6 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
+     const legacy = fallbacks.length === 0;
+     const chosen = chain[0];
+     if (task.dispatch_card) {
+-      chain = chain.filter(item => engines.find(engine => engine.id === item.engine)?.takesCards === true);
+       if (chain.length === 0) return { status: 'failed', text: failureMessages.no_cards, summary: '', account: task.allowed_accounts[0] ?? 'personal',
+         engine: 'mock', model_used: '', error_kind: 'unsupported' };
+     }

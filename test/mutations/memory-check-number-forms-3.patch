@@ -1,0 +1,16 @@
+# test: packages/contracts/src/memory.test.ts
+# expect-red: finds an ID in full width
+# expect-red: finds a card in full width
+# expect-red: keeps full-width digits behind it
+diff --git a/packages/contracts/src/memory.ts b/packages/contracts/src/memory.ts
+--- a/packages/contracts/src/memory.ts
++++ b/packages/contracts/src/memory.ts
+@@ -232,7 +232,7 @@
+  */
+ const numberTexts = (body: string) => {
+   const text = stripInvisible(body);
+-  return [text, text.replace(numberSign, '|')].map((reading) => reading.normalize('NFKC').toUpperCase());
++  return [text, text.replace(numberSign, '|')].map((reading) => reading.toUpperCase());
+ };
+ const numberOnly = (written: string) => written.replace(/[^A-Z0-9]/gu, '');
+ 

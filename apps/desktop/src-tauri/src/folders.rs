@@ -1,4 +1,4 @@
-use crate::{notch::DomClick, person};
+use crate::{agreed, computer_use_app::ComputerUse, notch::DomClick, person};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
@@ -8,7 +8,7 @@ use std::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc, Arc, Mutex,
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tauri::{AppHandle, Manager, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
@@ -16,7 +16,8 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 pub const REPLY_PREFIX: &str = "BRIDGE_REPLY ";
 pub const MAX_LINE: usize = 64 * 1024;
 pub const TIMEOUT: Duration = Duration::from_secs(10);
-/// The Bridge's whitelist (desktop-folders.ts folderCommandNames); nothing else is ever sent.
+/// The Bridge's whitelist (desktop-folders.ts folderCommandNames, extensions.ts extensionCommandNames); nothing else is
+/// ever sent.
 pub const BRIDGE_COMMANDS: &[&str] = &[
     "folders_list",
     "folder_check",
@@ -24,6 +25,11 @@ pub const BRIDGE_COMMANDS: &[&str] = &[
     "folder_update",
     "folder_revoke",
     "folder_log",
+    "extensions_list",
+    "extension_set",
+    "mcp_prepare",
+    "mcp_accepted",
+    "mcp_off_sent",
 ];
 /// desktopError: what the page may receive.
 const ERRORS: &[&str] = &[
@@ -34,6 +40,11 @@ const ERRORS: &[&str] = &[
     "bridge_offline",
     "local_not_allowed",
     "invalid",
+    "unsupported",
+    "off_waiting",
+    "too_many_tools",
+    "not_paired",
+    "other_account",
 ];
 
 /// desktop.ts folderDataLevel, lowest first.
@@ -174,7 +185,7 @@ impl Channel {
         &self,
         input: Value,
         timeout: Duration,
-        confirm: impl FnOnce(&Value, &[&'static str]) -> bool,
+        confirm: impl FnOnce(&Value, &[&'static str]) -> Result<(), &'static str>,
     ) -> Result<Value, &'static str> {
         let id = input.get("id").and_then(Value::as_str).ok_or("invalid")?;
         let list = self.request("folders_list", json!({}), timeout)?;
@@ -189,8 +200,8 @@ impl Channel {
             .cloned()
             .ok_or("not_found")?;
         let wider = widening(&current, &input);
-        if !wider.is_empty() && !confirm(&current, &wider) {
-            return Err("refused");
+        if !wider.is_empty() {
+            confirm(&current, &wider)?;
         }
         self.request("folder_update", input, timeout)
     }
@@ -252,7 +263,7 @@ impl Channel {
     }
 }
 
-fn channel(app: &AppHandle) -> Arc<Channel> {
+pub fn channel(app: &AppHandle) -> Arc<Channel> {
     app.state::<crate::Desktop>().bridge.channel()
 }
 
@@ -314,19 +325,31 @@ pub async fn folder_add(
         .map_err(|_| "bridge_offline")?
 }
 
-/// The native question before a folder is widened. Only the person's click here allows it; one at a time (a page
-/// asking again meanwhile is refused, never a stack of dialogs).
-fn person_allows(app: &AppHandle, folder: &Value, wider: &[&'static str]) -> bool {
+/// The native question before a folder is widened. Only the person's click here allows it, and never while Computer
+/// Use runs; one at a time (a page asking again meanwhile is refused, never a stack of dialogs).
+fn person_allows(
+    app: &AppHandle,
+    folder: &Value,
+    wider: &[&'static str],
+) -> Result<(), &'static str> {
     static ASKING: AtomicBool = AtomicBool::new(false);
     if ASKING.swap(true, Ordering::SeqCst) {
-        return false;
+        return Err("refused");
     }
+    let allowed = agreed(
+        || app.state::<ComputerUse>().blocking(Instant::now()),
+        || show_folder_question(app, folder, wider),
+    );
+    ASKING.store(false, Ordering::SeqCst);
+    allowed
+}
+
+fn show_folder_question(app: &AppHandle, folder: &Value, wider: &[&'static str]) -> bool {
     let path = folder
         .get("path")
         .and_then(Value::as_str)
         .unwrap_or("這個資料夾");
-    let allowed = app
-        .dialog()
+    app.dialog()
         .message(format!(
             "「{path}」的授權將會{}。只有你在這裡按「允許」才會生效。",
             wider.join("、")
@@ -337,9 +360,7 @@ fn person_allows(app: &AppHandle, folder: &Value, wider: &[&'static str]) -> boo
             "允許".to_string(),
             "不要".to_string(),
         ))
-        .blocking_show();
-    ASKING.store(false, Ordering::SeqCst);
-    allowed
+        .blocking_show()
 }
 
 #[tauri::command]
@@ -791,9 +812,15 @@ mod tests {
                 .lock()
                 .unwrap()
                 .push((current["path"].clone(), what.to_vec()));
-            false
+            Err("refused")
         });
         assert_eq!(answer, Err("refused"));
+        assert_eq!(sent(), 0);
+        // Computer Use runs: the page hears why, and nothing changes either.
+        assert_eq!(
+            channel.update(wider.clone(), wait, |_, _| Err("computer_use_running")),
+            Err("computer_use_running")
+        );
         assert_eq!(sent(), 0);
         assert_eq!(
             asked.lock().unwrap().clone(),
@@ -803,7 +830,10 @@ mod tests {
             )]
         );
         // The person allows it: passed on.
-        assert_eq!(channel.update(wider.clone(), wait, |_, _| true), Ok(wider));
+        assert_eq!(
+            channel.update(wider.clone(), wait, |_, _| Ok(())),
+            Ok(wider)
+        );
         assert_eq!(sent(), 1);
         // Narrowing never asks.
         let narrower = json!({ "id": "fld_fake1", "max_data_level": "public" });
@@ -814,11 +844,36 @@ mod tests {
         assert_eq!(sent(), 2);
         // A folder the Bridge does not list, or no id: never passed on.
         assert_eq!(
-            channel.update(json!({ "id": "fld_other" }), wait, |_, _| true),
+            channel.update(json!({ "id": "fld_other" }), wait, |_, _| Ok(())),
             Err("not_found")
         );
-        assert_eq!(channel.update(json!({}), wait, |_, _| true), Err("invalid"));
+        assert_eq!(
+            channel.update(json!({}), wait, |_, _| Ok(())),
+            Err("invalid")
+        );
         assert_eq!(sent(), 2);
+    }
+
+    /// `agreed` itself is tested in lib.rs; this pins that the dialog can only be reached through it.
+    #[test]
+    fn the_folder_question_checks_computer_use_before_and_after() {
+        let source = include_str!("folders.rs");
+        let source = &source[..source.find("#[cfg(test)]").unwrap()];
+        let squeezed: String = source.split_whitespace().collect();
+        assert!(
+            squeezed.contains(
+                "letallowed=agreed(||app.state::<ComputerUse>().blocking(Instant::now()),||show_folder_question(app,folder,wider),);"
+            ),
+            "person_allows must give `agreed` the live Computer Use check and the real dialog"
+        );
+        assert!(
+            squeezed.contains(
+                "channel.update(input,TIMEOUT,|folder,wider|{person_allows(&app,folder,wider)})"
+            ),
+            "folder_update must hand `update` the dialog, not a fixed answer"
+        );
+        assert_eq!(squeezed.matches("show_folder_question(").count(), 2);
+        assert_eq!(squeezed.matches(".blocking_show").count(), 1);
     }
 
     #[test]

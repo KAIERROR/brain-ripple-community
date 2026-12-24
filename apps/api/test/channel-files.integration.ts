@@ -57,7 +57,7 @@ before(async () => {
   assert.ok(await authzSync.flush(tenantId, [{ type: 'tenant', id: tenantId }]));
 });
 
-const relaxed = () => Object.fromEntries(['post', 'create', 'member', 'read'].map((bucket) =>
+const relaxed = () => Object.fromEntries(['post', 'upload', 'create', 'member', 'read'].map((bucket) =>
   [bucket, slidingWindowLimiter(1000, 1000)])) as Record<RateBucket, ReturnType<typeof slidingWindowLimiter>>;
 const apps = Object.fromEntries(Object.entries(people).map(([key, person]) =>
   [key, createApp(db, () => Promise.resolve({ tenantId, userId: person.id }), audit, { rateLimits: relaxed(), authzSync })])) as Record<Person, ReturnType<typeof createApp>>;
@@ -372,6 +372,23 @@ void test('the hourly job itself (sweepChannelFiles) removes an old unsent file;
   const left = (await storedFiles(room.id)).map((row) => row.id);
   assert.deepEqual(left, [sentOld.id], 'the sent file stays, however old');
   assert.ok(!lines.join('\n').includes('job-'), 'the log carries counts, never file names');
+});
+
+void test('a file cannot be attached to a message my Agent posted; my own message takes it', async () => {
+  const room = await createChannel('a', 'private', [people.b.id]);
+  const file = await ready('a', room.id, 'looks like the Agent sent it', 'mine.txt');
+  // An Agent's message has the person it speaks for as its author, so only its kind tells the two apart.
+  const post = async (kind: 'user' | 'agent_summary') => {
+    const id = 'msg_kind_' + randomUUID();
+    await sql`insert into messages (id, tenant_id, channel_id, seq, topic, body, author_id, kind)
+      values (${id}, ${tenantId}, ${room.id}, (select coalesce(max(seq), 0) + 1 from messages where tenant_id = ${tenantId}
+        and channel_id = ${room.id}), '附檔', '內容', ${people.a.id}, ${kind})`.execute(admin);
+    return id;
+  };
+  const attach = (messageId: string) => withSession(db, { tenantId, userId: people.a.id }, (tx) =>
+    sql`update channel_files set message_id = ${messageId} where id = ${file.id}`.execute(tx));
+  await assert.rejects(attach(await post('agent_summary')), /row-level security/);
+  assert.equal(Number((await attach(await post('user'))).numAffectedRows ?? 0n), 1);
 });
 
 void test('a channel file download is recorded once, with the channel and its level, never the file name', async () => {

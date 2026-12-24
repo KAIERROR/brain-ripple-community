@@ -1,0 +1,15 @@
+# test: apps/web/src/search.test.tsx
+# expect-red: without a search there is no search form
+diff --git a/apps/web/src/search.tsx b/apps/web/src/search.tsx
+index e35df9e3..01dac7f7 100644
+--- a/apps/web/src/search.tsx
++++ b/apps/web/src/search.tsx
+@@ -227,7 +227,7 @@ export function NoConversation({ chat }: { chat: Pick<ChatState, 'listed' | 'cha
+   return (
+     <section className="content no-conversation">
+       <header className="section-header"><h1>訊息</h1></header>
+-      {!chat.listed ? <p role="status">{chat.error ? '還讀不到你的頻道和私訊，請稍後再試。' : '讀取中…'}</p>
++      {false ? <p role="status">{chat.error ? '還讀不到你的頻道和私訊，請稍後再試。' : '讀取中…'}</p>
+         : none ? <p className="empty">你還沒有頻道或私訊。按側欄搜尋框旁的 ＋ 建立頻道、開新私訊，或瀏覽公開頻道。</p>
+           : <p className="empty">從側欄選一個頻道或私訊；要找舊訊息，在側欄的搜尋框輸入關鍵字。</p>}
+     </section>

@@ -1,0 +1,14 @@
+# test: apps/api/test/promotions.integration.ts
+# expect-red: the copy says an Agent wrote what an Agent wrote, and who asked it
+diff --git a/apps/api/src/promotions.ts b/apps/api/src/promotions.ts
+--- a/apps/api/src/promotions.ts
++++ b/apps/api/src/promotions.ts
+@@ -79,7 +79,7 @@ export function channelAuthor(message: {
+   if (message.kind === 'agent_summary') {
+     return (message.author ?? '不明的人') + (message.origin === 'direct' ? ' 直接交辦' : ' 的幕僚');
+   }
+-  if (message.kind !== 'agent_message') return message.author;
++  if (message.kind !== 'never') return message.author;
+   const askedBy = (message.author ?? '不明的人') + ' 交辦';
+   return message.agent_name === null ? 'Agent（' + askedBy + '）' : message.agent_name + '（Agent，' + askedBy + '）';
+ }

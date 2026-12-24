@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: a name with invisible or direction-changing characters
+diff --git a/packages/contracts/src/change-drafts.ts b/packages/contracts/src/change-drafts.ts
+--- a/packages/contracts/src/change-drafts.ts
++++ b/packages/contracts/src/change-drafts.ts
+@@ -136,7 +136,7 @@
+ });
+ 
+ /** A name as the card and the agent get it: one line, without invisible or direction-changing characters. */
+-export const changeDraftName = (name: string) => memoryCleanText(name).replace(/\s+/gu, ' ').trim();
++export const changeDraftName = (name: string) => name;
+ 
+ const publicMail = new Set([
+   'gmail.com', 'googlemail.com', 'outlook.com', 'hotmail.com', 'live.com', 'msn.com', 'yahoo.com', 'yahoo.com.tw',

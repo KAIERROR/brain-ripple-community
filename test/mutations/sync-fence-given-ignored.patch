@@ -1,0 +1,15 @@
+# test: packages/authz/src/fence.test.ts
+# expect-red: also when the newer push has come and gone between reading the state to push and writing it
+diff --git a/packages/authz/src/index.ts b/packages/authz/src/index.ts
+index 631797f..c1c304c 100644
+--- a/packages/authz/src/index.ts
++++ b/packages/authz/src/index.ts
+@@ -440,7 +440,7 @@ export function createAuthz(options: AuthzOptions): Authz {
+     // Deletes go first so a failure part-way never leaves extra access behind.
+     async function replace(operation: string, object: string, relations: readonly string[], desired: TupleKey[], given?: SyncFence) {
+       try {
+-        const fence = given ?? await readFence(object);
++        const fence = await readFence(object);
+         const existing = await readRelations(object, relations);
+         const want = new Set(desired.map(tupleKey));
+         const have = new Set(existing.map(tupleKey));

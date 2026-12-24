@@ -1,13 +1,13 @@
 import { describe, expect, test } from 'vitest';
 
 import {
-  agentFiling, agentFolderCreate, agentFolderOrder, agentFolderRefusal, agentFolderRefusalMessages, defaultPinned, navCategory,
+  agentFiling, agentFolderCreate, agentFolderOrder, agentFolderRefusal, agentFolderRefusalMessages, defaultPinned, nameKey, navCategory,
   sidebarApiPaths, sidebarPrefsUpdate, systemFolderNames,
 } from './sidebar.ts';
 
 describe('pinned categories', () => {
   test('the default order holds only known categories', () => {
-    expect(defaultPinned).toEqual(['home', 'agents', 'chat', 'work', 'schedules', 'files']);
+    expect(defaultPinned).toEqual(['home', 'agents', 'chat']);
     for (const category of defaultPinned) expect(navCategory.safeParse(category).success).toBe(true);
     expect(defaultPinned).not.toContain('usage');
   });
@@ -30,7 +30,7 @@ describe('Agent folders', () => {
     expect(agentFolderCreate.safeParse({ name: '甲\n乙' }).success).toBe(false);
     expect(agentFolderCreate.safeParse({ name: '甲\u200b乙' }).success).toBe(false); // zero-width space (Cf)
     expect(agentFolderCreate.safeParse({ name: '\u202e甲乙' }).success).toBe(false); // right-to-left override (Cf)
-    for (const mark of ['\u202a', '\u202b', '\u202c', '\u202d', '\u2066', '\u2067', '\u2068', '\u2069', '\ufeff', '\u200e']) {
+    for (const mark of ['\u202a', '\u202b', '\u202c', '\u202d', '\u2066', '\u2067', '\u2068', '\u2069', '\ufeff', '\u200e', '\u2028', '\u2029']) {
       expect(agentFolderCreate.safeParse({ name: '甲' + mark + '乙' }).success).toBe(false);
     }
   });
@@ -41,11 +41,18 @@ describe('Agent folders', () => {
     }
     expect(agentFolderCreate.safeParse({ name: '\u200d' }).success).toBe(false);
     expect(agentFolderCreate.safeParse({ name: '\ufe0f\u200d' }).success).toBe(false);
+    for (const name of ['\u2800', '\u{13441}', '\u{13442}', '\u{16fe4}', '\u{1d159}']) expect(agentFolderCreate.safeParse({ name }).success).toBe(false);
+    expect(agentFolderCreate.safeParse({ name: '\u200d \u200d' }).success, 'only a space between them').toBe(false);
     for (const name of ['\u3164', '\u034f\ufe00', '\u{e0100}']) expect(agentFolderCreate.safeParse({ name }).success).toBe(false);
     // Still format characters, still refused: U+200C and the tag characters.
     for (const mark of ['\u200c', '\u{e0041}', '\u{e007f}']) {
       expect(agentFolderCreate.safeParse({ name: '甲' + mark + '乙' }).success).toBe(false);
     }
+  });
+
+  test('a name has one key whatever its width, letter case and default-ignorable characters; spaces count', () => {
+    for (const name of ['ＱＡ 組', 'qa 組', 'Q\u200dA 組']) expect(nameKey(name)).toBe('qa 組');
+    expect(nameKey('QA組')).not.toBe('qa 組');
   });
 
   test('the two system folders are 置頂 and 封存', () => {

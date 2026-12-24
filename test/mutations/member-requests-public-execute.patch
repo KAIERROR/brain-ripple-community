@@ -1,0 +1,15 @@
+# test: apps/api/test/member-requests.integration.ts
+# expect-red: the application role writes these tables through the functions only
+diff --git a/apps/api/migrations/174-member-change-requests.sql b/apps/api/migrations/174-member-change-requests.sql
+index 17fd16d..64e49ca 100644
+--- a/apps/api/migrations/174-member-change-requests.sql
++++ b/apps/api/migrations/174-member-change-requests.sql
+@@ -312,7 +312,7 @@ REVOKE ALL ON FUNCTION br_member_change_access(text), br_request_member_change(t
+   br_my_member_change_requests(text, text, boolean, int), br_withdraw_member_change(text),
+   br_decide_member_change(text, text, text), br_comment_member_change(text, text, text),
+   br_remove_member_change_comment(text, text), br_snooze_member_change(text), br_void_stale_member_changes(),
+-  br_voided_member_changes(), br_member_change_channel_facts(text), br_member_change_tenants(int, int),
++  br_member_change_channel_facts(text), br_member_change_tenants(int, int),
+   br_sweep_member_changes(int, int) FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION br_member_change_access(text), br_request_member_change(text, text, text),
+   br_my_member_change_requests(text, text, boolean, int), br_withdraw_member_change(text),

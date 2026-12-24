@@ -12,8 +12,8 @@ import { parseHeading } from './kb.ts';
 import type { KbHeading } from './kb.ts';
 
 /**
- * Who sees an answer besides the asker: documents every member of the result channel may read, and the highest
- * level allowed there (a public channel can be joined later by the outer circle, so it stops at internal).
+ * Who sees an answer besides the asker: documents every member of the result channel may read (in a public channel
+ * only company-wide ones), and the highest level allowed there (the outer circle reads public channels: internal).
  */
 export interface KbAudience { docs: Set<string> | null; maxLevel: DataLevel }
 export const inAudience = (audience: KbAudience | null, doc: { id: string; data_level: DataLevel }) =>
@@ -146,8 +146,8 @@ export class KbAnswer {
     });
   }
 
-  /** Cited refs the asker can still read (RLS in the asker's transaction), in citation order. */
-  async stillReadable(tx: DbTransaction, session: DbSession, refs: KbRef[]): Promise<KbRef[]> {
+  /** Cited refs the asker can still read (RLS in the asker's transaction) and the audience may see, in citation order. */
+  async stillReadable(tx: DbTransaction, session: DbSession, refs: KbRef[], audience: KbAudience | null = null): Promise<KbRef[]> {
     if (refs.length === 0) return [];
     let readable: Set<string>;
     try {
@@ -157,8 +157,9 @@ export class KbAnswer {
     }
     const ids = await withoutExcludedDocs(tx, session.tenantId, refs.map((ref) => ref.doc_id).filter((id) => readable.has(id)));
     if (ids.length === 0) return [];
-    const visible = new Set((await sql<{ id: string }>`select id from kb_docs where tenant_id = ${session.tenantId}
-      and not archived and trashed_at is null and id = any(${ids}::text[])`.execute(tx)).rows.map((row) => row.id));
+    const visible = new Set((await sql<{ id: string; data_level: DataLevel }>`select id, data_level from kb_docs
+      where tenant_id = ${session.tenantId} and not archived and trashed_at is null and id = any(${ids}::text[])`.execute(tx)).rows
+      .filter((row) => inAudience(audience, row)).map((row) => row.id));
     return refs.filter((ref) => visible.has(ref.doc_id));
   }
 }
@@ -222,13 +223,20 @@ export function liveCitationCount(text: string) {
   return new Set(Array.from(text.matchAll(/\[\[(kb|drive):([^\]|\n]{1,200})/g), (match) => match[1] + ':' + match[2])).size;
 }
 
+/**
+ * Whether the answer as a whole says 查不到: in its opening words, or as the fixed phrase kbAnswerStyles asks for. The styles
+ * also ask for 查不到 beside a single part ("資料夾：查不到"), so a colon, a table bar or a citation before it means a part.
+ */
+const wholeAnswerNotFound = (answer: string) =>
+  answer.includes('查不到，不能承諾') || /^[^。！？!?\n：:|[]*查不到/.test(answer.trimStart());
+
 export function knowledgeOutcome(input: { answer: string; resolvedClaimCitations: number; claimHits: number;
   liveRead: boolean }) {
   const citationCount = input.resolvedClaimCitations + liveCitationCount(input.answer);
   const notFound = input.answer.includes('查不到');
   return {
     knowledge: input.claimHits > 0 || input.liveRead || citationCount > 0 || notFound,
-    hasSource: citationCount > 0 && !notFound,
+    hasSource: citationCount > 0 && !wholeAnswerNotFound(input.answer),
     citationCount,
   };
 }

@@ -1,0 +1,15 @@
+# test: apps/web/src/s5a-screens.test.tsx
+# expect-red: a held channel message shows its draft to the asker only
+diff --git a/apps/web/src/cards/decision-card.tsx b/apps/web/src/cards/decision-card.tsx
+index 6267cae8..5ed42f95 100644
+--- a/apps/web/src/cards/decision-card.tsx
++++ b/apps/web/src/cards/decision-card.tsx
+@@ -128,7 +128,7 @@ export function DecisionCardView({ card, agentName, work, me, onAnswer, onReleas
+       </header>
+       <AgentText text={card.question} className="question" />
+       {limitedNotice}
+-      {card.speech_draft && card.origin_user_id === me && (
++      {card.speech_draft && (
+         <div className="speech-draft">
+           <strong>發言草稿</strong>
+           <p>{card.speech_draft}</p>

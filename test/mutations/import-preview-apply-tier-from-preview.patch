@@ -1,0 +1,20 @@
+# test: apps/api/test/kb-import-preview.integration.ts
+# expect-red: who is moved down or removed after the preview cannot apply, and the preview is void
+diff --git a/apps/api/src/kb-import-preview.ts b/apps/api/src/kb-import-preview.ts
+index 9f52407e..afc4960a 100644
+--- a/apps/api/src/kb-import-preview.ts
++++ b/apps/api/src/kb-import-preview.ts
+@@ -215,13 +215,6 @@ export class KbImportPreviews {
+     const readers = await this.readersNow(session, sourceId, previewId, key);
+     let asked: AskedFolder[] = [];
+     const result = await this.kb.saveFolders<PreviewRefusal | 'not_core'>(session, sourceId, async (tx) => {
+-      try {
+-        await this.kb.requireCoreNow(tx, session);
+-      } catch (error) {
+-        if (!(error instanceof ApiError) || error.code !== 'FORBIDDEN') throw error;
+-        await this.close(tx, session, previewId, 'tier_changed');
+-        return { stop: 'not_core' };
+-      }
+       const stored = await this.ownOpen(tx, session, sourceId, previewId);
+       if ('refused' in stored) return { stop: stored };
+       // Applying opens the folders. The preview stays as it is, for after the run.

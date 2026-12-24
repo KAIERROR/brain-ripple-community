@@ -2,7 +2,8 @@ import { expect, test } from '@playwright/test';
 import { messagePage } from '@brain-ripple/contracts/chat';
 import type { Locator } from '@playwright/test';
 import type { Link } from './s6p-95-shared.ts';
-import { signIn, slow, received, cuttable, missed, missedRename, reconnect, thread, tagged, hold, firstOnly, acted, go, shortPages, inNoBox, room, post, edit, remove, dmWith, postDm, editDm, deleteDm, closeContexts } from './s6p-95-shared.ts';
+import { sidebar } from './nav.ts';
+import { signIn, slow, received, arrived, cuttable, missed, missedRename, reconnect, thread, opened, tagged, hold, firstOnly, acted, go, shortPages, inNoBox, room, post, edit, remove, dmWith, postDm, editDm, deleteDm, closeContexts } from './s6p-95-shared.ts';
 
 test.afterEach(closeContexts);
 
@@ -54,7 +55,7 @@ for (const { view, which, opener } of removals) {
 
     await expect(thread(bob)).toHaveAttribute('aria-busy', 'false', slow);
     await expect(thread(bob).getByText('後面的回覆 ' + tag)).toBeVisible(slow);
-    await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由核心圈移除');
+    await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由管理員移除');
     await expect(bob.getByText('hunter2-' + tag)).toHaveCount(0);
     const stored = messagePage.parse(await (await bob.request.get('/api/channels/' + channel.id + '/messages')).json()).items;
     const now = stored.find(item => item.id === secret.id)?.topic;
@@ -88,7 +89,7 @@ test('頻道（全部主題）：第一頁還在載入時同主題的回覆先�
   read.release();
 
   await expect(thread(bob)).toHaveAttribute('aria-busy', 'false', slow);
-  await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由核心圈移除', slow);
+  await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由管理員移除', slow);
   await expect(thread(bob).locator(`li[data-id="${reply.id}"]`)).toContainText('回覆新文 ' + tag, slow);
   await expect(bob.getByText('回覆舊文 ' + tag)).toHaveCount(0);
   await expect(bob.getByText('hunter2-' + tag)).toHaveCount(0);
@@ -122,7 +123,7 @@ test('頻道（主題）：較早的一頁還在載入時一則被編輯、一�
   const line = thread(bob).getByRole('listitem').filter({ hasText: '新內容 ' + tag });
   await expect(line).toBeVisible(slow);
   await expect(line.getByText('已編輯')).toBeVisible();
-  await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由核心圈移除', slow);
+  await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由管理員移除', slow);
   await expect(bob.getByText('舊內容 ' + tag)).toHaveCount(0);
   await expect(bob.getByText('hunter2-' + tag)).toHaveCount(0);
 });
@@ -239,6 +240,7 @@ for (const { view, which, opener } of removals) {
     await go(bob, '#/channel/' + channel.id + (view === '主題' ? '/' + encodeURIComponent(topic) : ''));
     await expect(thread(bob).getByText('後面的回覆 ' + tag)).toBeVisible(slow);
     await expect(thread(bob).getByText('密碼是 hunter2-' + tag)).toBeVisible();
+    await opened(bob);
 
     link.away = true;
     await edit(alice, changed.id, '新內容 ' + tag);
@@ -251,7 +253,7 @@ for (const { view, which, opener } of removals) {
     await expect(thread(bob).getByText('舊內容 ' + tag)).toBeVisible();
     await reconnect(link);
 
-    await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由核心圈移除', slow);
+    await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由管理員移除', slow);
     await expect(bob.getByText('hunter2-' + tag)).toHaveCount(0);
     const line = thread(bob).getByRole('listitem').filter({ hasText: '新內容 ' + tag });
     await expect(line).toBeVisible(slow);
@@ -293,6 +295,7 @@ test('頻道（主題）：斷線期間開主題的那一則被管理員移除�
   await go(bob, '#/channel/' + channel.id + '/' + encodeURIComponent(topic));
   await expect(thread(bob).getByText('後面的回覆 ' + tag)).toBeVisible(slow);
   await expect(thread(bob).getByText('密碼是 hunter2-' + tag)).toBeVisible();
+  await opened(bob);
 
   link.away = true;
   await remove(alice, secret.id);
@@ -338,6 +341,7 @@ for (const kind of ['頻道', '私訊'] as const) {
     await say('先有的 ' + tag);
     await go(bob, hash);
     await expect(thread(bob).getByText('先有的 ' + tag)).toBeVisible(slow);
+    await opened(bob);
 
     link.away = true;
     const written = await say('離線時寫的舊內容 ' + tag);
@@ -382,7 +386,7 @@ for (const view of ['全部主題', '主題'] as const) {
     // The page read because of the reconnect is back first (the held one has not reached the page yet).
     await (await again).finished();
     if (view === '全部主題') {
-      await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由核心圈移除', slow);
+      await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由管理員移除', slow);
       await expect(thread(bob).getByText('後面的回覆 ' + tag)).toBeVisible();
       await expect(bob.getByText('sk-' + tag)).toHaveCount(0);
     }
@@ -391,7 +395,7 @@ for (const view of ['全部主題', '主題'] as const) {
 
     await expect(bob.getByText('hunter2-' + tag)).toHaveCount(0);
     if (view === '全部主題') {
-      await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由核心圈移除');
+      await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由管理員移除');
       await expect(thread(bob).getByText('後面的回覆 ' + tag)).toBeVisible();
       await expect(bob.getByText('sk-' + tag)).toHaveCount(0);
       await expect(thread(bob)).toHaveAttribute('aria-busy', 'false');
@@ -414,6 +418,7 @@ test('頻道（全部主題）：連續兩次重連，第一次重讀的那一�
   await post(alice, channel.id, topic, '後面的回覆 ' + tag);
   await go(bob, '#/channel/' + channel.id);
   await expect(thread(bob).getByText('後面的回覆 ' + tag)).toBeVisible(slow);
+  await opened(bob);
 
   const read = await hold(bob, path, firstOnly());
   await reconnect(link);
@@ -423,12 +428,12 @@ test('頻道（全部主題）：連續兩次重連，第一次重讀的那一�
   await missed(link, 'message.deleted', secret.id);
   await missedRename(link, secret.id);
   await reconnect(link);
-  await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由核心圈移除', slow);
+  await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由管理員移除', slow);
   await expect(bob.getByText('sk-' + tag)).toHaveCount(0);
   read.release();
   await acted(bob, read);
 
-  await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由核心圈移除');
+  await expect(thread(bob).locator(`li[data-id="${secret.id}"]`)).toContainText('已由管理員移除');
   await expect(thread(bob).getByText('後面的回覆 ' + tag)).toBeVisible();
   await expect(bob.getByText('sk-' + tag)).toHaveCount(0);
   await expect(bob.getByText('hunter2-' + tag)).toHaveCount(0);
@@ -452,6 +457,12 @@ test('頻道（全部主題）：第一頁還在路上時來了一則新訊息�
   await go(bob, '#/channel/' + channel.id);
   await expect(thread(bob).getByText('第 13 則 ' + tag)).toBeVisible(slow);
   await seen;
+  // The view puts its unread divider where this page's own unread count says when the view opens. That count moves a
+  // little after the read is answered (with the answer, or with the event the server sends for it); opened again before
+  // then, the divider sits above the old lines and the view opens up there.
+  const row = sidebar(bob).getByRole('button', { name: new RegExp('# ' + channel.name) });
+  await expect(row).toBeVisible();
+  await expect(row.getByLabel(/ 則未讀$/)).toHaveCount(0, slow);
   await go(bob, '#/');
   await expect(thread(bob)).toHaveCount(0);
 
@@ -490,7 +501,7 @@ for (const kind of ['頻道', '私訊'] as const) {
         return {
           path: '/api/channels/' + channel.id + '/messages', hash: '#/channel/' + channel.id + '/' + encodeURIComponent(topic),
           say: (body: string) => post(alice, channel.id, topic, body), change: edit, drop: remove,
-          changed: 'message.edited', dropped: 'message.deleted', gone: '已由核心圈移除', whole: true,
+          changed: 'message.edited', dropped: 'message.deleted', gone: '已由管理員移除', whole: true,
         } as const;
       },
       私訊: async () => {
@@ -505,11 +516,11 @@ for (const kind of ['頻道', '私訊'] as const) {
     }[kind];
     const { path, hash, say, change, drop, changed, dropped, gone, whole } = await place();
     // Not the secret first: removing the message that opened a topic renames the topic, which the tests above cover.
-    await say('開頭 ' + tag);
+    const opening = await say('開頭 ' + tag);
     const secret = await say('密碼是 hunter2-' + tag);
     const old = await say('舊內容 ' + tag);
-    await say('後面一 ' + tag);
-    await say('後面二 ' + tag);
+    const later = await say('後面一 ' + tag);
+    const newest = await say('後面二 ' + tag);
     await shortPages(bob, path);
     const older = thread(bob).getByRole('button', { name: '載入更早的訊息' });
     const shown = thread(bob).locator('li[data-id]');
@@ -521,8 +532,10 @@ for (const kind of ['頻道', '私訊'] as const) {
       }).toPass({ timeout: 20_000 });
     };
 
+    // The channel case waits for the five new-message events before it opens the channel.
+    if (whole) for (const message of [opening, secret, old, later, newest]) await arrived(bob, message.id);
     await go(bob, hash);
-    await expect(thread(bob)).toHaveAttribute('aria-busy', 'false', slow);
+    await opened(bob);
     if (whole) await expect(shown).toHaveCount(2, slow);
     await back(thread(bob).getByText('開頭 ' + tag));
     await expect(thread(bob).getByText('密碼是 hunter2-' + tag)).toBeVisible();

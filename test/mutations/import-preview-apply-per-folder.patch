@@ -1,0 +1,21 @@
+# test: apps/api/test/kb-import-preview.integration.ts
+# expect-red: one folder that cannot be set leaves every folder of the batch locked
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index c3a27687f..b560b1975 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1401,7 +1401,13 @@ export class KbService {
+         await this.requireCoreNow(tx, session);
+         const saved: SavedSpace[] = [];
+         for (const asked of batch.folders) {
+-          const space = await this.saveSpace(tx, session, sourceId, asked, batch);
++          let space;
++          try {
++            space = await this.saveSpace(tx, session, sourceId, asked, batch);
++          } catch (error) {
++            if (error instanceof CeilingBelowDocs) continue;
++            throw error;
++          }
+           if (!space) throw new MissingFolder();
+           await asApp(tx, () => batch.record(tx, space, asked));
+           saved.push(space);

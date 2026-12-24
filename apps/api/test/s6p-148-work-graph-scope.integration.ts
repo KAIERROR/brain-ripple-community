@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { audit } from '@brain-ripple/audit';
 import { decisionApiPaths, decisionDetail, decisionViewPage } from '@brain-ripple/contracts/decisions';
 import { dataLevel, dataLevelRank, tierDataCeiling } from '@brain-ripple/contracts/policy';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import { createApp } from '../src/app.ts';
 import { memoryAuthz } from '../src/authz.ts';
 import { openDb, withSession, withSystemTenant } from '../src/db.ts';
@@ -142,7 +143,7 @@ void test('a wait (or run record) on an unreadable item is a 404 and opens nothi
   assert.equal((await call('erin', '/waits/' + wait)).status, 200);
 });
 
-void test('decisions follow their own data_level and their 本人; the decision views follow', async () => {
+void test('decisions follow their own data_level only, not who decided or made them; the decision views follow', async () => {
   const secret = await make('cora', '/decisions', { title: '裁員名單', context: '', decision: '', decided_by: people.cora });
   const erins = await make('cora', '/decisions', { title: '請 erin 決定', context: '', decision: '', decided_by: people.erin });
   const listed = async (who: Who) => decisionViewPage.parse((await call(who, decisionApiPaths.list.slice('/api'.length) + '?limit=100'
@@ -150,8 +151,12 @@ void test('decisions follow their own data_level and their 本人; the decision 
   const visible = async (who: Who, id: string) => (await call(who, decisionApiPaths.detail(id).slice('/api'.length))).status;
   assert.equal(await visible('ivan', secret), 200);
   assert.equal(await visible('erin', secret), 404);
-  assert.equal(await visible('erin', erins), 200);
+  assert.equal(await visible('erin', erins), 404);
   assert.equal((await listed('erin')).includes(secret), false);
+  assert.equal((await listed('erin')).includes(erins), false);
+  await setLevel('decisions', erins, 'internal');
+  assert.equal(await visible('erin', erins), 200);
+  assert.equal(await visible('gina', erins), 404);
   await setLevel('decisions', secret, 'secret');
   assert.equal(await visible('ivan', secret), 404);
   assert.equal(await visible('cora', secret), 200);
@@ -242,7 +247,7 @@ const statusOf = async (table: StatusTable, id: string) => (await sql<{ status: 
   from ${sql.table(table)} where tenant_id = ${tenantId} and id = ${id}`.execute(admin)).rows[0].status;
 const audits = async (id: string) => (await sql<{ action: string; actor_id: string }>`select action, actor_id
   from audit_records where tenant_id = ${tenantId} and object_id = ${id} order by seq`.execute(admin)).rows;
-const refusal = { error: { code: 'FORBIDDEN', message: '外圈和訪客不能改工作資料的狀態。', retryable: false } };
+const refusal = { error: { code: 'FORBIDDEN', message: `${defaultTierLabels.outer}和${defaultTierLabels.guest}不能改工作資料的狀態。`, retryable: false } };
 
 void test('outer and guest cannot change the status of a row they read, every table (403, unchanged, not audited)', async () => {
   // erin owns the goal and decided the decision: the tier refuses her before the owner check would let her.
@@ -267,6 +272,9 @@ void test('outer and guest cannot change the status of a row they read, every ta
   }
   await setLevel('work_items', ownItem, 'internal');
   await setLevel('work_items', ginasItem, 'public');
+  // A decision is read by its level only, its maker included.
+  assert.equal((await call('erin', '/decisions/' + ownDecision)).status, 404);
+  await setLevel('decisions', ownDecision, 'internal');
   for (const [who, table, id] of [['erin', 'decisions', ownDecision], ['erin', 'work_items', ownItem],
     ['gina', 'goals', ginasGoal], ['gina', 'work_items', ginasItem]] as const) {
     assert.equal((await call(who, route[table] + '/' + id)).status, 200, who + ' ' + table);
@@ -290,7 +298,7 @@ void test('inner changes the status of a row it reads, every table (goals, decis
   }
 });
 
-const refusedNotOwner = { error: { code: 'FORBIDDEN', message: '只有建立人、擁有者或核心圈能改目標和決定的狀態。', retryable: false } };
+const refusedNotOwner = { error: { code: 'FORBIDDEN', message: `只有建立人、擁有者或${defaultTierLabels.core}能改目標和決定的狀態。`, retryable: false } };
 
 void test('S-2 option B: inner reads a goal or decision it neither created nor owns and cannot change it (403, unchanged, not audited)', async () => {
   const rows = await makeRows('cora');
@@ -454,4 +462,27 @@ void test('guests: a guest cannot open a space to another guest, by work item or
   await make('erin', '/waits', { work_item_id: ginas, waiting_on_user_id: people.gwen, reason: '外圈等訪客乙' });
   assert.equal((await call('gwen', '/spaces/' + space)).status, 200);
   assert.equal(ids((await call('gwen', '/spaces?limit=100')).json).includes(space), true);
+});
+
+void test('a new work item may name its level: core and inner only, and only one they read', async () => {
+  const refusal = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
+  const level = async (id: string) => (await sql<{ data_level: string }>`select data_level from work_items
+    where tenant_id = ${tenantId} and id = ${id}`.execute(admin)).rows[0]?.data_level;
+  const mark = '選等級 ' + run + ' ';
+  const body = (data_level?: string) => ({ title: mark + randomUUID(), description: '', owner_id: people.ivan,
+    ...(data_level ? { data_level } : {}) });
+  const made = async () => (await sql<{ n: string }>`select count(*) as n from work_items where tenant_id = ${tenantId}
+    and title like ${mark + '%'}`.execute(admin)).rows[0].n;
+  for (const [who, data_level, message] of [['erin', 'internal', '要自己選資料等級，需要內圈以上。'],
+    ['gina', 'public', '要自己選資料等級，需要內圈以上。'], ['ivan', 'secret', '不能選你自己讀不到的資料等級。']] as const) {
+    const refused = await call(who, '/work-items', 'POST', body(data_level));
+    assert.equal(refused.status, 403, who);
+    assert.equal(refusal.parse(refused.json).error.message, message, who);
+  }
+  assert.equal((await call('ivan', '/work-items', 'POST', body('nope'))).status, 400);
+  assert.equal(await made(), '0');
+  assert.equal(await level(await make('ivan', '/work-items', body('public'))), 'public');
+  assert.equal(await level(await make('cora', '/work-items', body('secret'))), 'secret');
+  assert.equal(await level(await make('ivan', '/work-items', body())), 'confidential');
+  assert.equal(await level(await make('erin', '/work-items', body())), 'confidential');
 });

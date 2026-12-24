@@ -1,0 +1,22 @@
+# test: apps/web/src/agent-messages.test.tsx
+# expect-red: an Agent line reads top to bottom
+diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
+index 7bc92391..e142de52 100644
+--- a/apps/web/src/conversation.tsx
++++ b/apps/web/src/conversation.tsx
+@@ -87,6 +87,7 @@ export function AgentLine({ line, focused, ownerName, agentName, me, repliedAuth
+       <div className="meta">
+         {pick?.box}
+         <AgentMessageMeta fields={line.agent} ownerName={ownerName} agentName={agentName} />
++        <AgentAskStatus fields={line.agent} />
+         <time dateTime={line.created_at}>{timeFormat.format(new Date(line.created_at))}</time>
+         {menu}
+       </div>
+@@ -94,7 +95,6 @@ export function AgentLine({ line, focused, ownerName, agentName, me, repliedAuth
+       <AgentReplyTo fields={line.agent} author={repliedAuthor} onReplyTo={onReplyTo} />
+       {line.deleted_by ? <p className="removed">{messageRemovedLabel}</p>
+         : <AgentMessageText fields={line.agent} body={line.body} me={me} />}
+-      <AgentAskStatus fields={line.agent} />
+     </li>
+   );
+ }

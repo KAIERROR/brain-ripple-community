@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-late.integration.ts
+# expect-red: on-call is told of a tenant once a change of it has waited for ten minutes, also when nothing waits behind it
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -256,7 +256,7 @@ export class AuthzSync {
+     this.alertAfterRounds = options.alertAfterRounds ?? 10;
+     this.maxRefusals = options.maxRefusals ?? 1000;
+     this.maxCountedTenants = options.maxCountedTenants ?? 100;
+-    const { alertUnfinishedAfterMs = 10 * 60_000, repeatUnfinishedMs = 60 * 60_000 } = options;
++    const { alertUnfinishedAfterMs = 5 * 60_000, repeatUnfinishedMs = 60 * 60_000 } = options;
+     for (const [name, value] of [
+       ['alertAfterRounds', this.alertAfterRounds],
+       ['maxRefusals', this.maxRefusals],

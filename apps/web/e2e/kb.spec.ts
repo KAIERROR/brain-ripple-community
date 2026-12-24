@@ -1,10 +1,14 @@
 import { expect, test } from '@playwright/test';
-import { fromMore } from './nav.ts';
+import { fromMore, rail } from './nav.ts';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { meView } from '@brain-ripple/contracts/auth';
 import { bridgePairResult, bridgePaths } from '@brain-ripple/contracts/bridge';
-import { kbApiPaths, kbBridgePaths, kbClaimResponse, kbSearchResult, kbSourceRecord } from '@brain-ripple/contracts/kb';
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
+import {
+  aiExcludeApiPath, aiExcludeSettings, kbApiPaths, kbBridgePaths, kbClaimResponse, kbSearchResult, kbSourceRecord,
+} from '@brain-ripple/contracts/kb';
 import { readSynced } from './synced-read.ts';
+import { saveFolder } from './kb-folder-preview.ts';
 
 type Who = 'alice' | 'bob' | 'carol' | 'dave';
 const contexts: BrowserContext[] = [];
@@ -18,7 +22,7 @@ async function signIn(browser: Browser, who: Who) {
   const page = await context.newPage();
   await page.goto('/?as=' + who);
   await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
   return page;
 }
 
@@ -30,8 +34,7 @@ const vaultFor = (tag: string, word: string) => [
 
 async function openFolders(alice: Page, sourceId: string) {
   for (const folder of ['公開', '內部', '專案']) {
-    const set = await alice.request.put(kbApiPaths.sourceSpace(sourceId, folder), { data: { kind: 'tenant', classification: null } });
-    expect(set.status()).toBe(200);
+    expect(await saveFolder(alice, sourceId, { folder, kind: 'tenant', classification: null })).toBe(200);
   }
 }
 
@@ -64,8 +67,8 @@ async function seed(alice: Page, open = true, extra: { path: string; content: st
 }
 
 async function search(page: Page, word: string, expected: number) {
-  await fromMore(page, '檔案');
-  await page.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: '知識庫', exact: true }).click();
+  await fromMore(page, '知識庫');
+  await page.getByRole('navigation', { name: '工作區' }).locator('.sidebar-nav').getByRole('button', { name: '知識庫', exact: true }).click();
   await page.getByRole('searchbox', { name: '搜尋文字' }).fill(word);
   await page.getByRole('button', { name: '搜尋', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: '「' + word + '」共' })).toHaveText(`「${word}」共 ${String(expected)} 筆`);
@@ -80,8 +83,9 @@ test('四圈看同一份知識庫：搜尋筆數只算讀得到的，外圈和�
   const alice = await signIn(browser, 'alice');
   const { bridgeId, sourceId, tag, word } = await seed(alice, false);
   try {
+    // Until the folders are set up nobody finds a document, not even the core tier.
     await search(await signIn(browser, 'bob'), word, 0);
-    await search(alice, word, 3);
+    await search(await signIn(browser, 'alice'), word, 0);
     await openFolders(alice, sourceId);
     const expected: [Who, number][] = [['alice', 3], ['bob', 3], ['carol', 2], ['dave', 1]];
     for (const [who, count] of expected) {
@@ -93,7 +97,7 @@ test('四圈看同一份知識庫：搜尋筆數只算讀得到的，外圈和�
     await alice.getByRole('searchbox', { name: '搜尋文字' }).fill('');
     await expect(alice.getByRole('region', { name: '來源' })).toContainText('belltech/e2e-vault-' + tag);
     const carol = await signIn(browser, 'carol');
-    await fromMore(carol, '檔案');
+    await fromMore(carol, '知識庫');
     await carol.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: '知識庫', exact: true }).click();
     await expect(carol.getByRole('link', { name: '公司公告 ' + tag, exact: true })).toBeVisible();
     await expect(carol.getByRole('link', { name: '操作手冊 ' + tag, exact: true })).toBeVisible();
@@ -108,16 +112,25 @@ test('來源的常駐清單：等核心圈設定的資料夾、分享名稱對�
   const alice = await signIn(browser, 'alice');
   // FAKE: a share name that matches nobody in the workspace.
   const stray = { path: '內部/分享.md', content: "---\nclassification: 內部\nshare:\n  - 'user:nobody@example.invalid'\n---\n\n# 分享測試\n" };
-  const { bridgeId, tag } = await seed(alice, false, [stray]);
+  const { bridgeId, sourceId, tag } = await seed(alice, false, [stray]);
+  const openKnowledge = async () => {
+    await fromMore(alice, '知識庫');
+    await alice.getByRole('navigation', { name: '工作區' }).locator('.sidebar-nav').getByRole('button', { name: '知識庫', exact: true }).click();
+  };
   try {
-    await fromMore(alice, '檔案');
-    await alice.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: '知識庫', exact: true }).click();
+    await openKnowledge();
     const item = alice.getByRole('region', { name: '來源' }).locator('li').filter({ hasText: 'belltech/e2e-vault-' + tag });
     const findings = item.locator('.kb-sync-findings');
     await expect(findings).toContainText('最近一次同步：發現 3 個新資料夾');
-    await expect(findings.getByRole('note')).toContainText('3 個資料夾等核心圈設定：');
+    await expect(findings.getByRole('note')).toContainText(`3 個資料夾等${defaultTierLabels.core}設定：`);
     const shares = findings.locator('details');
+    // The list of shares names documents: it leaves out those of a folder that waits.
+    await expect(shares).toHaveCount(0);
+    await openFolders(alice, sourceId);
+    await alice.reload();
+    await openKnowledge();
     await expect(shares.locator('summary')).toHaveText('1 份文件有分享名稱對不到（沒有分享給這些名稱）');
+    await expect(findings.getByRole('note')).toHaveCount(0);
     await shares.locator('summary').click();
     await expect(shares.getByRole('listitem')).toContainText(['內部/分享.md：']);
     await expect(shares.getByRole('listitem')).toContainText(['nobody@example.invalid']);
@@ -157,6 +170,46 @@ test('文件頁：讀不到的連結看起來跟不存在一樣，反向連結�
     await carol.goto('/#/kb-doc/kbd_never_existed');
     await expect(carol.getByRole('alert')).toHaveText('找不到這份文件，或你沒有權限閱讀。');
   } finally {
+    await alice.request.delete(bridgePaths.pair + '/' + bridgeId);
+  }
+});
+
+test('「AI 不讀」的文件：人照樣找得到、打得開，清單和文件頁都有標示，別的文件沒有', async ({ browser }) => {
+  const alice = await signIn(browser, 'alice');
+  const id = crypto.randomUUID().slice(0, 6);
+  const quote = { path: `內部/報價-${id}.md`, content: `---\nclassification: 內部\n---\n\n# 報價 ${id}\n\n報價${id} 假資料。\n` };
+  const { bridgeId, tag } = await seed(alice, true, [quote]);
+  // The list belongs to the whole workspace: add this run's file only, and put back what was there.
+  const before = aiExcludeSettings.parse(await (await alice.request.get(aiExcludeApiPath)).json()).patterns;
+  const set = async (patterns: string[]) => {
+    expect((await alice.request.put(aiExcludeApiPath, { data: { patterns } })).status()).toBe(200);
+  };
+  await set([...before, `*報價-${id}*`]);
+  try {
+    const results = await search(alice, '報價' + id, 1);
+    await expect(results.getByText('AI 不讀', { exact: true })).toBeVisible();
+    await alice.screenshot({ path: test.info().outputPath('ai-excluded-search.png') });
+    await results.getByRole('link', { name: '報價 ' + id }).click();
+    const doc = alice.getByRole('article', { name: '文件：報價 ' + id });
+    await expect(doc.getByText(`報價${id} 假資料。`)).toBeVisible();
+    await expect(doc.getByText('AI 不讀', { exact: true })).toBeVisible();
+    await expect(doc.getByRole('note')).toHaveText('這份文件符合「AI 永遠不讀的檔案」規則，Agent 讀不到；你的權限不變。');
+    await alice.screenshot({ path: test.info().outputPath('ai-excluded-doc.png') });
+    await alice.setViewportSize({ width: 390, height: 844 });
+    await expect(doc.getByRole('note')).toBeVisible();
+    await alice.screenshot({ path: test.info().outputPath('ai-excluded-doc-phone.png') });
+    await alice.setViewportSize({ width: 1280, height: 720 });
+    await doc.getByRole('link', { name: '← 知識庫' }).click();
+    const row = (name: string) => alice.locator('.kb-doc-row').filter({ has: alice.getByRole('link', { name, exact: true }) });
+    await expect(row('報價 ' + id).getByText('AI 不讀', { exact: true })).toBeVisible();
+    await expect(row('操作手冊 ' + tag)).toBeVisible();
+    await expect(row('操作手冊 ' + tag).getByText('AI 不讀', { exact: true })).toHaveCount(0);
+    await alice.getByRole('button', { name: '設定', exact: true }).click();
+    const rules = alice.getByRole('region', { name: 'AI 永遠不讀的檔案' });
+    await expect(rules).toContainText('這份清單只管 AI');
+    await rules.screenshot({ path: test.info().outputPath('ai-excluded-settings.png') });
+  } finally {
+    await set(before);
     await alice.request.delete(bridgePaths.pair + '/' + bridgeId);
   }
 });

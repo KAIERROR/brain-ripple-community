@@ -36,7 +36,7 @@ const calleeName = (callee) => callee.type === 'Identifier' ? callee.name
   : callee.type === 'MemberExpression' && !callee.computed && callee.property.type === 'Identifier' ? callee.property.name : null;
 // The Authz questions (apps/api/src/authz.ts). Each rejects with AuthzUnavailable when OpenFGA cannot answer.
 const authzQuestions = new Set(['checkTenant', 'canJoinPublic', 'useLevel', 'listUsableAgents', 'canReadKbDoc', 'listReadableKbDocs',
-  'checkAgentTenant', 'agentUseLevel', 'agentPosition']);
+  'checkAgentTenant', 'agentUseLevel', 'agentPosition', 'previewKbReaders']);
 // Each runs its callback inside one transaction on one pooled connection: db.ts, kb.ts (withKb, withKbSync),
 // realtime.ts asRecipient, and run(session, fn) / o.run(session, fn) (Orchestrator.run and each route file's own run,
 // withSession underneath). db.transaction().execute(cb) is matched on its own.
@@ -364,6 +364,69 @@ function summaryUse(text) {
   return null;
 }
 
+// br/local-marks: a task has two marks of what it had from the asker's own computer (apps/api/src/local-scope.ts):
+// local_touched, it used files there, and local_notes_read, it was given words of a run that did (a note, an earlier
+// message, a card). A decision on the first alone lets work with the second through, so such decisions are made in
+// local-scope.ts, which says for each what it does with both; that file is not checked.
+// Elsewhere a read of local_touched passes only where it is carried on as a value (an object property's value, the right
+// side of `x.local_touched = …`, a value in a template or SQL text), where it is decided on together with local_notes_read
+// of the same object and both count alike (as touchedLocal does), or where it records the mark. Any other place is
+// reported, so a way of writing it this rule does not know is reported too.
+// The column named by a string in a call (kysely's `.where('local_touched', …)`) is reported unless a call around it, in the
+// same function, has a string naming local_notes_read in its arguments too; a select list only carries it on. How the two
+// are joined there (`or`, `and`) is not read.
+// Not seen: SQL text (`where not local_touched`), and the mark carried under another name ({ local: task.local_touched })
+// and decided on there; tables-agent and the dispatch steps take both marks that way and read both.
+const filesOnlyRefusal = 'localTouchedRefusal';
+const markNames = new Set(['local_touched', 'local_notes_read']);
+/** The name a key is written with: `name`, 'name', `name` in backquotes; else null. */
+const keyName = (key, computed) => !computed && key.type === 'Identifier' ? key.name
+  : key.type === 'Literal' && typeof key.value === 'string' ? key.value
+  : computed && key.type === 'TemplateLiteral' && key.expressions.length === 0 ? key.quasis[0].value.cooked : null;
+/** The property name of `node.name`, `node['name']` or node[`name`], else null. */
+const memberName = (node) => node.type === 'MemberExpression' ? keyName(node.property, node.computed) : null;
+const sameYesNo = new Set(['LogicalExpression', 'ChainExpression', 'TSNonNullExpression', 'TSAsExpression', 'TSSatisfiesExpression']);
+/** The largest expression around `node` that is still read as the same yes or no: !, ??, ||, &&, ===, ?., `as`, a ?: branch. */
+function yesNo(node) {
+  let at = node;
+  for (let up = at.parent; up; at = up, up = up.parent) {
+    if (sameYesNo.has(up.type) || (up.type === 'UnaryExpression' && up.operator === '!')
+      || (up.type === 'BinaryExpression' && ['===', '!==', '==', '!='].includes(up.operator))
+      || (up.type === 'ConditionalExpression' && up.test !== at)) continue;
+    return at;
+  }
+  return at;
+}
+/**
+ * `whole` is carried on as a value: an object property's value, the right side of `x.local_touched = …` (the mark set
+ * again), a value in a template or SQL text. The right side of any other assignment is not.
+ */
+const carried = (whole) => {
+  const up = whole.parent;
+  return (up.type === 'Property' && up.parent.type === 'ObjectExpression' && up.value === whole)
+    || (up.type === 'AssignmentExpression' && up.operator === '=' && up.right === whole && memberName(up.left) === 'local_touched')
+    || (up.type === 'TemplateLiteral' && up.expressions.includes(whole));
+};
+/** The mark a string names as a column ('local_touched', 't.local_notes_read', in quotes or backquotes); else null. */
+const columnMark = (node) => {
+  const text = node.type === 'Literal' && typeof node.value === 'string' ? node.value
+    : node.type === 'TemplateLiteral' && node.expressions.length === 0 ? node.quasis[0].value.cooked : null;
+  return /^(?:\w+\.)?(local_touched|local_notes_read)$/.exec(text ?? '')?.[1] ?? null;
+};
+/** Calls that list columns to read (kysely), so a column named there is carried on, not decided on. */
+const columnLists = new Set(['select', 'returning']);
+const within = (node, outer) => node.range[0] >= outer.range[0] && node.range[1] <= outer.range[1];
+const unwrapped = new Set(['ChainExpression', 'TSNonNullExpression', 'TSAsExpression', 'TSSatisfiesExpression']);
+const enclosingFunction = (node) => {
+  let up = node.parent;
+  while (up && !/Function/.test(up.type)) up = up.parent;
+  return up ?? null;
+};
+/** `await sql`update …`.execute(tx)`. */
+const sqlUpdate = (done) => done.type === 'CallExpression' && memberName(done.callee) === 'execute'
+  && done.callee.object.type === 'TaggedTemplateExpression' && done.callee.object.tag.type === 'Identifier'
+  && done.callee.object.tag.name === 'sql' && /^\s*update\s/i.test(done.callee.object.quasi.quasis[0].value.raw);
+
 /** Local rules: `br/<name>`. */
 export const plugin = {
   meta: { name: 'brain-ripple' },
@@ -545,6 +608,250 @@ export const plugin = {
         };
       },
     },
+    'local-marks': {
+      meta: {
+        type: 'problem',
+        schema: [],
+        messages: {
+          filesOnly: 'localTouchedRefusal 只看 local_touched，會放過拿到「用過本機檔案的那次工作」文字的工作（local_notes_read）。'
+            + '請改用 apps/api/src/local-scope.ts：工作自己的字（問題、回答、標題、結果）要進頻道用 localChannelRefusal(task, \'words\')，'
+            + '只放固定字的狀態行用 localChannelRefusal(task, \'status\')；交給 Agent 用 localHandoffRefusal(task, agent)。',
+          markOnly: '只看 local_touched 決定這份工作能做什麼，會放過拿到「用過本機檔案的那次工作」文字的工作（local_notes_read）。'
+            + '請改用 apps/api/src/local-scope.ts 的 touchedLocal(task)（兩個標記都看）；要進頻道用 localChannelRefusal(task, \'words\')，'
+            + '交給 Agent 用 localHandoffRefusal(task, agent)。自己寫條件時，兩個標記要從同一個物件讀，而且一樣看待'
+            + '（例如 task.local_touched || task.local_notes_read）。只當作值往下帶時，放在物件屬性、x.local_touched = 的右邊或 SQL 的值裡。'
+            + '真的只該看本機檔案時（包括 local_touched && !local_notes_read），在 local-scope.ts 加一個函式，'
+            + '在註解寫明 local_notes_read 為什麼不算（例如 localCardLimit）。',
+          columnOnly: '用字串欄位名 local_touched 篩選（例如 kysely 的 .where(\'local_touched\', …)），會放過拿到「用過本機檔案的那次工作」文字的工作'
+            + '（local_notes_read）。請在同一個呼叫裡連 local_notes_read 一起看（例如 eb.or([eb(\'local_touched\', \'=\', true), '
+            + 'eb(\'local_notes_read\', \'=\', true)])），或把判斷放進 apps/api/src/local-scope.ts 的函式。只讀出欄位時用 select。',
+        },
+      },
+      create(context) {
+        const source = context.sourceCode;
+        const reads = [];
+        // Functions of this file that write the mark, by name.
+        const writers = new Set();
+        const variableOf = (id) => {
+          for (let scope = source.getScope(id); scope; scope = scope.upper) {
+            const variable = scope.set.get(id.name);
+            if (variable) return variable;
+          }
+          return null;
+        };
+        /** The text of an object, the same for task.x, task?.x and task['x'], however it is spaced. */
+        const objectText = (node) => source.getText(node).replace(/\s+/g, '')
+          .replaceAll('?.[', '[').replaceAll('?.(', '(').replaceAll('?.', '.');
+        /** For a name taken out of an object (`const { local_touched: used } = task`): which mark, and from what; else null. */
+        const taken = (id) => {
+          const def = variableOf(id)?.defs[0];
+          if (!def) return null;
+          let at = def.name.parent;
+          if (at.type === 'AssignmentPattern' && at.left === def.name) at = at.parent;
+          if (at.type !== 'Property' || at.parent.type !== 'ObjectPattern') return null;
+          const mark = keyName(at.key, at.computed);
+          if (!markNames.has(mark ?? '')) return null;
+          const pattern = at.parent;
+          const declarator = pattern.parent;
+          return { mark, from: declarator.type === 'VariableDeclarator' && declarator.id === pattern && declarator.init
+            ? objectText(declarator.init) : `pattern at ${String(pattern.range[0])}` };
+        };
+        /** For a const name given one value (`const local = task.local_touched ?? false`): that value; else null. */
+        const given = (id) => {
+          const variable = variableOf(id);
+          const def = variable?.defs.length === 1 ? variable.defs[0] : undefined;
+          return def?.type === 'Variable' && def.parent.kind === 'const' && def.node.id === def.name && def.node.init ? def.node.init : null;
+        };
+        /** Is `node` a mark as read (which may be undefined)? */
+        const markRead = (node) => {
+          while (unwrapped.has(node.type)) node = node.expression;
+          return markNames.has(memberName(node) ?? '') || (node.type === 'Identifier' && taken(node) !== null);
+        };
+        /** Is `node` always true or false, never null or undefined? */
+        const yesOrNoOnly = (node) => {
+          while (unwrapped.has(node.type)) node = node.expression;
+          if (node.type === 'Literal') return typeof node.value === 'boolean';
+          if (node.type === 'UnaryExpression') return node.operator === '!';
+          if (node.type === 'BinaryExpression') return ['===', '!==', '==', '!='].includes(node.operator);
+          if (node.type === 'LogicalExpression') {
+            return node.operator === '??' ? markRead(node.left) && yesOrNoOnly(node.right) : yesOrNoOnly(node.left) && yesOrNoOnly(node.right);
+          }
+          return node.type === 'CallExpression' && calleeName(node.callee) === 'touchedLocal';
+        };
+        /**
+         * Is `whole`, read as a yes or no, decided on the marks of `from` as touchedLocal decides: the same for either mark and
+         * for both, and not the same as for neither? Each other part under it is tried as yes and as no. A part this cannot
+         * follow counts as a part of its own, so a mark under it does not count as read.
+         */
+        const eitherMark = (whole, from) => {
+          const leaves = new Map([['local_touched', 0], ['local_notes_read', 1]]);
+          const leaf = (key) => {
+            if (!leaves.has(key)) leaves.set(key, leaves.size);
+            const at = leaves.get(key);
+            return (values) => values[at];
+          };
+          const mark = (name, object) => leaf(object === from ? name : `${name} of ${object}`);
+          const other = (node) => leaf('other ' + objectText(node));
+          const build = (node, inlined) => {
+            while (unwrapped.has(node.type)) node = node.expression;
+            if (node.type === 'Literal') {
+              const yes = Boolean(node.value);
+              return () => yes;
+            }
+            if (node.type === 'Identifier') {
+              if (node.name === 'undefined') return () => false;
+              const named = taken(node);
+              if (named) return mark(named.mark, named.from);
+              const value = inlined < 4 ? given(node) : null;
+              return value ? build(value, inlined + 1) : other(node);
+            }
+            const name = memberName(node);
+            if (markNames.has(name ?? '')) return mark(name, objectText(node.object));
+            if (node.type === 'UnaryExpression' && node.operator === '!') {
+              const value = build(node.argument, inlined);
+              return (values) => !value(values);
+            }
+            if (node.type === 'LogicalExpression') {
+              // A mark ?? false, or a yes or no that is never null: the left side.
+              if (node.operator === '??') {
+                const plain = node.right.type === 'Literal' && node.right.value === false;
+                return (markRead(node.left) && plain) || yesOrNoOnly(node.left) ? build(node.left, inlined) : other(node);
+              }
+              const left = build(node.left, inlined);
+              const right = build(node.right, inlined);
+              return node.operator === '&&' ? (values) => left(values) && right(values) : (values) => left(values) || right(values);
+            }
+            if (node.type === 'BinaryExpression' && ['===', '!==', '==', '!='].includes(node.operator)) {
+              const fixed = (side) => side.type === 'Literal' && typeof side.value === 'boolean';
+              const [side, value] = fixed(node.right) ? [node.left, node.right.value] : fixed(node.left) ? [node.right, node.left.value] : [];
+              // A mark may be undefined: compared with true it reads as a yes or no, with false it does not.
+              if (!side || !(yesOrNoOnly(side) || (value === true && markRead(side)))) return other(node);
+              const same = node.operator === '===' || node.operator === '==';
+              const read = build(side, inlined);
+              return (values) => (read(values) === value) === same;
+            }
+            if (node.type === 'ConditionalExpression') {
+              const [test, yes, no] = [node.test, node.consequent, node.alternate].map((part) => build(part, inlined));
+              return (values) => (test(values) ? yes(values) : no(values));
+            }
+            if (node.type === 'CallExpression' && calleeName(node.callee) === 'touchedLocal' && node.arguments.length === 1) {
+              const object = objectText(node.arguments[0]);
+              const [files, notes] = [mark('local_touched', object), mark('local_notes_read', object)];
+              return (values) => files(values) || notes(values);
+            }
+            return other(node);
+          };
+          const decided = build(whole, 0);
+          const others = leaves.size - 2;
+          if (others > 10) return false;
+          let moves = false;
+          for (let pick = 0; pick < 2 ** others; pick += 1) {
+            const rest = Array.from({ length: others }, (_, at) => Boolean((pick >> at) & 1));
+            const [both, files, notes, neither] = [[true, true], [true, false], [false, true], [false, false]]
+              .map((marks) => Boolean(decided([...marks, ...rest])));
+            if (files !== both || notes !== both) return false;
+            if (neither !== both) moves = true;
+          }
+          return moves;
+        };
+        /** The branch only records the mark: it sets local_touched, or calls a function of this file that does. */
+        const records = (statement) => {
+          const body = statement.type === 'BlockStatement' ? statement.body : [statement];
+          return body.length > 0 && body.every((part) => {
+            if (part.type !== 'ExpressionStatement') return false;
+            const done = part.expression.type === 'AwaitExpression' ? part.expression.argument : part.expression;
+            return (done.type === 'AssignmentExpression' && memberName(done.left) === 'local_touched')
+              || (done.type === 'CallExpression' && done.callee.type === 'Identifier' && writers.has(done.callee.name));
+          });
+        };
+        /**
+         * A function named mark… ends early when its object is marked already: `if (row.local_touched) return;` in its body,
+         * then only SQL updates and calls of this file's writers, then `row.local_touched = …`.
+         */
+        const markedAlready = (statement, read) => {
+          const leaves = statement.consequent.type === 'BlockStatement' && statement.consequent.body.length === 1
+            ? statement.consequent.body[0] : statement.consequent;
+          const body = statement.parent;
+          if (leaves.type !== 'ReturnStatement' || leaves.argument || read.type !== 'MemberExpression'
+            || enclosingFunction(statement)?.body !== body || !/^mark/.test(enclosingName(statement) ?? '')) return false;
+          const object = objectText(read.object);
+          const after = body.body.slice(body.body.indexOf(statement) + 1);
+          const set = after.findIndex((part) => part.type === 'ExpressionStatement' && part.expression.type === 'AssignmentExpression'
+            && memberName(part.expression.left) === 'local_touched' && objectText(part.expression.left.object) === object);
+          return set >= 0 && after.slice(0, set).every((part) => {
+            if (part.type !== 'ExpressionStatement') return false;
+            const done = part.expression.type === 'AwaitExpression' ? part.expression.argument : part.expression;
+            return sqlUpdate(done) || (done.type === 'CallExpression' && done.callee.type === 'Identifier' && writers.has(done.callee.name));
+          });
+        };
+        /** Does this read of the mark (or of a const name that holds it) decide something other than as touchedLocal does? */
+        const decidesAlone = (read, from, depth) => {
+          const whole = yesNo(read);
+          if (carried(whole)) return false;
+          const up = whole.parent;
+          if (up.type === 'VariableDeclarator' && up.init === whole && up.id.type === 'Identifier' && up.parent.kind === 'const'
+            && up.parent.parent.type !== 'ExportNamedDeclaration') return depth >= 3 || namedAlone(up.id, from, depth + 1);
+          if (eitherMark(whole, from)) return false;
+          return !(up.type === 'IfStatement' && up.test === whole && !up.alternate && (records(up.consequent) || markedAlready(up, read)));
+        };
+        const namedAlone = (id, from, depth) => (variableOf(id)?.references ?? [])
+          .some((reference) => reference.isRead() && reference.identifier !== id && decidesAlone(reference.identifier, from, depth));
+        const refusal = (node) => context.report({ node, messageId: 'filesOnly' });
+        // Strings naming a mark's column that a call is given, alone or in an array: { node, mark, call }.
+        const columns = [];
+        const column = (node) => {
+          const mark = columnMark(node);
+          const at = node.parent.type === 'ArrayExpression' ? node.parent : node;
+          if (mark && at.parent.type === 'CallExpression' && at.parent.arguments.includes(at)) columns.push({ node, mark, call: at.parent });
+        };
+        /** Is there a call around `node`, in the same function, with local_notes_read named in its arguments too? */
+        const withNotes = (node, call) => {
+          for (let up = call; up && !/Function/.test(up.type); up = up.parent) {
+            if (up.type !== 'CallExpression') continue;
+            const holds = (part) => up.arguments.some((argument) => within(part, argument));
+            if (holds(node) && columns.some((other) => other.mark === 'local_notes_read' && holds(other.node))) return true;
+          }
+          return false;
+        };
+        return {
+          Literal: column,
+          TemplateLiteral: column,
+          ImportSpecifier(node) {
+            const name = node.imported.type === 'Identifier' ? node.imported.name : node.imported.value;
+            if (name === filesOnlyRefusal) refusal(node);
+          },
+          CallExpression(node) {
+            if (node.callee.type === 'Identifier' && node.callee.name === filesOnlyRefusal) refusal(node);
+          },
+          MemberExpression(node) {
+            const name = memberName(node);
+            if (name === filesOnlyRefusal) refusal(node);
+            if (name !== 'local_touched') return;
+            if (node.parent.type === 'AssignmentExpression' && node.parent.left === node) {
+              const writer = enclosingName(node);
+              if (writer) writers.add(writer);
+            } else reads.push({ node, alone: () => decidesAlone(node, objectText(node.object), 0) });
+          },
+          // const { local_touched } = task; and { local_touched: used } in a pattern. Taken any other way, it is reported.
+          Property(node) {
+            if (node.parent.type !== 'ObjectPattern' || keyName(node.key, node.computed) !== 'local_touched') return;
+            const id = node.value.type === 'AssignmentPattern' ? node.value.left : node.value;
+            reads.push({ node, alone: () => {
+              const named = id.type === 'Identifier' ? taken(id) : null;
+              return !named || namedAlone(id, named.from, 0);
+            } });
+          },
+          'Program:exit'() {
+            for (const { node, alone } of reads) if (alone()) context.report({ node, messageId: 'markOnly' });
+            for (const { node, mark, call } of columns) {
+              if (mark === 'local_touched' && !columnLists.has(calleeName(call.callee) ?? '') && !withNotes(node, call)) {
+                context.report({ node, messageId: 'columnOnly' });
+              }
+            }
+          },
+        };
+      },
+    },
     'summary-details': {
       meta: {
         type: 'problem',
@@ -624,5 +931,12 @@ export const s6p36 = [
     ignores: notProduction,
     plugins: { br: plugin },
     rules: { 'br/summary-details': 'error' },
+  },
+  {
+    files: ['apps/api/src/**/*.ts'],
+    // local-scope.ts is where each decision on the local marks is made, saying what it does with local_notes_read.
+    ignores: [...notProduction, 'apps/api/src/local-scope.ts'],
+    plugins: { br: plugin },
+    rules: { 'br/local-marks': 'error' },
   },
 ];

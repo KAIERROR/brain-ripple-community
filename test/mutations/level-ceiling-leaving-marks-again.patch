@@ -1,0 +1,52 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: who leaves exports what they could read that day; their documents are not marked again
+diff --git a/apps/api/migrations/198-kb-level-ceiling.sql b/apps/api/migrations/198-kb-level-ceiling.sql
+index d65c9ca0..ffbf3ff6 100644
+--- a/apps/api/migrations/198-kb-level-ceiling.sql
++++ b/apps/api/migrations/198-kb-level-ceiling.sql
+@@ -131,7 +131,7 @@
+           SELECT NEW.tenant_id, e.space_id, CASE WHEN e.space_id <> NEW.space_id THEN 'space_changed' ELSE 'level_raised' END, 1
+             FROM ended e;
+     END IF;
+-    IF NOT coalesce(v_frozen, false) THEN
++    IF true THEN
+       NEW.held := br_kb_above_limit(NEW.tenant_id, NEW.space_id, NEW.id, NEW.data_level);
+     ELSIF TG_OP = 'INSERT' THEN
+       NEW.held := true;
+@@ -185,7 +185,7 @@
+     UPDATE kb_docs d SET held = NOT d.held
+       FROM kb_spaces s
+       WHERE d.tenant_id = p_tenant AND d.space_id = p_space AND s.tenant_id = d.tenant_id AND s.id = d.space_id
+-        AND s.frozen_at IS NULL AND d.held IS DISTINCT FROM br_kb_above_limit(d.tenant_id, d.space_id, d.id, d.data_level);
++        AND d.held IS DISTINCT FROM br_kb_above_limit(d.tenant_id, d.space_id, d.id, d.data_level);
+   END $$;
+ REVOKE ALL ON FUNCTION br_kb_recheck_space(text, text) FROM PUBLIC;
+ 
+@@ -285,7 +285,7 @@
+   AS $$
+   DECLARE v_space text;
+   BEGIN
+-    PERFORM FROM kb_spaces s WHERE s.tenant_id = NEW.tenant_id AND s.kind = 'personal' AND s.owner_id = NEW.user_id
++    PERFORM FROM kb_spaces s WHERE s.tenant_id = OLD.tenant_id AND s.kind = 'personal' AND s.owner_id = OLD.user_id
+       ORDER BY s.id FOR UPDATE;
+     IF br_kb_tier_rank(NEW.tier) < br_kb_tier_rank(OLD.tier) THEN
+       WITH ended AS (DELETE FROM kb_owner_allowances a WHERE a.tenant_id = NEW.tenant_id AND a.owner_id = NEW.user_id
+@@ -293,14 +293,14 @@
+         INSERT INTO kb_owner_allowance_ends (tenant_id, space_id, reason, doc_count)
+           SELECT NEW.tenant_id, e.space_id, 'owner_tier_lowered', count(*) FROM ended e GROUP BY e.space_id;
+     END IF;
+-    FOR v_space IN SELECT s.id FROM kb_spaces s WHERE s.tenant_id = NEW.tenant_id AND s.kind = 'personal'
+-        AND s.owner_id = NEW.user_id ORDER BY s.id LOOP
+-      PERFORM br_kb_recheck_space(NEW.tenant_id, v_space);
++    FOR v_space IN SELECT s.id FROM kb_spaces s WHERE s.tenant_id = OLD.tenant_id AND s.kind = 'personal'
++        AND s.owner_id = OLD.user_id ORDER BY s.id LOOP
++      PERFORM br_kb_recheck_space(OLD.tenant_id, v_space);
+     END LOOP;
+     RETURN NULL;
+   END $$;
+ REVOKE ALL ON FUNCTION br_kb_owner_tier_changed() FROM PUBLIC;
+-CREATE TRIGGER member_tiers_recheck_spaces AFTER UPDATE OF tier ON member_tiers
++CREATE TRIGGER member_tiers_recheck_spaces AFTER UPDATE OF tier OR DELETE ON member_tiers
+   FOR EACH ROW EXECUTE FUNCTION br_kb_owner_tier_changed();
+ 
+ -- 102's two triggers, in the lock order above. Leaving changes no mark, but ends what the person was allowed: who comes

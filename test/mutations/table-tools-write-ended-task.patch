@@ -1,0 +1,16 @@
+# test: apps/api/test/rls-data-tables-agent.integration.ts
+# expect-red: a task that was cancelled while its write came in writes nothing
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+index 9ea41ba..5bbbc36 100644
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -790,7 +790,8 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
+     const lockTask = (c: { get: (key: 'bridge') => { session: DbSession; bridgeId: string } }, taskId: string): LockTask =>
+       async (tx) => {
+         const { session, bridgeId } = c.get('bridge');
+-        const row = await heldTask(tx, { session, bridgeId }, taskId);
++        const row = await readTaskRow(tx, session, taskId, true);
++        if (!row || (!isFinal(row.status) && row.claimed_by_bridge !== bridgeId)) throw new ApiError('NOT_FOUND');
+         // What a run learned by looking colleagues up goes into no table, like the memory of its Agent.
+         if (row.people_touched) throw new TableRefused('people_looked_up');
+         return { dataLevel: row.data_level, actionCeiling: ceilingOf(row), limited: row.limited_touched ?? false,

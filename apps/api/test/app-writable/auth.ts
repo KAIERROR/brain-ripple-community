@@ -72,20 +72,39 @@ export default [
     table: 'user', columns: ['id'],
     readBy: {
       br_departed_may_sign_in: 'joins u.id = member_departures.user_id, which the app cannot write',
+      br_a2a_expire_groups: 'through br_a2a_merge, only the word user and the key id in the merged run\'s handoff ' +
+        'chain JSON ({kind: user, id: asker}); never reads "user"',
+      br_a2a_reply_started: 'through plain helper br_a2a_speak_started, the same chain JSON as ' +
+        'br_release_agent_held; never reads "user"',
+      br_post_agent_reply: 'through br_a2a_merge, the same chain JSON as br_a2a_expire_groups; never reads "user"',
+      br_release_agent_held: 'through plain helper br_a2a_speak_started, only the word user and the key id in ' +
+        'the chain root\'s handoff JSON ({kind: user, id: author}, as in 178); never reads "user"',
+      br_kb_setup_preview_acls: 'only mentions the word user (an entry of a source list, type = \'user\') and id of ' +
+        'lists, spaces and documents; never reads "user"',
       br_dispatch_in_company: 'only mentions the word user (p_kind = \'user\', then "member"."userId") and ' +
         'agents a.id; never reads "user"',
       br_dispatch_confirm_owner: 'only mentions the word user (assignee_kind = \'user\') and id of cards, agents ' +
         'and work items; never reads "user"',
       br_dispatch_party: 'only mentions the word user (dispatcher_kind = \'user\', \'user:\' handler keys) and ' +
         'id of cards and agents; never reads "user"',
-      br_make_computer_use_grant: 'only mentions id of approvals, bridges and grants and the word user in ' +
-        'br_user() and user_id; never reads "user"',
-      br_use_computer_use_grant: 'only mentions id of tasks, bridges and grants and the word user in br_user() ' +
-        'and user_id; never reads "user"',
+      br_make_computer_use_grant: 'only mentions id of approvals, bridges, grants and agents (br_own_agent) and the ' +
+        'word user in br_user() and user_id; never reads "user"',
+      br_make_mcp_grant: 'only mentions id of approvals, tasks, bridges, grants and agents (br_own_agent) and the ' +
+        'word user in br_user() and user_id; never reads "user"',
+      br_use_computer_use_grant: 'only mentions id of tasks, bridges, grants and agents (br_own_agent) and the word ' +
+        'user in br_user() and user_id; never reads "user"',
+      br_use_mcp_grant: 'only mentions id of tasks, bridges, grants and agents (br_own_agent) and the word user ' +
+        'in br_user() and user_id; never reads "user"',
       br_dispatch_rollup_reader: 'only mentions the word user (dispatcher_kind = \'user\', br_user()) and id ' +
         'of work items, cards and agents; never reads "user"',
+      br_dispatch_task_due: 'only mentions the word user (actor_kind = \'user\') and id of cards and tasks; ' +
+        'never reads "user"',
+      br_dispatch_task_guard: 'only mentions the word user (actor_kind = \'user\' in br_dispatch_task_next) and id ' +
+        'of cards and tasks; never reads "user"',
       br_dispatch_reclaimable: 'only mentions the word user (assignee_kind = \'user\') and id of cards, agents ' +
         'and work items; never reads "user"',
+      br_stop_waiting_cards: 'only mentions the word user (actor_kind = \'user\' for its event and in ' +
+        'br_dispatch_task_next) and id of cards, tasks, events and transfer requests; never reads "user"',
       br_notify: 'the same words through br_dispatch_party_of, plus "member"."userId" for the recipient; never ' +
         'reads "user"',
       br_notify_system: 'the same words through br_dispatch_party_of, plus "member"."userId" for the recipient; ' +
@@ -95,6 +114,8 @@ export default [
       br_dispatch_auto_accepted_people: 'only mentions the word user (dispatcher_kind and assignee_kind = ' +
         '\'user\') and id of cards, plus "member"."userId" for each person; never reads "user"',
       br_admin_successor: 'joins u.id = t.user_id for the tie-break by "createdAt"',
+      br_post_agent_message: 'only the word user and the key id in the reply handoff\'s chain JSON ' +
+        '({kind: user, id: owner}); never reads "user"',
       br_authz_org_unit: 'only mentions the word user (member_kind = \'user\') and id of unit and agent rows; ' +
         'never reads "user"',
       br_can_add_member: 'only mentions the word user (member_kind = \'user\') and id of channels and units; ' +
@@ -118,6 +139,8 @@ export default [
         'message; never reads "user"',
       br_kb_can_add: 'only mentions the word user (member_kind = \'user\' for unit members) and id of ' +
         'kb_spaces and kb_sources (sp.id, src.id); never reads "user"',
+      br_kb_can_manage: 'only mentions the word user for unit members and share subjects, and id of ' +
+        'kb_docs, kb_spaces, and kb_sources; never reads "user"',
       br_kb_can_read: 'only mentions id of kb_docs and kb_spaces (d.id, s.id); never reads "user"',
       br_remove_task_output: 'only mentions the word user (staff_messages.role = \'user\') and id of other ' +
         'tables; never reads "user"',
@@ -125,9 +148,13 @@ export default [
         'never reads "user"',
       br_kb_share_on_mention: 'only mentions id of kb_docs and kb_spaces and the share subject \'user\'; never ' +
         'reads "user"',
+      br_kb_share_on_request: 'only mentions id of requests, kb_docs and kb_spaces and the share subject \'user\'; ' +
+        'never reads "user"',
       br_kb_share_revoke: 'only mentions id of kb_docs and kb_spaces and the share subject \'user\'; through ' +
         'br_kb_resolve_share (a definer, listed here) it only learns whether the frontmatter still names p_user',
-      br_kb_user_can_read: 'only mentions id of kb_docs and kb_spaces (d.id, s.id) and the share subject \'user\'; ' +
+      br_kb_move_readers: 'joins u.id = member_tiers.user_id of the caller\'s own company, for the names of people who ' +
+        'may read a moved document; no permission depends on it',
+      br_kb_users_can_read: 'only mentions id of kb_docs and kb_spaces (d.id, s.id) and the share subject \'user\'; ' +
         'never reads "user"',
       br_kb_resolve_share: 'returns u.id for "user:<email>" joined to "member" of this company',
       br_member_default_tier: 'joins u.id = NEW."userId" (the new member) to find their guest invitation by email',
@@ -143,6 +170,10 @@ export default [
         'has an UPDATE grant',
       br_takeover_notice: 'joins b.id = t.taken_over_by (the caller, who took the task over) for the name in the ' +
         'asker\'s notice line; taken_over_by has no UPDATE grant',
+      br_agent_may_approve: 'through plain helper br_agent_approver_ok, only mentions id of agents and the word ' +
+        'user in br_user(), user_id and subject = \'user\'; never reads "user"',
+      br_approval_approver_may: 'only mentions id of approvals, the same helper and the word user in br_user() and ' +
+        'origin_user_id; never reads "user"',
     },
     why: noRls('user', userWriter) + '; primary key usr_<uuid>; foreign keys from "member", member_tiers, "session" ' +
       'and "account" have no ON UPDATE CASCADE, so changing a referenced id fails',
@@ -151,6 +182,8 @@ export default [
     table: 'user', columns: ['name'],
     readBy: {
       br_departed_tenants: 'only mentions name of tenants (t.name, the workspace name it lists); never reads "user"',
+      br_kb_move_readers: 'returns the names of people who may read a document after a move, to someone who may move ' +
+        'it; a name is shown as data and decides nothing',
       br_make_computer_use_grant: 'only reads the app\'s name from the card (computer_use->\'app\'->>\'name\'); ' +
         'never reads "user"',
       br_kb_resolve_share: 'only mentions name of channels and groups (c.name, g.name); matches users by email, not name',
@@ -182,6 +215,10 @@ export default [
   {
     table: 'account', columns: ['id'],
     readBy: {
+      br_post_agent_reply: 'through plain helper br_agent_held_sentence, only the lock word \'account\' (a p_lock category); ' +
+        'never reads "account"',
+      br_post_agent_held: 'only the lock word \'account\' (a category of p_lock, as in contracts agentMessageLock); never reads "account"' +
+        ', and agent_tasks.id of the caller\'s own task',
       br_join_as_fixture: 'only mentions the word account in its error messages (\'a fixture account joins ' +
         '...\') and id of the new member row; never reads "account"',
     },

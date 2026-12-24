@@ -1,0 +1,14 @@
+# test: apps/api/test/document-limits.integration.ts
+# expect-red: the trash does not pass the daily limit of the person, in a full workspace or not
+diff --git a/apps/api/migrations/208-member-document-limit.sql b/apps/api/migrations/208-member-document-limit.sql
+--- a/apps/api/migrations/208-member-document-limit.sql
++++ b/apps/api/migrations/208-member-document-limit.sql
+@@ -29,7 +29,7 @@ CREATE OR REPLACE FUNCTION br_document_limit() RETURNS trigger
+     END IF;
+     -- The trash only, only for a document that is not in it yet, and only with the text the document has now. The
+     -- version is written before the document changes, so kb_docs still has the state before the trash.
+-    IF v_refused IN ('workspace', 'versions') AND NEW.origin = 'trash' AND EXISTS (SELECT FROM kb_docs d
++    IF v_refused IS NOT NULL AND NEW.origin = 'trash' AND EXISTS (SELECT FROM kb_docs d
+         WHERE d.tenant_id = NEW.tenant_id AND d.id = NEW.doc_id
+           AND d.trashed_at IS NULL
+           AND d.path = NEW.path AND d.title = NEW.title AND d.body = NEW.body) THEN

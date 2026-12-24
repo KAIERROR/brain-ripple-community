@@ -1,0 +1,15 @@
+# test: apps/api/test/document-limits.integration.ts
+# expect-red: the API description gives a move the refusals of the limits, and the documents that follow a new name
+diff --git a/apps/api/src/openapi.ts b/apps/api/src/openapi.ts
+index ae9f2fb11..8ab485f2f 100644
+--- a/apps/api/src/openapi.ts
++++ b/apps/api/src/openapi.ts
+@@ -645,7 +645,7 @@ function knowledgePaths() {
+     '/api/kb/docs/{id}/untrash': { post: { summary: 'Take out of the trash (manage right)',
+       parameters: [pathId], requestBody: body(kbDocTrash), responses: { 200: ok(kbDocSaved), ...errors, ...documentLimited } } },
+     '/api/kb/docs/{id}/move': { post: { summary: 'Move to another space of the same source (edit right here, add right there); under a new file name, links follow as in a rename',
+-      parameters: [pathId], requestBody: body(kbDocMove), responses: { 200: ok(kbDocMoved), ...errors, ...documentLimited,
++      parameters: [pathId], requestBody: body(kbDocMove), responses: { 200: ok(kbDocSaved), ...errors, ...documentLimited,
+         409: { ...ok(z.union([kbMoveMoreReaders, chatApiError])), description: 'State conflict; or, with more_readers, the move may let more people read the document and confirm_more_readers was not sent. Nothing was written' } } } },
+     '/api/kb/docs/{id}/rename': { post: { summary: 'Rename inside the space; links in documents the caller may edit follow',
+       parameters: [pathId], requestBody: body(kbDocRename), responses: { 200: ok(kbDocRenamed), ...errors, ...documentLimited } } },

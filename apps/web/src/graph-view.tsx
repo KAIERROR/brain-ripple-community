@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { graphUnfinishedStatuses, graphStatusNames, graphTypeNames, graphTypes } from './graph-api.ts';
 import type { GraphApi, GraphQuery, GraphRow, GraphType } from './graph-api.ts';
 import { levelNames } from './kb-api.ts';
+import { LinedText } from './lined-text.tsx';
 import type { Route } from './route.ts';
 
 const pageSize = 20;
@@ -127,7 +128,7 @@ function routeOf(row: GraphRow): Route | undefined {
   return row.type === 'decision' ? { view: 'decision', id: row.id } : undefined;
 }
 
-function GraphDrawer({ row, memberName, onClose, onOpen }: {
+export function GraphDrawer({ row, memberName, onClose, onOpen }: {
   row: GraphRow; memberName: (id: string) => string; onClose: () => void; onOpen: (route: Route) => void;
 }) {
   const route = routeOf(row);
@@ -144,7 +145,7 @@ function GraphDrawer({ row, memberName, onClose, onOpen }: {
       <dt>建立者</dt><dd>{memberName(row.created_by)}</dd>
       {row.data_level && <><dt>資料等級</dt><dd>{levelNames[row.data_level]}</dd></>}
       {row.parent_title && <><dt>屬於</dt><dd>{row.parent_title}</dd></>}
-      <dt>內容</dt><dd>{row.detail}</dd>
+      <dt>內容</dt><dd><LinedText text={row.detail} /></dd>
     </dl>
     {route && <button type="button" className="primary" onClick={() => { onOpen(route); }}>打開原物件</button>}
     <p className="muted">要修改，請到原本的工作或對話裡用原本的按鈕改；這裡只能看。</p>

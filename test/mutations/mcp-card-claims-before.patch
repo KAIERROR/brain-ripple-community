@@ -1,0 +1,14 @@
+# test: apps/api/test/rls-mcp-tools.integration.ts
+# expect-red: an MCP card cannot be written without the tool it is for, even when it claims to be from before
+diff --git a/apps/api/migrations/176-mcp-tool-approval.sql b/apps/api/migrations/176-mcp-tool-approval.sql
+index 5618c3e..2aa2ecd 100644
+--- a/apps/api/migrations/176-mcp-tool-approval.sql
++++ b/apps/api/migrations/176-mcp-tool-approval.sql
+@@ -176,7 +176,6 @@ ALTER TABLE approvals ADD CONSTRAINT approvals_mcp_identity CHECK (action NOT IL
+ CREATE FUNCTION br_approval_mcp_new() RETURNS trigger
+   LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp
+   AS $$ BEGIN
+-    NEW.mcp_before_identity := false;
+     RETURN NEW;
+   END $$;
+ REVOKE ALL ON FUNCTION br_approval_mcp_new() FROM PUBLIC;

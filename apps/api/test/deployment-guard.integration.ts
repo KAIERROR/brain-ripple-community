@@ -269,7 +269,7 @@ void test('the real server refuses to start outside local and CI, names the sett
   const password = 'FAKE-app-password-' + randomBytes(12).toString('hex');
   const run = await startServer({
     NODE_ENV: 'production', BETTER_AUTH_URL: 'https://brain.example.test', API_PORT: await freePort(), WEB_PORT: await freePort(),
-    BRIDGE_TOKEN_PEPPER: randomBytes(24).toString('hex'), AUTHZ_MODE: 'memory',
+    BRIDGE_TOKEN_PEPPER: randomBytes(24).toString('hex'), KB_SOURCE_EMAIL_HMAC_KEY: randomBytes(24).toString('hex'), AUTHZ_MODE: 'memory',
     DATABASE_URL: 'postgresql://brain_ripple_app:' + password + '@127.0.0.1:1/brain_ripple',
     DATABASE_SYNC_URL: 'postgresql://brain_ripple_sync:' + password + '@127.0.0.1:1/brain_ripple',
   }, 20_000);

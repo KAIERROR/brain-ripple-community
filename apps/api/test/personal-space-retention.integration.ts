@@ -11,10 +11,11 @@ import { memoryAuthz } from '../src/authz.ts';
 import { AuthzSync } from '../src/authz-sync.ts';
 import type { RateBucket } from '../src/chat.ts';
 import { openDb, withSession, withSystemTenant } from '../src/db.ts';
-import { withKb } from '../src/kb.ts';
+import { KbService, withKb } from '../src/kb.ts';
 import { KbPersonalRetention } from '../src/kb-retention.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { joinAsFixture } from './fixture-member.ts';
+import { openSpaces } from './kb-space-fixture.ts';
 
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error('Set DATABASE_URL to a migrated and seeded test database');
@@ -32,6 +33,9 @@ const people = {
   dave: { id: 'usr_kbret_dave_' + run, tier: 'inner' },
   erin: { id: 'usr_kbret_erin_' + run, tier: 'inner' },
   fay: { id: 'usr_kbret_fay_' + run, tier: 'inner' },
+  gus: { id: 'usr_kbret_gus_' + run, tier: 'core' },
+  hal: { id: 'usr_kbret_hal_' + run, tier: 'inner' },
+  ivy: { id: 'usr_kbret_ivy_' + run, tier: 'core' },
 } as const;
 type Who = keyof typeof people;
 
@@ -67,9 +71,10 @@ before(async () => {
     values (${sourceId}, ${tenantId}, 'FAKE', 'example/fake', 'main', ${people.alice.id}, 60, ${people.alice.id})`.execute(admin);
   for (const who of Object.keys(people) as Who[]) {
     spaces[who] = 'ksp_' + hex().slice(0, 24);
-    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id)
-      values (${spaces[who]}, ${tenantId}, ${sourceId}, ${'personal-' + who + '-' + run}, 'personal', ${people[who].id})`.execute(admin);
+    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id, awaiting_setup)
+      values (${spaces[who]}, ${tenantId}, ${sourceId}, ${'personal-' + who + '-' + run}, 'personal', ${people[who].id}, true)`.execute(admin);
   }
+  await openSpaces(admin, tenantId, Object.values(spaces));
 });
 
 after(async () => {
@@ -111,6 +116,8 @@ const docsIn = async (who: Who) => Number((await sql<{ n: string }>`select count
 const purgeAudits = async (who: Who) => (await sql<{ metadata: unknown; actor_id: string | null }>`select metadata, actor_id
   from audit_records where tenant_id = ${tenantId} and action = 'kb.personal_space_purged'
   and metadata->>'space_id' = ${spaces[who]} order by seq`.execute(admin)).rows;
+const ownerOf = async (who: Who) => (await sql<{ owner_id: string | null }>`select owner_id from kb_spaces
+  where tenant_id = ${tenantId} and id = ${spaces[who]}`.execute(admin)).rows[0]?.owner_id ?? null;
 const dueSpaces = async () => (await withSystemTenant(db, tenantId, (tx) =>
   sql<{ space_id: string }>`select space_id from br_kb_due_personal_spaces()`.execute(tx))).rows.map((row) => row.space_id);
 
@@ -250,4 +257,42 @@ void test('the core tier sees how many frozen documents and the purge day, never
   assert.equal((await call('carol', '/api/kb/frozen-personal-spaces')).status, 403);
   await assert.rejects(withSession(db, { tenantId, userId: people.carol.id }, (tx) =>
     sql`select * from br_kb_frozen_personal_spaces()`.execute(tx)), { code: '42501' });
+});
+
+const kb = new KbService(db, sync, () => undefined);
+/** `by` saves the folder of `whose`, as the folder settings page does. */
+const save = (by: Who, whose: Who, setting: Parameters<KbService['updateSpace']>[3]) => kb.updateSpace(
+  { tenantId, userId: people[by].id }, sourceId, 'personal-' + whose + '-' + run, setting, { record: () => Promise.resolve() });
+const handOn = (by: Who, whose: Who, to: Who) => save(by, whose,
+  { kind: 'personal', channel_id: null, owner_id: people[to].id, classification: null });
+/** A departure row while the member row and the tier are still there: the folder is frozen, and its owner may save it. */
+const departedButMember = (who: Who) => sql`insert into member_departures (tenant_id, user_id, left_at)
+  values (${tenantId}, ${people[who].id}, now())`.execute(admin);
+
+void test('a core member cannot give the frozen folder of someone who left to another person', async () => {
+  const left = await note('gus', 'FAKE Gus 的筆記');
+  assert.equal((await call('gus', workspaceApiPaths.leave, {})).status, 204);
+  assert.ok(await frozenAt('gus'));
+  await assert.rejects(handOn('alice', 'gus', 'hal'), { code: 'FORBIDDEN' });
+  assert.equal(await ownerOf('gus'), people.gus.id, 'the folder is still theirs');
+  assert.ok(await frozenAt('gus'), 'and still frozen');
+  assert.deepEqual(await readable('hal', [left]), []);
+});
+
+void test('a frozen folder keeps its owner until it is unfrozen, and is then read by the one it is given to', async () => {
+  const given = await note('ivy', 'FAKE Ivy 交給 Hal 的筆記');
+  await departedButMember('ivy');
+  const since = await frozenAt('ivy');
+  assert.ok(since);
+  await assert.rejects(handOn('ivy', 'ivy', 'hal'), { code: 'FORBIDDEN' });
+  await assert.rejects(save('ivy', 'ivy', { kind: 'tenant', channel_id: null, owner_id: null, classification: null }),
+    { code: 'FORBIDDEN' }, 'nor opened to the whole company');
+  assert.equal(await ownerOf('ivy'), people.ivy.id, 'the folder is still theirs');
+  assert.deepEqual(await frozenAt('ivy'), since, 'and frozen since the same moment');
+  assert.deepEqual(await readable('hal', [given]), []);
+  await sql`delete from member_departures where tenant_id = ${tenantId} and user_id = ${people.ivy.id}`.execute(admin);
+  assert.equal(await frozenAt('ivy'), null);
+  assert.ok(await handOn('ivy', 'ivy', 'hal'));
+  assert.equal(await ownerOf('ivy'), people.hal.id);
+  assert.deepEqual(await readable('hal', [given]), [given], 'the new owner reads it');
 });

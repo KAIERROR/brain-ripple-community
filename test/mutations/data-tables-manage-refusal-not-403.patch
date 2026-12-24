@@ -1,0 +1,14 @@
+# test: apps/api/test/rls-data-tables-api.integration.ts
+# expect-red: channel tables: an ordinary member does not archive, change the level or remove a column, by the API or by SQL
+diff --git a/apps/api/src/tables.ts b/apps/api/src/tables.ts
+index ad981d3..b887054 100644
+--- a/apps/api/src/tables.ts
++++ b/apps/api/src/tables.ts
+@@ -167,7 +167,6 @@ function refusalOf(error: unknown): unknown {
+   if (pg.code === '23514' && pg.constraint === 'data_table_rows_cells_check') return new ApiError('PAYLOAD_TOO_LARGE');
+   // The triggers and the insert policy: lowering a level without core, a level above the writer's tier, a guest, and a
+   // channel member who archives, changes the level or removes a column of a table they may not manage (162).
+-  if (pg.code === '42501') return new ApiError('FORBIDDEN');
+   return error;
+ }
+ 

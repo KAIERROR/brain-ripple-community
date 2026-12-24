@@ -1,0 +1,14 @@
+# test: apps/web/e2e/channel-people.spec.ts
+# expect-red: 頻道標題旁的人數：別人加入後，再打開頻道看到新的人數
+diff --git a/apps/web/src/chat-views.tsx b/apps/web/src/chat-views.tsx
+--- a/apps/web/src/chat-views.tsx
++++ b/apps/web/src/chat-views.tsx
+@@ -102,7 +102,7 @@
+   /** With it, the count opens the member list (「移出」, 「退出頻道」); without it, the count is only text. */
+   people?: Omit<ChannelMembersProps, 'count'> | undefined;
+ }) {
+-  useFreshLists(chat);
++  void chat;
+   if (people) return <ChannelMembers {...people} count={count} />;
+   return <span className="channel-people">{count} 人</span>;
+ }

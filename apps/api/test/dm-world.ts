@@ -20,19 +20,23 @@ import { channelRecord, chatApiError } from '@brain-ripple/contracts/chat';
 import { dmApiPaths, dmSendResult } from '@brain-ripple/contracts/dm';
 import { realtimePath, serverEvent } from '@brain-ripple/contracts/realtime';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
+import { gateA2aChannelMessage } from '../src/a2a-speech.ts';
 import { createApp } from '../src/app.ts';
+import type { A2aSpeechGateResult } from '../src/orchestration-routes.ts';
 import { AgentAccess } from '../src/agents.ts';
 import type { AuditInput } from '../src/audit-port.ts';
-import { memoryAuthz, withTimeout } from '../src/authz.ts';
+import { withTimeout } from '../src/authz.ts';
 import { fgaTestOptions, settled, TestAuthzSync } from './fga-test.ts';
 import { openFgaAuthz } from '../src/authz-openfga.ts';
 import type { RateBucket } from '../src/chat.ts';
 import { openDb, withSession, withSystemTenant } from '../src/db.ts';
 import type { DbSession } from '../src/db.ts';
+import { DecisionCards } from '../src/decisions.ts';
 import { Orchestrator } from '../src/orchestration.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { attachRealtime, createPgRealtimeBus } from '../src/realtime.ts';
 import { joinAsFixture, tierOfRole } from './fixture-member.ts';
+import { fakeSourceEmailKey, previewingMemoryAuthz } from './kb-space-fixture.ts';
 
 export const url = process.env.DATABASE_URL;
 if (!url) throw new Error('Set DATABASE_URL to a migrated and seeded test database');
@@ -54,11 +58,12 @@ export const people = {
   gina: { id: 'usr_dm_gina_' + run, role: 'member', tier: 'guest' },
   hank: { id: 'usr_dm_hank_' + run, role: 'member', tier: null },
   ivan: { id: 'usr_dm_ivan_' + run, role: 'member', tier: null },
+  judy: { id: 'usr_dm_judy_' + run, role: 'member', tier: null },
 } as const;
 export type Who = keyof typeof people;
 
 export const openFgaUrl = process.env.OPENFGA_TEST_URL;
-export const fga = openFgaUrl ? openFgaAuthz({ apiUrl: openFgaUrl, ...fgaTestOptions }) : memoryAuthz();
+export const fga = openFgaUrl ? openFgaAuthz({ apiUrl: openFgaUrl, ...fgaTestOptions }) : previewingMemoryAuthz();
 export const sync = new TestAuthzSync(db, withTimeout(fga, openFgaUrl ? 2500 : 1000), () => undefined);
 export const access = new AgentAccess(sync);
 export const audited: AuditInput[] = [];
@@ -66,7 +71,7 @@ export const recordingAudit = { async record(tx: Parameters<typeof audit.record>
   await audit.record(tx, input);
   audited.push(input);
 } };
-export const relaxed = () => Object.fromEntries(['post', 'create', 'member', 'read', 'agent'].map((bucket) =>
+export const relaxed = () => Object.fromEntries(['post', 'upload', 'document', 'create', 'member', 'read', 'agent'].map((bucket) =>
   [bucket, slidingWindowLimiter(1000, 1000)])) as Record<RateBucket, ReturnType<typeof slidingWindowLimiter>>;
 export const resolveSession = (request: Request): Promise<DbSession | null> => {
   const userId = /(?:^|;\s*)dm_user=([^;]+)/.exec(request.headers.get('cookie') ?? '')?.[1];
@@ -74,10 +79,26 @@ export const resolveSession = (request: Request): Promise<DbSession | null> => {
 };
 export const serverSecret = 'FAKE-server-secret-' + run + '-0123456789';
 export const orchestrator = new Orchestrator(db, recordingAudit, access, { cloudSlowSteps: 100, cloudStepMs: 200, log: () => undefined,
-  serverSecrets: [serverSecret] });
+  serverSecrets: [serverSecret], agentQuestions: true });
+/**
+ * the speech check as these tests set it (it has its own tests); the checks of an Agent message come after it. null =
+ * allow the Bridge's body unchanged with no personal mentions. A review opens the real confirm card first, as that
+ * check does: the held message is only posted for a task that waits on one. real: the server's own check.
+ */
+export const speech = { gate: null as A2aSpeechGateResult | null, real: false };
+const cards = new DecisionCards(orchestrator, recordingAudit);
+export const appOptions = { agentAccess: access, rateLimits: relaxed(), orchestrator, bridgeTokenPepper: 'test-pepper-' + run,
+  claimWaitMs: 500, attachmentRetentionDays: 365, sourceEmailHmacKey: fakeSourceEmailKey };
 export const app = createApp(db, resolveSession, recordingAudit, {
-  agentAccess: access, rateLimits: relaxed(), orchestrator, bridgeTokenPepper: 'test-pepper-' + run, claimWaitMs: 500,
-  attachmentRetentionDays: 365,
+  ...appOptions,
+  agentSpeechGate: async (tx, session, task, body, kind, askAgentIds) => {
+    if (speech.real) return gateA2aChannelMessage(tx, session, task, body, cards, kind, askAgentIds);
+    if (speech.gate?.outcome === 'confirm_card') {
+      assert.deepEqual(await cards.requestA2aSpeechReview(tx, session, task, body, 'unclassified', askAgentIds),
+        { outcome: 'pending' });
+    }
+    return speech.gate ?? { outcome: 'allow', body, level: 'internal', mentions: [] };
+  },
 });
 process.env.PGAPPNAME = 'brain-ripple-dm-test';
 export const bus = createPgRealtimeBus(url, () => undefined);
@@ -167,8 +188,8 @@ export async function waitUntil<T>(read: () => Promise<T | undefined> | T | unde
 
 export const card = { summary: '測試用', skills: [], examples: [] };
 export const scope = { space_ids: [], channel_ids: [], tools: [] };
-/** A personal agent, or a company agent with these grants. `inner`: the promotion Bob (the other core) confirms. */
-export async function agent(who: Who, kind: 'personal' | 'team', grants: object[] = [], position?: 'inner') {
+/** A personal agent, or a company agent with these grants. `inner`: the other core member (Bob, or Alice for Bob's) confirms the promotion; `outer` needs none. */
+export async function agent(who: Who, kind: 'personal' | 'team', grants: object[] = [], position?: 'inner' | 'outer') {
   let home: string | undefined;
   if (kind === 'team') {
     const room = await call(who, '/channels', { name: unique('room'), visibility: 'public', member_ids: [] });
@@ -182,13 +203,14 @@ export async function agent(who: Who, kind: 'personal' | 'team', grants: object[
   });
   assert.equal(status, 201, JSON.stringify(json));
   const created = agentDetail.parse(json);
-  if (!position) {
+  if (position !== 'inner') {
     await settled(admin, tenantId);
     return created;
   }
-  const change = tierChangeList.parse((await call('bob', '/tier-changes')).json).items.find((item) => item.target_id === created.id);
+  const other = who === 'bob' ? 'alice' : 'bob';
+  const change = tierChangeList.parse((await call(other, '/tier-changes')).json).items.find((item) => item.target_id === created.id);
   assert.ok(change, 'promotion request for ' + created.id);
-  const confirmed = await call('bob', '/tier-changes/' + change.id + '/confirm', {});
+  const confirmed = await call(other, '/tier-changes/' + change.id + '/confirm', {});
   assert.equal(confirmed.status, 200, JSON.stringify(confirmed.json));
   await settled(admin, tenantId);
   return created;

@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: the list names no Mac once the card's task read confidential data or Drive
+diff --git a/apps/api/src/mcp-calls.ts b/apps/api/src/mcp-calls.ts
+--- a/apps/api/src/mcp-calls.ts
++++ b/apps/api/src/mcp-calls.ts
+@@ -116,7 +116,7 @@ export async function letCallThrough(tx: DbTransaction, session: DbSession, audi
+  */
+ export async function mcpToolBridges(tx: DbTransaction, session: DbSession) {
+   const { rows } = await sql<{ id: string; bridge_id: string } & Parameters<typeof mcpAsksEachCall>[0]>`
+-    select a.id, b.id as bridge_id, t.data_level, t.kb_level, t.drive_touched from approvals a
++    select a.id, b.id as bridge_id, t.data_level, t.kb_level, false as drive_touched from approvals a
+       join agent_tasks t on t.tenant_id = a.tenant_id and t.id = a.task_id
+       join bridges b on b.tenant_id = a.tenant_id and b.id = a.requested_by_bridge
+       join mcp_servers s on s.tenant_id = a.tenant_id and s.user_id = a.origin_user_id and s.server_key = a.mcp_server_key

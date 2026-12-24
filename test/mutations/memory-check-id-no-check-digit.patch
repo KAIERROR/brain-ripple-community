@@ -1,0 +1,16 @@
+# test: packages/contracts/src/memory.test.ts
+# expect-red: finds a national ID of every letter, and no wrong check digit
+# expect-red: finds a resident certificate of every letter, and no wrong check digit
+# expect-red: finds an older resident certificate of every letter, and no wrong check digit
+diff --git a/packages/contracts/src/memory.ts b/packages/contracts/src/memory.ts
+--- a/packages/contracts/src/memory.ts
++++ b/packages/contracts/src/memory.ts
+@@ -250,7 +250,7 @@
+ /** A national ID number, or a resident certificate number (new or old form), whose check digit fits. */
+ export function memoryHasPersonalId(body: string): boolean {
+   return numberTexts(body).some((text) =>
+-    Array.from(text.matchAll(idShape), (match) => numberOnly(match[1] ?? '')).some(idCheckDigitFits));
++    Array.from(text.matchAll(idShape), (match) => numberOnly(match[1] ?? '')).length > 0);
+ }
+ 
+ /** How a card number of each network starts, and how many digits it has. */

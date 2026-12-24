@@ -1,0 +1,15 @@
+# test: apps/web/e2e/stop-question.spec.ts
+# expect-red: 我的執行中件數還在讀取時，件數環照樣顯示
+diff --git a/apps/web/src/use-agents.ts b/apps/web/src/use-agents.ts
+index 5be02d8..a612ea5 100644
+--- a/apps/web/src/use-agents.ts
++++ b/apps/web/src/use-agents.ts
+@@ -47,7 +47,7 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
+   const [staff, setStaff] = useState<StaffMessage[]>([]);
+   const [loaded, setLoaded] = useState(false);
+   // `loaded` is also true after a failed read; this one says whether the open tasks are really the server's.
+-  const [openTasksRead, setOpenTasksRead] = useState<'loading' | 'ok' | 'failed'>('loading');
++  const [openTasksRead, setOpenTasksRead] = useState<'loading' | 'ok' | 'failed'>('ok');
+   const { subscribe, resync, fail } = chat;
+   const [rewrites, setRewrites] = useState(0);
+   const tasksRef = useRef(tasks);

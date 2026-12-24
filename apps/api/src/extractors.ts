@@ -6,15 +6,22 @@ import { withoutExcludedDocs } from './ai-exclude.ts';
 import type { DbSession } from './db.ts';
 import type { DbTransaction } from './db.ts';
 import type { Authz, TenantPermission } from './authz.ts';
+import { inAudience } from './kb-answer.ts';
+import type { KbAudience } from './kb-answer.ts';
+import type { DeliveredDoc } from './kb-delivery-audit.ts';
 import type { KbRow } from './kb.ts';
 
 export interface SourceRef { id: string; kind: string; uri: string; title: string }
-export interface Extracted { title: string; text: string }
+/** `docs`: the knowledge documents the text is from, each with its own level. */
+export interface Extracted { title: string; text: string; docs?: DeliveredDoc[] }
 
 export interface Extractor {
   readonly kind: string;
-  /** Content for the asker, or null when nothing readable. Must apply the asker's permissions. */
-  extract(tx: DbTransaction, session: DbSession, source: SourceRef): Promise<Extracted | null>;
+  /**
+   * Content for the asker, or null when nothing readable. Must apply the asker's permissions, and the audience
+   * when the result is also read by others.
+   */
+  extract(tx: DbTransaction, session: DbSession, source: SourceRef, audience?: KbAudience | null): Promise<Extracted | null>;
 }
 
 export class ExtractorRegistry {
@@ -33,8 +40,8 @@ export class ExtractorRegistry {
   }
 
   /** Extracts with the kind's extractor, or the fallback ('*'), or null when nothing is registered. */
-  extract(tx: DbTransaction, session: DbSession, source: SourceRef): Promise<Extracted | null> {
-    return (this.byKind.get(source.kind) ?? this.byKind.get('*'))?.extract(tx, session, source) ?? Promise.resolve(null);
+  extract(tx: DbTransaction, session: DbSession, source: SourceRef, audience?: KbAudience | null): Promise<Extracted | null> {
+    return (this.byKind.get(source.kind) ?? this.byKind.get('*'))?.extract(tx, session, source, audience) ?? Promise.resolve(null);
   }
 }
 
@@ -51,24 +58,26 @@ export function urlExtractor(): Extractor {
 export function kbExtractor(authz: Authz, maxDocs = 20): Extractor {
   return {
     kind: 'kb',
-    async extract(tx, session, source) {
+    async extract(tx, session, source, audience = null) {
       let readable: string[];
       try {
         readable = await authz.listReadableKbDocs(session.tenantId, session.userId);
       } catch {
         return null; // fail closed: an outage extracts nothing
       }
+      const shared = audience?.docs;
+      if (shared) readable = readable.filter((id) => shared.has(id));
       readable = await withoutExcludedDocs(tx, session.tenantId, readable);
       if (readable.length === 0) return null;
       // Inside the asker's transaction: the kb_docs RLS policy applies the same rule a second time.
       const rows = (await sql<KbRow>`select id, source_id, path, title, body, data_level, updated_at
         from kb_docs where tenant_id = ${session.tenantId} and source_id = ${source.uri}
         and id = any(${readable}::text[]) and not archived and trashed_at is null
-        order by updated_at desc limit ${maxDocs}`.execute(tx)).rows;
+        order by updated_at desc limit ${maxDocs}`.execute(tx)).rows.filter((row) => inAudience(audience, row));
       if (rows.length === 0) return null;
       // Plain text: the orchestrator wraps it as one <data> item and escapes any nested tag-like content.
       const text = rows.map((row) => row.title + '\n' + row.body).join('\n\n');
-      return { title: source.title, text };
+      return { title: source.title, text, docs: rows.map(({ id, data_level }) => ({ id, data_level })) };
     },
   };
 }

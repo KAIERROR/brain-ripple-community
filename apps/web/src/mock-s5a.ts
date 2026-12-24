@@ -18,15 +18,18 @@ import type { Skill } from '@brain-ripple/contracts/skills';
 import type { z } from 'zod';
 
 import { reactionRefused } from './agents-api.ts';
-import { ApiFailure } from './api.ts';
+import { ApiFailure, uploadFailure } from './api.ts';
 import { previewHash, revisionProblem, type ApprovalRevision, type EditableDraft, type EditableField } from './approval-edit.ts';
 import { readSkillMd } from './s5a-api.ts';
+import { mockRemoveWork } from './mock-work-removal.ts';
 
 const tenant = 'tnt_demo';
 let clock = Date.parse('2026-12-05T02:00:00Z');
 const now = () => { clock += 1000; return new Date(clock).toISOString(); };
 let serial = 0;
 const next = (prefix: string) => { serial += 1; return `${prefix}_s5a${String(serial).padStart(5, '0')}`; };
+/** A file with one of these in its name is refused as by a server with no room left, in other words than the screen's. */
+const uploadLimitCodes = ['UPLOAD_LIMIT_MEMBER', 'UPLOAD_LIMIT_WORKSPACE'];
 type ScheduleRun = NonNullable<Schedule['last_run']>;
 const final = new Set<AgentTask['status']>(['succeeded', 'failed', 'cancelled', 'stopped', 'blocked_policy']);
 
@@ -163,6 +166,21 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
       emit({ type: 'task.approval_requested', task_id: taskId, approval });
       return;
     }
+    if (body.includes('[填登入]')) {
+      const approval: Approval = {
+        id: next('apr'), tenant_id: tenant, task_id: taskId, agent_id: agent.id, origin_user_id: me.id,
+        action: 'computer_use.fill', detail: '{"tool":"fill_login"}', status: 'pending', kind: 'computer_use', bridge_id: 'brg_mock_mac',
+        // A name written from right to left: it must not turn the words around it.
+        computer_use: { app: { bundle_id: 'browser', name: '瀏覽器' }, act: 'fill', target: 'x', text_preview: null,
+          fill: { item_name: 'חנות (假資料) 2', field: 'password', site: 'https://shop.example.test' } },
+        decided_by: null, decided_at: null, created_at: now(), expires_at: new Date(Date.now() + 86400_000).toISOString(),
+      };
+      approvals.push(approval);
+      update(taskId, { status: 'awaiting_approval' });
+      emit({ type: 'approval.requested', approval });
+      emit({ type: 'task.approval_requested', task_id: taskId, approval });
+      return;
+    }
     if (body.includes('[A3]')) {
       const approval: Approval & { editable_fields: EditableField[] } = {
         id: next('apr'), tenant_id: tenant, task_id: taskId, agent_id: agent.id, origin_user_id: me.id,
@@ -202,6 +220,26 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
         options: [{ id: 'short', label: '一頁摘要', detail: '' }, { id: 'full', label: '完整報告', detail: '含附錄' }],
         recommended: { option_id: 'short', reason: '你上次選一頁版（Agent 的說法）。' }, risk: '', on_timeout: 'stay',
         status: 'pending', answer: null, answered_at: null, due_at: new Date(Date.now() + 86400_000).toISOString(), created_at: now(),
+      };
+      cards.push(card);
+      update(taskId, { status: 'awaiting_decision' });
+      emit({ type: 'decision_card.requested', card });
+      return;
+    }
+    if (body.includes('[限定發言]') || body.includes('[限定回覆]')) {
+      // An Agent's own words held from work that read limited content (假資料): a held line, or with [限定回覆] a held
+      // reply. limited_notice stands for the server's mark, so the page shows its fixed reminder.
+      const reply = body.includes('[限定回覆]');
+      const card: DecisionCard = {
+        id: next('dcc'), task_id: taskId, agent_id: agent.id, origin_user_id: me.id,
+        question: reply ? '這則 Agent 回覆涉及承諾，頻道裡先顯示固定句。你要核准（可以改字）還是放棄？' : '這則 Agent 草稿涉及承諾，你希望怎麼處理？',
+        options: reply
+          ? [{ id: 'approve', label: '核准（可改字）', detail: '' }, { id: 'discard', label: '放棄這則回覆', detail: '' }]
+          : [{ id: 'revise', label: '請 Agent 改寫', detail: '' }, { id: 'discard', label: '放棄這則發言', detail: '' }],
+        recommended: null, risk: '', on_timeout: 'stay', status: 'pending', answer: null, answered_at: null,
+        due_at: new Date(Date.now() + 86400_000).toISOString(), created_at: now(),
+        speech_draft: '週五前回覆客戶 CLIENT-FAKE 報價（假資料）', limited_notice: true,
+        ...(reply && { held_message_id: next('msg') }),
       };
       cards.push(card);
       update(taskId, { status: 'awaiting_decision' });
@@ -304,6 +342,11 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
       if (!attachmentName.safeParse(file.name).success) return Promise.reject(new ApiFailure(400));
       const size = file.bytes.length;
       if (size > attachmentUploadMaxBytes) return Promise.reject(new ApiFailure(413));
+      const code = uploadLimitCodes.find(item => file.name.includes(item));
+      if (code) {
+        const answer = Response.json({ error: { code, message: 'not shown as received', retryable: false } }, { status: 422 });
+        return uploadFailure(answer, {}).then(failure => Promise.reject(failure));
+      }
       const type = size === 0 || size > attachmentMaxBytes ? null : attachmentTypeOf(file.bytes, file.type, file.name);
       const level: DataLevel = file.name.includes('機密') ? 'confidential' : dataLevel;
       const rejection = size > attachmentMaxBytes ? 'too_large' as const : size === 0 ? 'empty' as const
@@ -316,6 +359,10 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
       return Promise.resolve(record);
     },
 
+    removeWork: mockRemoveWork({
+      me: me.id, task: id => tasks.get(id), putTask: task => { tasks.set(task.id, task); },
+      threads: () => threads.values(), files: attachments, emit,
+    }),
     stop(taskId: string) {
       const task = update(taskId, { status: 'cancelled' });
       if (!task) return Promise.reject(new ApiFailure(409));
@@ -371,7 +418,7 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
       const task = tasks.get(approval.task_id);
       if (decision === 'keep_draft') update(approval.task_id, { status: 'on_hold', progress: '保留草稿，等你再送核准' });
       else if (decision === 'reject') update(approval.task_id, { status: 'cancelled', error_kind: 'rejected' });
-      else if (task) { update(task.id, { status: 'running' }); setTimeout(() => { finish(task.agent_id, task.id, '郵件已寄出（假資料）。'); }, stepMs); }
+      else if (task) { update(task.id, { status: 'running' }); setTimeout(() => { finish(task.agent_id, task.id, found.kind === 'computer_use' ? '已填好（假資料）。' : '郵件已寄出（假資料）。'); }, stepMs); }
       return Promise.resolve(approval);
     },
     approvalDraft(approvalId: string, by = me.id) {
@@ -434,6 +481,19 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
       return Promise.resolve(card);
     },
 
+    /** 核准（可改字） on a held reply's card (fake: always goes out, no channel message changes). */
+    releaseHeldReply(cardId: string, body: string, by = me.id) {
+      const index = cards.findIndex(card => card.id === cardId);
+      const found = cards[index];
+      if (found?.origin_user_id !== by || !found.held_message_id) return Promise.reject(new ApiFailure(404));
+      if (found.status !== 'pending' || !body.trim()) return Promise.reject(new ApiFailure(409));
+      const card: DecisionCard = { ...found, status: 'answered', answer: { option_id: 'approve', note: '' }, answered_at: now() };
+      cards[index] = card;
+      emit({ type: 'decision_card.decided', card });
+      update(card.task_id, { status: 'running' });
+      return Promise.resolve({ card });
+    },
+
     isReceipt: (messageId: string) => receipts.has(messageId),
     listen(listener: (event: ServerEvent) => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
   };
@@ -478,6 +538,33 @@ export function createMockS5aLists(me: { id: string; name: string }, ownAgentIds
       id: 'sch_mock_company', owner_id: 'usr_mock_other', agent_id: 'agt_mock_company', title: '每天早上整理客服單（假資料，別人設定的）',
       instructions: '整理昨天的客服單。', trigger: { kind: 'cron', cron: '0 8 * * *', timezone: 'Asia/Taipei' }, completion: { kind: 'never' },
       action_level: 'A1', data_level: 'internal', enabled: true, disabled_reason: null, completed_at: null, next_run_at: '2026-12-06T00:00:00.000Z',
+      last_run: null, has_webhook_token: false, created_at: stamp, updated_at: stamp,
+    },
+    {
+      // Paused by 「停止」: off until its owner turns it back on.
+      id: 'sch_mock_paused', owner_id: me.id, agent_id: ownAgentIds[0] ?? 'agt_s5a_research', title: '每月一號對帳（假資料，按停止時暫停）',
+      instructions: '核對上個月的帳。', trigger: { kind: 'cron', cron: '0 9 1 * *', timezone: 'Asia/Taipei' }, completion: { kind: 'never' },
+      action_level: 'A1', data_level: 'internal', enabled: false, disabled_reason: 'emergency_stop', completed_at: null, next_run_at: null,
+      last_run: null, has_webhook_token: false, created_at: stamp, updated_at: stamp,
+    },
+    {
+      // Event and condition schedules paused by 「停止」: turning them back on says they start from now.
+      id: 'sch_mock_paused_event', owner_id: me.id, agent_id: ownAgentIds[0] ?? 'agt_s5a_research', title: '工作完成時通知（假資料，按停止時暫停）',
+      instructions: '通知工作完成。', trigger: { kind: 'event', event: 'task.succeeded' }, completion: { kind: 'never' },
+      action_level: 'A1', data_level: 'internal', enabled: false, disabled_reason: 'emergency_stop', completed_at: null, next_run_at: null,
+      last_run: null, has_webhook_token: false, created_at: stamp, updated_at: stamp,
+    },
+    {
+      id: 'sch_mock_paused_condition', owner_id: me.id, agent_id: ownAgentIds[0] ?? 'agt_s5a_research', title: '工作項完成時收尾（假資料，按停止時暫停）',
+      instructions: '整理收尾事項。', trigger: { kind: 'condition', condition: 'work_item.done', object_id: 'wi_mock_fake', every_minutes: 15 },
+      completion: { kind: 'never' },
+      action_level: 'A1', data_level: 'internal', enabled: false, disabled_reason: 'emergency_stop', completed_at: null, next_run_at: null,
+      last_run: null, has_webhook_token: false, created_at: stamp, updated_at: stamp,
+    },
+    {
+      id: 'sch_mock_company_paused', owner_id: 'usr_mock_other', agent_id: 'agt_mock_company', title: '每週五寄出週報（假資料，別人設定的、按停止時暫停）',
+      instructions: '寄出本週週報。', trigger: { kind: 'cron', cron: '0 17 * * 5', timezone: 'Asia/Taipei' }, completion: { kind: 'never' },
+      action_level: 'A1', data_level: 'internal', enabled: false, disabled_reason: 'emergency_stop', completed_at: null, next_run_at: null,
       last_run: null, has_webhook_token: false, created_at: stamp, updated_at: stamp,
     },
   ];
@@ -631,6 +718,8 @@ export function createMockS5aLists(me: { id: string; name: string }, ownAgentIds
     testRun(scheduleId: string): Promise<ScheduleRun> {
       const hit = findSchedule(scheduleId);
       if (!hit) return Promise.reject(new ApiFailure(404));
+      // Like the server: no test run of a schedule 「停止」 paused until its owner turns it back on.
+      if (!hit.found.enabled && hit.found.disabled_reason === 'emergency_stop') return Promise.reject(new ApiFailure(409, undefined, 'CONFLICT'));
       const run: ScheduleRun = {
         id: next('run'), schedule_id: scheduleId, task_id: null, test: true, status: 'queued', location: 'owner_bridge', folded: 0, started_at: now(), finished_at: null,
       };

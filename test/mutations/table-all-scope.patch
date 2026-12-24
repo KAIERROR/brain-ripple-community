@@ -1,0 +1,15 @@
+# test: apps/api/test/table-tools-personal-only.integration.ts
+# expect-red: a task that has read company-wide tables only is not marked, and may write to company-wide tables
+diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
+index 7a53f76..cab2578 100644
+--- a/apps/api/src/tables-agent.ts
++++ b/apps/api/src/tables-agent.ts
+@@ -47,7 +47,7 @@ export const narrowTable = (table: Pick<TableRecord, 'scope'>) => table.scope !=
+  * does not say who may read what it came from, so a channel never counts.
+  */
+ const refuseWider = (task: Pick<LockedTask, 'limited' | 'local' | 'localNotes'>, scope: string) => {
+-  if ((task.limited || task.local || task.localNotes) && scope !== 'personal') throw new TableRefused('personal_only');
++  if (scope !== 'personal') throw new TableRefused('personal_only');
+ };
+ /** Members asked at once when checking a channel audience (each is one short read-only transaction). */
+ const memberBatch = 8;

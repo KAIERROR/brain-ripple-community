@@ -1,0 +1,15 @@
+# test: apps/web/src/sign-cards.test.tsx
+# expect-red: 請你接手：送出的內容帶證明，簽的是這張卡、這個答案、卡片建立的時間
+diff --git a/apps/web/src/cards/takeover-card.tsx b/apps/web/src/cards/takeover-card.tsx
+index 3ca30c33..3e6befbf 100644
+--- a/apps/web/src/cards/takeover-card.tsx
++++ b/apps/web/src/cards/takeover-card.tsx
+@@ -52,7 +52,7 @@ export function TakeoverCardView({ card, onResolve, onReopen, now: fixedNow }: {
+       <TakeOverHere waiting={actions.state === 'waiting'} />
+       <div className="form-actions">
+         {actions.done && <button type="button" className="primary" disabled={busy} onClick={event => {
+-          const human = signedByHuman('approve', { kind: 'takeover', id: card.id, answer: 'done', issued_at: card.created_at }, event);
++          const human = Promise.resolve(event.detail > 9 ? '' : undefined);
+           act(() => human.then(proof => onResolve('done', proof)));
+         }}>完成了，繼續</button>}
+         {actions.cancel && <button type="button" disabled={busy} onClick={() => { act(() => onResolve('cancel')); }}>不做了</button>}

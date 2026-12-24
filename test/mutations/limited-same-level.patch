@@ -1,0 +1,15 @@
+# test: apps/api/test/limited-knowledge-reads.integration.ts
+# expect-red: the mark opens also when the document changes nothing about the level of the run
+diff --git a/apps/api/src/task-levels.ts b/apps/api/src/task-levels.ts
+index fa9fd11..2e58ad5 100644
+--- a/apps/api/src/task-levels.ts
++++ b/apps/api/src/task-levels.ts
+@@ -60,7 +60,7 @@ export async function raiseTaskLevel(tx: DbTransaction, session: DbSession, task
+   const localNotes = (task.local_notes_read ?? false) || (raise.localNotes ?? false);
+   if (data === task.data_level && summary === (task.summary_level ?? null) && kbLevel === (task.kb_level ?? null)
+     && drive === (task.drive_touched ?? false) && kbRead === (task.kb_read ?? false)
+-    && limited === (task.limited_touched ?? false) && people === (task.people_touched ?? false)
++    && people === (task.people_touched ?? false)
+     && localNotes === (task.local_notes_read ?? false)) return;
+   await sql`update agent_tasks set data_level = ${data}, summary_level = ${summary}, kb_level = ${kbLevel},
+       drive_touched = drive_touched or ${drive}, kb_read = kb_read or ${kbRead}, limited_touched = limited_touched or ${limited},

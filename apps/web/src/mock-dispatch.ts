@@ -1,16 +1,22 @@
 // Fake data for VITE_CHAT_MOCK only. The future HTTP adapter must use the server's candidate list and version checks.
-import { dispatchCancel, dispatchCardDetail, dispatchRedispatch, dispatchReturn, dispatchReview, dispatchSubmit, transferDecide, transferRequestCreate }
-  from '@brain-ripple/contracts/dispatch';
-import type { DispatchCardDetail, DispatchStatus } from '@brain-ripple/contracts/dispatch';
+import {
+  dispatchCancel, dispatchCardDetail, dispatchReclaim, dispatchRedispatch, dispatchReturn, dispatchReview, dispatchSubmit, transferDecide,
+  transferRequestCreate,
+} from '@brain-ripple/contracts/dispatch';
+import type { DispatchCardDetail, DispatchParty, DispatchStatus } from '@brain-ripple/contracts/dispatch';
+import { taskRemovedLabel } from '@brain-ripple/contracts/dm';
 
 import { ApiFailure } from './api.ts';
-import { isSelfDispatch, maxDispatchFiles, maxRedoNote } from './dispatch-api.ts';
+import { isSelfDispatch, maxDispatchFiles, maxRedoNote, sharesLocalContent, stoppedCardSentence } from './dispatch-api.ts';
 import type { DispatchApi, DispatchChoice, DispatchOutcome, DispatchRollup, RollupLink } from './dispatch-api.ts';
 
 const dispatcher: DispatchChoice = { party: { kind: 'agent', id: 'agt_demo_dispatch' }, name: '交付助理（專案主管）' };
 const origin: DispatchChoice = { party: { kind: 'user', id: 'usr_demo_origin' }, name: '小安' };
 const peer: DispatchChoice = { party: { kind: 'user', id: 'usr_demo_peer' }, name: '小林' };
 const other: DispatchChoice = { party: { kind: 'user', id: 'usr_demo_other' }, name: '小陳' };
+/** An Agent of the person signed in: the only kind of executor a card with their local content may go to. */
+const ownAgent: DispatchChoice = { party: { kind: 'agent', id: 'agt_demo_own' }, name: '我的整理助理' };
+const isOwn = (party: DispatchParty) => party.kind === 'agent' && party.id === ownAgent.party.id;
 const archiveSpace = '「新版官網」專案知識空間';
 const autoAcceptMs = 259_200_000;
 
@@ -61,9 +67,21 @@ export function createMockDispatch(me: { id: string; name: string }, rollupOwner
     // 收回 while a transfer waits: an Agent dispatched it, so after 收回 the Agent redispatches.
     ['轉交中也讀不到的合約摘要', 'transfer_pending', { assignee: peer.party, origin_user_id: me.id, handlers: [peer.party],
       data_level: 'confidential', reclaimable: true }],
+    // A core member removed the output of the task that sent them out: the words are gone, the cards are not.
+    [taskRemovedLabel, 'in_progress', { reason: taskRemovedLabel, expected_output: taskRemovedLabel }],
+    [taskRemovedLabel, 'done', { reason: taskRemovedLabel, expected_output: taskRemovedLabel }],
+    // 停止 Agent ends this card just before 確認派工 reaches the server, so the preview can show the refusal.
+    ['示範：確認前已被停止', 'needs_confirm', { assignee: peer.party, origin_user_id: me.id }],
+    // Results on it came from runs on the asker's local files; the asker is asked before it goes to someone else.
+    ['含本機內容的報價比較', 'in_progress', { dispatcher: viewer.party, assignee: peer.party, origin_user_id: me.id, handlers: [peer.party],
+      data_level: 'confidential', reclaimable: true, has_local_content: true, local_content_count: 2 }],
+    // The same, but an Agent that is not the asker's own dispatched it: 收回 gives it back to that Agent, so it asks first.
+    ['比對舊版合約的條文', 'in_progress', { assignee: peer.party, origin_user_id: me.id, handlers: [peer.party],
+      data_level: 'confidential', reclaimable: true, has_local_content: true, local_content_count: 3 }],
   ];
   const waitingParent = new Set(['dsp_demo_19']);
   const failOnce = new Set(['dsp_demo_20']);
+  const stopsFirst = new Set(['dsp_demo_26']);
   const outcomes = new Map<string, DispatchOutcome>([
     ['dsp_demo_6', { summary: '上週共 9 個問題，6 個已解決，3 個列成待辦。' }],
     ['dsp_demo_8', { summary: '試用成果正常，附上 3 張截圖。', archivedTo: archiveSpace }],
@@ -71,6 +89,7 @@ export function createMockDispatch(me: { id: string; name: string }, rollupOwner
     ['dsp_demo_13', { summary: '12 則訪談整理成 5 個主題，附上原話出處。', askedOrigin: true }],
     ['dsp_demo_16', { summary: '問卷回收 42 份，整理成摘要。' }],
     ['dsp_demo_15', { summary: '本週進度與下週計畫。' }],
+    ['dsp_demo_25', { summary: taskRemovedLabel, archivedTo: archiveSpace }],
   ]);
   const beforeTransfer = new Map<string, 'pending' | 'in_progress'>();
   const cards = new Map(seeds.map(([title, status, extra], index) => {
@@ -118,11 +137,14 @@ export function createMockDispatch(me: { id: string; name: string }, rollupOwner
   };
 
   const choices = (card: DispatchCardDetail) =>
-    [peer, other].filter(choice => !card.handlers.some(party => party.id === choice.party.id));
+    // The preview offers the signed-in person's own Agent on the card with local content only; other lists stay as they were.
+    [peer, other, ...(card.has_local_content === true ? [ownAgent] : [])]
+      .filter(choice => !card.handlers.some(party => party.id === choice.party.id));
 
   return {
     canAttach: true,
-    partyName: party => [viewer, dispatcher, origin, peer, other].find(choice =>
+    ownAgent: isOwn,
+    partyName: party => [viewer, dispatcher, origin, peer, other, ownAgent].find(choice =>
       choice.party.kind === party.kind && choice.party.id === party.id)?.name,
     parentTitle: id => id === 'wi_demo_parent' ? '整理使用者訪談' : undefined,
     outcome: id => outcomes.get(id),
@@ -151,6 +173,15 @@ export function createMockDispatch(me: { id: string; name: string }, rollupOwner
       const current = get(provided.id);
       if (provided.version !== current.version) throw new ApiFailure(409, undefined, 'CARD_CHANGED');
       if (failOnce.delete(current.id)) throw new ApiFailure(503);
+      if (command.type === 'confirm' && stopsFirst.delete(current.id)) {
+        // What a stop leaves behind (migration 185), and the answer of dispatch-routes.ts to a 確認 after it.
+        const stoppedAt = new Date().toISOString();
+        cards.set(current.id, dispatchCardDetail.parse({ ...current, status: 'stopped', version: current.version + 1, updated_at: stoppedAt,
+          events: [...current.events, { id: 'dce_demo_' + String(++serial), type: 'stopped', actor: viewer.party, return_code: null,
+            note: '停止 Agent 時，這張卡還沒開工，已一起停止。', occurred_at: stoppedAt }] }));
+        throw new ApiFailure(409, undefined, 'NOT_ALLOWED_NOW',
+          { error: { code: 'NOT_ALLOWED_NOW', message: stoppedCardSentence, retryable: false } });
+      }
       const executor = current.assignee.kind === 'user' && current.assignee.id === me.id;
       // dispatch-routes.ts: a person dispatcher decides; with an Agent dispatcher the asker does (even when also the executor).
       const supervisor = current.dispatcher.kind === 'user' ? current.dispatcher.id === me.id : current.origin_user_id === me.id;
@@ -232,6 +263,8 @@ export function createMockDispatch(me: { id: string; name: string }, rollupOwner
             throw new ApiFailure(409, undefined, 'RETURNED_BY_TARGET');
           }
           if (!choices(current).some(choice => choice.party.id === body.to.id)) throw new ApiFailure(403);
+          // dispatch-routes.ts passOn: local content goes on only to the asker or their own Agents.
+          if (sharesLocalContent(current, me.id, body.to, { ownAgent: isOwn })) throw new ApiFailure(422, undefined, 'CARD_WORDS_LIMITED');
           // Not a transfer: transfer_count stays; the new executor starts at 待回應.
           patch = { status: 'pending', assignee: body.to, handlers: [...current.handlers, body.to], events: [...current.events, {
             id: 'dce_demo_' + String(++serial), type: 'redispatched', actor: viewer.party,
@@ -266,6 +299,10 @@ export function createMockDispatch(me: { id: string; name: string }, rollupOwner
           if (current.origin_user_id !== me.id) throw new ApiFailure(403);
           if (!ongoing && current.status !== 'transfer_pending') throw new ApiFailure(409, undefined, 'NOT_ALLOWED_NOW');
           if (!current.reclaimable) throw new ApiFailure(409, undefined, 'NOT_ALLOWED_NOW');
+          const body = dispatchReclaim.parse({ expected_version: current.version, share_local_content: command.shareLocal });
+          if (!body.share_local_content && sharesLocalContent(current, me.id, current.dispatcher, { ownAgent: isOwn })) {
+            throw new ApiFailure(409, undefined, 'LOCAL_CONTENT_CONFIRM');
+          }
           const withdrawn = current.status === 'transfer_pending' ? [{
             id: 'dce_demo_' + String(++serial), type: 'transfer_withdrawn' as const, actor: viewer.party,
             return_code: null, note: null, occurred_at: received,

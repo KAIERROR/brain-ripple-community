@@ -1,0 +1,16 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: a lower tier added after the question refuses the claim of a reply above it (level)
+diff --git a/apps/api/migrations/178-a2a-dispatch.sql b/apps/api/migrations/178-a2a-dispatch.sql
+--- a/apps/api/migrations/178-a2a-dispatch.sql
++++ b/apps/api/migrations/178-a2a-dispatch.sql
+@@ -298,10 +298,6 @@ BEGIN
+   IF (SELECT a.paused FROM br_a2a_target(v_task.agent_id, v_task.channel_id) a) THEN
+     RETURN 'agent_paused';
+   END IF;
+-  IF br_data_level_rank(br_a2a_ceiling(v_tenant, v_task.a2a_asker_id, v_owner, v_task.channel_id, 'secret'))
+-      < br_data_level_rank(v_task.a2a_data_ceiling) THEN
+-    RETURN 'level';
+-  END IF;
+   RETURN NULL;
+ END $$;
+ 

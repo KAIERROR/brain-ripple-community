@@ -11,8 +11,11 @@ import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 import type { DmApi } from './agent-thread/dm-api.ts';
 import { ApiFailure } from './api.ts';
 import { agentCreateProblem, reactionRefused } from './agents-api.ts';
+import { createMockA2a } from './mock-a2a.ts';
+import { createMockMemory } from './mock-memory.ts';
 import { createMockS5a } from './mock-s5a.ts';
 import type { MockS5a } from './mock-s5a.ts';
+import { mockRemoveWork } from './mock-work-removal.ts';
 import type {
   Agent, AgentDetail, AgentsApi, AgentTask, AgentTemplate, Approval, Bridge, StaffMessage, TenantRole,
 } from './agents-api.ts';
@@ -30,16 +33,19 @@ export interface MockAgentOptions {
   // Milliseconds per scripted step; tests use 0.
   stepMs?: number;
   notices?: boolean;
+  // days in a row the fake Agents hit their limit (default 3, so the home card shows).
+  streakDays?: number;
 }
 
 export function createMockAgents(me: { id: string; name: string }, options: MockAgentOptions = {}): AgentsApi & { s5a: MockS5a } {
   const stepMs = options.stepMs ?? 600;
   const stamp = now();
   const agent = (kind: Agent['kind'], name: string, summary: string, extra: Partial<AgentDetail> = {}): AgentDetail => ({
-    id: next('agt'), tenant_id: tenant, kind, name, avatar: null, owner_id: me.id, runtime: 'bridge',
+    id: next('agt'), tenant_id: tenant, kind, name, avatar: null, title: null, owner_id: me.id, runtime: 'bridge',
     model: { engine: 'claude', model: '' }, scope: { space_ids: [], channel_ids: [], tools: [] },
     capability: { summary, skills: [], examples: [] }, home_channel_id: null, status: 'idle', template_id: null,
-    created_at: stamp, updated_at: stamp, my_use: 'approve', system_prompt: '（假資料）', grants: null, ...extra,
+    created_at: stamp, updated_at: stamp, my_use: 'approve', system_prompt: '（假資料）', grants: null,
+    accept_agent_questions: kind === 'personal' ? true : null, ...extra,
   });
   const agents: AgentDetail[] = [
     agent('staff', '幕僚 Agent', '幫你交辦工作、追蹤進度並回報。', { avatar: 'av01' }),
@@ -137,7 +143,7 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
       if (target) later(raise.task_id, 1, () => { finish(raise.task_id, target); });
       return Promise.resolve(raise);
     },
-    decideApproval: (approvalId, decision, via) => s5a.decideApproval(approvalId, decision, via),
+    decideApproval: (approvalId, decision) => s5a.decideApproval(approvalId, decision),
     listen: listener => {
       raiseListeners.add(listener);
       const stop = s5a.listen(listener);
@@ -200,13 +206,14 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
       const core = tierCapabilities.core;
       return Promise.resolve({ tenant_role: options.role ?? 'admin', tier: 'core' as const, permissions: {
         create_channel: core.create_channel, manage_team_agents: core.manage_team_agents, manage_tiers: core.manage_tiers,
-        approve_high_risk: core.approve_high_risk, invite: [...core.may_invite],
+        approve_high_risk: core.approve_high_risk, invite: [...core.may_invite], claim_work: true,
       } });
     },
     agents: () => Promise.resolve(agents.map(item => {
       const listed: Partial<AgentDetail> = { ...item };
       delete listed.system_prompt;
       delete listed.grants;
+      delete listed.accept_agent_questions;
       return listed as Agent;
     })),
     agent: agentId => {
@@ -220,14 +227,22 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
         runtime: input.runtime, model: input.model, home_channel_id: input.home_channel_id ?? null,
         capability: { summary: input.capability.summary, skills: input.capability.skills ?? [], examples: input.capability.examples ?? [] },
         template_id: input.template_id ?? null, system_prompt: input.system_prompt, avatar: input.avatar ?? null,
+        title: input.title === undefined ? templates.find(item => item.id === input.template_id)?.name ?? null : input.title,
       });
       agents.push(created);
       return Promise.resolve(created);
     },
+    a2a: createMockA2a(agents, me.id, options.streakDays === undefined ? {} : { streakDays: options.streakDays }),
     updateAvatar: (agentId, avatar) => {
       const found = agents.find(item => item.id === agentId);
       if (!found) return Promise.reject(new ApiFailure(404));
       found.avatar = avatar;
+      return Promise.resolve(found);
+    },
+    updateTitle: (agentId, title) => {
+      const found = agents.find(item => item.id === agentId);
+      if (!found) return Promise.reject(new ApiFailure(404));
+      found.title = title;
       return Promise.resolve(found);
     },
     templates: () => Promise.resolve(templates),
@@ -289,7 +304,7 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
             say('等待中：你的 Brain Bridge 離線，上線後會自動執行。', task.id);
             return;
           }
-          update(task.id, { status: 'running' });
+          update(task.id, { status: 'running', ...(input.body.includes('[慢]') && { progress: '整理資料（假資料）' }) });
           if (input.body.includes('[A3]')) {
             const approval: Approval = {
               id: next('apr'), tenant_id: tenant, task_id: task.id, agent_id: target.id, origin_user_id: me.id,
@@ -315,6 +330,10 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
             later(task.id, 1, () => { raiseEmit({ type: 'task.level_raise_requested', task_id: task.id, level_raise: raise }); });
             return;
           }
+          if (input.body.includes('[失敗]')) {
+            later(task.id, 1, () => { update(task.id, { status: 'failed', error_kind: 'other', error_message: '假引擎失敗（假資料）。' }); });
+            return;
+          }
           if (!input.body.includes('[慢]')) later(task.id, 2, () => { finish(task.id, target); });
         });
         created.push(task);
@@ -329,6 +348,14 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
     task: taskId => {
       const found = tasks.find(task => task.id === taskId);
       return found ? Promise.resolve(found) : s5a.task(taskId);
+    },
+    removeWork: (target, id, reason) => {
+      if (target === 'attachment' || !tasks.some(task => task.id === id)) return s5a.removeWork(target, id, reason);
+      return mockRemoveWork({
+        me: me.id, task: taskId => tasks.find(task => task.id === taskId),
+        putTask: task => { tasks.splice(tasks.findIndex(item => item.id === task.id), 1, task); },
+        threads: () => [staff], files: new Map(), emit,
+      })(target, id, reason);
     },
     cancelTask: taskId => {
       if (!tasks.some(task => task.id === taskId)) return s5a.stop(taskId);
@@ -371,8 +398,10 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
         approvals[index] = { ...approval, status: 'stopped' };
         emit({ type: 'approval.decided', approval: { ...approval, status: 'stopped' } });
       }
-      return Promise.resolve({ stopped_task_ids: stopped, deadline_at: new Date(Date.now() + 10000).toISOString() });
+      return Promise.resolve({ stopped_task_ids: stopped, deadline_at: new Date(Date.now() + 10000).toISOString(), complete: true });
     },
+    stopCount: () => options.role === 'member' ? Promise.reject(new ApiFailure(403))
+      : Promise.resolve(tasks.filter(task => !finalTaskStatuses.includes(task.status)).length),
     // Like GET /api/bridges: revoked Bridges stay in the list (the settings page shows them as 已撤銷).
     bridges: () => Promise.resolve([...bridges]),
     pairBridge: deviceName => {
@@ -395,6 +424,8 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
       return () => { listeners.delete(listener); off(); };
     },
     dm,
+    // FAKE: the owner reads up to 機密 here.
+    memory: createMockMemory(me, agentId => agents.find(item => item.id === agentId), { maxDataLevel: 'confidential', ...(options.stepMs === 0 && { slowMs: 0 }) }),
     s5a,
   };
 }

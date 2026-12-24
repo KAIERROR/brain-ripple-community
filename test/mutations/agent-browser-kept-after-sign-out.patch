@@ -1,0 +1,14 @@
+# test: apps/web/src/auth-shell-desktop.test.tsx
+# expect-red: a sign-out tells the app that the person signed out
+diff --git a/apps/web/src/auth-shell.tsx b/apps/web/src/auth-shell.tsx
+index 04334ed..457bc62 100644
+--- a/apps/web/src/auth-shell.tsx
++++ b/apps/web/src/auth-shell.tsx
+@@ -53,7 +53,6 @@ export function signedOut(drafts: Pick<Drafts, 'clear'>, store?: NavStore) {
+   drafts.clear();
+   setSigner(undefined);
+   forgetNav(store);
+-  desktopSignedOut();
+   return { user: undefined, error: '' };
+ }
+ 

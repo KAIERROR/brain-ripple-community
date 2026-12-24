@@ -11,10 +11,18 @@ import {
   d1ReviewList, d1ReviewPaths, d1ReviewRecord, groupCreate, groupList, groupRecord,
 } from '@brain-ripple/contracts/agents';
 import {
-  invitationAccepted, invitationCreate, invitationCreated, invitationList,
-  memberTierList, memberWithTier, tierChangeConfirm, tierChangeList, tierChangeRecord, tierSettings, tierSettingsUpdate, tierUpdate,
-  workspaceAdminResult, workspaceAdminTransfer, workspaceLeave,
+  aboveTierResolve, aboveTierRow, aboveTierRowList, invitationAccepted, invitationCreate, invitationCreated, invitationList,
+  memberDetailList, memberTierList, memberWithTier, tierChangeConfirm, tierChangeList, tierChangeRecord, tierSettings, tierSettingsUpdate, tierUpdate,
+  lateChanges, workspaceAdminResult, workspaceAdminTransfer, workspaceLeave,
 } from '@brain-ripple/contracts/members';
+import {
+  memberRequestApply, memberRequestChannelPreview, memberRequestComment, memberRequestCommentCreate, memberRequestCreate,
+  memberRequestDetail, memberRequestList, memberRequestOwn, memberRequestReview, memberRequestSnooze,
+} from '@brain-ripple/contracts/member-requests';
+import {
+  accessRequestCreate, accessRequestDecided, accessRequestDecision, accessRequestList, accessRequestOwn,
+} from '@brain-ripple/contracts/access-requests';
+import { storageUsage } from '@brain-ripple/contracts/attachments';
 import { joinNoticeAccept, joinNoticeView, meView } from '@brain-ripple/contracts/auth';
 import {
   dispatchCardRecord, dispatchResult, dispatchReview, dispatchRollup, rollupNoteUpdate,
@@ -24,10 +32,13 @@ import {
   refSearchResult, refShare, refShareCheck, refShareCheckResult, refShareResult, refShareRevokeResult,
 } from '@brain-ripple/contracts/refs';
 import {
-  agentApiPaths, approvalDecision, approvalList, approvalRecord, computerUseGrantList, decisionCardAnswer, decisionCardList, decisionCardRecord,
-  staffMessagePage, staffRequest, staffRequestResult, stopRequest, stopResult,
+  agentApiPaths, agentLimitsMe, agentPauseCreate, agentPauseCreated, agentPauseList, approvalDecision, approvalList, approvalRecord, computerUseGrantList, desktopProofNeeded, mcpChangeConfirm, mcpChangeRecord, mcpChangeRequest, mcpChangeResult, mcpServerOffResult, decisionCardAnswer, decisionCardList, decisionCardRecord,
+  decisionCardRelease, decisionCardReleaseResult,
+  staffMessagePage, staffPlanCancelResult, staffPlanConfirm, staffPlanConfirmResult, staffPlanList, staffPlanRecord,
+  staffRequest, staffRequestResult, stopCount, stopRequest, stopResult,
   taskList, taskListQuery, taskRecord, taskTimeline,
 } from '@brain-ripple/contracts/a2a';
+import { changeDraftApplied, changeDraftApply, changeDraftList, changeDraftView } from '@brain-ripple/contracts/change-drafts';
 import { decisionApiPaths, decisionDetail, decisionListQuery, decisionViewPage } from '@brain-ripple/contracts/decisions';
 import {
   bridgeList, bridgePair, bridgePairResult, bridgeRecord, claimResponse, completeRequest, eventsRequest, eventsResponse,
@@ -41,14 +52,15 @@ import {
 } from '@brain-ripple/contracts/dm';
 import {
   kbChangesRequest, kbChangesResponse, kbClaimResponse, kbCompleteRequest, kbDocArchive, kbDocDetail, kbDocMove, kbDocRestore, kbDocSave,
-  kbDocRename, kbDocRenamed, kbDocSaved, kbDocTrash, kbTrashList,
-  kbRevision, kbRevisionList,
-  kbSearchResult, kbShareLevelSuggestion, kbShareToCompanyRequest, kbShareToCompanyResult,
+  kbDocMoved, kbDocRename, kbDocRenamed, kbDocSaved, kbDocTrash, kbTrashList,
+  kbImportPreview, kbImportPreviewApply, kbImportPreviewCreate, kbImportStale, kbImportUnconfirmed,
+  kbRevision, kbRevisionList, kbMoveMoreReaders,
+  kbSearchResult, kbShareLevelSuggestion, kbShareConflict, kbShareSpaceList, kbShareToCompanyRequest, kbShareToCompanyResult,
   kbSourceCreate, kbSourceList, kbSourceRecord, kbSourceUpdate, kbSpaceList, kbSpaceRecord, kbSpaceUpdate,
   kbSyncRun, kbSyncRunList, kbTree, kbUnansweredReport, kbFrozenPersonalSpaces, departedTenants, aiExcludeSettings, aiExcludeUpdate,
 } from '@brain-ripple/contracts/kb';
 import {
-  driveLinkRequest, driveLinkStart, driveReadResult, driveSearchRequest, driveSearchResult, driveStatus,
+  driveLinkRequest, driveLinkStart, driveReadResult, driveSearchRequest, driveSearchResult, driveStatus, driveUnlinked,
 } from '@brain-ripple/contracts/drive';
 
 import {
@@ -58,6 +70,11 @@ import {
   agentConversationList, agentConversationRead, agentConversationRecord, agentFiling, agentFolderCreate, agentFolderList,
   agentFolderOrder, agentFolderRecord, agentFolderRefusal, agentFolderRename, sidebarPrefs, sidebarPrefsUpdate,
 } from '@brain-ripple/contracts/sidebar';
+import {
+  tableColumn, tableColumnCreate, tableColumnUpdate, tableCreate, tableDetail, tableList, tableRefusal, tableRow,
+  tableQaInsert, tableQaPage, tableQaQuery, tableRowList, tableRowsCreate, tableRowsPage, tableRowsQuery, tableRowUpdate,
+  tableStaleRowError, tableUpdate,
+} from '@brain-ripple/contracts/tables';
 
 const json = (schema: object) => ({ 'application/json': { schema } });
 const error = (description: string) => ({
@@ -84,6 +101,8 @@ export function openApi() {
     const state = 'status' in entity ? entity.status.options : undefined;
     const recordProperties = Object.fromEntries(Object.entries(create.properties ?? {}).map(([name, property]) =>
       [name, create.required?.includes(name) ? property : { anyOf: [property, { type: 'null' }] }]));
+    // A work item's level is asked for when it is made, never sent back (app.ts publicGraphRow).
+    delete recordProperties.data_level;
     if (resource === 'decisions') recordProperties.superseded_by = { type: ['string', 'null'] };
     if (state) recordProperties.status = { type: 'string', enum: state };
     if (resource === 'work-items') {
@@ -161,7 +180,7 @@ export function openApi() {
   }
 
   Object.assign(paths, chatPaths(), agentPaths(), orchestrationPaths(), knowledgePaths(), skillPaths(), sidebarPaths(),
-    dispatchReviewPaths());
+    tablePaths(), dispatchReviewPaths());
   schemas.ChatError = z.toJSONSchema(chatApiError);
 
   return {
@@ -189,16 +208,78 @@ function chatPaths() {
     scalarQuery('limit', { type: 'integer', minimum: 1, maximum: 100, default: 50 }),
   ];
   const limited = { 429: chatError('More than 20 posts in 10 seconds (channels and DMs combined)') };
+  const uploadLimited = {
+    422: chatError('UPLOAD_LIMIT_MEMBER: the uploader reached their 24-hour limit; UPLOAD_LIMIT_WORKSPACE: the workspace has no room left. Task, DM and channel files and document versions count together; no usage is returned'),
+    429: chatError('More than 20 uploads in 60 seconds (task, DM and channel files combined)'),
+  };
+  const manyInvitations = { 429: chatError('more than 60 requests per minute from one network address (Retry-After)') };
   const peerLeft = { 409: chatError('Conflict; DM_PEER_LEFT when the other person has left the workspace (the DM is read-only)') };
+  const archived = { 409: chatError('Conflict; CHANNEL_ARCHIVED when the channel is archived (it stays readable)') };
+  const requestLimit = { 429: chatError('More than 20 member request changes in a minute') };
+  const commentIdParam = { name: 'commentId', in: 'path', required: true, schema: { type: 'string' } };
+  const requestChannelParam = { name: 'channelId', in: 'path', required: true, schema: { type: 'string' } };
   const fileIdParam = { name: 'fileId', in: 'path', required: true, schema: { type: 'string' } };
   return {
     '/api/members': { get: { summary: 'List tenant members', responses: { 200: ok(memberTierList), ...chatFailure } } },
+    '/api/members/details': { get: { summary: 'List members with email, departments and, for guests, their channels (core only; a channel the caller may not see is left out)',
+      responses: { 200: ok(memberDetailList), ...chatFailure } } },
     '/api/members/{id}': { delete: { summary: 'Revoke a member (core only; a core member by the workspace admin only, never the admin)',
       parameters: [pathId], responses: { 204: { description: 'Revoked' }, ...chatFailure } } },
     '/api/members/{id}/tier': { put: { summary: 'Change a member tier (core only; into or out of core by the workspace admin only, at once)',
       parameters: [pathId], requestBody: body(tierUpdate), responses: { 200: ok(memberWithTier), ...chatFailure } } },
+    '/api/member-requests': {
+      get: { summary: 'List requests to raise a tier, newest first, 50 a page (core: all of them; anyone else: their own, without tiers or emails; guests: 404)',
+        parameters: [scalarQuery('before', string), scalarQuery('state', { type: 'string', enum: ['open', 'closed'] })],
+        responses: { 200: ok(memberRequestList), ...chatFailure } },
+      post: { summary: 'Ask to raise a tier (outer for themselves; inner for themselves or somebody else; it grants nothing)',
+        requestBody: body(memberRequestCreate), responses: { 201: ok(memberRequestOwn, 'Asked'), ...chatFailure, ...requestLimit } },
+    },
+    '/api/member-requests/{id}': { get: { summary: 'One request with its comments (core, or the person who asked)',
+      parameters: [pathId], responses: { 200: ok(memberRequestDetail), ...chatFailure } } },
+    '/api/member-requests/{id}/comments': { post: { summary: 'Comment on an open request (core, or the person who asked; both read all of them)',
+      parameters: [pathId], requestBody: body(memberRequestCommentCreate),
+      responses: { 201: ok(memberRequestComment, 'Added'), ...chatFailure, ...requestLimit } } },
+    '/api/member-requests/{id}/comments/{commentId}': { delete: { summary: 'Remove a comment (its author or core; also on a closed request)',
+      parameters: [pathId, commentIdParam], responses: { 204: { description: 'Removed' }, ...chatFailure, ...requestLimit } } },
+    '/api/member-requests/{id}/channels/{channelId}/preview': { get: { summary: 'What the person would see in this channel (core, for a channel they own)',
+      parameters: [pathId, requestChannelParam], responses: { 200: ok(memberRequestChannelPreview), ...chatFailure } } },
+    '/api/member-requests/{id}/apply': { post: { summary: 'Change the tier, or add the person to one channel instead (core; refused when what the decision depends on changed: no tier or channel changes, and a request whose facts changed is closed)',
+      parameters: [pathId], requestBody: body(memberRequestApply), responses: { 200: ok(memberRequestReview), ...chatFailure, ...requestLimit } } },
+    '/api/member-requests/{id}/decline': { post: { summary: 'Decline (core)', parameters: [pathId],
+      responses: { 200: ok(memberRequestReview), ...chatFailure, ...requestLimit } } },
+    '/api/member-requests/{id}/withdraw': { post: { summary: 'Withdraw (the person who asked)', parameters: [pathId],
+      responses: { 200: ok(memberRequestOwn), ...chatFailure, ...requestLimit } } },
+    '/api/member-requests/{id}/later': { post: { summary: 'Leave it out of the caller\'s open list for 24 hours (core)', parameters: [pathId],
+      responses: { 200: ok(memberRequestSnooze), ...chatFailure, ...requestLimit } } },
+    '/api/change-drafts': { get: { summary: 'The caller\'s own open changes that their staff agent prepared, newest first (core and inner; 404 when the server has this off)',
+      responses: { 200: ok(changeDraftList), ...chatFailure } } },
+    '/api/change-drafts/{id}': { get: { summary: 'One prepared change, everything on it read now (the person it was prepared for)',
+      parameters: [pathId], responses: { 200: ok(changeDraftView), ...chatFailure } } },
+    '/api/change-drafts/{id}/apply': { post: { summary: 'Make the prepared change with the caller\'s own permissions (refused when what the card showed changed; an invitation\'s link is in this answer only)',
+      parameters: [pathId], requestBody: body(changeDraftApply), responses: { 200: ok(changeDraftApplied), ...chatFailure, ...requestLimit } } },
+    '/api/change-drafts/{id}/cancel': { post: { summary: 'Drop a prepared change (the person it was prepared for)', parameters: [pathId],
+      responses: { 204: { description: 'Cancelled' }, ...chatFailure, ...requestLimit } } },
+    '/api/access-requests': {
+      get: { summary: 'List requests to see a channel or a personal document, newest first, 50 a page (mine: the caller\'s own; to_me: open ones for what the caller owns now; guests: 404)',
+        parameters: [scalarQuery('view', { type: 'string', enum: ['mine', 'to_me'] }), scalarQuery('before', string)],
+        responses: { 200: ok(accessRequestList), ...chatFailure } },
+      post: { summary: 'Ask the owner to see a channel or a personal document (the same answer whether or not it exists; it grants nothing)',
+        requestBody: body(accessRequestCreate), responses: { 201: ok(accessRequestOwn, 'Asked'), ...chatFailure, ...requestLimit } },
+    },
+    '/api/access-requests/{id}/withdraw': { post: { summary: 'Withdraw (the person who asked)', parameters: [pathId],
+      responses: { 200: ok(accessRequestOwn), ...chatFailure, ...requestLimit } } },
+    '/api/access-requests/{id}/decision': { post: { summary: 'Grant or decline (the owner now; a grant checks the person\'s access again and a request that no longer fits is set aside with 409; a no is kept on the owner\'s side and the person who asked sees the request open until it expires)',
+      parameters: [pathId], requestBody: body(accessRequestDecision), responses: { 200: ok(accessRequestDecided), ...chatFailure, ...requestLimit } } },
     '/api/workspace/admin': { post: { summary: 'Hand the workspace admin over to another core member (the admin only; at once)',
       requestBody: body(workspaceAdminTransfer), responses: { 200: ok(workspaceAdminResult), ...chatFailure } } },
+    '/api/workspace/above-tier-rows': { get: { summary: 'List people still in a channel their tier does not read (the one-time sweep; the workspace admin only; the name only of a channel the admin reads)',
+      responses: { 200: ok(aboveTierRowList), ...chatFailure } } },
+    '/api/workspace/above-tier-rows/resolve': { post: { summary: 'Take the person out of the channel, or keep them as an exception (the workspace admin only; 404 when the row is no longer above the tier)',
+      requestBody: body(aboveTierResolve), responses: { 200: ok(aboveTierRow), ...chatFailure } } },
+    '/api/workspace/storage-usage': { get: { summary: 'Who uses the workspace\'s room, as files and as document versions (the core tier only; bytes per person, no file or document names; user_id null for versions from a sync or an import). Personal data: names and ids of members',
+      responses: { 200: ok(storageUsage), ...chatFailure } } },
+    '/api/workspace/late-changes': { get: { summary: 'How many permission changes the permission service has not taken for more than five minutes, and since when (the workspace admin only)',
+      responses: { 200: ok(lateChanges), ...chatFailure } } },
     '/api/workspace/leave': { post: { summary: 'Leave the workspace (the admin hands over first; 409 when nobody can take over; 409 SUCCESSOR_CHANGED when expected_successor_id is not the one chosen now)',
       requestBody: { ...body(workspaceLeave), required: false }, responses: { 204: { description: 'Left' }, ...chatFailure } } },
     '/api/tier-changes': { get: { summary: 'List open company-agent position and scope changes, the workspace admin, and (admin only) who would take over on leaving',
@@ -217,15 +298,15 @@ function chatPaths() {
         responses: { 200: ok(tierSettings), ...chatFailure } },
     },
     '/api/invitations': {
-      get: { summary: 'List visible pending invitations', responses: { 200: ok(invitationList), ...chatFailure } },
+      get: { summary: 'List visible pending invitations', responses: { 200: ok(invitationList), ...chatFailure, ...manyInvitations } },
       post: { summary: 'Create a copyable invitation link', requestBody: body(invitationCreate),
-        responses: { 201: ok(invitationCreated, 'Created'), ...chatFailure,
+        responses: { 201: ok(invitationCreated, 'Created'), ...chatFailure, ...manyInvitations,
           400: chatError('Bad request; INVITATION_CHANNEL_LEVEL with error.channel_ids when listed channels are above the invited tier (nothing is created)') } },
     },
     '/api/invitations/{id}': { delete: { summary: 'Cancel a pending invitation', parameters: [pathId],
-      responses: { 204: { description: 'Canceled' }, ...chatFailure } } },
+      responses: { 204: { description: 'Canceled' }, ...chatFailure, ...manyInvitations } } },
     '/api/invitations/{id}/accept': { post: { summary: 'Accept an invitation matching the verified session email', parameters: [pathId],
-      responses: { 200: ok(invitationAccepted), ...chatFailure } } },
+      responses: { 200: ok(invitationAccepted), ...chatFailure, ...manyInvitations } } },
     '/api/channels': {
       get: { summary: 'List readable channels', responses: { 200: ok(channelList), ...chatFailure } },
       post: { summary: 'Create channel (creator becomes owner)', requestBody: body(channelCreate),
@@ -243,10 +324,10 @@ function chatPaths() {
       get: { summary: 'List messages oldest to newest', parameters: [pathId, scalarQuery('topic', string), ...page],
         responses: { 200: ok(messagePage), ...chatFailure } },
       post: { summary: 'Post message (members only). @ of your own 幕僚 makes it a 幕僚 request; the reply comes back to the topic', parameters: [pathId], requestBody: body(messageCreate),
-        responses: { 201: ok(messageRecord, 'Created'), ...chatFailure, ...limited } },
+        responses: { 201: ok(messageRecord, 'Created'), ...chatFailure, ...archived, ...limited } },
     },
     '/api/messages/{id}': { patch: { summary: 'Edit own message', parameters: [pathId], requestBody: body(messageEdit),
-      responses: { 200: ok(messageRecord), ...chatFailure } } },
+      responses: { 200: ok(messageRecord), ...chatFailure, ...archived } } },
     '/api/messages/{id}/removal': { post: { summary: 'Ask to remove a channel message (core; at once for a single core member)',
       parameters: [pathId], requestBody: body(messageRemovalCreate),
       responses: { 201: ok(messageRemovalRecord, 'Requested or removed'), ...chatFailure, ...limited } } },
@@ -276,7 +357,7 @@ function chatPaths() {
       parameters: [pathId],
       requestBody: { required: true, content: { 'multipart/form-data': { schema: { type: 'object', required: ['file'],
         properties: { file: { type: 'string', format: 'binary' } } } } } },
-      responses: { 201: ok(dmFileUpload, 'Ready or rejected'), ...chatFailure, ...peerLeft, ...limited } } },
+      responses: { 201: ok(dmFileUpload, 'Ready or rejected'), ...chatFailure, ...peerLeft, ...uploadLimited } } },
     '/api/dms/{id}/files/{fileId}': {
       get: { summary: 'Download a sent file (both people) or your own unsent file', parameters: [pathId, fileIdParam],
         responses: { 200: { description: 'The file', content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } } },
@@ -288,7 +369,7 @@ function chatPaths() {
       parameters: [pathId],
       requestBody: { required: true, content: { 'multipart/form-data': { schema: { type: 'object', required: ['file'],
         properties: { file: { type: 'string', format: 'binary' } } } } } },
-      responses: { 201: ok(dmFileUpload, 'Ready or rejected'), ...chatFailure, ...limited } } },
+      responses: { 201: ok(dmFileUpload, 'Ready or rejected'), ...chatFailure, ...archived, ...uploadLimited } } },
     '/api/channels/{id}/files/{fileId}': {
       get: { summary: 'Download a sent file (readers of the channel) or your own unsent file', parameters: [pathId, fileIdParam],
         responses: { 200: { description: 'The file', content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } } },
@@ -396,6 +477,17 @@ function orchestrationPaths() {
       responses: { 200: ok(staffMessagePage), ...failure } } },
     '/api/staff/requests': { post: { summary: 'Ask my 幕僚; up to five distinct @Agent mentions are dispatched (hop 2); without one it routes by capability or asks back (routing)',
       requestBody: body(staffRequest), responses: { 201: ok(staffRequestResult, 'Accepted'), ...failure } } },
+    [agentApiPaths.staffPlans]: { get: { summary: 'My 幕僚 plans, newest first; status=proposed lists open cards only',
+      parameters: [scalarQuery('status', { type: 'string', enum: ['proposed'] }), scalarQuery('since', string),
+        scalarQuery('limit', { type: 'integer', minimum: 1, maximum: 50, default: 20 })],
+      responses: { 200: ok(staffPlanList), ...failure } } },
+    [agentApiPaths.staffPlan('{id}')]: { get: { summary: 'One of my 幕僚 plans', parameters: [pathId],
+      responses: { 200: ok(staffPlanRecord), ...failure } } },
+    [agentApiPaths.staffPlanConfirm('{id}')]: { post: { summary: 'Confirm a card: every Agent is checked again; the level may only go lower (higher → 400); expired or decided → 409; nobody left → 422 NO_TARGET and the card is cancelled',
+      parameters: [pathId], requestBody: body(staffPlanConfirm),
+      responses: { 200: ok(staffPlanConfirmResult), 422: chatError('Nobody left to dispatch to'), ...failure } } },
+    [agentApiPaths.staffPlanCancel('{id}')]: { post: { summary: 'Cancel a card (no body); decided or expired → 409', parameters: [pathId],
+      responses: { 200: ok(staffPlanCancelResult), ...failure } } },
     '/api/tasks': { get: { summary: 'Tasks I asked for, newest first', parameters: [
       scalarQuery('status', string), scalarQuery('state', { type: 'string', enum: ['open', 'final'] }),
       scalarQuery('agent_id', string), scalarQuery('request_id', z.toJSONSchema(taskListQuery.shape.request_id.unwrap())),
@@ -416,10 +508,24 @@ function orchestrationPaths() {
       enum: ['pending', 'answered', 'expired', 'stopped'] })], responses: { 200: ok(decisionCardList), ...failure } } },
     [agentApiPaths.answerDecisionCard('{id}')]: { post: { summary: 'Answer a decision card (original asker only); the task goes on',
       parameters: [pathId], requestBody: body(decisionCardAnswer), responses: { 200: ok(decisionCardRecord), ...failure } } },
-    [agentApiPaths.computerUseGrants]: { get: { summary: 'My live Computer Use grants (one agent, conversation and app each; 24 hours)',
+    // 核准（可改字） on a held-reply or held-question card. Web session only (a Bearer token gets 401); not the owner's card or
+    // another company's 404; any other card (a question card without its Agents too), ended or past due 409, as in an
+    // archived channel (CHANNEL_ARCHIVED); 400 while the owner's Computer Use may run; refused now → 200 with `refused`.
+    // The card stays.
+    [agentApiPaths.releaseDecisionCard('{id}')]: { post: { summary: 'Approve a held Agent reply or question, the text may be edited (card owner, web session only)',
+      parameters: [pathId], requestBody: body(decisionCardRelease), responses: { 200: ok(decisionCardReleaseResult), ...failure } } },
+    [agentApiPaths.computerUseGrants]: { get: { summary: 'My live grants: one agent, conversation and app or own MCP tool each; 24 hours',
       responses: { 200: ok(computerUseGrantList), ...failure } } },
-    [agentApiPaths.computerUseGrant('{id}')]: { delete: { summary: 'Take back one of my live Computer Use grants',
+    [agentApiPaths.computerUseProofNeeded]: { get: { summary: 'Whether my approves need a desktop proof now: while my Computer Use may run',
+      responses: { 200: ok(desktopProofNeeded), ...failure } } },
+    [agentApiPaths.computerUseGrant('{id}')]: { delete: { summary: 'Take back one of my live grants (an app or an MCP tool)',
       parameters: [pathId], responses: { 204: { description: 'Ended' }, ...failure } } },
+    [agentApiPaths.mcpChanges]: { post: { summary: 'Ask to accept my MCP server\'s tools, or to mark one read only; confirmed on my Mac within 5 minutes',
+      requestBody: body(mcpChangeRequest), responses: { 201: ok(mcpChangeRecord), ...failure } } },
+    [agentApiPaths.mcpChangeConfirm('{id}')]: { post: { summary: 'Apply an MCP change once, with a desktop proof over its id and time; checked again first',
+      parameters: [pathId], requestBody: body(mcpChangeConfirm), responses: { 200: ok(mcpChangeResult), ...failure } } },
+    [agentApiPaths.mcpServerOff('{id}')]: { post: { summary: 'Turn my MCP server off for all my Macs, with its tools, marks, grants and unconfirmed changes',
+      parameters: [pathId], responses: { 200: ok(mcpServerOffResult), ...failure } } },
     [decisionApiPaths.list]: { get: { summary: 'Decisions: current (proposed, decided) by default; view=history adds superseded and withdrawn',
       parameters: [scalarQuery('view', { type: 'string', enum: ['current', 'history'], default: 'current' }),
         scalarQuery('space_id', string), scalarQuery('after', string),
@@ -429,6 +535,19 @@ function orchestrationPaths() {
       responses: { 200: ok(decisionDetail), ...failure } } },
     '/api/stop': { post: { summary: 'Emergency stop (core tier only): mine, or tenant; everything stops within 10 s',
       requestBody: body(stopRequest), responses: { 200: ok(stopResult), ...failure } } },
+    [agentApiPaths.stopCount]: { get: { summary: 'How many tasks a tenant-wide stop would stop now (core tier only)',
+      responses: { 200: ok(stopCount), ...failure } } },
+    // Agent to Agent pauses (owner: the Agent owner; channel: the channel owner; tenant: core) and own usage.
+    [agentApiPaths.agentPauses]: {
+      get: { summary: 'The pauses of one channel (its owner only), oldest first',
+        parameters: [{ ...scalarQuery('channel_id', string), required: true }], responses: { 200: ok(agentPauseList), ...failure } },
+      post: { summary: 'Pause Agent to Agent messages in a scope (already paused: 200 with the same id)',
+        requestBody: body(agentPauseCreate),
+        responses: { 201: ok(agentPauseCreated, 'Paused'), 200: ok(agentPauseCreated, 'Already paused'), ...failure } } },
+    [agentApiPaths.agentPause('{id}')]: { delete: { summary: 'Lift a pause (the same authority as adding it)',
+      parameters: [pathId], responses: { 204: { description: 'Lifted' }, ...failure } } },
+    [agentApiPaths.agentLimitsMe]: { get: { summary: 'The caller\'s own Agent message counts today and this hour (Asia/Taipei day), and days in a row at a limit (core also sees the company pool\'s)',
+      responses: { 200: ok(agentLimitsMe), ...failure } } },
     '/api/bridges': {
       get: { summary: 'My paired Bridges', responses: { 200: ok(bridgeList), ...failure } },
       post: { summary: 'Pair a Bridge; the token is returned once', requestBody: body(bridgePair),
@@ -457,7 +576,9 @@ function orchestrationPaths() {
     [dmApiPaths.attachments('{id}')]: { post: { summary: 'Upload an attachment (multipart: file, data_level); a refused file is 201 with status rejected and is not stored',
       parameters: [pathId], requestBody: { required: true, content: { 'multipart/form-data': { schema: { type: 'object', required: ['file'],
         properties: { file: { type: 'string', format: 'binary' }, data_level: { type: 'string', enum: ['public', 'internal', 'confidential', 'secret'] } } } } } },
-      responses: { 201: ok(attachmentRecord, 'Stored or rejected'), 413: chatError('Body too large'), ...failure } } },
+      responses: { 201: ok(attachmentRecord, 'Stored or rejected'), 413: chatError('Body too large'), ...failure,
+        422: chatError('UPLOAD_LIMIT_MEMBER or UPLOAD_LIMIT_WORKSPACE: an upload limit is reached (no usage is returned)'),
+        429: chatError('More than 20 uploads in 60 seconds (task, DM and channel files combined)') } } },
     [dmApiPaths.attachmentRetention]: { get: { summary: 'How long attachments stay: sent ones sent_days after their task finished (default 365), unsent ones 24 hours',
       responses: { 200: ok(attachmentRetention), ...failure } } },
     [dmApiPaths.attachment('{id}')]: {
@@ -472,7 +593,7 @@ function orchestrationPaths() {
     responses: { 200: ok(taskStreamPage), ...failure } } },
     [dmApiPaths.levelRaises]: { get: { summary: 'My level raise cards', parameters: [scalarQuery('status', { type: 'string',
       enum: ['pending', 'approved', 'rejected', 'expired'] })], responses: { 200: ok(levelRaiseList), ...failure } } },
-    [dmApiPaths.decideLevelRaise('{id}')]: { post: { summary: 'Decide a level raise (original asker only, button or ✅/❌ reaction); approve re-checks access and the run (else 409)',
+    [dmApiPaths.decideLevelRaise('{id}')]: { post: { summary: 'Decide a level raise (original asker only, card buttons only; via reaction is 400); approve re-checks access and the run (else 409)',
       parameters: [pathId], requestBody: body(levelRaiseDecision), responses: { 200: ok(levelRaiseRecord), ...failure } } },
     '/api/bridge/tasks/{id}/attachments/{attachmentId}': { get: { ...bridge, summary: 'Attachment bytes of a task this Bridge is running',
       parameters: [pathId, { name: 'attachmentId', in: 'path', required: true, schema: string }],
@@ -483,10 +604,19 @@ function orchestrationPaths() {
 
 function knowledgePaths() {
   const errors = { ...failure, 403: error('Core tier required'), 503: error('Authorization temporarily unavailable') };
+  const documentLimited = {
+    422: error('UPLOAD_LIMIT_MEMBER, UPLOAD_LIMIT_WORKSPACE or DOCUMENT_LIMIT_MEMBER (all the versions this person made): no room for another version, nothing was stored (no usage is returned)'),
+    429: error('More than 30 document changes in 60 seconds (save, restore, archive, trash, move, rename and share combined)'),
+  };
   const ok = (schema: z.ZodType) => ({ description: 'OK', content: json(z.toJSONSchema(schema, { io: 'output' })) });
   const body = (schema: z.ZodType) => ({ required: true, content: json(z.toJSONSchema(schema, { io: 'input' })) });
+  const chatError = (description: string) => ({ description, content: json({ $ref: '#/components/schemas/ChatError' }) });
   const source = scalarQuery('source_id', string);
   const bridge = { security: [{ bridgeToken: [] }] };
+  const previewId = { name: 'previewId', in: 'path', required: true, schema: string };
+  const previewLimit = { 429: error('More than 10 combined preview creation, read or apply requests per person in a minute') };
+  const closed = { ...ok(kbImportStale),
+    description: 'PREVIEW_STALE with its reason, or PREVIEW_EXPIRED or NOT_AWAITING with only the error: preview again' };
   return {
     '/api/kb/sources': {
       get: { summary: 'List vaults (core only)', responses: { 200: ok(kbSourceList), ...errors } },
@@ -504,37 +634,50 @@ function knowledgePaths() {
     '/api/kb/sources/{id}/runs': { get: { summary: 'List sync runs (core only)', parameters: [pathId],
       responses: { 200: ok(kbSyncRunList), ...errors } } },
     '/api/kb/sources/{id}/spaces': { get: { summary: 'List vault spaces (core only)', parameters: [pathId],
-      responses: { 200: ok(kbSpaceList), ...errors } } },
-    '/api/kb/sources/{id}/spaces/{folder}': { put: { summary: 'Set space access (core only)', parameters: [
-      pathId, { name: 'folder', in: 'path', required: true, schema: string },
-    ], requestBody: body(kbSpaceUpdate), responses: { 200: ok(kbSpaceRecord), ...errors } } },
+      responses: { 200: ok(kbSpaceList), ...errors } },
+    put: { summary: 'Set space access; the folder is in the body (core only; 409 ABOVE_OWNER_LEVEL when it holds more than its new owner may read, 409 PREVIEW_REQUIRED when it waits for its first setting)', parameters: [pathId],
+      requestBody: body(kbSpaceUpdate), responses: { 200: ok(kbSpaceRecord), ...errors } } },
+    '/api/kb/sources/{id}/import-previews': { post: { summary: 'Preview who would read what after the first setting of folders (core only)',
+      parameters: [pathId], requestBody: body(kbImportPreviewCreate),
+      responses: { 201: ok(kbImportPreview), ...errors, ...previewLimit, 409: error('NOT_AWAITING: a folder is missing or already set up') } } },
+    '/api/kb/sources/{id}/import-previews/{previewId}': { get: { summary: 'Count your own open preview again (core only)',
+      parameters: [pathId, previewId], responses: { 200: ok(kbImportPreview), ...errors, ...previewLimit, 409: closed } } },
+    '/api/kb/sources/{id}/import-previews/{previewId}/apply': { post: {
+      summary: 'Set up every folder of your own preview, or none (core only; 400 while your Computer Use may run: nothing was changed and the preview stays open)', parameters: [pathId, previewId],
+      requestBody: body(kbImportPreviewApply), responses: { 200: ok(kbSpaceList), ...errors, ...previewLimit, 409: closed,
+        422: { ...ok(kbImportUnconfirmed), description: 'Items are not confirmed; nothing was changed and the preview stays open' } } } },
     '/api/kb/tree': { get: { summary: 'List readable documents', parameters: [source], responses: { 200: ok(kbTree), ...errors } } },
     '/api/kb/docs/{id}': { get: { summary: 'Read a permitted document and its links', parameters: [pathId],
       responses: { 200: ok(kbDocDetail), ...errors } } },
     '/api/kb/docs/{id}/share-to-company': { post: { summary: 'Share a document of your personal space to a company space',
       parameters: [pathId], requestBody: body(kbShareToCompanyRequest),
-      responses: { 200: ok(kbShareToCompanyResult), 201: ok(kbShareToCompanyResult), ...errors } } },
+      responses: { 200: ok(kbShareToCompanyResult), 201: ok(kbShareToCompanyResult), ...errors, ...documentLimited,
+        409: { ...ok(kbShareConflict), description: 'The company copy was edited since it was last shared; nothing was written' } } } },
     '/api/kb/docs/{id}/share-to-company/suggest-level': { post: { summary: 'Suggest a level before sharing',
-      parameters: [pathId], responses: { 200: ok(kbShareLevelSuggestion), ...errors } } },
+      parameters: [pathId], responses: { 200: ok(kbShareLevelSuggestion), ...errors,
+        429: error('More than 10 level suggestions per person in a minute') } } },
+    '/api/kb/docs/{id}/share-to-company/spaces': { get: { summary: 'Company spaces and levels you may share to',
+      parameters: [pathId], responses: { 200: ok(kbShareSpaceList), ...errors } } },
     '/api/kb/docs/{id}/revisions': { get: { summary: 'Versions of a permitted document, newest first',
       parameters: [pathId], responses: { 200: ok(kbRevisionList), ...errors } } },
     '/api/kb/docs/{id}/revisions/{rev}': { get: { summary: 'One version of a permitted document, with its text',
       parameters: [pathId, { name: 'rev', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
       responses: { 200: ok(kbRevision), ...errors } } },
     '/api/kb/docs/{id}/body': { put: { summary: 'Save a document from the editor (409 when someone saved since base_rev)',
-      parameters: [pathId], requestBody: body(kbDocSave), responses: { 200: ok(kbDocSaved), ...errors } } },
+      parameters: [pathId], requestBody: body(kbDocSave), responses: { 200: ok(kbDocSaved), ...errors, ...documentLimited } } },
     '/api/kb/docs/{id}/restore': { post: { summary: 'Restore an older version as a new version (history stays)',
-      parameters: [pathId], requestBody: body(kbDocRestore), responses: { 200: ok(kbDocSaved), ...errors } } },
+      parameters: [pathId], requestBody: body(kbDocRestore), responses: { 200: ok(kbDocSaved), ...errors, ...documentLimited } } },
     '/api/kb/docs/{id}/archive': { post: { summary: 'Archive (edit right) or leave the archive (manage right)',
-      parameters: [pathId], requestBody: body(kbDocArchive), responses: { 200: ok(kbDocSaved), ...errors } } },
+      parameters: [pathId], requestBody: body(kbDocArchive), responses: { 200: ok(kbDocSaved), ...errors, ...documentLimited } } },
     '/api/kb/docs/{id}/trash': { post: { summary: 'Move to the trash (edit right); it then opens as 404',
-      parameters: [pathId], requestBody: body(kbDocTrash), responses: { 200: ok(kbDocSaved), ...errors } } },
+      parameters: [pathId], requestBody: body(kbDocTrash), responses: { 200: ok(kbDocSaved), ...errors, ...documentLimited } } },
     '/api/kb/docs/{id}/untrash': { post: { summary: 'Take out of the trash (manage right)',
-      parameters: [pathId], requestBody: body(kbDocTrash), responses: { 200: ok(kbDocSaved), ...errors } } },
-    '/api/kb/docs/{id}/move': { post: { summary: 'Move to another space of the same source (edit right here, add right there)',
-      parameters: [pathId], requestBody: body(kbDocMove), responses: { 200: ok(kbDocSaved), ...errors } } },
+      parameters: [pathId], requestBody: body(kbDocTrash), responses: { 200: ok(kbDocSaved), ...errors, ...documentLimited } } },
+    '/api/kb/docs/{id}/move': { post: { summary: 'Move to another space of the same source (edit right here, add right there); under a new file name, links follow as in a rename',
+      parameters: [pathId], requestBody: body(kbDocMove), responses: { 200: ok(kbDocMoved), ...errors, ...documentLimited,
+        409: { ...ok(z.union([kbMoveMoreReaders, chatApiError])), description: 'State conflict; or, with more_readers, the move may let more people read the document and confirm_more_readers was not sent. Nothing was written' } } } },
     '/api/kb/docs/{id}/rename': { post: { summary: 'Rename inside the space; links in documents the caller may edit follow',
-      parameters: [pathId], requestBody: body(kbDocRename), responses: { 200: ok(kbDocRenamed), ...errors } } },
+      parameters: [pathId], requestBody: body(kbDocRename), responses: { 200: ok(kbDocRenamed), ...errors, ...documentLimited } } },
     '/api/kb/trash': { get: { summary: 'Trashed documents the caller may manage, newest first',
       parameters: [source], responses: { 200: ok(kbTrashList), ...errors } } },
     '/api/kb/search': { get: { summary: 'Search readable documents', parameters: [
@@ -544,12 +687,16 @@ function knowledgePaths() {
       responses: { 200: ok(kbUnansweredReport), ...errors } } },
     '/api/kb/frozen-personal-spaces': { get: { summary: 'Departed members\' frozen personal spaces: document counts and purge days only (core only)',
       responses: { 200: ok(kbFrozenPersonalSpaces), ...errors } } },
-    '/api/departed': { get: { summary: 'Workspaces the caller left within the export grace: name and the end of the grace (sign-in only)',
-      responses: { 200: ok(departedTenants), ...failure } } },
-    '/api/departed/{tenantId}/export': { get: { summary: 'The caller\'s own personal documents as a zip, within the export grace; anything else 404; 5 per hour',
-      parameters: [{ name: 'tenantId', in: 'path', required: true, schema: string }],
-      responses: { 200: { description: 'One .md per document, folders kept', content: { 'application/zip': { schema: { type: 'string', format: 'binary' } } } },
-        ...failure, 429: error('More than 5 exports in an hour') } } },
+    '/api/departed': { get: { summary: 'Workspaces the caller left within the export grace: name, the end of the grace, how many parts the export has and their plan (sign-in only)',
+      responses: { 200: ok(departedTenants), ...failure, 429: chatError('Asked for too often, or a list is being made: one at a time per person and two in all, counted together with the start of a part; retry after the Retry-After seconds') } } },
+    '/api/departed/{tenantId}/export': { get: { summary: 'The caller\'s own personal documents as a zip, in parts, within the export grace; anything else 404; 60 parts per hour',
+      parameters: [{ name: 'tenantId', in: 'path', required: true, schema: string },
+        scalarQuery('part', { type: 'integer', minimum: 1, default: 1 }),
+        { ...scalarQuery('plan', { type: 'string', pattern: '^[0-9a-f]{16}$' }),
+          description: 'The plan of the list, of the x-export-plan header or of the info file. Only part 1 may be asked for without it' }],
+      responses: { 200: { description: 'One .md per document, folders kept, and an info file that says which part this is', content: { 'application/zip': { schema: { type: 'string', format: 'binary' } } } },
+        ...failure, 409: chatError('EXPORT_CHANGED: the documents changed, or plan is missing for a part after the first; start again from part 1'),
+        429: chatError('Too many parts or requests in an hour, another part is being made, or a list is being made (counted together with /api/departed); retry after the Retry-After seconds') } } },
     '/api/kb/exclude': {
       get: { summary: 'Files the AI never reads: defaults and admin additions (core only)', responses: { 200: ok(aiExcludeSettings), ...errors } },
       put: { summary: 'Replace the admin additions (core only, audited)', requestBody: body(aiExcludeUpdate),
@@ -565,7 +712,8 @@ function knowledgePaths() {
     '/api/drive/link': {
       post: { summary: 'Start linking Google Drive (drive.readonly)', requestBody: body(driveLinkRequest),
         responses: { 200: ok(driveLinkStart), ...errors } },
-      delete: { summary: 'Unlink Google Drive and delete the stored tokens', responses: { 204: { description: 'Unlinked' }, ...errors } },
+      delete: { summary: 'Unlink Google Drive and delete the stored tokens; 200 when Google did not confirm the revocation',
+        responses: { 200: ok(driveUnlinked), 204: { description: 'Unlinked' }, ...errors } },
     },
     '/api/bridge/tasks/{id}/drive/search': { post: { ...bridge, summary: 'Search the asker\'s Drive (Agent DM tasks only)',
       parameters: [pathId], requestBody: body(driveSearchRequest), responses: { 200: ok(driveSearchResult), ...errors, ...tooBusy } } },
@@ -695,5 +843,123 @@ function dispatchReviewPaths() {
       parameters: [pathId], requestBody: body(rollupNoteUpdate), responses: { 200: ok(dispatchRollup), ...common,
         403: chatError('A reader who may not write the note'), 409: chatError('CARD_CHANGED: the note moved since read'),
         429: chatError('Too many writes') } } },
+  };
+}
+
+function tablePaths() {
+  const chatError = (description: string) => ({ description, content: json({ $ref: '#/components/schemas/ChatError' }) });
+  const refusal = (description: string, codes: readonly string[]) => ({
+    description,
+    content: json({ type: 'object', required: ['error'], properties: { error: { type: 'object', required: ['code', 'message', 'retryable'],
+      properties: { code: { type: 'string', enum: codes }, message: string, retryable: { type: 'boolean' } } } } }),
+  });
+  const conflicts = tableRefusal.exclude(['invalid_cells', 'invalid_filter', 'stale_row', 'level_changed', 'needs_level',
+    'level_down', 'personal_only', 'people_looked_up']).options;
+  const errors = {
+    400: refusal('Invalid input: error.code is BAD_REQUEST, invalid_cells or invalid_filter',
+      ['BAD_REQUEST', 'invalid_cells', 'invalid_filter']),
+    401: chatError('Sign-in required'),
+    403: chatError('You can read this table but not make this change, or the level is above your tier'),
+    404: chatError('A table you cannot read, archived, or missing (the same answer for all three)'),
+    409: refusal('Refused: error.code is ' + conflicts.join(' | '), conflicts),
+    413: chatError('The row is too large'), 429: chatError('Too many requests'), 500: chatError('Internal error'),
+  };
+  const ok = (schema: z.ZodType, description = 'OK') => ({ description, content: json(z.toJSONSchema(schema, { io: 'output' })) });
+  const body = (schema: z.ZodType) => ({ required: true, content: json(z.toJSONSchema(schema, { io: 'input' })) });
+  const columnId = { name: 'columnId', in: 'path', required: true, schema: string };
+  const rowId = { name: 'rowId', in: 'path', required: true, schema: string };
+  const gone = { 204: { description: 'Deleted' }, ...errors };
+  return {
+    '/api/tables': {
+      get: { summary: 'Shared tables I can read (not archived)', responses: { 200: ok(tableList), ...errors } },
+      post: { summary: 'Create a table with its columns (personal, channel or whole workspace)', requestBody: body(tableCreate),
+        responses: { 201: ok(tableDetail, 'Created'), ...errors } },
+    },
+    '/api/tables/{id}': {
+      get: { summary: 'A table and its columns', parameters: [pathId], responses: { 200: ok(tableDetail), ...errors } },
+      patch: { summary: 'Rename or describe; the table\'s creator, a channel owner or the core tier also changes the level ' +
+        '(lowering is for the core tier) or archives (no undo). An update with data_level needs expected_data_level, the level ' +
+        'the client last saw; without it the answer is 400', parameters: [pathId],
+        requestBody: body(tableUpdate), responses: { 200: ok(tableDetail), ...errors,
+          409: refusal('Refused and nothing is saved: error.code is ' + [...conflicts, 'level_changed'].join(' | ')
+            + '. level_changed: the table is not at expected_data_level', [...conflicts, 'level_changed']) } },
+    },
+    '/api/tables/{id}/columns': {
+      post: { summary: 'Add a column', parameters: [pathId], requestBody: body(tableColumnCreate),
+        responses: { 201: ok(tableColumn, 'Created'), ...errors } },
+    },
+    '/api/tables/{id}/columns/{columnId}': {
+      patch: { summary: 'Change a column (the kind only while the column is empty)', parameters: [pathId, columnId],
+        requestBody: body(tableColumnUpdate), responses: { 200: ok(tableColumn), ...errors } },
+      delete: { summary: 'Remove a column and its cells (the table\'s creator, a channel owner or the core tier)',
+        parameters: [pathId, columnId], responses: gone },
+    },
+    '/api/tables/{id}/rows/query': {
+      post: { summary: 'Rows by filters, sort and page', parameters: [pathId], requestBody: body(tableRowsQuery),
+        responses: { 200: ok(tableRowsPage), ...errors } },
+    },
+    '/api/tables/{id}/rows': {
+      post: { summary: 'Add 1 to 50 rows', parameters: [pathId], requestBody: body(tableRowsCreate),
+        responses: { 201: ok(tableRowList, 'Created'), ...errors } },
+    },
+    '/api/tables/{id}/rows/{rowId}': {
+      patch: { summary: 'Change cells (they merge into the row; null clears one) at the version I read', parameters: [pathId, rowId],
+        requestBody: body(tableRowUpdate),
+        responses: { 200: ok(tableRow), ...errors,
+          409: { description: 'stale_row: someone changed the row first; here is the current row. Or another refusal as above.',
+            content: json(z.toJSONSchema(tableStaleRowError, { io: 'output' })) } } },
+      delete: { summary: 'Delete a row', parameters: [pathId, rowId], responses: gone },
+    },
+    ...tableBridgePaths(errors, ok, body, rowId),
+  };
+}
+
+/** The Agent tools, called by the Bridge running a task, as the task's asker (contracts tableQaBridgePaths). */
+function tableBridgePaths(errors: object, ok: (schema: z.ZodType, description?: string) => object,
+  body: (schema: z.ZodType) => object, rowId: object) {
+  const bridge = { security: [{ bridgeToken: [] }] };
+  const taskId = { name: 'taskId', in: 'path', required: true, schema: string };
+  const tableId = { name: 'tableId', in: 'path', required: true, schema: string };
+  // The task itself is checked on every call; these add what each tool can answer beyond the people's routes.
+  const ended = { 403: { description: 'FORBIDDEN: the asker may no longer use what this task has read, so the task has ended; or '
+    + 'the task only makes a plan, which uses no tools' },
+    409: { description: 'CONFLICT: the task has ended' } };
+  const read = { ...ended, 409: { description: 'CONFLICT: the task has ended, or the table\'s level kept changing during the call. '
+    + 'No row and no column comes back' } };
+  const lost = 'the asker may no longer use what this task has read, or the task only makes a plan';
+  const personalOnly = 'personal_only (the task may have used files on the asker\'s computer, or has read a table, document or '
+    + 'file that not the whole company may read, so it writes only to the asker\'s own personal tables)';
+  const noTable = 'people_looked_up (the task has looked colleagues or channels up for a change draft, so it writes to no table)';
+  const created = {
+    403: { description: 'FORBIDDEN (a level above the asker\'s tier, or ' + lost + '), needs_level (writes need action level A2), '
+      + personalOnly + ' or ' + noTable + '; error.code says which' },
+    404: { description: 'A channel the asker is not in, or a level above what this task\'s answer may show (the same answer for both)' },
+    409: { description: 'CONFLICT (the task has ended) or another refusal as above; nothing was created; error.code says which' } };
+  const moved = 'CONFLICT (the task has ended, or the table\'s level changed during the call) or another refusal as above; '
+    + 'nothing was written; error.code says which';
+  const written = {
+    403: { description: 'FORBIDDEN (the asker can read this table but not write to it, or ' + lost + '), needs_level (writes need '
+      + 'action level A2), level_down (the task has read data above this table\'s level), ' + personalOnly + ' or ' + noTable
+      + '; error.code says which' },
+    409: { description: moved } };
+  const changed = { ...written, 409: { description: moved + '. stale_row comes with the current row, and raises the task to the '
+    + 'table\'s level' } };
+  return {
+    '/api/bridge/tasks/{taskId}/tables/list': { post: { ...bridge, parameters: [taskId], requestBody: body(z.strictObject({})),
+      summary: 'Tables the asker (and every member of the answer\'s channel) can read, at or below the task level; only '
+        + 'company-wide tables when the answer goes to a public channel',
+      responses: { 200: ok(tableList), ...errors, ...ended } } },
+    '/api/bridge/tasks/{taskId}/tables/create': { post: { ...bridge, parameters: [taskId], requestBody: body(tableCreate),
+      summary: 'Create a table as the asker (A2), at least at the task level', responses: { 201: ok(tableDetail, 'Created'), ...errors, ...created } } },
+    '/api/bridge/tasks/{taskId}/tables/{tableId}/query': { post: { ...bridge, parameters: [taskId, tableId],
+      requestBody: body(tableQaQuery), summary: 'The columns and up to 50 rows; raises the task to the table level first',
+      responses: { 200: ok(tableQaPage), ...errors, ...read } } },
+    '/api/bridge/tasks/{taskId}/tables/{tableId}/rows': { post: { ...bridge, parameters: [taskId, tableId],
+      requestBody: body(tableQaInsert), summary: 'Add 1 to 20 rows (A2, never into a table below the task level)',
+      responses: { 201: ok(tableRowList, 'Created'), ...errors, ...written } } },
+    '/api/bridge/tasks/{taskId}/tables/{tableId}/rows/{rowId}': { post: { ...bridge, parameters: [taskId, tableId, rowId],
+      requestBody: body(tableRowUpdate), summary: 'Change cells at the version read (A2); raises the task to the table level '
+        + 'before the row comes back, also with stale_row',
+      responses: { 200: ok(tableRow), ...errors, ...changed } } },
   };
 }

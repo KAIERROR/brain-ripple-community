@@ -1,4 +1,4 @@
-import { finalTaskStatuses, hiddenAgentId } from '@brain-ripple/contracts/a2a';
+import { hiddenAgentId } from '@brain-ripple/contracts/a2a';
 import type { AgentTask, Approval, DecisionCard } from '@brain-ripple/contracts/a2a';
 import { asksEachTime } from '@brain-ripple/contracts/desktop';
 import { paymentAction, paymentApprovalMinutes } from '@brain-ripple/contracts/takeover-payment';
@@ -100,21 +100,9 @@ export function approvalActions(
 
 // ---- Task progress ---------------------------------------------------------------------------------
 
-const waitingWords: Partial<Record<AgentTask['status'], string>> = {
-  queued: '排隊中，還沒開始',
-  waiting_bridge: '等你的 Brain Bridge 上線',
-  waiting_quota: '等 AI 額度恢復',
-  awaiting_approval: '等你核准',
-  awaiting_decision: '等你決定',
-  on_hold: '保留草稿，暫停中',
-};
-
-/** The one line on a task card: a wait on someone first (the last step would be stale), else the latest step. */
-export function progressLine(task: Pick<AgentTask, 'status' | 'progress'>): string {
-  if (task.status !== 'running' && task.status !== 'queued' && waitingWords[task.status]) return waitingWords[task.status] ?? '';
-  if (task.progress) return task.progress;
-  if (finalTaskStatuses.includes(task.status)) return '已結束';
-  return waitingWords[task.status] ?? '執行中';
+/** The step a task is on, while it works. A wait or an end has its own words on the card, and the last step would be stale. */
+export function stepNow(task: Pick<AgentTask, 'status' | 'progress'>): string | undefined {
+  return task.status === 'running' ? task.progress ?? undefined : undefined;
 }
 
 export function canSeeSteps(task: Pick<AgentTask, 'handoff'>, me: string) {
@@ -159,6 +147,20 @@ export function when(iso: string) {
 export const taskEndedNotice = '這件工作已經結束了。';
 export const taskAlreadyEnded = (problem: unknown) =>
   typeof problem === 'object' && problem !== null && 'status' in problem && problem.status === 409;
+
+/** why 核准 did not go out now (the server checked again; the card stays until the owner tries again or drops it). */
+const heldReleaseRefusals: Partial<Record<string, string>> = {
+  guest_present: '頻道裡有訪客，現在不能發出這則回覆。',
+  auto_speak_off: '頻道關閉了 Agent 自動發言，現在不能發出。',
+  agent_paused: 'Agent 已暫停，先恢復再核准。',
+  level: '頻道或成員的資料等級不允許發出這則回覆。',
+  not_usable: '頻道或成員的資料等級不允許發出這則回覆。',
+  not_accepting: '提問的 Agent 現在不收回覆。',
+  daily_limit: '超過 Agent 今天的點名上限，拿掉或減少 @ 再核准。',
+  hourly_limit: '超過 Agent 這一小時的點名上限，拿掉或減少 @ 再核准。',
+  reply_closed: '這則回覆已經處理過了。',
+};
+export const heldReleaseRefusalWords = (reason: string) => heldReleaseRefusals[reason] ?? '你現在不能發出這則回覆。';
 
 // ---- payment approval and 「請你接手」 ---------------------------------------------------------------------
 

@@ -1,0 +1,16 @@
+# test: apps/api/test/approval-card-ends.integration.ts
+# expect-red: the Mac that asked hears no, and asks again, once the approver is in a lower tier
+# expect-red: the Mac that asked hears no, and asks again, once the approver was removed
+# expect-red: the Mac that asked hears no, and asks again, once the approver left the company
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -785,7 +785,7 @@
+       }
+       // Past its time, or its approver may no longer approve: the Bridge hears no, and the run asks again.
+       const refused = sql<boolean>`(a.status = 'approved'
+-        and (a.expires_at <= clock_timestamp() or a.id = any(${approvers.lost}::text[])))`;
++        and a.expires_at <= clock_timestamp())`;
+       const decided = (await sql<{ task_id: string; status: 'approved' | 'rejected' | 'kept' | 'stopped'; id: string;
+         kind: string; scope: 'once' | 'conversation_app' | 'conversation_tool' | null; desktop_proof: string | null; voided: boolean;
+         refused: boolean }>`update approvals a set delivered_at = now(),

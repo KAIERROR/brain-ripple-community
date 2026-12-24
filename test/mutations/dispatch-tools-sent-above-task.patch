@@ -1,0 +1,14 @@
+# test: apps/api/test/dispatch-agent-tools.integration.ts
+# expect-red: is told the cards it already sent, and no others
+diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
+index 7eae393..bd7ce6a 100644
+--- a/apps/api/src/dispatch-bridge.ts
++++ b/apps/api/src/dispatch-bridge.ts
+@@ -165,7 +165,6 @@ export class DispatchBridge {
+     let localNotes = false;
+     for (const { assignee_kind, assignee_id, data_level, item_level, from_local, from_limited, from_local_notes, ...row } of rows) {
+       const high = maxData(item_level, data_level);
+-      if (above(high, level)) continue;
+       const reads = readable.get(high) ?? await mayReadLevel(this.deps.sync, tx, session, high);
+       readable.set(high, reads);
+       if (!reads) continue;

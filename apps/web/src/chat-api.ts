@@ -4,6 +4,7 @@ import {
   messageRecord, topicList, unreadEntry, unreadSummary,
 } from '@brain-ripple/contracts/chat';
 import type { Channel, Dm, DmMessage, Member, Message, UnreadEntry } from '@brain-ripple/contracts/chat';
+import { takeoverPath, takeoverRequest, takeoverResult } from '@brain-ripple/contracts/a2a';
 import type { AttachmentRetention } from '@brain-ripple/contracts/attachments';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
@@ -19,6 +20,8 @@ import type { DmChangesApi } from './dm-changes.ts';
 import { httpPromotions } from './promotions-api.ts';
 import type { PromotionsApi } from './promotions-api.ts';
 import { connectRealtime } from './realtime.ts';
+import type { ConnectionStatus } from './realtime.ts';
+import type { ChannelAgentSettingsApi } from './channel-agent-settings.tsx';
 
 export type Topic = ReturnType<typeof topicList.parse>['items'][number];
 export interface Page<Item> { items: Item[]; has_more: boolean }
@@ -29,7 +32,7 @@ export interface RealtimeHandlers {
   onEvent: (event: ServerEvent) => void;
   // Called after a reconnect so the caller can catch up through REST.
   onResync: () => void;
-  onStatus: (status: 'connecting' | 'open' | 'offline') => void;
+  onStatus: (status: ConnectionStatus) => void;
   onUnauthorized: () => void;
 }
 
@@ -58,12 +61,27 @@ export interface ChatApi {
   dmChanges?: DmChangesApi | undefined;
   promotions?: PromotionsApi | undefined;
   channelFiles?: ChannelFilesApi | undefined;
+  // A channel's member list with roles, 「移出」 and 「退出頻道」. Without it, the count beside the title is only a count.
+  channelPeople?: ChannelPeopleApi | undefined;
   attachmentRetention?: (() => Promise<AttachmentRetention>) | undefined;
+  // 「允許 Agent 自動發言」 and the channel's paused Agents. Only the made-up data has it; without it a channel has no
+  // 「頻道設定」.
+  channelAgentSettings?: ChannelAgentSettingsApi | undefined;
+  takeOver?: ((channelId: string, messageId: string) => Promise<{ id: string }>) | undefined;
+}
+
+export interface ChannelPerson { user_id: string; role: 'owner' | 'member' }
+export interface ChannelPeopleApi {
+  list(channelId: string): Promise<ChannelPerson[]>;
+  // The person leaves (their own id) or the owner takes out a plain member. A 403 or 409 is the server's own sentence.
+  remove(channelId: string, userId: string): Promise<void>;
 }
 
 // Unreadable conversations answer 404 by design, so say so without revealing that they exist.
 const chatMessages = { 404: '找不到這個對話，或你沒有權限。', 429: '發太快了，請稍等幾秒。' };
 const send = (path: string, body?: object, method?: string) => request(path, body, method, chatMessages);
+// A channel's 409 is the server's own sentence, e.g. that the channel is archived.
+const write = (path: string, body: object, method = 'POST') => request(path, body, method, chatMessages, [409]);
 const groupMessages = { ...chatMessages, 400: '群組私訊要 3 到 9 人（含你）。', 404: '名單裡有人不能加進群組私訊（可能已離開工作區），請重新選。' };
 const id = (value: string) => encodeURIComponent(value);
 
@@ -96,10 +114,10 @@ export const httpChatApi: ChatApi = {
     return messagePage.parse(await send(`/api/channels/${id(channelId)}/messages${query(cursor)}`));
   },
   async sendMessage(channelId, topic, body) {
-    return messageRecord.parse(await send(`/api/channels/${id(channelId)}/messages`, messageCreate.parse({ topic, body })));
+    return messageRecord.parse(await write(`/api/channels/${id(channelId)}/messages`, messageCreate.parse({ topic, body })));
   },
   async editMessage(messageId, body) {
-    return messageRecord.parse(await send(`/api/messages/${id(messageId)}`, messageEdit.parse({ body }), 'PATCH'));
+    return messageRecord.parse(await write(`/api/messages/${id(messageId)}`, messageEdit.parse({ body }), 'PATCH'));
   },
   async markChannelRead(channelId, messageId, topic) {
     // The server answers with the conversation's new unread entry; the UI shows exactly that.
@@ -126,9 +144,21 @@ export const httpChatApi: ChatApi = {
     return messageSearchResult.parse(await request('/api/search/messages?' + params.toString(), undefined, undefined,
       { ...chatMessages, 400: '請確認搜尋條件。', 429: '搜尋太頻繁了，請稍等一下。' }));
   },
+  async takeOver(channelId, messageId) {
+    return takeoverResult.parse(await send(takeoverPath(channelId, messageId), takeoverRequest.parse({}))).task;
+  },
   dmChanges: httpDmChanges,
   promotions: httpPromotions,
   channelFiles: httpChannelFiles,
+  channelPeople: {
+    async list(channelId) {
+      return channelMemberList.parse(await send(`/api/channels/${id(channelId)}/members`)).items
+        .map(({ user_id: userId, role }) => ({ user_id: userId, role }));
+    },
+    async remove(channelId, userId) {
+      await request(`/api/channels/${id(channelId)}/members/${id(userId)}`, undefined, 'DELETE', chatMessages, [403, 409]);
+    },
+  },
   attachmentRetention: httpAttachmentRetention,
   connect(handlers) {
     const scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:';

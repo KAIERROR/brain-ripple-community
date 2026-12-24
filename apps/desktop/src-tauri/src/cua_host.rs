@@ -31,7 +31,7 @@ const DRIVER_ENV: &[(&str, &str)] = &[
 /// How long a connection has to send the token.
 const TOKEN_WAIT: Duration = Duration::from_secs(2);
 /// A unix socket path must fit in sockaddr_un (104 bytes on macOS, with the NUL).
-const SOCKET_PATH_MAX: usize = 103;
+pub(crate) const SOCKET_PATH_MAX: usize = 103;
 
 /// A socket waiting for the Bridge; ended (socket removed, nothing more accepted) when dropped.
 pub struct CuaHost {
@@ -40,7 +40,7 @@ pub struct CuaHost {
     done: Arc<AtomicBool>,
 }
 
-fn random_hex(bytes: usize) -> io::Result<String> {
+pub(crate) fn random_hex(bytes: usize) -> io::Result<String> {
     let mut buf = vec![0u8; bytes];
     getrandom::fill(&mut buf).map_err(|_| io::Error::other("no random bytes"))?;
     Ok(buf.iter().map(|byte| format!("{byte:02x}")).collect())
@@ -71,9 +71,15 @@ fn sent_token(stream: &mut UnixStream, token: &str) -> bool {
 }
 
 impl CuaHost {
-    /// Contract bridgeStdinCua as one JSON line.
-    pub fn stdin_line(&self) -> String {
-        serde_json::json!({ "socket": self.socket, "token": self.token }).to_string()
+    /// Contract bridgeStdinCua as one JSON line; `agent_browser`: the socket of the Agent's browser.
+    pub fn stdin_line(&self, agent_browser: Option<&CuaHost>) -> String {
+        let named =
+            |host: &CuaHost| serde_json::json!({ "socket": host.socket, "token": host.token });
+        let mut line = named(self);
+        if let Some(agent) = agent_browser {
+            line["agent_browser"] = named(agent);
+        }
+        line.to_string()
     }
 
     /// Opens a socket in `dir` and serves the first connection that sends the token with `serve`, on its own thread.
@@ -217,7 +223,7 @@ mod tests {
     }
 
     fn parts(host: &CuaHost) -> (PathBuf, String) {
-        let line: serde_json::Value = serde_json::from_str(&host.stdin_line()).unwrap();
+        let line: serde_json::Value = serde_json::from_str(&host.stdin_line(None)).unwrap();
         (
             PathBuf::from(line["socket"].as_str().unwrap()),
             line["token"].as_str().unwrap().to_string(),
@@ -291,8 +297,7 @@ mod tests {
         let dir = dir("driver");
         std::fs::create_dir_all(&dir).unwrap();
         let script = dir.join("cua-driver");
-        std::fs::write(&script, "#!/bin/sh\nexec /bin/cat\n").unwrap();
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+        crate::tests::write_script(&script, "#!/bin/sh\nexec /bin/cat\n");
         let cat: &'static std::path::Path = Box::leak(script.into_boxed_path());
         let pin = crate::runtime::sha256_file(cat).unwrap();
         for (pins, echoed) in [(vec![pin.as_str()], "ping\n"), (vec!["0"; 1], "")] {

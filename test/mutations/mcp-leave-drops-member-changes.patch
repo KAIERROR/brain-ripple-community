@@ -1,0 +1,19 @@
+# test: apps/api/test/rls-mcp-tools.integration.ts
+# expect-red: a person removed from the company leaves no MCP rows behind, and nobody else loses theirs
+diff --git a/apps/api/migrations/189-staff-change-drafts.sql b/apps/api/migrations/189-staff-change-drafts.sql
+index 48276083a..6f4889798 100644
+--- a/apps/api/migrations/189-staff-change-drafts.sql
++++ b/apps/api/migrations/189-staff-change-drafts.sql
+@@ -341,12 +341,6 @@ CREATE OR REPLACE FUNCTION br_remove_member_rows(p_user text) RETURNS TABLE (obj
+       ON CONFLICT (tenant_id, user_id) DO UPDATE SET left_at = excluded.left_at;
+     DELETE FROM member_tiers WHERE tenant_id = br_tenant() AND user_id = p_user;
+     DELETE FROM "member" WHERE "organizationId" = br_tenant() AND "userId" = p_user;
+-    -- After member_tiers, so every request naming them counts as stale. The comments go after the requests are locked: one
+-    -- being written then finds its request closed.
+-    PERFORM br_void_stale_member_changes();
+-    DELETE FROM member_change_comments c USING member_change_requests r WHERE c.tenant_id = br_tenant()
+-      AND r.tenant_id = c.tenant_id AND r.id = c.request_id AND p_user IN (r.subject_id, r.requested_by);
+-    DELETE FROM member_change_snoozes WHERE tenant_id = br_tenant() AND user_id = p_user;
+     -- Drafts this person asked for or is named in, and an invitation prepared for their address.
+     PERFORM br_void_stale_change_drafts();
+     UPDATE staff_change_drafts d SET status = 'void' WHERE d.tenant_id = br_tenant() AND d.status = 'open'

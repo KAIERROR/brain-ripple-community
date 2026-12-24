@@ -163,10 +163,12 @@ export class KbVectors {
     const model = this.model;
     const patterns = await this.exclusions.patterns(tenantId);
     const docs = await withKbSync(this.db, tenantId, async (tx) => (await sql<{
-      id: string; path: string; title: string; body: string; archived: boolean;
-    }>`select id, path, title, body, archived or trashed_at is not null as archived from kb_docs where tenant_id = ${tenantId}
-        ${sourceId ? sql`and source_id = ${sourceId}` : sql``} ${docId ? sql`and id = ${docId}` : sql``}
-        order by id`.execute(tx)).rows);
+      id: string; path: string; title: string; body: string; unindexed: boolean;
+    }>`select d.id, d.path, d.title, d.body, d.archived or d.trashed_at is not null or d.held
+          or s.awaiting_setup as unindexed
+        from kb_docs d join kb_spaces s on s.tenant_id = d.tenant_id and s.id = d.space_id where d.tenant_id = ${tenantId}
+        ${sourceId ? sql`and d.source_id = ${sourceId}` : sql``} ${docId ? sql`and d.id = ${docId}` : sql``}
+        order by d.id`.execute(tx)).rows);
     const result: KbReindexResult = { docs: 0, embedded: 0, reused: 0, removed: 0, failed: 0 };
     for (const doc of docs) {
       try {
@@ -208,8 +210,9 @@ export class KbVectors {
   }
 
   private async indexDoc(tenantId: string, model: string, patterns: readonly string[],
-    doc: { id: string; path: string; title: string; body: string; archived: boolean }, result: KbReindexResult) {
-    if (doc.archived || this.exclusions.excluded(doc.path, patterns)) {
+    doc: { id: string; path: string; title: string; body: string; unindexed: boolean }, result: KbReindexResult) {
+    // Archived, trashed, held, excluded, or in a folder that is not set up: no text to the embedder and no stored vector.
+    if (doc.unindexed || this.exclusions.excluded(doc.path, patterns)) {
       const gone = await withKbSync(this.db, tenantId, async (tx) => (await sql`delete from kb_chunks
         where tenant_id = ${tenantId} and doc_id = ${doc.id}`.execute(tx)).numAffectedRows ?? 0n);
       result.removed += Number(gone);
@@ -234,9 +237,12 @@ export class KbVectors {
       part.forEach((chunk, index) => { known.set(chunk.sha256, vectorLiteral(vectors[index] ?? [])); });
     }
     try {
+      // A document held meanwhile lost its vectors and takes no new ones. Nothing makes a set-up folder wait again. A
+      // change that does must lock the folder's row here or delete its vectors.
       const written = await withKbSync(this.db, tenantId, async (tx) => {
-        const now = (await sql<{ body: string; title: string }>`select body, title from kb_docs where tenant_id = ${tenantId}
-          and id = ${doc.id} for update`.execute(tx)).rows.at(0);
+        const now = (await sql<{ body: string; title: string }>`select d.body, d.title from kb_docs d
+          join kb_spaces s on s.tenant_id = d.tenant_id and s.id = d.space_id
+          where d.tenant_id = ${tenantId} and d.id = ${doc.id} and not s.awaiting_setup and not d.held for update of d`.execute(tx)).rows.at(0);
         if (now?.body !== doc.body || now.title !== doc.title) return false;
         await sql`delete from kb_chunks where tenant_id = ${tenantId} and doc_id = ${doc.id}`.execute(tx);
         for (const chunk of chunks) {
@@ -317,8 +323,12 @@ export class KbVectors {
       const sourceId = typeof data.source_id === 'string' && /^kbs_[A-Za-z0-9_-]{1,64}$/.test(data.source_id)
         ? data.source_id : undefined;
       if (!tenantId) return;
-      const ids = await withKbSync(this.db, tenantId, async (tx) => (await sql<{ id: string }>`select id from kb_docs
-        where tenant_id = ${tenantId} ${sourceId ? sql`and source_id = ${sourceId}` : sql``} order by id`.execute(tx)).rows);
+      // Held documents and those in a folder that is not set up are queued only when they still have vectors to remove.
+      const ids = await withKbSync(this.db, tenantId, async (tx) => (await sql<{ id: string }>`select d.id from kb_docs d
+        join kb_spaces s on s.tenant_id = d.tenant_id and s.id = d.space_id
+        where d.tenant_id = ${tenantId} ${sourceId ? sql`and d.source_id = ${sourceId}` : sql``}
+          and ((not s.awaiting_setup and not d.held) or exists (select from kb_chunks c where c.tenant_id = d.tenant_id and c.doc_id = d.id))
+        order by d.id`.execute(tx)).rows);
       for (let start = 0; start < ids.length; start += queueBatch) {
         await queue.insert(kbEmbedDocQueue, ids.slice(start, start + queueBatch).map(({ id }) => ({
           data: { tenant_id: tenantId, doc_id: id }, singletonKey: tenantId + ':' + id, expireInSeconds: this.jobExpireSeconds,
@@ -329,7 +339,10 @@ export class KbVectors {
     });
   }
 
-  /** Queues a reindex of one source (after its sync) or the whole workspace (exclude list or model change). */
+  /**
+   * Queues a reindex of one source (after its sync, or once one of its folders is set up) or of the whole workspace
+   * (exclude list or model change).
+   */
   async enqueue(tenantId: string, sourceId?: string) {
     if (!this.queue) return false;
     await this.queue.send(kbEmbedQueue, { tenant_id: tenantId, ...(sourceId ? { source_id: sourceId } : {}) },

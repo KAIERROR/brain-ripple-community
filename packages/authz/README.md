@@ -59,13 +59,19 @@ await t.listUsableAgents(userId, 'ask');     // agent ids, sorted
   misses the deadline (no retries). Writes throw `AuthzError`; the caller must not report success.
 - **Immediate removal:** checks use `HIGHER_CONSISTENCY`; replacing a list deletes first, then writes
   (at most 100 changes per OpenFGA write; larger changes go in several requests, deletes first).
+- **Late writes:** giving up on a write does not stop it. So every synced object has one current
+  `sync_mark`, and each write of a push deletes that mark and writes a new one in the same OpenFGA write. A write that
+  lands after a newer push names a mark that is gone, and OpenFGA refuses all of it, however late. Take
+  `syncFence(type, id)` **before** reading the state to push, and pass it to every write of that push. A push with
+  nothing to change still moves the mark. Never delete `sync_mark:first`: it stops two first pushes.
 - **Always check the original asker**, at every hop.
 - Postgres keeps the use list for display; OpenFGA decides. Write both in the same request handler and
   treat an OpenFGA write failure as a failed request.
 
 ## Tests
 
-- `src/authz.test.ts`: tuple mapping, id validation, model shape, image pin, fail closed (timeout, 500, unreachable).
+- `src/authz.test.ts`: tuple mapping, id validation, model shape, image pin, fail closed (timeout, 500, unreachable), and a
+  failed store, model or position read reported under a fixed name.
 - `src/authz.integration.test.ts`: real OpenFGA. Runs when `OPENFGA_TEST_URL` is set (CI sets it and fails without
   it). Locally: `dev:up` or `dev:demo`, then
   `OPENFGA_TEST_URL=http://127.0.0.1:8089 OPENFGA_TEST_TOKEN=brain-ripple-local-openfga npx vitest run packages/authz`.

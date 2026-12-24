@@ -14,11 +14,14 @@ describe('memory audit records', () => {
     const records = [
       { action: 'memory.created', metadata: { agent_id: agentId, task_id: null, status: 'active', external: [], written_by: 'owner' } },
       { action: 'memory.created', metadata: { agent_id: agentId, task_id: taskId, status: 'pending', written_by: 'agent',
-        external: ['webhook', 'no_tool_record', 'tool:WebFetch', 'tool:mcp__kb__kb_search', 'drive', 'local', 'guest_channel', 'a2a'] } },
+        external: ['webhook', 'no_tool_record', 'tool:WebFetch', 'tool:mcp__kb__kb_search', 'drive', 'local', 'guest_channel', 'a2a',
+          'dispatched'] } },
       ...['memory.updated', 'memory.pinned', 'memory.unpinned', 'memory.deleted', 'memory.rejected', 'memory.confirmed']
         .map((action) => ({ action, metadata: { agent_id: agentId } })),
       { action: 'memory.refused', metadata: { agent_id: agentId, reason: 'pinned_full', task_id: null } },
       { action: 'memory.refused', metadata: { agent_id: agentId, reason: 'confidential', task_id: taskId } },
+      { action: 'memory.refused', metadata: { agent_id: agentId, reason: 'personal_id', task_id: null } },
+      { action: 'memory.refused', metadata: { agent_id: agentId, reason: 'payment_card', task_id: taskId } },
       { action: 'message.removed', objectId: 'msg_fake138a', metadata: { conversation_id: 'chn_fake138a',
         request_id: 'mrm_' + 'a'.repeat(32), reason: 'other', task_count: 0, sent_task_count: 0, summary_count: 0,
         unlinked_summary_count: 0, topic_message_count: 0, memory_count: 2 } },

@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test } from 'vitest';
 
-import { PersonalAiNotice, backgroundChannelLevel, personalAiLabel, requestLevel, taskLevel, taskPersonalAiText } from './personal-ai-notice.tsx';
+import { agentToken } from './agent-mentions.ts';
+import { ChannelThreadNotice, PersonalAiNotice, backgroundChannelLevel, channelThreadText, personalAiLabel, requestLevel, taskLevel, taskPersonalAiText } from './personal-ai-notice.tsx';
 
 test('composer: only 機密 and 極機密, only when the work may run on the Bridge', () => {
   expect(renderToStaticMarkup(<PersonalAiNotice level="internal" runtime="bridge" />)).toBe('');
@@ -11,7 +12,7 @@ test('composer: only 機密 and 極機密, only when the work may run on the Bri
   expect(dm).toContain('role="note"');
   expect(dm).toContain('<strong>' + personalAiLabel + '</strong>：這則機密資料');
   // The 幕僚 does not know yet which Agents a request goes to: the sentence says when it applies.
-  expect(renderToStaticMarkup(<PersonalAiNotice level="secret" />)).toContain('交給在 Brain Bridge 上執行的 Agent 時，<strong>' + personalAiLabel);
+  expect(renderToStaticMarkup(<PersonalAiNotice level="secret" />)).toContain('交給在你自己的電腦上執行的 Agent 時，<strong>' + personalAiLabel);
 });
 
 test('a background channel raises the request to the channel level at least; a higher choice stays', () => {
@@ -57,4 +58,19 @@ test('task card follows the level the task has now: raised while running is mark
   expect(taskPersonalAiText(task('confidential', undefined))).toBe('已送到你的個人 AI 帳號');
   // Never below the handoff, whatever comes back.
   expect(taskLevel(task('confidential', 'internal'))).toBe('confidential');
+});
+
+test('channel: my own 幕僚 gets the sentence whatever the list of Agents holds; someone else\'s gets none', () => {
+  const mine = { id: 'agt_staff_alice', name: '幕僚', kind: 'staff', owner_id: 'usr_alice' } as const;
+  const bobs = { id: 'agt_staff_bob', name: '幕僚', kind: 'staff', owner_id: 'usr_bob' } as const;
+  const cloud = { id: 'agt_cloud', kind: 'team', runtime: 'cloud' } as const;
+  const bridge = { id: 'agt_bridge', kind: 'team', runtime: 'bridge' } as const;
+  const notice = (agents: Parameters<typeof ChannelThreadNotice>[0]['agents'], mentioned: typeof mine | typeof bobs, own: typeof mine | typeof bobs = mine) =>
+    renderToStaticMarkup(<ChannelThreadNotice text={agentToken(mentioned) + ' 幫我整理'} agents={agents} ownStaff={{ agent: own, me: 'usr_alice' }} />);
+  const sentence = '交給在你自己的電腦上執行的 Agent 時，<strong>' + personalAiLabel + '</strong>：' + channelThreadText;
+  for (const agents of [[], [cloud], [cloud, bridge]]) {
+    expect(notice(agents, mine)).toContain(sentence);
+    expect(notice(agents, bobs)).toBe('');
+    expect(notice(agents, bobs, bobs)).toBe('');
+  }
 });

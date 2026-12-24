@@ -1,0 +1,13 @@
+# test: apps/api/test/s6p-02-permission-scenarios.integration.ts
+# expect-red: 貼回公開頻道的答案最高只用到內部，私人頻道可以更高
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1700,7 +1700,6 @@
+         for (const ids of lists) docs = docs ? new Set(ids.filter((id) => docs?.has(id))) : new Set(ids);
+         if (docs?.size === 0) break;
+       }
+-      if (docs?.size && channel.visibility !== 'private') docs = await this.companyDocs(tx, session, docs);
+       if (docs?.size) docs = await this.everyMemberReads(tx, channelId, docs);
+     }
+     if (stamp !== await this.readersStamp(tx, session)) throw new AuthzUnavailable();

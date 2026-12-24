@@ -212,9 +212,45 @@ test('a failed step deletes the keychain and says nothing secret', () => {
         throw Object.assign(new Error('security import ' + args.join(' ')), { status: 1 });
       }
     }, intermediate, existsSync, own()),
-    (error) => error.message === 'temporary keychain: security exited 1' && !error.message.includes(fake),
+    (error) => error.message === 'temporary keychain: security import exited 1' && !error.message.includes(fake),
   );
   assert.deepEqual(seen, ['create-keychain', 'set-keychain-settings', 'unlock-keychain', 'import', 'delete-keychain']);
   assert.ok(folder !== '' && !existsSync(folder));
   assert.throws(() => openTempKeychain({}, () => undefined, intermediate, existsSync, own()), /APPLE_CERTIFICATE is not set/);
+});
+
+/** `security` as execFileSync reports it when a command fails: its exit code, and what it said on stderr. */
+const failed = (args, stderr, status = 1) => Object.assign(new Error('Command failed: security ' + args.join(' ')), { status, stderr });
+/** What macOS says for errSecDuplicateItem (`security error -25299`). */
+const duplicate = 'security: SecKeychainItemImport: The specified item already exists in the keychain.\n';
+
+test('a .p12 that already brought Apple\'s intermediate is fine: the build goes on', () => {
+  const seen = [];
+  const keychain = openTempKeychain(env, fakeSecurity(seen, (args) => {
+    if (args[0] === 'import' && args[1] === intermediate.path) throw failed(args, duplicate);
+  }), intermediate, existsSync, own());
+  assert.deepEqual(names(seen), ['create-keychain', 'set-keychain-settings', 'unlock-keychain', 'import', 'import', 'set-key-partition-list', 'list-keychains read', 'list-keychains -s']);
+  keychain.close();
+  assert.ok(!existsSync(dirname(keychain.path)));
+});
+
+test('any other failure stops the build, also "already exists" for something else, and names the step only', () => {
+  const isIntermediate = (args) => args[0] === 'import' && args[1] === intermediate.path;
+  for (const [what, fails, stderr, status, message] of [
+    ['the intermediate for another reason', isIntermediate, 'security: SecKeychainItemImport: Unknown format in import.\n', 1, 'import exited 1'],
+    ['the intermediate, and nothing said', isIntermediate, undefined, 1, 'import exited 1'],
+    ['the intermediate, another exit code', isIntermediate, duplicate, 161, 'import exited 161'],
+    ['the .p12 exists already', (args) => args[0] === 'import' && args.includes('pkcs12'), duplicate, 1, 'import exited 1'],
+    ['the keychain exists already', (args) => args[0] === 'create-keychain', duplicate, 1, 'create-keychain exited 1'],
+    ['the partition list', (args) => args[0] === 'set-key-partition-list', duplicate, 1, 'set-key-partition-list exited 1'],
+    ['the search list', (args) => args[0] === 'list-keychains', 'security: ' + fake, 1, 'list-keychains exited 1'],
+  ]) {
+    const seen = [];
+    let folder = '';
+    assert.throws(() => openTempKeychain(env, fakeSecurity(seen, (args) => {
+      if (args[0] === 'create-keychain') folder = dirname(args.at(-1));
+      if (fails(args)) throw failed(args, stderr, status);
+    }), intermediate, existsSync, own()), { message: 'temporary keychain: security ' + message }, what);
+    assert.ok(folder !== '' && !existsSync(folder), what + ': nothing is left');
+  }
 });

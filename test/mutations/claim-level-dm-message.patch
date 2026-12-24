@@ -1,0 +1,14 @@
+# test: apps/api/test/dm-bridge.integration.ts
+# expect-red: a direct message with a source has the level of its claim context
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -968,7 +968,7 @@
+           // The message is about the documents when the task is within the ceiling without them.
+           const forDocs = dataLevelRank[levelWith(knowledge.level)] <= ceiling;
+           await o.setStatus(tx, session, row, 'failed', { error_kind: 'permission',
+-            error_message: forDocs ? sourceAboveAgent : '權限已變更，工作未執行。' });
++            error_message: '權限已變更，工作未執行。' });
+           await o.a2aRefused(tx, row, 'permission');
+           return 'retry';
+         }

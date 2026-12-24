@@ -3,9 +3,15 @@ import type { Browser, BrowserContext, Page, WebSocketRoute } from '@playwright/
 import { staffRequestResult } from '@brain-ripple/contracts/a2a';
 import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
 import { serverEvent } from '@brain-ripple/contracts/realtime';
+import { signInHere } from './nav.ts';
 
 const slow = { timeout: 20_000 };
 const card = (page: Page) => page.getByRole('region', { name: '幕僚今天替我做了' });
+/** The list is closed until its line at the foot of 「等待中」 is pressed. */
+async function openDay(page: Page) {
+  await page.getByRole('button', { name: /^幕僚今天替我做了/ }).click();
+  await expect(card(page)).toBeVisible(slow);
+}
 
 test.describe('real API', () => {
   const contexts: BrowserContext[] = [];
@@ -16,8 +22,7 @@ test.describe('real API', () => {
     const page = await context.newPage();
     await before?.(page);
     await page.goto(`/?as=${who}`);
-    await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-    await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+    await signInHere(page);
     return page;
   }
 
@@ -35,7 +40,7 @@ test.describe('real API', () => {
     const done = 'D' + crypto.randomUUID().slice(0, 7);
     const waits = 'W' + crypto.randomUUID().slice(0, 7);
     const hidden = '內文尾巴' + crypto.randomUUID().slice(0, 8);
-    await expect(card(alice)).toBeVisible(slow);
+    await openDay(alice);
 
     // Asked while the home page is open: the rows come in live, no reload.
     for (const body of [`${done} 整理週報 ${mention}`, `${waits} 寄出報價 ${mention} [A3] 這一段很長所以標題會被截斷，後面是${hidden}`]) {
@@ -56,18 +61,19 @@ test.describe('real API', () => {
 
     // The same after a reload (read from GET /api/tasks, every state).
     await alice.reload();
+    await openDay(alice);
     await expect(finished).toContainText('完成', slow);
     await expect(waiting).toContainText('等你決定');
 
-    // 等你決定 opens nothing by itself: it points at the approval card in 要我處理.
+    // 等你決定 opens nothing by itself: it points at the approval card in 要你處理.
     await waiting.getByRole('button').click();
-    await expect(alice.getByRole('region', { name: /^要我處理/ })).toBeInViewport();
+    await expect(alice.getByRole('region', { name: /^要你處理/ })).toBeInViewport();
     // Another row opens the 幕僚 conversation (an in-app route).
     await finished.getByRole('button').click();
     await expect(alice.getByRole('heading', { name: '我的幕僚' })).toBeVisible();
 
     await bob.reload();
-    await expect(card(bob)).toBeVisible(slow);
+    await openDay(bob);
     await expect(card(bob)).not.toContainText(done);
     await expect(card(bob)).not.toContainText(waits);
   });
@@ -92,6 +98,7 @@ test.describe('real API', () => {
     expect(created.status()).toBe(201);
     const agent = agentDetail.parse(await created.json());
     await alice.reload();
+    await openDay(alice);
     const mention = '@[' + agent.name + '](' + agent.id + ')';
     const ask = async (body: string) => {
       const asked = staffRequestResult.parse(await (await alice.request.post('/api/staff/requests', {

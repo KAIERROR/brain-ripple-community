@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/agent-page-unread.test.tsx
+# expect-red: a reply while the Agent's page is open is not marked read, until its conversation is open again
+diff --git a/apps/web/src/app.tsx b/apps/web/src/app.tsx
+index e4864d86..9589c3da 100644
+--- a/apps/web/src/app.tsx
++++ b/apps/web/src/app.tsx
+@@ -266,7 +266,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
+   const agentFolders = useAgentFolders(foldersApi);
+   const [conversationsApi] = useState(() => agentConversationsApi);
+   const agentConversations = useAgentConversations(conversationsApi, chat, agents.loaded ? agents.agents.map(agent => agent.id) : undefined,
+-    route.view === 'agent-dm' ? route.id : route.view === 'staff' ? 'staff' : undefined);
++    route.view === 'agent-dm' || route.view === 'agent' ? route.id : route.view === 'staff' ? 'staff' : undefined);
+   const [moreOpen, setMoreOpen] = useState(false);
+   const [columnOpen, setColumnOpen] = useState(false);
+   useEffect(() => { rememberChat(route); }, [route]);

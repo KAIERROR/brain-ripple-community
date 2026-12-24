@@ -13,12 +13,14 @@ import { sql } from 'kysely';
 import type { RawBuilder } from 'kysely';
 import type { z } from 'zod';
 import { lockChannels } from './chat.ts';
+import { bridgeOnlineMs } from './computer-use-guard.ts';
 import type { DbSession, DbTransaction } from './db.ts';
 import { withSystemTenant } from './db.ts';
 import { ApiError } from './http.ts';
-import { agentMentionIds, bridgeOnlineMs, readTaskRow } from './orchestration.ts';
+import { agentMentionIds, readTaskRow } from './orchestration.ts';
 import type { Orchestrator, TaskRow } from './orchestration.ts';
 import { actionFor, capabilityScore, routeStaffRequest, staffBodyMax, staffTargets, titleOf } from './staff.ts';
+import { cardTenants, dispatchStaffPlan, expireStaffPlans } from './staff-plan-dispatch.ts';
 import type { StaffInput, StaffOutcome } from './staff.ts';
 
 /** The feature a Bridge announces in its heartbeat when it can run a plan with no tools (contracts bridgeFeature). */
@@ -26,7 +28,7 @@ export const staffPlanFeature = 'staff_plan_v1';
 
 export const staffPlanFallbackTexts: Readonly<Record<StaffPlanFallbackReason, string>> = {
   offline: '你的電腦目前離線，這次先用基本規則處理；電腦上線後再交辦就會用 AI 拆解。',
-  no_feature: '你電腦上的 Brain Bridge 還不支援 AI 拆解（需要更新，或只有 Codex），這次先用基本規則處理。',
+  no_feature: '你的電腦還不支援 AI 拆解（需要更新，或只有 Codex），這次先用基本規則處理。',
   quota: '今天替你判斷的次數用完了，這次先照規則處理。',
   timeout: 'AI 拆解太久沒有回覆，這次先用基本規則處理。',
   engine_failed: 'AI 拆解沒有完成，這次先用基本規則處理。',
@@ -65,8 +67,6 @@ export type StaffPlanProposalHandler = (o: Orchestrator, tx: DbTransaction, sess
   plan: StaffPlanRow; task: TaskRow; proposal: StaffPlanProposal;
   result: { engine: string; account: string; model_used: string };
 }) => Promise<{ fallback: StaffPlanFallbackReason } | { outcome: StaffOutcome }>;
-
-const noProposalHandler: StaffPlanProposalHandler = () => Promise.resolve({ fallback: 'no_target' });
 
 // ---- Candidates, cards and the prompt ------------------------------------------------------------------------------
 
@@ -261,7 +261,7 @@ export async function completeStaffPlan(o: Orchestrator, tx: DbTransaction, sess
     const parsed = staffPlanProposal.safeParse(parseJson(input.text));
     if (!parsed.success) reason = 'bad_format';
     else {
-      const handled = await (o.staffPlan.proposal ?? noProposalHandler)(o, tx, session,
+      const handled = await (o.staffPlan.proposal ?? dispatchStaffPlan)(o, tx, session,
         { plan, task, proposal: parsed.data, result });
       if ('outcome' in handled) return handled.outcome.cloudStarts;
       reason = handled.fallback;
@@ -286,18 +286,26 @@ function parseJson(text: string): unknown {
  * Every planning plan past its time (timeout), or whose task cannot be answered any more because no Bridge of the
  * asker with staff_plan_v1 is online to claim it, or the Bridge that claimed it went away or was removed (offline),
  * falls back to the rules. A plan whose task ended otherwise (cancelled, emergency stop) is cancelled, without rules.
- * Plan tasks are never put back in the queue (spec §1 7). Each plan in a transaction of its own, as its asker.
+ * Plan tasks are never put back in the queue. Confirmation cards past their time become expired. Each plan in a
+ * transaction of its own, as its asker.
  */
 export async function sweepStaffPlans(o: Orchestrator) {
-  const tenants = (await sql<{ tenant_id: string }>`select br_bridge_sweep_tenants() as tenant_id`
-    .execute(o.access.sync.syncDb)).rows;
+  const tenants = new Set([...(await sql<{ tenant_id: string }>`select br_bridge_sweep_tenants() as tenant_id`
+    .execute(o.access.sync.syncDb)).rows.map((row) => row.tenant_id), ...cardTenants(o)]);
   const online = sql`b.revoked_at is null and b.last_seen_at > now() - make_interval(secs => ${bridgeOnlineMs / 1000})`;
   let settled = 0;
-  for (const { tenant_id: tenantId } of tenants) {
+  for (const tenantId of tenants) {
     const members = await withSystemTenant(o.access.sync.syncDb, tenantId, async (tx) =>
       (await sql<{ user_id: string }>`select user_id from br_authz_tiers()`.execute(tx)).rows);
+    let open = false;
     for (const { user_id: userId } of members) {
       const session = { tenantId, userId };
+      const cards = await o.run(session, async (tx) => {
+        settled += await expireStaffPlans(o, tx, session);
+        return (await sql<{ n: string }>`select count(*) as n from staff_plans where tenant_id = ${tenantId}
+          and owner_id = ${userId} and status = 'proposed'`.execute(tx)).rows[0]?.n ?? '0';
+      });
+      if (cards !== '0') open = true;
       const due = await o.run(session, async (tx) => (await sql<{ id: string }>`select p.id from staff_plans p
           join agent_tasks t on t.tenant_id = p.tenant_id and t.id = p.plan_task_id
         where p.tenant_id = ${tenantId} and p.owner_id = ${userId} and p.status = 'planning'
@@ -307,6 +315,7 @@ export async function sweepStaffPlans(o: Orchestrator) {
         if (await settlePlan(o, session, id, online)) settled += 1;
       }
     }
+    if (!open) cardTenants(o).delete(tenantId);
   }
   return settled;
 }

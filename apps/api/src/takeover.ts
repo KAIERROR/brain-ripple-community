@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import type { Audit } from './audit-port.ts';
+import { channelArchivedFor } from './channel-archived.ts';
 import { notify } from './chat.ts';
 import type { DbSession, DbTransaction } from './db.ts';
 import { auditDispatchStopped, stopDispatched } from './dispatch-stop.ts';
@@ -39,6 +40,7 @@ class Refused extends Error {
 /** The audit's object is the message pressed; a value that is no message id is refused without a record. */
 const messageIdPattern = /^msg_[A-Za-z0-9_-]{4,64}$/;
 
+/** The new task, and who asked for the old one: the caller stops what that person's stopped cards left running. */
 export async function takeOver(o: Orchestrator, audit: Audit, session: DbSession, channelId: string, messageId: string) {
   if (!messageIdPattern.test(messageId)) throw new ApiError('TAKEOVER_NOT_ALLOWED');
   try {
@@ -48,7 +50,7 @@ export async function takeOver(o: Orchestrator, audit: Audit, session: DbSession
     // cancel_task_ids at its next heartbeat (the task is cancelled).
     o.cloud.abort(done.stopped);
     if (done.cloudStart) o.cloud.start(session, done.cloudStart);
-    return done.task;
+    return { task: done.task, askerId: done.askerId };
   } catch (error) {
     if (!(error instanceof Refused)) throw error;
     await o.run(session, (tx) => audit.record(tx, {
@@ -69,8 +71,10 @@ async function takeOverIn(tx: DbTransaction, o: Orchestrator, audit: Audit, sess
   if (begun.channel_id !== channelId || !oldId || !askerId || !agentId || !topic || !entryId || !reason) {
     throw new Refused('not_found');
   }
+  // br_takeover_begin holds the channel row, so it cannot become archived before this commits.
+  if (await channelArchivedFor(tx, session, channelId)) throw new Refused('not_allowed');
   const stopped = begun.stopped_tasks ?? [];
-  const dispatched = await stopDispatched(tx, session.tenantId, stopped.map((task) => ({ id: task.id, origin_user_id: askerId })));
+  const dispatched = await stopDispatched(tx, session, o, stopped.map((task) => ({ id: task.id, origin_user_id: askerId })));
   const agents = [...new Set([agentId, ...stopped.map((item) => item.agent_id)])].sort();
   await o.lockDependents(tx, session, [], agents);
 
@@ -146,9 +150,9 @@ async function takeOverIn(tx: DbTransaction, o: Orchestrator, audit: Audit, sess
   // The response: B's new task, masked with B's permissions (T-1: nothing of A's task).
   const row = await readTaskRow(tx, session, created.id);
   if (!row) throw new Error('The new task is not readable by the colleague who took over');
-  const [task] = await maskTasks(tx, session, o.access, [toTask(row)]);
+  const [task] = await maskTasks(tx, session, o.access, [toTask(row, session)]);
   return {
-    task, stopped: stopped.map((item) => item.id),
+    task, askerId, stopped: stopped.map((item) => item.id),
     cloudStart: row.runtime === 'cloud' && row.status === 'queued' ? row.id : null,
   };
 }

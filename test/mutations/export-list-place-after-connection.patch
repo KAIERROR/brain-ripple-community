@@ -1,0 +1,19 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: one person has one document list made at a time, for the page and for a part together
+diff --git a/apps/api/src/departed.ts b/apps/api/src/departed.ts
+index 7dcea4c..1a151bc 100644
+--- a/apps/api/src/departed.ts
++++ b/apps/api/src/departed.ts
+@@ -163,10 +163,11 @@
+     if (!TenantId.safeParse(tenantId).success || number === null) throw new ApiError('NOT_FOUND');
+     if (!listLimiter.take('part:' + userId)) throw tooManyLists(c);
+     const asked = c.req.query('plan');
+-    const leaveList = enterList(c, userId);
++    let leaveList: () => void = () => undefined;
+     let release: () => void = () => undefined;
+     try {
+       const { archive, info } = await asUser(db, userId, async (tx) => {
++        leaveList = enterList(c, userId);
+         // The order matters: who may export (404), the plan (409), the part (404), and only then what counts as a part.
+         await listTime(tx, now)();
+         const index = await exportIndex(tx, tenantId);

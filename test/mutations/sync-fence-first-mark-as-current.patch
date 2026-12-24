@@ -1,0 +1,15 @@
+# test: apps/api/test/authz-agent-push.integration.ts
+# expect-red: the first Agent push ever is refused when newer ones went before it
+diff --git a/packages/authz/src/index.ts b/packages/authz/src/index.ts
+index 631797f..d69cddf 100644
+--- a/packages/authz/src/index.ts
++++ b/packages/authz/src/index.ts
+@@ -418,7 +418,7 @@ export function createAuthz(options: AuthzOptions): Authz {
+     async function readFence(object: string): Promise<SyncFence> {
+       try {
+         const page = await call('read', () => client.read({ object, relation: 'sync_mark' }, { consistency }));
+-        return { mark: page.tuples.map(({ key }) => key.user).find(mark => mark !== firstMark) ?? null, moved: false };
++        return { mark: page.tuples[0]?.key.user ?? null, moved: false };
+       } catch (error) {
+         report('readFence', error);
+         throw error;

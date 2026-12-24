@@ -1,15 +1,16 @@
 import { ExtractorRegistry, kbExtractor, urlExtractor } from './extractors.ts';
 import { KbAnswer } from './kb-answer.ts';
 import { KbService } from './kb.ts';
-import { DriveService, betterAuthDriveTokens, googleDriveClient, hasDriveScope } from './drive.ts';
+import { DriveService, betterAuthDriveTokens, googleDriveClient, hasDriveScope, recordRevokeFailure } from './drive.ts';
 import type { DriveClient } from './drive.ts';
 import {
-  driveApiPaths, driveDefaultReturn, driveLinkRequest, driveLinkStart, driveReturnPath, driveScope, driveStatus,
+  driveApiPaths, driveDefaultReturn, driveLinkRequest, driveLinkStart, driveReturnPath, driveScope, driveStatus, driveUnlinked,
 } from '@brain-ripple/contracts/drive';
 import { randomUUID } from 'node:crypto';
 import { betterAuth } from 'better-auth';
 import { APIError, createAuthEndpoint } from 'better-auth/api';
 import { setSessionCookie } from 'better-auth/cookies';
+import { symmetricDecrypt } from 'better-auth/crypto';
 import { defaultAc, defaultRoles } from 'better-auth/plugins/organization/access';
 import type { OrganizationOptions } from 'better-auth/plugins/organization';
 import { organization } from 'better-auth/plugins';
@@ -20,8 +21,10 @@ import { z } from 'zod';
 import { createApp } from './app.ts';
 import { noticeGate } from './notice.ts';
 import { Orchestrator } from './orchestration.ts';
+import type { InvitationMaker } from './change-drafts.ts';
 import type { AppOptions, Session } from './app.ts';
 import { AgentAccess } from './agents.ts';
+import { errorCode } from './attachment-retention.ts';
 import { invitationAccepted, invitationCreate, invitationCreated, invitationList, invitationRecord, tier } from '@brain-ripple/contracts/members';
 import type { Tier } from '@brain-ripple/contracts/members';
 import { AuthzUnavailable, unavailableAuthz } from './authz.ts';
@@ -29,8 +32,14 @@ import { AuthzSync } from './authz-sync.ts';
 import type { Audit, AuditInput } from './audit-port.ts';
 import { sql } from 'kysely';
 import { assertTierVisible, lockMembership, notifyCoreChange, requireWorkspaceAdmin, workspaceAdmin } from './members.ts';
+import { auditHeld } from './kb-held.ts';
 import { withSession, withSystemTenant } from './db.ts';
+import { defaultRateLimits } from './chat.ts';
 import { ApiError, closeAfterTooLarge, errorBody, errorBodyOf, errors, readBody } from './http.ts';
+import { refuseWhileComputerUse } from './computer-use-guard.ts';
+import { tierNames } from './tier-names.ts';
+import { ownPagesOnly } from './request-origin.ts';
+import { limitBySource } from './source-limit.ts';
 import type { DbTransaction, openDb } from './db.ts';
 import {
   appNavigation, browserNavigation, clearPendingCookie, confirmPage, confirmToken, confirmed, desktopCallback, desktopLoginPaths,
@@ -227,7 +236,9 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
   const agentAccess = options.agentAccess ?? new AgentAccess(sync);
   const kb = options.kb ?? new KbService(db, sync);
   const driveClient: DriveClient | undefined = options.driveClient ?? (config.google ? googleDriveClient() : undefined);
-  const drive = options.drive ?? new DriveService(db, driveClient, betterAuthDriveTokens(db, auth.api));
+  const drive = options.drive ?? new DriveService(db, driveClient, betterAuthDriveTokens(db, auth.api), {
+    openToken: async (stored) => symmetricDecrypt({ key: (await auth.$context).secretConfig, data: stored }),
+  });
   const extractors = new ExtractorRegistry(urlExtractor());
   extractors.register(kbExtractor(sync.authz));
   const orchestrator = options.orchestrator ?? new Orchestrator(db, audit, agentAccess,
@@ -244,6 +255,7 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
   });
   const trustedOrigins = trustedOriginsFor(config);
   app.use('/api/*', cors({ origin: (origin) => trustedOrigins.has(origin) ? origin : undefined, credentials: true }));
+  app.use('/api/*', ownPagesOnly(trustedOrigins));
 
   const resolveSession = async (request: Request): Promise<Session | null> => {
     const data = await auth.api.getSession({ headers: request.headers, query: { disableRefresh: true } });
@@ -259,6 +271,8 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
     return data?.user.emailVerified ? data.user.id : null;
   };
 
+  app.use('/api/invitations/*', limitBySource(options.rateLimits?.invitation ?? defaultRateLimits().invitation));
+
   if (options.notice?.gate !== false) app.use('/api/*', noticeGate(db, resolveSession, options.notice));
 
   // Better Auth inside one transaction with the membership binding and the audit (below, and the desktop routes).
@@ -272,8 +286,19 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
       const response = await withSystemTenant(db, bellTech, async (tx: DbTransaction) => {
         let loggedInUser: string | undefined;
         let driveLinked: string | undefined;
+        let membershipBusy = false;
         const scopedAuth = makeAuth(tx, config, async (userId) => {
-          await lockMembership(tx, bellTech);
+          const { timeout } = (await sql<{ timeout: string }>`select current_setting('lock_timeout') as timeout`
+            .execute(tx)).rows[0];
+          await sql`set local lock_timeout = '2s'`.execute(tx);
+          try {
+            await lockMembership(tx, bellTech);
+          } catch (error) {
+            membershipBusy = errorCode(error) === '55P03';
+            if (membershipBusy) throw new ApiError('UNAVAILABLE');
+            throw error;
+          }
+          await sql`select set_config('lock_timeout', ${timeout}, true)`.execute(tx);
           const user = await tx.selectFrom('user').select('email').where('id', '=', userId).executeTakeFirstOrThrow();
           const email = user.email.toLowerCase();
           const existing = await tx.selectFrom('member').select('id').where('organizationId', '=', bellTech)
@@ -300,7 +325,10 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
         const existing = path === '/api/auth/sign-out'
           ? await scopedAuth.api.getSession({ headers: request.headers, query: { disableRefresh: true } })
           : null;
-        const response = await scopedAuth.handler(request);
+        const response = await scopedAuth.handler(request).finally(() => {
+          // The auth handler can turn a failed callback into a redirect. A busy workspace is a retryable response.
+          if (membershipBusy) throw new ApiError('UNAVAILABLE');
+        });
         if (response.status >= 400 || ((callback || desktop) && !loggedInUser && !driveLinked)) throw new AuthRollback(response);
         if (callback && driveLinked && !loggedInUser) {
           await recordAs(audit, tx, driveLinked, { tenantId: bellTech, actorId: driveLinked, action: 'drive.linked' });
@@ -465,6 +493,53 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
     }));
   });
 
+  /**
+   * One invitation, made as the caller with every check here: also what a prepared invitation becomes when its person
+   * presses the card (change-drafts.ts). The caller of this holds the membership lock.
+   */
+  const makeInvite: InvitationMaker = async (tx, session, headers, { email, tier, channelIds, expiresAt }) => {
+    await refuseWhileComputerUse(tx, session);
+    const scoped = makeAuth(tx, config, undefined, undefined, {
+      beforeCreateInvitation: async ({ inviter, organization }) => {
+        if (inviter.id !== session.userId || organization.id !== session.tenantId) throw new ApiError('FORBIDDEN');
+        await sync.require(tx, session, `invite_${tier}`);
+        if (tier === 'core') await requireWorkspaceAdmin(tx);
+        await assertTierVisible(tx, session.tenantId, tier);
+        if (tier === 'guest' && !channelIds.length) throw new ApiError('BAD_REQUEST');
+        const aboveTier: string[] = [];
+        for (const channelId of channelIds) {
+          const member = (await sql`select 1 where br_channel_role(${session.tenantId}, ${channelId}) is not null`.execute(tx)).rows;
+          if (!member.length) throw new ApiError('FORBIDDEN');
+          const unit = (await sql`select 1 from channels where tenant_id = ${session.tenantId} and id = ${channelId}
+            and unit_id is not null`.execute(tx)).rows;
+          if (unit.length) throw new ApiError('UNIT_CHANNEL');
+          const fits = (await sql<{ ok: boolean }>`select br_data_level_rank(c.data_level)
+              <= coalesce(br_data_level_rank(br_tier_max_level(${tier})), -1) as ok
+            from channels c where c.tenant_id = ${session.tenantId} and c.id = ${channelId}`.execute(tx)).rows.at(0)?.ok === true;
+          if (!fits) aboveTier.push(channelId);
+        }
+        if (aboveTier.length) throw new ApiError('INVITATION_CHANNEL_LEVEL', undefined, aboveTier);
+        if (expiresAt) return { data: { expiresAt } };
+      },
+    });
+    const created = await scoped.api.createInvitation({
+      headers, body: { email, role: 'member', organizationId: session.tenantId,
+        tier, channelIds: channelIds.join(',') },
+    }).catch((error: unknown) => {
+      // The library's own refusals, as the codes app.onError gives them; the change drafts' routes have another one.
+      const status = error instanceof APIError ? error.statusCode : undefined;
+      if (status === 400 || status === 401 || status === 403) {
+        throw new ApiError(status === 400 ? 'BAD_REQUEST' : status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN');
+      }
+      throw error;
+    });
+    const row = await findInvite(tx, session.tenantId, created.id);
+    if (!row) throw new Error('Invitation unavailable after creation');
+    await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'invitation.created', objectId: row.id,
+      metadata: { tier, channel_count: channelIds.length } });
+    return invitationCreated.parse({ ...inviteView(row), invite_url: new URL('/invite/' + row.id, config.webOrigin).href });
+  };
+
   app.post('/api/invitations', async (c) => {
     const session = await requireMember(c.req.raw);
     const input = invitationCreate.safeParse(await readBody(c.req.raw));
@@ -475,42 +550,11 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
     if (expiresAt && (expiresAt.getTime() <= Date.now() || expiresAt.getTime() > Date.now() + 30 * 86_400_000)) {
       throw new ApiError('BAD_REQUEST');
     }
-    const invite = await withSession(db, session, async (tx) => {
+    const created = await withSession(db, session, async (tx) => {
       await lockMembership(tx, session.tenantId);
-      const scoped = makeAuth(tx, config, undefined, undefined, {
-        beforeCreateInvitation: async ({ inviter, organization }) => {
-          if (inviter.id !== session.userId || organization.id !== session.tenantId) throw new ApiError('FORBIDDEN');
-          await sync.require(tx, session, `invite_${tier}`);
-          if (tier === 'core') await requireWorkspaceAdmin(tx);
-          await assertTierVisible(tx, session.tenantId, tier);
-          if (tier === 'guest' && !channelIds.length) throw new ApiError('BAD_REQUEST');
-          const aboveTier: string[] = [];
-          for (const channelId of channelIds) {
-            const member = (await sql`select 1 where br_channel_role(${session.tenantId}, ${channelId}) is not null`.execute(tx)).rows;
-            if (!member.length) throw new ApiError('FORBIDDEN');
-            const unit = (await sql`select 1 from channels where tenant_id = ${session.tenantId} and id = ${channelId}
-              and unit_id is not null`.execute(tx)).rows;
-            if (unit.length) throw new ApiError('UNIT_CHANNEL');
-            const fits = (await sql<{ ok: boolean }>`select br_data_level_rank(c.data_level)
-                <= coalesce(br_data_level_rank(br_tier_max_level(${tier})), -1) as ok
-              from channels c where c.tenant_id = ${session.tenantId} and c.id = ${channelId}`.execute(tx)).rows.at(0)?.ok === true;
-            if (!fits) aboveTier.push(channelId);
-          }
-          if (aboveTier.length) throw new ApiError('INVITATION_CHANNEL_LEVEL', undefined, aboveTier);
-          if (expiresAt) return { data: { expiresAt } };
-        },
-      });
-      const created = await scoped.api.createInvitation({
-        headers: c.req.raw.headers, body: { email, role: 'member', organizationId: session.tenantId,
-          tier, channelIds: channelIds.join(',') },
-      });
-      const row = await findInvite(tx, session.tenantId, created.id);
-      if (!row) throw new Error('Invitation unavailable after creation');
-      await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'invitation.created', objectId: row.id,
-        metadata: { tier, channel_count: channelIds.length } });
-      return inviteView(row);
+      return makeInvite(tx, session, c.req.raw.headers, { email, tier, channelIds, expiresAt });
     });
-    return c.json(invitationCreated.parse({ ...invite, invite_url: new URL('/invite/' + invite.id, config.webOrigin).href }), 201);
+    return c.json(created, 201);
   });
 
   app.delete('/api/invitations/:id', async (c) => {
@@ -532,8 +576,6 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
 
   app.post('/api/invitations/:id/accept', async (c) => {
     const headers = c.req.raw.headers;
-    const origin = headers.get('origin');
-    if (origin && !trustedOrigins.has(origin)) throw new ApiError('FORBIDDEN');
     const authSession = await auth.api.getSession({ headers, query: { disableRefresh: true } });
     if (!authSession?.user.emailVerified) throw new ApiError('UNAUTHORIZED');
     const { id: userId, email } = authSession.user;
@@ -570,11 +612,13 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
           await audit.record(tx, { tenantId: bellTech, actorId: userId, action: 'invitation.accepted', objectId: id,
             metadata: { tier: invite.tier, channel_count: added.length, skipped_channel_count: skipped,
               ...firstCore && { first_core: true } } });
+          await auditHeld(tx, audit, bellTech, userId);
           if (invite.tier === 'core') {
             const name = (await sql<{ name: string }>`select name from "user" where id = ${userId}`.execute(tx)).rows.at(0)?.name ?? '';
+            const { core } = await tierNames(tx, bellTech);
             await notifyCoreChange(tx, orchestrator, session, [], firstCore
-              ? `${name} 接受了 Bell Tech 的第一張邀請，成為核心圈和工作區管理員，立即生效。`
-              : `${name} 接受了管理員的邀請，直接加入核心圈，立即生效。`);
+              ? `${name} 接受了 Bell Tech 的第一張邀請，成為${core}和主要管理員，立即生效。`
+              : `${name} 接受了主要管理員的邀請，直接加入${core}，立即生效。`);
           }
         },
       });
@@ -593,8 +637,6 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
   // Starts Google's consent for drive.readonly on the signed-in person's own Google account. The scope is fixed
   // here, never taken from the request. The callback (/api/auth/callback/google) stores the grant and audits it.
   app.post(driveApiPaths.link, async (c) => {
-    const origin = c.req.header('origin');
-    if (origin && !trustedOrigins.has(origin)) throw new ApiError('FORBIDDEN');
     const session = await requireMember(c.req.raw);
     const input = driveLinkRequest.safeParse(await readBody(c.req.raw));
     if (!input.success) throw new ApiError('BAD_REQUEST');
@@ -618,19 +660,19 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
   });
 
   app.delete(driveApiPaths.link, async (c) => {
-    const origin = c.req.header('origin');
-    if (origin && !trustedOrigins.has(origin)) throw new ApiError('FORBIDDEN');
     const session = await requireMember(c.req.raw);
-    await withSession(db, session, async (tx) => {
-      if (await drive.unlink(tx, session.userId)) {
-        await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'drive.unlinked' });
-      }
+    const grant = await withSession(db, session, async (tx) => {
+      const deleted = await drive.unlink(tx, session.userId);
+      if (deleted) await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'drive.unlinked' });
+      return deleted;
     });
-    return c.body(null, 204);
+    if (await drive.revoke(grant)) return c.body(null, 204);
+    await recordRevokeFailure(db, audit, { tenantId: session.tenantId, actorId: session.userId, userId: session.userId });
+    return c.json(driveUnlinked.parse({ google_confirmed: false }));
   });
 
   app.route('/', createApp(db, resolveSession, audit, {
-    ...options, authzSync: sync, agentAccess, orchestrator, kb, drive, resolveUser,
+    ...options, authzSync: sync, agentAccess, orchestrator, kb, drive, resolveUser, makeInvite,
   }));
   return { app, resolveSession, trustedOrigins, agentAccess, authzSync: sync, orchestrator, kb, drive };
 }

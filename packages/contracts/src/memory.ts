@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { AgentId, ChannelId, TaskId, WorkItemId } from './ids.ts';
 import { dataLevel } from './policy.ts';
+import { stripInvisible } from './sidebar.ts';
 
 const timestamp = z.iso.datetime({ offset: true });
 
@@ -9,6 +10,12 @@ export const MemoryId = z.string().regex(/^mem_[A-Za-z0-9_-]{1,64}$/);
 
 /** Characters per note (CHECK char_length in 089). */
 export const memoryBodyMax = 500;
+/**
+ * Longest raw text of a note. A longer one is refused as it is, not cleaned. Each character that is kept may come with one
+ * that cleaning drops, and either may be 2 in `length`: 500 * 2 * 2 at most. A schema's max counts code points, which are
+ * never more than `length`.
+ */
+export const memoryBodyRawMax = memoryBodyMax * 4;
 /** Notes per Agent, pending ones included. A full Agent refuses; old notes are never pushed out (MM-6). */
 export const memoryAgentMax = 64;
 /** Total UTF-8 bytes of an Agent's pinned notes (octet_length sum). */
@@ -37,10 +44,11 @@ export const memoryToolCodeShape = /^tool:[A-Za-z0-9_.-]{1,100}$/;
 
 /**
  * Why a save was marked pending (agent_memories.external): codes only, never content. `tool:<name>` names a tool that
- * is not in memoryInternalTools.
+ * is not in memoryInternalTools. `dispatched`: the task is for a dispatch card an Agent sent out, whose words may carry
+ * what that Agent read.
  */
 export const memoryExternalCode = z.union([
-  z.enum(['webhook', 'no_tool_record', 'drive', 'local', 'guest_channel', 'a2a']),
+  z.enum(['webhook', 'no_tool_record', 'drive', 'local', 'guest_channel', 'a2a', 'dispatched']),
   z.string().regex(memoryToolCodeShape),
 ]);
 
@@ -79,6 +87,26 @@ export const memoryList = z.object({
 });
 export type MemoryList = z.infer<typeof memoryList>;
 
+/**
+ * The text a note keeps: what its owner can see. Line breaks and tabs stay; every other control, format or invisible
+ * character goes. A joiner stays only between two emoji, and one U+FE0F only after a character that has an emoji form.
+ */
+export function memoryCleanText(text: string): string {
+  return text
+    .replace(/\r\n?|[\u2028\u2029]/gu, '\n')
+    .replace(/\u2800/gu, ' ')
+    .replace(/(?![\ufe0f\n\t\u200d])[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}]/gu, '')
+    .replace(/(?<!\p{Emoji})\ufe0f/gu, '')
+    .replace(/(?<!\p{Extended_Pictographic}\ufe0f?|\p{Emoji_Modifier})\u200d|\u200d(?!\p{Extended_Pictographic})/gu, '');
+}
+/** Whether a text is too long for a note, raw or once cleaned. A raw text over its limit is not cleaned. */
+export function memoryBodyTooLong(text: string): boolean {
+  return text.length > memoryBodyRawMax || memoryCleanText(text).trim().length > memoryBodyMax;
+}
+/** A note's text in every request that writes one: the raw text has a limit, then it is cleaned, then measured. */
+const memoryBody = z.string().max(memoryBodyRawMax).transform(memoryCleanText)
+  .pipe(z.string().trim().min(1).max(memoryBodyMax));
+
 const queryBool = z.enum(['true', 'false']).transform((v) => v === 'true');
 export const memoryListQuery = z.strictObject({
   q: z.string().trim().max(100).default(''),
@@ -87,7 +115,7 @@ export const memoryListQuery = z.strictObject({
 });
 
 export const memoryCreate = z.strictObject({
-  body: z.string().trim().min(1).max(memoryBodyMax),
+  body: memoryBody,
   /** Not above the owner's own ceiling (400 not_allowed). */
   data_level: dataLevel.default('internal'),
   pinned: z.boolean().optional(),
@@ -95,7 +123,7 @@ export const memoryCreate = z.strictObject({
 export type MemoryCreate = z.input<typeof memoryCreate>;
 
 export const memoryUpdate = z.strictObject({
-  body: z.string().trim().min(1).max(memoryBodyMax).optional(),
+  body: memoryBody.optional(),
   pinned: z.boolean().optional(),
   /** Optimistic lock: the updated_at the owner saw; a different one → 409. */
   updated_at: timestamp,
@@ -108,6 +136,8 @@ export const memoryConfirm = z.strictObject({ updated_at: timestamp });
 export const memoryRefusal = z.enum([
   'not_allowed', // this task or person may not use this Agent's memory (MM-1, MM-3, MM-9)
   'secret', // looks like a key, password or code (MM-7)
+  'personal_id', // a national ID or resident certificate number
+  'payment_card', // a payment card number
   'confidential',
   'body_too_long',
   'agent_full', // memoryAgentMax
@@ -118,6 +148,8 @@ export type MemoryRefusal = z.infer<typeof memoryRefusal>;
 export const memoryRefusalMessages: Record<MemoryRefusal, string> = {
   not_allowed: '這次工作不能使用這個 Agent 的記憶。',
   secret: '內容看起來像金鑰、密碼或驗證碼，沒有存。',
+  personal_id: '這則記憶裡有身分證字號或居留證號，沒有存。請拿掉後再存一次。',
+  payment_card: '這則記憶裡有信用卡號，沒有存。請拿掉後再存一次。',
   confidential: '這次工作的資料等級是機密以上，不存記憶。',
   body_too_long: `每則記憶最多 ${String(memoryBodyMax)} 字。`,
   agent_full: `這個 Agent 的記憶已滿 ${String(memoryAgentMax)} 則，請主人先刪掉一些。`,
@@ -126,7 +158,7 @@ export const memoryRefusalMessages: Record<MemoryRefusal, string> = {
 };
 
 export const memoryBridgeSave = z.strictObject({
-  body: z.string().trim().min(1).max(memoryBodyMax),
+  body: memoryBody,
   /** Tool names the task used. Missing counts as "used something external" (MM-4), never as an empty list. */
   tools_used: z.string().min(1).max(100).array().max(64).optional(),
 });
@@ -161,12 +193,14 @@ export type BridgeTaskMemory = z.infer<typeof bridgeTaskMemory>;
 
 /**
  * Tool names that do not count as outside content (MM-4). A save after any other tool is pending. Drive tools live
- * on the kb server too (mcp__kb__drive_*) and are NOT here. A trailing `*` matches any rest of the name.
+ * on the kb server too (mcp__kb__drive_*) and are NOT here. Full names only: a tool that is not written here is outside
+ * content, whichever server it is on.
  */
 export const memoryInternalTools: readonly string[] = ['mcp__kb__kb_list', 'mcp__kb__kb_search', 'mcp__kb__kb_read',
-  'mcp__memory__*', 'mcp__task__*'];
+  'mcp__memory__memory_save', 'mcp__memory__memory_search',
+  'mcp__task__request_level_raise', 'mcp__task__request_decision'];
 export function memoryToolIsInternal(name: string): boolean {
-  return memoryInternalTools.some((t) => t.endsWith('*') ? name.startsWith(t.slice(0, -1)) : name === t);
+  return memoryInternalTools.includes(name);
 }
 /**
  * The stored code for a tool that is not internal. tools_used comes from the Bridge: a name outside identifier shape
@@ -197,4 +231,71 @@ const memorySecretPatterns: readonly RegExp[] = [
 ];
 export function memoryLooksSecret(body: string): boolean {
   return memorySecretPatterns.some((pattern) => pattern.test(body));
+}
+
+/** What people write between the characters of a number: spaces and dashes. */
+const numberGap = String.raw`[\s\p{Pd}\u2212]*`;
+/** A digit in a keycap, and everything but plain and full-width characters, spaces and dashes. */
+const numberSign = /[0-9]\u20e3|[^\p{ASCII}\s\p{Pd}\u2212\uff01-\uff5e]/gu;
+/**
+ * A text in one form for every way to write a number: half width, upper case, nothing invisible. Read twice, because a
+ * circled or raised digit can be part of the number or a list mark right next to it: first as a digit, then as a separator.
+ */
+const numberTexts = (body: string) => {
+  const text = stripInvisible(body);
+  return [text, text.replace(numberSign, '|')].map((reading) => reading.normalize('NFKC').toUpperCase());
+};
+const numberOnly = (written: string) => written.replace(/[^A-Z0-9]/gu, '');
+
+const idLetters = 'ABCDEFGHJKLMNPQRSTUVXYWZIO'; // in code order: A is 10, O is 35
+// A lookahead, so a wrong number never hides a right one that starts inside it.
+const idShape = new RegExp(String.raw`(?<![A-Z0-9])(?=([A-Z]${numberGap}[A-D1289](?:${numberGap}[0-9]){8})(?![A-Z0-9]))`, 'gu');
+function idCheckDigitFits(id: string): boolean {
+  const code = (letter: string) => idLetters.indexOf(letter) + 10;
+  const second = id.charAt(1);
+  const digits = [/[A-D]/u.test(second) ? code(second) % 10 : Number(second), ...Array.from(id.slice(2), Number)];
+  const first = code(id.charAt(0));
+  const sum = digits.reduce((total, digit, i) => total + digit * Math.max(8 - i, 1), Math.floor(first / 10) + (first % 10) * 9);
+  return sum % 10 === 0;
+}
+/** A national ID number, or a resident certificate number (new or old form), whose check digit fits. */
+export function memoryHasPersonalId(body: string): boolean {
+  return numberTexts(body).some((text) =>
+    Array.from(text.matchAll(idShape), (match) => numberOnly(match[1] ?? '')).some(idCheckDigitFits));
+}
+
+/** How a card number of each network starts, and how many digits it has. */
+const cardNetworks = new RegExp('^(?:' + [
+  // Visa, 16 or 19 digits. The old 13 digits are no longer issued, and product barcodes that start with 471 look the same.
+  '4(?:[0-9]{15}|[0-9]{18})',
+  '(?:5[1-5][0-9]{2}|222[1-9]|22[3-9][0-9]|2[3-6][0-9]{2}|27[01][0-9]|2720)[0-9]{12}', // Mastercard
+  '3[47][0-9]{13}', // American Express
+  '35(?:2[89]|[3-8][0-9])[0-9]{12,15}', // JCB
+  '3(?:0[0-59]|[689][0-9])[0-9]{11,16}', // Diners Club
+  '(?:6011|64[4-9][0-9]|65[0-9]{2}|62[0-9]{2})[0-9]{12,15}', // Discover, UnionPay
+].join('|') + ')$', 'u');
+// One shape per length: digits after the number (an expiry date) must not turn it into a longer number that fits nothing.
+const cardShapes = [14, 15, 16, 17, 18, 19].map((length) =>
+  new RegExp(String.raw`(?<![A-Z0-9])(?=([0-9](?:${numberGap}[0-9]){${String(length - 1)}})(?![A-Z0-9]))`, 'gu'));
+function cardCheckDigitFits(card: string): boolean {
+  const sum = Array.from(card, Number).reverse()
+    .reduce((total, digit, i) => total + (i % 2 === 0 ? digit : digit > 4 ? digit * 2 - 9 : digit * 2), 0);
+  return sum % 10 === 0;
+}
+/** A whole card number of a common network whose check digit fits. The last four digits alone are not one. */
+export function memoryHasPaymentCard(body: string): boolean {
+  return numberTexts(body).some((text) => cardShapes.some((shape) =>
+    Array.from(text.matchAll(shape), (match) => numberOnly(match[1] ?? ''))
+      .some((card) => cardNetworks.test(card) && cardCheckDigitFits(card))));
+}
+
+/**
+ * Why a cleaned note may not be kept, or null. Every place that stores a note asks this. The checks read the text without
+ * the joiners that cleaning leaves in emoji, so nothing stands between two letters or digits.
+ */
+export function memoryContentRefusal(body: string): 'secret' | 'personal_id' | 'payment_card' | null {
+  const text = stripInvisible(body);
+  if (memoryLooksSecret(text)) return 'secret';
+  if (memoryHasPersonalId(text)) return 'personal_id';
+  return memoryHasPaymentCard(text) ? 'payment_card' : null;
 }

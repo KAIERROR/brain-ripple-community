@@ -1,0 +1,14 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: go on without one that cannot be used, and the asker is told by its name
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -81,7 +81,7 @@
+     ...(unread ? ['讀不到你的 MCP 設定，這次沒有用到任何一台'] : []),
+     ...changed.map(name => 'MCP 「' + cutText(name, 100) + '」這次沒有用到：' + whyNot.changed),
+     ...(reopen ?? []).map(name => 'MCP 「' + cutText(name, 100) + '」這次沒有用到：' + whyNot.reopen),
+-    ...left.map(({ server_key, reason }) => 'MCP ' + nameOf(server_key) + '這次沒有用到：' + whyNot[reason]),
++    ...left.slice(left.length).map(({ server_key, reason }) => 'MCP ' + nameOf(server_key) + '這次沒有用到：' + whyNot[reason]),
+     ...run.servers.filter(isChanged)
+       .map(server => 'MCP ' + nameOf(server.accepted.server_key) + '的工具變了：新的和改過的要你確認後才會用'),
+   ] };

@@ -1,0 +1,14 @@
+# test: apps/api/test/server-options.integration.ts
+# expect-red: a BRIDGE_REQUEST_LIMIT that is not on or off stops the server
+diff --git a/apps/api/src/server-options.ts b/apps/api/src/server-options.ts
+--- a/apps/api/src/server-options.ts
++++ b/apps/api/src/server-options.ts
+@@ -19,7 +19,7 @@
+     orchestration: { agentQuestions: onOrOff('AGENT_QUESTIONS', env.AGENT_QUESTIONS),
+       staffAiPlan: staffAiPlan(env.STAFF_AI_PLAN),
+       takeoverApprovalWaitMs: takeoverApprovalWaitSetting(env.TAKEOVER_APPROVAL_WAIT_MS),
+-      limitBridgeRequests: onOrOff('BRIDGE_REQUEST_LIMIT', env.BRIDGE_REQUEST_LIMIT) } };
++      limitBridgeRequests: ['on', '1', 'true'].includes((env.BRIDGE_REQUEST_LIMIT ?? '').trim().toLowerCase()) } };
+ }
+ 
+ /** A switch is off when it is unset or empty. Any other word stops the server. */

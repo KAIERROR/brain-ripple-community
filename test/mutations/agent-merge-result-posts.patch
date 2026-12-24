@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: a pause pressed while a merged run works stops its answer to a reply (agent_paused); its result is no message
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -959,7 +959,7 @@
+   /** The channel a task's summary and runner notices go to (channelSummary, runnerNotice); none for an Agent DM or a
+    *  reply task (postsInChannel). */
+   summaryChannel(task: TaskRow) {
+-    if (!postsInChannel(task) || task.handoff.entry?.kind === 'agent_dm') return undefined;
++    if (task.handoff.entry?.kind === 'agent_dm') return undefined;
+     return (task.handoff.entry?.kind === 'channel' ? task.handoff.entry.channel_id : undefined) ?? task.handoff.context.channel_id ?? undefined;
+   }
+ 

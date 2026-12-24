@@ -10,6 +10,16 @@ private func soon(_ what: () -> Bool) -> Bool {
     return what()
 }
 private func mode(_ url: URL) -> mode_t { var info = stat(); return lstat(url.path, &info) == 0 ? info.st_mode & 0o777 : 0 }
+/// Only says when it was closed.
+private final class Wall: AgentWall {
+    private let guardian = NSLock()
+    private var times = 0
+    var closed: Int { guardian.withLock { times } }
+    func holds(_ pipe: AgentPipe) -> Bool { true }
+    func answer(_ params: [String: Any]) -> [String: String] { [:] }
+    func close() { guardian.withLock { times += 1 } }
+}
+private func owner(_ workspace: String, _ user: String) -> PairedOwner { PairedOwner(workspaceID: workspace, userID: user)! }
 
 @main
 private struct AgentLaunchTests {
@@ -22,7 +32,7 @@ private struct AgentLaunchTests {
         defer { try? files.removeItem(at: base) }
 
         // The arguments.
-        let arguments = AgentLaunch.arguments(folder: "/x y")
+        let arguments = AgentLaunch.arguments(folder: "/x y", proxy: 4711)
         check(arguments.contains("--remote-debugging-pipe") && !arguments.contains { $0.contains("remote-debugging-port") || $0.contains("remote-allow-origins") },
               "the browser listens on no port")
         check(arguments.contains("--user-data-dir=/x y") && !arguments.contains { $0.contains("site-isolation") || $0.contains("no-sandbox") || $0.contains("web-security") },
@@ -30,7 +40,16 @@ private struct AgentLaunchTests {
         for flag in ["--disable-sync", "--disable-extensions", "--disable-breakpad", "--disable-crash-reporter", "--disable-back-forward-cache", "--use-mock-keychain"] {
             check(arguments.contains(flag), "starts with \(flag)")
         }
-        check(AgentLaunch.folder.path.hasSuffix("/Library/Application Support/Brain Ripple/AgentBrowser") && AgentLaunch.apps == ["/Applications/Google Chrome.app", NSHomeDirectory() + "/Applications/Google Chrome.app"], "the program and the folder are fixed")
+        for flag in ["--proxy-server=http://127.0.0.1:4711", "--proxy-bypass-list=<-loopback>", "--disable-quic", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"] {
+            check(arguments.contains(flag), "has one way out: \(flag)")
+        }
+        check(arguments.filter { $0.contains("proxy") } == ["--proxy-server=http://127.0.0.1:4711", "--proxy-bypass-list=<-loopback>"] && !arguments.contains { $0.contains("resolver") || $0.contains("pac-url") }, "and nothing that opens another")
+        check(AgentLaunch.folder(owner("tnt_belltech", "usr_1")).path == NSHomeDirectory() + "/Library/Application Support/Brain Ripple/AgentBrowser/tnt_belltech.usr_1" && AgentLaunch.apps == ["/Applications/Google Chrome.app", NSHomeDirectory() + "/Applications/Google Chrome.app"], "the program and the folder are fixed")
+
+        // One folder for each person in each workspace.
+        let places = [owner("tnt_a", "usr_1"), owner("tnt_b", "usr_1"), owner("tnt_a", "usr_2"), owner("tnt_a", "usr_A"), owner("tnt_a", "usr_a"), owner("tnt_a", "usr_-a")].map(AgentLaunch.folder)
+        check(Set(places.map { $0.path.lowercased() }).count == places.count && places.allSatisfy { $0.deletingLastPathComponent() == AgentLaunch.root },
+              "another workspace or another person has another folder, also on a disk that takes A for a")
 
         // The signature. Apple's own programs stand in for Chrome, which a build machine may not have.
         check(AgentLaunch.isSigned("/bin/ls", by: "anchor apple"), "takes a program with the right signature")
@@ -57,7 +76,9 @@ private struct AgentLaunchTests {
         let preferences = profile.appendingPathComponent("Preferences")
         func read() throws -> [String: Any] { try JSONSerialization.jsonObject(with: Data(contentsOf: preferences)) as! [String: Any] }
         check(try read()["credentials_enable_service"] as? Bool == false && mode(preferences) == 0o600, "Chrome's password manager is off")
-        try Data("{\"credentials_enable_service\":true,\"profile\":{\"name\":\"Mine\",\"password_manager_enabled\":true}}".utf8).write(to: preferences)
+        func calls() throws -> String? { (try read()["webrtc"] as? [String: Any])?["ip_handling_policy"] as? String }
+        check(try calls() == "disable_non_proxied_udp", "a call between browsers sends no UDP past the proxy")
+        try Data("{\"credentials_enable_service\":true,\"profile\":{\"name\":\"Mine\",\"password_manager_enabled\":true},\"webrtc\":{\"ip_handling_policy\":\"default\"}}".utf8).write(to: preferences)
         chmod(sessions.path, 0o700)
         try Data("typed".utf8).write(to: sessions.appendingPathComponent("Tabs_1"))
         chmod(folder.path, 0o755)
@@ -65,6 +86,7 @@ private struct AgentLaunchTests {
         let again = try read(), kept = again["profile"] as? [String: Any]
         check(again["credentials_enable_service"] as? Bool == false && kept?["password_manager_enabled"] as? Bool == false && kept?["name"] as? String == "Mine",
               "settings that were changed are set back, others stay")
+        check(try calls() == "disable_non_proxied_udp", "and so is how a call between browsers goes out")
         check(try files.contentsOfDirectory(atPath: sessions.path).isEmpty && mode(sessions) == 0o500, "what earlier tabs left is removed")
         check(AgentLaunch.keepsNothing(folder), "the folder keeps nothing")
         chmod(sessions.path, 0o700)
@@ -117,6 +139,19 @@ private struct AgentLaunchTests {
         try files.createSymbolicLink(at: link, withDestinationURL: folder)
         check(!AgentLaunch.prepare(link), "a link in place of the folder is refused")
 
+        // Another person's browser starts with nothing of the first one's.
+        let people = [owner("tnt_a", "usr_1"), owner("tnt_a", "usr_2"), owner("tnt_b", "usr_1")].map { base.appendingPathComponent("People/" + AgentLaunch.folder($0).lastPathComponent, isDirectory: true) }
+        check(AgentLaunch.prepare(people[0]), "the first person's folder")
+        try Data("signed in".utf8).write(to: people[0].appendingPathComponent("Default/Cookies"))
+        check(people.dropFirst().allSatisfy { AgentLaunch.prepare($0) && !files.fileExists(atPath: $0.path + "/Default/Cookies") }, "the next person, or the next workspace, finds no sign-in of the one before")
+        check(AgentLaunch.prepare(people[0]) && files.fileExists(atPath: people[0].path + "/Default/Cookies"), "and the first one keeps theirs")
+        // A folder that can be written, so only the check for the link can refuse it.
+        let turned = base.appendingPathComponent("turned"), led = base.appendingPathComponent("led")
+        try files.createDirectory(at: led, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        try files.createSymbolicLink(at: turned, withDestinationURL: led)
+        if case .failure(.folderUnusable) = AgentLaunch.run("/bin/cat", folder: turned.appendingPathComponent("tnt_a.usr_1"), signer: "anchor apple") { check(true, "a link in place of what holds the folders is refused") } else { check(false, "a link in place of what holds the folders is refused") }
+        check(try files.contentsOfDirectory(atPath: led.path).isEmpty, "and nothing is made where it led")
+
         // The process: what it gets, and that it ends.
         setenv("SSLKEYLOGFILE", base.path + "/keys", 1)
         setenv("DYLD_PROBE", "1", 1)
@@ -126,7 +161,8 @@ private struct AgentLaunchTests {
         try Data("#!/bin/sh\n/usr/bin/env > '\(seen.path)'\nls /dev/fd >> '\(seen.path)'\nprintf '{\"method\":\"hello\"}\\0' >&4\nexec /bin/cat <&3 >&4\n".utf8).write(to: script)
         chmod(script.path, 0o700)
         let secret = open(script.path, O_RDONLY) // A file this process has open: it must not go along.
-        let child = AgentChild(program: script.path, arguments: ["--one"], folder: folder)
+        let wall = Wall()
+        let child = AgentChild(program: script.path, arguments: ["--one"], folder: folder, wall: wall)
         check(child != nil, "starts a program")
         guard let child else { exit(1) }
         let guardian = NSLock()
@@ -138,16 +174,18 @@ private struct AgentLaunchTests {
         check(!environment.contains("SSLKEYLOGFILE") && !environment.contains("DYLD") && !environment.contains("\nHOME=") && !environment.hasPrefix("HOME=") && !environment.contains("PATH="), "the environment starts empty")
         check(environment.contains("CFFIXED_USER_HOME=" + AgentLaunch.home(folder).path + "\n"), "the browser's home is the folder that cannot be written")
         check(!environment.split(separator: "\n").contains("\(secret)") || secret < 5, "no other open file goes along")
+        check(wall.closed == 0, "its way out stays open while it runs")
         child.close()
         child.close()
         check(soon { guardian.withLock { ended == 1 } } && kill(child.pid, 0) != 0, "closing the pipe ends it, once")
+        check(wall.closed == 1, "then its way out is closed")
         // One that does not end by itself.
         try Data("#!/bin/sh\ntrap '' TERM HUP\nexec 3<&- 4>&-\nwhile :; do /bin/sleep 1; done\n".utf8).write(to: script)
-        let stubborn = AgentChild(program: script.path, arguments: [], folder: folder)
+        let stubborn = AgentChild(program: script.path, arguments: [], folder: folder, wall: Wall())
         var over = false
         stubborn?.read({ _ in true }, ended: { guardian.withLock { over = true } })
         check(soon { guardian.withLock { over } } && kill(stubborn?.pid ?? 0, 0) != 0, "one that stays is ended after a while")
-        check(AgentChild(program: base.path + "/none", arguments: [], folder: folder) == nil, "a program that is not there does not start")
+        check(AgentChild(program: base.path + "/none", arguments: [], folder: folder, wall: Wall()) == nil, "a program that is not there does not start")
         // /bin/cat is Apple's: the signature of the file was fine once, what runs is of another signer.
         if case .failure(.chromeUnusable) = AgentLaunch.run("/bin/cat", folder: base.appendingPathComponent("other"), signer: AgentLaunch.signer) { check(true, "what runs is checked for its signature too") } else { check(false, "what runs is checked for its signature too") }
         if failures > 0 { print("✖ \(failures) check(s) failed"); exit(1) }

@@ -1,0 +1,15 @@
+# test: apps/web/src/sign-cards.test.tsx
+# expect-red: 首頁的核准卡：Computer Use 的一步用自己的種類簽；沒通過 Touch ID 就不送
+diff --git a/apps/web/src/human-press.ts b/apps/web/src/human-press.ts
+index 9751aff..b57cf7b 100644
+--- a/apps/web/src/human-press.ts
++++ b/apps/web/src/human-press.ts
+@@ -64,7 +64,7 @@ export function signedByHuman(action: HumanAction, about: SignedAnswer, event: B
+   return tauriDesktop().call('desktop_confirm', {
+     fields: { ...about, scope: 'once', ...signer }, click: { detail: held.detail, x: held.clientX, y: held.clientY, rect },
+   }).then(signed => signed.proof, (problem: unknown) => {
+-    if (problem instanceof DesktopFailure && problem.code === desktopConfirmNotPaired) return pressedByHuman(action, held);
++    if (problem instanceof DesktopFailure) return pressedByHuman(action, held);
+     throw new HumanPressRefused(whyNotSigned(problem));
+   });
+ }

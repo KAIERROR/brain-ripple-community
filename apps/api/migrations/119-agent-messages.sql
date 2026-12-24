@@ -247,7 +247,7 @@ REVOKE ALL ON agent_ask_groups, agent_message_targets, agent_auto_pauses, agent_
   FROM PUBLIC;
 
 -- Targets and groups: read by the asker (the message's author) and by the owner of an asked Agent; written only by
--- definers (WO-55c/d).
+-- definers.
 GRANT SELECT ON agent_message_targets, agent_ask_groups TO brain_ripple_app;
 CREATE POLICY agent_target_read ON agent_message_targets FOR SELECT TO brain_ripple_app
   USING (tenant_id = br_tenant() AND (owner_id = br_user() OR EXISTS (SELECT FROM messages m

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { after, before, test } from 'node:test';
@@ -9,13 +10,15 @@ import { WebSocket } from 'ws';
 import { audit } from '@brain-ripple/audit';
 import { agentApiPaths } from '@brain-ripple/contracts/a2a';
 import {
-  agentDetail, agentList, agentRecord, agentTemplateList, d1ReviewList, d1ReviewPaths, d1ReviewRecord, grantRefusalMessages, groupRecord,
+  agentAvatars, agentDetail, agentList, agentNameKey, agentRecord, agentTemplateList, defaultAvatarFor, d1ReviewList, d1ReviewPaths, d1ReviewRecord, grantRefusalMessages, groupRecord,
 } from '@brain-ripple/contracts/agents';
-import { tierChangeApiPaths, tierChangeList, tierChangeRecord } from '@brain-ripple/contracts/members';
+import { defaultTierLabels, tierChangeApiPaths, tierChangeList, tierChangeRecord } from '@brain-ripple/contracts/members';
 import { meView } from '@brain-ripple/contracts/auth';
 import { channelRecord, chatApiError, messagePage, messageRecord } from '@brain-ripple/contracts/chat';
+import { computerUseRunningText } from '@brain-ripple/contracts/desktop';
 import { realtimePath, serverEvent } from '@brain-ripple/contracts/realtime';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
+import { readableText } from '@brain-ripple/contracts/sidebar';
 import { createApp } from '../src/app.ts';
 import { AgentAccess } from '../src/agents.ts';
 import type { AuditInput } from '../src/audit-port.ts';
@@ -28,6 +31,7 @@ import { openDb, withSession, withSystemTenant } from '../src/db.ts';
 import type { DbSession } from '../src/db.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { attachRealtime, createPgRealtimeBus } from '../src/realtime.ts';
+import { mayRunComputerUse } from './computer-use-run.ts';
 import { joinAsFixture, tierOfRole } from './fixture-member.ts';
 
 const url = process.env.DATABASE_URL;
@@ -187,6 +191,9 @@ async function waitFor<T>(read: () => T | undefined, timeoutMs = 3000) {
 void test('GET /api/me reports the session tenant role; templates come from the package', async () => {
   assert.equal(meView.parse((await call('alice', '/me')).json).tenant_role, 'admin');
   assert.equal(meView.parse((await call('bob', '/me')).json).tenant_role, 'member');
+  // Alice is core and claims work; Bob is outer and does not (the claim routes' own check, work-claims.ts).
+  assert.equal(meView.parse((await call('alice', '/me')).json).permissions?.claim_work, true);
+  assert.equal(meView.parse((await call('bob', '/me')).json).permissions?.claim_work, false);
   const templates = agentTemplateList.parse((await call('bob', '/agent-templates')).json).items;
   assert.ok(templates.some((template) => template.name === '產品經理'));
   assert.equal(templates.length, 3);
@@ -274,7 +281,7 @@ void test('team agents: core creates and manages; outer asks; a channel-only age
 void test('(migration 074): an Agent\'s look is set at creation, changed and reset to null by whoever may rename it, and audited like a name', async () => {
   const personalInput = { ...teamInput('chn_unused'), kind: 'personal', home_channel_id: undefined, position: undefined };
   // Without a look: null (the clients show defaultAvatarFor(id)).
-  const plain = agentDetail.parse((await call('bob', '/agents', personalInput)).json);
+  const plain = agentDetail.parse((await call('bob', '/agents', { ...personalInput, avatar: null })).json);
   assert.equal(plain.avatar, null);
   const created = await call('bob', '/agents', { ...personalInput, avatar: 'av03' });
   assert.equal(created.status, 201, created.text);
@@ -328,6 +335,293 @@ void test('(migration 074): an Agent\'s look is set at creation, changed and res
   await sql`update agents set avatar = null where id = ${team.id}`.execute(admin);
 });
 
+void test('(migration 148): an Agent\'s title is set at creation, changed and removed by whoever may rename it; only who may use the Agent reads it', async () => {
+  const personalInput = { ...teamInput('chn_unused'), kind: 'personal', home_channel_id: undefined, position: undefined };
+  const templates = agentTemplateList.parse((await call('bob', '/agent-templates')).json).items;
+  const [template] = templates;
+  assert.ok(template);
+  const create = async (who: 'bob' | 'dave', input: object) => {
+    const made = await call(who, '/agents', input);
+    assert.equal(made.status, 201, made.text);
+    return agentDetail.parse(made.json);
+  };
+  // Left out: none, or the template's name. Sent: as sent, spaces around it dropped. null: none, also from a template.
+  assert.equal((await create('bob', personalInput)).title, null);
+  assert.equal((await create('bob', { ...personalInput, template_id: template.id })).title, template.name);
+  assert.equal((await create('bob', { ...personalInput, template_id: template.id, title: null })).title, null);
+  assert.equal((await create('bob', { ...personalInput, template_id: template.id, title: ' 產品顧問 ' })).title, '產品顧問');
+  const mine = await create('bob', { ...personalInput, title: '私人助理' });
+  assert.equal((await listIds('bob')).find((item) => item.id === mine.id)?.title, '私人助理');
+  for (const title of ['長'.repeat(41), '', '   ', '前[後', '前]後', '前\n後', 1]) {
+    await expectError(call('bob', '/agents', { ...personalInput, title }), 400);
+    await expectError(call('bob', '/agents/' + mine.id, { title }, 'PATCH'), 400);
+  }
+  const changed = await call('bob', '/agents/' + mine.id, { title: '長'.repeat(40) }, 'PATCH');
+  assert.equal(changed.status, 200, changed.text);
+  assert.equal(agentRecord.parse(changed.json).title, '長'.repeat(40));
+  // Not sent: kept.
+  assert.equal(agentRecord.parse((await call('bob', '/agents/' + mine.id, { name: unique('改名') }, 'PATCH')).json).title, '長'.repeat(40));
+  assert.equal(agentRecord.parse((await call('bob', '/agents/' + mine.id, { title: null }, 'PATCH')).json).title, null);
+  await expectError(call('carol', '/agents/' + mine.id, { title: '別人改' }, 'PATCH'), 404, 'NOT_FOUND');
+
+  // A company agent only its home channel may use: core sets the title, Bob (may ask) is refused like a rename, and
+  // Carol, who cannot use it, finds the title in no answer.
+  const secretTitle = '職稱探針' + run;
+  const home = await channel('dave', 'private', ['bob']);
+  const team = await create('dave', teamInput(home.id, { channel_scope_id: home.id, title: secretTitle }));
+  assert.equal(team.title, secretTitle);
+  assert.equal(agentDetail.parse((await call('bob', '/agents/' + team.id)).json).title, secretTitle);
+  await expectError(call('bob', '/agents/' + team.id, { title: '被改' }, 'PATCH'), 403, 'FORBIDDEN');
+  assert.equal(agentDetail.parse((await call('dave', '/agents/' + team.id)).json).title, secretTitle, 'unchanged after the refusal');
+  for (const path of ['/agents', '/agents?kind=team', '/agents/' + team.id, '/me', '/members', '/org-units']) {
+    assert.ok(!(await call('carol', path)).text.includes(secretTitle), path);
+  }
+  const second = '第二個' + run;
+  assert.equal((await call('dave', '/agents/' + team.id, { title: second }, 'PATCH')).status, 200);
+
+  // The audit says the title changed, never the text.
+  assert.deepEqual(audited.findLast((input) => input.action === 'agent.updated' && input.objectId === team.id)?.metadata, { fields: ['title'] });
+  const log = JSON.stringify(audited);
+  assert.ok(!log.includes(secretTitle) && !log.includes(second));
+  const stored = await sql<{ found: boolean }>`select exists (select from audit_records where metadata::text like ${'%' + second + '%'}
+    or metadata::text like ${'%' + secretTitle + '%'}) as found`.execute(admin);
+  assert.equal(stored.rows[0]?.found, false);
+});
+
+void test('(migration 148): the database refuses a malformed title, and Agents made from a template before it keep the template\'s name', async () => {
+  const personalInput = { ...teamInput('chn_unused'), kind: 'personal', home_channel_id: undefined, position: undefined };
+  const templates = agentTemplateList.parse((await call('bob', '/agent-templates')).json).items;
+  const made = await Promise.all([undefined, ...templates.map((template) => template.id)].map(async (template_id) =>
+    agentDetail.parse((await call('bob', '/agents', { ...personalInput, template_id, title: null })).json)));
+  const ids = made.map((agent) => agent.id);
+  for (const title of ['', '長'.repeat(41), ' 前有空白', '有[括號', '換\n行']) {
+    await assert.rejects(sql`update agents set title = ${title} where id = ${ids[0]}`.execute(admin), /agents_title_check/, JSON.stringify(title));
+  }
+  // The upgrade's own UPDATE, on rows as they were before it (no title), rolled back.
+  const migration = await readFile(new URL('../migrations/148-agent-title.sql', import.meta.url), 'utf8');
+  const backfill = /UPDATE agents a SET title[^;]*;/.exec(migration)?.[0];
+  assert.ok(backfill, 'the backfill of migration 148');
+  let titles: (string | null)[] = [];
+  await assert.rejects(admin.transaction().execute(async (tx) => {
+    await sql.raw(backfill).execute(tx);
+    const rows = (await sql<{ id: string; title: string | null }>`select id, title from agents where id = any(${ids}::text[])`.execute(tx)).rows;
+    titles = ids.map((id) => rows.find((row) => row.id === id)?.title ?? null);
+    throw new Error('roll back');
+  }), /roll back/);
+  assert.deepEqual(titles, [null, ...templates.map((template) => template.name)]);
+});
+
+void test('(migration 212): Agent names and titles with control or format characters are refused by the API and the database alike', async () => {
+  const personalInput = { ...teamInput('chn_unused'), kind: 'personal', home_channel_id: undefined, position: undefined };
+  const [template] = agentTemplateList.parse((await call('bob', '/agent-templates')).json).items;
+  assert.ok(template);
+  const mine = agentDetail.parse((await call('bob', '/agents', personalInput)).json);
+  const samples: [text: string, allowed: boolean][] = [
+    ['\u200b', false], ['甲\u200b乙', false], ['甲\u202e乙', false], ['甲\u2069乙', false], ['甲\u0007乙', false], ['甲\u0000乙', false],
+    ['\u200d', false], ['\ufe0f', false], ['\u3164', false], ['\u200d \u200d', false], ['\u2800', false], ['甲\u2800乙', true],
+    ['甲\u2028乙', false], ['甲\u2029乙', false], ['\u{13441}', false], ['\u{13442}', false], ['\u{16fe4}', false], ['\u{1d159}', false],
+    ['👨\u200d💻', true], ['❤\ufe0f', true], ['👨\u200d💻 工程助理', true], ['Ça va 助理', true],
+  ];
+  for (const [text, allowed] of samples) {
+    const label = JSON.stringify(text);
+    for (const [method, path, body] of [
+      ['POST', '/agents', { ...personalInput, name: text }],
+      ['POST', '/agents', { ...personalInput, title: text }],
+      ['POST', '/agents', { ...personalInput, template_id: template.id, name: text }],
+      ['PATCH', '/agents/' + mine.id, { name: text }],
+      ['PATCH', '/agents/' + mine.id, { title: text }],
+    ] as const) {
+      if (allowed) {
+        const taken = await call('bob', path, body, method);
+        assert.equal(taken.status, method === 'POST' ? 201 : 200, label + ' ' + taken.text);
+      } else await expectError(call('bob', path, body, method), 400, 'BAD_REQUEST');
+    }
+    // Postgres text cannot hold NUL at all, so no CHECK ever sees one: only the API can answer 400 for it.
+    if (text.includes('\u0000')) continue;
+    for (const [column, constraint] of [['name', /agents_name_visible/], ['title', /agents_title_visible/]] as const) {
+      const write = sql`update agents set ${sql.ref(column)} = ${text} where id = ${mine.id}`.execute(admin);
+      if (allowed) await write;
+      else await assert.rejects(write, constraint, column + ' ' + label);
+    }
+  }
+});
+
+void test('(migration 212): the database lists the same code points as the contracts, every one of Unicode', async () => {
+  const points = Array.from({ length: 0x10ffff }, (_, i) => i + 1).filter((point) => point < 0xd800 || point > 0xdfff);
+  const every = sql`generate_series(1, 1114111) as point where point not between 55296 and 57343`;
+  const stored = (await sql<{ inside: number[]; alone: number[] }>`select
+      coalesce(array_agg(point order by point) filter (where not br_text_readable('a' || chr(point) || 'b')), '{}') as inside,
+      coalesce(array_agg(point order by point) filter (where not br_text_readable(chr(point))), '{}') as alone
+    from ${every}`.execute(admin)).rows[0];
+  const inside = points.filter((point) => !readableText('a' + String.fromCodePoint(point) + 'b'));
+  assert.ok(inside.length > 200 && inside.includes(0x202e) && inside.includes(0x2028) && inside.includes(0x2029) && !inside.includes(0x200d));
+  assert.ok(stored);
+  assert.deepEqual(stored.inside, inside, 'refused inside a text');
+  assert.deepEqual(stored.alone, points.filter((point) => !readableText(String.fromCodePoint(point))), 'nothing to see alone');
+
+  // What one character counts as in a reserved name: nothing, or a letter of one. Postgres may know an older Unicode than
+  // Node: a character it has not heard of may count in the contracts only, so the API refuses more, never less.
+  const parts = ['', ...Array.from('我的幕僚agent')];
+  const wanted = new Map(points.map((point) => [point, agentNameKey(String.fromCodePoint(point))] as const).filter(([, key]) => parts.includes(key)));
+  const keys = (await sql<{ point: number; key: string; known: boolean }>`select * from (
+      select point, br_agent_name_key(chr(point)) as key, unicode_assigned(chr(point)) as known from ${every}) every_point
+    where key = any(${parts}::text[]) or point = any(${[...wanted.keys()]}::int[])`.execute(admin)).rows;
+  assert.ok(keys.some(({ point, key }) => point === 0xf9bb && key === '僚'), 'the compatibility form of 僚');
+  assert.deepEqual(keys.filter(({ point, key, known }) => key !== wanted.get(point) && (known || parts.includes(key))), []);
+});
+
+void test('(migration 212): only a 幕僚 may have one of its names, at creation, from a template and at a rename, in the API and the database', async () => {
+  const personalInput = { ...teamInput('chn_unused'), kind: 'personal', home_channel_id: undefined, position: undefined };
+  const [template] = agentTemplateList.parse((await call('bob', '/agent-templates')).json).items;
+  assert.ok(template);
+  const home = await channel('dave', 'private', ['bob']);
+  const personal = agentDetail.parse((await call('bob', '/agents', personalInput)).json);
+  const team = agentDetail.parse((await call('dave', '/agents', teamInput(home.id))).json);
+  const [staff] = await listIds('bob', 'staff');
+  assert.ok(staff, 'signing in still makes the 幕僚, by its reserved name');
+  const samples: [name: string, reserved: boolean][] = [
+    ['我的幕僚', true], ['幕僚 Agent', true], ['幕僚', true], ['幕 僚agent', true], ['幕僚\u3000ＡＧＥＮＴ', true], ['幕\u200d僚', true], ['幕\uf9bb', true],
+    ['幕僚\u2800', true], ['我的\u2800幕僚', true],
+    ['幕僚\u{13441}', true], ['幕僚\u{13442}', true], ['幕僚\u{16fe4}', true], ['幕僚\u{1d159}', true],
+    ['行銷幕僚', false], ['幕僚 Agents', false],
+  ];
+  for (const [name, reserved] of samples) {
+    for (const [who, method, path, body] of [
+      ['bob', 'POST', '/agents', { ...personalInput, name }],
+      ['bob', 'POST', '/agents', { ...personalInput, template_id: template.id, name }],
+      ['dave', 'POST', '/agents', teamInput(home.id, { name })],
+      ['bob', 'PATCH', '/agents/' + personal.id, { name }],
+      ['dave', 'PATCH', '/agents/' + team.id, { name }],
+    ] as const) {
+      if (reserved) await expectError(call(who, path, body, method), 400, 'BAD_REQUEST');
+      else assert.equal((await call(who, path, body, method)).status, method === 'POST' ? 201 : 200, name);
+    }
+    for (const id of [personal.id, team.id]) {
+      const write = sql`update agents set name = ${name} where id = ${id}`.execute(admin);
+      if (reserved) await assert.rejects(write, /agents_name_reserved/, name);
+      else await write;
+    }
+    assert.equal((await call('bob', '/agents/' + staff.id, { name }, 'PATCH')).status, 200, 'the 幕僚 itself: ' + name);
+  }
+  assert.equal((await call('bob', '/agents/' + staff.id, { name: '我的幕僚' }, 'PATCH')).status, 200);
+  // A title is no name: it may say so.
+  assert.equal((await call('bob', '/agents/' + personal.id, { title: '幕僚' }, 'PATCH')).status, 200);
+  // Someone else's Agent still answers as before, whatever the name.
+  await expectError(call('carol', '/agents/' + personal.id, { name: '我的幕僚' }, 'PATCH'), 404, 'NOT_FOUND');
+});
+
+void test('(migration 212): the upgrade cleans the names and titles that break the rule, and only those', async () => {
+  const migration = await readFile(new URL('../migrations/212-agent-text-chars.sql', import.meta.url), 'utf8');
+  const upgrade = migration.slice(migration.indexOf('DO $$'));
+  assert.match(upgrade, /^DO \$\$[\s\S]*ADD CONSTRAINT agents_name_reserved/);
+  const rows: [id: string, kind: string, name: string, title: string | null, nameAfter: string, titleAfter: string | null][] = [
+    ['fine', 'personal', '👨\u200d💻 工程', '❤\ufe0f 收藏', '👨\u200d💻 工程', '❤\ufe0f 收藏'],
+    ['fine_spaces', 'team', ' 前後有空白 ', null, ' 前後有空白 ', null],
+    ['inside', 'team', '財\u200b務\u202e長', '產品\u2066顧問', '財務長', '產品顧問'],
+    ['separators', 'team', '營運\u2028顧問\u2029', '客服\u2029專員', '營運顧問', '客服專員'],
+    ['edges', 'personal', '\u200b\u3000助理 \ufeff', '\u200b 顧問\u3000\u200b', '助理', '顧問'],
+    ['nothing', 'personal', '\u200b', '\u202e\u200b', '未命名 Agent', null],
+    ['joiners', 'personal', '\u200d \u200d', '\u3164', '未命名 Agent', null],
+    ['agent', 'personal', 'Ag\u200bent', null, '未命名 Agent', null],
+    ['reserved', 'team', '幕 僚ＡＧＥＮＴ', '幕僚', '未命名 Agent', '幕僚'],
+    ['reserved_hidden', 'personal', '我的\u200b幕僚', null, '未命名 Agent', null],
+    ['reserved_blank', 'team', '幕僚\u2800', '\u2800', '未命名 Agent', null],
+    ['reserved_blanks', 'personal', '幕\u{13441}僚\u{1d159}', '\u{13442}\u{16fe4}', '未命名 Agent', null],
+    ['longer', 'personal', '行銷幕僚', null, '行銷幕僚', null],
+    ['staff', 'staff', '我的幕僚', null, '我的幕僚', null],
+  ];
+  let after: unknown[] = [];
+  await assert.rejects(admin.transaction().execute(async (tx) => {
+    // A table of this session only, in front of the real one: the same columns, none of its checks yet.
+    await sql`create temporary table agents on commit drop as select * from public.agents limit 0`.execute(tx);
+    for (const [id, kind, name, title] of rows) {
+      await sql`insert into pg_temp.agents (tenant_id, id, kind, name, title) values (${tenantId}, ${id}, ${kind}, ${name}, ${title})`.execute(tx);
+    }
+    await sql.raw(upgrade).execute(tx);
+    after = (await sql<{ id: string; name: string; title: string | null; updated_at: Date | null }>`select id, name, title, updated_at
+      from pg_temp.agents`.execute(tx)).rows.map((row) => [row.id, row.name, row.title, row.updated_at]).sort();
+    throw new Error('roll back');
+  }), /roll back/);
+  assert.deepEqual(after, rows.map(([id, , , , name, title]) => [id, name, title, null]).sort());
+});
+
+void test('a personal Agent made without a look gets one none of the person\'s own Agents show, then the least used; others\' Agents do not count', async () => {
+  const personalInput = { ...teamInput('chn_unused'), kind: 'personal', home_channel_id: undefined, position: undefined };
+  const make = async (who: 'bob' | 'carol' | 'dave', input: object) => {
+    const made = await call(who, '/agents', input);
+    assert.equal(made.status, 201, made.text);
+    return agentDetail.parse(made.json);
+  };
+  const looks: string[] = agentAvatars.filter((code) => code !== 'av01');
+  const [, , crowded] = looks;
+  assert.ok(crowded);
+  assert.deepEqual((await listIds('carol')).filter((item) => item.kind === 'personal'), [], 'Carol starts without one');
+  // Company Agents that Carol reads and Bob's own ones: neither counts as hers.
+  const home = await channel('dave', 'private', ['bob']);
+  for (let i = 0; i < 2; i += 1) {
+    await make('dave', teamInput(home.id, { avatar: crowded }));
+    await make('bob', { ...personalInput, avatar: crowded });
+  }
+  // One that stores none still shows its default, so that one is taken as well.
+  const plain = await make('carol', { ...personalInput, avatar: null });
+  assert.equal(plain.avatar, null);
+  const mine: string[] = [defaultAvatarFor(plain.id, 'personal')];
+  while (mine.length < looks.length) mine.push((await make('carol', personalInput)).avatar ?? 'none');
+  assert.deepEqual([...mine].sort(), [...looks].sort(), 'every look once, never the staff Agent\'s');
+  // All used once. One of them picked again by hand, as sent: the next one is another.
+  const [again] = looks;
+  assert.ok(again);
+  assert.equal((await make('carol', { ...personalInput, avatar: again })).avatar, again);
+  const next = (await make('carol', personalInput)).avatar;
+  assert.ok(next && next !== again && looks.includes(next), String(next));
+  // A company Agent made without one stores none, as before.
+  assert.equal((await make('dave', teamInput(home.id))).avatar, null);
+});
+
+void test('only the owner of a personal Agent reads and turns the switch for other people\'s Agents\' questions', async () => {
+  const personalInput = { ...teamInput('chn_unused'), kind: 'personal', home_channel_id: undefined, position: undefined };
+  const made = await call('bob', '/agents', personalInput);
+  assert.equal(made.status, 201, made.text);
+  const mine = agentDetail.parse(made.json);
+  assert.equal(mine.accept_agent_questions, true, 'on unless the owner turns it off');
+  const stored = async (id: string) => (await sql<{ on: boolean }>`select accept_agent_questions as on from agents
+    where id = ${id}`.execute(admin)).rows.at(0)?.on;
+  const read = async (who: Parameters<typeof call>[0], id: string) =>
+    agentDetail.parse((await call(who, '/agents/' + id)).json).accept_agent_questions;
+  for (const on of [false, true, false]) {
+    const set = await call('bob', '/agents/' + mine.id, { accept_agent_questions: on }, 'PATCH');
+    assert.equal(set.status, 200, set.text);
+    assert.equal(agentDetail.parse(set.json).accept_agent_questions, on);
+    assert.equal(await read('bob', mine.id), on, 'the same after a reload');
+    assert.equal(await stored(mine.id), on, 'br_a2a_target reads this column');
+    const entry = audited.findLast((input) => input.action === 'agent.updated' && input.objectId === mine.id);
+    assert.deepEqual([entry?.actorId, entry?.metadata],
+      [people.bob.id, { fields: ['accept_agent_questions'], accept_agent_questions: on }]);
+  }
+  const both = await call('bob', '/agents/' + mine.id,
+    { accept_agent_questions: false, avatar: 'av02', system_prompt: '假資料：新的規則' }, 'PATCH');
+  assert.equal(both.status, 200, both.text);
+  // Nobody else, core included, reads it or turns it back on: they cannot see Bob's personal Agent.
+  for (const who of ['carol', 'alice', 'dave'] as const) {
+    await expectError(call(who, '/agents/' + mine.id), 404, 'NOT_FOUND');
+    await expectError(call(who, '/agents/' + mine.id, { accept_agent_questions: true }, 'PATCH'), 404, 'NOT_FOUND');
+  }
+  assert.equal(await stored(mine.id), false);
+
+  // A company Agent has no switch: 400 for core, 403 for the others as for any change; and nobody reads a value.
+  const home = await channel('dave', 'private', ['bob']);
+  const team = await teamAt('dave', teamInput(home.id));
+  await expectError(call('dave', '/agents/' + team.id, { accept_agent_questions: false }, 'PATCH'), 400, 'BAD_REQUEST');
+  await expectError(call('bob', '/agents/' + team.id, { accept_agent_questions: false }, 'PATCH'), 403, 'FORBIDDEN');
+  for (const who of ['dave', 'bob'] as const) assert.equal(await read(who, team.id), null, who);
+  // Nor a staff Agent, which never takes other people's questions.
+  const staff = (await listIds('bob')).find((item) => item.kind === 'staff');
+  assert.ok(staff, 'bob\'s staff Agent');
+  await expectError(call('bob', '/agents/' + staff.id, { accept_agent_questions: false }, 'PATCH'), 400, 'BAD_REQUEST');
+  assert.equal(await read('bob', staff.id), null);
+  for (const id of [team.id, staff.id]) assert.equal(await stored(id), true, 'unchanged');
+});
+
 void test('a channel-only agent with 「更外圈可提問」 stays with its channel members', async () => {
   const home = await channel('dave', 'private', ['bob']);
   const created = await call('dave', '/agents', teamInput(home.id, {
@@ -362,6 +656,26 @@ void test('groups: admins only; adding Bob raises him to assign, removing him re
   assert.equal((await listIds('bob')).find((item) => item.id === agent.id)?.my_use, 'ask');
   assert.equal(agentDetail.parse((await call('bob', '/agents/' + agent.id)).json).my_use, 'ask');
   assert.ok(audited.some((input) => input.action === 'group.member_removed' && input.objectId === group.id));
+});
+
+void test('while Computer Use may run, a new group with members waits, also with only its creator in it; an empty one does not', async () => {
+  // A group lets its members use the Agents it is given to, so any member at all counts, the creator too.
+  const make = (name: string, members: Who[]) => call('dave', '/groups', { name, member_ids: members.map((key) => people[key].id) });
+  const withBob = unique('reviewers'), ownOnly = unique('editors');
+  const work = await mayRunComputerUse(admin, tenantId, people.dave.id);
+  try {
+    for (const [name, members] of [[withBob, ['bob']], [ownOnly, ['dave']]] as const) {
+      const waits = await make(name, [...members]);
+      assert.equal(waits.status, 400, waits.text);
+      assert.equal(chatApiError.parse(waits.json).error.message, computerUseRunningText);
+    }
+    const written = await sql`select 1 from groups where tenant_id = ${tenantId} and name in (${withBob}, ${ownOnly})`.execute(admin);
+    assert.equal(written.rows.length, 0, 'the groups that waited were not written');
+    assert.equal((await make(unique('empty'), [])).status, 201);
+  } finally {
+    await work.stop();
+  }
+  assert.equal((await make(withBob, ['bob'])).status, 201);
 });
 
 void test('revocation while OpenFGA still allows: the affected agent stays hidden until both sides are reconciled', async () => {
@@ -809,7 +1123,7 @@ void test('pnpm authz:d1-migrate: sign-off first; --apply refuses until every wi
         return true;
       });
     const notices = async (who: Who) => Number((await sql<{ n: string }>`select count(*) as n from staff_messages
-      where owner_id = ${people[who].id} and role = 'staff' and body like ${'%D1 遷移%核心圈%'}`.execute(admin)).rows[0]?.n);
+      where owner_id = ${people[who].id} and role = 'staff' and body like ${`%D1 遷移%${defaultTierLabels.core}%`}`.execute(admin)).rows[0]?.n);
     const done = await runD1Migration(db, recordingAudit, sync, session, true, only);
     assert.equal(done.applied, true);
     assert.deepEqual([await notices('alice'), await notices('dave'), await notices('bob')], [1, 1, 0]);
@@ -849,6 +1163,8 @@ void test('pnpm authz:d1-migrate: sign-off first; --apply refuses until every wi
 
     const markdown = d1ReportMarkdown(dry);
     assert.ok(markdown.includes('核准授權') && markdown.includes('試跑') && markdown.includes('失敗關閉'));
+    // The word for a member's level, as in the server's other messages.
+    assert.ok(markdown.includes('規則 × 身分整批簽') && markdown.includes('身分夠、') && !markdown.includes('職等'));
     if (process.env.D1_REPORT_OUT) {
       const { writeFile } = await import('node:fs/promises');
       // Stable ids for the committed report: people first (their ids contain the run), then the rest.
@@ -920,4 +1236,61 @@ void test('four tiers drive channel creation, Agent use and exclusions, data rea
   assert.equal(settings.status, 200, settings.text);
   await expectError(call('alice', '/tier-settings', { hidden_tiers: ['guest'] }, 'PUT'), 409);
   await expectError(call('bob', '/tier-settings', { hidden_tiers: ['guest'] }, 'PUT'), 403);
+});
+
+void test('a company Agent created while a retry round runs right after its mark answers 201 and can be read at once', async () => {
+  const home = await channel('alice', 'public');
+  const rounds: boolean[] = [];
+  class RoundAfterEveryMark extends TestAuthzSync {
+    override async markPendingCommitted(tenant: string, object: Parameters<TestAuthzSync['markPendingCommitted']>[1]) {
+      await super.markPendingCommitted(tenant, object);
+      if (object.type === 'agent') rounds.push(await this.reconcile(tenant));
+    }
+  }
+  const retrying = new RoundAfterEveryMark(db, withTimeout(fga, timeoutMs), () => undefined,
+    { retry: { off: 'its only rounds are the ones after every mark' } });
+  const busy = createApp(db, resolveSession, recordingAudit, { authzSync: retrying, rateLimits: relaxed() });
+  // This file's own retry is paused: it is another AuthzSync, so it would not know of the change.
+  const response = await sync.withRetryPaused(async () => busy.request('/api/agents', {
+    method: 'POST', headers: { cookie: 'ag_user=' + people.alice.id, 'content-type': 'application/json' },
+    body: JSON.stringify(teamInput(home.id)),
+  }));
+  assert.equal(response.status, 201, await response.clone().text());
+  assert.deepEqual(rounds, [false], 'one mark was enough; the round left the Agent waiting for its change');
+  const created = agentDetail.parse(await response.json());
+  assert.equal((await call('alice', '/agents/' + created.id)).status, 200);
+});
+
+void test('a use list change whose mark a retry confirms before each of its two tries answers 503 retryable and changes nothing', async () => {
+  const home = await channel('alice', 'public');
+  const created = await call('alice', '/agents', teamInput(home.id));
+  assert.equal(created.status, 201, created.text);
+  const agent = agentDetail.parse(created.json);
+  // Pushes the agent and confirms its mark right after every mark, before the change's own transaction locks it.
+  let between = 0;
+  class RetryAfterEveryMark extends TestAuthzSync {
+    override async markPendingCommitted(tenant: string, object: Parameters<TestAuthzSync['markPendingCommitted']>[1]) {
+      await super.markPendingCommitted(tenant, object);
+      if (object.type !== 'agent') return;
+      between += 1;
+      assert.equal(await this.flush(tenant, [object]), true);
+    }
+  }
+  const retrying = new RetryAfterEveryMark(db, withTimeout(fga, timeoutMs), () => undefined,
+    { retry: { off: 'its only push is the one after every mark' } });
+  const busy = createApp(db, resolveSession, recordingAudit, { authzSync: retrying, rateLimits: relaxed() });
+  const change = { excluded: [{ subject: 'user', user_id: people.bob.id }] };
+  const response = await busy.request('/api/agents/' + agent.id, {
+    method: 'PATCH', headers: { cookie: 'ag_user=' + people.alice.id, 'content-type': 'application/json' }, body: JSON.stringify(change),
+  });
+  const body = await response.json() as { error?: { code: string; retryable?: boolean } };
+  assert.equal(response.status, 503, JSON.stringify(body));
+  assert.deepEqual([body.error?.code, body.error?.retryable], ['UNAVAILABLE', true]);
+  assert.equal(between, 2, 'marked and tried twice');
+  const after = agentDetail.parse((await call('alice', '/agents/' + agent.id)).json);
+  assert.deepEqual(after.excluded ?? [], agent.excluded ?? [], 'nothing changed');
+  // Without a retry in between, the same change goes through.
+  const done = await call('alice', '/agents/' + agent.id, change, 'PATCH');
+  assert.equal(done.status, 200, done.text);
+  assert.deepEqual(agentDetail.parse(done.json).excluded, change.excluded);
 });

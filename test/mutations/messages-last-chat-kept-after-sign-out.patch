@@ -1,0 +1,14 @@
+# test: apps/web/src/nav/nav-model.test.tsx
+# expect-red: forgetNav removes the pins, the counts, the folded Agent groups and the last conversation
+diff --git a/apps/web/src/nav/nav-model.ts b/apps/web/src/nav/nav-model.ts
+index 4b4f012c..97b693e8 100644
+--- a/apps/web/src/nav/nav-model.ts
++++ b/apps/web/src/nav/nav-model.ts
+@@ -132,7 +132,6 @@ export function forgetNav(store = storage()) {
+   dropLocalPins(store);
+   try { store?.removeItem(clicksKey); } catch { /* nothing kept */ }
+   try { store?.removeItem(foldedKey); } catch { /* nothing kept */ }
+-  try { store?.removeItem(chatLastKey); } catch { /* nothing kept */ }
+ }
+ 
+ // ---- where 「訊息」 opens --------------------------------------------------------------------------------------------

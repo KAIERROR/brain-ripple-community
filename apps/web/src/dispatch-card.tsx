@@ -1,12 +1,17 @@
-import { dispatchStatusLabels, returnCodeLabels } from '@brain-ripple/contracts/dispatch';
+import { dispatchStatusLabels, dispatchStopNotes, returnCodeLabels } from '@brain-ripple/contracts/dispatch';
 import type { DispatchCardDetail, DispatchParty, ReturnCode } from '@brain-ripple/contracts/dispatch';
+import { taskRemovedLabel } from '@brain-ripple/contracts/dm';
 import { useEffect, useRef, useState } from 'react';
 
 import { ApiFailure } from './api.ts';
-import { changedUnderYou, isSelfDispatch, maxCancelReason, maxDispatchFiles, maxRedoNote } from './dispatch-api.ts';
+import {
+  asksLocalConfirm, changedUnderYou, confirmRefusal, isSelfDispatch, limitedRefusal, localContentSentence, maxCancelReason, maxDispatchFiles,
+  maxRedoNote, sharesLocalContent,
+} from './dispatch-api.ts';
 import type { DispatchApi, DispatchChoice, DispatchCommand, DispatchOutcome } from './dispatch-api.ts';
 import { RollupPanel } from './dispatch-rollup.tsx';
 import { levelNames } from './kb-api.ts';
+import { tierName } from './tier-names.ts';
 
 const maxTransfers = 3;
 const date = new Intl.DateTimeFormat('zh-TW', { dateStyle: 'medium', timeStyle: 'short' });
@@ -71,6 +76,12 @@ export function stopInfo(card: DispatchCardDetail) {
     by: stop?.actor.kind === 'user' ? stop.actor : null };
 }
 
+/** What ended the card. A stop leaves a fixed note with a person as its actor, though nobody cancelled this card itself. */
+function stoppedLine({ by, reason }: ReturnType<typeof stopInfo>, me: string, name: (party: DispatchParty) => string) {
+  if (!by || reason === dispatchStopNotes.upstream) return '上層工作已取消或停止，這項工作也停了。';
+  return `${by.id === me ? '你' : name(by)}${reason === dispatchStopNotes.waiting ? '按了「停止」' : '取消了這一項'}。`;
+}
+
 export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismiss, now }: {
   card: DispatchCardDetail;
   me: string;
@@ -96,6 +107,8 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
   // B16: the command that just failed, so 「再試一次」 sends it again with whatever the form still holds.
   const [failed, setFailed] = useState<DispatchCommand>();
   const [files, setFiles] = useState<readonly string[]>([]);
+  // 收回 is asking whether the asker's local content may go back to who dispatched the card.
+  const [askLocal, setAskLocal] = useState(false);
   const locked = useRef(false);
 
   useEffect(() => {
@@ -118,6 +131,7 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
     setError('');
     setFailed(undefined);
     setFiles([]);
+    setAskLocal(false);
   }
 
   async function act(command: DispatchCommand) {
@@ -133,8 +147,20 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
       // 收回並改派: when the asker also dispatched it, the 改派 form opens on the returned card right away.
       if (command.type === 'reclaim' && dispatchActions(next, me).redispatch) setForm('redispatch');
     } catch (failure) {
+      const refused = confirmRefusal(command, failure);
+      const limited = limitedRefusal(card, failure);
       if (changedUnderYou(failure)) {
         setError('這項工作已經變了。請確認最新狀態再試一次。');
+        await onReload();
+      } else if (command.type === 'reclaim' && asksLocalConfirm(failure)) {
+        // The card got local content after this page read it: read it again and ask.
+        setAskLocal(true);
+        await onReload();
+      } else if (limited !== undefined) {
+        setError(limited);
+      } else if (refused !== undefined) {
+        // A stopped card stays stopped: read it again, so it shows as it is now, and say why.
+        setError(refused);
         await onReload();
       } else {
         const missing = failure instanceof ApiFailure && failure.status === 404;
@@ -153,6 +179,13 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
     ? candidates?.filter(choice => !returners.some(party => party.kind === choice.party.kind && party.id === choice.party.id))
     : candidates;
   const candidate = offered?.find(choice => choice.party.id === target);
+  // 改派 cannot send local content to anyone but the asker's own Agents, so it says so and sends nothing.
+  const keepsLocal = form === 'redispatch' && candidate !== undefined && sharesLocalContent(card, me, candidate.party, api);
+  // 收回 gives the card back to the dispatcher (the asker when they dispatched it): someone else gets it only after a yes.
+  const asksLocal = form === 'reclaim' && sharesLocalContent(card, me, card.dispatcher, api);
+  // The question belongs to the 收回 form: a card that can no longer be taken back shows it in no other form.
+  const asking = form === 'reclaim' && askLocal;
+  const localCount = card.local_content_count ?? 0;
   const formAvailable = form === 'return' ? choices.return
     : form === 'transfer' ? choices.transfer && !choices.capped
     : form === 'submit' ? choices.submit || choices.complete
@@ -181,7 +214,8 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
   return (
     <article className="decision-card dispatch-card" aria-label={card.title}>
       <header><h3>{card.title}</h3><span className="muted">{dispatchState(card, me)} · {levelNames[card.data_level]}</span>
-        {parentWaiting && <span className="state">上層工作等核准</span>}</header>
+        {parentWaiting && <span className="state">上層工作等核准</span>}
+        {card.has_local_content && <span className="state">含你的本機內容 {localCount} 項</span>}</header>
       {card.due_at && <p className={card.overdue ? 'warn' : 'muted'}>
         期限 <time dateTime={card.due_at}>{date.format(new Date(card.due_at))}</time>
         {card.overdue ? ' · 已逾期' : dueInHours > 0 && choices.return ? ` · 還有約 ${String(dueInHours)} 小時` : ''}
@@ -198,6 +232,10 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
         <dt>為何交給你</dt><dd>{card.reason}</dd>
         <dt>要交回什麼</dt><dd>{card.expected_output}</dd>
       </dl>
+      {/* An Agent wrote them and its output was removed. The card goes on; what its work made is removed by itself. */}
+      {card.reason === taskRemovedLabel && <p className="notice">
+        這張派工卡的文字{taskRemovedLabel}。{open ? '卡片沒有取消。' : ''}它開出的工作可能還有副本，需要時請{tierName('core')}到那件工作分別移除。
+      </p>}
       {pending && <p className="notice">
         {name(pending.from)}申請轉交給{name(pending.to)}。{choices.decide ? '等你同意。' : `等${decider}同意。`}
         目前仍由{name(card.assignee)}負責。原因：{pending.reason}
@@ -208,7 +246,7 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
         這項是自動派工，超過了你設的自動派工上限，所以先停下來等你確認。確認後才會派給{name(card.assignee)}，這筆不算進上限；不確認就不會派出。
       </p>}
       {stopped && <p className="notice">
-        {stopped.by ? `${stopped.by.id === me ? '你' : name(stopped.by)}取消了這一項。` : '上層工作已取消或停止，這項工作也停了。'}
+        {stoppedLine(stopped, me, name)}
         {stopped.reason ? `原因：${stopped.reason}` : ''}
         {stopped.voidedTransfer ? '待同意的轉交申請已一併作廢。' : ''}
       </p>}
@@ -216,10 +254,11 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
         <p className="notice">{last.type === 'transfer_rejected' ? '不同意轉交：' : '退回原因：'}{last.note}</p>}
       {choices.redispatch && lastReturner && <p className="notice">
         {lastReturner.kind === 'user' && lastReturner.id === me ? '你收回了這項工作。' : `${name(lastReturner)}退回了這項工作。`}
-        你可以改派給別人；不能再派給退回過的人。
+        {card.has_local_content ? '這張卡含你的本機內容，只能改派給你自己的 Agent' : '你可以改派給別人'}；不能再派給退回過的人。
       </p>}
       {choices.reclaim && <p className="notice">
-        {name(card.assignee)}已經讀不到這項工作的等級，沒辦法繼續做。你可以收回，再改派給別人。
+        {name(card.assignee)}現在的權限看不到這項工作，沒辦法繼續做。{card.has_local_content
+          ? '你可以收回，之後只能再派給你自己的 Agent。' : '你可以收回，再改派給別人。'}
       </p>}
       {card.status === 'returned' && !choices.redispatch && card.dispatcher.kind === 'agent' && <p className="muted">
         已退回給{name(card.dispatcher)}，由它改派。
@@ -231,7 +270,9 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
           ? `${name(card.dispatcher)}沒有把握，改問你驗收。${name(card.assignee)}交回了成果；自動驗收時間不變。`
           : choices.review ? `等你驗收。${name(card.assignee)}交回了成果。` : `已送驗收，等${reviewerName}驗收。`}
       </p>}
-      {(card.status === 'submitted' || card.status === 'done') && outcome?.summary &&
+      {(card.status === 'submitted' || card.status === 'done') && outcome?.summary === taskRemovedLabel &&
+        <p className="notice">成果的文字{taskRemovedLabel}。</p>}
+      {(card.status === 'submitted' || card.status === 'done') && outcome?.summary && outcome.summary !== taskRemovedLabel &&
         <details><summary>查看成果</summary><p className="dispatch-summary">{outcome.summary}</p>
           {!!outcome.files?.length && <p className="muted">附檔：{outcome.files.join('、')}</p>}</details>}
       {card.status === 'submitted' && card.auto_accept_at &&
@@ -254,11 +295,13 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
           onSubmit={event => {
             event.preventDefault();
             if (form === 'redispatch') {
-              if (candidate) void act({ type: 'redispatch', to: candidate.party });
+              if (candidate && !keepsLocal) void act({ type: 'redispatch', to: candidate.party });
               return;
             }
             if (form === 'reclaim') {
-              void act({ type: 'reclaim' });
+              // Local content goes back only after the asker says so in the box below; 先不要 sends nothing.
+              if (asksLocal && !asking) setAskLocal(true);
+              else void act({ type: 'reclaim', ...(asking ? { shareLocal: true } : {}) });
               return;
             }
             if (!reason.trim()) return;
@@ -284,12 +327,13 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
               <button type="button" className="link" onClick={() => { setCandidateError(false); setAttempt(current => current + 1); }}>重試</button>
             </p> : <label>{form === 'redispatch' ? '新的接手人' : '接手人'}
               <select value={target} disabled={busy || !offered?.length} required
-                onChange={event => { setTarget(event.currentTarget.value); }}>
+                onChange={event => { setTarget(event.currentTarget.value); if (!failed) setError(''); }}>
                 <option value="">{!offered ? '正在讀取…' : offered.length > 0 ? '選一位接手人'
                   : form === 'redispatch' ? '沒有可改派的對象' : '沒有可轉交的對象'}</option>
                 {offered?.map(choice => <option key={choice.party.id} value={choice.party.id}>{choice.name}</option>)}
               </select>
             </label>}
+            {keepsLocal && <p className="notice" role="status">{localContentSentence}</p>}
           </>}
           {needsText && <label>{form === 'submit' ? '成果摘要' : form === 'redo' ? '要修改的地方' : form === 'cancel' ? '取消原因' : '原因'}
             <textarea required maxLength={maxReason} disabled={busy} value={reason}
@@ -309,15 +353,23 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
                 onClick={() => { setFiles(current => current.filter(item => item !== file)); }}>移除</button></li>)}</ul>}
             <p className="muted">示範資料：只記下檔名，不會上傳檔案。</p>
           </div>}
-          <div className="form-actions">
+          {asking && <div role="alertdialog" aria-label="交出本機內容" className="notice">
+            <p>{`這張卡含你的本機內容${localCount > 0 ? ` ${String(localCount)} 項` : ''}。收回後會交回給${name(card.dispatcher)}，`
+              + `${name(card.dispatcher)}看得到這些內容；之後這張卡只能派給你自己的 Agent。`}</p>
+            <div className="form-actions">
+              <button type="submit" className="primary" disabled={busy}>仍要收回</button>
+              <button type="button" disabled={busy} onClick={() => { setAskLocal(false); }}>先不要</button>
+            </div>
+          </div>}
+          {!asking && <div className="form-actions">
             <button type="submit" className="primary"
-              disabled={busy || (needsText && !reason.trim()) || ((form === 'transfer' || form === 'redispatch') && !candidate)}>
+              disabled={busy || (needsText && !reason.trim()) || ((form === 'transfer' || form === 'redispatch') && !candidate) || keepsLocal}>
               {form === 'return' ? '確認退回' : form === 'decline' ? '確認不同意' : form === 'transfer' ? '送出申請'
                 : form === 'redispatch' ? '確認改派' : form === 'reclaim' ? '確認收回' : form === 'cancel' ? '確認取消這一項'
                 : form === 'redo' ? '確認退回修改' : choices.complete ? '確認完成' : '送出驗收'}
             </button>
             <button type="button" disabled={busy} onClick={clearForm}>{form === 'cancel' ? '先不要' : '取消'}</button>
-          </div>
+          </div>}
         </form>
       ) : <>
         <div className="form-actions">

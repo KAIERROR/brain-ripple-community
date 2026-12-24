@@ -1,15 +1,15 @@
 import { expect, test, type Page } from '@playwright/test';
+import { signInHere } from './nav.ts';
 
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
 const slow = { timeout: 15_000 };
-const needsMe = (page: Page) => page.getByRole('region', { name: /^要我處理/ });
+const needsMe = (page: Page) => page.getByRole('region', { name: /^要你處理/ });
 const name = '對外寄出郵件（假資料）';
 
 test('核准卡編輯內文：固定欄位不能改、看差異、加連結被擋、送出編輯後版本只執行一次', async ({ page }) => {
   test.skip(process.env['PLAYWRIGHT_USE_DEMO'] === '1', '核准卡編輯目前只在本機預覽的假資料提供。');
   await page.goto(configUrl('webUrl') + '/');
-  await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await signInHere(page);
   await page.goto(configUrl('mockUrl'));
   const card = needsMe(page).getByRole('article', { name: '核准卡：' + name });
   await expect(card).toBeVisible(slow);

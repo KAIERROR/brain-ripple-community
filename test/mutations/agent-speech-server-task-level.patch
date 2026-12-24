@@ -1,0 +1,14 @@
+# test: apps/api/test/rls-agent-messages.integration.ts
+# expect-red: the channel level, the task label, the work item level, a pause and a guest each decide
+diff --git a/apps/api/src/a2a-speech.ts b/apps/api/src/a2a-speech.ts
+--- a/apps/api/src/a2a-speech.ts
++++ b/apps/api/src/a2a-speech.ts
+@@ -80,7 +80,7 @@
+     where tenant_id = ${session.tenantId} and id = ${workItemId}`.execute(tx)).rows.at(0) : undefined;
+   if (workItemId && !workItem) return denied;
+   const taskLevel = [task.kb_level, task.thread_level].reduce<DataLevel>((level, source) =>
+-    source && dataLevelRank[source] > dataLevelRank[level] ? source : level, task.data_level);
++    source && dataLevelRank[source] > dataLevelRank[level] ? source : level, 'public');
+   const personStarted = (task.origin === 'person' && channel.human_started)
+     || (replyTaskId !== undefined && (await sql<{ started: boolean }>`
+       select br_a2a_reply_started(${replyTaskId}) as started`.execute(tx)).rows.at(0)?.started === true);

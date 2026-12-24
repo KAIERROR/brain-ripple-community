@@ -1,0 +1,14 @@
+# test: apps/api/test/takeover.integration.ts
+# expect-red: the server marks waiting, failed and cancelled lines for every reader alike, and no other line
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -165,7 +165,7 @@ function toMessage(row: MessageRow) {
+     mentions: row.mentions, created_at: iso(row.created_at), edited_at: iso(row.edited_at),
+     kind: row.kind, via_agent_id: row.via_agent_id, deleted_at: iso(row.deleted_at), deleted_by: row.deleted_by,
+     ...(row.origin && row.deleted_at === null && { origin: row.origin }),
+-    ...(lineOffersTakeover(row) && { offers_takeover: true }),
++    ...(lineOffersTakeover({ ...row, body: row.agent_summary_body ?? row.body }) && { offers_takeover: true }),
+     // The Agent fields of an Agent message; a tombstone keeps none of them either.
+     ...(row.kind === 'agent_message' && row.deleted_at === null && {
+       agent_id: row.agent_id ?? undefined, agent_owner_id: row.agent_owner_id ?? undefined,

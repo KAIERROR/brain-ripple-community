@@ -11,10 +11,16 @@ export default [
   {
     table: 'work_items', columns: ['status'],
     readBy: {
+      br_link_agent_message: 'through plain helper br_agent_ask_item, only returned, not used: the ' +
+        'link holds the item\'s id and nothing of its status',
+      br_post_agent_ask: 'the answer says it in a fixed word (br_agent_ask_answer); a reader changing ' +
+        'it through the status route is the fact being told, and an unknown one is refused',
+      br_release_agent_ask: 'only names decision_cards.status and agent_tasks.status; from work_items ' +
+        'it reads data_level (no UPDATE grant), never work_items.status',
       br_space_all_done: 'reads whether every work item of a space is done or cancelled, for a schedule condition as its ' +
         'owner (schedules.ts conditionHolds). A reader changing an item\'s status through the status route is the ' +
         'condition the schedule waits for; an item the owner cannot read counts as not done whatever its status',
-      br_dispatch_party: 'only names dispatch_cards.status (c.status <> needs_confirm); from work_items it ' +
+      br_dispatch_party: 'only names dispatch_cards.status (needs_confirm, stopped); from work_items it ' +
         'reads data_level (br_dispatch_tier_reads), which the app cannot write, never work_items.status',
       br_dispatch_archive: 'only names dispatch_cards.status (c.status = done); from work_items it reads ' +
         'space_id for the result and the rollup, never work_items.status',
@@ -28,11 +34,32 @@ export default [
         'data_level (br_dispatch_tier_reads), which the app cannot write, never work_items.status',
       br_dispatch_auto_accepted_people: 'only names dispatch_cards.status (done); from work_items only data_level ' +
         '(br_dispatch_party_of), never work_items.status',
+      br_remove_task_output: 'only names agent_tasks.status and staff_plans.status; of work_items it only reads and replaces ' +
+        'the title of a card that the removed task sent out (br_clear_task_copies, 169)',
     },
     why: graph,
   },
-  { table: 'work_items', columns: ['updated_at'], readBy: { br_remove_message_promotions: stamped }, why: graph },
+  {
+    table: 'work_items', columns: ['updated_at'],
+    readBy: {
+      br_remove_message_promotions: stamped,
+      br_remove_task_output: 'only names dispatch_rollups.updated_at (through br_find_task_copies, 169), not this column',
+      br_link_agent_message: 'through plain helper br_agent_ask_item, only returned, not used: the ' +
+        'link holds the item\'s id only',
+      br_post_agent_ask: 'the answer gives it as the time of the facts (最後更新, as_of); nothing is ' +
+        'decided on it',
+    },
+    why: graph,
+  },
   { table: 'decisions', columns: ['updated_at'], readBy: { br_remove_message_promotions: stamped }, why: graph },
+  {
+    table: 'waits', columns: ['status'],
+    readBy: {
+      br_post_agent_message: 'only has the word waits in a comment (a later archive waits for the lock) and reads ' +
+        'agent_tasks.status; never the table waits',
+    },
+    why: graph,
+  },
   { table: 'decisions', columns: ['decided_at', 'status', 'superseded_by'], readBy: {}, why: graph },
   { table: 'goals', columns: ['status', 'updated_at'], readBy: {}, why: graph },
   {
@@ -40,7 +67,7 @@ export default [
     why: graph + '; run records are inserted by the orchestrator (orchestration.ts finish), not updated',
   },
   { table: 'spaces', columns: ['status', 'updated_at'], readBy: {}, why: graph },
-  { table: 'waits', columns: ['status', 'updated_at'], readBy: {}, why: graph },
+  { table: 'waits', columns: ['updated_at'], readBy: {}, why: graph },
   {
     table: 'work_items', columns: ['claim_source', 'claimed_agent_id', 'claimed_at', 'claimed_by_user_id'],
     readBy: {},

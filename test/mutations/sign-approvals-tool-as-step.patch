@@ -1,0 +1,16 @@
+# test: apps/web/src/sign-cards.test.tsx
+# expect-red: 首頁的核准卡：外部工具的卡照一般核准簽，只這一次，不當成 Computer Use 的一步
+diff --git a/apps/web/src/human-press.ts b/apps/web/src/human-press.ts
+--- a/apps/web/src/human-press.ts
++++ b/apps/web/src/human-press.ts
+@@ -33,8 +33,8 @@
+  *  Never an MCP change: desktop_confirm does not sign one (contracts desktopConfirm). */
+ export type SignedAnswer = Pick<DesktopProofFields, 'id' | 'answer' | 'issued_at'> & { kind: Exclude<DesktopProofFields['kind'], 'mcp_change'> };
+ 
+-export const approveOf = (card: { id: string; created_at: string; kind?: string | undefined }): SignedAnswer => ({
+-  kind: card.kind === 'computer_use' ? 'computer_use_step' : 'approval', id: card.id, answer: 'approve', issued_at: card.created_at,
++export const approveOf = (card: { id: string; created_at: string; kind?: string | undefined; allow_tool_bridge_id?: string | undefined }): SignedAnswer => ({
++  kind: card.kind === 'computer_use' || card.allow_tool_bridge_id ? 'computer_use_step' : 'approval', id: card.id, answer: 'approve', issued_at: card.created_at,
+ });
+ 
+ let signer: Pick<DesktopProofFields, 'tenant_id' | 'user_id'> | undefined;

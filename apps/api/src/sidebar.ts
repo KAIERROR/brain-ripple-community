@@ -3,10 +3,9 @@ import { Hono } from 'hono';
 import { sql } from 'kysely';
 import {
   agentConversationList, agentConversationRead, agentFiling, agentFolderCreate, agentFolderList, agentFolderMax, agentFolderOrder, agentFolderRecord,
-  agentFolderRefusalMessages, agentFolderRename, defaultFolderNames, defaultPinned, navCategory, sidebarPrefs,
+  agentFolderRefusalMessages, agentFolderRename, defaultFolderNames, defaultPinned, nameKey, navCategory, sidebarPrefs,
   sidebarPrefsUpdate, systemFolderNames,
 } from '@brain-ripple/contracts/sidebar';
-import { stripInvisible } from '@brain-ripple/contracts/sidebar';
 import type { AgentFolderRefusal, NavCategory } from '@brain-ripple/contracts/sidebar';
 
 import { agentConversations, markConversationRead } from './agent-conversations.ts';
@@ -31,8 +30,7 @@ export class FolderRefused extends Error {
   }
 }
 
-export const folderNameKey = (name: string) =>
-  stripInvisible(stripInvisible(name).normalize('NFKC').toLowerCase());
+export const folderNameKey = nameKey;
 
 export interface SidebarRouteOptions {
   access: AgentAccess;
@@ -71,16 +69,18 @@ export function sidebarRoutes(db: Db, { access, limiter, readLimiter }: SidebarR
   const lockFolders = (tx: DbTransaction, session: DbSession) =>
     sql`select pg_advisory_xact_lock(hashtextextended(${'agent_folders:' + session.tenantId + ':' + session.userId}, 0))`
       .execute(tx);
-  /** 置頂 and 封存 exist for everyone from their first use, after any folders already there. Note: this writes, and
-   *  GET /agent-folders calls it, so that GET needs a read-write transaction (withSession, not withSessionReadOnly);
-   *  ON CONFLICT DO NOTHING on the one-per-system index makes two first reads at once harmless. */
   const ensureSystem = async (tx: DbTransaction, session: DbSession) => {
-    for (const system of ['pinned', 'archived'] as const) {
-      const name = systemFolderNames[system];
-      await sql`insert into agent_folders (id, tenant_id, user_id, name, name_key, system, position)
-        select ${'afd_' + randomUUID()}, ${session.tenantId}, ${session.userId}, ${name}, ${folderNameKey(name)}, ${system},
-          coalesce((select max(position) + 1 from agent_folders where tenant_id = ${session.tenantId} and user_id = ${session.userId}), 0)
-        on conflict (tenant_id, user_id, system) where system is not null do nothing`.execute(tx);
+    const made = (await sql`select 1 from agent_folders where tenant_id = ${session.tenantId} and user_id = ${session.userId}
+      and system is not null`.execute(tx)).rows.length;
+    if (made < 2) {
+      await lockFolders(tx, session);
+      for (const system of ['pinned', 'archived'] as const) {
+        const name = systemFolderNames[system];
+        await sql`insert into agent_folders (id, tenant_id, user_id, name, name_key, system, position)
+          select ${'afd_' + randomUUID()}, ${session.tenantId}, ${session.userId}, ${name}, ${folderNameKey(name)}, ${system},
+            coalesce((select max(position) + 1 from agent_folders where tenant_id = ${session.tenantId} and user_id = ${session.userId}), 0)
+          on conflict (tenant_id, user_id, system) where system is not null do nothing`.execute(tx);
+      }
     }
     const due = await sql`update agent_folders set defaults_made = true where tenant_id = ${session.tenantId}
       and user_id = ${session.userId} and system = 'pinned' and not defaults_made returning id`.execute(tx);

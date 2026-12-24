@@ -1,0 +1,13 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: each card is allowed for its own kind of thing only
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -366,7 +366,6 @@
+       // Only the card of an MCP call that says which time its server was turned on has a tool to allow.
+       const tool = scope === 'conversation_tool' && card.mcp_server_key && card.mcp_tool && card.mcp_accepted_id
+         ? { server_key: card.mcp_server_key, tool: card.mcp_tool } : null;
+-      if (scope === 'conversation_tool' && !tool) throw new ApiError('BAD_REQUEST');
+       const proven = decision === 'approve' && (step ?? tool) !== null;
+       // Its proof, from the Mac that asked. Locks that Bridge's row, so before the task's (Bridge → task).
+       if (proven) await requireCardProof(tx, session, card, step ? 'computer_use_step' : 'approval', scope, proof);

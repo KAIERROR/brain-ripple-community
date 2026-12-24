@@ -1,0 +1,14 @@
+# test: apps/web/src/home-board.test.tsx
+# expect-red: the company's cards: new folders under 要你處理, my invitations counted under 等待中; a failed read is not 「nothing」
+diff --git a/apps/web/src/home-board.tsx b/apps/web/src/home-board.tsx
+--- a/apps/web/src/home-board.tsx
++++ b/apps/web/src/home-board.tsx
+@@ -164,7 +164,7 @@ export function HomeBoard({ agents, inbox, api, user, members, requests, dispatc
+   const counts: Record<HomeColumn, number> = {
+     'needs-me': count,
+     doing: size(lists.doing),
+-    waiting: size(lists.waiting) + (company.invitations?.length ?? 0) + memberRequests.waiting.length,
++    waiting: size(lists.waiting) + memberRequests.waiting.length,
+   };
+   const loading = !agents.loaded || (work === undefined && !failed);
+   const claimable = claimableCount(agents.permissions?.claim_work, work);

@@ -1,0 +1,15 @@
+# test: apps/api/test/auth-session-retention.integration.ts
+# expect-red: sessions expired over an hour ago are deleted; sessions expired less than an hour ago and valid ones stay
+diff --git a/apps/api/src/session-retention.ts b/apps/api/src/session-retention.ts
+index 58c7120a..cb147453 100644
+--- a/apps/api/src/session-retention.ts
++++ b/apps/api/src/session-retention.ts
+@@ -18,7 +18,7 @@ export const sessionRetentionQueue = 'session-retention';
+ export const sessionRetentionCron = '29 4 * * *';
+ export const sessionRetentionBatch = 1000;
+ 
+-const expiredBefore = sql`now() - interval '1 hour'`;
++const expiredBefore = sql`now()`;
+ 
+ export class SessionRetention {
+   private readonly db: Db;

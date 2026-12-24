@@ -10,6 +10,7 @@ import type { AuthzSync } from './authz-sync.ts';
 import { withSession } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { ApiError, readBody } from './http.ts';
+import { refuseWhileComputerUse } from './computer-use-guard.ts';
 import type { KbService } from './kb.ts';
 import type { RateLimiter } from './rate-limit.ts';
 
@@ -52,7 +53,7 @@ export async function refsOf(tx: DbTransaction, session: DbSession, scope: RefSc
        where r.object_type = 'work' and w.tenant_id = r.tenant_id and w.id = r.object_id and br_work_level_readable(w.data_level)
       union all
       select d.title, d.status from decisions d
-       where r.object_type = 'decision' and d.tenant_id = r.tenant_id and d.id = r.object_id
+       where r.object_type = 'decision' and d.tenant_id = r.tenant_id and d.id = r.object_id and br_work_level_readable(d.data_level)
       union all
       select k.title, null::text from kb_docs k
        where r.object_type = 'doc' and k.tenant_id = r.tenant_id and k.id = r.object_id and k.trashed_at is null
@@ -102,10 +103,11 @@ export function refRoutes(db: Db, { audit, sync, kb, searchLimiter, postLimiter 
         order by updated_at desc, id limit ${refSearchMax}`
         .execute(tx).then((result) => result.rows) : [],
       wants('decision') ? sql<{ id: string; title: string; status: string }>`select id, title, status from decisions
-        where tenant_id = ${session.tenantId} and title ilike ${pattern} order by updated_at desc, id limit ${refSearchMax}`
+        where tenant_id = ${session.tenantId} and br_work_level_readable(data_level) and title ilike ${pattern}
+        order by updated_at desc, id limit ${refSearchMax}`
         .execute(tx).then((result) => result.rows) : [],
     ]));
-    const docs = wants('doc') ? (await kb.search(session, q, undefined, refSearchMax)).items : [];
+    const docs = wants('doc') ? (await kb.search(session, 'person', q, undefined, refSearchMax)).items : [];
     const lists = [
       work.map((row) => ({ type: 'work' as const, id: row.id, title: row.title, status: row.status })),
       decisions.map((row) => ({ type: 'decision' as const, id: row.id, title: row.title, status: row.status })),
@@ -142,6 +144,7 @@ export function refRoutes(db: Db, { audit, sync, kb, searchLimiter, postLimiter 
     if (!input.success) throw new ApiError('BAD_REQUEST');
     const { conversation, doc_id } = input.data;
     const result = await withSession(db, session, async (tx) => {
+      await refuseWhileComputerUse(tx, session);
       let row: { shared: number; skipped: number } | undefined;
       try {
         row = (await sql<{ shared: number; skipped: number }>`select shared, skipped
@@ -169,7 +172,7 @@ export function refRoutes(db: Db, { audit, sync, kb, searchLimiter, postLimiter 
     if (!input.success) throw new ApiError('NOT_FOUND');
     const { doc_id, user_id } = input.data;
     const result = await withSession(db, session, async (tx) => {
-      let row: { removed_count: number; removed_via: ('sync' | 'mention')[]; still_in_frontmatter: boolean } | undefined;
+      let row: { removed_count: number; removed_via: ('sync' | 'mention' | 'request')[]; still_in_frontmatter: boolean } | undefined;
       try {
         row = (await sql<NonNullable<typeof row>>`select removed_count, removed_via, still_in_frontmatter
           from br_kb_share_revoke(${doc_id}, ${user_id})`.execute(tx)).rows.at(0);

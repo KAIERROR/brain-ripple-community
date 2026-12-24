@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-import-suggest.integration.ts
+# expect-red: the server's sensitive words are the database's words
+diff --git a/apps/api/migrations/175-kb-import-preview.sql b/apps/api/migrations/175-kb-import-preview.sql
+index 5fd53183..df33e31d 100644
+--- a/apps/api/migrations/175-kb-import-preview.sql
++++ b/apps/api/migrations/175-kb-import-preview.sql
+@@ -63,7 +63,7 @@ CREATE TABLE kb_sensitive_name_words (
+   word text PRIMARY KEY CHECK (length(word) BETWEEN 1 AND 40)
+ );
+ INSERT INTO kb_sensitive_name_words (word)
+-  VALUES ('薪資'), ('人事'), ('合約'), ('財報'), ('報價'), ('身分證'), ('存摺');
++  VALUES ('薪資'), ('人事'), ('合約'), ('財報'), ('報價'), ('身分證'), ('存摺'), ('印鑑');
+ ALTER TABLE kb_sensitive_name_words ENABLE ROW LEVEL SECURITY;
+ REVOKE ALL ON kb_sensitive_name_words FROM PUBLIC;
+ 

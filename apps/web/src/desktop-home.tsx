@@ -3,8 +3,10 @@ import { useEffect, useState } from 'react';
 import { z } from 'zod';
 
 import { desktopSignInText } from './api.ts';
-import { DesktopBehaviorSettings, readBuiltInBridge } from './desktop-settings.tsx';
+import { builtInBridgeText, DesktopBehaviorSettings, readBuiltInBridge } from './desktop-settings.tsx';
 import type { BuiltInBridge } from './desktop-settings.tsx';
+import { ComputerUseSettings } from './this-mac/computer-use.tsx';
+import { tauriDesktop } from './this-mac/desktop-api.ts';
 
 export const serverConnection = z.object({
   url: z.string().nullable(),
@@ -59,7 +61,7 @@ export function ServerForm({ connection, error, onSave, onRetry }: {
             <input type="url" inputMode="url" autoComplete="url" required placeholder="https://brain.bell-tech.com"
               value={url} onChange={event => { setUrl(event.currentTarget.value); }} />
           </label>
-          <p className="muted">只接受 https；這台 Mac 上的測試伺服器（localhost，只給開發用）可以用 http。變更後要在新伺服器重新配對 Bridge。</p>
+          <p className="muted">只接受 https；這台 Mac 上的測試伺服器（localhost，只給開發用）可以用 http。變更後要在新伺服器重新連接這台電腦。</p>
           <div className="form-actions">
             <button type="submit" disabled={checking}>連線</button>
             {connection.url && <button type="button" onClick={() => { setEditing(false); setUrl(connection.url ?? ''); }}>取消</button>}
@@ -88,14 +90,66 @@ export function BrowserSignIn({ connected, onStart }: { connected: boolean; onSt
   );
 }
 
+export type TokenEnd = { action: 'disconnect' } | { action: 'server'; url: string };
+
+export function asksBeforeTokenEnd(bridge: BuiltInBridge | undefined, end: TokenEnd, currentUrl: string | null | undefined) {
+  if (bridge?.phase !== 'member_left_data_kept') return false;
+  return end.action === 'disconnect' || end.url.trim() !== (currentUrl ?? '');
+}
+
+export interface KeptQuestion { end: TokenEnd; kept: string[] }
+
+export async function startTokenEnd(bridge: BuiltInBridge | undefined, next: TokenEnd, currentUrl: string | null | undefined,
+  end: (next: TokenEnd) => void, show: (question: KeptQuestion) => void) {
+  if (!asksBeforeTokenEnd(bridge, next, currentUrl)) { end(next); return; }
+  const kept = await invoke('bridge_kept').then(value => z.array(z.string()).safeParse(value).data ?? [], () => []);
+  show({ end: next, kept });
+}
+
+export const keptQuestionText = '還有本機工作資料沒刪掉。中斷之後，App 不會再自動刪除這些資料，要請你自己刪：';
+
+export function KeptDataQuestion({ end, kept, onConfirm, onCancel }: {
+  end: TokenEnd; kept: string[]; onConfirm: () => void; onCancel: () => void;
+}) {
+  return (
+    <section role="alertdialog" aria-labelledby="desktop-kept" aria-describedby="desktop-kept-text">
+      <h2 id="desktop-kept">{end.action === 'disconnect' ? '確定要中斷配對嗎？' : '確定要變更伺服器嗎？'}</h2>
+      <p id="desktop-kept-text">{keptQuestionText}</p>
+      <ul>{(kept.length ? kept : ['（位置不明）']).map(path => <li key={path}><code>{path}</code></li>)}</ul>
+      <div className="form-actions">
+        <button type="button" onClick={onConfirm}>{end.action === 'disconnect' ? '仍要中斷配對' : '仍要變更伺服器'}</button>
+        <button type="button" onClick={onCancel}>取消</button>
+      </div>
+    </section>
+  );
+}
+
 export function BridgePairing({ bridge, error, onDisconnect }: {
   bridge: BuiltInBridge | undefined; error: string; onDisconnect: () => void;
 }) {
   if (!bridge || bridge.phase === 'not_paired') return null;
+  if (bridge.phase === 'keychain_unreadable') {
+    return (
+      <section aria-labelledby="desktop-bridge">
+        <h2 id="desktop-bridge">電腦連線</h2>
+        <p className="muted">{builtInBridgeText(bridge)}</p>
+      </section>
+    );
+  }
+  if (bridge.phase === 'token_damaged') {
+    return (
+      <section aria-labelledby="desktop-bridge">
+        <h2 id="desktop-bridge">電腦連線</h2>
+        <p className="muted">這台 Mac 存的配對權杖壞了，這台電腦沒辦法連線，解鎖鑰匙圈也沒有用。先在這裡清除，再到伺服器的「設定」重新連接這台電腦。</p>
+        {error && <p className="error" role="alert">{error}</p>}
+        <button type="button" onClick={onDisconnect}>清除權杖</button>
+      </section>
+    );
+  }
   return (
     <section aria-labelledby="desktop-bridge">
-      <h2 id="desktop-bridge">Bridge 配對</h2>
-      <p className="muted">要把這台 Mac 配對到別的帳號，先在這裡中斷，再到伺服器的「設定：Brain Bridge」重新配對。</p>
+      <h2 id="desktop-bridge">電腦連線</h2>
+      <p className="muted">要把這台 Mac 連接到別的帳號，先在這裡中斷，再到伺服器的「設定」重新連接這台電腦。</p>
       {error && <p className="error" role="alert">{error}</p>}
       <button type="button" onClick={onDisconnect}>中斷配對</button>
     </section>
@@ -107,6 +161,9 @@ export function DesktopHome() {
   const [error, setError] = useState('');
   const [bridge, setBridge] = useState<BuiltInBridge>();
   const [bridgeError, setBridgeError] = useState('');
+  const [question, setQuestion] = useState<KeptQuestion>();
+  // The app answers the Computer Use commands only on this page. Made once.
+  const [desktop] = useState(tauriDesktop);
   useEffect(() => {
     let active = true;
     const poll = () => {
@@ -122,19 +179,27 @@ export function DesktopHome() {
     void call.then(value => { setConnection(serverConnection.parse(value)); },
       (reason: unknown) => { setError(typeof reason === 'string' ? reason : '無法連線。'); });
   };
+  const end = (next: TokenEnd) => {
+    setQuestion(undefined);
+    if (next.action === 'server') { update(invoke('set_server_url', { url: next.url })); return; }
+    setBridgeError('');
+    void invoke('bridge_disconnect').then(() => readBuiltInBridge()).then(setBridge,
+      () => { setBridgeError(bridge?.phase === 'token_damaged' ? '無法清除權杖，請再試一次。' : '無法中斷配對，請再試一次。'); });
+  };
+  const ask = (next: TokenEnd) => { void startTokenEnd(bridge, next, connection?.url, end, setQuestion); };
   return (
     <main className="desktop-home">
       <h1>Brain Ripple</h1>
+      {/* Above everything the poll changes: a widening button must not move between the press and the app's check. */}
+      <ComputerUseSettings desktop={desktop} heading="h2" />
+      {question && <KeptDataQuestion end={question.end} kept={question.kept}
+        onConfirm={() => { end(question.end); }} onCancel={() => { setQuestion(undefined); }} />}
       {connection && <ServerForm key={connection.url ?? ''} connection={connection} error={error}
-        onSave={url => { update(invoke('set_server_url', { url })); }}
+        onSave={url => { ask({ action: 'server', url }); }}
         onRetry={() => { update(invoke('connect_retry')); }} />}
       <BrowserSignIn connected={connection?.phase === 'connected'} onStart={() => invoke('desktop_login_start')} />
-      <BridgePairing bridge={bridge} error={bridgeError} onDisconnect={() => {
-        setBridgeError('');
-        void invoke('bridge_disconnect').then(() => readBuiltInBridge()).then(setBridge,
-          () => { setBridgeError('無法中斷配對，請再試一次。'); });
-      }} />
-      <DesktopBehaviorSettings editable />
+      <BridgePairing bridge={bridge} error={bridgeError} onDisconnect={() => { ask({ action: 'disconnect' }); }} />
+      <DesktopBehaviorSettings />
     </main>
   );
 }

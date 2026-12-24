@@ -1,0 +1,17 @@
+# test: apps/api/test/rls-archived-channel.integration.ts
+# expect-red: a member cannot post, upload or edit in an archived channel; reading stays and reopening restores the rest
+# expect-red: a post made while the channel is being archived is refused
+# expect-red: the summary of an Agent or a schedule is not posted in an archived channel
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+index 8c44067c..bbe8447e 100644
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -1194,7 +1194,7 @@ export async function insertChannelMessage(tx: DbTransaction, session: DbSession
+   const { channelId } = input;
+   const id = 'msg_' + randomUUID();
+   const { seq } = (await sql<{ seq: string }>`update channels set last_seq = last_seq + 1
+-    where tenant_id = ${session.tenantId} and id = ${channelId} and not archived
++    where tenant_id = ${session.tenantId} and id = ${channelId}
+     returning last_seq as seq`.execute(tx)).rows[0] ?? {};
+   if (!seq) throw new ApiError(await channelArchivedFor(tx, session, channelId) ? 'CHANNEL_ARCHIVED' : 'NOT_FOUND');
+   await sql`insert into messages (id, tenant_id, channel_id, seq, topic, body, author_id, kind, origin)

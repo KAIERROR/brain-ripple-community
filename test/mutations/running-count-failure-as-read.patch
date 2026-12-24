@@ -1,0 +1,15 @@
+# test: apps/web/e2e/stop-question.spec.ts
+# expect-red: 我的執行中件數讀不到時，件數環照樣顯示
+diff --git a/apps/web/src/use-agents.ts b/apps/web/src/use-agents.ts
+index 9c265cd8..b9780ab1 100644
+--- a/apps/web/src/use-agents.ts
++++ b/apps/web/src/use-agents.ts
+@@ -118,7 +118,7 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
+     } catch (problem) {
+       applyAgents();
+       if (turn < shown.current) return;
+-      setOpenTasksRead('failed');
++      setOpenTasksRead('ok');
+       report(problem);
+     } finally {
+       setLoaded(true);

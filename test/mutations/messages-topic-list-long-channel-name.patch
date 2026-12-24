@@ -1,0 +1,17 @@
+# test: apps/web/e2e/messages-header.spec.ts
+# expect-red: 頻道名很長時，主題清單仍在按鈕正下方而且不超出畫面（760、1120 寬，假資料）
+diff --git a/apps/web/src/style.css b/apps/web/src/style.css
+index b0b30e8e..b14d964d 100644
+--- a/apps/web/src/style.css
++++ b/apps/web/src/style.css
+@@ -192,10 +192,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
+   .topic-menu { position: static; }
+   .topic-menu-list { top: auto; margin-top: 4px; }
+ }
+-/* Wider, the list opens under its button: a long channel name ends in 「…」 early enough to leave the list its 280px and the gap. */
+-@media (min-width: 741px) {
+-  .conversation-header h1:has(+ .topic-menu) { max-width: calc(100% - 292px); }
+-}
+ .topic-menu-list .new-topic { color: var(--c-text-2); }
+ .topic-menu-list input.new-topic { color: var(--c-text); }
+ /* Gray, but at least 4.5:1 on the page (WCAG AA): --c-text-2 on --c-bg is about 9:1. */

@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-vectors-folder-setup.integration.ts
+# expect-red: the text of a waiting folder never reaches the embedder; once it is set up the folder is indexed
+diff --git a/apps/api/src/kb-vectors.ts b/apps/api/src/kb-vectors.ts
+index 99d2134..ddeabd2 100644
+--- a/apps/api/src/kb-vectors.ts
++++ b/apps/api/src/kb-vectors.ts
+@@ -327,7 +327,7 @@
+       const ids = await withKbSync(this.db, tenantId, async (tx) => (await sql<{ id: string }>`select d.id from kb_docs d
+         join kb_spaces s on s.tenant_id = d.tenant_id and s.id = d.space_id
+         where d.tenant_id = ${tenantId} ${sourceId ? sql`and d.source_id = ${sourceId}` : sql``}
+-          and ((not s.awaiting_setup and not d.held) or exists (select from kb_chunks c where c.tenant_id = d.tenant_id and c.doc_id = d.id))
++          and (not d.held or exists (select from kb_chunks c where c.tenant_id = d.tenant_id and c.doc_id = d.id))
+         order by d.id`.execute(tx)).rows);
+       for (let start = 0; start < ids.length; start += queueBatch) {
+         await queue.insert(kbEmbedDocQueue, ids.slice(start, start + queueBatch).map(({ id }) => ({

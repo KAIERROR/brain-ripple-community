@@ -21,11 +21,14 @@ const panes = [
   { key: 'accessibility', label: '輔助使用', path: '系統設定 › 隱私權與安全性 › 輔助使用' },
 ] as const;
 
-export function MacPermissions({ settings, onOpen }: { settings: Settings; onOpen: (pane: typeof panes[number]['key']) => void }) {
-  if (!settings.status.supported) return <p className="muted" role="note">Computer Use：{computerUseUnsupportedText}。</p>;
+/** `sub`: the heading level under the section's own heading. */
+export function MacPermissions({ settings, onOpen, sub: Sub = 'h4' }: {
+  settings: Settings; onOpen: (pane: typeof panes[number]['key']) => void; sub?: 'h3' | 'h4' | undefined;
+}) {
+  if (!settings.status.supported) return <p className="muted" role="note">讓 AI 操作電腦：{computerUseUnsupportedText}。</p>;
   return (
     <>
-      <h4>macOS 權限</h4>
+      <Sub>macOS 權限</Sub>
       <ul className="card-list" aria-label="macOS 權限">
         {panes.map(pane => (
           <li key={pane.key}>
@@ -44,7 +47,17 @@ export function MacPermissions({ settings, onOpen }: { settings: Settings; onOpe
   );
 }
 
-export function ComputerUseSettings({ desktop, grants }: { desktop: DesktopApi; grants: GrantsApi }) {
+/** The desktop app's own page cannot reach the server's API, so there the list is left to the server's page. */
+export const grantsOnServerText = '「這次對話都允許」的清單在這個 App 裡的伺服器網頁，「設定 › 這台 Mac › 讓 AI 操作電腦」，要收回請到那裡。';
+
+/**
+ * Without `grants` (the desktop app's own page) the server's list is not read; a sentence says where it is.
+ * `heading`: h2 where the section sits right under the page's h1 (the app's own page), h3 under a tab.
+ */
+export function ComputerUseSettings({ desktop, grants, heading: Title = 'h3' }: {
+  desktop: DesktopApi; grants?: GrantsApi | undefined; heading?: 'h2' | 'h3' | undefined;
+}) {
+  const Sub = Title === 'h2' ? 'h3' : 'h4';
   const [settings, setSettings] = useState<Settings>();
   const [error, setError] = useState('');
   const [grantList, setGrantList] = useState<Grant[]>();
@@ -52,9 +65,11 @@ export function ComputerUseSettings({ desktop, grants }: { desktop: DesktopApi; 
   const [widen, setWiden] = useState<Widen>();
   const [revoking, setRevoking] = useState(false);
   useLoad('computer_use_get', () => desktop.call('computer_use_get', {}), setSettings, problem => { setError(said(problem)); });
-  useLoad('grants', () => grants.list(), setGrantList, problem => { setGrantError(said(problem)); });
+  useLoad(grants ? 'grants' : null, () => grants ? grants.list() : Promise.resolve([]), setGrantList,
+    problem => { setGrantError(said(problem)); });
 
   async function revoke(id: string) {
+    if (!grants) return;
     setGrantError('');
     setRevoking(true);
     const result = await revokeThenReload(grants, id);
@@ -84,27 +99,27 @@ export function ComputerUseSettings({ desktop, grants }: { desktop: DesktopApi; 
 
   const ready = settings?.status.screen_recording === 'granted' && settings.status.accessibility === 'granted';
   return (
-    <section aria-label="Computer Use 和瀏覽器" className="this-mac-section">
-      <h3>Computer Use 和瀏覽器</h3>
+    <section aria-label="讓 AI 操作電腦和瀏覽器" className="this-mac-section">
+      <Title>讓 AI 操作電腦和瀏覽器</Title>
       <p className="muted">讓你的幕僚和個人 Agent 看畫面、點選、輸入。每個動作都會問你，或在核准卡上選「這次對話都允許」。A3 的動作一律逐次核准。</p>
       {error && <p className="error" role="alert">{error}</p>}
       {settings && (
         <>
-          <MacPermissions settings={settings} onOpen={pane => { void apply(async () => {
+          <MacPermissions settings={settings} sub={Sub} onOpen={pane => { void apply(async () => {
             await desktop.call('open_system_settings', { pane });
             return desktop.call('computer_use_get', {});
           }); }} />
           {settings.status.supported && <label className="setting-row">
-            <span><strong>允許 Computer Use</strong><small>{ready ? '總開關' : '兩項權限都開啟後才能打開'}</small></span>
+            <span><strong>允許 AI 操作電腦</strong><small>{ready ? '總開關' : '兩項權限都開啟後才能打開'}</small></span>
             <input type="checkbox" role="switch" checked={settings.status.enabled} disabled={!ready && !settings.status.enabled}
               onChange={event => {
                 if (!event.currentTarget.checked) { setWiden(undefined); void set({ enabled: false }); return; }
-                ask({ where: 'switch', change: { enabled: true }, question: '打開 Computer Use？Agent 會能看畫面、點選、輸入，每個動作仍會問你。', yes: '確定打開' });
+                ask({ where: 'switch', change: { enabled: true }, question: '允許 AI 操作電腦？Agent 會能看畫面、點選、輸入，每個動作仍會問你。', yes: '確定打開' });
               }} />
           </label>}
           {confirm('switch')}
 
-          <h4>依 App 允許</h4>
+          <Sub>依 App 允許</Sub>
           <p className="muted">沒列出的 App 在第一次用到時會問你。</p>
           <ul className="card-list" aria-label="App 清單">
             {settings.apps.map(app => (
@@ -125,7 +140,7 @@ export function ComputerUseSettings({ desktop, grants }: { desktop: DesktopApi; 
           </ul>
           {confirm('apps')}
 
-          <h4>瀏覽器</h4>
+          <Sub>瀏覽器</Sub>
           <fieldset aria-label="瀏覽器">
             <label><input type="radio" name="browser" checked={settings.status.browser === 'agent_profile'}
               onChange={() => { setWiden(undefined); void set({ browser: 'agent_profile' }); }} />Agent 專用的瀏覽器（建議）</label>
@@ -142,25 +157,28 @@ export function ComputerUseSettings({ desktop, grants }: { desktop: DesktopApi; 
         </>
       )}
 
-      <GrantList items={grantList} error={grantError} busy={revoking} onRevoke={id => { void revoke(id); }} />
+      {grants ? <GrantList items={grantList} error={grantError} busy={revoking} sub={Sub} onRevoke={id => { void revoke(id); }} />
+        : <p className="muted">{grantsOnServerText}</p>}
     </section>
   );
 }
 
-/** 「這次對話都允許」: the server's list; 收回 is off while one is being taken back, so a double click sends one. */
-export function GrantList({ items, error, busy, onRevoke }: {
-  items: Grant[] | undefined; error: string; busy: boolean; onRevoke: (id: string) => void;
+/** 「這次對話都允許」: the server's list, Apps and MCP tools; 收回 is off while one is being taken back, so a double click
+ *  sends one. Two MCP can have a tool of the same name: the code tells them apart, as the server knows no other name. */
+export function GrantList({ items, error, busy, onRevoke, sub: Sub = 'h4' }: {
+  items: Grant[] | undefined; error: string; busy: boolean; onRevoke: (id: string) => void; sub?: 'h3' | 'h4' | undefined;
 }) {
   return (
     <>
-      <h4>「這次對話都允許」</h4>
+      <Sub>「這次對話都允許」</Sub>
+      {items && items.length > 0 && <p className="muted">你接手操作再交還後，這些允許仍然有效。不想留著，請按「收回」。</p>}
       {error && <p className="error" role="alert">{error}</p>}
       {items && (items.length === 0 ? <p className="empty">目前沒有。</p> : (
-        <ul className="card-list" aria-label="這次對話都允許">
+        <ul className="card-list grant-list" aria-label="這次對話都允許">
           {items.map(grant => (
             <li key={grant.id}>
-              <div><strong>{grant.agent_name} · {grant.app.name}</strong>
-                <small className="muted">只在這段對話有效；對話結束、停止工作或改了授權就失效。</small></div>
+              <div><strong>{grant.agent_name} · {'app' in grant ? grant.app.name : `擴充工具 ${grant.mcp.tool}`}</strong>
+                <small className="muted">{'mcp' in grant && `擴充工具代號 ${grant.mcp.server_key.slice(0, 8)}。`}只在這段對話有效；對話結束、停止工作或改了授權就失效。</small></div>
               <button type="button" disabled={busy} onClick={() => { onRevoke(grant.id); }}>收回</button>
             </li>
           ))}

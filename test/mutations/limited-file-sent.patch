@@ -1,0 +1,15 @@
+# test: apps/api/test/private-files.integration.ts
+# expect-red: a file sent with a direct message marks the work, and what it writes is read by the asker alone
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index c5de71c..fa6ac4f 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -242,7 +242,7 @@ export class AgentDm {
+       // What earlier turns read (knowledge, Drive) counts for this task too: a demotion fails it (taskAccess).
+       // Only the asker reads an attached file. Words typed in the message are the asker's to give away.
+       inherit: { kbLevel, kbRead: turns.some((turn) => turn.kbRead), driveTouched: turns.some((turn) => turn.drive),
+-        limitedTouched: files.length > 0 || turns.some((turn) => turn.limited),
++        limitedTouched: turns.some((turn) => turn.limited),
+         peopleTouched: turns.some((turn) => turn.people),
+         localNotesRead: turns.some((turn) => turn.localNotes) },
+     });

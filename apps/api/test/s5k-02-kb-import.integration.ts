@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { cpSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { readFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,7 +17,7 @@ import { agentDetail } from '@brain-ripple/contracts/agents';
 import { bridgePairResult } from '@brain-ripple/contracts/bridge';
 import { channelRecord, chatApiError } from '@brain-ripple/contracts/chat';
 import {
-  kbApiPaths, kbDocDetail, kbDocPurged, kbDocRenamed, kbDocSaved, kbRevision, kbRevisionList, kbSourceList, kbSourceRecord, kbSpaceList,
+  kbApiPaths, kbDocDetail, kbDocMoved, kbDocPurged, kbDocRenamed, kbDocSaved, kbRevision, kbRevisionList, kbSourceList, kbSourceRecord, kbSpaceList,
   kbSpaceRecord, kbSyncRun, kbTrashList, kbTree,
 } from '@brain-ripple/contracts/kb';
 import type { KbTrashItem } from '@brain-ripple/contracts/kb';
@@ -25,34 +26,37 @@ import { syncKnowledgeOnce } from '../../bridge/src/kb-sync.ts';
 import { createApp } from '../src/app.ts';
 import { AgentAccess } from '../src/agents.ts';
 import type { AuditInput } from '../src/audit-port.ts';
-import { memoryAuthz, withTimeout } from '../src/authz.ts';
+import { withTimeout } from '../src/authz.ts';
 import { openFgaAuthz } from '../src/authz-openfga.ts';
 import type { RateBucket } from '../src/chat.ts';
 import { openDb, withSession, withSystemTenant } from '../src/db.ts';
 import { syncDatabaseUrl } from '../src/deployment-guard.ts';
-import type { DbSession } from '../src/db.ts';
+import type { DbSession, DbTransaction } from '../src/db.ts';
 import { KbService, withKb, withKbSync } from '../src/kb.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { fgaTestOptions, TestAuthzSync } from './fga-test.ts';
 import { type FixtureTier, joinAsFixture } from './fixture-member.ts';
+import { fakeSourceEmailKey, previewingMemoryAuthz, saveSpace } from './kb-space-fixture.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
 if (!url || !adminUrl) throw new Error('Set DATABASE_URL and DATABASE_ADMIN_TEST_URL (the local migrated fixture database)');
 const scratch = 'br_s5k02_' + randomUUID().replaceAll('-', '').slice(0, 12);
-const inScratch = (value: string) => {
+const inScratch = (value: string, database = scratch) => {
   const next = new URL(value);
-  next.pathname = '/' + scratch;
+  next.pathname = '/' + database;
   return next.toString();
 };
 const cluster = openDb(adminUrl); // only to create and drop the scratch database
-await sql.raw('create database ' + scratch).execute(cluster);
-for (const step of ['migrate', 'seed']) {
+function runDbCli(step: 'migrate' | 'seed', migrationUrl: string) {
   execFileSync(process.execPath, ['--experimental-strip-types', 'src/db-cli.ts', step], {
     cwd: fileURLToPath(new URL('..', import.meta.url)), stdio: 'pipe',
-    env: { ...process.env, DATABASE_MIGRATION_URL: inScratch(adminUrl) },
+    env: { ...process.env, DATABASE_MIGRATION_URL: migrationUrl },
   });
 }
+await sql.raw('create database ' + scratch).execute(cluster);
+runDbCli('migrate', inScratch(adminUrl));
+runDbCli('seed', inScratch(adminUrl));
 const db = openDb(inScratch(url));
 const syncUrl = syncDatabaseUrl(process.env);
 if (!syncUrl) throw new Error('Run locally or in CI, or set DATABASE_SYNC_URL');
@@ -64,16 +68,17 @@ const people = {
   alice: { id: 'usr_s5k02_alice_' + run, email: 'alice-s5k02-' + run + '@example.test' },
   bob: { id: 'usr_s5k02_bob_' + run, email: 'bob-s5k02-' + run + '@example.test' },
   dave: { id: 'usr_s5k02_dave_' + run, email: 'dave-s5k02-' + run + '@example.test' },
+  erin: { id: 'usr_s5k02_erin_' + run, email: 'erin-s5k02-' + run + '@example.test' },
 } as const;
 type Who = keyof typeof people;
-const tier: Record<Who, FixtureTier> = { alice: 'core', bob: 'inner', dave: 'guest' };
+const tier: Record<Who, FixtureTier> = { alice: 'core', bob: 'inner', dave: 'guest', erin: 'outer' };
 const session = (who: Who): DbSession => ({ tenantId, userId: people[who].id });
 
 const openFgaUrl = process.env.OPENFGA_TEST_URL;
-const fga = openFgaUrl ? openFgaAuthz({ apiUrl: openFgaUrl, ...fgaTestOptions }) : memoryAuthz();
+const fga = openFgaUrl ? openFgaAuthz({ apiUrl: openFgaUrl, ...fgaTestOptions }) : previewingMemoryAuthz();
 const sync = new TestAuthzSync(db, withTimeout(fga, openFgaUrl ? 2500 : 1000), () => undefined, { syncDb });
 const access = new AgentAccess(sync);
-const relaxed = () => Object.fromEntries(['post', 'create', 'member', 'read', 'agent'].map((bucket) =>
+const relaxed = () => Object.fromEntries(['post', 'document', 'create', 'member', 'read', 'agent', 'importPreview'].map((bucket) =>
   [bucket, slidingWindowLimiter(1000, 1000)])) as Record<RateBucket, ReturnType<typeof slidingWindowLimiter>>;
 const resolveSession = (request: Request): Promise<DbSession | null> => {
   const userId = /(?:^|;\s*)or_user=([^;]+)/.exec(request.headers.get('cookie') ?? '')?.[1];
@@ -93,6 +98,7 @@ const recordingAudit = { async record(tx: Parameters<typeof audit.record>[0], in
 } };
 const app = createApp(db, resolveSession, recordingAudit, {
   agentAccess: access, rateLimits: relaxed(), bridgeTokenPepper: 'test-pepper-' + run, kb,
+  sourceEmailHmacKey: fakeSourceEmailKey,
 });
 process.env.PGAPPNAME = 'brain-ripple-kb-test';
 let server: Server;
@@ -160,13 +166,15 @@ async function source() {
   assert.ok(found);
   return found;
 }
-const revisions = (who: Who) => withKb(db, session(who), async (tx) => (await sql<{
+const readRevisions = async (tx: DbTransaction) => (await sql<{
   path: string; rev: number; origin: string; author_name: string | null; authored_at: Date; commit: string | null;
 }>`select r.path, r.rev, r.origin, r.author_name, r.authored_at, r.commit from kb_revisions r join kb_docs d
     on d.tenant_id = r.tenant_id and d.id = r.doc_id where d.source_id = ${sourceId} order by r.path, r.rev`
-  .execute(tx)).rows);
-const folders = (who: Who) => withKb(db, session(who), async (tx) => (await sql<{ path: string }>`
-  select path from kb_folders where source_id = ${sourceId} order by path`.execute(tx)).rows.map((row) => row.path));
+  .execute(tx)).rows;
+const readFolders = async (tx: DbTransaction) => (await sql<{ path: string }>`
+  select path from kb_folders where source_id = ${sourceId} order by path`.execute(tx)).rows.map((row) => row.path);
+const revisions = (who: Who) => withKb(db, session(who), readRevisions);
+const folders = (who: Who) => withKb(db, session(who), readFolders);
 
 void test('setup: Alice (core) adds a source and pairs her Bridge', async () => {
   const created = await call('alice', '/kb/sources', {
@@ -185,7 +193,7 @@ void test('setup: Alice (core) adds a source and pairs her Bridge', async () => 
 });
 
 void test('a sync keeps a version per changed text, with the git author and time; folders follow the paths', async () => {
-  const first = await revisions('alice');
+  const first = await withKbSync(db, tenantId, readRevisions);
   assert.ok(first.length >= 5);
   for (const row of first) {
     assert.equal(row.rev, 1);
@@ -193,30 +201,30 @@ void test('a sync keeps a version per changed text, with the git author and time
     assert.equal(row.author_name, '王小明');
     assert.equal(row.authored_at.toISOString(), '2026-11-02T01:30:00.000Z');
   }
-  assert.deepEqual((await folders('alice')).sort(), ['個人', '內部', '公開', '專案', '頻道'].sort());
+  assert.deepEqual((await withKbSync(db, tenantId, readFolders)).sort(), ['個人', '內部', '公開', '專案', '頻道'].sort());
   writeFileSync(join(vault, '內部', '手冊.md'), '---\nclassification: 內部\n---\n\n# 手冊\n\n假資料：第二版。');
   git(['add', '-A']);
   git(['commit', '-q', '-m', 'second'], by('林美華', '2026-11-20T14:05:00+08:00'));
   assert.equal((await beat()).status, 200);
   assert.equal((await call('alice', '/kb/sources/' + sourceId + '/sync', undefined, 'POST')).status, 202);
   await syncOnce();
-  const second = await revisions('alice');
+  const second = await withKbSync(db, tenantId, readRevisions);
   const handbook = second.filter((row) => row.path === '內部/手冊.md');
   assert.deepEqual(handbook.map((row) => [row.rev, row.author_name]), [[1, '王小明'], [2, '林美華']]);
   // Unchanged files get no new version.
   assert.equal(second.length, first.length + 1);
 });
 
-void test('versions and folders: nobody but core reads a space still waiting for its setting', async () => {
-  assert.deepEqual(await revisions('bob'), []);
-  assert.deepEqual(await revisions('dave'), []);
-  assert.deepEqual(await folders('bob'), []);
-  assert.deepEqual(await folders('dave'), []);
+void test('versions and folders stay hidden from all members until the space is set up', async () => {
+  for (const who of ['alice', 'bob', 'dave'] as const) {
+    assert.deepEqual(await revisions(who), [], who);
+    assert.deepEqual(await folders(who), [], who);
+  }
 });
 
 void test('versions and folders follow the space setting: tier, level, and personal spaces (D8: not even core)', async () => {
-  const set = (folder: string, body: object) =>
-    call('alice', '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent(folder), body, 'PUT');
+  const set = (folder: string, setting: object) =>
+    saveSpace((path, body, method) => call('alice', path, body, method), sourceId, { ...setting, folder });
   assert.equal((await set('公開', { kind: 'tenant', classification: 'public' })).status, 200);
   assert.equal((await set('內部', { kind: 'tenant', classification: 'internal' })).status, 200);
   assert.equal((await set('個人', { kind: 'personal', owner_id: people.bob.id, classification: null })).status, 200);
@@ -539,6 +547,10 @@ void test('import: every file gets an import version with its own last author an
   assert.equal(after.import_error, null, 'S5k-02f ②: gone once an import finishes');
   assert.equal(after.imported_commit, head);
   assert.ok(after.imported_at);
+  const project = await saveSpace((path, body, method) => call('alice', path, body, method), sourceId, {
+    folder: '專案', kind: 'tenant', classification: 'secret',
+  });
+  assert.equal(project.status, 200, JSON.stringify(project.json));
   const rows = await revisions('alice');
   assert.ok(!rows.some((row) => row.path === '專案/舊檔.md'), 'a file gone from the repo is not imported');
   const imports = rows.filter((row) => row.origin === 'import');
@@ -560,8 +572,9 @@ void test('after the import: no more syncs from any path, and the repo stays as 
   assert.equal((await call('alice', '/kb/sources/' + sourceId + '/sync', undefined, 'POST')).status, 409);
   assert.equal((await call('alice', '/kb/sources/' + sourceId + '/import', undefined, 'POST')).status, 409);
   // The service says so itself, before the database trigger below would refuse the run (both answer 409 on the API).
-  assert.equal(await kb.triggerSync(session('alice'), sourceId), 'imported');
-  assert.equal(await kb.triggerSync(session('alice'), sourceId, 'import'), 'imported');
+  const record = () => assert.fail('an imported source adds no sync request or audit');
+  assert.equal(await kb.triggerSync(session('alice'), sourceId, 'manual', record), 'imported');
+  assert.equal(await kb.triggerSync(session('alice'), sourceId, 'import', record), 'imported');
   assert.equal((await call('alice', '/kb/sources/' + sourceId, { repo: 'belltech/other-' + run }, 'PATCH')).status, 409);
   assert.equal((await call('alice', '/kb/sources/' + sourceId, { name: '改名 ' + run }, 'PATCH')).status, 200);
   // The database refuses a run for it even when the API is bypassed.
@@ -1118,10 +1131,10 @@ void test('2.2: a move needs both rights, stays under the target ceiling, and is
     .filter((entry) => entry.action.startsWith('kb.doc_') && entry.action !== 'kb.doc_opened');
   assert.deepEqual(moves.map((entry) => [entry.action, entry.actorId, entry.objectId, entry.metadata]), [
     ['kb.doc_moved', people.bob.id, handbook, { rev: start + 1, from_space_id: internalSpace, to_space_id: publicSpace,
-      from_level: 'internal', to_level: 'internal', operation_id: versions[0].operation_id }],
+      from_level: 'internal', to_level: 'internal', readers_grew: false, operation_id: versions[0].operation_id }],
     // The unconfirmed move committed, so it is audited too.
     ['kb.doc_moved', people.bob.id, handbook, { rev: start + 2, from_space_id: publicSpace, to_space_id: internalSpace,
-      from_level: 'internal', to_level: 'internal', operation_id: versions[1].operation_id }],
+      from_level: 'internal', to_level: 'internal', readers_grew: false, operation_id: versions[1].operation_id }],
   ]);
 });
 
@@ -1146,17 +1159,18 @@ void test('project knowledge uses the project level, human membership and sync s
   const docId = 'kbd_project_' + run;
   const folder = '專案測試';
   await withKbSync(db, tenantId, async (tx) => {
-    await sql`insert into kb_spaces (id, tenant_id, source_id, folder)
-      values (${spaceId}, ${tenantId}, ${sourceId}, ${folder})`.execute(tx);
+    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, awaiting_setup)
+      values (${spaceId}, ${tenantId}, ${sourceId}, ${folder}, true)`.execute(tx);
     await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit)
       values (${docId}, ${tenantId}, ${sourceId}, ${spaceId}, ${folder + '/檔案.md'}, '假資料', '# 假資料', 'public', 'public',
         ${'0'.repeat(40)})`.execute(tx);
   });
 
-  const settingsPath = '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent(folder);
+  const settingsPath = '/kb/sources/' + sourceId + '/spaces';
   const save = (levels: { classification?: string; max_level?: string | null }) =>
-    call('alice', settingsPath, { kind: 'unit', unit_id: unitId, ...levels }, 'PUT');
-  const saved = await save({});
+    call('alice', settingsPath, { folder, kind: 'unit', unit_id: unitId, ...levels }, 'PUT');
+  const saved = await saveSpace((path, body, method) => call('alice', path, body, method), sourceId,
+    { folder, kind: 'unit', unit_id: unitId });
   assert.equal(saved.status, 200, JSON.stringify(saved.json));
   assert.equal(kbSpaceRecord.parse(saved.json).unit_id, unitId);
 
@@ -1190,6 +1204,9 @@ void test('project knowledge uses the project level, human membership and sync s
 
   const owner = openDb(inScratch(adminUrl));
   try {
+    // No sign-in makes a person with an Agent's id, and a preview asks the permission service about every member: the
+    // made-up one above would make each later preview of this workspace 503, so it leaves again.
+    await sql`delete from "member" where "organizationId" = ${tenantId} and "userId" = ${agentId}`.execute(owner);
     await sql`update org_units set data_level = 'internal' where tenant_id = ${tenantId} and id = ${unitId}`.execute(owner);
   } finally {
     await owner.destroy();
@@ -1209,7 +1226,7 @@ void test('project knowledge uses the project level, human membership and sync s
 
 void test('2.4: only core sets a space ceiling; below a document already there (trashed too) is 409 and keeps the old one', async () => {
   const space = (who: Who, folder: string, body: object) =>
-    call(who, '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent(folder), body, 'PUT');
+    call(who, '/kb/sources/' + sourceId + '/spaces', { ...body, folder }, 'PUT');
   const ceiling = async (folder: string) => kbSpaceList.parse((await call('alice', '/kb/sources/' + sourceId + '/spaces'))
     .json).items.find((item) => item.folder === folder)?.max_level ?? null;
   const internal = { kind: 'tenant', classification: 'internal' };
@@ -1376,6 +1393,140 @@ void test('2.3: a rename points the links at the new name, only in documents the
       assert.ok((await linksTo(id)).some((link) => link.to_doc_id === notice), id);
     }
   } finally {
+    await withKbSync(db, tenantId, (tx) => sql`delete from kb_docs where tenant_id = ${tenantId} and id = ${hidden}`.execute(tx));
+    if ((await detail('alice', roadmap)).archived) {
+      assert.equal((await call('alice', '/kb/docs/' + roadmap + '/archive',
+        { archived: false, base_rev: (await detail('alice', roadmap)).rev })).status, 200);
+    }
+    await put('alice', roadmap, original.roadmap);
+    await put('alice', handbook, original.handbook);
+    await put('bob', mine, original.mine);
+  }
+});
+
+void test('2.3: a move under a new file name points the links at it like a rename; hidden ones are not named or counted', async () => {
+  const tree = async (who: Who) => kbTree.parse((await call(who, '/kb/tree?source_id=' + sourceId)).json);
+  const listed = async (who: Who) => (await tree(who)).items.flatMap((item) => item.docs);
+  const detail = async (who: Who, id: string) => kbDocDetail.parse((await call(who, '/kb/docs/' + id)).json);
+  const move = (who: Who, id: string, body: object) => call(who, '/kb/docs/' + id + '/move', body);
+  const put = async (who: Who, id: string, body: string) => {
+    const saved = await call(who, '/kb/docs/' + id + '/body', { body, base_rev: (await detail(who, id)).rev }, 'PUT');
+    assert.equal(saved.status, 200, JSON.stringify(saved.json));
+  };
+  const row = async (id: string) => (await withKbSync(db, tenantId, async (tx) => (await sql<{ path: string; body: string;
+    rev: number }>`select path, body, rev from kb_docs where tenant_id = ${tenantId} and id = ${id}`.execute(tx)).rows[0]));
+  const linksTo = async (from: string) => (await withKbSync(db, tenantId, async (tx) => (await sql<{ raw: string;
+    to_doc_id: string | null }>`select raw, to_doc_id from kb_links where tenant_id = ${tenantId} and from_doc_id = ${from}
+    order by ord`.execute(tx)).rows));
+  const spaceOf = async (folder: string) => (await withKbSync(db, tenantId, async (tx) => (await sql<{ id: string }>`
+    select id from kb_spaces where tenant_id = ${tenantId} and source_id = ${sourceId} and folder = ${folder}`.execute(tx)).rows[0].id));
+  const [publicSpace, internalSpace] = [await spaceOf('公開'), await spaceOf('內部')];
+  const notice = (await listed('dave')).find((doc) => doc.path === '公開/公告.md')?.id;
+  const handbook = (await listed('bob')).find((doc) => doc.path === '內部/手冊.md')?.id;
+  const roadmap = (await listed('alice')).find((doc) => doc.path === '專案/路線圖.md')?.id;
+  const mine = (await tree('bob')).items.find((item) => item.space === '個人')?.docs[0]?.id;
+  assert.ok(notice && handbook && roadmap && mine);
+  const original = { handbook: (await row(handbook)).body, roadmap: (await row(roadmap)).body, mine: (await row(mine)).body };
+  const linked = original.handbook + '\n\n假資料：見 [[公告#第一段|公告欄]] 和 [公告](../公開/公告.md#x)。';
+  await put('alice', handbook, linked);
+  await put('alice', roadmap, original.roadmap + '\n\n假資料：[[公告]]');
+  await put('bob', mine, original.mine + '\n\n假資料：[[公告]]');
+  const hidden = 'kbd_s5k04_hidden_move_' + run;
+  await withKbSync(db, tenantId, async (tx) => {
+    await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit,
+        rev, links_rev)
+      select ${hidden}, tenant_id, source_id, space_id, '公開/機密名單.md', '機密名單', '假資料：[[公告]]', declared_level,
+        data_level, commit, 1, 1
+      from kb_docs where tenant_id = ${tenantId} and id = ${notice}`.execute(tx);
+    await sql`insert into kb_links (tenant_id, from_doc_id, ord, raw, target, target_key, anchor, to_doc_id)
+      values (${tenantId}, ${hidden}, 0, '公告', '公告', '公告', null, ${notice})`.execute(tx);
+  });
+  try {
+    const archived = await call('alice', '/kb/docs/' + roadmap + '/archive',
+      { archived: true, base_rev: (await detail('alice', roadmap)).rev });
+    assert.equal(archived.status, 200, JSON.stringify(archived.json));
+    for (const from of [handbook, roadmap, mine, hidden]) {
+      assert.ok((await linksTo(from)).some((link) => link.to_doc_id === notice), from);
+    }
+    const start = (await detail('alice', notice)).rev ?? 0;
+    const before = { handbook: await row(handbook), roadmap: await row(roadmap), mine: await row(mine), hidden: await row(hidden) };
+    // The read-only, Bob's own and the hidden one, each checked against what it held before.
+    const eachOther = async (check: (name: keyof typeof before, id: string) => Promise<void>) => {
+      for (const [name, id] of [['roadmap', roadmap], ['mine', mine], ['hidden', hidden]] as const) {
+        await check(name, id);
+      }
+    };
+    const auditedBefore = audited.length;
+
+    // The same file name in another space and back: exactly the answer and the writes a move always had. The way back lets
+    // the guest read it again, which Alice confirms.
+    for (const [rev, space, path] of [[start, internalSpace, '內部/公告.md'], [start + 1, publicSpace, '公開/公告.md']] as const) {
+      const kept = await move('alice', notice, { base_rev: rev, space_id: space, confirm_more_readers: true });
+      assert.equal(kept.status, 200, JSON.stringify(kept.json));
+      assert.deepEqual(kept.json, { rev: rev + 1, changed: true });
+      assert.equal((await detail('alice', notice)).path, path);
+      assert.deepEqual(await row(handbook), before.handbook, 'handbook');
+      assert.ok((await linksTo(handbook)).some((link) => link.to_doc_id === notice), 'handbook still links here');
+      await eachOther(async (name, id) => {
+        assert.deepEqual(await row(id), before[name], name);
+        assert.ok((await linksTo(id)).some((link) => link.to_doc_id === notice), name + ' still links here');
+      });
+    }
+
+    const moved = await move('alice', notice, { base_rev: start + 2, space_id: internalSpace, path: '內部/告示.md' });
+    assert.equal(moved.status, 200, JSON.stringify(moved.json));
+    assert.deepEqual(moved.json, { rev: start + 3, changed: true, updated: [handbook],
+      not_updated: [{ doc_id: roadmap, path: '專案/路線圖.md' }] });
+    assert.deepEqual(kbDocMoved.parse(moved.json), moved.json);
+    assert.equal((await detail('alice', notice)).path, '內部/告示.md');
+    // As in a rename only the link targets changed: a wiki link names the file, a Markdown link keeps its written folder
+    // (links resolve by file name).
+    assert.equal((await row(handbook)).body,
+      original.handbook + '\n\n假資料：見 [[告示#第一段|公告欄]] 和 [公告](../公開/告示.md#x)。');
+    assert.equal((await row(handbook)).rev, before.handbook.rev + 1);
+    assert.deepEqual((await linksTo(handbook)).filter((link) => link.to_doc_id === notice).map((link) => link.raw),
+      ['告示#第一段', '../公開/告示.md#x']);
+    // Read-only (archived) is listed and unchanged; Bob's own and the hidden one are unchanged and never mentioned.
+    await eachOther(async (name, id) => {
+      assert.deepEqual(await row(id), before[name], name);
+      assert.ok(!(await linksTo(id)).some((link) => link.to_doc_id === notice), name + ' links no longer resolve here');
+    });
+    assert.ok(!JSON.stringify(moved.json).includes(mine) && !JSON.stringify(moved.json).includes(hidden));
+
+    // One operation: the moved document's version and the rewritten one, both a move signed by Alice.
+    const versions = await withKbSync(db, tenantId, async (tx) => (await sql<{ doc_id: string; rev: number; origin: string;
+      author_id: string; path: string; operation_id: string | null }>`select doc_id, rev, origin, author_id, path, operation_id
+      from kb_revisions where tenant_id = ${tenantId} and ((doc_id = ${notice} and rev = ${start + 3})
+        or (doc_id = ${handbook} and rev = ${before.handbook.rev + 1}))
+      order by doc_id = ${notice} desc`.execute(tx)).rows);
+    assert.deepEqual(versions.map((version) => [version.doc_id, version.rev, version.origin, version.author_id, version.path]), [
+      [notice, start + 3, 'move', people.alice.id, '內部/告示.md'],
+      [handbook, before.handbook.rev + 1, 'move', people.alice.id, '內部/手冊.md']]);
+    assert.match(versions[0].operation_id ?? '', /^kbo_[0-9a-f]{24}$/);
+    assert.equal(versions[1].operation_id, versions[0].operation_id);
+    // The audit counts the rewritten documents only for the move that changed the name (hidden ones are not counted).
+    const moves = audited.slice(auditedBefore).filter((entry) => entry.action === 'kb.doc_moved' && entry.objectId === notice);
+    assert.deepEqual(moves.map((entry) => [entry.actorId, entry.metadata?.rev, entry.metadata?.updated_doc_count]), [
+      [people.alice.id, start + 1, undefined], [people.alice.id, start + 2, undefined], [people.alice.id, start + 3, 1]]);
+    assert.ok(moves.slice(0, 2).every((entry) => !('updated_doc_count' in (entry.metadata ?? {}))));
+    assert.equal(moves[2].metadata?.operation_id, versions[0].operation_id);
+
+    // Back under the old name: the handbook's text returns, and the links nobody rewrote resolve here again. The archived
+    // document is not listed this time: its link stopped pointing here with the move above.
+    const back = await move('alice', notice, { base_rev: start + 3, space_id: publicSpace, path: '公開/公告.md',
+      confirm_more_readers: true });
+    assert.equal(back.status, 200, JSON.stringify(back.json));
+    assert.deepEqual(back.json, { rev: start + 4, changed: true, updated: [handbook], not_updated: [] });
+    assert.equal((await row(handbook)).body, linked);
+    for (const id of [roadmap, mine, hidden]) {
+      assert.ok((await linksTo(id)).some((link) => link.to_doc_id === notice), id);
+    }
+  } finally {
+    const now = await detail('alice', notice);
+    if (now.path !== '公開/公告.md') {
+      assert.equal((await move('alice', notice, { base_rev: now.rev ?? 0, space_id: publicSpace, path: '公開/公告.md',
+        confirm_more_readers: true })).status, 200);
+    }
     await withKbSync(db, tenantId, (tx) => sql`delete from kb_docs where tenant_id = ${tenantId} and id = ${hidden}`.execute(tx));
     if ((await detail('alice', roadmap)).archived) {
       assert.equal((await call('alice', '/kb/docs/' + roadmap + '/archive',
@@ -1580,14 +1731,12 @@ void test('2.6: core or a personal owner purges a trashed document for good; aud
   ]);
 });
 
-void test('2.3/2.5/2.6: a reader the document is shared with, outside its channel, organizes it in place', async () => {
-  // Bob is not in the channel; the document is shared with him. He may edit and manage it (spec 2.5, 2.6, 2.3 ask no
-  // more) but may not add to the channel's space: what stays in place must not trip on that (it was 500, 42501).
+void test('document share roles control organization outside the document channel', async (t) => {
   const made = await call('alice', '/channels', { name: 's5k04 ' + run, visibility: 'private', member_ids: [] });
   assert.equal(made.status, 201, JSON.stringify(made.json));
   const channelId = (made.json as { id: string }).id;
-  const put = () => call('alice', '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent('頻道'),
-    { kind: 'channel', channel_id: channelId, classification: null }, 'PUT');
+  const put = () => saveSpace((path, body, method) => call('alice', path, body, method), sourceId,
+    { folder: '頻道', kind: 'channel', channel_id: channelId, classification: null });
   assert.equal((await put()).status, 200);
   const row = async () => (await withKbSync(db, tenantId, async (tx) => (await sql<{ id: string; path: string; rev: number;
     archived: boolean; trashed: boolean; space_id: string }>`select id, path, rev, archived, trashed_at is not null as trashed,
@@ -1595,33 +1744,222 @@ void test('2.3/2.5/2.6: a reader the document is shared with, outside its channe
     order by id limit 1`.execute(tx)).rows.at(0)));
   const first = await row();
   assert.ok(first, 'a document in the channel folder');
+  // A version that whoever edits the document may restore: written in this folder, at the document's own level.
+  const version = first.rev + 1;
   await withKbSync(db, tenantId, async (tx) => {
     await sql`update kb_docs set declared_level = 'internal' where tenant_id = ${tenantId} and id = ${first.id}`.execute(tx);
-    await sql`insert into kb_doc_shares (tenant_id, doc_id, subject, subject_id)
-      values (${tenantId}, ${first.id}, 'user', ${people.bob.id}) on conflict do nothing`.execute(tx);
+    const text = '# 分享測試\n\n假資料：可以還原的版本。';
+    await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, commit, authored_at)
+      select tenant_id, id, ${version}::int, path, title, ${text}, 'sync', ${'a'.repeat(40)}, now() from kb_docs
+      where tenant_id = ${tenantId} and id = ${first.id}`.execute(tx);
+    await sql`update kb_docs set rev = ${version}, body = ${text}
+      where tenant_id = ${tenantId} and id = ${first.id}`.execute(tx);
+    await sql`insert into kb_doc_shares (tenant_id, doc_id, subject, subject_id, role)
+      values (${tenantId}, ${first.id}, 'user', ${people.bob.id}, 'view'),
+        (${tenantId}, ${first.id}, 'user', ${people.alice.id}, 'view')
+      on conflict (tenant_id, doc_id, subject, subject_id) do update set role = excluded.role`.execute(tx);
   });
   assert.equal((await put()).status, 200);
-  const act = async (what: string, body: object) => {
+  const at = '/kb/docs/' + first.id;
+  const act = async (who: Who, what: string, body: object, method = 'POST') => {
     const now = await row();
     assert.ok(now);
-    const res = await call('bob', '/kb/docs/' + now.id + '/' + what, { base_rev: now.rev, ...body });
+    const res = await call(who, at + '/' + what, { base_rev: now.rev, ...body }, method);
     assert.equal(res.status, 200, what + ' ' + JSON.stringify(res.json));
+    return res.json;
   };
-  assert.equal((await call('bob', '/kb/docs/' + first.id)).status, 200, 'Bob reads the shared document');
-  await act('archive', { archived: true });
-  await act('archive', { archived: false });
-  await act('trash', {});
+  /** The document as the test found it: in the channel folder, not archived, not in the trash. */
+  const putBack = async () => {
+    await withKbSync(db, tenantId, (tx) => sql`update kb_docs set archived = false, trashed_at = null, trashed_by = null,
+      path = ${first.path}, space_id = ${first.space_id}, data_level = 'internal'
+      where tenant_id = ${tenantId} and id = ${first.id}`.execute(tx));
+    await kb.pushSettings(tenantId, [{ type: 'kb_doc', id: first.id }]);
+  };
+
+  // Bob sees this folder, may add documents to it, and it takes the document's level.
+  const open = await kbSpace('公開');
+  const newText = { body: '# 分享測試\n\n假資料：新的內文。' };
+  const changes = [
+    ['archive', 'archive', { archived: true }, 'POST'],
+    ['rename', 'rename', { path: '頻道/分享改名.md' }, 'POST'],
+    ['trash', 'trash', {}, 'POST'],
+    ['save its text', 'body', newText, 'PUT'],
+    ['restore a version', 'restore', { rev: version }, 'POST'],
+    ['move it', 'move', { space_id: open, confirm_more_readers: true }, 'POST'],
+  ] as const;
+  type Change = (typeof changes)[number];
+  const opened = async (who: Who) => {
+    const read = await call(who, at);
+    assert.equal(read.status, 200, JSON.stringify(read.json));
+    return kbDocDetail.parse(read.json);
+  };
+  const seesReadOnly = async () => {
+    await putBack();
+    assert.equal((await opened('bob')).editable, false);
+  };
+  /** Bob reads the document, is refused the change, and nothing is written. */
+  const readsOnly = async ([, route, body, method]: Change) => {
+    const stored = async () => withKbSync(db, tenantId, async (tx) => (await sql`
+      select to_jsonb(d) as document, (select jsonb_agg(to_jsonb(r) order by r.rev) from kb_revisions r
+        where r.tenant_id = d.tenant_id and r.doc_id = d.id) as revisions
+      from kb_docs d where d.tenant_id = ${tenantId} and d.id = ${first.id}`.execute(tx)).rows);
+    await putBack();
+    const { rev } = await opened('bob');
+    assert.equal(typeof rev, 'number');
+    const before = await stored();
+    assert.equal(before.length, 1);
+    const auditCount = audited.length;
+    const denied = await call('bob', at + '/' + route, { base_rev: rev, ...body }, method);
+    assert.equal(denied.status, 403, JSON.stringify(denied.json));
+    assert.equal(chatApiError.parse(denied.json).error.code, 'FORBIDDEN');
+    assert.deepEqual(await stored(), before);
+    assert.equal(audited.length, auditCount);
+  };
+  await t.test('a view-only recipient sees the document as read-only', seesReadOnly);
+  for (const change of changes) {
+    await t.test('a view-only recipient can read but cannot ' + change[0], () => readsOnly(change));
+  }
+
+  // The same through a group and through another channel, with Bob as a member of both.
+  const grouped = await call('alice', '/groups', { name: 's5k04 readers ' + run, member_ids: [people.bob.id] });
+  assert.equal(grouped.status, 201, JSON.stringify(grouped.json));
+  const groupId = (grouped.json as { id: string }).id;
+  const room = await call('alice', '/channels', { name: 's5k04 readers ' + run, visibility: 'private', member_ids: [people.bob.id] });
+  assert.equal(room.status, 201, JSON.stringify(room.json));
+  const roomId = (room.json as { id: string }).id;
+  /** These shares, and no other, reach Bob. */
+  const shareWithBob = async (...shares: ['user' | 'group' | 'channel', string, 'view' | 'edit'][]) => {
+    await withKbSync(db, tenantId, async (tx) => {
+      await sql`delete from kb_doc_shares where tenant_id = ${tenantId} and doc_id = ${first.id}
+        and subject_id in (${people.bob.id}, ${groupId}, ${roomId})`.execute(tx);
+      for (const [subject, subjectId, role] of shares) {
+        await sql`insert into kb_doc_shares (tenant_id, doc_id, subject, subject_id, role)
+          values (${tenantId}, ${first.id}, ${subject}, ${subjectId}, ${role})`.execute(tx);
+      }
+    });
+    await kb.pushSettings(tenantId, [{ type: 'kb_doc', id: first.id }]);
+  };
+  await t.test('a view share through a group lets its members read, not organize', async () => {
+    await shareWithBob(['group', groupId, 'view']);
+    for (const change of changes) await readsOnly(change);
+  });
+  await t.test('a view share through a group shows its members the document as read-only', async () => {
+    await shareWithBob(['group', groupId, 'view']);
+    await seesReadOnly();
+  });
+  await t.test('a view share through a channel lets its members read, not organize', async () => {
+    await shareWithBob(['channel', roomId, 'view']);
+    for (const change of changes) await readsOnly(change);
+  });
+  await t.test('a view share through a channel shows its members the document as read-only', async () => {
+    await shareWithBob(['channel', roomId, 'view']);
+    await seesReadOnly();
+  });
+  const organizes = async (who: Who) => {
+    await putBack();
+    assert.equal((await opened(who)).editable, true);
+    await act(who, 'archive', { archived: true });
+    await act(who, 'archive', { archived: false });
+  };
+  await t.test('an edit share through a group counts next to a view share to the same person', async () => {
+    await shareWithBob(['user', people.bob.id, 'view'], ['group', groupId, 'edit']);
+    await organizes('bob');
+  });
+  await t.test('an edit share through a channel counts next to a view share to the same person', async () => {
+    await shareWithBob(['user', people.bob.id, 'view'], ['channel', roomId, 'edit']);
+    await organizes('bob');
+  });
+  await t.test('a document share takes no role but view and edit', async () => {
+    await assert.rejects(withKbSync(db, tenantId, (tx) => sql`insert into kb_doc_shares (tenant_id, doc_id, subject,
+      subject_id, role) values (${tenantId}, ${first.id}, 'user', ${people.dave.id}, 'owner')`.execute(tx)),
+    { code: '23514', constraint: 'kb_doc_shares_role_check' });
+  });
+  // The same person and the same requests as in the refusals above, so the role is all that refused them.
+  await t.test('an edit share lets its recipient save, restore and move the document', async () => {
+    await shareWithBob(['user', people.bob.id, 'edit']);
+    await putBack();
+    for (const [, route, body, method] of changes.slice(3)) {
+      assert.equal(kbDocSaved.parse(await act('bob', route, body, method)).changed, true, route);
+    }
+  });
+  await shareWithBob(['user', people.bob.id, 'view']);
+  await t.test('an outer channel member without a share organizes the document', async () => {
+    const joined = await call('alice', '/channels/' + channelId + '/members', { user_id: people.erin.id });
+    assert.equal(joined.status, 201, JSON.stringify(joined.json));
+    const others = await withKbSync(db, tenantId, async (tx) => (await sql`select subject, subject_id from kb_doc_shares
+      where tenant_id = ${tenantId} and doc_id = ${first.id} and subject_id not in (${people.alice.id}, ${people.bob.id})`
+      .execute(tx)).rows);
+    assert.deepEqual(others, [], 'no share reaches Erin');
+    await organizes('erin');
+  });
+  await putBack();
+
+  // Alice's channel membership grants its own management rights even with a view share.
+  await act('alice', 'archive', { archived: true });
+  await act('alice', 'archive', { archived: false });
+  await withKbSync(db, tenantId, (tx) => sql`update kb_doc_shares set role = 'edit'
+    where tenant_id = ${tenantId} and doc_id = ${first.id} and subject = 'user' and subject_id = ${people.bob.id}`.execute(tx));
+  const shared = await call('bob', at);
+  assert.equal(shared.status, 200, JSON.stringify(shared.json));
+  assert.equal(kbDocDetail.parse(shared.json).editable, true);
+  await act('bob', 'archive', { archived: true });
+  await act('bob', 'archive', { archived: false });
+  await act('bob', 'trash', {});
   assert.ok(JSON.stringify((await call('bob', '/kb/trash?source_id=' + sourceId)).json).includes(first.id));
-  await act('untrash', {});
-  await act('rename', { path: '頻道/分享改名.md' });
+  assert.equal((await call('bob', at, undefined, 'DELETE')).status, 403, 'an edit share does not grant permanent deletion');
+  await act('bob', 'untrash', {});
+  await act('bob', 'rename', { path: '頻道/分享改名.md' });
   const end = await row();
   assert.deepEqual([end?.path, end?.archived, end?.trashed, end?.space_id], ['頻道/分享改名.md', false, false, first.space_id]);
-  // A move still needs the add right on the target: into the channel's own space from elsewhere, Bob is refused.
+  // A document Bob reads does not move into the channel's folder: he is outside the channel, so that folder answers
+  // like one that does not exist.
   const notice = (await withKbSync(db, tenantId, async (tx) => (await sql<{ id: string; rev: number }>`select id, rev
     from kb_docs where tenant_id = ${tenantId} and source_id = ${sourceId} and path like '公開/%' and trashed_at is null
     and not archived order by id limit 1`.execute(tx)).rows.at(0)));
   assert.ok(notice);
-  assert.notEqual((await call('bob', '/kb/docs/' + notice.id + '/move', { base_rev: notice.rev, space_id: first.space_id })).status, 200);
+  assert.equal((await call('bob', '/kb/docs/' + notice.id)).status, 200);
+  const intoChannel = await call('bob', '/kb/docs/' + notice.id + '/move', { base_rev: notice.rev, space_id: first.space_id });
+  assert.equal(intoChannel.status, 404, JSON.stringify(intoChannel.json));
+  assert.equal(chatApiError.parse(intoChannel.json).error.code, 'NOT_FOUND');
+});
+
+void test('existing document shares keep their edit role after the database upgrade', async () => {
+  const older = scratch + '_old';
+  await sql.raw('create database ' + older).execute(cluster);
+  const old = openDb(inScratch(adminUrl, older));
+  try {
+    const directory = new URL('../migrations/', import.meta.url);
+    const files = (await readdir(directory)).filter((file) => file.endsWith('.sql') && file < '187').sort();
+    await old.transaction().execute(async (tx) => {
+      await sql`create table brain_ripple_migrations (name text primary key)`.execute(tx);
+      for (const file of files) {
+        await sql.raw(await readFile(new URL(file, directory), 'utf8')).execute(tx);
+        await sql`insert into brain_ripple_migrations (name) values (${file})`.execute(tx);
+      }
+      const space = 'ksp_' + 'a'.repeat(24);
+      await sql`insert into tenants (id, name) values ('tnt_old', 'Share upgrade fixture')`.execute(tx);
+      await sql`insert into kb_sources (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by)
+        values ('kbs_old', 'tnt_old', 'Notes', 'example/notes', 'main', 'usr_owner', 60, 'usr_owner')`.execute(tx);
+      await sql`insert into kb_spaces (id, tenant_id, source_id, folder, awaiting_setup) values (${space}, 'tnt_old', 'kbs_old', 'Notes', true)`.execute(tx);
+      await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit)
+        values ('kbd_old', 'tnt_old', 'kbs_old', ${space}, 'Notes/sample.md', 'Sample', 'Fixture text', 'internal', 'internal',
+          ${'a'.repeat(40)})`.execute(tx);
+      await sql`insert into kb_doc_shares (tenant_id, doc_id, subject, subject_id, via)
+        values ('tnt_old', 'kbd_old', 'group', 'grp_readers', 'sync'),
+          ('tnt_old', 'kbd_old', 'user', 'usr_mentioned', 'mention'),
+          ('tnt_old', 'kbd_old', 'user', 'usr_requester', 'request')`.execute(tx);
+    });
+    runDbCli('migrate', inScratch(adminUrl, older));
+    const { rows } = await sql<{ via: string; role: string }>`select via, role from kb_doc_shares
+      where tenant_id = 'tnt_old' and doc_id = 'kbd_old' order by via`.execute(old);
+    assert.deepEqual(rows, ['mention', 'request', 'sync'].map((via) => ({ via, role: 'edit' })));
+    const inserted = await sql<{ role: string }>`insert into kb_doc_shares (tenant_id, doc_id, subject, subject_id)
+      values ('tnt_old', 'kbd_old', 'channel', 'chn_notes') returning role`.execute(old);
+    assert.deepEqual(inserted.rows, [{ role: 'edit' }]);
+  } finally {
+    await old.destroy();
+    await sql.raw('drop database if exists ' + older + ' with (force)').execute(cluster);
+  }
 });
 
 void test('another company reads and changes none of the documents, versions or folders (FORCE RLS)', async () => {
@@ -1696,8 +2034,8 @@ void test('a person cleared for every level reads no version of a document they 
 
 void test('a project space: only the project\'s people see its folders and versions, and the level still applies', async () => {
   const space = '內部';
-  const set = (body: object) =>
-    call('alice', '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent(space), body, 'PUT');
+  const set = (setting: object) =>
+    saveSpace((path, body, method) => call('alice', path, body, method), sourceId, { ...setting, folder: space });
   const created = await call('alice', '/org-units', { kind: 'project', name: 's5k02 假專案 ' + run, lead_user_id: people.bob.id,
     member_ids: [people.dave.id] });
   assert.equal(created.status, 201);
@@ -1726,12 +2064,13 @@ void test('a project space: only the project\'s people see its folders and versi
 });
 
 const bindProject = async (folder: string, lead: Who) => {
+  // The notes in these folders go up to confidential, and a project takes no note above its own level.
   const created = await call('alice', '/org-units', { kind: 'project', name: 's5k03b ' + folder + ' ' + run,
-    lead_user_id: people[lead].id, member_ids: [] });
+    data_level: 'confidential', lead_user_id: people[lead].id, member_ids: [] });
   assert.equal(created.status, 201, JSON.stringify(created.json));
   const unit = orgUnitDetail.parse(created.json).id;
-  const bound = await call('alice', '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent(folder),
-    { kind: 'unit', unit_id: unit, classification: 'internal' }, 'PUT');
+  const bound = await saveSpace((path, body, method) => call('alice', path, body, method), sourceId,
+    { folder, kind: 'unit', unit_id: unit, classification: 'internal' });
   assert.equal(bound.status, 200, JSON.stringify(bound.json));
   return unit;
 };
@@ -1756,11 +2095,13 @@ const shutOut = async (who: Who, id: string, rev: number) => {
   assert.deepEqual(await storedFor(who, id), []);
 };
 let roadmapProject = '';
+let projectDoc = '';
 
 void test('someone outside the project reads no version of its document and saves nothing', async () => {
   roadmapProject = await bindProject('專案', 'bob');
   await bindProject('內部', 'alice');
   const { id, rev } = await kbDoc('專案/路線圖.md');
+  projectDoc = id;
   assert.deepEqual(kbDocSaved.parse((await saveAs('bob', id, '專案裡寫的', rev)).json), { rev: rev + 1, changed: true });
   assert.deepEqual(await storedFor('bob', id), upTo(rev + 1), 'the lead reads every version');
   await shutOut('alice', id, rev + 1);
@@ -1772,6 +2113,16 @@ void test('someone outside the project reads no version of its document and save
     title, body, origin, author_id, authored_at) values (${tenantId}, ${id}, 900, '專案/路線圖.md', 'x', 'x', 'edit',
     ${people.alice.id}, now())`.execute(tx)), /row-level security/);
   assert.equal((await kbDoc('專案/路線圖.md')).rev, rev + 1);
+});
+
+void test('a member of the project edits its document without a share', async () => {
+  const reaching = await withKbSync(db, tenantId, async (tx) => (await sql`select subject, subject_id from kb_doc_shares
+    where tenant_id = ${tenantId} and doc_id = ${projectDoc} and (subject <> 'user' or subject_id = ${people.bob.id})`
+    .execute(tx)).rows);
+  assert.deepEqual(reaching, [], 'no share reaches Bob');
+  const read = await call('bob', '/kb/docs/' + projectDoc);
+  assert.equal(read.status, 200, JSON.stringify(read.json));
+  assert.equal(kbDocDetail.parse(read.json).editable, true);
 });
 
 void test('taken out of the project, a person reads none of its versions, not even the one they wrote', async () => {

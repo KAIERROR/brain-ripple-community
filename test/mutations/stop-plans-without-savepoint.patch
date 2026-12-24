@@ -1,0 +1,14 @@
+# test: apps/api/test/stop-cancels-plans.integration.ts
+# expect-red: a stop whose plans cannot be cancelled still stops the work, and says that it is not complete
+diff --git a/apps/api/src/emergency-stop.ts b/apps/api/src/emergency-stop.ts
+--- a/apps/api/src/emergency-stop.ts
++++ b/apps/api/src/emergency-stop.ts
+@@ -129,7 +129,7 @@
+       stopped.plans.push(...more.plans);
+     } catch (error) {
+       plansDone = false;
+-      await sql`rollback to savepoint open_plans`.execute(tx);
++      throw error;
+       o.log('[stop] open plans not cancelled with the stop (' + errorCode(error) + ')');
+     }
+     await sql`release savepoint open_plans`.execute(tx);

@@ -1,0 +1,12 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: the list names no Mac once the card's task read confidential data or Drive
+diff --git a/apps/api/src/mcp-calls.ts b/apps/api/src/mcp-calls.ts
+--- a/apps/api/src/mcp-calls.ts
++++ b/apps/api/src/mcp-calls.ts
+@@ -131,5 +131,5 @@ export async function mcpToolBridges(tx: DbTransaction, session: DbSession) {
+       and b.revoked_at is null
+       and b.desktop_key is not null
+       and not b.desktop_key_mismatch`.execute(tx);
+-  return new Map(rows.filter((row) => !mcpAsksEachCall(row)).map((row) => [row.id, row.bridge_id]));
++  return new Map(rows.map((row) => [row.id, row.bridge_id]));
+ }

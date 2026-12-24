@@ -12,6 +12,7 @@ import { notify } from './chat.ts';
 import { withSession } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { ApiError, readBody } from './http.ts';
+import { tierNames } from './tier-names.ts';
 import { lockMembership } from './members.ts';
 import type { Orchestrator } from './orchestration.ts';
 import { lockMessageCopies } from './promotions.ts';
@@ -49,7 +50,7 @@ interface Removed {
 }
 const finishedStates = new Set(['succeeded', 'failed', 'cancelled', 'stopped', 'blocked_policy']);
 /** Left on a task that was sent and is still open (to its asker); the core members get its id in the answer. */
-export const removedReferenceNotice = '引用的訊息已被管理員移除。這項工作的內容已經送給執行端，收不回來；需要時請管理員用緊急停止。';
+export const removedReferenceNotice = '引用的訊息已被管理員移除。這項工作的內容已經送給執行端，收不回來；需要時請管理員用「停止」。';
 
 async function parse<T>(request: Request, schema: { safeParse(value: unknown): { success: true; data: T } | { success: false } }) {
   const result = schema.safeParse(await readBody(request));
@@ -115,9 +116,27 @@ export function messageRemovalRoutes(db: Db, audit: Audit, { sync, orchestrator,
     await sql`select set_config('app.user_id', ${session.userId}, true)`.execute(tx);
   };
 
+  const endQuestion = async (tx: DbTransaction, session: DbSession, messageId: string) => {
+    const ended = (await sql<{ task_id: string; origin_user_id: string; agent_id: string; was: string }>`select * from
+      br_a2a_question_removed(${messageId})`.execute(tx)).rows;
+    const agentIds = [...new Set(ended.map((task) => task.agent_id))].sort();
+    for (const agentId of agentIds) await sql`select br_refresh_agent_status(${agentId})`.execute(tx);
+    return async () => {
+      for (const task of ended) {
+        await audit.record(tx, {
+          tenantId: session.tenantId, actorId: session.userId, action: 'task.status_changed', objectId: task.task_id,
+          metadata: { from: task.was, to: 'cancelled' },
+        });
+        await orchestrator?.notice(tx, session, 'task.updated', task.task_id, task.origin_user_id);
+      }
+      for (const agentId of agentIds) await orchestrator?.notice(tx, session, 'agent.status', agentId);
+    };
+  };
+
   const apply = async (tx: DbTransaction, session: DbSession, row: RemovalRow): Promise<Applied> => {
     const result = (await sql<{ removed: Removed }>`select br_remove_message(${row.id}) as removed`.execute(tx)).rows.at(0)?.removed;
     if (result?.channel_id !== row.channel_id) throw new Error('Removed message is in another channel');
+    const questionEnded = await endQuestion(tx, session, row.message_id);
     const sent = result.tasks.filter((task) => task.sent && !finishedStates.has(task.status));
     if (orchestrator) {
       for (const task of sent) {
@@ -128,6 +147,7 @@ export function messageRemovalRoutes(db: Db, audit: Audit, { sync, orchestrator,
       await sql`select set_config('app.user_id', ${session.userId}, true)`.execute(tx);
     }
     await tellRewrittenThreads(tx, session, result.tasks);
+    await questionEnded();
     await tx.insertInto('events').values({
       id: 'evt_' + randomUUID(), tenant_id: session.tenantId, object_type: 'message', object_id: row.message_id,
       actor_id: session.userId, type: 'updated', payload: { channel_id: row.channel_id, removed: 'admin', reason: row.reason },
@@ -183,8 +203,9 @@ export function messageRemovalRoutes(db: Db, audit: Audit, { sync, orchestrator,
       if (!inserted) throw new ApiError('CONFLICT', '這則訊息已經有一個待確認的移除申請。');
       await record(tx, session, inserted, 'message.removal_requested');
       if (!soleCore) {
+        const { core } = await tierNames(tx, session.tenantId);
         await tellOthers(tx, session, cores,
-          `有一位核心圈成員申請移除一則頻道訊息（原因：${messageRemovalReasonLabels[reason]}），需要另一位核心圈確認。申請編號 ${id}。`);
+          `有一位${core}申請移除一則頻道訊息（原因：${messageRemovalReasonLabels[reason]}），需要另一位${core}確認。申請編號 ${id}。`);
         return inserted;
       }
       const decided = (await sql<RemovalRow>`update message_removals set status = 'removed', decided_by = ${session.userId},

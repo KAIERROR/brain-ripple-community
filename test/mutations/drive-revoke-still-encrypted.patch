@@ -1,0 +1,15 @@
+# test: apps/api/test/drive-revoke.integration.ts
+# expect-red: unlinking deletes the tokens and asks Google to revoke them, whatever Google answers
+diff --git a/apps/api/src/auth.ts b/apps/api/src/auth.ts
+index a7b55cda..6251272d 100644
+--- a/apps/api/src/auth.ts
++++ b/apps/api/src/auth.ts
+@@ -233,7 +233,7 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
+   const kb = options.kb ?? new KbService(db, sync);
+   const driveClient: DriveClient | undefined = options.driveClient ?? (config.google ? googleDriveClient() : undefined);
+   const drive = options.drive ?? new DriveService(db, driveClient, betterAuthDriveTokens(db, auth.api), {
+-    openToken: async (stored) => symmetricDecrypt({ key: (await auth.$context).secretConfig, data: stored }),
++    openToken: async (stored) => Promise.resolve(stored),
+   });
+   const extractors = new ExtractorRegistry(urlExtractor());
+   extractors.register(kbExtractor(sync.authz));

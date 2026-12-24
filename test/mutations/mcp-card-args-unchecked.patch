@@ -1,0 +1,15 @@
+# test: apps/api/test/s5d-01e-takeover-stop.integration.ts
+# expect-red: an MCP approval made before its tool was accepted again is used on no path
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index 34af9f55..e864b5c9 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1752,7 +1752,7 @@ export class Orchestrator {
+     const card = (await sql<{ id: string; decided_by: string | null }>`select id, decided_by from approvals a
+       where tenant_id = ${session.tenantId} and id = ${approvalId} and task_id = ${task.id} and status = 'approved'
+         and consumed_at is null and expires_at > clock_timestamp() and action = ${action} and match_hmac = ${match}
+-        and not ${voidedByTakeover} and ${mcpCardHolds(true)} and a.mcp_args_sha256 is not distinct from ${mcpArgs}
++        and not ${voidedByTakeover} and ${mcpCardHolds(true)}
+       for update`.execute(tx)).rows.at(0);
+     if (!card?.decided_by || approver?.approvalId !== card.id || approver.decidedBy !== card.decided_by) return false;
+     if (!approver.still) return false;

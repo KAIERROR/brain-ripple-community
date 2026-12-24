@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: the database makes a grant only from the person's own approved card, for their own paired Mac
+diff --git a/apps/api/migrations/205-conversation-grants-own-agents.sql b/apps/api/migrations/205-conversation-grants-own-agents.sql
+index d0a307ab..ce12e602 100644
+--- a/apps/api/migrations/205-conversation-grants-own-agents.sql
++++ b/apps/api/migrations/205-conversation-grants-own-agents.sql
+@@ -85,7 +85,6 @@ CREATE OR REPLACE FUNCTION br_make_mcp_grant(p_approval text) RETURNS TABLE (gra
+         AND p.origin_user_id = br_user()
+         AND p.decided_by = br_user()
+         AND p.status = 'approved'
+-        AND p.scope = 'conversation_tool'
+         AND p.mcp_accepted_id IS NOT NULL
+         -- The tool is still accepted and on, and was when the card was made: 176's rule for every use of a card.
+         AND EXISTS (SELECT FROM mcp_tools_accepted ma JOIN mcp_servers ms

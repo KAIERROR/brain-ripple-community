@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: while Computer Use may run, letting other people's Agents ask an Agent waits; stopping them does not
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+index d3c1b67c..82cfded2 100644
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -725,7 +725,6 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
+       }
+       if (input.system_prompt !== undefined) await refusePromptWhileComputerUse(tx, session, [agentId]);
+       // Turning it on lets other people's Agents ask this one: that opens access, so it waits. Turning it off does not.
+-      if (input.accept_agent_questions === true && !before.accept_agent_questions) await refuseWhileComputerUse(tx, session);
+       const grants = input.grants?.map(toTuple);
+       if (input.model || input.fallback_models) {
+         refuseSameFallback(input.model ?? modelPreference.parse(before.model),

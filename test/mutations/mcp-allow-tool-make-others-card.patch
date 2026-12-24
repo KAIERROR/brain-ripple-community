@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: the database makes a grant only from the person's own approved card, for their own paired Mac
+diff --git a/apps/api/migrations/205-conversation-grants-own-agents.sql b/apps/api/migrations/205-conversation-grants-own-agents.sql
+index d0a307ab..3b4dde99 100644
+--- a/apps/api/migrations/205-conversation-grants-own-agents.sql
++++ b/apps/api/migrations/205-conversation-grants-own-agents.sql
+@@ -82,7 +82,6 @@ CREATE OR REPLACE FUNCTION br_make_mcp_grant(p_approval text) RETURNS TABLE (gra
+         JOIN agent_tasks t ON t.tenant_id = p.tenant_id AND t.id = p.task_id
+         JOIN bridges b ON b.tenant_id = p.tenant_id AND b.id = p.requested_by_bridge
+       WHERE p.tenant_id = br_tenant() AND p.id = p_approval
+-        AND p.origin_user_id = br_user()
+         AND p.decided_by = br_user()
+         AND p.status = 'approved'
+         AND p.scope = 'conversation_tool'

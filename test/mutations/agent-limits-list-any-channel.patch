@@ -1,0 +1,15 @@
+# test: apps/api/test/agent-limits.integration.ts
+# expect-red: channel pause: the channel owner only
+diff --git a/apps/api/src/agent-limits.ts b/apps/api/src/agent-limits.ts
+index edfd5c8..a1f4ae2 100644
+--- a/apps/api/src/agent-limits.ts
++++ b/apps/api/src/agent-limits.ts
+@@ -138,7 +138,7 @@ export function agentLimitRoutes(db: Db, audit: Audit) {
+       await requireChannelOwner(tx, session, query.data.channel_id);
+       return (await sql<{ id: string; agent_id: string | null; channel_id: string; paused_by: string;
+         paused_at: Date | string }>`select id, agent_id, channel_id, paused_by, paused_at from agent_auto_pauses
+-        where tenant_id = ${session.tenantId} and scope = 'channel' and channel_id = ${query.data.channel_id}
++        where tenant_id = ${session.tenantId} and scope = 'channel'
+         order by paused_at, id`.execute(tx)).rows;
+     });
+     return c.json(agentPauseList.parse({

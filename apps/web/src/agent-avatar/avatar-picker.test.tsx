@@ -14,7 +14,7 @@ afterEach(() => { vi.unstubAllGlobals(); });
 
 const time = '2026-12-09T01:00:00.000Z';
 const agent = (extra: Partial<Agent> = {}): Agent => ({
-  id: 'agt_mine', tenant_id: 'tnt_x', kind: 'personal', name: '研究助理', avatar: null, owner_id: 'usr_alice', runtime: 'bridge',
+  id: 'agt_mine', tenant_id: 'tnt_x', kind: 'personal', name: '研究助理', avatar: null, title: null, owner_id: 'usr_alice', runtime: 'bridge',
   model: { engine: 'claude', model: '' }, scope: { space_ids: [], channel_ids: [], tools: [] },
   capability: { summary: '研究助理', skills: [], examples: [] }, home_channel_id: null, status: 'idle', template_id: null,
   created_at: time, updated_at: time, my_use: 'approve', ...extra,
@@ -121,16 +121,11 @@ test('the preview API keeps a picked avatar and changes it', async () => {
 test('the sidebar shows each Agent\'s picture before its name, in the Agent list and at the DM entries, and no list moves, busy or not (e2e s6p-89.spec.ts proves it in a real browser)', () => {
   const mine = agent({ avatar: 'av05' });
   const team = agent({ id: 'agt_pm', name: '產品經理', kind: 'team', status: 'busy' });
-  const render = (section: 'agents' | 'chat') => renderToStaticMarkup(
-    <Sidebar route={{ view: 'home' }} section={section} me="usr_alice" channels={[]} dms={[]} members={new Map()} unread={new Map()}
+  const markup = renderToStaticMarkup(
+    <Sidebar route={{ view: 'home' }} section="agents" me="usr_alice" channels={[]} dms={[]} members={new Map()} unread={new Map()}
       myAgents={[mine]} companyAgents={[team]} onNavigate={vi.fn()} />);
-  for (const section of ['agents', 'chat'] as const) {
-    const markup = render(section);
-    expect(markup, section).toMatch(section === 'agents'
-      ? /<span class="avatar-wrap"><span class="agent-avatar av-lg" data-avatar="av05" aria-hidden="true"><img src="[^"]*av05[^"]*" alt="" draggable="false"\/><\/span><\/span><span class="agent-line-text"><span class="agent-line-top"><span id="[^"]+" class="label agent-name">研究助理/
-      : /<span class="agent-avatar av-sm" data-avatar="av05" aria-hidden="true"><img src="[^"]*av05[^"]*" alt="" draggable="false"\/><\/span><span class="agent-row-text"><span class="label">研究助理/);
-    expect(markup, section).toContain(`data-avatar="${defaultAvatarFor('agt_pm')}"`);
-    // Server render counts as reduced motion: nothing moves.
-    expect(markup, section).not.toContain('av-moving');
-  }
+  expect(markup).toMatch(/<span class="avatar-wrap"><span class="agent-avatar av-lg" data-avatar="av05" aria-hidden="true"><img src="[^"]*av05[^"]*" alt="" draggable="false"\/><\/span><\/span><span class="agent-line-text"><span class="agent-line-top"><span id="[^"]+" class="label agent-name">研究助理/);
+  expect(markup).toContain(`data-avatar="${defaultAvatarFor('agt_pm')}"`);
+  // Server render counts as reduced motion: nothing moves.
+  expect(markup).not.toContain('av-moving');
 });

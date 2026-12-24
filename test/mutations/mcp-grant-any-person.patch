@@ -1,0 +1,15 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: an MCP grant counts only for its person, Agent, conversation and Mac, within its time
+diff --git a/apps/api/migrations/205-conversation-grants-own-agents.sql b/apps/api/migrations/205-conversation-grants-own-agents.sql
+index d0a307ab..d890a1ea 100644
+--- a/apps/api/migrations/205-conversation-grants-own-agents.sql
++++ b/apps/api/migrations/205-conversation-grants-own-agents.sql
+@@ -121,7 +121,7 @@ CREATE OR REPLACE FUNCTION br_use_mcp_grant(p_task text, p_server_key text, p_to
+   AS $$
+     SELECT g.id FROM agent_tasks t CROSS JOIN LATERAL br_task_conversation(t.id) c
+       JOIN bridges b ON b.tenant_id = t.tenant_id AND b.id = t.claimed_by_bridge
+-      JOIN computer_use_grants g ON g.tenant_id = t.tenant_id AND g.user_id = t.origin_user_id
++      JOIN computer_use_grants g ON g.tenant_id = t.tenant_id
+         AND g.agent_id = t.agent_id
+         AND g.dm_agent_id = c.dm_agent
+         AND g.conversation_start_id = c.start_id

@@ -1,0 +1,14 @@
+# test: apps/api/test/s5k-02-kb-import.integration.ts
+# expect-red: a document share takes no role but view and edit
+diff --git a/apps/api/migrations/187-kb-document-share-roles.sql b/apps/api/migrations/187-kb-document-share-roles.sql
+index bfe0117..abbd676 100644
+--- a/apps/api/migrations/187-kb-document-share-roles.sql
++++ b/apps/api/migrations/187-kb-document-share-roles.sql
+@@ -1,6 +1,5 @@
+ -- Existing shares and writers that omit the role keep their current permissions.
+-ALTER TABLE kb_doc_shares ADD COLUMN role text NOT NULL DEFAULT 'edit'
+-  CHECK (role IN ('view', 'edit'));
++ALTER TABLE kb_doc_shares ADD COLUMN role text NOT NULL DEFAULT 'edit';
+ 
+ CREATE OR REPLACE FUNCTION br_kb_can_manage(p_tenant text, p_doc text) RETURNS boolean
+   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp

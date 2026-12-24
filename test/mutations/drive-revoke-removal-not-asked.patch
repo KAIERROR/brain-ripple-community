@@ -1,0 +1,15 @@
+# test: apps/api/test/drive-revoke.integration.ts
+# expect-red: removing a member deletes the tokens and asks Google to revoke them, whatever Google answers
+diff --git a/apps/api/src/members.ts b/apps/api/src/members.ts
+index 6698d577..b35a0e71 100644
+--- a/apps/api/src/members.ts
++++ b/apps/api/src/members.ts
+@@ -552,7 +552,7 @@ export class TierChanges {
+     await asUser(tx, target);
+     const taskIds = await this.orchestrator.revokeMemberWork(tx, { tenantId, userId: target });
+     await asUser(tx, userId);
+-    return { objects, taskIds, drive };
++    return { objects, taskIds };
+   }
+ 
+   async publish(tenantId: string, work?: Revocation) {

@@ -1,0 +1,15 @@
+# test: apps/api/test/claim-levels.integration.ts
+# expect-red: a task above the ceiling by its work item gets the general message
+# expect-red: a task above the ceiling by its source level gets the general message
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -966,7 +966,7 @@
+         if (dataLevelRank[level] > ceiling) {
+           await o.refuseChain(tx, session, { agentId: row.agent_id, reason: 'chain_reach' }, 'claim');
+           // The message is about the documents when the task is within the ceiling without them.
+-          const forDocs = dataLevelRank[levelWith(knowledge.level)] <= ceiling;
++          const forDocs = dataLevelRank[maxData(maxData(row.data_level, knowledge.level), levels.thread ?? 'public')] <= ceiling;
+           await o.setStatus(tx, session, row, 'failed', { error_kind: 'permission',
+             error_message: forDocs ? sourceAboveAgent : '權限已變更，工作未執行。' });
+           await o.a2aRefused(tx, row, 'permission');

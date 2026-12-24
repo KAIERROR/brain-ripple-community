@@ -67,12 +67,14 @@ export function createMockWorkspace(me: { id: string; name: string }, options: {
       await Promise.all(stopped.map(id => dm.stop(id).catch(() => undefined)));
       return { ...result, stopped_task_ids: [...result.stopped_task_ids, ...stopped] };
     },
+    async stopCount() { return await agentsMock.stopCount() + [...s5aTasks.values()].filter(open).length; },
   };
 
   const s5a: S5aApi = {
     graph: createMockGraph(me),
     async decisionCards() { return (await (await ready).dm.decisionCards()).items; },
     async answerDecisionCard(cardId, optionId) { return (await ready).dm.answerDecisionCard(cardId, optionId); },
+    async releaseHeldReply(cardId, body) { return (await ready).dm.releaseHeldReply(cardId, body); },
     async keptApprovals() { return (await (await ready).dm.approvals()).items.filter(item => item.status === 'kept'); },
     async decideApproval(approvalId, decision) {
       const { dm } = await ready;

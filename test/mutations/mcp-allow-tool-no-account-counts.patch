@@ -1,0 +1,15 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: a yes for one account of a server never counts for another, nor for other keys
+diff --git a/apps/api/migrations/205-conversation-grants-own-agents.sql b/apps/api/migrations/205-conversation-grants-own-agents.sql
+index d0a307ab..7b5e901e 100644
+--- a/apps/api/migrations/205-conversation-grants-own-agents.sql
++++ b/apps/api/migrations/205-conversation-grants-own-agents.sql
+@@ -140,7 +140,7 @@ CREATE OR REPLACE FUNCTION br_use_mcp_grant(p_task text, p_server_key text, p_to
+       AND g.server_key = p_server_key
+       AND g.tool = p_tool
+       AND g.schema_hash = p_schema_hash
+-      AND g.accepted_id = p_accepted_id
++      AND g.accepted_id = coalesce(p_accepted_id, g.accepted_id)
+       AND g.ended_at IS NULL
+       AND br_own_agent(g.agent_id, g.user_id) AND br_own_agent(g.dm_agent_id, g.user_id)
+       AND g.expires_at > clock_timestamp()

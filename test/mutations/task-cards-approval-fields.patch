@@ -1,0 +1,14 @@
+# test: apps/api/test/task-removal.integration.ts
+# expect-red: the text of its approval, decision and level raise cards goes; who decided what and when stays
+diff --git a/apps/api/migrations/183-task-removal-cards.sql b/apps/api/migrations/183-task-removal-cards.sql
+index 3035300a..c3c9fb35 100644
+--- a/apps/api/migrations/183-task-removal-cards.sql
++++ b/apps/api/migrations/183-task-removal-cards.sql
+@@ -115,7 +115,6 @@ CREATE OR REPLACE FUNCTION br_remove_task_output(p_task text) RETURNS jsonb
+         AND s.tenant_id = p.tenant_id AND s.approval_id = p.id AND s.role = 'staff' AND strpos(s.body, v_a3) > 0;
+     GET DIAGNOSTICS v_count = ROW_COUNT; v_staff := v_staff + v_count;
+     UPDATE approvals SET action = CASE WHEN action ~ v_tool THEN action ELSE v_label END, detail = v_label, match_hmac = NULL,
+-        mcp_args_sha256 = CASE WHEN mcp_args_sha256 IS NOT NULL THEN repeat('0', 64) END,
+         -- A Computer Use step (migration 134): app.name comes from macOS, the act is one of a fixed list.
+         -- A vault fill also names the vault item (often a login name); without a fill, jsonb_set changes nothing.
+         computer_use = jsonb_set(computer_use || jsonb_build_object('target', v_label,

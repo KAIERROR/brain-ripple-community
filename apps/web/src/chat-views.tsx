@@ -5,6 +5,8 @@ import { dataLevel, dataLevelRank, tierDataCeiling, type DataLevel } from '@brai
 
 import { ApiFailure } from './api.ts';
 import type { ChatApi } from './chat-api.ts';
+import { ChannelMembers } from './channel-members.tsx';
+import type { ChannelMembersProps } from './channel-members.tsx';
 import { levelNames } from './kb-api.ts';
 import type { Route } from './route.ts';
 import type { ChatState } from './use-chat.ts';
@@ -88,9 +90,27 @@ export function NewChannel({ api, chat, onNavigate, tier }: ViewProps & { tier?:
 }
 
 // Lists may have changed since sign-in (new channels, new colleagues), so reload them on open.
-function useFreshLists(chat: ChatState) {
+function useFreshLists(chat: Pick<ChatState, 'refresh'>) {
   const { refresh } = chat;
   useEffect(() => { void Promise.resolve().then(refresh); }, [refresh]);
+}
+
+/** Beside a channel's title: how many people are in it (邀同事 is in the title's 「⋯」).
+ *  Nobody is told when a colleague joins a public channel, so the count is read again each time a channel is opened. */
+export function ChannelPeople({ chat, count, people }: {
+  chat: Pick<ChatState, 'refresh'>; count: number;
+  /** With it, the count opens the member list (「移出」, 「退出頻道」); without it, the count is only text. */
+  people?: Omit<ChannelMembersProps, 'count'> | undefined;
+}) {
+  useFreshLists(chat);
+  if (people) return <ChannelMembers {...people} count={count} />;
+  return <span className="channel-people">{count} 人</span>;
+}
+
+/** Where 邀同事 in a channel's 「⋯」 leads, or undefined when it is not shown: only for who may invite, never in an archived channel. */
+export function inviteRoute(channel: { archived?: boolean | undefined }, canInvite: boolean, canManageMembers: boolean): Route | undefined {
+  if (!canInvite || channel.archived === true) return undefined;
+  return { view: canManageMembers ? 'people' : 'invites' };
 }
 
 export function BrowseChannels({ api, chat, onNavigate }: ViewProps) {

@@ -10,7 +10,7 @@ import {
 import type { KbEmbedder } from '../src/kb-vectors.ts';
 import {
   db, admin, sync, suffix, tenantId, sessionOf, calls, fakeEmbedder, patterns, exclusions, jobLog, vectors, sourceId,
-  write, git, quote, call, syncOnce, nextJob, setTier, paths, docId, chunkCount,
+  write, git, quote, call, syncOnce, nextJob, setTier, paths, docId, chunkCount, setUpFolders,
 } from './kb-vectors-world.ts';
 
 void test('chunks: one per heading section, led by title and heading; long text splits; same text, same hash', () => {
@@ -29,12 +29,44 @@ void test('chunks: one per heading section, led by title and heading; long text 
   assert.equal(longHeading.map((chunk) => chunk.text.slice(chunk.text.indexOf('\n') + 1)).join(''), '字'.repeat(1200));
 });
 
-void test('#196 E-1: heading lines parse in linear time and keep the old results', () => {
-  const started = Date.now();
+/**
+ * How many times a cost grows on 4 times the input: about 4 when it grows with the input, about 16 when it grows with
+ * its square. A limit in milliseconds also measures how busy the machine is; here the two sizes run in turn, best of 5
+ * each, so a busy machine slows both alike. While the smaller size costs under `enoughMs`, too little to measure, both
+ * sizes double, up to `largest`.
+ */
+async function growth(cost: (size: number) => number | Promise<number>, size: number, enoughMs = 0, largest = size) {
+  for (;;) {
+    let [least, most] = [Infinity, Infinity];
+    for (let round = 0; round < 5; round += 1) {
+      least = Math.min(least, await cost(size));
+      most = Math.min(most, await cost(size * 4));
+    }
+    if (least >= enoughMs || size * 2 > largest) {
+      return { ratio: most / least, text: String(size) + ': ' + least.toFixed(3) + ' ms, ' + String(size * 4) + ': ' + most.toFixed(3) + ' ms' };
+    }
+    size *= 2;
+  }
+}
+
+void test('#196 E-1: heading lines parse in linear time and keep the old results', async () => {
+  const lines = (spaces: string) => '# ' + spaces + 'x' + spaces + '\n## ' + spaces + '\n#' + spaces + '#' + spaces + 'y';
+  // The CPU time of one parse, not the wall clock; a short parse repeats until it has used 20 ms. Few spaces: the old
+  // pattern below takes time cubic in them.
+  const parsing = await growth((size) => {
+    const spaces = ' '.repeat(size);
+    const from = process.cpuUsage();
+    for (let runs = 1; ; runs += 1) {
+      parseDoc('長空白.md', lines(spaces));
+      chunkDoc('長空白', '## ' + spaces + 'x' + spaces + '#' + spaces + '\n內容。');
+      const { user, system } = process.cpuUsage(from);
+      if (user + system >= 20_000) return (user + system) / 1000 / runs;
+    }
+  }, 250);
+  assert.ok(parsing.ratio < 8, 'heading parsing grows faster than its input: ' + parsing.text);
   const spaces = ' '.repeat(20000);
-  const parsed = parseDoc('長空白.md', '# ' + spaces + 'x' + spaces + '\n## ' + spaces + '\n#' + spaces + '#' + spaces + 'y');
+  const parsed = parseDoc('長空白.md', lines(spaces));
   chunkDoc('長空白', '## ' + spaces + 'x' + spaces + '#' + spaces + '\n內容。');
-  assert.ok(Date.now() - started < 1000, 'heading parsing took ' + String(Date.now() - started) + ' ms');
   assert.deepEqual(parsed.headings.map((heading) => heading.text), ['x', '#' + spaces + 'y']);
   // Same answer as the old pattern on short lines, where it is still fast.
   const old = (line: string) => {
@@ -49,18 +81,16 @@ void test('#196 E-1: heading lines parse in linear time and keep the old results
 void test('a sync queues the pg-boss job; the asker finds readable chunks; an unchanged reindex embeds nothing', async () => {
   const seen = jobLog.length;
   await syncOnce();
-  assert.match(await nextJob(seen), /indexed 4 docs: \d+ embedded, 0 reused, 0 removed/);
-  const folders = (await call('alice', '/kb/sources/' + sourceId + '/spaces')).json as { items: { folder: string }[] };
-  for (const { folder } of folders.items) {
-    const opened = await call('alice', '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent(folder),
-      { kind: 'tenant', classification: null }, 'PUT');
-    assert.equal(opened.status, 200, opened.text);
-  }
+  assert.match(await nextJob(seen), /indexed 0 docs: 0 embedded, 0 reused, 0 removed/, 'the folders are not set up yet');
+  const opened = jobLog.length;
+  await setUpFolders();
+  assert.match(await nextJob(opened), /indexed \d+ docs: [1-9]\d* embedded, \d+ reused, 0 removed/);
+  for (const path of ['公開/公告.md', '公開/內規.md', '公開/舊檔.md', '專案/報價.md']) assert.ok(await chunkCount(path) > 0, path);
   // The space 專案 becomes Alice's private channel: Bob reads 報價 through his share only.
   const channel = await call('alice', '/channels', { name: '報價頻道 ' + suffix, visibility: 'private', member_ids: [] });
   assert.equal(channel.status, 201, channel.text);
-  const space = await call('alice', '/kb/sources/' + sourceId + '/spaces/' + encodeURIComponent('專案'),
-    { kind: 'channel', channel_id: channelRecord.parse(channel.json).id, classification: null }, 'PUT');
+  const space = await call('alice', '/kb/sources/' + sourceId + '/spaces',
+    { folder: '專案', kind: 'channel', channel_id: channelRecord.parse(channel.json).id, classification: null }, 'PUT');
   assert.equal(space.status, 200, space.text);
   assert.equal((await paths('alice', '下午茶在哪裡'))[0], '公開/公告.md');
   assert.equal((await paths('bob', '伺服器維護報價'))[0], '專案/報價.md');
@@ -222,10 +252,16 @@ void test('br_kb_bigrams is linear and gives the same pairs as before (migration
     const differ = (await sql<{ t: string }>`select t from unnest(${samples}::text[]) as s(t)
       where br_kb_bigrams(t) is distinct from pg_temp.old_bigrams(t)`.execute(tx)).rows.map((row) => row.t);
     assert.deepEqual(differ, []);
-    const started = Date.now();
-    const long = (await sql<{ n: number }>`select cardinality(br_kb_bigrams(repeat('負載測試的假資料內容', 4000))) as n`.execute(tx))
-      .rows.map((row) => row.n);
-    assert.deepEqual(long, [10]);
-    assert.ok(Date.now() - started < 1000, 'br_kb_bigrams on 40,000 characters took ' + String(Date.now() - started) + ' ms');
+    // One call on 10,000 and on 40,000 characters, timed from here; both sizes double while the smaller one takes
+    // under 10 ms. Every call still gives the same 10 pairs.
+    const pairs = await growth(async (size) => {
+      const started = performance.now();
+      const long = (await sql<{ n: number }>`select cardinality(br_kb_bigrams(repeat('負載測試的假資料內容', ${size / 10}::int))) as n`
+        .execute(tx)).rows.map((row) => row.n);
+      const ms = performance.now() - started;
+      assert.deepEqual(long, [10]);
+      return ms;
+    }, 10_000, 10, 160_000);
+    assert.ok(pairs.ratio < 8, 'br_kb_bigrams grows faster than its input: ' + pairs.text);
   });
 });

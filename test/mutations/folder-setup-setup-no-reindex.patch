@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-vectors-folder-setup.integration.ts
+# expect-red: the text of a waiting folder never reaches the embedder; once it is set up the folder is indexed
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index a048925b..7f5e7f6f 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1353,7 +1353,7 @@ export class KbService {
+     await this.pushMarked(session.tenantId, savedObjects(result.saved));
+     // Nothing of the folder was indexed while it waited. Queued after the setting is saved, never with it.
+     if (result.saved.some((space) => space.firstSetup) && this.onSynced) {
+-      try { await this.onSynced(session.tenantId, sourceId); } catch {
++      try { await Promise.resolve(); } catch {
+         this.log('[kb] queueing the vector index after a folder was set up failed; the next edit or sync queues it again');
+       }
+     }

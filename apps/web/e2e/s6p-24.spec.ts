@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { category } from './nav.ts';
+import { category, messageAdd, signInHere } from './nav.ts';
 import { joinNoticePaths, joinNoticeRequired, joinNoticeVersion, joinNoticeView } from '@brain-ripple/contracts/auth';
 import { invitationCreated, memberApiPaths } from '@brain-ripple/contracts/members';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
@@ -18,8 +18,7 @@ async function page(browser: Browser) {
 async function signIn(browser: Browser, who: string) {
   const opened = await page(browser);
   await opened.goto(`/?as=${who}`);
-  await opened.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(opened.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await signInHere(opened);
   return opened;
 }
 const notice = (opened: Page) => opened.getByRole('region', { name: '加入 Bell Tech 工作區前請先閱讀' });
@@ -38,8 +37,9 @@ test('新成員接受邀請後先看到告知頁，按「我已了解」才進�
   await invitee.getByRole('button', { name: '接受邀請' }).click();
 
   await expect(notice(invitee)).toContainText('草稿，尚未定稿');
-  await expect(notice(invitee).getByRole('listitem')).toHaveCount(6);
+  await expect(notice(invitee).getByRole('listitem')).toHaveCount(7);
   await expect(notice(invitee)).toContainText('工作成果屬於公司');
+  await expect(notice(invitee)).toContainText('查不到來源的題目');
   await expect(notice(invitee)).toContainText('Bell Tech 的角色');
   await expect(workspace(invitee)).toHaveCount(0);
   expect(joinNoticeView.parse(await (await invitee.request.get(joinNoticePaths.notice)).json()).accepted).toBe(false);
@@ -61,7 +61,7 @@ test('新成員接受邀請後先看到告知頁，按「我已了解」才進�
   const settings = invitee.getByRole('region', { name: '加入時的告知' });
   await expect(settings).toContainText('按了「我已了解」（版本 ' + joinNoticeVersion + '）');
   await settings.getByText('看告知內容').click();
-  await expect(settings.getByRole('listitem')).toHaveCount(6);
+  await expect(settings.getByRole('listitem')).toHaveCount(7);
 });
 
 test('告知內容改版：既有成員下次登入要再按一次；頁面開著時改版會回 409，重新載入新版', async ({ browser }) => {
@@ -125,8 +125,8 @@ test('寫入被拒（NOTICE_REQUIRED）時回到告知頁', async ({ browser }) 
   });
   await alice.route('**' + joinNoticePaths.notice, route => required
     ? route.fulfill({ json: { version: joinNoticeVersion, accepted: false, accepted_at: null } }) : route.continue());
-  await category(alice, '對話');
-  await workspace(alice).getByRole('button', { name: '＋建立頻道' }).click();
+  await category(alice, '訊息');
+  await (await messageAdd(alice)).getByRole('button', { name: '建立頻道' }).click();
   await alice.getByLabel('名稱').fill('告知後 ' + Math.random().toString(36).slice(2, 8));
   await alice.getByRole('button', { name: '建立頻道', exact: true }).click();
   await expect(notice(alice)).toBeVisible();

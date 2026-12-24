@@ -1,0 +1,14 @@
+# test: apps/api/test/promotions.integration.ts
+# expect-red: a name in the copy stays on one line and reads in its direction
+diff --git a/apps/api/src/promotions.ts b/apps/api/src/promotions.ts
+--- a/apps/api/src/promotions.ts
++++ b/apps/api/src/promotions.ts
+@@ -66,7 +66,7 @@
+ const unsafeOnOneLine = /[\p{Cc}\u2028\u2029\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
+ 
+ /** A name in a line the server writes: it stays on that line, reads in its direction, and has one space where it had several. */
+-const onOneLine = (name: string) => name.replace(unsafeOnOneLine, ' ').replace(/\s+/gu, ' ');
++const onOneLine = (name: string) => name.replace(unsafeOnOneLine, '$&').replace(/\s+/gu, ' ');
+ 
+ /**
+  * Who a copied channel message is by. author_id of an Agent's message is the person whose task it is, so the copy names

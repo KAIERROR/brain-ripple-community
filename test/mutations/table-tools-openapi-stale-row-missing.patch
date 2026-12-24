@@ -1,0 +1,16 @@
+# test: apps/api/test/rls-data-tables-agent.integration.ts
+# expect-red: the API description names exactly the 403 and 409 codes that the table tools answer, and what a 409 left undone
+diff --git a/apps/api/src/openapi.ts b/apps/api/src/openapi.ts
+index 9120a99..22e0420 100644
+--- a/apps/api/src/openapi.ts
++++ b/apps/api/src/openapi.ts
+@@ -915,8 +915,7 @@ function tableBridgePaths(errors: object, ok: (schema: z.ZodType, description?:
+       + 'action level A2), level_down (the task has read data above this table\'s level), ' + personalOnly + ' or ' + noTable
+       + '; error.code says which' },
+     409: { description: moved } };
+-  const changed = { ...written, 409: { description: moved + '. stale_row comes with the current row, and raises the task to the '
+-    + 'table\'s level' } };
++  const changed = { ...written, 409: { description: moved } };
+   return {
+     '/api/bridge/tasks/{taskId}/tables/list': { post: { ...bridge, parameters: [taskId], requestBody: body(z.strictObject({})),
+       summary: 'Tables the asker (and every member of the answer\'s channel) can read, at or below the task level; only '

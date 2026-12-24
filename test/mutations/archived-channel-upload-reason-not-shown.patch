@@ -1,0 +1,15 @@
+# test: apps/web/src/channel-archived.test.ts
+# expect-red: posting, uploading and editing in an archived channel say that it is archived
+diff --git a/apps/web/src/channel-files.ts b/apps/web/src/channel-files.ts
+index 8877ff5e..1e7ed2ba 100644
+--- a/apps/web/src/channel-files.ts
++++ b/apps/web/src/channel-files.ts
+@@ -26,7 +26,7 @@ export const httpChannelFiles: ChannelFilesApi = {
+     const form = new FormData();
+     form.set('file', file);
+     const response = await fetch(channelFilePaths.files(id(channelId)), { method: 'POST', body: form, credentials: 'include' });
+-    if (!response.ok) throw await uploadFailure(response, { ...channelFileMessages, 409: channelArchivedMessage });
++    if (!response.ok) throw await uploadFailure(response, channelFileMessages);
+     return dmFileUpload.parse(await response.json());
+   },
+   async discard(channelId, fileId) {

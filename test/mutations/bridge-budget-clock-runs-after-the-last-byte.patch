@@ -1,0 +1,13 @@
+# test: apps/api/test/s6p-203-bridge-slots.integration.ts
+# expect-red: the 60 seconds do not count what the route does before and after it reads the content
+diff --git a/apps/api/src/bridge-slots.ts b/apps/api/src/bridge-slots.ts
+--- a/apps/api/src/bridge-slots.ts
++++ b/apps/api/src/bridge-slots.ts
+@@ -43,7 +43,6 @@
+         const { done, value } = await source.read();
+         // After a late end both calls throw; the stream keeps its first error.
+         if (!done) { controller.enqueue(value); return; }
+-        timed.stop();
+         controller.close();
+       } catch (error) {
+         timed.stop();

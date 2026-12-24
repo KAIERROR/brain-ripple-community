@@ -1,0 +1,13 @@
+# test: apps/api/test/s5k-02-kb-import.integration.ts
+# expect-red: existing document shares keep their edit role after the database upgrade
+diff --git a/apps/api/migrations/187-kb-document-share-roles.sql b/apps/api/migrations/187-kb-document-share-roles.sql
+index bfe0117..6c61434 100644
+--- a/apps/api/migrations/187-kb-document-share-roles.sql
++++ b/apps/api/migrations/187-kb-document-share-roles.sql
+@@ -1,5 +1,5 @@
+ -- Existing shares and writers that omit the role keep their current permissions.
+-ALTER TABLE kb_doc_shares ADD COLUMN role text NOT NULL DEFAULT 'edit'
++ALTER TABLE kb_doc_shares ADD COLUMN role text NOT NULL DEFAULT 'view'
+   CHECK (role IN ('view', 'edit'));
+ 
+ CREATE OR REPLACE FUNCTION br_kb_can_manage(p_tenant text, p_doc text) RETURNS boolean

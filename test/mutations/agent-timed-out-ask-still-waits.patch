@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-messages.test.tsx
+# expect-red: a group ask reads 「等 N 個 Agent 回覆中」 while it waits and 「5 個裡 3 個回覆」 once it timed out
+diff --git a/apps/web/src/agent-messages.tsx b/apps/web/src/agent-messages.tsx
+--- a/apps/web/src/agent-messages.tsx
++++ b/apps/web/src/agent-messages.tsx
+@@ -70,7 +70,7 @@
+   const held = Math.max(0, summary.held ?? 0);
+   if (held === 0 && replied >= expected) return `${String(expected)} 個都回覆了`;
+   const waiting = expected - replied - held;
+-  const over = summary.deadline_at !== undefined && Date.parse(summary.deadline_at) <= now;
++  const over = false;
+   if (over || summary.closed === true || waiting <= 0) return `${String(expected)} 個裡 ${String(replied)} 個回覆`;
+   return `等 ${String(waiting)} 個 Agent 回覆中`;
+ }

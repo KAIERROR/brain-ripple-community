@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-import-preview.integration.ts
+# expect-red: only a core member who may manage knowledge can preview or apply
+diff --git a/apps/api/src/kb-import-preview.ts b/apps/api/src/kb-import-preview.ts
+index 6e9147055..228c9c0cc 100644
+--- a/apps/api/src/kb-import-preview.ts
++++ b/apps/api/src/kb-import-preview.ts
+@@ -164,7 +164,6 @@ export class KbImportPreviews {
+   async create(session: DbSession, sourceId: string, asked: readonly AskedFolder[]): Promise<KbImportPreview | PreviewRefusal> {
+     const key = this.requireKey();
+     const inputs = await this.kb.withLockLimits(session, async (tx) => {
+-      await this.kb.requireCoreNow(tx, session);
+       if (asked.length > kbImportMaxFolders) throw new ApiError('PAYLOAD_TOO_LARGE');
+       const source = await sql`select 1 from kb_sources where tenant_id = ${session.tenantId} and id = ${sourceId}`.execute(tx);
+       if (source.rows.length === 0) throw new ApiError('NOT_FOUND');

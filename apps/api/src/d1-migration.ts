@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import { useLevel } from '@brain-ripple/contracts/policy';
-import { tierAtLeast } from '@brain-ripple/contracts/members';
+import { defaultTierLabels, tierAtLeast } from '@brain-ripple/contracts/members';
 import type { Tier } from '@brain-ripple/contracts/members';
 import type { D1ReviewRemedy } from '@brain-ripple/contracts/agents';
 import type { UseLevel } from '@brain-ripple/contracts/policy';
@@ -11,6 +11,7 @@ import { d1Level, d1Rule, legacyLevel, legacyMapping } from './d1.ts';
 import type { D1Agent, D1Exclusion, D1Grant, D1People, D1Rule, ReviewKind } from './d1.ts';
 import { withSession } from './db.ts';
 import { coreMemberIds, isWorkspaceAdmin, staffNoticePlain } from './members.ts';
+import { tierNames } from './tier-names.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 
 type Db = ReturnType<typeof openDb>;
@@ -280,7 +281,7 @@ export async function runD1Migration(db: Db, audit: Audit, sync: AuthzSync | nul
       }
       if (agent.position === 'core') {
         await staffNoticePlain(tx, tenantId, await coreMemberIds(tx),
-          `管理員以 D1 遷移把公司 Agent「${agent.name}」的職位設為核心圈，立即生效。`, session.userId);
+          `主要管理員以 D1 遷移把公司 Agent「${agent.name}」的職位設為${(await tierNames(tx, tenantId)).core}，立即生效。`, session.userId);
       }
       await sync.markPending(tx, tenantId, [object]);
     });
@@ -298,20 +299,22 @@ export async function runD1Migration(db: Db, audit: Audit, sync: AuthzSync | nul
   return { ...report, applied: true };
 }
 
+// The report is read before any workspace renames its tiers, so it uses the default names.
+const { core, inner, outer, guest } = defaultTierLabels;
 const levelName: Record<UseLevel, string> = { ask: '詢問', assign: '交辦', approve: '核准' };
 const reviewName: Record<D1ReviewItem['kind'], string> = {
   approve_grant: '核准授權（不自動轉換）', channel_grant: '頻道授權（可改成頻道專屬 Agent）',
-  role_grant: '角色授權（核心圈本來就能交辦）', widened: '新模型變寬，需要簽核',
+  role_grant: `角色授權（${core}本來就能交辦）`, widened: '新模型變寬，需要簽核',
 };
 const ruleName: Record<D1Rule, string> = {
-  approve_by_tier: '職等夠、內圈以上 → 核准', assign_by_tier: '職等夠 → 交辦', extra_assign: '例外交辦',
-  outer_ask: '外圈以上 → 詢問', scope_ask: '頻道成員 → 詢問', guest_ask: '訪客可詢問', extra_ask: '例外詢問',
+  approve_by_tier: `身分夠、${inner}以上 → 核准`, assign_by_tier: '身分夠 → 交辦', extra_assign: '例外交辦',
+  outer_ask: `${outer}以上 → 詢問`, scope_ask: '頻道成員 → 詢問', guest_ask: `${guest}可詢問`, extra_ask: '例外詢問',
 };
 const reasonName: Record<D1UnsignedReason, string> = {
   pending: '還沒簽', remedy_ineffective: '「不同意」的處理方式已經不足以收回，需重新決定',
   remedy_conflict: '同一個 Agent 有互相衝突的處理方式，需重新決定',
-  needs_second_core: '有人選了比預定更高的職位（等於升職位）：--apply 要由另一位核心圈執行',
-  needs_workspace_admin: '職位是核心圈：--apply 只能由工作區管理員執行',
+  needs_second_core: `有人選了比預定更高的職位（等於升職位）：--apply 要由另一位${core}執行`,
+  needs_workspace_admin: `職位是${core}：--apply 只能由主要管理員執行`,
 };
 const who = (entry: { subject: string; subject_id: string }) => `${entry.subject}:${entry.subject_id}`;
 
@@ -333,8 +336,8 @@ export function d1ReportMarkdown(report: D1MigrationReport) {
     `- 要遷移的公司 Agent：${String(report.agents.length)} 個；已經有職位、略過：${String(report.skipped.length)} 個`,
     `- 還沒簽的變寬項目：${String(report.unsigned.length)} 項${report.unsigned.length > 0 ? '（--apply 會拒絕執行）' : ''}`,
     '- 升級後、遷移前：公司 Agent 沒有職位，誰都不能用（失敗關閉），直到 --apply 完成。',
-    ...(report.soleCore ? ['- 執行人是工作空間唯一的核心圈：升職位不需要第二人，逐筆標 sole_core 並寫稽核。'] : []),
-    '- 分組：規則 × 職等整批簽。逐列簽的有兩種：舊模型裡少於一半成員能用的 Agent（名單很窄）；職位是核心圈或內圈的 Agent 變寬成交辦或核准。',
+    ...(report.soleCore ? [`- 執行人是工作空間唯一的${core}：升職位不需要第二人，逐筆標 sole_core 並寫稽核。`] : []),
+    `- 分組：規則 × 身分整批簽。逐列簽的有兩種：舊模型裡少於一半成員能用的 Agent（名單很窄）；職位是${core}或${inner}的 Agent 變寬成交辦或核准。`,
     '',
   ];
   if (groups.size > 0) {
@@ -355,13 +358,13 @@ export function d1ReportMarkdown(report: D1MigrationReport) {
   for (const agent of report.agents) {
     lines.push(`### ${agent.name}（\`${agent.id}\`）`, '', `- 職位：${agent.position}${agent.position === agent.planned_position ? '' : `（依處理方式；換算結果是 ${agent.planned_position}）`}`);
     if (agent.channel_scope_id) lines.push(`- 頻道專屬：\`${agent.channel_scope_id}\``);
-    if (agent.sole_core) lines.push('- 升職位由工作空間唯一的核心圈直接套用（sole_core，已寫稽核）');
+    if (agent.sole_core) lines.push(`- 升職位由工作空間唯一的${core}直接套用（sole_core，已寫稽核）`);
     lines.push(`- 名單很窄（逐列簽）：${agent.narrow ? '是' : '否'}`);
     lines.push(`- 保留的例外：${agent.kept.length ? agent.kept.map((grant) => `${who(grant)} ${levelName[grant.level]}`).join('、') : '無'}`);
-    lines.push(`- 刪除的詢問授權（外圈以上本來就能詢問）：${agent.dropped.length ? agent.dropped.map(who).join('、') : '無'}`);
+    lines.push(`- 刪除的詢問授權（${outer}以上本來就能詢問）：${agent.dropped.length ? agent.dropped.map(who).join('、') : '無'}`);
     if (agent.excluded_added.length) lines.push(`- 依「不同意」加入排除：${agent.excluded_added.map((id) => `user:${id}`).join('、')}`);
     if (agent.review.length === 0) {
-      lines.push('- 待核心圈確認：無', '');
+      lines.push(`- 待${core}確認：無`, '');
       continue;
     }
     lines.push('', '| 待確認 | 對象 | 新的層級 | 原本 | 規則 | 簽核方式 |', '|---|---|---|---|---|---|');

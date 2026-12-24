@@ -6,7 +6,9 @@ const approvalOwn = 'policy approval_update: USING and WITH CHECK tenant_id = br
   'so only the person whose task asked decides their own approval; column grants (008, 013, 034, 134) are status, ' +
   'decided_by, decided_at, delivered_at, consumed_at, note, scope, desktop_proof; CHECK limits status';
 const makesGrant = 'br_make_computer_use_grant makes the caller\'s own Computer Use grant from a card that is theirs, approved by them, ';
+const makesMcpGrant = 'br_make_mcp_grant makes the caller\'s own grant of one MCP tool from a card that is theirs, approved by them, ';
 const usesGrant = 'br_use_computer_use_grant lets a step of the caller\'s own task through ';
+const usesMcpGrant = 'br_use_mcp_grant lets a call of the caller\'s own MCP tool, in their own task, through ';
 const cardOwn = 'policy decision_card_own: USING and WITH CHECK tenant_id = br_tenant() AND origin_user_id = br_user(); ' +
   'column grant (034) is status, answer, outcome, answered_at, delivered_at; CHECK limits status';
 const bridgeOwn = 'policy bridge_own: USING and WITH CHECK tenant_id = br_tenant() AND owner_id = br_user(), so only the ' +
@@ -29,9 +31,14 @@ export default [
     table: 'approvals', columns: ['decided_by'],
     readBy: {
       br_make_computer_use_grant: makesGrant + 'so decided_by = br_user()',
+      br_make_mcp_grant: makesMcpGrant + 'so decided_by = br_user()',
       br_stop_approvals: 'only writes decided_by = br_user() when it stops an approval; never reads it',
       br_takeover_begin: 'same as br_stop_approvals, through br_stop_approval_rows: decided_by is the colleague who ' +
         'took the task over',
+      br_approval_approver_may: 'reads who approved the caller\'s own card (tenant = br_tenant(), origin_user_id = ' +
+        'br_user()) to ask whether that person may still approve. The API needs this yes and the permission ' +
+        'service\'s yes for the same person, so a changed decided_by cannot widen who may approve (the database does ' +
+        'not stop the app role writing it); the answer is only yes or no',
     },
     why: approvalOwn,
   },
@@ -41,6 +48,7 @@ export default [
       br_remove_task_output: 'only names agent_tasks.status (is the task finished); never reads this column',
       br_make_computer_use_grant: makesGrant + 'WHERE status = approved; a CHECK (134) keeps a computer_use card from being approved ' +
         'without a proof, and the API checks that proof in the same transaction',
+      br_make_mcp_grant: makesMcpGrant + 'WHERE status = approved',
       br_stop_approvals: stopsOnly('br_stop_approvals', 'approvals WHERE status IN (pending, kept)',
         '; the old status (pending or kept) is returned as from_status'),
       br_takeover_begin: 'judges approval_wait from the asker\'s card: a pending card older than the threshold, or an ' +
@@ -69,18 +77,23 @@ export default [
       br_bridge_left_member: 'tells a revoked bridge of someone who left (revoked_at IS NOT NULL and no "member" row)',
       br_kb_bridge_online: 'counts only bridges WHERE revoked_at IS NULL',
       br_make_computer_use_grant: makesGrant + 'only on their own bridge WHERE revoked_at IS NULL',
+      br_make_mcp_grant: makesMcpGrant + 'only on their own bridge WHERE revoked_at IS NULL',
       br_remove_member_rows: 'revokes the leaving person\'s bridges (SET revoked_at = now() WHERE revoked_at IS NULL)',
       br_sweep_bridge_tasks: 'counts only bridges WHERE revoked_at IS NULL as online',
       br_takeover_begin: 'counts only the asker\'s bridges WHERE revoked_at IS NULL as online',
       br_use_computer_use_grant: usesGrant + 'only on their own bridge WHERE revoked_at IS NULL',
+      br_use_mcp_grant: usesMcpGrant + 'only on their own bridge WHERE revoked_at IS NULL',
     },
-    why: bridgeOwn + '; the API only writes coalesce(revoked_at, now()) (orchestration-routes.ts:448). Open point for ' +
-      'security: nothing in the database stops the owner setting it back to NULL; a trigger that only ' +
-      'allows NULL to a time would make revoking final',
+    why: bridgeOwn + '; the API only writes coalesce(revoked_at, now()) (orchestration-routes.ts:569), and trigger ' +
+      'bridges_revoked_final (188) makes revoking final: a revoked_at that is set changes neither to NULL nor to another time',
   },
   {
     table: 'decision_cards', columns: ['status'],
     readBy: {
+      br_release_agent_ask: 'approves only the caller\'s own pending card; the owner may end their ' +
+        'card anyway, and setting it back to pending only lets them post their own text again, each time counted',
+      br_post_agent_held: 'posts the fixed sentence only while a card holding a draft of the caller\'s own task ' +
+        'is pending; a person keeping their own card pending only repeats that fixed sentence about their own task',
       br_remove_task_output: 'only names agent_tasks.status (is the task finished); never reads this column',
       br_stop_decision_cards: stopsOnly('br_stop_decision_cards', 'cards WHERE status = pending'),
       br_takeover_begin: 'stops pending cards of the tasks it just stopped, through the shared body ' +
@@ -124,7 +137,9 @@ export default [
     table: 'bridges', columns: ['desktop_key_mismatch'],
     readBy: {
       br_make_computer_use_grant: makesGrant + 'only while that bridge says its key matches',
+      br_make_mcp_grant: makesMcpGrant + 'only while that bridge says its key matches',
       br_use_computer_use_grant: usesGrant + 'only while that bridge says its key matches',
+      br_use_mcp_grant: usesMcpGrant + 'only while that bridge says its key matches',
     },
     why: bridgeOwn + '; what the owner\'s own bridge reports: it can only let the owner\'s own tasks go on on that Mac',
   },
@@ -135,8 +150,11 @@ export default [
   },
   {
     table: 'approvals', columns: ['scope'],
-    readBy: { br_make_computer_use_grant: makesGrant + 'only with scope conversation_app' },
-    why: approvalOwn + '; a CHECK (134) limits scope; the API writes it only with a checked proof',
+    readBy: {
+      br_make_computer_use_grant: makesGrant + 'only with scope conversation_app',
+      br_make_mcp_grant: makesMcpGrant + 'only with scope conversation_tool, which a CHECK (182) keeps off a card without a proof',
+    },
+    why: approvalOwn + '; a CHECK (134, 182) limits scope; the API writes it only with a checked proof',
   },
   {
     table: 'approvals', columns: ['consumed_at', 'delivered_at'], readBy: {},

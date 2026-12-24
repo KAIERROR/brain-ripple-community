@@ -1,0 +1,14 @@
+# test: packages/contracts/src/memory.test.ts
+# expect-red: keeps a card number with digits behind it
+diff --git a/packages/contracts/src/memory.ts b/packages/contracts/src/memory.ts
+--- a/packages/contracts/src/memory.ts
++++ b/packages/contracts/src/memory.ts
+@@ -265,7 +265,7 @@
+ ].join('|') + ')$', 'u');
+ // One shape per length: digits after the number (an expiry date) must not turn it into a longer number that fits nothing.
+ const cardShapes = [14, 15, 16, 17, 18, 19].map((length) =>
+-  new RegExp(String.raw`(?<![A-Z0-9])(?=([0-9](?:${numberGap}[0-9]){${String(length - 1)}})(?![A-Z0-9]))`, 'gu'));
++  new RegExp(String.raw`(?<![A-Z0-9])(?=([0-9](?:${numberGap}[0-9]){${String(length - 1)}}))`, 'gu'));
+ function cardCheckDigitFits(card: string): boolean {
+   const sum = Array.from(card, Number).reverse()
+     .reduce((total, digit, i) => total + (i % 2 === 0 ? digit : digit > 4 ? digit * 2 - 9 : digit * 2), 0);

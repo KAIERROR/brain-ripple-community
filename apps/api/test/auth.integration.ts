@@ -5,16 +5,22 @@ import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { after, test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { format } from 'node:util';
+import { setTimeout as delay } from 'node:timers/promises';
 import { sql } from 'kysely';
 import { z } from 'zod';
+import { symmetricEncrypt } from 'better-auth/crypto';
 import { audit, verifyAudit } from '@brain-ripple/audit';
 import { joinNoticePaths, joinNoticeRequired, joinNoticeVersion } from '@brain-ripple/contracts/auth';
+import { computerUseRunningText } from '@brain-ripple/contracts/desktop';
+import { driveApiPaths, driveScope } from '@brain-ripple/contracts/drive';
 import { invitationList } from '@brain-ripple/contracts/members';
-import { createAuthenticatedApp } from '../src/auth.ts';
+import { createAuthenticatedApp, makeAuth } from '../src/auth.ts';
 import { createFirstInvite, FirstInviteRefused } from '../src/first-invite.ts';
 import { memoryAuthz } from '../src/authz.ts';
+import { mayRunComputerUse } from './computer-use-run.ts';
 import { fgaTestOptions, TestAuthzSync } from './fga-test.ts';
 import { openDb, withSession, withSystemTenant } from '../src/db.ts';
+import { lockMembership } from '../src/members.ts';
 import type { AuditInput } from '../src/audit-port.ts';
 
 const url = process.env.DATABASE_URL;
@@ -131,6 +137,23 @@ void test('mocked Google callback, session tenant, denied email, logout and audi
   }
 
   assert.equal((await request('/api/work-items')).status, 401);
+  const busy = await admin.transaction().execute(async (tx) => {
+    await lockMembership(tx, 'tnt_belltech');
+    const watchdog = new AbortController();
+    try {
+      return await Promise.race([login(allowed), delay(10_000, undefined, { signal: watchdog.signal })]);
+    } finally {
+      watchdog.abort();
+    }
+  });
+  assert.ok(busy, 'sign-in answers while the membership lock is still held');
+  // Kept before its body is read below: a body that was read cannot be copied.
+  await keepAnswer(busy);
+  assert.equal(busy.status, 503);
+  assert.equal(z.object({ error: z.object({ code: z.literal('UNAVAILABLE'), retryable: z.literal(true) }) })
+    .parse(await busy.json()).error.retryable, true);
+  assert.ok(!busy.headers.getSetCookie().some((value) => value.startsWith('better-auth.session_token=')));
+  assert.deepEqual(events.map((entry) => entry.action), []);
   const success = await login(allowed);
   assert.equal(success.status, 302);
   assert.ok(success.headers.getSetCookie().some((value) => value.startsWith('better-auth.session_token=') &&
@@ -262,6 +285,22 @@ void test('unknown auth paths return JSON 404 and body idToken sign-in is refuse
   assert.deepEqual(response.headers.getSetCookie(), []);
 });
 
+void test('over the invitation limit an address gets 429 and Retry-After; its session is still looked up elsewhere', async () => {
+  const app = createAuthenticatedApp(db, {
+    baseURL, webOrigin, secret: randomUUID() + randomUUID(),
+    allowedEmails: new Set([allowed]), google: { clientId, clientSecret: 'fixture-only' },
+  }, audit);
+  // As Caddy passes it on. Production limits: no rateLimits option.
+  const headers = { origin: webOrigin, 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.80' };
+  const invitations = () => app.request(baseURL + '/api/invitations', { headers });
+  for (let n = 0; n < 60; n += 1) assert.equal((await invitations()).status, 401, 'request ' + String(n + 1));
+  const refused = await invitations();
+  assert.equal(refused.status, 429);
+  assert.equal(refused.headers.get('retry-after'), '60');
+  assert.equal((await app.request(baseURL + '/api/me', { headers })).status, 401, 'the session is still looked up');
+  assert.equal((await invitations()).status, 429, 'and invitations stay refused');
+});
+
 void test('first sign-in creates one 幕僚 Agent; concurrent first sign-ins both succeed with one row each', async (t) => {
   const tokens = new Map<string, string>();
   let exchanges = 0;
@@ -327,6 +366,76 @@ void test('first sign-in creates one 幕僚 Agent; concurrent first sign-ins bot
   assert.ok(loggedIn(b), b.headers.get('location') ?? '');
   assert.equal(exchanges - before, 2, 'each callback exchanged its own code exactly once');
   assert.deepEqual(await counts(racing), { users: 1, accounts: 1, members: 1, staff: 1, role: 'member' });
+});
+
+void test('disconnecting Google Drive asks Google to revoke that grant only; the session and signing in again still work', async (t) => {
+  const email = randomUUID() + '@example.test';
+  const tokens = new Map<string, string>();
+  const revoked: (string | null)[] = [];
+  let googleRefuses = false;
+  t.mock.method(globalThis, 'fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+    const href = input instanceof Request ? input.url : String(input);
+    const fields = new URLSearchParams(typeof init?.body === 'string' || init?.body instanceof URLSearchParams ? init.body : '');
+    if (href === 'https://www.googleapis.com/oauth2/v3/certs') return Promise.resolve(Response.json({ keys: [jwk] }));
+    if (href === 'https://oauth2.googleapis.com/token') {
+      return Promise.resolve(Response.json({ id_token: tokens.get(fields.get('code') ?? ''), access_token: 'fixture-access',
+        refresh_token: 'fixture-sign-in', token_type: 'Bearer', expires_in: 300 }));
+    }
+    if (href === 'https://oauth2.googleapis.com/revoke') {
+      revoked.push(fields.get('token'));
+      return Promise.resolve(Response.json({}, { status: googleRefuses ? 403 : 200 }));
+    }
+    return Promise.reject(new Error('Unexpected external request'));
+  });
+  const config = {
+    baseURL, webOrigin, secret: randomUUID() + randomUUID(),
+    allowedEmails: new Set([email]), google: { clientId, clientSecret: 'fixture-only' },
+  };
+  const app = createAuthenticatedApp(db, config, audit, { authz: memoryAuthz(), notice: { gate: false } });
+  const request = (path: string, init?: RequestInit) => app.request(baseURL + path, init);
+  async function login() {
+    const start = await request('/api/auth/sign-in/social', {
+      method: 'POST', headers: { origin: webOrigin, 'content-type': 'application/json' },
+      body: JSON.stringify({ provider: 'google', callbackURL: webOrigin }),
+    });
+    const authorization = new URL(z.object({ url: z.string() }).parse(await start.json()).url);
+    const code = randomUUID();
+    tokens.set(code, idToken(email, authorization.searchParams.get('nonce')));
+    const query = new URLSearchParams({ code, state: authorization.searchParams.get('state') ?? '' });
+    const done = await request('/api/auth/callback/google?' + query.toString(), { headers: { cookie: cookie(start) } });
+    assert.equal(done.status, 302);
+    assert.ok(!done.headers.get('location')?.includes('error='), done.headers.get('location') ?? '');
+    return cookie(done);
+  }
+  const signedInAs = async (session: string) => z.object({ user: z.object({ id: z.string(), email: z.string() }) })
+    .parse(await (await request('/api/auth/get-session', { headers: { cookie: session } })).json()).user;
+  const disconnect = async (session: string) => (await request(driveApiPaths.link,
+    { method: 'DELETE', headers: { origin: webOrigin, cookie: session } })).status;
+
+  const session = await login();
+  const { id } = await signedInAs(session);
+  // Signing in keeps no Google token, so somebody who never connected Drive has nothing to revoke.
+  assert.equal(await disconnect(session), 204);
+  assert.deepEqual(revoked, []);
+
+  const { secretConfig: key } = await makeAuth(db, config).$context;
+  const stored = await symmetricEncrypt({ key, data: 'fixture-drive-grant' });
+  await sql`update "account" set "refreshToken" = ${stored}, scope = ${'openid,email,profile,' + driveScope}
+    where "userId" = ${id} and "providerId" = 'google'`.execute(admin);
+  assert.equal(await disconnect(session), 204);
+  assert.deepEqual(revoked, ['fixture-drive-grant']);
+  assert.equal((await signedInAs(session)).email, email, 'still signed in');
+  assert.equal((await signedInAs(await login())).id, id, 'the same person after signing in again');
+  assert.deepEqual(revoked, ['fixture-drive-grant'], 'signing in revokes nothing');
+
+  // Google refuses: the answer says it is not confirmed (200, not 204), and nothing else about the sign-in changes.
+  await sql`update "account" set "refreshToken" = ${stored}, scope = ${'openid,email,profile,' + driveScope}
+    where "userId" = ${id} and "providerId" = 'google'`.execute(admin);
+  googleRefuses = true;
+  t.mock.method(console, 'warn', () => undefined);
+  assert.equal(await disconnect(session), 200);
+  assert.equal(revoked.length, 2);
+  assert.equal((await signedInAs(session)).email, email, 'still signed in');
 });
 
 void test('only a verified invitee can join; cancellation, expiry, guest channels and member revocation', async (t) => {
@@ -441,6 +550,17 @@ void test('only a verified invitee can join; cancellation, expiry, guest channel
   const invitation = z.object({ id: z.string(), expires_at: z.string(), invite_url: z.string() }).parse(await created.json());
   assert.equal(invitation.expires_at, expiresAt);
   assert.equal(invitation.invite_url, webOrigin + '/invite/' + invitation.id);
+  // One audit entry per invitation, and the library's own refusals keep their code and leave nothing behind.
+  const inviteRecords = async () => (await sql<{ actor_id: string; metadata: unknown }>`select actor_id, metadata from audit_records
+    where tenant_id = ${coreUser.tenant_id} and action = 'invitation.created' and object_id = ${invitation.id}`.execute(admin)).rows;
+  assert.deepEqual(await inviteRecords(), [{ actor_id: coreUser.id, metadata: { tier: 'guest', channel_count: 1 } }]);
+  for (const body of [{ email: guestEmail, tier: 'guest', channel_ids: [roomId] }, { email: outerEmail, tier: 'outer' }]) {
+    const refused = await call(core, '/invitations', 'POST', body);
+    assert.equal(refused.status, 400, await refused.clone().text());
+    assert.equal(z.object({ error: z.object({ code: z.string() }) }).parse(await refused.json()).error.code, 'BAD_REQUEST');
+  }
+  assert.deepEqual((await sql<{ email: string }>`select email from "invitation" where email in (${guestEmail}, ${outerEmail})`
+    .execute(admin)).rows, [{ email: guestEmail }]);
   assert.equal((await call(outer, '/invitations/' + invitation.id + '/accept', 'POST')).status, 403);
   const guest = await login(guestEmail);
   assert.ok(guest);
@@ -449,8 +569,14 @@ void test('only a verified invitee can join; cancellation, expiry, guest channel
   assert.equal(tooLarge.status, 413, await tooLarge.clone().text());
   assert.equal(tooLarge.headers.get('connection'), 'close');
   assert.equal((await call(guest, '/members')).status, 401);
+  const inviter = z.object({ user_id: z.string() }).parse(await (await call(core, '/me')).json()).user_id;
+  const work = await mayRunComputerUse(admin, 'tnt_belltech', inviter);
+  const waits = await call(core, '/invitations', 'POST', { email: email('cu-waits') });
+  assert.equal(waits.status, 400, 'an invitation while Computer Use may run');
+  assert.ok((await waits.text()).includes(computerUseRunningText));
   const accepted = await call(guest, '/invitations/' + invitation.id + '/accept', 'POST');
   assert.equal(accepted.status, 200, await accepted.clone().text());
+  await work.stop();
   assert.equal((await call(guest, '/invitations/' + invitation.id + '/accept', 'POST')).status, 404);
   const user = z.object({ user_id: z.string(), tier: z.literal('guest') }).parse(await (await call(guest, '/me')).json());
   assert.equal((await call(guest, '/channels/' + roomId)).status, 200);

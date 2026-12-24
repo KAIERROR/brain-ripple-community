@@ -1,0 +1,19 @@
+# test: apps/web/src/stop-work.test.tsx
+# expect-red: the menu and the question give the keyboard to 取消, never to a button that stops
+diff --git a/apps/web/src/stop-work.tsx b/apps/web/src/stop-work.tsx
+index e42f605a..5182e7ae 100644
+--- a/apps/web/src/stop-work.tsx
++++ b/apps/web/src/stop-work.tsx
+@@ -128,10 +128,10 @@ export function StopWorkView({ state, isCore, onAction, onSend, tooSoon, trigger
+             const human = pressedByHuman('stop', event);
+             onSend('mine', human);
+           }}>{busy ? '停止中…' : '停我的'}<small>我所有執行中的工作，也暫停我和我 Agent 的排程</small></button>
+-          <button type="button" className="stop-choice danger outline" disabled={busy}
++          <button type="button" className="stop-choice danger outline" autoFocus disabled={busy}
+             onClick={() => { onAction({ type: 'ask-everyone' }); }}>停全公司<small>每個人的 Agent 工作都停</small></button>
+           {/* Not 停我的: it also pauses schedules, and Return or Space stops it without Touch ID. */}
+-          <button type="button" autoFocus disabled={busy} onClick={() => { onAction({ type: 'close' }); }}>取消</button>
++          <button type="button" disabled={busy} onClick={() => { onAction({ type: 'close' }); }}>取消</button>
+         </div>
+       )}
+       {question && (

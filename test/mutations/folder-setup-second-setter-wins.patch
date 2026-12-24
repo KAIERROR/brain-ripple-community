@@ -1,0 +1,13 @@
+# test: apps/api/test/kb-folder-setup-lock.integration.ts
+# expect-red: a first setting asked for a folder that is set by then is refused; the setting and its record stay
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1295,7 +1295,6 @@
+       from kb_spaces where tenant_id = ${session.tenantId} and source_id = ${sourceId} and folder = ${folder} for update`
+       .execute(tx)).rows.at(0);
+     if (!space) return null;
+-    if (expectAwaiting && !space.awaiting_setup) throw new AlreadySetUp();
+     // The first setting only follows a preview that the same person applied in this very transaction.
+     if (space.awaiting_setup && !await asApp(tx, () => appliedHere(tx, session, sourceId, folder, fromPreview))) {
+       throw new PreviewRequired();

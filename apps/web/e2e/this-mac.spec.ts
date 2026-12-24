@@ -2,6 +2,8 @@ import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { desktopOnlyText, folderRefusalText } from '@brain-ripple/contracts/desktop';
 
+import { rail, sidebar, signInHere } from './nav.ts';
+
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -13,11 +15,10 @@ async function settings(browser: Browser, where: 'webUrl' | 'mockUrl') {
   contexts.push(context);
   const page = await context.newPage();
   await page.goto(configUrl('webUrl') + '/?as=bob');
-  await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+  await signInHere(page);
   if (where === 'mockUrl') {
     await page.goto(configUrl('mockUrl'));
-    await expect(page.getByText('Bell Tech', { exact: true })).toBeVisible();
+    await expect(rail(page)).toBeVisible();
   }
   await page.getByRole('button', { name: '設定', exact: true }).click();
   return page.getByRole('region', { name: '這台 Mac' });
@@ -78,9 +79,9 @@ test.describe('mock page', () => {
 
   test('Computer Use：兩項權限都開才能打開總開關；放寬要按確認鈕、不是真人的點擊不生效；密碼 App 固定不開放；我的瀏覽器要警告；收回「這次對話都允許」', async ({ browser }) => {
     const mac = await settings(browser, 'mockUrl');
-    await tab(mac, 'Computer Use').click();
-    const cu = mac.getByRole('region', { name: 'Computer Use 和瀏覽器' });
-    const main = cu.getByRole('switch', { name: /允許 Computer Use/ });
+    await tab(mac, '讓 AI 操作電腦').click();
+    const cu = mac.getByRole('region', { name: '讓 AI 操作電腦和瀏覽器' });
+    const main = cu.getByRole('switch', { name: /允許 AI 操作電腦/ });
     await expect(main).toBeDisabled();
     await cu.screenshot({ path: test.info().outputPath('s6p-38a-computer-use.png') });
     await cu.getByRole('list', { name: 'macOS 權限' }).getByRole('button', { name: '打開系統設定' }).click();
@@ -88,7 +89,7 @@ test.describe('mock page', () => {
     const widen = cu.getByRole('alertdialog', { name: '確認放寬' });
     const refused = cu.getByRole('alert').filter({ hasText: '這個點擊不是真人操作，已拒絕。' });
     await main.click();
-    await expect(widen).toContainText('打開 Computer Use？');
+    await expect(widen).toContainText('允許 AI 操作電腦？');
     await expect(main).not.toBeChecked();
     await widen.getByRole('button', { name: '確定打開' }).dispatchEvent('click');
     await expect(refused).toBeVisible();
@@ -130,15 +131,18 @@ test.describe('mock page', () => {
     await expect(widen).toHaveCount(0);
 
     const grants = cu.getByRole('list', { name: '這次對話都允許' });
-    await expect(grants).toContainText('研究助理（假資料） · Safari');
+    await grants.getByRole('listitem').filter({ hasText: '研究助理（假資料） · Safari' }).getByRole('button', { name: '收回' }).click();
+    await expect(grants.getByRole('listitem')).toHaveCount(1);
+    await expect(grants).toContainText('研究助理（假資料） · 擴充工具 search_docs');
+    await expect(grants).toContainText('擴充工具代號 0a1b0a1b。');
     await grants.getByRole('button', { name: '收回' }).click();
     await expect(cu).toContainText('目前沒有。');
   });
 
   test('Skills 與 MCP：逐項打開；MCP 工具清單變動要先確認', async ({ browser }) => {
     const mac = await settings(browser, 'mockUrl');
-    await tab(mac, 'Skills 與 MCP').click();
-    const ext = mac.getByRole('region', { name: '我的 skills、CLAUDE.md、MCP' });
+    await tab(mac, '擴充工具（進階）').click();
+    const ext = mac.getByRole('region', { name: '我的擴充工具' });
     const claudeMd = ext.getByRole('switch', { name: /載入我的 CLAUDE.md/ });
     await expect(claudeMd).not.toBeChecked();
     await ext.screenshot({ path: test.info().outputPath('s6p-38a-extensions.png') });
@@ -157,7 +161,28 @@ test.describe('mock page', () => {
     const limits = mac.getByRole('form', { name: '長時間工作' });
     const turns = limits.getByRole('group', { name: '每件工作最多回合' });
     await expect(turns.getByRole('checkbox', { name: '不限' })).toBeChecked();
+    const note = limits.getByText('調小保存天數，或把上限調高、改成不限時，桌面 App 會先跳出視窗問你一次。', { exact: true });
+    await expect(note).toBeVisible();
     await limits.screenshot({ path: test.info().outputPath('s6p-38a-work-limits.png') });
+    const page = limits.page();
+    const wide = page.viewportSize() ?? { width: 1280, height: 720 };
+    // Taller than a real phone, so the bars at the top and the bottom cover nothing of the form.
+    await page.setViewportSize({ width: 390, height: 1300 });
+    await sidebar(page).getByRole('button', { name: '收起', exact: true }).click();
+    await note.scrollIntoViewIfNeeded();
+    // Visible is not enough: the menu may lie over the sentence.
+    await expect.poll(() => note.evaluate(element => {
+      const box = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    })).toBe(true);
+    // The whole sentence and the form fit the width of a phone.
+    for (const part of [note, limits]) {
+      expect(await part.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+      const box = await part.boundingBox();
+      expect(box && box.x >= 0 && box.x + box.width <= 390).toBe(true);
+    }
+    await limits.screenshot({ path: test.info().outputPath('s6p-38a-work-limits-phone.png') });
+    await page.setViewportSize(wide);
     await turns.getByRole('checkbox', { name: '不限' }).uncheck();
     await turns.getByRole('spinbutton', { name: '每件工作最多回合' }).fill('40');
     await expect(limits.getByRole('spinbutton', { name: '對話紀錄保存天數' })).toHaveValue('90');

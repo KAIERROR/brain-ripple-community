@@ -1,0 +1,13 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: that fails leaves it off, with no key of it in the keychain
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -219,7 +219,6 @@
+     } catch {
+       // A keychain that refused, keys it cannot hold, or a file that cannot be written. The problem is dropped.
+     }
+-    if (forNow) await dropKeys(root, named);
+     if (!tools) {
+       seen.set(entry.id, { status: 'error', tools: entry.accepted?.tools ?? [] });
+       throw new Refused('refused');

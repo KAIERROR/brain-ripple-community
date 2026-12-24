@@ -1,0 +1,15 @@
+# test: apps/web/src/message-merge.test.ts
+# expect-red: a line just before the page, begun after the oldest line of the page, has not left the topic
+diff --git a/apps/web/src/message-merge.ts b/apps/web/src/message-merge.ts
+index 9eaf649..487eaf8 100644
+--- a/apps/web/src/message-merge.ts
++++ b/apps/web/src/message-merge.ts
+@@ -67,7 +67,7 @@ export async function wentTo<T extends Version>(
+   if (found) return found.topic === topic ? undefined : { to: found.topic };
+   const oldest = page.items[0];
+   if (page.has_more && oldest) {
+-    for (const item of await before(oldest.id)) ids.delete(item.id);
++    await before(oldest.id);
+     if (ids.size === 0) return undefined;
+   }
+   return { to: undefined };

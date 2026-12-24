@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-messages.test.tsx
+# expect-red: a reply links back to the message it answers by its author
+diff --git a/apps/web/src/agent-messages.tsx b/apps/web/src/agent-messages.tsx
+index 9e883304..8ed8c5ad 100644
+--- a/apps/web/src/agent-messages.tsx
++++ b/apps/web/src/agent-messages.tsx
+@@ -112,7 +112,7 @@ export function AgentReplyTo({ fields, author, onReplyTo }: {
+   if (!replyTo || !onReplyTo) return null;
+   return (
+     <button type="button" className="link reply-to" onClick={() => { onReplyTo(replyTo); }}>
+-      ↩ 回覆 <span className="reply-to-whom">{author ? `${author} 的訊息` : '較早的訊息'}</span>
++      ↩ 回覆 <span className="reply-to-whom">{"較早的訊息"}</span>
+     </button>
+   );
+ }

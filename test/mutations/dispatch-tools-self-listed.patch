@@ -1,0 +1,14 @@
+# test: apps/api/test/dispatch-agent-tools.integration.ts
+# expect-red: lists only the Agents its asker may hand work to
+diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
+--- a/apps/api/src/dispatch-bridge.ts
++++ b/apps/api/src/dispatch-bridge.ts
+@@ -125,7 +125,7 @@ export class DispatchBridge {
+     if (orchestrator.resultChannel(task) !== undefined) return undefined;
+     const items: NonNullable<BridgeTask['dispatch_targets']>['items'] = [];
+     try {
+-      const usable = (await access.usable(tx, session)).filter((agent) => agent.id !== task.agent_id
++      const usable = (await access.usable(tx, session)).filter((agent) => true
+         && agent.runtime === 'bridge' && useAllows(agent.my_use, 'A1'));
+       const asked = usable.slice(0, 2 * dispatchTargetsMax);
+       let more = asked.length < usable.length;

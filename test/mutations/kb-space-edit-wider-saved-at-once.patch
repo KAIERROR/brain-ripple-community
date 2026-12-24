@@ -1,0 +1,15 @@
+# test: apps/web/e2e/kb-folder-edit.spec.ts
+# expect-red: 核心圈修改已設好的資料夾：收緊直接存，放寬要再確認一次；別人的個人空間不能改
+diff --git a/apps/web/src/kb-space-edit.tsx b/apps/web/src/kb-space-edit.tsx
+index 0c4421ce..6fc1874d 100644
+--- a/apps/web/src/kb-space-edit.tsx
++++ b/apps/web/src/kb-space-edit.tsx
+@@ -141,7 +141,7 @@ export function FolderChange({ api, space, choices, me, onSaved, onCancel }: {
+   const label = spaceName(seen.folder);
+   const save = () => {
+     if (busy || stale || !after || changes.length === 0) return;
+-    if (widens && !secondLook) { setSecondLook(true); return; }
++    if (widens && secondLook) { setSecondLook(true); return; }
+     setBusy(true);
+     setFailed('');
+     saveChange(api, seen, after).then(onSaved, (problem: unknown) => { setFailed(changeErrorText(problem, after)); })
