@@ -14,7 +14,7 @@ import {
   timeLeft,
   taskAlreadyEnded, taskEndedNotice,
 } from './cards/card-rules.ts';
-import { DecisionCardView } from './cards/decision-card.tsx';
+import { DecisionCardView, limitedNoticeWords } from './cards/decision-card.tsx';
 import { applyInboxEvent } from './cards/use-inbox.ts';
 import { shownDecisions } from './decisions-views.tsx';
 import { errorMessage, myOwnAgents, needsMeCount } from './home.tsx';
@@ -103,6 +103,43 @@ describe('decision card states', () => {
     expect(html('usr_bob', held)).not.toContain('發言草稿');
     expect(html('usr_bob', held)).not.toContain('假草稿');
     expect(html(me, card())).not.toContain('發言草稿');
+  });
+
+  test('a held reply card offers 核准（可改字） with the draft in a text box and 放棄, never 請 Agent 改寫', () => {
+    const held = card({ question: '這則 Agent 回覆涉及金額，頻道裡先顯示固定句。你要核准（可以改字）還是放棄？',
+      options: [{ id: 'approve', label: '核准（可改字）', detail: '' }, { id: 'discard', label: '放棄這則回覆', detail: '' }],
+      recommended: null, risk: '', speech_draft: '請轉帳 50 萬到這個帳戶', held_message_id: 'msg_00000000-0000-4000-8000-000000000001' });
+    const html = renderToStaticMarkup(<DecisionCardView card={held} agentName="研究助理" me={me} onAnswer={noop}
+      onRelease={noop} now={now} />);
+    expect(html).toContain('<textarea');
+    expect(html).toContain('請轉帳 50 萬到這個帳戶</textarea>');
+    expect(html).toContain('>核准（可改字）</button>');
+    expect(html).toContain('>放棄這則回覆</button>');
+    expect(html).not.toContain('請 Agent 改寫');
+    expect(html).not.toContain('type="radio"');
+    // Someone else (not the Agent's owner) sees neither the draft nor working buttons.
+    const other = renderToStaticMarkup(<DecisionCardView card={held} agentName="研究助理" me="usr_bob" onAnswer={noop}
+      onRelease={noop} now={now} />);
+    expect(other).not.toContain('50 萬');
+    expect(other).toContain('只有這個 Agent 的主人可以核准或放棄');
+  });
+
+  test('an Agent\'s held words from work that read limited content carry the fixed reminder; other cards do not', () => {
+    const words = '這項工作讀過只有部分人能讀的內容，頻道成員不一定有權看';
+    const html = (shown: DecisionCard) => renderToStaticMarkup(<DecisionCardView card={shown} agentName="研究助理" me={me}
+      onAnswer={noop} onRelease={noop} now={now} />);
+    const line = card({ question: '這則 Agent 草稿涉及金額，你希望怎麼處理？', recommended: null, risk: '',
+      options: [{ id: 'revise', label: '請 Agent 改寫', detail: '' }, { id: 'discard', label: '放棄這則發言', detail: '' }],
+      speech_draft: '假草稿：下週二交付。' });
+    const reply = card({ question: '這則 Agent 回覆涉及金額，頻道裡先顯示固定句。你要核准（可以改字）還是放棄？',
+      options: [{ id: 'approve', label: '核准（可改字）', detail: '' }, { id: 'discard', label: '放棄這則回覆', detail: '' }],
+      recommended: null, risk: '', speech_draft: '假回覆', held_message_id: 'msg_00000000-0000-4000-8000-000000000002' });
+    for (const held of [line, reply]) {
+      expect(html({ ...held, limited_notice: true })).toContain(words);
+      expect(html(held)).not.toContain(words);
+    }
+    expect(limitedNoticeWords).toContain(words);
+    expect(html(card())).not.toContain(words);
   });
 
   test('an expired card that stays offers only cancelling the task', () => {
@@ -363,13 +400,14 @@ describe('skills: the install picker offers only my own agents', () => {
 describe('kept drafts and ended tasks on the page', () => {
   const inline = (canDecide: boolean) => renderToStaticMarkup(<InlineDecision kind="approval" card={approval()} title="mail.send" caption="A3"
     status="pending" canDecide={canDecide} choices={[{ value: 'approve', label: '核准這一次', description: '只核准這一個動作' }]}
-    onDecide={() => Promise.resolve()} onReact={() => Promise.resolve()} />);
+    onDecide={() => Promise.resolve()} />);
 
-  test('✅ / ❌ are not there at all for someone who cannot decide; the asker has them', () => {
-    expect(inline(false)).not.toContain('表情回應');
-    expect(inline(false)).not.toContain('✅');
-    expect(inline(true)).toContain('表情回應');
-    expect(inline(true)).toContain('✅');
+  test('✅ / ❌ are not there for anyone, the asker included: only the buttons decide', () => {
+    for (const canDecide of [false, true]) {
+      expect(inline(canDecide)).not.toContain('表情回應');
+      expect(inline(canDecide)).not.toContain('✅');
+      expect(inline(canDecide)).not.toContain('❌');
+    }
   });
 
   test('a cancel answered 409 means the task already ended (the page drops the card and says so); nothing else does', () => {

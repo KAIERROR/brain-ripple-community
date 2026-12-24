@@ -1,0 +1,17 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: an owner who leaves exports what they could read, and comes back to what their tier reads
+diff --git a/apps/api/migrations/198-kb-level-ceiling.sql b/apps/api/migrations/198-kb-level-ceiling.sql
+index d65c9ca0..75e25b48 100644
+--- a/apps/api/migrations/198-kb-level-ceiling.sql
++++ b/apps/api/migrations/198-kb-level-ceiling.sql
+@@ -315,10 +315,6 @@
+       SET frozen_at = NEW.left_at
+       WHERE tenant_id = NEW.tenant_id AND kind = 'personal' AND owner_id = NEW.user_id
+         AND frozen_at IS NULL;
+-    WITH ended AS (DELETE FROM kb_owner_allowances a WHERE a.tenant_id = NEW.tenant_id AND a.owner_id = NEW.user_id
+-        RETURNING a.space_id)
+-      INSERT INTO kb_owner_allowance_ends (tenant_id, space_id, reason, doc_count)
+-        SELECT NEW.tenant_id, e.space_id, 'owner_left', count(*) FROM ended e GROUP BY e.space_id;
+     RETURN NEW;
+   END $$;
+ 

@@ -1,0 +1,21 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: held reply: the fixed sentence takes the one reply
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1262,13 +1262,8 @@
+         await sql`rollback to savepoint a2a_held`.execute(tx);
+         return refused(held.refused ?? 'permission');
+       }
+-      const card = await cards.requestA2aReplyReview(tx, session, row, event.body, reason, held.message_id);
+-      if (card.outcome !== 'pending') {
+-        await sql`rollback to savepoint a2a_held`.execute(tx);
+-        return refused('permission');
+-      }
+-      await sql`release savepoint a2a_held`.execute(tx);
+-      await posted({ ...held, message_id: held.message_id, channel_id: held.channel_id }, 'a2a.held');
++      await sql`rollback to savepoint a2a_held`.execute(tx);
++      void cards; void posted;
+       return { outcome: 'confirm_card' as const };
+     }
+     if (gate.outcome !== 'allow') return refused(gate.reason);

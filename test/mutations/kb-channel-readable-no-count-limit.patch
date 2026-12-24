@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-channel-readers.integration.ts
+# expect-red: more than 1,000 documents at once give none
+diff --git a/apps/api/migrations/211-kb-read-rule-for-many.sql b/apps/api/migrations/211-kb-read-rule-for-many.sql
+index 4ae07db3..708c63b3 100644
+--- a/apps/api/migrations/211-kb-read-rule-for-many.sql
++++ b/apps/api/migrations/211-kb-read-rule-for-many.sql
+@@ -48,7 +48,7 @@ CREATE OR REPLACE FUNCTION br_kb_channel_readable(p_channel text, p_docs text[])
+     WITH people AS MATERIALIZED (SELECT m.user_id FROM channel_members m
+                                    WHERE m.tenant_id = br_tenant() AND m.channel_id = p_channel),
+          asked AS MATERIALIZED (SELECT DISTINCT x.doc FROM unnest(p_docs) AS x(doc)
+-                                  WHERE x.doc IS NOT NULL AND cardinality(p_docs) <= 1000
++                                  WHERE x.doc IS NOT NULL
+                                     AND EXISTS (SELECT FROM people p WHERE p.user_id = br_user())),
+          ok AS (SELECT r.doc_id, r.user_id FROM br_kb_users_can_read(br_tenant(),
+                   ARRAY(SELECT a.doc FROM asked a), ARRAY(SELECT p.user_id FROM people p)) r)

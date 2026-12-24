@@ -11,9 +11,11 @@ import type { DbTransaction } from '../src/db.ts';
 
 /**
  * What a run that used the asker's own computer wrote, given to a later run: by a note, by the next direct message or by a
- * dispatch card. The later run is marked: it hands work on only to the asker's own Agents, and writes no note on a parent
- * work item. What it writes on a dispatch card keeps the mark, and the work item of a card it makes has a fixed title. Its
- * line in a channel is in private-channels, the tables it writes are in table-tools-personal-only.
+ * dispatch card. The later run is marked: it hands work on only to the asker's own Agents, gives work, writes on a card and
+ * passes a card on only among the asker and their own Agents, and writes no note on a parent work item. What it writes on a
+ * dispatch card keeps the mark, and the work item of a card it makes has a fixed title. Its line in a channel is in
+ * private-channels, the tables it writes are in table-tools-personal-only, and the cards it may not make, write on or pass
+ * on are in dispatch-agent-task.
  */
 const people = ['boss', 'mate'];
 const allowed = ['allowed', undefined];
@@ -265,21 +267,23 @@ const cardMarks = async (id: string) => (await sql<{ type: string; from_local_no
   from dispatch_card_events where card_id = ${id} order by occurred_at, id`.execute(admin)).rows.map((row) => [row.type, row.from_local_notes]);
 const back = { return_code: 'other', reason: '做不完' };
 
-void test('a run given words of a local run dispatches as before, and the card keeps the mark', async () => {
+void test('a run given words of a local run dispatches to the asker or their own Agent, and the card keeps the mark', async () => {
   const f = await world(people);
-  const run = await f.task(await f.agent('boss'));
+  const mine = await f.agent('boss');
+  const run = await f.task(mine);
   const plain = await f.dispatch(run, user(f.ids.mate));
   await mark(f, run, 'local_notes_read');
-  const card = await f.dispatch(run, user(f.ids.mate));
-  assert.deepEqual([await f.readers(plain), await f.readers(card)], [people, people]);
-  assert.deepEqual([await cardMarks(plain), await cardMarks(card)], [[['created', false]], [['created', true]]]);
+  const [asker, own] = [await f.dispatch(run, user(f.ids.boss)), await f.dispatch(run, bot(await f.agent('boss')))];
+  assert.deepEqual([await f.readers(plain), await f.readers(asker), await f.readers(own)], [people, ['boss'], ['boss']]);
+  assert.deepEqual([await cardMarks(plain), await cardMarks(asker), await cardMarks(own)],
+    [[['created', false]], [['created', true]], [['created', true]]]);
 });
 
-void test('a run given words of a local run gives work to a colleague under a fixed title, and the card has its own title', async () => {
+void test('a run given words of a local run gives work to the asker under a fixed title, and the card has its own title', async () => {
   const f = await world([...people, 'third']);
   const run = await givenRun(f, await f.agent('boss'));
   assert.deepEqual(await flags(f, run), given);
-  const result = await f.send('boss', run, request(user(f.ids.mate), { title: '演練改到第三週' }));
+  const result = await f.send('boss', run, request(user(f.ids.boss), { title: '演練改到第三週' }));
   assert.deepEqual([result.outcome, result.reason], ['created', undefined]);
   assert.ok(result.card_id);
   const { work_item_id: workItem, reason } = await f.card(result.card_id);
@@ -304,25 +308,6 @@ void test('what a run given words of a local run writes on a card keeps the mark
   };
   assert.deepEqual(await written(await f.task(helper)), [['returned', false], ['submitted', false]]);
   assert.deepEqual(await written(await givenRun(f, helper)), [['returned', true], ['submitted', true]]);
-});
-
-void test('a run given words of a local run sends work back to a colleague with its reason, and the card keeps the mark', async () => {
-  const f = await world(people);
-  const mine = await f.agent('boss');
-  const redo = async (run: string) => {
-    const card = await f.place(bot(mine), user(f.ids.mate));
-    for (const [path, body] of [['accept', {}], ['submit', { summary: '做好了' }]] as const) {
-      const done = await f.step('mate', card, path, body);
-      assert.equal(done.status, 200, done.text);
-    }
-    assert.deepEqual(await f.said('boss', run, await f.on('dispatch_review', card, { decision: 'redo', note: '少了第三週' })), allowed);
-    assert.deepEqual(await f.readers(card), people);
-    return (await cardMarks(card)).at(-1);
-  };
-  const run = await givenRun(f, mine);
-  assert.deepEqual(await flags(f, run), given);
-  assert.deepEqual(await redo(run), ['redo', true]);
-  assert.deepEqual(await redo(await f.task(mine)), ['redo', false], 'a run that was given nothing');
 });
 
 void test('a run given words of a local run writes no note on the parent work item', async () => {

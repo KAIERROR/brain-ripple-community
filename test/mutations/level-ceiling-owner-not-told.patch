@@ -1,0 +1,15 @@
+# test: apps/web/src/kb-views.test.tsx
+# expect-red: the owner of a personal space is told how many are held and their levels, also when nothing else is left to read
+diff --git a/apps/web/src/kb-views.tsx b/apps/web/src/kb-views.tsx
+index 4662f1cd..c8d3892e 100644
+--- a/apps/web/src/kb-views.tsx
++++ b/apps/web/src/kb-views.tsx
+@@ -176,7 +176,7 @@
+ 
+ export function KbTreeView({ tree, onOpen }: { tree: KbTree; onOpen: (route: Route) => void }) {
+   const ownHeld = tree.own_held && tree.own_held.length > 0 ? <OwnHeld levels={tree.own_held} /> : null;
+-  if (tree.items.length === 0) return <>{ownHeld}<p className="muted">目前沒有你能閱讀的知識文件。</p></>;
++  if (tree.items.length === 0) return <><p className="muted">目前沒有你能閱讀的知識文件。</p></>;
+   return (
+     <div className="kb-tree">
+       {ownHeld}

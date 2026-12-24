@@ -1,11 +1,14 @@
 import { kbLimitMessages } from '@brain-ripple/contracts/kb';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
+import { kbTree } from '@brain-ripple/contracts/kb';
 import { defaultTierLabels } from '@brain-ripple/contracts/members';
 
 import { parseRoute, routeHash } from './route.ts';
 import type { LinkTarget, VersionsState } from './kb-views.tsx';
-import { KnowledgePage, Markdown, SearchResults, SourcesPanel, VersionsView, restoreRefused } from './kb-views.tsx';
+import {
+  KbTreeView, KnowledgePage, Markdown, SearchResults, SourcesPanel, SyncFindings, VersionsView, restoreRefused,
+} from './kb-views.tsx';
 import { httpKbApi } from './kb-api.ts';
 import type { KbApi, KbDocDetail, KbSource } from './kb-api.ts';
 
@@ -40,6 +43,49 @@ test('only https external links are clickable; other schemes stay text', () => {
   expect(html).not.toContain('href="javascript:');
   expect(html).toContain('[壞的](javascript:alert(1))');
   expect(html).not.toContain('href="file:');
+});
+
+const linkedSite = (html: string) => /<\/a><bdi class="link-site" dir="ltr">（([^）]*)）<\/bdi>/.exec(html)?.[1];
+
+test('a link whose words differ from its address shows the site it opens', () => {
+  const html = render('[登入公司帳號](https://outside.example/login)');
+  expect(html).toContain('title="https://outside.example/login" target="_blank" rel="noopener noreferrer nofollow">登入公司帳號</a>');
+  expect(linkedSite(html)).toBe('outside.example');
+  // Words that look like another address, or like another site, are only words.
+  expect(linkedSite(render('[https://bank.example](https://outside.example/)'))).toBe('outside.example');
+  expect(linkedSite(render('[bank.example](https://bank.example.outside.example/)'))).toBe('bank.example.outside.example');
+  // Letters that only look the same show as what they are.
+  expect(linkedSite(render('[\u0430pple.example](https://\u0430pple.example/)'))).toBe('xn--pple-43d.example');
+});
+
+test('the words of an address that hides its site before an @ do not count as that address', () => {
+  const address = 'https://bank.example@outside.example/';
+  expect(linkedSite(render('[' + address + '](' + address + ')'))).toBe('outside.example');
+});
+
+test('the words of an address count only as the address the browser opens', () => {
+  for (const address of ['https://\u0430pple.example/', 'https://outside%2eexample/']) {
+    const site = new URL(address).hostname;
+    expect(linkedSite(render('[' + address + '](' + address + ')'))).toBe(site);
+    // Without words the link shows the address it opens.
+    expect(render('[](' + address + ')')).toContain('>https://' + site + '/</a>');
+  }
+});
+
+test('a link that shows its own address or site gets nothing added', () => {
+  for (const words of ['https://example.com/a', 'example.com']) {
+    const html = render('[' + words + '](https://example.com/a)');
+    expect(html).toContain('>' + words + '</a>');
+    expect(html).not.toContain('link-site');
+  }
+});
+
+test('a link without words shows its address; an address no browser opens stays text', () => {
+  expect(render('[](https://example.com/a)')).toContain('>https://example.com/a</a>');
+  expect(render('[ ](https://example.com/a)')).toContain('>https://example.com/a</a>');
+  const broken = render('[壞的](https://%zz/)');
+  expect(broken).toContain('[壞的](https://%zz/)');
+  expect(broken).not.toContain('<a');
 });
 
 test('headings get the server anchors; lists and code fences render', () => {
@@ -103,4 +149,37 @@ test('a source whose sync found no room says so', () => {
     awaiting_setup_folders: [], unresolved_shares: [] } as unknown as KbSource;
   const html = renderToStaticMarkup(<SourcesPanel api={{} as KbApi} sources={[source]} onChanged={open} />);
   expect(html).toContain('同步失敗（工作區的空間已滿，這次的內容都沒有存進來。');
+});
+
+test('the sources page counts what is held; a personal space names levels only, and paths are listed where they came', () => {
+  const html = renderToStaticMarkup(<SyncFindings source={{ held_folders: [
+    { folder: '專案', personal: false, doc_count: 2, levels: [], paths: ['專案/報價.md'] },
+    { folder: '保密案', personal: false, doc_count: 1, levels: [], paths: [] },
+    { folder: '小明', personal: true, doc_count: 3, levels: [{ data_level: 'confidential', doc_count: 1 }, { data_level: 'secret', doc_count: 2 }], paths: [] },
+  ] }} />);
+  expect(html).toContain('6 份文件高於空間的等級上限，現在沒有人能讀</summary>');
+  expect(html).toContain('專案：2 份<ul><li>專案/報價.md</li></ul>');
+  expect(html).toContain('保密案：1 份</li>');
+  expect(html).toContain('小明：機密 1 份、極機密 2 份</li>');
+  expect(html).toContain('專案的等級調高之後，要再存一次這個資料夾的空間設定才會放行');
+  expect(html).toContain('把空間的上限調高，或在來源把文件的等級改低再同步一次，就會放行');
+  expect(html).toContain('個人空間不同：只列份數和等級，要提高本人的層級或那個空間的上限，在來源改低不一定會放行');
+  expect(html).toContain('主人離開期間扣住的文件，調低等級也不會放回，要等本人回來。');
+  expect(renderToStaticMarkup(<SyncFindings source={{ held_folders: [] }} />)).toBe('');
+});
+
+test('the owner of a personal space is told how many are held and their levels, also when nothing else is left to read', () => {
+  const own_held = [{ data_level: 'secret' as const, doc_count: 2 }];
+  const shown = (items: object[], held?: typeof own_held) => renderToStaticMarkup(
+    <KbTreeView tree={kbTree.parse({ items, ...(held ? { own_held: held } : {}) })} onOpen={() => undefined} />);
+  const items = [{ source_id: 'kbs_main', space: '小明', docs: [{
+    id: 'kbd_low', source_id: 'kbs_main', space: '小明', path: '小明/筆記.md', title: '筆記', data_level: 'internal', archived: false,
+    commit: 'a'.repeat(40), updated_at: '2026-12-06T00:00:00Z',
+  }] }];
+  for (const html of [shown(items, own_held), shown([], own_held)]) {
+    expect(html).toContain('有 2 份文件高於這個空間的等級上限（極機密 2 份），現在沒有人能讀，包括你自己');
+    expect(html).toContain('請核心圈提高你的層級或這個空間的上限。沒有寫等級的文件會當成「機密」。');
+    expect(html).not.toContain('改低');
+  }
+  expect(shown(items)).not.toContain('kb-own-held');
 });

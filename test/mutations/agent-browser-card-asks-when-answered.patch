@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-browser-bar.test.tsx
+# expect-red: an answered card asks nothing
+diff --git a/apps/web/src/agent-browser-bar.tsx b/apps/web/src/agent-browser-bar.tsx
+index a8cb5dec..6d0696dc 100644
+--- a/apps/web/src/agent-browser-bar.tsx
++++ b/apps/web/src/agent-browser-bar.tsx
+@@ -76,7 +76,7 @@ export function AgentBrowserBar() {
+ 
+ /** In a waiting 「請你接手」 card: the Agent's browser is open on this Mac, so the person can take it over from here. */
+ export function TakeOverHere({ waiting }: { waiting: boolean }) {
+-  const { state, busy, error, press } = useAgentBrowser(waiting);
++  const { state, busy, error, press } = useAgentBrowser();
+   if (!waiting || (state !== 'agent' && !error)) return null;
+   return <>
+     {state === 'agent' && <p>

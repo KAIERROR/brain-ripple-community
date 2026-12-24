@@ -3,7 +3,7 @@
 diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
 --- a/apps/api/src/orchestration-routes.ts
 +++ b/apps/api/src/orchestration-routes.ts
-@@ -941,7 +941,7 @@
+@@ -966,7 +966,7 @@
          if (dataLevelRank[level] > ceiling) {
            await o.refuseChain(tx, session, { agentId: row.agent_id, reason: 'chain_reach' }, 'claim');
            // The message is about the documents when the task is within the ceiling without them.
@@ -11,4 +11,4 @@ diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-r
 +          const forDocs = dataLevelRank[maxData(row.data_level, maxData(levels.other, knowledge.level))] <= ceiling;
            await o.setStatus(tx, session, row, 'failed', { error_kind: 'permission',
              error_message: forDocs ? sourceAboveAgent : '權限已變更，工作未執行。' });
-           return 'retry';
+           await o.a2aRefused(tx, row, 'permission');

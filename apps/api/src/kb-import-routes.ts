@@ -66,7 +66,8 @@ export function kbImportRoutes({ previews, limiter, audit, orchestrator }: Pick<
     if (typeof applied === 'string') throw folderSettingRefused(applied);
     if ('refused' in applied) return refuse(c, applied);
     return c.json(kbSpaceList.parse({ items: applied.folders.map(({ folder, setting }, index) =>
-      spaceRecordOf(sourceId, { folder, setting: spaceSettingOf(setting) }, applied.saved[index].maxLevel)) }));
+      spaceRecordOf(sourceId, { folder, setting: spaceSettingOf(setting) }, applied.saved[index].maxLevel,
+        applied.saved[index].heldCount)) }));
   });
 
   return routes;

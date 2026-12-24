@@ -1,0 +1,16 @@
+# test: apps/api/test/authz-reconcile.integration.ts
+# expect-red: on-call is told of each tenant that is past the most objects counted, also right after another
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -110,7 +110,9 @@ class PassedOverCount {
+    *  ago comes first. */
+   private readonly refusals = new Map<string, number>();
+   /** Whether `alert` was told that more than `maxRefusals` are passed over; told again once fewer are counted. */
+-  private refusalsFullTold = false;
++  private static fullTold = false;
++  private get refusalsFullTold() { return PassedOverCount.fullTold; }
++  private set refusalsFullTold(told: boolean) { PassedOverCount.fullTold = told; }
+   /** The counted objects that were passed over in the round under way, and in the one before it. */
+   private thisRound = new Set<string>();
+   private lastRound = new Set<string>();

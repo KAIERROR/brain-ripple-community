@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: a folder of notes above its owner's tier is handed over only when the workspace admin confirms it, and then to that owner alone
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 2fbb635c..fd8f8bc8 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1531,7 +1531,6 @@
+       const handedOver = ownNotes && admin && confirmAboveOwner;
+       if (aboveOwner && !handedOver) throw new AboveNewOwner();
+       // What was confirmed: the documents that are here now stay readable to this owner. What comes later is not covered.
+-      if (aboveOwner) await asApp(tx, () => sql`select br_kb_allow_owner(${space.id})`.execute(tx));
+     }
+     // The kind, the project, the owner or the ceiling may have changed: mark every document of the space again, both ways.
+     const marked = await asKbWriter(tx, session.userId, async () => ({

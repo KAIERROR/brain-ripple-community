@@ -196,6 +196,8 @@ export const levelRaiseDecision = z.strictObject({
   via: z.enum(['button', 'reaction']).default('button'),
   desktop_proof: desktopProof.optional(),
 });
+/** A raise sent as a reaction is refused with this; only the card's buttons decide it. */
+export const raiseNeedsButton = '放寬要按卡片上的按鈕決定，表情回應不算。';
 export const levelRaiseList = z.object({ items: levelRaiseRecord.array() });
 
 export const taskInstruction = z.strictObject({ body: z.string().trim().min(1).max(4000) });

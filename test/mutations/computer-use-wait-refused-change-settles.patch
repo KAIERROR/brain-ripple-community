@@ -1,14 +1,13 @@
 # test: apps/api/test/computer-use-guard.integration.ts
 # expect-red: while Computer Use may run, groups, units, an Agent's lists and AI exclude rules that let more in wait
 diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
-index 1874d69..42f52f2 100644
 --- a/apps/api/src/agents.ts
 +++ b/apps/api/src/agents.ts
-@@ -472,7 +472,6 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
+@@ -489,7 +489,6 @@
        return await change();
      } catch (error) {
        if (error instanceof AuthzUnavailable) throw error;
--      if (marked) await sync.flush(tenantId, [{ type: 'agent', id: agentId }]);
+-      await sync.flush(tenantId, [{ type: 'agent', id: agentId }]);
        throw error;
      }
    };

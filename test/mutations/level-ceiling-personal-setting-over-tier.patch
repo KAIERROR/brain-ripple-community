@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: a ceiling set on a personal space does not keep what its owner's tier no longer allows
+diff --git a/apps/api/migrations/198-kb-level-ceiling.sql b/apps/api/migrations/198-kb-level-ceiling.sql
+index d65c9ca0..e1c05427 100644
+--- a/apps/api/migrations/198-kb-level-ceiling.sql
++++ b/apps/api/migrations/198-kb-level-ceiling.sql
+@@ -88,6 +88,7 @@
+           coalesce(br_kb_level_rank(p_level) > br_kb_level_rank(br_kb_space_level_limit(p_tenant, p_space)), true)
+         WHEN t.tier IS NULL THEN true
+         WHEN br_kb_level_rank(p_level) > br_kb_level_rank(sp.max_level) THEN true
++        WHEN sp.max_level IS NOT NULL THEN false
+         WHEN br_kb_kept_rank(p_tenant, p_space, p_doc, p_level) <= br_kb_tier_rank(t.tier) THEN false
+         ELSE NOT EXISTS (SELECT FROM kb_owner_allowances a WHERE a.tenant_id = p_tenant AND a.doc_id = p_doc
+           AND a.space_id = p_space AND a.owner_id = sp.owner_id) END

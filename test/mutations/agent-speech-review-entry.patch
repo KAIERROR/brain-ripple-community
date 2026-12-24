@@ -1,15 +1,16 @@
 # test: apps/api/test/decisions.integration.ts
 # expect-red: a held Agent speech draft is a private card
 diff --git a/apps/api/src/decisions.ts b/apps/api/src/decisions.ts
-index 4e5a65b..4b14ac2 100644
 --- a/apps/api/src/decisions.ts
 +++ b/apps/api/src/decisions.ts
-@@ -78,7 +78,7 @@ export class DecisionCards {
-   async requestA2aSpeechReview(tx: DbTransaction, session: DbSession, task: TaskRow, draft: string, reason: A2aSpeechReviewReason) {
+@@ -118,8 +118,8 @@ export class DecisionCards {
+     Promise<{ outcome: 'pending' } | { outcome: 'denied'; reason?: 'already_asked' }> {
      const deny = { outcome: 'denied' as const };
      if (!task.claimed_by_bridge || task.tenant_id !== session.tenantId || task.origin_user_id !== session.userId
 -      || task.handoff.entry?.kind !== 'channel' || !draft.trim() || draft.length > 4000 || draft.includes('\0')) return deny;
+-    const channelId = task.handoff.entry.channel_id;
 +      || !draft.trim() || draft.length > 4000 || draft.includes('\0')) return deny;
-     const speaker = (await sql<{ owned: boolean }>`select exists (select from agents a
-       where a.tenant_id = ${session.tenantId} and a.id = ${task.agent_id} and a.owner_id = ${session.userId}) as owned`
-       .execute(tx)).rows.at(0);
++    const channelId = task.handoff.entry?.kind === 'channel' ? task.handoff.entry.channel_id : '';
+     // The speech check's refusals have no record of their own: ids and the reason only, nothing of the draft.
+     const record = (why: 'permission' | 'already_asked') => this.audit.record(tx, {
+       tenantId: session.tenantId, actorId: session.userId, action: 'a2a.dispatched', objectId: task.id,

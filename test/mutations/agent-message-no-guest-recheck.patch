@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: a guest added after the question refuses the claim of its reply (guest_present)
+diff --git a/apps/api/migrations/178-a2a-dispatch.sql b/apps/api/migrations/178-a2a-dispatch.sql
+--- a/apps/api/migrations/178-a2a-dispatch.sql
++++ b/apps/api/migrations/178-a2a-dispatch.sql
+@@ -288,9 +288,6 @@ BEGIN
+   IF v_task.removed THEN
+     RETURN 'removed';
+   END IF;
+-  IF br_channel_has_guest(v_task.channel_id) THEN
+-    RETURN 'guest_present';
+-  END IF;
+   v_reason := br_a2a_w1(v_tenant, v_task.a2a_asker_id, v_task.speaker, v_task.agent_id, v_task.channel_id);
+   IF v_reason IS NOT NULL THEN
+     RETURN v_reason;

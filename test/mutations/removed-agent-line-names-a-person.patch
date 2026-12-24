@@ -1,0 +1,15 @@
+# test: apps/web/e2e/removed-agent-message.spec.ts
+# expect-red: an Agent message that was removed still reads as an Agent message after a reload
+diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
+index d038d08f8..561fd5446 100644
+--- a/apps/web/src/conversation.tsx
++++ b/apps/web/src/conversation.tsx
+@@ -917,7 +917,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
+                   <li key={line.id} className={'message' + (mentionsMe ? ' mentions-me' : '') + (line.id === focus ? ' focused' : '')}
+                     data-id={line.id} aria-current={line.id === focus ? 'true' : undefined}>
+                     <div className="meta">
+-                      <span className="agent-badge">Agent</span>
++                      <strong>{name(line.author_id)}</strong>
+                       {mentionsMe && <span className="mention-tag">提到你</span>}
+                       <time dateTime={line.created_at}>{timeFormat.format(new Date(line.created_at))}</time>
+                     </div>

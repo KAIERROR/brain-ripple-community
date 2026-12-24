@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: createApp checks Agent speech itself, with no option set, and its confirm card
+diff --git a/apps/api/migrations/178-a2a-dispatch.sql b/apps/api/migrations/178-a2a-dispatch.sql
+--- a/apps/api/migrations/178-a2a-dispatch.sql
++++ b/apps/api/migrations/178-a2a-dispatch.sql
+@@ -425,7 +425,7 @@ BEGIN
+     RAISE EXCEPTION 'not your task' USING ERRCODE = 'insufficient_privilege';
+   END IF;
+   v_entry := v_task.handoff -> 'entry';
+-  IF v_task.status <> 'awaiting_decision' OR v_task.origin = 'a2a' OR v_entry IS NULL
++  IF v_task.status <> 'running' OR v_task.origin = 'a2a' OR v_entry IS NULL
+       OR v_entry ->> 'kind' <> 'channel' OR NOT EXISTS (SELECT FROM decision_cards c WHERE c.tenant_id = v_tenant
+         AND c.task_id = p_task_id AND c.status = 'pending' AND c.speech_draft IS NOT NULL) THEN
+     RETURN NULL;

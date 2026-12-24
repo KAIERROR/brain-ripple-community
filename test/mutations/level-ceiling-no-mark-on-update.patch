@@ -1,0 +1,17 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: a document that rises above its folder's ceiling is there for nobody by any way in, and comes back when it fits
+diff --git a/apps/api/migrations/198-kb-level-ceiling.sql b/apps/api/migrations/198-kb-level-ceiling.sql
+index d65c9ca0..25430649 100644
+--- a/apps/api/migrations/198-kb-level-ceiling.sql
++++ b/apps/api/migrations/198-kb-level-ceiling.sql
+@@ -164,10 +164,6 @@
+ REVOKE ALL ON FUNCTION br_kb_docs_hold(), br_kb_docs_held_changed() FROM PUBLIC;
+ 
+ CREATE TRIGGER kb_docs_hold_insert BEFORE INSERT ON kb_docs FOR EACH ROW EXECUTE FUNCTION br_kb_docs_hold();
+-CREATE TRIGGER kb_docs_hold_update BEFORE UPDATE ON kb_docs
+-  FOR EACH ROW WHEN (NEW.held IS DISTINCT FROM OLD.held OR NEW.space_id IS DISTINCT FROM OLD.space_id
+-    OR NEW.data_level IS DISTINCT FROM OLD.data_level)
+-  EXECUTE FUNCTION br_kb_docs_hold();
+ -- Not UPDATE OF held: the mark is set by the trigger above, whatever columns the statement names.
+ CREATE TRIGGER kb_docs_held_insert AFTER INSERT ON kb_docs
+   FOR EACH ROW WHEN (NEW.held) EXECUTE FUNCTION br_kb_docs_held_changed();

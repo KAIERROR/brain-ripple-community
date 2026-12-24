@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: an approved answer over the personal mention limit
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1516,7 +1516,7 @@
+       const limit = mentionLimit(error);
+       if (!limit) throw error;
+       // A personal mention over the limit leaves neither the text nor any quota used.
+-      await sql`rollback to savepoint a2a_held_release`.execute(tx);
++      await sql`release savepoint a2a_held_release`.execute(tx);
+       result = { refused: limit, task_id: task.id };
+     }
+     // The answer to a fixed question about a work item, asked again under the definer's channel lock:

@@ -13,7 +13,7 @@ import { useNow } from './cards/use-now.ts';
 import type { ChangeDraftEnded, ChangeDraftsApi, ChangeDraftView } from './change-drafts-api.ts';
 import { startPolling, watchReturn } from './hooks/core.ts';
 import { useResource } from './hooks/use-resource.ts';
-import { pressedByHuman, signedByHuman } from './human-press.ts';
+import { pressedByHuman, signedByHuman, useProofNeededCheck } from './human-press.ts';
 import { levelNames } from './kb-api.ts';
 import { tierLabel } from './members-api.ts';
 import type { TierSettings } from './members-api.ts';
@@ -206,6 +206,7 @@ export function ChangeDraftCard({ view, settings, now, onConfirm, onCancel }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const expired = Date.parse(view.expires_at) <= now;
+  useProofNeededCheck(!expired);
   const title = changeDraftTitle(view, settings);
   const signs = { kind: 'change_draft', id: view.id, answer: 'apply', issued_at: view.created_at } as const;
   // `human` says that this press is the person's own; what it resolves with goes to `action`.

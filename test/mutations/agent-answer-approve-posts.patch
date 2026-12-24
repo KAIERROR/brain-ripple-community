@@ -1,0 +1,13 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: held reply: the fixed sentence takes the one reply
+diff --git a/apps/api/src/decisions.ts b/apps/api/src/decisions.ts
+--- a/apps/api/src/decisions.ts
++++ b/apps/api/src/decisions.ts
+@@ -177,7 +177,6 @@
+     if (row.status !== 'pending' || row.due) throw new ApiError('CONFLICT');
+     if (!row.options.some((option) => option.id === input.option_id)) throw new ApiError('BAD_REQUEST');
+     // a held reply is approved only with its text, through release.
+-    if (row.held_message_id !== null && input.option_id === 'approve') throw new ApiError('BAD_REQUEST');
+     // A held question too. (Any other card's own option may be called approve.)
+     if (row.ask_agent_ids !== null && input.option_id === 'approve') throw new ApiError('BAD_REQUEST');
+     if (task?.status !== 'awaiting_decision') throw new ApiError('CONFLICT');

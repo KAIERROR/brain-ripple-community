@@ -16,7 +16,7 @@ import { runGh, untrustedGh } from './github.ts';
 import { isExtensionCommand, keychainPlace, userExtensions } from './extensions.ts';
 import { helperLink } from './helper-link.ts';
 import { channelLines, folderRunner, memberGate, readStdinStart, serveDesktop, stdinSecrets } from './desktop-channel.ts';
-import { ForgetIncomplete, forgetScope, localScopeOf, readRunLimits } from './local-scope.ts';
+import { ForgetIncomplete, forgetScope, localScopeOf, runLimitsReader } from './local-scope.ts';
 import { fakeEngines, fakeStaffPlan } from './fake.ts';
 import { bridgeFeatures, claudeStaffPlan, staffPlanExecution } from './staff-plan.ts';
 import { repoKey, runKnowledgeSync } from './kb-sync.ts';
@@ -105,7 +105,7 @@ const agentBrowser = cuaDriver && stdin?.cua?.agent_browser ? new AgentBrowser(h
 const cuHost = new ComputerUseHost();
 const settingsFile = values['computer-use-settings'];
 const apiKey = fake === undefined && claudeAuth === 'api-key' ? keychainStore(values['api-key-profile']) : undefined;
-const extensions = stdin?.desktop ? userExtensions({ store: userMcpKeyStore(values['api-key-profile']) }) : undefined;
+const extensions = stdin?.desktop ? userExtensions({ store: userMcpKeyStore(values['api-key-profile']), person: stdin.desktop }) : undefined;
 const notTidied = (problem: unknown) => { console.error('[bridge] MCP settings were not tidied: ' + (problem as Error).name); };
 void extensions?.retryKeys().catch(notTidied);
 const trustedOnly = values['trusted-executables'];
@@ -125,6 +125,7 @@ const engines = fake === undefined ? [claudeEngine('claude', undefined, {
     report: line => { if (desktop) process.stdout.write(line); },
   },
   allowedDomains: values['allow-domain'] ?? [],
+  ...(extensions && { userMcp: extensions.setup, userTexts: extensions.texts }),
   ...detect,
 }), ...codex]
   : fakeEngines(fake.trim() ? fake.split(/\s+/) : undefined);
@@ -161,7 +162,7 @@ const bridge = startBridge({
   deviceCapabilities: fake === undefined && accounts.length > 0 ? ['local_workspace'] : [],
   execute: executeWithEngines(engines, order, {
     scopeOf: localScopeOf,
-    limits: () => readRunLimits(values['limits-file'], line => { console.warn(line); }),
+    limits: runLimitsReader(values['limits-file'], line => { console.warn(line); }),
     scopedConfig: values['scoped-claude-config'],
   }, { github: trustedOnly ? untrustedGh : runGh, staffPlan: staffPlanExecution(engines, staffPlan) }),
   kb: (taskId, signal) => kbQaTools(api.origin, token, taskId, signal),

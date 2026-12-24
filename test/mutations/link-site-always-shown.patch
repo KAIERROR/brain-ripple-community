@@ -1,0 +1,14 @@
+# test: apps/web/src/kb-views.test.tsx
+# expect-red: a link that shows its own address or site gets nothing added
+diff --git a/apps/web/src/outside-link.tsx b/apps/web/src/outside-link.tsx
+index 6327b74c..1249da11 100644
+--- a/apps/web/src/outside-link.tsx
++++ b/apps/web/src/outside-link.tsx
+@@ -19,6 +19,6 @@ export function OutsideLink({ href, label, className }: { href: string; label: s
+   const plain = (words === address || words === hostname) && !username && !password;
+   return <>
+     <a className={className} href={href} title={href} target="_blank" rel="noopener noreferrer nofollow">{words}</a>
+-    {!plain && <bdi className="link-site" dir="ltr">（{hostname}）</bdi>}
++    {!(plain && words === '') && <bdi className="link-site" dir="ltr">（{hostname}）</bdi>}
+   </>;
+ }

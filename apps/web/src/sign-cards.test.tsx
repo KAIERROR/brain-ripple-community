@@ -2,6 +2,7 @@ import type * as React from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { agentApiPaths } from '@brain-ripple/contracts/a2a';
 import type { Approval, DecisionCard } from '@brain-ripple/contracts/a2a';
 import { computerUseElsewhereText, desktopConfirm, desktopOnlyApproveText } from '@brain-ripple/contracts/desktop';
 import type { LevelRaise } from '@brain-ripple/contracts/dm';
@@ -20,6 +21,8 @@ vi.mock('@tauri-apps/api/core', () => ({
 }));
 
 const states: unknown[] = [];
+// A server render runs no effects, so they are kept here and a test runs them, as React does once a card is on screen.
+const effects: (() => unknown)[] = [];
 vi.mock('react', async original => {
   const react = await original<typeof React>();
   return {
@@ -28,10 +31,11 @@ vi.mock('react', async original => {
       const [value, set] = react.useState(initial);
       return [value, (next: unknown) => { states.push(next); set(next); }];
     },
+    useEffect: (effect: () => unknown) => { effects.push(effect); },
   };
 });
 
-const { HumanPressRefused, notSignedText, setSigner, signedByHuman, touchIdFailedText } = await import('./human-press.ts');
+const { HumanPressRefused, notSignedText, refreshProofNeeded, setSigner, signedByHuman, touchIdFailedText } = await import('./human-press.ts');
 const { desktopMismatchText, resetDesktopReady } = await import('./desktop-ipc.tsx');
 const { httpAgentsApi } = await import('./agents-api.ts');
 const { httpS5aApi } = await import('./s5a-api.ts');
@@ -45,6 +49,7 @@ const { ApprovalCard, useDecide } = await import('./agents-views.tsx');
 const { ApprovalCardView } = await import('./cards/approval-card.tsx');
 const { DecisionCardView } = await import('./cards/decision-card.tsx');
 const { TakeoverCardView } = await import('./cards/takeover-card.tsx');
+const { ChangeDraftCard } = await import('./change-drafts.tsx');
 const { NeedsMe } = await import('./home.tsx');
 const { TierChangeList, TierChangePanel } = await import('./members-views.tsx');
 const { PeopleAdvanced } = await import('./people-advanced.tsx');
@@ -132,24 +137,34 @@ function app(refuse?: string) {
 const asked = (cmd: string) => tauri.invoke.mock.calls.filter(([name]) => name === cmd).map(([, args]) => args);
 const signedFields = () => asked('desktop_confirm').map(args => desktopConfirm.parse((args as { input: unknown }).input).fields);
 
-/** The server: keeps every body and answers 400 with `message` (the answer itself does not matter here). */
+/** The server: keeps every body and answers 400 with `message` (the answer itself does not matter here). Asked whether
+ *  a proof is needed now, it answers `needed`, and keeps nothing. */
 const sent: { path: string; body: unknown }[] = [];
+const proofs = { needed: true, asked: 0 };
 function server(message: string) {
   vi.stubGlobal('fetch', vi.fn((path: string, init: RequestInit) => {
+    if (path.includes(agentApiPaths.computerUseProofNeeded)) {
+      proofs.asked += 1;
+      return Promise.resolve(Response.json({ needed: proofs.needed }));
+    }
     sent.push({ path, body: JSON.parse(init.body as string) as unknown });
     return Promise.resolve(Response.json({ error: { code: 'BAD_REQUEST', message, retryable: false } }, { status: 400 }));
   }));
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   tauri.desktop = true;
   tauri.invoke.mockReset();
   settled.mockReset();
   sent.length = 0;
   states.length = 0;
+  effects.length = 0;
   app();
   server(desktopOnlyApproveText);
   setSigner({ tenant_id: 'tnt_belltech', user_id: me });
+  proofs.needed = true;
+  await refreshProofNeeded();
+  proofs.asked = 0;
 });
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -192,6 +207,7 @@ const members = () => {
   }));
   const onAction = given(page, TierChangePanel, 'onAction') as Parameters<typeof TierChangePanel>[0]['onAction'];
   const panel = TierChangePanel({ changes: [change], me, settings: undefined, error: '', onAction });
+  effects.length = 0; // The page above has effects of its own (it needs a window): only the list's are kept.
   return TierChangeList(find(panel, item => item.type === TierChangeList)?.props as unknown as Parameters<typeof TierChangeList>[0]);
 };
 
@@ -238,6 +254,82 @@ test.each(places)('$name：純瀏覽器不帶證明；伺服器不收時卡片�
   expect(settled).not.toHaveBeenCalled();
 });
 
+test.each(places)('$name：伺服器說現在不用證明，就不叫 App 簽（App 每次簽都問 Touch ID）；照舊確認同一次點擊，不帶證明送出', async ({ tree, button, about, body }) => {
+  proofs.needed = false;
+  await refreshProofNeeded();
+  pressButton(tree(), button);
+  await vi.waitFor(() => { expect(sent).toHaveLength(1); });
+  expect(sent[0]?.body).toMatchObject(body);
+  expect(sent[0]?.body).not.toHaveProperty('desktop_proof');
+  expect(asked('desktop_confirm')).toEqual([]);
+  // A decision card is pressed as a choice, every other card as an approve.
+  const action = 'kind' in about && about.kind === 'decision' ? 'decide' : 'approve';
+  expect(asked('confirm_human_click')).toEqual([{ action, click }]);
+});
+
+/** Runs what the rendered components do once on screen, then undoes it (timers). */
+function appear() {
+  for (const effect of effects.splice(0)) {
+    const undo = effect();
+    if (typeof undo === 'function') (undo as () => void)();
+  }
+}
+
+test.each(places)('$name：卡片出現時再問一次要不要證明，第一次按就叫 App 簽', async ({ tree, button }) => {
+  // Learned before the run that uses Computer Use started.
+  proofs.needed = false;
+  await refreshProofNeeded();
+  proofs.needed = true;
+  proofs.asked = 0;
+  const card = tree();
+  appear();
+  // The decision card renders twice here (the test picks an option), so its effect is kept twice.
+  await vi.waitFor(() => { expect(proofs.asked).toBeGreaterThan(0); });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  pressButton(card, button);
+  await vi.waitFor(() => { expect(sent).toHaveLength(1); });
+  expect(sent[0]?.body).toMatchObject({ desktop_proof: proof });
+});
+
+test('準備好的變更：卡片出現時再問一次要不要證明，第一次按就叫 App 簽', async () => {
+  proofs.needed = false;
+  await refreshProofNeeded();
+  proofs.needed = true;
+  proofs.asked = 0;
+  const confirm = vi.fn(() => Promise.resolve());
+  const id = 'chd_' + 'a'.repeat(32);
+  const card = shown(() => ChangeDraftCard({
+    view: {
+      id, agent_id: 'agt_mine', status: 'open', created_at: made, expires_at: later, version: '1'.repeat(64),
+      kind: 'invite', email: 'new@example.test', tier: 'guest', channels: [], valid_days: 7, outside_domain: false,
+    },
+    settings: undefined, now: Date.parse(made), onConfirm: confirm, onCancel: () => Promise.resolve(),
+  }));
+  appear();
+  await vi.waitFor(() => { expect(proofs.asked).toBe(1); });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  pressButton(card, '確認');
+  await vi.waitFor(() => { expect(confirm).toHaveBeenCalledExactlyOnceWith(proof); });
+  expect(signedFields()).toMatchObject([{ kind: 'change_draft', id, answer: 'apply', issued_at: made }]);
+});
+
+test('每按一次就再問伺服器要不要證明，下一次照新的答案；問不到就請 App 簽', async () => {
+  proofs.needed = false;
+  await refreshProofNeeded();
+  proofs.needed = true;
+  await expect(sign()).resolves.toBeUndefined();
+  expect(asked('desktop_confirm')).toEqual([]);
+  await vi.waitFor(() => { expect(proofs.asked).toBe(2); });
+  await expect(sign()).resolves.toBe(proof);
+  expect(asked('desktop_confirm')).toHaveLength(1);
+  proofs.needed = false;
+  await refreshProofNeeded();
+  vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('offline'))));
+  await refreshProofNeeded();
+  await expect(sign()).resolves.toBe(proof);
+  expect(asked('desktop_confirm')).toHaveLength(2);
+});
+
 test.each([
   { name: '首頁的核准卡', tree: () => homeCard(ApprovalCardView), button: '拒絕' },
   { name: '首頁的核准卡', tree: () => homeCard(ApprovalCardView), button: '保留草稿' },
@@ -245,7 +337,6 @@ test.each([
   { name: 'Agent 頁的核准卡', tree: staff, button: '拒絕' },
   { name: '放寬卡', tree: inlineRaise, button: '不放寬' },
   { name: '職等確認', tree: members, button: '拒絕' },
-  { name: '對話裡的表情 ✅', tree: inlineRaise, button: '✅' },
 ])('$name「$button」不簽，也不帶證明', async ({ tree, button }) => {
   pressButton(tree(), button);
   await vi.waitFor(() => { expect(sent).toHaveLength(1); });
@@ -300,7 +391,10 @@ test.each([
   { name: '對話裡的核准卡', tree: () => inlineApproval(), button: '核准這一次' },
   { name: 'Agent 頁的核准卡', tree: () => staff(), button: '核准' },
 ])('$name：Computer Use 的一步用自己的種類簽；沒通過 Touch ID 就不送', async ({ tree, button }) => {
+  // Signed even when the server says no proof is needed now.
   agents.approvals = [approval({ kind: 'computer_use', action: 'computer_use.click' })];
+  proofs.needed = false;
+  await refreshProofNeeded();
   try {
     app('not_mouse');
     pressButton(tree(), button);
@@ -372,6 +466,18 @@ test('準備好的變更在沒有配對的 Mac 上一律要 Touch ID：滑鼠點
   answers(refused('not_human'), true);
   await expect(signedByHuman('approve', about, press)).rejects.toThrow('這個點擊不是真人操作');
   expect(asked('confirm_with_touch_id')).toEqual([]);
+});
+
+test('準備好的變更：伺服器說現在不用證明時，滑鼠點也要 Touch ID，沒通過就不送', async () => {
+  const about = { kind: 'change_draft', id: 'chd_' + 'a'.repeat(32), answer: 'apply', issued_at: made } as const;
+  proofs.needed = false;
+  await refreshProofNeeded();
+  await expect(signedByHuman('approve', about, press)).resolves.toBeUndefined();
+  expect(asked('desktop_confirm')).toEqual([]);
+  expect(asked('confirm_human_click')).toEqual([{ action: 'approve', click }]);
+  expect(asked('confirm_with_touch_id')).toHaveLength(1);
+  tauri.invoke.mockReset().mockImplementation(cmd => Promise.resolve(cmd === 'confirm_human_click' ? null : false));
+  await expect(signedByHuman('approve', about, press)).rejects.toThrow(touchIdFailedText);
 });
 
 test('App 和伺服器的版本不合：說要更新哪一邊，不簽也不送', async () => {

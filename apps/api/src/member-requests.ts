@@ -305,7 +305,7 @@ export function memberRequestRoutes(db: Db, audit: Audit, { sync, changes, keep 
   const applyTier = async (tx: DbTransaction, session: DbSession, row: ReviewRow, input: MemberRequestApply & { choice: 'tier' }) => {
     if (input.to_tier !== row.to_tier) throw new ApiError('CONFLICT', changedMessage);
     // Only upwards. PUT /members/:id/tier also goes down, so the shared function cannot refuse it.
-    if (tierAtLeast(row.from_tier, row.to_tier)) throw new ApiError('CONFLICT', '對方現在的職等已經一樣或更高，沒有可以套用的變更。');
+    if (tierAtLeast(row.from_tier, row.to_tier)) throw new ApiError('CONFLICT', '對方現在的身分已經一樣或更高，沒有可以套用的變更。');
     await decide(tx, row.id, 'applied', 'tier');
     const { work } = await changes.changeTier(tx, session, row.subject_id, row.to_tier);
     return () => changes.publish(session.tenantId, work);

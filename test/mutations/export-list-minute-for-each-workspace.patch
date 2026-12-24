@@ -1,0 +1,15 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: the minute of a document list is for all workspaces together
+diff --git a/apps/api/src/departed.ts b/apps/api/src/departed.ts
+index 7dcea4c..3bb7e52 100644
+--- a/apps/api/src/departed.ts
++++ b/apps/api/src/departed.ts
+@@ -55,7 +55,7 @@
+ function listTime(tx: DbTransaction, now: () => number): () => Promise<void> {
+   const until = now() + listMs;
+   return async () => {
+-    const left = until - now();
++    const left = listMs;
+     // Never 0: to the database that is no limit.
+     if (left <= 0) throw new Error('departed export: the list takes too long');
+     await limitStatements(tx, left);

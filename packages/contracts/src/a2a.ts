@@ -6,7 +6,7 @@ import {
 } from './ids.ts';
 import { actionLevel, aiAccountKind, dataLevel, maxFanOut, maxHops, maxTasksPerRequest } from './policy.ts';
 import { engineId } from './agents.ts';
-import { computerUseRequest, desktopProof } from './desktop.ts';
+import { computerUseRequest, desktopProof, McpChangeId, mcpAcceptChange, mcpAcceptedTool, McpServerKey } from './desktop.ts';
 import { notificationKind, notificationRecord } from './notifications.ts';
 
 const timestamp = z.iso.datetime({ offset: true });
@@ -267,9 +267,11 @@ export const taskTimelineMemberLabel = '一位成員';
 
 export const agentApiPaths = {
   computerUseGrants: '/api/computer-use/grants',
+  computerUseProofNeeded: '/api/computer-use/proof-needed', // GET → desktopProofNeeded
   computerUseGrant: (grantId: string) => `/api/computer-use/grants/${grantId}`,
   mcpChanges: '/api/mcp/changes', // POST mcpChangeRequest → 201 mcpChangeRecord
   mcpChangeConfirm: (changeId: string) => `/api/mcp/changes/${changeId}/confirm`, // POST mcpChangeConfirm → mcpChangeResult
+  mcpServerOff: (serverKey: string) => `/api/mcp/servers/${serverKey}/off`, // POST nothing → mcpServerOffResult; no proof, off only
   staffMessages: '/api/staff/messages', // GET staffMessageListQuery → staffMessagePage
   agentDm: (agentId: string) => `/api/agents/${agentId}/direct-messages`,
   staffRequests: '/api/staff/requests', // POST staffRequest → 201 staffRequestResult
@@ -294,6 +296,7 @@ export const agentApiPaths = {
   resubmitApproval: (approvalId: string) => `/api/approvals/${approvalId}/resubmit`,
   decisionCards: '/api/decision-cards',
   answerDecisionCard: (cardId: string) => `/api/decision-cards/${cardId}`,
+  releaseDecisionCard: (cardId: string) => `/api/decision-cards/${cardId}/release`,
   groupMember: (groupId: string, userId: string) => `/api/groups/${groupId}/members/${userId}`,
   channelAgentAutoSpeak: (channelId: string) => `/api/channels/${channelId}/agent-auto-speak`,
   agentAcceptQuestions: (agentId: string) => `/api/agents/${agentId}/accept-agent-questions`,
@@ -353,14 +356,16 @@ export const stopResult = z.object({
   deadline_at: timestamp,
   /** Schedules this stop turned off (disabled_reason emergency_stop); each stays off until its owner turns it on. */
   paused_schedule_count: z.number().int().nonnegative().optional(),
-  /** false when the open 幕僚 plans could not be cancelled, also not on a retry. What is listed stays stopped, but work
-   *  from a plan confirmed at that moment may still run: tell the person to press stop again. */
+  /** false when open staff plans could not be cancelled or waiting dispatch cards could not all be stopped after
+   *  retries. Listed tasks stay stopped, but related work may still run. Ask the person to press stop again. */
   complete: z.boolean(),
 });
 // How many tasks a `tenant` stop would stop right now, for the person about to confirm it. A number and nothing else:
 // the core tier does not get to see whose tasks they are. A read that fails is an error, never 0.
 export const stopCount = z.strictObject({ count: z.number().int().nonnegative() });
 
+// A pause keeps the paused Agent from speaking in channels: it posts nothing on its own there and answers no other Agent.
+// It does not stop the Agent's work (a stop does), and it does not keep other people's Agents from speaking.
 export const agentPauseScope = z.enum(['owner', 'channel', 'tenant']);
 export const AgentPauseId = z.string().regex(/^aps_[A-Za-z0-9_-]{1,64}$/);
 export const agentPauseCreate = z.strictObject({
@@ -430,6 +435,13 @@ export const decisionCardRecord = z.object({
   risk: z.string(),
   // the speaking Agent's owner can see the held text through the private decision inbox.
   speech_draft: z.string().min(1).max(4000).optional(),
+  held_message_id: MessageId.optional(),
+  // A held question's card: the Agents it asks, stored by the server when it was held. Approved through
+  // releaseDecisionCard, which checks each again and takes no list of its own.
+  ask_agent_ids: AgentId.array().max(5).optional(),
+  // An Agent's own words held on a card of work that read what only some people may read. Set by the server from the
+  // task's own mark when the card is read; the page shows a fixed reminder. Nothing the Bridge sends sets or clears it.
+  limited_notice: z.literal(true).optional(),
   on_timeout: decisionCardTimeout,
   status: decisionCardStatus,
   answer: z.object({ option_id: z.string(), note: z.string() }).nullable(),
@@ -443,6 +455,18 @@ export const decisionCardAnswer = z.strictObject({
   option_id: z.string().regex(/^[a-z0-9_-]{1,32}$/),
   note: z.string().max(1000).default(''),
   desktop_proof: desktopProof.optional(),
+});
+/** the owner's approved text for a held reply or question (the draft as it is, or edited). */
+export const decisionCardRelease = z.strictObject({
+  body: z.string().trim().min(1).max(4000).refine((body) => !body.includes('\0'), 'no NUL'),
+});
+/** Why an approval did not go out now (checked again at approval; the card stays pending). */
+export const decisionCardReleaseRefusal = z.enum([
+  'permission', 'not_usable', 'not_accepting', 'agent_paused', 'guest_present', 'auto_speak_off', 'level', 'reply_closed',
+  'daily_limit', 'hourly_limit', 'thread_limit',
+]);
+export const decisionCardReleaseResult = z.object({
+  card: decisionCardRecord, refused: decisionCardReleaseRefusal.optional(),
 });
 
 export const computerUseGrant = z.object({
@@ -458,42 +482,34 @@ export const mcpGrant = computerUseGrant.omit({ app: true }).extend({
   mcp: z.object({ server_key: z.string().regex(/^[0-9a-f]{32}$/), tool: z.string().min(1).max(128) }),
 });
 export const computerUseGrantList = z.object({ items: computerUseGrant.array(), mcp_items: mcpGrant.array().default([]) });
+/** Whether an approve of the caller needs the desktop app's proof now (their Computer Use may run). The page asks the app
+ *  to sign only then, as the app asks Touch ID for each signature; the server checks it again on the approve itself. */
+export const desktopProofNeeded = z.object({ needed: z.boolean() });
 
 // ---- Accepting MCP tools and marking one read only (asked first, then confirmed with a desktop proof) --------------
-const mcpServerKeyField = z.string().regex(/^[0-9a-f]{32}$/);
-const mcpToolField = z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/).refine((name) => !name.includes('__'));
-const mcpSchemaHashField = z.string().regex(/^[0-9a-f]{64}$/);
-export const McpChangeId = z.string().regex(/^mcc_[A-Za-z0-9_-]{1,64}$/);
 /**
  * accept: the person's server (the name only shown; target is its normal form, mcp-identity mcpTargetNorm, which the
  * API checks again and turns into server_key) and exactly the tools now accepted on it; a tool left out is turned off.
  * mark_readonly: one accepted tool the risk table puts at A0 or A1. Sent by the desktop App with the person's session.
  */
 export const mcpChangeRequest = z.discriminatedUnion('op', [
-  z.strictObject({
-    op: z.literal('accept'),
-    server: z.strictObject({
-      name: z.string().trim().min(1).max(100),
-      transport: z.enum(['stdio', 'http', 'sse']),
-      target: z.string().min(1).max(2000),
-    }),
-    tools: z.strictObject({ tool: mcpToolField, schema_hash: mcpSchemaHashField }).array().max(500)
-      .refine((tools) => new Set(tools.map((one) => one.tool)).size === tools.length),
-  }),
-  z.strictObject({ op: z.literal('mark_readonly'), server_key: mcpServerKeyField, tool: mcpToolField, schema_hash: mcpSchemaHashField }),
+  mcpAcceptChange,
+  mcpAcceptedTool.extend({ op: z.literal('mark_readonly'), server_key: McpServerKey }),
 ]);
 export type McpChangeRequest = z.infer<typeof mcpChangeRequest>;
-/** issued_at is what the desktop proof signs; the change can be confirmed once, before expires_at (5 minutes). */
+/** issued_at and the fingerprint of what was asked (mcp-identity mcpChangeFingerprint) are what the desktop proof signs; the change can be confirmed once, before expires_at (5 minutes). */
 export const mcpChangeRecord = z.object({
   id: McpChangeId,
   op: z.enum(['accept', 'mark_readonly']),
-  server_key: mcpServerKeyField,
+  server_key: McpServerKey,
   summary: z.string().max(300),
   issued_at: timestamp,
   expires_at: timestamp,
 });
 export const mcpChangeConfirm = z.strictObject({ desktop_proof: desktopProof });
-export const mcpChangeResult = z.object({ id: McpChangeId, op: z.enum(['accept', 'mark_readonly']), server_key: mcpServerKeyField });
+export const mcpChangeResult = z.object({ id: McpChangeId, op: z.enum(['accept', 'mark_readonly']), server_key: McpServerKey });
+/** The server is off: none of its tools can be used from any of the person's Macs. The same answer when it was not there. */
+export const mcpServerOffResult = z.object({ server_key: McpServerKey, enabled: z.literal(false) });
 
 export const takeoverPath = (channelId: string, messageId: string) =>
   '/api/channels/' + encodeURIComponent(channelId) + '/messages/' + encodeURIComponent(messageId) + '/take-over';

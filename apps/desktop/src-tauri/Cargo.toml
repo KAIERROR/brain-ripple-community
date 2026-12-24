@@ -15,6 +15,15 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 name = "click_position"
 harness = false
 
+[[test]]
+name = "keyboard_stop"
+harness = false
+
+# opens no window; it reports the way the two above do.
+[[test]]
+name = "restart_delay"
+harness = false
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 sha2 = "0.11"

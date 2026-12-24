@@ -1,0 +1,14 @@
+# test: apps/bridge/test/user-texts.test.ts
+# expect-red: is not used, the person is told, and it is used again only when they turn it on again
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index 08f6acb10..e947d68e1 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -376,7 +376,6 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles, texts:
+       const gone = new Set<string>();
+       const fits = (chars: number) => chars <= left && (left -= chars, true);
+       const skip = (what: string, why: Parameters<typeof whyNotText>[0]) => {
+-        notices.push(what + '這次沒有用到：' + whyNotText(why));
+         if (why !== 'too_much' && why.reason === 'missing') gone.add(what);
+       };
+       let ownClaudeMd: string | null = null;

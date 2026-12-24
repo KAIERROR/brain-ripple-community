@@ -1131,10 +1131,10 @@ void test('2.2: a move needs both rights, stays under the target ceiling, and is
     .filter((entry) => entry.action.startsWith('kb.doc_') && entry.action !== 'kb.doc_opened');
   assert.deepEqual(moves.map((entry) => [entry.action, entry.actorId, entry.objectId, entry.metadata]), [
     ['kb.doc_moved', people.bob.id, handbook, { rev: start + 1, from_space_id: internalSpace, to_space_id: publicSpace,
-      from_level: 'internal', to_level: 'internal', operation_id: versions[0].operation_id }],
+      from_level: 'internal', to_level: 'internal', readers_grew: false, operation_id: versions[0].operation_id }],
     // The unconfirmed move committed, so it is audited too.
     ['kb.doc_moved', people.bob.id, handbook, { rev: start + 2, from_space_id: publicSpace, to_space_id: internalSpace,
-      from_level: 'internal', to_level: 'internal', operation_id: versions[1].operation_id }],
+      from_level: 'internal', to_level: 'internal', readers_grew: false, operation_id: versions[1].operation_id }],
   ]);
 });
 
@@ -1458,9 +1458,10 @@ void test('2.3: a move under a new file name points the links at it like a renam
     };
     const auditedBefore = audited.length;
 
-    // The same file name in another space and back: exactly the answer and the writes a move always had.
+    // The same file name in another space and back: exactly the answer and the writes a move always had. The way back lets
+    // the guest read it again, which Alice confirms.
     for (const [rev, space, path] of [[start, internalSpace, '內部/公告.md'], [start + 1, publicSpace, '公開/公告.md']] as const) {
-      const kept = await move('alice', notice, { base_rev: rev, space_id: space });
+      const kept = await move('alice', notice, { base_rev: rev, space_id: space, confirm_more_readers: true });
       assert.equal(kept.status, 200, JSON.stringify(kept.json));
       assert.deepEqual(kept.json, { rev: rev + 1, changed: true });
       assert.equal((await detail('alice', notice)).path, path);
@@ -1512,7 +1513,8 @@ void test('2.3: a move under a new file name points the links at it like a renam
 
     // Back under the old name: the handbook's text returns, and the links nobody rewrote resolve here again. The archived
     // document is not listed this time: its link stopped pointing here with the move above.
-    const back = await move('alice', notice, { base_rev: start + 3, space_id: publicSpace, path: '公開/公告.md' });
+    const back = await move('alice', notice, { base_rev: start + 3, space_id: publicSpace, path: '公開/公告.md',
+      confirm_more_readers: true });
     assert.equal(back.status, 200, JSON.stringify(back.json));
     assert.deepEqual(back.json, { rev: start + 4, changed: true, updated: [handbook], not_updated: [] });
     assert.equal((await row(handbook)).body, linked);
@@ -1522,7 +1524,8 @@ void test('2.3: a move under a new file name points the links at it like a renam
   } finally {
     const now = await detail('alice', notice);
     if (now.path !== '公開/公告.md') {
-      assert.equal((await move('alice', notice, { base_rev: now.rev ?? 0, space_id: publicSpace, path: '公開/公告.md' })).status, 200);
+      assert.equal((await move('alice', notice, { base_rev: now.rev ?? 0, space_id: publicSpace, path: '公開/公告.md',
+        confirm_more_readers: true })).status, 200);
     }
     await withKbSync(db, tenantId, (tx) => sql`delete from kb_docs where tenant_id = ${tenantId} and id = ${hidden}`.execute(tx));
     if ((await detail('alice', roadmap)).archived) {
@@ -1782,7 +1785,7 @@ void test('document share roles control organization outside the document channe
     ['trash', 'trash', {}, 'POST'],
     ['save its text', 'body', newText, 'PUT'],
     ['restore a version', 'restore', { rev: version }, 'POST'],
-    ['move it', 'move', { space_id: open }, 'POST'],
+    ['move it', 'move', { space_id: open, confirm_more_readers: true }, 'POST'],
   ] as const;
   type Change = (typeof changes)[number];
   const opened = async (who: Who) => {
@@ -2061,8 +2064,9 @@ void test('a project space: only the project\'s people see its folders and versi
 });
 
 const bindProject = async (folder: string, lead: Who) => {
+  // The notes in these folders go up to confidential, and a project takes no note above its own level.
   const created = await call('alice', '/org-units', { kind: 'project', name: 's5k03b ' + folder + ' ' + run,
-    lead_user_id: people[lead].id, member_ids: [] });
+    data_level: 'confidential', lead_user_id: people[lead].id, member_ids: [] });
   assert.equal(created.status, 201, JSON.stringify(created.json));
   const unit = orgUnitDetail.parse(created.json).id;
   const bound = await saveSpace((path, body, method) => call('alice', path, body, method), sourceId,

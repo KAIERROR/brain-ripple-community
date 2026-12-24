@@ -1,0 +1,14 @@
+# test: apps/web/src/change-drafts.test.tsx
+# expect-red: past its time a card on the screen loses its buttons and says that nothing was applied
+diff --git a/apps/web/src/change-drafts.tsx b/apps/web/src/change-drafts.tsx
+--- a/apps/web/src/change-drafts.tsx
++++ b/apps/web/src/change-drafts.tsx
+@@ -206,7 +206,7 @@
+   const [busy, setBusy] = useState(false);
+   const [error, setError] = useState('');
+   const expired = Date.parse(view.expires_at) <= now;
+-  useProofNeededCheck(!expired);
++  useProofNeededCheck(true);
+   const title = changeDraftTitle(view, settings);
+   const signs = { kind: 'change_draft', id: view.id, answer: 'apply', issued_at: view.created_at } as const;
+   // `human` says that this press is the person's own; what it resolves with goes to `action`.

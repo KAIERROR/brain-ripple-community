@@ -24,7 +24,7 @@ test('收回並改派 shows only to the asker of a card the server marked reclai
   const card = await find(api, '小林讀不到的報價整理');
   expect(dispatchActions(card, me.id)).toMatchObject({ reclaim: true, redispatch: false, return: false });
   const html = render(api, card);
-  expect(html).toContain('小林已經讀不到這項工作的等級');
+  expect(html).toContain('小林現在的權限看不到這項工作');
   expect(html).toContain('>收回並改派</button>');
 
   const back = await api.act(card, { type: 'reclaim' });

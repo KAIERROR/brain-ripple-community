@@ -9,6 +9,7 @@ import {
   dmApiPaths, dmDefaultAction, dmLimits, dmMaxRaise, dmMessageDataLevel, dmPastAgentList, dmPastAgentMax, dmRefusalMessages,
   dmSend, dmSendResult,
   dmThreadPage, instructionResult, levelRaiseAbilities, levelRaiseDecision, levelRaiseList, levelRaiseRecord, lowerData,
+  raiseNeedsButton,
   taskInstruction, taskStreamPage, taskStreamQuery,
 } from '@brain-ripple/contracts/dm';
 import type { Attachment, DmLimits, LevelRaise, TaskStreamEvent } from '@brain-ripple/contracts/dm';
@@ -392,7 +393,8 @@ export class AgentDm {
 
 
   async claimExtras(tx: DbTransaction, session: DbSession, task: TaskRow, level: DataLevel) {
-    const dm = task.handoff.entry?.kind === 'agent_dm';
+    // N-2: a reply task (origin a2a) never carries its owner's DM history, whatever its entry says.
+    const dm = task.handoff.entry?.kind === 'agent_dm' && task.origin !== 'a2a';
     // History only for the message that started the task (handoff children have none).
     let history: { role: 'user' | 'agent'; text: string }[] = [];
     if (dm && task.message_id && !task.handoff.parent_task_id) {
@@ -512,6 +514,8 @@ export class AgentDm {
       and origin_user_id = ${session.userId} for update`.execute(tx)).rows.at(0);
     if (!card) throw new ApiError('NOT_FOUND');
     if (card.status !== 'pending') throw new ApiError('CONFLICT');
+    // A raise is decided with the card's buttons only; a reaction decides nothing either way.
+    if (via !== 'button') throw new ApiError('BAD_REQUEST', raiseNeedsButton);
     if (decision === 'approve') {
       await requireDesktopProof(tx, session, { kind: 'approval', id, answer: 'approve', issuedAt: card.created_at }, proof);
     }
@@ -762,7 +766,7 @@ export function dmRoutes({ dm, orchestrator: o, limiter, readLimiter, uploadLimi
     if (!input.success) throw new ApiError('BAD_REQUEST');
     const { card, conflict } = await o.run(session, (tx) => dm.decideRaise(tx, session, id, input.data.decision, input.data.via,
       input.data.desktop_proof));
-    if (conflict) throw new ApiError('CONFLICT', '工作已結束、換了執行的 Bridge，或你已不能交辦這個 Agent：放寬未生效。');
+    if (conflict) throw new ApiError('CONFLICT', '工作已結束、換了執行的電腦，或你已不能交辦這個 Agent：放寬未生效。');
     return c.json(card);
   });
 

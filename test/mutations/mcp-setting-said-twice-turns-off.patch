@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: said twice, because the answer was lost, is one decision
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -248,7 +248,7 @@
+   async function turnOnCopy(root: string, now: { state: ExtensionsState; sources: readonly UserMcpSource[] | null }, id: string, fingerprint: string) {
+     const entry = now.state.mcp_servers.find(item => item.id === id);
+     const source = entry && now.sources?.find(isFrom(entry));
+-    if (entry?.accepted && source && fingerprint === await mcpChangeFingerprint({ op: 'accept',
++    if (entry?.accepted && source && !fingerprint && fingerprint === await mcpChangeFingerprint({ op: 'accept',
+       server: { name: entry.name.trim(), transport: source.transport, target: source.target }, tools: entry.accepted.tools })) {
+       // Said twice, because the first answer was lost. Not another decision.
+       seen.set(id, { status: 'ok', tools: entry.accepted.tools });

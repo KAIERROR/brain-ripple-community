@@ -1,0 +1,18 @@
+# test: apps/api/test/authz-late.integration.ts
+# expect-red: while a push of one tenant does not come back, on-call is told of another only when a change of it waits
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -622,7 +622,11 @@ export class AuthzSync {
+     };
+     const look = () => {
+       this.looking = this.looking.then(async () => {
+-        for (const tenantId of tenantIds) if (!this.stopped) await this.lookAt(tenantId);
++        for (const [index, tenantId] of tenantIds.entries()) {
++          if (this.stopped) return;
++          if (index === 0) await this.lookAt(tenantId);
++          else await this.late.look(tenantId);
++        }
+       });
+       return this.looking;
+     };

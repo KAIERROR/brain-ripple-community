@@ -9,6 +9,9 @@ on:
 permissions:
   contents: read
 
+# Only the unit job saves a cache.
+cache-mode: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -37,6 +40,7 @@ jobs:
   unit:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    cache-mode: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -45,10 +49,23 @@ jobs:
       - run: npm install --global pnpm@12.18.0
       - run: pnpm install --frozen-lockfile
       - run: node scripts/fga-model-test.mjs
+      # The next step checks every file against models.lock.json and downloads what is missing or differs.
+      - name: Embedding model from the cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/models
+          key: embedding-models-${{ hashFiles('packages/embed/models.lock.json') }}
       - name: Embedding model
         run: |
           echo "BRAIN_RIPPLE_MODELS_DIR=$RUNNER_TEMP/models" >> "$GITHUB_ENV"
           BRAIN_RIPPLE_MODELS_DIR="$RUNNER_TEMP/models" node packages/embed/scripts/fetch-models.mjs multilingual-e5-small
+      # Only on main, and before any test runs: the files are the ones the step above has just checked.
+      - name: Save the embedding model
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/models
+          key: embedding-models-${{ hashFiles('packages/embed/models.lock.json') }}
       - run: pnpm test --exclude '**/*.integration.test.ts'
         env: { BR_EMBED_INFERENCE: require }
 
@@ -170,7 +187,7 @@ jobs:
         env:
           E2E_PART: ${{ matrix.part }}/${{ strategy.job-total }}
           E2E_SCREENSHOTS: '1'
-          WO6_TEST_DATABASE_URL: postgresql://brain_ripple_app:brain_ripple_app@${{ env.E2E_DATABASE }}
+          E2E_APP_DATABASE_URL: postgresql://brain_ripple_app:brain_ripple_app@${{ env.E2E_DATABASE }}
       - name: Keep the screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -242,8 +259,10 @@ jobs:
         env: { BASE: '${{ github.event.pull_request.base.sha || github.event.before }}' }
         run: |
           # Compare with the base; when there is nothing to compare with, run the checks.
+          # The crate's tests also read apps/bridge/src/computer-use.ts, so a change there runs them too.
           if git cat-file -e "$BASE^{commit}" 2>/dev/null \
-            && git diff --quiet "$BASE" HEAD -- apps/desktop/src-tauri .github/workflows/ci.yml; then
+            && git diff --quiet "$BASE" HEAD -- apps/desktop/src-tauri .github/workflows/ci.yml \
+              apps/bridge/src/computer-use.ts; then
             echo 'The desktop crate did not change.'
           else
             echo 'changed=true' >> "$GITHUB_OUTPUT"

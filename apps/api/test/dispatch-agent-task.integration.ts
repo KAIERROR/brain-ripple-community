@@ -24,8 +24,11 @@ if (!url || !adminUrl) throw new Error('Set the local migrated fixture database 
 const db = openDb(url);
 const admin = openDb(adminUrl);
 const fgaUrl = process.env.OPENFGA_TEST_URL;
-const sync = new TestAuthzSync(db, fgaUrl ? openFgaAuthz({ apiUrl: fgaUrl, apiToken: process.env.OPENFGA_TEST_TOKEN }) : memoryAuthz(),
-  () => undefined);
+/** What the permission service failed, for the message of a push that never got through. */
+const fgaErrors: string[] = [];
+const sync = new TestAuthzSync(db, fgaUrl ? openFgaAuthz({ apiUrl: fgaUrl, apiToken: process.env.OPENFGA_TEST_TOKEN,
+  onError: (operation, error) => { fgaErrors.push(operation + ': ' + (error instanceof Error ? error.message : String(error)).slice(0, 200)); },
+}) : memoryAuthz(), () => undefined);
 const pepper = 'test-pepper-' + randomUUID();
 const tenantOf = new Map<string, string>();
 const access = new AgentAccess(sync);
@@ -77,9 +80,18 @@ async function fixture(names: string[], tiers: Record<string, Tier> = {}) {
           '{"space_ids":[],"channel_ids":[],"tools":[]}', '{"summary":"test","skills":[],"examples":[]}')`.execute(tx);
     }
   });
+  // A push the permission service fails (each of its calls has 2 s) leaves the object pending, as in the app, and it is
+  // pushed again. Each test goes on only once the object is confirmed there, as before.
   const push = async (object: { type: 'tenant' | 'agent'; id: string }) => {
     await sync.markPendingCommitted(tenantId, object);
-    assert.equal(await sync.flush(tenantId, [object]), true);
+    const [failed, deadline] = [fgaErrors.length, Date.now() + 15_000];
+    let pushes = 1;
+    while (!await sync.flush(tenantId, [object])) {
+      assert.ok(Date.now() < deadline, object.type + ' still pending after ' + String(pushes) + ' pushes: ' + fgaErrors.slice(failed).join('; '));
+      pushes += 1;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    if (pushes > 1) console.log('[fixture] ' + object.type + ' confirmed on push ' + String(pushes) + ': ' + fgaErrors.slice(failed).join('; '));
   };
   await push({ type: 'tenant', id: tenantId });
   const tier = async (name: string, to: Tier) => {
@@ -223,7 +235,13 @@ async function fixture(names: string[], tiers: Record<string, Tier> = {}) {
     assert.equal(rows[0].status, got.status);
     return [got.status, rows[0].external];
   };
-  return { tenantId, ids, tier, position, agent, item, task, send, said, remember, start, finish, claim, card, cardTasks, forget, told, settle, audits, as, call, dispatch };
+  /** Dates the company's cards and card tasks a day later; they still count toward the automatic caps. */
+  const dateAhead = async () => {
+    await sql`update dispatch_cards set created_at = created_at + interval '1 day' where tenant_id = ${tenantId}`.execute(admin);
+    await sql`update agent_tasks set created_at = created_at + interval '1 day'
+      where tenant_id = ${tenantId} and dispatch_card_id is not null`.execute(admin);
+  };
+  return { tenantId, ids, tier, position, agent, item, task, send, said, remember, start, finish, claim, card, cardTasks, forget, told, settle, audits, as, call, dispatch, dateAhead };
 }
 
 const request = (to: { kind: string; id: string }, extra: object = {}) =>
@@ -312,6 +330,7 @@ void test('a card waiting for the asker (over a cap) has no task until the asker
   const [lead, worker] = [await f.agent('boss'), await f.agent('boss')];
   const from = await f.task(lead, 'boss');
   for (let sent = 0; sent < 3; sent += 1) await f.dispatch('boss', from, bot(worker));
+  await f.dateAhead();
   const [over] = await f.send('boss', from, request(bot(worker)));
   assert.equal(over.outcome, 'needs_confirm');
   const id = over.card_id ?? '';
@@ -654,6 +673,7 @@ void test('a request tries again by itself: an Agent sends a card out, a person 
   assert.deepEqual((await f.cardTasks(sent)).map((task) => task.agent_id), [worker]);
 
   for (let more = 0; more < 2; more += 1) await f.dispatch('boss', from, bot(worker));
+  await f.dateAhead();
   const [over] = await f.send('boss', from, request(bot(worker)));
   assert.equal(over.outcome, 'needs_confirm');
   const waiting = await f.card(over.card_id ?? '');
@@ -806,7 +826,9 @@ void test('a card sent on to another Agent counts toward the automatic dispatch 
   await f.said('boss', work, on('dispatch_return', await f.card(id), { return_code: 'other', reason: '換人' }));
   assert.deepEqual(await f.said('boss', from, on('dispatch_redispatch', await f.card(id), { to: bot(second) })), ['allowed', undefined]);
   // Two pieces of work so far, a third now: the hour's three are used up.
+  await f.dateAhead();
   await f.dispatch('boss', from, bot(first));
+  await f.dateAhead();
   assert.deepEqual(await f.said('boss', from, request(bot(first))), ['needs_confirm', undefined]);
 });
 
@@ -877,8 +899,10 @@ void test('work sent back opens another task, with the reason as data, and is th
     last = await f.start('boss', id);
   }
   assert.equal((await f.cardTasks(id)).length, 4);
+  await f.dateAhead();
   await f.dispatch('boss', from, bot(worker));
   await f.dispatch('boss', from, bot(worker));
+  await f.dateAhead();
   assert.deepEqual(await f.said('boss', from, request(bot(worker))), ['needs_confirm', undefined]);
   assert.deepEqual(await f.told('boss'), []);
 });
@@ -901,6 +925,125 @@ void test('work sent back with words from a run that used local files is a run w
   assert.deepEqual([await touched(from), await touched(told)], [false, true]);
 });
 
+void test('a run that used local files dispatches no card, and a run given words of one dispatches a card that keeps the mark', async () => {
+  const f = await fixture(['boss']);
+  // Both the asker's own Agents: a run given words of a local run dispatches only among them.
+  const [lead, worker] = [await f.agent('boss', 'inner', 'personal'), await f.agent('boss', 'inner', 'personal')];
+  const asked = { title: '演練改到第三週' };
+  assert.deepEqual(await f.said('boss', await f.task(lead, 'boss', { localTouched: true }), request(bot(worker), asked)),
+    ['denied', 'local_only'], 'not even to an Agent of the asker');
+  const given = await f.task(lead, 'boss');
+  await sql`update agent_tasks set local_notes_read = true where tenant_id = ${f.tenantId} and id = ${given}`.execute(admin);
+  const card = await f.dispatch('boss', given, bot(worker), asked);
+  const { rows } = await sql<{ type: string; from_local: boolean; from_local_notes: boolean }>`select type, from_local,
+    from_local_notes from dispatch_card_events where tenant_id = ${f.tenantId} and card_id = ${card}`.execute(admin);
+  assert.deepEqual(rows, [{ type: 'created', from_local: false, from_local_notes: true }]);
+  const item = (await sql<{ title: string }>`select title from work_items where tenant_id = ${f.tenantId}
+    and id = ${(await f.card(card)).work_item_id}`.execute(admin)).rows;
+  assert.deepEqual(item, [{ title: '派工內容' }], 'the work item of the card has a fixed title');
+  assert.equal((await f.cardTasks(card)).length, 1, 'the card opens its task');
+});
+
+/** A running task of `agentId` for `boss` that was given words of a run that used local files. */
+const givenLocalWords = async (f: Awaited<ReturnType<typeof fixture>>, agentId: string) => {
+  const id = await f.task(agentId, 'boss');
+  await sql`update agent_tasks set local_notes_read = true where tenant_id = ${f.tenantId} and id = ${id}`.execute(admin);
+  return id;
+};
+
+void test('a task given words of a local run dispatches only to the asker or their own Agent, and makes nothing for others', async () => {
+  const f = await fixture(['boss', 'mate']);
+  const [lead, own, team] = [await f.agent('boss', 'inner', 'personal'), await f.agent('boss', 'inner', 'personal'), await f.agent('boss')];
+  const run = await givenLocalWords(f, lead);
+  const rows = async () => {
+    const { rows: [counted] } = await sql<{ items: number; cards: number }>`select
+      (select count(*)::int from work_items where tenant_id = ${f.tenantId}) as items,
+      (select count(*)::int from dispatch_cards where tenant_id = ${f.tenantId}) as cards`.execute(admin);
+    return [counted.items, counted.cards];
+  };
+  for (const to of [user(f.ids.mate), bot(team)]) assert.deepEqual(await f.said('boss', run, request(to)), ['denied', 'local_only']);
+  assert.deepEqual(await rows(), [0, 0]);
+  assert.deepEqual(await f.audits('task.local_refused', run), [{ reason: 'other_person' }, { reason: 'other_person' }]);
+  const cards = [await f.dispatch('boss', run, user(f.ids.boss)), await f.dispatch('boss', run, bot(own))];
+  const { rows: marks } = await sql<{ from_local_notes: boolean }>`select from_local_notes from dispatch_card_events
+    where tenant_id = ${f.tenantId} and card_id = any(${cards}::text[]) and type = 'created'`.execute(admin);
+  assert.deepEqual([await rows(), marks.map((mark) => mark.from_local_notes)], [[2, 2], [true, true]]);
+});
+
+void test('a task given words of a local run sends no work back to a colleague, and writes nothing on the card', async () => {
+  const f = await fixture(['boss', 'mate']);
+  const lead = await f.agent('boss', 'inner', 'personal');
+  const id = await f.dispatch('boss', await f.task(lead, 'boss'), user(f.ids.mate));
+  for (const [step, body] of [['accept', {}], ['submit', { summary: '做好了' }]] as const) {
+    const done = await f.call('mate', '/dispatch-cards/' + id + '/' + step, { expected_version: (await f.card(id)).version, ...body });
+    assert.equal(done.status, 200, done.text);
+  }
+  const review = async (run: string) =>
+    f.said('boss', run, on('dispatch_review', await f.card(id), { decision: 'redo', note: '少了第三週' }));
+  const marked = await givenLocalWords(f, lead);
+  assert.deepEqual(await review(marked), ['denied', 'local_only']);
+  assert.deepEqual([(await f.card(id)).status, await f.audits('task.local_refused', marked)], ['submitted', [{ reason: 'other_person' }]]);
+  assert.deepEqual(await review(await f.task(lead, 'boss')), ['allowed', undefined], 'a task that was given nothing');
+});
+
+void test('a task given words of a local run passes no card on to a colleague, nor does a card with its words', async () => {
+  const f = await fixture(['boss', 'mate']);
+  const [lead, own] = [await f.agent('boss', 'inner', 'personal'), await f.agent('boss', 'inner', 'personal')];
+  const transfer = { to: user(f.ids.mate), reason: '同事比較熟' };
+  // The card has no marked words: only the run that asks for the transfer has the mark.
+  const plain = await f.dispatch('boss', await f.task(lead, 'boss'), bot(own));
+  const work = await f.start('boss', plain);
+  await sql`update agent_tasks set local_notes_read = true where tenant_id = ${f.tenantId} and id = ${work}`.execute(admin);
+  assert.deepEqual(await f.said('boss', work, on('dispatch_transfer', await f.card(plain), transfer)), ['denied', 'local_only']);
+  assert.deepEqual([(await f.card(plain)).status, (await f.card(plain)).assignee_id], ['pending', own]);
+  assert.deepEqual(await f.said('boss', await f.task(own, 'boss'), on('dispatch_transfer', await f.card(plain), transfer)),
+    ['allowed', undefined], 'a task of the same Agent that was given nothing asks for it');
+  // Marked words come on the card while the transfer waits: the asker cannot approve it.
+  await sql`insert into dispatch_card_events (id, tenant_id, card_id, type, actor_kind, actor_id, note, from_local_notes)
+    values (${'dce_' + randomUUID()}, ${f.tenantId}, ${plain}, 'submitted', 'agent', ${own}, '之前寫的內容', true)`.execute(admin);
+  const { rows: [asked] } = await sql<{ id: string }>`select id from dispatch_transfer_requests
+    where tenant_id = ${f.tenantId} and card_id = ${plain} and status = 'pending'`.execute(admin);
+  const decide = await f.call('boss', '/dispatch-cards/' + plain + '/transfer-requests/' + asked.id + '/decide',
+    { expected_version: (await f.card(plain)).version, approve: true });
+  assert.deepEqual([decide.status, (JSON.parse(decide.text) as { error?: { code: string } }).error?.code, (await f.card(plain)).assignee_id],
+    [422, 'CARD_WORDS_LIMITED', own]);
+});
+
+void test('a card with words of a task given words of a local run is sent back out only to the asker or their own', async () => {
+  const f = await fixture(['boss', 'mate']);
+  const [lead, own] = [await f.agent('boss', 'inner', 'personal'), await f.agent('boss', 'inner', 'personal')];
+  const returned = async (run: string) => {
+    const id = await f.dispatch('boss', run, bot(own));
+    assert.deepEqual(await f.said('boss', await f.start('boss', id),
+      on('dispatch_return', await f.card(id), { return_code: 'other', reason: '做不完' })), ['allowed', undefined]);
+    return id;
+  };
+  const id = await returned(await givenLocalWords(f, lead));
+  // The task that sends it out again was given nothing: only the card's words have the mark.
+  const plainRun = await f.task(lead, 'boss');
+  const redispatch = async (card: string, to: { kind: string; id: string }) =>
+    f.said('boss', plainRun, on('dispatch_redispatch', await f.card(card), { to }));
+  assert.deepEqual(await redispatch(id, user(f.ids.mate)), ['denied', 'local_only']);
+  assert.deepEqual([(await f.card(id)).status, (await f.card(id)).assignee_id], ['returned', own]);
+  assert.deepEqual(await redispatch(id, user(f.ids.boss)), ['allowed', undefined]);
+  const plain = await returned(plainRun);
+  assert.deepEqual(await redispatch(plain, user(f.ids.mate)), ['allowed', undefined], 'a card from a task that was given nothing');
+});
+
+void test('a card sent back for changes by a task given words of a local run is not sent out again to a colleague', async () => {
+  const f = await fixture(['boss', 'mate']);
+  const sentOut = async (marked: boolean) => {
+    const { from, id, lead, worker, work, redo } = await handedIn(f, 'personal');
+    await f.finish('boss', work);
+    await redo('少了第三週', marked ? await givenLocalWords(f, lead) : from);
+    // Every other task was given nothing: only the reason for the changes has the mark.
+    assert.deepEqual(await f.said('boss', await f.task(worker, 'boss'),
+      on('dispatch_return', await f.card(id), { return_code: 'other', reason: '做不完' })), ['allowed', undefined]);
+    return f.said('boss', from, on('dispatch_redispatch', await f.card(id), { to: user(f.ids.mate) }));
+  };
+  assert.deepEqual([await sentOut(false), await sentOut(true)], [['allowed', undefined], ['denied', 'local_only']]);
+});
+
 void test('a card sent on and sent back counts once for the Agent that does it', async () => {
   const f = await fixture(['boss']);
   const [lead, first, second] = [await f.agent('boss'), await f.agent('boss'), await f.agent('boss')];
@@ -915,7 +1058,9 @@ void test('a card sent on and sent back counts once for the Agent that does it',
   assert.deepEqual(await f.said('boss', from, on('dispatch_review', await f.card(id), { decision: 'redo', note: '再改' })), ['allowed', undefined]);
   assert.equal((await f.cardTasks(id)).length, 3);
   // Two so far (one for each Agent, the work sent back not again), so a third still goes out by itself.
+  await f.dateAhead();
   await f.dispatch('boss', from, bot(first));
+  await f.dateAhead();
   assert.deepEqual(await f.said('boss', from, request(bot(first))), ['needs_confirm', undefined]);
 });
 

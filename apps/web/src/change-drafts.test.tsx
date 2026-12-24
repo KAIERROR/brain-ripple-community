@@ -13,8 +13,9 @@ import { httpChangeDraftsApi } from './change-drafts-api.ts';
 const human = vi.hoisted(() => ({
   pressed: vi.fn<(action: string, event: unknown) => Promise<void>>(),
   signed: vi.fn<(action: string, about: unknown, event: unknown) => Promise<string | undefined>>(),
+  waits: vi.fn<(waiting: boolean | string) => void>(),
 }));
-vi.mock('./human-press.ts', () => ({ pressedByHuman: human.pressed, signedByHuman: human.signed }));
+vi.mock('./human-press.ts', () => ({ pressedByHuman: human.pressed, signedByHuman: human.signed, useProofNeededCheck: human.waits }));
 
 const page = installFakeDom();
 const { createRoot } = await import('react-dom/client');
@@ -51,6 +52,7 @@ beforeEach(() => {
   vi.setSystemTime(now);
   human.pressed.mockReset().mockResolvedValue(undefined);
   human.signed.mockReset().mockResolvedValue(proof);
+  human.waits.mockReset();
 });
 afterEach(() => { act(() => { close(); }); vi.unstubAllGlobals(); vi.useRealTimers(); });
 const wait = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
@@ -245,8 +247,10 @@ test('past its time a card on the screen loses its buttons and says that nothing
   const api = fakeApi(() => Promise.resolve(listed([{ ...tierCard, expires_at: new Date(now + 60_000).toISOString() }])));
   await open(api);
   expect(button(box, '確認').disabled).toBe(false);
+  expect(human.waits).toHaveBeenLastCalledWith(true);
   await wait(90_000);
   expect(box.textContent).toContain('這張卡已過期，沒有套用。');
+  expect(human.waits).toHaveBeenLastCalledWith(false);
   expect(box.all(node => node.tagName === 'BUTTON')).toEqual([]);
 });
 

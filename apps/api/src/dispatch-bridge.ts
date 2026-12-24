@@ -18,10 +18,10 @@ import type { DbSession, DbTransaction } from './db.ts';
 import { cardLevel, dispatchCards, guarded, loadCard, party, partyKey } from './dispatch-routes.ts';
 import type { CardActor, CardRow, DispatchDeps } from './dispatch-routes.ts';
 import { ApiError } from './http.ts';
-import { askersOwn } from './local-scope.ts';
+import { askersOwn, localCardLimit, touchedLocal } from './local-scope.ts';
 import { maxData } from './orchestration.ts';
 import type { TaskRow } from './orchestration.ts';
-import { agentTakeRefusal, mayReadLevel } from './work-claims.ts';
+import { agentTakeRefusal, changesWork, mayReadLevel } from './work-claims.ts';
 
 /** The title of the work item behind a card whose words are not for everyone who sees the work item. */
 const limitedTitle = '派工內容';
@@ -315,17 +315,17 @@ export class DispatchBridge {
       cap: true,
       run: async (tx, task) => {
         // Also what the run learned by looking colleagues up: a card, and the work item it opens, has other readers.
-        if (task.local_touched || task.people_touched) throw new Refused('local_only');
+        if (localCardLimit(task) || task.people_touched) throw new Refused('local_only');
         const limited = task.limited_touched ?? false;
-        // Also for a card that waits for its confirmation: these are its readers after it.
-        if (limited) await this.onlyAskers(tx, task, [partyKey(self), partyKey(input.to)]);
+        // Also for a card that waits for its confirmation: these are its readers after it. Limited words and words of a run
+        // that used local files (local_notes_read) both go only to the asker or their own Agents.
+        if (limited || task.local_notes_read) await this.onlyAskers(tx, task, [partyKey(self), partyKey(input.to)]);
         if (parent !== null && (await this.parentRow(tx, session, parent))?.data_level !== parentLevel) throw new ApiError('UNAVAILABLE');
         const hit = (await sql<{ hit: string | null }>`select br_dispatch_cap_hit(${session.tenantId}, ${session.userId},
           ${input.to.kind}, ${input.to.id}) as hit`.execute(tx)).rows[0].hit;
         if (hit !== null && await this.unconfirmed(tx, session) >= maxDispatchUnconfirmed) throw new Refused('too_many_waiting');
-        // A work item is listed to more people than its card. For the title, limited words and words of a run that used local
-        // files (local_notes_read) are therefore alike: a fixed title there, and the Agent's own one on the card. They are
-        // not alike in whom the work may be given to, since that is who reads the card: only limited words ask onlyAskers.
+        // A work item is listed to more people than its card. For limited words and words of a run that used local files
+        // (local_notes_read) it therefore has a fixed title, and the Agent's own one is on the card, read only by the asker's own.
         const fixedTitle = limited || (task.local_notes_read ?? false);
         const workItem = 'wi_' + randomUUID();
         await tx.insertInto('work_items').values({
@@ -394,14 +394,15 @@ export class DispatchBridge {
   }
 
   private async parentRow(tx: DbTransaction, session: DbSession, id: string) {
-    return (await sql<{ data_level: DataLevel; changes: boolean }>`select data_level, owner_id = ${session.userId}
-        or coalesce(br_read_rank() >= 3, false) as changes from work_items where tenant_id = ${session.tenantId} and id = ${id}`
-      .execute(tx)).rows.at(0);
+    return (await sql<{ data_level: DataLevel }>`select data_level from work_items where tenant_id = ${session.tenantId}
+        and id = ${id}`.execute(tx)).rows.at(0);
   }
 
+  /** A card hung under the parent, or its note, changes the parent: inner and core only, as a claim or a status change (changesWork). */
   private async parentLevel(tx: DbTransaction, session: DbSession, task: TaskRow, id: string) {
     const item = await this.parentRow(tx, session, id);
-    if (!item?.changes || !await mayReadLevel(this.deps.sync, tx, session, item.data_level)
+    if (!await changesWork(tx)) throw new Refused('parent_not_allowed');
+    if (!item || !await mayReadLevel(this.deps.sync, tx, session, item.data_level)
       || !await this.cards.targetHolds(tx, session, item.data_level, party('agent', task.agent_id))) {
       throw new Refused('parent_not_allowed');
     }
@@ -414,16 +415,15 @@ export class DispatchBridge {
   }
 
   /**
-   * May this run's words go on this card: not from above its level, and from a run that used local files or read
-   * documents not open to the whole company only among the asker's own. The mark of words from a run that used local files
-   * (local_notes_read) is not asked for: the readers of a card are the people its work was given to, and the event keeps
-   * the mark, so that a run given these words later has it too.
+   * May this run's words go on this card: not from above its level, and from a run that used local files, read documents
+   * not open to the whole company, or was given words of a run that used local files (local_notes_read) only among the
+   * asker's own. The event keeps the mark of the last, so that a run given these words afterwards has it too.
    */
   private async mayWrite(tx: DbTransaction, task: TaskRow, card: CardRow, level: DataLevel) {
     if (above(levelOf(task), level)) throw new Refused('level_above_card');
     // Not even among the asker's own Agents.
     if (task.people_touched) throw new Refused('local_only');
-    if (!task.local_touched && !task.limited_touched) return;
+    if (!touchedLocal(task) && !task.limited_touched) return;
     await this.onlyAskers(tx, task, [partyKey(party(card.dispatcher_kind, card.dispatcher_id)), ...card.handler_ids]);
   }
 

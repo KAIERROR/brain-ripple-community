@@ -7,7 +7,7 @@ diff --git a/apps/web/src/human-press.ts b/apps/web/src/human-press.ts
    return tauriDesktop().call('desktop_confirm', {
      fields: { ...about, scope: 'once', ...signer }, click: { detail: held.detail, x: held.clientX, y: held.clientY, rect },
    }).then(signed => signed.proof, (problem: unknown) => {
--    if (problem === desktopConfirmNotPaired) return confirmedUnsigned(action, about, held);
+-    if (problem instanceof DesktopFailure && problem.code === desktopConfirmNotPaired) return confirmedUnsigned(action, about, held);
      throw new HumanPressRefused(whyNotSigned(problem));
    });
  }

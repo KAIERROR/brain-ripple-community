@@ -12,6 +12,7 @@ import { createApp } from '../src/app.ts';
 import { AuthzUnavailable } from '../src/authz.ts';
 import { openDb, withSession } from '../src/db.ts';
 import type { DbTransaction } from '../src/db.ts';
+import { ApiError } from '../src/http.ts';
 import { KbService, withKb } from '../src/kb.ts';
 import { Orchestrator } from '../src/orchestration.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
@@ -296,6 +297,8 @@ const backToCore = (who: Who) => admin.transaction().execute(async (tx) => {
     select ${randomUUID()}, ${tenantId}, ${people[who].id}, 'member', now()
     where not exists (select from "member" where "organizationId" = ${tenantId} and "userId" = ${people[who].id})`.execute(tx);
   await tierOf(who, 'core')(tx);
+  // Who was removed by the product left a departure too; coming back ends it.
+  await sql`delete from member_departures where tenant_id = ${tenantId} and user_id = ${people[who].id}`.execute(tx);
 });
 const nothingSet = async (target: Folder, why: string) => {
   assert.deepEqual(await spaceRow(target), { kind: 'tenant', owner_id: null, awaiting_setup: true }, why);
@@ -511,19 +514,25 @@ void test('handing a folder to its owner takes no ceiling; above what they may r
     }
     assert.deepEqual(await spaceRow(target), { kind: 'personal', owner_id: people.ming.id, awaiting_setup: false }, declared);
     assert.equal((await auditsOf(target)).at(0)?.above_owner_level, above ? true : undefined, declared);
-    // The owner of a personal folder reads it at any level (migration 142).
+    // It fits their tier, or the admin has confirmed it for them: open to its owner by every way in.
     assert.deepEqual(await waysIn('ming', target), allWays, declared);
   }
-  // Who opens a folder to others decides about its documents anyway: there the ceiling still answers 409.
+  // Who opens a folder to others decides about its documents anyway, and the first setting is still taken: the document
+  // above the new ceiling stays closed, and the answer counts it (migration 198).
   const open = await folderWith('公開等級-' + run);
   await sql`update kb_docs set declared_level = 'secret' where tenant_id = ${tenantId} and id = ${open.docId}`.execute(admin);
-  assert.equal((await setup('alice', open, { kind: 'tenant', max_level: 'internal' })).status, 409);
-  assert.equal((await spaceRow(open)).awaiting_setup, true);
+  const answer = await setup('alice', open, { kind: 'tenant', max_level: 'internal' });
+  assert.equal(answer.status, 200, answer.text);
+  assert.equal((answer.json as { held_count?: number }).held_count, 1);
+  assert.equal((await spaceRow(open)).awaiting_setup, false);
+  for (const who of everyone) assert.deepEqual(await waysIn(who, open), ['kb_folders'], who);
 });
 
 void test('a set-up folder becomes someone else\'s personal space only when their tier may read all of it, archived and trashed too', async () => {
   const toCarol = { kind: 'personal', owner_id: people.carol.id };
   const unchanged = { kind: 'tenant', owner_id: null, awaiting_setup: false };
+  // The answer says why: what comes after this check refuses too, for another reason.
+  const errorCode = (answer: { text: string }) => (JSON.parse(answer.text) as { error?: { code?: string } }).error?.code;
   for (const where of ['in use', 'archived', 'in the trash'] as const) {
     // Carol belongs to the outer tier: internal is the most she may read.
     const target = await folderWith('上限' + where.replaceAll(' ', '') + '-' + run, false);
@@ -537,7 +546,7 @@ void test('a set-up folder becomes someone else\'s personal space only when thei
     // Not for the admin who says so either: these are not notes that wait for their owner.
     for (const [who, setting] of [['alice', toCarol], ['boss', { ...toCarol, confirm_above_owner: true }]] as const) {
       const refused = await setup(who, target, setting);
-      assert.equal(refused.status, 409, where + who + ' ' + refused.text);
+      assert.deepEqual([refused.status, errorCode(refused)], [409, 'ABOVE_OWNER_LEVEL'], where + who + ' ' + refused.text);
     }
     assert.deepEqual([await spaceRow(target), await auditsOf(target)], [unchanged, []], where);
     assert.equal((await sql<{ data_level: string }>`select data_level from kb_docs where id = ${target.docId}`.execute(admin))
@@ -550,12 +559,12 @@ void test('a set-up folder becomes someone else\'s personal space only when thei
     await sql`update kb_docs set declared_level = ${level}, data_level = ${level}
       where tenant_id = ${tenantId} and id = ${lowered.docId}`.execute(admin);
   }
-  assert.equal((await setup('alice', lowered, toCarol)).status, 409);
+  assert.equal(errorCode(await setup('alice', lowered, toCarol)), 'ABOVE_OWNER_LEVEL');
   assert.deepEqual([await spaceRow(lowered), await auditsOf(lowered)], [unchanged, []]);
   // The space's own floor counts the same way, with no document in the folder.
   const floor = await folderWith('上限最低等級-' + run, false);
   await sql`delete from kb_docs where tenant_id = ${tenantId} and id = ${floor.docId}`.execute(admin);
-  assert.equal((await setup('alice', floor, { ...toCarol, classification: 'confidential' })).status, 409);
+  assert.equal(errorCode(await setup('alice', floor, { ...toCarol, classification: 'confidential' })), 'ABOVE_OWNER_LEVEL');
   assert.deepEqual([await spaceRow(floor), await auditsOf(floor)], [unchanged, []]);
   // Control: what her tier may read goes to her.
   const fits = await folderWith('上限剛好-' + run, false);
@@ -607,9 +616,10 @@ void test('a folder becomes the personal space of a member only, not of who left
     // The same request once he is a member again.
     const set = await setup('alice', target, { kind: 'personal', owner_id: people.bob.id });
     assert.equal(set.status, 200, set.text);
-    // Who leaves keeps the space: its other settings can still be saved.
+    // Who leaves keeps the space: its other settings can still be saved, also a higher lowest level.
     try {
-      await admin.transaction().execute(removal('bob'));
+      const removed = await call('boss', '/members/' + people.bob.id, undefined, 'DELETE');
+      assert.equal(removed.status, 204, removed.text);
       const kept = await setup('alice', target, { kind: 'personal', owner_id: people.bob.id, classification: 'internal' });
       assert.equal(kept.status, 200, kept.text);
     } finally {
@@ -617,6 +627,48 @@ void test('a folder becomes the personal space of a member only, not of who left
       await admin.transaction().execute(tierOf('bob', 'inner'));
     }
     assert.deepEqual(await spaceRow(target), { kind: 'personal', owner_id: people.bob.id, awaiting_setup: false });
+  }
+});
+
+// saveSpace does not ask whether the owner of a frozen folder is a member again: a frozen folder has no reader, as
+// br_kb_can_read and br_kb_user_can_read ask for frozen_at is null. It asks for the owner: an owner who is back before
+// their folder is unfrozen saves it as its owner, and hands it on only once it is unfrozen.
+void test('an owner who is back may hand their folder on only once it is unfrozen', async () => {
+  const target = await folderWith('回來的人-' + run, false);
+  const own = await setup('alice', target, { kind: 'personal', owner_id: people.alice.id });
+  assert.equal(own.status, 200, own.text);
+  const frozen = async () => (await sql<{ frozen: boolean }>`select frozen_at is not null as frozen from kb_spaces
+    where tenant_id = ${tenantId} and id = ${target.spaceId}`.execute(admin)).rows[0].frozen;
+  const state = async () => ({
+    space: await spaceRow(target),
+    audits: await auditsOf(target),
+    doc: (await sql`select data_level, held from kb_docs where tenant_id = ${tenantId} and id = ${target.docId}`.execute(admin)).rows,
+    heldAudits: (await sql`select from audit_records where tenant_id = ${tenantId} and action = 'kb.doc_held'
+      and object_id = ${target.docId}`.execute(admin)).rows.length,
+  });
+  try {
+    // A departure whose member row and tier are there already: the folder is frozen, and its owner saves it as its owner.
+    await sql`insert into member_departures (tenant_id, user_id, left_at)
+      values (${tenantId}, ${people.alice.id}, now())`.execute(admin);
+    assert.equal(await frozen(), true);
+    const before = await state();
+    assert.deepEqual([before.space, before.doc, before.heldAudits], [
+      { kind: 'personal', owner_id: people.alice.id, awaiting_setup: false }, [{ data_level: 'public', held: false }], 0]);
+    const toBoss = { kind: 'personal', owner_id: people.boss.id };
+    for (const setting of [toBoss, { ...toBoss, classification: 'confidential' }]) {
+      const refused = await setup('alice', target, setting);
+      assert.equal(refused.status, 403, refused.text);
+      assert.equal(refused.text.includes('凍結'), false, 'the answer does not say the folder is frozen');
+      assert.deepEqual(await state(), before, 'the refused save changes nothing');
+      assert.equal(await frozen(), true, 'the refused save leaves the folder frozen');
+    }
+    await backToCore('alice');
+    assert.equal(await frozen(), false);
+    const handed = await setup('alice', target, toBoss);
+    assert.equal(handed.status, 200, 'once unfrozen it is handed on: ' + handed.text);
+    assert.equal((await spaceRow(target)).owner_id, people.boss.id);
+  } finally {
+    await backToCore('alice');
   }
 });
 
@@ -740,7 +792,7 @@ void test('a max_level above the owner\'s tier does not raise a personal space\'
   assert.deepEqual([below.docs, below.run], [['公開的頁'], leftOut(1, 1)]);
 });
 
-void test('once the owner moves down a tier, a sync brings nothing above the new tier; what was there stays theirs', async () => {
+void test('once the owner moves down a tier, a sync brings nothing above the new tier, and what was there is held', async () => {
   // Bob belongs to the inner tier (confidential) until he is moved to the outer one (internal).
   const bobs = await personalSource('bob');
   const before = await bobs.sync({ 早先的頁: 'confidential' });
@@ -749,12 +801,14 @@ void test('once the owner moves down a tier, a sync brings nothing above the new
     await admin.transaction().execute(tierOf('bob', 'outer'));
     const after = await bobs.sync({ 後來的頁: 'confidential', 外圈的頁: 'internal' });
     assert.deepEqual([after.docs, after.run], [['外圈的頁', '早先的頁'].sort(), leftOut(1, 1)]);
-    // Migration 142: what is already in the space stays readable to its owner.
-    assert.equal(await userCanRead('bob', await bobs.docId('早先的頁')), true);
+    // Migration 198: what is already in the space stays there, and its owner reads what the new tier reads.
+    const canRead = () => Promise.all(['早先的頁', '外圈的頁'].map(async (name) => userCanRead('bob', await bobs.docId(name))));
+    assert.deepEqual(await canRead(), [false, true]);
     assert.equal(await sync.flush(tenantId, [tenantObject]), true);
-    // Nor does saving the folder's setting again need them to be in the tier they had: it brings them nothing.
+    // Saving the folder's setting again does not need them to be in the tier they had, and gives nothing back.
     const again = await bobs.setting('alice', { kind: 'personal', owner_id: people.bob.id, classification: 'public' });
     assert.equal(again.status, 200, again.text);
+    assert.deepEqual(await canRead(), [false, true]);
   } finally {
     await admin.transaction().execute(tierOf('bob', 'inner'));
     assert.equal(await sync.flush(tenantId, [tenantObject]), true);
@@ -774,14 +828,19 @@ void test('a file that is now above the owner\'s tier writes no text, but what i
   assert.deepEqual([await readersOf(unshared), await readersOf(raised), await readersOf(archived)],
     [only('bob', 'carol', 'ming'), only('carol', 'ming'), only('carol', 'ming')], 'control: both find every reader');
   const texts = await Promise.all([unshared, raised, archived].map(textOf));
+  const sharesOf = async (docId: string) => (await sql<{ share: string }>`select via || ' ' || subject_id as share from kb_doc_shares
+    where tenant_id = ${tenantId} and doc_id = ${docId} order by 1`.execute(admin)).rows.map((row) => row.share);
 
-  const synced = await carols.sync({ 收回分享: { level: 'confidential', text: '新內文', heading: '新標題' },
-    等級升高: { level: 'secret', share: ['ming', 'alice'], text: '新內文' }, 封存: { level: 'confidential', share: ['ming'], archived: true } });
+  // The sync tells OpenFGA itself, not the retry some time later.
+  const [synced, ...after] = await sync.withRetryPaused(async () => [await carols.sync({ 收回分享: { level: 'confidential', text: '新內文', heading: '新標題' },
+    等級升高: { level: 'secret', share: ['ming', 'alice'], text: '新內文' }, 封存: { level: 'confidential', share: ['ming'], archived: true } }),
+  await readersOf(unshared), await readersOf(raised), await readersOf(archived)] as const);
   assert.deepEqual([synced.docs, synced.run], [['封存', '收回分享', '等級升高'].sort(), leftOut(3, 0)]);
   assert.deepEqual(await Promise.all([unshared, raised, archived].map(textOf)), texts, 'no text, title or version of the files');
-  // Not Ming: one document is no longer shared with them, the other is above their tier. A new share is not added.
-  const after = [only('bob', 'carol'), only('carol'), only('carol', 'ming')];
-  assert.deepEqual([await readersOf(unshared), await readersOf(raised), await readersOf(archived)], after);
+  // Above the tier of the space's owner they are nobody's to read. One is no longer shared by its file; a new share is not added.
+  assert.deepEqual(after, [only(), only(), only()]);
+  const shares = [['mention ' + people.bob.id], ['sync ' + people.ming.id], ['sync ' + people.ming.id]];
+  assert.deepEqual(await Promise.all([unshared, raised, archived].map(sharesOf)), shares);
   const narrowed = [{ declared_level: 'confidential', data_level: 'confidential', archived: false },
     { declared_level: 'secret', data_level: 'secret', archived: false }, { declared_level: 'confidential', data_level: 'confidential', archived: true }];
   assert.deepEqual(await Promise.all([unshared, raised, archived].map(narrowing)), narrowed);
@@ -792,6 +851,7 @@ void test('a file that is now above the owner\'s tier writes no text, but what i
   const set = await carols.setting('alice', { kind: 'personal', owner_id: people.carol.id, classification: 'public' });
   assert.equal(set.status, 200, set.text);
   assert.deepEqual(await Promise.all([unshared, raised, archived].map(narrowing)), narrowed);
+  assert.deepEqual(await Promise.all([unshared, raised, archived].map(sharesOf)), shares);
   assert.deepEqual([await readersOf(unshared), await readersOf(raised), await readersOf(archived)], after);
 });
 
@@ -808,12 +868,12 @@ void test('a file renamed and now above the owner\'s tier stays the same documen
   assert.equal(await carols.docId(carols.folder + '/裡面/新名'), doc, 'the same document');
   assert.deepEqual(await textOf(doc), text);
   assert.deepEqual(await narrowing(doc), { declared_level: 'confidential', data_level: 'confidential', archived: false });
-  assert.deepEqual(await readersOf(doc), only('carol'));
+  assert.deepEqual(await readersOf(doc), only(), 'nobody reads it above its owner\'s tier');
   const folders = (await sql<{ path: string }>`select path from kb_folders where tenant_id = ${tenantId}
     and space_id = ${carols.spaceId} order by path`.execute(admin)).rows.map((row) => row.path);
   assert.deepEqual(folders, [carols.folder, carols.folder + '/裡面'], 'its folder is in the tree');
   // A document is already there: that one is narrowed, the old name goes.
-  assert.deepEqual([await textOf(taken), await readersOf(taken)], [takenText, only('carol')]);
+  assert.deepEqual([await textOf(taken), await readersOf(taken)], [takenText, only()]);
   assert.deepEqual([(await textOf(other)).doc, await readersOf(other)], [undefined, only()]);
 });
 
@@ -977,15 +1037,30 @@ const readsPastTheRules = [
   // The storage limits (184): they answer only with a refusal, never with text. The total is one sum over the company;
   // the text comparison for the trash runs only for a version the caller may already add.
   'br_attachment_refusal', 'br_document_limit', 'br_synced_document_limit',
-  'br_authz_kb_doc', 'br_departed_export', 'br_kb_can_edit', 'br_kb_can_manage', 'br_kb_can_place', 'br_kb_can_purge',
-  'br_kb_can_read', 'br_kb_can_read_revision', 'br_kb_docs_organize_guard', 'br_kb_due_personal_spaces',
-  'br_kb_frozen_personal_spaces', 'br_kb_move_revision_space', 'br_kb_personal_purge_tenants', 'br_kb_purge',
-  'br_kb_purge_personal_space', 'br_kb_revision_level', 'br_kb_revision_level_raise', 'br_kb_set_share_links',
+  // The levels an owner was allowed above their tier: a count to the workspace admin, a number to other functions.
+  'br_kb_allow_owner', 'br_kb_kept_rank',
+  'br_authz_kb_doc', 'br_departed_export', 'br_departed_export_held', 'br_departed_export_index',
+  'br_kb_can_edit', 'br_kb_can_manage', 'br_kb_can_place',
+  'br_kb_can_purge', 'br_kb_can_read', 'br_kb_can_read_revision', 'br_kb_docs_held_changed', 'br_kb_docs_organize_guard',
+  'br_kb_due_personal_spaces', 'br_kb_frozen_personal_spaces', 'br_kb_held_counts', 'br_kb_held_paths',
+  'br_kb_move_revision_space', 'br_kb_newly_held', 'br_kb_own_held', 'br_kb_personal_purge_tenants', 'br_kb_purge',
+  'br_kb_purge_personal_space', 'br_kb_recheck_space', 'br_kb_revision_level', 'br_kb_revision_level_raise', 'br_kb_set_share_links',
+  // A move into a channel's folder: the guard reads only the row being written and answers with a refusal.
+  'br_kb_docs_move_channel_guard',
   // A preview of a first setting: numbers and hashes about a waiting folder, for the core tier only; and the locks of
   // applying one, which answer nothing.
   'br_kb_lock_preview_places', 'br_kb_setup_preview_acls', 'br_kb_setup_preview_docs', 'br_kb_setup_preview_people',
   'br_kb_setup_folders', 'br_kb_share_on_mention', 'br_kb_share_revoke', 'br_kb_share_to_company',
-  'br_kb_user_can_read', 'br_remove_member_rows',
+  // Who would read a document after a move: people, never its text, and only for someone who may edit the document and
+  // sees the target folder; nobody has either right in a folder that waits for its setup.
+  'br_kb_move_readers',
+  'br_remove_member_rows',
+  // The rule of who else reads a document (211), which refuses a waiting folder; br_kb_user_can_read and
+  // br_kb_channel_readable ask it and name no table themselves.
+  'br_kb_users_can_read',
+  // Who uses the room (208): for the core tier only, member ids and sums of bytes over the company, never a title or
+  // text, so nothing of a waiting folder is handed out.
+  'br_storage_usage',
 ];
 
 void test('every function that reads the knowledge tables past their rules is known', async () => {
@@ -1166,4 +1241,109 @@ void test('the query that checks an upgrade counts the vectors of waiting folder
     assert.deepEqual((await check.execute(tx)).rows, [{ sees_all_rows: true, vectors_in_waiting_folders: '0' }]);
     throw new Error('rolled back on purpose');
   }), /rolled back on purpose/);
+});
+
+/** FAKE: a channel made straight in the database, with `members` in it (who made it too, only when listed). */
+async function channel(name: string, visibility: 'public' | 'private', by: Who, members: Who[]) {
+  const id = 'chn_kblock_' + name + '_' + randomUUID().replaceAll('-', '').slice(0, 16);
+  await admin.transaction().execute(async (tx) => {
+    await sql`insert into channels (id, tenant_id, name, visibility, created_by, data_level)
+      values (${id}, ${tenantId}, ${'FAKE ' + id}, ${visibility}, ${people[by].id}, 'internal')`.execute(tx);
+    for (const who of members) {
+      await sql`insert into channel_members (tenant_id, channel_id, user_id, role)
+        values (${tenantId}, ${id}, ${people[who].id}, ${who === by ? 'owner' : 'member'})`.execute(tx);
+    }
+  });
+  await push([{ type: 'channel', id }]);
+  return id;
+}
+const putChannel = (target: Folder, channelId: string) => call('boss', '/kb/sources/' + sourceId + '/spaces',
+  { folder: target.folder, kind: 'channel', channel_id: channelId, classification: null });
+const channelRow = async (target: Folder) => (await sql<{ kind: string; channel_id: string | null }>`select kind, channel_id
+  from kb_spaces where tenant_id = ${tenantId} and id = ${target.spaceId}`.execute(admin)).rows[0];
+
+void test('a folder is set into a channel in use only, and into a private one only while the caller is in it', async () => {
+  // Boss made the first private channel and is no longer in it; the second one is in use no more.
+  const left = await channel('left', 'private', 'boss', ['alice']);
+  const archived = await channel('archived', 'private', 'boss', ['boss']);
+  await sql`update channels set archived = true where tenant_id = ${tenantId} and id = ${archived}`.execute(admin);
+  const kept = await channel('kept', 'private', 'boss', ['boss', 'alice']);
+  const open = await channel('open', 'public', 'alice', ['alice']);
+  for (const [name, channelId] of [['left', left], ['archived', archived]] as const) {
+    const target = await folderWith('頻道-' + name + '-' + run, false);
+    const refused = await putChannel(target, channelId);
+    assert.equal(refused.status, 404, name + ': ' + refused.text);
+    assert.deepEqual(JSON.parse(refused.text), { error: { code: 'NOT_FOUND', message: '找不到這筆記錄。', retryable: false } }, name);
+    assert.deepEqual(await channelRow(target), { kind: 'tenant', channel_id: null }, name + ': nothing was written');
+    assert.equal((await auditsOf(target)).length, 0, name + ': nothing was recorded');
+  }
+  // Control: a private channel the caller is in, and a public one they are not in, are taken as before.
+  for (const [name, channelId] of [['kept', kept], ['open', open]] as const) {
+    const target = await folderWith('頻道-' + name + '-' + run, false);
+    const saved = await putChannel(target, channelId);
+    assert.equal(saved.status, 200, name + ': ' + saved.text);
+    assert.deepEqual(await channelRow(target), { kind: 'channel', channel_id: channelId }, name);
+  }
+  // Back in the first channel, the same setting goes through.
+  await sql`insert into channel_members (tenant_id, channel_id, user_id, role)
+    values (${tenantId}, ${left}, ${people.boss.id}, 'member')`.execute(admin);
+  await push([{ type: 'channel', id: left }]);
+  const back = await folderWith('頻道-back-' + run, false);
+  const saved = await putChannel(back, left);
+  assert.equal(saved.status, 200, saved.text);
+  assert.deepEqual(await channelRow(back), { kind: 'channel', channel_id: left });
+});
+
+void test('a channel archived while the setting is on its way is not taken', async () => {
+  const racing = await channel('racing', 'private', 'boss', ['boss']);
+  const target = await folderWith('頻道-racing-' + run, false);
+  const sent = await admin.transaction().execute(async (tx) => {
+    await sql`update channels set archived = true where tenant_id = ${tenantId} and id = ${racing}`.execute(tx);
+    const pid = (await sql<{ pid: number }>`select pg_backend_pid() as pid`.execute(tx)).rows[0].pid;
+    const answer = putChannel(target, racing);
+    let waited = false;
+    for (let i = 0; i < 250 && !waited; i++) {
+      waited = (await sql`select from pg_stat_activity where ${pid}::int = any(pg_blocking_pids(pid))`.execute(admin)).rows.length > 0;
+      if (!waited) await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    return { answer, waited };
+  });
+  const answer = await sent.answer;
+  assert.equal(sent.waited, true, 'the setting waited for the archive to commit');
+  assert.equal(answer.status, 404, answer.text);
+  assert.deepEqual(await channelRow(target), { kind: 'tenant', channel_id: null }, 'nothing was written');
+});
+
+void test('a batch of folders is saved by a core member only, also when what prepares it asks nobody', async () => {
+  const target = await folderWith('整批-' + run, false);
+  let prepared = 0;
+  let recorded = 0;
+  // Straight to the service: both callers ask for themselves, so only a direct call shows what saveFolders asks.
+  const save = (who: Who) => kb.saveFolders(as(who), sourceId, () => {
+    prepared += 1;
+    return Promise.resolve({ folders: [{ folder: target.folder,
+      setting: { kind: 'tenant' as const, channel_id: null, owner_id: null, classification: 'confidential' as const } }],
+    expectAwaiting: false, fromPreview: null, record: () => { recorded += 1; return Promise.resolve(); } });
+  });
+  const classification = async () => (await sql<{ classification: string | null }>`select classification from kb_spaces
+    where tenant_id = ${tenantId} and id = ${target.spaceId}`.execute(admin)).rows[0].classification;
+  const before = await classification();
+  assert.notEqual(before, 'confidential');
+  const isForbidden = (error: unknown) => error instanceof ApiError && error.code === 'FORBIDDEN';
+
+  await assert.rejects(save('bob'), isForbidden, 'never a core member');
+  try {
+    const { answer, waited } = await during(tierOf('alice', 'inner'),
+      () => save('alice').then(() => 'saved', (error: unknown) => isForbidden(error) ? 'forbidden' : error));
+    assert.equal(answer, 'forbidden', 'moved to the inner tier while it was on its way');
+    assert.ok(waited, 'the save waits for the change');
+  } finally {
+    await backToCore('alice');
+  }
+  assert.deepEqual([prepared, recorded, await classification()], [2, 0, before], 'nothing was written');
+
+  // Control: the same batch from a core member is saved.
+  const saved = await save('alice');
+  assert.ok(saved !== null && typeof saved === 'object' && 'saved' in saved);
+  assert.deepEqual([prepared, recorded, await classification()], [3, 1, 'confidential']);
 });

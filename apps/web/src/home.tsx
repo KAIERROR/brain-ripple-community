@@ -19,7 +19,7 @@ import { agentLabel, failure } from './agents-views.tsx';
 import type { RevisedSend } from './approval-edit.ts';
 import { ApprovalCardView, type ApprovalEditing } from './cards/approval-card.tsx';
 import { RevisedSendNote } from './cards/approval-edit-view.tsx';
-import { canDecideApproval, decisionCardState, taskAlreadyEnded, taskEndedNotice } from './cards/card-rules.ts';
+import { canDecideApproval, decisionCardState, heldReleaseRefusalWords, taskAlreadyEnded, taskEndedNotice } from './cards/card-rules.ts';
 import { DecisionCardView } from './cards/decision-card.tsx';
 import { TakeoverCardView } from './cards/takeover-card.tsx';
 import { DispatchInbox } from './dispatch-inbox.tsx';
@@ -169,6 +169,11 @@ export function NeedsMe({ agents, inbox, api, me, dispatch, meName, members, req
           <div key={card.id} className="card-with-stop">
             <DecisionCardView card={card} agentName={name(card.agent_id)} work={work(card.task_id)} me={me}
               onAnswer={async (optionId, proof) => { inbox.answered(await api.answerDecisionCard(card.id, optionId, proof)); }}
+              onRelease={async body => {
+                const result = await api.releaseHeldReply(card.id, body);
+                if (result.refused) throw new Error(heldReleaseRefusalWords(result.refused));
+                inbox.answered(result.card);
+              }}
               onCancelTask={() => cancel(card.task_id)} />
             {decisionCardState(card) === 'pending' && stop(card.task_id)}
           </div>
@@ -273,6 +278,18 @@ const workLists = {
   claimable: { heading: '可領取的工作項', empty: '目前沒有待領取的工作。', has: (item: WorkItem) => item.status === 'open' },
   done: { heading: '已完成的工作', empty: '還沒有已完成的工作。', has: (item: WorkItem, me: string) => item.owner_id === me && item.status === 'done' },
 };
+
+/** 可領取的工作項 for who the server does not let claim work (GET /api/me → permissions.claim_work): no list. */
+export function NoClaimableWork({ identity }: { identity: 'loading' | 'ok' | 'failed' }) {
+  return (
+    <main className="content">
+      <header className="section-header"><h1>{workLists.claimable.heading}</h1></header>
+      {identity === 'loading' ? <p role="status">正在載入工作區…</p>
+        : identity === 'failed' ? <p className="error" role="alert">讀不到你的權限，請重新整理頁面再試一次。</p>
+        : <p className="notice">你目前的職位不能領取工作，這裡不列出可領取的工作項。</p>}
+    </main>
+  );
+}
 
 /** Every work item and decision; with `only`, one of 「工作」's lists of work items. */
 export function Home({ user, members, onUnauthorized, only }: {

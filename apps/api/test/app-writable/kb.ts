@@ -14,7 +14,11 @@ const edit = 'policies kb_edit_app (br_kb_can_edit) and kb_organize_app (br_kb_c
 const organize = 'policy kb_organize_app (USING br_kb_can_manage, WITH CHECK br_kb_can_add(space_id, data_level)) and ' +
   'trigger kb_docs_organize_guard (edit right on the old row; folder, level and add right checked on the new row)';
 const exported = 'copies the value of the caller\'s own personal documents into the export zip, as data; ' +
-  'which documents it returns depends on the space\'s owner and member_departures only, never on this column';
+  'which documents it returns depends on the space\'s owner, member_departures and the held mark only, never on this ' +
+  'column';
+const heldMark = 'only the database sets kb_docs.held (trigger kb_docs_hold_update computes it again, also when the ' +
+  'app names the column), so a change of this column can hide a document and never show one; ';
+const counted = heldMark + 'the caller learns numbers, ';
 const frozen = 'a document moves into a personal space only by its owner (br_kb_can_add in the trigger), who is gone ' +
   'when the space is frozen, and leaves one only through br_kb_can_edit, which says no for a frozen space';
 
@@ -38,6 +42,8 @@ export default [
     table: 'kb_docs', columns: ['body'],
     readBy: {
       br_departed_export: exported,
+      br_departed_export_index: 'returns the size of the caller\'s own personal documents, to plan the parts of the ' +
+        'export; which documents it lists never depends on this column',
       br_kb_share_to_company: shareSource,
       br_kb_move_revision_space: moved,
       br_kb_docs_organize_guard: 'compares NEW.body with OLD.body only to tell a text edit (needs the edit right) ' +
@@ -59,6 +65,8 @@ export default [
     table: 'kb_docs', columns: ['title'],
     readBy: {
       br_departed_export: exported,
+      br_departed_export_index: 'returns the size of the caller\'s own personal documents, to plan the parts of the ' +
+        'export; which documents it lists never depends on this column',
       br_kb_share_to_company: shareSource,
       br_kb_move_revision_space: moved,
       br_kb_docs_organize_guard: 'compares NEW.title with OLD.title only to tell a text edit from leaving the archive ' +
@@ -78,12 +86,24 @@ export default [
         'unarchiving needs br_kb_can_manage, which does not read archived',
       br_kb_docs_organize_guard: 'compares NEW with OLD to tell which change this is (it needs the edit right on the old row); archiving needs br_kb_can_edit, leaving the archive only the policy\'s ' +
         'br_kb_can_manage',
+      br_kb_docs_move_channel_guard: 'only its error text has the word, about the channel; it reads no archived of a ' +
+        'document, and channels.archived is read by br_kb_channel_takes, listed there',
     },
     why: organize,
   },
   {
     table: 'kb_docs', columns: ['data_level'],
     readBy: {
+      br_kb_docs_hold: 'trigger: marks the document held when the new level is above the space\'s ceiling; ' + heldMark +
+        'the organize guard only accepts max(declared, space floor)',
+      br_kb_recheck_space: 'marks the documents of one space again after its ceiling changed, the same comparison as the ' +
+        'trigger; called by the tier trigger, the return of a member and the settings page only',
+      br_kb_held_counts: counted + 'and for a personal space the levels, if they are core',
+      br_kb_own_held: counted + 'by level, about their own personal space',
+      br_kb_newly_held: 'returns the level of the documents this transaction has just held, for their audit rows; the ' +
+        'level is the one the organize guard accepted',
+      br_kb_allow_owner: 'the level a document has now, or the highest of its versions, is what its owner may read from here ' +
+        'on; the workspace admin only, for a setting they applied in the same transaction. Raising it later ends that',
       br_kb_setup_preview_people: 'the data_level it names is channels.data_level; it reads no level of a document',
       br_kb_share_to_company: 'the existing copy\'s level is a floor for the next share (never lowered) and must ' +
         'stay within the caller\'s tier, the channel and the ceiling; the trigger pins it to max(declared, space floor)',
@@ -92,7 +112,9 @@ export default [
       br_kb_can_place: 'compares the old data level with the proposed one; a change requires br_kb_can_add',
       br_kb_can_read: 'compares it with the reader\'s tier; the trigger only accepts max(declared_level, space ' +
         'classification), the sync\'s own value, and br_kb_can_add requires the mover to read that level',
-      br_kb_user_can_read: 'the rule of br_kb_can_read for another person of the company (p_user\'s tier against the ' +
+      br_kb_move_readers: 'the level before a move, to compare who reads the document now with who would; the level is held ' +
+        'by the same trigger, and the answer only makes the move wait for a confirmation',
+      br_kb_users_can_read: 'the rule of br_kb_can_read for other people of the company (each one\'s tier against the ' +
         'level); the level is held by the same trigger',
       br_kb_share_on_mention: 'skips people below the level of the caller\'s own personal document; the trigger only ' +
         'accepts max(declared_level, space classification), so lowering it here is not possible',
@@ -100,15 +122,22 @@ export default [
         'as br_kb_share_on_mention; the trigger only accepts max(declared_level, space classification)',
       br_kb_docs_organize_guard: 'checks a changed level equals max(declared, space floor) and passes it to ' +
         'br_kb_can_add (ceiling and the mover\'s clearance)',
+      br_kb_docs_move_channel_guard: 'when the space changes, passes the new level to br_kb_channel_takes, which compares ' +
+        'it with the level of the target folder\'s channel; it only refuses, and the organize guard accepts only ' +
+        'max(declared, space floor) as the new level',
     },
     why: organize,
   },
   {
     table: 'kb_docs', columns: ['path'],
     readBy: {
+      br_kb_held_paths: 'lists the paths of held documents to a core member, only in folders br_kb_can_see_space opens ' +
+        'to them; it returns the value as data and decides nothing by it',
       br_kb_setup_preview_docs: 'counts the names in a waiting folder that hold a sensitive word, for the core tier: a ' +
         'number, never a name. Nobody has the edit right in a waiting folder, so only the sync changes a path there',
       br_departed_export: exported,
+      br_departed_export_index: 'lists the paths of the caller\'s own personal documents, as data; which documents it ' +
+        'lists never depends on this column',
       br_kb_share_to_company: 'the file name of the caller\'s own original names the copy in the target ' +
         'space\'s folder; a taken name gets a number; no permission depends on it',
       br_kb_set_share_links: 'the copy\'s file name, to resolve links that name it; a link shows its target ' +
@@ -122,7 +151,19 @@ export default [
   {
     table: 'kb_docs', columns: ['space_id'],
     readBy: {
+      br_departed_export_held: 'counts the held documents of the departed caller\'s own personal space; ' + frozen,
+      br_kb_docs_hold: 'trigger: finds the new space and its ceiling; ' + heldMark + 'a new space_id passed br_kb_can_add',
+      br_kb_recheck_space: 'finds the documents of the space whose ceiling changed and only sets the held mark, by the ' +
+        'comparison the trigger makes',
+      br_kb_allow_owner: 'finds the documents that are in the folder while the workspace admin hands it over, each allowed ' +
+        'for that space only; a document that leaves it is allowed no more, and a new space_id never names a waiting folder',
+      br_kb_held_counts: counted + 'for each folder, if they are core; a new space_id passed br_kb_can_add',
+      br_kb_held_paths: 'finds the folder of each held document, which br_kb_can_see_space must open to the core caller; ' +
+        'a new space_id passed br_kb_can_add',
+      br_kb_own_held: counted + 'about their own personal space; a document moves there only by its owner (br_kb_can_add)',
+      br_kb_newly_held: 'returns the space of the documents this transaction has just held, for their audit rows',
       br_departed_export: 'finds the documents of the departed caller\'s own personal space; ' + frozen,
+      br_departed_export_index: 'lists the same documents as br_departed_export; ' + frozen,
       br_kb_due_personal_spaces: 'counts the documents of a frozen space that is due; ' + frozen,
       br_kb_frozen_personal_spaces: 'counts the documents of each frozen space for the core tier; ' + frozen,
       br_kb_personal_purge_tenants: 'lists workspaces with a due frozen space that still holds documents; ' + frozen,
@@ -145,7 +186,9 @@ export default [
         'rest (core only), on top of br_kb_can_manage; a new space_id passed the trigger\'s br_kb_can_add',
       br_kb_can_read: 'finds the document\'s space (members, channel, personal owner); a new space_id needs ' +
         'br_kb_can_add (add right there, the mover reads the level, level under the ceiling) in the trigger',
-      br_kb_user_can_read: 'the rule of br_kb_can_read for another person of the company; a new space_id passed the ' +
+      br_kb_move_readers: 'finds the folder the document is in now, to compare its people with the target\'s; it changes ' +
+        'nothing, and the move itself still passes the trigger\'s br_kb_can_add',
+      br_kb_users_can_read: 'the rule of br_kb_can_read for other people of the company; a new space_id passed the ' +
         'trigger\'s br_kb_can_add',
       br_kb_share_on_mention: 'shares only from the caller\'s own personal space; a document moves into a personal ' +
         'space only by its owner (br_kb_can_add)',
@@ -163,6 +206,8 @@ export default [
         'br_kb_can_add; earlier versions keep theirs',
       br_kb_revision_level: 'stamps the document\'s space on a new version, whose insert needs br_kb_can_edit',
       br_kb_docs_organize_guard: 'reads the new space to check the folder, the level and br_kb_can_add',
+      br_kb_docs_move_channel_guard: 'compares the new space with the old one to tell a move, and passes the new one to ' +
+        'br_kb_channel_takes; it only refuses, on top of br_kb_can_add in the organize guard',
       br_remove_member_rows: 'finds the removed member\'s personal-space documents to drop their shares; a document ' +
         'moves into a personal space only by its owner (br_kb_can_add)',
     },
@@ -171,6 +216,9 @@ export default [
   {
     table: 'kb_docs', columns: ['trashed_at'],
     readBy: {
+      br_kb_held_counts: counted + 'without the documents in the trash, if they are core',
+      br_kb_held_paths: 'leaves the documents in the trash out of the list of held paths; it only ever shortens the list',
+      br_kb_own_held: counted + 'without the documents in the trash, about their own personal space',
       br_kb_share_to_company: 'refuses a trashed original and refuses to update a trashed copy; trashing needs ' +
         'the edit right, leaving the trash br_kb_can_manage, so it only ever stops a share',
       br_kb_can_edit: 'a trashed document cannot be edited; trashing needs this right on the old row (trigger), ' +
@@ -179,7 +227,7 @@ export default [
         'clears trashed_by when it is NULL',
       br_kb_purge: '2.6: deletes only a trashed document; putting one in the trash needs the edit right ' +
         '(trigger) and the purge right is checked as well, so a person can only purge what they may already trash',
-      br_kb_user_can_read: 'a trashed document is readable to no one, so it is never shared by @; leaving the trash ' +
+      br_kb_users_can_read: 'a trashed document is readable to no one, so it is never shared by @; leaving the trash ' +
         'needs br_kb_can_manage (trigger)',
       br_document_limit: 'read only when the workspace is full and a new version goes to the trash: it must be NULL, so a ' +
         'document already in the trash gets no further version past the workspace total (184); the person\'s 24 hours ' +
@@ -212,6 +260,7 @@ export default [
   {
     table: 'kb_docs', columns: ['updated_at'],
     readBy: {
+      br_kb_docs_held_changed: 'trigger: only writes authz_sync.updated_at = now(); never reads kb_docs.updated_at',
       br_departed_export: exported,
       br_kb_share_to_company: 'only writes updated_at = now() on the copy; never reads it',
     },

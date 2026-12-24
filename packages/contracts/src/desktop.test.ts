@@ -4,6 +4,7 @@ import { approvalDecision, approvalRecord, computerUseGrant, computerUseGrantLis
 import { bridgeEvent, bridgePair, eventsResponse, heartbeatRequest, heartbeatResponse } from './bridge.ts';
 import { tierChangeConfirm } from './members.ts';
 import {
+  appExtensionToggle, appMcpCommands, maxMcpTools, mcpPrepared,
   asksEachTime, authorizedFolder, bridgeStdinCua, bridgeStdinIdentity, computerUseActive, computerUseSettingsFile, computerUseSettingsFileMessage,
   computerUseSettingsPayload, desktopKeyMismatchLine, desktopKeyRepair, desktopKeyRepairEvent, computerUseRequest, computerUseSet, computerUseUpdate, desktopConfirm, desktopKey, desktopProofFields,
   desktopProofMessage, humanClickRefusal, touchIdConfirm, desktopCommands, desktopError, extensionToggle, folderAdd, folderAddInput, folderLogEntry, folderPickInput, folderRevoke,
@@ -47,6 +48,53 @@ describe('desktop settings contract', () => {
     expect(extensionToggle.safeParse({ kind: 'claude_md', enabled: true }).success).toBe(true);
     expect(extensionToggle.safeParse({ kind: 'claude_md', id: 'skl_abcd', enabled: true }).success).toBe(false);
     expect(extensionToggle.safeParse({ kind: 'mcp_server', enabled: true }).success).toBe(false);
+    const hash = 'a'.repeat(64);
+    expect(extensionToggle.safeParse({ kind: 'claude_md', enabled: true, hash }).success).toBe(false);
+    const fromApp = (input: object) => appExtensionToggle.safeParse(input).success;
+    expect([{ kind: 'claude_md', enabled: true, hash }, { kind: 'skill', id: 'skill_abcd', enabled: true, hash }, { kind: 'claude_md', enabled: false },
+      { kind: 'mcp_server', id: 'mcp_abcd', enabled: false }].map(fromApp)).toEqual([true, true, true, true]);
+    expect([{ kind: 'claude_md', enabled: true }, { kind: 'skill', id: 'skill_abcd', enabled: true }, { kind: 'claude_md', enabled: true, hash: 'a' },
+      { kind: 'claude_md', enabled: false, hash }, { kind: 'mcp_server', id: 'mcp_abcd', enabled: true, hash },
+      { kind: 'claude_md', id: 'skill_abcd', enabled: true, hash }].map(fromApp)).toEqual([false, false, false, false, false, false]);
+  });
+
+  test('an MCP server is turned off with extension_set and on only with the four steps of mcp_change', () => {
+    const server = { kind: 'mcp_server', id: 'mcp_notion' };
+    for (const toggle of [extensionToggle, appExtensionToggle]) {
+      expect(toggle.safeParse({ ...server, enabled: false }).success).toBe(true);
+      expect(toggle.safeParse({ ...server, enabled: true }).success).toBe(false);
+    }
+    expect(appExtensionToggle.safeParse({ ...server, enabled: true, hash: 'a'.repeat(64) }).success).toBe(false);
+    const who = { tenant_id: 'tnt_1', user_id: 'usr_1' };
+    const change = { id: 'mcp_notion', change_id: 'mcc_1', issued_at: at, ...who };
+    const { mcp_change_ask, mcp_change_sign, mcp_change_done, mcp_off_sent } = desktopCommands;
+    expect(mcp_change_ask.input.safeParse({ id: 'mcp_notion', ...who }).success).toBe(true);
+    expect(mcp_change_sign.input.safeParse(change).success).toBe(true);
+    expect(mcp_change_done.input.safeParse({ id: 'mcp_notion' }).success).toBe(true);
+    expect(mcp_off_sent.input.safeParse({ server_key: '0'.repeat(32) }).success).toBe(true);
+    // What is signed or turned on is what the App remembers: the page cannot say it, nor leave out who is signed in.
+    expect(mcp_change_ask.input.safeParse({ id: 'mcp_notion' }).success).toBe(false);
+    for (const said of [{ fingerprint: 'a'.repeat(64) }, { tools: [] }, { server: {} }]) {
+      expect(mcp_change_ask.input.safeParse({ id: 'mcp_notion', ...who, ...said }).success).toBe(false);
+      expect(mcp_change_sign.input.safeParse({ ...change, ...said }).success).toBe(false);
+      expect(mcp_change_done.input.safeParse({ id: 'mcp_notion', ...said }).success).toBe(false);
+    }
+    expect(desktopCommands).not.toHaveProperty('mcp_accept_tools');
+    for (const command of Object.keys(appMcpCommands)) expect(desktopCommands).not.toHaveProperty(command);
+    const prepared = { op: 'accept', server: { name: 'notion', transport: 'http', target: 'https://mcp.notion.com:443/mcp' },
+      tools: Array.from({ length: maxMcpTools }, (_, index) => ({ tool: 't' + String(index), schema_hash: 'a'.repeat(64) })) };
+    expect(mcpPrepared.parse(prepared)).toEqual(prepared);
+    expect(mcpPrepared.safeParse({ ...prepared, tools: [...prepared.tools, { tool: 'more', schema_hash: 'a'.repeat(64) }] }).success).toBe(false);
+  });
+
+  test('servers the API still has to be told are off say whose they are', () => {
+    const list = { claude_md: { found: false, path: '', chars: 0, enabled: false }, skills: [], mcp_servers: [] };
+    const off = { server_key: '0'.repeat(32), name: 'notion', tenant_id: 'tnt_1', user_id: 'usr_1' };
+    expect(localExtensions.parse(list)).toEqual(list); // A Bridge from before says nothing about them.
+    expect(localExtensions.parse({ ...list, offs_waiting: [off] }).offs_waiting).toEqual([off]);
+    const { user_id, ...nobodys } = off;
+    expect(user_id).toBe('usr_1');
+    expect(localExtensions.safeParse({ ...list, offs_waiting: [nobodys] }).success).toBe(false);
   });
 
   test('Computer Use: per app ask, allow or deny; grants are on the server now', () => {
@@ -108,6 +156,23 @@ describe('desktop settings contract', () => {
       .toBe(['brain-ripple/desktop-confirm/v1', 'change_draft', 'chd_1', 'apply', 'once', 'brg_1', 'tnt_1', 'usr_1', at].join('\n'));
     expect(desktopProofMessage(desktopProofFields.parse({ ...fields, kind: 'approval', scope: 'conversation_tool' })))
       .toBe(['brain-ripple/desktop-confirm/v1', 'approval', 'apr_1', 'approve', 'conversation_tool', 'brg_1', 'tnt_1', 'usr_1', at].join('\n'));
+    // An MCP change also signs the content the person read. It is never left out, and never in another kind's proof.
+    const change = { ...fields, kind: 'mcp_change', id: 'mcc_1', answer: 'accept', scope: 'once' };
+    const fingerprint = '0a'.repeat(32);
+    expect(desktopProofMessage(desktopProofFields.parse({ ...change, fingerprint })))
+      .toBe(['brain-ripple/desktop-confirm/v1', 'mcp_change', 'mcc_1', 'accept', 'once', 'brg_1', 'tnt_1', 'usr_1', at, fingerprint].join('\n'));
+    for (const wrong of [undefined, '', '0A'.repeat(32), '0a'.repeat(31), '0a'.repeat(32) + '\n', '0a'.repeat(33)]) {
+      expect(desktopProofFields.safeParse({ ...change, fingerprint: wrong }).success, String(wrong)).toBe(false);
+    }
+    for (const kind of ['approval', 'decision', 'tier_change', 'takeover']) {
+      expect(desktopProofFields.safeParse({ ...fields, kind, fingerprint }).success, kind).toBe(false);
+    }
+    // desktop_confirm shows the person nothing of a change, so it does not take one.
+    const { bridge_id, ...changeFromPage } = change;
+    expect(bridge_id).toBe('brg_1');
+    for (const asked of [changeFromPage, { ...changeFromPage, fingerprint }, { ...fromPage, fingerprint }]) {
+      expect(desktopConfirm.safeParse({ fields: asked, click }).success).toBe(false);
+    }
     expect(desktopProofFields.safeParse({ ...fields, answer: 'Approve!' }).success).toBe(false);
     expect(desktopProofFields.safeParse({ ...fields, id: 'apr_1\napprove' }).success).toBe(false);
     expect(desktopCommands.desktop_confirm.output.safeParse({ proof: 'A'.repeat(43), bridge_id: 'brg_1' }).success).toBe(false);
@@ -209,6 +274,19 @@ describe('desktop settings contract', () => {
     expect(heartbeatResponse.parse({ cancel_task_ids: [], approvals: [voided], takeover_waiting: true }))
       .toMatchObject({ approvals: [voided], takeover_waiting: true });
     expect(heartbeatResponse.safeParse({ cancel_task_ids: [], approvals: [{ ...voided, reason: 'person' }] }).success).toBe(false);
+  });
+
+  test('the two buttons of the Agent\'s browser need a click; its state is one of five', () => {
+    const click = { detail: 1, x: 30, y: 12, rect: { left: 10, top: 5, width: 80, height: 24 } };
+    const { agent_browser_press: press, agent_browser_state: state } = desktopCommands;
+    for (const op of ['take_over', 'hand_back']) {
+      expect(press.input.parse({ op, click })).toEqual({ op, click });
+      expect(press.input.safeParse({ op }).success).toBe(false);
+    }
+    expect(press.input.safeParse({ op: 'stop', click }).success).toBe(false);
+    for (const now of ['off', 'agent', 'person', 'stopped', 'unavailable']) expect(state.output.parse({ state: now })).toEqual({ state: now });
+    expect(state.output.safeParse({ state: 'free' }).success).toBe(false);
+    expect(state.output.safeParse({ state: 'agent', url: 'https://bank.example' }).success).toBe(false);
   });
 
   test('limits: none by default, kept 90 days; every command has an input and an output', () => {

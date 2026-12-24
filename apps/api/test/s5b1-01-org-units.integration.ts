@@ -381,7 +381,8 @@ void test('(11) channel rows of a unit: only its managers rename, plain channels
   assert.equal((await sql<{ name: string }>`select name from channels where id = ${dept.channel_id}`.execute(admin)).rows[0].name, '部門改名');
   const drop = (who: string, channel: string, member: string) => f.asApp(who, (tx) => sql`delete from channel_members where channel_id = ${channel}
     and user_id = ${member}`.execute(tx).then((result) => String(result.numAffectedRows ?? 0n)));
-  assert.equal(await drop('ina', plain, f.ids.otto), '0', 'nobody removes people from a plain channel (no policy)');
+  assert.equal(await drop('otto', plain, f.ids.ina), '0', 'a plain member does not take the owner out of a plain channel');
+  assert.equal(await drop('ina', plain, f.ids.otto), '1', 'the owner takes a plain member out of a plain channel');
   assert.equal(await drop('ivy', dept.channel_id ?? '', f.ids.otto), '1', 'a lead takes a plain member out of the unit channel');
   assert.equal(await drop('ivy', dept.channel_id ?? '', f.ids.ivy), '0', 'but not an owner');
 });
@@ -570,7 +571,9 @@ void test('(18) a project knowledge space opens to the project\'s people only: n
   const f = await fixture({ alice: 'core', ivy: 'inner', ina: 'inner', otto: 'outer' });
   const agent = await f.teamAgent('alice');
   // alice oversees the project without being in it; ivy leads it, otto is a plain member, the Agent is in it too.
-  const project = await f.made('alice', { kind: 'project', due_on: '2027-03-31', lead_user_id: f.ids.ivy, member_ids: [f.ids.otto], agent_ids: [agent] });
+  // It is a confidential project: one at the default level does not take a folder with a confidential document.
+  const project = await f.made('alice', { kind: 'project', due_on: '2027-03-31', data_level: 'confidential', lead_user_id: f.ids.ivy,
+    member_ids: [f.ids.otto], agent_ids: [agent] });
   assert.equal(project.my_role, null, 'alice is not in the project');
   const created = await f.call('alice', '/kb/sources', { name: '專案知識庫', repo: 'belltech/s5b101-' + randomUUID().slice(0, 8), sync_user_id: f.ids.alice, interval_minutes: 60 });
   assert.equal(created.status, 201, created.text);
