@@ -104,3 +104,4 @@ export function cuaProxyServer(tools: CuaTools, takeover?: Takeover): McpSdkServ
   });
   return { type: 'sdk', name: cuaServerName, instance: server };
 }
+

@@ -560,3 +560,4 @@ export function hideAgentBrowserWindows(tool: string, response: unknown, agents:
 export function computerUseLine(active: boolean, agentName: string | null, app: string | null) {
   return 'COMPUTER_USE ' + JSON.stringify({ active, agent_name: agentName, app }) + '\n';
 }
+
