@@ -50,6 +50,7 @@ class PageNode {
   removeAttribute(name: string) { this.attributes.delete(name); }
   focus() { /* nothing is focused */ }
   scrollIntoView() { /* nothing scrolls */ }
+  scrollTo() { /* nothing scrolls */ }
   querySelector() { return null; }
   querySelectorAll() { return []; }
 

@@ -1,0 +1,15 @@
+# test: apps/web/src/desktop-ipc.test.tsx
+# expect-red: the page and the desktop app built from the same source have the same version
+diff --git a/apps/desktop/src-tauri/src/server.rs b/apps/desktop/src-tauri/src/server.rs
+index f527d8ca4..3653efbe4 100644
+--- a/apps/desktop/src-tauri/src/server.rs
++++ b/apps/desktop/src-tauri/src/server.rs
+@@ -8,7 +8,7 @@ use tauri::Url;
+ 
+ use crate::built_in_server::LOOPBACK;
+ 
+-pub const DESKTOP_PROTOCOL: u32 = 12;
++pub const DESKTOP_PROTOCOL: u32 = 11;
+ 
+ pub const REMOTE_COMMANDS: &[&str] = &[
+     "desktop_protocol",

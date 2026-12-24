@@ -28,6 +28,8 @@ export const changeDraftLimits = {
   hours: 24,
   /** Days that the contents of a closed draft are kept. A deployment can make this shorter, never longer. */
   keep_days: 30,
+  /** Days that the person still sees that one ended without a press. */
+  ended_days: 3,
   invite_days: 7,
   invite_days_max: 30,
   search_results: 20,
@@ -64,21 +66,32 @@ export type ChangeDraftCreate = z.infer<typeof changeDraftCreate>;
 
 /**
  * Why nothing was prepared. `not_found` covers every case of "no such person or channel" and "not yours to change", so
- * the answer never tells a hidden channel from one that does not exist.
+ * the answer never tells a hidden channel from one that does not exist. `one_per_run`: this run has prepared its one draft,
+ * so text that gives orders gets one card at most.
  */
-export const changeDraftRefusal = z.enum(['not_here', 'limit', 'duplicate', 'not_found']);
+export const changeDraftRefusal = z.enum(['not_here', 'one_per_run', 'limit', 'duplicate', 'not_found']);
 export type ChangeDraftRefusal = z.infer<typeof changeDraftRefusal>;
 const refused = z.strictObject({ outcome: z.literal('refused'), reason: changeDraftRefusal });
 
 export const changeDraftPeopleResult = z.discriminatedUnion('outcome', [
   z.strictObject({ outcome: z.literal('ok'), people: changeDraftPerson.array() }), refused,
 ]);
+export type ChangeDraftPeopleResult = z.infer<typeof changeDraftPeopleResult>;
 export const changeDraftChannelResult = z.discriminatedUnion('outcome', [
   z.strictObject({ outcome: z.literal('ok'), channels: changeDraftChannel.array() }), refused,
 ]);
+export type ChangeDraftChannelResult = z.infer<typeof changeDraftChannelResult>;
 export const changeDraftCreateResult = z.discriminatedUnion('outcome', [
   z.strictObject({ outcome: z.literal('drafted'), id: ChangeDraftId, expires_at: timestamp }), refused,
 ]);
+export type ChangeDraftCreateResult = z.infer<typeof changeDraftCreateResult>;
+
+/** The Bridge that claimed the task calls them; the server acts as the task's asker. There is none that applies a draft. */
+export const changeDraftBridgePaths = {
+  people: (taskId: string) => `/api/bridge/tasks/${taskId}/change-drafts/people`, // POST changeDraftPeopleQuery → changeDraftPeopleResult
+  channels: (taskId: string) => `/api/bridge/tasks/${taskId}/change-drafts/channels`, // POST changeDraftChannelQuery → changeDraftChannelResult
+  create: (taskId: string) => `/api/bridge/tasks/${taskId}/change-drafts/create`, // POST changeDraftCreate → changeDraftCreateResult
+} as const;
 
 // ---- The card, for the person who asked only ----------------------------------------------------------------------
 
@@ -125,7 +138,21 @@ export const changeDraftView = z.discriminatedUnion('kind', [
   }),
 ]);
 export type ChangeDraftView = z.infer<typeof changeDraftView>;
-export const changeDraftList = z.strictObject({ items: changeDraftView.array() });
+/** One that ended without a press: nobody decided within 24 hours, or a person or channel in it changed. Nothing was applied. */
+export const changeDraftEnded = z.strictObject({
+  id: ChangeDraftId, agent_id: AgentId, kind: changeDraftKind, status: changeDraftStatus.extract(['expired', 'void']),
+  created_at: timestamp, ended_at: timestamp,
+});
+export type ChangeDraftEnded = z.infer<typeof changeDraftEnded>;
+/** `ended`: from the last ended_days only. */
+export const changeDraftList = z.strictObject({ items: changeDraftView.array(), ended: changeDraftEnded.array() });
+export type ChangeDraftList = z.infer<typeof changeDraftList>;
+
+export const changeDraftApiPaths = {
+  list: '/api/change-drafts', // GET → changeDraftList, the caller's own
+  apply: (id: string) => `/api/change-drafts/${id}/apply`, // POST changeDraftApply → changeDraftApplied
+  cancel: (id: string) => `/api/change-drafts/${id}/cancel`, // POST → 204
+} as const;
 
 export const changeDraftApply = z.strictObject({
   version: z.string().regex(/^[a-f0-9]{64}$/), desktop_proof: desktopProof.optional(),

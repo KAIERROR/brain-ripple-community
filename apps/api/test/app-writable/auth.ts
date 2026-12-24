@@ -103,6 +103,8 @@ export default [
         'of cards and tasks; never reads "user"',
       br_dispatch_reclaimable: 'only mentions the word user (assignee_kind = \'user\') and id of cards, agents ' +
         'and work items; never reads "user"',
+      br_stop_waiting_card_batch: 'only mentions the word user (actor_kind = \'user\' for its event and in ' +
+        'br_dispatch_task_next) and id of cards, tasks, events and transfer requests; never reads "user"',
       br_stop_waiting_cards: 'only mentions the word user (actor_kind = \'user\' for its event and in ' +
         'br_dispatch_task_next) and id of cards, tasks, events and transfer requests; never reads "user"',
       br_notify: 'the same words through br_dispatch_party_of, plus "member"."userId" for the recipient; never ' +

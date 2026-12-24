@@ -252,7 +252,7 @@ function chatPaths() {
       responses: { 200: ok(memberRequestOwn), ...chatFailure, ...requestLimit } } },
     '/api/member-requests/{id}/later': { post: { summary: 'Leave it out of the caller\'s open list for 24 hours (core)', parameters: [pathId],
       responses: { 200: ok(memberRequestSnooze), ...chatFailure, ...requestLimit } } },
-    '/api/change-drafts': { get: { summary: 'The caller\'s own open changes that their staff agent prepared, newest first (core and inner; 404 when the server has this off)',
+    '/api/change-drafts': { get: { summary: 'The caller\'s own open changes that their staff agent prepared, newest first, and the ones that ended lately without a press (core and inner; 404 when the server has this off)',
       responses: { 200: ok(changeDraftList), ...chatFailure } } },
     '/api/change-drafts/{id}': { get: { summary: 'One prepared change, everything on it read now (the person it was prepared for)',
       parameters: [pathId], responses: { 200: ok(changeDraftView), ...chatFailure } } },

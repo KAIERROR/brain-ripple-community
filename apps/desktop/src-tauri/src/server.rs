@@ -8,7 +8,7 @@ use tauri::Url;
 
 use crate::built_in_server::LOOPBACK;
 
-pub const DESKTOP_PROTOCOL: u32 = 11;
+pub const DESKTOP_PROTOCOL: u32 = 12;
 
 pub const REMOTE_COMMANDS: &[&str] = &[
     "desktop_protocol",

@@ -63,7 +63,7 @@ export default [
   {
     table: 'bridges', columns: ['features'], readBy: {},
     why: 'column grant (088), the Bridge\'s heartbeat writes it under the existing bridges policy (the owner\'s own ' +
-      'Bridge); CHECK allows only names the contract knows (staff_plan_v1), at most 8. No definer mentions it; the ' +
+      'Bridge); CHECK allows only names the contract knows (190), at most 8. No definer mentions it; the ' +
       'claim reads it as the asker',
   },
 ] satisfies AppWritable[];

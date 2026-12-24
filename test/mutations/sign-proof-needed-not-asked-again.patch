@@ -1,14 +1,13 @@
 # test: apps/web/src/sign-cards.test.tsx
 # expect-red: 每按一次就再問伺服器要不要證明
 diff --git a/apps/web/src/human-press.ts b/apps/web/src/human-press.ts
-index d3d88e7..d3aaa52 100644
 --- a/apps/web/src/human-press.ts
 +++ b/apps/web/src/human-press.ts
-@@ -81,7 +81,6 @@ export function signedByHuman(action: HumanAction, about: SignedAnswer, event: B
+@@ -137,7 +137,6 @@ export function signedByHuman(action: HumanAction, about: SignedAnswer, event: B
      detail: event.detail, clientX: event.clientX, clientY: event.clientY, currentTarget: { getBoundingClientRect: () => rect },
    };
    const needed = proofNeeded || about.kind === 'computer_use_step';
 -  if (signer) void refreshProofNeeded(); // for the next press
-   if (!signer || !needed) return pressedByHuman(action, held);
+   if (!signer || !needed) return confirmedUnsigned(action, about, held);
    return tauriDesktop().call('desktop_confirm', {
      fields: { ...about, scope: 'once', ...signer }, click: { detail: held.detail, x: held.clientX, y: held.clientY, rect },

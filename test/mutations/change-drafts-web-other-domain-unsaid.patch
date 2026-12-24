@@ -1,0 +1,14 @@
+# test: apps/web/src/change-drafts.test.tsx
+# expect-red: an invitation outside the company domain is marked
+diff --git a/apps/web/src/change-drafts.tsx b/apps/web/src/change-drafts.tsx
+--- a/apps/web/src/change-drafts.tsx
++++ b/apps/web/src/change-drafts.tsx
+@@ -182,7 +182,7 @@
+   }
+   return <>
+     <Row label="Email"><bdi>{view.email}</bdi></Row>
+-    {view.outside_domain && <Row label="注意" warn>這不是你公司網域的信箱，請確認沒有打錯 <WarnIcon label="注意" /></Row>}
++    {!view.email && <Row label="注意" warn>這不是你公司網域的信箱，請確認沒有打錯 <WarnIcon label="注意" /></Row>}
+     <Row label="身分">「{tierLabel(settings, view.tier)}」，最高看得到「{levelOf(view.tier)}」資料</Row>
+     <Row label="頻道">{view.channels.length > 0 ? quoted(view.channels.map(channel => '# ' + channel.name)) : '先不加進頻道'}</Row>
+     <Row label="邀請連結">{view.valid_days} 天內有效</Row>

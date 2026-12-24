@@ -1,0 +1,14 @@
+# test: apps/web/src/change-drafts.test.tsx
+# expect-red: a channel card names everything from the past that opens too
+diff --git a/apps/web/src/change-drafts.tsx b/apps/web/src/change-drafts.tsx
+--- a/apps/web/src/change-drafts.tsx
++++ b/apps/web/src/change-drafts.tsx
+@@ -155,7 +155,7 @@
+   return (
+     <Row label="這個人"><bdi>{subject.name}</bdi>・{subject.departments.length > 0 ? <bdi>{subject.departments.join('、')}</bdi> : '沒有部門'}
+       {subject.email !== undefined && <>・<bdi>{subject.email}</bdi></>}
+-      {subject.id_end !== undefined && <>・帳號末碼 <bdi>{subject.id_end}</bdi></>}</Row>
++      {subject.id_end === undefined && <>・帳號末碼 <bdi>{subject.id_end}</bdi></>}</Row>
+   );
+ }
+ 

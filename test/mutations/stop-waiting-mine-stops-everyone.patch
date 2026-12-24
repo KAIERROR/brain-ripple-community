@@ -1,14 +1,14 @@
 # test: apps/api/test/stop-waiting-cards.integration.ts
 # expect-red: a stop for my work leaves the cards of others
-diff --git a/apps/api/migrations/185-stop-waiting-cards.sql b/apps/api/migrations/185-stop-waiting-cards.sql
---- a/apps/api/migrations/185-stop-waiting-cards.sql
-+++ b/apps/api/migrations/185-stop-waiting-cards.sql
-@@ -47,7 +47,7 @@ CREATE FUNCTION br_stop_waiting_cards(p_everyone boolean)
-        WHERE c.tenant_id = v_tenant
-          AND c.status IN ('needs_confirm', 'pending', 'in_progress', 'transfer_pending')
-          AND (c.status = 'needs_confirm' OR c.assignee_kind = 'agent')
--         AND (p_everyone OR c.origin_user_id = v_user
-+         AND (true OR p_everyone OR c.origin_user_id = v_user
-               OR (c.assignee_kind = 'agent' AND br_owns_agent(c.tenant_id, c.assignee_id)))
-        ORDER BY c.id FOR UPDATE)
-     SELECT coalesce(array_agg(picked.id ORDER BY picked.id), '{}') INTO v_locked FROM picked;
+diff --git a/apps/api/migrations/216-stop-waiting-cards-in-batches.sql b/apps/api/migrations/216-stop-waiting-cards-in-batches.sql
+--- a/apps/api/migrations/216-stop-waiting-cards-in-batches.sql
++++ b/apps/api/migrations/216-stop-waiting-cards-in-batches.sql
+@@ -59,7 +59,7 @@ CREATE FUNCTION br_stop_waiting_cards(p_everyone boolean)
+          WHERE c.tenant_id = v_tenant AND c.id > v_after
+            AND c.status IN ('needs_confirm', 'pending', 'in_progress', 'transfer_pending')
+            AND (c.status = 'needs_confirm' OR c.assignee_kind = 'agent')
+-           AND (p_everyone OR c.origin_user_id = v_user
++           AND (true OR p_everyone OR c.origin_user_id = v_user
+                 OR (c.assignee_kind = 'agent' AND br_owns_agent(c.tenant_id, c.assignee_id)))
+          ORDER BY c.id LIMIT v_batch FOR UPDATE)
+       SELECT coalesce(array_agg(picked.id ORDER BY picked.id), '{}') INTO v_locked FROM picked;

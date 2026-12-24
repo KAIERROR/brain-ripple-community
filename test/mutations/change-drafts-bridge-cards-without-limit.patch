@@ -1,0 +1,13 @@
+# test: apps/bridge/test/change-drafts-mcp.test.ts
+# expect-red: all five tools share one call limit
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -606,7 +606,6 @@
+   const text = (value: string) => ({ content: [{ type: 'text' as const, text: value }] });
+   const prepare = async (input: ChangeDraftCreate) => {
+     if (prepared) return text(changeDraftAnswers.one_per_run);
+-    if (!allowed()) return text(changeDraftAnswers.limit_calls);
+     // Before the call: two calls in one message run side by side.
+     prepared = true;
+     const result = await drafts.create(input);

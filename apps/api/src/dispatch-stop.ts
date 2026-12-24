@@ -41,14 +41,25 @@ export async function stopDispatched(tx: DbTransaction, session: DbSession, staf
   return stopped;
 }
 
-/** A card that had not started yet and was stopped with the stop (br_stop_waiting_cards). */
-export interface WaitingCard { card_id: string; origin_user_id: string; previous_status: DispatchStatus; transfer_withdrawn: boolean }
-
-/** Stops the cards in the stop's scope that wait for a confirmation or would get an Agent's task now, as the database. */
-export async function stopWaitingCards(tx: DbTransaction, everyone: boolean) {
-  return (await sql<WaitingCard>`select card_id, origin_user_id, previous_status, transfer_withdrawn
-    from br_stop_waiting_cards(${everyone})`.execute(tx)).rows;
+/**
+ * A card that had not started yet and was stopped with the stop (br_stop_waiting_card_batch). `more`, the same for every
+ * card of a batch: the batch was full and other cards may still have to stop.
+ */
+export interface WaitingCard {
+  card_id: string; origin_user_id: string; previous_status: DispatchStatus; transfer_withdrawn: boolean; more: boolean;
 }
+
+/**
+ * Stops one batch of the cards in the stop's scope that wait for a confirmation or would get an Agent's task now, as the
+ * database, which sets how many a batch has. None stopped: none is left.
+ */
+export async function stopWaitingCards(tx: DbTransaction, everyone: boolean) {
+  return (await sql<WaitingCard>`select card_id, origin_user_id, previous_status, transfer_withdrawn, more
+    from br_stop_waiting_card_batch(${everyone})`.execute(tx)).rows;
+}
+
+/** Whether cards may still have to stop after this batch. */
+export const cardsMayBeLeft = (batch: readonly WaitingCard[]) => batch.some((card) => card.more);
 
 /**
  * One record per card, with its status before the stop, and one more for a transfer request withdrawn with it. Never
