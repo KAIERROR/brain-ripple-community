@@ -454,7 +454,7 @@ void test('a table that gets its mark of local words while it is queried marks t
   const { t, task } = await setup();
   // Before the columns are read, and between them and the rows.
   for (const [name, lock] of [['columns', columnsLock], ['rows', rowsLock]] as const) {
-    // An agent of its own: a later task in the same direct messages takes over the mark of an earlier one.
+    // An agent of its own: the next task of the same conversation in direct messages takes over the mark of the one before it.
     const { id, tool } = await task('A1', await t.company('ann', { position: 'outer' }));
     const table = await changedTable(t, 'FAKE 查詢時加記號 ' + name);
     assert.equal(await localNotesOf(t, id), false, name + ': control, the task before the query');
