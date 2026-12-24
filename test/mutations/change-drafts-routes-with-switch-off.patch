@@ -1,0 +1,13 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: with the switch off no route answers
+diff --git a/apps/api/src/change-drafts.ts b/apps/api/src/change-drafts.ts
+--- a/apps/api/src/change-drafts.ts
++++ b/apps/api/src/change-drafts.ts
+@@ -256,7 +256,6 @@
+   const routes = new Hono<{ Variables: { session: DbSession } }>();
+   routes.use('/change-drafts/*', async (c, next) => {
+     c.header('cache-control', 'no-store');
+-    if (!enabled) throw new ApiError('NOT_FOUND');
+     await next();
+   });
+   const takeSlot = (session: DbSession) => {
