@@ -307,6 +307,37 @@ fn checks() -> Vec<(&'static str, Result<(), String>)> {
             ),
         ),
         (
+            "taking over the Agent's browser by keyboard still asks Touch ID",
+            {
+                // 接手 is checked as a stop (src/signing.rs browser_button). src/computer_use_app.rs
+                // agent_browser_press clears what the page says about the key before the check.
+                let source = include_str!("../src/computer_use_app.rs");
+                let command = source
+                    .split("pub async fn agent_browser_press(")
+                    .nth(1)
+                    .and_then(|rest| rest.split("\n}\n").next())
+                    .unwrap_or_default();
+                let flat: String = command.split_whitespace().collect();
+                if flat.contains("click:DomClick{keyboard:false,..input.click}") {
+                    same(
+                        answer(
+                            Action::Stop,
+                            &[RETURN],
+                            NOW,
+                            &DomClick {
+                                keyboard: false,
+                                ..KEYBOARD
+                            },
+                        ),
+                        LOST,
+                        "a fresh Return with keyboard: true from the page",
+                    )
+                } else {
+                    Err("agent_browser_press passes the page's keyboard flag on".into())
+                }
+            },
+        ),
+        (
             "rejecting, approving, choosing or stopping everyone by keyboard still asks Touch ID",
             all([
                 Action::Reject,

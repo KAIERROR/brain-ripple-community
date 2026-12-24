@@ -10,7 +10,7 @@ import type { Channel } from '@brain-ripple/contracts/chat';
 
 import { ApiFailure, desktopSignInText, signIn, signInProblem } from './api.ts';
 import { GoogleAccessLink } from './drive-settings.tsx';
-import { HumanPressRefused, pressedByHuman, signedByHuman } from './human-press.ts';
+import { HumanPressRefused, pressedByHuman, signedByHuman, useProofNeededCheck } from './human-press.ts';
 import { SignInButtons } from './sign-in-buttons.tsx';
 import type { Invitation, MembersApi, MemberWithTier, Tier, TierChange, TierSettings } from './members-api.ts';
 import { adminOf, confirmAllowed, tierLabel, visibleTiers } from './members-api.ts';
@@ -112,6 +112,7 @@ export function TierChangeList({ changes, me, settings, onConfirm, onReject, onW
   onWithdraw: (change: TierChange) => void;
 }) {
   const active = changes.filter(change => change.status === 'pending_confirmation');
+  useProofNeededCheck(active.filter(change => confirmAllowed(change, me)).map(change => change.id).join());
   if (active.length === 0) return <p className="muted">目前沒有等確認的變更。</p>;
   return (
     <ul className="tier-changes" aria-label="待確認的公司 Agent 變更">
@@ -284,7 +285,7 @@ export function TierTable({ settings }: { settings: TierSettings | undefined }) 
       <tbody>
         <tr><th scope="row">建立頻道</th>{tiers.map(({ tier, className }) => <td key={tier} className={className}>{yes(tierCapabilities[tier].create_channel)}</td>)}</tr>
         <tr><th scope="row">建立和設定公司 Agent</th>{tiers.map(({ tier, className }) => <td key={tier} className={className}>{yes(tierCapabilities[tier].manage_team_agents)}</td>)}</tr>
-        <tr><th scope="row">調整別人的職等</th>{tiers.map(({ tier, className }) => <td key={tier} className={className}>{yes(tierCapabilities[tier].manage_tiers)}</td>)}</tr>
+        <tr><th scope="row">調整別人的身分</th>{tiers.map(({ tier, className }) => <td key={tier} className={className}>{yes(tierCapabilities[tier].manage_tiers)}</td>)}</tr>
         <tr><th scope="row">核准高風險動作（A3）</th>{tiers.map(({ tier, className }) => <td key={tier} className={className}>{yes(tierCapabilities[tier].approve_high_risk)}</td>)}</tr>
         <tr><th scope="row">自己加入公開頻道</th>{tiers.map(({ tier, className }) => <td key={tier} className={className}>{yes(tierCapabilities[tier].join_public_channels)}</td>)}</tr>
         <tr><th scope="row">交辦公司 Agent（A0–A2）：Agent 職位是</th>{tiers.map(({ tier, className }) => <td key={tier} className={className}>{positions(tier) || '—'}</td>)}</tr>
@@ -297,7 +298,7 @@ export function TierTable({ settings }: { settings: TierSettings | undefined }) 
       </tbody>
     </table>
     <p className="muted tier-table-note">
-      公司 Agent 依「職位」決定誰能用：職等和職位一樣或更高的人可以交辦。頻道專屬 Agent 只給該頻道的成員用。
+      公司 Agent 依「職位」決定誰能用：身分和職位一樣或更高的人可以交辦。頻道專屬 Agent 只給該頻道的成員用。
       {tierLabel(settings, 'core')}可以另外把人或群組加進「可提問」「可交辦」例外名單（給不出核准）；排除名單永遠優先。幕僚和個人 Agent 只有本人能用。
     </p>
     </>
@@ -374,7 +375,7 @@ export function InvitationsPanel({ api, permissions, settings, channels }: {
         });
       }}>
         <label>Email<input name="email" type="email" required maxLength={254} autoComplete="off" /></label>
-        <label>職等
+        <label>身分
           <select value={tier} onChange={event => { setTier(event.currentTarget.value as Tier); }}>
             {allowed.map(item => <option key={item} value={item}>{tierLabel(settings, item)}</option>)}
           </select>

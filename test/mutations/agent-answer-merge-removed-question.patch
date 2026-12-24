@@ -1,0 +1,23 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: a removed question starts no merged run at its deadline
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -81,7 +81,7 @@
+   END IF;
+   SELECT m.id, m.channel_id, m.topic, m.author_id, m.agent_id, k.data_level, k.limited_touched INTO v_ask
+     FROM messages m JOIN agent_tasks k ON k.tenant_id = m.tenant_id AND k.id = m.task_id
+-    WHERE m.tenant_id = p_tenant AND m.id = v_group.message_id AND m.deleted_at IS NULL;
++    WHERE m.tenant_id = p_tenant AND m.id = v_group.message_id;
+   IF NOT FOUND THEN
+     RETURN NULL;
+   END IF;
+@@ -299,7 +299,7 @@
+   LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp
+   AS $$ SELECT EXISTS (SELECT FROM agent_ask_groups g
+     JOIN messages m ON m.tenant_id = g.tenant_id AND m.id = g.message_id
+-    WHERE g.tenant_id = p_tenant AND g.id = p_group AND g.merged_task_id IS NULL AND m.deleted_at IS NULL
++    WHERE g.tenant_id = p_tenant AND g.id = p_group AND g.merged_task_id IS NULL
+       AND CASE WHEN g.stopped_at IS NOT NULL THEN g.deadline_at <= now() AND EXISTS (SELECT FROM agent_message_targets t
+           WHERE t.tenant_id = g.tenant_id AND t.message_id = g.message_id AND t.state = 'waiting')
+         ELSE g.deadline_at <= now() OR NOT EXISTS (SELECT FROM agent_message_targets t

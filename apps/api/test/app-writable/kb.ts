@@ -86,6 +86,8 @@ export default [
         'unarchiving needs br_kb_can_manage, which does not read archived',
       br_kb_docs_organize_guard: 'compares NEW with OLD to tell which change this is (it needs the edit right on the old row); archiving needs br_kb_can_edit, leaving the archive only the policy\'s ' +
         'br_kb_can_manage',
+      br_kb_docs_move_channel_guard: 'only its error text has the word, about the channel; it reads no archived of a ' +
+        'document, and channels.archived is read by br_kb_channel_takes, listed there',
     },
     why: organize,
   },
@@ -110,6 +112,8 @@ export default [
       br_kb_can_place: 'compares the old data level with the proposed one; a change requires br_kb_can_add',
       br_kb_can_read: 'compares it with the reader\'s tier; the trigger only accepts max(declared_level, space ' +
         'classification), the sync\'s own value, and br_kb_can_add requires the mover to read that level',
+      br_kb_move_readers: 'the level before a move, to compare who reads the document now with who would; the level is held ' +
+        'by the same trigger, and the answer only makes the move wait for a confirmation',
       br_kb_users_can_read: 'the rule of br_kb_can_read for other people of the company (each one\'s tier against the ' +
         'level); the level is held by the same trigger',
       br_kb_share_on_mention: 'skips people below the level of the caller\'s own personal document; the trigger only ' +
@@ -118,6 +122,9 @@ export default [
         'as br_kb_share_on_mention; the trigger only accepts max(declared_level, space classification)',
       br_kb_docs_organize_guard: 'checks a changed level equals max(declared, space floor) and passes it to ' +
         'br_kb_can_add (ceiling and the mover\'s clearance)',
+      br_kb_docs_move_channel_guard: 'when the space changes, passes the new level to br_kb_channel_takes, which compares ' +
+        'it with the level of the target folder\'s channel; it only refuses, and the organize guard accepts only ' +
+        'max(declared, space floor) as the new level',
     },
     why: organize,
   },
@@ -179,6 +186,8 @@ export default [
         'rest (core only), on top of br_kb_can_manage; a new space_id passed the trigger\'s br_kb_can_add',
       br_kb_can_read: 'finds the document\'s space (members, channel, personal owner); a new space_id needs ' +
         'br_kb_can_add (add right there, the mover reads the level, level under the ceiling) in the trigger',
+      br_kb_move_readers: 'finds the folder the document is in now, to compare its people with the target\'s; it changes ' +
+        'nothing, and the move itself still passes the trigger\'s br_kb_can_add',
       br_kb_users_can_read: 'the rule of br_kb_can_read for other people of the company; a new space_id passed the ' +
         'trigger\'s br_kb_can_add',
       br_kb_share_on_mention: 'shares only from the caller\'s own personal space; a document moves into a personal ' +
@@ -197,6 +206,8 @@ export default [
         'br_kb_can_add; earlier versions keep theirs',
       br_kb_revision_level: 'stamps the document\'s space on a new version, whose insert needs br_kb_can_edit',
       br_kb_docs_organize_guard: 'reads the new space to check the folder, the level and br_kb_can_add',
+      br_kb_docs_move_channel_guard: 'compares the new space with the old one to tell a move, and passes the new one to ' +
+        'br_kb_channel_takes; it only refuses, on top of br_kb_can_add in the organize guard',
       br_remove_member_rows: 'finds the removed member\'s personal-space documents to drop their shares; a document ' +
         'moves into a personal space only by its owner (br_kb_can_add)',
     },

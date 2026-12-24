@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: a reply stays at its data ceiling: its knowledge, and a claim whose context is above it (SF-3, N-2)
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1618,8 +1618,7 @@ export class Orchestrator {
+    */
+   async kbAudience(tx: DbTransaction, session: DbSession, task: TaskRow): Promise<KbAudience | null> {
+     const chain = await this.chainCeiling(tx, session, task.handoff.chain);
+-    const ceiling = task.a2a_data_ceiling && dataLevelRank[task.a2a_data_ceiling] < dataLevelRank[chain]
+-      ? task.a2a_data_ceiling : chain;
++    const ceiling = chain;
+     const channelId = this.resultChannel(task);
+     if (!channelId) {
+       const onCard = await this.cardAudience(tx, session, task, ceiling);

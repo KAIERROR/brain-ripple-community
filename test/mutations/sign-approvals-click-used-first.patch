@@ -1,18 +1,18 @@
 # test: apps/web/src/sign-cards.test.tsx
 # expect-red: 首頁的核准卡：送出的內容帶證明，簽的是這張卡、這個答案、卡片建立的時間
 diff --git a/apps/web/src/human-press.ts b/apps/web/src/human-press.ts
-index 9751aff..f0056a5 100644
+index d3d88e7..2798568 100644
 --- a/apps/web/src/human-press.ts
 +++ b/apps/web/src/human-press.ts
-@@ -60,9 +60,9 @@ export function signedByHuman(action: HumanAction, about: SignedAnswer, event: B
-     detail: event.detail, clientX: event.clientX, clientY: event.clientY, currentTarget: { getBoundingClientRect: () => rect },
-   };
-   if (!signer) return pressedByHuman(action, held);
+@@ -83,9 +83,9 @@ export function signedByHuman(action: HumanAction, about: SignedAnswer, event: B
+   const needed = proofNeeded || about.kind === 'computer_use_step';
+   if (signer) void refreshProofNeeded(); // for the next press
+   if (!signer || !needed) return pressedByHuman(action, held);
 -  return tauriDesktop().call('desktop_confirm', {
 +  return confirmHumanClick(action, held).then(() => tauriDesktop().call('desktop_confirm', {
      fields: { ...about, scope: 'once', ...signer }, click: { detail: held.detail, x: held.clientX, y: held.clientY, rect },
 -  }).then(signed => signed.proof, (problem: unknown) => {
 +  })).then(signed => signed.proof, (problem: unknown) => {
-     if (problem === desktopConfirmNotPaired) return pressedByHuman(action, held);
+     if (problem instanceof DesktopFailure && problem.code === desktopConfirmNotPaired) return pressedByHuman(action, held);
      throw new HumanPressRefused(whyNotSigned(problem));
    });

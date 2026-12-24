@@ -1,0 +1,14 @@
+# test: apps/desktop/vault-helper/AgentProxyTests.swift
+# expect-red: own networks cannot be read, nothing is opened
+diff --git a/apps/desktop/vault-helper/AgentProxy.swift b/apps/desktop/vault-helper/AgentProxy.swift
+--- a/apps/desktop/vault-helper/AgentProxy.swift
++++ b/apps/desktop/vault-helper/AgentProxy.swift
+@@ -224,7 +224,7 @@
+         case let .name(name): found = network.resolve(name)
+         }
+         // One address that is not public is enough to refuse the name.
+-        guard let found, !found.isEmpty, let here = network.here(), found.allSatisfy({ $0.isPublic(outside: here) }) else { return nil }
++        guard let found, !found.isEmpty, let here = Optional(network.here() ?? []), found.allSatisfy({ $0.isPublic(outside: here) }) else { return nil }
+         for address in (found.filter { $0.family == AF_INET } + found.filter { $0.family == AF_INET6 }).prefix(3) {
+             if let server = network.dial(address, target.port) { return server }
+         }

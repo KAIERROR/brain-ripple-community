@@ -1,0 +1,15 @@
+# test: apps/desktop/src-tauri/tests/restart_delay.rs
+# expect-red: a Bridge that ran less than a minute is a failed start
+diff --git a/apps/desktop/src-tauri/src/restart.rs b/apps/desktop/src-tauri/src/restart.rs
+index 7cedcd460..4c48a23c4 100644
+--- a/apps/desktop/src-tauri/src/restart.rs
++++ b/apps/desktop/src-tauri/src/restart.rs
+@@ -21,7 +21,7 @@ impl Restarts {
+     /// The wait after a Bridge that ran for `ran` (zero: it never started). Only the time counts: a Bridge says that it
+     /// runs before the server has answered it.
+     pub fn wait_after(&mut self, ran: Duration) -> Duration {
+-        if ran >= STEADY {
++        if ran <= STEADY && !ran.is_zero() {
+             self.failed = 0;
+         }
+         let wait = backoff(self.failed);

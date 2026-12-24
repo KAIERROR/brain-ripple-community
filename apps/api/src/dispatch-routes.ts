@@ -3,8 +3,8 @@ import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { sql } from 'kysely';
 import {
-  dispatchCancel, dispatchCardDetail, dispatchCardRecord, dispatchListQuery, dispatchOverdueStatuses, dispatchRedispatch,
-  dispatchReturn, dispatchResult, dispatchReview, dispatchRollup, dispatchSubmit, dispatchVersioned, rollupNoteUpdate,
+  dispatchCancel, dispatchCardDetail, dispatchCardRecord, dispatchListQuery, dispatchOverdueStatuses, dispatchReclaim,
+  dispatchRedispatch, dispatchReturn, dispatchResult, dispatchReview, dispatchRollup, dispatchSubmit, dispatchVersioned, rollupNoteUpdate,
   transferDecide, transferRequestCreate,
 } from '@brain-ripple/contracts/dispatch';
 import type {
@@ -619,10 +619,17 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
       cards.redispatch(tx, session, card, personActor(session), input.to)))));
 
   routes.post('/dispatch-cards/:id/reclaim', async (c) => c.json(dispatchCardRecord.parse(
-    await write(c, await parse(c.req.raw, dispatchVersioned), async (tx, session, card) => {
+    await write(c, await parse(c.req.raw, dispatchReclaim), async (tx, session, card, input) => {
       if (card.origin_user_id !== session.userId) throw new ApiError('FORBIDDEN');
       requireStatus(card, 'pending', 'in_progress', 'transfer_pending');
       if (!card.reclaimable) throw new ApiError('NOT_ALLOWED_NOW');
+      // Only the asker gets here, so the question is theirs to answer: it asks before their local content goes back to
+      // someone else who dispatched the card.
+      const words = await cardWords(tx, session, card.id);
+      if ((words.local || words.localNotes) && input.share_local_content !== true
+        && !await askersOwn(tx, session.tenantId, card.origin_user_id, partyKey(party(card.dispatcher_kind, card.dispatcher_id)))) {
+        throw new ApiError('LOCAL_CONTENT_CONFIRM');
+      }
       let transferWithdrawn = false;
       if (card.status === 'transfer_pending') {
         transferWithdrawn = (await sql<{ ok: boolean }>`select br_dispatch_reclaim_withdraw(${card.tenant_id}, ${card.id}) as ok`
@@ -713,7 +720,9 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
     const links = [];
     for (const { card_id: cardKey } of children) {
       const card = visible.get(cardKey);
-      links.push(card !== undefined && card.status !== 'needs_confirm' && await mayReadLevel(sync, tx, session, cardLevel(card))
+      // As in the list and the detail, a card its asker never sent on is theirs alone; while it waits, no link shows it.
+      links.push(card !== undefined && card.status !== 'needs_confirm' && (!card.unsent || card.origin_user_id === session.userId)
+        && await mayReadLevel(sync, tx, session, cardLevel(card))
         ? { visible: true as const, card_id: card.id, work_item_id: card.work_item_id, title: card.title, status: card.status,
           accepted_at: isoOrNull(card.accepted_at) }
         : { visible: false as const });

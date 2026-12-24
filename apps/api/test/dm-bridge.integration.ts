@@ -9,7 +9,7 @@ import { agentDetail } from '@brain-ripple/contracts/agents';
 import { channelRecord, chatApiError } from '@brain-ripple/contracts/chat';
 import { dmApiPaths, instructionResult, levelRaiseList } from '@brain-ripple/contracts/dm';
 import { kbSearchResult } from '@brain-ripple/contracts/kb';
-import { scheduleRecord, scheduleRun } from '@brain-ripple/contracts/schedules';
+import { scheduleApiPaths, scheduleRecord, scheduleRun, webhookTokenResult } from '@brain-ripple/contracts/schedules';
 import { tableDetail, tableQaPage } from '@brain-ripple/contracts/tables';
 import { createApp } from '../src/app.ts';
 import type { AuditInput } from '../src/audit-port.ts';
@@ -280,6 +280,71 @@ void test('K-2: local only for the asker\'s own agent in a DM on their own Bridg
   await bridge.retire();
 });
 
+void test('K-2: a scheduled run stays not local after its owner adds an instruction to it; their own message stays local', async (t) => {
+  const bridge = await rawBridge('carol', both);
+  t.after(() => bridge.retire());
+  const agentId = fixtures.carolsOwn.id;
+  const schedule = async (trigger: object) => {
+    const created = await call('carol', '/schedules', { agent_id: agentId, title: unique('schedule'), instructions: '做事', trigger });
+    assert.equal(created.status, 201, JSON.stringify(created.json));
+    return scheduleRecord.parse(created.json).id;
+  };
+  const testRun = async () => {
+    const id = await schedule({ kind: 'cron', cron: '0 9 * * 1', timezone: 'Asia/Taipei' });
+    const fired = await call('carol', '/schedules/' + id + '/test-run', {});
+    assert.equal(fired.status, 202, JSON.stringify(fired.json));
+    return scheduleRun.parse(fired.json).task_id;
+  };
+  const webhookRun = async () => {
+    const id = await schedule({ kind: 'webhook' });
+    const issued = await call('carol', '/schedules/' + id + '/webhook-token', {});
+    assert.equal(issued.status, 201);
+    const fired = await fetch('http://' + base + scheduleApiPaths.hook(id), {
+      method: 'POST', body: JSON.stringify({ note: '假資料' }),
+      headers: { authorization: 'Bearer ' + webhookTokenResult.parse(issued.json).token, 'content-type': 'application/json' },
+    });
+    assert.equal(fired.status, 202);
+    return (await sql<{ task_id: string }>`select task_id from schedule_runs where schedule_id = ${id}`.execute(admin)).rows[0]?.task_id;
+  };
+  const server = '7988408d7450371ae6708d6412e74bfd';
+  // The added instruction is the owner's own message in this DM, under the run's request. A run on Codex starts again
+  // with it, so the task is claimed a second time. Then the run asks for a call of an MCP tool nobody accepted.
+  const claimedAgain = async (taskId: string, local: boolean) => {
+    assert.equal((await claim(bridge.token, taskId)).local, local, 'before the instruction');
+    await events(bridge.token, taskId, [{ type: 'engine_changed', engine: 'codex', account: 'personal', model: 'gpt-5.6-sol' }]);
+    const added = await call('carol', api(dmApiPaths.instructions(taskId)), { body: '也列出日期' });
+    assert.equal(added.status, 202, JSON.stringify(added.json));
+    assert.equal(instructionResult.parse(added.json).delivery, 'restart');
+    const said = (await sql<{ n: number }>`select count(*)::int as n from staff_messages m join agent_tasks k
+      on k.tenant_id = m.tenant_id and k.request_id = m.request_id where k.id = ${taskId} and m.role = 'user'
+      and m.owner_id = ${people.carol.id} and m.agent_id = ${agentId} and m.body like '補充指示：%'`.execute(admin)).rows[0]?.n;
+    assert.equal(said, 1, 'the instruction is a message of hers under the same request');
+    await heartbeat(bridge.token, [], both);
+    const again = await claim(bridge.token, taskId);
+    const flags = await taskFlags(taskId);
+    const [asked] = await events(bridge.token, taskId, [{
+      type: 'action_request', level: 'A3', action: 'mcp.' + server + '.search', detail: '假資料',
+      mcp: { server_key: server, tool: 'search', schema_hash: 'a'.repeat(64), args_sha256: 'b'.repeat(64), args_json: '{"query":"假資料"}' },
+    }]);
+    await complete(bridge.token, taskId, '好');
+    return { local: again.local, key: again.local_key !== undefined, flags, outcome: asked.outcome, reason: asked.reason };
+  };
+  const scheduled: Record<string, Awaited<ReturnType<typeof claimedAgain>>> = {};
+  for (const [name, start] of [['test run', testRun], ['webhook', webhookRun]] as const) {
+    const taskId = await start();
+    assert.ok(taskId, name);
+    scheduled[name] = await claimedAgain(taskId, false);
+  }
+  // No reason: it is refused for not being local, before anything looks at the tool.
+  const refused = { local: false, key: false, flags: { claimed_local: false, local_touched: false }, outcome: 'denied', reason: undefined };
+  assert.deepEqual(scheduled, { 'test run': refused, webhook: refused });
+
+  // The same steps on her own message: local, and the call is refused only because she never accepted the tool.
+  const own = await send('carol', agentId, unique('my own question'));
+  assert.deepEqual(await claimedAgain(own.task.id, true), { local: true, key: true,
+    flags: { claimed_local: true, local_touched: true }, outcome: 'denied', reason: 'mcp_unknown_tool' });
+});
+
 void test('K-2: local_touched only on a local task; children inherit it; it goes to the asker\'s own agents only', async () => {
   const bridge = await rawBridge('carol');
   // Not claimed local (a company agent): local_touched is refused.
@@ -470,6 +535,22 @@ void test('a task below what its conversation read gets a new session', async ()
   assert.equal(again.conversation, again.message);
   assert.equal((await say('繼續')).conversation, again.message);
   await bridge.retire();
+});
+
+void test('an Agent DM task never posts an Agent message in a channel', async () => {
+  const bridge = await rawBridge('carol');
+  try {
+    const sent = await send('carol', fixtures.carolsOwn.id, '幫我問問 Alice 的 Agent');
+    await claim(bridge.token, sent.task.id);
+    assert.deepEqual(await events(bridge.token, sent.task.id, [{ type: 'agent_message', to_agent_ids: [fixtures.alicesOwn.id],
+      body: '問題' }]), [{ index: 0, outcome: 'denied', error_kind: 'permission' }]);
+    const posted = (await sql<{ id: string }>`select id from messages where task_id = ${sent.task.id}
+      and kind = 'agent_message'`.execute(admin)).rows;
+    assert.deepEqual(posted, []);
+    await complete(bridge.token, sent.task.id, '好');
+  } finally {
+    await bridge.retire();
+  }
 });
 
 void test('K-3: the tier right now decides; a member who left gets BRIDGE_NOT_MEMBER with the key to forget', async () => {

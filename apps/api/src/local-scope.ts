@@ -54,6 +54,7 @@ export async function localClaim(tx: DbTransaction, session: DbSession, task: Lo
 
 /** K-2 + K-3. Fail closed: any missing piece is false. */
 async function isLocal(tx: DbTransaction, session: DbSession, task: LocalTask, agent: { kind: string; owner_id: string }) {
+  // A schedule's run is not local, also after its owner adds an instruction: a message of theirs under its request.
   if (task.origin !== 'person') return false;
   if (task.origin_user_id !== session.userId || task.handoff.entry?.kind !== 'agent_dm') return false;
   if ((agent.kind !== 'personal' && agent.kind !== 'staff') || agent.owner_id !== session.userId) return false;

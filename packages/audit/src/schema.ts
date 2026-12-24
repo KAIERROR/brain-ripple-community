@@ -32,7 +32,7 @@ export const auditActions = [
   // a grant of one MCP tool made from an approved card (object = the grant); its end is computer_use.grant_ended.
   'mcp.grant_made',
   'mcp.call_allowed_by_mark',
-  'mcp.server_accepted', 'mcp.tool_marked', 'mcp.mark_revoked',
+  'mcp.server_accepted', 'mcp.server_off', 'mcp.tool_marked', 'mcp.mark_revoked',
   'member.tier_changed', 'member.revoked', 'tenant.tiers_display_changed', 'tenant.admin_designee_changed',
   'member.tier_change_requested', 'member.tier_change_cooling', 'member.tier_change_confirmed',
   'member.tier_change_rejected', 'member.tier_change_withdrawn', 'member.tier_change_expired', 'member.tier_change_void',
@@ -78,12 +78,21 @@ export const auditActions = [
   'message.removal_requested', 'message.removal_rejected', 'message.removal_withdrawn', 'message.removal_expired',
   'message.removed',
   'task.secret_masked',
+  // an Agent message asked another Agent (object = the asking task), and the claim of a reply task checked W-1
+  // again (object = the reply task). Ids, the decision, its reason code and the data ceiling only (AI-7, AG-9).
+  'a2a.dispatched', 'a2a.claim_checked',
   'task.output_removed', 'task.attachment_removed',
   'staff_plan.created', 'staff_plan.fallback',
   'staff_plan.proposed', 'staff_plan.confirmed', 'staff_plan.cancelled',
-  // Agent to Agent: a pause added or lifted (object = the pause; scope and ids only), and an Agent message the
-  // limits refused (object = the speaking task; ids and the refusal kind only, never the text or the topic).
-  'agent.paused', 'agent.unpaused', 'agent_message.refused',
+  // a reply task (or the asker's merged run) answered an Agent message (object = the answering task), and an
+  // ask group closed at its deadline (object = the merged task). Ids, the decision and its reason code only (AI-7).
+  'a2a.replied', 'a2a.merged',
+  'a2a.held', 'a2a.released',
+  // Agent to Agent: a fixed question about a work item, posted or refused (object = the asking task; one record each, the code and
+  // the item id only when well formed), and the owner's approval of a held question (object = the card; never the text).
+  'a2a.asked', 'a2a.ask_released',
+  // Agent to Agent: a pause added or lifted (object = the pause; scope and ids only).
+  'agent.paused', 'agent.unpaused',
   // 「請你接手」 cards and payment approvals: ids, the site's origin, the reason, amounts in minor units and the
   // currency. Never a card number, a security code, what the person typed or the Agent's note.
   'takeover.requested', 'takeover.decided', 'takeover.reopened',
@@ -154,6 +163,7 @@ const metadata = z.union([
   // MCP changes the person confirmed on their Mac: what server and tool, never a target nor an argument.
   z.strictObject({ server_key: z.string().regex(/^[0-9a-f]{32}$/), tool_count: z.number().int().nonnegative().max(500),
     turned_off: z.number().int().nonnegative().max(500) }),
+  z.strictObject({ server_key: z.string().regex(/^[0-9a-f]{32}$/), turned_off: z.number().int().nonnegative().max(500) }),
   z.strictObject({ server_key: z.string().regex(/^[0-9a-f]{32}$/), tool: z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/),
     mark_id: objectId }),
   z.strictObject({ server_key: z.string().regex(/^[0-9a-f]{32}$/), tool: z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/),
@@ -296,7 +306,9 @@ const metadata = z.union([
   z.strictObject({ rev: z.number().int().positive(), from_space_id: objectId, to_space_id: objectId,
     from_level: z.enum(['public', 'internal', 'confidential', 'secret']),
     to_level: z.enum(['public', 'internal', 'confidential', 'secret']),
-    operation_id: z.string().regex(/^kbo_[0-9a-f]{24}$/), updated_doc_count: z.number().int().min(0).optional() }),
+    operation_id: z.string().regex(/^kbo_[0-9a-f]{24}$/), updated_doc_count: z.number().int().min(0).optional(),
+    // Whether somebody reads the document since the move who did not before. Records from before it was asked have none.
+    readers_grew: z.boolean().optional() }),
   z.strictObject({ rev: z.number().int().positive(), from_path_hash: z.string().regex(/^[0-9a-f]{64}$/),
     to_path_hash: z.string().regex(/^[0-9a-f]{64}$/), operation_id: z.string().regex(/^kbo_[0-9a-f]{24}$/),
     updated_doc_count: z.number().int().min(0) }),
@@ -412,18 +424,29 @@ const metadata = z.union([
     agent_id: objectId.optional(),
     channel_id: objectId.optional(),
   }),
-  // agent_message.refused by a limit (daily, hourly, the same thread without a person in between).
-  z.strictObject({
-    channel_id: objectId,
-    agent_id: objectId,
-    error_kind: z.enum(['daily_limit', 'hourly_limit', 'thread_limit']),
-  }),
   z.strictObject({
     source: z.enum(['bridge_events', 'bridge_complete', 'cloud']),
     masked: z.strictObject({
       rule: z.enum(maskRuleCodes),
       count: z.number().int().positive(),
     }).array().min(1).max(maskRuleCodes.length),
+  }),
+  // a2a.dispatched / a2a.claim_checked. agent_id is null for an asked id that is no Agent id at all. limited_source: the
+  // asking task read a document not open to the whole company (its Bridge is told 'permission' only). already_asked: the
+  // task had its one question before (its Bridge is told 'thread_limit').
+  z.strictObject({
+    asker_id: objectId,
+    task_id: objectId,
+    channel_id: objectId,
+    agent_id: objectId.nullable(),
+    owner_id: objectId.nullable(),
+    decision: z.enum(['allowed', 'refused']),
+    reason: z.enum(['permission', 'not_usable', 'not_accepting', 'agent_paused', 'guest_present', 'auto_speak_off',
+      'daily_limit', 'hourly_limit', 'thread_limit', 'level', 'removed', 'limited_source', 'channel_archived',
+      'already_asked']).nullable(),
+    ceiling: z.enum(['public', 'internal', 'confidential', 'secret']).nullable(),
+    message_id: objectId.nullable(),
+    reply_task_id: objectId.nullable(),
   }),
   z.strictObject({
     request_id: z.string().regex(/^req_[A-Za-z0-9_-]{1,64}$/),
@@ -447,6 +470,59 @@ const metadata = z.union([
   z.strictObject({
     origin_doc_id: objectId, space_id: objectId, data_level: z.enum(['public', 'internal', 'confidential', 'secret']),
     rev: z.number().int().positive(), created: z.boolean(),
+  }),
+  z.strictObject({
+    task_id: objectId,
+    channel_id: objectId.nullable(),
+    reply_to: objectId.nullable(),
+    decision: z.enum(['allowed', 'refused']),
+    reason: z.enum(['permission', 'not_usable', 'not_accepting', 'agent_paused', 'guest_present', 'auto_speak_off',
+      'daily_limit', 'hourly_limit', 'level', 'reply_closed', 'reply_depth', 'limited_source', 'channel_archived']).nullable(),
+    message_id: objectId.nullable(),
+    late: z.boolean(),
+    merged_task_id: objectId.nullable(),
+  }),
+  z.strictObject({
+    message_id: objectId,
+    task_id: objectId.nullable(),
+    channel_id: objectId.nullable(),
+    reply_to: objectId.nullable(),
+    decision: z.enum(['allowed', 'refused']),
+    reason: z.enum(['permission', 'not_usable', 'not_accepting', 'agent_paused', 'guest_present', 'auto_speak_off',
+      'daily_limit', 'hourly_limit', 'level', 'reply_closed']).nullable(),
+    late: z.boolean(),
+    edited: z.boolean(),
+  }),
+  // a2a.asked. bad_format: ask is none of the six codes or work_item_id no item id; the field is then null and the value
+  // sent is written nowhere. Anything wrong with the item itself is 'permission'. limited_source and already_asked: as for
+  // a2a.dispatched.
+  z.strictObject({
+    asker_id: objectId,
+    task_id: objectId,
+    channel_id: objectId.nullable(),
+    ask: z.enum(['ask_progress', 'ask_status', 'ask_owner', 'ask_due', 'ask_blocked', 'ask_verified']).nullable(),
+    work_item_id: z.string().regex(/^wi_[0-9a-f-]{36}$/).nullable(),
+    bad_format: z.boolean(),
+    agent_ids: objectId.array().max(5),
+    decision: z.enum(['allowed', 'refused']),
+    reason: z.enum(['permission', 'not_usable', 'not_accepting', 'agent_paused', 'guest_present', 'auto_speak_off',
+      'daily_limit', 'hourly_limit', 'thread_limit', 'fanout_limit', 'level', 'limited_source', 'channel_archived',
+      'already_asked']).nullable(),
+    message_id: objectId.nullable(),
+    reply_message_id: objectId.nullable(),
+  }),
+  // a2a.ask_released. The approver is the actor; agent_ids is the card's stored list. already_asked: the approver is told
+  // 'reply_closed'.
+  z.strictObject({
+    card_id: objectId,
+    task_id: objectId,
+    channel_id: objectId.nullable(),
+    agent_ids: objectId.array().max(5),
+    decision: z.enum(['allowed', 'refused']),
+    reason: z.enum(['permission', 'not_usable', 'not_accepting', 'agent_paused', 'guest_present', 'auto_speak_off',
+      'daily_limit', 'hourly_limit', 'thread_limit', 'level', 'reply_closed', 'limited_source', 'already_asked']).nullable(),
+    edited: z.boolean(),
+    message_id: objectId.nullable(),
   }),
   // takeover.requested, takeover.decided (the person's answer, the expiry or the task's end), takeover.reopened
   // (the task's new status).

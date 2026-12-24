@@ -1042,6 +1042,119 @@ void test('a move under a file name another document of the source has leaves th
   }
 });
 
+/** A source of its own with Alice's personal folder and the folder of a private channel she owns, whose level is internal.
+ *  The folder's own ceiling is the channel default, confidential, so only the channel's level stops a confidential note. */
+async function channelFolder(tag: string) {
+  const hex = randomUUID().replaceAll('-', '');
+  const commit = 'a'.repeat(40);
+  const [source, channelId] = ['kbs_' + tag + '_' + run, 'chn_' + tag + '_' + run];
+  const [own, room] = ['ksp_' + hex.slice(0, 24), 'ksp_' + hex.slice(8)];
+  const docs: string[] = [];
+  await admin.transaction().execute(async (tx) => {
+    await sql`insert into kb_sources (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by,
+        canonical, imported_at, imported_commit)
+      values (${source}, ${tenantId}, 'FAKE', ${'example/' + tag + '-' + run}, 'main', ${people.alice.id}, 60,
+        ${people.alice.id}, 'postgres', now(), ${commit})`.execute(tx);
+    await sql`insert into channels (id, tenant_id, name, visibility, created_by, data_level)
+      values (${channelId}, ${tenantId}, ${'搬入頻道 ' + tag + ' ' + run}, 'private', ${people.alice.id}, 'internal')`.execute(tx);
+    await sql`insert into channel_members (tenant_id, channel_id, user_id, role)
+      values (${tenantId}, ${channelId}, ${people.alice.id}, 'owner')`.execute(tx);
+    await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, channel_id, owner_id, classification,
+        awaiting_setup)
+      values (${own}, ${tenantId}, ${source}, '個人', 'personal', null, ${people.alice.id}, null, true),
+        (${room}, ${tenantId}, ${source}, '頻道', 'channel', ${channelId}, null, null, true)`.execute(tx);
+    await openSpaces(tx, tenantId, [own, room]);
+  });
+  const objects = [{ type: 'channel', id: channelId }, { type: 'kb_space', id: own }, { type: 'kb_space', id: room }] as const;
+  for (const object of objects) await sync.markPendingCommitted(tenantId, object);
+  assert.ok(await sync.flush(tenantId, objects));
+  const archive = (archived: boolean) => sql`update channels set archived = ${archived}
+    where tenant_id = ${tenantId} and id = ${channelId}`.execute(admin);
+  return {
+    room,
+    archive,
+    /** A note of Alice's in her personal folder, at the level given. */
+    async addNote(name: string, level: 'internal' | 'confidential') {
+      const id = 'kbd_' + tag + '_' + String(docs.length) + '_' + run;
+      const path = '個人/' + name + '.md';
+      const body = '假資料：' + name + '。';
+      docs.push(id);
+      await admin.transaction().execute(async (tx) => {
+        await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level,
+            commit, rev, links_rev)
+          values (${id}, ${tenantId}, ${source}, ${own}, ${path}, ${name}, ${body}, ${level}, ${level}, ${commit}, 1, 1)`
+          .execute(tx);
+        await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, authored_at, commit)
+          values (${tenantId}, ${id}, 1, ${path}, ${name}, ${body}, 'sync', now(), ${commit})`.execute(tx);
+      });
+      await sync.markPendingCommitted(tenantId, { type: 'kb_doc', id });
+      assert.ok(await sync.flush(tenantId, [{ type: 'kb_doc', id }]));
+      return id;
+    },
+    spaceOf: async (id: string) => (await sql<{ space_id: string }>`select space_id from kb_docs
+      where tenant_id = ${tenantId} and id = ${id}`.execute(admin)).rows.at(0)?.space_id,
+    /** Its documents and source go; the channel stays, archived, so no other test lists it. */
+    async cleanup() {
+      await sql`delete from kb_docs where tenant_id = ${tenantId} and source_id = ${source}`.execute(admin);
+      await sql`delete from kb_sources where tenant_id = ${tenantId} and id = ${source}`.execute(admin);
+      await archive(true);
+      for (const id of docs) await sync.markPendingCommitted(tenantId, { type: 'kb_doc', id });
+      await sync.markPendingCommitted(tenantId, { type: 'channel', id: channelId });
+      await sync.flush(tenantId, [...docs.map((id) => ({ type: 'kb_doc', id }) as const), { type: 'channel', id: channelId }]);
+    },
+    own,
+  };
+}
+
+void test("a document moves into a channel's folder up to the channel's own level, and not while the channel is archived",
+  async () => {
+    const folder = await channelFolder('mvchn');
+    const move = (id: string) => call('alice', '/kb/docs/' + id + '/move', { base_rev: 1, space_id: folder.room });
+    try {
+      const plan = await folder.addNote('搬移機密', 'confidential');
+      const above = await move(plan);
+      assert.equal(above.status, 403, "above the channel's level: " + JSON.stringify(above.json));
+      assert.equal(await folder.spaceOf(plan), folder.own);
+      const notes = await folder.addNote('搬移內部', 'internal');
+      await folder.archive(true);
+      try {
+        const archived = await move(notes);
+        assert.equal(archived.status, 403, 'an archived channel: ' + JSON.stringify(archived.json));
+        assert.equal(await folder.spaceOf(notes), folder.own);
+      } finally {
+        await folder.archive(false);
+      }
+      const moved = await move(notes);
+      assert.equal(moved.status, 200, "at the channel's level, once it is back: " + JSON.stringify(moved.json));
+      assert.equal(await folder.spaceOf(notes), folder.room);
+    } finally {
+      await folder.cleanup();
+    }
+  });
+
+void test("the database keeps a moved document out of an archived channel's folder and out of one below its level",
+  async () => {
+    const folder = await channelFolder('dbchn');
+    const into = (id: string, name: string) => withSession(db, { tenantId, userId: people.alice.id }, (tx) => sql`
+      update kb_docs set space_id = ${folder.room}, path = ${'頻道/' + name + '.md'}
+      where tenant_id = ${tenantId} and id = ${id}`.execute(tx));
+    const refused = { code: '42501', message: /a channel's folder takes nothing/ };
+    try {
+      const plan = await folder.addNote('直接搬機密', 'confidential');
+      await assert.rejects(into(plan, '直接搬機密'), refused);
+      const notes = await folder.addNote('直接搬內部', 'internal');
+      await folder.archive(true);
+      try {
+        await assert.rejects(into(notes, '直接搬內部'), refused);
+      } finally {
+        await folder.archive(false);
+      }
+      assert.deepEqual([await folder.spaceOf(plan), await folder.spaceOf(notes)], [folder.own, folder.own]);
+    } finally {
+      await folder.cleanup();
+    }
+  });
+
 void test('a link written with a folder keeps that folder when the document it names gets a new file name, in a move or a rename', async () => {
   const hex = randomUUID().replaceAll('-', '');
   const commit = 'a'.repeat(40);
@@ -2264,6 +2377,31 @@ void test('a 查不到 answer is no source, even with no claim-time hit; small t
   const cut = await answerAs(long, '查不到，不能承諾。');
   assert.equal((await storedQuestions(cut[0]?.objectId ?? ''))[0]?.question, long.slice(0, 200));
   await answerAs(question.toUpperCase(), '查不到，不能承諾。');
+});
+
+void test('an answer with a source that says 查不到 for one part only is answered, and its question is not kept', async () => {
+  for (const answer of [
+    '公司公告已發佈 [K1]。\n資料夾：查不到。',
+    '已上線：查不到\n開發中：公司公告已發佈 [K1]。',
+    '公司公告已發佈 [K1]，資料夾查不到。',
+    '| 項目 | 結果 |\n| --- | --- |\n| 公告 | 已發佈 [K1] |\n| 資料夾 | 查不到 |',
+  ]) {
+    const records = await answerAs('公司公告', answer);
+    assert.deepEqual(records.map((entry) => entry.metadata), [{ has_source: true, citation_count: 1 }], answer);
+    assert.deepEqual(await storedQuestions(records[0]?.objectId ?? ''), [], answer);
+  }
+});
+
+void test('an answer that says 查不到 for the whole question stays listed when it cites something related', async () => {
+  for (const answer of [
+    '查不到這件事的答案。相關的只有公司公告 [K1]。',
+    '知識庫裡查不到這件事。相關的只有公司公告 [K1]。',
+    '評估結果如下：\n查不到，不能承諾。相關的只有公司公告 [K1]。',
+  ]) {
+    const records = await answerAs('公司公告 公告', answer);
+    assert.deepEqual(records.map((entry) => entry.metadata), [{ has_source: false, citation_count: 1 }], answer);
+    assert.deepEqual((await storedQuestions(records[0]?.objectId ?? '')).map((row) => row.question), ['公司公告 公告'], answer);
+  }
 });
 
 void test('a key across the 200th character, half an emoji at the cut, Webhook data', async () => {

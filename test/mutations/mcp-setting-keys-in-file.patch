@@ -3,12 +3,12 @@
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -167,7 +167,7 @@
-       }
-       const tools = await toolsNow(root, entry, written.address, source.has_keys);
-       if (tools) {
--        const on: McpEntry = { ...entry, changed: false, accepted: { id: newAcceptedId(), has_keys: source.has_keys, tools: [...tools] } };
-+        const on: McpEntry = { ...entry, changed: false, accepted: { id: Object.values(written.keys.env)[0] ?? newAcceptedId(), has_keys: source.has_keys, tools: [...tools] } };
-         const state = { ...off, keys_left: source.has_keys ? others : off.keys_left,
-           mcp_servers: off.mcp_servers.map(item => (item === entry ? on : item)) };
-         await saveExtensions(root, state);
+@@ -261,7 +261,7 @@
+       prepared.delete(id);
+       const named = { ...now.state, keys_left: [...now.state.keys_left.filter(item => item.id !== id), { id, name: entry.name }] };
+       const on: McpEntry = { ...entry, changed: false, reopen: undefined,
+-        accepted: { id: newAcceptedId(), has_keys: copy.has_keys, tools: [...copy.tools], confirmed: true } };
++        accepted: { id: Object.values(copy.keys.env)[0] ?? newAcceptedId(), has_keys: copy.has_keys, tools: [...copy.tools], confirmed: true } };
+       try {
+         if (copy.has_keys && !entry.accepted) {
+           await saveExtensions(root, named);

@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: four questions: the server writes
+# expect-red: a refusal counts the asking side once
+diff --git a/apps/api/migrations/196-agent-ask.sql b/apps/api/migrations/196-agent-ask.sql
+--- a/apps/api/migrations/196-agent-ask.sql
++++ b/apps/api/migrations/196-agent-ask.sql
+@@ -269,7 +269,6 @@
+   END IF;
+   BEGIN
+     PERFORM br_a2a_count_pairs(v_tenant, v_asker, p_targets);
+-    PERFORM br_a2a_count_asked(v_tenant, p_targets[1]);
+   EXCEPTION WHEN program_limit_exceeded THEN
+     GET STACKED DIAGNOSTICS v_detail = PG_EXCEPTION_DETAIL;
+     RETURN jsonb_build_object('refused', CASE WHEN v_detail = 'hourly_limit' THEN 'hourly_limit' ELSE 'daily_limit' END,

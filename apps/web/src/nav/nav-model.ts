@@ -52,6 +52,7 @@ export const firstRoute: Record<Section, Route> = {
 
 const pinsKey = 'br-nav-pins-4';
 const formerPinsKey = 'br-nav-pins';
+/** Older builds counted rail clicks here; nothing writes it now, but signing out still clears it. */
 const clicksKey = 'br-nav-clicks';
 export const foldedKey = 'br-agent-folders-folded';
 export const chatLastKey = 'br-chat-last';
@@ -127,32 +128,9 @@ export function railSection(section: Section, view: Route['view'], pins: readonl
   return section === 'work' && !pins.includes('work') && view !== 'decisions' && view !== 'decision' ? 'home' : section;
 }
 
-export type ClickCounts = Partial<Record<Category, number>>;
-export function readClicks(store = storage()): ClickCounts {
-  try {
-    const saved: unknown = JSON.parse(store?.getItem(clicksKey) ?? '{}');
-    if (!saved || typeof saved !== 'object') return {};
-    const counts: ClickCounts = {};
-    for (const { key } of categories) {
-      const value = (saved as Record<string, unknown>)[key];
-      if (typeof value === 'number' && Number.isInteger(value) && value > 0) counts[key] = value;
-    }
-    return counts;
-  } catch { return {}; }
-}
-/** One click on a category in the rail, the bottom bar or 「更多」 (not links or notifications). */
-export function countClick(key: Category, store = storage()) {
-  const counts = readClicks(store);
-  counts[key] = (counts[key] ?? 0) + 1;
-  try { store?.setItem(clicksKey, JSON.stringify(counts)); } catch { /* not counted */ }
-  return counts;
-}
-export function clearClicks(store = storage()) {
-  try { store?.removeItem(clicksKey); } catch { /* nothing kept */ }
-}
 export function forgetNav(store = storage()) {
   dropLocalPins(store);
-  clearClicks(store);
+  try { store?.removeItem(clicksKey); } catch { /* nothing kept */ }
   try { store?.removeItem(foldedKey); } catch { /* nothing kept */ }
   try { store?.removeItem(chatLastKey); } catch { /* nothing kept */ }
 }

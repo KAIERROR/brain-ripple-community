@@ -1,0 +1,15 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: has these servers, and it stops and forgets them in this order
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+index e3121ae47..1a1e15d91 100644
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -124,7 +124,7 @@ const engines = fake === undefined ? [claudeEngine('claude', undefined, {
+     report: line => { if (desktop) process.stdout.write(line); },
+   },
+   allowedDomains: values['allow-domain'] ?? [],
+-  ...(extensions && { userMcp: extensions.setup, userTexts: extensions.texts }),
++  ...(extensions && { userMcp: extensions.setup }),
+   ...detect,
+ }), ...codex]
+   : fakeEngines(fake.trim() ? fake.split(/\s+/) : undefined);

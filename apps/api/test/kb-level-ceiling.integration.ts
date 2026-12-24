@@ -16,6 +16,8 @@ import type { Authz } from '../src/authz.ts';
 import type { RateBucket } from '../src/chat.ts';
 import { openDb, withSession } from '../src/db.ts';
 import type { DbTransaction } from '../src/db.ts';
+import { folderOwner } from '../src/kb-folder-owner.ts';
+import type { FolderMember } from '../src/kb-folder-owner.ts';
 import { KbPersonalRetention } from '../src/kb-retention.ts';
 import { KbService, withKb } from '../src/kb.ts';
 import { Orchestrator } from '../src/orchestration.ts';
@@ -73,7 +75,8 @@ async function push(objects: Parameters<typeof sync.flush>[1] & object) {
 
 async function person(tier: Tier): Promise<Person> {
   const id = 'usr_kbceil_' + hex().slice(0, 16);
-  const made = { id, name: '測試' + id.slice(-6) };
+  // The whole random part of the id, so a member's name is as unique as the id.
+  const made = { id, name: '測試' + id.slice(-16) };
   await admin.transaction().execute(async (tx) => {
     await tx.insertInto('user').values({ id, name: made.name, email: id + '@example.test', emailVerified: true }).execute();
     await tx.insertInto('member').values({ id: randomUUID(), organizationId: tenantId, userId: id, role: 'member', createdAt: new Date() }).execute();
@@ -891,10 +894,37 @@ async function notesOf(owner: Person, canonical: 'github' | 'postgres' = 'postgr
 const secrets = ({ top, archived, trashed, older }: Notes) => [top, archived, trashed, older];
 const hand = (who: Person, { where, owner }: { where: Space; owner: Person }, more: object = { confirm_above_owner: true }) =>
   save(who, where, { kind: 'personal', owner_id: owner.id, ...more });
+/** The state around a hand-over, as JSON with one row a line: the folder and the levels of its documents, the workspace
+ *  admin, two tiers, the members, whom the folder looks like, and the previews of its source. Or why it cannot be read. */
+async function handOverState({ where, owner }: Notes) {
+  const read = async <T>(query: RawBuilder<T>): Promise<T[]> => (await query.execute(admin)).rows;
+  try {
+    const members = await read(sql<FolderMember>`select u.id, u.name, u.email from "member" m
+      join "user" u on u.id = m."userId" where m."organizationId" = ${tenantId} order by u.id`);
+    const state: Record<string, unknown[]> = {
+      folder: await read(sql`select folder, awaiting_setup, kind, owner_id from kb_spaces
+        where tenant_id = ${tenantId} and id = ${where.id}`),
+      docs: await read(sql`select data_level, declared_level from kb_docs
+        where tenant_id = ${tenantId} and space_id = ${where.id} order by id`),
+      admin: await read(sql`select admin_user_id, ${boss.id}::text as boss from tenant_settings where tenant_id = ${tenantId}`),
+      boss_is_admin: (await withSession(db, as(boss), (tx) => sql`select br_is_workspace_admin() as ok`.execute(tx))).rows,
+      tiers: await read(sql`select user_id, tier from member_tiers
+        where tenant_id = ${tenantId} and user_id in (${boss.id}, ${owner.id})`),
+      members,
+      looks_like: [folderOwner(where.folder, members)],
+      previews: await read(sql`select id, status, folders from kb_import_previews
+        where tenant_id = ${tenantId} and source_id = ${where.sourceId} order by created_at`),
+    };
+    return '{\n' + Object.entries(state).map(([name, rows]) =>
+      JSON.stringify(name) + ': [\n' + rows.map((row) => '  ' + JSON.stringify(row)).join(',\n') + '\n]').join(',\n') + '\n}';
+  } catch (error) {
+    return 'state not read: ' + String(error);
+  }
+}
 /** The same folder after the workspace admin has confirmed it for its owner. */
 async function confirmed(notes: Notes) {
   const answer = await hand(boss, notes);
-  assert.equal(answer.status, 200, answer.text);
+  assert.equal(answer.status, 200, answer.status === 200 ? answer.text : answer.text + '\n' + await handOverState(notes));
   await settled(admin, tenantId);
   return notes;
 }
@@ -1009,9 +1039,9 @@ void test('a confirmed document is held in another space of the same owner, and 
   assert.deepEqual(await allowedIn(where), allowed([notes.archived, notes.trashed, notes.older]));
 });
 
-/** Asks for a move of a document that has two versions, as the page does. */
+/** Asks for a move of a document that has two versions, as the page does once the person confirmed who else will read it. */
 const move = (who: Person, target: Doc, to: Space) =>
-  call(who, '/kb/docs/' + target.id + '/move', { base_rev: 2, space_id: to.id }, 'POST');
+  call(who, '/kb/docs/' + target.id + '/move', { base_rev: 2, space_id: to.id, confirm_more_readers: true }, 'POST');
 const placeOf = async (target: Doc) => (await sql<{ space_id: string; path: string; data_level: string; held: boolean; rev: number }>`
   select space_id, path, data_level, held, rev from kb_docs where tenant_id = ${tenantId} and id = ${target.id}`.execute(admin)).rows[0];
 /** Of the versions 3, 2 and 1: which the list has for `who`, and which open. */
