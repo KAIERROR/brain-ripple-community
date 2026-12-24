@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
-import type { Browser, BrowserContext } from '@playwright/test';
+import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
 import { DESKTOP_PROTOCOL } from '../src/desktop-ipc.tsx';
-import { rail, signInHere } from './nav.ts';
+import { rail, sidebar, signInHere } from './nav.ts';
 
 const webUrl = () => String((test.info().config.metadata as Record<string, unknown>)['webUrl']);
 const contexts: BrowserContext[] = [];
@@ -73,17 +73,31 @@ async function mcpPage(browser: Browser) {
   const mac = page.getByRole('region', { name: '這台 Mac' });
   await mac.getByRole('navigation', { name: '這台 Mac 的設定' }).getByRole('button', { name: '擴充工具（進階）', exact: true }).click();
   const ext = mac.getByRole('region', { name: '我的擴充工具' });
-  return { ext, server, crm: ext.getByRole('switch', { name: '啟用 crm-fake' }), again: ext.getByRole('button', { name: '再試一次' }) };
+  return { page, ext, server, crm: ext.getByRole('switch', { name: '啟用 crm-fake' }), again: ext.getByRole('button', { name: '再試一次' }) };
+}
+
+/** The same state at phone width: `text` still shows, nothing is cut at the side, and a picture of it; then wide again. */
+async function narrowPicture(page: Page, ext: Locator, text: string, picture: string) {
+  const wide = page.viewportSize();
+  if (!wide) throw new Error('no viewport to go back to');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await sidebar(page).getByRole('button', { name: '收起', exact: true }).click();
+  await expect(ext).toContainText(text);
+  await expect(ext.getByRole('button', { name: '再試一次' })).toBeVisible();
+  await expect.poll(() => ext.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+  await ext.screenshot({ path: test.info().outputPath(picture) });
+  await page.setViewportSize(wide);
 }
 
 test('an MCP is on only once the server said yes; not reached, it says so and can be sent again', async ({ browser }) => {
-  const { again, crm, ext, server } = await mcpPage(browser);
+  const { again, crm, ext, page, server } = await mcpPage(browser);
   server.reachable = false;
   await crm.click();
   await expect(ext.getByRole('alert')).toContainText('伺服器還沒有收到，現在不能用。');
   await expect(crm).not.toBeChecked();
   await expect(crm).toBeEnabled();
   await ext.screenshot({ path: test.info().outputPath('mcp-not-received.png') });
+  await narrowPicture(page, ext, '伺服器還沒有收到，現在不能用。', 'mcp-not-received-narrow.png');
 
   server.reachable = true;
   server.asked.length = 0;
@@ -94,7 +108,7 @@ test('an MCP is on only once the server said yes; not reached, it says so and ca
 });
 
 test('an MCP turned off while the server is out of reach is off here, says the server does not know, and is not opened until it does', async ({ browser }) => {
-  const { again, crm, ext, server } = await mcpPage(browser);
+  const { again, crm, ext, page, server } = await mcpPage(browser);
   await crm.click();
   await expect(crm).toBeChecked();
 
@@ -103,6 +117,7 @@ test('an MCP turned off while the server is out of reach is off here, says the s
   await expect(crm).not.toBeChecked();
   await expect(ext).toContainText('這台 Mac 已關掉，伺服器還沒停用：crm-fake。');
   await ext.screenshot({ path: test.info().outputPath('mcp-off-not-sent.png') });
+  await narrowPicture(page, ext, '這台 Mac 已關掉，伺服器還沒停用：crm-fake。', 'mcp-off-not-sent-narrow.png');
   // Opening it again has to send that off first, so nothing new is asked of the server.
   server.asked.length = 0;
   await crm.click();
