@@ -1,10 +1,10 @@
 # test: apps/web/src/dispatch-local-content.test.tsx
 # expect-red: the question about local content does not stay for another form when the card can no longer be taken back
 diff --git a/apps/web/src/dispatch-card.tsx b/apps/web/src/dispatch-card.tsx
-index c03704825..114f49b93 100644
+index 3e882d4e5..3ba19e619 100644
 --- a/apps/web/src/dispatch-card.tsx
 +++ b/apps/web/src/dispatch-card.tsx
-@@ -170,7 +170,7 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
+@@ -178,7 +178,7 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
    // 收回 gives the card back to the dispatcher (the asker when they dispatched it): someone else gets it only after a yes.
    const asksLocal = form === 'reclaim' && sharesLocalContent(card, me, card.dispatcher, api);
    // The question belongs to the 收回 form: a card that can no longer be taken back shows it in no other form.

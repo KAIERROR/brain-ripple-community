@@ -66,8 +66,9 @@ export function pressedByHuman(action: HumanAction, event: ButtonClick): Promise
   });
 }
 
-/** What the signature says: which card, which answer, and when the card was made (its created_at, as the server sent it). */
-export type SignedAnswer = Pick<DesktopProofFields, 'kind' | 'id' | 'answer' | 'issued_at'>;
+/** What the signature says: which card, which answer, and when the card was made (its created_at, as the server sent it).
+ *  Never an MCP change: desktop_confirm does not sign one (contracts desktopConfirm). */
+export type SignedAnswer = Pick<DesktopProofFields, 'id' | 'answer' | 'issued_at'> & { kind: Exclude<DesktopProofFields['kind'], 'mcp_change'> };
 
 export const approveOf = (card: { id: string; created_at: string; kind?: string | undefined }): SignedAnswer => ({
   kind: card.kind === 'computer_use' ? 'computer_use_step' : 'approval', id: card.id, answer: 'approve', issued_at: card.created_at,
@@ -131,7 +132,7 @@ export function signedByHuman(action: HumanAction, about: SignedAnswer, event: B
   return tauriDesktop().call('desktop_confirm', {
     fields: { ...about, scope: 'once', ...signer }, click: { detail: held.detail, x: held.clientX, y: held.clientY, rect },
   }).then(signed => signed.proof, (problem: unknown) => {
-    if (problem === desktopConfirmNotPaired) return pressedByHuman(action, held);
+    if (problem instanceof DesktopFailure && problem.code === desktopConfirmNotPaired) return pressedByHuman(action, held);
     throw new HumanPressRefused(whyNotSigned(problem));
   });
 }

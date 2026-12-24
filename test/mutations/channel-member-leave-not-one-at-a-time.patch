@@ -1,0 +1,14 @@
+# test: apps/api/test/channel-member-leave.integration.ts
+# expect-red: two owners leaving at the same moment: one goes, the other is refused, so the channel keeps an owner
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -499,8 +499,6 @@
+   // Removal only narrows access, so it does not wait for Computer Use (refuseWhileComputerUse guards changes that open it).
+   if (!self && access.role !== 'owner') throw new ApiError('FORBIDDEN', '只有頻道擁有者可以把人移出這個頻道。');
+   // One change to a channel's members at a time, so two owners leaving together cannot leave it without one.
+-  await sql`select pg_advisory_xact_lock(hashtextextended(${'channel-members:' + session.tenantId + ':' + channelId}, 0))`
+-    .execute(tx);
+   const target = (await sql<{ role: 'owner' | 'member' }>`select role from channel_members
+     where tenant_id = ${session.tenantId} and channel_id = ${channelId} and user_id = ${userId}`.execute(tx)).rows.at(0);
+   if (!target) throw new ApiError('NOT_FOUND');

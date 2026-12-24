@@ -147,6 +147,40 @@ test('the refusal of a folder above its new owner\'s limit has its own code, and
   }
 });
 
+// The Agent API's side of it: what the App asks about, the Bridge reads and the server keeps is one shape.
+test('an MCP change names every tool once with its format, and turning a server off can only say off', async () => {
+  const { agentApiPaths, mcpChangeRequest, mcpServerOffResult } = await import('./a2a.ts');
+  const { mcpAcceptChange } = await import('./desktop.ts');
+  const tool = { tool: 'search', schema_hash: 'a'.repeat(64) };
+  const accept = { op: 'accept', server: { name: 'notes', transport: 'http', target: 'https://mcp.example.test:443/' }, tools: [tool] };
+  const mark = { op: 'mark_readonly', server_key: 'b'.repeat(32), ...tool };
+  expect(mcpChangeRequest.parse(accept)).toEqual(mcpAcceptChange.parse(accept));
+  expect(mcpChangeRequest.parse(mark)).toEqual(mark);
+  for (const refused of [{ ...accept, tools: [tool, tool] }, { ...accept, tools: [{ ...tool, tool: 'a__b' }] }, { ...accept, tools: [{ tool: 'search' }] },
+    { ...accept, server_key: mark.server_key }, { ...accept, fingerprint: 'a'.repeat(64) }, { ...mark, server_key: 'notes' }, { ...mark, risk: 'A0' }]) {
+    expect(mcpChangeRequest.safeParse(refused).success, JSON.stringify(refused)).toBe(false);
+  }
+  expect(agentApiPaths.mcpServerOff(mark.server_key)).toBe('/api/mcp/servers/' + mark.server_key + '/off');
+  expect(mcpServerOffResult.safeParse({ server_key: mark.server_key, enabled: false }).success).toBe(true);
+  expect(mcpServerOffResult.safeParse({ server_key: mark.server_key, enabled: true }).success).toBe(false);
+});
+
+// Taking back a card that holds the asker's local content: only a plain yes counts, and the refusal that asks for it is an
+// error code both the dispatch routes and the web's shared error envelope know.
+test('taking a dispatch card back: the yes to local content is true or left out, and its refusal is a known error', async () => {
+  const { dispatchErrorCode, dispatchReclaim } = await import('./dispatch.ts');
+  const { chatApiError } = await import('./chat.ts');
+  expect(dispatchReclaim.safeParse({ expected_version: 1 }).success).toBe(true);
+  expect(dispatchReclaim.safeParse({ expected_version: 1, share_local_content: true }).success).toBe(true);
+  expect(dispatchReclaim.safeParse({ share_local_content: true }).success).toBe(false);
+  for (const share of [false, null, 'true', 1]) {
+    expect(dispatchReclaim.safeParse({ expected_version: 1, share_local_content: share }).success).toBe(false);
+  }
+  const code = 'LOCAL_CONTENT_CONFIRM';
+  expect(dispatchErrorCode.safeParse(code).success).toBe(true);
+  expect(chatApiError.safeParse({ error: { code, message: '請先確認', retryable: false } }).success).toBe(true);
+});
+
 // The Bridge sends a code and an item id, never a word of the question.
 test('agent_ask event: strict shape, loose strings, and answers only for the four server questions', async () => {
   const { agentAskAnswer, agentAskCode, bridgeEvent, eventsResponse } = await import('./bridge.ts');

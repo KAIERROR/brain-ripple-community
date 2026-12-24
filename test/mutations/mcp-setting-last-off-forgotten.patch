@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: a list with nothing in it leaves no file and no folder
+diff --git a/apps/bridge/src/extensions-file.ts b/apps/bridge/src/extensions-file.ts
+--- a/apps/bridge/src/extensions-file.ts
++++ b/apps/bridge/src/extensions-file.ts
+@@ -90,7 +90,7 @@
+ 
+ /** In place whole or not at all. With nothing left to keep, the file goes, and its folder when nothing else is in it. */
+ export async function saveExtensions(root: string, state: ExtensionsState) {
+-  if (state.mcp_servers.length === 0 && state.keys_left.length === 0 && !state.offs?.length) {
++  if (state.mcp_servers.length === 0 && state.keys_left.length === 0) {
+     await rm(fileOf(root), { force: true });
+     await rmdir(root).catch(() => undefined);
+     return;
