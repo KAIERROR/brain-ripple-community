@@ -12,7 +12,7 @@ import { symmetricEncrypt } from 'better-auth/crypto';
 import { audit, verifyAudit } from '@brain-ripple/audit';
 import { joinNoticePaths, joinNoticeRequired, joinNoticeVersion } from '@brain-ripple/contracts/auth';
 import { computerUseRunningText } from '@brain-ripple/contracts/desktop';
-import { driveApiPaths, driveScope } from '@brain-ripple/contracts/drive';
+import { driveApiPaths, driveLinkStart, driveOffMessage, driveScope, driveStatus } from '@brain-ripple/contracts/drive';
 import { invitationList } from '@brain-ripple/contracts/members';
 import { createAuthenticatedApp, makeAuth } from '../src/auth.ts';
 import { createFirstInvite, FirstInviteRefused } from '../src/first-invite.ts';
@@ -436,6 +436,136 @@ void test('disconnecting Google Drive asks Google to revoke that grant only; the
   assert.equal(await disconnect(session), 200);
   assert.equal(revoked.length, 2);
   assert.equal((await signedInAs(session)).email, email, 'still signed in');
+});
+
+/**
+ * One person and three servers that share the database and the secret: Google Drive in use, not in use (no DRIVE_ENABLED),
+ * and in use without a Google sign-in. Google is mocked; its answer carries a Drive grant when the consent asked for one.
+ */
+function driveSwitchWorld(t: TestContext) {
+  const email = randomUUID() + '@example.test';
+  const codes = new Map<string, { id_token: string; drive: boolean }>();
+  const revoked: (string | null)[] = [];
+  const events: AuditInput[] = [];
+  t.mock.method(globalThis, 'fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+    const href = input instanceof Request ? input.url : String(input);
+    const fields = new URLSearchParams(typeof init?.body === 'string' || init?.body instanceof URLSearchParams ? init.body : '');
+    if (href === 'https://www.googleapis.com/oauth2/v3/certs') return Promise.resolve(Response.json({ keys: [jwk] }));
+    if (href === 'https://oauth2.googleapis.com/token') {
+      const issued = codes.get(fields.get('code') ?? '');
+      return Promise.resolve(Response.json({ id_token: issued?.id_token, access_token: 'fixture-access', refresh_token: 'fixture-refresh',
+        token_type: 'Bearer', expires_in: 300, ...(issued?.drive && { scope: 'openid email profile ' + driveScope }) }));
+    }
+    if (href === 'https://oauth2.googleapis.com/revoke') {
+      revoked.push(fields.get('token'));
+      return Promise.resolve(Response.json({}));
+    }
+    return Promise.reject(new Error('Unexpected external request'));
+  });
+  const withoutGoogle = { baseURL, webOrigin, secret: randomUUID() + randomUUID(), allowedEmails: new Set([email]) };
+  const config = { ...withoutGoogle, google: { clientId, clientSecret: 'fixture-only' } };
+  const recording = { async record(tx: Parameters<typeof audit.record>[0], input: AuditInput) {
+    await audit.record(tx, input);
+    events.push(input);
+  } };
+  const options = { authz: memoryAuthz(), notice: { gate: false } };
+  const on = createAuthenticatedApp(db, config, recording, { ...options, driveEnabled: true });
+  const off = createAuthenticatedApp(db, config, recording, options);
+  const onWithoutGoogle = createAuthenticatedApp(db, withoutGoogle, recording, { ...options, driveEnabled: true });
+  type Server = typeof on;
+  const headers = { origin: webOrigin, 'content-type': 'application/json' };
+  // Like a browser: an expired (empty) cookie is dropped.
+  const cookies = (response: Response) => response.headers.getSetCookie().map((value) => value.split(';')[0] ?? '')
+    .filter((pair) => !pair.endsWith('=')).join('; ');
+  /** Google sends the person back, to this server, after the consent that `start` began. */
+  const comeBack = (server: Server, start: Response, consent: string, session = '') => {
+    const asked = new URL(consent).searchParams;
+    const code = randomUUID();
+    codes.set(code, { id_token: idToken(email, asked.get('nonce')), drive: asked.get('scope')?.split(' ').includes(driveScope) ?? false });
+    return server.request(baseURL + '/api/auth/callback/google?' + new URLSearchParams({ code, state: asked.get('state') ?? '' }).toString(),
+      { headers: { cookie: [session, cookies(start)].filter(Boolean).join('; ') } });
+  };
+  return {
+    email, on, off, onWithoutGoogle, revoked, events, comeBack,
+    async login(server: Server) {
+      const start = await server.request(baseURL + '/api/auth/sign-in/social', {
+        method: 'POST', headers, body: JSON.stringify({ provider: 'google', callbackURL: webOrigin }),
+      });
+      const back = await comeBack(server, start, z.object({ url: z.string() }).parse(await start.json()).url);
+      assert.equal(back.status, 302);
+      assert.ok(!back.headers.get('location')?.includes('error='), back.headers.get('location') ?? '');
+      return cookies(back);
+    },
+    person: async (server: Server, session: string) => z.object({ user: z.object({ id: z.string(), email: z.string() }) })
+      .parse(await (await server.request(baseURL + '/api/auth/get-session', { headers: { cookie: session } })).json()).user,
+    status: async (server: Server, session: string) => driveStatus.parse(
+      await (await server.request(baseURL + driveApiPaths.status, { headers: { cookie: session } })).json()),
+    startLink: (server: Server, session: string) => server.request(baseURL + driveApiPaths.link,
+      { method: 'POST', headers: { ...headers, cookie: session }, body: '{}' }),
+    unlink: (server: Server, session: string) => server.request(baseURL + driveApiPaths.link,
+      { method: 'DELETE', headers: { origin: webOrigin, cookie: session } }),
+    /** What is stored of the person's Google grant: both tokens, and whether the scope has Drive. */
+    async stored() {
+      const rows = (await sql<{ accessToken: string | null; refreshToken: string | null; scope: string | null }>`
+        select a."accessToken", a."refreshToken", a.scope from "account" a join "user" u on u.id = a."userId"
+        where lower(u.email) = ${email}`.execute(admin)).rows;
+      return rows.map((row) => [row.accessToken !== null, row.refreshToken !== null, row.scope?.includes(driveScope) ?? false]);
+    },
+  };
+}
+
+void test('without DRIVE_ENABLED people sign in with Google as before, and nobody can start linking Google Drive', async (t) => {
+  const world = driveSwitchWorld(t);
+  const session = await world.login(world.off);
+  assert.equal((await world.person(world.off, session)).email, world.email, 'signed in');
+  assert.deepEqual(await world.status(world.off, session), { available: false, linked: false, disabled: true });
+  const refused = await world.startLink(world.off, session);
+  assert.equal(refused.status, 404);
+  assert.deepEqual(await refused.json(), { error: { code: 'DRIVE_DISABLED', message: driveOffMessage, retryable: false } });
+
+  // Control: the same person where Drive is in use.
+  assert.deepEqual(await world.status(world.on, session), { available: true, linked: false });
+  const start = await world.startLink(world.on, session);
+  assert.equal(start.status, 200);
+  assert.ok(new URL(driveLinkStart.parse(await start.json()).url).searchParams.get('scope')?.split(' ').includes(driveScope));
+  // In use, but without a Google sign-in there is nothing to link with.
+  assert.deepEqual(await world.status(world.onWithoutGoogle, session), { available: false, linked: false });
+  const unset = await world.startLink(world.onWithoutGoogle, session);
+  assert.equal(unset.status, 503);
+  assert.equal(z.object({ error: z.object({ code: z.string() }) }).parse(await unset.json()).error.code, 'GOOGLE_LOGIN_UNAVAILABLE');
+});
+
+void test('without DRIVE_ENABLED a person who linked Google Drive earlier sees that link and can end it, at Google too', async (t) => {
+  const world = driveSwitchWorld(t);
+  const session = await world.login(world.on);
+  const start = await world.startLink(world.on, session);
+  await world.comeBack(world.on, start, driveLinkStart.parse(await start.json()).url, session);
+  assert.deepEqual(await world.status(world.on, session), { available: true, linked: true });
+  assert.deepEqual(await world.stored(), [[true, true, true]]);
+
+  assert.deepEqual(await world.status(world.off, session), { available: false, linked: true, disabled: true });
+  assert.equal((await world.unlink(world.off, session)).status, 204);
+  assert.deepEqual(world.revoked, ['fixture-refresh'], 'Google was asked to end that grant');
+  assert.deepEqual(await world.stored(), [[false, false, false]]);
+  assert.deepEqual(await world.status(world.off, session), { available: false, linked: false, disabled: true });
+  assert.equal((await world.person(world.off, session)).email, world.email, 'still signed in');
+});
+
+void test('a Google Drive consent that ends on a server without DRIVE_ENABLED links nothing and stores no token', async (t) => {
+  const world = driveSwitchWorld(t);
+  const session = await world.login(world.on);
+  const linkedEvents = () => world.events.filter((entry) => entry.action === 'drive.linked').length;
+  const late = await world.startLink(world.on, session);
+  assert.equal((await world.comeBack(world.off, late, driveLinkStart.parse(await late.json()).url, session)).status, 302);
+  assert.deepEqual(await world.stored(), [[false, false, false]]);
+  assert.equal(linkedEvents(), 0);
+  assert.equal((await world.person(world.off, session)).email, world.email, 'still signed in');
+
+  // Control: the same consent where Drive is in use.
+  const start = await world.startLink(world.on, session);
+  assert.equal((await world.comeBack(world.on, start, driveLinkStart.parse(await start.json()).url, session)).status, 302);
+  assert.deepEqual(await world.stored(), [[true, true, true]]);
+  assert.equal(linkedEvents(), 1);
 });
 
 void test('only a verified invitee can join; cancellation, expiry, guest channels and member revocation', async (t) => {

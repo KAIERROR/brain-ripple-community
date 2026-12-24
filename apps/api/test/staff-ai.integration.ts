@@ -24,7 +24,7 @@ const hook: StaffPlanProposalHandler = (_o, _tx, _session, input) => {
 };
 let world: Awaited<ReturnType<typeof startWorld>>;
 before(async () => {
-  world = await startWorld('staff-ai', { orchestration: { staffAiPlan: true, staffAiPerDay: 2, staffPlanProposal: hook } });
+  world = await startWorld('staff-ai', { driveEnabled: true, orchestration: { staffAiPlan: true, staffAiPerDay: 2, staffPlanProposal: hook } });
 });
 after(async () => { await world.close(); });
 

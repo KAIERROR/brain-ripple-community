@@ -1,0 +1,15 @@
+# test: apps/api/test/drive-revoke.integration.ts
+# expect-red: unlinking still ends the grant, here and at Google, on a server that does not use Google Drive
+diff --git a/apps/api/src/auth.ts b/apps/api/src/auth.ts
+index ef9f1d62..ee77bc26 100644
+--- a/apps/api/src/auth.ts
++++ b/apps/api/src/auth.ts
+@@ -674,7 +674,7 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
+       if (deleted) await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'drive.unlinked' });
+       return deleted;
+     });
+-    if (await drive.revoke(grant)) return c.body(null, 204);
++    if (!driveOn || await drive.revoke(grant)) return c.body(null, 204);
+     await recordRevokeFailure(db, audit, { tenantId: session.tenantId, actorId: session.userId, userId: session.userId });
+     return c.json(driveUnlinked.parse({ google_confirmed: false }));
+   });

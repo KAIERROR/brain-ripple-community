@@ -1,0 +1,14 @@
+# test: apps/api/test/dm.integration.ts
+# expect-red: a direct message is claimed with Drive tools only on a server that uses Google Drive
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index e15277c9..c293939a 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1031,7 +1031,6 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+           ...localFields,
+           external_services: await externalServices(tx, session.tenantId),
+           // Without this field the Bridge gives the Agent no Drive tools.
+-          ...(!driveEnabled && { drive: undefined }),
+         });
+         const resuming = row.status === 'waiting_quota';
+         const fromKb = dataLevelRank[kbLevel]

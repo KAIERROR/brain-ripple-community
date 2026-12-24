@@ -3,7 +3,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { sql } from 'kysely';
 import { z } from 'zod';
 
-import { driveFile, driveMessages, driveScope } from '@brain-ripple/contracts/drive';
+import { driveFile, driveMessages, driveOffMessage, driveScope } from '@brain-ripple/contracts/drive';
 import type { DriveFile, DriveReadResult, DriveSearchResult, DriveUnavailableReason } from '@brain-ripple/contracts/drive';
 import { aiExcludeFolderRule, aiExcludeFolderSensitive, isAiExcludedInFolders, kbMaxFileBytes } from '@brain-ripple/contracts/kb';
 import { cutText } from '@brain-ripple/contracts/text';
@@ -430,7 +430,10 @@ export function betterAuthDriveTokens(db: Db, api: AccessTokenApi): DriveTokens 
   };
 }
 
-const unavailable = (reason: DriveUnavailableReason) => ({ status: 'unavailable' as const, reason, message: driveMessages[reason] });
+/** 'off': the server does not use Google Drive (DRIVE_ENABLED). */
+const unavailable = (reason: DriveUnavailableReason | 'off') => (reason === 'off'
+  ? { status: 'unavailable' as const, reason: 'drive_error' as const, message: driveOffMessage }
+  : { status: 'unavailable' as const, reason, message: driveMessages[reason] });
 
 function failed(problem: unknown) {
   if (problem instanceof DriveAuthError) return unavailable('not_linked');

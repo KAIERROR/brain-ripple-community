@@ -151,6 +151,8 @@ export interface OrchestrationRouteOptions {
   /** Claim long poll. Default 25 s. */
   claimWaitMs?: number;
   attachmentRetentionDays?: number | null;
+  /** The asker's Google Drive may be offered to a task. Default off. */
+  driveEnabled?: boolean;
 }
 
 const engineNames: Readonly<Record<string, string>> = { claude: 'Claude', codex: 'Codex' };
@@ -667,7 +669,7 @@ async function lockActiveBridge(tx: DbTransaction, { session, bridgeId }: Bridge
 const bridgeLimit = bodyLimit({ maxSize: 4 * 1024 * 1024, onError: (c) => c.json(errorBody('PAYLOAD_TOO_LARGE'), 413) });
 
 export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGate, dispatch, dispatchTasks, audit, bridgeGate,
-  tokenPepper, claimWaitMs = 25_000, attachmentRetentionDays = null }: OrchestrationRouteOptions) {
+  tokenPepper, claimWaitMs = 25_000, attachmentRetentionDays = null, driveEnabled = false }: OrchestrationRouteOptions) {
   const routes = new Hono<{ Variables: { bridge: BridgeSession } }>();
   const requestToken = (c: { req: { header: (name: string) => string | undefined } }) =>
     /^Bearer ([A-Za-z0-9_-]{32,128})$/.exec(c.req.header('authorization') ?? '')?.[1];
@@ -1028,6 +1030,8 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
           ...(memoryFields && { memory: memoryFields }),
           ...localFields,
           external_services: await externalServices(tx, session.tenantId),
+          // Without this field the Bridge gives the Agent no Drive tools.
+          ...(!driveEnabled && { drive: undefined }),
         });
         const resuming = row.status === 'waiting_quota';
         const fromKb = dataLevelRank[kbLevel]

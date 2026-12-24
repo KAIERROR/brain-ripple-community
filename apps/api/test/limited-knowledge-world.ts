@@ -46,7 +46,7 @@ const app = createApp(db, (request) => {
   const userId = request.headers.get('cookie') ?? '';
   const tenantId = tenantOf.get(userId);
   return Promise.resolve(tenantId ? { tenantId, userId } : null);
-}, audit, { authzSync: sync, agentAccess: access, orchestrator, bridgeTokenPepper: pepper, claimWaitMs: 0,
+}, audit, { authzSync: sync, agentAccess: access, orchestrator, bridgeTokenPepper: pepper, claimWaitMs: 0, driveEnabled: true,
   kb: new KbService(db, sync, () => undefined),
   drive: new DriveService(db, fixtureDriveClient([driveFile]), (userId) => Promise.resolve(fixtureDriveToken(userId + '@example.test'))) });
 after(async () => {

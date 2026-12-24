@@ -4,7 +4,8 @@ import { KbService } from './kb.ts';
 import { DriveService, betterAuthDriveTokens, googleDriveClient, hasDriveScope, recordRevokeFailure } from './drive.ts';
 import type { DriveClient } from './drive.ts';
 import {
-  driveApiPaths, driveDefaultReturn, driveLinkRequest, driveLinkStart, driveReturnPath, driveScope, driveStatus, driveUnlinked,
+  driveApiPaths, driveDefaultReturn, driveLinkRequest, driveLinkStart, driveOffMessage, driveReturnPath, driveScope, driveStatus,
+  driveUnlinked,
 } from '@brain-ripple/contracts/drive';
 import { randomUUID } from 'node:crypto';
 import { betterAuth } from 'better-auth';
@@ -231,6 +232,8 @@ export function createAuthenticatedApp(db: Db, config: AuthConfig, audit: Audit,
 // The app plus the pieces the realtime gateway reuses: the same session resolver, Origin list and agent access.
 export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, options: AppOptions = {}) {
   const auth = makeAuth(db, config);
+  // Off: nobody can link, and nothing is read. The Drive service below stays for what ends a stored link: unlinking and leaving.
+  const driveOn = options.driveEnabled ?? false;
   const sync = options.authzSync ?? options.agentAccess?.sync
     ?? new AuthzSync(db, options.authz ?? unavailableAuthz, undefined, { syncDb: options.authzSyncDb, ...options.authzPendingWait });
   const agentAccess = options.agentAccess ?? new AgentAccess(sync);
@@ -321,7 +324,10 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
           return true;
         }, async (email) => {
           await sql`select pg_advisory_xact_lock(hashtextextended(${'signin:' + email}, 0))`.execute(tx);
-        }, undefined, (userId) => { driveLinked = userId; }, desktopUser);
+        }, undefined, (userId) => {
+          // Switched off while Google asked the person: without a link here, everything the callback stored is rolled back.
+          if (driveOn) driveLinked = userId;
+        }, desktopUser);
         const existing = path === '/api/auth/sign-out'
           ? await scopedAuth.api.getSession({ headers: request.headers, query: { disableRefresh: true } })
           : null;
@@ -631,7 +637,8 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
 
   app.get(driveApiPaths.status, async (c) => {
     const session = await requireMember(c.req.raw);
-    return c.json(driveStatus.parse({ available: drive.available, linked: await drive.linked(session.userId) }));
+    const linked = await drive.linked(session.userId);
+    return c.json(driveStatus.parse(driveOn ? { available: drive.available, linked } : { available: false, linked, disabled: true }));
   });
 
   // Starts Google's consent for drive.readonly on the signed-in person's own Google account. The scope is fixed
@@ -640,6 +647,7 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
     const session = await requireMember(c.req.raw);
     const input = driveLinkRequest.safeParse(await readBody(c.req.raw));
     if (!input.success) throw new ApiError('BAD_REQUEST');
+    if (!driveOn) return c.json({ error: { code: 'DRIVE_DISABLED', message: driveOffMessage, retryable: false } }, 404);
     if (!config.google || !drive.available) {
       return c.json({ error: { code: 'GOOGLE_LOGIN_UNAVAILABLE', message: '此環境尚未設定 Google 登入。', retryable: false } }, 503);
     }

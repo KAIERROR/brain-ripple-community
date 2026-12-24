@@ -1,0 +1,15 @@
+# test: apps/web/src/drive-settings.test.tsx
+# expect-red: starting a link after Google Drive was switched off says that it is not in use
+diff --git a/apps/web/src/drive-settings.tsx b/apps/web/src/drive-settings.tsx
+index 81419b5d..108332b2 100644
+--- a/apps/web/src/drive-settings.tsx
++++ b/apps/web/src/drive-settings.tsx
+@@ -8,7 +8,7 @@ import { request } from './api.ts';
+ export const driveLinkMessages = {
+   503: '此環境尚未設定 Google 登入，無法連結 Google Drive。',
+   409: '你是用 GitHub 登入的；Google Drive 只能連結到用 Google 登入的帳號。',
+-  404: driveOffMessage,
++  404: '找不到這筆資料。請重新整理後再試。',
+ } as const;
+ 
+ /** The way out that is always there: the person ends the grant on Google's own page. */

@@ -5,6 +5,7 @@
 //  3. Unless Google confirmed, that is recorded and told: to the person who unlinks, to the workspace admin after a removal.
 //  4. Two unlinks at the same moment end the grant once.
 //  5. A rolled back change keeps the grant and asks nothing.
+//  6. A server that does not use Google Drive still ends a grant it has stored, in all three ways.
 import assert from 'node:assert/strict';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
@@ -99,10 +100,13 @@ const google: typeof fetch = async (input, init) => {
 };
 
 const googleClient = googleDriveClient({ fetch: google });
-const { app } = createAuthenticated(db, config, recordingAudit, {
+const appOptions = {
   authzSync: sync, notice: { gate: false },
-  driveClient: { ...fixtureDriveClient([]), revoke: (token, signal) => googleClient.revoke(token, signal) },
-});
+  driveClient: { ...fixtureDriveClient([]), revoke: (token: string, signal: AbortSignal) => googleClient.revoke(token, signal) },
+};
+const { app } = createAuthenticated(db, config, recordingAudit, { ...appOptions, driveEnabled: true });
+/** The same server without DRIVE_ENABLED. */
+const { app: driveOffApp } = createAuthenticated(db, config, recordingAudit, appOptions);
 
 // ---- People ------------------------------------------------------------------------------
 
@@ -142,12 +146,12 @@ async function storedTokens(id: string) {
 const isMember = async (id: string) => (await sql`select 1 from "member" where "organizationId" = ${tenantId} and "userId" = ${id}`
   .execute(admin)).rows.length > 0;
 
-async function request(who: string, method: string, path: string) {
+async function request(who: string, method: string, path: string, server = app) {
   const token = randomBytes(24).toString('base64url');
   await sql`insert into "session" (id, token, "userId", "expiresAt", "createdAt", "updatedAt", "activeOrganizationId")
     values (${'ses_' + randomUUID()}, ${token}, ${who}, now() + interval '1 hour', now(), now(), ${tenantId})`.execute(admin);
   const signed = token + '.' + createHmac('sha256', config.secret).update(token).digest('base64');
-  return app.request(config.baseURL + path, { method, headers: {
+  return server.request(config.baseURL + path, { method, headers: {
     origin: config.webOrigin, cookie: 'better-auth.session_token=' + encodeURIComponent(signed),
   } });
 }
@@ -182,9 +186,9 @@ after(async () => {
 // ---- 1 and 2. Every way a grant ends, with every answer from Google ------------------------
 
 const ways = [
-  { name: 'unlinking', leaves: false, by: (id: string) => id, tells: [], end: (id: string) => request(id, 'DELETE', driveApiPaths.link) },
-  { name: 'removing a member', leaves: true, by: () => chief, tells: [boss], end: (id: string) => request(chief, 'DELETE', '/api/members/' + id) },
-  { name: 'leaving the workspace', leaves: true, by: (id: string) => id, tells: [], end: (id: string) => request(id, 'POST', workspaceApiPaths.leave) },
+  { name: 'unlinking', leaves: false, by: (id: string) => id, tells: [], end: (id: string, server = app) => request(id, 'DELETE', driveApiPaths.link, server) },
+  { name: 'removing a member', leaves: true, by: () => chief, tells: [boss], end: (id: string, server = app) => request(chief, 'DELETE', '/api/members/' + id, server) },
+  { name: 'leaving the workspace', leaves: true, by: (id: string) => id, tells: [], end: (id: string, server = app) => request(id, 'POST', workspaceApiPaths.leave, server) },
 ] as const;
 
 for (const way of ways) {
@@ -281,5 +285,22 @@ for (const way of ways) {
     assert.deepEqual(await storedTokens(id), stored);
     assert.equal(await isMember(id), true);
     assert.equal(calls.get(id), undefined);
+  });
+}
+
+// ---- 6. A server that does not use Google Drive ---------------------------------------------
+
+for (const way of ways) {
+  void test(way.name + ' still ends the grant, here and at Google, on a server that does not use Google Drive', async () => {
+    const { id } = await linked('off', 'ok');
+    await settle();
+    const ended = await way.end(id, driveOffApp);
+    assert.deepEqual([ended.status, await ended.text()], [204, '']);
+    assert.deepEqual(await storedTokens(id), [null, null, null]);
+    assert.equal(await isMember(id), !way.leaves);
+    assert.deepEqual((calls.get(id) ?? []).map((call) => [call.href, call.fields]),
+      [['https://oauth2.googleapis.com/revoke', [['token', refreshToken(id)]]]], 'Google was asked once, with the refresh token');
+    assert.equal(audited.filter((entry) => entry.action === 'drive.unlinked' && (entry.objectId ?? entry.actorId) === id).length, 1);
+    assert.deepEqual(await recordedFailures(id), []);
   });
 }

@@ -1,0 +1,14 @@
+# test: apps/api/test/auth.integration.ts
+# expect-red: without DRIVE_ENABLED a person who linked Google Drive earlier sees that link and can end it, at Google too
+diff --git a/apps/api/src/auth.ts b/apps/api/src/auth.ts
+index ef9f1d62..8c7da80b 100644
+--- a/apps/api/src/auth.ts
++++ b/apps/api/src/auth.ts
+@@ -669,6 +669,7 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
+ 
+   app.delete(driveApiPaths.link, async (c) => {
+     const session = await requireMember(c.req.raw);
++    if (!driveOn) return c.json({ error: { code: 'DRIVE_DISABLED', message: driveOffMessage, retryable: false } }, 404);
+     const grant = await withSession(db, session, async (tx) => {
+       const deleted = await drive.unlink(tx, session.userId);
+       if (deleted) await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'drive.unlinked' });

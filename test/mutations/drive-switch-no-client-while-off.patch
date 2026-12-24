@@ -1,0 +1,15 @@
+# test: apps/api/test/drive-revoke.integration.ts
+# expect-red: removing a member still ends the grant, here and at Google, on a server that does not use Google Drive
+diff --git a/apps/api/src/auth.ts b/apps/api/src/auth.ts
+index ef9f1d62..f75b0769 100644
+--- a/apps/api/src/auth.ts
++++ b/apps/api/src/auth.ts
+@@ -238,7 +238,7 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
+     ?? new AuthzSync(db, options.authz ?? unavailableAuthz, undefined, { syncDb: options.authzSyncDb, ...options.authzPendingWait });
+   const agentAccess = options.agentAccess ?? new AgentAccess(sync);
+   const kb = options.kb ?? new KbService(db, sync);
+-  const driveClient: DriveClient | undefined = options.driveClient ?? (config.google ? googleDriveClient() : undefined);
++  const driveClient: DriveClient | undefined = driveOn ? options.driveClient ?? (config.google ? googleDriveClient() : undefined) : undefined;
+   const drive = options.drive ?? new DriveService(db, driveClient, betterAuthDriveTokens(db, auth.api), {
+     openToken: async (stored) => symmetricDecrypt({ key: (await auth.$context).secretConfig, data: stored }),
+   });
