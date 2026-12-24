@@ -1,0 +1,5 @@
+test/mutations/agent-author-line-channel.patch
+test/mutations/agent-author-line-thread.patch
+test/mutations/agent-author-line-topic-first.patch
+test/mutations/agent-author-line-topic-keeps-mark.patch
+test/mutations/agent-author-line-topic-more-lines.patch
