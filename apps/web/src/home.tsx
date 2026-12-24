@@ -35,6 +35,7 @@ import { routeHash } from './route.ts';
 import type { Route } from './route.ts';
 import type { S5aApi } from './s5a-api.ts';
 import { StatusSelect } from './status-select.tsx';
+import { workItemHint } from './title-hint.ts';
 import { isOpen } from './use-agents.ts';
 import type { AgentsState } from './use-agents.ts';
 import { AgentAvatar } from './agent-avatar/agent-avatar.tsx';
@@ -405,9 +406,10 @@ export function Home({ user, members, onUnauthorized, only }: {
       {error && <p className="error" role="alert">{error}</p>}
       {showForm && (
         <form className="entry-form" aria-label={`新增${heading}`} onSubmit={submit}>
-          <label>標題<input name="title" required maxLength={200} /></label>
+          <label>標題<input name="title" required maxLength={200} aria-describedby={isWork ? 'work-item-hint' : undefined} /></label>
           {isWork ? <>
-            <label>說明<textarea name="description" maxLength={16000} /></label>
+            <p id="work-item-hint" className="muted">{workItemHint}</p>
+            <label>說明<textarea name="description" maxLength={16000} aria-describedby="work-item-hint" /></label>
             <div className="form-grid">
               <label>負責人<input value={user.name} readOnly /></label>
               <label>期限<input type="date" name="due" /></label>
