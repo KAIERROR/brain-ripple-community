@@ -1,0 +1,16 @@
+# test: apps/bridge/test/change-drafts-mcp.test.ts
+# expect-red: a card whose answer never came is asked for once and reported as unsure
+# expect-red: and a card is asked for once
+diff --git a/apps/bridge/src/change-drafts-qa.ts b/apps/bridge/src/change-drafts-qa.ts
+--- a/apps/bridge/src/change-drafts-qa.ts
++++ b/apps/bridge/src/change-drafts-qa.ts
+@@ -78,8 +78,7 @@
+         answer = await send();
+       } catch (error) {
+         // A 4xx was refused before a card was made; any other failure may have come after it.
+-        if (!write || signal.aborted || (error instanceof HttpError && error.status < 500)) throw error;
+-        return { outcome: 'unsure' };
++        throw error;
+       }
+       const wait = waits[attempt];
+       if (answer.outcome !== 'busy' || wait === undefined) return answer;

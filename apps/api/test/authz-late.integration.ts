@@ -623,6 +623,9 @@ void test('on-call is told of the tenant whose reads fail and not of the one tha
   const home = server([]), { sync, alerts, lines } = home;
   sync.start([here, there], every, every);
   try {
+    // The rebuilds run one after the other, so once the second one fails nothing of the first is left to mark or to push.
+    await until('the first one is confirmed', () => lines.some((line) => line.startsWith('[authz] tenant confirmed')));
+    await until('the rebuild of the other one fails', () => lines.some((line) => line.startsWith('[authz] rebuild failed')));
     await advance(home, [here], 9);
     assert.ok(lines.includes(notRead), 'control: the other one is not read');
     assert.deepEqual(alerts, []);

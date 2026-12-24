@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-texts.test.ts
+# expect-red: puts them after the Agent
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 68e61a8cd..df766824b 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -714,7 +714,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
+     cwd: input.cwd,
+     additionalDirectories: usable,
+     env,
+-    settingSources: [],
++    settingSources: ['user'],
+     // A task that may be raised lists the tools of the highest level it can reach; the gate (decideTool) still
+     // allows only what the CURRENT level allows, and the level changes only when the asker approves.
+     tools: claudeTools(raise ? 'A2' : input.task.action_level, webSearchOn(input.task)),

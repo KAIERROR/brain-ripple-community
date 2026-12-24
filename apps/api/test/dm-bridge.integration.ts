@@ -197,6 +197,23 @@ const taskFlags = async (id: string) => (await sql<{ claimed_local: boolean; loc
 const localRefusals = (taskId: string) => audited.filter((entry) => entry.action === 'task.local_refused' && entry.objectId === taskId)
   .map((entry) => entry.metadata);
 
+void test('a private request to an own Agent is not offered the tools that prepare changes to people, also where they are on', async (t) => {
+  const withTools = createApp(db, resolveSession, recordingAudit, { agentAccess: access, rateLimits: relaxed(), orchestrator,
+    bridgeTokenPepper: pepper, claimWaitMs: 500, staffChangeDrafts: true });
+  const own = await agent('frank', 'personal');
+  const bridge = await rawBridge('frank');
+  t.after(() => bridge.retire());
+  const sent = await send('frank', own.id, unique('make somebody an admin'));
+  const given = await waitUntil(async () => {
+    const response = await withTools.request('/api/bridge/claim', { method: 'POST',
+      headers: { authorization: 'Bearer ' + bridge.token, 'content-type': 'application/json' }, body: '{}' });
+    const { task: claimed } = claimResponse.parse(await response.json());
+    return claimed?.task_id === sent.task.id ? claimed : undefined;
+  }, 10_000, 'claim ' + sent.task.id);
+  assert.equal(given.change_drafts, undefined);
+  await complete(bridge.token, sent.task.id, 'Done');
+});
+
 void test('K-2: local only for the asker\'s own agent in a DM on their own Bridge; schedules and channels never', async () => {
   const bridge = await rawBridge('carol');
   const mine = await send('carol', fixtures.carolsOwn.id, '整理我的資料夾');

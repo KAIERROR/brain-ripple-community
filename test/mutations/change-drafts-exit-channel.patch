@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts-exits.integration.ts
+# expect-red: a run that looked people up posts nothing in a channel
+diff --git a/apps/api/src/local-scope.ts b/apps/api/src/local-scope.ts
+index 7a4bb41fd..ebd47ea03 100644
+--- a/apps/api/src/local-scope.ts
++++ b/apps/api/src/local-scope.ts
+@@ -159,7 +159,6 @@ export function touchedLocal(task: LocalMarks) {
+  * A task that looked people up (people_touched) puts neither in a channel.
+  */
+ export function localChannelRefusal(task: LocalMarks & { people_touched?: boolean }, what: 'words' | 'status'): 'channel' | null {
+-  if (task.people_touched) return 'channel';
+   if (what === 'status') return task.local_touched ? 'channel' : null;
+   return touchedLocal(task) ? 'channel' : null;
+ }

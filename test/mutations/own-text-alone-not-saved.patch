@@ -1,0 +1,14 @@
+# test: apps/bridge/test/user-texts.test.ts
+# expect-red: gives a run the whole text, and keeps only its hash in the file
+diff --git a/apps/bridge/src/extensions-file.ts b/apps/bridge/src/extensions-file.ts
+--- a/apps/bridge/src/extensions-file.ts
++++ b/apps/bridge/src/extensions-file.ts
+@@ -78,7 +78,7 @@
+ export const nothing = (): ExtensionsState => ({ version: 1, claude_md: null, skills: [], mcp_servers: [], keys_left: [] });
+ /** With `offs`: what the server has not been told of is lost with the file. */
+ export const isNothing = ({ claude_md, skills, mcp_servers, keys_left, offs = [] }: ExtensionsState) =>
+-  claude_md === null && skills.length + mcp_servers.length + keys_left.length + offs.length === 0;
++  mcp_servers.length + keys_left.length + offs.length === 0;
+ 
+ interface Read {
+   state: ExtensionsState;

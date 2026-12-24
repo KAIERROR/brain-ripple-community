@@ -10,7 +10,7 @@ import { useId, useState } from 'react';
 import type { DecisionCard } from '@brain-ripple/contracts/a2a';
 
 import { AgentText } from '../agent-text.tsx';
-import { pressedByHuman, signedByHuman } from '../human-press.ts';
+import { pressedByHuman, signedByHuman, useProofNeededCheck } from '../human-press.ts';
 import { answeredLabel, canAnswerDecisionCard, decisionCardState, decisionEmphasis, decisionSendLabel, decisionTimeoutWords, timeLeft, when } from './card-rules.ts';
 import { WarnIcon } from './approval-card.tsx';
 import { useNow } from './use-now.ts';
@@ -40,6 +40,7 @@ export function DecisionCardView({ card, agentName, work, me, onAnswer, onReleas
   const [error, setError] = useState('');
   const [text, setText] = useState(card.speech_draft ?? '');
   const state = decisionCardState(card, now);
+  useProofNeededCheck(canAnswerDecisionCard(card, me, now));
   const label = '決定卡：' + card.question;
   const recommended = card.recommended ? card.options.find(option => option.id === card.recommended?.option_id) : undefined;
 

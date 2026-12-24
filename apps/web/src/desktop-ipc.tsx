@@ -2,7 +2,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 import { useEffect, useState } from 'react';
 
 /** Raise together with DESKTOP_PROTOCOL in apps/desktop/src-tauri/src/server.rs. */
-export const DESKTOP_PROTOCOL = 11;
+export const DESKTOP_PROTOCOL = 12;
 
 export type DesktopReady = 'web' | 'checking' | 'ready' | 'update_app' | 'update_server';
 

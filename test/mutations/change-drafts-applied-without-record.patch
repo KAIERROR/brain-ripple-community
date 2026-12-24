@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: without its record nothing is prepared and nothing takes effect
+diff --git a/apps/api/src/change-drafts.ts b/apps/api/src/change-drafts.ts
+--- a/apps/api/src/change-drafts.ts
++++ b/apps/api/src/change-drafts.ts
+@@ -357,8 +357,6 @@
+         input.data.desktop_proof);
+       if (!await close(tx, id, 'applied')) throw new ApiError('CONFLICT', closedMessage);
+       const result = await act(tx, session, c.req.raw.headers, draft);
+-      await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'change_draft.applied', objectId: id,
+-        metadata: metadataOf(draft) });
+       return result;
+     }));
+     if (!done) throw new ApiError('CONFLICT', closedMessage);

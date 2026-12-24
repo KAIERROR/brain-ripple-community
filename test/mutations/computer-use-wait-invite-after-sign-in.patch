@@ -1,14 +1,13 @@
 # test: apps/api/test/auth.integration.ts
 # expect-red: only a verified invitee can join; cancellation, expiry, guest channels and member revocation
 diff --git a/apps/api/src/auth.ts b/apps/api/src/auth.ts
-index 4e10b48..33730d2 100644
 --- a/apps/api/src/auth.ts
 +++ b/apps/api/src/auth.ts
-@@ -472,7 +472,6 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
-     }
-     const invite = await withSession(db, session, async (tx) => {
-       await lockMembership(tx, session.tenantId);
--      await refuseWhileComputerUse(tx, session);
-       const scoped = makeAuth(tx, config, undefined, undefined, {
-         beforeCreateInvitation: async ({ inviter, organization }) => {
-           if (inviter.id !== session.userId || organization.id !== session.tenantId) throw new ApiError('FORBIDDEN');
+@@ -492,7 +492,6 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
+    * presses the card (change-drafts.ts). The caller of this holds the membership lock.
+    */
+   const makeInvite: InvitationMaker = async (tx, session, headers, { email, tier, channelIds, expiresAt }) => {
+-    await refuseWhileComputerUse(tx, session);
+     const scoped = makeAuth(tx, config, undefined, undefined, {
+       beforeCreateInvitation: async ({ inviter, organization }) => {
+         if (inviter.id !== session.userId || organization.id !== session.tenantId) throw new ApiError('FORBIDDEN');

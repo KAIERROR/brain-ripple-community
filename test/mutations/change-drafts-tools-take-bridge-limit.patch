@@ -1,0 +1,15 @@
+# test: apps/api/test/s6p-201-bridge-body-limits.integration.ts
+# expect-red: without a content-length no route reads more than its own limit
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+index d11183ca..9ea41baf 100644
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -528,7 +528,7 @@ const kbBridgeLimit = bodyLimit({ maxSize: 256 * 1024, onError: (c) => c.json(er
+  *  The limits that cover a whole group run for it too, so they must skip it. */
+ export const kbChangesRoute = '/api/bridge/kb/runs/:id/changes';
+ export const kbBridgePaths = ['/api/bridge/kb/*', '/api/bridge/tasks/:taskId/kb/*', '/api/bridge/tasks/:taskId/drive/*',
+-  '/api/bridge/tasks/:taskId/memories/*', '/api/bridge/tasks/:taskId/tables/*', '/api/bridge/tasks/:taskId/change-drafts/*'];
++  '/api/bridge/tasks/:taskId/memories/*', '/api/bridge/tasks/:taskId/tables/*'];
+ 
+ export function kbBridgeRoutes({ db, kb, tokenLookup }: {
+   db: Db;

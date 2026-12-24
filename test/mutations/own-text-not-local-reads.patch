@@ -1,0 +1,16 @@
+# test: apps/bridge/test/user-texts.test.ts
+# expect-red: K-2: a company task does not read them
+# expect-red: K-2: a channel task, from a service that does not say does not read them
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 600c68c14..b63acfe06 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -934,7 +934,7 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
+       let userMcps: UserMcps | undefined;
+       let userTexts: UserTextsRun | undefined;
+       try {
+-        if (input.task.local === true && local && options.userTexts) {
++        if (local && options.userTexts) {
+           userTexts = await options.userTexts(local.key);
+           for (const label of userTexts.notices) await input.tools.emit([{ type: 'step', label: cutText(label, 200) }]);
+         }

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-texts.test.ts
+# expect-red: is listed with the reason, and cannot be turned on
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index 08f6acb10..18a234055 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -84,7 +84,7 @@ function textsNow(state: ExtensionsState, { path, claude_md, skills }: Texts) {
+     const why = !item.read.ok ? item.read : !enabled && used + item.chars > userTextsMaxChars ? 'too_much' : undefined;
+     const hash = item.read.ok ? item.read.hash : undefined;
+     const refused = why && (why === 'too_much' || why.reason !== 'missing') ? whyNotText(why) : undefined;
+-    return { enabled, changed: item.hash !== null && !enabled, ...(hash && { hash }), ...(refused && { refused: cutText(refused, 300) }) };
++    return { enabled, changed: item.hash !== null && !enabled, ...(hash && { hash }) };
+   };
+   const found = claude_md.ok || claude_md.reason !== 'missing';
+   return {

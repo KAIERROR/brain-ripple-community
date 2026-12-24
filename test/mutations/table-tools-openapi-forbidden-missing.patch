@@ -1,15 +1,15 @@
 # test: apps/api/test/rls-data-tables-agent.integration.ts
 # expect-red: the API description names exactly the 403 and 409 codes that the table tools answer, and what a 409 left undone
 diff --git a/apps/api/src/openapi.ts b/apps/api/src/openapi.ts
-index 9c5d926..c62bc89 100644
+index 9120a99..e86308e 100644
 --- a/apps/api/src/openapi.ts
 +++ b/apps/api/src/openapi.ts
-@@ -856,7 +856,7 @@ function tableBridgePaths(errors: object, ok: (schema: z.ZodType, description?:
+@@ -911,7 +911,7 @@ function tableBridgePaths(errors: object, ok: (schema: z.ZodType, description?:
    const moved = 'CONFLICT (the task has ended, or the table\'s level changed during the call) or another refusal as above; '
      + 'nothing was written; error.code says which';
    const written = {
 -    403: { description: 'FORBIDDEN (the asker can read this table but not write to it, or ' + lost + '), needs_level (writes need '
 +    403: { description: 'needs_level (writes need '
-       + 'action level A2), level_down (the task has read data above this table\'s level) or ' + personalOnly + '; error.code says which' },
+       + 'action level A2), level_down (the task has read data above this table\'s level), ' + personalOnly + ' or ' + noTable
+       + '; error.code says which' },
      409: { description: moved } };
-   const changed = { ...written, 409: { description: moved + '. stale_row comes with the current row, and raises the task to the '

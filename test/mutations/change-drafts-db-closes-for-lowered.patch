@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: the database shows and closes nothing for somebody lowered
+diff --git a/apps/api/migrations/189-staff-change-drafts.sql b/apps/api/migrations/189-staff-change-drafts.sql
+--- a/apps/api/migrations/189-staff-change-drafts.sql
++++ b/apps/api/migrations/189-staff-change-drafts.sql
+@@ -222,7 +222,7 @@
+     END IF;
+     UPDATE staff_change_drafts d SET status = p_status
+       WHERE d.tenant_id = br_tenant() AND d.id = p_id AND d.requested_by = br_user() AND d.status = 'open'
+-        AND br_tier() IN ('core', 'inner') AND (p_status <> 'applied' OR d.expires_at > now());
++        AND (p_status <> 'applied' OR d.expires_at > now());
+     RETURN FOUND;
+   END $$;
+ 

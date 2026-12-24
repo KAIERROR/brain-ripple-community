@@ -1,15 +1,14 @@
 # test: apps/web/src/sign-cards.test.tsx
 # expect-red: Agent 頁的核准卡：Computer Use 的一步用自己的種類簽；沒通過 Touch ID 就不送
 diff --git a/apps/web/src/human-press.ts b/apps/web/src/human-press.ts
-index d3d88e7..59745f1 100644
 --- a/apps/web/src/human-press.ts
 +++ b/apps/web/src/human-press.ts
-@@ -80,7 +80,7 @@ export function signedByHuman(action: HumanAction, about: SignedAnswer, event: B
+@@ -136,7 +136,7 @@ export function signedByHuman(action: HumanAction, about: SignedAnswer, event: B
    const held: ButtonClick = {
      detail: event.detail, clientX: event.clientX, clientY: event.clientY, currentTarget: { getBoundingClientRect: () => rect },
    };
 -  const needed = proofNeeded || about.kind === 'computer_use_step';
 +  const needed = proofNeeded;
    if (signer) void refreshProofNeeded(); // for the next press
-   if (!signer || !needed) return pressedByHuman(action, held);
+   if (!signer || !needed) return confirmedUnsigned(action, about, held);
    return tauriDesktop().call('desktop_confirm', {

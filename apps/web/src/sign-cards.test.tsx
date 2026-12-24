@@ -21,6 +21,8 @@ vi.mock('@tauri-apps/api/core', () => ({
 }));
 
 const states: unknown[] = [];
+// A server render runs no effects, so they are kept here and a test runs them, as React does once a card is on screen.
+const effects: (() => unknown)[] = [];
 vi.mock('react', async original => {
   const react = await original<typeof React>();
   return {
@@ -29,6 +31,7 @@ vi.mock('react', async original => {
       const [value, set] = react.useState(initial);
       return [value, (next: unknown) => { states.push(next); set(next); }];
     },
+    useEffect: (effect: () => unknown) => { effects.push(effect); },
   };
 });
 
@@ -46,6 +49,7 @@ const { ApprovalCard, useDecide } = await import('./agents-views.tsx');
 const { ApprovalCardView } = await import('./cards/approval-card.tsx');
 const { DecisionCardView } = await import('./cards/decision-card.tsx');
 const { TakeoverCardView } = await import('./cards/takeover-card.tsx');
+const { ChangeDraftCard } = await import('./change-drafts.tsx');
 const { NeedsMe } = await import('./home.tsx');
 const { TierChangeList, TierChangePanel } = await import('./members-views.tsx');
 const { PeopleAdvanced } = await import('./people-advanced.tsx');
@@ -154,6 +158,7 @@ beforeEach(async () => {
   settled.mockReset();
   sent.length = 0;
   states.length = 0;
+  effects.length = 0;
   app();
   server(desktopOnlyApproveText);
   setSigner({ tenant_id: 'tnt_belltech', user_id: me });
@@ -202,6 +207,7 @@ const members = () => {
   }));
   const onAction = given(page, TierChangePanel, 'onAction') as Parameters<typeof TierChangePanel>[0]['onAction'];
   const panel = TierChangePanel({ changes: [change], me, settings: undefined, error: '', onAction });
+  effects.length = 0; // The page above has effects of its own (it needs a window): only the list's are kept.
   return TierChangeList(find(panel, item => item.type === TierChangeList)?.props as unknown as Parameters<typeof TierChangeList>[0]);
 };
 
@@ -259,6 +265,52 @@ test.each(places)('$name：伺服器說現在不用證明，就不叫 App 簽（
   // A decision card is pressed as a choice, every other card as an approve.
   const action = 'kind' in about && about.kind === 'decision' ? 'decide' : 'approve';
   expect(asked('confirm_human_click')).toEqual([{ action, click }]);
+});
+
+/** Runs what the rendered components do once on screen, then undoes it (timers). */
+function appear() {
+  for (const effect of effects.splice(0)) {
+    const undo = effect();
+    if (typeof undo === 'function') (undo as () => void)();
+  }
+}
+
+test.each(places)('$name：卡片出現時再問一次要不要證明，第一次按就叫 App 簽', async ({ tree, button }) => {
+  // Learned before the run that uses Computer Use started.
+  proofs.needed = false;
+  await refreshProofNeeded();
+  proofs.needed = true;
+  proofs.asked = 0;
+  const card = tree();
+  appear();
+  // The decision card renders twice here (the test picks an option), so its effect is kept twice.
+  await vi.waitFor(() => { expect(proofs.asked).toBeGreaterThan(0); });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  pressButton(card, button);
+  await vi.waitFor(() => { expect(sent).toHaveLength(1); });
+  expect(sent[0]?.body).toMatchObject({ desktop_proof: proof });
+});
+
+test('準備好的變更：卡片出現時再問一次要不要證明，第一次按就叫 App 簽', async () => {
+  proofs.needed = false;
+  await refreshProofNeeded();
+  proofs.needed = true;
+  proofs.asked = 0;
+  const confirm = vi.fn(() => Promise.resolve());
+  const id = 'chd_' + 'a'.repeat(32);
+  const card = shown(() => ChangeDraftCard({
+    view: {
+      id, agent_id: 'agt_mine', status: 'open', created_at: made, expires_at: later, version: '1'.repeat(64),
+      kind: 'invite', email: 'new@example.test', tier: 'guest', channels: [], valid_days: 7, outside_domain: false,
+    },
+    settings: undefined, now: Date.parse(made), onConfirm: confirm, onCancel: () => Promise.resolve(),
+  }));
+  appear();
+  await vi.waitFor(() => { expect(proofs.asked).toBe(1); });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  pressButton(card, '確認');
+  await vi.waitFor(() => { expect(confirm).toHaveBeenCalledExactlyOnceWith(proof); });
+  expect(signedFields()).toMatchObject([{ kind: 'change_draft', id, answer: 'apply', issued_at: made }]);
 });
 
 test('每按一次就再問伺服器要不要證明，下一次照新的答案；問不到就請 App 簽', async () => {
@@ -388,6 +440,44 @@ test('沒有配對而改用舊的確認時，用的也是先讀好的點擊', as
   event.currentTarget = null;
   await expect(human).resolves.toBeUndefined();
   expect(asked('confirm_human_click')).toEqual([{ action: 'approve', click }]);
+});
+
+test('準備好的變更在沒有配對的 Mac 上一律要 Touch ID：滑鼠點也要，鍵盤按只問一次，沒通過就不送', async () => {
+  const about = { kind: 'change_draft', id: 'chd_' + 'a'.repeat(32), answer: 'apply', issued_at: made } as const;
+  const unsigned = [() => { app('not_paired'); }, () => { app(); setSigner(undefined); }];
+  for (const setUp of unsigned) {
+    setUp();
+    await expect(signedByHuman('approve', about, press)).resolves.toBeUndefined();
+  }
+  expect(asked('confirm_human_click')).toEqual([{ action: 'approve', click }, { action: 'approve', click }]);
+  expect(asked('confirm_with_touch_id')).toHaveLength(2);
+
+  const answers = (clicked: () => Promise<unknown>, touched: boolean) => {
+    tauri.invoke.mockReset().mockImplementation(cmd => cmd === 'confirm_human_click' ? clicked() : Promise.resolve(touched));
+  };
+  // Tauri rejects with the command's error value, not an Error.
+  // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+  const refused = (code: string) => () => Promise.reject({ code, message: '這個點擊不是真人操作，已拒絕。' });
+  answers(refused('not_mouse'), true);
+  await expect(signedByHuman('approve', about, press)).resolves.toBeUndefined();
+  expect(asked('confirm_with_touch_id')).toHaveLength(1);
+  answers(() => Promise.resolve(null), false);
+  await expect(signedByHuman('approve', about, press)).rejects.toThrow(touchIdFailedText);
+  answers(refused('not_human'), true);
+  await expect(signedByHuman('approve', about, press)).rejects.toThrow('這個點擊不是真人操作');
+  expect(asked('confirm_with_touch_id')).toEqual([]);
+});
+
+test('準備好的變更：伺服器說現在不用證明時，滑鼠點也要 Touch ID，沒通過就不送', async () => {
+  const about = { kind: 'change_draft', id: 'chd_' + 'a'.repeat(32), answer: 'apply', issued_at: made } as const;
+  proofs.needed = false;
+  await refreshProofNeeded();
+  await expect(signedByHuman('approve', about, press)).resolves.toBeUndefined();
+  expect(asked('desktop_confirm')).toEqual([]);
+  expect(asked('confirm_human_click')).toEqual([{ action: 'approve', click }]);
+  expect(asked('confirm_with_touch_id')).toHaveLength(1);
+  tauri.invoke.mockReset().mockImplementation(cmd => Promise.resolve(cmd === 'confirm_human_click' ? null : false));
+  await expect(signedByHuman('approve', about, press)).rejects.toThrow(touchIdFailedText);
 });
 
 test('App 和伺服器的版本不合：說要更新哪一邊，不簽也不送', async () => {

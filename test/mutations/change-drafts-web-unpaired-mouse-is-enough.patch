@@ -1,0 +1,13 @@
+# test: apps/web/src/sign-cards.test.tsx
+# expect-red: 準備好的變更在沒有配對的 Mac 上一律要 Touch ID
+diff --git a/apps/web/src/human-press.ts b/apps/web/src/human-press.ts
+--- a/apps/web/src/human-press.ts
++++ b/apps/web/src/human-press.ts
+@@ -47,6 +47,7 @@
+ async function confirmedUnsigned(action: HumanAction, about: SignedAnswer, held: ButtonClick): Promise<undefined> {
+   if (about.kind !== 'change_draft') return pressedByHuman(action, held);
+   const result = await confirmHumanClick(action, held);
++  if (result.ok) return undefined;
+   if (!result.ok && result.code !== 'not_mouse') throw new HumanPressRefused(result.message);
+   if (!await confirmWithTouchId(action, '')) throw new HumanPressRefused(touchIdFailedText);
+   return undefined;

@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts-exits.integration.ts
+# expect-red: the next message of the same conversation starts with the mark
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index c5de71c..a70eefa 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -243,7 +243,6 @@ export class AgentDm {
+       // Only the asker reads an attached file. Words typed in the message are the asker's to give away.
+       inherit: { kbLevel, kbRead: turns.some((turn) => turn.kbRead), driveTouched: turns.some((turn) => turn.drive),
+         limitedTouched: files.length > 0 || turns.some((turn) => turn.limited),
+-        peopleTouched: turns.some((turn) => turn.people),
+         localNotesRead: turns.some((turn) => turn.localNotes) },
+     });
+     const said = await this.o.staffSay(tx, session, 'user', task.handoff.task.instructions,

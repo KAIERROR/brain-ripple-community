@@ -1,0 +1,14 @@
+# test: apps/web/src/change-drafts.test.tsx
+# expect-red: 確認 is signed for this card and the proof goes with it
+diff --git a/apps/web/src/change-drafts.tsx b/apps/web/src/change-drafts.tsx
+--- a/apps/web/src/change-drafts.tsx
++++ b/apps/web/src/change-drafts.tsx
+@@ -119,7 +119,7 @@
+     reload,
+     confirm: (view, proof) => settle(view, async () => {
+       if (!api) throw new Error('no change drafts');
+-      return { view, result: 'applied', link: (await api.apply(view.id, view.version, proof)).invite_url };
++      return { view, result: 'applied', link: (await api.apply(view.id, view.version)).invite_url };
+     }),
+     cancel: view => settle(view, async () => {
+       if (!api) throw new Error('no change drafts');

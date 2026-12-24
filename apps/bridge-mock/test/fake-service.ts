@@ -45,6 +45,8 @@ export interface FakeService {
   /** what a takeover_request gets: a card in this state, no card for a reason, or a plain status code. */
   takeoverCard: { denied?: 'unattended' | 'takeover_waiting'; state: 'waiting' | 'done' | 'cancelled' | 'expired' | number };
   deviceReports: { service: 'asks' | 'silent' | 'rejects' };
+  /** Whether the service has the change drafts: it says so, says nothing, or is too old to know their feature name. */
+  changeDrafts: { service: 'on' | 'off' | 'rejects' };
   answerDecision(taskId: string, answer: { option_id: string | null; note?: string; outcome?: 'answered' | 'timeout_recommended' | 'timeout_cancel' }): void;
   decideRaise(taskId: string, decision: 'approve' | 'reject', ceiling: 'A0' | 'A1' | 'A2'): void;
   instruct(taskId: string, body: string): void;
@@ -132,6 +134,7 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
     takeover: { waiting: false },
     takeoverCard: { state: 'waiting' },
     deviceReports: { service: 'silent' },
+    changeDrafts: { service: 'off' },
     answerDecision(taskId, answer) {
       decisions.set(taskId, { option_id: answer.option_id, note: answer.note ?? '', outcome: answer.outcome ?? 'answered' });
     },
@@ -181,6 +184,7 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
         if (!parsed) { send(response, 400); return; }
         service.heartbeats.push({ at: now(), body: parsed });
         if (service.deviceReports.service === 'rejects' && parsed.device_capabilities !== undefined) { send(response, 400); return; }
+        if (service.changeDrafts.service === 'rejects' && parsed.features?.includes('change_drafts_v1')) { send(response, 400); return; }
         const cancel = parsed.running_task_ids.filter(id => cancels.has(id));
         cancel.forEach(id => { cancels.delete(id); service.cancelDeliveredAt.set(id, now()); });
         const decided = parsed.running_task_ids.flatMap(id => {
@@ -209,6 +213,7 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
         { send(response, 200, heartbeatResponse.parse({
           cancel_task_ids: cancel, approvals: decided,
           ...(service.deviceReports.service === 'asks' && { device_capability_protocol: 1 as const }),
+          ...(service.changeDrafts.service === 'on' && { change_draft_protocol: 1 as const }),
           ...(service.takeover.waiting && { takeover_waiting: true }),
           ...(service.registered.desktopKey !== undefined && { desktop_public_key: service.registered.desktopKey }),
           ...(raised.length > 0 && { level_raises: raised }), ...(told.length > 0 && { instructions: told }),

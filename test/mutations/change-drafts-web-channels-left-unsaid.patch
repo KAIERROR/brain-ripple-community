@@ -1,0 +1,14 @@
+# test: apps/web/src/change-drafts.test.tsx
+# expect-red: channels that the person will have to leave are marked
+diff --git a/apps/web/src/change-drafts.tsx b/apps/web/src/change-drafts.tsx
+--- a/apps/web/src/change-drafts.tsx
++++ b/apps/web/src/change-drafts.tsx
+@@ -166,7 +166,7 @@
+       <SubjectRow subject={view.subject} />
+       <Row label="身分">從「{tierLabel(settings, view.from_tier)}」改成「{tierLabel(settings, view.to_tier)}」</Row>
+       <Row label="看得到的">{before === after ? <>最高仍是「{after}」資料</> : <>最高從「{before}」資料變成「{after}」資料</>}</Row>
+-      {view.channels_left > 0 && <Row label="會離開" warn>{view.channels_left} 個頻道，因為等級超過新的身分 <WarnIcon label="注意" /></Row>}
++      {view.channels_left < 0 && <Row label="會離開" warn>{view.channels_left} 個頻道，因為等級超過新的身分 <WarnIcon label="注意" /></Row>}
+     </>;
+   }
+   if (view.kind === 'channel') {

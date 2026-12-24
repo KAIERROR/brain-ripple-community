@@ -54,6 +54,7 @@ const limits: Record<string, number> = {
   'POST /api/bridge/tasks/:taskId/tables/:tableId/query': 256 * KiB,
   'POST /api/bridge/tasks/:taskId/tables/:tableId/rows': 256 * KiB,
   'POST /api/bridge/tasks/:taskId/tables/:tableId/rows/:rowId': 256 * KiB,
+  'POST /api/bridge/tasks/:taskId/change-drafts/*': 256 * KiB,
 };
 const signedIn = { authorization: 'Bearer ' + 'a'.repeat(40) };
 

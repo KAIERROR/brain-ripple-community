@@ -652,6 +652,21 @@ void test('a preview takes a private channel only while its maker is in it', asy
   assert.equal(said(refused), '404 NOT_FOUND');
   assert.deepEqual(refused.json, (await refusedPreview(source, into('chn_preview_none'), 'boss')).json);
   assert.equal(await stored(source), before, 'no preview was made');
+  // One that has had no member yet: the database shows it to the boss, who made it, and the boss is not in it.
+  const empty = await channel([]);
+  const state = await sql`select c.had_member, (select count(*)::int from channel_members m
+    where m.tenant_id = c.tenant_id and m.channel_id = c.id) as members
+    from channels c where c.tenant_id = ${tenantId} and c.id = ${empty}`.execute(admin);
+  assert.deepEqual(state.rows, [{ had_member: false, members: 0 }], 'no member yet: nobody is or was in it');
+  const shown = await withSession(db, as('boss'), (tx) =>
+    sql`select br_can_read_channel(${tenantId}, ${empty}) as readable`.execute(tx));
+  assert.deepEqual(shown.rows, [{ readable: true }], 'no member yet: the database shows it to the boss');
+  const kept = await stored(source);
+  const refusedEmpty = await refusedPreview(source, into(empty), 'boss');
+  assert.equal(said(refusedEmpty), '404 NOT_FOUND', 'no member yet: it is refused');
+  assert.deepEqual(refusedEmpty.json, (await refusedPreview(source, into('chn_preview_none'), 'boss')).json,
+    'no member yet: the same answer as none');
+  assert.equal(await stored(source), kept, 'no member yet: no preview was made');
   // Control: who is in it, and a public channel the caller is not in.
   await preview(source, into(left));
   const open = await channel(['dave'], 'public');

@@ -1,0 +1,15 @@
+# test: apps/web/src/cards/allow-app.test.tsx
+# expect-red: when this Mac must pair again
+diff --git a/apps/web/src/cards/allow-app.tsx b/apps/web/src/cards/allow-app.tsx
+index 6531397a..39aed6cc 100644
+--- a/apps/web/src/cards/allow-app.tsx
++++ b/apps/web/src/cards/allow-app.tsx
+@@ -12,7 +12,7 @@ export const allowAppNote = '24 小時內，這段對話在這個 App 裡的步
+  *  version too) is a no. */
+ export function openedOnThisMac(bridgeId: string): Promise<boolean> {
+   if (!isTauri()) return Promise.resolve(false);
+-  return tauriDesktop().call('this_bridge', {}).then(here => here.bridge_id === bridgeId && !here.repair_needed, () => false);
++  return tauriDesktop().call('this_bridge', {}).then(here => here.bridge_id === bridgeId, () => false);
+ }
+ 
+ /** 「這次對話、這個 App 都允許」 on a Computer Use step card, under its other buttons: only when `mac` is the Mac that may

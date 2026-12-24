@@ -63,6 +63,11 @@ const coveredElsewhere: Record<string, string> = {
   'POST /api/kb/docs/:id/move': 's6p-02-permission-scenarios ④',
   'POST /api/kb/docs/:id/rename': 's6p-02-permission-scenarios ④',
   'DELETE /api/kb/docs/:id': 's6p-02-permission-scenarios ④',
+  // Off unless the server switches them on, so here every one answers 404 to our own people too.
+  'GET /api/change-drafts/:id': 'change-drafts (nobody else sees or presses a card)',
+  'POST /api/change-drafts/:id/apply': 'change-drafts (nobody else sees or presses a card)',
+  'POST /api/change-drafts/:id/cancel': 'change-drafts (nobody else sees or presses a card)',
+  'POST /api/bridge/tasks/:taskId/change-drafts/*': 'change-drafts (with the switch off no route answers)',
 };
 
 interface Case { route: string; path: string; body?: object; who?: 'ann' | 'amy' | 'ina' }

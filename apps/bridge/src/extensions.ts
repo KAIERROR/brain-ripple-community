@@ -2,21 +2,26 @@ import { createHash } from 'node:crypto';
 import { mkdir, readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { appMcpCommands, desktopCommands, maxMcpTools, mcpPrepared } from '@brain-ripple/contracts/desktop';
+import { appExtensionToggle, appMcpCommands, desktopCommands, maxMcpTools, mcpPrepared } from '@brain-ripple/contracts/desktop';
 import type { DesktopOutput } from '@brain-ripple/contracts/desktop';
 import { canonicalJson, mcpChangeFingerprint, type McpTool } from '@brain-ripple/contracts/mcp-identity';
+import type { SkillContent } from '@brain-ripple/contracts/skill-check';
 import { cutText } from '@brain-ripple/contracts/text';
 import { z } from 'zod';
 
 import type { DesktopErrorCode, FolderCommandResult } from './desktop-folders.ts';
 import {
-  allOff, keysOf, loadExtensions, newAcceptedId, newSettingId, saveExtensions, takeExtensions, type ExtensionsState, type McpEntry,
+  allOff, isNothing, keysOf, loadExtensions, newAcceptedId, newSettingId, nothing, saveExtensions, takeExtensions,
+  type ExtensionsState, type McpEntry,
 } from './extensions-file.ts';
 import { bridgeDataRoot, ForgetIncomplete, scopePaths, type ScopeRoots } from './local-scope.ts';
-import { readMcpSources, type UserMcpSource, type UserMcpWritten } from './user-extensions.ts';
+import {
+  readClaudeMd, readMcpSources, readSkill, readSkillFolders, skillPath, type UserMcpSource, type UserMcpWritten,
+} from './user-extensions.ts';
 import { openUserMcps } from './user-mcp-connect.ts';
 import type { NamedMcpSetting, UserMcpSetup } from './user-mcp-gate.ts';
 import { userMcpEntries, userMcpKeyLabel, type UserMcpKeyStore } from './user-mcp-keys.ts';
+import { skillChars, userTextsMaxChars, userTextsSection, whyNotText, type UserTextsRun } from './user-texts.ts';
 
 const commands = {
   extensions_list: desktopCommands.extensions_list, extension_set: desktopCommands.extension_set,
@@ -30,6 +35,8 @@ const maxTarget = 1000;
 const maxName = 100;
 /** Only Claude Code's own list of the person (`claude mcp add --scope user`), never a project's. */
 const userMcpFiles = () => [{ source: 'claude', path: join(homedir(), '.claude.json') }];
+/** The person's own, never a project's or a plugin's. */
+const userTextFiles = () => ({ claude_md: join(homedir(), '.claude', 'CLAUDE.md'), skills: join(homedir(), '.claude', 'skills') });
 /** Where the person finds keys that are, or may be, left in the keychain. */
 export const keychainPlace = '「鑰匙圈存取」App 裡名稱是「' + userMcpKeyLabel + '」的項目';
 
@@ -82,6 +89,36 @@ function matched(state: ExtensionsState, sources: readonly UserMcpSource[], pers
   return toTell({ ...state, mcp_servers, keys_left: [...state.keys_left, ...gone.flatMap(keysOf)] }, gone.filter(entry => entry.accepted), person);
 }
 
+/** The person's texts as they are now, on or off. */
+async function readTexts(paths: ReturnType<typeof userTextFiles>) {
+  return { path: paths.claude_md, claude_md: await readClaudeMd(paths.claude_md, null), skills: await readSkillFolders(paths.skills) };
+}
+type Texts = Awaited<ReturnType<typeof readTexts>>;
+/** Fixed for a folder name, so a skill that is off needs no entry. */
+const skillId = (folder: string) => 'skill_' + createHash('sha256').update(folder).digest('base64url').slice(0, 24);
+
+/** A text as the person sees it: on, changed since they turned it on, and why it cannot be turned on. */
+function textsNow(state: ExtensionsState, { path, claude_md, skills }: Texts) {
+  const claudeMd = { hash: state.claude_md, read: claude_md, chars: claude_md.ok ? claude_md.text.length : 0 };
+  const listed = skills.map(({ folder, path: at, read }) => ({ folder, path: at, read,
+    hash: state.skills.find(entry => entry.folder === folder)?.hash ?? null, chars: read.ok ? skillChars(read.skill) : 0 }));
+  const isOn = ({ hash, read }: typeof claudeMd | (typeof listed)[number]) => read.ok && read.hash === hash;
+  const used = [claudeMd, ...listed].filter(isOn).reduce((sum, { chars }) => sum + chars, 0);
+  const shown = (item: typeof claudeMd | (typeof listed)[number]) => {
+    const enabled = isOn(item);
+    const why = !item.read.ok ? item.read : !enabled && used + item.chars > userTextsMaxChars ? 'too_much' : undefined;
+    const hash = item.read.ok ? item.read.hash : undefined;
+    const refused = why && (why === 'too_much' || why.reason !== 'missing') ? whyNotText(why) : undefined;
+    return { enabled, changed: item.hash !== null && !enabled, ...(hash && { hash }), ...(refused && { refused: cutText(refused, 300) }) };
+  };
+  const found = claude_md.ok || claude_md.reason !== 'missing';
+  return {
+    claude_md: { found, path: found ? path : '', chars: claudeMd.chars, ...shown(claudeMd) },
+    skills: listed.map(item => ({ id: skillId(item.folder), path: item.path, chars: item.chars, ...shown(item),
+      name: item.read.ok ? item.read.skill.name : item.folder, description: item.read.ok ? cutText(item.read.skill.description, 1000) : '' })),
+  };
+}
+
 /** How an open server was last seen. In memory: after a start every server that is on counts as fine until it is used. */
 interface Seen { status: 'ok' | 'error' | 'tools_changed'; tools: readonly McpTool[] }
 
@@ -104,9 +141,11 @@ export interface ExtensionsOptions {
   roots?: ScopeRoots;
   /** The user's settings files. Default ~/.claude.json. */
   files?: () => readonly { source: string; path: string }[];
+  /** The user's CLAUDE.md and the folder of their skills. Default both in ~/.claude. */
+  texts?: typeof userTextFiles;
 }
 
-export function userExtensions({ store, person, roots = {}, files = userMcpFiles }: ExtensionsOptions) {
+export function userExtensions({ store, person, roots = {}, files = userMcpFiles, texts: textFiles = userTextFiles }: ExtensionsOptions) {
   const seen = new Map<string, Seen>();
   /** By setting id. In memory only: after a start the App has to ask again. */
   const prepared = new Map<string, Prepared>();
@@ -145,16 +184,19 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
   async function current(root: string) {
     const { state: saved, own } = await takeExtensions(root);
     const sources = await sourcesNow();
-    if (!sources) return { state: saved, sources };
-    const state = matched(saved, sources, person);
+    const texts = await readTexts(textFiles());
+    if (!sources) return { state: saved, sources, texts };
+    const state = { ...matched(saved, sources, person),
+      claude_md: !texts.claude_md.ok && texts.claude_md.reason === 'missing' ? null : saved.claude_md,
+      skills: saved.skills.filter(entry => texts.skills.some(({ folder }) => folder === entry.folder)) };
     const same = own && JSON.stringify(state) === JSON.stringify(saved);
-    return { state: same ? saved : await write(root, state), sources };
+    return { state: same ? saved : await write(root, state), sources, texts };
   }
 
-  function view({ state, sources }: { state: ExtensionsState; sources: readonly UserMcpSource[] | null }): DesktopOutput<'extensions_list'> {
+  function view({ state, sources, texts }: { state: ExtensionsState; sources: readonly UserMcpSource[] | null; texts: Texts }): DesktopOutput<'extensions_list'> {
     if (!sources) throw new Refused('no_permission');
     return {
-      claude_md: { found: false, path: '', chars: 0, enabled: false }, skills: [],
+      ...textsNow(state, texts),
       mcp_servers: sources.flatMap(source => {
         const entry = state.mcp_servers.find(item => isFrom(item)(source));
         if (!entry) return [];
@@ -285,6 +327,30 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
     throw new Refused('refused');
   }
 
+  /** Turns a text on, or off. `id`: a skill's; undefined for CLAUDE.md. Null, and nothing is written, when the file is
+   *  not the one the person was asked about (`hash`). What is written is that hash, so a file changed later is not used. */
+  async function setText(root: string, state: ExtensionsState, texts: Texts, { id, enabled, hash: askedAbout }: z.infer<typeof appExtensionToggle>) {
+    const now = textsNow(state, texts);
+    const skill = id === undefined ? undefined : texts.skills.find(({ folder }) => skillId(folder) === id);
+    const shown = id === undefined ? now.claude_md : now.skills.find(item => item.id === id);
+    const read = id === undefined ? texts.claude_md : skill?.read;
+    if (!shown || !read || ('found' in shown && !shown.found)) throw new Refused('not_found');
+    if (enabled && (!read.ok || shown.refused !== undefined)) throw new Refused('refused');
+    const hash = enabled && read.ok ? read.hash : null;
+    if (hash !== null && hash !== askedAbout) return null;
+    const others = state.skills.filter(({ folder }) => folder !== skill?.folder);
+    const next: ExtensionsState = !skill ? { ...state, claude_md: hash }
+      : { ...state, skills: hash === null || !skill.read.ok ? others : [...others, { folder: skill.folder, name: skill.read.skill.name, hash }] };
+    await saveExtensions(root, next);
+    return next;
+  }
+
+  /** The list as it is now, with the text that was not turned on marked: its file is another one than the person was shown. */
+  function notThatFile(list: DesktopOutput<'extensions_list'>, id: string | undefined): DesktopOutput<'extensions_list'> {
+    return id === undefined ? { ...list, claude_md: { ...list.claude_md, changed: !list.claude_md.enabled } }
+      : { ...list, skills: list.skills.map(item => (item.id === id ? { ...item, changed: !item.enabled } : item)) };
+  }
+
   async function command(name: ExtensionCommand, input: unknown, root: string) {
     if (name === 'extensions_list') {
       commands.extensions_list.input.parse(input ?? {});
@@ -292,23 +358,27 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
     }
     if (name === 'mcp_off_sent') {
       const { server_key } = commands.mcp_off_sent.input.parse(input);
-      const { state, sources } = await current(root);
+      const { state, ...now } = await current(root);
       const left = withOffs(state, (state.offs ?? []).filter(off => off.server_key !== server_key || !isOffOf(person)(off)));
       await saveExtensions(root, left);
-      return view({ state: left, sources });
+      return view({ ...now, state: left });
     }
     if (name === 'mcp_accepted') {
       const { id, fingerprint } = commands.mcp_accepted.input.parse(input);
-      const { state, sources } = await current(root);
-      return view({ state: await turnOnCopy(root, { state, sources }, id, fingerprint), sources });
+      const { state, sources, texts } = await current(root);
+      return view({ state: await turnOnCopy(root, { state, sources }, id, fingerprint), sources, texts });
     }
-    const asked = name === 'extension_set' ? commands.extension_set.input.parse(input)
+    const asked = name === 'extension_set' ? appExtensionToggle.parse(input)
       : { kind: 'mcp_server' as const, enabled: true, ...commands.mcp_prepare.input.parse(input) };
-    if (asked.kind !== 'mcp_server') throw new Refused('unsupported');
-    const { state, sources } = await current(root);
+    const { state, sources, texts } = await current(root);
+    if (asked.kind !== 'mcp_server') {
+      if (!sources && asked.enabled) throw new Refused('no_permission'); // the answer needs the whole list
+      const next = await setText(root, state, texts, asked);
+      return next ? view({ state: next, sources, texts }) : notThatFile(view({ state, sources, texts }), asked.id);
+    }
     const entry = state.mcp_servers.find(({ id }) => id === asked.id);
     if (!entry) throw new Refused('not_found');
-    if (!asked.enabled) return view({ state: await turnOff(root, state, entry), sources });
+    if (!asked.enabled) return view({ state: await turnOff(root, state, entry), sources, texts });
     if (!sources) throw new Refused('no_permission');
     return prepare(root, { state, sources }, entry);
   }
@@ -351,7 +421,7 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
 
     /** Unpaired: everything is off and no key stays. False when the keychain refused one, or a damaged list named some. */
     forgetAll: () => inTurn(() => everywhere((root, state) =>
-      (state.mcp_servers.length + state.keys_left.length === 0 ? Promise.resolve(state) : write(root, allOff(state))))),
+      (isNothing(state) ? Promise.resolve(state) : write(root, allOff(state))))),
 
     /** The person left the workspace. The keys go before the list that names them; `forget` deletes the folder. */
     async forget(key: string, forget: () => Promise<void>) {
@@ -360,6 +430,8 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
         const root = rootOf(key);
         const { state: saved, lost } = await takeExtensions(root);
         const state = allOff(saved);
+        // Off is written first, also when it has no keys: the folder may stay. A write that fails does not keep the folder.
+        if (state.keys_left.length === 0 && !isNothing(saved)) await saveExtensions(root, state).catch(() => undefined);
         const { keys_left } = state.keys_left.length > 0 ? await write(root, state) : state;
         const kept: string[] = lost || keys_left.length > 0 ? [keychainPlace] : [];
         try {
@@ -369,7 +441,7 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
           kept.unshift(...problem.kept);
         } finally {
           // Only the ids, for the next start.
-          if (keys_left.length > 0) await saveExtensions(root, { version: 1, mcp_servers: [], keys_left: keys_left.map(({ id }) => ({ id, name: '' })) });
+          if (keys_left.length > 0) await saveExtensions(root, { ...nothing(), keys_left: keys_left.map(({ id }) => ({ id, name: '' })) });
         }
         if (kept.length > 0) throw new ForgetIncomplete(kept);
       });
@@ -379,6 +451,40 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
     async stop() {
       ending.abort();
       await queue;
+    },
+
+    /**
+     * For one run of a local task of `key`: the texts that are on, as they are when it starts. Each file is read here
+     * and nowhere else on the way to the engine; one that is not the file the person turned on gives a notice instead.
+     */
+    texts: async (key: string): Promise<UserTextsRun> => {
+      const { claude_md, skills } = await loadExtensions(rootOf(key));
+      if (ending.signal.aborted || (claude_md === null && skills.length === 0)) return { text: '', notices: [] };
+      const paths = textFiles();
+      const notices: string[] = [];
+      let left = userTextsMaxChars;
+      const gone = new Set<string>();
+      const fits = (chars: number) => chars <= left && (left -= chars, true);
+      const skip = (what: string, why: Parameters<typeof whyNotText>[0]) => {
+        notices.push(what + '這次沒有用到：' + whyNotText(why));
+        if (why !== 'too_much' && why.reason === 'missing') gone.add(what);
+      };
+      let ownClaudeMd: string | null = null;
+      if (claude_md !== null) {
+        const read = await readClaudeMd(paths.claude_md, claude_md);
+        if (!read.ok) skip('你的 CLAUDE.md ', read);
+        else if (fits(read.text.length)) ownClaudeMd = read.text;
+        else skip('你的 CLAUDE.md ', 'too_much');
+      }
+      const used: SkillContent[] = [];
+      for (const { folder, name, hash } of skills) {
+        const read = await readSkill(skillPath(paths.skills, folder), hash);
+        if (!read.ok) skip('skill 「' + name + '」', read);
+        else if (fits(skillChars(read.skill))) used.push(read.skill);
+        else skip('skill 「' + name + '」', 'too_much');
+      }
+      if (gone.size > 0) void tidy(key).catch(() => undefined);
+      return { text: userTextsSection({ claude_md: ownClaudeMd, skills: used }), notices };
     },
 
     /** For one run of a local task of `key`: its servers, read when it starts and checked again at every call. */

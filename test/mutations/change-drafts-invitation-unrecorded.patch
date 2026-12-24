@@ -1,0 +1,14 @@
+# test: apps/api/test/auth.integration.ts
+# expect-red: only a verified invitee can join
+diff --git a/apps/api/src/auth.ts b/apps/api/src/auth.ts
+--- a/apps/api/src/auth.ts
++++ b/apps/api/src/auth.ts
+@@ -527,8 +527,6 @@
+     });
+     const row = await findInvite(tx, session.tenantId, created.id);
+     if (!row) throw new Error('Invitation unavailable after creation');
+-    await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'invitation.created', objectId: row.id,
+-      metadata: { tier, channel_count: channelIds.length } });
+     return invitationCreated.parse({ ...inviteView(row), invite_url: new URL('/invite/' + row.id, config.webOrigin).href });
+   };
+ 

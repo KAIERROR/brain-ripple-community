@@ -5,6 +5,7 @@ import { bridgeFeature } from '@brain-ripple/contracts/bridge';
 import { staffAiPerDay, staffPlanCandidatesMax } from '@brain-ripple/contracts/policy';
 import { withSession } from '../src/db.ts';
 import type { DbTransaction } from '../src/db.ts';
+import { clearOfTheHour } from './hour-edge.ts';
 import {
   admin, agentOf, as, bridgeOf, bump, code, db, id, insertPlan, otherCompany, people, task, tenantId,
 } from './s6p-134a-world.ts';
@@ -155,6 +156,7 @@ const taipeiToday = async (tx: DbTransaction) =>
   (await sql<{ day: string }>`select ((now() at time zone 'Asia/Taipei')::date)::text as day`.execute(tx)).rows[0]?.day;
 
 void test("staff_ai_usage: only today's (Taipei) count, never down, never past the daily limit; each person's own", async () => {
+  await clearOfTheHour();
   assert.equal((await withSession(db, as('ann'), (tx) =>
     sql<{ limit: number }>`select br_staff_ai_per_day() as limit`.execute(tx))).rows[0]?.limit, staffAiPerDay,
   'contracts policy.ts staffAiPerDay and br_staff_ai_per_day() say the same');

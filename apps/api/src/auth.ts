@@ -21,6 +21,7 @@ import { z } from 'zod';
 import { createApp } from './app.ts';
 import { noticeGate } from './notice.ts';
 import { Orchestrator } from './orchestration.ts';
+import type { InvitationMaker } from './change-drafts.ts';
 import type { AppOptions, Session } from './app.ts';
 import { AgentAccess } from './agents.ts';
 import { errorCode } from './attachment-retention.ts';
@@ -492,6 +493,53 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
     }));
   });
 
+  /**
+   * One invitation, made as the caller with every check here: also what a prepared invitation becomes when its person
+   * presses the card (change-drafts.ts). The caller of this holds the membership lock.
+   */
+  const makeInvite: InvitationMaker = async (tx, session, headers, { email, tier, channelIds, expiresAt }) => {
+    await refuseWhileComputerUse(tx, session);
+    const scoped = makeAuth(tx, config, undefined, undefined, {
+      beforeCreateInvitation: async ({ inviter, organization }) => {
+        if (inviter.id !== session.userId || organization.id !== session.tenantId) throw new ApiError('FORBIDDEN');
+        await sync.require(tx, session, `invite_${tier}`);
+        if (tier === 'core') await requireWorkspaceAdmin(tx);
+        await assertTierVisible(tx, session.tenantId, tier);
+        if (tier === 'guest' && !channelIds.length) throw new ApiError('BAD_REQUEST');
+        const aboveTier: string[] = [];
+        for (const channelId of channelIds) {
+          const member = (await sql`select 1 where br_channel_role(${session.tenantId}, ${channelId}) is not null`.execute(tx)).rows;
+          if (!member.length) throw new ApiError('FORBIDDEN');
+          const unit = (await sql`select 1 from channels where tenant_id = ${session.tenantId} and id = ${channelId}
+            and unit_id is not null`.execute(tx)).rows;
+          if (unit.length) throw new ApiError('UNIT_CHANNEL');
+          const fits = (await sql<{ ok: boolean }>`select br_data_level_rank(c.data_level)
+              <= coalesce(br_data_level_rank(br_tier_max_level(${tier})), -1) as ok
+            from channels c where c.tenant_id = ${session.tenantId} and c.id = ${channelId}`.execute(tx)).rows.at(0)?.ok === true;
+          if (!fits) aboveTier.push(channelId);
+        }
+        if (aboveTier.length) throw new ApiError('INVITATION_CHANNEL_LEVEL', undefined, aboveTier);
+        if (expiresAt) return { data: { expiresAt } };
+      },
+    });
+    const created = await scoped.api.createInvitation({
+      headers, body: { email, role: 'member', organizationId: session.tenantId,
+        tier, channelIds: channelIds.join(',') },
+    }).catch((error: unknown) => {
+      // The library's own refusals, as the codes app.onError gives them; the change drafts' routes have another one.
+      const status = error instanceof APIError ? error.statusCode : undefined;
+      if (status === 400 || status === 401 || status === 403) {
+        throw new ApiError(status === 400 ? 'BAD_REQUEST' : status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN');
+      }
+      throw error;
+    });
+    const row = await findInvite(tx, session.tenantId, created.id);
+    if (!row) throw new Error('Invitation unavailable after creation');
+    await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'invitation.created', objectId: row.id,
+      metadata: { tier, channel_count: channelIds.length } });
+    return invitationCreated.parse({ ...inviteView(row), invite_url: new URL('/invite/' + row.id, config.webOrigin).href });
+  };
+
   app.post('/api/invitations', async (c) => {
     const session = await requireMember(c.req.raw);
     const input = invitationCreate.safeParse(await readBody(c.req.raw));
@@ -502,43 +550,11 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
     if (expiresAt && (expiresAt.getTime() <= Date.now() || expiresAt.getTime() > Date.now() + 30 * 86_400_000)) {
       throw new ApiError('BAD_REQUEST');
     }
-    const invite = await withSession(db, session, async (tx) => {
+    const created = await withSession(db, session, async (tx) => {
       await lockMembership(tx, session.tenantId);
-      await refuseWhileComputerUse(tx, session);
-      const scoped = makeAuth(tx, config, undefined, undefined, {
-        beforeCreateInvitation: async ({ inviter, organization }) => {
-          if (inviter.id !== session.userId || organization.id !== session.tenantId) throw new ApiError('FORBIDDEN');
-          await sync.require(tx, session, `invite_${tier}`);
-          if (tier === 'core') await requireWorkspaceAdmin(tx);
-          await assertTierVisible(tx, session.tenantId, tier);
-          if (tier === 'guest' && !channelIds.length) throw new ApiError('BAD_REQUEST');
-          const aboveTier: string[] = [];
-          for (const channelId of channelIds) {
-            const member = (await sql`select 1 where br_channel_role(${session.tenantId}, ${channelId}) is not null`.execute(tx)).rows;
-            if (!member.length) throw new ApiError('FORBIDDEN');
-            const unit = (await sql`select 1 from channels where tenant_id = ${session.tenantId} and id = ${channelId}
-              and unit_id is not null`.execute(tx)).rows;
-            if (unit.length) throw new ApiError('UNIT_CHANNEL');
-            const fits = (await sql<{ ok: boolean }>`select br_data_level_rank(c.data_level)
-                <= coalesce(br_data_level_rank(br_tier_max_level(${tier})), -1) as ok
-              from channels c where c.tenant_id = ${session.tenantId} and c.id = ${channelId}`.execute(tx)).rows.at(0)?.ok === true;
-            if (!fits) aboveTier.push(channelId);
-          }
-          if (aboveTier.length) throw new ApiError('INVITATION_CHANNEL_LEVEL', undefined, aboveTier);
-          if (expiresAt) return { data: { expiresAt } };
-        },
-      });
-      const created = await scoped.api.createInvitation({
-        headers: c.req.raw.headers, body: { email, role: 'member', organizationId: session.tenantId,
-          tier, channelIds: channelIds.join(',') },
-      });
-      const row = await findInvite(tx, session.tenantId, created.id);
-      if (!row) throw new Error('Invitation unavailable after creation');
-      await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'invitation.created', objectId: row.id,
-        metadata: { tier, channel_count: channelIds.length } });
-      return inviteView(row);
+      return makeInvite(tx, session, c.req.raw.headers, { email, tier, channelIds, expiresAt });
     });
-    return c.json(invitationCreated.parse({ ...invite, invite_url: new URL('/invite/' + invite.id, config.webOrigin).href }), 201);
+    return c.json(created, 201);
   });
 
   app.delete('/api/invitations/:id', async (c) => {
@@ -656,7 +672,7 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
   });
 
   app.route('/', createApp(db, resolveSession, audit, {
-    ...options, authzSync: sync, agentAccess, orchestrator, kb, drive, resolveUser,
+    ...options, authzSync: sync, agentAccess, orchestrator, kb, drive, resolveUser, makeInvite,
   }));
   return { app, resolveSession, trustedOrigins, agentAccess, authzSync: sync, orchestrator, kb, drive };
 }
