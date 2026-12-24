@@ -550,6 +550,17 @@ void test('only a verified invitee can join; cancellation, expiry, guest channel
   const invitation = z.object({ id: z.string(), expires_at: z.string(), invite_url: z.string() }).parse(await created.json());
   assert.equal(invitation.expires_at, expiresAt);
   assert.equal(invitation.invite_url, webOrigin + '/invite/' + invitation.id);
+  // One audit entry per invitation, and the library's own refusals keep their code and leave nothing behind.
+  const inviteRecords = async () => (await sql<{ actor_id: string; metadata: unknown }>`select actor_id, metadata from audit_records
+    where tenant_id = ${coreUser.tenant_id} and action = 'invitation.created' and object_id = ${invitation.id}`.execute(admin)).rows;
+  assert.deepEqual(await inviteRecords(), [{ actor_id: coreUser.id, metadata: { tier: 'guest', channel_count: 1 } }]);
+  for (const body of [{ email: guestEmail, tier: 'guest', channel_ids: [roomId] }, { email: outerEmail, tier: 'outer' }]) {
+    const refused = await call(core, '/invitations', 'POST', body);
+    assert.equal(refused.status, 400, await refused.clone().text());
+    assert.equal(z.object({ error: z.object({ code: z.string() }) }).parse(await refused.json()).error.code, 'BAD_REQUEST');
+  }
+  assert.deepEqual((await sql<{ email: string }>`select email from "invitation" where email in (${guestEmail}, ${outerEmail})`
+    .execute(admin)).rows, [{ email: guestEmail }]);
   assert.equal((await call(outer, '/invitations/' + invitation.id + '/accept', 'POST')).status, 403);
   const guest = await login(guestEmail);
   assert.ok(guest);

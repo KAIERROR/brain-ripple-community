@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-texts.test.ts
+# expect-red: K-2: a task that is not local never gets them, whatever the run was given
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 600c68c14..8d0fb91a3 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -716,7 +716,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
+     // Local conversations are kept so the next task resumes them; everything else leaves nothing behind.
+     persistSession: Boolean(local),
+     ...(local?.resume && { resume: local.resume }),
+-    systemPrompt: [agentInstructionsOf(input.task), input.task.local === true && input.userTexts].filter(Boolean).join('\n\n'),
++    systemPrompt: [agentInstructionsOf(input.task), input.userTexts].filter(Boolean).join('\n\n'),
+   };
+ }
+ 

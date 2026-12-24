@@ -3,7 +3,7 @@
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -79,7 +79,7 @@ function matched(state: ExtensionsState, sources: readonly UserMcpSource[], pers
+@@ -86,7 +86,7 @@
        changed: old !== undefined && (old.changed || old.accepted !== null), ...(old?.reopen && { reopen: old.reopen }), accepted: null };
    });
    const gone = state.mcp_servers.filter(entry => !mcp_servers.includes(entry));
@@ -11,4 +11,4 @@ diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
 +  return toTell({ ...state, mcp_servers, keys_left: state.keys_left }, gone.filter(entry => entry.accepted), person);
  }
  
- /** How an open server was last seen. In memory: after a start every server that is on counts as fine until it is used. */
+ /** The person's texts as they are now, on or off. */

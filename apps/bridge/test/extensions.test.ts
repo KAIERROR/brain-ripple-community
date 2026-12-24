@@ -7,7 +7,7 @@ import { mcpPrepared, type DesktopOutput } from '@brain-ripple/contracts/desktop
 import { mcpChangeFingerprint, mcpServerKey } from '@brain-ripple/contracts/mcp-identity';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { loadExtensions, saveExtensions } from '../src/extensions-file.ts';
+import { loadExtensions, nothing, saveExtensions } from '../src/extensions-file.ts';
 import { keychainPlace, userExtensions, type UserExtensions } from '../src/extensions.ts';
 import { localPrograms } from '../src/local-programs.ts';
 import { ForgetIncomplete, forgetScope, scopePaths } from '../src/local-scope.ts';
@@ -36,7 +36,9 @@ const store: UserMcpKeyStore = {
 const refuses = () => Promise.reject(new Error('keychain ' + secret));
 
 const settingsFile = () => join(dir, 'claude.json');
-const start = (person: typeof me | undefined = me) => userExtensions({ store, person, roots, files: () => [{ source: 'claude', path: settingsFile() }] });
+const texts = () => ({ claude_md: join(dir, 'claude', 'CLAUDE.md'), skills: join(dir, 'claude', 'skills') });
+const start = (person: typeof me | undefined = me) =>
+  userExtensions({ store, person, roots, files: () => [{ source: 'claude', path: settingsFile() }], texts });
 const write = (mcpServers: Record<string, object>) => writeFile(settingsFile(), JSON.stringify({ mcpServers }));
 /** A server as the user's settings file has it; `file` is where the fake one writes what it saw. */
 const server = (file: string, extra: string[] = []) => ({ command: process.execPath, args: [fake, join(dir, file), ...extra, 'alone'] });
@@ -536,6 +538,16 @@ describe('telling the server that one is off', () => {
     await extensions.forgetAll();
     expect(await offs(), 'one that was waiting already stays').toEqual(['notes']);
   });
+
+  it('is kept when everything is closed, which also turns the texts off', async () => {
+    const waiting = { server_key: 'a1'.repeat(16), name: 'notes', ...me };
+    const both = { claude_md: 'b'.repeat(64), skills: [{ folder: 'weekly', name: '週報', hash: 'c'.repeat(64) }] };
+    for (const close of [() => chmod(file(), 0o620), () => extensions.forgetAll()]) {
+      await saveExtensions(root(), { ...nothing(), ...both, offs: [waiting] });
+      await close();
+      expect(await loadExtensions(root())).toEqual({ ...nothing(), offs: [waiting] });
+    }
+  });
 });
 
 describe('one run', () => {
@@ -565,7 +577,7 @@ describe('one run', () => {
     expect(await extensions.run('mcp_prepare', input, undefined)).toEqual({ ok: false, error: 'bridge_offline' });
     expect(await extensions.run('mcp_prepare', input, null)).toEqual({ ok: false, error: 'local_not_allowed' });
     await extensions.stop();
-    extensions = userExtensions({ store, roots, files: () => [{ source: 'claude', path: settingsFile() }] });
+    extensions = userExtensions({ store, roots, files: () => [{ source: 'claude', path: settingsFile() }], texts });
     expect(await extensions.run('mcp_prepare', input, key)).toEqual({ ok: false, error: 'not_paired' });
     expect(started('a')).toBe(false);
   });
@@ -573,8 +585,6 @@ describe('one run', () => {
   it('refuses what is not one of these servers', async () => {
     await write({ notes: server('a') });
     const asks = (input: object) => extensions.run('extension_set', input, key);
-    expect(await asks({ kind: 'skill', id: 'skl_abcd', enabled: true })).toEqual({ ok: false, error: 'unsupported' });
-    expect(await asks({ kind: 'claude_md', enabled: true })).toEqual({ ok: false, error: 'unsupported' });
     expect(await asks({ kind: 'mcp_server', id: 'mcp_unknown', enabled: false })).toEqual({ ok: false, error: 'not_found' });
     expect(await extensions.run('mcp_prepare', { id: 'mcp_unknown' }, key)).toEqual({ ok: false, error: 'not_found' });
     expect(await asks({ kind: 'mcp_server', enabled: false })).toEqual({ ok: false, error: 'invalid' });
@@ -630,7 +640,7 @@ describe('leaving', () => {
     const problem = await extensions.forget(key, () => Promise.reject(new ForgetIncomplete(['/some/folder']))).catch((error: unknown) => error);
     expect(problem).toBeInstanceOf(ForgetIncomplete);
     expect((problem as ForgetIncomplete).kept).toEqual(['/some/folder', keychainPlace]);
-    expect(await loadExtensions(root())).toEqual({ version: 1, mcp_servers: [], keys_left: [{ id: [...items.keys()][0], name: '' }] });
+    expect(await loadExtensions(root())).toEqual({ ...nothing(), keys_left: [{ id: [...items.keys()][0], name: '' }] });
     delete on.remove;
     await rm(join(root(), 'mcp'), { recursive: true, force: true });
     expect(await start().retryKeys()).toBe(true);
@@ -682,10 +692,10 @@ describe('leaving', () => {
 });
 
 it('a list with nothing in it leaves no file and no folder', async () => {
-  await saveExtensions(root(), { version: 1, mcp_servers: [], keys_left: [] });
+  await saveExtensions(root(), nothing());
   expect(existsSync(root())).toBe(false);
   // An off the server has not heard of is something.
-  await saveExtensions(root(), { version: 1, mcp_servers: [], keys_left: [], offs: [{ server_key: 'a1'.repeat(16), name: 'notes', ...me }] });
+  await saveExtensions(root(), { ...nothing(), offs: [{ server_key: 'a1'.repeat(16), name: 'notes', ...me }] });
   expect((await loadExtensions(root())).offs).toHaveLength(1);
 });
 
@@ -693,6 +703,8 @@ it('the Bridge: only the desktop app\'s has these servers, and it stops and forg
   // cli.ts starts a whole Bridge when it is loaded, so its text is read; what it calls is tested above.
   const cli = await readFile(new URL('../src/cli.ts', import.meta.url), 'utf8');
   expect(cli).toContain('const extensions = stdin?.desktop ? userExtensions(');
+  expect(cli.match(/userMcp:|userTexts:/g)).toHaveLength(2);
+  expect(cli).toContain('...(extensions && { userMcp: extensions.setup, userTexts: extensions.texts })');
   expect(cli).toContain(': extensions ? extensions.run(command, input, localKeyNow) : Promise.resolve({ ok: false, error: \'unsupported\' })');
   expect(cli).toContain('void extensions?.retryKeys()');
   expect(cli).toContain("'你的 MCP 都已關閉，但鑰匙圈裡可能還有金鑰。請自己刪除：' + keychainPlace");
@@ -700,9 +712,4 @@ it('the Bridge: only the desktop app\'s has these servers, and it stops and forg
   expect(cli).toMatch(/await Promise\.all\(\[extensions\?\.stop\(\), commands\.leave\(\)\]\);\n\s*try \{\n\s*await \(extensions \? extensions\.forget\(key, \(\) => forgetScope\(key\)\)/);
   const last = cli.slice(cli.lastIndexOf('await bridge.done;'));
   expect(last).toMatch(/await closeUserMcps\(\);\n(?: *\/\/.*\n)* *await extensions\?\.stop\(\);/);
-});
-
-it('the Bridge: these settings are kept only, and no run is given the servers', async () => {
-  const cli = await readFile(new URL('../src/cli.ts', import.meta.url), 'utf8');
-  expect(cli).not.toMatch(/\buserMcp\b|\bextensions\??\.setup\b/);
 });

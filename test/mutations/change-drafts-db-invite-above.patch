@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: the database prepares no invitation above what an inner member may invite
+diff --git a/apps/api/migrations/189-staff-change-drafts.sql b/apps/api/migrations/189-staff-change-drafts.sql
+--- a/apps/api/migrations/189-staff-change-drafts.sql
++++ b/apps/api/migrations/189-staff-change-drafts.sql
+@@ -154,7 +154,7 @@
+       RETURN 'not_found';
+     END IF;
+     IF p_kind = 'invite' THEN
+-      IF br_tier_rank(v_tier) < br_tier_rank(br_invite_needs(p_to)) OR p_days IS NULL OR p_days NOT BETWEEN 1 AND 30
++      IF p_days IS NULL OR p_days NOT BETWEEN 1 AND 30
+           OR p_channels IS NULL OR (p_to = 'guest' AND cardinality(p_channels) = 0) OR cardinality(p_channels) > 50
+           OR EXISTS (SELECT FROM unnest(p_channels) c WHERE NOT br_change_draft_channel_ok(c, p_to)) THEN
+         RETURN 'not_found';

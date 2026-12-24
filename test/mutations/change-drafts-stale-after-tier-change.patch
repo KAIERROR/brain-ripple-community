@@ -1,0 +1,13 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: a draft ends as soon as the person it is about changes tier
+diff --git a/apps/api/src/members.ts b/apps/api/src/members.ts
+--- a/apps/api/src/members.ts
++++ b/apps/api/src/members.ts
+@@ -484,7 +484,6 @@
+         metadata: { member_id: row.subject_id, requester_id: row.requested_by, to_tier: row.to_tier } });
+     }
+     // The changes that staff agents prepared rest on the same tiers.
+-    await voidStaleDrafts(tx, this.audit, tenantId);
+   }
+ 
+   async applyMember(tx: DbTransaction, session: DbSession, target: string, before: Tier, to: Tier | null,

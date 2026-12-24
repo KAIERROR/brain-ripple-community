@@ -46,6 +46,7 @@ import { closedInsideWritable, closedToAgent, folderFor, holdsClosedFolder, inPr
 import type { FolderLogNote, StoredFolder } from './folders.ts';
 import { companyLimits, sessionInScope } from './local-scope.ts';
 import type { LocalRun } from './local-scope.ts';
+import type { UserTextsRun } from './user-texts.ts';
 import { isCredentialPath, noSandboxWarning, probeSandbox, sandboxSettings } from './sandbox.ts';
 import type { SandboxProbe } from './sandbox.ts';
 import { cliDetectTimeoutMs, execPath, finder } from './exec.ts';
@@ -122,6 +123,7 @@ type Run = Parameters<LocalEngine['run']>[0] & {
   local?: (LocalRun & { resume?: string | undefined }) | undefined;
   toolsUsed?: Set<string> | undefined;
   userMcps?: UserMcps | undefined;
+  userTexts?: string | undefined;
 };
 
 export interface ComputerUseRun extends CuaContext {
@@ -741,7 +743,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
     // Local conversations are kept so the next task resumes them; everything else leaves nothing behind.
     persistSession: Boolean(local),
     ...(local?.resume && { resume: local.resume }),
-    systemPrompt: agentInstructionsOf(input.task),
+    systemPrompt: [agentInstructionsOf(input.task), input.task.local === true && input.userTexts].filter(Boolean).join('\n\n'),
   };
 }
 
@@ -832,6 +834,7 @@ export interface ClaudeEngineOptions {
     agentBrowser?: AgentBrowser | undefined;
   };
   userMcp?: (key: string) => UserMcpSetup;
+  userTexts?: (key: string) => Promise<UserTextsRun>;
   log?: (message: string) => void;
   detectTimeoutMs?: number;
 }
@@ -956,7 +959,12 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
       }
       const unsubscribe = input.tools.onInstruction?.(body => { instructions.push(body); queue?.push(instructionPrompt(body)); });
       let userMcps: UserMcps | undefined;
+      let userTexts: UserTextsRun | undefined;
       try {
+        if (input.task.local === true && local && options.userTexts) {
+          userTexts = await options.userTexts(local.key);
+          for (const label of userTexts.notices) await input.tools.emit([{ type: 'step', label: cutText(label, 200) }]);
+        }
         if (input.task.local === true && local && options.userMcp) {
           // Also when this run has no Computer Use: the person has the whole Mac.
           const state = options.computerUse?.agentBrowser?.takeover;
@@ -966,7 +974,7 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
         for (;;) {
           const sdkOptions = await claudeOptions({
             ...input, ...(dispatch && { dispatch }), task, tools, executable, sandbox, allowedDomains: options.allowedDomains,
-            toolsUsed, computerUse, userMcps,
+            toolsUsed, computerUse, userMcps, userTexts: userTexts?.text,
             ...(options.apiKey && { apiKeyHelper: options.apiKey.helper() }),
             ...(local && { local: { ...local, resume } }),
           }, abortController, () => { approval.rejected = true; });
