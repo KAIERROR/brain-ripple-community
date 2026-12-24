@@ -3,12 +3,14 @@
 diff --git a/apps/bridge/src/extensions-file.ts b/apps/bridge/src/extensions-file.ts
 --- a/apps/bridge/src/extensions-file.ts
 +++ b/apps/bridge/src/extensions-file.ts
-@@ -90,7 +90,7 @@
+@@ -77,8 +77,8 @@
+ const damagedOf = (root: string) => join(root, 'extensions.damaged.json');
+ export const nothing = (): ExtensionsState => ({ version: 1, claude_md: null, skills: [], mcp_servers: [], keys_left: [] });
+ /** With `offs`: what the server has not been told of is lost with the file. */
+-export const isNothing = ({ claude_md, skills, mcp_servers, keys_left, offs = [] }: ExtensionsState) =>
+-  claude_md === null && skills.length + mcp_servers.length + keys_left.length + offs.length === 0;
++export const isNothing = ({ claude_md, skills, mcp_servers, keys_left }: ExtensionsState) =>
++  claude_md === null && skills.length + mcp_servers.length + keys_left.length === 0;
  
- /** In place whole or not at all. With nothing left to keep, the file goes, and its folder when nothing else is in it. */
- export async function saveExtensions(root: string, state: ExtensionsState) {
--  if (state.mcp_servers.length === 0 && state.keys_left.length === 0 && !state.offs?.length) {
-+  if (state.mcp_servers.length === 0 && state.keys_left.length === 0) {
-     await rm(fileOf(root), { force: true });
-     await rmdir(root).catch(() => undefined);
-     return;
+ interface Read {
+   state: ExtensionsState;
