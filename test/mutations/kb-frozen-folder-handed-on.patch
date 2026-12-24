@@ -1,0 +1,15 @@
+# test: apps/api/test/personal-space-retention.integration.ts
+# expect-red: a frozen folder keeps its owner until it is unfrozen, and is then read by the one it is given to
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 994881f8..064569a2 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1483,7 +1483,7 @@ export class KbService {
+     // A frozen space keeps its owner: only the end of their departure unfreezes it, and with another owner it would stay
+     // closed to them. An owner who is back hands it on once it is unfrozen. Turning it into another kind is refused too.
+     // The row is locked above, so a departure that commits meanwhile is seen. The answer does not say why.
+-    if (space.frozen_at !== null && input.owner_id !== space.owner_id) throw new ApiError('FORBIDDEN');
++    if (space.frozen_at !== null && input.kind !== 'personal') throw new ApiError('FORBIDDEN');
+     const maxLevel = input.max_level === undefined ? space.max_level : input.max_level;
+     const becomesOthersPersonal = space.awaiting_setup && input.kind === 'personal' && input.owner_id !== session.userId;
+     if ((othersPersonal || becomesOthersPersonal) && maxLevel !== space.max_level) throw new ApiError('FORBIDDEN');
