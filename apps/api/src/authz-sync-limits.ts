@@ -19,7 +19,8 @@ export interface SyncLimits {
 /**
  * The first two are the defaults of the request pool, on which the same rows are marked and read. The rebuild runs only at
  * the start, so its marks may wait longer for a large change that holds the same rows, still well below the ten minutes
- * after which on-call is told. A stop waits a little longer than a segment of a round (5 s) with its last push (2.5 s).
+ * after which on-call is told. A stop waits longer than a segment of a round (5 s) with one question to the permission
+ * service (2.5 s); a push asks two, so a slow one can still be under way then.
  */
 export const defaultSyncLimits: SyncLimits = {
   connectionWaitMs: defaultConnectionWaitMs,
