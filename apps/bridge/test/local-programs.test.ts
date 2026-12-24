@@ -86,7 +86,7 @@ it('the Bridge: only one that the desktop app started has the person\'s MCP serv
   // The first one is `user-mcp forget`: it deletes every server's keys and ends.
   expect(only('userExtensions(').map(line => line.trim())).toEqual([
     'const gone = await userExtensions({ store: userMcpKeyStore(values[\'api-key-profile\']) }).forgetAll();',
-    'const extensions = stdin?.desktop ? userExtensions({ store: userMcpKeyStore(values[\'api-key-profile\']) }) : undefined;',
+    'const extensions = stdin?.desktop ? userExtensions({ store: userMcpKeyStore(values[\'api-key-profile\']), person: stdin.desktop }) : undefined;',
   ]);
   expect(cli).not.toMatch(/openUserMcps|openRunMcps/);
 });

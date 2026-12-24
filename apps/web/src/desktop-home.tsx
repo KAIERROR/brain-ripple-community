@@ -175,7 +175,7 @@ export async function openVault(event: MouseEvent<HTMLElement>): Promise<VaultSa
     const { vault } = await tauriDesktop().call('vault_open', { click });
     return vault === 'open' ? { notice: vaultText.open } : { error: vaultText[vault] };
   } catch (problem) {
-    if (problem === desktopConfirmNotPaired) return { error: vaultText.not_paired };
+    if (problem instanceof DesktopFailure && problem.code === desktopConfirmNotPaired) return { error: vaultText.not_paired };
     return { error: problem instanceof DesktopFailure || problem instanceof DesktopMismatch ? problem.message : vaultText.failed };
   }
 }

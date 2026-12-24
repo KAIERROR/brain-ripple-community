@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: without keys is not started, and has to be opened again
+diff --git a/apps/bridge/src/extensions-file.ts b/apps/bridge/src/extensions-file.ts
+--- a/apps/bridge/src/extensions-file.ts
++++ b/apps/bridge/src/extensions-file.ts
+@@ -79,7 +79,7 @@
+     const state = onlyConfirmed(written);
+     // What it says may be someone else's choice, so nothing is on. Its ids are only used to delete keys.
+     const own = (mode & 0o077) === 0 && uid === process.getuid?.();
+-    return { state: own ? state : allOff(state), own: own && state === written, damaged: false };
++    return { state: own ? state : allOff(state), own, damaged: false };
+   } catch (problem) {
+     // Only the code is looked at: the problem may quote the file. These two: there is no file, or no folder for one.
+     const missing = ['ENOENT', 'ENOTDIR'].includes((problem as NodeJS.ErrnoException).code ?? '');

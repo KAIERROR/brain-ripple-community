@@ -434,8 +434,16 @@ function gate() {
   return { promise, open: () => { open(); } };
 }
 const firstTaipeiHour = () => new Date(Date.now() + 8 * 3_600_000).getUTCHours() === 0;
+/** Waits, if need be, for the next hour of the database's clock, so that a test of the caps starts with 30 seconds or more of its
+ * hour left. Taipei's hours and days turn with these. */
+async function awayFromHourTurn() {
+  const left = Number((await sql<{ s: string }>`select 3600 - extract(epoch from clock_timestamp())::numeric % 3600 as s`
+    .execute(admin)).rows[0].s);
+  if (left < 30) await new Promise((resolve) => setTimeout(resolve, (left + 1) * 1000));
+}
 
 void test("automatic dispatch stops at the hour cap in the database too; confirmation is the asker's", async () => {
+  await awayFromHourTurn();
   const f = await fixture(['asker', 'a1', 'a2', 'a3', 'a4']);
   for (const to of ['a1', 'a2', 'a3']) await f.card('asker', to, { auto: true });
   // A 4th automatic card this hour, the API's own count bypassed.
@@ -461,6 +469,7 @@ void test("automatic dispatch stops at the hour cap in the database too; confirm
 });
 
 void test('the day cap and the per-executor cap count the whole Taipei day', async () => {
+  await awayFromHourTurn();
   const f = await fixture(['busy', 'tired', 'a1', 'a2', 'a3', 'a4', 'a5', 'a6']);
   await sentEarlierToday(f, 'busy', ['a1', 'a2', 'a3', 'a4', 'a5'], 10);
   await assert.rejects(f.card('busy', 'a6', { auto: true }), /over the day cap/);
@@ -500,6 +509,7 @@ async function lastSlotOnce(f: Awaited<ReturnType<typeof fixture>>) {
 }
 
 void test('two automatic dispatches at once cannot both take the last slot', async () => {
+  await awayFromHourTurn();
   const f = await fixture(['asker', 'a1', 'a2', 'a3', 'a4']);
   await f.card('asker', 'a1', { auto: true });
   await f.card('asker', 'a2', { auto: true });
@@ -542,6 +552,7 @@ const pressStop = async (f: Company, asker: string, id: string) => {
 
 /** One card short of each cap, a card that waited and was then ended by `end` leaves that last slot free. */
 async function endedWhileWaiting(end: typeof cancelCard) {
+  await awayFromHourTurn();
   const f = await fixture(['asker', 'busy', 'tired', 'a1', 'a2', 'a3', 'a4', 'a5', 'a6'], { asker: 'core', busy: 'core', tired: 'core' });
   await sentCard(f, 'asker', 'a1');
   await sentCard(f, 'asker', 'a2');
@@ -569,6 +580,7 @@ void test('a card cancelled before it was released takes no slot of the hour, da
 void test('a card stopped before it was released takes no slot of the hour, day or executor cap', () => endedWhileWaiting(pressStop));
 
 void test('an automatic card sent without waiting keeps its slot of the hour, day and executor cap after it is cancelled', async () => {
+  await awayFromHourTurn();
   const f = await fixture(['asker', 'busy', 'tired', 'a1', 'a2', 'a3', 'a4', 'a5', 'a6']);
   await sentCard(f, 'asker', 'a1');
   await sentCard(f, 'asker', 'a2');
@@ -588,6 +600,7 @@ void test('an automatic card sent without waiting keeps its slot of the hour, da
 });
 
 void test('a stopped automatic card that was sent without waiting keeps its slot whatever is recorded on it later', async () => {
+  await awayFromHourTurn();
   const f = await fixture(['asker', 'a1', 'a2', 'a3', 'a4']);
   await sentCard(f, 'asker', 'a1');
   await sentCard(f, 'asker', 'a2');
@@ -599,6 +612,7 @@ void test('a stopped automatic card that was sent without waiting keeps its slot
 });
 
 void test('a stopped card with no record that it waited keeps its slot, also next to cards that have one', async () => {
+  await awayFromHourTurn();
   const f = await fixture(['asker', 'a1', 'a2', 'a3', 'a4']);
   await sentCard(f, 'asker', 'a1');
   await sentCard(f, 'asker', 'a2');
@@ -608,6 +622,7 @@ void test('a stopped card with no record that it waited keeps its slot, also nex
 });
 
 void test('an automatic pending card keeps its slot whatever is recorded on it', async () => {
+  await awayFromHourTurn();
   const f = await fixture(['asker', 'a1', 'a2', 'a3', 'a4']);
   await sentCard(f, 'asker', 'a1');
   await sentCard(f, 'asker', 'a2');
@@ -616,6 +631,7 @@ void test('an automatic pending card keeps its slot whatever is recorded on it',
 });
 
 void test('a card its asker confirmed takes no slot, also after it is cancelled', async () => {
+  await awayFromHourTurn();
   const f = await fixture(['asker', 'a1', 'a2', 'a3', 'a4']);
   await sentCard(f, 'asker', 'a1');
   await sentCard(f, 'asker', 'a2');
@@ -638,6 +654,7 @@ async function sameIdElsewhere(id: string, type: string) {
 }
 
 void test('a card that was never released stays free when another company sent a card with the same id', async () => {
+  await awayFromHourTurn();
   const f = await fixture(['asker', 'a1', 'a2', 'a3', 'a4']);
   await sentCard(f, 'asker', 'a1');
   await sentCard(f, 'asker', 'a2');
@@ -648,6 +665,7 @@ void test('a card that was never released stays free when another company sent a
 });
 
 void test('a stopped card keeps its slot when another company has a waiting card with the same id', async () => {
+  await awayFromHourTurn();
   const f = await fixture(['asker', 'a1', 'a2', 'a3', 'a4']);
   await sentCard(f, 'asker', 'a1');
   await sentCard(f, 'asker', 'a2');
@@ -658,6 +676,7 @@ void test('a stopped card keeps its slot when another company has a waiting card
 });
 
 void test('two automatic dispatches at once cannot both take the slot next to a card that was never released', async () => {
+  await awayFromHourTurn();
   const f = await fixture(['asker', 'a1', 'a2', 'a3', 'a4']);
   await sentCard(f, 'asker', 'a1');
   await sentCard(f, 'asker', 'a2');

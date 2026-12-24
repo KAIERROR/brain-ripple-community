@@ -27,7 +27,9 @@ pub const BRIDGE_COMMANDS: &[&str] = &[
     "folder_log",
     "extensions_list",
     "extension_set",
-    "mcp_accept_tools",
+    "mcp_prepare",
+    "mcp_accepted",
+    "mcp_off_sent",
 ];
 /// desktopError: what the page may receive.
 const ERRORS: &[&str] = &[
@@ -40,6 +42,10 @@ const ERRORS: &[&str] = &[
     "invalid",
     "unsupported",
     "vault_open",
+    "off_waiting",
+    "too_many_tools",
+    "not_paired",
+    "other_account",
 ];
 
 /// desktop.ts folderDataLevel, lowest first.

@@ -5,7 +5,10 @@ import { BridgeId, TenantId, UserId } from './ids.ts';
 export const desktopOnlyText = '請在桌面 App 設定';
 
 export const desktopError = z.enum(['not_found', 'refused', 'in_use', 'no_permission', 'bridge_offline', 'local_not_allowed', 'invalid',
-  'unsupported', 'vault_open']);
+  'unsupported', 'vault_open',
+  // Turning on an own MCP server: the server has not been told of the last off, too many tools to read, no pairing, or
+  // a page signed in as someone else.
+  'off_waiting', 'too_many_tools', 'not_paired', 'other_account']);
 export const computerUseUnsupportedText = '這個版本還不支援';
 
 const timestamp = z.iso.datetime({ offset: true });
@@ -86,6 +89,23 @@ export const folderLogQuery = z.strictObject({ folder_id: LocalId.optional(), li
 
 /** The hash of a whole file. */
 const fileHash = z.string().regex(/^[0-9a-f]{64}$/);
+
+// ---- An own MCP server: its ids, and accepting its tools (asked of the API in a2a.ts mcpChangeRequest) ---------------
+export const McpServerKey = z.string().regex(/^[0-9a-f]{32}$/);
+export const McpChangeId = z.string().regex(/^mcc_[A-Za-z0-9_-]{1,64}$/);
+export const mcpAcceptedTool = z.strictObject({
+  tool: z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/).refine(name => !name.includes('__')), schema_hash: fileHash,
+});
+export const mcpAcceptChange = z.strictObject({
+  op: z.literal('accept'),
+  server: z.strictObject({
+    name: z.string().trim().min(1).max(100),
+    transport: z.enum(['stdio', 'http', 'sse']),
+    target: z.string().min(1).max(2000),
+  }),
+  tools: mcpAcceptedTool.array().max(500).refine(tools => new Set(tools.map(one => one.tool)).size === tools.length),
+});
+
 const ownText = {
   changed: z.boolean().optional(),
   refused: z.string().max(300).optional(),
@@ -112,18 +132,36 @@ export const localMcpServer = z.object({
   status: z.enum(['off', 'ok', 'error', 'tools_changed']),
   tools: z.string().max(200).array().max(500),
   changed: z.boolean().optional(),
+  /** Off since an update of the App: the person has to read its tools and turn it on again. Its settings did not change. */
+  reopen: z.boolean().optional(),
 });
 export const localExtensions = z.object({
   claude_md: localClaudeMd, skills: localSkill.array(), mcp_servers: localMcpServer.array(),
   keys_left: z.string().max(100).array().optional(),
+  /** Servers turned off here that the server has not been told of. Whose they are, so no other sign-in sends them. */
+  offs_waiting: z.object({ server_key: McpServerKey, name: z.string().max(200), tenant_id: TenantId, user_id: UserId }).array().optional(),
 });
 const toggle = { kind: z.enum(['claude_md', 'skill', 'mcp_server']), id: LocalId.optional(), enabled: z.boolean() };
 const idFits = (input: { kind: string; id?: string | undefined }) => (input.kind === 'claude_md') === (input.id === undefined);
 const idRule = 'id for skills and MCP servers only';
-/** What the page may ask of the App. It never names a hash: which file the person was asked about is not the page's to say. */
-export const extensionToggle = z.strictObject(toggle).refine(idFits, idRule);
-export const appExtensionToggle = z.strictObject({ ...toggle, hash: fileHash.optional() }).refine(idFits, idRule)
-  .refine(input => (input.hash !== undefined) === (input.enabled && input.kind !== 'mcp_server'), 'hash to turn on CLAUDE.md or a skill only');
+/** What the page may ask of the App. It never names a hash: which file the person was asked about is not the page's to say.
+ *  An MCP server is only turned off here; turning it on is mcp_change_ask, because the server has to agree first. */
+const mcpOffOnly = (input: { kind: string; enabled: boolean }) => input.kind !== 'mcp_server' || !input.enabled;
+const mcpOffRule = 'an MCP server is turned on with mcp_change_ask';
+export const extensionToggle = z.strictObject(toggle).refine(idFits, idRule).refine(mcpOffOnly, mcpOffRule);
+export const appExtensionToggle = z.strictObject({ ...toggle, hash: fileHash.optional() }).refine(idFits, idRule).refine(mcpOffOnly, mcpOffRule)
+  .refine(input => (input.hash !== undefined) === input.enabled, 'hash to turn on CLAUDE.md or a skill only');
+
+/** The most tools the App's question can list, and one answer of the Bridge can hold (64 KB). */
+export const maxMcpTools = 200;
+/** A server and its tools as the Bridge just read them: the person reads these, and these are what the server is sent. */
+export const mcpPrepared = mcpAcceptChange.extend({ tools: mcpAcceptChange.shape.tools.max(maxMcpTools) });
+const signedInAs = { tenant_id: TenantId, user_id: UserId };
+/** Only the App asks these of its Bridge; the page cannot. */
+export const appMcpCommands = {
+  mcp_prepare: { input: z.strictObject({ id: LocalId }), output: mcpPrepared },
+  mcp_accepted: { input: z.strictObject({ id: LocalId, fingerprint: fileHash }), output: localExtensions },
+} as const;
 
 export const macPermission = z.enum(['granted', 'not_granted', 'needs_restart', 'unknown']); // unknown counts as not granted
 export const computerUseStatus = z.object({
@@ -225,7 +263,7 @@ export const touchIdConfirm = z.strictObject({ action: humanAction, reason: z.st
 
 export const desktopKey = z.string().regex(/^[A-Za-z0-9_-]{43}$/); // 32 bytes, base64url without padding
 export const desktopProof = z.string().regex(/^[A-Za-z0-9_-]{86}$/); // 64 bytes, base64url without padding
-export const desktopProofFields = z.strictObject({
+const proofFields = z.strictObject({
   kind: z.enum(['approval', 'computer_use_step', 'decision', 'tier_change', 'takeover', 'mcp_change']),
   id: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/),
   /** approval, computer_use_step: 'approve'; decision: the option id; tier_change: 'confirm'; takeover: 'done'; mcp_change: its op
@@ -238,11 +276,16 @@ export const desktopProofFields = z.strictObject({
   tenant_id: TenantId,
   user_id: UserId,
   issued_at: timestamp,
+  /** mcp_change only, and always there: the content the person read (mcpChangeFingerprint). */
+  fingerprint: fileHash.optional(),
 });
+export const desktopProofFields = proofFields.refine(fields => (fields.kind === 'mcp_change') === (fields.fingerprint !== undefined),
+  'a fingerprint for an MCP change, and for nothing else');
 export type DesktopProofFields = z.infer<typeof desktopProofFields>;
+/** Nothing is signed or checked without the fingerprint it needs, nor with one it must not have. */
 export const desktopProofMessage = (fields: DesktopProofFields) => [
   'brain-ripple/desktop-confirm/v1', fields.kind, fields.id, fields.answer, fields.scope, fields.bridge_id, fields.tenant_id,
-  fields.user_id, fields.issued_at,
+  fields.user_id, fields.issued_at, ...(fields.kind === 'mcp_change' ? [fields.fingerprint ?? ''] : []),
 ].join('\n');
 /** desktop_confirm: the app checks the click like confirm_human_click (refusing with a humanClickRefusal code; while
  *  Computer Use runs it refuses), fills in bridge_id itself (its own built-in Bridge), and signs. The page sends the proof
@@ -263,7 +306,8 @@ export type BridgeStdinAgentBrowser = NonNullable<z.infer<typeof bridgeStdinCua>
 export type BridgeStdinCua = z.infer<typeof bridgeStdinCua>;
 
 export const desktopConfirm = z.strictObject({
-  fields: desktopProofFields.omit({ bridge_id: true }),
+  /** Never an MCP change: that one is signed by mcp_change_sign only, over what the person read in the App. */
+  fields: proofFields.omit({ bridge_id: true, fingerprint: true }).extend({ kind: proofFields.shape.kind.exclude(['mcp_change']) }),
   click: domClick,
 });
 /** Only the Mac that runs a computer_use card's task can approve it: elsewhere the card says this (rejecting works
@@ -313,7 +357,19 @@ export const desktopCommands = {
   folder_log: { input: folderLogQuery, output: z.object({ items: folderLogEntry.array() }) },
   extensions_list: { input: empty, output: localExtensions },
   extension_set: { input: extensionToggle, output: localExtensions },
-  mcp_accept_tools: { input: z.strictObject({ id: LocalId }), output: localExtensions },
+  /**
+   * Turns an own MCP server on, or accepts its changed tools, in four steps. ask: the App lets its Bridge read the
+   * tools, shows them to the person and gives back what they accepted, for the page to send to agentApiPaths.mcpChanges.
+   * sign: the proof for that change, over what the App remembers, never over something of the page; each one asks for
+   * Touch ID or the Mac's password. done: the server said yes, so it is written as on. Asked again within 5 minutes
+   * after an error, ask gives the same answer at once.
+   */
+  mcp_change_ask: { input: z.strictObject({ id: LocalId, ...signedInAs }), output: mcpPrepared },
+  mcp_change_sign: { input: z.strictObject({ id: LocalId, change_id: McpChangeId, issued_at: timestamp, ...signedInAs }),
+    output: z.object({ proof: desktopProof, bridge_id: BridgeId }) },
+  mcp_change_done: { input: z.strictObject({ id: LocalId }), output: localExtensions },
+  /** The server was told that this one is off: it is no longer in offs_waiting. */
+  mcp_off_sent: { input: z.strictObject({ server_key: McpServerKey }), output: localExtensions },
   computer_use_get: { input: empty, output: computerUseSettings },
   computer_use_set: { input: computerUseSet, output: computerUseSettings },
   open_system_settings: { input: systemSettingsPane, output: ok },

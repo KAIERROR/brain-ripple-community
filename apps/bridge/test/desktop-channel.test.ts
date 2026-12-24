@@ -295,7 +295,7 @@ describe('serveDesktop', () => {
   });
 
   it('passes the three extension commands on, and no folder command waits while a server is opened', async () => {
-    const commands = ['extension_set', 'folders_list', 'folder_log', 'mcp_accept_tools', 'extensions_list', 'extensions_forget'];
+    const commands = ['extension_set', 'folders_list', 'folder_log', 'mcp_prepare', 'extensions_list', 'extensions_forget'];
     const lines = channelLines(chunks(...commands.map(command => JSON.stringify({ id: command, command, input: {} }) + '\n')))[Symbol.asyncIterator]();
     let opened: () => void = () => undefined;
     const slow = new Promise<void>(resolve => { opened = resolve; });

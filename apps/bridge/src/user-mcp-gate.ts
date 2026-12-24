@@ -13,8 +13,11 @@ export interface NamedMcpSetting extends Omit<UserMcpSetting, 'address'> {
   accepted_id?: string | undefined;
 }
 export interface UserMcpSetup {
-  /** The servers that are on now, and the names of those that were until their settings changed; read when a run starts. */
-  settings: () => Promise<{ on: readonly NamedMcpSetting[]; changed: readonly string[] }>;
+  /**
+   * Read when a run starts: the servers that are on now, and the names of those that were until their settings changed, or
+   * until the App began to show their tools (`reopen`).
+   */
+  settings: () => Promise<{ on: readonly NamedMcpSetting[]; changed: readonly string[]; reopen?: readonly string[] | undefined }>;
   /** Asked again at every call: is it still on, by the same decision as when the run started? */
   isOn: (id: string) => Promise<boolean>;
   /** How the run found a server, for the person's settings page. */
@@ -44,21 +47,23 @@ export interface UserMcps extends UserMcpRun {
   takeover?: UserMcpTakeover | undefined;
 }
 
-type WhyNot = UserMcpReason | UserMcpKeysReason | 'same_name';
+type WhyNot = UserMcpReason | UserMcpKeysReason | 'same_name' | 'reopen';
 const whyNot: Record<WhyNot, string> = {
   same_name: '有兩台用同一個名字，分不出是哪一台',
   not_found: '找不到它的程式', not_allowed: '它不接受這組金鑰，或要先登入', timeout: '等太久沒有回應', list_too_big: '它的工具太多',
   failed: '連不上', keys_unreadable: '讀不到它的金鑰', keys_missing: '沒有它的金鑰', changed: '它的設定改過，要重新打開一次',
   same_server: '同一台伺服器開了兩份', vault_open: '密碼庫的視窗開著，關掉以後再試一次',
+  reopen: 'App 更新了，要你看過它的工具再打開一次',
 };
 
 /** Opens the user's servers for a run. One that cannot be used never stops the run or the others. */
 export async function openRunMcps(setup: UserMcpSetup, signal: AbortSignal, takeover?: UserMcpTakeover): Promise<UserMcps> {
   let settings: readonly NamedMcpSetting[] = [];
   let changed: readonly string[] = [];
+  let reopen: readonly string[] | undefined;
   let unread = false;
   // The problem itself may quote the file: dropped.
-  try { ({ on: settings, changed } = await setup.settings()); } catch { unread = true; }
+  try { ({ on: settings, changed, reopen } = await setup.settings()); } catch { unread = true; }
   const names = new Map(settings.map(setting => [setting.accepted.server_key, cutText(setting.name, 100)]));
   const plain = ({ name }: NamedMcpSetting) => name.trim().normalize('NFC');
   const alike = settings.filter(one => settings.some(other => other.id !== one.id && plain(other) === plain(one)));
@@ -78,6 +83,7 @@ export async function openRunMcps(setup: UserMcpSetup, signal: AbortSignal, take
   return { ...run, names, acceptedIds, takeover, isOn: key => setup.isOn(idOf(key)), notices: [
     ...(unread ? ['讀不到你的 MCP 設定，這次沒有用到任何一台'] : []),
     ...changed.map(name => 'MCP 「' + cutText(name, 100) + '」這次沒有用到：' + whyNot.changed),
+    ...(reopen ?? []).map(name => 'MCP 「' + cutText(name, 100) + '」這次沒有用到：' + whyNot.reopen),
     ...left.map(({ server_key, reason }) => 'MCP ' + nameOf(server_key) + '這次沒有用到：' + whyNot[reason]),
     ...run.servers.filter(isChanged)
       .map(server => 'MCP ' + nameOf(server.accepted.server_key) + '的工具變了：新的和改過的要你確認後才會用'),

@@ -1,13 +1,12 @@
 # test: apps/bridge/test/extensions.test.ts
 # expect-red: refuses what is not one of these servers
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
-index 88cda48..09c36ff 100644
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -214,7 +214,6 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles }: Exte
+@@ -303,7 +303,6 @@
      }
-     const asked = name === 'extension_set' ? desktopCommands.extension_set.input.parse(input)
-       : { kind: 'mcp_server' as const, enabled: 'accept' as const, ...desktopCommands.mcp_accept_tools.input.parse(input) };
+     const asked = name === 'extension_set' ? commands.extension_set.input.parse(input)
+       : { kind: 'mcp_server' as const, enabled: true, ...commands.mcp_prepare.input.parse(input) };
 -    if (asked.kind !== 'mcp_server') throw new Refused('unsupported');
      const { state, sources } = await current(root);
      const entry = state.mcp_servers.find(({ id }) => id === asked.id);

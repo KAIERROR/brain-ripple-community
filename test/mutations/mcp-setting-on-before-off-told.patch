@@ -1,0 +1,13 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: is kept until it was told, also over a start, and until then the same server is not turned on again
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -201,7 +201,6 @@
+     prepared.delete(entry.id);
+     if (!person) throw new Refused('not_paired');
+     // The last off goes first: sent after this, it would turn off what the person is about to turn on.
+-    if (now.state.offs?.some(off => off.server_key === entry.server_key && isOffOf(person)(off))) throw new Refused('off_waiting');
+     const source = now.sources.find(isFrom(entry));
+     const written = source && source.target.length <= maxTarget ? source.launch() : null;
+     const name = entry.name.trim();

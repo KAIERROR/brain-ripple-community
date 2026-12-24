@@ -1,15 +1,14 @@
 # test: apps/bridge/test/extensions.test.ts
 # expect-red: has these servers, and it stops and forgets them in this order
 diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
-index 64add60..60cfc21 100644
 --- a/apps/bridge/src/cli.ts
 +++ b/apps/bridge/src/cli.ts
-@@ -96,7 +96,7 @@ const stdin = stdinLines ? await readStdinStart(stdinLines, desktop, () => { pro
+@@ -104,7 +104,7 @@
  const cuHost = new ComputerUseHost();
  const settingsFile = values['computer-use-settings'];
  const apiKey = fake === undefined && claudeAuth === 'api-key' ? keychainStore(values['api-key-profile']) : undefined;
--const extensions = stdin?.desktop ? userExtensions({ store: userMcpKeyStore(values['api-key-profile']) }) : undefined;
-+const extensions = userExtensions({ store: userMcpKeyStore(values['api-key-profile']) });
+-const extensions = stdin?.desktop ? userExtensions({ store: userMcpKeyStore(values['api-key-profile']), person: stdin.desktop }) : undefined;
++const extensions = userExtensions({ store: userMcpKeyStore(values['api-key-profile']), person: stdin?.desktop });
  const notTidied = (problem: unknown) => { console.error('[bridge] MCP settings were not tidied: ' + (problem as Error).name); };
  void extensions?.retryKeys().catch(notTidied);
  const trustedOnly = values['trusted-executables'];

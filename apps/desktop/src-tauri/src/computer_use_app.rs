@@ -4,6 +4,7 @@ use crate::{
     agent_browser::{self, AgentBrowser},
     computer_use::{self, Active, BridgeLine, Prefs, Settings, Tracker, Update},
     desktop_key,
+    mcp_change::Consents,
     notch::{Action, DomClick},
     person::{self, Needs},
     signing,
@@ -45,6 +46,8 @@ pub struct ComputerUse {
     pub agent_browser: AgentBrowser,
     /// So does the vault's window.
     pub vault: Arc<Vault>,
+    /// The tools of an MCP server the person accepted last, until the server has agreed. For this pairing only.
+    pub mcp_change: Consents,
 }
 
 fn guard<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -70,6 +73,7 @@ impl ComputerUse {
             repair_needed: AtomicBool::new(false),
             agent_browser: AgentBrowser::default(),
             vault: Arc::new(Vault::new(dir.join("vault-wipes.json"))),
+            mcp_change: Consents::default(),
         }
     }
 
@@ -97,6 +101,7 @@ impl ComputerUse {
     pub fn paired(&self, pairing: Option<desktop_key::Pairing>) -> Result<(), &'static str> {
         self.agent_browser.stop();
         self.ensure_loaded();
+        self.mcp_change.forget();
         let seed = self.pending_key().take();
         match &seed {
             Some(seed) => seed.save()?,
@@ -124,6 +129,7 @@ impl ComputerUse {
     pub fn unpaired(&self) -> Result<(), &'static str> {
         self.agent_browser.stop();
         self.ensure_loaded();
+        self.mcp_change.forget();
         self.pending_key().take();
         *guard(&self.seed) = None;
         self.now_paired(None);
@@ -676,6 +682,7 @@ mod tests {
             tenant_id: tenant.into(),
             user_id: user.into(),
             issued_at: "2026-12-16T08:00:00.000Z".into(),
+            fingerprint: None,
         };
         let mine = fields("tnt_a", "usr_a");
         let state = ComputerUse::new(Path::new("/nonexistent"));
