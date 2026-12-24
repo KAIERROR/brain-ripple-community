@@ -1,0 +1,24 @@
+# test: apps/api/test/rls-data-tables-agent.integration.ts
+# expect-red: a table that gets its mark of local words while it is queried marks the run with the rows that it is given
+diff --git a/apps/api/src/tables.ts b/apps/api/src/tables.ts
+index 9a28254..4b83ae2 100644
+--- a/apps/api/src/tables.ts
++++ b/apps/api/src/tables.ts
+@@ -318,7 +318,7 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
+   const queryRows = (session: DbSession, id: string, input: z.infer<typeof tableRowsQuery>) => {
+     const offset = decodeCursor(input.cursor);
+     return run(session, async (tx) => {
+-      await readable(tx, session, id);
++      const before = await readable(tx, session, id);
+       // Each statement sees the table as it is when it starts, so each reads the level next to what it returns.
+       const levelNow = sql`(select t.data_level from data_tables t
+         where t.tenant_id = ${session.tenantId} and t.id = ${id} and not t.archived) as level_now`;
+@@ -363,7 +363,7 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
+         /** null: the columns, the count and the rows were not read at one level. */
+         level: counted?.level_now === level && rows.every((row) => row.level_now === level) ? level : null,
+         /** The table had its mark when the columns, the count or the rows were read. */
+-        local: [described, counted, ...rows].some((read) => read?.local_now === true),
++        local: before.from_local_notes || before.name_from_local,
+       };
+     });
+   };

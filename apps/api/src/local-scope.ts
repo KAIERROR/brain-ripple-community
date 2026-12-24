@@ -115,7 +115,7 @@ function localTouchedRefusal(task: { local_touched?: boolean; people_touched?: b
 
 /**
  * May this task be handed to this Agent? As for a local_touched task, only to the asker's own, also when it was given words
- * of such a task: a note, an earlier message or a card (local_notes_read). With that mark, a task also shows a general
+ * of such a task: a note, a table, an earlier message or a card (local_notes_read). With that mark, a task also shows a general
  * status only in a channel (channelSummary) and writes to the asker's personal tables only (tables-agent refuseWider). It
  * writes no note on a parent work item, and the work item of a card it makes has a fixed title (dispatch-bridge).
  */
@@ -141,8 +141,9 @@ export async function askersOwn(tx: DbTransaction, tenantId: string, asker: stri
 interface LocalMarks { local_touched?: boolean; local_notes_read?: boolean }
 
 /**
- * Did this task use files on the asker's computer (local_touched), or was it given words of a run that did: a note, an
- * earlier message or a card (local_notes_read)? Either way, its own words go to the asker and the asker's own Agents only.
+ * Did this task use files on the asker's computer (local_touched), or was it given words of a run that did: a note, a
+ * table, an earlier message or a card (local_notes_read)? Either way, its own words go to the asker and the asker's own
+ * Agents only.
  * Code outside this file decides on the marks with this, not with local_touched alone: ESLint br/local-marks reports a
  * decision on local_touched alone there. Other decisions on these marks are made in this file, each saying what it does
  * with both.
