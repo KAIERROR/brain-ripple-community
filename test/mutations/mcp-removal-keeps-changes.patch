@@ -1,10 +1,10 @@
 # test: apps/api/test/rls-mcp-tools.integration.ts
 # expect-red: a person removed from the company leaves no MCP rows behind, and nobody else loses theirs
-diff --git a/apps/api/migrations/176-mcp-tool-approval.sql b/apps/api/migrations/176-mcp-tool-approval.sql
-index 5618c3e..e6393e5 100644
---- a/apps/api/migrations/176-mcp-tool-approval.sql
-+++ b/apps/api/migrations/176-mcp-tool-approval.sql
-@@ -226,7 +226,6 @@ CREATE OR REPLACE FUNCTION br_remove_member_rows(p_user text) RETURNS TABLE (obj
+diff --git a/apps/api/migrations/189-staff-change-drafts.sql b/apps/api/migrations/189-staff-change-drafts.sql
+index 48276083a..e33295d77 100644
+--- a/apps/api/migrations/189-staff-change-drafts.sql
++++ b/apps/api/migrations/189-staff-change-drafts.sql
+@@ -334,7 +334,6 @@ CREATE OR REPLACE FUNCTION br_remove_member_rows(p_user text) RETURNS TABLE (obj
      DELETE FROM agent_memories WHERE tenant_id = br_tenant() AND owner_id = p_user;
      DELETE FROM staff_plans WHERE tenant_id = br_tenant() AND owner_id = p_user;
      DELETE FROM staff_ai_usage WHERE tenant_id = br_tenant() AND user_id = p_user;

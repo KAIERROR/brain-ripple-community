@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: an admin tells two people apart by email address
+diff --git a/apps/api/src/change-drafts.ts b/apps/api/src/change-drafts.ts
+--- a/apps/api/src/change-drafts.ts
++++ b/apps/api/src/change-drafts.ts
+@@ -194,7 +194,7 @@
+     where m."organizationId" = ${session.tenantId} and u.id = ${id}`.execute(tx)).rows.at(0);
+   if (!row) return null;
+   return { id, name: changeDraftName(row.name), departments: row.departments.map(changeDraftName),
+-    ...(core ? { email: row.email } : { id_end: id.slice(-6) }) };
++    email: row.email };
+ }
+ 
+ type WithoutVersion<View> = View extends unknown ? Omit<View, 'version'> : never;

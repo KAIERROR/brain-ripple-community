@@ -1,0 +1,13 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: the invitation link is in the answer to the press and nowhere else
+diff --git a/apps/api/src/change-drafts.ts b/apps/api/src/change-drafts.ts
+--- a/apps/api/src/change-drafts.ts
++++ b/apps/api/src/change-drafts.ts
+@@ -355,7 +355,6 @@
+       if (withVersion(card).version !== input.data.version) throw new ApiError('CONFLICT', changedMessage);
+       await requireDesktopProof(tx, session, { kind: 'change_draft', id, answer: 'apply', issuedAt: draft.created_at },
+         input.data.desktop_proof);
+-      if (!await close(tx, id, 'applied')) throw new ApiError('CONFLICT', closedMessage);
+       const result = await act(tx, session, c.req.raw.headers, draft);
+       await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'change_draft.applied', objectId: id,
+         metadata: metadataOf(draft) });
