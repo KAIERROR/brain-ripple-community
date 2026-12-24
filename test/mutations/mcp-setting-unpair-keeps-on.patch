@@ -1,15 +1,15 @@
 # test: apps/bridge/test/extensions.test.ts
 # expect-red: servers are off and their keys deleted, also one the person is no longer in
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
-index 88cda48..b37832d 100644
+index 08f6acb10..0df47cf56 100644
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -262,7 +262,7 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles }: Exte
+@@ -333,7 +333,7 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles, texts:
  
      /** Unpaired: everything is off and no key stays. False when the keychain refused one, or a damaged list named some. */
      forgetAll: () => inTurn(() => everywhere((root, state) =>
--      (state.mcp_servers.length + state.keys_left.length === 0 ? Promise.resolve(state) : write(root, allOff(state))))),
-+      (state.mcp_servers.length + state.keys_left.length === 0 ? Promise.resolve(state) : write(root, state)))),
+-      (isNothing(state) ? Promise.resolve(state) : write(root, allOff(state))))),
++      (isNothing(state) ? Promise.resolve(state) : write(root, state)))),
  
      /** The person left the workspace. The keys go before the list that names them; `forget` deletes the folder. */
      async forget(key: string, forget: () => Promise<void>) {

@@ -48,6 +48,14 @@ describe('desktop settings contract', () => {
     expect(extensionToggle.safeParse({ kind: 'claude_md', enabled: true }).success).toBe(true);
     expect(extensionToggle.safeParse({ kind: 'claude_md', id: 'skl_abcd', enabled: true }).success).toBe(false);
     expect(extensionToggle.safeParse({ kind: 'mcp_server', enabled: true }).success).toBe(false);
+    const hash = 'a'.repeat(64);
+    expect(extensionToggle.safeParse({ kind: 'claude_md', enabled: true, hash }).success).toBe(false);
+    const fromApp = (input: object) => appExtensionToggle.safeParse(input).success;
+    expect([{ kind: 'claude_md', enabled: true, hash }, { kind: 'skill', id: 'skill_abcd', enabled: true, hash }, { kind: 'claude_md', enabled: false },
+      { kind: 'mcp_server', id: 'mcp_abcd', enabled: false }].map(fromApp)).toEqual([true, true, true, true]);
+    expect([{ kind: 'claude_md', enabled: true }, { kind: 'skill', id: 'skill_abcd', enabled: true }, { kind: 'claude_md', enabled: true, hash: 'a' },
+      { kind: 'claude_md', enabled: false, hash }, { kind: 'mcp_server', id: 'mcp_abcd', enabled: true, hash },
+      { kind: 'claude_md', id: 'skill_abcd', enabled: true, hash }].map(fromApp)).toEqual([false, false, false, false, false, false]);
   });
 
   test('an MCP server is turned off with extension_set and on only with the four steps of mcp_change', () => {

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-texts.test.ts
+# expect-red: that others could write, or that names a path, turns them off
+diff --git a/apps/bridge/src/extensions-file.ts b/apps/bridge/src/extensions-file.ts
+index 28e493b9a..02919f40c 100644
+--- a/apps/bridge/src/extensions-file.ts
++++ b/apps/bridge/src/extensions-file.ts
+@@ -29,7 +29,7 @@ const mcpEntry = z.strictObject({
+ const fileHash = z.string().regex(/^[0-9a-f]{64}$/);
+ const skillEntry = z.strictObject({
+   /** Its folder in ~/.claude/skills: one name, never a path. */
+-  folder: z.string().regex(skillFolderName),
++  folder: z.string(),
+   /** What the person is told when the file is another one later. */
+   name: z.string().max(100),
+   hash: fileHash,

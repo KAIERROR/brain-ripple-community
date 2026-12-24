@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { TenantId, UserId } from '@brain-ripple/contracts';
 import { z } from 'zod';
 
+import { skillFolderName } from './user-extensions.ts';
+
 const settingId = z.string().regex(/^mcp_[A-Za-z0-9_-]{16}$/);
 const mcpEntry = z.strictObject({
   /** Fixed while the server is in the user's settings under this name with this server_key; also its keychain item. */
@@ -28,8 +30,20 @@ const mcpEntry = z.strictObject({
     confirmed: z.literal(true).optional(),
   }).nullable(),
 });
+/** The hash of a whole file: what the person turned on. */
+const fileHash = z.string().regex(/^[0-9a-f]{64}$/);
+const skillEntry = z.strictObject({
+  /** Its folder in ~/.claude/skills: one name, never a path. */
+  folder: z.string().regex(skillFolderName),
+  /** What the person is told when the file is another one later. */
+  name: z.string().max(100),
+  hash: fileHash,
+});
 const extensionsFile = z.strictObject({
   version: z.literal(1),
+  claude_md: fileHash.nullable().default(null),
+  /** Only the skills that are on. */
+  skills: skillEntry.array().default([]),
   mcp_servers: mcpEntry.array(),
   keys_left: z.strictObject({ id: settingId, name: z.string().max(200) }).array(),
   /** Servers turned off here that the server has not been told of. Whose they are: no other sign-in may send them. */
@@ -46,7 +60,7 @@ export const newAcceptedId = () => randomBytes(24).toString('base64url');
 /** This entry's keychain item, when it has one, as an item nobody uses. */
 export const keysOf = ({ id, name, accepted }: McpEntry) => (accepted?.has_keys ? [{ id, name }] : []);
 export const allOff = (state: ExtensionsState): ExtensionsState => ({
-  ...state,
+  ...state, claude_md: null, skills: [],
   mcp_servers: state.mcp_servers.map(entry => ({ ...entry, accepted: null })),
   keys_left: [...state.keys_left, ...state.mcp_servers.flatMap(keysOf)],
 });
@@ -61,7 +75,10 @@ const onlyConfirmed = (state: ExtensionsState): ExtensionsState => (state.mcp_se
 
 const fileOf = (root: string) => join(root, 'extensions.json');
 const damagedOf = (root: string) => join(root, 'extensions.damaged.json');
-const nothing = (): ExtensionsState => ({ version: 1, mcp_servers: [], keys_left: [] });
+export const nothing = (): ExtensionsState => ({ version: 1, claude_md: null, skills: [], mcp_servers: [], keys_left: [] });
+/** With `offs`: what the server has not been told of is lost with the file. */
+export const isNothing = ({ claude_md, skills, mcp_servers, keys_left, offs = [] }: ExtensionsState) =>
+  claude_md === null && skills.length + mcp_servers.length + keys_left.length + offs.length === 0;
 
 interface Read {
   state: ExtensionsState;
@@ -103,7 +120,7 @@ export async function takeExtensions(root: string): Promise<{ state: ExtensionsS
 
 /** In place whole or not at all. With nothing left to keep, the file goes, and its folder when nothing else is in it. */
 export async function saveExtensions(root: string, state: ExtensionsState) {
-  if (state.mcp_servers.length === 0 && state.keys_left.length === 0 && !state.offs?.length) {
+  if (isNothing(state)) {
     await rm(fileOf(root), { force: true });
     await rmdir(root).catch(() => undefined);
     return;
