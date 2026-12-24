@@ -109,7 +109,7 @@ export interface A2aReleaseResult {
 }
 /** br_post_agent_ask: a fixed question about a work item; answer: what the server answered at once. */
 export interface A2aAskResult extends Omit<A2aPostResult, 'refused'> {
-  refused?: A2aReason | 'fanout_limit' | 'limited_source' | 'channel_archived'; question?: string;
+  refused?: A2aReason | 'fanout_limit' | 'limited_source' | 'channel_archived' | 'already_asked'; question?: string;
   /** the item's level, with the server's answer only (its facts reach the asking task). */
   item_level?: DataLevel;
   answer?: { reply_message_id: string; body: string; work_item_id: string; as_of: string; status: string;
@@ -1659,6 +1659,7 @@ export class Orchestrator {
    * the card stays. Audited with who approved, whether the text was edited, and each Agent's decision; never the text.
    * bridgeId: the Bridge that wrote the question, from the locked card. The task's own is empty once that Bridge has been
    * offline for a moment, and the approval must still work then; a removed Bridge or none refuses.
+   * cardId too is that row's: the one card that does not count as a question asked before.
    */
   async releaseAgentAsk(tx: DbTransaction, session: DbSession, task: TaskRow, cardId: string, targets: readonly string[],
     body: string, edited: boolean, companyAllowed: readonly string[], bridgeId: string | null): Promise<A2aReleaseResult> {
@@ -1669,8 +1670,8 @@ export class Orchestrator {
     const speech = channelId && !local ? await approvedA2aSpeech(tx, session, channelId, body) : null;
     const limited = await this.limitedToOwn(tx, session, task, targets);
     // Again at the press: the switch, the message that started the task, the channel or its Bridge may have changed since.
-    const askRefused = await askRefusal(this, tx, session, task, bridgeId);
-    let result: Omit<A2aPostResult, 'refused'> & { refused?: A2aReplyReason }
+    const askRefused = await askRefusal(this, tx, session, task, bridgeId, { kind: 'release', cardId });
+    let result: Omit<A2aPostResult, 'refused'> & { refused?: A2aReplyReason | 'already_asked' }
       = { refused: limited ? 'limited_source' : askRefused ? askRefusalReason(askRefused) : 'permission' };
     if (speech?.body && !limited && askRefused === null) {
       await sql`savepoint a2a_release`.execute(tx);
@@ -1696,7 +1697,9 @@ export class Orchestrator {
         decision: result.message_id ? 'allowed' : 'refused',
         reason: result.message_id ? null : result.refused ?? 'permission', edited, message_id: result.message_id ?? null },
     });
-    if (!result.message_id || !channelId) return { refused: result.refused ?? 'permission' };
+    if (!result.message_id || !channelId) {
+      return { refused: result.refused === 'already_asked' ? 'reply_closed' : result.refused ?? 'permission' };
+    }
     await this.announceAsked(tx, session, channelId, [result.message_id], result.targets ?? []);
     return { message_id: result.message_id, channel_id: channelId };
   }

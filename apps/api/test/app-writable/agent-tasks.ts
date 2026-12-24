@@ -228,7 +228,7 @@ export default [
       br_create_change_draft: 'only names staff_change_drafts.status (d.status = open), for the limits; never reads ' +
         'agent_tasks.status',
       br_dispatch_cap_hit: 'only names dispatch_cards.status (c.status <> needs_confirm); it counts a card\'s later ' +
-        'tasks whatever their status',
+        'tasks whatever their status. The other status it names is the card\'s too (c.status = stopped)',
       br_dispatch_task_due: 'names a dispatch card\'s unfinished tasks to stop, and whether the last one ended (the card ' +
         'then gets another after a redo, or its asker a notice), to the card\'s own asker or the sweep; the asker can only ' +
         'finish their own',

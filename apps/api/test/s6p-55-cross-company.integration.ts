@@ -318,6 +318,8 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('GET /api/channels/:id/messages', [room.id]), c('GET /api/channels/:id/topics', [room.id]),
     c('POST /api/channels/:id/messages', [room.id], { topic: 't', body: 'FAKE' }),
     c('POST /api/channels/:id/members', [room.id], { user_id: ours.ids.amy }),
+    // Ann is the room's only owner: our own call is refused (409) and changes nothing.
+    c('DELETE /api/channels/:id/members/:userId', [room.id, ours.ids.ann]),
     c('POST /api/channels/:id/read', [room.id], { last_read_message_id: message }),
     c('PATCH /api/channels/:id/agent-auto-speak', [room.id], { enabled: false }),
     c('PATCH /api/messages/:id', [message], { body: 'FAKE changed' }, 'amy'),
