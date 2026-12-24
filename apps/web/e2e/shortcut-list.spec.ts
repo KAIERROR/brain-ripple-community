@@ -3,12 +3,20 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-import { openAgent, rail } from './nav.ts';
+import { openAgent, rail, signInHere } from './nav.ts';
 
-const mockUrl = () => String((test.info().config.metadata as Record<string, unknown>)['mockUrl']);
+const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
 const shot = (page: Page, name: string) => page.screenshot({ path: test.info().outputPath(name + '.png') });
 const list = (page: Page) => page.getByRole('dialog', { name: '快捷鍵', exact: true });
 const account = (page: Page) => rail(page).getByRole('button', { name: /^帳號：/ });
+
+/** The page with made-up data. It has no sign-in of its own: that happens on the main page first. */
+async function openMock(page: Page) {
+  await page.goto(configUrl('webUrl') + '/');
+  await signInHere(page);
+  await page.goto(configUrl('mockUrl'));
+  await expect(rail(page)).toBeVisible();
+}
 
 /** Every line of the list, its keys after its name. */
 const lines = (hold: string) => [
@@ -29,7 +37,7 @@ test.describe('on Windows', () => {
   test.use({ viewport: { width: 1280, height: 800 }, userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36' });
 
   test('the account menu opens the list of shortcuts; Esc closes it and the focus is on the avatar again', async ({ page }) => {
-    await page.goto(mockUrl());
+    await openMock(page);
     await account(page).click();
     const menu = rail(page).getByRole('group', { name: '帳號' });
     await expect(menu.getByRole('button')).toHaveText(['快捷鍵', '登出']);
@@ -45,7 +53,7 @@ test.describe('on Windows', () => {
   });
 
   test('the arrows move through the account menu; Esc closes it and the focus is on the avatar again', async ({ page }) => {
-    await page.goto(mockUrl());
+    await openMock(page);
     await account(page).click();
     const menu = rail(page).getByRole('group', { name: '帳號' });
     await expect(menu).toBeVisible();
@@ -59,7 +67,7 @@ test.describe('on Windows', () => {
   });
 
   test('Ctrl / opens and closes the list while a message is being written, and the message stays', async ({ page }) => {
-    await page.goto(mockUrl());
+    await openMock(page);
     await openAgent(page, '研究助理');
     const input = page.getByRole('textbox', { name: '給 Agent 的訊息' });
     await input.fill('幫我整理三點');
@@ -80,7 +88,7 @@ test.describe('on Windows', () => {
   });
 
   test('Ctrl / does nothing while the question which work to stop is open', async ({ page }) => {
-    await page.goto(mockUrl());
+    await openMock(page);
     await rail(page).getByRole('button', { name: '停止 Agent 工作' }).click();
     const question = page.getByRole('dialog', { name: '要停哪些 Agent 工作？' });
     await expect(question).toBeVisible();
@@ -97,7 +105,7 @@ test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
 
   test('the account menu has no list of shortcuts; with a keyboard ⌘ / opens it over the whole width', async ({ page }) => {
-    await page.goto(mockUrl());
+    await openMock(page);
     await account(page).click();
     const menu = rail(page).getByRole('group', { name: '帳號' });
     await expect(menu.getByRole('button', { name: '登出' })).toBeVisible();
