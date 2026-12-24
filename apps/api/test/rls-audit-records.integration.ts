@@ -209,6 +209,8 @@ void test('audit records: one about a thing the admin cannot open is left out', 
   const table = (who: Who, scope: string) => madeId(f, who, '/tables', { name: 'FAKE ' + randomUUID().slice(0, 6),
     data_level: 'internal', scope, columns: [{ name: 'FAKE', kind: 'text', position: 0 }] });
   const [sharedTable, bensTable] = [await table('ben', 'tenant'), await table('ben', 'personal')];
+  const archivedTable = await table('ana', 'tenant');
+  await f.ok(f.call('ana', '/tables/' + archivedTable, { archived: true }, 'PATCH'), 200);
   const [anasAgent, bensAgent] = [(await f.personal('ana')).id, (await f.personal('ben')).id];
   const schedule = (who: Who, agentId: string) => madeId(f, who, '/schedules', { agent_id: agentId, title: 'FAKE',
     instructions: 'FAKE', trigger: { kind: 'cron', cron: '0 9 * * 1', timezone: 'Asia/Taipei' } });
@@ -228,7 +230,8 @@ void test('audit records: one about a thing the admin cannot open is left out', 
     inFile('access.denied', closedFile, closed.id),
     // The record does not name the channel that holds the message or the file, or names a direct message.
     inMessage(openMessage, closed.id), inFile('access.denied', openFile, closed.id), inMessage(openMessage, dm.id),
-    { action: 'table.renamed', object: bensTable }, { action: 'agent.updated', object: bensAgent },
+    { action: 'table.renamed', object: bensTable }, { action: 'table.renamed', object: archivedTable },
+    { action: 'agent.updated', object: bensAgent },
     { action: 'schedule.updated', object: bensSchedule },
     { action: 'goal.status_changed', object: 'goal_fake_absent' }, { action: 'dispatch.reviewed' },
   ]);

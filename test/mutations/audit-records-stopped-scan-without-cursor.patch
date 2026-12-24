@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-records.integration.ts
+# expect-red: audit records: a scan that stops early says so, and the pages after it miss and repeat nothing
+diff --git a/apps/api/src/audit-routes.ts b/apps/api/src/audit-routes.ts
+index 7781a7adc..b341fc1ff 100644
+--- a/apps/api/src/audit-routes.ts
++++ b/apps/api/src/audit-routes.ts
+@@ -241,7 +241,7 @@ async function scanRecords(
+     before = oldest.seq;
+     last = oldest.id;
+   }
+-  return { found, cursor: last, stopped: true };
++  return { found, cursor: null, stopped: true };
+ }
+ 
+ /** Every id with this start in what is returned: as the actor, the object, the Agent or a detail. */

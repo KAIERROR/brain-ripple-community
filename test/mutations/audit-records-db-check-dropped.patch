@@ -1,0 +1,22 @@
+# test: apps/api/test/tier-changes.integration.ts
+# expect-red: only the workspace admin reads the audit records, and the next one right after a handover
+diff --git a/apps/api/src/audit-routes.ts b/apps/api/src/audit-routes.ts
+index 7781a7adc..868a6dc7a 100644
+--- a/apps/api/src/audit-routes.ts
++++ b/apps/api/src/audit-routes.ts
+@@ -292,7 +292,6 @@ export function auditRecordRoutes(db: Db, options: AuditRecordOptions) {
+     }
+     const page = await withSessionReadOnly(db, session, async (tx) => {
+       // Both before the query is read, so that the answer to anybody else does not tell whether it is well formed.
+-      await requireWorkspaceAdmin(tx);
+       await sync.require(tx, session, 'manage_tiers');
+       const query = readQuery(c.req.queries());
+       const reader = new Reader(tx, session, sync, agents);
+@@ -302,7 +301,6 @@ export function auditRecordRoutes(db: Db, options: AuditRecordOptions) {
+       const people = await peopleOf(tx, session.tenantId, idsIn(found, 'usr_'));
+       await onScanned?.();
+       // The admin may have changed since the first check. What was read is then thrown away.
+-      await requireWorkspaceAdmin(tx);
+       return auditRecordPage.parse({
+         items: found.map((record) => toView(record, seen)), people,
+         agents: [...seen].map((id) => ({ id, name: reader.agentNames.get(id) })), next_cursor: cursor, scan_stopped: stopped,

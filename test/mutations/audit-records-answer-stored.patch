@@ -1,0 +1,14 @@
+# test: apps/api/test/rls-audit-records.integration.ts
+# expect-red: audit records: the answer is not stored by a cache, and reading leaves no record
+diff --git a/apps/api/src/audit-routes.ts b/apps/api/src/audit-routes.ts
+index 7781a7adc..d2220b03f 100644
+--- a/apps/api/src/audit-routes.ts
++++ b/apps/api/src/audit-routes.ts
+@@ -285,7 +285,6 @@ export function auditRecordRoutes(db: Db, options: AuditRecordOptions) {
+   const routes = new Hono<{ Variables: { session: DbSession } }>();
+ 
+   routes.get(auditRecordApiPaths.list.slice('/api'.length), async (c) => {
+-    c.header('cache-control', 'no-store');
+     const session = c.get('session');
+     if (!limiter.take(session.tenantId + ':' + session.userId)) {
+       throw new ApiError('RATE_LIMITED', '查詢太頻繁，請稍後再試。');

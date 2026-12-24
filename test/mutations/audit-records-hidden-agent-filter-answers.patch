@@ -1,0 +1,14 @@
+# test: apps/api/test/rls-audit-records.integration.ts
+# expect-red: audit records: an Agent the admin cannot see has no id anywhere, and a filter for it finds nothing
+diff --git a/apps/api/src/audit-routes.ts b/apps/api/src/audit-routes.ts
+index 7781a7adc..873e71990 100644
+--- a/apps/api/src/audit-routes.ts
++++ b/apps/api/src/audit-routes.ts
+@@ -223,7 +223,6 @@ async function scanRecords(
+   let before = query.cursor ? await placeOf(tx, tenantId, query.cursor) : null;
+   const none: Scanned = { found: [], cursor: null, stopped: false };
+   // As for an id that does not exist, though some records of such an Agent are shown under another id.
+-  if (query.object_id?.startsWith('agt_') && (await reader.seesAgents([query.object_id])).size === 0) return none;
+   if (before === null && query.to) before = await startBefore(tx, tenantId, query.to, ready);
+   const found: ShownRecord[] = [];
+   let last: string | null = null;
