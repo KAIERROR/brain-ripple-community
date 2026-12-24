@@ -323,7 +323,7 @@ function ScheduleForm({ agents, onSubmit, onCancel }: {
         </label>
         <label>次數（選「指定次數」時）<input type="number" name="runs" min={1} max={1000} defaultValue={10} /></label>
       </div>
-      <p className="muted">對外或不能復原的動作（A3）每次都會跳核准卡給你，排程不能跳過。只會在完成、需要你決定、或同一步連續失敗兩次時通知你。</p>
+      <p className="muted">對外動作（A3）沒有你核准就不會執行，排程不能跳過。只會在完成、需要你決定、或同一步連續失敗兩次時通知你。</p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="form-actions">
         <button className="primary" type="submit" disabled={busy || agents.length === 0}>建立排程</button>
