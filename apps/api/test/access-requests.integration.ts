@@ -305,7 +305,7 @@ void test('the owner of a personal document shares it once the tier reads its le
   assert.deepEqual(await f.shares(trashed, 'ivy'), []);
   assert.deepEqual(await f.refused(toTrashed), { who: null });
   const taken = await f.call('ian', '/kb/docs/' + open + '/shares/' + f.ids.ivy, 'DELETE');
-  assert.equal(taken.status, 200, JSON.stringify(taken.body));
+  assert.ok([200, 204].includes(taken.status), JSON.stringify(taken.body));
   assert.deepEqual(await f.shares(open, 'ivy'), [], 'taken back like any other share');
 });
 

@@ -391,7 +391,7 @@ function chatPaths() {
       requestBody: body(refShareCheck), responses: { 200: ok(refShareCheckResult), ...chatFailure },
     } },
     '/api/refs/share': { post: {
-      summary: 'Share my personal document @-ed in my sent message with the conversation; whether someone in it still cannot read it',
+      summary: 'Share my personal document @-ed in my sent message with the conversation; whether someone was left out as their tier is too low',
       requestBody: body(refShare), responses: { 200: ok(refShareResult), ...chatFailure },
     } },
     '/api/kb/docs/{id}/shares/{userId}': { delete: {

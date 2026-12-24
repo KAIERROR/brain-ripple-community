@@ -56,7 +56,7 @@ export const refShareCheckResult = z.object({
 export type RefShareCheckResult = z.infer<typeof refShareCheckResult>;
 
 export const refShare = z.strictObject({ conversation: refConversation, doc_id: KbDocId });
-/** someone_cannot_read: someone in the conversation still cannot read the document after the share. */
+/** someone_cannot_read: someone in the conversation was left out, as their tier does not reach the document's data level. */
 export const refShareResult = z.object({ someone_cannot_read: z.boolean() });
 export type RefShareResult = z.infer<typeof refShareResult>;
 export const refSomeoneCannotReadLabel = '這裡有人讀不到這份文件';
@@ -65,8 +65,9 @@ export const refSomeoneCannotReadLabel = '這裡有人讀不到這份文件';
 export const refShareRevoke = z.strictObject({ doc_id: KbDocId, user_id: UserId });
 export type RefShareRevoke = z.infer<typeof refShareRevoke>;
 /**
- * The same answer for every person, with or without a share to take back.
- * still_in_frontmatter: the document's own frontmatter names the person, so the next sync shares it again.
+ * The same answer with or without a share to take back.
+ * still_in_frontmatter: the document's own frontmatter names the person, so a later sync that reads the file again may
+ * share it again.
  */
 export const refShareRevokeResult = z.object({ still_in_frontmatter: z.boolean() });
 export type RefShareRevokeResult = z.infer<typeof refShareRevokeResult>;

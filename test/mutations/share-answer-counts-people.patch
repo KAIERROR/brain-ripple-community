@@ -20,7 +20,7 @@ index 3a145fa98..e1251d529 100644
 @@ -57,7 +57,7 @@ export type RefShareCheckResult = z.infer<typeof refShareCheckResult>;
  
  export const refShare = z.strictObject({ conversation: refConversation, doc_id: KbDocId });
- /** someone_cannot_read: someone in the conversation still cannot read the document after the share. */
+ /** someone_cannot_read: someone in the conversation was left out, as their tier does not reach the document's data level. */
 -export const refShareResult = z.object({ someone_cannot_read: z.boolean() });
 +export const refShareResult = z.object({ someone_cannot_read: z.boolean(), skipped: z.int() });
  export type RefShareResult = z.infer<typeof refShareResult>;
