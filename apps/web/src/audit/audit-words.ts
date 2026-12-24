@@ -23,6 +23,7 @@ export const auditEventGroups: readonly AuditEventGroup[] = [
     'mcp.call_voided': '一次工具呼叫作廢，沒有執行',
     'mcp.grant_made': '給了一個工具的許可',
     'mcp.server_accepted': '同意使用一台工具伺服器',
+    'mcp.server_off': '關掉一台工具伺服器',
     'mcp.tool_marked': '設定一個工具要不要每次問',
     'mcp.mark_revoked': '收回一個工具的設定',
     'bridge.paired': '連上一台電腦',
