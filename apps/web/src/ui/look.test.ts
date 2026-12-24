@@ -14,7 +14,8 @@ function classes(file: string): string[] {
 function bare(name: string): string {
   let depth = 0;
   let from = 0;
-  for (const [at, letter] of [...name].entries()) {
+  for (let at = 0; at < name.length; at += 1) {
+    const letter = name[at];
     if (letter === '[' || letter === '(') depth += 1;
     else if (letter === ']' || letter === ')') depth -= 1;
     else if (letter === ':' && depth === 0) from = at + 1;
