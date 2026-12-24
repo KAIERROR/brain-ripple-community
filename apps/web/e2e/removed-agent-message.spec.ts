@@ -45,10 +45,16 @@ async function agentMessages(browser: Browser) {
   const created = await alice.request.post('/api/channels', { data: { name: '回報 ' + tag, visibility: 'private', member_ids: [bobId] } });
   expect(created.status()).toBe(201);
   const channel = channelRecord.parse(await created.json()).id;
-  const post = async (body: string) => {
-    const posted = await bob.request.post('/api/channels/' + channel + '/messages', { data: { topic: 'general', body } });
+  const post = async (body: string, topic = 'general') => {
+    const posted = await bob.request.post('/api/channels/' + channel + '/messages', { data: { topic, body } });
     expect(posted.status()).toBe(201);
     return messageRecord.parse(await posted.json()).id;
+  };
+  const topicNow = async (messageId: string) => {
+    const { items } = messagePage.parse(await readSynced(bob, '/api/channels/' + channel + '/messages'));
+    const found = items.find(item => item.id === messageId);
+    if (!found) throw new Error('the channel does not list the message');
+    return found.topic;
   };
   const question = await post('FAKE question ' + tag);
   const reply = await post('FAKE reply ' + tag);
@@ -73,7 +79,7 @@ async function agentMessages(browser: Browser) {
   await expect(row.locator('.meta')).toContainText('小研');
   await expect(row.locator('.meta')).toContainText('Bob 的個人 Agent');
   await expect(replyLink).toHaveText('↩ 回覆 小研 的訊息');
-  return { alice, bob, question, reply, row, link: replyLink, live, post, remove: () => removeAsAdmin(alice, row) };
+  return { alice, bob, question, reply, row, link: replyLink, live, post, topicNow, remove: () => removeAsAdmin(alice, row) };
 }
 
 async function removeAsAdmin(alice: Page, row: Locator) {
@@ -112,17 +118,21 @@ test('the reply link to a removed Agent message names an Agent, not a person', a
 });
 
 test('a removed Agent message still names an Agent when its removal comes live after the reload', async ({ browser }) => {
-  const { alice, bob, question, reply, row, link, live, post, remove } = await agentMessages(browser);
+  const { alice, bob, question, reply, row, link, live, post, topicNow, remove } = await agentMessages(browser);
   const between = 'FAKE before the connection';
   live.keep(event => event.message.body === between || (event.type === 'message.deleted' && event.message.id === question));
   await remove();
   await live.hasKept('message.deleted', question);
+  // The removed message was the first of its topic, so the server gave the topic a new name, and the page goes there.
+  const topic = await topicNow(reply);
+  expect(topic).not.toBe('general');
+  await expect.poll(() => alice.evaluate(() => decodeURIComponent(location.hash)), slow).toContain(topic);
   const connect = live.holdNextConnection();
   await alice.reload();
   await expect(row).toContainText('已由管理員移除', slow);
 
   // The page reads the messages again once it is connected. Only that read brings this one: with it there, the read is over.
-  await post(between);
+  await post(between, topic);
   connect();
   await expect(alice.locator('li.message', { hasText: between })).toBeVisible(slow);
   await expect(link).toHaveText('↩ 回覆 Agent 的訊息');
