@@ -9,7 +9,7 @@ import { closeContexts, cuttable, post, room, signIn, slow, tagged } from './s6p
 
 test.afterEach(closeContexts);
 
-/** Alice may write 20 messages per 10 s and other tests share her: a run takes about 2 s and sends 2. */
+/** Alice may write 20 messages per 10 s and other tests share her: a run is expected to take about 2 s and sends 2. */
 const runs = 24;
 
 interface Connection { opened: number; hello: number | undefined; closed: number | undefined }
