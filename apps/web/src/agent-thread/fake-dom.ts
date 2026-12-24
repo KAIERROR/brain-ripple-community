@@ -84,8 +84,16 @@ export class FakeNode {
   }
 }
 
-/** Whether the element fits a selector of this shape: a tag, `[attribute]` or `[attribute="value"]`, and `:checked`. */
-function fits(node: FakeElement, selector: string) {
+/** Whether the element fits a selector of this shape: a tag, `[attribute]` or `[attribute="value"]`, and `:checked`; or
+ * `.class` on its own; or `.class tag`, for a tag inside an element of that class. */
+function fits(node: FakeElement, selector: string): boolean {
+  const [, name, inside] = /^\.([a-z-]+)(?: ([a-z]+))?$/.exec(selector) ?? [];
+  if (name && inside) {
+    if (!fits(node, inside)) return false;
+    for (let above = node.parentNode; above; above = above.parentNode) if (above instanceof FakeElement && fits(above, '.' + name)) return true;
+    return false;
+  }
+  if (name) return (node.getAttribute('class') ?? '').split(' ').includes(name);
   const parts = /^([a-z]*)(?:\[([a-z-]+)(?:="([^"]*)")?\])?(:checked)?$/.exec(selector);
   if (!parts) throw new Error(`the test page cannot look for ${selector}`);
   const [, tag, attribute, value, checked] = parts;
@@ -126,7 +134,8 @@ export class FakeElement extends FakeNode {
     const natural = ['BUTTON', 'INPUT', 'TEXTAREA', 'SELECT'].includes(this.tagName);
     if (this.ownerDocument && !this.disabled && (natural || this.attributes.has('tabindex'))) this.ownerDocument.activeElement = this;
   }
-  querySelector(selectors: string) { return this.all(node => selectors.split(', ').some(selector => fits(node, selector)))[0] ?? null; }
+  querySelectorAll(selectors: string) { return this.all(node => selectors.split(', ').some(selector => fits(node, selector))); }
+  querySelector(selectors: string) { return this.querySelectorAll(selectors)[0] ?? null; }
   // A dialog. It does not keep the focus inside, and closing it does not give the focus back.
   showModal() { this.setAttribute('open', ''); }
   close() { this.removeAttribute('open'); }

@@ -4,8 +4,9 @@ import { useId } from 'react';
 import { Modal } from './modal.tsx';
 import { holdKey, shortcuts, useShortcut } from './shortcuts.ts';
 
-/** A question or another window on the page has the person's attention: no shortcut opens anything over it. */
-const windowOpen = () => document.querySelector('dialog[open], [role="dialog"], [role="alertdialog"]') !== null;
+/** An open dialog or panel has the person's attention: the shortcut does not open the list over it. The same for a box
+ * with the class `confirm`: that one is part of the page and does not always have a role. */
+const windowOpen = () => document.querySelector('dialog[open], [role="dialog"], [role="alertdialog"], .confirm') !== null;
 
 const groups = (): { name: string; rows: { label: string; keys: string[] }[] }[] => [
   { name: '通用', rows: [
@@ -17,7 +18,7 @@ const groups = (): { name: string; rows: { label: string; keys: string[] }[] }[]
     { label: '換行', keys: ['Shift', 'Enter'] },
     { label: '提及成員或 Agent', keys: ['@'] },
   ] },
-  { name: '選單裡', rows: [
+  { name: '有些選單裡', rows: [
     { label: '上下移動', keys: ['↑', '↓'] },
     { label: '選取', keys: ['Enter'] },
   ] },

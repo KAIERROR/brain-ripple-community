@@ -1,0 +1,15 @@
+# test: apps/web/e2e/shortcut-list.spec.ts
+# expect-red: the account menu has no list of shortcuts; with a keyboard ⌘ / opens it over the whole width
+diff --git a/apps/web/src/nav/rail.tsx b/apps/web/src/nav/rail.tsx
+index 3e71ca511..f03918d0f 100644
+--- a/apps/web/src/nav/rail.tsx
++++ b/apps/web/src/nav/rail.tsx
+@@ -72,7 +72,7 @@ function useAccountKeys(open: boolean, close: () => void, box: RefObject<HTMLEle
+         const items = [...box.current?.querySelectorAll<HTMLElement>('.account-menu button') ?? []];
+         if (event.key === 'ArrowUp') items.reverse();
+         const from = items.findIndex(item => item === at) + 1;
+-        [...items.slice(from), ...items.slice(0, from)].some(item => { item.focus(); return document.activeElement === item; });
++        [...items.slice(from), ...items.slice(0, from)].some(item => { item.focus(); return true; });
+       }
+     };
+     document.addEventListener('keydown', press, true);

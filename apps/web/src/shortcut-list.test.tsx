@@ -108,6 +108,8 @@ describe('the list of shortcuts', () => {
     ['a question', <div key="question" role="alertdialog" />],
     ['a panel', <div key="panel" role="dialog" />],
     ['another window', <dialog key="window" open aria-label="申請" />],
+    ['a question in the page', <div key="in-page" className="confirm" role="group" />],
+    ['a question with a box to type in', <form key="form" className="confirm removal-form" />],
   ])('does not open over %s', (_what, shown) => {
     windows();
     const box = show(<Page>{shown}</Page>);
@@ -118,7 +120,7 @@ describe('the list of shortcuts', () => {
   test.each([['⌘', mac], ['Ctrl', windows]])('says every key that works, with %s on this computer', (hold, computer) => {
     computer();
     const box = show(<ShortcutList open onOpen={vi.fn()} />);
-    expect(box.all(node => node.tagName === 'H3').map(node => node.textContent)).toEqual(['通用', '寫訊息', '選單裡']);
+    expect(box.all(node => node.tagName === 'H3').map(node => node.textContent)).toEqual(['通用', '寫訊息', '有些選單裡']);
     const rows = box.all(node => node.tagName === 'DL').flatMap(group => group.all(node => node.tagName === 'DIV'))
       .map(row => row.all(node => ['DT', 'KBD'].includes(node.tagName)).map(node => node.textContent));
     expect(rows).toEqual([
@@ -130,13 +132,30 @@ describe('the list of shortcuts', () => {
   });
 });
 
+/** The rail with the account menu open, a box to type in beside it, and what an Esc that reaches the page around does. */
+function openAccount({ signingOut = false, shortcuts = vi.fn(), signOut = vi.fn(), escape = vi.fn() } = {}) {
+  const box = show(
+    <nav onKeyDown={event => { if (event.key === 'Escape') escape(); }}>
+      <Rail pins={['home', 'agents', 'chat']} section="home" moreOpen={false} counts={{}} running={0} quotaOut={false}
+        userName="Alice" signingOut={signingOut} stop={null} onCategory={vi.fn()} onHome={vi.fn()} onMore={vi.fn()} onSettings={vi.fn()}
+        onRunStatus={vi.fn()} onShortcuts={shortcuts} onSignOut={signOut} />
+      <input />
+    </nav>);
+  act(() => { press(button(box, 'A')); });
+  return box;
+}
+/** A key where the focus is. False when the page kept it from the browser. */
+function strike(name: string) {
+  let left = true;
+  act(() => { left = page.activeElement.send('keydown', { key: name }); });
+  return left;
+}
+const focused = () => page.activeElement.getAttribute('aria-label') ?? page.activeElement.textContent;
+
 test('the account menu has 「快捷鍵」 above 「登出」; it closes the menu and leaves the focus on the avatar', () => {
   const shortcuts = vi.fn();
   const signOut = vi.fn();
-  const box = show(<Rail pins={['home', 'agents', 'chat']} section="home" moreOpen={false} counts={{}} running={0} quotaOut={false}
-    userName="Alice" signingOut={false} stop={null} onCategory={vi.fn()} onHome={vi.fn()} onMore={vi.fn()} onSettings={vi.fn()}
-    onRunStatus={vi.fn()} onShortcuts={shortcuts} onSignOut={signOut} />);
-  act(() => { press(button(box, 'A')); });
+  const box = openAccount({ shortcuts, signOut });
   const menu = box.all(node => node.getAttribute('class') === 'account-menu')[0];
   expect(menu?.all(node => node.tagName === 'BUTTON').map(node => node.textContent)).toEqual(['快捷鍵', '登出']);
   act(() => { press(button(box, '快捷鍵')); });
@@ -144,4 +163,42 @@ test('the account menu has 「快捷鍵」 above 「登出」; it closes the men
   expect(signOut).not.toHaveBeenCalled();
   expect(box.textContent).not.toContain('登出');
   expect(page.activeElement.getAttribute('aria-label')).toBe('帳號：Alice');
+});
+
+test('the account menu: the arrows move through its buttons; Esc closes it and the focus is on the avatar', () => {
+  const escape = vi.fn();
+  const box = openAccount({ escape });
+  const reached = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowUp'].map(name => { strike(name); return focused(); });
+  expect(reached).toEqual(['登出', '快捷鍵', '登出', '快捷鍵', '登出']);
+  strike('Escape');
+  expect(box.textContent).not.toContain('登出');
+  expect(focused()).toBe('帳號：Alice');
+  expect(escape).not.toHaveBeenCalled();
+  strike('Escape');
+  expect(escape).toHaveBeenCalledTimes(1);
+});
+
+test('the account menu: the arrows go past a button that is disabled', () => {
+  openAccount({ signingOut: true });
+  strike('ArrowUp');
+  expect(focused()).toBe('快捷鍵');
+});
+
+test('the account menu: Esc also closes it when nothing has the focus, as in Safari', () => {
+  const box = openAccount();
+  page.activeElement = page.body;
+  strike('Escape');
+  expect(box.textContent).not.toContain('登出');
+  expect(focused()).toBe('帳號：Alice');
+});
+
+test('the account menu: a key pressed in another box is left alone', () => {
+  const escape = vi.fn();
+  const box = openAccount({ escape });
+  box.all(node => node.tagName === 'INPUT')[0]?.focus();
+  expect(strike('ArrowDown')).toBe(true);
+  strike('Escape');
+  expect(page.activeElement.tagName).toBe('INPUT');
+  expect(escape).toHaveBeenCalledTimes(1);
+  expect(box.textContent).toContain('登出');
 });

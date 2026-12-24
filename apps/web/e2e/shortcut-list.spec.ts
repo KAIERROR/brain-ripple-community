@@ -44,6 +44,20 @@ test.describe('on Windows', () => {
     await expect(account(page)).toBeFocused();
   });
 
+  test('the arrows move through the account menu; Esc closes it and the focus is on the avatar again', async ({ page }) => {
+    await page.goto(mockUrl());
+    await account(page).click();
+    const menu = rail(page).getByRole('group', { name: '帳號' });
+    await expect(menu).toBeVisible();
+    await page.keyboard.press('ArrowDown');
+    await expect(menu.getByRole('button', { name: '快捷鍵' })).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(menu.getByRole('button', { name: '登出' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(account(page)).toBeFocused();
+  });
+
   test('Ctrl / opens and closes the list while a message is being written, and the message stays', async ({ page }) => {
     await page.goto(mockUrl());
     await openAgent(page, '研究助理');
@@ -89,7 +103,11 @@ test.describe('on a phone', () => {
     await expect(menu.getByRole('button', { name: '登出' })).toBeVisible();
     await expect(menu.getByRole('button', { name: '快捷鍵' })).toBeHidden();
     await shot(page, 'account-menu-phone');
-    await account(page).click();
+    // The hidden entry cannot take the focus: the arrow goes past it.
+    await page.keyboard.press('ArrowDown');
+    await expect(menu.getByRole('button', { name: '登出' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
     await page.keyboard.press('Meta+/');
     await expect(list(page)).toBeVisible();
     await readable(page, '⌘');

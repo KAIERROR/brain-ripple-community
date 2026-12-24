@@ -2,11 +2,13 @@
 # expect-red: does not open over a question
 # expect-red: does not open over a panel
 # expect-red: does not open over another window
+# expect-red: does not open over a question in the page
+# expect-red: does not open over a question with a box to type in
 diff --git a/apps/web/src/shortcut-list.tsx b/apps/web/src/shortcut-list.tsx
-index add4e7379..e97f0a92c 100644
+index fc40c13c1..f32163cd2 100644
 --- a/apps/web/src/shortcut-list.tsx
 +++ b/apps/web/src/shortcut-list.tsx
-@@ -25,7 +25,7 @@ const groups = (): { name: string; rows: { label: string; keys: string[] }[] }[]
+@@ -26,7 +26,7 @@ const groups = (): { name: string; rows: { label: string; keys: string[] }[] }[]
  
  export function ShortcutList({ open, onOpen }: { open: boolean; onOpen: (open: boolean) => void }) {
    const id = useId();
