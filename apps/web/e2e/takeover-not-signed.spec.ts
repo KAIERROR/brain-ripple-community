@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test';
 
 import { asDesktopApp, desktopCalls } from './desktop-fake.ts';
-import { questionAtBothWidths, sidebar } from './nav.ts';
+import { questionAtBothWidths, sidebar, signInHere } from './nav.ts';
 
 test('桌面 App 不簽接手卡的「完成了，繼續」就不送，卡片說原因、還在等你', async ({ page }, info) => {
   // Tall enough for the whole card with its message in one picture.
@@ -23,7 +23,7 @@ test('桌面 App 不簽接手卡的「完成了，繼續」就不送，卡片說
     await route.fulfill({ json: { ...card, state: 'done', resolved_at: new Date(now).toISOString() } });
   });
   await page.goto(String(info.config.metadata['webUrl']));
-  await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
+  await signInHere(page);
   await expect(sidebar(page)).toBeVisible();
   // Signed in as in a browser; from here on the page is inside the faked app, which signs nothing and says so in English.
   await asDesktopApp(page.context(), {});
