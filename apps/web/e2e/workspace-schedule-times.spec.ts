@@ -118,6 +118,7 @@ test('the schedules page while it reads, with no schedule, and when reading fail
     await route.fulfill({ json: { items: [] } });
   });
   await fromMore(page, '排程');
+  await expect(page.getByText('正在讀取排程…')).toBeVisible();
   await pictures(page, 'loading', page.getByText('正在讀取排程…'));
   answer();
   const empty = page.getByText('還沒有排程。按「新增排程」');
