@@ -32,6 +32,13 @@ mod tcc_self_test;
 mod tray;
 mod work_limits;
 
+/// The app's own keychain code for tests/real_keychain.rs, which is built outside this crate. Not in a release build.
+#[cfg(debug_assertions)]
+#[doc(hidden)]
+pub mod keychain_for_tests {
+    pub use crate::bridge::{delete_token, read_token, save_token, Keychain};
+}
+
 use bridge::{BridgeStatus, ComputerUseLaunch, Entry, NodeBinary, Supervisor};
 use serde::Serialize;
 use server::{Navigation, ServerSettings};
