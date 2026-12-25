@@ -5,7 +5,7 @@ index 4eef478b7..7cb1a82c1 100644
 --- a/apps/api/src/audit-routes.ts
 +++ b/apps/api/src/audit-routes.ts
 @@ -319,7 +319,6 @@ export function auditRecordRoutes(db: Db, options: AuditRecordOptions) {
-       const people = await peopleOf(tx, session.tenantId, idsIn(found, UserId));
+       const people = await peopleOf(tx, session.tenantId, idsIn(found, (value) => UserId.safeParse(value).success));
        await onScanned?.();
        // The admin may have changed since the first check. What was read is then thrown away.
 -      await requireWorkspaceAdmin(tx);

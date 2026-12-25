@@ -254,11 +254,11 @@ async function scanRecords(
 /** The person that the record names. An actor_id that is not the id of a person is left out, as if there were none. */
 const actorOf = (row: Candidate) => UserId.safeParse(row.actor_id).data ?? null;
 
-/** Every id of this form in what is returned: as the actor, the object, the Agent or a detail. */
-function idsIn(records: readonly ShownRecord[], form: { safeParse(value: unknown): { success: boolean } }) {
+/** Every wanted id in what is returned: as the actor, the object, the Agent or a detail. Callers name their schema, for the test of input limits. */
+function idsIn(records: readonly ShownRecord[], wanted: (value: unknown) => boolean) {
   return [...new Set(records.flatMap(({ row, parts }) =>
     [actorOf(row), row.object_id, parts.agentId, ...parts.details.flatMap(([, value]) => value)])
-    .filter((value) => form.safeParse(value).success))] as string[];
+    .filter((value) => wanted(value)))] as string[];
 }
 
 async function peopleOf(tx: DbTransaction, tenantId: string, ids: readonly string[]) {
@@ -315,8 +315,8 @@ export function auditRecordRoutes(db: Db, options: AuditRecordOptions) {
       const reader = new Reader(tx, session, sync, agents);
       const { found, cursor, stopped } = await scanRecords(tx, session.tenantId, query, reader, scan);
       await limitStatements(tx, closingMs);
-      const seen = await reader.seesAgents(idsIn(found, AgentId));
-      const people = await peopleOf(tx, session.tenantId, idsIn(found, UserId));
+      const seen = await reader.seesAgents(idsIn(found, (value) => AgentId.safeParse(value).success));
+      const people = await peopleOf(tx, session.tenantId, idsIn(found, (value) => UserId.safeParse(value).success));
       await onScanned?.();
       // The admin may have changed since the first check. What was read is then thrown away.
       await requireWorkspaceAdmin(tx);
