@@ -1,0 +1,14 @@
+# test: apps/web/src/shortcut-list.test.tsx
+# expect-red: the account menu: the arrows move through its buttons; Esc closes it and the focus is on the avatar
+diff --git a/apps/web/src/nav/rail.tsx b/apps/web/src/nav/rail.tsx
+index 3e71ca511..127adff40 100644
+--- a/apps/web/src/nav/rail.tsx
++++ b/apps/web/src/nav/rail.tsx
+@@ -70,7 +70,6 @@ function useAccountKeys(open: boolean, close: () => void, box: RefObject<HTMLEle
+       } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+         event.preventDefault();
+         const items = [...box.current?.querySelectorAll<HTMLElement>('.account-menu button') ?? []];
+-        if (event.key === 'ArrowUp') items.reverse();
+         const from = items.findIndex(item => item === at) + 1;
+         [...items.slice(from), ...items.slice(0, from)].some(item => { item.focus(); return document.activeElement === item; });
+       }

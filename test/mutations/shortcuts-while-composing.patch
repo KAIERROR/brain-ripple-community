@@ -1,0 +1,14 @@
+# test: apps/web/src/shortcut-list.test.tsx
+# expect-red: a key for the input method is none, by either sign of it
+diff --git a/apps/web/src/shortcuts.ts b/apps/web/src/shortcuts.ts
+index 68770b560..214232d32 100644
+--- a/apps/web/src/shortcuts.ts
++++ b/apps/web/src/shortcuts.ts
+@@ -31,7 +31,6 @@ function keyOf({ key = '', code = '' }: KeyPress) {
+ 
+ /** Whether this press is ⌘ (Ctrl) and `key`, with no other key held, and not one for the input method. */
+ export function pressesShortcut(event: KeyPress, key: string) {
+-  if (imeComposing({ nativeEvent: event, keyCode: event.keyCode })) return false;
+   const mac = onMac();
+   return keyOf(event) === key && event.metaKey === mac && event.ctrlKey === !mac && !event.shiftKey && !event.altKey;
+ }

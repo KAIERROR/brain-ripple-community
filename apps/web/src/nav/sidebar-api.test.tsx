@@ -405,7 +405,8 @@ describe('「更多」', () => {
 describe('the rail\'s counts', () => {
   const rail = (pins: Category[], counts: Partial<Record<Category, number>> = { chat: 2, work: 5 }) => renderToStaticMarkup(
     <Rail pins={pins} section="home" moreOpen={false} counts={counts} running={0} quotaOut={false} userName="Alice" signingOut={false}
-      stop={null} onCategory={vi.fn()} onHome={vi.fn()} onMore={vi.fn()} onSettings={vi.fn()} onRunStatus={vi.fn()} onSignOut={vi.fn()} />);
+      stop={null} onCategory={vi.fn()} onHome={vi.fn()} onMore={vi.fn()} onSettings={vi.fn()} onRunStatus={vi.fn()} onShortcuts={vi.fn()}
+      onSignOut={vi.fn()} />);
   const more = (html: string) => html.slice(html.indexOf('更多'), html.indexOf('rail-bottom'));
 
   test('工作 not pinned: 「更多」 has no row for it, so it has no count of it either', () => {
