@@ -761,3 +761,4 @@ function canonical(value: unknown): string {
     return Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b)));
   });
 }
+

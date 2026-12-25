@@ -681,3 +681,4 @@ export function aiExcludeFolderSensitive(pattern: string) {
   const rest = pattern.startsWith('*') ? pattern.slice(1) : pattern;
   return /[/?*]/.test(rest);
 }
+

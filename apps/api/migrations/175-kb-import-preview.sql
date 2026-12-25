@@ -332,3 +332,4 @@ GRANT EXECUTE ON FUNCTION br_kb_setup_preview_docs(text, text), br_kb_setup_prev
   br_kb_close_import_preview(text, text), br_kb_delete_closed_import_previews()
   TO brain_ripple_app;
 GRANT EXECUTE ON FUNCTION br_kb_import_preview_tenants() TO brain_ripple_sync;
+
