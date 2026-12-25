@@ -4,9 +4,11 @@ import { z } from 'zod';
 import { actionLevelRank } from '@brain-ripple/contracts/policy';
 import { signedBy } from './claude-exec.ts';
 
+import { askableAgents } from '@brain-ripple/bridge-mock/transport';
 import type { FallbackReason } from '@brain-ripple/contracts/bridge';
 import { cutForSending } from '@brain-ripple/contracts/text';
 
+import { cannotAskPrompt } from './ask-tools.ts';
 import {
   agentInstructionsOf, classifyEngine, compileTask, EngineFailure, engineEnv, escapeInstructionsTag, webSearchOn,
 } from './engine.ts';
@@ -68,7 +70,8 @@ export const codexInstructionsLead = '以下 agent_instructions 區塊是這個 
 export function codexPrompt(input: Pick<Run, 'task' | 'saved'>, instructions: readonly string[]) {
   const added = instructions.length > 0
     ? '\n\n提問人在工作開始後的補充指示（依序）：\n' + instructions.map((body, index) => String(index + 1) + '. ' + body).join('\n') : '';
-  const body = escapeInstructionsTag(compileTask(input.task, input.saved) + added);
+  const cannotAsk = askableAgents(input.task) ? '\n\n' + cannotAskPrompt : '';
+  const body = escapeInstructionsTag(compileTask(input.task, input.saved) + cannotAsk + added);
   const agent = agentInstructionsOf(input.task);
   if (agent === '') return body;
   return codexInstructionsLead + '\n<agent_instructions>\n' + escapeInstructionsTag(agent) + '\n</agent_instructions>\n\n' + body;
@@ -78,8 +81,8 @@ class Restart extends Error {}
 
 export function codexCovers(task: Run['task'], tools: Run['tools']) {
   const mayRaise = Boolean(tools.requestLevelRaise) && actionLevelRank[task.action_level] < actionLevelRank.A2;
-  return task.action_level !== 'A3' && !tools.kb && !tools.drive && !tools.repo && !tools.tables && !tools.changeDrafts
-    && !mayRaise;
+  return task.action_level !== 'A3' && !askableAgents(task) && !tools.kb && !tools.drive && !tools.repo && !tools.tables
+    && !tools.changeDrafts && !mayRaise;
 }
 
 export const codexDisabledFeatures = [

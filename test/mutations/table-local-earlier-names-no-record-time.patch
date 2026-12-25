@@ -1,0 +1,15 @@
+# test: apps/api/test/table-local-marks.integration.ts
+# expect-red: when a write cannot be placed in time, the runs since its table was made are taken as its readers
+diff --git a/apps/api/migrations/197-table-local-marks.sql b/apps/api/migrations/197-table-local-marks.sql
+index 8eccce6..4b708c2 100644
+--- a/apps/api/migrations/197-table-local-marks.sql
++++ b/apps/api/migrations/197-table-local-marks.sql
+@@ -36,7 +36,7 @@ CREATE TEMP VIEW agent_table_writes AS
+     LEFT JOIN agent_tasks t ON t.tenant_id = a.tenant_id AND t.id = a.metadata->>'task_id'
+     WHERE d.scope <> 'tenant'
+   UNION ALL
+-  SELECT d.tenant_id, d.id, true, true, d.created_at
++  SELECT d.tenant_id, d.id, true, true, now()
+     FROM data_tables d
+     WHERE d.scope <> 'tenant' AND d.created_by_agent IS NOT NULL
+       AND NOT EXISTS (SELECT FROM audit_records a WHERE a.tenant_id = d.tenant_id AND a.object_id = d.id

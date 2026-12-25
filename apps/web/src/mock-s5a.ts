@@ -19,6 +19,7 @@ import type { z } from 'zod';
 
 import { reactionRefused } from './agents-api.ts';
 import { ApiFailure, uploadFailure } from './api.ts';
+import { isHeldQuestion } from './cards/card-rules.ts';
 import { previewHash, revisionProblem, type ApprovalRevision, type EditableDraft, type EditableField } from './approval-edit.ts';
 import { readSkillMd } from './s5a-api.ts';
 import { mockRemoveWork } from './mock-work-removal.ts';
@@ -253,6 +254,19 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
         due_at: new Date(Date.now() + 86400_000).toISOString(), created_at: now(),
         speech_draft: '週五前回覆客戶 CLIENT-FAKE 報價（假資料）', limited_notice: true,
         ...(reply && { held_message_id: next('msg') }),
+      };
+      cards.push(card);
+      update(taskId, { status: 'awaiting_decision' });
+      emit({ type: 'decision_card.requested', card });
+      return;
+    }
+    if (body.includes('[提問]')) {
+      const card: DecisionCard = {
+        id: next('dcc'), task_id: taskId, agent_id: agent.id, origin_user_id: me.id, question: '這則 Agent 草稿涉及金額，你希望怎麼處理？',
+        options: [{ id: 'approve', label: '核准送出（可改字）', detail: '' }, { id: 'revise', label: '請 Agent 改寫', detail: '' }, { id: 'discard', label: '放棄這則發言', detail: '' }],
+        recommended: null, risk: '', speech_draft: '下個月的場地費 12,000 元要算在哪個專案？（假資料）', on_timeout: 'stay',
+        ask_agent_ids: agents.filter(other => other.id !== agent.id).slice(0, 1).map(other => other.id),
+        status: 'pending', answer: null, answered_at: null, due_at: new Date(Date.now() + 86400_000).toISOString(), created_at: now(),
       };
       cards.push(card);
       update(taskId, { status: 'awaiting_decision' });
@@ -494,11 +508,11 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
       return Promise.resolve(card);
     },
 
-    /** 核准（可改字） on a held reply's card (fake: always goes out, no channel message changes). */
+    /** 核准 on a held reply's or a held question's card (fake: always goes out, no channel message changes). */
     releaseHeldReply(cardId: string, body: string, by = me.id) {
       const index = cards.findIndex(card => card.id === cardId);
       const found = cards[index];
-      if (found?.origin_user_id !== by || !found.held_message_id) return Promise.reject(new ApiFailure(404));
+      if (found?.origin_user_id !== by || (!found.held_message_id && !isHeldQuestion(found))) return Promise.reject(new ApiFailure(404));
       if (found.status !== 'pending' || !body.trim()) return Promise.reject(new ApiFailure(409));
       const card: DecisionCard = { ...found, status: 'answered', answer: { option_id: 'approve', note: '' }, answered_at: now() };
       cards[index] = card;

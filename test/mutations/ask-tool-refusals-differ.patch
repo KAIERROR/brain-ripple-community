@@ -1,0 +1,15 @@
+# test: apps/bridge/test/ask-tools.test.ts
+# expect-red: not_usable: one fixed sentence, and nothing more goes out
+diff --git a/apps/bridge/src/ask-tools.ts b/apps/bridge/src/ask-tools.ts
+--- a/apps/bridge/src/ask-tools.ts
++++ b/apps/bridge/src/ask-tools.ts
+@@ -37,7 +37,8 @@
+ const deniedAnswer = (reason: Denied) => {
+   switch (reason) {
+     case 'daily_limit': case 'hourly_limit': case 'thread_limit': return askAnswers.usedUp;
+-    case 'not_usable': case 'not_accepting': case 'agent_paused': case 'permission': return askAnswers.notReached;
++    case 'not_usable': return askAnswers.notHere;
++    case 'not_accepting': case 'agent_paused': case 'permission': return askAnswers.notReached;
+     default: return askAnswers.notHere;
+   }
+ };
