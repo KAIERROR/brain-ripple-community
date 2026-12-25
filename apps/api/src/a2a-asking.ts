@@ -167,3 +167,4 @@ export async function claimedA2a(o: Orchestrator, tx: DbTransaction, session: Db
   const agents = await askableAgents(o, tx, session, task, entry.channel_id);
   return agents.length > 0 ? { role: 'ask', agents } : undefined;
 }
+
