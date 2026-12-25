@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-functions.integration.ts
+# expect-red: br_audit_schedule_events gives no event of another company
+diff --git a/apps/api/migrations/224-audit-read-functions.sql b/apps/api/migrations/224-audit-read-functions.sql
+index 80cc2d86d..30cdf47a4 100644
+--- a/apps/api/migrations/224-audit-read-functions.sql
++++ b/apps/api/migrations/224-audit-read-functions.sql
+@@ -179,7 +179,7 @@ CREATE FUNCTION br_audit_schedule_events(p_schedule text)
+     RETURN QUERY WITH events AS MATERIALIZED (
+         SELECT a.seq, a.object_id, a.metadata->>'to' AS moved_to
+         FROM audit_records a
+-        WHERE a.tenant_id = br_tenant() AND a.seq > v_cursor AND a.action = v_action
++        WHERE a.seq > v_cursor AND a.action = v_action
+           AND (v_to IS NULL OR a.metadata->>'to' = v_to) AND (v_object IS NULL OR a.object_id = v_object)
+         ORDER BY a.seq LIMIT 1000),
+       -- A full batch may have more after it: it has read to its last record, not to the newest one.

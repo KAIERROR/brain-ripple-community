@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-reads.integration.ts
+# expect-red: br_audit_last_record gives the number and hash of the newest record of the company only
+diff --git a/apps/api/migrations/224-audit-read-functions.sql b/apps/api/migrations/224-audit-read-functions.sql
+index 80cc2d86d..3ca6408b4 100644
+--- a/apps/api/migrations/224-audit-read-functions.sql
++++ b/apps/api/migrations/224-audit-read-functions.sql
+@@ -21,7 +21,7 @@ CREATE FUNCTION br_audit_last_record() RETURNS TABLE (seq bigint, hash text)
+   #variable_conflict use_column
+   BEGIN
+     IF br_tenant() IS NULL THEN RAISE EXCEPTION 'tenant required' USING ERRCODE = '42501'; END IF;
+-    RETURN QUERY SELECT a.seq, a.hash FROM audit_records a WHERE a.tenant_id = br_tenant() ORDER BY a.seq DESC LIMIT 1;
++    RETURN QUERY SELECT a.seq, a.hash FROM audit_records a ORDER BY a.seq DESC LIMIT 1;
+   END $$;
+ REVOKE ALL ON FUNCTION br_audit_last_record() FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION br_audit_last_record() TO brain_ripple_app;

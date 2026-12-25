@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-functions.integration.ts
+# expect-red: the audit functions read with the snapshot each one needs, and only the app is granted them
+diff --git a/apps/api/migrations/224-audit-read-functions.sql b/apps/api/migrations/224-audit-read-functions.sql
+index 80cc2d86d..61a6333f7 100644
+--- a/apps/api/migrations/224-audit-read-functions.sql
++++ b/apps/api/migrations/224-audit-read-functions.sql
+@@ -257,7 +257,7 @@ GRANT EXECUTE ON FUNCTION br_audit_stop_since_asked(text) TO brain_ripple_app;
+ -- VOLATILE, so each call reads with its own snapshot. The caller takes the tenant's lock in one statement and calls this in
+ -- the next, so it reads what the transaction that held the lock before has committed.
+ CREATE FUNCTION br_audit_stopped_after(p_plan text, p_newest bigint) RETURNS TABLE (stopped boolean)
+-  LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
++  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+   AS $$
+   #variable_conflict use_column
+   BEGIN

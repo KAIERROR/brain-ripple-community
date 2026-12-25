@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-functions.integration.ts
+# expect-red: the audit functions read with the snapshot each one needs, and only the app is granted them
+diff --git a/apps/api/migrations/224-audit-read-functions.sql b/apps/api/migrations/224-audit-read-functions.sql
+index 80cc2d86d..e6643b954 100644
+--- a/apps/api/migrations/224-audit-read-functions.sql
++++ b/apps/api/migrations/224-audit-read-functions.sql
+@@ -153,7 +153,7 @@ GRANT EXECUTE ON FUNCTION br_audit_place(text, bigint) TO brain_ripple_app;
+ -- added after it has a higher number than read_to, because numbers are handed out under the tenant's lock until commit.
+ CREATE FUNCTION br_audit_schedule_events(p_schedule text)
+   RETURNS TABLE (event text, read_to bigint, seq bigint, object_id text, moved_to text)
+-  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
++  LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+   AS $$
+   #variable_conflict use_column
+   DECLARE

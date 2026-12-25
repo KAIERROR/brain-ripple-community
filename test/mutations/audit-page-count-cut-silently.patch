@@ -1,0 +1,17 @@
+# test: apps/api/test/rls-audit-records.integration.ts
+# expect-red: br_audit_records_page gives 500 records at a time and refuses more; the pages go on to the 501st
+diff --git a/apps/api/migrations/224-audit-read-functions.sql b/apps/api/migrations/224-audit-read-functions.sql
+index 80cc2d86d..71f1dfeca 100644
+--- a/apps/api/migrations/224-audit-read-functions.sql
++++ b/apps/api/migrations/224-audit-read-functions.sql
+@@ -92,9 +92,7 @@ CREATE FUNCTION br_audit_records_page(p_actions text[], p_actor text, p_object t
+   BEGIN
+     IF br_tenant() IS NULL THEN RAISE EXCEPTION 'tenant required' USING ERRCODE = '42501'; END IF;
+     IF NOT br_is_workspace_admin() THEN RAISE EXCEPTION 'workspace admin only' USING ERRCODE = '42501'; END IF;
+-    IF p_count IS NULL OR p_count NOT BETWEEN 1 AND 500 THEN
+-      RAISE EXCEPTION 'from 1 to 500 records at a time' USING ERRCODE = '22023';
+-    END IF;
++    p_count := least(p_count, 500);
+     RETURN QUERY WITH batch AS MATERIALIZED (
+         SELECT a.id, a.seq, a.recorded_at, a.action, a.actor_id, a.object_id, a.metadata, (
+           a.action = ANY (br_audit_shown_actions())
