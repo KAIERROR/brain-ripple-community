@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { sql } from 'kysely';
 import { audit } from '@brain-ripple/audit';
+import { taskRecord } from '@brain-ripple/contracts/a2a';
 import { agentDetail } from '@brain-ripple/contracts/agents';
 import { bridgePairResult, claimResponse, heartbeatResponse } from '@brain-ripple/contracts/bridge';
 import { channelArchivedMessage, channelArchivedStep, channelRecord, dmFileUpload, messagePage, messageRecord }
@@ -198,6 +199,16 @@ async function task(taskId: string) {
   assert.ok(row, 'the task exists');
   return row;
 }
+/** The Agent reports a step. */
+async function reported(taskId: string, label: string) {
+  const response = await bridge('/tasks/' + taskId + '/events', { events: [{ type: 'step', label }] });
+  assert.equal(response.status, 200, await response.clone().text());
+}
+/** When the task started and its Agent last reported a step, as its asker reads them. */
+async function times(taskId: string) {
+  const { started_at, last_step_at } = taskRecord.parse(await call('carol', '/tasks/' + taskId));
+  return { started_at, last_step_at };
+}
 /** The steps on the task's page, as its asker reads them, that say the channel is archived. */
 const archivedSteps = async (taskId: string) => taskStreamPage.parse(await call('carol', '/tasks/' + taskId + '/events')).items
   .filter((item) => item.type === 'step' && item.label === channelArchivedStep).length;
@@ -317,6 +328,41 @@ void test('archived while its work waits: the work ends, its line stays as it wa
   } finally {
     await archive(open, false);
   }
+});
+
+void test('the step that says the channel is archived does not move the time of the last step its Agent reported', async () => {
+  const taskId = await ask('step-time-' + suffix, true);
+  await claim(taskId);
+  await reported(taskId, '整理中');
+  const before = await times(taskId);
+  assert.ok(before.started_at && before.last_step_at);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await archive(open, true);
+  try {
+    await taken(await complete(taskId));
+    assert.equal(await archivedSteps(taskId), 1);
+    assert.deepEqual(await times(taskId), before);
+  } finally {
+    await archive(open, false);
+  }
+});
+
+void test('a task whose only step is that one has no time of a last step; an Agent that reports the same words has', async () => {
+  const silent = await ask('step-none-' + suffix, true);
+  await claim(silent);
+  await archive(open, true);
+  try {
+    await taken(await complete(silent));
+    assert.equal(await archivedSteps(silent), 1);
+    assert.equal((await times(silent)).last_step_at, null);
+  } finally {
+    await archive(open, false);
+  }
+  const same = await ask('step-same-' + suffix, true);
+  await claim(same);
+  await reported(same, channelArchivedStep);
+  assert.ok((await times(same)).last_step_at);
+  await taken(await complete(same));
 });
 
 void test('archived before its work has a line: nothing is posted and the work ends', async () => {

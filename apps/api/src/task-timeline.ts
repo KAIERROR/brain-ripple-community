@@ -116,10 +116,24 @@ export function maskTask(task: AgentTask, visible: ReadonlySet<string>, hiddenNa
     executor: { runtime: task.executor.runtime, bridge_id: null, engine: null, account: null, model_used: null },
     summary: null, result: null, error_message: null, run_record_id: null,
     ...(task.progress !== undefined && { progress: null }),
+    ...(task.started_at !== undefined && { started_at: null, last_step_at: null }),
   };
 }
 
-/** maskTask for several tasks, reading the asker's Agents once. */
+/**
+ * When the Agent of each task last reported a step, in one read. A Bridge's step has its bridge_id and a cloud run's has no
+ * seq; the step the server adds itself (Orchestrator.channelArchivedNote) has a seq and no bridge_id, and does not count.
+ */
+async function lastSteps(tx: DbTransaction, session: DbSession, ids: readonly string[]) {
+  if (ids.length === 0) return new Map<string, string | null>();
+  const rows = (await sql<{ id: string; at: Date | null }>`select k.id, (select e.created_at from task_events e
+      where e.tenant_id = ${session.tenantId} and e.task_id = k.id and e.type = 'step'
+        and (e.payload ? 'bridge_id' or e.seq is null)
+      order by e.id desc limit 1) as at from unnest(${ids}::text[]) k(id)`.execute(tx)).rows;
+  return new Map(rows.map((row) => [row.id, row.at ? row.at.toISOString() : null]));
+}
+
+/** maskTask for several tasks, reading the asker's Agents once; a task with a start (toTask) gets its last step's time. */
 export async function maskTasks(tx: DbTransaction, session: DbSession, access: AgentAccess, tasks: AgentTask[]) {
   const refs = agentRefs(tasks.flatMap((task) => [task.summary ?? '', task.result ?? '', task.error_message ?? '',
     task.progress ?? '', task.handoff.task.title, task.handoff.task.instructions, task.handoff.task.expected_output]));
@@ -131,7 +145,9 @@ export async function maskTasks(tx: DbTransaction, session: DbSession, access: A
   }
   const visible = await access.visibleIds(tx, session, [...refs.ids]);
   const hiddenNames = await access.hiddenNames(tx, session, refs, visible);
-  return tasks.map((task) => maskTask(task, visible, hiddenNames, session.userId));
+  const steps = await lastSteps(tx, session, tasks.filter((task) => task.started_at && visible.has(task.agent_id)).map((task) => task.id));
+  return tasks.map((task) => maskTask(task.started_at === undefined ? task : { ...task, last_step_at: steps.get(task.id) ?? null },
+    visible, hiddenNames, session.userId));
 }
 
 export async function maskApprovals(tx: DbTransaction, session: DbSession, access: AgentAccess, approvals: Approval[]) {
