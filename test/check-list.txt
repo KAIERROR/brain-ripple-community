@@ -1,0 +1,11 @@
+test/mutations/mcp-setting-close-forgets-offs.patch
+test/mutations/mcp-setting-damaged-not-kept.patch
+test/mutations/mcp-setting-file-any-version.patch
+test/mutations/mcp-setting-file-lax-mode.patch
+test/mutations/mcp-setting-file-open-to-others.patch
+test/mutations/mcp-setting-file-unknown-fields.patch
+test/mutations/mcp-setting-last-off-forgotten.patch
+test/mutations/mcp-setting-no-folder-is-damaged.patch
+test/mutations/mcp-setting-old-not-written-back.patch
+test/mutations/mcp-setting-old-still-on.patch
+test/mutations/user-mcp-key-values-listed.patch

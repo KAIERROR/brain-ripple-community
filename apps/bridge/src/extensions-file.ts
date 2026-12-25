@@ -130,3 +130,4 @@ export async function saveExtensions(root: string, state: ExtensionsState) {
   await writeFile(temporary, JSON.stringify(state, null, 2) + '\n', { mode: 0o600 });
   await rename(temporary, fileOf(root));
 }
+
