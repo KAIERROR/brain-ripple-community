@@ -1,5 +1,5 @@
 # test: apps/api/test/kb.integration.ts
-# expect-red: with a guest in a public channel, an answer uses only the company-wide documents the guest reads too
+# expect-red: in a public channel with a guest a document left off the guest's permission list stays out of the answer
 diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
 --- a/apps/api/src/orchestration.ts
 +++ b/apps/api/src/orchestration.ts
