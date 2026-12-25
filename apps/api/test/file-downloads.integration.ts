@@ -6,10 +6,9 @@ import { test } from 'node:test';
 import { sql } from 'kysely';
 import { channelRecord, chatApiError, dmFileUpload, dmRecord } from '@brain-ripple/contracts/chat';
 import { attachmentRecord, dmApiPaths } from '@brain-ripple/contracts/dm';
-import { withSystemTenant } from '../src/db.ts';
 import { AgentDm } from '../src/dm.ts';
 import { ApiError } from '../src/http.ts';
-import { admin, base, call, db, fixtures, orchestrator, people, tenantId, unique, upload } from './dm-world.ts';
+import { admin, base, call, fixtures, orchestrator, people, tenantId, unique, upload } from './dm-world.ts';
 import type { Who } from './dm-world.ts';
 import { settled } from './fga-test.ts';
 
@@ -92,9 +91,10 @@ async function expectNotFound(who: Who, path: string) {
 }
 
 /** The audit records whose object is the file, in order, without the one of its upload. */
-const recordsOf = (fileId: string) => withSystemTenant(db, tenantId, async (tx) =>
+const recordsOf = async (fileId: string) =>
   (await sql<{ action: string; actor_id: string; metadata: unknown }>`select action, actor_id, metadata from audit_records
-    where object_id = ${fileId} order by seq`.execute(tx)).rows.filter((row) => !row.action.endsWith('.uploaded')));
+    where tenant_id = ${tenantId} and object_id = ${fileId} order by seq`.execute(admin)).rows
+    .filter((row) => !row.action.endsWith('.uploaded'));
 
 void test('a file sent to an Agent downloads with exactly the five file headers', async () => {
   const file = await agentFile('季報 (A).md', 'text/markdown', bytesOf('# 季報'));
