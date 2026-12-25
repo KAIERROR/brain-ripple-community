@@ -1,0 +1,15 @@
+# test: apps/web/src/cards/allow-app.test.tsx
+# expect-red: in a team Agent DM
+diff --git a/apps/web/src/cards/card-rules.ts b/apps/web/src/cards/card-rules.ts
+index 7baab59e..6e6ad228 100644
+--- a/apps/web/src/cards/card-rules.ts
++++ b/apps/web/src/cards/card-rules.ts
+@@ -221,7 +221,7 @@ export function allowAppMac(
+   const step = approval.kind === 'computer_use' ? approval.computer_use : null;
+   if (!step || asksEachTime(step) || !approval.bridge_id || !current) return null;
+   if (approval.status !== 'pending' || Date.parse(approval.expires_at) <= now || !canDecideApproval(approval, me)) return null;
+-  const ownDm = approval.agent_id === dmAgent.id && dmAgent.owner_id === me && (dmAgent.kind === 'staff' || dmAgent.kind === 'personal');
++  const ownDm = approval.agent_id === dmAgent.id && dmAgent.owner_id === me && true;
+   return ownDm ? approval.bridge_id : null;
+ }
+ 

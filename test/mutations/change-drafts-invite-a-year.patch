@@ -3,9 +3,9 @@
 diff --git a/packages/contracts/src/change-drafts.ts b/packages/contracts/src/change-drafts.ts
 --- a/packages/contracts/src/change-drafts.ts
 +++ b/packages/contracts/src/change-drafts.ts
-@@ -29,7 +29,7 @@
-   /** Days that the contents of a closed draft are kept. A deployment can make this shorter, never longer. */
-   keep_days: 30,
+@@ -31,7 +31,7 @@
+   /** Days that the person still sees that one ended without a press. */
+   ended_days: 3,
    invite_days: 7,
 -  invite_days_max: 30,
 +  invite_days_max: 365,

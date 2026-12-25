@@ -1,0 +1,14 @@
+# test: apps/bridge/test/ask-tools.test.ts
+# expect-red: Claude gets the list and the tool; time spent on
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -923,7 +923,7 @@
+       if (!executable) throw new EngineFailure(install?.status === 'outdated' ? 'unsupported' : 'missing', 'Claude Code not usable');
+       if (!(await trusted(executable))) throw new EngineFailure('missing', 'Claude Code is not signed by Anthropic');
+       const asks = input.asks && { ...input.asks, ask: waiting(input.asks.ask) };
+-      const first = [compileTask(input.task, input.saved), ...(asks ? [askablePrompt(input.task)] : [])].join('\n\n');
++      const first = [compileTask(input.task, input.saved), ].join('\n\n');
+       const sandbox = await (options.sandbox ?? probeSandbox)();
+       const instructions: string[] = [];
+       let queue: PromptQueue | undefined;
