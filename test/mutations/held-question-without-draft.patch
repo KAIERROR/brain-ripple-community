@@ -1,0 +1,14 @@
+# test: apps/web/src/held-question-card.test.tsx
+# expect-red: a choice an Agent named approve is no held question, and a held reply keeps its own words
+diff --git a/apps/web/src/cards/card-rules.ts b/apps/web/src/cards/card-rules.ts
+--- a/apps/web/src/cards/card-rules.ts
++++ b/apps/web/src/cards/card-rules.ts
+@@ -151,7 +151,7 @@
+ /** An Agent's question that a check held back, which its owner may send. A held card without 核准 stays the plain choice
+  *  it was, and an option that an Agent itself called approve comes without a draft. */
+ export function isHeldQuestion(card: Pick<DecisionCard, 'held_message_id' | 'ask_agent_ids' | 'speech_draft' | 'options'>) {
+-  return !card.held_message_id && card.ask_agent_ids !== undefined && card.speech_draft !== undefined
++  return !card.held_message_id && card.ask_agent_ids !== undefined
+     && card.options.some(option => option.id === 'approve');
+ }
+ 

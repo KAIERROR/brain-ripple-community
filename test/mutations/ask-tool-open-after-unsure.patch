@@ -1,0 +1,14 @@
+# test: apps/bridge/test/ask-tools.test.ts
+# expect-red: unsure: one fixed sentence, and nothing more goes out
+diff --git a/apps/bridge/src/ask-tools.ts b/apps/bridge/src/ask-tools.ts
+--- a/apps/bridge/src/ask-tools.ts
++++ b/apps/bridge/src/ask-tools.ts
+@@ -88,7 +88,7 @@
+         return askAnswers.rewrite(result.note);
+       case 'dropped': return close(askAnswers.dropped);
+       case 'denied': return close(deniedAnswer(result.reason));
+-      case 'unsure': return close(askAnswers.unsure);
++      case 'unsure': return askAnswers.unsure;
+     }
+   };
+   return {

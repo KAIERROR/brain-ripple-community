@@ -5,7 +5,7 @@ index b1c28533..07c01f17 100644
 --- a/apps/web/src/app.tsx
 +++ b/apps/web/src/app.tsx
 @@ -259,7 +259,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
-   const reviews = useReviews(user.id, dispatch === undefined);
+   const reviews = useReviews(user.id, dispatch === undefined, agents.agents);
    const company = useCompanyCards({ kb: kbApi, members: membersApi, me: user.id, tier: agents.tier,
      canInvite: (permissions?.invite.length ?? 0) > 0 });
 -  const memberRequests = useMemberRequests({ api: memberRequestsApi, me: user.id, tier: agents.tier, settings: tierSettings,

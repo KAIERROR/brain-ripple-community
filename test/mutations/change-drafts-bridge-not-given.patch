@@ -1,0 +1,13 @@
+# test: apps/bridge/test/change-drafts-mcp.test.ts
+# expect-red: only a claim that offers the tools gets them
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -604,7 +604,6 @@
+           ...(drive && { drive }),
+           ...(memory && { memory }),
+           ...(tables && { tables }),
+-          ...(changeDrafts && { changeDrafts }),
+           // Like a Computer Use step: only on local tasks of a Bridge with a desktop key.
+           ...(task.local === true && options.desktop && {
+             requestTakeover: (card: TakeoverAsk) => requestTakeover(task.task_id, abort, ended, () => emit([{ type: 'takeover_request', ...card }])),

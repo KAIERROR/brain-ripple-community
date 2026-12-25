@@ -1,0 +1,16 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: a list with nothing in it leaves no file and no folder
+diff --git a/apps/bridge/src/extensions-file.ts b/apps/bridge/src/extensions-file.ts
+--- a/apps/bridge/src/extensions-file.ts
++++ b/apps/bridge/src/extensions-file.ts
+@@ -77,8 +77,8 @@
+ const damagedOf = (root: string) => join(root, 'extensions.damaged.json');
+ export const nothing = (): ExtensionsState => ({ version: 1, claude_md: null, skills: [], mcp_servers: [], keys_left: [] });
+ /** With `offs`: what the server has not been told of is lost with the file. */
+-export const isNothing = ({ claude_md, skills, mcp_servers, keys_left, offs = [] }: ExtensionsState) =>
+-  claude_md === null && skills.length + mcp_servers.length + keys_left.length + offs.length === 0;
++export const isNothing = ({ claude_md, skills, mcp_servers, keys_left }: ExtensionsState) =>
++  claude_md === null && skills.length + mcp_servers.length + keys_left.length === 0;
+ 
+ interface Read {
+   state: ExtensionsState;

@@ -1,0 +1,20 @@
+# test: apps/api/test/a2a-ask-once.integration.ts
+# expect-red: the four questions the server answers: three for one task
+diff --git a/apps/api/src/a2a-asking.ts b/apps/api/src/a2a-asking.ts
+--- a/apps/api/src/a2a-asking.ts
++++ b/apps/api/src/a2a-asking.ts
+@@ -66,12 +66,11 @@ export async function askRefusal(o: Pick<Orchestrator, 'agentQuestions'>, tx: Db
+     from (select
+         count(*) filter (where m.agent_ask is null or m.agent_ask <> all(${answeredAsks}::text[]))::int as asked,
+         count(*) filter (where m.agent_ask = any(${answeredAsks}::text[]))::int as answered
+-      from messages m where m.tenant_id = ${session.tenantId} and m.agent_id = ${task.agent_id}
++      from messages m where m.tenant_id = ${session.tenantId}
+         and m.created_at > ${task.created_at}::timestamptz - interval '1 day'
+         and m.task_id = ${task.id}
+         and m.kind = 'agent_message'
+-        and m.agent_lock is null
+-        and m.reply_to is null) said,
++        and m.agent_lock is null) said,
+       (select
+         count(*) filter (where c.id is distinct from ${cardId}::text)::int as cards,
+         count(*) filter (where c.id is distinct from ${cardId}::text

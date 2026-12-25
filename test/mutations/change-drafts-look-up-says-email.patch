@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: a look-up answers names and departments, never an email address
+diff --git a/apps/api/src/change-drafts.ts b/apps/api/src/change-drafts.ts
+--- a/apps/api/src/change-drafts.ts
++++ b/apps/api/src/change-drafts.ts
+@@ -119,7 +119,7 @@
+     const core = tier === 'core';
+     if (core) await this.sync.require(tx, session, 'manage_tiers');
+     const rows = (await sql<{ id: string; name: string; tier?: Tier; departments: string[] }>`
+-      select u.id, u.name, ${departmentsOf(session.tenantId)} as departments ${core ? sql`, t.tier` : sql``}
++      select u.id, u.name || ' ' || u.email as name, ${departmentsOf(session.tenantId)} as departments ${core ? sql`, t.tier` : sql``}
+       from "member" m join "user" u on u.id = m."userId"
+         ${core ? sql`join br_authz_tiers_for_core() t on t.user_id = u.id` : sql``}
+       where m."organizationId" = ${session.tenantId} and strpos(lower(u.name), lower(${query})) > 0

@@ -11,6 +11,8 @@ import {
   AgentPage, AgentWork, BridgeSettings, NewAgent, StaffChat, useRaises,
 } from './agents-views.tsx';
 import type { StaffContext } from './agents-views.tsx';
+import type { ChangeDraftsApi } from './change-drafts-api.ts';
+import { httpChangeDraftsApi } from './change-drafts-api.ts';
 import type { ChatApi } from './chat-api.ts';
 import { httpChatApi } from './chat-api.ts';
 import { BrowseChannels, ChannelPeople, inviteRoute, NewChannel, NewDm } from './chat-views.tsx';
@@ -82,7 +84,7 @@ import { httpOrgUnitsApi } from './org-units-api.ts';
 import { OrgUnitList, OrgUnitPage, UnitChannelLinks, useOrgUnits } from './org-units.tsx';
 import { OrgUnitCreate } from './org-unit-create.tsx';
 
-export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, kbApi = httpKbApi, kbSetupApi = httpKbSetupApi, noticeApi = httpNoticeApi, removalApi = httpMessageRemovalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi, memberRequestsApi, tablesApi }: {
+export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, kbApi = httpKbApi, kbSetupApi = httpKbSetupApi, noticeApi = httpNoticeApi, removalApi = httpMessageRemovalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi, memberRequestsApi, tablesApi, changeDraftsApi }: {
   chatApi?: (user: SessionUser) => ChatApi;
   agentsApi?: (user: SessionUser) => AgentsApi;
   s5aApi?: (user: SessionUser) => S5aApi;
@@ -100,6 +102,7 @@ export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, k
   memberRequestsApi?: (user: SessionUser) => MemberRequestsApi;
   /** Shared tables; the HTTP client when absent. */
   tablesApi?: (user: SessionUser) => DataTablesApi;
+  changeDraftsApi?: (user: SessionUser) => ChangeDraftsApi;
 }) {
   // A factory membersApi (mock preview) needs a user; the invite flow runs before one is known, and its
   // accept() call does not use it.
@@ -125,6 +128,7 @@ export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, k
           orgUnitsApi={orgUnitsApi ? orgUnitsApi(user) : httpOrgUnitsApi}
           memberRequestsApi={memberRequestsApi ? memberRequestsApi(user) : httpMemberRequestsApi}
           tablesApi={tablesApi ? tablesApi(user) : httpDataTablesApi}
+          changeDraftsApi={changeDraftsApi ? changeDraftsApi(user) : httpChangeDraftsApi}
           onUnauthorized={session.onUnauthorized}
           onSignedOut={session.onSignedOut}
           signOut={session.signOut} />
@@ -176,7 +180,7 @@ function useHashRoute() {
   return [route, navigate, { asked: waiting !== undefined, hold, stay, go }] as const;
 }
 
-function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi, noticeApi, removalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi, memberRequestsApi, tablesApi, onUnauthorized, onSignedOut, signOut }: {
+function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi, noticeApi, removalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi, memberRequestsApi, tablesApi, changeDraftsApi, onUnauthorized, onSignedOut, signOut }: {
   user: SessionUser;
   api: ChatApi;
   agentsApi: AgentsApi;
@@ -193,6 +197,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
   orgUnitsApi: OrgUnitsApi;
   memberRequestsApi: MemberRequestsApi;
   tablesApi: DataTablesApi;
+  changeDraftsApi: ChangeDraftsApi;
   onUnauthorized: AuthSession['onUnauthorized'];
   onSignedOut: AuthSession['onSignedOut'];
   signOut: AuthSession['signOut'];
@@ -304,7 +309,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
   // the number of work items on the home page.
   const { dm, raises } = useRaises(agents, chat.subscribe);
   const myRaises = waitingRaises(raises, agents.openTasks, user.id);
-  const reviews = useReviews(user.id, dispatch === undefined);
+  const reviews = useReviews(user.id, dispatch === undefined, agents.agents);
   const company = useCompanyCards({ kb: kbApi, members: membersApi, me: user.id, tier: agents.tier,
     canInvite: (permissions?.invite.length ?? 0) > 0 });
   const memberRequests = useMemberRequests({ api: memberRequestsApi, me: user.id, tier: agents.tier, settings: tierSettings,
@@ -327,7 +332,9 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
       title={channel ? (channel.unit ? channel.name : '# ' + channel.name) : '頻道'} agentNames={agentNames}
       headerExtra={channel && <>
         {channel.unit && <UnitChannelLinks unit={channel.unit} onNavigate={navigate} />}
-        <ChannelPeople key={channel.id} chat={chat} count={channel.member_count} />
+        <ChannelPeople key={channel.id} chat={chat} count={channel.member_count} people={api_.channelPeople && {
+          api: api_.channelPeople, channel, chat, onLeft: () => { navigate({ view: 'home' }); },
+        }} />
       </>}
       onInvite={invite && (() => { navigate(invite); })}
       closed={channel?.unit && channel.archived ? '這個' + (channel.unit.kind === 'project' ? '專案' : '部門') + '已封存，不能再發訊息。' : undefined}
@@ -352,6 +359,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
     main = <NewDm api={api_} chat={chat} onNavigate={navigate} />;
   } else if (route.view === 'staff') {
     main = <StaffChat agents={agents} channels={chat.channels} context={context} subscribe={chat.subscribe} onOpen={navigate}
+      changeDraftsApi={changeDraftsApi} settings={tierSettings}
       facts={{ me: user.id, canInvite: (permissions?.invite.length ?? 0) > 0, invitations,
         alone: chat.members.length > 0 ? chat.members.length === 1 : undefined }} />;
   } else if (route.view === 'agent') {

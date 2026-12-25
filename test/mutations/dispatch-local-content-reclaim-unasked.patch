@@ -1,0 +1,15 @@
+# test: apps/api/test/s5b1-02-dispatch.integration.ts
+# expect-red: the asker's local content goes back to a colleague who dispatched the card only after the asker says yes
+diff --git a/apps/api/src/dispatch-routes.ts b/apps/api/src/dispatch-routes.ts
+index 16b4c8eea..db580b60d 100644
+--- a/apps/api/src/dispatch-routes.ts
++++ b/apps/api/src/dispatch-routes.ts
+@@ -613,7 +613,7 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
+       // Only the asker gets here, so the question is theirs to answer: it asks before their local content goes back to
+       // someone else who dispatched the card.
+       const words = await cardWords(tx, session, card.id);
+-      if ((words.local || words.localNotes) && input.share_local_content !== true
++      if (words.local && words.localNotes && input.share_local_content !== true
+         && !await askersOwn(tx, session.tenantId, card.origin_user_id, partyKey(party(card.dispatcher_kind, card.dispatcher_id)))) {
+         throw new ApiError('LOCAL_CONTENT_CONFIRM');
+       }

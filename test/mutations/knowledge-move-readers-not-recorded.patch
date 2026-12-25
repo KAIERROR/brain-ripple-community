@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-move-readers.integration.ts
+# expect-red: a move that lets more people read the document waits for a confirmation, and writes nothing before it
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index fbaa28c9b..7eec8e6a8 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1077,7 +1077,7 @@ export class KbService {
+         const relinked = renamed
+           ? await this.relinkLinkers(tx, session, { linkers, rows, from: doc.path, to: path, origin: 'move', operationId }) : null;
+         const change = { rev, from_space_id: doc.space_id, from_level: doc.data_level, to_level: level, operation_id: operationId,
+-          readers_grew: readers.grew, ...(relinked ? { updated: relinked.updated } : {}) };
++          readers_grew: false, ...(relinked ? { updated: relinked.updated } : {}) };
+         // The audit rows last: they hold the tenant's audit lock until the commit.
+         await this.onHeld?.(tx, session.tenantId, session.userId);
+         await record(tx, change);

@@ -1,0 +1,16 @@
+# test: apps/api/test/s5b1-02-dispatch.integration.ts
+# expect-red: a stopped automatic card that was sent without waiting keeps its slot whatever is recorded on it later
+diff --git a/apps/api/migrations/214-dispatch-cap-released-cards.sql b/apps/api/migrations/214-dispatch-cap-released-cards.sql
+--- a/apps/api/migrations/214-dispatch-cap-released-cards.sql
++++ b/apps/api/migrations/214-dispatch-cap-released-cards.sql
+@@ -19,10 +19,6 @@
+                 WHERE e.tenant_id = c.tenant_id
+                   AND e.card_id = c.id
+                   AND e.type = 'needs_confirm')
+-              AND NOT EXISTS (SELECT FROM dispatch_card_events e
+-                WHERE e.tenant_id = c.tenant_id
+-                  AND e.card_id = c.id
+-                  AND e.type = 'created')
+             )
+           UNION ALL
+           SELECT 'agent:' || t.agent_id, min(t.created_at)

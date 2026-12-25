@@ -1,0 +1,14 @@
+# test: apps/bridge/test/change-drafts-mcp.test.ts
+# expect-red: only a claim that offers the tools gets them
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -576,7 +576,7 @@
+         const memory = memoryTools && taskMemory(task.task_id, memoryTools, abort, ended);
+         const tableTools = options.tables?.(task.task_id, signal);
+         const tables = tableTools && taskTables(task.task_id, tableTools, abort, ended);
+-        const draftTools = task.change_drafts ? options.changeDrafts?.(task.task_id, signal) : undefined;
++        const draftTools = options.changeDrafts?.(task.task_id, signal);
+         const changeDrafts = draftTools && taskChangeDrafts(task.task_id, draftTools, abort, ended);
+         const result = await options.execute(task, {
+           signal,

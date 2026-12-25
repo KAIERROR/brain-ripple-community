@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-texts.test.ts
+# expect-red: unpaired, or with the Bridge stopping, no run has them
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index 08f6acb10..2497f0f11 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -369,7 +369,7 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles, texts:
+      */
+     texts: async (key: string): Promise<UserTextsRun> => {
+       const { claude_md, skills } = await loadExtensions(rootOf(key));
+-      if (ending.signal.aborted || (claude_md === null && skills.length === 0)) return { text: '', notices: [] };
++      if (claude_md === null && skills.length === 0) return { text: '', notices: [] };
+       const paths = textFiles();
+       const notices: string[] = [];
+       let left = userTextsMaxChars;
