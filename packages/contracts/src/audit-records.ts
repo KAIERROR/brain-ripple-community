@@ -107,3 +107,4 @@ export const auditRecordQuery = z.strictObject({
 export type AuditRecordQuery = z.infer<typeof auditRecordQuery>;
 
 export const auditRecordApiPaths = { list: '/api/audit-records' } as const;
+
