@@ -111,3 +111,4 @@ export function useInbox(api: S5aApi, me: string, chat: Pick<ChatState, 'subscri
 }
 
 export type Inbox = ReturnType<typeof useInbox>;
+

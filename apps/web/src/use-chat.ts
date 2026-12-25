@@ -224,3 +224,4 @@ export function useChat(api: ChatApi, me: string, onUnauthorized: () => void) {
 }
 
 export type ChatState = ReturnType<typeof useChat>;
+

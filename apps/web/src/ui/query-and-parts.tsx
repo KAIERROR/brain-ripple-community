@@ -22,3 +22,4 @@ export function QueryAndParts({ children }: { children: ReactNode }) {
     </CSPProvider>
   );
 }
+
