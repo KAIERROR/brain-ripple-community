@@ -21,6 +21,7 @@ import {
   changeDraftAnswers, changeDraftCallLimit, changeDraftInstructions, channelsAnswer, peopleAnswer, preparedAnswer,
 } from './change-drafts-qa.ts';
 import { memoryInstructions, saveAnswer, searchAnswer } from './memory-qa.ts';
+import { webSearchRefusalOf, webSearchRefusedLabel, webSearchRefusedText } from './search-query.ts';
 import { changeDraftChannelQuery, changeDraftCreate, changeDraftPeopleQuery } from '@brain-ripple/contracts/change-drafts';
 import type { ChangeDraftCreate } from '@brain-ripple/contracts/change-drafts';
 import { memoryBodyMax, memorySearchMax } from '@brain-ripple/contracts/memory';
@@ -110,9 +111,11 @@ export const canRaise = (input: Pick<Run, 'task' | 'tools'>) =>
   Boolean(input.tools.requestLevelRaise) && actionLevelRank[input.task.action_level] < actionLevelRank.A2;
 
 const stepNames: Record<string, string> = {
-  Read: '讀取檔案', Write: '寫入檔案', Edit: '修改檔案', Glob: '尋找檔案', Grep: '搜尋內容', Bash: '執行指令', WebFetch: '讀取網頁', WebSearch: '搜尋網頁（境外）',
+  Read: '讀取檔案', Write: '寫入檔案', Edit: '修改檔案', Glob: '尋找檔案', Grep: '搜尋內容', Bash: '執行指令', WebFetch: '讀取網頁',
   [askToolId]: '詢問別的 Agent',
 };
+/** The step of a web search the gate let go (toolDecision); the run loop sends none for WebSearch. */
+export const webSearchStepLabel = '搜尋網頁（境外）';
 
 /** The shared-table tools by exact name; any other name on that server is refused. */
 const tableToolPrefix = 'mcp__tables__';
@@ -133,6 +136,7 @@ type Run = Parameters<LocalEngine['run']>[0] & {
   local?: (LocalRun & { resume?: string | undefined }) | undefined;
   toolsUsed?: Set<string> | undefined;
   userMcps?: UserMcps | undefined;
+  memoryRead?: string[] | undefined;
   userTexts?: string | undefined;
 };
 
@@ -347,6 +351,38 @@ export async function decideTool(input: Run, toolName: string, toolInput: unknow
   return decision;
 }
 
+/**
+ * One audit record per WebSearch call: the hook and canUseTool share the run input, and both may ask about the same
+ * tool_use id, also at the same time. The id is taken before the record is sent, so a second question waits for that
+ * send and fails with it. A send that fails frees the id: the call is blocked, and a later question sends again.
+ * A call without an id sends a record each time it is asked.
+ */
+const searchesAudited = new WeakMap<Run, Map<string, Promise<unknown>>>();
+async function auditSearchOnce(input: Run, toolUseId: string | undefined, step: Parameters<Run['tools']['emit']>[0][number]) {
+  if (toolUseId === undefined) {
+    await input.tools.emit([step]);
+    return;
+  }
+  let sent = searchesAudited.get(input);
+  if (!sent) {
+    sent = new Map();
+    searchesAudited.set(input, sent);
+  }
+  const earlier = sent.get(toolUseId);
+  if (earlier) {
+    await earlier;
+    return;
+  }
+  const sending = input.tools.emit([step]);
+  sent.set(toolUseId, sending);
+  try {
+    await sending;
+  } catch (error) {
+    if (sent.get(toolUseId) === sending) sent.delete(toolUseId);
+    throw error;
+  }
+}
+
 async function toolDecision(input: Run, toolName: string, toolInput: unknown, onReject: () => void, toolUseId?: string) {
   // As written by the model: the SDK drops a field the tool does not have, so an extra one is only seen here.
   if (toolName === askToolId) {
@@ -377,7 +413,15 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
     return decideUserMcp(input.userMcps, input.task.local, toolName, toolInput, input.tools.requestAction, onReject);
   }
   if (!claudeTools(input.task.action_level, webSearchOn(input.task)).includes(toolName)) return { allow: false, reason: 'This tool is not allowed for this task.' };
-  if (toolName === 'WebSearch') return { allow: true, reason: '' };
+  if (toolName === 'WebSearch') {
+    const refused = webSearchRefusalOf(toolInput, [...(input.task.memory?.pinned ?? []).map(note => note.body), ...(input.memoryRead ?? [])]);
+    if (!refused) {
+      await auditSearchOnce(input, toolUseId, { type: 'step', label: webSearchStepLabel, external_service: 'web_search' });
+      return { allow: true, reason: '' };
+    }
+    await auditSearchOnce(input, toolUseId, { type: 'step', label: webSearchRefusedLabel, external_service: 'web_search', refused });
+    return { allow: false, reason: webSearchRefusedText[refused] };
+  }
   if (!externalTools.includes(toolName)) {
     return await fileCallInside(input.cwd, toolName, toolInput, input.local?.folders, input.denied)
       ? { allow: true, reason: '' } : { allow: false, reason: input.local?.folders
@@ -424,6 +468,8 @@ export function computerUseDone(cu: ComputerUseRun): HookCallback {
   };
 }
 
+const searchRefusals: ReadonlySet<string> = new Set(Object.values(webSearchRefusedText));
+
 /** Second line: anything that still asks for permission is checked the same way. */
 export function permissionGate(input: Run, onReject: () => void = () => undefined): CanUseTool {
   return async (toolName, toolInput, options) => {
@@ -434,7 +480,8 @@ export function permissionGate(input: Run, onReject: () => void = () => undefine
     if (decision.allow) return { behavior: 'allow', updatedInput: toolInput };
     // Nobody said no to a step a takeover ended: the run goes on, or says what it still needs.
     return { behavior: 'deny', message: decision.reason,
-      interrupt: decision.reason !== takenOverText && decision.reason !== notBackText && decision.reason !== userMcpTakenOverText };
+      interrupt: decision.reason !== takenOverText && decision.reason !== notBackText && decision.reason !== userMcpTakenOverText
+        && !searchRefusals.has(decision.reason) };
   };
 }
 
@@ -548,7 +595,12 @@ function memoryToolRecord(toolsUsed?: ReadonlySet<string>): string[] | undefined
   return names.every(name => name.length > 0 && name.length <= 100) ? names : undefined;
 }
 
-export function memoryToolHandlers(memory: NonNullable<Run['tools']['memory']>, toolsUsed?: ReadonlySet<string>) {
+export function memoryToolHandlers(store: NonNullable<Run['tools']['memory']>, toolsUsed?: ReadonlySet<string>, memoryRead?: string[]) {
+  const memory = { save: store.save.bind(store), search: async (words: string, limit?: number) => {
+    const result = await store.search(words, limit);
+    if (result.outcome === 'found') memoryRead?.push(...result.items.map(item => item.body));
+    return result;
+  } };
   const text = (value: string) => ({ content: [{ type: 'text' as const, text: value }] });
   return {
     save: async ({ text: body }: { text: string }) => text(saveAnswer(await memory.save(body, memoryToolRecord(toolsUsed)))),
@@ -557,8 +609,8 @@ export function memoryToolHandlers(memory: NonNullable<Run['tools']['memory']>, 
   };
 }
 
-export function memoryMcpServer(memory: NonNullable<Run['tools']['memory']>, toolsUsed?: ReadonlySet<string>) {
-  const handlers = memoryToolHandlers(memory, toolsUsed);
+export function memoryMcpServer(memory: NonNullable<Run['tools']['memory']>, toolsUsed?: ReadonlySet<string>, memoryRead?: string[]) {
+  const handlers = memoryToolHandlers(memory, toolsUsed, memoryRead);
   return createSdkMcpServer({
     name: 'memory',
     version: '1.0.0',
@@ -761,7 +813,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
     ...((raise ?? decide ?? input.asks) && { task: taskMcpServer(raise, decide, input.asks) }),
     ...(input.dispatch && { [dispatchServerName]: dispatchMcpServer(input.dispatch) }),
     ...(input.tools.memory && input.task.memory?.tools === true
-      && { memory: memoryMcpServer(input.tools.memory, input.toolsUsed) }),
+      && { memory: memoryMcpServer(input.tools.memory, input.toolsUsed, input.memoryRead) }),
     // The workspace's shared tables, as the task's asker.
     ...(input.tools.tables && { tables: tableMcpServer(input.tools.tables, input.task.data_level,
       raise !== undefined || actionLevelRank[input.task.action_level] >= actionLevelRank.A2) }),
@@ -1013,6 +1065,7 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
       const first = [compileTask(input.task, input.saved), ...(asks ? [askablePrompt(input.task)] : [])].join('\n\n');
       const sandbox = await (options.sandbox ?? probeSandbox)();
       const instructions: string[] = [];
+      const memoryRead: string[] = [];
       let queue: PromptQueue | undefined;
       let resume = local ? await local.sessions.get(local.conversationId) : undefined;
       // K-1: only a session whose transcript is in this key's own projects folder.
@@ -1046,7 +1099,7 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
         for (;;) {
           const sdkOptions = await claudeOptions({
             ...input, ...(dispatch && { dispatch }), ...(asks && { asks }), task, tools, executable, sandbox, allowedDomains: options.allowedDomains,
-            toolsUsed, computerUse, userMcps, userTexts: userTexts?.text,
+            toolsUsed, memoryRead, computerUse, userMcps, userTexts: userTexts?.text,
             ...(options.apiKey && { apiKeyHelper: options.apiKey.helper() }),
             ...(local && { local: { ...local, resume } }),
           }, abortController, () => { approval.rejected = true; });
@@ -1080,9 +1133,8 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
               if (message.type === 'assistant') {
                 answered = true;
                 for (const block of message.message.content) {
-                  if (block.type === 'tool_use') {
-                    await input.tools.emit([{ type: 'step', label: stepNames[block.name] ?? (/^mcp__u[0-9]/.test(block.name) ? '使用你帶入的 MCP 工具' : '使用工具'),
-                      ...(block.name === 'WebSearch' && { external_service: 'web_search' as const }) }]);
+                  if (block.type === 'tool_use' && block.name !== 'WebSearch') {
+                    await input.tools.emit([{ type: 'step', label: stepNames[block.name] ?? (/^mcp__u[0-9]/.test(block.name) ? '使用你帶入的 MCP 工具' : '使用工具') }]);
                   }
                 }
               }

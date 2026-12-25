@@ -1,0 +1,22 @@
+# test: apps/bridge/test/web-search-switch.test.ts
+# expect-red: Claude: switch off or absent, no WebSearch at any level and the gate refuses it
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 38826d56..f749efcf 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -412,7 +412,6 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
+   if (toolName.startsWith('mcp__')) {
+     return decideUserMcp(input.userMcps, input.task.local, toolName, toolInput, input.tools.requestAction, onReject);
+   }
+-  if (!claudeTools(input.task.action_level, webSearchOn(input.task)).includes(toolName)) return { allow: false, reason: 'This tool is not allowed for this task.' };
+   if (toolName === 'WebSearch') {
+     const refused = webSearchRefusalOf(toolInput, [...(input.task.memory?.pinned ?? []).map(note => note.body), ...(input.memoryRead ?? [])]);
+     if (!refused) {
+@@ -422,6 +421,7 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
+     await auditSearchOnce(input, toolUseId, { type: 'step', label: webSearchRefusedLabel, external_service: 'web_search', refused });
+     return { allow: false, reason: webSearchRefusedText[refused] };
+   }
++  if (!claudeTools(input.task.action_level, webSearchOn(input.task)).includes(toolName)) return { allow: false, reason: 'This tool is not allowed for this task.' };
+   if (!externalTools.includes(toolName)) {
+     return await fileCallInside(input.cwd, toolName, toolInput, input.local?.folders, input.denied)
+       ? { allow: true, reason: '' } : { allow: false, reason: input.local?.folders

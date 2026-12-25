@@ -1,0 +1,14 @@
+# test: apps/bridge/test/web-search-switch.test.ts
+# expect-red: Claude: an empty query is refused
+diff --git a/apps/bridge/src/search-query.ts b/apps/bridge/src/search-query.ts
+index 0b1e2ca3..1bb3e212 100644
+--- a/apps/bridge/src/search-query.ts
++++ b/apps/bridge/src/search-query.ts
+@@ -58,7 +58,6 @@ export function webSearchRefusalOf(toolInput: unknown, memory: readonly string[]
+   if (query.length > queryLengthMax) return 'invalid';
+   const text = plain(query);
+   // After plain(): a query of unseen characters only is empty too.
+-  if (text.trim() === '') return 'invalid';
+   if (masked(maskSecrets(text).counts)) return 'secret';
+   if (email.test(text)) return 'email';
+   if (nationalId.test(text)) return 'national_id';

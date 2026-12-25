@@ -1,0 +1,15 @@
+# test: apps/api/test/orchestration.integration.ts
+# expect-red: a search the Bridge refused is audited with a reason code only, never the query
+diff --git a/packages/contracts/src/bridge.ts b/packages/contracts/src/bridge.ts
+index ad1748d8..470c746f 100644
+--- a/packages/contracts/src/bridge.ts
++++ b/packages/contracts/src/bridge.ts
+@@ -192,7 +192,7 @@ export type McpCall = z.infer<typeof mcpCall>;
+ export const bridgeEvent = z.discriminatedUnion('type', [
+   z.object({ type: z.literal('text'), text: z.string().max(20000) }),
+   z.object({ type: z.literal('step'), label: z.string().max(200), external_service: z.enum(['web_search']).optional(),
+-    refused: webSearchRefusal.optional() }),
++    refused: z.string().max(200).optional() }),
+   z.object({ type: z.literal('text_delta'), text: z.string().max(20000) }),
+   z.object({ type: z.literal('level_raise_request'), to_level: actionLevel, reason: z.string().max(1000) }),
+   z.object({

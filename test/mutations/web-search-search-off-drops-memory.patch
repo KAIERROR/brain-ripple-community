@@ -1,0 +1,15 @@
+# test: apps/bridge/test/web-search-switch.test.ts
+# expect-red: with search on, the Agent instructions carry the query rule; off, secret, local or A0: unchanged
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+index 138f5663..89b05e67 100644
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -140,7 +140,7 @@ export function pinnedMemoryText(memory: Task['memory']) {
+ }
+ 
+ export function agentInstructionsOf(task: Task, search = webSearchOn(task)): string {
+-  return [task.agent.system_prompt, pinnedMemoryText(task.memory), search ? webSearchRule : '']
++  return [task.agent.system_prompt, search ? pinnedMemoryText(task.memory) : '', search ? webSearchRule : '']
+     .filter(Boolean).join('\n\n');
+ }
+ 

@@ -1458,6 +1458,13 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
           }
           if (event.type === 'step') {
             await dm.stream(tx, session, row, event, bridgeId);
+            if (event.external_service && event.refused) {
+              await audit.record(tx, {
+                tenantId: session.tenantId, actorId: session.userId, objectId: taskId, action: 'task.external_service_refused',
+                metadata: { service: event.external_service, ...(row.engine && { engine: row.engine }), refused: event.refused },
+              });
+              continue;
+            }
             if (event.external_service) {
               const on = (await externalServices(tx, session.tenantId))[event.external_service];
               const reason = !on ? 'switch_off' : row.data_level === 'secret' ? 'secret'

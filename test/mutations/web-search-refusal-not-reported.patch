@@ -1,0 +1,14 @@
+# test: apps/bridge/test/web-search-switch.test.ts
+# expect-red: Claude: a refused search is audited with a reason code only, never the query
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 3b6e1edd..55ad5a6c 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -394,7 +394,6 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
+       await auditSearchOnce(input, toolUseId, { type: 'step', label: webSearchStepLabel, external_service: 'web_search' });
+       return { allow: true, reason: '' };
+     }
+-    await auditSearchOnce(input, toolUseId, { type: 'step', label: webSearchRefusedLabel, external_service: 'web_search', refused });
+     return { allow: false, reason: webSearchRefusedText[refused] };
+   }
+   if (!externalTools.includes(toolName)) {

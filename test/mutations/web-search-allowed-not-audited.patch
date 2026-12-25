@@ -1,0 +1,15 @@
+# test: apps/bridge/test/web-search-switch.test.ts
+# expect-red: Claude: ordinary public keywords are allowed, each audited as used and never as refused
+# expect-red: Claude run: a refused search leaves one refusal and no use; an allowed one leaves one use
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 3b6e1edd..817fbb8f 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -391,7 +391,6 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
+   if (toolName === 'WebSearch') {
+     const refused = webSearchRefusalOf(toolInput, [...(input.task.memory?.pinned ?? []).map(note => note.body), ...(input.memoryRead ?? [])]);
+     if (!refused) {
+-      await auditSearchOnce(input, toolUseId, { type: 'step', label: webSearchStepLabel, external_service: 'web_search' });
+       return { allow: true, reason: '' };
+     }
+     await auditSearchOnce(input, toolUseId, { type: 'step', label: webSearchRefusedLabel, external_service: 'web_search', refused });

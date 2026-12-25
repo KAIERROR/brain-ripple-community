@@ -1,0 +1,15 @@
+# test: apps/bridge/test/web-search-switch.test.ts
+# expect-red: Claude: a query copying a note memory_search answered in this run is refused
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 3b6e1edd..f259b0cf 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -389,7 +389,7 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
+   }
+   if (!claudeTools(input.task.action_level, webSearchOn(input.task)).includes(toolName)) return { allow: false, reason: 'This tool is not allowed for this task.' };
+   if (toolName === 'WebSearch') {
+-    const refused = webSearchRefusalOf(toolInput, [...(input.task.memory?.pinned ?? []).map(note => note.body), ...(input.memoryRead ?? [])]);
++    const refused = webSearchRefusalOf(toolInput, [...(input.task.memory?.pinned ?? []).map(note => note.body)]);
+     if (!refused) {
+       await auditSearchOnce(input, toolUseId, { type: 'step', label: webSearchStepLabel, external_service: 'web_search' });
+       return { allow: true, reason: '' };

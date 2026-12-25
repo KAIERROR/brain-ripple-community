@@ -269,6 +269,9 @@ importers:
       '@anthropic-ai/sdk':
         specifier: 1.10.0
         version: 1.10.0(zod@4.6.7)
+      '@brain-ripple/audit':
+        specifier: workspace:*
+        version: link:../../packages/audit
       '@brain-ripple/bridge-mock':
         specifier: workspace:*
         version: link:../bridge-mock

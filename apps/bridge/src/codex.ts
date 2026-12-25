@@ -72,10 +72,14 @@ export function codexPrompt(input: Pick<Run, 'task' | 'saved'>, instructions: re
     ? '\n\n提問人在工作開始後的補充指示（依序）：\n' + instructions.map((body, index) => String(index + 1) + '. ' + body).join('\n') : '';
   const cannotAsk = askableAgents(input.task) ? '\n\n' + cannotAskPrompt : '';
   const body = escapeInstructionsTag(compileTask(input.task, input.saved) + cannotAsk + added);
-  const agent = agentInstructionsOf(input.task);
+  const agent = agentInstructionsOf(input.task, codexWebSearchOn(input.task));
   if (agent === '') return body;
   return codexInstructionsLead + '\n<agent_instructions>\n' + escapeInstructionsTag(agent) + '\n</agent_instructions>\n\n' + body;
 }
+
+// Codex runs its searches itself, so the Bridge never sees a Codex query and cannot check it against the pinned
+// memory: a task with pinned memory gets no web search on Codex.
+export const codexWebSearchOn = (task: Run['task']) => webSearchOn(task) && (task.memory?.pinned.length ?? 0) === 0;
 
 class Restart extends Error {}
 
@@ -183,7 +187,7 @@ export function codexEngine(bin = 'codex', options: CodexEngineOptions = {}): Lo
     if (!(await trusted(program))) throw new EngineFailure('missing', 'Codex is not the signed build this app ships');
     const signal = AbortSignal.any([tools.signal, restartSignal, AbortSignal.timeout(150_000)]);
     signal.throwIfAborted();
-    const args = codexArgs({ cwd, model: model || modelDefault, level: task.action_level, effort, webSearch: webSearchOn(task) });
+    const args = codexArgs({ cwd, model: model || modelDefault, level: task.action_level, effort, webSearch: codexWebSearchOn(task) });
     // Detached group allows cancellation to stop CLI descendants as well as the main process.
     const child = spawnPath(program, args, { cwd, env: engineEnv(), detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
     let kill: NodeJS.Timeout | undefined;

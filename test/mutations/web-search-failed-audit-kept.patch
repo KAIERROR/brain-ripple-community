@@ -1,0 +1,14 @@
+# test: apps/bridge/test/web-search-switch.test.ts
+# expect-red: Claude: a search whose record fails to send is blocked, also for a question at the same time; the next question sends it
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 3b6e1edd..9aa40746 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -363,7 +363,6 @@ async function auditSearchOnce(input: Run, toolUseId: string | undefined, step:
+   try {
+     await sending;
+   } catch (error) {
+-    if (sent.get(toolUseId) === sending) sent.delete(toolUseId);
+     throw error;
+   }
+ }

@@ -1,0 +1,16 @@
+# test: apps/bridge/test/web-search-switch.test.ts
+# expect-red: Claude: a query of 400 characters is checked; a longer one is refused before any rule runs
+diff --git a/apps/bridge/src/search-query.ts b/apps/bridge/src/search-query.ts
+index 0b1e2ca3..b048f251 100644
+--- a/apps/bridge/src/search-query.ts
++++ b/apps/bridge/src/search-query.ts
+@@ -55,8 +55,8 @@ export function copiesMemory(query: string, memory: readonly string[]) {
+ export function webSearchRefusalOf(toolInput: unknown, memory: readonly string[]): WebSearchRefusal | null {
+   const query = toolInput !== null && typeof toolInput === 'object' ? (toolInput as { query?: unknown }).query : undefined;
+   if (typeof query !== 'string') return 'invalid';
+-  if (query.length > queryLengthMax) return 'invalid';
+   const text = plain(query);
++  if (query.length > queryLengthMax) return 'invalid';
+   // After plain(): a query of unseen characters only is empty too.
+   if (text.trim() === '') return 'invalid';
+   if (masked(maskSecrets(text).counts)) return 'secret';

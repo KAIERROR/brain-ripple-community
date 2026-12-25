@@ -1,0 +1,18 @@
+# test: apps/bridge/test/web-search-switch.test.ts
+# expect-red: Claude run: a refused search leaves one refusal and no use; an allowed one leaves one use
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 3b6e1edd..46748900 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -1047,8 +1047,9 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
+               if (message.type === 'assistant') {
+                 answered = true;
+                 for (const block of message.message.content) {
+-                  if (block.type === 'tool_use' && block.name !== 'WebSearch') {
+-                    await input.tools.emit([{ type: 'step', label: stepNames[block.name] ?? (/^mcp__u[0-9]/.test(block.name) ? '使用你帶入的 MCP 工具' : '使用工具') }]);
++                  if (block.type === 'tool_use') {
++                    await input.tools.emit([{ type: 'step', label: block.name === 'WebSearch' ? webSearchStepLabel : stepNames[block.name] ?? (/^mcp__u[0-9]/.test(block.name) ? '使用你帶入的 MCP 工具' : '使用工具'),
++                      ...(block.name === 'WebSearch' && { external_service: 'web_search' as const }) }]);
+                   }
+                 }
+               }

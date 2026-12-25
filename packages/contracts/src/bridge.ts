@@ -189,6 +189,9 @@ export const bridgeTask = z.object({
   change_drafts: z.literal(true).optional(),
 });
 export const claimResponse = z.object({ task: bridgeTask.nullable() });
+// Why the Bridge refused a web search query before it left: a code, never the query.
+export const webSearchRefusal = z.enum(['email', 'phone', 'national_id', 'secret', 'memory', 'invalid']);
+export type WebSearchRefusal = z.infer<typeof webSearchRefusal>;
 
 export const fallbackReason = z.enum(['quota', 'rate_limit', 'overloaded', 'server_error']);
 export type FallbackReason = z.infer<typeof fallbackReason>;
@@ -215,7 +218,8 @@ export const mcpCall = z.strictObject({
 export type McpCall = z.infer<typeof mcpCall>;
 export const bridgeEvent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('text'), text: z.string().max(20000) }),
-  z.object({ type: z.literal('step'), label: z.string().max(200), external_service: z.enum(['web_search']).optional() }),
+  z.object({ type: z.literal('step'), label: z.string().max(200), external_service: z.enum(['web_search']).optional(),
+    refused: webSearchRefusal.optional() }),
   z.object({ type: z.literal('text_delta'), text: z.string().max(20000) }),
   z.object({ type: z.literal('level_raise_request'), to_level: actionLevel, reason: z.string().max(1000) }),
   z.object({

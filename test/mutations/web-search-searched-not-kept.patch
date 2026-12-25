@@ -1,0 +1,15 @@
+# test: apps/bridge/test/web-search-switch.test.ts
+# expect-red: Claude: a query copying a note memory_search answered in this run is refused
+# expect-red: Claude run: a query copying a note memory_search answered earlier in the same run is refused
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 3b6e1edd..910d74f3 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -571,7 +571,6 @@ function memoryToolRecord(toolsUsed?: ReadonlySet<string>): string[] | undefined
+ export function memoryToolHandlers(store: NonNullable<Run['tools']['memory']>, toolsUsed?: ReadonlySet<string>, memoryRead?: string[]) {
+   const memory = { save: store.save.bind(store), search: async (words: string, limit?: number) => {
+     const result = await store.search(words, limit);
+-    if (result.outcome === 'found') memoryRead?.push(...result.items.map(item => item.body));
+     return result;
+   } };
+   const text = (value: string) => ({ content: [{ type: 'text' as const, text: value }] });
