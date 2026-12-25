@@ -14,7 +14,7 @@ import { TestAuthzSync } from './fga-test.ts';
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
 if (!url || !adminUrl) throw new Error('Set the local migrated fixture database URLs');
-// The role of the permission sync: the one of the requests may not confirm what waits.
+// The role of the permission sync: the one of the requests may not insert or update a row of authz_sync itself.
 const syncUrl = syncDatabaseUrl(process.env);
 if (!syncUrl) throw new Error('Run locally or in CI, or set DATABASE_SYNC_URL');
 const db = openDb(url);
