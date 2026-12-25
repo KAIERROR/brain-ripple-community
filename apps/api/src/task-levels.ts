@@ -81,3 +81,4 @@ export async function raiseTaskLevel(tx: DbTransaction, session: DbSession, task
   task.people_touched = people;
   task.local_notes_read = localNotes;
 }
+
