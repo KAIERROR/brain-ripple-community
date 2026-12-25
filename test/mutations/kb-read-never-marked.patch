@@ -1,15 +1,15 @@
 # test: apps/api/test/kb.integration.ts
 # expect-red: a task that read the knowledge base is still counted, also next to a shared table of the same level
 diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
-index 1484928..69f4803 100644
+index d1cab4a..de42391 100644
 --- a/apps/api/src/kb-routes.ts
 +++ b/apps/api/src/kb-routes.ts
-@@ -659,7 +659,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
+@@ -683,7 +683,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
    async function raiseLocked(tx: DbTransaction, session: DbSession, row: TaskRow, level: DataLevel, cause: LevelRaiseCause,
-     limited = false) {
+     limited = false, localNotes = false) {
      const before = row.data_level;
--    await raiseTaskLevel(tx, session, row, { level, kb: true, kbRead: cause === 'kb', drive: cause === 'drive', limited,
-+    await raiseTaskLevel(tx, session, row, { level, kb: true, kbRead: false, drive: cause === 'drive', limited,
+-    await raiseTaskLevel(tx, session, row, { level, kb: true, kbRead: cause === 'kb', drive: cause === 'drive', limited, localNotes,
++    await raiseTaskLevel(tx, session, row, { level, kb: true, kbRead: false, drive: cause === 'drive', limited, localNotes,
        readAudit: { audit, actorId: row.origin_user_id, cause } });
      if (row.data_level !== before) await orchestrator.notice(tx, session, 'task.updated', row.id, row.origin_user_id);
    }

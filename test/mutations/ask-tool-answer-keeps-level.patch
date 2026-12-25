@@ -1,0 +1,13 @@
+# test: apps/bridge-mock/test/agent-part.test.ts
+# expect-red: reply: knowledge and shared tables stay, at the level that only reads them
+# expect-red: merged: knowledge and shared tables stay, at the level that only reads them
+diff --git a/apps/bridge-mock/src/agent-part.ts b/apps/bridge-mock/src/agent-part.ts
+--- a/apps/bridge-mock/src/agent-part.ts
++++ b/apps/bridge-mock/src/agent-part.ts
+@@ -38,5 +38,5 @@ export const answersOnly = (task: Pick<BridgeTask, 'a2a'>) => task.a2a?.role ===
+ export function withoutActions(task: BridgeTask): BridgeTask {
+   if (!answersOnly(task)) return task;
+   const { task_id, agent, prompt, context, data_level, allowed_accounts, attachments, a2a } = task;
+-  return { task_id, agent, prompt, context, action_level: 'A0', data_level, allowed_accounts, ...(attachments && { attachments }), a2a };
++  return { task_id, agent, prompt, context, action_level: task.action_level, data_level, allowed_accounts, ...(attachments && { attachments }), a2a };
+ }

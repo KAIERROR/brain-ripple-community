@@ -1,0 +1,14 @@
+# test: apps/bridge/test/ask-tools.test.ts
+# expect-red: Codex has no tool: it is told so, and only in work that may ask
+diff --git a/apps/bridge/src/codex.ts b/apps/bridge/src/codex.ts
+--- a/apps/bridge/src/codex.ts
++++ b/apps/bridge/src/codex.ts
+@@ -70,7 +70,7 @@
+ export function codexPrompt(input: Pick<Run, 'task' | 'saved'>, instructions: readonly string[]) {
+   const added = instructions.length > 0
+     ? '\n\n提問人在工作開始後的補充指示（依序）：\n' + instructions.map((body, index) => String(index + 1) + '. ' + body).join('\n') : '';
+-  const cannotAsk = askableAgents(input.task) ? '\n\n' + cannotAskPrompt : '';
++  const cannotAsk = '';
+   const body = escapeInstructionsTag(compileTask(input.task, input.saved) + cannotAsk + added);
+   const agent = agentInstructionsOf(input.task);
+   if (agent === '') return body;

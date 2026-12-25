@@ -369,6 +369,50 @@ void test('more than 1,000 documents at once give none', async () => {
   assert.deepEqual(await readable(ann, room, [...open, ...filler(1000)]), []);
 });
 
+// br_kb_channel_readable (migration 217) counts the rows br_kb_users_can_read gives for a document, so that rule must give
+// each pair of a document and a person once, whatever the number of ways in that person has, and however often either is
+// asked about. A pair given twice would count one member as two.
+void test('someone who reads a document in several ways counts as one member of a channel', async () => {
+  const [reader, other, owner] = [await person('inner'), await person('inner'), await person('inner')];
+  const people = [reader, other, owner];
+  const room = await channel('private', [reader, other]);
+  const side = await channel('private', [reader]);
+  const group = 'grp_kbcr_' + hex().slice(0, 16);
+  const unit = 'ou_kbcr_' + hex().slice(0, 16);
+  await admin.transaction().execute(async (tx) => {
+    await sql`insert into groups (id, tenant_id, name, created_by) values (${group}, ${tenantId}, ${'群組' + group.slice(-6)}, ${boss})`
+      .execute(tx);
+    await sql`insert into group_members (tenant_id, group_id, user_id) values (${tenantId}, ${group}, ${reader})`.execute(tx);
+    await sql`insert into org_units (id, tenant_id, kind, name, data_level, created_by)
+      values (${unit}, ${tenantId}, 'project', ${'專案' + unit.slice(-6)}, 'confidential', ${boss})`.execute(tx);
+    await sql`insert into org_unit_members (tenant_id, unit_id, member_kind, member_id, role, added_by)
+      values (${tenantId}, ${unit}, 'user', ${reader}, 'member', ${boss})`.execute(tx);
+  });
+  // Only the first is for the whole channel. The second has two ways in for one of its two members and none for the other.
+  const company = internal[0];
+  const twoShares = await one('internal', { kind: 'personal', owner });
+  const inSide = await one('internal', { kind: 'channel', channel: side });
+  const inUnit = await one('internal', { kind: 'unit', unit });
+  await sql`insert into kb_doc_shares (tenant_id, doc_id, subject, subject_id) values
+    (${tenantId}, ${twoShares}, 'user', ${reader}), (${tenantId}, ${twoShares}, 'group', ${group}),
+    (${tenantId}, ${inSide}, 'user', ${reader}), (${tenantId}, ${inSide}, 'group', ${group}), (${tenantId}, ${inSide}, 'channel', ${side}),
+    (${tenantId}, ${inUnit}, 'user', ${reader}), (${tenantId}, ${inUnit}, 'channel', ${side})`.execute(admin);
+  await confirmAll();
+
+  const asked = [company, twoShares, inSide, inUnit];
+  const pair = (doc: string, user: string) => doc + ' ' + user;
+  const pairs = (await asCaller(reader, tenantId, (tx) => sql<{ doc_id: string; user_id: string }>`select doc_id, user_id
+    from br_kb_users_can_read(${tenantId}, ${[...asked, ...asked]}::text[], ${[...people, ...people]}::text[])`.execute(tx))).rows
+    .map((row) => pair(row.doc_id, row.user_id)).sort();
+  const kept = await readable(reader, room, asked);
+  // Both at once, so a failure shows the pairs and what the channel made of them.
+  assert.deepEqual({ pairs, kept }, {
+    pairs: [...people.map((user) => pair(company, user)), pair(twoShares, reader), pair(twoShares, owner),
+      pair(inSide, reader), pair(inUnit, reader)].sort(),
+    kept: [company],
+  });
+});
+
 /** How long `readable` takes, in ms, and what it keeps. */
 const timed = async (caller: string, channelId: string, ids: readonly string[]) => {
   const started = performance.now();

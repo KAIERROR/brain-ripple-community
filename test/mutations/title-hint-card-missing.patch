@@ -1,0 +1,13 @@
+# test: apps/web/src/dispatch-title-hint.test.tsx
+# expect-red: each dispatch card says who can see its title and where the details go, also while it waits for a confirmation
+diff --git a/apps/web/src/dispatch-card.tsx b/apps/web/src/dispatch-card.tsx
+--- a/apps/web/src/dispatch-card.tsx
++++ b/apps/web/src/dispatch-card.tsx
+@@ -217,7 +217,6 @@
+       <header><h3>{card.title}</h3><span className="muted">{dispatchState(card, me)} · {levelNames[card.data_level]}</span>
+         {parentWaiting && <span className="state">上層工作等核准</span>}
+         {card.has_local_content && <span className="state">含你的本機內容 {localCount} 項</span>}</header>
+-      <p className="muted">{titleHint}</p>
+       {card.due_at && <p className={card.overdue ? 'warn' : 'muted'}>
+         期限 <time dateTime={card.due_at}>{date.format(new Date(card.due_at))}</time>
+         {card.overdue ? ' · 已逾期' : dueInHours > 0 && choices.return ? ` · 還有約 ${String(dueInHours)} 小時` : ''}

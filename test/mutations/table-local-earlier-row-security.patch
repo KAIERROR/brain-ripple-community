@@ -1,0 +1,15 @@
+# test: apps/api/test/table-local-marks.integration.ts
+# expect-red: marking tables already stored stops with an error for a role that row security limits
+diff --git a/apps/api/migrations/197-table-local-marks.sql b/apps/api/migrations/197-table-local-marks.sql
+index 47d98e7..dc7a012 100644
+--- a/apps/api/migrations/197-table-local-marks.sql
++++ b/apps/api/migrations/197-table-local-marks.sql
+@@ -22,7 +22,7 @@ CREATE TRIGGER data_tables_local_marks_stay BEFORE UPDATE OF from_local_notes, n
+ -- tables of one person or of a channel.
+ -- In every statement, a row that has its mark is not written again. row_security off: a role that forced row security would
+ -- limit fails here instead of leaving out workspaces without a word.
+-SET LOCAL row_security = off;
++SET LOCAL row_security = on;
+ -- The writes of Agents to personal and channel tables. named: it made the table. local: its run had such words, or that
+ -- cannot be told, since the run is gone or the write has no record. since: when it was, or when the table was made if that
+ -- cannot be told either.

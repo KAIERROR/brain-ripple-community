@@ -1,0 +1,14 @@
+# test: apps/web/src/change-drafts.test.tsx
+# expect-red: a channel card names everything from the past that opens too
+diff --git a/apps/web/src/change-drafts.tsx b/apps/web/src/change-drafts.tsx
+--- a/apps/web/src/change-drafts.tsx
++++ b/apps/web/src/change-drafts.tsx
+@@ -176,7 +176,7 @@
+       <SubjectRow subject={view.subject} />
+       <Row label="頻道"># <bdi>{view.channel.name}</bdi>・{view.channel.private ? '私人' : '公開'}頻道・{levelNames[view.channel.level]}</Row>
+       <Row label="會多看到">{[...past, '之後的新內容'].join('、')}</Row>
+-      {view.folders.length > 0 && <Row label="資料夾">{quoted(view.folders)}</Row>}
++      {view.folders.length < 0 && <Row label="資料夾">{quoted(view.folders)}</Row>}
+       <Row label="身分">不變</Row>
+     </>;
+   }
