@@ -1,0 +1,16 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: the workspace admin raises the lowest level of the folder of someone who left: recorded, and told to the other core members without what it holds
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index b4cd84e9..f202344c 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1500,8 +1500,7 @@ export class KbService {
+     if (raisesFrozenFloor && !await asApp(tx, () => isWorkspaceAdmin(tx))) {
+       throw new ApiError('FORBIDDEN', '只有工作區管理員能調高已離開成員資料夾的最低等級。');
+     }
+-    const ownerBack = raisesFrozenFloor && await asApp(tx, async () => (await sql`select from "member"
+-      where "organizationId" = ${session.tenantId} and "userId" = ${space.owner_id}`.execute(tx)).rows.length > 0);
++    const ownerBack = raisesFrozenFloor;
+     await sql`update kb_spaces set kind = ${input.kind}, channel_id = ${input.channel_id},
+       owner_id = ${input.owner_id}, unit_id = ${input.kind === 'unit' ? input.unit_id ?? null : null},
+       classification = ${input.classification ?? null}, max_level = ${maxLevel},
