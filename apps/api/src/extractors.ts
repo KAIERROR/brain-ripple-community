@@ -113,3 +113,4 @@ export class FixtureExtractor implements Extractor {
     return { title: doc.title, text: doc.title + '\n' + doc.text };
   }
 }
+

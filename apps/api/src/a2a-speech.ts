@@ -188,3 +188,4 @@ export async function gateA2aChannelMessage(tx: DbTransaction, session: DbSessio
     ? { outcome: 'confirm_card', reason: decision.reason }
     : { outcome: 'denied', reason: review.reason === 'already_asked' ? 'thread_limit' : 'permission' };
 }
+
