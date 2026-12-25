@@ -616,11 +616,13 @@ void test('a folder becomes the personal space of a member only, not of who left
     // The same request once he is a member again.
     const set = await setup('alice', target, { kind: 'personal', owner_id: people.bob.id });
     assert.equal(set.status, 200, set.text);
-    // Who leaves keeps the space: its other settings can still be saved, also a higher lowest level.
+    // Who leaves keeps the space: its other settings can still be saved, also a higher lowest level by the workspace admin.
     try {
       const removed = await call('boss', '/members/' + people.bob.id, undefined, 'DELETE');
       assert.equal(removed.status, 204, removed.text);
-      const kept = await setup('alice', target, { kind: 'personal', owner_id: people.bob.id, classification: 'internal' });
+      const higher = { kind: 'personal', owner_id: people.bob.id, classification: 'internal' };
+      assert.equal((await setup('alice', target, higher)).status, 403, 'another core member may not raise it');
+      const kept = await setup('boss', target, higher);
       assert.equal(kept.status, 200, kept.text);
     } finally {
       await backToCore('bob');
@@ -630,8 +632,8 @@ void test('a folder becomes the personal space of a member only, not of who left
   }
 });
 
-// saveSpace does not ask whether the owner of a frozen folder is a member again: a frozen folder has no reader, as
-// br_kb_can_read and br_kb_user_can_read ask for frozen_at is null. It asks for the owner: an owner who is back before
+// saveSpace asks whether the owner of a frozen folder is a member again only to know whom to tell: a frozen folder has no
+// reader, as br_kb_can_read and br_kb_user_can_read ask for frozen_at is null. It keeps the owner: an owner who is back before
 // their folder is unfrozen saves it as its owner, and hands it on only once it is unfrozen.
 void test('an owner who is back may hand their folder on only once it is unfrozen', async () => {
   const target = await folderWith('回來的人-' + run, false);
@@ -1243,12 +1245,13 @@ void test('the query that checks an upgrade counts the vectors of waiting folder
   }), /rolled back on purpose/);
 });
 
-/** FAKE: a channel made straight in the database, with `members` in it (who made it too, only when listed). */
-async function channel(name: string, visibility: 'public' | 'private', by: Who, members: Who[]) {
+/** FAKE: a channel made straight in the database, with `members` in it (who made it too, only when listed). `unitId`: the
+ *  unit whose channel it is. */
+async function channel(name: string, visibility: 'public' | 'private', by: Who, members: Who[], unitId: string | null = null) {
   const id = 'chn_kblock_' + name + '_' + randomUUID().replaceAll('-', '').slice(0, 16);
   await admin.transaction().execute(async (tx) => {
-    await sql`insert into channels (id, tenant_id, name, visibility, created_by, data_level)
-      values (${id}, ${tenantId}, ${'FAKE ' + id}, ${visibility}, ${people[by].id}, 'internal')`.execute(tx);
+    await sql`insert into channels (id, tenant_id, name, visibility, created_by, data_level, unit_id)
+      values (${id}, ${tenantId}, ${'FAKE ' + id}, ${visibility}, ${people[by].id}, 'internal', ${unitId})`.execute(tx);
     for (const who of members) {
       await sql`insert into channel_members (tenant_id, channel_id, user_id, role)
         values (${tenantId}, ${id}, ${people[who].id}, ${who === by ? 'owner' : 'member'})`.execute(tx);
@@ -1267,9 +1270,21 @@ void test('a folder is set into a channel in use only, and into a private one on
   const left = await channel('left', 'private', 'boss', ['alice']);
   const archived = await channel('archived', 'private', 'boss', ['boss']);
   await sql`update channels set archived = true where tenant_id = ${tenantId} and id = ${archived}`.execute(admin);
+  // The channel of a project that Alice is in and Boss is not: a core member reads its row (081) and is not among its members.
+  const project = 'ou_kblock_' + run;
+  await admin.transaction().execute(async (tx) => {
+    await sql`insert into org_units (id, tenant_id, kind, name, created_by)
+      values (${project}, ${tenantId}, 'project', ${'FAKE ' + project}, ${people.boss.id})`.execute(tx);
+    await sql`insert into org_unit_members (tenant_id, unit_id, member_kind, member_id, role, added_by)
+      values (${tenantId}, ${project}, 'user', ${people.alice.id}, 'member', ${people.boss.id})`.execute(tx);
+  });
+  const unit = await channel('unit', 'private', 'boss', ['alice'], project);
+  const shown = await withSession(db, as('boss'), (tx) =>
+    sql`select 1 from channels where tenant_id = ${tenantId} and id = ${unit}`.execute(tx));
+  assert.equal(shown.rows.length, 1, 'the database shows Boss the row');
   const kept = await channel('kept', 'private', 'boss', ['boss', 'alice']);
   const open = await channel('open', 'public', 'alice', ['alice']);
-  for (const [name, channelId] of [['left', left], ['archived', archived]] as const) {
+  for (const [name, channelId] of [['left', left], ['archived', archived], ['unit', unit]] as const) {
     const target = await folderWith('頻道-' + name + '-' + run, false);
     const refused = await putChannel(target, channelId);
     assert.equal(refused.status, 404, name + ': ' + refused.text);

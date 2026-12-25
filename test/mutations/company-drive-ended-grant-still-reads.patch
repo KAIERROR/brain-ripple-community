@@ -1,0 +1,15 @@
+# test: apps/api/test/company-drive.integration.ts
+# expect-red: after the grant ends every call is refused, for that connection only
+diff --git a/apps/api/src/company-drive.ts b/apps/api/src/company-drive.ts
+index 9ae0f4aea..25c26de64 100644
+--- a/apps/api/src/company-drive.ts
++++ b/apps/api/src/company-drive.ts
+@@ -82,7 +82,7 @@ export function fixtureCompanyDrive(files: readonly FixtureCompanyFile[], pageSi
+   const ended = new Set<string>();
+   const key = (link: CompanyDriveLink) => JSON.stringify([link.tenantId, link.id]);
+   const find = (link: CompanyDriveLink, id: string) => {
+-    if (ended.has(key(link))) throw new DriveAuthError();
++    if (ended.has(link.id + '?')) throw new DriveAuthError();
+     const item = items.find((file) => file.id === id);
+     return item && item.trouble !== 'denied' && item.trouble !== 'gone' ? item : null;
+   };

@@ -11,6 +11,8 @@ import {
   AgentPage, AgentWork, BridgeSettings, NewAgent, StaffChat, useRaises,
 } from './agents-views.tsx';
 import type { StaffContext } from './agents-views.tsx';
+import type { ChangeDraftsApi } from './change-drafts-api.ts';
+import { httpChangeDraftsApi } from './change-drafts-api.ts';
 import type { ChatApi } from './chat-api.ts';
 import { httpChatApi } from './chat-api.ts';
 import { BrowseChannels, ChannelPeople, inviteRoute, NewChannel, NewDm } from './chat-views.tsx';
@@ -81,8 +83,9 @@ import type { OrgUnitsApi } from './org-units-api.ts';
 import { httpOrgUnitsApi } from './org-units-api.ts';
 import { OrgUnitList, OrgUnitPage, UnitChannelLinks, useOrgUnits } from './org-units.tsx';
 import { OrgUnitCreate } from './org-unit-create.tsx';
+import { QueryAndParts } from './ui/query-and-parts.tsx';
 
-export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, kbApi = httpKbApi, kbSetupApi = httpKbSetupApi, noticeApi = httpNoticeApi, removalApi = httpMessageRemovalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi, memberRequestsApi, tablesApi }: {
+export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, kbApi = httpKbApi, kbSetupApi = httpKbSetupApi, noticeApi = httpNoticeApi, removalApi = httpMessageRemovalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi, memberRequestsApi, tablesApi, changeDraftsApi }: {
   chatApi?: (user: SessionUser) => ChatApi;
   agentsApi?: (user: SessionUser) => AgentsApi;
   s5aApi?: (user: SessionUser) => S5aApi;
@@ -100,6 +103,7 @@ export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, k
   memberRequestsApi?: (user: SessionUser) => MemberRequestsApi;
   /** Shared tables; the HTTP client when absent. */
   tablesApi?: (user: SessionUser) => DataTablesApi;
+  changeDraftsApi?: (user: SessionUser) => ChangeDraftsApi;
 }) {
   // A factory membersApi (mock preview) needs a user; the invite flow runs before one is known, and its
   // accept() call does not use it.
@@ -110,7 +114,7 @@ export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, k
   return (
     <AuthShell inviteApi={() => members()}>
       {(user, session) => <JoinNoticeGate key={user.id} api={noticeApi} onSignOut={() => { void session.signOut(); }}>
-        <Workspace user={user} api={chatApi ? chatApi(user) : httpChatApi}
+        <WorkspaceWithAnswers user={user} api={chatApi ? chatApi(user) : httpChatApi}
           agentsApi={agentsApi ? agentsApi(user) : httpAgentsApi}
           s5aApi={s5aApi ? s5aApi(user) : httpS5aApi}
           membersApi={members(user)}
@@ -125,12 +129,18 @@ export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, k
           orgUnitsApi={orgUnitsApi ? orgUnitsApi(user) : httpOrgUnitsApi}
           memberRequestsApi={memberRequestsApi ? memberRequestsApi(user) : httpMemberRequestsApi}
           tablesApi={tablesApi ? tablesApi(user) : httpDataTablesApi}
+          changeDraftsApi={changeDraftsApi ? changeDraftsApi(user) : httpChangeDraftsApi}
           onUnauthorized={session.onUnauthorized}
           onSignedOut={session.onSignedOut}
           signOut={session.signOut} />
       </JoinNoticeGate>}
     </AuthShell>
   );
+}
+
+/** The workspace, with a store for the answers its screens ask for (ui/query-and-parts.tsx). */
+function WorkspaceWithAnswers(props: Parameters<typeof Workspace>[0]) {
+  return <QueryAndParts><Workspace {...props} /></QueryAndParts>;
 }
 
 function useHashRoute() {
@@ -176,7 +186,7 @@ function useHashRoute() {
   return [route, navigate, { asked: waiting !== undefined, hold, stay, go }] as const;
 }
 
-function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi, noticeApi, removalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi, memberRequestsApi, tablesApi, onUnauthorized, onSignedOut, signOut }: {
+function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi, noticeApi, removalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi, memberRequestsApi, tablesApi, changeDraftsApi, onUnauthorized, onSignedOut, signOut }: {
   user: SessionUser;
   api: ChatApi;
   agentsApi: AgentsApi;
@@ -193,6 +203,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
   orgUnitsApi: OrgUnitsApi;
   memberRequestsApi: MemberRequestsApi;
   tablesApi: DataTablesApi;
+  changeDraftsApi: ChangeDraftsApi;
   onUnauthorized: AuthSession['onUnauthorized'];
   onSignedOut: AuthSession['onSignedOut'];
   signOut: AuthSession['signOut'];
@@ -354,6 +365,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
     main = <NewDm api={api_} chat={chat} onNavigate={navigate} />;
   } else if (route.view === 'staff') {
     main = <StaffChat agents={agents} channels={chat.channels} context={context} subscribe={chat.subscribe} onOpen={navigate}
+      changeDraftsApi={changeDraftsApi} settings={tierSettings}
       facts={{ me: user.id, canInvite: (permissions?.invite.length ?? 0) > 0, invitations,
         alone: chat.members.length > 0 ? chat.members.length === 1 : undefined }} />;
   } else if (route.view === 'agent') {

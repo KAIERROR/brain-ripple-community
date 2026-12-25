@@ -1,0 +1,14 @@
+# test: packages/audit/src/visibility.test.ts
+# expect-red: gives nothing of a direct message, of an action held back, or of a name it does not know
+diff --git a/packages/audit/src/visibility.ts b/packages/audit/src/visibility.ts
+index 309d50937..f5dbdccc0 100644
+--- a/packages/audit/src/visibility.ts
++++ b/packages/audit/src/visibility.ts
+@@ -311,7 +311,6 @@ export function auditOutcome(action: string, metadata: AuditMetadata): 'blocked'
+ 
+ /** Two kinds of record are left out for what they say: an access.denied not of a channel file, a promotion.* not made in a channel. */
+ function shownByContent(action: string, metadata: AuditMetadata) {
+-  if (action === 'access.denied') return metadata.kind === 'channel_file';
+   if (action.startsWith('promotion.')) return metadata.source_kind === 'channel';
+   return true;
+ }

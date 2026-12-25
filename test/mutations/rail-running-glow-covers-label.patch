@@ -1,0 +1,14 @@
+# test: apps/web/e2e/messages-layout.spec.ts
+# expect-red: wide: the 訊息 title row is one line, the focus outline clears 「上限 10,000 字」, and the running glow clears 「我的」
+diff --git a/apps/web/src/style.css b/apps/web/src/style.css
+--- a/apps/web/src/style.css
++++ b/apps/web/src/style.css
+@@ -756,7 +756,7 @@ button, .nav-item { transition: background-color .15s ease-out, border-color .15
+ .run-ring { padding: 0; background: transparent; color: var(--c-text); font-size: .8rem; font-weight: 650; }
+ .run-ring:hover:not(:disabled) { background: var(--c-hover); }
+ /* 「我的」 starts below the running glow (8px) and the ripple at its widest (11px). */
+-.run-box { display: grid; justify-items: center; gap: 12px; }
++.run-box { display: grid; justify-items: center; gap: 3px; }
+ .run-label { font-size: .66rem; color: var(--c-text-2); }
+ .stop-box { display: grid; justify-items: center; width: 100%; }
+ .stop-work { width: 58px; padding: 5px 2px; font-size: .78rem; line-height: 1.2; }

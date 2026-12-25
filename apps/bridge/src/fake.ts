@@ -6,6 +6,7 @@ import { cutText } from '@brain-ripple/contracts/text';
 
 import { driveDataAnswer, kbAnswerText, kbDataAnswer, kbDataBlock } from './kb-qa.ts';
 import { saveAnswer, searchAnswer } from './memory-qa.ts';
+import { cannotAskPrompt } from './ask-tools.ts';
 import { ActionRejected, EngineFailure } from './engine.ts';
 import type { LocalEngine, LocalEngineId } from './engine.ts';
 import type { StaffPlanEngine } from './staff-plan.ts';
@@ -48,7 +49,8 @@ export function fakeEngines(specs: readonly string[] = ['claude:personal:sonnet'
       detect: () => Promise.resolve(account),
       covers: () => true,
       takesCards: id === 'claude',
-      async run({ model, task, tools, saved, dispatch }) {
+      takesAsks: id === 'claude',
+      async run({ model, task, tools, saved, dispatch, asks }) {
         const script = parseScript(task.prompt);
         const instructions: string[] = [];
         const unsubscribe = tools.onInstruction?.(body => { instructions.push(body); });
@@ -84,6 +86,13 @@ export function fakeEngines(specs: readonly string[] = ['claude:personal:sonnet'
           }
           const sendTo = /\[派工\s+(agt_[A-Za-z0-9_-]+)\]/.exec(task.prompt)?.[1];
           if (sendTo) notes.push('派工：' + (dispatch ? await sendCard(dispatch, sendTo, task.prompt.includes('[重做]')) : '沒有派工工具') + '。');
+          // [問 agt_a,agt_b 問題] and [查 agt_a ask_status wi_1]: one after the other, each answer as the model would get it.
+          for (const [, to = '', words = ''] of task.prompt.matchAll(/\[問\s+(agt_[A-Za-z0-9_,-]+)\s+([^\]]+)\]/g)) {
+            notes.push('問別的 Agent：' + (asks ? await asks.ask({ to: to.split(','), question: words }) : cannotAskPrompt));
+          }
+          for (const [, to = '', ask, item] of task.prompt.matchAll(/\[查\s+(agt_[A-Za-z0-9_,-]+)\s+(ask_[a-z]+)\s+(wi_[A-Za-z0-9_-]+)\]/g)) {
+            notes.push('查工作項目：' + (asks ? await asks.ask({ to: to.split(','), ask, work_item_id: item }) : cannotAskPrompt));
+          }
           if (script.approvalA3) {
             const approved = await tools.requestAction({
               type: 'action_request', level: 'A3', action: 'fake.external_action', detail: '假引擎劇本 [A3]：需要核准的外部動作。',

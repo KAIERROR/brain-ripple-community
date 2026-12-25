@@ -1,0 +1,14 @@
+# test: apps/api/test/rls-audit-records.integration.ts
+# expect-red: audit records: no record of a direct message itself or its file, and a filter for one answers as for an unknown name
+diff --git a/apps/api/src/audit-routes.ts b/apps/api/src/audit-routes.ts
+index 7781a7adc..78fe9856f 100644
+--- a/apps/api/src/audit-routes.ts
++++ b/apps/api/src/audit-routes.ts
+@@ -66,7 +66,6 @@ function readQuery(queries: Record<string, string[]>): AuditRecordQuery {
+   if (!query.success) throw new ApiError('BAD_REQUEST');
+   // One answer for a name that does not exist and for one that is not shown.
+   const named = [...query.data.action ?? [], ...query.data.exclude_action ?? []];
+-  if (named.some((action) => !auditShownRule(action))) throw new ApiError('BAD_REQUEST');
+   return query.data;
+ }
+ 

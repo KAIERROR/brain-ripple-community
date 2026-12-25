@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-records.integration.ts
+# expect-red: audit records: result=blocked gives every blocked record the admin can see and no other
+diff --git a/packages/contracts/src/audit-records.ts b/packages/contracts/src/audit-records.ts
+index fe7c82b99..5c58bb83b 100644
+--- a/packages/contracts/src/audit-records.ts
++++ b/packages/contracts/src/audit-records.ts
+@@ -91,7 +91,7 @@ export const auditRecordQuery = z.strictObject({
+   /** Before this moment. */
+   to: timestamp.optional(),
+   /** Only the records whose result is blocked. There is no filter for the others. */
+-  result: z.literal('blocked').optional(),
++  result: z.string().max(20).optional(),
+   /** next_cursor of the page before. */
+   cursor: AuditId.optional(),
+   limit: z.coerce.number().int().min(1).max(100).default(50),

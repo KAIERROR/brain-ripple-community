@@ -14,6 +14,7 @@ import { agentLimitRoutes } from './agent-limits.ts';
 import { AgentAccess, agentRoutes } from './agents.ts';
 import { uploadLimitCode } from './attachment-limits.ts';
 import type { Audit } from './audit-port.ts';
+import { auditRecordRoutes } from './audit-routes.ts';
 import { AuthzUnavailable, unavailableAuthz } from './authz.ts';
 import type { Authz } from './authz.ts';
 import { AuthzSync } from './authz-sync.ts';
@@ -150,7 +151,7 @@ export function createApp(
     orchestrator, dm, cards, memory, dispatch: new DispatchBridge(audit, { sync, access, orchestrator }), dispatchTasks, audit,
     limiter: options.rateLimits?.post ?? defaultRateLimits().post,
     tokenPepper: options.bridgeTokenPepper ?? randomBytes(32).toString('hex'), claimWaitMs: options.claimWaitMs,
-    attachmentRetentionDays: options.attachmentRetentionDays ?? null,
+    attachmentRetentionDays: options.attachmentRetentionDays ?? null, staffChangeDrafts: options.staffChangeDrafts ?? false,
     bridgeGate: new BridgeTokenGate(options.rateLimits?.badToken ?? defaultRateLimits().badToken),
   };
   const app = new Hono<{ Variables: { session: Session } }>();
@@ -417,6 +418,7 @@ export function createApp(
     readLimiter, uploadLimiter, withDenialAudit,
   }, options));
   graph.route('/', searchRoutes(db, { agents: access, limiter: options.rateLimits?.search ?? defaultRateLimits().search }));
+  graph.route('/', auditRecordRoutes(db, { sync, agents: access }));
   graph.route('/', messageRemovalRoutes(db, audit, { sync, orchestrator }));
   graph.route('/', taskRemovalRoutes(db, audit, { sync, orchestrator }));
   graph.route('/', agentRoutes(db, audit, {

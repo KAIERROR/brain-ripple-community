@@ -22,6 +22,8 @@ import type { z } from 'zod';
 
 import { ApiFailure } from './api.ts';
 import { ActionLimitField } from './action-limit.tsx';
+import { ChangeDraftItems, ChangeDraftNotice, useChangeDrafts } from './change-drafts.tsx';
+import type { ChangeDraftsApi } from './change-drafts-api.ts';
 import { HumanPressRefused, approveOf, pressedByHuman, signedByHuman, useProofNeededCheck } from './human-press.ts';
 import { matchAgents, mentionUse } from './agent-mentions.ts';
 import { PersonalAiNotice, requestLevel, taskLevel, taskPersonalAiText } from './personal-ai-notice.tsx';
@@ -427,10 +429,13 @@ export function AgentWork({ agents, subscribe }: { agents: AgentsState; subscrib
 
 export interface StaffContext { channelId?: string | undefined; topic?: string | undefined }
 
-export function StaffChat({ agents, channels, context, draft = '', fixedAgent, title = staffName, subscribe, onOpen, facts }: {
+export function StaffChat({ agents, channels, context, draft = '', fixedAgent, title = staffName, subscribe, onOpen, facts, changeDraftsApi, settings }: {
   agents: AgentsState;
   /** For the first steps in my own 幕僚 conversation. */
   facts?: StartFacts | undefined;
+  /** The changes my own 幕僚 prepared for me to confirm; never read in a conversation with another Agent. */
+  changeDraftsApi?: ChangeDraftsApi | undefined;
+  settings?: TierSettings | undefined;
   subscribe: (onEvent: (event: ServerEvent) => void) => () => void;
   onOpen?: (route: Route) => void;
   channels: readonly Channel[];
@@ -520,7 +525,14 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
     void reloadAgents();
   }, [agentMap, agents.loaded, reloadAgents, shown, tasks]);
 
-  useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight }); }, [shown.length]);
+  // Who answers here; my 幕僚 has a picture before the list of Agents is read.
+  const shownAgent = fixedAgent ?? agents.agents.find(agent => agent.kind === 'staff');
+  const me = myId(agents);
+  const changeDrafts = useChangeDrafts({
+    api: fixedAgent ? undefined : changeDraftsApi, me, tier: agents.tier, agentId: shownAgent?.id, seen: shown.length,
+  });
+  const cardCount = changeDrafts.items.length;
+  useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight }); }, [shown.length, cardCount]);
 
   // The automatic action limit: one Agent's (a fixed DM), else the most any Agent's task gets (dmDefaultAction ≤ A1).
   const autoAction = dmDefaultAction(fixedAgent ? fixedAgent.my_use : 'approve');
@@ -552,8 +564,6 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
   }
 
   const decider = useDecide(agents);
-  // Who answers here; my 幕僚 has a picture before the list of Agents is read.
-  const shownAgent = fixedAgent ?? agents.agents.find(agent => agent.kind === 'staff');
   const talker = shownAgent ?? { id: 'staff', kind: 'staff' as const };
   return (
     <section className="content chat-view staff">
@@ -605,9 +615,11 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
             </li>
           );
         })}
+        <ChangeDraftItems drafts={changeDrafts} settings={settings} />
       </ol>
       <form className="composer staff-composer" aria-label={fixedId ? '私訊 Agent' : '對幕僚說'} onSubmit={event => { event.preventDefault(); submit(); }}>
         <PersonalAiNotice level={requestLevel(data || autoData, channelId, joined)} runtime={fixedAgent?.runtime} />
+        {changeDrafts.on && me && <ChangeDraftNotice key={me} me={me} />}
         <div className="composer-box">
           <RichInput draftKey={draftKey} ariaLabel={fixedId ? '給 Agent 的訊息' : '給幕僚的訊息'} maxLength={8000}
             placeholder={fixedAgent ? `對「${fixedAgent.name}」說…` : facts && !['loading', 'failed', 'connected'].includes(link.state) ? `先接上 AI，${staffName}才能回答` : `跟${staffName}說要做什麼…`}

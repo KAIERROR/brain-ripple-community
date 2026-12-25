@@ -1,0 +1,14 @@
+# test: apps/web/src/change-drafts.test.tsx
+# expect-red: one that ended without a press is still told after
+diff --git a/apps/web/src/change-drafts.tsx b/apps/web/src/change-drafts.tsx
+--- a/apps/web/src/change-drafts.tsx
++++ b/apps/web/src/change-drafts.tsx
+@@ -267,7 +267,7 @@
+   return (
+     <p className="muted change-draft-ended" data-change-draft={ended.id}>
+       <time dateTime={ended.created_at}>{when(ended.created_at)}</time> 的「{kindNames[ended.kind]}」確認卡
+-      {ended.status === 'expired' ? '已過期' : '已作廢，因為人員或頻道的資料後來變了'}，沒有套用。需要的話，再跟幕僚說一次。
++      {ended.status !== kindNames.tier ? '已過期' : '已作廢，因為人員或頻道的資料後來變了'}，沒有套用。需要的話，再跟幕僚說一次。
+     </p>
+   );
+ }

@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: with the switch off, or for an outer member, a run is not offered
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -966,7 +966,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
+           ...(memoryFields && { memory: memoryFields }),
+           ...localFields,
+           external_services: await externalServices(tx, session.tenantId),
+-          ...(staffChangeDrafts && await mayPrepareDrafts(tx, session, row) && { change_drafts: true }),
++          ...(await mayPrepareDrafts(tx, session, row) && { change_drafts: true }),
+         });
+         const resuming = row.status === 'waiting_quota';
+         const fromKb = dataLevelRank[kbLevel]

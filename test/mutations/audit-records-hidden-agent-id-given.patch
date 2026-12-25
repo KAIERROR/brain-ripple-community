@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-records.integration.ts
+# expect-red: audit records: an Agent the admin cannot see has no id anywhere, and a filter for it finds nothing
+diff --git a/apps/api/src/audit-routes.ts b/apps/api/src/audit-routes.ts
+index 7781a7adc..612d3679e 100644
+--- a/apps/api/src/audit-routes.ts
++++ b/apps/api/src/audit-routes.ts
+@@ -264,7 +264,7 @@ async function peopleOf(tx: DbTransaction, tenantId: string, ids: readonly strin
+ }
+ 
+ function toView({ row, parts, blocked }: ShownRecord, seen: ReadonlySet<string>): AuditRecordView {
+-  const masked = (value: string) => value.startsWith('agt_') && !seen.has(value) ? hiddenAgentId : value;
++  const masked = (value: string) => value;
+   const kind = auditShownRule(row.action)?.object ?? null;
+   const details: AuditRecordView['details'] = {};
+   for (const [key, value] of parts.details) {

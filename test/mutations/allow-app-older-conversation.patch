@@ -1,0 +1,15 @@
+# test: apps/web/src/cards/allow-app.test.tsx
+# expect-red: a step card above the newest new-conversation line
+diff --git a/apps/web/src/cards/card-rules.ts b/apps/web/src/cards/card-rules.ts
+index 7baab59e..95dac6c1 100644
+--- a/apps/web/src/cards/card-rules.ts
++++ b/apps/web/src/cards/card-rules.ts
+@@ -219,7 +219,7 @@ export function allowAppMac(
+   dmAgent: Pick<Agent, 'id' | 'kind' | 'owner_id'>, me: string, current: boolean, now = Date.now(),
+ ): string | null {
+   const step = approval.kind === 'computer_use' ? approval.computer_use : null;
+-  if (!step || asksEachTime(step) || !approval.bridge_id || !current) return null;
++  if (!step || asksEachTime(step) || !approval.bridge_id) return null;
+   if (approval.status !== 'pending' || Date.parse(approval.expires_at) <= now || !canDecideApproval(approval, me)) return null;
+   const ownDm = approval.agent_id === dmAgent.id && dmAgent.owner_id === me && (dmAgent.kind === 'staff' || dmAgent.kind === 'personal');
+   return ownDm ? approval.bridge_id : null;

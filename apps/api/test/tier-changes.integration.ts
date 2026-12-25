@@ -5,6 +5,7 @@ import { after, test } from 'node:test';
 import { sql } from 'kysely';
 import { audit, verifyAudit } from '@brain-ripple/audit';
 import { agentDetail } from '@brain-ripple/contracts/agents';
+import { auditRecordPage } from '@brain-ripple/contracts/audit-records';
 import { computerUseRunningText } from '@brain-ripple/contracts/desktop';
 import {
   aboveTierRow, aboveTierRowList, defaultTierLabels, memberDetailList, memberTierList, memberWithTier, tierChangeConfirm, tierChangeList, tierChangeRecord, tierNameTaken, tierSettings, workspaceAdminResult, workspaceApiPaths,
@@ -310,6 +311,18 @@ void test('the admin hands over to a core member; the old admin loses the right 
   assert.deepEqual(record, [{ actor_id: f.ids.alice,
     metadata: { from_user_id: f.ids.alice, to_user_id: f.ids.bob, reason: 'handover' } }]);
   await f.auditActions();
+});
+
+void test('only the workspace admin reads the audit records, and the next one right after a handover', async () => {
+  const f = await fixture({ alice: 'core', bob: 'core', carol: 'inner', otto: 'outer', guest: 'guest' });
+  const statuses = async () => Object.fromEntries(await Promise.all(Object.keys(f.ids).map(async (who) =>
+    [who, (await f.call(who, '/audit-records')).status] as const)));
+  assert.deepEqual(await statuses(), { alice: 200, bob: 403, carol: 403, otto: 403, guest: 403 });
+  assert.equal((await f.call('alice', workspaceApiPaths.admin.replace('/api', ''), 'POST', { user_id: f.ids.bob })).status, 200);
+  assert.deepEqual(await statuses(), { alice: 403, bob: 200, carol: 403, otto: 403, guest: 403 });
+  const { items } = auditRecordPage.parse((await f.call('bob', '/audit-records')).body);
+  assert.deepEqual(items.filter((item) => item.action === 'workspace.admin_transferred').map((item) => item.object),
+    [{ kind: 'tenant', id: f.tenantId }]);
 });
 
 async function leaveAs(f: Fixture, who: string, body?: object) {

@@ -1,0 +1,14 @@
+# test: apps/web/src/auth-shell-change-drafts.test.tsx
+# expect-red: the page of a colleague asks for no prepared changes
+diff --git a/apps/web/src/change-drafts.tsx b/apps/web/src/change-drafts.tsx
+--- a/apps/web/src/change-drafts.tsx
++++ b/apps/web/src/change-drafts.tsx
+@@ -70,7 +70,7 @@
+ export function useChangeDrafts({ api, me, tier, agentId, seen }: {
+   api: ChangeDraftsApi | undefined; me: string; tier: Tier | undefined; agentId: string | undefined; seen: number;
+ }): ChangeDrafts {
+-  const reader = api && (tier === 'core' || tier === 'inner') ? api : undefined;
++  const reader = api && tier ? api : undefined;
+   const key = `change-drafts:${me}:${reader ? tier ?? '' : 'none'}`;
+   // Once the server says there is nothing of the kind, this page does not keep asking.
+   const off = useRef('');
