@@ -1,0 +1,195 @@
+name: Nightly
+
+# Runs on main in the early morning (from 02:07 to 10:07 in Taipei, one start an hour), when the runners have little else
+# to do: every patch in test/mutations/ in nine parts, one part a start; the advisories for the locked packages and crates;
+# and the browser tests of CI. Only a report: no job here has the name of a check that main requires, and nothing here
+# writes to the repository. By hand: any part, or none, and any of the two others.
+on:
+  schedule:
+    - cron: '7 18 * * *'
+    - cron: '7 19 * * *'
+    - cron: '7 20 * * *'
+    - cron: '7 21 * * *'
+    - cron: '7 22 * * *'
+    - cron: '7 23 * * *'
+    - cron: '7 0 * * *'
+    - cron: '7 1 * * *'
+    - cron: '7 2 * * *'
+  workflow_dispatch:
+    inputs:
+      part:
+        description: The part of the patches to check, of 9
+        type: choice
+        options: [none, '1', '2', '3', '4', '5', '6', '7', '8', '9']
+        default: none
+      advisories:
+        description: Check the advisories for the locked packages and crates
+        type: boolean
+        default: false
+      browser:
+        description: Run the browser tests
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Also the limit for mutations.yml when it is called from here.
+cache-mode: read
+
+jobs:
+  # What this start runs: from the schedule that started it, or from the inputs.
+  choose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      part: ${{ steps.choose.outputs.part }}
+      advisories: ${{ steps.choose.outputs.advisories }}
+      browser: ${{ steps.choose.outputs.browser }}
+    steps:
+      - id: choose
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+          PART: ${{ inputs.part }}
+          ADVISORIES: ${{ inputs.advisories }}
+          BROWSER: ${{ inputs.browser }}
+        run: |
+          case "$SCHEDULE" in
+            '') ;;
+            '7 18 * * *') PART=1 ADVISORIES=true BROWSER=false ;;
+            '7 19 * * *') PART=2 ADVISORIES=false BROWSER=true ;;
+            '7 20 * * *') PART=3 ADVISORIES=false BROWSER=false ;;
+            '7 21 * * *') PART=4 ADVISORIES=false BROWSER=true ;;
+            '7 22 * * *') PART=5 ADVISORIES=false BROWSER=false ;;
+            '7 23 * * *') PART=6 ADVISORIES=false BROWSER=false ;;
+            '7 0 * * *') PART=7 ADVISORIES=false BROWSER=false ;;
+            '7 1 * * *') PART=8 ADVISORIES=false BROWSER=false ;;
+            '7 2 * * *') PART=9 ADVISORIES=false BROWSER=false ;;
+            *) echo 'Not one of the schedules above.'; exit 1 ;;
+          esac
+          case "$PART" in
+            none) PART='' ;;
+            [1-9]) PART="$PART/9" ;;
+            *) echo 'The part is 1 to 9 or none.'; exit 1 ;;
+          esac
+          case "$ADVISORIES,$BROWSER" in
+            true,true | true,false | false,true | false,false) ;;
+            *) echo 'The two others are true or false.'; exit 1 ;;
+          esac
+          echo "Part: ${PART:-none}, advisories: $ADVISORIES, browser tests: $BROWSER"
+          {
+            echo "part=$PART"
+            echo "advisories=$ADVISORIES"
+            echo "browser=$BROWSER"
+          } >> "$GITHUB_OUTPUT"
+
+  # Its checks are named "every-patch / ...": not the "mutations" check of a pull request.
+  every-patch:
+    needs: choose
+    if: needs.choose.outputs.part != ''
+    uses: ./.github/workflows/mutations.yml
+    with:
+      listed: false
+      part: ${{ needs.choose.outputs.part }}
+
+  # Read only: it reports and changes nothing.
+  advisories:
+    needs: choose
+    if: needs.choose.outputs.advisories == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .nvmrc, package-manager-cache: false }
+      - run: npm install --global pnpm@12.18.0
+      - name: Packages in pnpm-lock.yaml
+        run: pnpm audit --audit-level high
+      # Also when the step above found something.
+      - name: Crates in the desktop app's Cargo.lock
+        if: ${{ !cancelled() }}
+        working-directory: apps/desktop/src-tauri
+        run: |
+          cargo install cargo-audit --locked --version 0.23.0
+          cargo audit
+
+  # The browser tests of CI, the same way as there, on the same four parts.
+  browser:
+    needs: choose
+    if: needs.choose.outputs.browser == 'true'
+    name: browser (${{ matrix.part }})
+    strategy:
+      fail-fast: false
+      matrix: { part: [1, 2, 3, 4] }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      E2E_DATABASE: 127.0.0.1:15433/brain_ripple_e2e
+      API_PORT: '4311'
+      WEB_PORT: '5184'
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_DB: brain_ripple_e2e
+          POSTGRES_USER: brain_ripple
+          POSTGRES_PASSWORD: brain_ripple
+        # Below 32768: from there on Linux hands ports out to any program, and the one asked for may be taken.
+        ports: ['15433:5432']
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U brain_ripple -d brain_ripple_e2e"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .nvmrc, package-manager-cache: false }
+      - run: npm install --global pnpm@12.18.0
+      - run: pnpm install --frozen-lockfile
+      # The libraries come from Ubuntu. Microsoft's source, also set up on the runner, can refuse a request and stop the job.
+      - name: Only Ubuntu's package sources
+        run: grep -rl packages.microsoft.com /etc/apt/sources.list.d | xargs -r sudo rm --
+      - name: Prepare fixture database
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          DATABASE_MIGRATION_URL: postgresql://brain_ripple:brain_ripple@${{ env.E2E_DATABASE }}
+        run: |
+          docker exec -i "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U brain_ripple -d brain_ripple_e2e < scripts/postgres/init.sql
+          pnpm db:migrate
+          pnpm db:seed
+      - run: bash scripts/install-browser.sh
+      - run: pnpm --filter @brain-ripple/web e2e --workers=2 --reporter=list
+        env:
+          E2E_PART: ${{ matrix.part }}/${{ strategy.job-total }}
+          E2E_APP_DATABASE_URL: postgresql://brain_ripple_app:brain_ripple_app@${{ env.E2E_DATABASE }}
+
+  # The browser tests of the whole product with several people signed in, as in CI.
+  browser-with-agents:
+    needs: choose
+    if: needs.choose.outputs.browser == 'true'
+    name: browser-with-agents (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix: { runner: [mock, fake] }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      API_PORT: '4311'
+      WEB_PORT: '5184'
+      PLAYWRIGHT_USE_DEMO: '1'
+      DEMO_WEB: built
+      DEMO_POSTGRES_PORT: '15434'
+      VITE_CHAT_MOCK: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .nvmrc, package-manager-cache: false }
+      - run: npm install --global pnpm@12.18.0
+      - run: pnpm install --frozen-lockfile
+      - name: Only Ubuntu's package sources
+        run: grep -rl packages.microsoft.com /etc/apt/sources.list.d | xargs -r sudo rm --
+      - run: bash scripts/install-browser.sh
+      - run: bash scripts/agents-e2e.sh
+        env: { DEMO_BRIDGES: 'alice,bob', DEMO_RUNNER: '${{ matrix.runner }}' }

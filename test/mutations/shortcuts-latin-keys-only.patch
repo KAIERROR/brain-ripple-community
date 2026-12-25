@@ -1,0 +1,15 @@
+# test: apps/web/src/shortcut-list.test.tsx
+# expect-red: a keyboard that writes another script there: the place of the key counts
+diff --git a/apps/web/src/shortcuts.ts b/apps/web/src/shortcuts.ts
+index 68770b560..dd8a4a53e 100644
+--- a/apps/web/src/shortcuts.ts
++++ b/apps/web/src/shortcuts.ts
+@@ -26,7 +26,7 @@ export const holdKey = () => onMac() ? '⌘' : 'Ctrl';
+ function keyOf({ key = '', code = '' }: KeyPress) {
+   const written = key.toLowerCase();
+   if (written.length !== 1 || written.charCodeAt(0) < 0x80) return written;
+-  return code === 'Slash' ? '/' : /^Key([A-Z])$/.exec(code)?.[1]?.toLowerCase() ?? written;
++  return written;
+ }
+ 
+ /** Whether this press is ⌘ (Ctrl) and `key`, with no other key held, and not one for the input method. */

@@ -1,0 +1,15 @@
+# test: apps/web/src/shortcut-list.test.tsx
+# expect-red: says every key that works, with ⌘ on this computer
+diff --git a/apps/web/src/shortcuts.ts b/apps/web/src/shortcuts.ts
+index 68770b560..21ba06c60 100644
+--- a/apps/web/src/shortcuts.ts
++++ b/apps/web/src/shortcuts.ts
+@@ -19,7 +19,7 @@ export interface KeyPress {
+ 
+ const onMac = () => navigator.userAgent.includes('Mac');
+ /** The key held with a shortcut's own key, as the person's keyboard names it. */
+-export const holdKey = () => onMac() ? '⌘' : 'Ctrl';
++export const holdKey = () => 'Ctrl';
+ 
+ /** The key a press means: what it writes, or where it is on the keyboard when the layout writes another script there
+  * (ㄥ on the / key of a Zhuyin keyboard). */

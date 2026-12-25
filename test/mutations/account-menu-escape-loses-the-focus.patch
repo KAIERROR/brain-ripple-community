@@ -1,0 +1,16 @@
+# test: apps/web/src/shortcut-list.test.tsx
+# expect-red: the account menu: the arrows move through its buttons; Esc closes it and the focus is on the avatar
+# expect-red: the account menu: Esc also closes it when nothing has the focus, as in Safari
+diff --git a/apps/web/src/nav/rail.tsx b/apps/web/src/nav/rail.tsx
+index 3e71ca511..658b1ad75 100644
+--- a/apps/web/src/nav/rail.tsx
++++ b/apps/web/src/nav/rail.tsx
+@@ -107,7 +107,7 @@ export function Rail({
+   const [account, setAccount] = useState(false);
+   const avatar = useRef<HTMLButtonElement>(null);
+   const accountBox = useRef<HTMLDivElement>(null);
+-  useAccountKeys(account, () => { avatar.current?.focus(); setAccount(false); }, accountBox);
++  useAccountKeys(account, () => { setAccount(false); }, accountBox);
+   const countOf = (keys: readonly Category[]) => keys.reduce((sum, key) => sum + (counts[key] ?? 0), 0);
+   const listed = moreCategories(pins);
+   // The phone's bottom bar has the fixed ones only, so there 「更多」 also stands for the pinned ones.
