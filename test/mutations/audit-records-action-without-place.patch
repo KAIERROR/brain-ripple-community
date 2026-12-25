@@ -1,0 +1,14 @@
+# test: packages/audit/src/visibility.test.ts
+# expect-red: places every action, and none that does not exist
+diff --git a/packages/audit/src/visibility.ts b/packages/audit/src/visibility.ts
+index 309d50937..8fbfcdbaa 100644
+--- a/packages/audit/src/visibility.ts
++++ b/packages/audit/src/visibility.ts
+@@ -54,7 +54,6 @@ export const auditVisibility = {
+   'dm_file.uploaded': never,
+   'dm_file.deleted': never,
+   'channel_file.uploaded': readable('channel_file', 'conversation_id', 'size'),
+-  'channel_file.deleted': later,
+   'channel_file.downloaded': readable('channel_file', 'conversation_id', 'data_level', 'via'),
+   'agent.created': readable('agent', 'kind', 'runtime'),
+   'agent.updated': readable('agent', 'fields'),

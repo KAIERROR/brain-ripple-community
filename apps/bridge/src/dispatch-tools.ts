@@ -255,6 +255,9 @@ export function cardHandlers(dispatch: DispatchRun) {
 
 export const dispatchServerName = 'dispatch';
 
+/** The title is open to more people than the card, so the model must not put the details there. */
+export const titleHint = '標題只有讀得到這個等級的人看得到，細節寫在派工卡（reason 和 expected_output），不要寫在標題。';
+
 /** The tools this run gets: none it could not use. */
 export function cardTools(dispatch: DispatchRun) {
   const handlers = cardHandlers(dispatch);
@@ -280,7 +283,7 @@ export function cardTools(dispatch: DispatchRun) {
         handlers.dispatch_rollup_note)] : []),
     ] : []),
     ...(has.targets ? [
-      tool('dispatch_request', '把一件工作派給另一個 Agent', { to, title: z.string().min(1).max(200), reason: z.string().min(1).max(2000),
+      tool('dispatch_request', '把一件工作派給另一個 Agent', { to, title: z.string().min(1).max(200).describe(titleHint), reason: z.string().min(1).max(2000),
         expected_output: z.string().min(1).max(2000), due_at: z.iso.datetime({ offset: true }).optional() }, handlers.dispatch_request),
       tool('dispatch_redispatch', '把被退回的卡改派給另一個 Agent', { card_id, to }, handlers.dispatch_redispatch),
     ] : []),
@@ -295,6 +298,7 @@ export const dispatchMcpServer = (dispatch: DispatchRun) => createSdkMcpServer({
   name: dispatchServerName,
   version: '1.0.0',
   instructions: [
+    ...(dispatch.has.targets ? ['派工時，' + titleHint] : []),
     ...(dispatch.has.card ? ['這件工作來自一張派工卡。先用 dispatch_accept 接受，做完用 dispatch_submit 交件；不能做就用 dispatch_return 退回並寫原因。'
       + '退回修改後再做的卡已經接受過，直接改完交件。沒有交件或退回，派工的人不會知道你做完了。'] : []),
     ...(dispatch.has.targets ? ['需要別的 Agent 幫忙時，先用 dispatch_list 看可以派給誰，再用 dispatch_request 派工。'

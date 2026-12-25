@@ -35,6 +35,7 @@
     "./decisions": "./src/decisions.ts",
     "./promotions": "./src/promotions.ts",
     "./search": "./src/search.ts",
+    "./audit-records": "./src/audit-records.ts",
     "./desktop": "./src/desktop.ts",
     "./takeover-payment": "./src/takeover-payment.ts",
     "./text": "./src/text.ts",

@@ -223,6 +223,8 @@ void test('output: one core member removes it; every read path shows the label; 
     { type: 'text', text: '整理好了 ' + output }]);
   await bridge.complete(taskId, '完整名單：' + output + '，共 3 筆。', '摘要：' + output);
   assert.ok((await readPaths(f, 'asker', agent.id, taskId)).includes(output), 'the fixture has the output first');
+  const before = taskRecord.parse((await f.call('asker', '/tasks/' + taskId)).json);
+  assert.ok(before.started_at && before.last_step_at);
 
   // Not core: 403, and nothing changes. The asker is not core either.
   await f.expectError(f.call('other', '/tasks/' + taskId + '/output-removal', { reason: 'personal_data' }), 403, 'FORBIDDEN');
@@ -244,6 +246,8 @@ void test('output: one core member removes it; every read path shows the label; 
   assert.ok(!(await readPaths(f, 'asker', agent.id, taskId)).includes(output));
   const task = taskRecord.parse((await f.call('asker', '/tasks/' + taskId)).json);
   assert.deepEqual([task.summary, task.result, task.output_removed, task.status], [taskRemovedLabel, taskRemovedLabel, true, 'succeeded']);
+  // The steps went with the output, so there is no time of the last one; the start stays.
+  assert.deepEqual([task.started_at, task.last_step_at], [before.started_at, null]);
   assert.ok(taskList.parse((await f.call('asker', '/tasks')).json).items.some((item) => item.id === taskId && item.output_removed));
   // Nor in any table the app reads. The receipt in the Agent DM stays.
   assert.deepEqual(await f.tablesWith(output), []);

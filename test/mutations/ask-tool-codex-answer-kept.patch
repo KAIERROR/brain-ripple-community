@@ -1,0 +1,14 @@
+# test: apps/bridge-mock/test/agent-part.test.ts
+# expect-red: is sent whichever engine wrote it
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -600,7 +600,7 @@
+         });
+         if (ended.error !== undefined) throw ended.error;
+         await stream?.flush();
+-        const answer = task.a2a?.role === 'reply' && result.status === 'succeeded' ? cutForSending(result.text.trim(), agentAnswerMax) : '';
++        const answer = task.a2a?.role === 'reply' && result.engine === 'claude' && result.status === 'succeeded' ? cutForSending(result.text.trim(), agentAnswerMax) : '';
+         // Only a finished answer goes to the Agent that asked. The text also stays in the result, unless the task ends here.
+         if (answer) {
+           const sent = await sendSpeech(task.task_id, abort, ended, { type: 'agent_message', to_agent_ids: [], body: answer });

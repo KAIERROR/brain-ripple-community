@@ -295,7 +295,9 @@ const metadata = z.union([
   z.strictObject({ kind: state, classification: z.enum(['public', 'internal', 'confidential', 'secret']).nullable(),
     max_level: z.enum(['public', 'internal', 'confidential', 'secret']).nullable().optional(),
     first_setup: z.literal(true).optional(), looks_personal: z.boolean().optional(),
-    above_owner_level: z.literal(true).optional(), preview_id: importPreviewId.optional() }),
+    above_owner_level: z.literal(true).optional(), preview_id: importPreviewId.optional(),
+    // The folder was frozen: its owner left, or is a member again and it is not unfrozen yet.
+    owner_left: z.literal(true).optional() }),
   // An import preview: numbers when it is made; who would newly read something, by id, when it is applied.
   z.strictObject({ preview_id: importPreviewId, source_id: objectId, folder_count: z.number().int().min(1).max(50),
     new_readers: importItemCount, below_suggestion: importItemCount, source_unreadable: importItemCount }),

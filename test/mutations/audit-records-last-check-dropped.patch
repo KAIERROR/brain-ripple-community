@@ -1,0 +1,14 @@
+# test: apps/api/test/rls-audit-records.integration.ts
+# expect-red: audit records: an admin replaced while the records are read gets none of them
+diff --git a/apps/api/src/audit-routes.ts b/apps/api/src/audit-routes.ts
+index 4eef478b7..7cb1a82c1 100644
+--- a/apps/api/src/audit-routes.ts
++++ b/apps/api/src/audit-routes.ts
+@@ -319,7 +319,6 @@ export function auditRecordRoutes(db: Db, options: AuditRecordOptions) {
+       const people = await peopleOf(tx, session.tenantId, idsIn(found, (value) => UserId.safeParse(value).success));
+       await onScanned?.();
+       // The admin may have changed since the first check. What was read is then thrown away.
+-      await requireWorkspaceAdmin(tx);
+       const odd = found.filter(({ row }) => row.actor_id !== null && actorOf(row) === null).map(({ row }) => row.id);
+       if (odd.length > 0) log('[audit] the actor of these records is not the id of a person: ' + odd.join(', '));
+       return auditRecordPage.parse({
