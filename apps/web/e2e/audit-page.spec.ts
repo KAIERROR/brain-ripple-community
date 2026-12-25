@@ -46,8 +46,12 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
       }
       await expect(denied.getByText(size === 'desktop' ? 'Bob' : '誰：Bob', { exact: true }).filter({ visible: true })).toHaveCount(1);
       await expect(record(page, 7).getByText('一次工具呼叫作廢，沒有執行', { exact: true }).filter({ visible: true })).toHaveCount(1);
-      // An event this screen does not know is listed too.
-      for (const words of ['其他事件', '其他：rob_mock_1', '頻道：查不到名稱的頻道']) await expect(record(page, 13).getByText(words, { exact: true })).toBeVisible();
+      // The admin need not be in a channel to read that somebody was added to it.
+      for (const words of ['頻道：查不到名稱的頻道', '相關的人：Carol']) await expect(record(page, 8).getByText(words, { exact: true })).toBeVisible();
+      const ofAgent = record(page, 13);
+      for (const words of ['Agent 想備更改成員的卡，沒有備成', size === 'desktop' ? '幕僚 Agent' : 'Agent：幕僚 Agent', '原因：這次工作已經準備過一張']) {
+        await expect(ofAgent.getByText(words, { exact: true }).filter({ visible: true })).toHaveCount(1);
+      }
 
       expect(await fits(page)).toBe(true);
       const { violations } = await new AxeBuilder({ page }).withRules(['color-contrast', 'nested-interactive', 'button-name', 'label']).analyze();
@@ -71,11 +75,11 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
     test(`the views and the conditions narrow the list, and it can be cleared (${size})`, async ({ page }) => {
       await openAudit(page);
       await button(page, '電腦操作').click();
-      await expect(found(page)).toHaveText('23 筆');
+      await expect(found(page)).toHaveText('20 筆');
       await expect(button(page, '電腦操作')).toHaveAttribute('aria-pressed', 'true');
       await expect(button(page, '事件：電腦操作')).toBeVisible();
       await button(page, '被擋下').click();
-      await expect(found(page)).toHaveText('35 筆');
+      await expect(found(page)).toHaveText('50 筆');
       await expect(button(page, '事件：不限')).toBeVisible();
       await expect(table(page).getByText('其他', { exact: true })).toHaveCount(0);
 
@@ -83,7 +87,7 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
       await expect(page.getByRole('menuitemradio', { name: '不限', exact: true })).toBeChecked();
       await shot(page, '2-person');
       await page.getByRole('menuitemradio', { name: 'Bob', exact: true }).click();
-      await expect(found(page)).toHaveText('12 筆');
+      await expect(found(page)).toHaveText('10 筆');
       await expect(page.getByRole('menuitemradio')).toHaveCount(0);
 
       await button(page, '清除篩選').click();
@@ -92,7 +96,7 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
       // Someone who left is not among the members, but is on the list.
       await button(page, '誰：不限').click();
       await page.getByRole('menuitemradio', { name: 'Dana（已離開）', exact: true }).click();
-      await expect(found(page)).toHaveText('11 筆');
+      await expect(found(page)).toHaveText('10 筆');
       // The person stays named when nothing is found.
       await button(page, '被擋下').click();
       await expect(found(page)).toHaveText('沒有符合條件的紀錄。');
