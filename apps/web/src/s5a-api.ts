@@ -10,7 +10,7 @@ import { dmApiPaths, taskStreamPage, taskStreamQuery } from '@brain-ripple/contr
 import type { TaskStreamEvent } from '@brain-ripple/contracts/dm';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 import {
-  scheduleApiPaths, scheduleCreate, scheduleList, scheduleRecord, scheduleRun, scheduleUpdate,
+  scheduleApiPaths, scheduleCreate, scheduleList, scheduleRecord, scheduleRun, scheduleRunList, scheduleUpdate,
   webhookTokenResult,
 } from '@brain-ripple/contracts/schedules';
 import type { Schedule } from '@brain-ripple/contracts/schedules';
@@ -73,6 +73,8 @@ export interface S5aApi {
   updateSchedule(scheduleId: string, patch: ScheduleUpdateInput): Promise<Schedule>;
   deleteSchedule(scheduleId: string): Promise<void>;
   testRun(scheduleId: string): Promise<ScheduleRun>;
+  /** Newest first, test runs included. */
+  scheduleRuns(scheduleId: string): Promise<ScheduleRun[]>;
   /** Creates or rotates the webhook token. The only place the token is ever returned. */
   rotateWebhookToken(scheduleId: string): Promise<WebhookToken>;
   /** Only the fake API pushes its own events; the real ones arrive on the chat WebSocket. */
@@ -217,6 +219,7 @@ export const httpS5aApi: S5aApi = {
   },
   async deleteSchedule(scheduleId) { await send(scheduleApiPaths.schedule(id(scheduleId)), undefined, 'DELETE'); },
   async testRun(scheduleId) { return scheduleRun.parse(await send(scheduleApiPaths.testRun(id(scheduleId)), undefined, 'POST')); },
+  async scheduleRuns(scheduleId) { return scheduleRunList.parse(await send(scheduleApiPaths.runs(id(scheduleId)))).items; },
   async rotateWebhookToken(scheduleId) {
     return webhookTokenResult.parse(await send(scheduleApiPaths.webhookToken(id(scheduleId)), undefined, 'POST'));
   },

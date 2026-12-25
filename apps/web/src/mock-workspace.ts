@@ -115,6 +115,7 @@ export function createMockWorkspace(me: { id: string; name: string }, options: {
     async updateSchedule(scheduleId, patch) { return (await ready).lists.updateSchedule(scheduleId, patch); },
     async deleteSchedule(scheduleId) { await (await ready).lists.deleteSchedule(scheduleId); },
     async testRun(scheduleId) { return (await ready).lists.testRun(scheduleId); },
+    async scheduleRuns(scheduleId) { return (await (await ready).lists.scheduleRuns(scheduleId)).items; },
     async rotateWebhookToken(scheduleId) { return (await ready).lists.webhookToken(scheduleId); },
     listen: listener => dm.listen(listener),
   };

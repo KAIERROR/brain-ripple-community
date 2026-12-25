@@ -1,0 +1,14 @@
+# test: apps/web/src/schedule-held-run.test.tsx
+# expect-red: the run that later firings were counted on is named, also below a newer test run
+diff --git a/apps/web/src/schedule-held-run.tsx b/apps/web/src/schedule-held-run.tsx
+--- a/apps/web/src/schedule-held-run.tsx
++++ b/apps/web/src/schedule-held-run.tsx
+@@ -21,7 +21,7 @@ export function heldRun(runs: readonly ScheduleRun[], tasks: OpenTasks): Schedul
+     const task = run.task_id === null ? undefined : tasks.get(run.task_id);
+     return task ? !finalTaskStatuses.includes(task.status) : ['queued', 'running', 'waiting_owner'].includes(run.status);
+   };
+-  const real = runs.filter(run => !run.test);
++  const real = runs.filter(run => run.id !== '');
+   const last = real.at(0);
+   const held = last && open(last) ? last : real.findLast(run => run.status === 'waiting_owner' && open(run));
+   return held && held.folded > 0 ? held : undefined;

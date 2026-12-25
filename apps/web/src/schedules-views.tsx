@@ -1,4 +1,4 @@
-// schedules page: my schedules with the next run, the last result, on/off, 立即試跑, and webhook tokens that
+// schedules page: my schedules with the next run, the last result, on/off, 立即試跑, 編輯, and webhook tokens that
 // are shown exactly once (right after creation or regeneration) and never again.
 // Row structure rewritten from CopilotKit/OpenBot app/src/components/routines/routine-row.tsx and
 // routine-runs.tsx (commit 9f7af11c75467aad3889711806622cd57e676260, MIT License, Copyright (c) 2026 CopilotKit):
@@ -20,30 +20,21 @@ import { errorMessage } from './home.tsx';
 import { useLoad } from './hooks/use-resource.ts';
 import { notOpenYet } from './s5a-api.ts';
 import type { S5aApi, Schedule, ScheduleCreateInput, ScheduleRun, WebhookToken } from './s5a-api.ts';
+import type { Route } from './route.ts';
+import { HeldRun, isHourly } from './schedule-held-run.tsx';
+import type { OpenTasks } from './schedule-held-run.tsx';
+import { cronFor, cronWords, firstPick, pickFields, ScheduleEditForm, ScheduleTimeFields } from './schedule-time.tsx';
+
+export { cronFor, cronWords };
 
 // ---- Words -------------------------------------------------------------------------------------------
-
-const weekdays = ['日', '一', '二', '三', '四', '五', '六', '日'];
-const pad = (value: string) => value.padStart(2, '0');
-
-/** A cron in plain words for the common shapes; anything else is shown as is. */
-export function cronWords(cron: string): string {
-  const [minute = '', hour = '', day = '', month = '', weekday = ''] = cron.trim().split(/\s+/);
-  const plain = /^\d{1,2}$/;
-  if (!plain.test(minute) || !plain.test(hour) || day !== '*' || month !== '*') return `自訂時間（${cron}）`;
-  const time = `${pad(hour)}:${pad(minute)}`;
-  if (weekday === '*') return `每天 ${time}`;
-  if (weekday === '1-5') return `平日（週一到週五） ${time}`;
-  if (/^[0-7]$/.test(weekday)) return `每週${weekdays[Number(weekday)] ?? ''} ${time}`;
-  return `自訂時間（${cron}）`;
-}
 
 const eventWords = {
   'work_item.status_changed': '工作項狀態改變時', 'decision.superseded': '決策被取代時', 'task.succeeded': 'Agent 工作完成時',
 } as const;
 export function triggerWords(trigger: Schedule['trigger']): string {
   switch (trigger.kind) {
-    case 'cron': return cronWords(trigger.cron);
+    case 'cron': return cronWords(trigger.cron, trigger.timezone);
     case 'event': return eventWords[trigger.event];
     case 'condition':
       return (trigger.condition === 'work_item.done' ? '指定的工作項完成時' : '空間裡的工作項都完成時') + `（每 ${String(trigger.every_minutes)} 分鐘檢查一次）`;
@@ -137,15 +128,17 @@ const confirmButton = { delete: '確定刪除', rotate: '確定重新產生', re
 
 // ---- Rows --------------------------------------------------------------------------------------------
 
-function ScheduleRow({ schedule, agentName, mine, canStop, api, onChanged, onDeleted, onToken }: {
+function ScheduleRow({ schedule, agentName, mine, canStop, api, tasks, onChanged, onDeleted, onToken, onNavigate }: {
   /** canStop: the core tier may turn off company schedules someone else set; only the owner deletes (contract schedules.ts). */
-  schedule: Schedule; agentName: string; mine: boolean; canStop: boolean; api: S5aApi;
+  schedule: Schedule; agentName: string; mine: boolean; canStop: boolean; api: S5aApi; tasks: OpenTasks;
   onChanged: (schedule: Schedule) => void; onDeleted: () => void; onToken: (result: WebhookToken) => void;
+  onNavigate: (route: Route) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
   const [confirm, setConfirm] = useState<'delete' | 'rotate' | 'resume'>();
+  const [editing, setEditing] = useState(false);
   const run = (action: () => Promise<void>) => {
     setBusy(true);
     setError('');
@@ -189,6 +182,8 @@ function ScheduleRow({ schedule, agentName, mine, canStop, api, onChanged, onDel
         <div><dt>上次結果</dt><dd className={'run-' + last.tone}>{last.text}</dd></div>
         {webhook && <div><dt>權杖</dt><dd>{schedule.has_webhook_token ? '已設定（只在產生時顯示過一次，不會再顯示）' : '還沒有權杖'}</dd></div>}
       </dl>
+      {/* Only the owner can see the work of a run, so no one else gets this note. */}
+      {mine && schedule.enabled && isHourly(schedule.trigger) && <HeldRun schedule={schedule} api={api} tasks={tasks} onNavigate={onNavigate} />}
       {mine && (
         <div className="form-actions">
           <button type="button" disabled={busy} onClick={() => {
@@ -204,8 +199,19 @@ function ScheduleRow({ schedule, agentName, mine, canStop, api, onChanged, onDel
               else run(async () => { onToken(await api.rotateWebhookToken(schedule.id)); onChanged({ ...schedule, has_webhook_token: true }); });
             }}>{schedule.has_webhook_token ? '重新產生權杖' : '產生權杖'}</button>
           )}
+          <button type="button" disabled={busy} aria-expanded={editing} onClick={() => { setEditing(!editing); }}>編輯</button>
           <button type="button" disabled={busy} onClick={() => { setConfirm('delete'); }}>刪除</button>
         </div>
+      )}
+      {editing && (
+        <ScheduleEditForm schedule={schedule} when={triggerWords(schedule.trigger)} busy={busy} onCancel={() => { setEditing(false); }}
+          onSave={patch => {
+            run(async () => {
+              if (Object.keys(patch).length > 0) onChanged(await api.updateSchedule(schedule.id, patch));
+              setEditing(false);
+              setNote('已儲存。');
+            });
+          }} />
       )}
       {confirm && (
         <div className="confirm" role="group" aria-label={confirmLabel[confirm]}>
@@ -238,13 +244,6 @@ export function schedulableAgents(agents: readonly Agent[], me: string, tier: Ti
     : agent.owner_id === me);
 }
 
-/** The simple time picker as a five-field cron. */
-export function cronFor(repeat: string, time: string) {
-  const [hour = '9', minute = '0'] = time.split(':');
-  const weekday = repeat === 'daily' ? '*' : repeat === 'weekdays' ? '1-5' : repeat;
-  return `${String(Number(minute))} ${String(Number(hour))} * * ${weekday}`;
-}
-
 const field = (form: FormData, name: string) => { const value = form.get(name); return typeof value === 'string' ? value : ''; };
 const actionChoices: { value: ActionLevel; label: string }[] = [
   { value: 'A0', label: 'A0 只回答' }, { value: 'A1', label: 'A1 讀資料、寫草稿' }, { value: 'A2', label: 'A2 內部變更' },
@@ -272,6 +271,8 @@ function ScheduleForm({ agents, onSubmit, onCancel }: {
 }) {
   const [kind, setKind] = useState<'cron' | 'webhook'>('cron');
   const [level, setLevel] = useState<ActionLevel>('A0');
+  const [pick, setPick] = useState(() => firstPick());
+  const time = pickFields(pick);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
@@ -301,16 +302,11 @@ function ScheduleForm({ agents, onSubmit, onCancel }: {
         <label><input type="radio" name="kind" checked={kind === 'webhook'} onChange={() => { setKind('webhook'); }} />收到 Webhook 時（只在你的電腦上）</label>
       </fieldset>
       {kind === 'cron' && (
-        <div className="form-grid">
-          <label>重複
-            <select name="repeat" defaultValue="1">
-              <option value="daily">每天</option>
-              <option value="weekdays">平日（週一到週五）</option>
-              {[1, 2, 3, 4, 5, 6, 0].map(day => <option key={day} value={String(day)}>每週{weekdays[day]}</option>)}
-            </select>
-          </label>
-          <label>時間（台北）<input type="time" name="time" defaultValue="09:00" required /></label>
-        </div>
+        <>
+          <ScheduleTimeFields pick={pick} onPick={setPick} />
+          <input type="hidden" name="repeat" value={time.repeat} />
+          <input type="hidden" name="time" value={time.time} />
+        </>
       )}
       {kind === 'webhook' && <p className="muted">建立後會產生一組權杖，只顯示一次。</p>}
       <ScheduleLimitField level={level} onPick={setLevel} />
@@ -335,7 +331,9 @@ function ScheduleForm({ agents, onSubmit, onCancel }: {
 
 // ---- Page --------------------------------------------------------------------------------------------
 
-export function SchedulesPage({ api, agents, me, tier }: { api: S5aApi; agents: readonly Agent[]; me: string; tier: Tier | undefined }) {
+export function SchedulesPage({ api, agents, tasks, me, tier, onNavigate }: {
+  api: S5aApi; agents: readonly Agent[]; tasks: OpenTasks; me: string; tier: Tier | undefined; onNavigate: (route: Route) => void;
+}) {
   const [schedules, setSchedules] = useState<Schedule[]>([]);
   const [state, setState] = useState<'loading' | 'ready' | 'closed' | 'failed'>('loading');
   const [message, setMessage] = useState('');
@@ -351,7 +349,7 @@ export function SchedulesPage({ api, agents, me, tier }: { api: S5aApi; agents: 
   const replace = (schedule: Schedule) => { setSchedules(current => current.map(item => item.id === schedule.id ? schedule : item)); };
   const row = (schedule: Schedule, own: boolean) => (
     <ScheduleRow key={schedule.id} schedule={schedule} agentName={names.get(schedule.agent_id) ?? 'Agent'} mine={own}
-      canStop={own || tier === 'core'} api={api}
+      canStop={own || tier === 'core'} api={api} tasks={tasks} onNavigate={onNavigate}
       onChanged={replace} onDeleted={() => { setSchedules(current => current.filter(item => item.id !== schedule.id)); }}
       onToken={result => { reveal({ type: 'issued', scheduleId: schedule.id, title: schedule.title, result }); }} />
   );

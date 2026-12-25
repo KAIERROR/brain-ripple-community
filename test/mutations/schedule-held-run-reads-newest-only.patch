@@ -1,0 +1,14 @@
+# test: apps/web/e2e/workspace-schedule-times.spec.ts
+# expect-red: an hourly schedule names the run it waits for and opens its work, and other times are said in words
+diff --git a/apps/web/src/schedule-held-run.tsx b/apps/web/src/schedule-held-run.tsx
+--- a/apps/web/src/schedule-held-run.tsx
++++ b/apps/web/src/schedule-held-run.tsx
+@@ -61,7 +61,7 @@ export function HeldRun({ schedule, api, tasks, onNavigate }: {
+   // The list has only the newest run, which can be a test run. The run held back can be an earlier one.
+   useLoad(latest ? `schedule-runs:${schedule.id}:${latest.id}` : null, () => api.scheduleRuns(schedule.id),
+     items => { setRuns(items); setFailed(false); }, () => { setFailed(true); });
+-  const run = heldRun(runs ?? (latest ? [latest] : []), tasks);
++  const run = heldRun(runs?.slice(0, 1) ?? (latest ? [latest] : []), tasks);
+   if (!run) return failed ? <p className="muted">讀不到之前的執行紀錄，沒辦法確認有沒有卡在哪一次。請重新整理再試。</p> : null;
+   return <HeldRunNote run={run} task={run.task_id === null ? undefined : tasks.get(run.task_id)} onOpen={taskId => {
+     onNavigate({ view: 'work-items', list: 'waiting' });
