@@ -42,6 +42,7 @@ export function parseSummary(output) {
 function imageSource() {
   if (!process.env.CI) return FGA_CLI_IMAGE;
   const picked = spawnSync('bash', [path.join(root, 'scripts/ci-image.sh'), FGA_CLI_IMAGE], { encoding: 'utf8' });
+  if (picked.stderr) process.stderr.write(picked.stderr);
   const answer = picked.status === 0 ? picked.stdout.trim() : '';
   return answer === `mirror.gcr.io/${FGA_CLI_IMAGE}` ? answer : FGA_CLI_IMAGE;
 }

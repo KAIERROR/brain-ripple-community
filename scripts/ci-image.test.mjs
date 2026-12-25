@@ -13,11 +13,12 @@ let folder;
 beforeEach(() => { folder = mkdtempSync(join(tmpdir(), 'ci-image-')); });
 afterEach(() => { rmSync(folder, { recursive: true }); });
 
-/** Runs the script with a curl that only writes down what it was asked and ends with this status. */
+/** Runs the script with a curl that only writes down what it was asked and ends with this status. Like the real one, it ends
+ *  with 0 after "not found" (22) unless it was told to fail on it. */
 function pick(curlStatus, ...args) {
   const log = join(folder, 'log');
   writeFileSync(log, '');
-  writeFileSync(join(folder, 'curl'), `#!/bin/sh\nfor last; do :; done\necho "$last" >> "${log}"\nexit ${curlStatus}\n`);
+  writeFileSync(join(folder, 'curl'), `#!/bin/sh\nfail=\nfor last; do case "$last" in -f*|--fail) fail=1;; esac; done\necho "$last" >> "${log}"\n[ ${curlStatus} = 22 ] && [ -z "$fail" ] && exit 0\nexit ${curlStatus}\n`);
   chmodSync(join(folder, 'curl'), 0o755);
   const { status, stdout } = spawnSync('bash', [script, ...args], { encoding: 'utf8', env: { ...process.env, PATH: folder + ':' + process.env.PATH } });
   return { status, stdout, asked: readFileSync(log, 'utf8').trim() };
@@ -37,6 +38,7 @@ test.each([
   ['only a tag', ['owner/name:v1.2']],
   ['a short digest', ['owner/name@sha256:abcd']],
   ['another registry', ['example.com/owner/name@' + digest]],
+  ['another registry with one name', ['example.com/name@' + digest]],
   ['the mirror already in front', ['mirror.gcr.io/owner/name@' + digest]],
   ['more than the image', [image + ' --more']],
 ])('refuses %s, and asks nobody', (_, args) => {
@@ -68,4 +70,10 @@ test('every image of the workflows and of docker-compose.yml is pinned by digest
   // docker-compose.yml: the same pins, unless CI names the place.
   const compose = [...read('docker-compose.yml').matchAll(/^ +image: (.+)$/gm)].map((match) => match[1]);
   expect(compose).toEqual([`\${OPENFGA_IMAGE:-${pins.OPENFGA_IMAGE}}`, `\${POSTGRES_IMAGE:-${pins.POSTGRES_IMAGE}}`, `\${POSTGRES_IMAGE:-${pins.POSTGRES_IMAGE}}`]);
+  expect(workflows['ci.yml']).toContain('echo "OPENFGA_IMAGE=$openfga" >> "$GITHUB_ENV"\n          echo "POSTGRES_IMAGE=$postgres" >> "$GITHUB_ENV"\n');
+  // The OpenFGA command line tool, which a script starts: on CI it takes the script's answer, elsewhere the pin itself.
+  const fga = read('scripts/fga-model-test.mjs');
+  expect(fga).toContain('if (!process.env.CI) return FGA_CLI_IMAGE;');
+  expect(fga).toContain('const image = imageSource();');
+  expect(fga).toContain("'-w', '/repo', image, 'model'");
 });
