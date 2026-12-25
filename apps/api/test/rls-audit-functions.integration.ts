@@ -347,6 +347,19 @@ void test('unanswered questions: a member who leaves the core tier after the fir
   assert.deepEqual(answer, await t.call('cora', '/kb/unanswered'));
 });
 
+void test('unanswered questions: 503 and nothing of the report while the permission service cannot answer', async () => {
+  const t = await company();
+  assert.equal((await t.call('ana', '/kb/unanswered')).status, 200);
+  world.failing.add('checkTenant');
+  try {
+    const answer = await t.call('ana', '/kb/unanswered');
+    assert.equal(answer.status, 503, answer.text);
+    assert.deepEqual(Object.keys(answer.json as object), ['error']);
+  } finally {
+    world.failing.delete('checkTenant');
+  }
+});
+
 void test('br_audit_stop_since_asked looks for the plan back to the life of its card and an hour more', async () => {
   const reach = staffPlanCardMs + 3_600_000;
   const minute = 60_000;

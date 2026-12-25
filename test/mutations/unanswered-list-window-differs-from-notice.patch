@@ -1,5 +1,5 @@
 # test: apps/api/test/kb.integration.ts
-# expect-red: the admin list has the last 7 days of questions without a source
+# expect-red: the admin list has the last 7 days of questions without a source, merged, day only, no asker; others get 403
 diff --git a/apps/api/migrations/224-audit-read-functions.sql b/apps/api/migrations/224-audit-read-functions.sql
 index 80cc2d86d..34a3bf8ec 100644
 --- a/apps/api/migrations/224-audit-read-functions.sql
