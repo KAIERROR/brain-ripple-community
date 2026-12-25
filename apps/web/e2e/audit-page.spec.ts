@@ -1,6 +1,9 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { auditRecordApiPaths } from '@brain-ripple/contracts/audit-records';
+
+import { signInHere } from './nav.ts';
 
 const mockUrl = () => String((test.info().config.metadata as Record<string, unknown>)['mockUrl']);
 
@@ -35,6 +38,8 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
 
     test(`the primary admin opens the records from 進階 and reads who did what, and what was blocked (${size})`, async ({ page }) => {
       await openMock(page, '#/people/advanced');
+      await button(page, '打開稽核紀錄').scrollIntoViewIfNeeded();
+      await shot(page, '0-card');
       await button(page, '打開稽核紀錄').click();
       await expect(page).toHaveURL(/#\/audit$/);
       await expect(found(page)).toHaveText('目前列出 50 筆，可能還有更早的');
@@ -103,6 +108,7 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
       await expect(button(page, '誰：Dana（已離開）')).toBeVisible();
       await expect(table(page)).toHaveCount(0);
       expect(await fits(page)).toBe(true);
+      await shot(page, '4-empty');
       expect(await refused(page)).toEqual([]);
     });
 
@@ -126,6 +132,30 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
       await expect(found(page)).toHaveText('31 筆');
       await expect(time).toHaveCount(0);
       expect(await refused(page)).toEqual([]);
+    });
+
+    test(`the page says that it is reading, and then that the records cannot be read (${size})`, async ({ page }) => {
+      await page.goto('/?as=alice');
+      await signInHere(page);
+      let answer = () => { /* set below */ };
+      const held = new Promise<void>(resolve => { answer = resolve; });
+      await page.route(url => url.pathname === auditRecordApiPaths.list, async route => {
+        await held;
+        await route.fulfill({ status: 500, json: {} });
+      });
+      await page.goto('/#/audit');
+      await expect(found(page)).toHaveText('正在讀稽核紀錄…');
+      expect(await fits(page)).toBe(true);
+      await shot(page, '5-reading');
+
+      answer();
+      const problem = page.locator('section.content').getByRole('alert');
+      await expect(problem).toContainText('讀不到稽核紀錄，請再試一次。');
+      await expect(problem.getByRole('button', { name: '再試一次', exact: true })).toBeVisible();
+      await expect(found(page)).toHaveText('');
+      await expect(table(page)).toHaveCount(0);
+      expect(await fits(page)).toBe(true);
+      await shot(page, '6-error');
     });
   });
 }
