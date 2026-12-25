@@ -1,0 +1,16 @@
+# test: apps/api/test/table-local-marks.integration.ts
+# expect-red: a list marks the run for a name that a run with local words chose, and for nothing else in a table
+# expect-red: either mark of a table marks a run, also of a company-wide table that raises nothing else
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+index d1cab4a..9e5cb50 100644
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -798,7 +798,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
+       const listed = await tables.list(task);
+       // Names are content too: naming a narrow table marks the task, and so does a name from the asker's computer. A list does
+       // not raise its level.
+-      await raiseLevel(c, taskId, [], 'table', [], [], listed.some(narrowTable), listed.some((table) => table.name_from_local));
++      await raiseLevel(c, taskId, [], 'table', [], [], listed.some(narrowTable), listed.some((table) => table.from_local_notes || table.name_from_local));
+       return c.json(tableList.parse({ items: listed.map(tableSummaryOf) }));
+     });
+     routes.post('/tasks/:taskId/tables/create', async (c) => {

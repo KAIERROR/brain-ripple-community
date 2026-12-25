@@ -1,0 +1,13 @@
+# test: apps/web/src/held-question-card.test.tsx
+# expect-red: two quick presses send once, and the other buttons wait too
+diff --git a/apps/web/src/cards/decision-card.tsx b/apps/web/src/cards/decision-card.tsx
+--- a/apps/web/src/cards/decision-card.tsx
++++ b/apps/web/src/cards/decision-card.tsx
+@@ -59,7 +59,6 @@
+   };
+   /** `answer`: the option to sign for, as the server asks of an answer; 核准 goes another way and takes no proof. */
+   const pressHeld = (event: ButtonClick, action: (proof?: string) => Promise<void>, answer?: string) => {
+-    if (sending.current) return;
+     sending.current = true;
+     act(answer === undefined ? pressedByHuman('decide', event)
+       : signedByHuman('decide', { kind: 'decision', id: card.id, answer, issued_at: card.created_at }, event), action);

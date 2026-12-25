@@ -1,0 +1,14 @@
+# test: apps/web/src/held-question-card.test.tsx
+# expect-red: on Home the card names the Agents that Home knows
+diff --git a/apps/web/src/home.tsx b/apps/web/src/home.tsx
+--- a/apps/web/src/home.tsx
++++ b/apps/web/src/home.tsx
+@@ -169,7 +169,7 @@ export function NeedsMe({ agents, inbox, api, me, dispatch, meName, members, req
+         ))}
+         {inbox.cards.map(card => (
+           <div key={card.id} className="card-with-stop">
+-            <DecisionCardView card={card} agentName={name(card.agent_id)} nameOf={name} work={work(card.task_id)} me={me}
++            <DecisionCardView card={card} agentName={name(card.agent_id)} work={work(card.task_id)} me={me}
+               onAnswer={async (optionId, proof) => { inbox.answered(await api.answerDecisionCard(card.id, optionId, proof)); }}
+               onRelease={async body => {
+                 const result = await api.releaseHeldReply(card.id, body);

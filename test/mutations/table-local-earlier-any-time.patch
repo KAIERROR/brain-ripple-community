@@ -1,0 +1,15 @@
+# test: apps/api/test/table-local-marks.integration.ts
+# expect-red: only the owner's runs that had not ended five minutes before the first such words are taken as their readers
+diff --git a/apps/api/migrations/197-table-local-marks.sql b/apps/api/migrations/197-table-local-marks.sql
+index 8eccce6..981cfba 100644
+--- a/apps/api/migrations/197-table-local-marks.sql
++++ b/apps/api/migrations/197-table-local-marks.sql
+@@ -57,7 +57,7 @@ UPDATE agent_tasks t SET local_notes_read = true
+   WHERE NOT t.local_notes_read AND EXISTS (SELECT FROM data_tables d
+       JOIN agent_table_writes w ON w.tenant_id = d.tenant_id AND w.table_id = d.id AND w.local
+     WHERE d.tenant_id = t.tenant_id AND d.scope = 'personal' AND d.owner_id = t.origin_user_id
+-      AND (t.finished_at IS NULL OR t.finished_at >= w.since - interval '5 minutes'));
++      AND true);
+ -- What the runs with such words wrote, the ones just marked too: tables, notes, and on cards as in 191. So the next runs
+ -- that read any of it need no other round: they had not ended by then either.
+ UPDATE data_tables d SET from_local_notes = true

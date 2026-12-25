@@ -1,0 +1,13 @@
+# test: apps/web/src/held-question-card.test.tsx
+# expect-red: every reason has words of its own, and an unknown one a plain sentence
+diff --git a/apps/web/src/cards/card-rules.ts b/apps/web/src/cards/card-rules.ts
+--- a/apps/web/src/cards/card-rules.ts
++++ b/apps/web/src/cards/card-rules.ts
+@@ -175,7 +175,6 @@ const heldQuestionRefusals: Partial<Record<string, string>> = {
+   agent_paused: 'Agent 已暫停，先恢復再核准。',
+   level: '頻道或成員的資料等級不允許發出這則提問。',
+   not_usable: '要問的 Agent 現在不能用，這則提問沒有發出。',
+-  not_accepting: '要問的 Agent 現在不收提問。',
+   daily_limit: '今天 Agent 發言或點名的次數已經到上限，明天可以再核准。',
+   hourly_limit: '這一小時 Agent 發言或點名的次數已經到上限，晚一點可以再核准。',
+   thread_limit: '這個主題裡 Agent 連續來回的次數到上限了。你或任何人在同一個主題發一則訊息後，就可以再核准。',

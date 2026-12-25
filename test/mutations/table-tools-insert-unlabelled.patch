@@ -1,10 +1,10 @@
 # test: apps/api/test/rls-data-tables-agent.integration.ts
 # expect-red: an A2 task writes as its asker, never below its level, and the audit names the agent and the task
 diff --git a/apps/api/src/tables.ts b/apps/api/src/tables.ts
-index fe42d35..4b89335 100644
+index 9a28254..4f9d22f 100644
 --- a/apps/api/src/tables.ts
 +++ b/apps/api/src/tables.ts
-@@ -329,7 +329,7 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
+@@ -379,7 +379,7 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
        const checked = rows.map((cells) => cellsOrRefuse(cells, columns, 'create'));
        await checkPeople(tx, session, [...new Set(checked.flatMap((row) => row.persons))]);
        const values = checked.map((row) =>
@@ -12,4 +12,4 @@ index fe42d35..4b89335 100644
 +        sql`(${session.tenantId}, ${id}, ${'drw_' + randomUUID()}, ${JSON.stringify(row.cells)}::jsonb, ${null})`);
        const added = (await sql<Record<string, unknown>>`insert into data_table_rows (tenant_id, table_id, id, cells, updated_by_agent)
          values ${sql.join(values)} returning ${rowFields}`.execute(tx)).rows.map(rowOut);
-       if (agent) await record(tx, session, 'table.rows_added', id, { rows: added.length, ...byAgent(agent) });
+       await markLocal(tx, session, id, write);

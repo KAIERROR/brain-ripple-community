@@ -1,0 +1,15 @@
+# test: apps/api/test/table-local-marks.integration.ts
+# expect-red: marking what is stored goes by the scope of the table
+diff --git a/apps/api/migrations/197-table-local-marks.sql b/apps/api/migrations/197-table-local-marks.sql
+index 8eccce6..3c8bada 100644
+--- a/apps/api/migrations/197-table-local-marks.sql
++++ b/apps/api/migrations/197-table-local-marks.sql
+@@ -34,7 +34,7 @@ CREATE TEMP VIEW agent_table_writes AS
+     JOIN audit_records a ON a.tenant_id = d.tenant_id AND a.object_id = d.id AND a.metadata ? 'task_id'
+       AND a.action IN ('table.created', 'table.rows_added', 'table.row_updated')
+     LEFT JOIN agent_tasks t ON t.tenant_id = a.tenant_id AND t.id = a.metadata->>'task_id'
+-    WHERE d.scope <> 'tenant'
++    WHERE true
+   UNION ALL
+   SELECT d.tenant_id, d.id, true, true, d.created_at
+     FROM data_tables d
