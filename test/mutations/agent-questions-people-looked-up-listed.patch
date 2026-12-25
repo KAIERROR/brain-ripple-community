@@ -1,0 +1,13 @@
+# test: apps/api/test/a2a-asking.integration.ts
+# expect-red: a task that looked people up asks nobody
+diff --git a/apps/api/src/a2a-asking.ts b/apps/api/src/a2a-asking.ts
+--- a/apps/api/src/a2a-asking.ts
++++ b/apps/api/src/a2a-asking.ts
+@@ -163,7 +163,6 @@ export async function claimedA2a(o: Orchestrator, tx: DbTransaction, session: Db
+   Object.assign(task, marks);
+   if (task.local_touched || task.local_notes_read) return undefined;
+   if (task.origin === 'a2a') return { role: await o.mergedGroup(tx, session, task.id) ? 'merged' : 'reply' };
+-  if (task.people_touched) return undefined;
+   const refusal = await askRefusal(o, tx, session, task, bridgeId, { kind: 'claim' });
+   const entry = task.handoff.entry;
+   if (refusal !== null || entry?.kind !== 'channel') return undefined;

@@ -1,0 +1,15 @@
+# test: apps/api/test/task-times.integration.ts
+# expect-red: while a task waits both times are null; once it runs it has its start and no step yet
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index b905dff..4787146 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -272,7 +272,7 @@ export function toTask(row: TaskRow, viewer: Pick<DbSession, 'userId'>): AgentTa
+     },
+     summary: row.summary, result: row.result, error_kind: row.error_kind, error_message: row.error_message,
+     run_record_id: row.run_record_id, created_at: iso(row.created_at), updated_at: iso(row.updated_at),
+-    ...(row.origin_user_id === viewer.userId && { started_at: row.first_claimed_at ? iso(row.first_claimed_at) : null }),
++    ...(row.origin_user_id === viewer.userId && { started_at: row.first_claimed_at ? iso(row.created_at) : null }),
+     action_ceiling: ceilingOf(row), message_id: row.message_id ?? null, progress: row.progress ?? null,
+     context_note: row.context_note ? contextNoteText[row.context_note] : null,
+     data_level: row.data_level,

@@ -1,0 +1,15 @@
+# test: apps/api/test/tier-changes.integration.ts
+# expect-red: only the workspace admin reads the audit records, and the next one right after a handover
+diff --git a/packages/audit/src/visibility.ts b/packages/audit/src/visibility.ts
+index b212d4fb8..9b73157a5 100644
+--- a/packages/audit/src/visibility.ts
++++ b/packages/audit/src/visibility.ts
+@@ -111,7 +111,7 @@ export const auditVisibility = {
+   'invitation.canceled': always('invitation', 'reason'),
+   'invitation.accepted': always('invitation', 'tier', 'channel_count', 'first_core'),
+   'invitation.first_core_created': always('invitation', 'reason'),
+-  'workspace.admin_transferred': always('tenant', 'from_user_id', 'to_user_id', 'reason'),
++  'workspace.admin_transferred': always('user', 'from_user_id', 'to_user_id', 'reason'),
+   'member.left': always('user', 'tier'),
+   'task.engine_changed': later,
+   'kb.source_created': always('kb_source'),

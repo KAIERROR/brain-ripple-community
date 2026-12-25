@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-records.integration.ts
+# expect-red: audit records: no record of a direct message itself or its file, and a filter for one answers as for an unknown name
+diff --git a/packages/audit/src/visibility.ts b/packages/audit/src/visibility.ts
+index 309d50937..52b1ff0c4 100644
+--- a/packages/audit/src/visibility.ts
++++ b/packages/audit/src/visibility.ts
+@@ -47,7 +47,7 @@ export const auditVisibility = {
+   'channel.member_removed': always('channel', 'conversation_id', 'member_id', 'reason'),
+   'message.created': readable('message', 'conversation_id', 'mention_count'),
+   'message.edited': readable('message', 'conversation_id', 'mention_count'),
+-  'dm.created': never,
++  'dm.created': always('channel'),
+   'dm_message.created': never,
+   'dm_message.edited': never,
+   'dm_message.deleted': never,
