@@ -5,10 +5,11 @@ name: Page policy in Firefox
 on:
   push:
     branches: [main]
-    paths: ['apps/web/**', '.github/workflows/csp-firefox.yml']
+    paths: ['apps/web/**', '.github/workflows/csp-firefox.yml', 'scripts/ci-image.sh']
   pull_request:
     paths:
       - .github/workflows/csp-firefox.yml
+      - scripts/ci-image.sh
       - apps/web/playwright.firefox.config.ts
       - apps/web/e2e/csp.spec.ts
       - apps/web/e2e/csp-guard.ts

@@ -76,4 +76,17 @@ test('every image of the workflows and of docker-compose.yml is pinned by digest
   expect(fga).toContain('if (!process.env.CI) return FGA_CLI_IMAGE;');
   expect(fga).toContain('const image = imageSource();');
   expect(fga).toContain("'-w', '/repo', image, 'model'");
+  // The jobs that hand the choice on: what they hand on is what the script answered.
+  for (const name of ['ci.yml', 'csp-firefox.yml', 'mutations.yml']) {
+    expect(workflows[name]).toMatch(/image="\$\(bash scripts\/ci-image\.sh "[^\n]+"\n {10}echo "postgres=\$image" >> "\$GITHUB_OUTPUT"\n/);
+  }
+  expect(workflows['ci.yml']).toContain('postgres: ${{ steps.pick.outputs.postgres }}');
+  expect(workflows['csp-firefox.yml']).toContain('postgres: ${{ steps.pick.outputs.postgres }}');
+  expect(workflows['mutations.yml']).toContain('postgres: ${{ steps.images.outputs.postgres }}');
+  expect(fga).toContain("spawnSync('bash', [path.join(root, 'scripts/ci-image.sh'), FGA_CLI_IMAGE]");
+  expect(fga).toContain("const answer = picked.status === 0 ? picked.stdout.trim() : '';");
+  expect(fga).toContain('return answer === `mirror.gcr.io/${FGA_CLI_IMAGE}` ? answer : FGA_CLI_IMAGE;');
+  expect(fga).toContain('= runFile(file, docker, image);');
+  // A change to the script alone also runs the Firefox workflow, before and after it is merged.
+  expect(workflows['csp-firefox.yml'].split('\npermissions:')[0].match(/scripts\/ci-image\.sh/g)).toHaveLength(2);
 });
