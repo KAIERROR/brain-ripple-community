@@ -1,0 +1,13 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: the first reading turns nothing on; only what the server agreed to does, from that reading
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -231,6 +231,7 @@
+       tools: tools.map(({ tool, schema_hash }) => ({ tool, schema_hash })) });
+     prepared.set(entry.id, { fingerprint: await mcpChangeFingerprint(change), server_key: entry.server_key, name: entry.name,
+       address: codeOf('', written.address), keys: written.keys, has_keys, tools: change.tools });
++    await turnOnCopy(root, now, entry.id, await mcpChangeFingerprint(change));
+     return change;
+   }
+ 

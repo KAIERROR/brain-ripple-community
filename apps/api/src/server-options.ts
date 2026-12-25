@@ -12,6 +12,7 @@ export type ServerParts = Required<Pick<AppOptions, 'authz' | 'bridgeTokenPepper
 export function serverAppOptions(env: NodeJS.ProcessEnv, parts: ServerParts): AppOptions & { attachmentRetentionDays: number; memberRequestKeep: MemberRequestKeep } {
   return { ...parts, attachmentRetentionDays: attachmentRetentionDays(env.ATTACHMENT_RETENTION_DAYS),
     memberRequestKeep: memberRequestKeep(env),
+    staffChangeDrafts: onOrOff('STAFF_CHANGE_DRAFTS', env.STAFF_CHANGE_DRAFTS),
     serverSecrets: serverSecrets(env, parts.bridgeTokenPepper),
     sourceEmailHmacKey: env.KB_SOURCE_EMAIL_HMAC_KEY,
     // AGENT_QUESTIONS stays off in production until a task can ask only once: before that, a task that is claimed again

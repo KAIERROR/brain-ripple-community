@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-records.integration.ts
+# expect-red: audit records: a conversation that is not a channel is left empty
+diff --git a/packages/audit/src/visibility.ts b/packages/audit/src/visibility.ts
+index 309d50937..e8fa0dac7 100644
+--- a/packages/audit/src/visibility.ts
++++ b/packages/audit/src/visibility.ts
+@@ -338,7 +338,7 @@ export function auditParts(action: string, metadata: AuditMetadata): AuditParts
+     const value = allowed.includes(key) ? metadata[key] : undefined;
+     return typeof value === 'string' && format.test(value) ? value : null;
+   };
+-  const channel = /^chn_[A-Za-z0-9_-]{1,64}$/;
++  const channel = /^[a-z]{3}_[A-Za-z0-9_-]{1,64}$/;
+   const code = /^[a-z0-9_]{1,64}$/;
+   const reason = text('reason', code) ?? text('refused', code) ?? text('refusal', code) ?? text('end_reason', code);
+   const details: AuditParts['details'] = [];

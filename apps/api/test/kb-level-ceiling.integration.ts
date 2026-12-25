@@ -75,7 +75,8 @@ async function push(objects: Parameters<typeof sync.flush>[1] & object) {
 
 async function person(tier: Tier): Promise<Person> {
   const id = 'usr_kbceil_' + hex().slice(0, 16);
-  const made = { id, name: '測試' + id.slice(-6) };
+  // The whole random part of the id, so a member's name is as unique as the id.
+  const made = { id, name: '測試' + id.slice(-16) };
   await admin.transaction().execute(async (tx) => {
     await tx.insertInto('user').values({ id, name: made.name, email: id + '@example.test', emailVerified: true }).execute();
     await tx.insertInto('member').values({ id: randomUUID(), organizationId: tenantId, userId: id, role: 'member', createdAt: new Date() }).execute();
@@ -130,10 +131,10 @@ async function space(sourceId: string, setting: Setting = {}): Promise<Space> {
 
 interface Doc { id: string; path: string; title: string; word: string }
 /** A document with two versions, the second one current. */
-async function doc(where: Space, level: DataLevel, state: { archived?: boolean; trashed?: boolean; name?: string } = {}): Promise<Doc> {
+async function doc(where: Space, level: DataLevel, state: { archived?: boolean; trashed?: boolean; name?: string; id?: string } = {}): Promise<Doc> {
   const mark = hex();
   const title = (state.name ?? '標題') + mark.slice(0, 8);
-  const made = { id: 'kbd_kbceil_' + mark.slice(8, 24), path: where.folder + '/' + title + '.md', title, word: '暗號' + mark.slice(24, 32) };
+  const made = { id: state.id ?? 'kbd_kbceil_' + mark.slice(8, 24), path: where.folder + '/' + title + '.md', title, word: '暗號' + mark.slice(24, 32) };
   const commit = 'a'.repeat(40);
   await admin.transaction().execute(async (tx) => {
     await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, archived,
@@ -178,6 +179,9 @@ const remove = async (who: Person) => {
 };
 const isHeld = async (docId: string) => (await sql<{ held: boolean }>`select held from kb_docs
   where tenant_id = ${tenantId} and id = ${docId}`.execute(admin)).rows[0].held;
+/** The version the export of someone who left reads (201); null: nobody left, or the document came later. */
+const departedRev = async (docId: string) => (await sql<{ departed_rev: number | null }>`select departed_rev from kb_docs
+  where tenant_id = ${tenantId} and id = ${docId}`.execute(admin)).rows[0].departed_rev;
 const spaceRow = async (where: Space) => (await sql<{ kind: string; unit_id: string | null; max_level: string | null }>`
   select kind, unit_id, max_level from kb_spaces where tenant_id = ${tenantId} and id = ${where.id}`.execute(admin)).rows[0];
 const frozenAt = async (where: Space) => (await sql<{ frozen_at: Date | null }>`select frozen_at from kb_spaces
@@ -349,11 +353,13 @@ void test('who leaves exports what they could read that day; their documents are
   assert.deepEqual([await isHeld(top.id), await isHeld(low.id)], [false, false]);
   assert.deepEqual(await exported(owner), { paths: [top.path, low.path].sort(), held: 0 });
 });
+/** Every document of their folders now, held ones too. */
+const everyDocOf = async (who: Person) => (await sql<{ id: string }>`select d.id from kb_docs d
+  join kb_spaces s on s.tenant_id = d.tenant_id and s.id = d.space_id
+  where d.tenant_id = ${tenantId} and s.kind = 'personal' and s.owner_id = ${who.id}`.execute(admin)).rows.map((row) => row.id);
 async function exported(who: Person) {
-  // Every document of their folders, held ones too: asked for by id, the texts must be those of the list and no more.
-  const every = (await sql<{ id: string }>`select d.id from kb_docs d
-    join kb_spaces s on s.tenant_id = d.tenant_id and s.id = d.space_id
-    where d.tenant_id = ${tenantId} and s.kind = 'personal' and s.owner_id = ${who.id}`.execute(admin)).rows.map((row) => row.id);
+  // Asked for by id, the texts must be those of the list and no more.
+  const every = await everyDocOf(who);
   return withSession(db, as(who), async (tx) => {
     const listed = (await sql<{ path: string }>`select path from br_departed_export_index(${tenantId})`.execute(tx)).rows;
     const read = (await sql<{ path: string }>`select path from br_departed_export(${tenantId}, ${every}::text[])`.execute(tx)).rows;
@@ -363,6 +369,14 @@ async function exported(who: Person) {
       held: (await sql<{ n: number }>`select br_departed_export_held(${tenantId}) as n`.execute(tx)).rows[0].n,
     };
   });
+}
+
+/** The text the export gives for each path. */
+async function exportedTexts(who: Person) {
+  const every = await everyDocOf(who);
+  const rows = await withSession(db, as(who), async (tx) => (await sql<{ path: string; body: string }>`
+    select path, body from br_departed_export(${tenantId}, ${every}::text[])`.execute(tx)).rows);
+  return Object.fromEntries(rows.map((row) => [row.path, row.body]));
 }
 
 /** Invited back (auth.ts accept: the member row and br_apply_invitation in one transaction). */
@@ -403,14 +417,51 @@ void test('a sync into the folder of someone who left changes no mark there; wha
     { path: path('升級'), level: 'confidential' }, { path: path('新增'), level: 'public' }]);
   const marks = async () => Promise.all(['照舊', '降級', '升級', '新增'].map(async (name) => (await docAt(sourceId, path(name)))?.held));
   assert.deepEqual(await marks(), [false, false, true, true]);
-  assert.deepEqual(await exported(owner), { paths: [path('照舊'), path('降級')].sort(), held: 2 });
+  assert.deepEqual(await exported(owner), { paths: [path('照舊'), path('降級')].sort(), held: 1 },
+    'the one that rose is counted; the one that came later was never theirs');
 });
 
-/** Saves the lowest level of a personal space as another core member; null: its documents have their own levels only. */
-const saveFloor = (where: Space, owner: Person, classification: DataLevel | null) =>
-  save(alice, where, { kind: 'personal', owner_id: owner.id, classification });
-async function floorSaved(where: Space, owner: Person, classification: DataLevel | null) {
-  const answer = await saveFloor(where, owner, classification);
+void test('a whole import after they left changes nothing of their export', async () => {
+  const owner = await person('inner');
+  const sourceId = await source('github');
+  const own = await space(sourceId, { owner });
+  const [changed, gone, added] = ['改內文', '刪掉', '後來加'].map((name) => own.folder + '/' + name + '.md');
+  await syncOnce(sourceId, [{ path: changed, text: '原本' }, { path: gone, text: '原本' }]);
+  const before = (await docAt(sourceId, changed))?.body ?? '';
+  await remove(owner);
+  await syncOnce(sourceId, [{ path: changed, text: '匯入的新內文' }, { path: gone, deleted: true }, { path: added, text: '匯入的新文件' }], 'import');
+  assert.notEqual((await docAt(sourceId, changed))?.body, before, 'control: the workspace has the new text');
+  assert.deepEqual(await exportedTexts(owner), { [changed]: before });
+  assert.deepEqual(await exported(owner), { paths: [changed], held: 0 });
+});
+
+void test('who comes back has no version of their departure left, and the next departure sets the one of that day', async () => {
+  const owner = await person('core');
+  const sourceId = await source('github');
+  const own = await space(sourceId, { owner });
+  const [top, low] = [own.folder + '/高.md', own.folder + '/低.md'];
+  await syncOnce(sourceId, [{ path: top, level: 'secret', text: '一' }, { path: low, text: '一' }]);
+  const [topId, lowId] = [(await found(sourceId, top)).id, (await found(sourceId, low)).id];
+  const versions = async () => [await departedRev(topId), await departedRev(lowId)];
+  assert.deepEqual(await versions(), [null, null]);
+  await remove(owner);
+  assert.deepEqual(await versions(), [1, 1]);
+  await syncOnce(sourceId, [{ path: low, text: '二' }]);
+  await rejoin(owner, 'outer');
+  assert.deepEqual(await versions(), [null, null]);
+  assert.deepEqual([await isHeld(topId), await isHeld(lowId)], [true, false]);
+  await remove(owner);
+  assert.deepEqual(await versions(), [1, 2]);
+  assert.deepEqual(await exportedTexts(owner), { [low]: (await docAt(sourceId, low))?.body });
+  assert.deepEqual(await exported(owner), { paths: [low], held: 1 });
+});
+
+/** Saves the lowest level of a personal space as `who`; null: its documents have their own levels only. A higher one for a
+ *  frozen folder is the workspace admin's (boss), the same or a lower one any core member's. */
+const saveFloor = (who: Person, where: Space, owner: Person, classification: DataLevel | null) =>
+  save(who, where, { kind: 'personal', owner_id: owner.id, classification });
+async function floorSaved(who: Person, where: Space, owner: Person, classification: DataLevel | null) {
+  const answer = await saveFloor(who, where, owner, classification);
   assert.equal(answer.status, 200, answer.text);
   return (answer.json as { held_count?: number }).held_count;
 }
@@ -422,6 +473,14 @@ const marksOf = (docs: Doc[]) => Promise.all(docs.map(async ({ id }) => {
 }));
 const floorOf = async (where: Space) => (await sql<{ classification: string | null }>`select classification from kb_spaces
   where tenant_id = ${tenantId} and id = ${where.id}`.execute(admin)).rows[0].classification;
+/** The audit rows of the folder's saved settings: who and what. */
+const settingAudits = async (where: Space) => (await sql<{ actor_id: string | null; metadata: unknown }>`select actor_id, metadata
+  from audit_records where tenant_id = ${tenantId} and action = 'kb.space_updated' and object_id = ${where.id} order by seq`.execute(admin)).rows;
+/** The notices that name the folder: to whom, and what they say. */
+const noticesAbout = async (where: Space) => (await sql<{ owner_id: string; body: string }>`select owner_id, body from staff_messages
+  where tenant_id = ${tenantId} and strpos(body, ${'「' + where.folder + '」'}) > 0`.execute(admin)).rows;
+const refusedWith = (answer: { text: string }) => (JSON.parse(answer.text) as { error: { message: string } }).error.message;
+const higherFloorRefused = '只有工作區管理員能調高已離開成員資料夾的最低等級。';
 
 void test('a higher lowest level for the folder of someone who left is saved: what it raises is held, recorded and out of their export', async () => {
   const owner = await person('core');
@@ -433,16 +492,20 @@ void test('a higher lowest level for the folder of someone who left is saved: wh
 
   // A setting that raises no level holds nothing: the one it has, and the lowest level there is.
   for (const same of [null, 'public'] as const) {
-    assert.equal(await floorSaved(own, owner, same), 0);
+    assert.equal(await floorSaved(alice, own, owner, same), 0);
     assert.deepEqual(await marksOf(all), [['public', false], ['internal', false], ['confidential', false], ['secret', false]]);
     for (const { id } of all) assert.deepEqual(await heldAudits(id), []);
     assert.deepEqual(await exported(owner), { paths: all.map(({ path }) => path).sort(), held: 0 });
   }
 
-  assert.equal(await floorSaved(own, owner, 'confidential'), 2, 'the two that go up');
+  // A higher one is the workspace admin's.
+  const refused = await saveFloor(alice, own, owner, 'confidential');
+  assert.equal(refused.status, 403, refused.text);
+  assert.equal(await floorOf(own), 'public');
+  assert.equal(await floorSaved(boss, own, owner, 'confidential'), 2, 'the two that go up');
   assert.equal(await floorOf(own), 'confidential');
   assert.deepEqual(await marksOf(all), [['confidential', true], ['confidential', true], ['confidential', false], ['secret', false]]);
-  const recorded = [{ actor_id: alice.id, metadata: { space_id: own.id, data_level: 'confidential' } }];
+  const recorded = [{ actor_id: boss.id, metadata: { space_id: own.id, data_level: 'confidential' } }];
   for (const { id } of [open, low]) assert.deepEqual(await heldAudits(id), recorded);
   for (const { id } of [middle, top]) assert.deepEqual(await heldAudits(id), []);
   assert.deepEqual(await exported(owner), { paths: [middle.path, top.path].sort(), held: 2 });
@@ -455,8 +518,8 @@ void test('a lowest level taken back while its owner is away releases nothing; c
   const [low, middle, top] = [await doc(own, 'internal'), await doc(own, 'confidential'), await doc(own, 'secret')];
   const all = [low, middle, top];
   await remove(owner);
-  assert.equal(await floorSaved(own, owner, 'secret'), 2);
-  assert.equal(await floorSaved(own, owner, null), 2, 'their own levels again, and held as before');
+  assert.equal(await floorSaved(boss, own, owner, 'secret'), 2);
+  assert.equal(await floorSaved(alice, own, owner, null), 2, 'their own levels again, and held as before');
   assert.equal(await floorOf(own), null);
   assert.deepEqual(await marksOf(all), [['internal', true], ['confidential', true], ['secret', false]]);
   assert.deepEqual(await exported(owner), { paths: [top.path], held: 2 });
@@ -485,7 +548,7 @@ void test('a lowest level above the tier of an owner who is still here is refuse
       });
     }
     assert.equal(await frozenAt(own), null);
-    const refused = await saveFloor(own, owner, 'confidential');
+    const refused = await saveFloor(alice, own, owner, 'confidential');
     assert.equal(refused.status, 409, refused.text);
     assert.ok(![open, low].some(({ id, title }) => refused.text.includes(id) || refused.text.includes(title)));
     assert.equal(await floorOf(own), 'public', 'the setting it had');
@@ -501,7 +564,7 @@ void test('the folder of someone who left with no ceiling of its own takes secre
   await remove(owner);
   assert.ok(await frozenAt(own));
   assert.equal((await spaceRow(own)).max_level, null);
-  assert.equal(await floorSaved(own, owner, 'secret'), 1, 'what it raises is held');
+  assert.equal(await floorSaved(boss, own, owner, 'secret'), 1, 'what it raises is held');
   assert.equal(await floorOf(own), 'secret');
   assert.equal((await spaceRow(own)).max_level, null, 'and it still has no ceiling of its own');
   assert.deepEqual(await marksOf([low]), [['secret', true]]);
@@ -514,12 +577,182 @@ void test('the folder of someone who left with a ceiling of its own still takes 
   const low = await doc(own, 'internal');
   await remove(owner);
   assert.ok(await frozenAt(own));
-  const refused = await saveFloor(own, owner, 'secret');
+  const refused = await saveFloor(boss, own, owner, 'secret');
   assert.equal(refused.status, 409, refused.text);
   assert.equal(await floorOf(own), null);
   assert.deepEqual(await marksOf([low]), [['internal', false]]);
   assert.deepEqual(await exported(owner), { paths: [low.path], held: 0 });
-  assert.equal(await floorSaved(own, owner, 'confidential'), 1, 'up to the ceiling it is saved');
+  assert.equal(await floorSaved(boss, own, owner, 'confidential'), 1, 'up to the ceiling it is saved');
+});
+
+void test('an owner who is back before their folder is unfrozen may not hand it on with a ceiling below its documents, nor without one', async () => {
+  const owner = await person('core');
+  const heir = await person('core');
+  const own = await space(await source(), { owner });
+  const low = await doc(own, 'internal');
+  // A departure whose member row and tier are there already: the folder is frozen, and its owner saves it as its owner.
+  await sql`insert into member_departures (tenant_id, user_id, left_at) values (${tenantId}, ${owner.id}, now())`.execute(admin);
+  assert.ok(await frozenAt(own));
+  const ownerOf = async () => (await sql<{ owner_id: string | null }>`select owner_id from kb_spaces
+    where tenant_id = ${tenantId} and id = ${own.id}`.execute(admin)).rows[0].owner_id;
+  const refused = await save(owner, own, { kind: 'personal', owner_id: heir.id, max_level: 'public' });
+  assert.equal(refused.status, 403, refused.text);
+  assert.equal(await ownerOf(), owner.id);
+  assert.deepEqual(await spaceRow(own), { kind: 'personal', unit_id: null, max_level: null });
+  assert.deepEqual(await marksOf([low]), [['internal', false]]);
+  assert.deepEqual(await heldAudits(low.id), []);
+  assert.ok(await frozenAt(own), 'the refused save leaves the folder frozen');
+  const kept = await save(owner, own, { kind: 'personal', owner_id: heir.id });
+  assert.equal(kept.status, 403, 'without the lower ceiling it is not handed on either: ' + kept.text);
+  assert.equal(await ownerOf(), owner.id);
+  assert.ok(await frozenAt(own), 'and it stays frozen');
+});
+
+void test('the workspace admin may not hand on the frozen folder of someone who left: it is refused as anyone else\'s personal folder', async () => {
+  const owner = await person('core');
+  const heir = await person('core');
+  const own = await space(await source(), { owner });
+  await remove(owner);
+  const frozen = await frozenAt(own);
+  assert.ok(frozen);
+  const ownerOf = async () => (await sql<{ owner_id: string | null }>`select owner_id from kb_spaces
+    where tenant_id = ${tenantId} and id = ${own.id}`.execute(admin)).rows[0].owner_id;
+  for (const setting of [{ kind: 'personal', owner_id: heir.id }, { kind: 'tenant', classification: null }]) {
+    const refused = await save(boss, own, setting);
+    assert.equal(refused.status, 403, JSON.stringify(setting) + ' ' + refused.text);
+  }
+  assert.equal(await ownerOf(), owner.id);
+  assert.deepEqual(await frozenAt(own), frozen);
+  assert.deepEqual(await spaceRow(own), { kind: 'personal', unit_id: null, max_level: null });
+  assert.deepEqual(await settingAudits(own), []);
+});
+
+/** A folder of `owner`'s that is frozen while they are a member: a departure whose member row and tier are there already. */
+async function frozenWhileBack(owner: Person) {
+  const own = await space(await source(), { owner });
+  await sql`insert into member_departures (tenant_id, user_id, left_at) values (${tenantId}, ${owner.id}, now())`.execute(admin);
+  assert.ok(await frozenAt(own));
+  return own;
+}
+
+void test('a core member who is not the workspace admin may not raise the lowest level of the folder of someone who left; nothing changes', async () => {
+  const owner = await person('core');
+  const own = await space(await source(), { owner });
+  const [open, low] = [await doc(own, 'public'), await doc(own, 'internal')];
+  await remove(owner);
+  assert.ok(await frozenAt(own));
+  // No level of its own counts as public, so this raises it.
+  assert.equal(await floorOf(own), null);
+  const refused = await saveFloor(alice, own, owner, 'secret');
+  assert.equal(refused.status, 403, refused.text);
+  assert.equal(refusedWith(refused), higherFloorRefused);
+  assert.equal(await floorOf(own), null);
+  assert.deepEqual(await marksOf([open, low]), [['public', false], ['internal', false]]);
+  for (const { id } of [open, low]) assert.deepEqual(await heldAudits(id), []);
+  assert.deepEqual(await exported(owner), { paths: [open.path, low.path].sort(), held: 0 });
+  assert.deepEqual(await settingAudits(own), []);
+  assert.deepEqual(await noticesAbout(own), []);
+});
+
+void test('the workspace admin raises the lowest level of the folder of someone who left: recorded, and told to the other core members without what it holds', async () => {
+  const owner = await person('core');
+  const own = await space(await source(), { owner });
+  const [low, top] = [await doc(own, 'internal'), await doc(own, 'secret')];
+  await remove(owner);
+  assert.equal(await floorSaved(boss, own, owner, 'confidential'), 1);
+  assert.deepEqual(await marksOf([low, top]), [['confidential', true], ['secret', false]]);
+  assert.deepEqual(await settingAudits(own),
+    [{ actor_id: boss.id, metadata: { kind: 'personal', classification: 'confidential', owner_left: true } }]);
+  const notices = await noticesAbout(own);
+  const told = new Set(notices.map((notice) => notice.owner_id));
+  assert.ok(told.has(alice.id), 'another core member is told');
+  assert.ok(!told.has(boss.id), 'not who raised it');
+  assert.ok(!told.has(owner.id), 'nor who left');
+  assert.ok(!told.has(bob.id), 'nor who is not a core member');
+  for (const { body } of notices) {
+    assert.ok(body.includes(labels.confidential), body);
+    assert.ok(![low, top].some(({ id, title, path }) => body.includes(id) || body.includes(title) || body.includes(path)), body);
+    assert.ok(!/\d/.test(body.replace('「' + own.folder + '」', '')), 'no count: ' + body);
+  }
+});
+
+void test('the same or a lower lowest level for the folder of someone who left is any core member\'s: recorded and told to nobody', async () => {
+  const owner = await person('core');
+  const own = await space(await source(), { owner, classification: 'internal' });
+  const low = await doc(own, 'internal');
+  await remove(owner);
+  assert.equal(await floorSaved(alice, own, owner, 'internal'), 0, 'the same');
+  assert.equal(await floorSaved(alice, own, owner, 'public'), 0, 'a lower one');
+  assert.equal(await floorOf(own), 'public');
+  assert.deepEqual(await marksOf([low]), [['internal', false]]);
+  assert.deepEqual(await settingAudits(own), ['internal', 'public'].map((classification) =>
+    ({ actor_id: alice.id, metadata: { kind: 'personal', classification, owner_left: true } })));
+  assert.deepEqual(await noticesAbout(own), []);
+});
+
+void test('a higher lowest level for the folder of an owner who is still here is any core member\'s when it holds nothing they read', async () => {
+  const owner = await person('core');
+  const own = await space(await source(), { owner });
+  const low = await doc(own, 'internal');
+  assert.equal(await frozenAt(own), null);
+  assert.equal(await floorSaved(alice, own, owner, 'confidential'), 0);
+  assert.equal(await floorOf(own), 'confidential');
+  assert.deepEqual(await marksOf([low]), [['confidential', false]]);
+  assert.deepEqual(await settingAudits(own), [{ actor_id: alice.id, metadata: { kind: 'personal', classification: 'confidential' } }]);
+  assert.deepEqual(await noticesAbout(own), []);
+});
+
+void test('an owner who is back before their folder is unfrozen may not raise its lowest level: only the workspace admin may', async () => {
+  const owner = await person('core');
+  const own = await space(await source(), { owner });
+  // Before the freeze: a document that comes into a frozen folder is held.
+  const low = await doc(own, 'internal');
+  await sql`insert into member_departures (tenant_id, user_id, left_at) values (${tenantId}, ${owner.id}, now())`.execute(admin);
+  assert.ok(await frozenAt(own));
+  const refused = await saveFloor(owner, own, owner, 'confidential');
+  assert.equal(refused.status, 403, refused.text);
+  assert.equal(refusedWith(refused), higherFloorRefused);
+  assert.equal(await floorOf(own), null);
+  assert.deepEqual(await marksOf([low]), [['internal', false]]);
+  assert.deepEqual(await settingAudits(own), []);
+});
+
+void test('a higher lowest level for a frozen folder whose owner is a member again is told to that owner too', async () => {
+  const owner = await person('inner');
+  const own = await frozenWhileBack(owner);
+  assert.equal(await floorSaved(boss, own, owner, 'internal'), 0);
+  const told = new Set((await noticesAbout(own)).map((notice) => notice.owner_id));
+  assert.ok(told.has(owner.id), 'the owner, who is not a core member');
+  assert.ok(told.has(alice.id));
+  assert.ok(!told.has(boss.id));
+});
+
+void test('a folder that is unfrozen is handed on as any other: the new owner reads it, the old one does not', async () => {
+  const owner = await person('core');
+  const heir = await person('core');
+  const own = await frozenWhileBack(owner);
+  const low = await doc(own, 'internal');
+  await sql`delete from member_departures where tenant_id = ${tenantId} and user_id = ${owner.id}`.execute(admin);
+  assert.equal(await frozenAt(own), null);
+  const handed = await save(owner, own, { kind: 'personal', owner_id: heir.id });
+  assert.equal(handed.status, 200, handed.text);
+  assert.equal(await frozenAt(own), null);
+  await settled(admin, tenantId);
+  assert.deepEqual(await waysIn(heir, low), allWays);
+  assert.deepEqual(await waysIn(owner, low), []);
+});
+
+void test('a frozen folder does not become another kind: its owner is refused, and the database takes no other kind with the owner kept', async () => {
+  const owner = await person('core');
+  const own = await frozenWhileBack(owner);
+  const refused = await save(owner, own, { kind: 'tenant', classification: null });
+  assert.equal(refused.status, 403, refused.text);
+  // No request keeps the owner with another kind. Asked directly, the row's own checks refuse the kind alone.
+  await assert.rejects(kb.updateSpace(as(owner), own.sourceId, own.folder,
+    { kind: 'tenant', channel_id: null, owner_id: owner.id, classification: null }, { record: () => Promise.resolve() }),
+  { code: '23514' });
+  assert.deepEqual(await spaceRow(own), { kind: 'personal', unit_id: null, max_level: null });
+  assert.ok(await frozenAt(own));
 });
 
 void test('held documents of someone who left are deleted with the rest when their time is over', async () => {
@@ -569,8 +802,9 @@ void test('a sync stores a document above the ceiling as declared and holds it; 
   assert.equal(await docAt(sourceId, fits), undefined);
 });
 
-// Unlike saveSpace, the sync (indexCommit) asks whether the owner is a member again, because it measures files by their
-// tier: an owner who is back while frozen_at is still set is measured by that tier, the safer of the two.
+// saveSpace asks whether the owner of a frozen folder is a member again only to know whom to tell. The sync (indexCommit)
+// measures files by it: the files of an owner who is back while frozen_at is still set are measured by their tier, the
+// safer of the two.
 void test('a sync into the folder of an owner who is back while it is still frozen leaves out what is above their tier', async () => {
   const sourceId = await source('github');
   const outer = await person('outer');
@@ -1038,9 +1272,9 @@ void test('a confirmed document is held in another space of the same owner, and 
   assert.deepEqual(await allowedIn(where), allowed([notes.archived, notes.trashed, notes.older]));
 });
 
-/** Asks for a move of a document that has two versions, as the page does. */
+/** Asks for a move of a document that has two versions, as the page does once the person confirmed who else will read it. */
 const move = (who: Person, target: Doc, to: Space) =>
-  call(who, '/kb/docs/' + target.id + '/move', { base_rev: 2, space_id: to.id }, 'POST');
+  call(who, '/kb/docs/' + target.id + '/move', { base_rev: 2, space_id: to.id, confirm_more_readers: true }, 'POST');
 const placeOf = async (target: Doc) => (await sql<{ space_id: string; path: string; data_level: string; held: boolean; rev: number }>`
   select space_id, path, data_level, held, rev from kb_docs where tenant_id = ${tenantId} and id = ${target.id}`.execute(admin)).rows[0];
 /** Of the versions 3, 2 and 1: which the list has for `who`, and which open. */
@@ -1402,6 +1636,64 @@ void test('the upgrade holds what is above a ceiling already, without its vector
   }), /rolled back on purpose/);
 });
 
+void test('for those who left before it, migration 201 gives only what was and is public, and counts the rest of that day', async () => {
+  const owner = await person('core');
+  const sourceId = await source();
+  const [own, shared] = [await space(sourceId, { owner }), await space(sourceId)];
+  const names = ['given', 'nowInternal', 'versionInternal', 'versionElsewhere', 'onlyLaterVersions', 'cameLater', 'heldAlready',
+    'heldAndInternal', 'notTheirs'] as const;
+  const docs = {} as Record<(typeof names)[number], Doc>;
+  for (const name of names) docs[name] = await doc(name === 'notTheirs' ? shared : own, 'public');
+  for (const { id } of [docs.given, docs.nowInternal]) {
+    await sql`insert into kb_chunks (tenant_id, doc_id, ord, text, content_sha256, model, embedding)
+      values (${tenantId}, ${id}, 0, '片段', ${'b'.repeat(64)}, 'fake@1', ${JSON.stringify(Array.from({ length: 384 }, () => 0.1))}::vector)`.execute(admin);
+  }
+  await remove(owner);
+  const migration = readFileSync(new URL('../migrations/201-kb-departed-export-version.sql', import.meta.url), 'utf8');
+  const step = /^ALTER TABLE kb_docs DISABLE TRIGGER[\s\S]*?^ALTER TABLE kb_docs ENABLE TRIGGER \w+;$/m.exec(migration)?.[0];
+  assert.ok(step, 'migration 201 marks those who left already');
+  // It alters the table, so no retry in the background writes to it meanwhile.
+  await assert.rejects(sync.withRetryPaused(() => admin.transaction().execute(async (tx) => {
+    const ids = names.map((name) => docs[name].id);
+    const later = sql`now() + interval '1 day'`;
+    // The state before the upgrade, and what happened to each document, without the triggers of today.
+    await sql`set local session_replication_role = replica`.execute(tx);
+    await sql`update kb_docs set departed_rev = null where tenant_id = ${tenantId} and id = any(${ids}::text[])`.execute(tx);
+    await sql`update kb_docs set data_level = 'internal' where tenant_id = ${tenantId}
+      and id in (${docs.nowInternal.id}, ${docs.heldAndInternal.id})`.execute(tx);
+    await sql`update kb_docs set held = true, held_since = '2026-01-01' where tenant_id = ${tenantId}
+      and id in (${docs.heldAlready.id}, ${docs.heldAndInternal.id})`.execute(tx);
+    await sql`update kb_docs set created_at = ${later} where tenant_id = ${tenantId} and id = ${docs.cameLater.id}`.execute(tx);
+    await sql`update kb_revisions set declared_level = 'internal' where tenant_id = ${tenantId}
+      and doc_id = ${docs.versionInternal.id} and rev = 2`.execute(tx);
+    await sql`update kb_revisions set space_id = ${shared.id} where tenant_id = ${tenantId}
+      and doc_id = ${docs.versionElsewhere.id} and rev = 2`.execute(tx);
+    await sql`update kb_revisions set created_at = ${later} where tenant_id = ${tenantId}
+      and doc_id in (${docs.onlyLaterVersions.id}, ${docs.cameLater.id})`.execute(tx);
+    await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, authored_at, commit, declared_level, space_id, created_at)
+      select tenant_id, doc_id, 3, path, title, '後來的內文', origin, authored_at, commit, declared_level, space_id, ${later} from kb_revisions
+      where tenant_id = ${tenantId} and doc_id = ${docs.given.id} and rev = 2`.execute(tx);
+    await sql`set local session_replication_role = origin`.execute(tx);
+    await sql.raw(step).execute(tx);
+
+    const rows = (await sql<{ id: string; departed_rev: number | null; held: boolean; since: 'before' | 'now' | null; chunks: number }>`
+      select d.id, d.departed_rev, d.held, case when d.held_since = now() then 'now' when d.held_since is not null then 'before' end as since,
+        (select count(*)::int from kb_chunks c where c.tenant_id = d.tenant_id and c.doc_id = d.id) as chunks
+      from kb_docs d where d.tenant_id = ${tenantId} and d.id = any(${ids}::text[])`.execute(tx)).rows;
+    assert.deepEqual(Object.fromEntries(names.map((name) => {
+      const row = rows.find((item) => item.id === docs[name].id);
+      return [name, [row?.departed_rev, row?.held, row?.since]];
+    })), {
+      given: [2, false, null], nowInternal: [2, true, 'now'], versionInternal: [2, true, 'now'], versionElsewhere: [2, true, 'now'],
+      onlyLaterVersions: [1, true, 'now'], cameLater: [null, false, null], heldAlready: [2, true, 'before'],
+      heldAndInternal: [2, true, 'before'], notTheirs: [null, false, null],
+    });
+    const chunks = (name: 'given' | 'nowInternal') => rows.find((item) => item.id === docs[name].id)?.chunks;
+    assert.deepEqual([chunks('given'), chunks('nowInternal')], [1, 0], 'a held document has no vectors');
+    throw new Error('rolled back on purpose');
+  })), /rolled back on purpose/);
+});
+
 // ---- What reads past the rules ---------------------------------------------------------------------------------------
 
 // The sync writer's role sees every row, held ones too. Each place that takes that role is on this list by hand, once per
@@ -1565,6 +1857,94 @@ void test('who leaves while another change has their tier: the folder is locked 
   const answer = await leaving?.result;
   assert.equal(answer?.status, 204, answer?.text);
   assert.ok(await frozenAt(own));
+});
+
+void test('who leaves while a sync writes to their folder takes what that sync wrote, also the document it adds', async () => {
+  const owner = await person('inner');
+  const sourceId = await source('github');
+  const [own, shared] = [await space(sourceId, { owner }), await space(sourceId)];
+  const [changed, added, stop] = [own.folder + '/同步改.md', own.folder + '/同步加.md', shared.folder + '/停在這裡.md'];
+  await syncOnce(sourceId, [{ path: changed, text: '一' }, { path: stop, text: '一' }]);
+  const stopId = (await found(sourceId, stop)).id;
+  let syncing: Running<void> | undefined, leaving: Running<{ status: number; text: string }> | undefined;
+  await holding([sql`select from kb_docs where tenant_id = ${tenantId} and id = ${stopId} for update`], async (pid) => {
+    syncing = started(syncOnce(sourceId, [{ path: changed, text: '二' }, { path: added, text: '二' }, { path: stop, text: '二' }]));
+    const waiting = await waiterOf(pid, syncing);
+    assert.ok(waiting, 'the sync stops half way');
+    leaving = started(call(boss, '/members/' + owner.id, undefined, 'DELETE'));
+    assert.ok(await waiterOf(waiting, leaving), 'the removal waits for the sync');
+  });
+  await syncing?.result;
+  const answer = await leaving?.result;
+  assert.equal(answer?.status, 204, answer?.text);
+  const [first, second] = [await docAt(sourceId, changed), await docAt(sourceId, added)];
+  assert.ok(first && second);
+  assert.ok(first.body.includes('二'));
+  assert.deepEqual(await exportedTexts(owner), { [changed]: first.body, [added]: second.body });
+});
+
+void test('a sync that comes while they are leaving waits, and what it writes is not theirs', async () => {
+  const owner = await person('inner');
+  const sourceId = await source('github');
+  const own = await space(sourceId, { owner });
+  const [changed, added] = [own.folder + '/離開先改.md', own.folder + '/離開先加.md'];
+  await syncOnce(sourceId, [{ path: changed, text: '一' }]);
+  const before = await docAt(sourceId, changed);
+  let syncing: Running<void> | undefined, leaving: Running<{ status: number; text: string }> | undefined;
+  await holding([sql`select from kb_docs where tenant_id = ${tenantId} and id = ${before?.id} for update`], async (pid) => {
+    leaving = started(call(boss, '/members/' + owner.id, undefined, 'DELETE'));
+    const waiting = await waiterOf(pid, leaving);
+    assert.ok(waiting, 'the removal has the folder and waits for the document');
+    syncing = started(syncOnce(sourceId, [{ path: changed, text: '二' }, { path: added, text: '二' }]));
+    assert.ok(await waiterOf(waiting, syncing), 'the sync waits for the removal');
+  });
+  const answer = await leaving?.result;
+  assert.equal(answer?.status, 204, answer?.text);
+  await syncing?.result;
+  assert.ok((await docAt(sourceId, changed))?.body.includes('二'), 'control: the workspace has the new text');
+  assert.deepEqual(await exportedTexts(owner), { [changed]: before?.body });
+  assert.deepEqual(await exported(owner), { paths: [changed], held: 0 });
+});
+
+void test('an edit and a departure at the same time: the export has the text of the one that had the document first', async () => {
+  const sourceId = await source();
+  const edit = (owner: Person, note: Doc) => call(owner, '/kb/docs/' + note.id + '/body', { body: '離開時的編輯', base_rev: 2 });
+  const leave = (owner: Person) => call(boss, '/members/' + owner.id, undefined, 'DELETE');
+  for (const editFirst of [true, false]) {
+    const owner = await person('inner');
+    const note = await doc(await space(sourceId, { owner }), 'internal');
+    let editing: Running<{ status: number; text: string }> | undefined, leaving: typeof editing;
+    await holding([sql`select from kb_docs where tenant_id = ${tenantId} and id = ${note.id} for update`], async (pid) => {
+      const first = started(editFirst ? edit(owner, note) : leave(owner));
+      const waiting = await waiterOf(pid, first);
+      assert.ok(waiting, 'the first one waits for the document');
+      const second = started(editFirst ? leave(owner) : edit(owner, note));
+      assert.ok(await waiterOf(waiting, second), 'the second one waits for the first');
+      [editing, leaving] = editFirst ? [first, second] : [second, first];
+    });
+    const [edited, left] = [await editing?.result, await leaving?.result];
+    assert.equal(left?.status, 204, left?.text);
+    if (editFirst) assert.equal(edited?.status, 200, edited?.text);
+    assert.equal(await departedRev(note.id), editFirst ? 3 : 2);
+    assert.deepEqual(await exportedTexts(owner), { [note.path]: editFirst ? '離開時的編輯' : note.word });
+  }
+});
+
+void test('who leaves locks their documents in one order: they and another change of two documents never wait for each other', async () => {
+  const owner = await person('inner');
+  const own = await space(await source(), { owner });
+  const [low, high] = [hex(), hex()].map((mark) => 'kbd_kbceil_' + mark.slice(0, 16)).sort();
+  // The one with the higher id is stored first, so a lock in the order of the table would take it first.
+  for (const id of [high, low]) await doc(own, 'internal', { id });
+  let leaving: Running<{ status: number; text: string }> | undefined;
+  await holding([sql`select from kb_docs where tenant_id = ${tenantId} and id = ${low} for update`], async (pid, tx) => {
+    leaving = started(call(boss, '/members/' + owner.id, undefined, 'DELETE'));
+    assert.ok(await waiterOf(pid, leaving), 'the removal waits for the first document');
+    await sql`select from kb_docs where tenant_id = ${tenantId} and id = ${high} for update`.execute(tx);
+  });
+  const answer = await leaving?.result;
+  assert.equal(answer?.status, 204, answer?.text);
+  assert.deepEqual([await departedRev(low), await departedRev(high)], [2, 2]);
 });
 
 void test('who comes back while another change has their tier: the folder is locked after the tier, so neither waits for the other', async () => {

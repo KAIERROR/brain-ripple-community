@@ -3,8 +3,8 @@ import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { sql } from 'kysely';
 import {
-  dispatchCancel, dispatchCardDetail, dispatchCardRecord, dispatchListQuery, dispatchOverdueStatuses, dispatchRedispatch,
-  dispatchReturn, dispatchResult, dispatchReview, dispatchRollup, dispatchSubmit, dispatchVersioned, rollupNoteUpdate,
+  dispatchCancel, dispatchCardDetail, dispatchCardRecord, dispatchListQuery, dispatchOverdueStatuses, dispatchReclaim,
+  dispatchRedispatch, dispatchReturn, dispatchResult, dispatchReview, dispatchRollup, dispatchSubmit, dispatchVersioned, rollupNoteUpdate,
   transferDecide, transferRequestCreate,
 } from '@brain-ripple/contracts/dispatch';
 import type {
@@ -143,6 +143,18 @@ async function readCard(tx: DbTransaction, session: DbSession, sync: AuthzSync, 
   const row = await loadCard(tx, session, id, lock);
   if (!row || !await mayReadLevel(sync, tx, session, cardLevel(row))) throw new ApiError('NOT_FOUND');
   return row;
+}
+
+/**
+ * The ids whose detail page the person can open: as row security and their levels allow, and a card not sent on is its
+ * asker's alone.
+ */
+export async function openableCardIds(tx: DbTransaction, session: DbSession, levels: readonly DataLevel[], ids: readonly string[]) {
+  const rows = (await sql<CardRow>`select ${cardColumns} from dispatch_cards c
+      join work_items w on w.tenant_id = c.tenant_id and w.id = c.work_item_id
+    where c.tenant_id = ${session.tenantId} and c.id = any(${ids}::text[])`.execute(tx)).rows;
+  return new Set(rows.filter((row) => levels.includes(cardLevel(row)) && !(row.unsent && row.origin_user_id !== session.userId))
+    .map((row) => row.id));
 }
 
 function cardId(value: string | undefined) {
@@ -619,10 +631,17 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
       cards.redispatch(tx, session, card, personActor(session), input.to)))));
 
   routes.post('/dispatch-cards/:id/reclaim', async (c) => c.json(dispatchCardRecord.parse(
-    await write(c, await parse(c.req.raw, dispatchVersioned), async (tx, session, card) => {
+    await write(c, await parse(c.req.raw, dispatchReclaim), async (tx, session, card, input) => {
       if (card.origin_user_id !== session.userId) throw new ApiError('FORBIDDEN');
       requireStatus(card, 'pending', 'in_progress', 'transfer_pending');
       if (!card.reclaimable) throw new ApiError('NOT_ALLOWED_NOW');
+      // Only the asker gets here, so the question is theirs to answer: it asks before their local content goes back to
+      // someone else who dispatched the card.
+      const words = await cardWords(tx, session, card.id);
+      if ((words.local || words.localNotes) && input.share_local_content !== true
+        && !await askersOwn(tx, session.tenantId, card.origin_user_id, partyKey(party(card.dispatcher_kind, card.dispatcher_id)))) {
+        throw new ApiError('LOCAL_CONTENT_CONFIRM');
+      }
       let transferWithdrawn = false;
       if (card.status === 'transfer_pending') {
         transferWithdrawn = (await sql<{ ok: boolean }>`select br_dispatch_reclaim_withdraw(${card.tenant_id}, ${card.id}) as ok`

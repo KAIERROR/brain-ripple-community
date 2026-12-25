@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: from what to what, and what changes with it
+diff --git a/apps/api/src/change-drafts.ts b/apps/api/src/change-drafts.ts
+--- a/apps/api/src/change-drafts.ts
++++ b/apps/api/src/change-drafts.ts
+@@ -222,7 +222,7 @@
+     if (!to || !from) return null;
+     const left = (await sql`select channel_id from br_tier_lowered_channels(${subject.id}, ${to})`.execute(tx)).rows.length;
+     return { ...base, kind: 'tier', subject, from_tier: from, to_tier: to, max_level_before: tierCapabilities[from].max_data_level,
+-      max_level_after: tierCapabilities[to].max_data_level, channels_left: left };
++      max_level_after: tierCapabilities[to].max_data_level, channels_left: 0 };
+   }
+   // First what is there from before: it holds the channel's row, so its name and level read next stay until the commit.
+   const past = (await sql<{ has_messages: boolean; has_files: boolean; folders: string[]; has_shared_docs: boolean }>`select

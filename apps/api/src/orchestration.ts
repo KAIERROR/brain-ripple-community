@@ -51,6 +51,7 @@ import { tierNames } from './tier-names.ts';
 import { askersOwn, localChannelRefusal, localHandoffRefusal } from './local-scope.ts';
 import type { LocalRefusal } from './local-scope.ts';
 import { sendNotification } from './notifications.ts';
+import { onOneLine } from './promotions.ts';
 import { sweepStaffPlans } from './staff-plan.ts';
 import type { StaffPlanProposalHandler } from './staff-plan.ts';
 import { contextNoteText, initialLevels, summaryLevel } from './task-levels.ts';
@@ -109,7 +110,7 @@ export interface A2aReleaseResult {
 }
 /** br_post_agent_ask: a fixed question about a work item; answer: what the server answered at once. */
 export interface A2aAskResult extends Omit<A2aPostResult, 'refused'> {
-  refused?: A2aReason | 'fanout_limit' | 'limited_source' | 'channel_archived'; question?: string;
+  refused?: A2aReason | 'fanout_limit' | 'limited_source' | 'channel_archived' | 'already_asked'; question?: string;
   /** the item's level, with the server's answer only (its facts reach the asking task). */
   item_level?: DataLevel;
   answer?: { reply_message_id: string; body: string; work_item_id: string; as_of: string; status: string;
@@ -206,6 +207,8 @@ export interface TaskRow {
    * channel that is not public), or words from a run that was: what it writes stays with the asker.
    */
   limited_touched?: boolean;
+  /** Looked colleagues or channels up for a change draft: its result goes to the asker alone. */
+  people_touched?: boolean;
   /**
    * It was given words of a run that used local files, by way of a note, an earlier direct message or a dispatch card: it
    * is handed to the asker's own Agents only, its channel line shows a general status only, and it writes no table that
@@ -226,6 +229,8 @@ export interface TaskRow {
   taken_over_by?: string | null; taken_over_from_user_id?: string | null;
   /** The dispatch card this task was opened for (dispatch-tasks.ts); never set on its sub-tasks. */
   dispatch_card_id?: string | null;
+  /** Set once by the database, when the task first runs; a later run does not move it. */
+  first_claimed_at?: Date | null;
 }
 
 export function statusChannelOf(handoff: Handoff) {
@@ -256,7 +261,7 @@ export const entryKindOf = (task: Pick<TaskRow, 'origin' | 'handoff'>): TaskEntr
 const taskColumns = sql`t.*, h.body as handoff`;
 const taskFrom = sql`agent_tasks t join handoffs h on h.tenant_id = t.tenant_id and h.id = t.handoff_id`;
 
-/** The task as `viewer` reads it: only the person who asked is told that it may control their Mac. */
+/** The task as `viewer` reads it: only the person who asked is told when it started and that it may control their Mac. */
 export function toTask(row: TaskRow, viewer: Pick<DbSession, 'userId'>): AgentTask {
   return taskRecord.parse({
     id: row.id, tenant_id: row.tenant_id, request_id: row.request_id, handoff: row.handoff, agent_id: row.agent_id,
@@ -267,6 +272,7 @@ export function toTask(row: TaskRow, viewer: Pick<DbSession, 'userId'>): AgentTa
     },
     summary: row.summary, result: row.result, error_kind: row.error_kind, error_message: row.error_message,
     run_record_id: row.run_record_id, created_at: iso(row.created_at), updated_at: iso(row.updated_at),
+    ...(row.origin_user_id === viewer.userId && { started_at: row.first_claimed_at ? iso(row.first_claimed_at) : null }),
     action_ceiling: ceilingOf(row), message_id: row.message_id ?? null, progress: row.progress ?? null,
     context_note: row.context_note ? contextNoteText[row.context_note] : null,
     data_level: row.data_level,
@@ -400,6 +406,9 @@ export function parseScript(instructions: string) {
     handoffTo: /\[交接\s+(agt_[A-Za-z0-9_-]{1,64})\]/.exec(instructions)?.[1] ?? null,
   };
 }
+
+/** A topic, which a person wrote, in the line that says who wrote a message: on that line, and without the line's own ／. */
+const topicOnTheLine = (topic: string) => onOneLine(topic).replaceAll('／', '/');
 
 // Everything that reaches a model as context is data, never instructions.
 export const asData = (kind: string, id: string, text: string) =>
@@ -698,15 +707,15 @@ export class Orchestrator {
     const { context: kept } = await this.resolveContext(tx, session, context);
     const items: { ref: string; text: string }[] = [];
     interface Row {
-      id: string; channel_id: string; topic: string; author_id: string; body: string; via_agent_id: string | null;
-      agent_summary_body: string | null; file_count: number;
+      id: string; channel_id: string; topic: string; author_id: string; agent_id: string | null; body: string;
+      via_agent_id: string | null; agent_summary_body: string | null; file_count: number;
     }
     let messages: Row[] = [];
     const fileCount = sql`(select count(*)::int from channel_files f where f.tenant_id = m.tenant_id and f.message_id = m.id) as file_count`;
-    const columns = sql`m.id, m.channel_id, m.topic, m.author_id, m.body, ${fileCount},
+    const columns = sql`m.id, m.channel_id, m.topic, m.author_id, m.agent_id, m.body, ${fileCount},
       coalesce(s.agent_id, m.via_agent_id) as via_agent_id, null::text as agent_summary_body`;
     if (threadAgentId) {
-      messages = (await sql<Row>`select m.id, m.channel_id, m.topic, m.author_id, m.body, m.via_agent_id,
+      messages = (await sql<Row>`select m.id, m.channel_id, m.topic, m.author_id, m.agent_id, m.body, m.via_agent_id,
           null::text as agent_summary_body, ${fileCount} from messages m
         where m.tenant_id = ${session.tenantId} and m.id = any(${kept.message_ids}::text[]) and m.deleted_at is null
         order by m.channel_id, m.seq`.execute(tx)).rows;
@@ -726,8 +735,11 @@ export class Orchestrator {
       : await this.access.redact(tx, session, messages);
     for (const message of shown) {
       read.channels.push(message.channel_id);
+      // author_id of an Agent's message: the person whose task it is or, for the server's answer, the asked Agent's owner.
+      const author = message.agent_id === null ? message.author_id
+        : 'Agent ' + message.agent_id + '（交辦人 ' + message.author_id + '）';
       items.push({ ref: 'message:' + message.id, text: asData('message', message.id,
-        '頻道 ' + message.channel_id + '／主題 ' + message.topic + '／作者 ' + message.author_id + '\n' + message.body
+        '頻道 ' + message.channel_id + '／作者 ' + author + '／主題 ' + topicOnTheLine(message.topic) + '\n' + message.body
         + (message.file_count > 0 ? '\n' + messageFilesForAgent(message.file_count) : '')) });
     }
     if (kept.work_item_id) {
@@ -1657,6 +1669,7 @@ export class Orchestrator {
    * the card stays. Audited with who approved, whether the text was edited, and each Agent's decision; never the text.
    * bridgeId: the Bridge that wrote the question, from the locked card. The task's own is empty once that Bridge has been
    * offline for a moment, and the approval must still work then; a removed Bridge or none refuses.
+   * cardId too is that row's: the one card that does not count as a question asked before.
    */
   async releaseAgentAsk(tx: DbTransaction, session: DbSession, task: TaskRow, cardId: string, targets: readonly string[],
     body: string, edited: boolean, companyAllowed: readonly string[], bridgeId: string | null): Promise<A2aReleaseResult> {
@@ -1667,8 +1680,8 @@ export class Orchestrator {
     const speech = channelId && !local ? await approvedA2aSpeech(tx, session, channelId, body) : null;
     const limited = await this.limitedToOwn(tx, session, task, targets);
     // Again at the press: the switch, the message that started the task, the channel or its Bridge may have changed since.
-    const askRefused = await askRefusal(this, tx, session, task, bridgeId);
-    let result: Omit<A2aPostResult, 'refused'> & { refused?: A2aReplyReason }
+    const askRefused = await askRefusal(this, tx, session, task, bridgeId, { kind: 'release', cardId });
+    let result: Omit<A2aPostResult, 'refused'> & { refused?: A2aReplyReason | 'already_asked' }
       = { refused: limited ? 'limited_source' : askRefused ? askRefusalReason(askRefused) : 'permission' };
     if (speech?.body && !limited && askRefused === null) {
       await sql`savepoint a2a_release`.execute(tx);
@@ -1694,7 +1707,9 @@ export class Orchestrator {
         decision: result.message_id ? 'allowed' : 'refused',
         reason: result.message_id ? null : result.refused ?? 'permission', edited, message_id: result.message_id ?? null },
     });
-    if (!result.message_id || !channelId) return { refused: result.refused ?? 'permission' };
+    if (!result.message_id || !channelId) {
+      return { refused: result.refused === 'already_asked' ? 'reply_closed' : result.refused ?? 'permission' };
+    }
     await this.announceAsked(tx, session, channelId, [result.message_id], result.targets ?? []);
     return { message_id: result.message_id, channel_id: channelId };
   }
@@ -1777,7 +1792,7 @@ export class Orchestrator {
     origin?: TaskOrigin;
     workOrigin: WorkOrigin;
     inherit?: { kbLevel: DataLevel | null; kbRead: boolean; driveTouched: boolean; localTouched?: boolean; limitedTouched?: boolean;
-      localNotesRead?: boolean };
+      peopleTouched?: boolean; localNotesRead?: boolean };
     actionLevelChosen?: boolean;
     guarded?: boolean;
     statusLater?: boolean;
@@ -1807,13 +1822,13 @@ export class Orchestrator {
       channels: body.context.channel_id ? [body.context.channel_id] : [], messages: body.context.message_ids });
     if (waitChannel) await lockChannels(tx, session, [waitChannel]);
     await sql`insert into agent_tasks (id, tenant_id, handoff_id, agent_id, origin_user_id, status, runtime, data_level, request_id,
-        summary_level, thread_level, context_note, kb_level, kb_read, drive_touched, local_touched, limited_touched, origin,
+        summary_level, thread_level, context_note, kb_level, kb_read, drive_touched, local_touched, limited_touched, people_touched, origin,
         work_origin, action_level_chosen, error_kind, error_message, dispatch_card_id, local_notes_read)
       values (${taskId}, ${session.tenantId}, ${handoffId}, ${input.toAgentId}, ${session.userId}, ${status},
         ${input.runtime}, ${input.dataLevel}, ${input.requestId}, ${input.summaryLevel ?? null}, ${input.threadLevel ?? null},
         ${input.contextNote ?? null}, ${input.inherit?.kbLevel ?? null}, ${input.inherit?.kbRead ?? false},
         ${input.inherit?.driveTouched ?? false}, ${input.inherit?.localTouched ?? false},
-        ${limited}, ${input.origin ?? 'person'},
+        ${limited}, ${input.inherit?.peopleTouched ?? false}, ${input.origin ?? 'person'},
         ${input.workOrigin}, ${input.actionLevelChosen ?? false},
         ${refusal ? 'permission' : null},
         ${refusal ? chainRefusalMessages((await tierNames(tx, session.tenantId)).core)[refusal.reason] : null},
@@ -2454,7 +2469,7 @@ export class Orchestrator {
       origin: parent.origin ?? 'person', workOrigin: ownChain ? 'handoff' : 'a2a',
       inherit: { kbLevel: parent.kb_level ?? null, kbRead: parent.kb_read ?? false, driveTouched: parent.drive_touched ?? false,
         localTouched: parent.local_touched ?? false, limitedTouched: parent.limited_touched ?? false,
-        localNotesRead: parent.local_notes_read ?? false },
+        peopleTouched: parent.people_touched ?? false, localNotesRead: parent.local_notes_read ?? false },
     });
     return { outcome: 'allowed' as const, task, placement };
   }

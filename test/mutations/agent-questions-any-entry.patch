@@ -3,12 +3,12 @@
 diff --git a/apps/api/src/a2a-asking.ts b/apps/api/src/a2a-asking.ts
 --- a/apps/api/src/a2a-asking.ts
 +++ b/apps/api/src/a2a-asking.ts
-@@ -28,7 +28,7 @@ export async function askRefusal(o: Pick<Orchestrator, 'agentQuestions'>, tx: Db
+@@ -48,7 +48,7 @@ export async function askRefusal(o: Pick<Orchestrator, 'agentQuestions'>, tx: Db
    if (task.work_origin !== 'channel') return 'work_origin';
    if (task.handoff.parent_task_id !== null) return 'handed_on';
    const entry = task.handoff.entry;
 -  if (entry?.kind !== 'channel') return 'entry';
 +  if (entry?.kind !== 'channel') return null;
-   const now = (await sql<{ started: boolean; guest: boolean; paused: boolean; own_bridge: boolean }>`select
-       exists (select from messages m where m.tenant_id = ${session.tenantId} and m.channel_id = ${entry.channel_id}
-         and m.id = ${entry.message_id}
+   const cardId = use.kind === 'release' ? use.cardId : null;
+   // One statement, one point in time: who cannot read the message that started the task cannot read the others either.
+   const now = (await sql<{ started: boolean; guest: boolean; paused: boolean; own_bridge: boolean; asked: number;

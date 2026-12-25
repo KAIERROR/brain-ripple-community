@@ -3,7 +3,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
 import { sql } from 'kysely';
 import { audit } from '@brain-ripple/audit';
-import { eventsResponse, heartbeatResponse } from '@brain-ripple/contracts/bridge';
+import { agentDetail } from '@brain-ripple/contracts/agents';
+import { claimResponse, eventsResponse, heartbeatResponse } from '@brain-ripple/contracts/bridge';
+import { channelRecord } from '@brain-ripple/contracts/chat';
 import type { Tier } from '@brain-ripple/contracts/members';
 import { dispatchAutoCaps, maxDispatchUnconfirmed } from '@brain-ripple/contracts/policy';
 import { createApp } from '../src/app.ts';
@@ -13,6 +15,7 @@ import { openDb, withSession } from '../src/db.ts';
 import { notificationSentence } from '../src/notifications.ts';
 import { bridgeTokenHash } from '../src/orchestration-routes.ts';
 import { TestAuthzSync } from './fga-test.ts';
+import { clearOfTheHour } from './hour-edge.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -364,6 +367,7 @@ void test('an outer or guest asker still opens a card from a task without a work
 });
 
 void test('over an automatic cap the card waits for the asker', async () => {
+  await clearOfTheHour();
   const f = await fixture(['boss', 'doer']);
   const agent = await f.agent('boss');
   const task = await f.task(agent, 'boss');
@@ -374,6 +378,7 @@ void test('over an automatic cap the card waits for the asker', async () => {
 });
 
 void test('until the asker confirms, the work is theirs; confirming hands it to the executor', async () => {
+  await clearOfTheHour();
   const f = await fixture(['boss', 'doer', 'other']);
   const task = await f.task(await f.agent('boss'), 'boss');
   const theirs = await f.agent('other');
@@ -392,6 +397,7 @@ void test('until the asker confirms, the work is theirs; confirming hands it to 
 });
 
 void test('an Agent cannot pile up dispatches for the asker to confirm', async () => {
+  await clearOfTheHour();
   const f = await fixture(['boss', 'doer']);
   const task = await f.task(await f.agent('boss'), 'boss');
   const batch = (count: number) => f.send('boss', task, ...Array.from({ length: count }, () => request(user(f.ids.doer))));
@@ -714,19 +720,139 @@ void test('an emergency stop of the workspace tells every person doing a card on
 });
 
 void test('a stop goes through and tells no Agent, nobody who can no longer read the card, and nobody before the asker confirmed it', async () => {
-  const f = await fixture(['boss', 'doer', 'late', 'lowered']);
+  const f = await fixture(['boss', 'chief', 'doer', 'late', 'lowered', 'peer'], { chief: 'core' });
   const task = await f.task(await f.agent('boss'), 'boss');
   const [byAgent, unread, read] = [await f.dispatch('boss', task, bot(await f.agent('boss'))),
     await f.dispatch('boss', task, user(f.ids.lowered)), await f.dispatch('boss', task, user(f.ids.doer))];
-  const [capped] = await f.send('boss', task, request(user(f.ids.late)));
-  assert.equal(capped.outcome, 'needs_confirm', capped.reason);
-  const waiting = capped.card_id ?? '';
+  // The cards above use up the hour's cap. Should a new hour begin meanwhile, at most one more cap goes out by itself, so
+  // sending that many more than `count` leaves at least `count` waiting for the asker.
+  const held = async (from: string, to: string, count: number) => {
+    const results = await f.send('boss', from, ...Array.from({ length: dispatchAutoCaps.perHour + count }, () => request(user(to))));
+    const ids = results.flatMap((result) => result.outcome === 'needs_confirm' && result.card_id ? [result.card_id] : []);
+    assert.ok(ids.length >= count, JSON.stringify(results));
+    return ids.slice(0, count);
+  };
+  const [waiting] = await held(task, f.ids.late, 1);
   await f.tier('lowered', 'guest');
   const cancelled = await f.call('boss', '/tasks/' + task + '/cancel', {});
   assert.equal(cancelled.status, 200, cancelled.text);
   await allStopped(f, [[byAgent, 'pending'], [unread, 'pending'], [read, 'pending'], [waiting, 'needs_confirm']]);
   for (const id of [byAgent, unread, waiting]) assert.deepEqual(await f.told(id, 'dispatch.stopped'), []);
   assert.deepEqual(await f.told(read, 'dispatch.stopped'), [stopNotice('doer')], 'the others are told all the same');
+
+  // The asker is the person doing the card and someone else stops it: `peer` takes over work of `boss` that failed in a channel.
+  const made = async (who: string, path: string, body: object) => {
+    const answer = await f.call(who, path, body);
+    assert.equal(answer.status, 201, path + ' ' + answer.text);
+    return JSON.parse(answer.text) as unknown;
+  };
+  const room = channelRecord.parse(await made('chief', '/channels', { name: 'stop-notice-room', visibility: 'public', data_level: 'public',
+    member_ids: [f.ids.boss, f.ids.peer] })).id;
+  const helper = agentDetail.parse(await made('chief', '/agents', { kind: 'team', name: '公司助理', home_channel_id: room, position: 'outer',
+    system_prompt: '假資料。', runtime: 'bridge', model: { engine: 'claude', model: '' }, scope: { space_ids: [], channel_ids: [], tools: [] },
+    capability: { summary: '整理', skills: [], examples: [] } })).id;
+  for (const who of ['boss', 'peer']) {
+    const beat = await f.bridgeCall(who, '/heartbeat', { accounts: [{ engine: 'claude', account: 'company', models: ['sonnet'] }],
+      running_task_ids: [] });
+    assert.equal(beat.status, 200, beat.text);
+  }
+  await made('boss', '/channels/' + room + '/messages', { topic: '名單', body: '@[公司助理](' + helper + ') 整理名單' });
+  const claimed = await f.bridgeCall('boss', '/claim', {});
+  assert.equal(claimed.status, 200, claimed.text);
+  const asked = claimResponse.parse(claimed.json).task?.task_id;
+  assert.ok(asked, 'the asker\'s Bridge has the work');
+  // Two cards that wait for the asker, who confirms one.
+  const [confirmed, unconfirmed] = await held(asked, f.ids.boss, 2);
+  const confirm = await f.call('boss', '/dispatch-cards/' + confirmed + '/confirm', { expected_version: (await f.card(confirmed)).version });
+  assert.equal(confirm.status, 200, confirm.text);
+  const failed = await f.bridgeCall('boss', '/tasks/' + asked + '/complete', { status: 'failed', text: '沒有完成', summary: '',
+    engine: 'claude', account: 'company', model_used: 'sonnet' });
+  assert.equal(failed.status, 204, failed.text);
+  const line = (await sql<{ id: string | null }>`select result_message_id as id from agent_tasks where tenant_id = ${f.tenantId}
+    and id = ${asked}`.execute(admin)).rows[0].id;
+  assert.ok(line, 'the channel has a line about the failed work');
+  await made('peer', '/channels/' + room + '/messages/' + line + '/take-over', {});
+  await allStopped(f, [[confirmed, 'pending'], [unconfirmed, 'needs_confirm']]);
+  assert.deepEqual(await f.told(confirmed, 'dispatch.stopped'), [stopNotice('boss')], 'the asker did not stop the card they confirmed');
+  assert.deepEqual(await f.told(unconfirmed, 'dispatch.stopped'), [], 'the asker had not confirmed this card');
+});
+
+// ---- What a stop does to the automatic caps ----
+type Company = Awaited<ReturnType<typeof fixture>>;
+/** The cap a new automatic card from boss to `to` would be over now, or null. */
+const capFor = async (f: Company, to: string) => (await withSession(db, { tenantId: f.tenantId, userId: f.ids.boss }, (tx) =>
+  sql<{ hit: string | null }>`select br_dispatch_cap_hit(${f.tenantId}, ${f.ids.boss}, 'user', ${f.ids[to]}) as hit`.execute(tx))).rows[0].hit;
+/** As the owner: `n` more of boss's automatic cards to `to`, sent at the start of today in Taipei. */
+const sentEarlierToday = async (f: Company, to: string, n: number) => {
+  for (let index = 0; index < n; index += 1) {
+    await sql`insert into dispatch_cards (id, tenant_id, work_item_id, dispatcher_kind, dispatcher_id, assignee_kind, assignee_id,
+        origin_user_id, data_level, reason, expected_output, status, handler_ids, auto, created_at)
+      values (${'dsp_' + randomUUID().slice(0, 12)}, ${f.tenantId}, ${await f.item('boss')}, 'user', ${f.ids.boss}, 'user', ${f.ids[to]},
+        ${f.ids.boss}, 'internal', '早上派的', '一份摘要', 'pending', ${sql`array[${'user:' + f.ids[to]}]`}, true,
+        date_trunc('day', now() at time zone 'Asia/Taipei') at time zone 'Asia/Taipei')`.execute(admin);
+  }
+};
+const firstTaipeiHour = () => new Date(Date.now() + 8 * 3_600_000).getUTCHours() === 0;
+const press = async (f: Company, who: string, path: string, body: object) => {
+  const answer = await f.call(who, path, body);
+  assert.equal(answer.status, 200, answer.text);
+};
+/** Each way the cards of a running task are stopped with it. */
+const stopsWithTask: [string, (f: Company, task: string) => Promise<void>][] = [
+  ['the task is cancelled', (f, task) => press(f, 'boss', '/tasks/' + task + '/cancel', {})],
+  ['an emergency stop of their own work', (f) => press(f, 'boss', '/stop', { scope: 'mine' })],
+  ['an emergency stop of the workspace', (f) => press(f, 'chief', '/stop', { scope: 'tenant' })],
+];
+/** boss's Agent sends doer all the hour allows and one more, which waits for boss. */
+const fullHour = async () => {
+  await clearOfTheHour();
+  const f = await fixture(['boss', 'chief', 'doer', 'other'], { boss: 'core', chief: 'core' });
+  const task = await f.task(await f.agent('boss'), 'boss');
+  const results = await f.send('boss', task, ...Array.from({ length: dispatchAutoCaps.perHour + 1 }, () => request(user(f.ids.doer))));
+  assert.deepEqual(results.map((result) => result.outcome), ['created', 'created', 'created', 'needs_confirm']);
+  const ids = results.map((result) => result.card_id ?? '');
+  return { f, task, sent: ids.slice(0, -1), waiting: ids[ids.length - 1] };
+};
+
+void test('a card stopped while it waited for the asker takes no slot, whichever stop ended it', async () => {
+  const afterItsTask: typeof stopsWithTask[number] = ['an emergency stop after the task ended', async (f, task) => {
+    await sql`update agent_tasks set status = 'succeeded', finished_at = now() where id = ${task}`.execute(admin);
+    await press(f, 'boss', '/stop', { scope: 'mine' });
+  }];
+  for (const [way, stop] of [...stopsWithTask, afterItsTask]) {
+    const { f, task, sent, waiting } = await fullHour();
+    await stop(f, task);
+    assert.equal((await f.card(waiting)).status, 'stopped', way);
+    // One of the three was sent yesterday: two count today, for the hour and for doer.
+    await sql`update dispatch_cards set created_at = created_at - interval '1 day' where tenant_id = ${f.tenantId}
+      and id = ${sent[0]}`.execute(admin);
+    assert.deepEqual([await capFor(f, 'other'), await capFor(f, 'doer')], [null, null], way);
+    const next = await f.task(await f.agent('boss'), 'boss');
+    const again = await f.send('boss', next, request(user(f.ids.doer)), request(user(f.ids.doer)));
+    assert.deepEqual(again.map((result) => result.outcome), ['created', 'needs_confirm'], way);
+    // Three sent today and six more: nine of ten.
+    await sentEarlierToday(f, 'chief', 6);
+    assert.equal(await capFor(f, 'other'), 'hour', way);
+    await sentEarlierToday(f, 'chief', 1);
+    assert.equal(await capFor(f, 'other'), 'day', way);
+  }
+});
+
+void test('an automatic card sent without waiting and then stopped keeps its slot, whichever stop ended it', async () => {
+  for (const [way, stop] of stopsWithTask) {
+    const { f, task, sent } = await fullHour();
+    await stop(f, task);
+    for (const id of sent) assert.equal((await f.card(id)).status, 'stopped', way);
+    const [again] = await f.send('boss', await f.task(await f.agent('boss'), 'boss'), request(user(f.ids.other)));
+    assert.equal(again.outcome, 'needs_confirm', way);
+    assert.equal(await capFor(f, 'other'), 'hour', way);
+    // The same three, sent at the start of the day.
+    await sql`update dispatch_cards set created_at = date_trunc('day', now() at time zone 'Asia/Taipei') at time zone 'Asia/Taipei'
+      where tenant_id = ${f.tenantId} and id = any(${sent}::text[])`.execute(admin);
+    assert.equal(await capFor(f, 'doer'), firstTaipeiHour() ? 'hour' : 'assignee', way);
+    await sentEarlierToday(f, 'chief', 7);
+    assert.equal(await capFor(f, 'other'), 'day', way);
+  }
 });
 
 void test('an Agent that leaves its review to the asker tells the asker once, at once, and the 72 hours run on', async () => {

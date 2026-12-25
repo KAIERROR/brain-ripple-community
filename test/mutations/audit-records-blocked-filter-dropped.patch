@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-records.integration.ts
+# expect-red: audit records: result=blocked gives every blocked record the admin can see and no other
+diff --git a/apps/api/src/audit-routes.ts b/apps/api/src/audit-routes.ts
+index 7781a7adc..806bd86c9 100644
+--- a/apps/api/src/audit-routes.ts
++++ b/apps/api/src/audit-routes.ts
+@@ -231,7 +231,7 @@ async function scanRecords(
+     await ready();
+     const rows = await batchOf(tx, tenantId, query, before, scan.rows);
+     const shown = await reader.shown(rows.filter((row) => row.matches), ready);
+-    found.push(...(query.result === undefined ? shown : shown.filter((record) => record.blocked)));
++    found.push(...shown);
+     if (found.length > query.limit) {
+       const page = found.slice(0, query.limit);
+       return { found: page, cursor: page.at(-1)?.row.id ?? null, stopped: false };

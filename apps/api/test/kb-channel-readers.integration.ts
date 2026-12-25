@@ -274,11 +274,143 @@ void test('one person and many give the same answers about the same documents, a
   assert.ok((kept.get(pair3) ?? []).length > 2, 'control: a channel keeps some');
 });
 
+// Ids are unique in one company only, so a second company may have a channel, a project, a group and a document with the
+// same ids. Every way in has a document of its own here. One person gets in that way here; another, of the same tier, is
+// in the channel, the project and the group, and has the share, in the second company only.
+void test('the rule reads the documents, memberships and shares of the company it is asked about, also when another has the same ids', async () => {
+  const [owner, here, there] = [await person('inner'), await person('inner'), await person('inner')];
+  const people = [owner, here, there];
+  const twin = 'tnt_kbcr_twin_' + run;
+  const room = await channel('private', [here]);
+  const group = 'grp_kbcr_' + hex().slice(0, 16);
+  const unit = 'ou_kbcr_' + hex().slice(0, 16);
+  await sql`insert into tenants (id, name) values (${twin}, 'Company with the same ids fixture')`.execute(admin);
+  await admin.transaction().execute(async (tx) => {
+    await sql`insert into member_tiers (tenant_id, user_id, tier) values (${twin}, ${owner}, 'inner'), (${twin}, ${there}, 'inner')`
+      .execute(tx);
+    await sql`insert into channels (id, tenant_id, name, visibility, created_by, data_level)
+      values (${room}, ${twin}, ${'頻道' + room.slice(-6)}, 'private', ${there}, 'internal')`.execute(tx);
+    await sql`insert into channel_members (tenant_id, channel_id, user_id, role) values (${twin}, ${room}, ${there}, 'member')`.execute(tx);
+    for (const [company, user] of [[tenantId, here], [twin, there]] as const) {
+      await sql`insert into groups (id, tenant_id, name, created_by)
+        values (${group}, ${company}, ${'群組' + group.slice(-6)}, ${user})`.execute(tx);
+      await sql`insert into group_members (tenant_id, group_id, user_id) values (${company}, ${group}, ${user})`.execute(tx);
+      await sql`insert into org_units (id, tenant_id, kind, name, data_level, created_by)
+        values (${unit}, ${company}, 'project', ${'專案' + unit.slice(-6)}, 'confidential', ${user})`.execute(tx);
+      await sql`insert into org_unit_members (tenant_id, unit_id, member_kind, member_id, role, added_by)
+        values (${company}, ${unit}, 'user', ${user}, 'member', ${user})`.execute(tx);
+    }
+  });
+
+  const inRoom = await one('internal', { kind: 'channel', channel: room });
+  const inUnit = await one('internal', { kind: 'unit', unit });
+  const sharedToPerson = await one('internal', { kind: 'personal', owner });
+  const sharedToGroup = await one('internal', { kind: 'personal', owner });
+  const sharedToRoom = await one('internal', { kind: 'personal', owner });
+  await sql`insert into kb_doc_shares (tenant_id, doc_id, subject, subject_id) values
+    (${tenantId}, ${sharedToPerson}, 'user', ${here}), (${tenantId}, ${sharedToGroup}, 'group', ${group}),
+    (${tenantId}, ${sharedToRoom}, 'channel', ${room})`.execute(admin);
+
+  // The second company's own documents: one that everyone there reads, and one of the same owner with the id of
+  // sharedToPerson, which is shared with the other person there.
+  const twinSource = 'kbs_kbcr_' + hex().slice(0, 16);
+  const [twinOpen, twinOwn] = ['ksp_' + hex().slice(0, 24), 'ksp_' + hex().slice(0, 24)];
+  const twinDoc = 'kbd_kbcr_twin_' + hex().slice(0, 12);
+  await sql`insert into kb_sources (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by,
+      canonical, imported_at, imported_commit)
+    values (${twinSource}, ${twin}, 'FAKE', ${'example/' + twinSource.slice(-16)}, 'main', ${owner}, 60, ${owner}, 'postgres',
+      now(), ${commit})`.execute(admin);
+  await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, owner_id, awaiting_setup) values
+    (${twinOpen}, ${twin}, ${twinSource}, 'open', 'tenant', null, true),
+    (${twinOwn}, ${twin}, ${twinSource}, 'own', 'personal', ${owner}, true)`.execute(admin);
+  await openSpaces(admin, twin, [twinOpen, twinOwn]);
+  await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, archived,
+      commit, rev, links_rev) values
+    (${twinDoc}, ${twin}, ${twinSource}, ${twinOpen}, 'open/1.md', '頁1', '內容1', 'public', 'public', false, ${commit}, 1, 1),
+    (${sharedToPerson}, ${twin}, ${twinSource}, ${twinOwn}, 'own/1.md', '頁2', '內容2', 'internal', 'internal', false, ${commit}, 1, 1)`
+    .execute(admin);
+  await sql`insert into kb_doc_shares (tenant_id, doc_id, subject, subject_id)
+    values (${twin}, ${sharedToPerson}, 'user', ${there})`.execute(admin);
+  await confirmAll();
+
+  const asked = [internal[0], inRoom, inUnit, sharedToPerson, sharedToGroup, sharedToRoom, twinDoc];
+  /** Who of `people` reads a document of `company`: asked for every document and person at once, and one pair at a time. */
+  const readersIn = async (company: string) => {
+    const pair = (doc: string, user: string) => doc + ' ' + user;
+    const many = (await asCaller(there, company, (tx) => sql<{ doc_id: string; user_id: string }>`select doc_id, user_id
+      from br_kb_users_can_read(${company}, ${asked}::text[], ${people}::text[])`.execute(tx))).rows
+      .map((row) => pair(row.doc_id, row.user_id));
+    const single = (await asCaller(there, company, (tx) => sql<{ doc: string; usr: string }>`select d.doc, u.usr
+      from unnest(${asked}::text[]) as d(doc) cross join unnest(${people}::text[]) as u(usr)
+      where br_kb_user_can_read(${company}, d.doc, u.usr)`.execute(tx))).rows.map((row) => pair(row.doc, row.usr));
+    const among = (pairs: readonly string[]) => (doc: string) => people.filter((user) => pairs.includes(pair(doc, user)));
+    return [['all at once', among(many)], ['one pair at a time', among(single)]] as const;
+  };
+
+  for (const [way, readers] of await readersIn(twin)) {
+    assert.deepEqual(readers(twinDoc), [owner, there], 'control, ' + way + ': the second company reads its own document');
+    assert.deepEqual(readers(sharedToPerson), [owner, there], 'control, ' + way + ': and the one it shares, under the same id');
+  }
+  for (const [way, readers] of await readersIn(tenantId)) {
+    assert.deepEqual(readers(internal[0]), people, 'control, ' + way + ': all three read what is open to this company');
+    assert.deepEqual(readers(twinDoc), [], way + ': a document of the second company');
+    assert.deepEqual(readers(inRoom), [here], way + ": a channel's folder, by the members the channel has here");
+    assert.deepEqual(readers(inUnit), [here], way + ": a project's folder, by the members the project has here");
+    assert.deepEqual(readers(sharedToPerson), [owner, here], way + ': a shared document, by the shares it has here');
+    assert.deepEqual(readers(sharedToGroup), [owner, here], way + ': shared with a group, by the members the group has here');
+    assert.deepEqual(readers(sharedToRoom), [owner, here], way + ': shared with a channel, by the members the channel has here');
+  }
+});
+
 void test('more than 1,000 documents at once give none', async () => {
   const room = await channel('private', [ann, ben]);
   const filler = (count: number) => Array.from({ length: count }, (_, index) => 'kbd_kbcr_filler_' + String(index) + '_' + run);
   assert.deepEqual(await readable(ann, room, [...open, ...filler(999)]), open, 'control: 1,000 documents');
   assert.deepEqual(await readable(ann, room, [...open, ...filler(1000)]), []);
+});
+
+// br_kb_channel_readable (migration 217) counts the rows br_kb_users_can_read gives for a document, so that rule must give
+// each pair of a document and a person once, whatever the number of ways in that person has, and however often either is
+// asked about. A pair given twice would count one member as two.
+void test('someone who reads a document in several ways counts as one member of a channel', async () => {
+  const [reader, other, owner] = [await person('inner'), await person('inner'), await person('inner')];
+  const people = [reader, other, owner];
+  const room = await channel('private', [reader, other]);
+  const side = await channel('private', [reader]);
+  const group = 'grp_kbcr_' + hex().slice(0, 16);
+  const unit = 'ou_kbcr_' + hex().slice(0, 16);
+  await admin.transaction().execute(async (tx) => {
+    await sql`insert into groups (id, tenant_id, name, created_by) values (${group}, ${tenantId}, ${'群組' + group.slice(-6)}, ${boss})`
+      .execute(tx);
+    await sql`insert into group_members (tenant_id, group_id, user_id) values (${tenantId}, ${group}, ${reader})`.execute(tx);
+    await sql`insert into org_units (id, tenant_id, kind, name, data_level, created_by)
+      values (${unit}, ${tenantId}, 'project', ${'專案' + unit.slice(-6)}, 'confidential', ${boss})`.execute(tx);
+    await sql`insert into org_unit_members (tenant_id, unit_id, member_kind, member_id, role, added_by)
+      values (${tenantId}, ${unit}, 'user', ${reader}, 'member', ${boss})`.execute(tx);
+  });
+  // Only the first is for the whole channel. The second has two ways in for one of its two members and none for the other.
+  const company = internal[0];
+  const twoShares = await one('internal', { kind: 'personal', owner });
+  const inSide = await one('internal', { kind: 'channel', channel: side });
+  const inUnit = await one('internal', { kind: 'unit', unit });
+  await sql`insert into kb_doc_shares (tenant_id, doc_id, subject, subject_id) values
+    (${tenantId}, ${twoShares}, 'user', ${reader}), (${tenantId}, ${twoShares}, 'group', ${group}),
+    (${tenantId}, ${inSide}, 'user', ${reader}), (${tenantId}, ${inSide}, 'group', ${group}), (${tenantId}, ${inSide}, 'channel', ${side}),
+    (${tenantId}, ${inUnit}, 'user', ${reader}), (${tenantId}, ${inUnit}, 'channel', ${side})`.execute(admin);
+  await confirmAll();
+
+  const asked = [company, twoShares, inSide, inUnit];
+  const pair = (doc: string, user: string) => doc + ' ' + user;
+  const pairs = (await asCaller(reader, tenantId, (tx) => sql<{ doc_id: string; user_id: string }>`select doc_id, user_id
+    from br_kb_users_can_read(${tenantId}, ${[...asked, ...asked]}::text[], ${[...people, ...people]}::text[])`.execute(tx))).rows
+    .map((row) => pair(row.doc_id, row.user_id)).sort();
+  const kept = await readable(reader, room, asked);
+  // Both at once, so a failure shows the pairs and what the channel made of them.
+  assert.deepEqual({ pairs, kept }, {
+    pairs: [...people.map((user) => pair(company, user)), pair(twoShares, reader), pair(twoShares, owner),
+      pair(inSide, reader), pair(inUnit, reader)].sort(),
+    kept: [company],
+  });
 });
 
 /** How long `readable` takes, in ms, and what it keeps. */
@@ -331,4 +463,54 @@ void test("the rule for many people is run by the database's own checks only, as
   // The app asks for a channel or for one pair, never for the rule itself.
   await assert.rejects(withSession(db, { tenantId, userId: ann }, (tx) =>
     sql`select from br_kb_users_can_read(${tenantId}, ${open}::text[], ${[ann]}::text[])`.execute(tx)), { code: '42501' });
+});
+
+// The id of a folder is unique in one company only, too. Here it is the own folder of one person; in a second company the
+// same id is a folder that everyone there reads. Both people are in both companies, with the same tier.
+void test('a document is read by the folder it has in its own company, also when another company has a folder with the same id', async () => {
+  const [owner, colleague] = [await person('inner'), await person('inner')];
+  const people = [owner, colleague];
+  const own = await one('internal', { kind: 'personal', owner });
+  const folder = (await sql<{ id: string }>`select space_id as id from kb_docs where tenant_id = ${tenantId} and id = ${own}`
+    .execute(admin)).rows[0].id;
+
+  const second = 'tnt_kbcr_folder_' + run;
+  const secondSource = 'kbs_kbcr_' + hex().slice(0, 16);
+  const secondDoc = 'kbd_kbcr_folder_' + hex().slice(0, 12);
+  await sql`insert into tenants (id, name) values (${second}, 'Company with the same folder id fixture')`.execute(admin);
+  await sql`insert into member_tiers (tenant_id, user_id, tier)
+    values (${second}, ${owner}, 'inner'), (${second}, ${colleague}, 'inner')`.execute(admin);
+  await sql`insert into kb_sources (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by,
+      canonical, imported_at, imported_commit)
+    values (${secondSource}, ${second}, 'FAKE', ${'example/' + secondSource.slice(-16)}, 'main', ${owner}, 60, ${owner}, 'postgres',
+      now(), ${commit})`.execute(admin);
+  await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, awaiting_setup)
+    values (${folder}, ${second}, ${secondSource}, 'open', 'tenant', true)`.execute(admin);
+  await openSpaces(admin, second, [folder]);
+  await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, archived,
+      commit, rev, links_rev)
+    values (${secondDoc}, ${second}, ${secondSource}, ${folder}, 'open/1.md', '頁1', '內容1', 'internal', 'internal', false,
+      ${commit}, 1, 1)`.execute(admin);
+  await confirmAll();
+
+  const asked = [internal[0], own, secondDoc];
+  /** Who of `people` reads a document of `company`: asked for every document and person at once, and one pair at a time. */
+  const readersIn = async (company: string) => {
+    const many = (await asCaller(owner, company, (tx) => sql<{ doc: string; usr: string }>`select doc_id as doc, user_id as usr
+      from br_kb_users_can_read(${company}, ${asked}::text[], ${people}::text[])`.execute(tx))).rows;
+    const single = (await asCaller(owner, company, (tx) => sql<{ doc: string; usr: string }>`select d.doc, u.usr
+      from unnest(${asked}::text[]) as d(doc) cross join unnest(${people}::text[]) as u(usr)
+      where br_kb_user_can_read(${company}, d.doc, u.usr)`.execute(tx))).rows;
+    const among = (rows: typeof many) => (doc: string) =>
+      people.filter((user) => rows.some((row) => row.doc === doc && row.usr === user));
+    return [['all at once', among(many)], ['one pair at a time', among(single)]] as const;
+  };
+
+  for (const [way, readers] of await readersIn(second)) {
+    assert.deepEqual(readers(secondDoc), people, 'control, ' + way + ': everyone in the second company reads what is in its folder');
+  }
+  for (const [way, readers] of await readersIn(tenantId)) {
+    assert.deepEqual(readers(internal[0]), people, 'control, ' + way + ': both read what is open to this company');
+    assert.deepEqual(readers(own), [owner], way + ": a document in a person's own folder, by the folder it has here");
+  }
 });

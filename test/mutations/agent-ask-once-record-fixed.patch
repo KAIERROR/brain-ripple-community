@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-ask-once.integration.ts
+# expect-red: a fixed question refused because the task asked before
+diff --git a/packages/audit/src/schema.ts b/packages/audit/src/schema.ts
+--- a/packages/audit/src/schema.ts
++++ b/packages/audit/src/schema.ts
+@@ -501,8 +501,7 @@ const metadata = z.union([
+     agent_ids: objectId.array().max(5),
+     decision: z.enum(['allowed', 'refused']),
+     reason: z.enum(['permission', 'not_usable', 'not_accepting', 'agent_paused', 'guest_present', 'auto_speak_off',
+-      'daily_limit', 'hourly_limit', 'thread_limit', 'fanout_limit', 'level', 'limited_source', 'channel_archived',
+-      'already_asked']).nullable(),
++      'daily_limit', 'hourly_limit', 'thread_limit', 'fanout_limit', 'level', 'limited_source', 'channel_archived']).nullable(),
+     message_id: objectId.nullable(),
+     reply_message_id: objectId.nullable(),
+   }),

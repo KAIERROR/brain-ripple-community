@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: a prepared invitation waits for Computer Use, also with a proof from the Mac
+diff --git a/apps/api/src/change-drafts.ts b/apps/api/src/change-drafts.ts
+--- a/apps/api/src/change-drafts.ts
++++ b/apps/api/src/change-drafts.ts
+@@ -325,7 +325,7 @@ export function changeDraftRoutes(db: Db, audit: Audit, { enabled, sync, changes
+         expiresAt: new Date(Date.now() + draft.valid_days * 86_400_000) }).catch((error: unknown) => {
+         // Somebody already a member, or an invitation to the same address that is still open. A wait for Computer Use
+         // is a 400 too, and keeps its own words.
+-        if (error instanceof ApiError && error.code === 'BAD_REQUEST' && error.message !== computerUseRunningText) {
++        if (error instanceof ApiError && error.code === 'BAD_REQUEST') {
+           throw new ApiError('CONFLICT', invitedMessage);
+         }
+         throw error;

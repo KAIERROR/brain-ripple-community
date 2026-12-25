@@ -386,6 +386,11 @@ function LateNotice({ api }: { api: MembersApi }) {
   return text ? <p className="notice" role="status">{text}</p> : null;
 }
 
+/** For the workspace admin only: who that is comes with the tier settings, which the database answers alone. */
+function AdminLateNotice({ api, me, settings }: { api: MembersApi; me: string; settings: TierSettings | undefined }) {
+  return settings?.admin_user_id === me ? <LateNotice api={api} /> : null;
+}
+
 export type PeopleTab = 'people' | 'advanced';
 
 /** The page with its tabs. The changes waiting for a confirmation are read here: their number is on 「進階」 on every tab. */
@@ -420,7 +425,7 @@ function PeopleTabs({ api, me, permissions, settings, channels, tab, onTab, onIn
         {button('people', '人員')}
         {button('advanced', '進階', waiting > 0 && <> <span className="badge" title={`${String(waiting)} 項等確認`}>{waiting}</span></>)}
       </nav>
-      {settings?.admin_user_id === me && <LateNotice api={api} />}
+      <AdminLateNotice api={api} me={me} settings={settings} />
       {tab === 'advanced'
         ? <PeopleAdvanced api={api} me={me} settings={settings} changes={changes} changesProblem={changesProblem}
           onChanges={readChanges} onSettings={onSettings} onPeople={() => { onTab('people'); }} onOrgUnits={onOrgUnits} onStale={onStale} />
@@ -434,7 +439,9 @@ export function PeopleAccessPage({ permissions, tab = 'people', ...rest }: {
   channels: readonly Channel[]; tab?: PeopleTab; onTab: (tab: PeopleTab) => void; onInvite: () => void;
   onSettings: (settings: TierSettings) => void; onOrgUnits: () => void; onStale: () => void;
 }) {
-  if (!permissions) return <section className="content"><p className="muted">載入中…</p></section>;
+  // My permissions come from the permission service. While it does not answer, the admin still reads here what waits for it.
+  if (!permissions) return <section className="content people-page">
+    <AdminLateNotice api={rest.api} me={rest.me} settings={rest.settings} /><p className="muted">載入中…</p></section>;
   if (!permissions.manage_tiers) {
     return <section className="content"><header className="section-header"><h1>人員與權限</h1></header>
       <p role="alert">找不到這個頁面，或你沒有權限。</p></section>;

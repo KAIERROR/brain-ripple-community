@@ -1,0 +1,119 @@
+[
+  {
+    "what": "a website with two tools",
+    "content": {
+      "op": "accept",
+      "server": {
+        "name": "Notion",
+        "transport": "http",
+        "target": "https://mcp.notion.com:443/mcp"
+      },
+      "tools": [
+        {
+          "tool": "notion-fetch",
+          "schema_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "tool": "notion-create-pages",
+          "schema_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ]
+    },
+    "server_hash": "f079ac38bc4d6b5493b0b0013b283830",
+    "fingerprint": "d5ef00c37a40c43b7bedce2c1d4ad7c9a1ebf820f47c54b599b3e95de90437b6"
+  },
+  {
+    "what": "the same tools the other way round",
+    "content": {
+      "op": "accept",
+      "server": {
+        "name": "Notion",
+        "transport": "http",
+        "target": "https://mcp.notion.com:443/mcp"
+      },
+      "tools": [
+        {
+          "tool": "notion-create-pages",
+          "schema_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        {
+          "tool": "notion-fetch",
+          "schema_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ]
+    },
+    "server_hash": "f079ac38bc4d6b5493b0b0013b283830",
+    "fingerprint": "c3f98bb3103f8dc27d8b0f2bcd5fa03d11a31766033fc39be41d552e2803abf1"
+  },
+  {
+    "what": "a program with no tools",
+    "content": {
+      "op": "accept",
+      "server": {
+        "name": "files",
+        "transport": "stdio",
+        "target": "[\"npx\",\"fake-files\"]"
+      },
+      "tools": []
+    },
+    "server_hash": "a91da576146c3b1d63760e28a9d4a60c",
+    "fingerprint": "18186feaa0f9df34ba869989bfe9792b35f20167ba11ba977fd4af9a8cbc573f"
+  },
+  {
+    "what": "Chinese and emoji",
+    "content": {
+      "op": "accept",
+      "server": {
+        "name": "我的工具 🧰👩‍💻",
+        "transport": "sse",
+        "target": "https://mcp.example.test:443/工具/🧰"
+      },
+      "tools": [
+        {
+          "tool": "look",
+          "schema_hash": "0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      ]
+    },
+    "server_hash": "28f50b84317311bba46be141ac7eb31a",
+    "fingerprint": "1cd81f40405eb9a90728264bfccf4ea689d3e61c37cef8b3949f1b8cd1f55a33"
+  },
+  {
+    "what": "quotes, backslashes and line breaks",
+    "content": {
+      "op": "accept",
+      "server": {
+        "name": "a\"b\\c\nd\te\r\u0001 /</",
+        "transport": "stdio",
+        "target": "[\"C:\\\\fake\\\\run.exe\",\"--say=\\\"hi\\\"\",\"two\\nlines\"]"
+      },
+      "tools": [
+        {
+          "tool": "a.b-C_1",
+          "schema_hash": "1111111111111111111111111111111111111111111111111111111111111111"
+        }
+      ]
+    },
+    "server_hash": "5897a81afafe8c2179e4c703cf5fd31f",
+    "fingerprint": "8bbd47a01dd37a68e6293fdc7a55fa15d31491178568e8cbc64864a6e8088c7a"
+  },
+  {
+    "what": "white space inside a name and around an address",
+    "content": {
+      "op": "accept",
+      "server": {
+        "name": "a  b",
+        "transport": "stdio",
+        "target": " [\"fake\"] "
+      },
+      "tools": [
+        {
+          "tool": "look",
+          "schema_hash": "2222222222222222222222222222222222222222222222222222222222222222"
+        }
+      ]
+    },
+    "server_hash": "4a6ed0e5836cac65ed6ec07a2c0060f6",
+    "fingerprint": "aed852ac43c30c2e1d446fadbd2f033df8a1afdd039745c3744a147eae2525c2"
+  }
+]

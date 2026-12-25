@@ -1,0 +1,14 @@
+# test: apps/web/src/change-drafts.test.tsx
+# expect-red: where the names go is said until the person closes it
+diff --git a/apps/web/src/change-drafts.tsx b/apps/web/src/change-drafts.tsx
+--- a/apps/web/src/change-drafts.tsx
++++ b/apps/web/src/change-drafts.tsx
+@@ -299,7 +299,7 @@
+ 
+ /** Said before the first request, until the person closes it: what the agent looks up leaves for the person's own AI account. */
+ export function ChangeDraftNotice({ me }: { me: string }) {
+-  const [shown, setShown] = useState(() => !noticeRead(me));
++  const [shown, setShown] = useState(() => noticeRead(me));
+   if (!shown) return null;
+   return (
+     <p className="notice change-draft-notice" role="note">

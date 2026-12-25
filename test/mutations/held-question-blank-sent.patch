@@ -1,0 +1,14 @@
+# test: apps/web/src/held-question-card.test.tsx
+# expect-red: blank text cannot be sent; edited text goes out trimmed
+diff --git a/apps/web/src/cards/decision-card.tsx b/apps/web/src/cards/decision-card.tsx
+--- a/apps/web/src/cards/decision-card.tsx
++++ b/apps/web/src/cards/decision-card.tsx
+@@ -118,7 +118,7 @@
+           : '核准後，頻道裡的固定句會換成這段文字；放棄的話，頻道留著固定句。'}</p>
+         <div className="form-actions">
+           {approve && onRelease && (
+-            <button type="button" className="primary" disabled={!canAnswer || busy || !text.trim()}
++            <button type="button" className="primary" disabled={!canAnswer || busy}
+               onClick={event => { pressHeld(event, () => onRelease(text.trim())); }}>{approve.label}</button>
+           )}
+           {answers.map(option => (

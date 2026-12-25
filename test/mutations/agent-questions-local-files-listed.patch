@@ -3,12 +3,12 @@
 diff --git a/apps/api/src/a2a-asking.ts b/apps/api/src/a2a-asking.ts
 --- a/apps/api/src/a2a-asking.ts
 +++ b/apps/api/src/a2a-asking.ts
-@@ -107,7 +107,7 @@ export async function claimedA2a(o: Orchestrator, tx: DbTransaction, session: Db
+@@ -161,7 +161,7 @@ export async function claimedA2a(o: Orchestrator, tx: DbTransaction, session: Db
      where tenant_id = ${session.tenantId} and id = ${task.id}`.execute(tx)).rows.at(0);
    if (!marks) return undefined;
    Object.assign(task, marks);
 -  if (task.local_touched || task.local_notes_read) return undefined;
 +  if (task.local_notes_read) return undefined;
    if (task.origin === 'a2a') return { role: await o.mergedGroup(tx, session, task.id) ? 'merged' : 'reply' };
-   const refusal = await askRefusal(o, tx, session, task, bridgeId);
-   const entry = task.handoff.entry;
+   if (task.people_touched) return undefined;
+   const refusal = await askRefusal(o, tx, session, task, bridgeId, { kind: 'claim' });

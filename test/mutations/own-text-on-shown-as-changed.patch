@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-texts.test.ts
+# expect-red: leaves what is on as it is when another one is named
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index 08f6acb10..215cc41cd 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -270,7 +270,7 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles, texts:
+ 
+   /** The list as it is now, with the text that was not turned on marked: its file is another one than the person was shown. */
+   function notThatFile(list: DesktopOutput<'extensions_list'>, id: string | undefined): DesktopOutput<'extensions_list'> {
+-    return id === undefined ? { ...list, claude_md: { ...list.claude_md, changed: !list.claude_md.enabled } }
++    return id === undefined ? { ...list, claude_md: { ...list.claude_md, changed: true } }
+       : { ...list, skills: list.skills.map(item => (item.id === id ? { ...item, changed: !item.enabled } : item)) };
+   }
+ 

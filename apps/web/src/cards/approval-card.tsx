@@ -13,7 +13,7 @@ import { isTauri } from '@tauri-apps/api/core';
 
 import { AgentText } from '../agent-text.tsx';
 import { editableFields, notEditableNotice, type EditableDraft } from '../approval-edit.ts';
-import { approveOf, pressedByHuman, signedByHuman } from '../human-press.ts';
+import { approveOf, pressedByHuman, signedByHuman, useProofNeededCheck } from '../human-press.ts';
 import type { ButtonClick, HumanAction } from '../notch.tsx';
 import type { ApprovalChoice } from '../s5a-api.ts';
 import { ApprovalEditor } from './approval-edit-view.tsx';
@@ -45,6 +45,7 @@ export function ApprovalCardView({ approval, agentName, work, me, onDecide, onRe
   const [error, setError] = useState('');
   const [editing, setEditing] = useState<EditableDraft | 'none' | null>(null);
   const actions = approvalActions(approval, me, now);
+  useProofNeededCheck(actions.approve);
   const fields = editableFields(approval);
   const elsewhere = isPaymentApproval(approval) && !desktop;
   const canEdit = edit !== undefined && fields.length > 0 && !isPaymentApproval(approval);

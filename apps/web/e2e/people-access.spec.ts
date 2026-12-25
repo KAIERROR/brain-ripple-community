@@ -1,11 +1,12 @@
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page, TestInfo } from '@playwright/test';
+import { agentApiPaths } from '@brain-ripple/contracts/a2a';
 import { channelRecord } from '@brain-ripple/contracts/chat';
 import { defaultTierLabels, invitationCreated, memberApiPaths, memberTierList, workspaceApiPaths } from '@brain-ripple/contracts/members';
 import type { LateChanges } from '@brain-ripple/contracts/members';
 import { orgUnitRoutes, orgUnitCreate } from '@brain-ripple/contracts/org-units';
 
-import { category, rail, sidebar, signInHere } from './nav.ts';
+import { answered, category, rail, sidebar, signInHere } from './nav.ts';
 import { readSynced } from './synced-read.ts';
 
 const contexts: BrowserContext[] = [];
@@ -259,4 +260,45 @@ test('權限變更太久沒生效：管理員看得到有幾筆、從什麼時�
   expect((await alice.request.get(workspaceApiPaths.lateChanges)).status()).toBe(200);
   const erin = await signIn(browser, 'erin');
   expect((await erin.request.get(workspaceApiPaths.lateChanges)).status()).toBe(403);
+});
+
+test('權限服務沒有回應時新開人員與權限：管理員仍看得到有幾筆沒生效，不是管理員的人只看到載入中', async ({ browser }, testInfo) => {
+  const late: LateChanges = { count: 3, since: new Date(Date.now() - 12 * 60_000).toISOString() };
+  /** The people page opened by its address while the server cannot say what this person may do. */
+  const openWhileDown = async (who: string) => {
+    const page = await signIn(browser, who);
+    const asked: string[] = [];
+    await page.route('**' + agentApiPaths.me, route => route.fulfill({ status: 503,
+      json: { error: { code: 'UNAVAILABLE', message: '服務暫時無法使用，請稍後再試。', retryable: true } } }));
+    await page.route('**' + workspaceApiPaths.lateChanges, route => { asked.push(who); return route.fulfill({ json: late }); });
+    const settings = answered(page, memberApiPaths.tierSettings);
+    await page.goto('/#/people');
+    expect((await settings).status()).toBe(200);
+    const content = page.locator('.people-page');
+    await expect(content.getByText('載入中…', { exact: true })).toBeVisible();
+    return { page, asked, content, notice: content.getByRole('status').filter({ hasText: '權限變更還沒生效' }) };
+  };
+
+  const { page: alice, content, notice } = await openWhileDown('alice');
+  await expect(notice).toContainText('有 3 筆權限變更還沒生效');
+  await expect(notice).toContainText('請找負責主機的人。');
+  await picture(alice, testInfo, 'late-changes-loading-wide');
+  await phone(alice);
+  await expect(notice).toBeVisible();
+  await expect(content.getByText('載入中…', { exact: true })).toBeVisible();
+  await picture(alice, testInfo, 'late-changes-loading-phone');
+
+  const erin = await openWhileDown('erin');
+  // Coming back to the page reads again whatever the page reads.
+  await erin.page.evaluate(() => { window.dispatchEvent(new Event('focus')); });
+  await expect(erin.content.getByText('載入中…', { exact: true })).toBeVisible();
+  await expect(erin.notice).toHaveCount(0);
+  expect(erin.asked).toEqual([]);
+  await picture(erin.page, testInfo, 'late-changes-loading-not-admin');
+
+  // The service answers again: the page is whole, with the notice once.
+  await alice.unroute('**' + agentApiPaths.me);
+  await alice.reload();
+  await expect(alice.getByRole('region', { name: /^公司的人 \d+$/ })).toBeVisible();
+  await expect(alice.getByRole('status').filter({ hasText: '權限變更還沒生效' })).toHaveCount(1);
 });

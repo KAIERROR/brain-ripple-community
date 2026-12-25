@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/this-mac.test.tsx
+# expect-red: MCP: turning on and off says what it does, an off the server has not got is named, one question at a time
+diff --git a/apps/web/src/this-mac/extensions.tsx b/apps/web/src/this-mac/extensions.tsx
+--- a/apps/web/src/this-mac/extensions.tsx
++++ b/apps/web/src/this-mac/extensions.tsx
+@@ -134,7 +134,7 @@
+                   <button type="button" disabled={mcp.busy} onClick={() => { mcp.turnOn(server.id); }}>確認新的工具清單</button>
+                 )}
+                 <label>
+-                  <input type="checkbox" role="switch" checked={server.enabled} disabled={mcp.busy && !server.enabled} aria-label={`啟用 ${server.name}`}
++                  <input type="checkbox" role="switch" checked={server.enabled} disabled={false} aria-label={`啟用 ${server.name}`}
+                     onChange={event => { (event.currentTarget.checked ? mcp.turnOn : mcp.turnOff)(server.id); }} />
+                   啟用
+                 </label>
