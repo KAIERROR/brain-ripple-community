@@ -6,7 +6,9 @@ import { meView } from '@brain-ripple/contracts/auth';
 import { channelCreate, channelRecord, messagePage, messageRecord } from '@brain-ripple/contracts/chat';
 import { attachmentRecord, dmApiPaths, dmSend } from '@brain-ripple/contracts/dm';
 import { defaultTierLabels } from '@brain-ripple/contracts/members';
+import type { Message } from '@brain-ripple/contracts/chat';
 
+import { changeLiveMessages } from './live-messages.ts';
 import { rail, signInHere } from './nav.ts';
 
 const link = '/#/work-removal/output/tsk_example1';
@@ -56,6 +58,10 @@ test('移除連結：沒登入只看到登入頁；登出後表單馬上消失�
 test('頻道裡的 Agent 摘要含有被移除的成果：讀作「已由管理員移除」，人自己打的同樣幾個字不改', async ({ browser }) => {
   const context = await browser.newContext();
   const page = await context.newPage();
+  // The fixture has no Agent summary with a removed output, so the second message is read as one, also when it comes live.
+  let summary = '';
+  const asSummary = (message: Message): Message => message.id === summary ? { ...message, kind: 'agent_summary', origin: 'staff' } : message;
+  await changeLiveMessages(page, asSummary);
   await page.goto('/?as=bob');
   await signInHere(page);
   const name = '移除成果 ' + Math.random().toString(36).slice(2, 8);
@@ -68,16 +74,13 @@ test('頻道裡的 Agent 摘要含有被移除的成果：讀作「已由管理�
     return messageRecord.parse(await response.json()).id;
   };
   const typed = await post('為什麼寫已由管理員移除？');
-  const summary = await post('做完了：已由管理員移除');
-  // The fixture has no Agent summary with a removed output, so the second message is read as one.
+  summary = await post('做完了：已由管理員移除');
   await page.route('**/api/channels/' + channel + '/messages*', async route => {
     if (route.request().method() !== 'GET') { await route.fallback(); return; }
     const response = await route.fetch();
     if (!response.ok()) { await route.fulfill({ response }); return; }
     const read = messagePage.parse(await response.json());
-    await route.fulfill({ response, json: {
-      ...read, items: read.items.map(item => item.id === summary ? { ...item, kind: 'agent_summary', origin: 'staff' } : item),
-    } });
+    await route.fulfill({ response, json: { ...read, items: read.items.map(asSummary) } });
   });
   await page.goto('/#/channel/' + channel + '/' + encodeURIComponent('摘要'));
   const shown = page.locator(`[data-id="${summary}"]`);

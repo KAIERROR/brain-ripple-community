@@ -1,0 +1,15 @@
+# test: packages/audit/src/visibility.test.ts
+# expect-red: gives a reason that is a code, and a limited source as a missing permission
+diff --git a/packages/audit/src/visibility.ts b/packages/audit/src/visibility.ts
+index 309d50937..96e46ea82 100644
+--- a/packages/audit/src/visibility.ts
++++ b/packages/audit/src/visibility.ts
+@@ -350,7 +350,7 @@ export function auditParts(action: string, metadata: AuditMetadata): AuditParts
+     agentId: text('agent_id', /^agt_[A-Za-z0-9_-]{1,64}$/),
+     conversationId: text('conversation_id', channel) ?? text('channel_id', channel),
+     // The Bridge of the asking task is told only 'permission' for a limited source; the admin is told the same.
+-    reason: reason === 'limited_source' ? 'permission' : reason,
++    reason: reason,
+     details,
+   };
+ }

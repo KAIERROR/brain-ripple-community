@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-records.integration.ts
+# expect-red: audit records: only those of the own company; a cursor of another company is as wrong as one that does not exist
+diff --git a/apps/api/src/audit-routes.ts b/apps/api/src/audit-routes.ts
+index 7781a7adc..8334137e1 100644
+--- a/apps/api/src/audit-routes.ts
++++ b/apps/api/src/audit-routes.ts
+@@ -208,7 +208,7 @@ async function startBefore(tx: DbTransaction, tenantId: string, to: string, read
+ async function placeOf(tx: DbTransaction, tenantId: string, cursor: string) {
+   const row = (await sql<{ seq: string }>`select seq from audit_records
+     where tenant_id = ${tenantId} and id = ${cursor}`.execute(tx)).rows.at(0);
+-  if (!row) throw new ApiError('BAD_REQUEST');
++  if (!row) return null;
+   return row.seq;
+ }
+ 

@@ -1,0 +1,16 @@
+# test: apps/api/test/rls-audit-records.integration.ts
+# expect-red: audit records: one about a thing above the levels the permission service allows is left out
+diff --git a/apps/api/src/audit-routes.ts b/apps/api/src/audit-routes.ts
+index 7781a7adc..f0ae89a5b 100644
+--- a/apps/api/src/audit-routes.ts
++++ b/apps/api/src/audit-routes.ts
+@@ -107,8 +107,7 @@ class Reader {
+   /** As rows, for a table whose own page also asks for the data level of the row. */
+   private async levelRows(table: string, ids: readonly string[]) {
+     return withoutChannel((await sql<{ id: string }>`select id from ${sql.table(table)}
+-      where tenant_id = ${this.session.tenantId} and id = any(${ids}::text[])
+-        and data_level = any(${await this.myLevels()}::text[])`.execute(this.tx)).rows.map((row) => row.id));
++      where tenant_id = ${this.session.tenantId} and id = any(${ids}::text[])`.execute(this.tx)).rows.map((row) => row.id));
+   }
+ 
+   /** The channel of each id. Row security shows messages and files of channels the person reads. */

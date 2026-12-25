@@ -1,10 +1,10 @@
 # test: apps/api/test/rls-data-tables-agent.integration.ts
 # expect-red: a task that went to another Bridge while its write came in writes nothing
 diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
-index 9ea41ba..10f5ae4 100644
+index 8f58428..7091dc1 100644
 --- a/apps/api/src/kb-routes.ts
 +++ b/apps/api/src/kb-routes.ts
-@@ -790,7 +790,9 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
+@@ -805,7 +805,9 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
      const lockTask = (c: { get: (key: 'bridge') => { session: DbSession; bridgeId: string } }, taskId: string): LockTask =>
        async (tx) => {
          const { session, bridgeId } = c.get('bridge');

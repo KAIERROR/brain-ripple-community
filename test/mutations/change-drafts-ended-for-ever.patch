@@ -1,0 +1,13 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: the list says for three days which ones ended without a press
+diff --git a/apps/api/src/change-drafts.ts b/apps/api/src/change-drafts.ts
+--- a/apps/api/src/change-drafts.ts
++++ b/apps/api/src/change-drafts.ts
+@@ -200,7 +200,6 @@
+       case status when 'void' then 'void' else 'expired' end as status, coalesce(decided_at, expires_at) as ended_at
+     from staff_change_drafts where tenant_id = ${session.tenantId} and requested_by = ${session.userId}
+       and (status in ('expired', 'void') or (status = 'open' and expires_at <= now()))
+-      and coalesce(decided_at, expires_at) > now() - make_interval(days => ${changeDraftLimits.ended_days}::int)
+     order by created_at desc, id desc limit ${changeDraftLimits.daily}`.execute(tx)).rows;
+   return rows.map(({ id, agent_id, kind, status, created_at, ended_at }): ChangeDraftEnded =>
+     ({ id, agent_id, kind, status, created_at: created_at.toISOString(), ended_at: ended_at.toISOString() }));

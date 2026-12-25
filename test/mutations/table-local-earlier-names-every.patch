@@ -1,0 +1,15 @@
+# test: apps/api/test/table-local-marks.integration.ts
+# expect-red: tables already stored are marked by the runs that wrote in them, also after a person changed the row
+diff --git a/apps/api/migrations/197-table-local-marks.sql b/apps/api/migrations/197-table-local-marks.sql
+index 8eccce6..af2047f 100644
+--- a/apps/api/migrations/197-table-local-marks.sql
++++ b/apps/api/migrations/197-table-local-marks.sql
+@@ -65,7 +65,7 @@ UPDATE data_tables d SET from_local_notes = true
+     WHERE w.tenant_id = d.tenant_id AND w.table_id = d.id AND w.local);
+ UPDATE data_tables d SET name_from_local = true
+   WHERE NOT d.name_from_local AND EXISTS (SELECT FROM agent_table_writes w
+-    WHERE w.tenant_id = d.tenant_id AND w.table_id = d.id AND w.local AND w.named);
++    WHERE w.tenant_id = d.tenant_id AND w.table_id = d.id AND w.local);
+ UPDATE agent_memories m SET from_local = true
+   FROM agent_tasks t
+   WHERE t.local_notes_read AND t.tenant_id = m.tenant_id AND t.id = m.source_task_id AND NOT m.from_local;

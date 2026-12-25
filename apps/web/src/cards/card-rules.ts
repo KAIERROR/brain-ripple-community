@@ -1,5 +1,6 @@
 import { hiddenAgentId } from '@brain-ripple/contracts/a2a';
 import type { AgentTask, Approval, DecisionCard } from '@brain-ripple/contracts/a2a';
+import type { Agent } from '@brain-ripple/contracts/agents';
 import { asksEachTime } from '@brain-ripple/contracts/desktop';
 import { paymentAction, paymentApprovalMinutes } from '@brain-ripple/contracts/takeover-payment';
 import type { TakeoverCard } from '@brain-ripple/contracts/takeover-payment';
@@ -148,6 +149,13 @@ export const taskEndedNotice = '這件工作已經結束了。';
 export const taskAlreadyEnded = (problem: unknown) =>
   typeof problem === 'object' && problem !== null && 'status' in problem && problem.status === 409;
 
+/** An Agent's question that a check held back, which its owner may send. A held card without 核准 stays the plain choice
+ *  it was, and an option that an Agent itself called approve comes without a draft. */
+export function isHeldQuestion(card: Pick<DecisionCard, 'held_message_id' | 'ask_agent_ids' | 'speech_draft' | 'options'>) {
+  return !card.held_message_id && card.ask_agent_ids !== undefined && card.speech_draft !== undefined
+    && card.options.some(option => option.id === 'approve');
+}
+
 /** why 核准 did not go out now (the server checked again; the card stays until the owner tries again or drops it). */
 const heldReleaseRefusals: Partial<Record<string, string>> = {
   guest_present: '頻道裡有訪客，現在不能發出這則回覆。',
@@ -161,6 +169,26 @@ const heldReleaseRefusals: Partial<Record<string, string>> = {
   reply_closed: '這則回覆已經處理過了。',
 };
 export const heldReleaseRefusalWords = (reason: string) => heldReleaseRefusals[reason] ?? '你現在不能發出這則回覆。';
+
+/** The same for a held question. */
+const heldQuestionRefusals: Partial<Record<string, string>> = {
+  guest_present: '頻道裡有訪客，現在不能發出這則提問。',
+  auto_speak_off: '頻道關閉了 Agent 自動發言，現在不能發出。',
+  agent_paused: 'Agent 已暫停，先恢復再核准。',
+  level: '頻道或成員的資料等級不允許發出這則提問。',
+  not_usable: '要問的 Agent 現在不能用，這則提問沒有發出。',
+  not_accepting: '要問的 Agent 現在不收提問。',
+  daily_limit: '今天 Agent 發言或點名的次數已經到上限，明天可以再核准。',
+  hourly_limit: '這一小時 Agent 發言或點名的次數已經到上限，晚一點可以再核准。',
+  thread_limit: '這個主題裡 Agent 連續來回的次數到上限了。你或任何人在同一個主題發一則訊息後，就可以再核准。',
+  reply_closed: '這則提問已經處理過了。',
+  // Other reasons come as this one too, so it does not say that a name for everyone is the only one.
+  permission: '你不能這樣發出這則提問。如果內容有 @所有人 或 @頻道，先拿掉再核准。',
+};
+export const heldQuestionRefusalWords = (reason: string) => heldQuestionRefusals[reason] ?? '這則提問現在不能發出，請稍後再試。';
+
+/** 409 CHANNEL_ARCHIVED for a held reply or question: the card is still open, unlike the other 409s. */
+export const heldChannelArchivedWords = '頻道已封存，現在不能發出。頻道解除封存後，可以再核准。';
 
 // ---- payment approval and 「請你接手」 ---------------------------------------------------------------------
 
@@ -215,6 +243,35 @@ export const fillTitle = '填入登入資料';
 export function fillNotice(approval: Pick<Approval, 'computer_use'>) {
   return approval.computer_use && asksEachTime(approval.computer_use)
     ? '密碼和驗證碼每次都會問你，這次核准只填這一次。網頁換了，這次核准就作廢。' : null;
+}
+
+// ---- allowing an App for the whole conversation -----------------------------------------------------------------
+
+/** The Mac that may offer 「這次對話、這個 App 都允許」 on this card, or null where the card never offers it:
+ *  - a Computer Use step that is still waiting (an ordinary approval card or an MCP card has no App);
+ *  - not one that fills a password or a code: those are asked every time (asksEachTime);
+ *  - the asker's own card, not one for an Agent hidden from them (canDecideApproval);
+ *  - in the DM it belongs to, with the person's own 幕僚 or one of their own personal Agents (never a team Agent);
+ *  - in that DM's current conversation (`current`, inCurrentConversation): a card above the newest 「新對話」 line can
+ *    only be approved once, as the server makes no grant for an older conversation.
+ * The page then shows it only in the app on that Mac (allow-app.tsx). The server checks it all again by itself. */
+export function allowAppMac(
+  approval: Pick<Approval, 'kind' | 'computer_use' | 'bridge_id' | 'status' | 'expires_at' | 'origin_user_id' | 'agent_id' | 'hidden'>,
+  dmAgent: Pick<Agent, 'id' | 'kind' | 'owner_id'>, me: string, current: boolean, now = Date.now(),
+): string | null {
+  const step = approval.kind === 'computer_use' ? approval.computer_use : null;
+  if (!step || asksEachTime(step) || !approval.bridge_id || !current) return null;
+  if (approval.status !== 'pending' || Date.parse(approval.expires_at) <= now || !canDecideApproval(approval, me)) return null;
+  const ownDm = approval.agent_id === dmAgent.id && dmAgent.owner_id === me && (dmAgent.kind === 'staff' || dmAgent.kind === 'personal');
+  return ownDm ? approval.bridge_id : null;
+}
+
+/** Whether the person's message `id` is in the DM's current conversation: none of their later messages in `asked` (the
+ *  DM's own messages, oldest first) started a new one. The message that starts it is in it. Same as the server's
+ *  br_task_conversation: no 「＋ 新對話」 after the message that asked. */
+export function inCurrentConversation(asked: readonly { id: string; context_start?: boolean | undefined }[], id: string): boolean {
+  const at = asked.findIndex(item => item.id === id);
+  return at >= 0 && !asked.slice(at + 1).some(item => item.context_start);
 }
 
 export const paymentBoundNotice = `只付給上面的網站、照上面的總額。付款頁的網址或金額不一樣，這次核准就作廢，會再問你一次。核准後 ${String(paymentApprovalMinutes)} 分鐘內有效，只能用一次。`;
