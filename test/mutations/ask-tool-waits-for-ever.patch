@@ -1,0 +1,14 @@
+# test: apps/bridge-mock/test/agent-part.test.ts
+# expect-red: an owner who never answers does not hold the run for ever
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -792,7 +792,7 @@
+     const end = () => { limit.abort(); };
+     signal.addEventListener('abort', end, { once: true });
+     if (signal.aborted) end();
+-    const timer = setTimeout(end, options.ownerAnswerMs ?? ownerAnswerMaxMs);
++    const timer = setTimeout(end, ownerAnswerMaxMs);
+     try {
+       return await waitForDecision(taskId, limit.signal);
+     } catch (error) {

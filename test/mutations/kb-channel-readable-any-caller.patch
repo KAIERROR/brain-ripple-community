@@ -1,10 +1,10 @@
 # test: apps/api/test/kb-channel-readers.integration.ts
 # expect-red: a caller who is not a member of the channel, or asks for another company, gets no document
-diff --git a/apps/api/migrations/211-kb-read-rule-for-many.sql b/apps/api/migrations/211-kb-read-rule-for-many.sql
-index 4ae07db3..6f513fd8 100644
---- a/apps/api/migrations/211-kb-read-rule-for-many.sql
-+++ b/apps/api/migrations/211-kb-read-rule-for-many.sql
-@@ -48,8 +48,7 @@ CREATE OR REPLACE FUNCTION br_kb_channel_readable(p_channel text, p_docs text[])
+diff --git a/apps/api/migrations/217-kb-channel-readers-count.sql b/apps/api/migrations/217-kb-channel-readers-count.sql
+index 4cfde404..20145c2e 100644
+--- a/apps/api/migrations/217-kb-channel-readers-count.sql
++++ b/apps/api/migrations/217-kb-channel-readers-count.sql
+@@ -10,8 +10,7 @@ CREATE OR REPLACE FUNCTION br_kb_channel_readable(p_channel text, p_docs text[])
      WITH people AS MATERIALIZED (SELECT m.user_id FROM channel_members m
                                     WHERE m.tenant_id = br_tenant() AND m.channel_id = p_channel),
           asked AS MATERIALIZED (SELECT DISTINCT x.doc FROM unnest(p_docs) AS x(doc)
@@ -13,4 +13,4 @@ index 4ae07db3..6f513fd8 100644
 +                                  WHERE x.doc IS NOT NULL AND cardinality(p_docs) <= 1000),
           ok AS (SELECT r.doc_id, r.user_id FROM br_kb_users_can_read(br_tenant(),
                    ARRAY(SELECT a.doc FROM asked a), ARRAY(SELECT p.user_id FROM people p)) r)
-     -- Every reader it gives is one of the members, so a document all of them read has as many readers as members.
+     -- Every reader it gives is one of the members and comes once for a document, so a document all of them read has as
