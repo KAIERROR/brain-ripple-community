@@ -33,6 +33,10 @@ test('Mutations and Listed checks may not save a cache', () => {
   }
 });
 
+test.each(['nightly.yml', 'flaky.yml'])('%s may not save a cache', (file) => {
+  expect(workflow(file).match(/.*cache-mode.*/g)).toEqual(['cache-mode: read']);
+});
+
 test('CI restores the model by the hash of its lock and always checks it', () => {
   expect(ci).toContain(restore() + fetchStep('', ''));
 });

@@ -13,9 +13,11 @@ const edit = 'policies kb_edit_app (br_kb_can_edit) and kb_organize_app (br_kb_c
   'trigger kb_docs_organize_guard: changing it needs br_kb_can_edit on the old row';
 const organize = 'policy kb_organize_app (USING br_kb_can_manage, WITH CHECK br_kb_can_add(space_id, data_level)) and ' +
   'trigger kb_docs_organize_guard (edit right on the old row; folder, level and add right checked on the new row)';
-const exported = 'copies the value of the caller\'s own personal documents into the export zip, as data; ' +
-  'which documents it returns depends on the space\'s owner, member_departures and the held mark only, never on this ' +
-  'column';
+const exported = 'names the column of the same name of kb_revisions: the export gives the version of the moment the caller ' +
+  'left, as data, and never reads this column of kb_docs; which documents it returns depends on the space\'s owner, ' +
+  'member_departures, the held mark and departed_rev only';
+const ofThatDay = 'reads it from kb_revisions, the version of the moment the caller left, never from kb_docs, ';
+const departedRev = 'departed_rev, which only leaving and coming back set (trigger kb_docs_departed_rev_update)';
 const heldMark = 'only the database sets kb_docs.held (trigger kb_docs_hold_update computes it again, also when the ' +
   'app names the column), so a change of this column can hide a document and never show one; ';
 const counted = heldMark + 'the caller learns numbers, ';
@@ -42,8 +44,8 @@ export default [
     table: 'kb_docs', columns: ['body'],
     readBy: {
       br_departed_export: exported,
-      br_departed_export_index: 'returns the size of the caller\'s own personal documents, to plan the parts of the ' +
-        'export; which documents it lists never depends on this column',
+      br_departed_export_index: ofThatDay + 'for the size of the document in the plan of the parts; which documents it ' +
+        'lists never depends on this column',
       br_kb_share_to_company: shareSource,
       br_kb_move_revision_space: moved,
       br_kb_docs_organize_guard: 'compares NEW.body with OLD.body only to tell a text edit (needs the edit right) ' +
@@ -65,8 +67,8 @@ export default [
     table: 'kb_docs', columns: ['title'],
     readBy: {
       br_departed_export: exported,
-      br_departed_export_index: 'returns the size of the caller\'s own personal documents, to plan the parts of the ' +
-        'export; which documents it lists never depends on this column',
+      br_departed_export_index: ofThatDay + 'for the size of the document in the plan of the parts; which documents it ' +
+        'lists never depends on this column',
       br_kb_share_to_company: shareSource,
       br_kb_move_revision_space: moved,
       br_kb_docs_organize_guard: 'compares NEW.title with OLD.title only to tell a text edit from leaving the archive ' +
@@ -136,8 +138,7 @@ export default [
       br_kb_setup_preview_docs: 'counts the names in a waiting folder that hold a sensitive word, for the core tier: a ' +
         'number, never a name. Nobody has the edit right in a waiting folder, so only the sync changes a path there',
       br_departed_export: exported,
-      br_departed_export_index: 'lists the paths of the caller\'s own personal documents, as data; which documents it ' +
-        'lists never depends on this column',
+      br_departed_export_index: ofThatDay + 'and lists it as data; which documents it lists never depends on this column',
       br_kb_share_to_company: 'the file name of the caller\'s own original names the copy in the target ' +
         'space\'s folder; a taken name gets a number; no permission depends on it',
       br_kb_set_share_links: 'the copy\'s file name, to resolve links that name it; a link shows its target ' +
@@ -164,6 +165,10 @@ export default [
       br_kb_newly_held: 'returns the space of the documents this transaction has just held, for their audit rows',
       br_departed_export: 'finds the documents of the departed caller\'s own personal space; ' + frozen,
       br_departed_export_index: 'lists the same documents as br_departed_export; ' + frozen,
+      br_kb_freeze_departed_personal_spaces: 'trigger: finds the documents of the folders that freeze now, to note the ' +
+        'version each one has; a document moves into a personal space only by its owner (br_kb_can_add)',
+      br_kb_unfreeze_returned_personal_spaces: 'trigger: finds the documents of the returned person\'s own folders, to ' +
+        'forget the noted version; ' + frozen,
       br_kb_due_personal_spaces: 'counts the documents of a frozen space that is due; ' + frozen,
       br_kb_frozen_personal_spaces: 'counts the documents of each frozen space for the core tier; ' + frozen,
       br_kb_personal_purge_tenants: 'lists workspaces with a due frozen space that still holds documents; ' + frozen,
@@ -246,6 +251,11 @@ export default [
   {
     table: 'kb_docs', columns: ['rev'],
     readBy: {
+      br_kb_freeze_departed_personal_spaces: 'trigger: copies it to departed_rev when the owner leaves, so the export gives ' +
+        'that version; only the owner may edit a document of their own folder (br_kb_can_edit), and nobody once it is frozen',
+      br_departed_export: 'the number of the version in kb_revisions, compared with ' + departedRev + '; never reads kb_docs.rev',
+      br_departed_export_index: 'the number of the version in kb_revisions, compared with ' + departedRev +
+        '; never reads kb_docs.rev',
       br_kb_move_revision_space: moved,
       br_kb_share_to_company: 'the next number of the copy\'s version (kb_revisions is unique per document and ' +
         'number, so a changed number never overwrites a version) and origin_revision_id, which only drives the ' +

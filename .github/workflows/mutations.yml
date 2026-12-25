@@ -9,22 +9,25 @@ on:
       - 'test/mutations/**'
       - .github/workflows/mutations.yml
       - scripts/mutation-check.mjs
-  # From listed-checks.yml: runs what test/check-list.txt names instead.
+  # From listed-checks.yml: runs what test/check-list.txt names instead. From nightly.yml: every patch of one part.
   workflow_call:
     inputs:
       listed: { type: boolean, required: true }
+      part: { type: string, required: false, default: '' }
 
 permissions:
   contents: read
 
 cache-mode: read
 
+# The parts of the nightly run each have their own group, so that one does not stop another.
 concurrency:
-  group: mutations-${{ github.ref }}
+  group: mutations-${{ github.ref }}-${{ inputs.part }}
   cancel-in-progress: true
 
 env:
-  FROM: ${{ inputs.listed && 'list' || 'changes' }}
+  FROM: ${{ inputs.part && 'all' || inputs.listed && 'list' || 'changes' }}
+  PART: ${{ inputs.part }}
 
 jobs:
   plan:
@@ -44,8 +47,8 @@ jobs:
         with: { node-version-file: .nvmrc, package-manager-cache: false }
       - id: plan
         env:
-          BASE: ${{ inputs.listed && 'origin/main' || 'HEAD^1' }}
-        run: node scripts/mutation-check.mjs plan --base "$BASE" --from "$FROM"
+          BASE: ${{ inputs.part && 'HEAD' || inputs.listed && 'origin/main' || 'HEAD^1' }}
+        run: node scripts/mutation-check.mjs plan --base "$BASE" --from "$FROM" --part "$PART"
       # The database image of the run job, as in ci.yml: a job pulls its service container before its first step.
       - id: images
         run: |
@@ -142,7 +145,7 @@ jobs:
           DATABASE_URL: postgresql://brain_ripple_app:brain_ripple_app@${{ env.E2E_DATABASE }}
           DATABASE_MIGRATION_URL: postgresql://brain_ripple:brain_ripple@${{ env.E2E_DATABASE }}
           E2E_APP_DATABASE_URL: postgresql://brain_ripple_app:brain_ripple_app@${{ env.E2E_DATABASE }}
-        run: node scripts/mutation-check.mjs run --base "$BASE" --from "$FROM" --group "$GROUP"
+        run: node scripts/mutation-check.mjs run --base "$BASE" --from "$FROM" --part "$PART" --group "$GROUP"
 
   # The groups of the tests that only build on macOS: the vault helper's Swift tests and the desktop app's tests with real
   # windows. They need no packages, database or browser.
@@ -176,12 +179,12 @@ jobs:
         env:
           BASE: ${{ needs.plan.outputs.base }}
           GROUP: ${{ matrix.group }}
-        run: node scripts/mutation-check.mjs run --base "$BASE" --from "$FROM" --group "$GROUP"
+        run: node scripts/mutation-check.mjs run --base "$BASE" --from "$FROM" --part "$PART" --group "$GROUP"
 
   # The one check to look at: red unless every patch of the plan ran and turned its test red, and every listed test file passed.
   # Each group runs in one of the two jobs, so its done_ value is empty in the other.
   mutations:
-    name: ${{ inputs.listed && 'result' || 'mutations' }}
+    name: ${{ (inputs.listed || inputs.part) && 'result' || 'mutations' }}
     needs: [plan, run, macos]
     if: always()
     runs-on: ubuntu-24.04

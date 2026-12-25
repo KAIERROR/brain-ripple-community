@@ -1,0 +1,15 @@
+# test: apps/web/src/shortcut-list.test.tsx
+# expect-red: its shortcut opens it, also from a box that is being typed in, and closes it; a held key does it once
+diff --git a/apps/web/src/shortcut-list.tsx b/apps/web/src/shortcut-list.tsx
+index add4e7379..407f323af 100644
+--- a/apps/web/src/shortcut-list.tsx
++++ b/apps/web/src/shortcut-list.tsx
+@@ -25,7 +25,7 @@ const groups = (): { name: string; rows: { label: string; keys: string[] }[] }[]
+ 
+ export function ShortcutList({ open, onOpen }: { open: boolean; onOpen: (open: boolean) => void }) {
+   const id = useId();
+-  useShortcut('list', () => { if (open || !windowOpen()) onOpen(!open); });
++  useShortcut('list', () => { if (open || !windowOpen()) onOpen(true); });
+   if (!open) return null;
+   return (
+     <Modal label="快捷鍵" onClose={() => { onOpen(false); }}>

@@ -34,6 +34,7 @@ import { SkillsPage } from './skills-views.tsx';
 import { movedAddress, parseRoute, routeHash } from './route.ts';
 import type { Route } from './route.ts';
 import { SearchView } from './search.tsx';
+import { ShortcutList } from './shortcut-list.tsx';
 import { dmTitle } from './dm-names.ts';
 import { Sidebar } from './sidebar.tsx';
 import { useAgents } from './use-agents.ts';
@@ -228,6 +229,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
   const requests = usePromotions(api_.promotions, user.id, chat);
   const [s5aContext] = useState(() => ({ api: s5a, me: user.id }));
   const [signingOut, setSigningOut] = useState(false);
+  const [shortcutsShown, setShortcutsShown] = useState(false);
   // The channel (and topic) I was last in: the default background for a 幕僚 request.
   const [context, setContext] = useState<StaffContext>({});
   const routeChannel = route.view === 'channel' ? route.id : undefined;
@@ -460,6 +462,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
             onMore={() => { setMoreOpen(open => !open); setColumnOpen(true); }}
             onSettings={() => { openSection('settings'); }}
             onRunStatus={() => { openSection('home'); navigate({ view: 'home' }); showHomeColumn('doing'); }}
+            onShortcuts={() => { setShortcutsShown(true); }}
             onSignOut={() => {
               setSigningOut(true);
               void signOut().finally(() => { setSigningOut(false); });
@@ -488,6 +491,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
           {section !== 'settings' && route.view !== 'staff' && <PageHint key={section} me={user.id} page={section} />}
           {main}
         </div>
+        <ShortcutList open={shortcutsShown} onOpen={setShortcutsShown} />
       </div>
       </WorkspaceNamesContext>
     </S5aContext>
