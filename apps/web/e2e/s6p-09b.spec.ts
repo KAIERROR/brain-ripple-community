@@ -95,3 +95,18 @@ test('同意卡開著時編輯、刪除私訊：卡上馬上換成新內容，�
   await expect(card).toContainText('報價單放這裡（假資料），你看一下。');
   await page.screenshot({ path: test.info().outputPath('s5k-01e-deleted.png') });
 });
+
+test('in a direct message the box does what its hint says: @ lists the members, Enter sends', async ({ page }) => {
+  await openBobDm(page);
+  const box = page.getByRole('textbox', { name: '訊息', exact: true });
+  await expect(box.locator('p')).toHaveAttribute('data-placeholder', '按 Enter 送出，打 @ 提及成員');
+  const members = page.getByRole('listbox', { name: '提及成員' });
+  await box.pressSequentially('@');
+  await expect(members.getByRole('option', { name: /Bob/ })).toBeVisible();
+  await box.press('Backspace');
+  await expect(members).toHaveCount(0);
+  await box.pressSequentially('用 Enter 送的');
+  await box.press('Enter');
+  await expect(messages(page).locator('li.message', { hasText: '用 Enter 送的' })).toBeVisible();
+  await expect(box).toHaveText('');
+});
