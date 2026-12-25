@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: who comes back has no version of their departure left, and the next departure sets the one of that day
+diff --git a/apps/api/migrations/201-kb-departed-export-version.sql b/apps/api/migrations/201-kb-departed-export-version.sql
+index 2de9f566..515220de 100644
+--- a/apps/api/migrations/201-kb-departed-export-version.sql
++++ b/apps/api/migrations/201-kb-departed-export-version.sql
+@@ -109,8 +109,6 @@ CREATE OR REPLACE FUNCTION br_kb_unfreeze_returned_personal_spaces() RETURNS tri
+       FOR v_space IN SELECT s.id FROM kb_spaces s WHERE s.tenant_id = OLD.tenant_id AND s.kind = 'personal'
+           AND s.owner_id = OLD.user_id ORDER BY s.id LOOP
+         PERFORM br_kb_recheck_space(OLD.tenant_id, v_space);
+-        UPDATE kb_docs SET departed_rev = NULL
+-          WHERE tenant_id = OLD.tenant_id AND space_id = v_space AND departed_rev IS NOT NULL;
+       END LOOP;
+     END IF;
+     RETURN OLD;
