@@ -1,0 +1,17 @@
+test/mutations/schedule-limit-no-standing-words.patch
+test/mutations/schedule-limit-saved-wider.patch
+test/mutations/schedule-paused-words-not-owner.patch
+test/mutations/schedule-resume-condition-told-events.patch
+test/mutations/schedule-resume-events-not-told.patch
+test/mutations/schedule-resume-for-anyone.patch
+test/mutations/schedule-resume-without-asking.patch
+test/mutations/schedule-switch-resumes-without-asking.patch
+test/mutations/staff-start-connected-asked-again.patch
+test/mutations/staff-start-invite-without-permission.patch
+test/mutations/staff-start-link-overridden.patch
+test/mutations/staff-start-not-opened-first.patch
+test/mutations/staff-start-notice-missing.patch
+test/mutations/staff-start-skip-forgotten.patch
+test/mutations/staff-start-sleeping-computer-not-connected.patch
+test/mutations/test-run-paused-says-refresh.patch
+test/mutations/test-run-paused-without-code.patch
