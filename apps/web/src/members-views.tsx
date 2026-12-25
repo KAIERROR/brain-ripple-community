@@ -556,3 +556,4 @@ export function AcceptInvite({ invitationId, signedIn, api, onJoined }: {
     </main>
   );
 }
+

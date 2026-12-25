@@ -263,3 +263,4 @@ export function AuthShell({ inviteApi, drafts = draftStore, children }: {
     <SignedIn key={user.id} user={user} drafts={drafts}>{children(user, { onUnauthorized, onSignedOut: ended, signOut: leave })}</SignedIn>
   </>;
 }
+

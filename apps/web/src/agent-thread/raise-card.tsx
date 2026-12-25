@@ -19,3 +19,4 @@ export function RaiseCard({ raise, me, dm }: { raise: LevelRaise; me: string; dm
       onDecide={async (decision, proof) => { if (decision !== 'keep_draft') await dm.decideLevelRaise(raise.id, decision, proof); }} />
   );
 }
+

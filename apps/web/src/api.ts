@@ -297,3 +297,4 @@ export async function reloadWork(id: string) {
 export async function reloadDecision(id: string) {
   return decisionRecord.parse(await request(resource.decisions + '/' + encodeURIComponent(id)));
 }
+

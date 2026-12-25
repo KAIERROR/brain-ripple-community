@@ -63,3 +63,4 @@ export function TakeoverCardView({ card, onResolve, onReopen, now: fixedNow }: {
     </article>
   );
 }
+
