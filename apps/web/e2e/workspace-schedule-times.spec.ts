@@ -28,7 +28,8 @@ async function pictures(page: Page, name: string, shown: Locator) {
     // On a phone the side column opens over the page. Picking the page in it closes it, as a person would.
     const all = page.getByRole('button', { name: '全部排程', exact: true });
     if (size === 'phone' && await all.isVisible()) await all.click();
-    await shown.scrollIntoViewIfNeeded();
+    // To the middle: scrollIntoViewIfNeeded leaves it where it is when only the bottom bar lies over it.
+    await shown.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
     // Visible is not enough, as the menu or the bottom bar may lie over it.
     await expect.poll(() => shown.evaluate(element => {
       const box = element.getBoundingClientRect();
@@ -95,7 +96,7 @@ test('an hourly schedule names the run it waits for and opens its work, and othe
   await expect(card('每小時看信箱')).toContainText('每小時的第 5 分');
   const note = card('每小時看信箱').getByRole('group', { name: '還沒結束的那一次' });
   await expect(note).toContainText('在等你核准');
-  await expect(note).toContainText('之後又觸發 3 次，都併進那一次。');
+  await expect(note).toContainText('之後又觸發 3 次，都併進那一次，沒有另外開新的。');
   await expect(card('月底結算')).toContainText('每月 31 日 09:00，沒有這天的月份不會跑');
   await expect(card('紐約早報')).toContainText('每天 09:00（America/New_York 時間）');
   await expect(card('每五分鐘')).toContainText('自訂時間（*/5 * * * *）');
