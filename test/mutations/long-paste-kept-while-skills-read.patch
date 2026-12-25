@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/long-paste.test.tsx
+# expect-red: a long paste is not listed again when its conversation is left while the skills for its message are read and it is then sent
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 3a02fdade..82fb5bcb8 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -371,7 +371,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+ 
+   function attachPastes(pastes: readonly string[]) { attach(pastedFiles(pastes, files), pastes); }
+   // A message whose skill is still being read counts as on its way, so that a paste it takes along is not kept as well.
+-  const answered = useKeptPastes(draftKey, files, sending || reading, attachPastes);
++  const answered = useKeptPastes(draftKey, files, sending, attachPastes);
+ 
+   const uploading = files.some(file => file.status === 'uploading');
+   const placeholder = busy ? '補充指示，按 Enter 排入；Agent 這一輪結束後再交給它' : `對「${agent.name}」說…`;

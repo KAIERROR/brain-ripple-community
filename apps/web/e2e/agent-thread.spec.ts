@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { category, openAgent, signInHere } from './nav.ts';
 import type { Page } from '@playwright/test';
+import { picture } from './picture.ts';
 import { showsRefusal, uploadRefusals } from './upload-refusals.ts';
 
 // playwright.config.ts metadata: the main page (the only origin the sign-in fixture trusts) and the mock page.
@@ -358,15 +359,15 @@ test('a long paste for an Agent is listed as a file and can be put back into the
   const file = files.getByRole('listitem').filter({ hasText: '貼上的文字.txt' });
   await expect(file).toContainText('已上傳', slow);
   await expect(box).toHaveText('');
-  await expect(page.getByRole('status').filter({ hasText: '貼上的長文變成附檔了。' })).toBeVisible();
-  await page.screenshot({ path: test.info().outputPath('long-paste-wide.png') });
+  const putBack = file.getByRole('button', { name: '變回文字：貼上的文字.txt' });
+  const remove = file.getByRole('button', { name: '移除 貼上的文字.txt' });
+  const note = page.getByRole('status').filter({ hasText: '貼上的長文變成附檔了。' });
+  await picture(page, 'long-paste-wide', [putBack, remove, note]);
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(file.getByRole('button', { name: '變回文字：貼上的文字.txt' })).toBeInViewport({ ratio: 1 });
-  await expect(file.getByRole('button', { name: '移除 貼上的文字.txt' })).toBeInViewport({ ratio: 1 });
+  await picture(page, 'long-paste-narrow', [putBack, remove, note]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.screenshot({ path: test.info().outputPath('long-paste-narrow.png') });
 
-  await file.getByRole('button', { name: '變回文字：貼上的文字.txt' }).click();
+  await putBack.click();
   await expect(files).toHaveCount(0);
   await expect(box).toHaveText(long);
 });

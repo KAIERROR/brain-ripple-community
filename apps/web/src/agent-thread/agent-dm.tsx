@@ -31,7 +31,7 @@ import { httpMemoryApi } from './memory-api.ts';
 import type { MemoryApi } from './memory-api.ts';
 import { RaiseCard } from './raise-card.tsx';
 import { pickSkill, slashOutcome } from './slash.ts';
-import type { InstalledSkill } from './slash.ts';
+import type { InstalledSkill, SlashOutcome } from './slash.ts';
 import {
   actionPromise, answeredIn, applyCatchUp, applyEvent, attachmentProblem, busyScreens, emptyLive, isApprovalWord, offeredActionLevels,
   historyLevels, offeredDataLevels, queueOutcome, screenFor, stoppedLine,
@@ -84,6 +84,8 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
   const [limits, setLimits] = useState<DmLimits>();
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
+  /** The skills are being read for a 「/skill」 message that then goes out. */
+  const [reading, setReading] = useState(false);
   const [stopping, setStopping] = useState(false);
   const limit = useRateLimit();
   const [historyError, setHistoryError] = useState(false);
@@ -261,6 +263,20 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
       if (outcome.clear) draftStore.set(draftKey, '');
       return;
     }
+    if (reading) return;
+    setReading(outcome.kind === 'skill');
+    let went: readonly PendingFile[] = [];
+    try {
+      went = await deliver(outcome);
+    } finally {
+      setReading(false);
+      setSending(false);
+      answered(went);
+    }
+  }
+
+  /** Sends or queues what was typed. Returns the files that went with it: none when it was not sent. */
+  async function deliver(outcome: Exclude<SlashOutcome, { kind: 'stop' | 'hint' }>): Promise<readonly PendingFile[]> {
     let body: string;
     let skillId: string | undefined;
     if (outcome.kind === 'skill') {
@@ -270,14 +286,14 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
         installed = dm.skills ? await dm.skills(agent.id) : [];
       } catch (problem) {
         setError(message(problem, '讀不到你的技能，這次沒有送出。'));
-        return;
+        return [];
       }
       const picked = pickSkill(outcome.arg, installed);
       if (!picked) {
         setHint(installed.length > 0
           ? `「${agent.name}」上沒有叫「${outcome.arg}」的技能。裝在它上面的有：${installed.map(skill => skill.name).join('、')}。`
           : `「${agent.name}」上還沒有裝你的技能，到「更多 → 技能庫」安裝後再用 /skill。`);
-        return;
+        return [];
       }
       body = picked.body;
       skillId = picked.skill.id;
@@ -289,29 +305,24 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
       if (screen === 'A4' && isApprovalWord(body)) setHint('打字回覆不算核准，請用核准卡上的按鈕。');
       setQueue(items => [...items, body]);
       draftStore.set(draftKey, '');
-      return;
+      return [];
     }
-    if (files.some(file => file.status === 'uploading')) return;
-    if (limit.limited && Date.now() < limit.limited.retryAt) return;
+    if (files.some(file => file.status === 'uploading')) return [];
+    if (limit.limited && Date.now() < limit.limited.retryAt) return [];
     limit.clear();
     setSending(true);
-    let sent = false;
-    try {
-      sent = await sendDraft(draftKey, text, async () => {
-        try {
-          await send(body, readyFiles.map(file => file.id), true, skillId);
-          return true;
-        } catch (problem) {
-          if (limit.take(problem)) return false;
-          if (problem instanceof ApiFailure && problem.status === 401) agents.report(problem);
-          else setError(message(problem, '沒有送出，請再試一次。'));
-          return false;
-        }
-      });
-    } finally {
-      setSending(false);
-      answered(sent ? files.filter(file => file.status === 'ready') : []);
-    }
+    const sent = await sendDraft(draftKey, text, async () => {
+      try {
+        await send(body, readyFiles.map(file => file.id), true, skillId);
+        return true;
+      } catch (problem) {
+        if (limit.take(problem)) return false;
+        if (problem instanceof ApiFailure && problem.status === 401) agents.report(problem);
+        else setError(message(problem, '沒有送出，請再試一次。'));
+        return false;
+      }
+    });
+    return sent ? files.filter(file => file.status === 'ready') : [];
   }
 
   /** `human`: K-5 for the 停止 button (human-press.ts). `/stop` typed in the box has no click to confirm; it only
@@ -359,7 +370,8 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
   }
 
   function attachPastes(pastes: readonly string[]) { attach(pastedFiles(pastes, files), pastes); }
-  const answered = useKeptPastes(draftKey, files, sending, attachPastes);
+  // A message whose skill is still being read counts as on its way, so that a paste it takes along is not kept as well.
+  const answered = useKeptPastes(draftKey, files, sending || reading, attachPastes);
 
   const uploading = files.some(file => file.status === 'uploading');
   const placeholder = busy ? '補充指示，按 Enter 排入；Agent 這一輪結束後再交給它' : `對「${agent.name}」說…`;

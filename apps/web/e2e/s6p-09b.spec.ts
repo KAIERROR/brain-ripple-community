@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { category } from './nav.ts';
+import { picture } from './picture.ts';
 
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
 const sidebar = (page: Page) => page.getByRole('navigation', { name: '工作區' });
@@ -88,11 +89,13 @@ test('a long paste between people is listed as a file; put back into the box it 
   await expect(files).toContainText('貼上的文字.txt');
   await expect(files).not.toContainText('上傳中');
   await expect(box).toHaveText('');
-  await page.screenshot({ path: test.info().outputPath('long-paste-people-wide.png') });
+  const putBack = files.getByRole('button', { name: '變回文字：貼上的文字.txt' });
+  const remove = files.getByRole('button', { name: '移除 貼上的文字.txt' });
+  const note = page.getByRole('status').filter({ hasText: '貼上的長文變成附檔了。' });
+  await picture(page, 'long-paste-people-wide', [putBack, remove, note]);
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(files.getByRole('button', { name: '移除 貼上的文字.txt' })).toBeInViewport({ ratio: 1 });
-  await page.screenshot({ path: test.info().outputPath('long-paste-people-narrow.png') });
-  await files.getByRole('button', { name: '變回文字：貼上的文字.txt' }).click();
+  await picture(page, 'long-paste-people-narrow', [putBack, remove, note]);
+  await putBack.click();
   await expect(files).toHaveCount(0);
   await expect(box).toHaveText(long);
   await page.getByRole('button', { name: '送出' }).click();

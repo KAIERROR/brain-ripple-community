@@ -267,10 +267,11 @@ test('a long paste that comes back while another message is on its way is listed
   expect(files()).toEqual(['貼上的文字.txt']);
 });
 
-/** `/skill` was sent and the Agent's skills are still being read: nothing is on its way yet. */
-async function readingSkills({ skills, type, submit }: Awaited<ReturnType<typeof open>>) {
+const installed = () => Promise.resolve([{ id: 'skl_1', name: '週報' }]);
+/** `/skill` was sent and the Agent's skills are still being read: nothing has gone out yet. The read ends as `found` says. */
+async function readingSkills({ skills, type, submit }: Awaited<ReturnType<typeof open>>, found: NonNullable<DmApi['skills']> = installed) {
   let read = () => { /* set by the read */ };
-  skills.mockImplementationOnce(() => new Promise(resolve => { read = () => { resolve([{ id: 'skl_1', name: '週報' }]); }; }));
+  skills.mockImplementationOnce(agentId => new Promise(resolve => { read = () => { resolve(found(agentId)); }; }));
   type('/skill 週報');
   await submit();
   return async () => { read(); await answered(); };
@@ -303,6 +304,48 @@ test('such a paste is listed again when its conversation was left before the ans
   await comeBack();
   expect(files()).toHaveLength(1);
   expect(await upload.mock.calls[2]?.[1].text()).toBe(words(4001));
+});
+
+test('a long paste is not listed again when its conversation is left while the skills for its message are read and it is then sent', async () => {
+  const conversation = await open();
+  const { upload, send, files, leave, comeBack } = conversation;
+  send.mockResolvedValueOnce(accepted);
+  await paste(words(4000));
+  const read = await readingSkills(conversation);
+  leave();
+  await comeBack();
+  expect(files()).toEqual([]);
+  await read();
+  const record = await (upload.mock.results[0]?.value as ReturnType<DmApi['upload']>);
+  expect(send.mock.calls.map(([, input]) => input.attachment_ids)).toEqual([[record.id]]);
+  leave();
+  await comeBack();
+  expect(files()).toEqual([]);
+  expect(upload).toHaveBeenCalledTimes(1);
+});
+
+test('a long paste is listed again when its conversation is left while the skills are read and the message is then not sent', async () => {
+  const conversation = await open();
+  const { send, files, leave, comeBack } = conversation;
+  await paste(words(4000));
+  for (const found of [() => Promise.reject(new Error('連不上（假資料）')), () => Promise.resolve([])]) {
+    const read = await readingSkills(conversation, found);
+    leave();
+    await read();
+    await comeBack();
+    expect(files()).toEqual(['貼上的文字.txt']);
+  }
+  expect(send).not.toHaveBeenCalled();
+});
+
+test('a second Enter while the skills are read does not send the message again', async () => {
+  const conversation = await open();
+  const { send, skills, submit } = conversation;
+  const read = await readingSkills(conversation);
+  await submit();
+  await read();
+  expect(skills).toHaveBeenCalledTimes(1);
+  expect(send).toHaveBeenCalledTimes(1);
 });
 
 test('after a sign-out no long paste is listed again, whether its conversation was left before or after', async () => {
