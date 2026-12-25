@@ -1,12 +1,12 @@
 # test: apps/api/test/rls-catalog.integration.ts
 # expect-red: every SECURITY DEFINER function pins search_path and is not executable by PUBLIC
-diff --git a/apps/api/migrations/199-kb-departed-export-parts.sql b/apps/api/migrations/199-kb-departed-export-parts.sql
-index aed994f..58df075 100644
---- a/apps/api/migrations/199-kb-departed-export-parts.sql
-+++ b/apps/api/migrations/199-kb-departed-export-parts.sql
-@@ -40,7 +40,7 @@
- -- repeated here, because the ids come from the caller.
- CREATE FUNCTION br_departed_export(p_tenant text, p_ids text[])
+diff --git a/apps/api/migrations/201-kb-departed-export-version.sql b/apps/api/migrations/201-kb-departed-export-version.sql
+index 2de9f566..621cb5bb 100644
+--- a/apps/api/migrations/201-kb-departed-export-version.sql
++++ b/apps/api/migrations/201-kb-departed-export-version.sql
+@@ -137,7 +137,7 @@ CREATE OR REPLACE FUNCTION br_departed_export_index(p_tenant text) RETURNS TABLE
+
+ CREATE OR REPLACE FUNCTION br_departed_export(p_tenant text, p_ids text[])
    RETURNS TABLE (path text, title text, body text, frontmatter jsonb, updated_at timestamptz)
 -  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
 +  LANGUAGE plpgsql STABLE SECURITY DEFINER

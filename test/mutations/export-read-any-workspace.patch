@@ -1,15 +1,15 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: the documents read for an export leave out a personal document the same person has in another workspace
-diff --git a/apps/api/migrations/199-kb-departed-export-parts.sql b/apps/api/migrations/199-kb-departed-export-parts.sql
-index aed994ff..dde27391 100644
---- a/apps/api/migrations/199-kb-departed-export-parts.sql
-+++ b/apps/api/migrations/199-kb-departed-export-parts.sql
-@@ -47,7 +47,7 @@ CREATE FUNCTION br_departed_export(p_tenant text, p_ids text[])
-       SELECT doc.path, doc.title, doc.body,
-           jsonb_build_object('title', doc.title, 'classification', doc.declared_level), doc.updated_at
+diff --git a/apps/api/migrations/201-kb-departed-export-version.sql b/apps/api/migrations/201-kb-departed-export-version.sql
+index 2de9f5664..b9c3514b8 100644
+--- a/apps/api/migrations/201-kb-departed-export-version.sql
++++ b/apps/api/migrations/201-kb-departed-export-version.sql
+@@ -145,7 +145,7 @@ CREATE OR REPLACE FUNCTION br_departed_export(p_tenant text, p_ids text[])
+           jsonb_build_object('title', r.title, 'classification', r.declared_level), r.created_at
          FROM kb_docs doc JOIN kb_spaces s ON s.tenant_id = doc.tenant_id AND s.id = doc.space_id
--        WHERE doc.tenant_id = p_tenant AND doc.id = ANY (p_ids) AND s.kind = 'personal' AND s.owner_id = br_user()
-+        WHERE doc.id = ANY (p_ids) AND s.kind = 'personal' AND s.owner_id = br_user()
+         JOIN kb_revisions r ON r.tenant_id = doc.tenant_id AND r.doc_id = doc.id AND r.rev = doc.departed_rev
+-        WHERE doc.tenant_id = p_tenant AND doc.id = ANY (p_ids) AND s.owner_id = br_user()
++        WHERE doc.id = ANY (p_ids) AND s.owner_id = br_user()
+           AND s.frozen_at IS NOT NULL
            AND NOT s.awaiting_setup
            AND NOT doc.held
-         ORDER BY doc.path, doc.id;
