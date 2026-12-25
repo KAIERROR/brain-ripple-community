@@ -41,3 +41,4 @@ CREATE FUNCTION br_dt_guard_column_removal() RETURNS trigger
 REVOKE ALL ON FUNCTION br_dt_guard_column_removal() FROM PUBLIC;
 CREATE TRIGGER data_table_columns_manage BEFORE DELETE ON data_table_columns
   FOR EACH ROW EXECUTE FUNCTION br_dt_guard_column_removal();
+
