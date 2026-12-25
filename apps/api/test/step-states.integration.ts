@@ -428,8 +428,8 @@ void test('a state changes neither the progress line of its task nor its card', 
   await events(bridge.token, id, [state(1, { state: 'waiting', waiting_for: 'decision' }), state(1, { state: 'done' })]);
   assert.equal((await task('carol', id)).progress, '讀取檔案');
 
-  // Frames come in the order of the requests, however late they are: what the states sent is between the first state and
-  // the next step. A step does send the card, right after itself.
+  // Frames come in the order of the requests, however late they are. From the first step up to the next one there are only
+  // that step, the one card it sends right after itself, and the two states.
   await events(bridge.token, id, [step(2, '寫入檔案')]);
   const heard = () => asker.frames.flatMap((frame): string[] => {
     if (frame.type === 'task.updated') return frame.task.id === id ? ['card'] : [];
@@ -441,7 +441,7 @@ void test('a state changes neither the progress line of its task nor its card', 
     const next = now.indexOf('寫入檔案');
     return next >= 0 && now.includes('card', next) ? now : undefined;
   }, 5000, 'the next step and its card');
-  assert.deepEqual(frames.slice(frames.indexOf('waiting'), frames.indexOf('寫入檔案')), ['waiting', 'done']);
+  assert.deepEqual(frames.slice(frames.indexOf('讀取檔案'), frames.indexOf('寫入檔案')), ['讀取檔案', 'card', 'waiting', 'done']);
   await complete(bridge.token, id, '好');
   await bridge.retire();
 });
