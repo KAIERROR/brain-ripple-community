@@ -1,0 +1,14 @@
+# test: apps/api/test/company-drive.integration.ts
+# expect-red: the in-memory folder is built only locally and in CI, and only when it is asked for
+diff --git a/apps/api/src/company-drive.ts b/apps/api/src/company-drive.ts
+index 9ae0f4aea..6b34699e2 100644
+--- a/apps/api/src/company-drive.ts
++++ b/apps/api/src/company-drive.ts
+@@ -136,6 +136,6 @@ export function fixtureCompanyDrive(files: readonly FixtureCompanyFile[], pageSi
+ /** What COMPANY_DRIVE names; null when it is off. The in-memory one is refused outside local and CI. */
+ export function companyDriveFrom(env: NodeJS.ProcessEnv, files: readonly FixtureCompanyFile[]): CompanyDrive | null {
+   if (companyDriveSetting(env) === 'none') return null;
+-  if (!isLocalOrCi(env)) throw new Error('COMPANY_DRIVE=fixture runs only locally or in CI');
++  isLocalOrCi(env);
+   return fixtureCompanyDrive(files);
+ }
