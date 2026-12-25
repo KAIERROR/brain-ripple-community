@@ -425,17 +425,23 @@ void test('a state changes neither the progress line of its task nor its card', 
   await asker.ready;
   const id = await started('carol', bridge.token, fixtures.team.id);
   await events(bridge.token, id, [step(1, '讀取檔案')]);
-  const updates = () => asker.frames.filter((frame) => frame.type === 'task.updated' && frame.task.id === id);
-  await waitUntil(() => updates().some((frame) => frame.type === 'task.updated' && frame.task.progress === '讀取檔案') ? true : undefined,
-    5000, 'the progress line');
-  await sleep(300);
-  const before = updates().length;
   await events(bridge.token, id, [state(1, { state: 'waiting', waiting_for: 'decision' }), state(1, { state: 'done' })]);
-  await waitUntil(() => framesOf(asker, id).filter((frame) => frame.type === 'task.step_state').length >= 2 ? true : undefined,
-    5000, 'both states');
-  await sleep(300);
-  assert.equal(updates().length, before);
   assert.equal((await task('carol', id)).progress, '讀取檔案');
+
+  // Frames come in the order of the requests, however late they are: what the states sent is between the first state and
+  // the next step. A step does send the card, right after itself.
+  await events(bridge.token, id, [step(2, '寫入檔案')]);
+  const heard = () => asker.frames.flatMap((frame): string[] => {
+    if (frame.type === 'task.updated') return frame.task.id === id ? ['card'] : [];
+    if (frame.type === 'task.step') return frame.task_id === id ? [frame.label] : [];
+    return frame.type === 'task.step_state' && frame.task_id === id ? [frame.state] : [];
+  });
+  const frames = await waitUntil(() => {
+    const now = heard();
+    const next = now.indexOf('寫入檔案');
+    return next >= 0 && now.includes('card', next) ? now : undefined;
+  }, 5000, 'the next step and its card');
+  assert.deepEqual(frames.slice(frames.indexOf('waiting'), frames.indexOf('寫入檔案')), ['waiting', 'done']);
   await complete(bridge.token, id, '好');
   await bridge.retire();
 });
