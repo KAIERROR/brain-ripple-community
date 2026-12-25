@@ -1,0 +1,20 @@
+# test: apps/web/src/agent-thread/long-paste.test.tsx
+# expect-red: a long paste put back while the skills are read stays in the box, and the message is not sent
+# expect-red: a file removed while the skills are read does not go out with that message, which is not sent
+# expect-red: another message entered while the skills are read stays in the box, and the first one is not sent
+# expect-red: a file added while the skills are read stays listed, and the message is not sent
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 366bedf7d..0be325f40 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -303,10 +303,6 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+           : `「${agent.name}」上還沒有裝你的技能，到「更多 → 技能庫」安裝後再用 /skill。`);
+         return [];
+       }
+-      if (changedSince()) {
+-        setHint('讀技能時，訊息或附檔改過了，這次沒有送出。確認內容後請再送一次。');
+-        return [];
+-      }
+       body = picked.body;
+       skillId = picked.skill.id;
+     } else {

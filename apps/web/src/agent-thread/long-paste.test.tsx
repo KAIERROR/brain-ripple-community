@@ -101,6 +101,15 @@ async function open(working = false) {
     files: () => host().all(node => node.tagName === 'LI' && node.getAttribute('data-status') !== null)
       .map(node => node.all(item => item.tagName === 'SPAN')[0]?.textContent),
     back: () => button(host(), '變回文字'),
+    remove: () => { act(() => { press(button(host(), '×')); }); },
+    /** Adds a file with 「附檔」, as the file picker would. */
+    add: async (name: string) => {
+      const picker = host().all(node => node.getAttribute('aria-label') === '選擇附檔')[0];
+      if (!picker) throw new Error('找不到選擇附檔的欄位');
+      Object.assign(picker, { files: [new File(['假的附檔'], name, { type: 'text/plain' })] });
+      act(() => { picker.send('change'); });
+      await answered();
+    },
     submit: async () => {
       act(() => { host().all(node => node.tagName === 'FORM')[0]?.send('submit'); });
       await answered();
@@ -346,6 +355,59 @@ test('a second Enter while the skills are read does not send the message again',
   await read();
   expect(skills).toHaveBeenCalledTimes(1);
   expect(send).toHaveBeenCalledTimes(1);
+});
+
+test('a long paste put back while the skills are read stays in the box, and the message is not sent', async () => {
+  const conversation = await open();
+  const { send, files, text, said, back } = conversation;
+  await paste(words(4000));
+  const read = await readingSkills(conversation);
+  act(() => { press(back()); });
+  await read();
+  expect(send).not.toHaveBeenCalled();
+  expect(text()).toBe('/skill 週報\n' + words(4000));
+  expect(files()).toEqual([]);
+  expect(said()).toContain('這次沒有送出');
+});
+
+test('a file removed while the skills are read does not go out with that message, which is not sent', async () => {
+  const conversation = await open();
+  const { send, files, text, said, remove } = conversation;
+  await paste(words(4000));
+  const read = await readingSkills(conversation);
+  remove();
+  await read();
+  expect(send).not.toHaveBeenCalled();
+  expect(text()).toBe('/skill 週報');
+  expect(said()).toContain('這次沒有送出');
+  await (await readingSkills(conversation))();
+  expect(send.mock.calls.map(([, input]) => input.attachment_ids)).toEqual([[]]);
+  expect(files()).toEqual([]);
+});
+
+test('another message entered while the skills are read stays in the box, and the first one is not sent', async () => {
+  const conversation = await open();
+  const { send, text, type, said, submit } = conversation;
+  const read = await readingSkills(conversation);
+  type('先做這個');
+  await submit();
+  await read();
+  expect(send).not.toHaveBeenCalled();
+  expect(text()).toBe('先做這個');
+  expect(said()).toContain('這次沒有送出');
+  await submit();
+  expect(send.mock.calls.map(([, input]) => input.body)).toEqual(['先做這個']);
+});
+
+test('a file added while the skills are read stays listed, and the message is not sent', async () => {
+  const conversation = await open();
+  const { send, files, said, add } = conversation;
+  const read = await readingSkills(conversation);
+  await add('會議.txt');
+  await read();
+  expect(send).not.toHaveBeenCalled();
+  expect(files()).toEqual(['會議.txt']);
+  expect(said()).toContain('這次沒有送出');
 });
 
 test('after a sign-out no long paste is listed again, whether its conversation was left before or after', async () => {

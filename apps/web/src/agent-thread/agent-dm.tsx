@@ -204,6 +204,8 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
 
   const sendRef = useRef(send);
   useEffect(() => { sendRef.current = send; });
+  const listed = useRef(files);
+  useEffect(() => { listed.current = files; });
 
   const effective: DmLimits = limits ?? {
     mode: agent.my_use === 'ask' ? 'ask' : 'assign', my_use: agent.my_use, action_level: dmDefaultAction(agent.my_use),
@@ -275,6 +277,12 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
     }
   }
 
+  /** Whether the text or the files are other than when this message was submitted. A long paste added since does not count: it stays listed. */
+  function changedSince() {
+    const now = listed.current.filter(item => item.pasted === undefined || files.some(file => file.key === item.key));
+    return draftStore.get(draftKey) !== text || now.map(file => file.key).join() !== files.map(file => file.key).join();
+  }
+
   /** Sends or queues what was typed. Returns the files that went with it: none when it was not sent. */
   async function deliver(outcome: Exclude<SlashOutcome, { kind: 'stop' | 'hint' }>): Promise<readonly PendingFile[]> {
     let body: string;
@@ -293,6 +301,10 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
         setHint(installed.length > 0
           ? `「${agent.name}」上沒有叫「${outcome.arg}」的技能。裝在它上面的有：${installed.map(skill => skill.name).join('、')}。`
           : `「${agent.name}」上還沒有裝你的技能，到「更多 → 技能庫」安裝後再用 /skill。`);
+        return [];
+      }
+      if (changedSince()) {
+        setHint('讀技能時，訊息或附檔改過了，這次沒有送出。確認內容後請再送一次。');
         return [];
       }
       body = picked.body;
