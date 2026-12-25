@@ -4,10 +4,12 @@ import { agentApiPaths } from '@brain-ripple/contracts/a2a';
 import type { AgentTask } from '@brain-ripple/contracts/a2a';
 import { agentCreate } from '@brain-ripple/contracts/agents';
 import { scheduleApiPaths, scheduleList } from '@brain-ripple/contracts/schedules';
-import type { Schedule, ScheduleRun } from '@brain-ripple/contracts/schedules';
+import type { Schedule } from '@brain-ripple/contracts/schedules';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { fromMore, sidebar } from './nav.ts';
+
+type ScheduleRun = NonNullable<Schedule['last_run']>;
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
