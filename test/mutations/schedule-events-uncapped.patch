@@ -1,13 +1,13 @@
 # test: apps/api/test/schedules.integration.ts
 # expect-red: one event schedule runs at most 10 times per tick; the rest run on the next tick, none are dropped
 diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts
-index 7f5d7194f..82790115c 100644
+index 331ea80a3..4dad67114 100644
 --- a/apps/api/src/schedules.ts
 +++ b/apps/api/src/schedules.ts
 @@ -767,10 +767,6 @@ export class ScheduleService {
        const matches = candidates.filter((event) => event.object_id !== null && readable.has(event.object_id));
        // One run per matching event, in order; stop once the schedule turns itself off.
-       for (const [index, event] of matches.entries()) {
+       for (const index of matches.keys()) {
 -        if (index === eventFiresPerTick) {
 -          upTo = matches[index - 1]?.seq ?? upTo;
 -          break;

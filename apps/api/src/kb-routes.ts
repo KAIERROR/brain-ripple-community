@@ -13,7 +13,7 @@ import {
   kbShareConflict, kbShareLevelSuggestion, kbShareSpaceList, kbShareToCompanyRequest, kbShareToCompanyResult,
   kbSourceRecord, kbSourceUpdate, kbSyncRunList, kbTrashList, kbTrashQuery, kbTree, kbTreeQuery, kbUnansweredReport,
 } from '@brain-ripple/contracts/kb';
-import type { AuthzUnavailable } from './authz.ts';
+import { AuthzUnavailable } from './authz.ts';
 import type { DbSession, DbTransaction } from './db.ts';
 import { withSession } from './db.ts';
 import { uploadLimitOf } from './attachment-limits.ts';
@@ -488,7 +488,10 @@ export function kbRoutes({
         from kb_unanswered_questions where tenant_id = ${session.tenantId} and asked_at >= ${since}
         group by question_sha256 order by count(*) desc, max(asked_at) desc limit 100`.execute(tx)).rows;
       return { since: since.toISOString(), until: until.toISOString(), ...totals, items };
-    }).catch(auditRefusal);
+    }).catch((error: unknown) => {
+      if (error instanceof AuthzUnavailable) throw error;
+      return auditRefusal(error);
+    });
     return c.json(kbUnansweredReport.parse(report));
   });
 

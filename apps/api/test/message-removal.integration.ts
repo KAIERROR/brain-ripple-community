@@ -45,7 +45,7 @@ const tablesByCopy = {
   agentWrites: ['agent_tasks', 'approvals', 'decision_cards', 'level_raises', 'run_records', 'staff_plans', 'takeovers', 'task_events'],
   none: ['account', 'agent_ask_groups', 'agent_auto_pauses', 'agent_exclusions', 'agent_folder_items',
     'agent_folders', 'agent_grants', 'agent_limit_hits', 'agent_message_targets', 'agent_read_positions',
-    'agent_skills', 'agent_usage_counters', 'agents', 'attachments', 'audit_daily_digests', 'audit_records',
+    'agent_skills', 'agent_usage_counters', 'agents', 'attachments', 'audit_records',
     'authz_sync', 'bridges', 'channel_files', 'channel_members', 'channels', 'computer_use_grants',
     'core_tier_changes', 'd1_review', 'data_table_columns', 'data_table_rows', 'data_tables',
     'dispatch_card_events', 'dispatch_cards', 'dispatch_results', 'dispatch_rollups', 'dispatch_transfer_requests',

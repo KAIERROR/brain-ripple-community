@@ -9,6 +9,7 @@ import type { DataLevel } from '@brain-ripple/contracts/policy';
 import type { AgentAccess } from './agents.ts';
 import { auditRefusal } from './audit-refusal.ts';
 import type { AuthzSync } from './authz-sync.ts';
+import { AuthzUnavailable } from './authz.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { openableCardIds } from './dispatch-routes.ts';
 import { ApiError } from './http.ts';
@@ -318,6 +319,7 @@ export function auditRecordRoutes(db: Db, options: AuditRecordOptions) {
         agents: [...seen].map((id) => ({ id, name: reader.agentNames.get(id) })), next_cursor: cursor, scan_stopped: stopped,
       });
     }).catch((error: unknown) => {
+      if (error instanceof AuthzUnavailable) throw error;
       if (error instanceof Error && 'code' in error && error.code === '57014') {
         throw new ApiError('UNAVAILABLE', '查詢花太久，請縮小時間範圍再試。');
       }

@@ -766,7 +766,7 @@ export class ScheduleService {
         candidates.flatMap((event) => event.object_id ? [event.object_id] : []));
       const matches = candidates.filter((event) => event.object_id !== null && readable.has(event.object_id));
       // One run per matching event, in order; stop once the schedule turns itself off.
-      for (const [index, event] of matches.entries()) {
+      for (const index of matches.keys()) {
         if (index === eventFiresPerTick) {
           upTo = matches[index - 1]?.seq ?? upTo;
           break;
