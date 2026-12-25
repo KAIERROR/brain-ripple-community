@@ -1,0 +1,14 @@
+# test: apps/bridge/test/ask-tools.test.ts
+# expect-red: refuses an extra field: nothing is sent, and the run goes on
+diff --git a/apps/bridge/src/ask-tools.ts b/apps/bridge/src/ask-tools.ts
+--- a/apps/bridge/src/ask-tools.ts
++++ b/apps/bridge/src/ask-tools.ts
+@@ -45,7 +45,7 @@
+ const to = z.array(z.string()).min(1).max(5);
+ const question = z.string().trim().min(1).max(4000);
+ const askInput = z.union([
+-  z.strictObject({ to, question }),
++  z.object({ to, question }),
+   z.strictObject({ to, ask: agentAskCode, work_item_id: WorkItemId }),
+ ]);
+ 
