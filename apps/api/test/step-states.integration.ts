@@ -238,7 +238,8 @@ void test('removing the output of a task takes the states with the steps', async
 void test('a state that comes after the output was removed is written into no row', async () => {
   const bridge = await rawBridge('carol');
   const id = await started('carol', bridge.token, fixtures.team.id);
-  await events(bridge.token, id, [step(1)]);
+  // The removal keeps the token count row, so the service still knows this Bridge and says the task has ended.
+  await events(bridge.token, id, [step(1), { type: 'usage', tokens: 12 }]);
   await complete(bridge.token, id, '好');
   const removed = await call('alice', '/tasks/' + id + '/output-removal', { reason: 'personal_data' });
   assert.equal(removed.status, 200, JSON.stringify(removed.json));
@@ -520,7 +521,7 @@ void test('an Agent that answers another Agent may say how its steps go too', as
   await clearOfTheHour();
   const session = { tenantId, userId: people.carol.id };
   await sql`update agents set accept_agent_questions = true where id = ${fixtures.alicesOwn.id}`.execute(admin);
-  const room = await call('alice', '/channels', { name: unique('step-states'), visibility: 'private', member_ids: [people.carol.id] });
+  const room = await call('alice', '/channels', { name: unique('step-states'), visibility: 'public', member_ids: [people.carol.id] });
   assert.equal(room.status, 201, JSON.stringify(room.json));
   const channelId = channelRecord.parse(room.json).id;
   const posted = await call('carol', '/channels/' + channelId + '/messages', { topic: '測試', body: '請問一下其他 Agent' });
