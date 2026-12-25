@@ -1,16 +1,20 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { after, test } from 'node:test';
+import { after, beforeEach, test } from 'node:test';
 import { sql } from 'kysely';
 import { audit } from '@brain-ripple/audit';
 import { agentApiPaths, agentLimitsMe, agentPauseList } from '@brain-ripple/contracts/a2a';
 import {
   a2aAgentDailyLimit, a2aOwnerDailyLimit, a2aOwnerHourlyLimit, a2aThreadRoundTrips,
 } from '@brain-ripple/contracts/policy';
-import { agentPaused, countAgentMessage } from '../src/agent-limits.ts';
 import { createApp } from '../src/app.ts';
 import { openDb, withSession } from '../src/db.ts';
 import type { DbTransaction } from '../src/db.ts';
+import { clearOfTheHour } from './hour-edge.ts';
+import { overlap } from './lock-overlap.ts';
+
+// Each test reads the hour and day windows it sent in: never across a turn.
+beforeEach(() => clearOfTheHour());
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -72,6 +76,7 @@ async function fixture() {
     await channel(ch.ab, ids.a, [ids.b]);
     await channel(ch.abc, ids.a, [ids.b, ids.c]);
     await channel(ch.bonly, ids.b, []);
+    await sql`update channels set agent_auto_speak = true where tenant_id = ${tenantId}`.execute(tx);
     const agent = async (id: string, kind: string, owner: string, home: string | null) => {
       await sql`insert into agents (id, tenant_id, kind, name, owner_id, system_prompt, runtime, model, scope, capability,
           home_channel_id)
@@ -89,14 +94,14 @@ async function fixture() {
 
   /** A task of `who` on one of their Agents, written by the admin role (finished unless a status is given). */
   async function task(who: Person, agentId: string, extra: { origin?: string; asker?: string; message?: string;
-    status?: string } = {}) {
+    status?: string; entry?: object } = {}) {
     const id = 'tsk_wo55e_' + randomUUID();
     const handoffId = 'hnd_wo55e_' + randomUUID();
     const status = extra.status ?? 'succeeded';
     const a2a = extra.origin === 'a2a';
     // The body has the hop and context a stop reads (statusChannelOf): a hop-1 task with no channel entry has no line.
     await sql`insert into handoffs (id, tenant_id, origin_user_id, to_agent_id, hop, body)
-      values (${handoffId}, ${tenantId}, ${ids[who]}, ${agentId}, 1, ${JSON.stringify({ hop: 1, context: {} })}::jsonb)`.execute(admin);
+      values (${handoffId}, ${tenantId}, ${ids[who]}, ${agentId}, 1, ${JSON.stringify({ hop: 1, context: {}, ...(extra.entry && { entry: extra.entry }) })}::jsonb)`.execute(admin);
     await sql`insert into agent_tasks (id, tenant_id, handoff_id, agent_id, origin_user_id, status, runtime, data_level,
         request_id, origin, finished_at, a2a_asker_id, a2a_message_id, a2a_data_ceiling)
       values (${id}, ${tenantId}, ${handoffId}, ${agentId}, ${ids[who]}, ${status}, 'bridge', 'public',
@@ -105,21 +110,22 @@ async function fixture() {
     return id;
   }
 
-  let seq = 0;
-  /** An Agent's channel message that asks for a reply (or not), written by the admin role (the definer will). */
-  async function agentAsk(channelId: string, author: Person, agentId: string, taskId: string, topic = 'general',
-    on: typeof admin | DbTransaction = admin, asks = true) {
+  /** The channel's next message number, as br_post_agent_message takes it. */
+  const nextSeq = async (channelId: string) => (await sql<{ last_seq: string }>`update channels set last_seq = last_seq + 1
+    where tenant_id = ${tenantId} and id = ${channelId} returning last_seq`.execute(admin)).rows.at(0)?.last_seq;
+  /** An Agent's channel message that asks for a reply (or not), written by the admin role. */
+  async function agentAsk(channelId: string, author: Person, agentId: string, taskId: string, topic = 'general', asks = true) {
     const id = 'msg_wo55e_' + randomUUID();
-    seq += 1;
+    const seq = await nextSeq(channelId);
     await sql`insert into messages (id, tenant_id, channel_id, seq, topic, body, author_id, kind, agent_id, agent_owner_id,
         task_id, expects_reply, depth)
       values (${id}, ${tenantId}, ${channelId}, ${seq}, ${topic}, 'Agent 問：假資料', ${ids[author]}, 'agent_message',
-        ${agentId}, ${ids[author]}, ${taskId}, ${asks}, 1)`.execute(on);
+        ${agentId}, ${ids[author]}, ${taskId}, ${asks}, 1)`.execute(admin);
     return id;
   }
   /** A person's message; kind 'agent_summary' is a 幕僚 summary posted under that person (not a person speaking). */
   async function personSays(channelId: string, author: Person, topic = 'general', kind: 'user' | 'agent_summary' = 'user') {
-    seq += 1;
+    const seq = await nextSeq(channelId);
     await sql`insert into messages (id, tenant_id, channel_id, seq, topic, body, author_id, kind)
       values (${'msg_wo55e_' + randomUUID()}, ${tenantId}, ${channelId}, ${seq}, ${topic}, '真人說：假資料', ${ids[author]},
         ${kind})`.execute(admin);
@@ -155,13 +161,19 @@ async function fixture() {
     const text = await response.text();
     return { status: response.status, body: (text ? JSON.parse(text) : null) as unknown };
   }
-  /** countAgentMessage as `who`, in its own transaction (committed, refusal or not). */
-  const count = (who: Person, input: { taskId: string; channelId: string; topic?: string; targets?: string[];
-    asks?: boolean }) => as(who, (tx) => countAgentMessage(tx, session(who), audit, {
-    taskId: input.taskId, channelId: input.channelId, topic: input.topic ?? 'general', targetAgentIds: input.targets ?? [],
-    asks: input.asks ?? true,
-  }));
-  return { tenantId, ids, agents, ch, as, session, task, agentAsk, personSays, seed, counter, audits, call, count };
+  /** A running channel task of `who`'s Agent in that thread: what an Agent message comes from. */
+  const asking = (who: Person, agentId: string, channelId: string, topic = 'general') => task(who, agentId, { status: 'running',
+    entry: { kind: 'channel', channel_id: channelId, topic, message_id: 'msg_test_entry' } });
+  /**
+   * The Agent message of that task, as the Bridge event posts it: 'posted', or why it was refused. `company`: the
+   * company Agents the API found the asker may use.
+   */
+  const say = async (tx: DbTransaction, taskId: string, targets: string[] = [], expectsReply = true, company: string[] = []) =>
+    (await sql<{ r: { refused?: string } }>`select br_post_agent_message(${taskId}, '問一下：假資料', ${expectsReply},
+      ${sql.val(targets)}::text[], ${sql.val(company)}::text[]) as r`.execute(tx)).rows.at(0)?.r.refused ?? 'posted';
+  const post = (who: Person, taskId: string, targets: string[] = [], expectsReply = true, company: string[] = []) =>
+    as(who, (tx) => say(tx, taskId, targets, expectsReply, company));
+  return { tenantId, ids, agents, ch, as, task, agentAsk, personSays, seed, counter, audits, call, asking, say, post };
 }
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 
@@ -174,202 +186,245 @@ async function lockWaitOf(text: string) {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
 }
-const ok = { ok: true };
-const refused = (error_kind: string) => ({ ok: false, error_kind });
 
 // ---- the counts ----------------------------------------------------------------------------------------------------
 
-void test('the 16th message of one Agent in a day is refused (daily_limit), audited with ids ' +
-  'only, and counts nothing', async () => {
+void test('the 16th message of one Agent in a day is refused (daily_limit) and counts nothing; each message counts once', async () => {
   const f = await fixture();
-  const taskA = await f.task('a', f.agents.a);
+  const taskA = await f.asking('a', f.agents.a, f.ch.ab);
   await f.seed('agent', f.agents.a, 'day', f.ids.a, a2aAgentDailyLimit - 1);
-  assert.deepEqual(await f.count('a', { taskId: taskA, channelId: f.ch.ab, topic: 'one' }), ok);
+  assert.equal(await f.post('a', taskA), 'posted');
   assert.equal(await f.counter('agent', f.agents.a, 'day'), a2aAgentDailyLimit);
-  assert.deepEqual(await f.count('a', { taskId: taskA, channelId: f.ch.ab, topic: 'two' }), refused('daily_limit'));
-  // The refusal committed its audit record and rolled its counts back: nothing moved.
+  assert.equal(await f.post('a', taskA), 'daily_limit');
+  // The refusal rolled its counts back: nothing moved, and the one message posted counted 1, not 2.
   assert.equal(await f.counter('agent', f.agents.a, 'day'), a2aAgentDailyLimit);
   assert.equal(await f.counter('owner', f.ids.a, 'day'), 1);
   assert.equal(await f.counter('owner', f.ids.a, 'hour'), 1);
-  assert.deepEqual(await f.audits('agent_message.refused'), [{ actor_id: f.ids.a, object_id: taskA,
-    metadata: { channel_id: f.ch.ab, agent_id: f.agents.a, error_kind: 'daily_limit' } }]);
   // Someone else's task is not counted at all.
-  await assert.rejects(f.count('b', { taskId: taskA, channelId: f.ch.ab }), { code: 'NOT_FOUND' });
+  await assert.rejects(f.post('b', taskA), { code: '42501' });
+  assert.equal(await f.counter('owner', f.ids.b, 'day'), 0);
+  // A finished task of someone else is refused as not theirs, before its status is looked at.
+  await assert.rejects(f.post('b', await f.task('a', f.agents.a)), { code: '42501' });
 });
 
 void test('a person\'s 31st Agent message of the day is refused, whichever of their Agents speaks',
   async () => {
     const f = await fixture();
-    const taskB = await f.task('b', f.agents.b);
-    const taskB2 = await f.task('b', f.agents.b2);
     await f.seed('owner', f.ids.b, 'day', f.ids.b, a2aOwnerDailyLimit - 1);
-    assert.deepEqual(await f.count('b', { taskId: taskB, channelId: f.ch.ab }), ok);
-    assert.deepEqual(await f.count('b', { taskId: taskB2, channelId: f.ch.abc }), refused('daily_limit'));
+    assert.equal(await f.post('b', await f.asking('b', f.agents.b, f.ch.ab)), 'posted');
+    assert.equal(await f.post('b', await f.asking('b', f.agents.b2, f.ch.abc)), 'daily_limit');
     assert.equal(await f.counter('owner', f.ids.b, 'day'), a2aOwnerDailyLimit);
     assert.equal(await f.counter('agent', f.agents.b2, 'day'), 0);
   });
 
 void test('the 11th Agent message in an hour is refused (hourly_limit)', async () => {
   const f = await fixture();
-  const taskC = await f.task('c', f.agents.c);
-  for (let i = 0; i < a2aOwnerHourlyLimit; i++) {
-    assert.deepEqual(await f.count('c', { taskId: taskC, channelId: f.ch.abc, topic: `t${String(i)}` }), ok);
-  }
-  assert.deepEqual(await f.count('c', { taskId: taskC, channelId: f.ch.abc, topic: 'last' }), refused('hourly_limit'));
+  const taskC = await f.asking('c', f.agents.c, f.ch.abc);
+  for (let i = 0; i < a2aOwnerHourlyLimit; i++) assert.equal(await f.post('c', taskC), 'posted', String(i + 1));
+  assert.equal(await f.post('c', taskC), 'hourly_limit');
   assert.equal(await f.counter('owner', f.ids.c, 'hour'), a2aOwnerHourlyLimit);
-  assert.deepEqual((await f.audits('agent_message.refused')).map((row) => row.metadata),
-    [{ channel_id: f.ch.abc, agent_id: f.agents.c, error_kind: 'hourly_limit' }]);
+});
+
+void test('the pair count of a company Agent is the company pool: its maker asking it counts too', async () => {
+  const f = await fixture();
+  // A made the team Agent; asking it is still a pair, A and the company, not A and A.
+  assert.equal(await f.post('a', await f.asking('a', f.agents.a, f.ch.ab), [f.agents.team], true, [f.agents.team]), 'posted');
+  for (const window of ['day', 'hour'] as const) {
+    assert.equal(await f.counter('asker_pair', f.ids.a + '>@company', window), 1, window);
+    assert.equal(await f.counter('asker_pair', f.ids.a + '>' + f.ids.a, window), 0, window);
+  }
+});
+
+void test('company Agents of different makers share one pair count, apart from their makers\' own', async () => {
+  const f = await fixture();
+  const teamOfB = 'agt_company_b_' + randomUUID().slice(0, 8);
+  await sql`insert into agents (id, tenant_id, kind, name, owner_id, system_prompt, runtime, model, scope, capability,
+      home_channel_id)
+    values (${teamOfB}, ${f.tenantId}, 'team', ${teamOfB}, ${f.ids.b}, 'test', 'bridge', ${model}, ${scope}, ${capability},
+      ${f.ch.ab})`.execute(admin);
+  const both = [f.agents.team, teamOfB];
+  assert.equal(await f.post('b', await f.asking('b', f.agents.b, f.ch.ab), both, true, both), 'posted');
+  for (const window of ['day', 'hour'] as const) {
+    assert.equal(await f.counter('asker_pair', f.ids.b + '>@company', window), 1, window);
+    assert.equal(await f.counter('asker_pair', f.ids.b + '>' + f.ids.a, window), 0, window);
+  }
 });
 
 void test('the 4th round trip in one thread without a person is refused (thread_limit)',
   async () => {
     const f = await fixture();
-    const taskA = await f.task('a', f.agents.a);
-    const taskB = await f.task('b', f.agents.b);
+    const taskA = await f.asking('a', f.agents.a, f.ch.ab);
+    const taskB = await f.asking('b', f.agents.b, f.ch.ab);
     await f.personSays(f.ch.ab, 'a');
     for (let i = 0; i < a2aThreadRoundTrips; i++) {
-      assert.deepEqual(await f.count(i % 2 ? 'b' : 'a', { taskId: i % 2 ? taskB : taskA, channelId: f.ch.ab }), ok);
-      await f.agentAsk(f.ch.ab, i % 2 ? 'b' : 'a', i % 2 ? f.agents.b : f.agents.a, i % 2 ? taskB : taskA);
+      assert.equal(await (i % 2 ? f.post('b', taskB, [f.agents.a]) : f.post('a', taskA, [f.agents.b])), 'posted');
     }
-    assert.deepEqual(await f.count('b', { taskId: taskB, channelId: f.ch.ab }), refused('thread_limit'));
+    assert.equal(await f.post('b', taskB, [f.agents.a]), 'thread_limit');
     assert.equal(await f.counter('agent', f.agents.b, 'day'), 1, 'the refused ask counted nothing');
-    assert.deepEqual((await f.audits('agent_message.refused')).map((row) => row.metadata),
-      [{ channel_id: f.ch.ab, agent_id: f.agents.b, error_kind: 'thread_limit' }]);
-    // The last round trip can still be answered (a reply that asks nothing), and another thread is not this one.
-    assert.deepEqual(await f.count('b', { taskId: taskB, channelId: f.ch.ab, asks: false }), ok);
-    assert.deepEqual(await f.count('b', { taskId: taskB, channelId: f.ch.ab, topic: 'other' }), ok);
+    assert.equal(await f.counter('agent', f.agents.a, 'day'), 2);
+    // A message that asks no Agent still goes out, and another thread is not this one.
+    assert.equal(await f.post('b', taskB), 'posted');
+    assert.equal(await f.post('b', await f.asking('b', f.agents.b, f.ch.ab, 'other'), [f.agents.a]), 'posted');
   });
+
+void test('a message that asks an Agent is a round trip even when it says it wants no reply', async () => {
+  const f = await fixture();
+  const taskA = await f.asking('a', f.agents.a, f.ch.ab);
+  // expects_reply is the Bridge's word; the asked Agent still gets its task, so the thread is at its limit all the same.
+  for (let i = 0; i < a2aThreadRoundTrips; i++) assert.equal(await f.post('a', taskA, [f.agents.b], false), 'posted');
+  assert.equal(await f.post('a', taskA, [f.agents.b], false), 'thread_limit');
+  assert.equal(await f.post('a', taskA, [f.agents.b]), 'thread_limit');
+});
 
 void test('a person speaking in the thread resets its round trips; only that thread', async () => {
   const f = await fixture();
-  const taskA = await f.task('a', f.agents.a);
+  const taskA = await f.asking('a', f.agents.a, f.ch.ab);
+  const quiet = await f.asking('a', f.agents.a, f.ch.ab, 'quiet');
   for (let i = 0; i < a2aThreadRoundTrips; i++) await f.agentAsk(f.ch.ab, 'a', f.agents.a, taskA);
   for (let i = 0; i < a2aThreadRoundTrips; i++) await f.agentAsk(f.ch.ab, 'a', f.agents.a, taskA, 'quiet');
-  assert.deepEqual(await f.count('a', { taskId: taskA, channelId: f.ch.ab }), refused('thread_limit'));
+  assert.equal(await f.post('a', taskA, [f.agents.b]), 'thread_limit');
   // B speaks in another thread: this one is still at its limit.
   await f.personSays(f.ch.ab, 'b', 'quiet-not');
-  assert.deepEqual(await f.count('a', { taskId: taskA, channelId: f.ch.ab }), refused('thread_limit'));
+  assert.equal(await f.post('a', taskA, [f.agents.b]), 'thread_limit');
   await f.personSays(f.ch.ab, 'b');
-  assert.deepEqual(await f.count('a', { taskId: taskA, channelId: f.ch.ab }), ok, 'counted again after a person');
-  assert.deepEqual(await f.count('a', { taskId: taskA, channelId: f.ch.ab, topic: 'quiet' }), refused('thread_limit'));
+  assert.equal(await f.post('a', taskA, [f.agents.b]), 'posted', 'counted again after a person');
+  assert.equal(await f.post('a', quiet, [f.agents.b]), 'thread_limit');
 });
 
 void test('only a person resets the round trips: a summary resets nothing, and an Agent message that asks nothing ' +
   'is no round trip', async () => {
   const f = await fixture();
-  const taskA = await f.task('a', f.agents.a);
+  const taskA = await f.asking('a', f.agents.a, f.ch.ab);
   for (let i = 0; i < a2aThreadRoundTrips - 1; i++) await f.agentAsk(f.ch.ab, 'a', f.agents.a, taskA);
   await f.personSays(f.ch.ab, 'b', 'general', 'agent_summary');
-  await f.agentAsk(f.ch.ab, 'a', f.agents.a, taskA, 'general', admin, false);
-  assert.deepEqual(await f.count('a', { taskId: taskA, channelId: f.ch.ab }), ok, 'one round trip left');
-  await f.agentAsk(f.ch.ab, 'a', f.agents.a, taskA);
+  await f.agentAsk(f.ch.ab, 'a', f.agents.a, taskA, 'general', false);
+  assert.equal(await f.post('a', taskA, [f.agents.b]), 'posted', 'one round trip left');
   await f.personSays(f.ch.ab, 'b', 'general', 'agent_summary');
-  assert.deepEqual(await f.count('a', { taskId: taskA, channelId: f.ch.ab }), refused('thread_limit'),
-    'a summary after the limit does not reset it');
-});
-
-void test('someone else\'s task is NOT_FOUND by the count\'s own check, not only because task_read hides it', async () => {
-  const f = await fixture();
-  const taskA = await f.task('a', f.agents.a);
-  // The thread is at its limit: without the task check B's ask would be refused (thread_limit), audited on A's task.
-  for (let i = 0; i < a2aThreadRoundTrips; i++) await f.agentAsk(f.ch.ab, 'a', f.agents.a, taskA);
-  // Widen task_read inside one admin transaction that is always rolled back, so no other test sees the wider policy.
-  const rollback = new Error('rolled back');
-  await assert.rejects(admin.transaction().execute(async (tx) => {
-    await sql`alter policy task_read on agent_tasks using (tenant_id = br_tenant())`.execute(tx);
-    await sql`set local role brain_ripple_app`.execute(tx);
-    await sql`select set_config('app.tenant_id', ${f.tenantId}, true), set_config('app.user_id', ${f.ids.b}, true)`
-      .execute(tx);
-    assert.equal((await sql`select id from agent_tasks where tenant_id = ${f.tenantId} and id = ${taskA}`.execute(tx))
-      .rows.length, 1, 'control: with task_read widened B sees A\'s task');
-    await assert.rejects(countAgentMessage(tx, f.session('b'), audit, {
-      taskId: taskA, channelId: f.ch.ab, topic: 'general', targetAgentIds: [], asks: true,
-    }), { code: 'NOT_FOUND' });
-    throw rollback;
-  }), (error) => error === rollback);
-  assert.deepEqual(await f.audits('agent_message.refused'), []);
+  assert.equal(await f.post('a', taskA, [f.agents.b]), 'thread_limit', 'a summary after the limit does not reset it');
 });
 
 void test('going round the thread limit through other threads still ends at the daily limit', async () => {
   const f = await fixture();
-  const taskA = await f.task('a', f.agents.a);
-  const taskB = await f.task('b', f.agents.b);
-  // The last few of the day (under the hourly limit), spread over threads so none reaches its round trips.
+  // The last few of the day (under the hourly and the pair limits), spread over threads so none passes its round trips.
   const left = a2aThreadRoundTrips + 1;
   await f.seed('agent', f.agents.a, 'day', f.ids.a, a2aAgentDailyLimit - left);
-  const results: unknown[] = [];
+  const threads = [await f.asking('a', f.agents.a, f.ch.ab, 'thread-0'), await f.asking('a', f.agents.a, f.ch.ab, 'thread-1')];
+  const results: string[] = [];
   for (let i = 0; i <= left; i++) {
-    const topic = `thread-${String(Math.floor(i / a2aThreadRoundTrips))}`;
-    const result = await f.count('a', { taskId: taskA, channelId: f.ch.ab, topic });
-    results.push(result);
-    if (result.ok) await f.agentAsk(f.ch.ab, 'a', f.agents.a, taskA, topic);
-    // B's Agent answers in each thread: answers ask nothing and are counted for B.
-    assert.deepEqual(await f.count('b', { taskId: taskB, channelId: f.ch.ab, topic, asks: false }), ok);
+    results.push(await f.post('a', threads[Math.floor(i / a2aThreadRoundTrips)] ?? '', [f.agents.b]));
   }
-  assert.deepEqual(results, [...Array<unknown>(left).fill(ok), refused('daily_limit')]);
+  assert.deepEqual(results, [...Array<string>(left).fill('posted'), 'daily_limit']);
   assert.equal(await f.counter('agent', f.agents.a, 'day'), a2aAgentDailyLimit);
 });
 
-void test('two messages racing for the last one of the day: exactly one passes (the count lock)', async () => {
-  const f = await fixture();
-  const taskA = await f.task('a', f.agents.a);
-  await f.seed('agent', f.agents.a, 'day', f.ids.a, a2aAgentDailyLimit - 1);
+/** Two messages at once: the first holds its transaction open until the second waits on a lock (or 5 s pass). */
+async function race(f: Fixture, first: [Person, string, string[]], second: [Person, string, string[]]) {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
-  let counted!: () => void;
-  const firstCounted = new Promise<void>((resolve) => { counted = resolve; });
-  // Two channels, so only the counter rows are shared.
-  const first = f.as('a', async (tx) => {
-    const result = await countAgentMessage(tx, f.session('a'), audit,
-      { taskId: taskA, channelId: f.ch.ab, topic: 'general', targetAgentIds: [], asks: true });
-    counted();
+  let said!: () => void;
+  const firstSaid = new Promise<void>((resolve) => { said = resolve; });
+  const one = f.as(first[0], async (tx) => {
+    const result = await f.say(tx, first[1], first[2]);
+    said();
     await gate;
     return result;
   });
-  await firstCounted;
-  const second = f.count('a', { taskId: taskA, channelId: f.ch.abc });
-  await lockWaitOf('br_count_agent_usage');
+  await firstSaid;
+  const two = f.post(...second);
+  await lockWaitOf('br_post_agent_message');
   release();
-  const results = await Promise.all([first, second]);
-  assert.deepEqual(results, [ok, refused('daily_limit')]);
+  return Promise.all([one, two]);
+}
+
+void test('two messages racing for the last one of the day: exactly one passes (the count lock)', async () => {
+  const f = await fixture();
+  await f.seed('agent', f.agents.a, 'day', f.ids.a, a2aAgentDailyLimit - 1);
+  // Two tasks and two channels, so only the counter rows are shared.
+  assert.deepEqual(await race(f, ['a', await f.asking('a', f.agents.a, f.ch.ab), []],
+    ['a', await f.asking('a', f.agents.a, f.ch.abc), []]), ['posted', 'daily_limit']);
   assert.equal(await f.counter('agent', f.agents.a, 'day'), a2aAgentDailyLimit);
 });
 
 void test('two asks racing for the last round trip of a thread: exactly one passes (the channel lock)', async () => {
   const f = await fixture();
-  const taskA = await f.task('a', f.agents.a);
-  const taskB = await f.task('b', f.agents.b);
+  const taskA = await f.asking('a', f.agents.a, f.ch.ab);
   for (let i = 0; i < a2aThreadRoundTrips - 1; i++) await f.agentAsk(f.ch.ab, 'a', f.agents.a, taskA);
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => { release = resolve; });
-  let asked!: () => void;
-  const firstAsked = new Promise<void>((resolve) => { asked = resolve; });
-  // As the dispatch will: count, then write the message, in one transaction (here the admin connection writes
-  // it, with the session's settings; the API role cannot write an Agent message). Different Agents and owners, so
-  // only the channel is shared.
-  const first = withSession(admin, f.session('a'), async (tx) => {
-    const result = await countAgentMessage(tx, f.session('a'), audit,
-      { taskId: taskA, channelId: f.ch.ab, topic: 'general', targetAgentIds: [], asks: true });
-    if (result.ok) await f.agentAsk(f.ch.ab, 'a', f.agents.a, taskA, 'general', tx);
-    asked();
-    await gate;
-    return result;
-  });
-  await firstAsked;
-  const second = withSession(admin, f.session('b'), async (tx) => {
-    const result = await countAgentMessage(tx, f.session('b'), audit,
-      { taskId: taskB, channelId: f.ch.ab, topic: 'general', targetAgentIds: [], asks: true });
-    if (result.ok) await f.agentAsk(f.ch.ab, 'b', f.agents.b, taskB, 'general', tx);
-    return result;
-  });
-  await lockWaitOf('for no key update');
-  release();
-  assert.deepEqual(await Promise.all([first, second]), [ok, refused('thread_limit')]);
+  // Different Agents, owners and pairs, so only the channel is shared.
+  assert.deepEqual(await race(f, ['a', taskA, [f.agents.b]],
+    ['b', await f.asking('b', f.agents.b, f.ch.ab), [f.agents.a]]), ['posted', 'thread_limit']);
+  assert.equal(await f.counter('agent', f.agents.b, 'day'), 0);
+});
+
+/** The channel ab: archive it (or open it again), its messages, and what else a message changes (the counts, last_seq). */
+const channelAb = (f: Fixture) => ({
+  archive: (archived: boolean, on: typeof admin = admin) => sql`update channels set archived = ${archived}
+    where tenant_id = ${f.tenantId} and id = ${f.ch.ab}`.execute(on),
+  shown: async () => (await sql`select id, seq, body from messages where tenant_id = ${f.tenantId}
+    and channel_id = ${f.ch.ab} order by seq`.execute(admin)).rows,
+  kept: async () => ({
+    counts: (await sql`select subject_kind, subject_id, window_kind, window_start, count from agent_usage_counters
+      where tenant_id = ${f.tenantId} order by 1, 2, 3, 4`.execute(admin)).rows,
+    channel: (await sql`select last_seq from channels where tenant_id = ${f.tenantId} and id = ${f.ch.ab}`.execute(admin)).rows,
+  }),
+});
+
+void test('an archived channel gets no Agent message, asking an Agent or not, and nothing is counted', async () => {
+  const f = await fixture();
+  const { archive, shown, kept } = channelAb(f);
+  const taskA = await f.asking('a', f.agents.a, f.ch.ab);
+  // The same task may post in both ways while the channel is open.
+  for (const targets of [[], [f.agents.b]]) assert.equal(await f.post('a', taskA, targets), 'posted');
+  await archive(true);
+  const [messages, before] = [await shown(), await kept()];
+  for (const targets of [[], [f.agents.b]]) {
+    const result = await f.post('a', taskA, targets);
+    assert.deepEqual(await shown(), messages, 'no new message, asked: ' + String(targets.length));
+    assert.equal(result, 'channel_archived');
+    assert.deepEqual(await kept(), before, 'nothing counted, no message number taken');
+  }
+});
+
+void test('an Agent message that waits for a channel being archived is refused after the archive commits', async () => {
+  const f = await fixture();
+  const { archive, shown, kept } = channelAb(f);
+  const taskA = await f.asking('a', f.agents.a, f.ch.ab);
+  for (const targets of [[], [f.agents.b]]) {
+    const asked = 'asked: ' + String(targets.length);
+    // The same message goes out while the channel is open.
+    assert.equal(await f.post('a', taskA, targets), 'posted', asked);
+    const [messages, before] = [await shown(), await kept()];
+    try {
+      const [, result] = await overlap(admin, (tx) => archive(true, tx), (work) => admin.transaction().execute(work),
+        () => f.post('a', taskA, targets), 'br_post_agent_message');
+      assert.deepEqual(await shown(), messages, 'no new message once archived, ' + asked);
+      assert.equal(result, 'channel_archived', asked);
+      assert.deepEqual(await kept(), before, 'nothing counted, no message number taken, ' + asked);
+    } finally {
+      await archive(false);
+    }
+  }
+});
+
+void test('an archive that waits for an Agent message being posted goes through after it: both succeed', async () => {
+  const f = await fixture();
+  const { archive, shown } = channelAb(f);
+  const taskA = await f.asking('a', f.agents.a, f.ch.ab);
+  const before = await shown();
+  try {
+    const [result, archived] = await overlap(admin, (tx) => f.say(tx, taskA, [f.agents.b]), (work) => f.as('a', work),
+      () => archive(true), 'update channels set archived');
+    assert.equal(result, 'posted');
+    assert.equal(Number(archived.numAffectedRows), 1);
+    assert.equal((await shown()).length, before.length + 1, 'the message is in the channel');
+    assert.equal(await f.post('a', taskA, [f.agents.b]), 'channel_archived', 'the next one is refused');
+  } finally {
+    await archive(false);
+  }
 });
 
 void test('the API bypassed: the count lock refuses on its own, and the API role cannot post an Agent message', async () => {
   // The database guards are the (rls-agent-messages.integration.ts: the count lock refuses the 16th, 31st and
-  // 11th; message_post_not_agent). Here only that they still hold without countAgentMessage in front.
+  // 11th; message_post_not_agent). Here only that they still hold without br_post_agent_message in front.
   const f = await fixture();
   const taskA = await f.task('a', f.agents.a);
   await f.seed('agent', f.agents.a, 'day', f.ids.a, a2aAgentDailyLimit);
@@ -394,9 +449,8 @@ const byId = (x: { agent_id: string }, y: { agent_id: string }) => (x.agent_id <
 
 void test('/me: the caller\'s own Agents and numbers only, today in Asia/Taipei', async () => {
   const f = await fixture();
-  const taskA = await f.task('a', f.agents.a);
   // A asks B's Agent: A's pair counter is A's; B's Agents have nothing of it.
-  assert.deepEqual(await f.count('a', { taskId: taskA, channelId: f.ch.ab, targets: [f.agents.b] }), ok);
+  assert.equal(await f.post('a', await f.asking('a', f.agents.a, f.ch.ab), [f.agents.b]), 'posted');
   await f.seed('agent', f.agents.team, 'day', f.ids.a, 4);
   await f.seed('agent', f.agents.b, 'day', f.ids.b, 7);
   await f.seed('agent', f.agents.b, 'day', f.ids.b, 15, { days: 1 });
@@ -404,6 +458,9 @@ void test('/me: the caller\'s own Agents and numbers only, today in Asia/Taipei'
   await f.seed('owner', f.ids.b, 'hour', f.ids.b, 2);
   await f.seed('owner', f.ids.b, 'hour', f.ids.b, 6, { hours: 1 });
   const limit = a2aAgentDailyLimit;
+  const audited = async () => (await sql<{ n: string }>`select count(*) as n from audit_records
+    where tenant_id = ${f.tenantId}`.execute(admin)).rows.at(0)?.n;
+  const before = await audited();
   assert.deepEqual(await me(f, 'b'), {
     agents: [{ agent_id: f.agents.b, today: 7, limit }, { agent_id: f.agents.b2, today: 0, limit }].sort(byId),
     mine: { today: 9, hour: 2 }, streak_days: 1, reminder: false, my_pauses: [],
@@ -417,12 +474,12 @@ void test('/me: the caller\'s own Agents and numbers only, today in Asia/Taipei'
   assert.deepEqual(await me(f, 'c'), { agents: [{ agent_id: f.agents.c, today: 0, limit }], mine: { today: 0, hour: 0 },
     streak_days: 0, reminder: false, my_pauses: [] });
   // Read only: GET writes nothing.
-  assert.equal((await f.audits('agent_message.refused')).length, 0);
+  assert.equal(await audited(), before);
 });
 
 void test('/me: 3 Asia/Taipei days in a row at a limit show the reminder; the limits do not move', async () => {
   const f = await fixture();
-  const taskA = await f.task('a', f.agents.a);
+  const taskA = await f.asking('a', f.agents.a, f.ch.ab);
   for (const days of [0, 1, 2]) await f.seed('agent', f.agents.a, 'day', f.ids.a, a2aAgentDailyLimit, { days });
   // B: 2 days, then a gap, then 2 more (not 3 in a row).
   for (const days of [0, 1, 3, 4]) await f.seed('owner', f.ids.b, 'day', f.ids.b, a2aOwnerDailyLimit, { days });
@@ -433,8 +490,7 @@ void test('/me: 3 Asia/Taipei days in a row at a limit show the reminder; the li
   assert.equal(a.streak_days, 3);
   assert.equal(a.reminder, true);
   assert.deepEqual(a.agents.map((row) => row.limit), [a2aAgentDailyLimit, a2aAgentDailyLimit]);
-  assert.deepEqual(await f.count('a', { taskId: taskA, channelId: f.ch.ab }), refused('daily_limit'),
-    'the 16th is still refused after 3 days at the limit');
+  assert.equal(await f.post('a', taskA), 'daily_limit', 'the 16th is still refused after 3 days at the limit');
   const b = await me(f, 'b');
   assert.deepEqual([b.streak_days, b.reminder], [2, false]);
   const c = await me(f, 'c');
@@ -478,8 +534,9 @@ async function hoursSinceTaipeiMidnight() {
 const pausesOf = async (f: Fixture) => (await sql<{ scope: string; agent_id: string | null; owner_id: string | null;
   channel_id: string | null; paused_by: string }>`select scope, agent_id, owner_id, channel_id, paused_by
   from agent_auto_pauses where tenant_id = ${f.tenantId} order by paused_at, id`.execute(admin)).rows;
-const paused = (f: Fixture, agentId: string, channelId: string | null = null) =>
-  f.as('a', (tx) => agentPaused(tx, agentId, channelId));
+/** Held by an owner, channel or company pause, as br_post_agent_message and br_a2a_recheck ask it. */
+const paused = (f: Fixture, agentId: string, channelId: string | null = null) => f.as('a', async (tx) =>
+  (await sql<{ paused: boolean }>`select paused from br_a2a_target(${agentId}, ${channelId})`.execute(tx)).rows.at(0)?.paused);
 const created = (response: { status: number; body: unknown }) => {
   assert.equal(response.status, 201, JSON.stringify(response.body));
   return (response.body as { id: string }).id;
@@ -605,8 +662,7 @@ void test('a unit\'s channel: core sees its row (081) but is not in it, so pause
   const body = { scope: 'channel', channel_id: channelId };
   assert.equal((await f.call('a', 'POST', agentApiPaths.agentPauses, body)).status, 404);
   assert.equal((await f.call('a', 'GET', `${agentApiPaths.agentPauses}?channel_id=${channelId}`)).status, 404);
-  const task = await f.task('a', f.agents.a);
-  await assert.rejects(f.count('a', { taskId: task, channelId }), { code: 'NOT_FOUND' });
+  assert.equal(await f.post('a', await f.asking('a', f.agents.a, channelId)), 'guest_present', 'a channel A cannot read');
   // B, its lead, owns the channel.
   created(await f.call('b', 'POST', agentApiPaths.agentPauses, body));
 });
@@ -626,24 +682,55 @@ void test('tenant pause: core only; holds every Agent everywhere; lifted by core
   assert.equal((await f.call('b', 'DELETE', agentApiPaths.agentPause(company))).status, 404);
   assert.equal((await f.call('a', 'DELETE', agentApiPaths.agentPause(company))).status, 204);
   assert.deepEqual([await paused(f, f.agents.b), await paused(f, f.agents.c)], [false, true]);
-  assert.equal(await paused(f, 'agt_wo55e_nobody'), true, 'an Agent that cannot be found counts as paused');
 });
 
 // ---- emergency stop ------------------------------------------------------------------------------------------------
 
-void test('/api/stop also stops a reply task (origin a2a) still waiting to run', async () => {
+/** The question's row for each asked Agent: the Agent, its state and why it was refused. */
+const asked = async (f: Fixture) => (await sql<{ agent_id: string; state: string; refused_reason: string | null }>`
+  select agent_id, state, refused_reason from agent_message_targets where tenant_id = ${f.tenantId}
+  order by created_at, agent_id`.execute(admin)).rows;
+const replyOf = async (f: Fixture, agentId: string) => (await sql<{ id: string; status: string }>`select id, status
+  from agent_tasks where tenant_id = ${f.tenantId} and origin = 'a2a' and agent_id = ${agentId}`.execute(admin)).rows.at(0);
+/** The stop sums up each asker's request through their 幕僚 (ownStaffId); every member has one outside this fixture. */
+async function staffOf(f: Fixture, ...owners: Person[]) {
+  for (const owner of owners) {
+    await sql`insert into agents (id, tenant_id, kind, name, owner_id, system_prompt, runtime, model, scope, capability)
+      values (${'agt_test_staff_' + randomUUID().slice(0, 8)}, ${f.tenantId}, 'staff', '幕僚（假資料）', ${f.ids[owner]},
+        'test', 'cloud', ${model}, ${scope}, ${capability})`.execute(admin);
+  }
+}
+
+void test('/api/stop also stops a reply task (origin a2a) still waiting to run, and its question is refused: stopped', async () => {
   const f = await fixture();
-  const taskA = await f.task('a', f.agents.a);
-  const ask = await f.agentAsk(f.ch.ab, 'a', f.agents.a, taskA);
-  const reply = await f.task('b', f.agents.b, { origin: 'a2a', asker: f.ids.a, message: ask, status: 'queued' });
-  // The stop sums up each asker's request through their 幕僚 (ownStaffId); every member has one outside this fixture.
-  await sql`insert into agents (id, tenant_id, kind, name, owner_id, system_prompt, runtime, model, scope, capability)
-    values (${'agt_wo55e_staff_' + randomUUID().slice(0, 8)}, ${f.tenantId}, 'staff', '幕僚（假資料）', ${f.ids.b}, 'test',
-      'cloud', ${model}, ${scope}, ${capability})`.execute(admin);
+  await staffOf(f, 'a', 'b', 'c');
+  const taskA = await f.asking('a', f.agents.a, f.ch.abc);
+  assert.equal(await f.post('a', taskA, [f.agents.b, f.agents.c]), 'posted');
+  // C's Agent has answered already: a question that is not waiting any more keeps its state.
+  const answered = await replyOf(f, f.agents.c);
+  await sql`update agent_tasks set status = 'succeeded', finished_at = now() where id = ${answered?.id}`.execute(admin);
+  await sql`update agent_message_targets set state = 'replied' where reply_task_id = ${answered?.id}`.execute(admin);
   const response = await f.call('a', 'POST', agentApiPaths.stop, { scope: 'tenant' });
   assert.equal(response.status, 200, JSON.stringify(response.body));
-  assert.ok((response.body as { stopped_task_ids: string[] }).stopped_task_ids.includes(reply));
-  const status = (await sql<{ status: string }>`select status from agent_tasks where tenant_id = ${f.tenantId}
-    and id = ${reply}`.execute(admin)).rows.at(0)?.status;
-  assert.equal(status, 'stopped');
+  const reply = await replyOf(f, f.agents.b);
+  assert.equal(reply?.status, 'stopped');
+  assert.deepEqual([...(response.body as { stopped_task_ids: string[] }).stopped_task_ids].sort(), [taskA, reply.id].sort());
+  assert.deepEqual([...await asked(f)].sort(byId), [
+    { agent_id: f.agents.b, state: 'refused', refused_reason: 'stopped' },
+    { agent_id: f.agents.c, state: 'replied', refused_reason: null },
+  ].sort(byId));
+});
+
+void test('stopping your own work: questions to your own Agents are refused, those to other Agents still wait', async () => {
+  const f = await fixture();
+  await staffOf(f, 'a', 'b', 'c');
+  // B asks A's Agent and C's Agent; A stops their own work only.
+  assert.equal(await f.post('b', await f.asking('b', f.agents.b, f.ch.abc), [f.agents.a, f.agents.c]), 'posted');
+  const response = await f.call('a', 'POST', agentApiPaths.stop, { scope: 'mine' });
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  assert.deepEqual((response.body as { stopped_task_ids: string[] }).stopped_task_ids, [(await replyOf(f, f.agents.a))?.id]);
+  assert.deepEqual([...await asked(f)].sort(byId), [
+    { agent_id: f.agents.a, state: 'refused', refused_reason: 'stopped' },
+    { agent_id: f.agents.c, state: 'waiting', refused_reason: null },
+  ].sort(byId));
 });

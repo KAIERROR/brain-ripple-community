@@ -1,0 +1,15 @@
+# test: apps/web/src/promote.test.tsx
+# expect-red: only core and inner pick a level, never wider than the channel or one they do not read
+diff --git a/apps/web/src/promote-dialog.tsx b/apps/web/src/promote-dialog.tsx
+index 845965e3e..52a52a829 100644
+--- a/apps/web/src/promote-dialog.tsx
++++ b/apps/web/src/promote-dialog.tsx
+@@ -51,7 +51,7 @@ const defaultLevel = (source: PromoteSource, target: PromotionTargetKind): DataL
+ export function levelChoices(source: PromoteSource, target: PromotionTargetKind, tier: Tier | undefined): readonly DataLevel[] {
+   if (source.kind === 'dm' || (tier !== 'core' && tier !== 'inner')) return [];
+   const allowed = promotionLevels(target, source.level);
+-  const choices = dataLevel.options.filter(level => allowed.includes(level) && reads(tier, level));
++  const choices = dataLevel.options.filter(level => reads(tier, level));
+   return choices.length > 1 ? choices : [];
+ }
+ 

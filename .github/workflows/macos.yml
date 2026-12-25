@@ -1,5 +1,9 @@
 name: macOS
 
+# The same tests on two kinds of machine. Intel: the job starts within a minute, and a pull request needs its result. Apple
+# silicon, which the app is built for: often no machine is free, and then GitHub cancels the job after about 15 minutes.
+# That alone does not hold up a pull request; a job that ran and failed does. So the Apple silicon jobs also run on main,
+# four times a day.
 on:
   # Also a pull request into another pull request's branch.
   pull_request:
@@ -7,27 +11,56 @@ on:
   push:
     branches: [main]
     paths: ['apps/desktop/vault-helper/**', 'apps/desktop/src-tauri/**', '.github/workflows/macos.yml']
+  schedule:
+    - cron: '23 2,8,14,20 * * *'
 
 permissions:
   contents: read
 
+# The scheduled runs have a group of their own: a push to main does not take the place of one that waits, nor the reverse.
 concurrency:
-  group: macos-${{ github.ref }}
+  group: macos-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # The vault helper's Swift tests. They do not use the real Keychain and need no system permission or signature.
   swift:
+    if: github.event_name != 'schedule'
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      # The browser that comes with this machine: AgentLiveTests is skipped without one.
+      - run: bash apps/desktop/vault-helper/test.sh
+        env: { AGENT_TEST_BROWSER: /Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing }
+
+  # The same steps as in swift.
+  swift-arm64:
     runs-on: macos-15
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
+      # The browser that comes with this machine: AgentLiveTests is skipped without one.
       - run: bash apps/desktop/vault-helper/test.sh
+        env: { AGENT_TEST_BROWSER: /Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing }
 
   # The desktop app's Rust tests that only exist on macOS (sleep prevention, signature checks, starting child processes).
   # Tests that need a real Keychain, screen or permission are marked as ignored and do not run here.
   desktop-rust-macos:
+    if: github.event_name != 'schedule'
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: rustup toolchain install 1.100.0 --profile minimal && rustup default 1.100.0
+      - working-directory: apps/desktop/src-tauri
+        run: cargo test --locked
+
+  # The same steps as in desktop-rust-macos.
+  desktop-rust-macos-arm64:
     runs-on: macos-15
     timeout-minutes: 45
     steps:

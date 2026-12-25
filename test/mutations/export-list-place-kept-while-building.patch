@@ -1,0 +1,14 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: a part that is being built leaves the place for the document list to others
+diff --git a/apps/api/src/departed.ts b/apps/api/src/departed.ts
+index 7dcea4c..b1d5749 100644
+--- a/apps/api/src/departed.ts
++++ b/apps/api/src/departed.ts
+@@ -177,7 +177,6 @@
+         if (!slot) throw tooMany(c, busySeconds, '有另一份正在準備，請幾秒後再試。');
+         release = slot;
+         // The part has a place of its own from here on.
+-        leaveList();
+         if (!limiter.take(userId + ':' + tenantId)) throw tooMany(c, hourSeconds, '匯出太頻繁，請一小時後再試。');
+         await limitStatements(tx, statementMs);
+         const began = now();

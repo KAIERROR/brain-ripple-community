@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: the switch off: no answer in a chain from a schedule
+diff --git a/apps/api/migrations/196-agent-ask.sql b/apps/api/migrations/196-agent-ask.sql
+--- a/apps/api/migrations/196-agent-ask.sql
++++ b/apps/api/migrations/196-agent-ask.sql
+@@ -368,8 +368,7 @@
+   SELECT EXISTS (SELECT FROM agent_message_targets t
+     JOIN agent_tasks k ON k.tenant_id = t.tenant_id AND k.id = t.reply_task_id
+     WHERE t.tenant_id = br_tenant() AND t.reply_task_id = p_task_id AND t.state = 'waiting'
+-      AND k.origin = 'a2a' AND k.origin_user_id = br_user()
+-      AND br_a2a_speak_started(t.tenant_id, t.message_id))
++      AND k.origin = 'a2a' AND k.origin_user_id = br_user())
+ $$;
+ 
+ REVOKE ALL ON FUNCTION br_link_agent_message(text, text), br_post_agent_ask(text, text, text, text[], text[]),

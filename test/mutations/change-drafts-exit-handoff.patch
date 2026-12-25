@@ -1,0 +1,15 @@
+# test: apps/api/test/change-drafts-exits.integration.ts
+# expect-red: a run that looked people up hands no work on, not even to another Agent of the asker
+diff --git a/apps/api/src/local-scope.ts b/apps/api/src/local-scope.ts
+index 7a4bb41fd..2f1f20323 100644
+--- a/apps/api/src/local-scope.ts
++++ b/apps/api/src/local-scope.ts
+@@ -109,7 +109,7 @@ function localTouchedRefusal(task: { local_touched?: boolean; people_touched?: b
+   if (!task.local_touched && !task.people_touched) return null;
+   if (target.kind === 'person') return target.userId === task.origin_user_id ? null : 'other_person';
+   const own = (target.agent.kind === 'personal' || target.agent.kind === 'staff') && target.agent.owner_id === task.origin_user_id;
+-  return own && !task.people_touched ? null : 'handoff_other_agent';
++  return own ? null : 'handoff_other_agent';
+ }
+ 
+ /**

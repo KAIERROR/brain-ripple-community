@@ -1,0 +1,13 @@
+# test: apps/api/test/authz-reconcile.integration.ts
+# expect-red: two objects in a row the service will not take do not hold back those behind them; they stay pending and are not let in
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -246,7 +246,6 @@ export class AuthzSync {
+           passed.add(object.type + ':' + object.id);
+           continue;
+         }
+-        this.deferred.delete(key);
+         this.refusals.delete(key);
+         if (failed) this.passedOver(tenantId, failed);
+         failed = undefined;

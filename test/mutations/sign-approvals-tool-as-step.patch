@@ -3,9 +3,9 @@
 diff --git a/apps/web/src/human-press.ts b/apps/web/src/human-press.ts
 --- a/apps/web/src/human-press.ts
 +++ b/apps/web/src/human-press.ts
-@@ -32,8 +32,8 @@
- /** What the signature says: which card, which answer, and when the card was made (its created_at, as the server sent it). */
- export type SignedAnswer = Pick<DesktopProofFields, 'kind' | 'id' | 'answer' | 'issued_at'>;
+@@ -33,8 +33,8 @@
+  *  Never an MCP change: desktop_confirm does not sign one (contracts desktopConfirm). */
+ export type SignedAnswer = Pick<DesktopProofFields, 'id' | 'answer' | 'issued_at'> & { kind: Exclude<DesktopProofFields['kind'], 'mcp_change'> };
  
 -export const approveOf = (card: { id: string; created_at: string; kind?: string | undefined }): SignedAnswer => ({
 -  kind: card.kind === 'computer_use' ? 'computer_use_step' : 'approval', id: card.id, answer: 'approve', issued_at: card.created_at,

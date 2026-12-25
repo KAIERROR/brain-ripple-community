@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-parse.integration.ts
+# expect-red: only a listed level name sets the level of a document, and any other name reads as confidential
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -265,7 +265,7 @@
+     body = close > 0 ? lines.slice(close + 1).join('\n') : '';
+   }
+   body = body.replace(/^\r?\n/, '');
+-  const declared = levelByName.get(String(fields.classification).trim()) ?? 'confidential';
++  const declared = levelNames[String(fields.classification).trim()] ?? 'confidential';
+   const share = (Array.isArray(fields.share) ? fields.share : fields.share ? [fields.share] : [])
+     .map((entry) => entry.trim()).filter(Boolean);
+   const headings: KbHeading[] = [];

@@ -9,8 +9,8 @@ import {
   changedMeanwhile, changeErrorText, changesOf, choicesFor, currentOf, draftOf, FolderChange, othersPersonal, refusedChange, saveChange,
   settingText,
 } from './kb-space-edit.tsx';
-import { notForThisPerson, settingOf } from './kb-setup.tsx';
-import type { SetupChoices } from './kb-setup.tsx';
+import { folderChannels, notForThisPerson, settingOf } from './kb-setup.tsx';
+import type { ChannelChoice, SetupChoices } from './kb-setup.tsx';
 
 // FAKE people, channels and projects.
 const set = (extra: Partial<KbSpace> = {}): KbSpace => kbSpaceRecord.parse({
@@ -80,6 +80,19 @@ test('into a personal space is narrower only from everyone into my own; taking t
   expect(changesOf({ kind: 'tenant', classification: 'confidential' }, mine, choices, me)).toEqual([
     { widens: false, text: '讀得到的人：從「全公司的人」改成「只有你」' },
     { widens: true, text: '資料等級：從「至少「機密」」改成「照每份文件自己標的」' }]);
+});
+
+test('the channel menu lists what can be picked now, and the channel the folder is set to', () => {
+  const channel = (id: string, visibility: ChannelChoice['visibility'], my_role: ChannelChoice['my_role']): ChannelChoice =>
+    ({ id, name: id, visibility, my_role });
+  const all = [
+    channel('chn_public_in', 'public', 'member'), channel('chn_public_out', 'public', null),
+    channel('chn_private_in', 'private', 'owner'), channel('chn_private_set', 'private', null), channel('chn_private_other', 'private', null),
+  ];
+  const ids = (current?: string | null) => folderChannels(all, current).map(item => item.id);
+  expect(ids()).toEqual(['chn_public_in', 'chn_public_out', 'chn_private_in']);
+  expect(ids(null)).toEqual(ids());
+  expect(ids('chn_private_set')).toEqual(['chn_public_in', 'chn_public_out', 'chn_private_in', 'chn_private_set']);
 });
 
 test('someone else\'s personal space has no 修改; my own does', () => {

@@ -1,0 +1,13 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: a question removed before its answer starts is not answered: the claim fails and its wait ends
+diff --git a/apps/api/migrations/178-a2a-dispatch.sql b/apps/api/migrations/178-a2a-dispatch.sql
+--- a/apps/api/migrations/178-a2a-dispatch.sql
++++ b/apps/api/migrations/178-a2a-dispatch.sql
+@@ -312,7 +312,6 @@ BEGIN
+   UPDATE agent_message_targets g SET state = 'refused', refused_reason = p_reason, updated_at = now()
+     FROM agent_tasks k
+     WHERE k.tenant_id = br_tenant() AND k.id = p_task_id AND k.origin = 'a2a' AND k.origin_user_id = br_user()
+-      AND k.status = 'failed' AND k.error_kind = 'permission'
+       AND g.tenant_id = k.tenant_id AND g.reply_task_id = k.id AND g.state = 'waiting';
+   RETURN FOUND;
+ END $$;

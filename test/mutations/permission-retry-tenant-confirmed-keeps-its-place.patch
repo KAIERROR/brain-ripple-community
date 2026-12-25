@@ -1,0 +1,13 @@
+# test: apps/api/test/authz-reconcile.integration.ts
+# expect-red: past the most tenants counted, the objects of another are counted once all those of one are confirmed
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -226,7 +226,6 @@ export class AuthzSync {
+       const tenantId = key.slice(0, key.indexOf(' '));
+       const count = this.counts.get(tenantId);
+       count?.confirmed(key);
+-      if (count?.isEmpty) this.counts.delete(tenantId);
+     },
+   };
+   /** Objects that ended a reconcile round as the second failed push in a row; they go last until one is confirmed. */

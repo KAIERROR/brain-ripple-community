@@ -1,0 +1,13 @@
+# test: apps/api/test/authz-pending.integration.ts
+# expect-red: agent position down: a retry that confirms the mark just before the change, then a write that lands and fails, ends on the agent's old grants
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -814,7 +814,6 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
+       const before = row.position_tier;
+       if (before === position) return { agent: await managedView(tx, session, agentId) };
+       if (before !== null && !tierAtLeast(position, before)) {
+-        sync.expectAgentMark(tx, session.tenantId, agentId);
+         await changes.applyAgentPosition(tx, session, agentId, before, position);
+         await pushOrUnavailable(tx, session.tenantId, { type: 'agent', id: agentId });
+         return { agent: await managedView(tx, session, agentId) };

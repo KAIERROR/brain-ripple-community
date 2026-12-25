@@ -1,0 +1,16 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: a held message is the server sentence for the category; an unknown reason holds as unclassified
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1130,7 +1130,9 @@
+     if (gate.outcome === 'review') return denied('permission');
+     if (gate.outcome === 'confirm_card') {
+       const lock = agentMessageLock.safeParse(gate.reason);
+-      const held = await o.postAgentHeld(tx, row, lock.success ? lock.data : 'unclassified');
++      const held = lock.success && lock.data !== 'unclassified' ? await o.postAgentHeld(tx, row, lock.data) : null;
++      void held;
++      if (!lock.success) return { outcome: 'confirm_card' as const };
+       if (held) {
+         await audit.record(tx, {
+           tenantId: session.tenantId, actorId: session.userId, action: 'message.created', objectId: held,

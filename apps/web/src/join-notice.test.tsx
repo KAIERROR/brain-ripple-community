@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, test, vi } from 'vitest';
 import { joinNoticeVersion } from '@brain-ripple/contracts/auth';
+import { kbUnansweredDays } from '@brain-ripple/contracts/kb';
 
 import { ApiFailure } from './api.ts';
 import { httpNoticeApi, JoinNoticeGate, noticeFailure, NoticeText } from './join-notice.tsx';
@@ -10,6 +11,7 @@ afterEach(() => { vi.unstubAllGlobals(); });
 
 const signedVersions: Readonly<Record<string, string>> = {
   '2026-12-16-draft-4': '298af4d8e398132c09c57136752113ea16255fd93e71827ba00dcc75f73685c8',
+  '2026-12-22-draft-5': '093d14533c2660111546a9fa388910379a96988bfcaaef66e02f293cbc1a34ca',
 };
 const history = Object.fromEntries(Object.entries(import.meta.glob<string>('./join-notice-history/*.txt', {
   query: '?raw', import: 'default', eager: true,
@@ -33,14 +35,23 @@ test('signed versions are append only: every snapshot matches its recorded hash,
   expect(Object.keys(signedVersions).sort().at(-1)).toBe(joinNoticeVersion);
 });
 
-test('the notice is marked as a draft and names all six points', () => {
+test('the notice is marked as a draft and names all seven points', () => {
   const html = renderToStaticMarkup(<NoticeText />);
   expect(html).toContain('草稿，尚未定稿');
   expect(noticePoints.map(point => point.title)).toEqual(
-    ['工作成果屬於公司', '資料保留多久', '個人空間', '人與人的私訊', '工作區解散與備份', 'Bell Tech 的角色']);
+    ['工作成果屬於公司', '資料保留多久', '個人空間', '人與人的私訊', '工作區解散與備份', '查不到來源的題目', 'Bell Tech 的角色']);
   for (const words of ['離開工作區後仍會保留', '工作附檔和 Agent 私訊附檔在工作結束後 1 年刪除', '人與人私訊的附檔從送出起滿 1 年刪除',
     '凍結 30 天再刪除', '可以匯出', '私訊變成唯讀',
-    '72 小時冷卻期', '30 天內可以還原', '受工作區委託處理資料']) expect(html).toContain(words);
+    '72 小時冷卻期', '30 天內可以還原', '受工作區委託處理資料', '不顯示是誰問的', '請避免寫進題目']) expect(html).toContain(words);
+});
+
+test('the notice gives the days the code keeps questions without a source', () => {
+  const point = noticePoints.find(item => item.title === '查不到來源的題目');
+  const days = [...(point?.body ?? '').matchAll(/(\d+) 天/g)].map(match => Number(match[1]));
+  // Shown to the core tier for kbUnansweredDays.shown days, deleted after kbUnansweredDays.kept (the API window and
+  // the purge are held to the same two numbers in kb.integration.ts).
+  expect(days).toEqual([kbUnansweredDays.shown, kbUnansweredDays.kept]);
+  expect(point?.body).toContain('看 ' + String(kbUnansweredDays.shown) + ' 天、' + String(kbUnansweredDays.kept) + ' 天後刪除');
 });
 
 test('the gate keeps the workspace closed until the notice has loaded', () => {

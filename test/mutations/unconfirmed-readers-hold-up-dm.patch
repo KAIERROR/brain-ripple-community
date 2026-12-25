@@ -3,9 +3,9 @@
 diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
 --- a/apps/api/src/orchestration.ts
 +++ b/apps/api/src/orchestration.ts
-@@ -1543,12 +1543,11 @@
-   async kbAudience(tx: DbTransaction, session: DbSession, task: TaskRow): Promise<KbAudience | null> {
-     const ceiling = await this.chainCeiling(tx, session, task.handoff.chain);
+@@ -1692,12 +1692,11 @@
+     const ceiling = task.a2a_data_ceiling && dataLevelRank[task.a2a_data_ceiling] < dataLevelRank[chain]
+       ? task.a2a_data_ceiling : chain;
      const channelId = this.resultChannel(task);
 +    const stamp = await this.readersStamp(tx, session);
      if (!channelId) {

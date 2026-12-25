@@ -1,0 +1,15 @@
+# test: apps/web/src/realtime.test.tsx
+# expect-red: only a second 4429 says that too many are open; the next try and any other close say what they are
+diff --git a/apps/web/src/realtime.ts b/apps/web/src/realtime.ts
+index 758495d7..dfa6b9fd 100644
+--- a/apps/web/src/realtime.ts
++++ b/apps/web/src/realtime.ts
+@@ -118,7 +118,7 @@ export function connectRealtime(options: RealtimeOptions): () => void {
+       if (event.code === closeCodes.tooManyConnections) {
+         const again = tooMany;
+         tooMany = true;
+-        options.onStatus(again ? 'too_many' : 'offline');
++        options.onStatus('offline');
+         retry = timers.set(tryAgain, again ? tooManyRetryMs : firstTooManyRetryMs);
+         if (again) stopWatching = onReturn(tryAgain);
+         return;

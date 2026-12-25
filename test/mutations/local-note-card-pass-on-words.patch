@@ -1,0 +1,16 @@
+# test: apps/api/test/dispatch-agent-task.integration.ts
+# expect-red: a task given words of a local run passes no card on to a colleague, nor does a card with its words
+# expect-red: a card with words of a task given words of a local run is sent back out only to the asker or their own
+diff --git a/apps/api/src/dispatch-routes.ts b/apps/api/src/dispatch-routes.ts
+index f5559bb1..d4f55df1 100644
+--- a/apps/api/src/dispatch-routes.ts
++++ b/apps/api/src/dispatch-routes.ts
+@@ -203,7 +203,7 @@ export function dispatchCards(audit: Audit, { sync, access, orchestrator }: Disp
+    */
+   const passOn = async (tx: DbTransaction, session: DbSession, card: CardRow, to: DispatchParty, actor?: CardActor) => {
+     const words = await cardWords(tx, session, card.id);
+-    if (!actor?.local && !actor?.limited && !actor?.localNotes && !words.local && !words.limited && !words.localNotes) return;
++    if (!actor?.local && !actor?.limited && !actor?.localNotes && !words.local && !words.limited) return;
+     if (!await askersOwn(tx, session.tenantId, card.origin_user_id, partyKey(to))) throw new ApiError('CARD_WORDS_LIMITED');
+   };
+ 

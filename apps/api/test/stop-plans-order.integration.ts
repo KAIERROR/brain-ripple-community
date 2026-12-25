@@ -10,14 +10,18 @@ let w: Awaited<ReturnType<typeof startPlanWorld>>;
 before(async () => { w = await startPlanWorld('stop-order'); });
 after(async () => { await w.world.close(); });
 
-/** Holds the answer of something sent once it is there, and when it came. */
+/** Holds the answer of something sent once it is there. */
 function watch<T>(sent: Promise<T>) {
-  const watched: { answer?: T; at: number } = { at: 0 };
-  sent.then((answer) => {
-    watched.at = performance.now();
-    watched.answer = answer;
-  }, () => undefined);
+  const watched: { answer?: T } = {};
+  sent.then((answer) => { watched.answer = answer; }, () => undefined);
   return watched;
+}
+
+/** Lets go of a held plan after a while in any case, so that a stop that waits for the plan ends and is seen. */
+function letGoInAnyCase(held: Awaited<ReturnType<typeof w.holdPlan>>) {
+  const letGo = { inAnyCase: false };
+  const timer = setTimeout(() => { letGo.inAnyCase = true; void held.release(); }, 10_000);
+  return { letGo, cancel: () => { clearTimeout(timer); } };
 }
 
 void test('cloud work is told to end before the plans are tried again, and a held plan does not hold the stop', async () => {
@@ -48,14 +52,56 @@ void test('cloud work is told to end before the plans are tried again, and a hel
       'abort ' + open,
       ...[1, 2, 3].map((attempt) => '[stop] open plans not cancelled after the stop, attempt ' + String(attempt) + ' (57014)'),
     ]);
-    // The three attempts share one second. With the most each may wait on its own (500 ms) they would take 1.5.
-    const tookMs = stop.at - abortedAt;
+    // The three attempts share one second. With the most each may wait on its own (500 ms) they would take 1.5. Measured to
+    // the end of the last one, not to the answer: what comes after it is not part of that second.
+    const tookMs = w.stopLogged.at - abortedAt;
     assert.ok(tookMs < 1400, 'the attempts after the stop took ' + String(tookMs) + ' ms');
   } finally {
     cloud.abort = abort;
     await plan.release();
   }
   await w.refused(t, await w.confirm(t, 'kai', planId), requestId);
+});
+
+void test('work opened after the stop and ended by a follow-up is told to end as well', async () => {
+  const t = await w.company();
+  const kai = await w.planner(t, 'kai');
+  const { planId } = await w.card(kai);
+  const [open] = await w.openTasks(kai, 1);
+  assert.ok(open);
+  const { cloud } = w.world.orchestrator;
+  const abort = cloud.abort.bind(cloud);
+  const plan = await w.holdPlan(t, planId);
+  const { letGo, cancel } = letGoInAnyCase(plan);
+  w.stopLog.length = 0;
+  try {
+    const told = new Promise<void>((resolve) => {
+      cloud.abort = (ids) => {
+        w.stopLog.push('abort ' + ids.join(' '));
+        resolve();
+        abort(ids);
+      };
+    });
+    const stop = w.stop(t, 'kai', 'mine');
+    // The stop is stored and has named its own tasks. The follow-up waits for the plan, and finds this task once it has it.
+    await Promise.race([told, stop]);
+    cancel();
+    assert.equal(letGo.inAnyCase, false, 'the stop waited for the plan before it was stored');
+    const [late] = await w.openTasks(kai, 1);
+    assert.ok(late);
+    await plan.release();
+    const answer = await stop;
+    // One call each: the first names only what the stop itself ended, the second only what the follow-up ended.
+    assert.deepEqual(w.stopLog.filter((line) => line.startsWith('abort ')), ['abort ' + open, 'abort ' + late]);
+    assert.equal(answer.complete, true);
+    assert.deepEqual(answer.stopped_task_ids, [open, late]);
+    assert.equal((await t.taskRow(late)).status, 'stopped');
+    assert.equal(await w.statusOf(t, planId), 'cancelled');
+  } finally {
+    cancel();
+    cloud.abort = abort;
+    await plan.release();
+  }
 });
 
 void test('a schedule the stop paused stays paused when a held plan could not be cancelled', async () => {
@@ -66,8 +112,11 @@ void test('a schedule the stop paused stays paused when a held plan could not be
     instructions: '整理假資料', trigger: { kind: 'cron', cron: '0 9 * * 1', timezone: 'Asia/Taipei' } }), 201));
   assert.equal(schedule.enabled, true);
   const plan = await w.holdPlan(t, planId);
+  const { letGo, cancel } = letGoInAnyCase(plan);
   try {
     const answer = await w.stop(t, 'kai', 'mine');
+    cancel();
+    assert.equal(letGo.inAnyCase, false, 'the stop waited for the plan');
     assert.equal(answer.complete, false);
     assert.equal(answer.paused_schedule_count, 1);
     const stored = (await sql<{ enabled: boolean; disabled_reason: string | null }>`select enabled, disabled_reason from schedules
@@ -75,6 +124,7 @@ void test('a schedule the stop paused stays paused when a held plan could not be
     assert.deepEqual(stored, [{ enabled: false, disabled_reason: 'emergency_stop' }]);
     assert.equal(await w.statusOf(t, planId), 'proposed');
   } finally {
+    cancel();
     await plan.release();
   }
 });

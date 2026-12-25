@@ -1,0 +1,14 @@
+# test: apps/api/test/drive.integration.ts
+# expect-red: the Google client sends a token to revoke in the body only, and never along a redirect
+diff --git a/apps/api/src/drive.ts b/apps/api/src/drive.ts
+index 3f9b544e..e67892a8 100644
+--- a/apps/api/src/drive.ts
++++ b/apps/api/src/drive.ts
+@@ -317,7 +317,6 @@ export function googleDriveClient(options: GoogleDriveOptions = {}): DriveClient
+         return refusal.data?.error === 'invalid_token';
+       }
+       await answer.body?.cancel();
+-      if (answer.status >= 500) throw new DriveUnavailableError('drive_error');
+       return answer.ok;
+     },
+   };

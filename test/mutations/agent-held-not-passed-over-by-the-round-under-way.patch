@@ -1,0 +1,17 @@
+# test: apps/api/test/authz-pending.integration.ts
+# expect-red: a change that begins while a retry round is under way is left alone by the rest of that round
+# expect-red: while two changes hold an agent a retry round confirms everything else, and the agent only once both have ended
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -64,9 +64,9 @@
+   private readonly holds: ReadonlySet<AgentHold>;
+
+   constructor(tenantId: string, holds: ReadonlySet<AgentHold>) {
+     this.tenantId = tenantId;
+-    this.holds = holds;
++    this.holds = new Set(holds);
+     this.leftHeld = [...holds].some((hold) => hold.tenantId === tenantId);
+   }
+
+   has(key: string) {

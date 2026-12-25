@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-browser-bar.test.tsx
+# expect-red: when the page opens the app hears whose browser it is: a session that ended
+diff --git a/apps/web/src/auth-shell.tsx b/apps/web/src/auth-shell.tsx
+index 4a432509..16d013df 100644
+--- a/apps/web/src/auth-shell.tsx
++++ b/apps/web/src/auth-shell.tsx
+@@ -180,7 +180,6 @@ export function AuthShell({ inviteApi, drafts = draftStore, children }: {
+         signAs(session, tenantId);
+         // Whose the Agent's browser is. A session that ended while no page was open ends it here.
+         if (session && tenantId) desktopSignedIn({ user_id: session.id, tenant_id: tenantId });
+-        else desktopSignedOut();
+         setUser(session);
+         const callbackError = new URLSearchParams(window.location.search).get('error');
+         if (callbackError && !session) {

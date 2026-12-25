@@ -1,0 +1,13 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: a personal Agent that says it is the staff agent looks nobody up
+diff --git a/apps/api/src/attended.ts b/apps/api/src/attended.ts
+--- a/apps/api/src/attended.ts
++++ b/apps/api/src/attended.ts
+@@ -58,6 +58,6 @@
+   if (hop !== 1 || parent !== null || entry !== undefined || context.channel_id !== undefined) return false;
+   if (forDispatchCard(task)) return false;
+   const own = (await sql`select 1 from agents where tenant_id = ${session.tenantId} and id = ${task.agent_id}
+-    and kind = 'staff' and owner_id = ${session.userId}`.execute(tx)).rows.length > 0;
++    and owner_id = ${session.userId}`.execute(tx)).rows.length > 0;
+   return own && !await fromStaffPlan(tx, session, task);
+ }

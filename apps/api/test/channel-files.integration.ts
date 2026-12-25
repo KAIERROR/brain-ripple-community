@@ -374,6 +374,23 @@ void test('the hourly job itself (sweepChannelFiles) removes an old unsent file;
   assert.ok(!lines.join('\n').includes('job-'), 'the log carries counts, never file names');
 });
 
+void test('a file cannot be attached to a message my Agent posted; my own message takes it', async () => {
+  const room = await createChannel('a', 'private', [people.b.id]);
+  const file = await ready('a', room.id, 'looks like the Agent sent it', 'mine.txt');
+  // An Agent's message has the person it speaks for as its author, so only its kind tells the two apart.
+  const post = async (kind: 'user' | 'agent_summary') => {
+    const id = 'msg_kind_' + randomUUID();
+    await sql`insert into messages (id, tenant_id, channel_id, seq, topic, body, author_id, kind)
+      values (${id}, ${tenantId}, ${room.id}, (select coalesce(max(seq), 0) + 1 from messages where tenant_id = ${tenantId}
+        and channel_id = ${room.id}), '附檔', '內容', ${people.a.id}, ${kind})`.execute(admin);
+    return id;
+  };
+  const attach = (messageId: string) => withSession(db, { tenantId, userId: people.a.id }, (tx) =>
+    sql`update channel_files set message_id = ${messageId} where id = ${file.id}`.execute(tx));
+  await assert.rejects(attach(await post('agent_summary')), /row-level security/);
+  assert.equal(Number((await attach(await post('user'))).numAffectedRows ?? 0n), 1);
+});
+
 void test('a channel file download is recorded once, with the channel and its level, never the file name', async () => {
   const channel = await createChannel('a', 'private', [people.b.id]);
   const file = await ready('a', channel.id, 'recorded ' + run, 'recorded-名單.txt');

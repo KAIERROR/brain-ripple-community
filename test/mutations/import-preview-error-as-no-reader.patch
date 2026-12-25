@@ -1,12 +1,12 @@
 # test: apps/api/test/kb-import-preview.integration.ts
 # expect-red: a permission service error gives 503, never fewer readers
 diff --git a/apps/api/src/authz-openfga.ts b/apps/api/src/authz-openfga.ts
-index 39e7c655..fed3e4cd 100644
+index 9fec1b53e..d5025f1d2 100644
 --- a/apps/api/src/authz-openfga.ts
 +++ b/apps/api/src/authz-openfga.ts
 @@ -129,7 +129,7 @@ export function openFgaAuthz(options: AuthzOptions): Authz {
        try {
-         return await confirmed(async () => (await store(tenantId)).previewKbReaders(userIds, space, docs));
+         return await confirmed(async () => (await store(tenantId)).previewKbReaders(userIds, space, docs, signal));
        } catch {
 -        throw new AuthzUnavailable();
 +        return docs.map(() => []);

@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-channel-readers.integration.ts
+# expect-red: one person and many give the same answers about the same documents, and both follow the rule a person has for themself
+diff --git a/apps/api/migrations/211-kb-read-rule-for-many.sql b/apps/api/migrations/211-kb-read-rule-for-many.sql
+index 4ae07db3..28f285ee 100644
+--- a/apps/api/migrations/211-kb-read-rule-for-many.sql
++++ b/apps/api/migrations/211-kb-read-rule-for-many.sql
+@@ -32,7 +32,7 @@ CREATE FUNCTION br_kb_users_can_read(p_tenant text, p_docs text[], p_users text[
+                          AND g.group_id = x.subject_id AND g.user_id = me.user_id))
+                    OR (x.subject = 'channel' AND EXISTS (SELECT FROM channel_members m WHERE m.tenant_id = p_tenant
+                          AND m.channel_id = x.subject_id AND m.user_id = me.user_id)))))
+-            AND me.rank >= d.need) $$;
++            AND me.rank >= 0) $$;
+ REVOKE ALL ON FUNCTION br_kb_users_can_read(text, text[], text[]) FROM PUBLIC;
+ 
+ -- One document and one person: the same rule, asked through the function above. Who may run it does not change.

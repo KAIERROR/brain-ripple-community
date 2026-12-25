@@ -10,6 +10,12 @@ publish = false
 name = "brain_ripple_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+# saves, reads and deletes a token in a real keychain file that it makes and deletes; its own main function prints a line
+# per check (scripts/mutation-check.mjs names them).
+[[test]]
+name = "real_keychain"
+harness = false
+
 # opens real windows, which macOS allows on the main thread only, so it brings its own main function.
 [[test]]
 name = "click_position"
@@ -17,6 +23,11 @@ harness = false
 
 [[test]]
 name = "keyboard_stop"
+harness = false
+
+# opens no window; it reports the way the two above do.
+[[test]]
+name = "restart_delay"
 harness = false
 
 [build-dependencies]

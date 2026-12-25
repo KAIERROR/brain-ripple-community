@@ -1,0 +1,13 @@
+# test: apps/api/test/a2a-asking.integration.ts
+# expect-red: the sum of the replies stays in its own result
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1287,7 +1287,6 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+     };
+     if (event.to_agent_ids.length > 0 || row.handoff.entry?.kind !== 'channel') return denied('permission');
+     // The sum of the replies stays in the task's own result, whether or not the channel lets Agents speak by themselves.
+-    if (await o.mergedGroup(tx, session, row.id)) return refused('permission');
+     const answering = event.reply_to ?? row.a2a_message_id;
+     if (answering && (await sql<{ id: string }>`select id from messages
+         where tenant_id = ${session.tenantId} and reply_to = ${answering} and agent_id = ${row.agent_id}`

@@ -1,0 +1,15 @@
+# test: apps/api/test/realtime.integration.ts
+# expect-red: the server tells its gateway how to see a session cookie
+diff --git a/apps/api/src/server.ts b/apps/api/src/server.ts
+index 2219a173..d90c852b 100644
+--- a/apps/api/src/server.ts
++++ b/apps/api/src/server.ts
+@@ -125,7 +125,7 @@ if (scheduler) {
+ }
+ const server = serve({ fetch: app.fetch, hostname: apiHost, port: apiPort }) as Server;
+ const bus = createPgRealtimeBus(url);
+-const gateway = attachRealtime(server, { db, bus, resolveSession, hasSessionCookie, trustedOrigins, agents: agentAccess });
++const gateway = attachRealtime(server, { db, bus, resolveSession, trustedOrigins, agents: agentAccess });
+ 
+ const tierChanges = new TierChanges(db, audit, authzSync, orchestrator);
+ let tierChangeSweep: Promise<void> | undefined;

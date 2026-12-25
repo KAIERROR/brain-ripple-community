@@ -1,0 +1,14 @@
+# test: apps/api/test/s5b1-02l-bridge-dispatch.integration.ts
+# expect-red: an outer or guest asker still opens a card from a task without a work item
+diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
+index 8f3cbafe..f163b7c6 100644
+--- a/apps/api/src/dispatch-bridge.ts
++++ b/apps/api/src/dispatch-bridge.ts
+@@ -307,6 +307,7 @@ export class DispatchBridge {
+     const executor = input.to.kind === 'user' ? input.to.id : agent?.owner_id;
+     if (executor === undefined) throw new Refused('target_cannot_read');
+     const parent = task.handoff.context.work_item_id ?? null;
++    if (!await changesWork(tx)) throw new Refused('parent_not_allowed');
+     const parentLevel = parent === null ? undefined : await this.parentLevel(tx, session, task, parent);
+     const title = await this.words(tx, session, input.title, 200);
+     const reason = await this.words(tx, session, input.reason, 2000);

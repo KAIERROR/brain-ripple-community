@@ -1,0 +1,15 @@
+# test: apps/api/test/authz-late.integration.ts
+# expect-red: a change under way on an agent is not told of while nothing waits long, and is once the agent waited for ten minutes
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -592,7 +592,8 @@ export class AuthzSync {
+   /** Reads what waits of the tenant, and tells on-call while a change of it has waited for too long. */
+   async lookAt(tenantId: string) {
+     await this.late.look(tenantId);
+-    const waited = this.late.longestMs(tenantId);
++    const isHeld = [...this.holds].some((hold) => hold.tenantId === tenantId);
++    const waited = isHeld ? this.now() - this.startedAt : this.late.longestMs(tenantId);
+     if (waited === undefined) return;
+     this.unfinished.tell(tenantId + ' waits', waited, (minutes) => 'a permission change of ' + tenantId + ' has waited '
+       + minutes + ' minutes; it stays pending until the permission service takes it');

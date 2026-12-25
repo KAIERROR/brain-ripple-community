@@ -1,0 +1,16 @@
+# test: apps/api/test/s5b1-02-dispatch.integration.ts
+# expect-red: a card cancelled before it was released takes no slot of the hour, day or executor cap
+# expect-red: a card stopped before it was released takes no slot of the hour, day or executor cap
+# expect-red: two automatic dispatches at once cannot both take the slot next to a card that was never released
+# expect-red: a card that was never released stays free when another company sent a card with the same id
+diff --git a/apps/api/migrations/214-dispatch-cap-released-cards.sql b/apps/api/migrations/214-dispatch-cap-released-cards.sql
+--- a/apps/api/migrations/214-dispatch-cap-released-cards.sql
++++ b/apps/api/migrations/214-dispatch-cap-released-cards.sql
+@@ -21,7 +21,6 @@
+                   AND e.type = 'needs_confirm')
+               AND NOT EXISTS (SELECT FROM dispatch_card_events e
+                 WHERE e.tenant_id = c.tenant_id
+-                  AND e.card_id = c.id
+                   AND e.type = 'created')
+             )
+           UNION ALL

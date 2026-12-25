@@ -1,0 +1,13 @@
+# test: apps/bridge/test/sandbox-read-allowlist.test.ts
+# expect-red: the pyenv default packages list stays closed
+diff --git a/apps/bridge/src/sandbox.ts b/apps/bridge/src/sandbox.ts
+--- a/apps/bridge/src/sandbox.ts
++++ b/apps/bridge/src/sandbox.ts
+@@ -162,7 +162,6 @@
+     join(env, 'condarc'),
+     join(env, 'condarc.d'),
+     // The packages pyenv installs into each new Python version.
+-    join(home, '.pyenv', 'default-packages'),
+     // The npm settings of a Node nodeenv installs into a Python version or environment.
+     join(python, 'etc', 'npmrc'),
+     join(env, 'etc', 'npmrc'),

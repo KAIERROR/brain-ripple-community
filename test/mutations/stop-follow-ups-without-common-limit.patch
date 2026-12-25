@@ -9,6 +9,6 @@ diff --git a/apps/api/src/emergency-stop.ts b/apps/api/src/emergency-stop.ts
          // What is left of the time, shared out: a plan or card that stays locked does not use it up before the last attempt.
 -        const until = performance.now() + (end - performance.now()) / (followUps - attempt + 1);
 +        const until = performance.now() + togetherMs;
-         // Only the parts that failed, in the stop's order.
-         const stopped: Stopped = plansLeft ? await cancelThenStop(tx, session, scope, until - performance.now())
-           : { tasks: [], plans: [], cards: [] };
+         // Only the parts that failed, in the stop's order. Each may fail again without taking the other with it.
+         let stopped: Stopped = { tasks: [], plans: [], cards: [] };
+         let plansCancelled = true;

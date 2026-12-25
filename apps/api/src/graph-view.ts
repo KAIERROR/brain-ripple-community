@@ -56,7 +56,7 @@ export function graphViewRoutes(graph: Hono<{ Variables: { session: Session } }>
         union all
         select 'decision', d.id, d.title, d.status, d.decided_by, null, d.created_by, null, d.updated_at,
           case when d.decision <> '' then d.decision else d.context end, null, null
-        from decisions d where d.tenant_id = ${session.tenantId}
+        from decisions d where d.tenant_id = ${session.tenantId} and d.data_level = any(${levels}::text[])
         union all
         select 'run_record', r.id, coalesce(nullif(left(r.summary, 120), ''), '執行紀錄'), r.status, r.actor, null,
           r.created_by, null, r.updated_at, r.result, p.title, r.task_id

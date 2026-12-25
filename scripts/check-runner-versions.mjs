@@ -1,4 +1,4 @@
-// WO-39/WO-42 version lock: apps/bridge pins exact versions, and the Claude Agent SDK version matches its
+// Version lock: apps/bridge pins exact versions, and the Claude Agent SDK version matches its
 // license exemption. Upgrading needs both changed on purpose.
 import { readFileSync } from 'node:fs';
 

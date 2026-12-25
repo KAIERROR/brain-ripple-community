@@ -2,12 +2,12 @@
 # expect-red: a ceiling that is lowered while a sync adds a document above it is refused; the document stays readable
 # expect-red: a folder is not bound to a project below one of its documents, also when no ceiling is set; nothing changes
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index 21530cda..f7b95357 100644
+index 7e1c087d..774492b4 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -1544,7 +1544,7 @@
-     // A personal space that is frozen because its owner left has no reader either: a higher floor holds what it raises,
-     // which is then not in the owner's export any more, and the save stands.
+@@ -1552,7 +1552,7 @@ export class KbService {
+     // and the owner are asked again here, though a frozen space keeps both (above): they stay as guards of their own.
+     // The sync (indexCommit) does ask whether the owner is a member again, because there it measures files by their tier.
      const ownerLeft = input.kind === 'personal' && sameOwner && space.frozen_at !== null;
 -    if ((!space.awaiting_setup && !ownerLeft && marked.docs.some((doc) => doc.newly_held)) || (input.kind !== 'personal'
 +    if ((input.kind !== 'personal'

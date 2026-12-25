@@ -1,0 +1,14 @@
+# test: apps/web/src/desktop-home-computer-use.test.tsx
+# expect-red: when the app cannot read the settings
+diff --git a/apps/web/src/this-mac/computer-use.tsx b/apps/web/src/this-mac/computer-use.tsx
+index 9e6f56ed2..a5624da32 100644
+--- a/apps/web/src/this-mac/computer-use.tsx
++++ b/apps/web/src/this-mac/computer-use.tsx
+@@ -102,7 +102,6 @@ export function ComputerUseSettings({ desktop, grants, heading: Title = 'h3' }:
+     <section aria-label="讓 AI 操作電腦和瀏覽器" className="this-mac-section">
+       <Title>讓 AI 操作電腦和瀏覽器</Title>
+       <p className="muted">讓你的幕僚和個人 Agent 看畫面、點選、輸入。每個動作都會問你，或在核准卡上選「這次對話都允許」。A3 的動作一律逐次核准。</p>
+-      {error && <p className="error" role="alert">{error}</p>}
+       {settings && (
+         <>
+           <MacPermissions settings={settings} sub={Sub} onOpen={pane => { void apply(async () => {

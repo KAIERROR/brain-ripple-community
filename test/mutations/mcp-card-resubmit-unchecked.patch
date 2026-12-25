@@ -11,4 +11,4 @@ index 28309bc9..61f0ba3a 100644
 -      if (!card.holds) throw new ApiError('CONFLICT');
        // Checked like a new A3 request: the caller still asks this agent at A3 and may approve high-risk actions.
        const found = await o.access.confirmedLevelOf(tx, session, card.agent_id);
-       if (!found || !useAllows(found.level, 'A3') || !await o.access.sync.check(tx, session, 'approve_high_risk')) {
+       if (!found || !useAllows(found.level, 'A3') || !await o.mayApprove(tx, session, card.agent_id)) {

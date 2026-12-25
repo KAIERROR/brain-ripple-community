@@ -11,7 +11,7 @@ import { ApiFailure } from './api.ts';
 import { pressedByHuman } from './human-press.ts';
 import { levelNames } from './kb-api.ts';
 import { adminOf, mayChangeMember, tierChoices, tierLabel, visibleTiers } from './members-api.ts';
-import type { Invitation, MemberDetail, MembersApi, MemberWithTier, Tier, TierChange, TierSettings } from './members-api.ts';
+import type { Invitation, LateChanges, MemberDetail, MembersApi, MemberWithTier, Tier, TierChange, TierSettings } from './members-api.ts';
 import { actionProblem, InvitationRows, leavingText, removalText, useRereadOnReturn } from './members-views.tsx';
 import { Modal } from './modal.tsx';
 import { PeopleAdvanced, waitingChanges } from './people-advanced.tsx';
@@ -364,6 +364,33 @@ function People({ api, me, permissions, settings, channels, onStale }: {
   );
 }
 
+/** What the admin is told while permission changes wait for the permission service for more than five minutes. */
+export function lateText({ count, since }: LateChanges) {
+  if (count === 0 || since === null) return undefined;
+  const from = new Date(since).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  return `有 ${String(count)} 筆權限變更還沒生效，最早的一筆從 ${from} 等到現在。這段時間有些文件可能打不開，Agent 在頻道回答也可能不引用文件。`
+    + '系統會一直重試，生效後這段話會自己消失。超過一小時還在，請找負責主機的人。';
+}
+
+/** Read apart from the page's lists: those ask the permission service, and this is about its not answering. */
+function LateNotice({ api }: { api: MembersApi }) {
+  const [late, setLate] = useState<LateChanges>();
+  const read = useCallback(() => { api.lateChanges().then(setLate, () => { /* The last answer stays. */ }); }, [api]);
+  useEffect(() => {
+    read();
+    const timer = setInterval(read, 60_000);
+    return () => { clearInterval(timer); };
+  }, [read]);
+  useRereadOnReturn(read);
+  const text = late && lateText(late);
+  return text ? <p className="notice" role="status">{text}</p> : null;
+}
+
+/** For the workspace admin only: who that is comes with the tier settings, which the database answers alone. */
+function AdminLateNotice({ api, me, settings }: { api: MembersApi; me: string; settings: TierSettings | undefined }) {
+  return settings?.admin_user_id === me ? <LateNotice api={api} /> : null;
+}
+
 export type PeopleTab = 'people' | 'advanced';
 
 /** The page with its tabs. The changes waiting for a confirmation are read here: their number is on 「進階」 on every tab. */
@@ -398,6 +425,7 @@ function PeopleTabs({ api, me, permissions, settings, channels, tab, onTab, onIn
         {button('people', '人員')}
         {button('advanced', '進階', waiting > 0 && <> <span className="badge" title={`${String(waiting)} 項等確認`}>{waiting}</span></>)}
       </nav>
+      <AdminLateNotice api={api} me={me} settings={settings} />
       {tab === 'advanced'
         ? <PeopleAdvanced api={api} me={me} settings={settings} changes={changes} changesProblem={changesProblem}
           onChanges={readChanges} onSettings={onSettings} onPeople={() => { onTab('people'); }} onOrgUnits={onOrgUnits} onStale={onStale} />
@@ -411,7 +439,9 @@ export function PeopleAccessPage({ permissions, tab = 'people', ...rest }: {
   channels: readonly Channel[]; tab?: PeopleTab; onTab: (tab: PeopleTab) => void; onInvite: () => void;
   onSettings: (settings: TierSettings) => void; onOrgUnits: () => void; onStale: () => void;
 }) {
-  if (!permissions) return <section className="content"><p className="muted">載入中…</p></section>;
+  // My permissions come from the permission service. While it does not answer, the admin still reads here what waits for it.
+  if (!permissions) return <section className="content people-page">
+    <AdminLateNotice api={rest.api} me={rest.me} settings={rest.settings} /><p className="muted">載入中…</p></section>;
   if (!permissions.manage_tiers) {
     return <section className="content"><header className="section-header"><h1>人員與權限</h1></header>
       <p role="alert">找不到這個頁面，或你沒有權限。</p></section>;

@@ -1,0 +1,15 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: one person has one document list made at a time, for the page and for a part together
+diff --git a/apps/api/src/departed.ts b/apps/api/src/departed.ts
+index 7dcea4c..666c6ae 100644
+--- a/apps/api/src/departed.ts
++++ b/apps/api/src/departed.ts
+@@ -129,7 +129,7 @@
+   /** Before the transaction, so a request without a place never waits for a connection. */
+   const enterList = (c: Context, userId: string) => {
+     const leave = listSlots.enter(userId);
+-    if (!leave) throw tooMany(c, busySeconds, '匯出的清單正在準備，請幾秒後再試。');
++    if (!leave) throw new ApiError('RATE_LIMITED', '匯出的清單正在準備，請幾秒後再試。');
+     return leave;
+   };
+ 

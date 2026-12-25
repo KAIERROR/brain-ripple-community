@@ -141,6 +141,13 @@ test('a 401 and a sign-out also forget the sidebar pins and click counts, so the
   const left = navStore();
   signedOut({ clear: vi.fn() }, left);
   expect([...left.data.keys()]).toEqual(['other']);
+  // Nothing counts clicks now, but a browser may still hold counts from an older build.
+  for (const leave of [expire, signedOut]) {
+    const older = navStore();
+    older.removeItem('br-nav-pins');
+    leave({ clear: vi.fn() }, older);
+    expect(older.getItem('br-nav-clicks')).toBeNull();
+  }
 });
 
 test('a 401 and a sign-out also forget the folded Agent groups, so the next person\'s Agents are not folded away', () => {

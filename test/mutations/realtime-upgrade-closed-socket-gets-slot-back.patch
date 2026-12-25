@@ -1,0 +1,18 @@
+# test: apps/api/test/realtime.integration.ts
+# expect-red: an upgrade keeps its slot when the socket closes before the session is known
+diff --git a/apps/api/src/realtime.ts b/apps/api/src/realtime.ts
+index be176004..b347fc60 100644
+--- a/apps/api/src/realtime.ts
++++ b/apps/api/src/realtime.ts
+@@ -267,7 +267,10 @@ export function attachRealtime(server: Server, options: GatewayOptions) {
+       socket.close(1011, 'session');
+       return;
+     }
+-    if (socket.readyState !== socket.OPEN) return;
++    if (socket.readyState !== socket.OPEN) {
++      upgrade.slot.giveBack();
++      return;
++    }
+     if (!session) {
+       // The cookie signed nobody in, so this counts as an upgrade without one. It moves only when that bucket has a slot
+       // left; otherwise it keeps the slot it has. Either way it holds one, so a source stays within its two buckets.

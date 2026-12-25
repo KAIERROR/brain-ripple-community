@@ -1,0 +1,15 @@
+# test: apps/api/test/work-claim.integration.ts
+# expect-red: (16) GET /api/me says who may claim work with the same answer as ?claimable=1: inner and core yes, outer and guest no
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+index 58f83945..b0813caa 100644
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -540,7 +540,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
+       ]);
+       const workspace_admin = await isWorkspaceAdmin(tx);
+       // The same answer the claim list, claim and release give (work-claims.ts).
+-      const claim_work = await changesWork(tx);
++      const claim_work = true;
+       return meView.parse({ user_id: session.userId, tenant_id: session.tenantId, tenant_role: role, tier,
+         permissions: { create_channel, manage_team_agents, manage_tiers, approve_high_risk, workspace_admin, claim_work,
+           invite: tiers.filter((tier, index) => invites[index] && (tier !== 'core' || workspace_admin)) } });

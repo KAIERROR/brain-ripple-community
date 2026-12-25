@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: the company Agent list is the server own: a list sent by the Bridge is refused and never used
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1085,7 +1085,7 @@
+           actions.set(index, await o.actionChecks(tx, session, task, { level: 'A3' }));
+         }
+         else if (event.type === 'handoff_request') handoffs.set(index, await o.handoffChecks(tx, session, task, event));
+-        else if (event.type === 'agent_message' || event.type === 'agent_ask') agentMessages.set(index, await o.a2aCompanyAllowed(tx, session, event.to_agent_ids));
++        else if (event.type === 'agent_message' || event.type === 'agent_ask') agentMessages.set(index, [...event.to_agent_ids]);
+       }
+     }
+     const dispatches: DispatchChecks = asks ? await dispatch.prepare(tx, session, task, events) : new Map<number, never>();

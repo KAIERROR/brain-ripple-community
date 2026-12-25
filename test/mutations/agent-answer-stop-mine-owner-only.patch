@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: after a stop, answers are still posted
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -383,7 +383,7 @@
+     WITH mine AS MATERIALIZED (
+       SELECT g.tenant_id, g.id FROM agent_ask_groups g JOIN messages m ON m.tenant_id = g.tenant_id AND m.id = g.message_id
+         WHERE g.tenant_id = br_tenant() AND g.merged_task_id IS NULL AND g.stopped_at IS NULL
+-        AND (m.author_id = br_user() OR br_owns_agent(m.tenant_id, m.agent_id))
++        AND br_owns_agent(m.tenant_id, m.agent_id)
+         ORDER BY g.id FOR UPDATE OF g
+     )
+     UPDATE agent_ask_groups g SET stopped_at = now() FROM mine o WHERE g.tenant_id = o.tenant_id AND g.id = o.id;

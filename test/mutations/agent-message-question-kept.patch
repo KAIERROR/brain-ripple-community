@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: a question another Agent asked is not kept as its owner question the knowledge base missed
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1923,7 +1923,7 @@ export class Orchestrator {
+       tenantId: session.tenantId, actorId: task.origin_user_id, action: 'kb.question_answered', objectId: task.id,
+       metadata: { has_source: outcome.hasSource, citation_count: Math.min(outcome.citationCount, 1000) },
+     });
+-    if (outcome.hasSource || task.origin === 'a2a') return;
++    if (outcome.hasSource) return;
+     // A scheduled, Webhook-fired or dispatched task is nobody asking, and a <data> block is someone else's content:
+     // counted on the audit chain, its text not kept for the admin list.
+     if (/<data[\s>]/i.test(raw) || task.dispatch_card_id || await this.fromSchedule(tx, task)) return;

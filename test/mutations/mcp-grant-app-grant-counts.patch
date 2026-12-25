@@ -1,9 +1,10 @@
 # test: apps/api/test/computer-use.integration.ts
 # expect-red: an App grant in the same conversation lets no MCP call through
-diff --git a/apps/api/migrations/182-make-mcp-grant.sql b/apps/api/migrations/182-make-mcp-grant.sql
---- a/apps/api/migrations/182-make-mcp-grant.sql
-+++ b/apps/api/migrations/182-make-mcp-grant.sql
-@@ -100,14 +100,14 @@ CREATE FUNCTION br_use_mcp_grant(p_task text, p_server_key text, p_tool text, p_
+diff --git a/apps/api/migrations/205-conversation-grants-own-agents.sql b/apps/api/migrations/205-conversation-grants-own-agents.sql
+index d0a307ab..0c10d95a 100644
+--- a/apps/api/migrations/205-conversation-grants-own-agents.sql
++++ b/apps/api/migrations/205-conversation-grants-own-agents.sql
+@@ -133,14 +133,14 @@ CREATE OR REPLACE FUNCTION br_use_mcp_grant(p_task text, p_server_key text, p_to
        -- A tool turned off, or off and on again, since the grant was made asks again.
        AND EXISTS (SELECT FROM mcp_tools_accepted ma JOIN mcp_servers ms
            ON ms.tenant_id = ma.tenant_id AND ms.user_id = ma.user_id AND ms.server_key = ma.server_key
@@ -22,5 +23,5 @@ diff --git a/apps/api/migrations/182-make-mcp-grant.sql b/apps/api/migrations/18
 +      AND coalesce(g.schema_hash, p_schema_hash) = p_schema_hash
 +      AND coalesce(g.accepted_id, p_accepted_id) = p_accepted_id
        AND g.ended_at IS NULL
+       AND br_own_agent(g.agent_id, g.user_id) AND br_own_agent(g.dm_agent_id, g.user_id)
        AND g.expires_at > clock_timestamp()
-       AND b.owner_id = br_user() AND b.revoked_at IS NULL AND b.desktop_key IS NOT NULL AND NOT b.desktop_key_mismatch

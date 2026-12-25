@@ -1,0 +1,15 @@
+# test: apps/api/test/request-origin.integration.ts
+# expect-red: the web page itself goes on, with or without an origin
+diff --git a/apps/api/src/request-origin.ts b/apps/api/src/request-origin.ts
+--- a/apps/api/src/request-origin.ts
++++ b/apps/api/src/request-origin.ts
+@@ -21,7 +21,8 @@
+  */
+ export function fromOwnPage(headers: Headers, trustedOrigins: ReadonlySet<string>) {
+   const origin = headers.get('origin');
+-  if (origin !== null) return trustedOrigins.has(origin);
++  if (origin === null) return false;
++  if (trustedOrigins.size > 0) return trustedOrigins.has(origin);
+   const site = headers.get('sec-fetch-site');
+   return site !== 'same-site' && site !== 'cross-site';
+ }

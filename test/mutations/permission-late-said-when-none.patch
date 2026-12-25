@@ -1,0 +1,14 @@
+# test: apps/web/src/people-access.test.tsx
+# expect-red: late permission changes: how many, since when and what to do; nothing is said when none is late
+diff --git a/apps/web/src/people-access.tsx b/apps/web/src/people-access.tsx
+--- a/apps/web/src/people-access.tsx
++++ b/apps/web/src/people-access.tsx
+@@ -366,7 +366,7 @@
+ 
+ /** What the admin is told while permission changes wait for the permission service for more than five minutes. */
+ export function lateText({ count, since }: LateChanges) {
+-  if (count === 0 || since === null) return undefined;
++  since ??= '2026-12-21T06:05:00Z';
+   const from = new Date(since).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+   return `有 ${String(count)} 筆權限變更還沒生效，最早的一筆從 ${from} 等到現在。這段時間有些文件可能打不開，Agent 在頻道回答也可能不引用文件。`
+     + '系統會一直重試，生效後這段話會自己消失。超過一小時還在，請找負責主機的人。';

@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-browser-bar.test.tsx
+# expect-red: giving back that the app refuses (not_found) says so, and the browser stays with the person
+diff --git a/apps/web/src/agent-browser-bar.tsx b/apps/web/src/agent-browser-bar.tsx
+index a8cb5dec..4420f5e8 100644
+--- a/apps/web/src/agent-browser-bar.tsx
++++ b/apps/web/src/agent-browser-bar.tsx
+@@ -53,7 +53,7 @@ export function useAgentBrowser(asking = true) {
+     setBusy(true);
+     setError('');
+     tauriDesktop().call('agent_browser_press', { op, click })
+-      .then(answer => { setState(answer.state); }, (problem: unknown) => { setError(failed(problem)); })
++      .then(answer => { setState(answer.state); }, (problem: unknown) => { failed(problem); })
+       .finally(() => { setBusy(false); });
+   };
+   return { state: on ? state : undefined, busy, error, press };

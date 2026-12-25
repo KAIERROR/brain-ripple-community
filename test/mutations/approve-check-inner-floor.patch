@@ -1,0 +1,16 @@
+# test: apps/api/test/agent-approve-check.integration.ts
+# expect-red: a company Agent: inner or higher, at least its position, in its channel when it has one, and not left out
+# expect-red: the database and the permission service name the same people for every company Agent
+# expect-red: a personal Agent or a 幕僚: only its owner, inner or higher
+diff --git a/apps/api/migrations/207-agent-approve-check.sql b/apps/api/migrations/207-agent-approve-check.sql
+--- a/apps/api/migrations/207-agent-approve-check.sql
++++ b/apps/api/migrations/207-agent-approve-check.sql
+@@ -12,7 +12,7 @@
+   LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp
+   AS $$
+     SELECT COALESCE((
+-      SELECT br_kb_tier_rank(t.tier) >= br_kb_tier_rank('inner')
++      SELECT br_kb_tier_rank(t.tier) >= br_kb_tier_rank('outer')
+          AND CASE WHEN a.kind = 'team' THEN
+                br_kb_tier_rank(t.tier) >= br_kb_tier_rank(a.position_tier)
+                AND (a.channel_scope_id IS NULL OR EXISTS (SELECT FROM channel_members c

@@ -1,0 +1,13 @@
+# test: apps/bridge/test/ask-tools.test.ts
+# expect-red: two calls at the same time send one question
+diff --git a/apps/bridge/src/ask-tools.ts b/apps/bridge/src/ask-tools.ts
+--- a/apps/bridge/src/ask-tools.ts
++++ b/apps/bridge/src/ask-tools.ts
+@@ -97,7 +97,6 @@
+       if (closed !== undefined) return closed;
+       const asked = read(input);
+       if (!asked) return askAnswers.invalid;
+-      if (busy) return askAnswers.busy;
+       if ('ask' in asked && atOnce.has(asked.ask) && answered >= answeredAtOnceMax) return close(askAnswers.usedUp);
+       busy = true;
+       try {

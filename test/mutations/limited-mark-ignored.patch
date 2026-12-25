@@ -4,15 +4,15 @@
 # expect-red: a limited run writes the reason of a transfer request only among the asker's own
 # expect-red: a limited run writes why work must be done again only among the asker's own
 diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
-index 0b5b27d..4e51643 100644
+index fcd9ed7ee..c5ac5b248 100644
 --- a/apps/api/src/dispatch-bridge.ts
 +++ b/apps/api/src/dispatch-bridge.ts
-@@ -328,7 +328,7 @@ export class DispatchBridge {
-    */
-   private async mayWrite(tx: DbTransaction, task: TaskRow, card: CardRow, level: DataLevel) {
+@@ -423,7 +423,7 @@ export class DispatchBridge {
      if (above(levelOf(task), level)) throw new Refused('level_above_card');
--    if (!task.local_touched && !task.limited_touched) return;
-+    if (!task.local_touched) return;
+     // Not even among the asker's own Agents.
+     if (task.people_touched) throw new Refused('local_only');
+-    if (!touchedLocal(task) && !task.limited_touched) return;
++    if (!touchedLocal(task)) return;
      await this.onlyAskers(tx, task, [partyKey(party(card.dispatcher_kind, card.dispatcher_id)), ...card.handler_ids]);
    }
  

@@ -1,9 +1,10 @@
 # test: apps/api/test/computer-use.integration.ts
 # expect-red: what somebody else's server is counts for nobody but them
-diff --git a/apps/api/migrations/182-make-mcp-grant.sql b/apps/api/migrations/182-make-mcp-grant.sql
---- a/apps/api/migrations/182-make-mcp-grant.sql
-+++ b/apps/api/migrations/182-make-mcp-grant.sql
-@@ -99,7 +99,7 @@ CREATE FUNCTION br_use_mcp_grant(p_task text, p_server_key text, p_tool text, p_
+diff --git a/apps/api/migrations/205-conversation-grants-own-agents.sql b/apps/api/migrations/205-conversation-grants-own-agents.sql
+index d0a307ab..c54a2a80 100644
+--- a/apps/api/migrations/205-conversation-grants-own-agents.sql
++++ b/apps/api/migrations/205-conversation-grants-own-agents.sql
+@@ -132,7 +132,7 @@ CREATE OR REPLACE FUNCTION br_use_mcp_grant(p_task text, p_server_key text, p_to
        AND NOT t.drive_touched
        -- A tool turned off, or off and on again, since the grant was made asks again.
        AND EXISTS (SELECT FROM mcp_tools_accepted ma JOIN mcp_servers ms

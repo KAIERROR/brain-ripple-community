@@ -1,0 +1,14 @@
+# test: apps/api/test/stop-waiting-cards.integration.ts
+# expect-red: a plan that stays held does not keep the waiting cards from stopping in the follow-up
+diff --git a/apps/api/src/emergency-stop.ts b/apps/api/src/emergency-stop.ts
+--- a/apps/api/src/emergency-stop.ts
++++ b/apps/api/src/emergency-stop.ts
+@@ -193,7 +193,7 @@
+             // Half of it when cards wait as well: a plan that stays locked leaves them time of their own.
+             stopped = await cancelThenStop(tx, session, scope, cardsLeft ? left / 2 : left);
+           } catch (error) {
+-            plansCancelled = false;
++            throw error;
+             await sql`rollback to savepoint open_plans`.execute(tx);
+             o.log('[stop] ' + part + ' after the stop, attempt ' + String(attempt) + ' (' + errorCode(error) + ')');
+           }

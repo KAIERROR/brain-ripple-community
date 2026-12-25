@@ -1,0 +1,22 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: the 4th round trip in one thread is refused (thread_limit) until a person speaks there (acceptance 14)
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index d3f6ff2a..2a97c088 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1184,15 +1184,6 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+     const targets = result.targets ?? [];
+     await o.auditAsked(tx, session, row.id, channelId, result);
+     if (!result.message_id) {
+-      if (targets.length === 0) {
+-        await audit.record(tx, {
+-          tenantId: session.tenantId, actorId: session.userId, action: 'a2a.dispatched', objectId: row.id,
+-          metadata: {
+-            asker_id: session.userId, task_id: row.id, channel_id: channelId, agent_id: null, owner_id: null,
+-            decision: 'refused', reason: result.refused ?? 'permission', ceiling: null, message_id: null, reply_task_id: null,
+-          },
+-        });
+-      }
+       // The audit row above has the reason; the Bridge contract has no kind for an archived channel.
+       return denied(result.refused === 'channel_archived' ? 'permission' : result.refused ?? 'permission');
+     }

@@ -119,7 +119,7 @@ test('Drive citations open the file in Google Drive', () => {
   const html = renderToStaticMarkup(<AgentText text={'來源：[[drive:1AbC_d-9|第三季預算]] 和 [[drive:bad id|x]]'} />);
   expect(html).toContain('href="https://drive.google.com/open?id=1AbC_d-9"');
   expect(html).toContain('rel="noopener noreferrer nofollow"');
-  expect(html).toContain('>第三季預算</a>');
+  expect(html).toContain('>第三季預算</a><bdi class="link-site" dir="ltr">（drive.google.com）</bdi>');
   expect(html).toContain('[[drive:bad id|x]]');
 });
 
@@ -142,7 +142,7 @@ test('task card shows the executor, the model actually used and why it waits', (
     handoff: { task: { title: '整理 S3 驗收清單' }, action_level: 'A0', data_level: 'internal' },
   } as unknown as AgentTask;
   const waiting = renderToStaticMarkup(<TaskCard task={task} agentName="產品經理" onCancel={vi.fn()} />);
-  expect(waiting).toContain('等待中：你的電腦（Brain Bridge）離線，上線後會繼續');
+  expect(waiting).toContain('等待中：你的電腦沒有連線，連上後會繼續');
   expect(waiting).toContain('>停止</button>');
   const done = renderToStaticMarkup(<TaskCard task={{ ...task, status: 'succeeded',
     executor: { ...task.executor, model_used: 'claude-sonnet-5-5' } }} agentName="產品經理" onCancel={vi.fn()} />);

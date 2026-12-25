@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/this-mac.test.tsx
+# expect-red: on a server page the Computer Use tab keeps the grant list and leaves out the settings
+diff --git a/apps/web/src/this-mac/this-mac.tsx b/apps/web/src/this-mac/this-mac.tsx
+index e6fbcca91..713ee654b 100644
+--- a/apps/web/src/this-mac/this-mac.tsx
++++ b/apps/web/src/this-mac/this-mac.tsx
+@@ -51,7 +51,6 @@ function ServerPageComputerUse({ grants }: { grants: GrantsApi }) {
+   return (
+     <section aria-label="讓 AI 操作電腦和瀏覽器" className="this-mac-section">
+       <p className="muted">{serverPageComputerUseText}</p>
+-      <GrantList items={items} error={error} busy={revoking} onRevoke={id => { void revoke(id); }} />
+     </section>
+   );
+ }

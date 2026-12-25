@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: removing a question ends the wait for Agents
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -463,7 +463,8 @@
+     SELECT e.id, e.origin_user_id, e.agent_id, e.was FROM ended e ORDER BY e.id;
+     PERFORM FROM agent_ask_groups g WHERE g.tenant_id = br_tenant() AND g.message_id = p_message FOR UPDATE;
+     UPDATE agent_message_targets g SET state = 'refused', refused_reason = 'removed', updated_at = now()
+-      WHERE g.tenant_id = br_tenant() AND g.message_id = p_message AND g.state = 'waiting';
++      WHERE g.tenant_id = br_tenant() AND g.message_id = p_message AND g.state = 'waiting'
++      AND EXISTS (SELECT FROM agent_tasks t WHERE t.tenant_id = g.tenant_id AND t.id = g.reply_task_id AND t.error_kind = 'rejected');
+   END $$;
+ 
+ -- May an answer to this message be spoken: the channel lets its Agents start by themselves, or the chain began with a

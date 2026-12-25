@@ -1,0 +1,14 @@
+# test: apps/bridge/test/local-scope.test.ts
+# expect-red: a file in a folder the run may write counts as unreadable: the last limits or the company caps
+diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
+index 38d9a56..181774f 100644
+--- a/apps/bridge/src/local-scope.ts
++++ b/apps/bridge/src/local-scope.ts
+@@ -230,7 +230,6 @@ export function runLimitsReader(file: string | undefined, log: (line: string) =>
+   };
+   return async (writable: readonly string[] = []): Promise<RunLimits> => {
+     if (!file) return unlimited;
+-    if (await inAnyFolder(file, writable)) return fallback('不採用代理人能改的資料夾裡的');
+     let text: string;
+     try {
+       text = await readFile(file, 'utf8');

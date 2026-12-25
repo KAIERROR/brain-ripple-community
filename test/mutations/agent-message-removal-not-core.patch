@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: removing a question cancels its open replies in the same transaction, running or queued
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -443,7 +443,7 @@
+   LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+   AS $$
+   BEGIN
+-    IF br_user() IS NULL OR NOT br_is_admin() THEN
++    IF br_user() IS NULL THEN
+       RAISE EXCEPTION 'core members only' USING ERRCODE = 'insufficient_privilege';
+     END IF;
+     IF NOT EXISTS (SELECT FROM messages m WHERE m.tenant_id = br_tenant() AND m.id = p_message AND m.deleted_at IS NOT NULL) THEN

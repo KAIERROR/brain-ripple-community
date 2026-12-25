@@ -1,0 +1,14 @@
+# test: apps/bridge/test/ask-tools.test.ts
+# expect-red: work that may ask runs on Codex when Claude is not there and no other model is set
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -305,7 +305,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
+       }
+       // Once an engine has started this work in this run, one that cannot ask other Agents does not take it over.
+       // When none has started in this run, the work may run without the tool. A later run starts over.
+-      if (asks && lastAttempt && !engine.takesAsks) {
++      if (asks && !engine.takesAsks) {
+         console.warn('[bridge] ' + task.task_id + ': ' + engine.id + ' skipped: it cannot ask other Agents');
+         continue;
+       }

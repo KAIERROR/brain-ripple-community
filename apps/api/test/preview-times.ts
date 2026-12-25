@@ -23,13 +23,13 @@ function pressure() {
 export function withPreviewTimes(authz: Authz): Authz {
   return {
     ...authz,
-    previewKbReaders: async (tenantId, userIds, space, docs) => {
+    previewKbReaders: async (tenantId, userIds, space, docs, signal) => {
       const loop = monitorEventLoopDelay({ resolution: 20 });
       loop.enable();
       const start = performance.now();
       let ended = 'failed';
       try {
-        const readers = await authz.previewKbReaders(tenantId, userIds, space, docs);
+        const readers = await authz.previewKbReaders(tenantId, userIds, space, docs, signal);
         ended = 'answered';
         return readers;
       } finally {

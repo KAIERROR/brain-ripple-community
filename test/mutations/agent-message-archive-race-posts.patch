@@ -1,0 +1,14 @@
+# test: apps/api/test/agent-limits.integration.ts
+# expect-red: an Agent message that waits for a channel being archived is refused after the archive commits
+diff --git a/apps/api/migrations/178-a2a-dispatch.sql b/apps/api/migrations/178-a2a-dispatch.sql
+--- a/apps/api/migrations/178-a2a-dispatch.sql
++++ b/apps/api/migrations/178-a2a-dispatch.sql
+@@ -162,7 +162,7 @@
+   END IF;
+   -- Every message takes the channel's row before the counters: an archive committed first is seen here, a later one
+   -- waits, and an archived channel gets no message and no count.
+-  SELECT c.archived INTO v_archived FROM channels c WHERE c.tenant_id = v_tenant AND c.id = v_channel FOR NO KEY UPDATE;
++  SELECT c.archived INTO v_archived FROM channels c WHERE c.tenant_id = v_tenant AND c.id = v_channel;
+   IF coalesce(v_archived, true) THEN
+     RETURN jsonb_build_object('refused', 'channel_archived');
+   END IF;

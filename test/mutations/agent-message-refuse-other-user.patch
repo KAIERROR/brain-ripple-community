@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: only the owner of a refused reply task ends its wait: for anyone else the target stays waiting
+diff --git a/apps/api/migrations/178-a2a-dispatch.sql b/apps/api/migrations/178-a2a-dispatch.sql
+--- a/apps/api/migrations/178-a2a-dispatch.sql
++++ b/apps/api/migrations/178-a2a-dispatch.sql
+@@ -311,7 +311,7 @@ CREATE FUNCTION br_a2a_refuse(p_task_id text, p_reason text) RETURNS boolean
+ BEGIN
+   UPDATE agent_message_targets g SET state = 'refused', refused_reason = p_reason, updated_at = now()
+     FROM agent_tasks k
+-    WHERE k.tenant_id = br_tenant() AND k.id = p_task_id AND k.origin = 'a2a' AND k.origin_user_id = br_user()
++    WHERE k.tenant_id = br_tenant() AND k.id = p_task_id AND k.origin = 'a2a'
+       AND k.status = 'failed' AND k.error_kind = 'permission'
+       AND g.tenant_id = k.tenant_id AND g.reply_task_id = k.id AND g.state = 'waiting';
+   RETURN FOUND;

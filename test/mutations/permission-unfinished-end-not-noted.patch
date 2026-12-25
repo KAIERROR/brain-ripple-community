@@ -1,0 +1,13 @@
+# test: apps/api/test/authz-late.integration.ts
+# expect-red: on-call is told again every sixty minutes while a change waits, and from ten minutes again after all were taken
+diff --git a/apps/api/src/authz-late.ts b/apps/api/src/authz-late.ts
+--- a/apps/api/src/authz-late.ts
++++ b/apps/api/src/authz-late.ts
+@@ -133,7 +133,6 @@ export class UnfinishedNotices {
+   /** `key` has gone on for `forMs`; less than `afterMs` ends it. Never throws: a notice that cannot be sent goes to the log. */
+   tell(key: string, forMs: number, message: (minutes: string) => string) {
+     if (!this.isTooLong(forMs)) {
+-      this.toldAt.delete(key);
+       return;
+     }
+     const now = this.now(), last = this.toldAt.get(key);

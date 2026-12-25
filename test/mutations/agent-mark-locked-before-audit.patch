@@ -1,0 +1,58 @@
+# test: apps/api/test/authz-pending.integration.ts
+# expect-red: agent scope: a member change that writes its audit and then marks the agent runs alongside it without a deadlock
+# expect-red: agent use list: a member change that writes its audit and then marks the agent runs alongside it without a deadlock
+# expect-red: agent position: a member change that writes its audit and then marks the agent runs alongside it without a deadlock
+# expect-red: agent position down: a member change that writes its audit and then marks the agent runs alongside it without a deadlock
+# expect-red: agent position to core: a member change that writes its audit and then marks the agent runs alongside it without a deadlock
+# expect-red: agent review: a member change that writes its audit and then marks the agent runs alongside it without a deadlock
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -706,6 +706,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
+             await refuseWhileComputerUse(tx, session);
+             // After soleCore: the membership lock before the sync row, as a member change takes them.
+             sync.expectAgentMark(tx, session.tenantId, agentId);
++            await sync.markPending(tx, session.tenantId, [{ type: 'agent', id: agentId }]);
+             await changes.applyAgentScope(tx, session, agentId, scopeTo, true);
+             await pushOrUnavailable(tx, session.tenantId, { type: 'agent', id: agentId });
+             return { agent: await detail(tx, session, agentId) };
+@@ -734,6 +735,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
+       if (!before) throw new ApiError('NOT_FOUND');
+       if (before.kind === 'team') await sync.require(tx, session, 'manage_team_agents');
+       if (regrant) sync.expectAgentMark(tx, session.tenantId, agentId);
++      if (regrant) await sync.markPending(tx, session.tenantId, [{ type: 'agent', id: agentId }]);
+       // A scope set meanwhile: changing it now would widen without the second core member.
+       if (scopeTo !== undefined && before.channel_scope_id !== null && before.channel_scope_id !== scopeTo) {
+         throw new ApiError('CONFLICT');
+@@ -815,6 +817,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
+       if (before === position) return { agent: await managedView(tx, session, agentId) };
+       if (before !== null && !tierAtLeast(position, before)) {
+         sync.expectAgentMark(tx, session.tenantId, agentId);
++        await sync.markPending(tx, session.tenantId, [{ type: 'agent', id: agentId }]);
+         await changes.applyAgentPosition(tx, session, agentId, before, position);
+         await pushOrUnavailable(tx, session.tenantId, { type: 'agent', id: agentId });
+         return { agent: await managedView(tx, session, agentId) };
+@@ -824,6 +827,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
+         await requireWorkspaceAdmin(tx);
+         await refuseWhileComputerUse(tx, session);
+         sync.expectAgentMark(tx, session.tenantId, agentId);
++        await sync.markPending(tx, session.tenantId, [{ type: 'agent', id: agentId }]);
+         await changes.applyAgentPosition(tx, session, agentId, before, position);
+         await notifyAgentCore(tx, session, row.name, before);
+         await pushOrUnavailable(tx, session.tenantId, { type: 'agent', id: agentId });
+@@ -832,6 +836,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
+       if (await changes.soleCore(tx, session)) {
+         await refuseWhileComputerUse(tx, session);
+         sync.expectAgentMark(tx, session.tenantId, agentId);
++        await sync.markPending(tx, session.tenantId, [{ type: 'agent', id: agentId }]);
+         await changes.applyAgentPosition(tx, session, agentId, before, position, session.userId, true);
+         await pushOrUnavailable(tx, session.tenantId, { type: 'agent', id: agentId });
+         return { agent: await managedView(tx, session, agentId) };
+@@ -910,6 +915,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
+       if (row.status !== 'pending') throw new ApiError('CONFLICT');
+       // Checked only when it pushes: the sync row last, after the rows and audit this change writes.
+       sync.expectAgentMark(tx, session.tenantId, target);
++      await sync.markPending(tx, session.tenantId, [{ type: 'agent', id: target }]);
+       // Before --apply (no position yet) decisions are recorded only; the migration reads them.
+       const migrated = agent.position_tier !== null;
+       if (row.kind === 'widened') {

@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: while the owner's Computer Use may run a held question is not sent: 400, and it goes out later
+diff --git a/apps/api/src/decisions.ts b/apps/api/src/decisions.ts
+--- a/apps/api/src/decisions.ts
++++ b/apps/api/src/decisions.ts
+@@ -223,7 +223,7 @@
+     // Not a held reply's or question's card: the card is real but takes no release (409, like an ended one).
+     if ((row.held_message_id === null && row.ask_agent_ids === null) || row.speech_draft === null) throw new ApiError('CONFLICT');
+     if (row.status !== 'pending' || row.due || task?.status !== 'awaiting_decision') throw new ApiError('CONFLICT');
+-    await refuseWhileComputerUse(tx, session);
++    if (row.held_message_id !== null) await refuseWhileComputerUse(tx, session);
+     const edited = body !== row.speech_draft.trim();
+     const result = row.held_message_id !== null
+       ? await this.releaseHeld(tx, session, task, row.held_message_id, body, edited)

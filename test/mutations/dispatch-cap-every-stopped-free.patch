@@ -1,0 +1,23 @@
+# test: apps/api/test/s5b1-02-dispatch.integration.ts
+# expect-red: an automatic card sent without waiting keeps its slot of the hour, day and executor cap after it is cancelled
+# expect-red: a stopped automatic card that was sent without waiting keeps its slot whatever is recorded on it later
+# expect-red: a stopped card with no record that it waited keeps its slot, also next to cards that have one
+# expect-red: a stopped card keeps its slot when another company has a waiting card with the same id
+diff --git a/apps/api/migrations/214-dispatch-cap-released-cards.sql b/apps/api/migrations/214-dispatch-cap-released-cards.sql
+--- a/apps/api/migrations/214-dispatch-cap-released-cards.sql
++++ b/apps/api/migrations/214-dispatch-cap-released-cards.sql
+@@ -15,14 +15,6 @@
+           WHERE c.tenant_id = p_tenant AND c.origin_user_id = p_origin AND c.auto AND c.status <> 'needs_confirm'
+             AND NOT (
+               c.status = 'stopped'
+-              AND EXISTS (SELECT FROM dispatch_card_events e
+-                WHERE e.tenant_id = c.tenant_id
+-                  AND e.card_id = c.id
+-                  AND e.type = 'needs_confirm')
+-              AND NOT EXISTS (SELECT FROM dispatch_card_events e
+-                WHERE e.tenant_id = c.tenant_id
+-                  AND e.card_id = c.id
+-                  AND e.type = 'created')
+             )
+           UNION ALL
+           SELECT 'agent:' || t.agent_id, min(t.created_at)

@@ -1,0 +1,11 @@
+# test: apps/api/test/request-origin.integration.ts
+# expect-red: looking at a folder preview again follows the check
+diff --git a/apps/api/src/request-origin.ts b/apps/api/src/request-origin.ts
+--- a/apps/api/src/request-origin.ts
++++ b/apps/api/src/request-origin.ts
+@@ -54,5 +54,4 @@ countedReads.push(
+   /^\/api\/tables$/,
+   /^\/api\/tables\/[^/]+$/,
+   /^\/api\/agents\/[^/]+\/memories$/,
+-  /^\/api\/kb\/sources\/[^/]+\/import-previews\/[^/]+$/,
+ );

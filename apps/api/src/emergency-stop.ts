@@ -3,7 +3,7 @@ import { errorCode } from './attachment-retention.ts';
 import type { Audit } from './audit-port.ts';
 import { endGrants, grantsEnded } from './computer-use.ts';
 import type { DbSession, DbTransaction } from './db.ts';
-import { auditDispatchStopped, auditWaitingStopped, stopDispatched, stopWaitingCards } from './dispatch-stop.ts';
+import { auditDispatchStopped, auditWaitingStopped, cardsMayBeLeft, stopDispatched, stopWaitingCards } from './dispatch-stop.ts';
 import type { WaitingCard } from './dispatch-stop.ts';
 import type { DispatchTasks } from './dispatch-tasks.ts';
 import { ApiError } from './http.ts';
@@ -16,8 +16,8 @@ interface CancelledPlan { plan_id: string; owner_id: string }
 interface Stopped { tasks: StoppedTask[]; plans: CancelledPlan[]; cards: WaitingCard[] }
 
 /**
- * The most each of the two statements of cancelThenStop may take, waiting for locks included, and the most the waiting
- * cards may take. statement_timeout, not lock_timeout, which counts every lock on its own.
+ * The most each of the two statements of cancelThenStop may take, waiting for locks included, and the most one batch of
+ * the waiting cards may take. statement_timeout, not lock_timeout, which counts every lock on its own.
  */
 const statementMs = 500;
 /** The most they may take together: once before the stop is stored, and once for all the follow-ups after it. */
@@ -69,7 +69,8 @@ async function cancelThenStop(tx: DbTransaction, session: DbSession, scope: Stop
 }
 
 /**
- * The cards that have not started yet and would start by themselves, within `limitMs` and never longer than statementMs.
+ * One batch of the cards that have not started yet and would start by themselves, within `limitMs` and never longer than
+ * statementMs. One per transaction: each batch locks its cards in id order, and a stored one is not undone by the next.
  * After the tasks: a task opened for one of them while the stop ran is found there, and stops with its card below.
  */
 async function stopWaiting(tx: DbTransaction, scope: StopScope, limitMs: number) {
@@ -157,13 +158,21 @@ function stopOnce(o: Orchestrator, audit: Audit, session: DbSession, scope: Stop
       tenantId: session.tenantId, actorId: session.userId, action: 'agent.emergency_stop',
       metadata: { scope, task_count: stopped.tasks.length, schedule_count: paused.length },
     });
-    return { tasks: stopped.tasks, cards: stopped.cards, pausedCount: paused.length, plansDone, cardsDone };
+    return { tasks: stopped.tasks, cards: stopped.cards, pausedCount: paused.length, plansDone,
+      cardsDone: cardsDone && !cardsMayBeLeft(stopped.cards) };
   });
 }
 
 /**
- * POST /api/stop. A deadlock starts the whole stop again. `complete` is false when the open plans or the waiting cards
- * could not be dealt with, also not afterwards, or when a task of a stopped card did not end: what was stopped stays
+ * POST /api/stop. A deadlock starts the whole stop again.
+ *
+ * The waiting cards stop in batches, each stored with its records: at most one with the stop itself, which has statementMs
+ * of its own, and at most one in every follow-up while cards may be left. The follow-ups share togetherMs, the records of a
+ * batch included, so a slow one leaves less for the next. A batch that fails does not undo the ones stored before it. When
+ * cards may be left after the last of them `complete` is false.
+ *
+ * `complete` is also false when the open plans or the waiting cards could not be dealt with, also not afterwards, and when
+ * a task of a stopped card did not end. In each of these cases the stop itself is stored and what was stopped stays
  * stopped, but work confirmed or opened at that moment may still run.
  */
 export async function emergencyStop(o: Orchestrator, audit: Audit, dispatchTasks: DispatchTasks, session: DbSession, scope: StopScope) {
@@ -183,9 +192,22 @@ export async function emergencyStop(o: Orchestrator, audit: Audit, dispatchTasks
       const more = await o.run(session, async (tx) => {
         // What is left of the time, shared out: a plan or card that stays locked does not use it up before the last attempt.
         const until = performance.now() + (end - performance.now()) / (followUps - attempt + 1);
-        // Only the parts that failed, in the stop's order.
-        const stopped: Stopped = plansLeft ? await cancelThenStop(tx, session, scope, until - performance.now())
-          : { tasks: [], plans: [], cards: [] };
+        // Only the parts that failed, in the stop's order. Each may fail again without taking the other with it.
+        let stopped: Stopped = { tasks: [], plans: [], cards: [] };
+        let plansCancelled = true;
+        if (plansLeft) {
+          const left = until - performance.now();
+          await sql`savepoint open_plans`.execute(tx);
+          try {
+            // Half of it when cards wait as well: a plan that stays locked leaves them time of their own.
+            stopped = await cancelThenStop(tx, session, scope, cardsLeft ? left / 2 : left);
+          } catch (error) {
+            plansCancelled = false;
+            await sql`rollback to savepoint open_plans`.execute(tx);
+            o.log('[stop] ' + part + ' after the stop, attempt ' + String(attempt) + ' (' + errorCode(error) + ')');
+          }
+          await sql`release savepoint open_plans`.execute(tx);
+        }
         let cardsStopped = true;
         if (cardsLeft) {
           part = 'waiting cards not stopped';
@@ -200,14 +222,15 @@ export async function emergencyStop(o: Orchestrator, audit: Audit, dispatchTasks
           }
           await sql`release savepoint waiting_cards`.execute(tx);
         }
-        await settle(o, audit, tx, session, scope, stopped);
-        return { ...stopped, cardsStopped };
+        // Settled only when a part got through: an attempt that did nothing leaves approvals and grants made since the stop.
+        if ((plansLeft && plansCancelled) || (cardsLeft && cardsStopped)) await settle(o, audit, tx, session, scope, stopped);
+        return { ...stopped, plansCancelled, cardsStopped };
       });
-      o.cloud.abort(more.tasks.map((row) => row.task_id));
+      if (more.tasks.length > 0) o.cloud.abort(more.tasks.map((row) => row.task_id));
       tasks.push(...more.tasks);
       cards.push(...more.cards);
-      plansDone = true;
-      cardsDone = more.cardsStopped;
+      plansDone = more.plansCancelled;
+      cardsDone = more.cardsStopped && !cardsMayBeLeft(more.cards);
     } catch (error) {
       o.log('[stop] ' + part + ' after the stop, attempt ' + String(attempt) + ' (' + errorCode(error) + ')');
     }

@@ -1,0 +1,13 @@
+# test: apps/web/src/agent-browser-bar.test.tsx
+# expect-red: when the page opens the app hears whose browser it is: signed in
+diff --git a/apps/web/src/auth-shell.tsx b/apps/web/src/auth-shell.tsx
+--- a/apps/web/src/auth-shell.tsx
++++ b/apps/web/src/auth-shell.tsx
+@@ -258,7 +258,6 @@
+   return <>
+     <div className="page-notices">
+       {signOutWarning && <SignOutFailed busy={retrying} onRetry={retry} />}
+-      <AgentBrowserBar />
+     </div>
+     <SignedIn key={user.id} user={user} drafts={drafts}>{children(user, { onUnauthorized, onSignedOut: ended, signOut: leave })}</SignedIn>
+   </>;

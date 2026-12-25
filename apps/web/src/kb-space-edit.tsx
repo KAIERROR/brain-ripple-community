@@ -6,7 +6,7 @@ import { ApiFailure } from './api.ts';
 import { levelNames, spaceName } from './kb-api.ts';
 import { isAboveOwner, projectSetupMessages, setupErrorText, setupMessages } from './kb-setup-api.ts';
 import type { Choice, KbSetupApi, KbSpace, KbSpaceInput, ProjectChoice } from './kb-setup-api.ts';
-import { FolderSetupForm, notForThisPerson, settingOf } from './kb-setup.tsx';
+import { folderChannels, FolderSetupForm, notForThisPerson, settingOf } from './kb-setup.tsx';
 import type { Draft, FolderSetupContext, SetupChoices } from './kb-setup.tsx';
 
 /** The folder as it is set now, in the shape the form sends. */
@@ -96,7 +96,7 @@ const sameSetting = (a: KbSpace, b: KbSpace) => a.kind === b.kind && a.channel_i
 /** The folder is no longer set as the form showed it: read again just before saving, or the list was read again. */
 export const changedMeanwhile = setupMessages[409];
 /** The server said no (409) to a change: often a level the new readers may not read, so trying again does not help. */
-export const refusedChange = '設定沒有存：可能是資料夾裡有文件的等級高過這個設定允許的上限（例如改給的人職等不夠），'
+export const refusedChange = '設定沒有存：可能是資料夾裡有文件的等級高過這個設定允許的上限（例如改給的人身分不夠），'
   + '或剛剛有人改過這個資料夾。請重新整理看看現在的設定；設定沒變的話，請改選別的對象或等級。';
 
 /** Saved only when the folder is still set as the form showed it (`seen`); otherwise someone changed it meanwhile. */
@@ -153,7 +153,7 @@ export function FolderChange({ api, space, choices, me, onSaved, onCancel }: {
       <div className="kb-setup-form" role="group" aria-label={'確定放寬：' + label}>
         <p><strong>這樣改，會有人讀到「{label}」裡原本讀不到的文件。</strong></p>
         <ChangeList changes={changes} />
-        <p>改好後，原本讀不到的人可以讀到這個資料夾裡他們職等看得到的文件。</p>
+        <p>改好後，原本讀不到的人可以讀到這個資料夾裡他們身分看得到的文件。</p>
         {error && <p className="error" role="alert">{error}</p>}
         <div className="form-actions">
           <button type="button" className="primary" disabled={busy || stale} onClick={save}>{busy ? '儲存中…' : '確定放寬'}</button>
@@ -221,7 +221,8 @@ export function SetFolders({ sourceId, reloadKey, context, onChanged }: {
                       : open !== space.folder && <button type="button" className="outline" aria-label={'修改資料夾「' + folder + '」'}
                         onClick={() => { setOpen(space.folder); setSaved(''); }}>修改</button>}
                   </div>
-                  {open === space.folder && <FolderChange api={api} space={space} choices={choices} me={me}
+                  {open === space.folder && <FolderChange api={api} space={space} me={me}
+                    choices={{ ...choices, channels: folderChannels(channels, space.channel_id) }}
                     onCancel={() => { setOpen(undefined); }}
                     onSaved={() => {
                       setOpen(undefined);

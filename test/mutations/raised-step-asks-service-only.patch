@@ -1,0 +1,14 @@
+# test: apps/api/test/approval-card-ends.integration.ts
+# expect-red: an A3 step of a task raised to A3 waits for a card only when the database also says its asker may approve
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1744,7 +1744,7 @@
+       same?: { action: string; match: string } }): Promise<ActionChecks> {
+     const found = await this.access.confirmedLevelOf(tx, session, task.agent_id);
+     const highRisk = request.level === 'A3' && found && useAllows(found.level, request.level)
+-      ? await this.mayApprove(tx, session, task.agent_id) : null;
++      ? await this.access.sync.check(tx, session, 'approve_high_risk') : null;
+     let approver: ActionChecks['approver'] = null;
+     const approvalId = highRisk ? request.approval_id ?? (request.same && await this.adoptable(tx, session, task, request.same)) : undefined;
+     if (approvalId !== undefined) {

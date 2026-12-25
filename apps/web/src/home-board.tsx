@@ -56,9 +56,9 @@ export function BridgeHint({ bridges }: { bridges: readonly Bridge[] | undefined
   const live = liveBridges(bridges);
   const online = live.filter(bridge => bridge.online);
   const settings = routeHash({ view: 'settings' });
-  if (live.length === 0) return <p className="board-hint">還沒有連上的 Brain Bridge，Agent 工作會先等著。<a href={settings}>到設定配對</a></p>;
+  if (live.length === 0) return <p className="board-hint">還沒有連線的電腦，Agent 工作會先等著。<a href={settings}>到設定連接這台電腦</a></p>;
   if (online.length > 0 && online.every(bridge => bridge.accounts.length === 0)) {
-    return <p className="board-hint">Brain Bridge 在線，但沒有可用的 AI。<a href={settings}>連接我的 AI</a></p>;
+    return <p className="board-hint">你的電腦已連線，但沒有可用的 AI。<a href={settings}>連接我的 AI</a></p>;
   }
   return null;
 }
@@ -167,7 +167,7 @@ export function HomeBoard({ agents, inbox, api, user, members, requests, dispatc
     waiting: size(lists.waiting) + (company.invitations?.length ?? 0) + memberRequests.waiting.length,
   };
   const loading = !agents.loaded || (work === undefined && !failed);
-  const claimable = claimableCount(agents.tier, work);
+  const claimable = claimableCount(agents.permissions?.claim_work, work);
   const staff = agents.agents.find(agent => agent.kind === 'staff' && agent.owner_id === user.id);
   const cards = (list: { groups: RequestGroup[]; work: WorkItem[] }) => <>
     {list.groups.map(group => (

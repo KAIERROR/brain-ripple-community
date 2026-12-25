@@ -1,0 +1,15 @@
+# test: apps/api/test/kb.integration.ts
+# expect-red: and not while the channel is archived
+diff --git a/apps/api/migrations/210-kb-move-into-channel.sql b/apps/api/migrations/210-kb-move-into-channel.sql
+index 871eab26..743aba10 100644
+--- a/apps/api/migrations/210-kb-move-into-channel.sql
++++ b/apps/api/migrations/210-kb-move-into-channel.sql
+@@ -6,7 +6,7 @@ CREATE FUNCTION br_kb_channel_takes(p_tenant text, p_space text, p_level text) R
+   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+   AS $$
+     SELECT coalesce((SELECT sp.kind <> 'channel'
+-        OR (c.id IS NOT NULL AND NOT c.archived AND br_kb_level_rank(p_level) <= br_kb_level_rank(c.data_level))
++        OR (c.id IS NOT NULL AND br_kb_level_rank(p_level) <= br_kb_level_rank(c.data_level))
+       FROM kb_spaces sp
+       LEFT JOIN channels c ON c.tenant_id = sp.tenant_id AND c.id = sp.channel_id
+       WHERE sp.tenant_id = p_tenant AND sp.id = p_space AND p_tenant = br_tenant()), false) $$;

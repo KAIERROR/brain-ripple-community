@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { SessionUser } from '@brain-ripple/contracts/auth';
 
+import { AgentBrowserBar } from './agent-browser-bar.tsx';
 import {
   ApiFailure, desktopSignInText, getSession, onUnauthorized as handleUnauthorized, signIn, signInProblem, signOut,
   takeSignInProvider,
@@ -9,7 +10,7 @@ import {
 import type { SignInProvider } from './api.ts';
 import { SignInButtons } from './sign-in-buttons.tsx';
 import { BrainRippleLogo } from './brand/brain-ripple-logo.tsx';
-import { desktopSignedOut } from './desktop-ipc.tsx';
+import { desktopSignedIn, desktopSignedOut } from './desktop-ipc.tsx';
 import { errorMessage } from './home.tsx';
 import { setSigner } from './human-press.ts';
 import { invitationIn, rememberInvitationLink, takeInvitationLink } from './invitation-link.ts';
@@ -177,6 +178,9 @@ export function AuthShell({ inviteApi, drafts = draftStore, children }: {
         }
         setSignedIn(hasSession);
         signAs(session, tenantId);
+        // Whose the Agent's browser is. A session that ended while no page was open ends it here.
+        if (session && tenantId) desktopSignedIn({ user_id: session.id, tenant_id: tenantId });
+        else desktopSignedOut();
         setUser(session);
         const callbackError = new URLSearchParams(window.location.search).get('error');
         if (callbackError && !session) {
@@ -252,7 +256,10 @@ export function AuthShell({ inviteApi, drafts = draftStore, children }: {
   }
 
   return <>
-    {signOutWarning && <SignOutFailed busy={retrying} onRetry={retry} />}
+    <div className="page-notices">
+      {signOutWarning && <SignOutFailed busy={retrying} onRetry={retry} />}
+      <AgentBrowserBar />
+    </div>
     <SignedIn key={user.id} user={user} drafts={drafts}>{children(user, { onUnauthorized, onSignedOut: ended, signOut: leave })}</SignedIn>
   </>;
 }

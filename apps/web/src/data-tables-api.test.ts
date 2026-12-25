@@ -31,7 +31,7 @@ test('every refusal of the server reads as the contract sentence and keeps its c
 test('other failures say what happened; creating a table has its own words', async () => {
   const input = { name: 'a', data_level: 'internal' as const, scope: 'personal' as const, columns: [] };
   for (const [status, changed, created] of [
-    [403, '你沒有權限做這項變更。這張表的設定或你的職等可能剛改過，請重新整理。', '你不能建立這個等級的資料表。'],
+    [403, '你沒有權限做這項變更。這張表的設定或你的身分可能剛改過，請重新整理。', '你不能建立這個等級的資料表。'],
     [404, '找不到這張資料表、欄位或這一列：可能剛被刪除，或你已經沒有權限。', '找不到這個頻道，或你已經不在裡面。'],
     [413, '這一列的內容太多，請縮短後再試。', '這一列的內容太多，請縮短後再試。'],
   ] as const) {

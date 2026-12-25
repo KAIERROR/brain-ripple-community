@@ -271,11 +271,12 @@ export class AgentMemory {
    * MM-1, MM-3, MM-9: whether this task may use its Agent's memory at all. The asker is the Agent's owner and the
    * Bridge's (the claim takes only the Bridge owner's own tasks, but this does not lean on that: 新風險 1); not a
    * 幕僚 Agent; the work came from an allowed origin. Ids come from the task and the agents row, never the request.
+   * (W-5, N-1): never a reply task: its origin_user_id is the asked Agent's owner, though somebody else asked.
    */
   async taskGate(tx: DbTransaction, session: DbSession, task: TaskRow, lock = false) {
     const agent = (await sql<{ id: string; owner_id: string | null; kind: string }>`select id, owner_id, kind from agents
       where tenant_id = ${session.tenantId} and id = ${task.agent_id} ${lock ? sql`for update` : sql``}`.execute(tx)).rows.at(0);
-    return Boolean(agent && agent.kind !== 'staff' && agent.owner_id === task.origin_user_id
+    return Boolean(agent && task.origin !== 'a2a' && agent.kind !== 'staff' && agent.owner_id === task.origin_user_id
       && task.origin_user_id === session.userId && task.work_origin && memoryOrigins.includes(task.work_origin));
   }
 
@@ -352,6 +353,8 @@ export class AgentMemory {
       && memoryBridgeSave.safeParse({ ...raw, body: '-' }).success;
     if (!parsed.success && !tooLong) throw new ApiError('BAD_REQUEST');
     if (!await this.taskGate(tx, session, task, true)) return this.refuseTask(tx, session, task, 'not_allowed');
+    // What a run learned by looking colleagues up is not kept.
+    if (task.people_touched) return this.refuseTask(tx, session, task, 'not_allowed');
     const level = this.taskLevel(task);
     if (dataLevelRank[level] >= dataLevelRank.confidential) return this.refuseTask(tx, session, task, 'confidential');
     if (!parsed.success) return this.refuseTask(tx, session, task, 'body_too_long');

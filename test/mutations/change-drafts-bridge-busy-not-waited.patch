@@ -1,0 +1,14 @@
+# test: apps/bridge/test/change-drafts-mcp.test.ts
+# expect-red: 429 is waited out and sent again
+diff --git a/apps/bridge/src/change-drafts-qa.ts b/apps/bridge/src/change-drafts-qa.ts
+--- a/apps/bridge/src/change-drafts-qa.ts
++++ b/apps/bridge/src/change-drafts-qa.ts
+@@ -82,7 +82,7 @@
+         return { outcome: 'unsure' };
+       }
+       const wait = waits[attempt];
+-      if (answer.outcome !== 'busy' || wait === undefined) return answer;
++      if (answer || wait === undefined) return answer;
+       await sleep(wait, undefined, { signal });
+     }
+   };

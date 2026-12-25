@@ -27,7 +27,7 @@ test('a source with files above what a personal space\'s owner may read says wha
     route => route.fulfill({ json: { items: [] } }));
 
   await fromMore(page, '知識庫');
-  await page.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: '知識庫', exact: true }).click();
+  await page.getByRole('navigation', { name: '工作區' }).locator('.sidebar-nav').getByRole('button', { name: '知識庫', exact: true }).click();
   const panel = page.getByRole('region', { name: '來源' });
   const synced = panel.locator('[data-source="kbs_e2e_above_sync"]');
   const imported = panel.locator('[data-source="kbs_e2e_above_import"]');

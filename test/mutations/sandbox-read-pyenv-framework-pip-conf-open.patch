@@ -1,0 +1,13 @@
+# test: apps/bridge/test/sandbox-read-allowlist.test.ts
+# expect-red: the pip settings of a pyenv macOS framework build stay closed
+diff --git a/apps/bridge/src/sandbox.ts b/apps/bridge/src/sandbox.ts
+--- a/apps/bridge/src/sandbox.ts
++++ b/apps/bridge/src/sandbox.ts
+@@ -153,7 +153,6 @@
+     // The pip settings of each Python version pyenv installs, of its environments, and of a macOS framework build.
+     join(python, 'pip.conf'),
+     join(env, 'pip.conf'),
+-    join(python, 'Library', 'Frameworks', 'Python.framework', 'Versions', '*', 'pip.conf'),
+     // The conda settings of a conda pyenv installs, and of its environments.
+     join(python, '.condarc'),
+     join(python, 'condarc'),

@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-late.integration.ts
+# expect-red: an object that keeps changing while nothing of it is taken is late all the same; once taken it starts anew
+diff --git a/apps/api/src/authz-late.ts b/apps/api/src/authz-late.ts
+--- a/apps/api/src/authz-late.ts
++++ b/apps/api/src/authz-late.ts
+@@ -47,7 +47,7 @@
+     this.waiting.set(tenantId, new Map(rows.map((row) => {
+       const key = row.object_type + ' ' + row.object_id, since = now - Math.max(0, row.age_ms), last = before?.get(key);
+       return [key, { type: row.object_type, confirmed: row.synced_version,
+-        since: last?.confirmed === row.synced_version ? Math.min(last.since, since) : since }];
++        since: last ? Math.min(last.since, since) : since }];
+     })));
+     this.tell(tenantId);
+   }

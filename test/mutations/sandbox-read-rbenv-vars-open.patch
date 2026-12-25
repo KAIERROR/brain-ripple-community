@@ -1,0 +1,14 @@
+# test: apps/bridge/test/sandbox-read-allowlist.test.ts
+# expect-red: the rbenv-vars global variables stay closed
+# expect-red: the rbenv and pyenv settings stay closed when the home folder is reached through a link
+diff --git a/apps/bridge/src/sandbox.ts b/apps/bridge/src/sandbox.ts
+--- a/apps/bridge/src/sandbox.ts
++++ b/apps/bridge/src/sandbox.ts
+@@ -149,7 +149,6 @@
+     join(home, '.volta', 'tools', 'image', 'node', '*', 'etc', 'npmrc'),
+     // The global RubyGems settings of each Ruby version rbenv installs, and the global rbenv-vars variables.
+     join(rbenv, 'versions', '*', 'etc', 'gemrc'),
+-    join(rbenv, 'vars'),
+     // The pip settings of each Python version pyenv installs, of its environments, and of a macOS framework build.
+     join(python, 'pip.conf'),
+     join(env, 'pip.conf'),

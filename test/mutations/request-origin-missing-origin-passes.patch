@@ -1,0 +1,14 @@
+# test: apps/api/test/request-origin.integration.ts
+# expect-red: no origin, and the browser says another site: refused
+diff --git a/apps/api/src/request-origin.ts b/apps/api/src/request-origin.ts
+--- a/apps/api/src/request-origin.ts
++++ b/apps/api/src/request-origin.ts
+@@ -23,7 +23,7 @@
+   const origin = headers.get('origin');
+   if (origin !== null) return trustedOrigins.has(origin);
+   const site = headers.get('sec-fetch-site');
+-  return site !== 'same-site' && site !== 'cross-site';
++  return site !== 'same-site';
+ }
+ 
+ /** The one place that keeps other pages from acting with a person's cookie. Mount it before anything reads the database. */

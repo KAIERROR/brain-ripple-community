@@ -1,0 +1,13 @@
+# test: apps/api/test/s5b1-02-dispatch.integration.ts
+# expect-red: a stopped card with no record that it waited keeps its slot, also next to cards that have one
+diff --git a/apps/api/migrations/214-dispatch-cap-released-cards.sql b/apps/api/migrations/214-dispatch-cap-released-cards.sql
+--- a/apps/api/migrations/214-dispatch-cap-released-cards.sql
++++ b/apps/api/migrations/214-dispatch-cap-released-cards.sql
+@@ -17,7 +17,6 @@
+               c.status = 'stopped'
+               AND EXISTS (SELECT FROM dispatch_card_events e
+                 WHERE e.tenant_id = c.tenant_id
+-                  AND e.card_id = c.id
+                   AND e.type = 'needs_confirm')
+               AND NOT EXISTS (SELECT FROM dispatch_card_events e
+                 WHERE e.tenant_id = c.tenant_id

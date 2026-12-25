@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: two asked Agents are locked in Agent id order, whatever the order asked
+diff --git a/apps/api/migrations/178-a2a-dispatch.sql b/apps/api/migrations/178-a2a-dispatch.sql
+--- a/apps/api/migrations/178-a2a-dispatch.sql
++++ b/apps/api/migrations/178-a2a-dispatch.sql
+@@ -227,7 +227,7 @@ BEGIN
+ 
+   -- In Agent id order: br_refresh_agent_status locks each asked Agent's row, so two messages that ask the same
+   -- Agents in another order wait for each other instead of deadlocking. The answer below keeps the order asked.
+-  FOR r IN SELECT value FROM jsonb_array_elements(v_results) ORDER BY value ->> 'agent_id' COLLATE "C" LOOP
++  FOR r IN SELECT value FROM jsonb_array_elements(v_results) LOOP
+     IF r ->> 'decision' = 'allowed' THEN
+       v_handoff := 'hnd_' || gen_random_uuid();
+       v_reply := 'tsk_' || gen_random_uuid();

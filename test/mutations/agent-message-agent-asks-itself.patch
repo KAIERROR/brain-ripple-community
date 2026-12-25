@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: an Agent does not ask itself, and a paused Agent does not ask (W-1)
+diff --git a/apps/api/migrations/178-a2a-dispatch.sql b/apps/api/migrations/178-a2a-dispatch.sql
+--- a/apps/api/migrations/178-a2a-dispatch.sql
++++ b/apps/api/migrations/178-a2a-dispatch.sql
+@@ -11,7 +11,7 @@ DECLARE
+ BEGIN
+   SELECT a.kind, a.owner_id, a.accept_agent_questions INTO v_agent
+     FROM agents a WHERE a.tenant_id = p_tenant AND a.id = p_agent;
+-  IF NOT FOUND OR v_agent.owner_id IS NULL OR p_agent = p_speaker THEN
++  IF NOT FOUND OR v_agent.owner_id IS NULL THEN
+     RETURN 'not_usable';
+   END IF;
+   IF v_agent.kind = 'staff' AND v_agent.owner_id <> p_asker THEN

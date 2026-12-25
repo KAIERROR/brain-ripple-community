@@ -1,0 +1,16 @@
+# test: apps/web/e2e/channel-people.spec.ts
+# expect-red: 頻道成員名單：手機寬度（390）打開時，整個名單、成員的名字和「移出」都在畫面內
+# expect-red: 頻道成員名單：手機寬度（390）且標題列有「自動發言」時，整個名單、成員的名字和「移出」也都在畫面內
+diff --git a/apps/web/src/style.css b/apps/web/src/style.css
+index 2f4adc0d2..9f7f8a10c 100644
+--- a/apps/web/src/style.css
++++ b/apps/web/src/style.css
+@@ -1012,7 +1012,7 @@ button.channel-people:hover, button.channel-people[aria-expanded="true"] { borde
+ /* On a phone the list hangs from the title row, not from the people count, whose place depends on what stands after it. */
+ @media (max-width: 740px) {
+   .channel-people-wrap { position: static; }
+-  .channel-members { width: min(380px, 100%); }
++  .channel-members { width: 380px; }
+ }
+ .skeleton-row { height: 22px; margin: 4px 8px; border-radius: 6px; background: var(--c-text-3); opacity: .18; }
+ .sidebar-nav .archived .nav-item, .unit-row.archived, .org-unit-page.archived { color: var(--c-text-2); }

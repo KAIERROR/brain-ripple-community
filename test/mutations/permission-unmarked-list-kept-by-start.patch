@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-late.integration.ts
+# expect-red: the time a rebuild has for its marks begins anew with every start
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -622,7 +622,7 @@ export class AuthzSync {
+   start(tenantIds: readonly string[], intervalMs = 5000, lookMs = lateLookMs) {
+     this.stopped = false;
+     this.startedAt = this.now();
+-    this.unmarked = new Set(tenantIds);
++    if (this.startedAt === 0) this.unmarked = new Set(tenantIds);
+     this.unfinished.clear();
+     const tick = () => {
+       this.running = this.running.then(async () => {

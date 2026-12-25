@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: without its record nothing is prepared
+diff --git a/apps/api/src/change-drafts.ts b/apps/api/src/change-drafts.ts
+--- a/apps/api/src/change-drafts.ts
++++ b/apps/api/src/change-drafts.ts
+@@ -160,8 +160,6 @@
+       const reason = answer === 'limit' || answer === 'duplicate' || answer === 'not_here' ? answer : 'not_found';
+       return this.refuse(tx, session, task, reason, input.kind);
+     }
+-    await this.audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'change_draft.created', objectId: id,
+-      metadata: metadataOf({ kind: input.kind, agent_id: task.agent_id, subject_id: subject }) });
+     const row = (await openDrafts(tx, session, id)).at(0);
+     if (!row) throw new Error('The new change draft is not readable');
+     return { outcome: 'drafted', id, expires_at: row.expires_at.toISOString() };

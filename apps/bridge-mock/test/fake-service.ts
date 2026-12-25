@@ -19,6 +19,7 @@ export const now = () => performance.now();
 type Task = z.input<typeof bridgeTask>;
 type Event = z.infer<typeof eventsRequest>['events'][number];
 type Outcome = 'allowed' | 'pending' | 'denied';
+type EventResult = Omit<z.input<typeof eventsResponse>['results'][number], 'index'>;
 
 export interface FakeKbDoc { id: string; space: string; path: string; title: string; body: string }
 
@@ -45,12 +46,17 @@ export interface FakeService {
   /** what a takeover_request gets: a card in this state, no card for a reason, or a plain status code. */
   takeoverCard: { denied?: 'unattended' | 'takeover_waiting'; state: 'waiting' | 'done' | 'cancelled' | 'expired' | number };
   deviceReports: { service: 'asks' | 'silent' | 'rejects' };
+  /** Whether the service has the change drafts: it says so, says nothing, or is too old to know their feature name. */
+  changeDrafts: { service: 'on' | 'off' | 'rejects' };
   answerDecision(taskId: string, answer: { option_id: string | null; note?: string; outcome?: 'answered' | 'timeout_recommended' | 'timeout_cancel' }): void;
   decideRaise(taskId: string, decision: 'approve' | 'reject', ceiling: 'A0' | 'A1' | 'A2'): void;
   instruct(taskId: string, body: string): void;
   attachments: Map<string, Uint8Array>;
   /** Outcome for action_request / handoff_request / level_raise_request / decision_request events. */
   outcomes: { action: Outcome; handoff: Outcome; raise: Outcome; decision: Outcome };
+  /** What the next agent_message and agent_ask events get, in order; with none left, 'posted'. 'drop' or a status code: the
+   *  service has the event, but the Bridge gets no answer or an error. */
+  speech: (EventResult | 'drop' | number)[];
   cancelDeliveredAt: Map<string, number>;
   /** Fault injection: return a status code to answer with, or 'drop' to reset the connection. */
   fault: ((path: string) => number | 'drop' | undefined) | null;
@@ -103,6 +109,7 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
     completions: new Map(),
     violations: [],
     outcomes: { action: 'pending', handoff: 'allowed', raise: 'pending', decision: 'pending' },
+    speech: [],
     attachments: new Map(),
     cancelDeliveredAt: new Map(),
     fault: null,
@@ -132,6 +139,7 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
     takeover: { waiting: false },
     takeoverCard: { state: 'waiting' },
     deviceReports: { service: 'silent' },
+    changeDrafts: { service: 'off' },
     answerDecision(taskId, answer) {
       decisions.set(taskId, { option_id: answer.option_id, note: answer.note ?? '', outcome: answer.outcome ?? 'answered' });
     },
@@ -181,6 +189,7 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
         if (!parsed) { send(response, 400); return; }
         service.heartbeats.push({ at: now(), body: parsed });
         if (service.deviceReports.service === 'rejects' && parsed.device_capabilities !== undefined) { send(response, 400); return; }
+        if (service.changeDrafts.service === 'rejects' && parsed.features?.includes('change_drafts_v1')) { send(response, 400); return; }
         const cancel = parsed.running_task_ids.filter(id => cancels.has(id));
         cancel.forEach(id => { cancels.delete(id); service.cancelDeliveredAt.set(id, now()); });
         const decided = parsed.running_task_ids.flatMap(id => {
@@ -209,6 +218,7 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
         { send(response, 200, heartbeatResponse.parse({
           cancel_task_ids: cancel, approvals: decided,
           ...(service.deviceReports.service === 'asks' && { device_capability_protocol: 1 as const }),
+          ...(service.changeDrafts.service === 'on' && { change_draft_protocol: 1 as const }),
           ...(service.takeover.waiting && { takeover_waiting: true }),
           ...(service.registered.desktopKey !== undefined && { desktop_public_key: service.registered.desktopKey }),
           ...(raised.length > 0 && { level_raises: raised }), ...(told.length > 0 && { instructions: told }),
@@ -231,7 +241,8 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
         const list = service.events.get(events[1]) ?? [];
         list.push(...parsed.events);
         service.events.set(events[1], list);
-        const results = parsed.events.flatMap((event, index): { index: number; outcome: Outcome; reason?: 'takeover_waiting' | 'unattended'; task_id?: string; approval_id?: string; issued_at?: string; takeover_id?: string }[] => {
+        const speech: { lost?: 'drop' | number } = {};
+        const results = parsed.events.flatMap((event, index): ({ index: number } & EventResult)[] => {
           if (event.type === 'takeover_request') {
             const { denied } = service.takeoverCard;
             return [denied ? { index, outcome: 'denied' as const, reason: denied } : { index, outcome: 'pending' as const, takeover_id: 'tko_1' }];
@@ -253,8 +264,19 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
             const outcome = service.outcomes.handoff;
             return [{ index, outcome, ...(outcome === 'allowed' ? { task_id: `tsk_handoff${String(handoffs)}` } : {}) }];
           }
+          if (event.type === 'agent_message' || event.type === 'agent_ask') {
+            const answer = exposed.current?.speech.shift() ?? { outcome: 'posted' as const, message_id: 'msg_speech' };
+            if (typeof answer === 'object') return [{ index, ...answer }];
+            speech.lost = answer;
+          }
           return [];
         });
+        if (speech.lost === 'drop') {
+          service.answers.push({ path, status: 'drop' });
+          request.socket.destroy();
+          return;
+        }
+        if (speech.lost !== undefined) { send(response, speech.lost, { error: { code: 'FAKE' } }); return; }
         const lost = parsed.events.some(event => event.type === 'action_request') ? await exposed.current?.beforeActionReply?.() : undefined;
         if (lost !== undefined) { send(response, lost); return; }
         { send(response, 200, eventsResponse.parse({ results })); return; }

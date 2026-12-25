@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: another person 幕僚 never takes the question
+diff --git a/apps/api/migrations/178-a2a-dispatch.sql b/apps/api/migrations/178-a2a-dispatch.sql
+--- a/apps/api/migrations/178-a2a-dispatch.sql
++++ b/apps/api/migrations/178-a2a-dispatch.sql
+@@ -14,9 +14,6 @@ BEGIN
+   IF NOT FOUND OR v_agent.owner_id IS NULL OR p_agent = p_speaker THEN
+     RETURN 'not_usable';
+   END IF;
+-  IF v_agent.kind = 'staff' AND v_agent.owner_id <> p_asker THEN
+-    RETURN 'not_usable';
+-  END IF;
+   SELECT c.data_level INTO v_level FROM channels c WHERE c.tenant_id = p_tenant AND c.id = p_channel;
+   IF NOT FOUND THEN
+     RETURN 'not_usable';

@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-late.integration.ts
+# expect-red: on-call is told when the rebuild at the start has not marked the objects for ten minutes, and every sixty minutes after
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -613,8 +613,6 @@ export class AuthzSync {
+         + ' could not be read for ' + minutes + ' minutes; whether any of them waits is not known');
+       // A rebuild waits for the same database: one notice for both.
+       if (this.unfinished.isTooLong(unread)) continue;
+-      this.unfinished.tell(tenantId + ' unmarked', this.unmarked.has(tenantId) ? started : 0, (minutes) => minutes
+-        + ' minutes after the start, the rebuild of ' + tenantId + ' has not marked its objects');
+     }
+   }
+ 

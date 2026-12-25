@@ -1,0 +1,14 @@
+# test: apps/api/test/channel-member-leave.integration.ts
+# expect-red: the owner takes a plain member out: the row goes, the change is audited and the person is told
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -520,7 +520,7 @@
+     metadata: { conversation_id: channelId, member_id: userId },
+   });
+   await notify(tx, { tenant_id: session.tenantId, scope: 'channel', conversation_id: channelId, kind: 'channel.member_removed', user_id: userId });
+-  if (!self) {
++  if (!self && false) {
+     const text = `你已被移出頻道「${channel.name}」，之後不會再收到這個頻道的訊息。`;
+     if (orchestrator) await notifyPeople(tx, orchestrator, session, [userId], text);
+     else await staffNoticePlain(tx, session.tenantId, [userId], text, session.userId);

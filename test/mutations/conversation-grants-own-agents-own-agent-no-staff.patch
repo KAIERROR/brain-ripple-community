@@ -1,0 +1,15 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: own 幕僚 at work
+diff --git a/apps/api/migrations/205-conversation-grants-own-agents.sql b/apps/api/migrations/205-conversation-grants-own-agents.sql
+index 364961aa..f658d1e3 100644
+--- a/apps/api/migrations/205-conversation-grants-own-agents.sql
++++ b/apps/api/migrations/205-conversation-grants-own-agents.sql
+@@ -11,7 +11,7 @@ CREATE FUNCTION br_own_agent(p_agent text, p_user text) RETURNS boolean
+   LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp
+   AS $$
+     SELECT EXISTS (SELECT FROM agents a WHERE a.tenant_id = br_tenant() AND a.id = p_agent AND a.owner_id = p_user
+-      AND a.kind IN ('staff', 'personal'))
++      AND a.kind = 'personal')
+   $$;
+ REVOKE ALL ON FUNCTION br_own_agent(text, text) FROM PUBLIC;
+ 

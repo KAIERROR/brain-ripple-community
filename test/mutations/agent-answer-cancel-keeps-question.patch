@@ -1,0 +1,13 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: cancelling the asking task stops its question
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -324,7 +324,6 @@
+       if (row?.origin_user_id !== session.userId) throw new ApiError('NOT_FOUND');
+       if (isFinal(row.status)) throw new ApiError('CONFLICT');
+       const below = await o.openDescendants(tx, session, taskId);
+-      await sql`select br_a2a_asks_cancelled(${[row, ...below].map((task) => task.id)}::text[])`.execute(tx);
+       const stopped = await o.stopTasks(tx, session, [row, ...below], 'cancelled', '提問人取消了工作。');
+       const cancelled = await readTaskRow(tx, session, taskId);
+       if (!cancelled) throw new Error('Cancelled task is missing');

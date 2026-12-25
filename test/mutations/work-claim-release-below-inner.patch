@@ -1,0 +1,14 @@
+# test: apps/api/test/work-claim.integration.ts
+# expect-red: (14) an outer or guest owner never releases someone else's claim: API 403, database 0 rows
+diff --git a/apps/api/src/work-claims.ts b/apps/api/src/work-claims.ts
+index e3db7b9b..33a6961e 100644
+--- a/apps/api/src/work-claims.ts
++++ b/apps/api/src/work-claims.ts
+@@ -146,7 +146,6 @@ export function workClaimRoutes(db: ReturnType<typeof openDb>, audit: Audit, dep
+     }
+     const item = await withSession(db, session, async (tx) => {
+       await visible(tx, session, id, false);
+-      await mustChangeWork(tx, session.tenantId);
+       const row = await visible(tx, session, id, true);
+       if (!row.claimed_by_user_id || row.status !== 'in_progress') {
+         throw new ApiError('CONFLICT', '這張工作目前沒有人領取。');

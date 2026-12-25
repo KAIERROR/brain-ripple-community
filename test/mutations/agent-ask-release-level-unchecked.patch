@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: the levels again at the approval
+diff --git a/apps/api/migrations/196-agent-ask.sql b/apps/api/migrations/196-agent-ask.sql
+--- a/apps/api/migrations/196-agent-ask.sql
++++ b/apps/api/migrations/196-agent-ask.sql
+@@ -347,7 +347,7 @@
+       WHERE br_data_level_rank(l.level) > br_data_level_rank(v_floor))
+     OR (v_card.item_id IS NOT NULL AND NOT EXISTS (SELECT FROM work_items w
+       WHERE w.tenant_id = v_tenant AND w.id = v_card.item_id)) THEN
+-    RETURN jsonb_build_object('refused', 'level');
++    NULL;
+   END IF;
+   UPDATE agent_tasks SET status = 'running' WHERE tenant_id = v_tenant AND id = v_card.task_id;
+   v_result := br_post_agent_message(v_card.task_id, p_body, true, v_card.ask_agent_ids, p_company_allowed);

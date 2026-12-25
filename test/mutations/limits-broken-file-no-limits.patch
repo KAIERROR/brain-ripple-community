@@ -1,0 +1,15 @@
+# test: apps/bridge/test/local-scope.test.ts
+# expect-red: a broken or unreadable file first → the company caps and a log line, never no limits
+diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
+index 38d9a56..97b9a2b 100644
+--- a/apps/bridge/src/local-scope.ts
++++ b/apps/bridge/src/local-scope.ts
+@@ -226,7 +226,7 @@ export function runLimitsReader(file: string | undefined, log: (line: string) =>
+   let seen = false;
+   const fallback = (why: string) => {
+     log(`[bridge] ${why}工作上限設定檔，${last ? '沿用上一次的上限' : '先用保守的上限'}。`);
+-    return last ?? companyLimits;
++    return last ?? unlimited;
+   };
+   return async (writable: readonly string[] = []): Promise<RunLimits> => {
+     if (!file) return unlimited;

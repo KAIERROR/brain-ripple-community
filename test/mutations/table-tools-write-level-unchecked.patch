@@ -3,11 +3,11 @@
 # expect-red: a table raised while an Agent writes, a change at the current version: CONFLICT without a row, and nothing is written
 # expect-red: a table raised while an Agent writes, an add: CONFLICT without a row, and nothing is written
 diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
-index 0d3ce85..14c23e2 100644
+index 401889e..1cc440e 100644
 --- a/apps/api/src/tables-agent.ts
 +++ b/apps/api/src/tables-agent.ts
-@@ -128,7 +128,7 @@ export function tableTools(options: TableRouteOptions) {
-       return {
+@@ -137,7 +137,7 @@ export function tableTools(options: TableRouteOptions) {
+         local: now.local || now.localNotes,
          newLevel: (asked) => newLevel(task, now.dataLevel, asked),
          check: (table) => {
 -          if (table.data_level !== checkedAt) throw new ApiError('CONFLICT');

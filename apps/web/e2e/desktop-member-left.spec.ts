@@ -25,7 +25,7 @@ test('桌面版：離開後還有資料沒刪掉，按「中斷配對」先問�
 
   await page.getByRole('button', { name: '中斷配對', exact: true }).click();
   await asked.getByRole('button', { name: '仍要中斷配對' }).click();
-  await expect(page.getByRole('heading', { name: 'Bridge 配對' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: '電腦連線' })).toHaveCount(0);
   await expect(asked).toHaveCount(0);
   expect(await sent(page, 'bridge_disconnect')).toHaveLength(1);
 });
@@ -53,7 +53,7 @@ test('桌面版：離開後還有資料沒刪掉，換伺服器也先問，取�
 test('桌面版：平常中斷配對不多問', async ({ browser }) => {
   const page = await desktopHome(browser, contexts, { phase: 'running', server, kept });
   await page.getByRole('button', { name: '中斷配對', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Bridge 配對' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: '電腦連線' })).toHaveCount(0);
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   expect(await sent(page, 'bridge_disconnect')).toHaveLength(1);
   expect(await sent(page, 'bridge_kept')).toHaveLength(0);

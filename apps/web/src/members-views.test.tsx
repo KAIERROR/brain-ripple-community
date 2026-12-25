@@ -6,7 +6,7 @@ import { defaultTierLabels, invitationRecord, tierChangeRecord, tierNameTaken } 
 
 import { adminOf, confirmAllowed, httpMembersApi } from './members-api.ts';
 import type { MemberWithTier, TierChange } from './members-api.ts';
-import { changeSummary, coreChangeText, InvitationRows, leavingText, TierChangeList } from './members-views.tsx';
+import { changeSummary, coreChangeText, InvitationRows, LeavingDrive, leavingText, TierChangeList } from './members-views.tsx';
 
 const change = (extra: Partial<TierChange> = {}): TierChange => tierChangeRecord.parse({
   id: 'tch_1', kind: 'promote', subject: 'agent', target_id: 'agt_research', target_name: '研究員', from_tier: 'outer',
@@ -70,7 +70,7 @@ test('the core-change confirmation says it applies at once and who hears of it',
   expect(coreChangeText({ name: 'Bob', tier: 'core' }, null, undefined)).toBe(`把 Bob 移出工作區？立即生效，會通知當事人和全體${defaultTierLabels.core}。`);
 });
 
-test('the client hands the admin over and leaves; a 409 on leaving reads 「要離開只能解散工作空間」', async () => {
+test('the client hands the admin over and leaves; a 409 on leaving reads 「要離開只能解散工作區」', async () => {
   const calls: string[] = [];
   const answers = [new Response(JSON.stringify({ admin_user_id: 'usr_bob' }), { status: 200 }), new Response(null, { status: 409 })];
   vi.stubGlobal('fetch', (path: string, init: RequestInit) => {
@@ -79,7 +79,7 @@ test('the client hands the admin over and leaves; a 409 on leaving reads 「要�
   });
   try {
     await expect(httpMembersApi.transferAdmin('usr_bob')).resolves.toBe('usr_bob');
-    await expect(httpMembersApi.leave()).rejects.toThrow('要離開只能解散工作空間。');
+    await expect(httpMembersApi.leave()).rejects.toThrow('要離開只能解散工作區。');
     expect(calls).toEqual(['POST /api/workspace/admin {"user_id":"usr_bob"}', 'POST /api/workspace/leave {}']);
   } finally {
     vi.unstubAllGlobals();
@@ -107,6 +107,13 @@ test('leaving and being removed say the same about the personal knowledge base: 
   expect(leavingText('他')).toBe(leavingText('你').replace('你', '他'));
   // There is no page to export from after leaving, so the question must not promise one.
   expect(leavingText('你')).not.toContain('匯出');
+});
+
+test('leaving says beforehand where to check at Google, because nobody can be told afterwards', () => {
+  const html = renderToStaticMarkup(<LeavingDrive />);
+  expect(html).toContain('如果你連結過 Google Drive：');
+  expect(html).toContain('</a>，離開後在那一頁重新整理；Brain Ripple 還在清單上的話，請自己移除。');
+  expect(html).toContain('href="https://myaccount.google.com/permissions"');
 });
 
 test('saving a tier name that another tier carries says that each name can be used once', async () => {

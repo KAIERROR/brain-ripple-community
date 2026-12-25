@@ -1,0 +1,15 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: nor in a DM with a team Agent
+diff --git a/apps/api/migrations/205-conversation-grants-own-agents.sql b/apps/api/migrations/205-conversation-grants-own-agents.sql
+index d0a307ab..7b57d130 100644
+--- a/apps/api/migrations/205-conversation-grants-own-agents.sql
++++ b/apps/api/migrations/205-conversation-grants-own-agents.sql
+@@ -100,7 +100,7 @@ CREATE OR REPLACE FUNCTION br_make_mcp_grant(p_approval text) RETURNS TABLE (gra
+         AND b.owner_id = br_user() AND b.revoked_at IS NULL AND b.desktop_key IS NOT NULL AND NOT b.desktop_key_mismatch;
+     IF NOT FOUND THEN RETURN; END IF;
+     -- Everything else holds; only the person's own 幕僚 or personal Agent, both the one at work and the one of the DM.
+-    IF NOT br_own_agent(card.agent_id, br_user()) OR NOT br_own_agent(card.dm_agent, br_user()) THEN
++    IF NOT br_own_agent(card.agent_id, br_user()) THEN
+       RAISE EXCEPTION 'conversation grant: own staff or personal agent only' USING ERRCODE = '42501';
+     END IF;
+     UPDATE computer_use_grants g SET ended_at = made_at,

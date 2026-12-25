@@ -28,7 +28,7 @@ export const staffPlanFeature = 'staff_plan_v1';
 
 export const staffPlanFallbackTexts: Readonly<Record<StaffPlanFallbackReason, string>> = {
   offline: '你的電腦目前離線，這次先用基本規則處理；電腦上線後再交辦就會用 AI 拆解。',
-  no_feature: '你電腦上的 Brain Bridge 還不支援 AI 拆解（需要更新，或只有 Codex），這次先用基本規則處理。',
+  no_feature: '你的電腦還不支援 AI 拆解（需要更新，或只有 Codex），這次先用基本規則處理。',
   quota: '今天替你判斷的次數用完了，這次先照規則處理。',
   timeout: 'AI 拆解太久沒有回覆，這次先用基本規則處理。',
   engine_failed: 'AI 拆解沒有完成，這次先用基本規則處理。',

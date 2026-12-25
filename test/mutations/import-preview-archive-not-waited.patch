@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-import-preview.integration.ts
+# expect-red: a preview takes no channel that is archived while it is made
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 2efc19288..2cd7b40c1 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -58,7 +58,6 @@ export async function requireProject(tx: DbTransaction, session: DbSession, unit
+  *  does not exist. The row is locked first, so an archive waits for the commit. A row the caller may not change is not
+  *  locked: then it is a public channel they are not in, which is never archived, or one this refuses anyway. */
+ export async function requireChannelInUse(tx: DbTransaction, session: DbSession, channelId: string) {
+-  await sql`select 1 from channels where tenant_id = ${session.tenantId} and id = ${channelId} for share`.execute(tx);
+   const usable = await sql`select 1 from channels c where c.tenant_id = ${session.tenantId} and c.id = ${channelId}
+     and not c.archived
+     and (c.visibility = 'public' or exists (select from channel_members m where m.tenant_id = c.tenant_id

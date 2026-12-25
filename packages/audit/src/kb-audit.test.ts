@@ -32,6 +32,16 @@ describe('knowledge move and rename audit records', () => {
     }
   });
 
+  it('a move record says whether more people read the document, or nothing in a record from before it was asked', () => {
+    for (const grew of [true, false]) expect(move({ ...moved, readers_grew: grew })).not.toThrow();
+    expect(parseAuditInput({ ...base, action: 'kb.doc_moved', metadata: { ...moved, readers_grew: true } }).metadata)
+      .toEqual({ ...moved, readers_grew: true });
+    for (const other of [3, 'true', null, ['usr_fakekbaudit']]) {
+      expect(move({ ...moved, readers_grew: other }), JSON.stringify(other)).toThrow();
+    }
+    expect(rename({ ...renamed, updated_doc_count: 0, readers_grew: true })).toThrow();
+  });
+
   it('a move or rename record that names a document or its path is refused', () => {
     const named = [{ path: '別處/新名.md' }, { name: '新名' }, { from_path: '原處/舊名.md' }, { to_path: '別處/新名.md' },
       { updated: ['kbd_fakelinker'] }];
@@ -39,5 +49,20 @@ describe('knowledge move and rename audit records', () => {
       expect(move({ ...moved, updated_doc_count: 1, ...extra }), JSON.stringify(extra)).toThrow();
       expect(rename({ ...renamed, updated_doc_count: 1, ...extra }), JSON.stringify(extra)).toThrow();
     }
+  });
+});
+
+// A folder setting record says that the folder was frozen with owner_left: true, and with nothing else.
+const setting = (metadata: object) => () => parseAuditInput({ ...base, objectId: 'ksp_fakekbaudit', action: 'kb.space_updated',
+  metadata: { kind: 'personal', classification: 'confidential', ...metadata } });
+
+describe('knowledge folder setting audit records', () => {
+  it('a setting of a frozen folder passes with owner_left: true, and one of any folder without it', () => {
+    expect(setting({ owner_left: true })).not.toThrow();
+    expect(setting({})).not.toThrow();
+  });
+
+  it('owner_left takes true only', () => {
+    for (const value of [false, 'true', 1, null]) expect(setting({ owner_left: value }), JSON.stringify(value)).toThrow();
   });
 });

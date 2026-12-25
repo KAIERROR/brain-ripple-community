@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  agentFolderList, agentFolderName, agentFolderRecord, agentFolderRefusal, agentFolderRefusalMessages, sidebarApiPaths,
-  stripInvisible, systemFolderNames,
+  agentFolderList, agentFolderName, agentFolderRecord, agentFolderRefusal, agentFolderRefusalMessages, nameKey, sidebarApiPaths,
+  systemFolderNames,
 } from '@brain-ripple/contracts/sidebar';
 import type { AgentFolder, AgentFolderRefusal } from '@brain-ripple/contracts/sidebar';
 
@@ -53,7 +53,6 @@ export function folderNameProblem(name: string) {
 
 type MockStore = Pick<Storage, 'getItem' | 'setItem'>;
 interface MockAgent { id: string; name: string; kind: string; owner_id: string }
-const nameKey = (name: string) => stripInvisible(stripInvisible(name).normalize('NFKC').toLowerCase());
 
 export function createMockAgentFolders(userId: string, agents: () => Promise<readonly MockAgent[]>,
   store: MockStore = localStorage): AgentFoldersApi {

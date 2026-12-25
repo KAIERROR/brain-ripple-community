@@ -89,11 +89,12 @@ describe('mock Bridge against the contract', () => {
   const backoffsOf = (what: string) => backoffs.filter(wait => wait.what === what).map(wait => wait.ms);
 
   function start(extra: { slowSteps?: number; slowStepMs?: number; heartbeatMs?: number; realBackoff?: boolean;
-    deviceCapabilities?: BridgeOptions['deviceCapabilities'] } = {}) {
+    deviceCapabilities?: BridgeOptions['deviceCapabilities']; features?: BridgeOptions['features'] } = {}) {
     bridge = startBridge({
       apiUrl: fake.url, token: fake.token, accounts, heartbeatMs: extra.heartbeatMs ?? 100,
       slowSteps: extra.slowSteps ?? 30, slowStepMs: extra.slowStepMs ?? 1000, log: line => logs.push(line),
       ...(extra.deviceCapabilities && { deviceCapabilities: extra.deviceCapabilities }),
+      ...(extra.features && { features: extra.features }),
       ...(!extra.realBackoff && {
         backoff: async (ms: number, what: string, signal: AbortSignal) => {
           backoffs.push({ what, ms });
@@ -184,6 +185,29 @@ describe('mock Bridge against the contract', () => {
     const rejected = fake.heartbeats.length;
     await afterHeartbeats(2);
     expect(fake.heartbeats.slice(rejected).filter(beat => beat.body.device_capabilities !== undefined)).toEqual([]);
+    expect(fake.answers.filter(answer => answer.path === '/api/bridge/heartbeat' && answer.status === 400)).toHaveLength(1);
+  });
+
+  it('names the change-draft feature only while the service says it has them; the other features always', async () => {
+    fake.changeDrafts.service = 'on';
+    start({ features: ['staff_plan_v1', 'change_drafts_v1'] });
+    await fake.waitFor(() => fake.heartbeats.length >= 2);
+    expect(fake.heartbeats[0]?.body.features).toEqual(['staff_plan_v1']);
+    expect(fake.heartbeats[1]?.body.features).toEqual(['staff_plan_v1', 'change_drafts_v1']);
+    fake.changeDrafts.service = 'off';
+    await afterHeartbeats(2);
+    expect(fake.heartbeats.at(-1)?.body.features).toEqual(['staff_plan_v1']);
+  });
+
+  it('a service rolled back to before the change drafts refuses their feature once, then gets heartbeats without it', async () => {
+    fake.changeDrafts.service = 'on';
+    start({ features: ['staff_plan_v1', 'change_drafts_v1'] });
+    await fake.waitFor(() => fake.heartbeats.some(beat => beat.body.features?.includes('change_drafts_v1')));
+    fake.changeDrafts.service = 'rejects';
+    await fake.waitFor(() => fake.answers.some(answer => answer.path === '/api/bridge/heartbeat' && answer.status === 400));
+    const rejected = fake.heartbeats.length;
+    await afterHeartbeats(2);
+    expect(fake.heartbeats.slice(rejected).filter(beat => beat.body.features?.includes('change_drafts_v1'))).toEqual([]);
     expect(fake.answers.filter(answer => answer.path === '/api/bridge/heartbeat' && answer.status === 400)).toHaveLength(1);
   });
 

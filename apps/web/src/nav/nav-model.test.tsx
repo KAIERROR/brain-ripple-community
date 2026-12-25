@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'vitest';
 
 import {
-  categoryLabel, chatLastKey, chatStart, clearClicks, countClick, defaultPins, firstRoute, foldedKey, forgetNav, lastChat, localPins,
-  moreCategories, movePin, pinsToSave, railPins, railSection, readClicks, readPins, rememberChat, savePins, sectionsOf, togglePin,
+  categoryLabel, chatLastKey, chatStart, defaultPins, firstRoute, foldedKey, forgetNav, lastChat, localPins,
+  moreCategories, movePin, pinsToSave, railPins, railSection, readPins, rememberChat, savePins, sectionsOf, togglePin,
 } from './nav-model.ts';
 
 function memoryStore() {
@@ -137,35 +137,17 @@ describe('pins', () => {
   });
 });
 
-describe('click counts', () => {
-  test('only counts per category are kept, and clearing removes them', () => {
-    const store = memoryStore();
-    countClick('agents', store);
-    countClick('agents', store);
-    countClick('schedules', store);
-    expect(readClicks(store)).toEqual({ agents: 2, schedules: 1 });
-    expect([...store.data.keys()]).toEqual(['br-nav-clicks']);
-    expect(store.data.get('br-nav-clicks')).toBe('{"agents":2,"schedules":1}');
-    clearClicks(store);
-    expect(readClicks(store)).toEqual({});
-  });
-
+describe('signing out', () => {
   test('forgetNav removes the pins, the counts, the folded Agent groups and the last conversation, nothing else', () => {
     const store = memoryStore();
     savePins(['files'], store);
-    countClick('agents', store);
+    store.setItem('br-nav-clicks', '{"agents":2}');
     store.setItem(foldedKey, '["ungrouped"]');
     rememberChat({ view: 'dm', id: 'dm_1' }, store);
     store.setItem('other', 'kept');
     forgetNav(store);
     expect([...store.data.keys()]).toEqual(['other']);
     expect(readPins(store)).toEqual(defaultPins);
-  });
-
-  test('a tampered value is ignored', () => {
-    const store = memoryStore();
-    store.setItem('br-nav-clicks', JSON.stringify({ agents: -3, chat: 2.5, files: 4, evil: 9 }));
-    expect(readClicks(store)).toEqual({ files: 4 });
   });
 });
 

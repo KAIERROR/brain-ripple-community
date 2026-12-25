@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: a held reply is not released once its question was removed
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -533,7 +533,7 @@
+   -- The question (removed), or the reply a merged run answers: what was removed takes no answer.
+   IF v_reason = 'removed' OR EXISTS (SELECT FROM messages p WHERE p.tenant_id = v_tenant AND p.id = v_held.reply_to
+       AND p.deleted_at IS NOT NULL) THEN
+-    v_reason := 'reply_closed';
++    v_reason := NULL;
+   END IF;
+   IF v_reason IS NOT NULL THEN
+     RETURN jsonb_build_object('refused', v_reason);

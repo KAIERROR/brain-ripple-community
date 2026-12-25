@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: nothing is dispatched when the speech check does not allow it; a review posts the fixed sentence only (the speech check first)
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1127,7 +1127,7 @@
+     if (!agentSpeechGate) return denied('permission');
+     const gate = await agentSpeechGate(tx, session, row, event.body, 'ask', event.to_agent_ids);
+     if (gate.outcome === 'review') return denied('permission');
+-    if (gate.outcome === 'confirm_card') {
++    if (gate.outcome === 'confirm_card' && gate.reason === '') {
+       const lock = agentMessageLock.safeParse(gate.reason);
+       const held = await o.postAgentHeld(tx, row, lock.success ? lock.data : 'unclassified');
+       if (held) {

@@ -1,0 +1,15 @@
+# test: apps/api/test/kb.integration.ts
+# expect-red: the database keeps a moved document
+diff --git a/apps/api/migrations/210-kb-move-into-channel.sql b/apps/api/migrations/210-kb-move-into-channel.sql
+index 871eab26..7616d3ab 100644
+--- a/apps/api/migrations/210-kb-move-into-channel.sql
++++ b/apps/api/migrations/210-kb-move-into-channel.sql
+@@ -19,7 +19,7 @@ CREATE FUNCTION br_kb_docs_move_channel_guard() RETURNS trigger LANGUAGE plpgsql
+   SET search_path = pg_catalog, public, pg_temp
+   AS $$
+   BEGIN
+-    IF NEW.space_id IS DISTINCT FROM OLD.space_id
++    IF false AND NEW.space_id IS DISTINCT FROM OLD.space_id
+        AND NOT br_kb_channel_takes(NEW.tenant_id, NEW.space_id, NEW.data_level) THEN
+       RAISE EXCEPTION 'kb_docs: a channel''s folder takes nothing while the channel is archived or above the channel''s level'
+         USING ERRCODE = '42501';

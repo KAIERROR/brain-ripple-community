@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-texts.test.ts
+# expect-red: turned off, the next run does not have it
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index 08f6acb10..1fc5b9d55 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -380,7 +380,7 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles, texts:
+         if (why !== 'too_much' && why.reason === 'missing') gone.add(what);
+       };
+       let ownClaudeMd: string | null = null;
+-      if (claude_md !== null) {
++      {
+         const read = await readClaudeMd(paths.claude_md, claude_md);
+         if (!read.ok) skip('你的 CLAUDE.md ', read);
+         else if (fits(read.text.length)) ownClaudeMd = read.text;

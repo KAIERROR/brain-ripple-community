@@ -19,6 +19,7 @@ import type { z } from 'zod';
 
 import { reactionRefused } from './agents-api.ts';
 import { ApiFailure, uploadFailure } from './api.ts';
+import { isHeldQuestion } from './cards/card-rules.ts';
 import { previewHash, revisionProblem, type ApprovalRevision, type EditableDraft, type EditableField } from './approval-edit.ts';
 import { readSkillMd } from './s5a-api.ts';
 import { mockRemoveWork } from './mock-work-removal.ts';
@@ -219,6 +220,39 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
         id: next('dcc'), task_id: taskId, agent_id: agent.id, origin_user_id: me.id, question: '報告要用哪個版本？',
         options: [{ id: 'short', label: '一頁摘要', detail: '' }, { id: 'full', label: '完整報告', detail: '含附錄' }],
         recommended: { option_id: 'short', reason: '你上次選一頁版（Agent 的說法）。' }, risk: '', on_timeout: 'stay',
+        status: 'pending', answer: null, answered_at: null, due_at: new Date(Date.now() + 86400_000).toISOString(), created_at: now(),
+      };
+      cards.push(card);
+      update(taskId, { status: 'awaiting_decision' });
+      emit({ type: 'decision_card.requested', card });
+      return;
+    }
+    if (body.includes('[限定發言]') || body.includes('[限定回覆]')) {
+      // An Agent's own words held from work that read limited content (假資料): a held line, or with [限定回覆] a held
+      // reply. limited_notice stands for the server's mark, so the page shows its fixed reminder.
+      const reply = body.includes('[限定回覆]');
+      const card: DecisionCard = {
+        id: next('dcc'), task_id: taskId, agent_id: agent.id, origin_user_id: me.id,
+        question: reply ? '這則 Agent 回覆涉及承諾，頻道裡先顯示固定句。你要核准（可以改字）還是放棄？' : '這則 Agent 草稿涉及承諾，你希望怎麼處理？',
+        options: reply
+          ? [{ id: 'approve', label: '核准（可改字）', detail: '' }, { id: 'discard', label: '放棄這則回覆', detail: '' }]
+          : [{ id: 'revise', label: '請 Agent 改寫', detail: '' }, { id: 'discard', label: '放棄這則發言', detail: '' }],
+        recommended: null, risk: '', on_timeout: 'stay', status: 'pending', answer: null, answered_at: null,
+        due_at: new Date(Date.now() + 86400_000).toISOString(), created_at: now(),
+        speech_draft: '週五前回覆客戶 CLIENT-FAKE 報價（假資料）', limited_notice: true,
+        ...(reply && { held_message_id: next('msg') }),
+      };
+      cards.push(card);
+      update(taskId, { status: 'awaiting_decision' });
+      emit({ type: 'decision_card.requested', card });
+      return;
+    }
+    if (body.includes('[提問]')) {
+      const card: DecisionCard = {
+        id: next('dcc'), task_id: taskId, agent_id: agent.id, origin_user_id: me.id, question: '這則 Agent 草稿涉及金額，你希望怎麼處理？',
+        options: [{ id: 'approve', label: '核准送出（可改字）', detail: '' }, { id: 'revise', label: '請 Agent 改寫', detail: '' }, { id: 'discard', label: '放棄這則發言', detail: '' }],
+        recommended: null, risk: '', speech_draft: '下個月的場地費 12,000 元要算在哪個專案？（假資料）', on_timeout: 'stay',
+        ask_agent_ids: agents.filter(other => other.id !== agent.id).slice(0, 1).map(other => other.id),
         status: 'pending', answer: null, answered_at: null, due_at: new Date(Date.now() + 86400_000).toISOString(), created_at: now(),
       };
       cards.push(card);
@@ -459,6 +493,19 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
       update(card.task_id, { status: 'running' });
       setTimeout(() => { finish(card.agent_id, card.task_id, `照你選的「${optionId}」完成（假資料）。`); }, stepMs);
       return Promise.resolve(card);
+    },
+
+    /** 核准 on a held reply's or a held question's card (fake: always goes out, no channel message changes). */
+    releaseHeldReply(cardId: string, body: string, by = me.id) {
+      const index = cards.findIndex(card => card.id === cardId);
+      const found = cards[index];
+      if (found?.origin_user_id !== by || (!found.held_message_id && !isHeldQuestion(found))) return Promise.reject(new ApiFailure(404));
+      if (found.status !== 'pending' || !body.trim()) return Promise.reject(new ApiFailure(409));
+      const card: DecisionCard = { ...found, status: 'answered', answer: { option_id: 'approve', note: '' }, answered_at: now() };
+      cards[index] = card;
+      emit({ type: 'decision_card.decided', card });
+      update(card.task_id, { status: 'running' });
+      return Promise.resolve({ card });
     },
 
     isReceipt: (messageId: string) => receipts.has(messageId),

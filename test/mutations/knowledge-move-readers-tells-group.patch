@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-move-readers.integration.ts
+# expect-red: the answer never tells who is in a group or a channel that the person does not see
+diff --git a/apps/api/migrations/213-kb-move-readers.sql b/apps/api/migrations/213-kb-move-readers.sql
+index ea1394406..7b1b72899 100644
+--- a/apps/api/migrations/213-kb-move-readers.sql
++++ b/apps/api/migrations/213-kb-move-readers.sql
+@@ -80,7 +80,7 @@ CREATE FUNCTION br_kb_move_readers(p_doc text, p_space text, p_level text)
+              CROSS JOIN asker v
+             WHERE g.seen AND (t.kind <> 'tenant' OR v.exact))
+     SELECT EXISTS (SELECT FROM gains g WHERE g.grew),
+-           EXISTS (SELECT FROM asked),
++           EXISTS (SELECT FROM gains g WHERE g.grew),
+            coalesce((SELECT jsonb_agg(jsonb_build_object('user_id', n.user_id, 'name', n.name) ORDER BY n.name, n.user_id)
+              FROM (SELECT x.user_id, x.name FROM named x ORDER BY x.name, x.user_id LIMIT 50) n), '[]'::jsonb),
+            (SELECT count(*)::int FROM named),

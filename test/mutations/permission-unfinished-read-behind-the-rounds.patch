@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-late.integration.ts
+# expect-red: on-call is told of what waits while a push does not come back
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -641,7 +641,7 @@ export class AuthzSync {
+       tick();
+     }, intervalMs);
+     this.timer.unref();
+-    this.lookTimer = setInterval(() => { void look(); }, lookMs);
++    this.lookTimer = setInterval(() => { this.running = this.running.then(look); }, lookMs);
+     this.lookTimer.unref();
+   }
+ 

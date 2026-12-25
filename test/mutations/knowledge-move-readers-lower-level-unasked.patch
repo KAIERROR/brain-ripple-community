@@ -1,0 +1,16 @@
+# test: apps/api/test/kb-move-readers.integration.ts
+# expect-red: a move that lowers the level asks about people who are there already and could not read it
+# expect-red: a move is never let through without a question when someone new reads the document
+diff --git a/apps/api/migrations/213-kb-move-readers.sql b/apps/api/migrations/213-kb-move-readers.sql
+index ea1394406..95350f0a2 100644
+--- a/apps/api/migrations/213-kb-move-readers.sql
++++ b/apps/api/migrations/213-kb-move-readers.sql
+@@ -74,7 +74,7 @@ CREATE FUNCTION br_kb_move_readers(p_doc text, p_space text, p_level text)
+             WHERE a.side = 'to' AND a.user_id <> br_user()),
+          asked AS (
+            SELECT g.user_id, g.seen, g.eased FROM gains g CROSS JOIN asker v
+-            WHERE g.seen OR g.eased OR (v.exact AND g.grew)),
++            WHERE g.seen OR (v.exact AND g.grew)),
+          named AS (
+            SELECT g.user_id, u.name FROM asked g JOIN "user" u ON u.id = g.user_id JOIN places t ON t.side = 'to'
+              CROSS JOIN asker v

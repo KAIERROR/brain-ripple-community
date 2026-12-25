@@ -1,0 +1,13 @@
+# test: apps/api/test/realtime.integration.ts
+# expect-red: a person taken out of a private channel gets it removed from the sidebar and none of its messages after
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -519,7 +519,6 @@
+     tenantId: session.tenantId, actorId: session.userId, action: 'channel.member_removed', objectId: channelId,
+     metadata: { conversation_id: channelId, member_id: userId },
+   });
+-  await notify(tx, { tenant_id: session.tenantId, scope: 'channel', conversation_id: channelId, kind: 'channel.member_removed', user_id: userId });
+   if (!self) {
+     const text = `你已被移出頻道「${channel.name}」，之後不會再收到這個頻道的訊息。`;
+     if (orchestrator) await notifyPeople(tx, orchestrator, session, [userId], text);

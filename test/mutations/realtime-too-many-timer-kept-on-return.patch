@@ -1,0 +1,14 @@
+# test: apps/web/src/realtime.test.tsx
+# expect-red: after a second 4429 it tries again once when the person comes back to the tab
+diff --git a/apps/web/src/realtime.ts b/apps/web/src/realtime.ts
+index 758495d7..a4d44b76 100644
+--- a/apps/web/src/realtime.ts
++++ b/apps/web/src/realtime.ts
+@@ -62,7 +62,6 @@ export function connectRealtime(options: RealtimeOptions): () => void {
+ 
+   // Whichever comes first, the timer or the person, ends the other: one try each time.
+   function tryAgain() {
+-    timers.clear(retry);
+     stopWatching?.();
+     stopWatching = undefined;
+     open();

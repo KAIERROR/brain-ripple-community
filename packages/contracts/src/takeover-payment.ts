@@ -55,7 +55,7 @@ export const takeoverCard = z.object({
 export type TakeoverCard = z.infer<typeof takeoverCard>;
 export const takeoverResolve = z.strictObject({ result: z.enum(['done', 'cancel']), desktop_proof: desktopProof.optional() });
 /** The same 400 as the screen says it on this card: which button, where, and that stopping still works here. */
-export const takeoverDesktopOnlyText = '電腦操作（Computer Use）開著時，請在桌面 App 按「完成了，繼續」。要停下來的話，在這裡按「不做了」就可以。';
+export const takeoverDesktopOnlyText = '「讓 AI 操作電腦」開著時，請在桌面 App 按「完成了，繼續」。要停下來的話，在這裡按「不做了」就可以。';
 export const takeoverList = z.object({ items: takeoverCard.array() });
 /** GET takeoverPaths.bridgeState — the claiming Bridge polls its card: go on only on `done`; on `cancelled` or
  *  `expired` give the page back and end the run (`expired`: complete with any status; the task stays on_hold). */

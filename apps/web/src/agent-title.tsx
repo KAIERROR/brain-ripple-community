@@ -11,8 +11,9 @@ export function titleProblem(text: string) {
   const value = titleValue(text);
   if (value === null) return undefined;
   const parsed = agentTitle.safeParse(value);
-  return parsed.success ? undefined : parsed.error.issues[0]?.code === 'too_big'
-    ? `職稱最多 ${String(agentTitleMax)} 個字。` : '職稱不能有「[」「]」或換行。';
+  if (parsed.success) return undefined;
+  const [issue] = parsed.error.issues;
+  return issue?.code === 'too_big' ? `職稱最多 ${String(agentTitleMax)} 個字。` : issue?.message;
 }
 
 export function AgentTitleField({ value, onChange }: { value: string; onChange: (value: string) => void }) {

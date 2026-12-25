@@ -9,6 +9,7 @@ const messages = (page: Page) => page.getByRole('list', { name: '訊息' });
 const line = (page: Page, text: string) => messages(page).locator('li.message', { hasText: text });
 const bar = (page: Page) => page.getByRole('group', { name: '選取要升級的訊息' });
 const form = (page: Page) => page.getByRole('form', { name: '升級訊息' });
+const level = (page: Page) => form(page).getByRole('combobox', { name: '資料等級' });
 
 async function openMock(page: Page) {
   await page.goto(configUrl('webUrl') + '/');
@@ -24,7 +25,7 @@ async function promoteFrom(page: Page, text: string, label: string) {
   await page.getByRole('menuitem', { name: label }).click();
 }
 
-test('頻道訊息升級成工作項：選單、勾選、誰看得到、建立；內部頻道不能選決策並寫出原因', async ({ page }) => {
+test('頻道訊息升級成工作項：選單、勾選、誰看得到、建立；內部頻道沒有「公開」可選', async ({ page }) => {
   await openMock(page);
   await sidebar(page).getByText('# 產品', { exact: true }).click();
   await promoteFrom(page, '私訊隔離的測試我來寫。', '升級成工作項／決策');
@@ -38,8 +39,11 @@ test('頻道訊息升級成工作項：選單、勾選、誰看得到、建立�
   await page.screenshot({ path: test.info().outputPath('s5k-01d-picking.png') });
   await bar(page).getByRole('button', { name: '下一步' }).click();
 
-  await expect(form(page).getByRole('radio', { name: '決策' })).toBeDisabled();
-  await expect(form(page)).toContainText('這個頻道的資料等級是「內部」。只有資料等級為「公開」的頻道，訊息才能升級成決策。');
+  await expect(form(page).getByRole('radio', { name: '決策' })).toBeEnabled();
+  // Never wider than the channel: 公開 is not in the menu.
+  await expect(level(page)).toHaveValue('internal');
+  await expect(level(page).getByRole('option', { name: '公開' })).toHaveCount(0);
+  await expect(form(page)).toContainText('選「內部」：外圈看得到。');
   await expect(form(page)).toContainText(`這 2 則訊息會複製成一筆工作項，資料等級是「內部」，${defaultTierLabels.core}、${defaultTierLabels.inner}和${defaultTierLabels.outer}看得到，不只這個頻道的成員。`);
   await expect(form(page).getByRole('button', { name: '建立工作項' })).toBeDisabled();
   await form(page).getByRole('textbox', { name: '標題' }).fill('整理左側欄（假資料）');
@@ -55,7 +59,7 @@ test('頻道訊息升級成工作項：選單、勾選、誰看得到、建立�
   await expect(made).toHaveCount(0);
 });
 
-test('公開頻道可以升級成決策，會說決策是「機密」、誰看得到', async ({ page }) => {
+test('公開頻道可以升級成決策，預設「機密」；選「公開」會說訪客也看得到，換目標回到預設', async ({ page }) => {
   await openMock(page);
   await (await messageAdd(page)).getByRole('button', { name: '瀏覽公開頻道' }).click();
   await page.getByRole('button', { name: '加入 閒聊' }).click();
@@ -64,8 +68,23 @@ test('公開頻道可以升級成決策，會說決策是「機密」、誰看�
   await promoteFrom(page, '週五一起吃麵（假資料）', '升級成工作項／決策');
   await bar(page).getByRole('button', { name: '下一步' }).click();
   await form(page).getByRole('radio', { name: '決策' }).check();
-  await expect(form(page)).toContainText(`這 1 則訊息會複製成一筆決策，資料等級是「機密」，${defaultTierLabels.core}和${defaultTierLabels.inner}看得到，你自己也看得到。`);
+  await expect(form(page)).toContainText(`這 1 則訊息會複製成一筆決策，資料等級是「機密」，${defaultTierLabels.core}和${defaultTierLabels.inner}看得到，不只這個頻道的成員。`);
   await page.screenshot({ path: test.info().outputPath('s5k-01d-decision.png') });
+  await level(page).selectOption({ label: '公開' });
+  await expect(form(page)).toContainText('選「公開」：訪客也看得到，包含訊息原文。');
+  await expect(form(page)).toContainText(`資料等級是「公開」，全公司都看得到，包含${defaultTierLabels.guest}。`);
+  await page.screenshot({ path: test.info().outputPath('s5k-01d-level-public.png') });
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 780 });
+  await level(page).scrollIntoViewIfNeeded();
+  await expect(level(page)).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: test.info().outputPath('s5k-01d-level-public-phone.png') });
+  if (size) await page.setViewportSize(size);
+  // Another target starts at its own default again.
+  await form(page).getByRole('radio', { name: '工作項' }).check();
+  await expect(level(page)).toHaveValue('internal');
+  await form(page).getByRole('radio', { name: '決策' }).check();
+  await expect(level(page)).toHaveValue('confidential');
   await form(page).getByRole('textbox', { name: '標題' }).fill('週五午餐');
   await form(page).getByRole('button', { name: '建立決策' }).click();
   await expect(page.getByRole('link', { name: '查看決策' })).toHaveAttribute('href', /^#\/decision\/dec_/);

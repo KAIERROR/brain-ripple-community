@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: a fixed question is a round trip of its thread
+diff --git a/apps/api/migrations/196-agent-ask.sql b/apps/api/migrations/196-agent-ask.sql
+--- a/apps/api/migrations/196-agent-ask.sql
++++ b/apps/api/migrations/196-agent-ask.sql
+@@ -238,7 +238,7 @@
+     RETURN jsonb_build_object('refused', 'permission');
+   END IF;
+   IF v_probe ? 'refused' THEN
+-    IF v_probe ? 'targets' THEN
++    IF true THEN
+       PERFORM br_count_agent_usage(p_task_id, '{}');
+       RETURN jsonb_build_object('refused', v_probe -> 'refused', 'targets', v_targets);
+     END IF;

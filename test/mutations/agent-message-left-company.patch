@@ -1,0 +1,18 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: an Agent whose owner has no member row any more is not usable, though the tier is left (W-1 c)
+diff --git a/apps/api/migrations/178-a2a-dispatch.sql b/apps/api/migrations/178-a2a-dispatch.sql
+--- a/apps/api/migrations/178-a2a-dispatch.sql
++++ b/apps/api/migrations/178-a2a-dispatch.sql
+@@ -23,11 +23,7 @@ BEGIN
+   END IF;
+   -- (c) both active members of the company: a "member" row and a tier (removal deletes both; there is no suspended
+   -- state). The owner is read from the Agent row just now, so "still the owner" is this same read.
+-  IF (SELECT count(*) FROM "member" m JOIN member_tiers t ON t.tenant_id = m."organizationId" AND t.user_id = m."userId"
+-      WHERE m."organizationId" = p_tenant AND m."userId" IN (p_asker, v_agent.owner_id))
+-      <> (CASE WHEN p_asker = v_agent.owner_id THEN 1 ELSE 2 END) THEN
+-    RETURN 'not_usable';
+-  END IF;
++
+   -- Each reads the channel's level (a member added later is not held to it).
+   IF EXISTS (SELECT FROM member_tiers t WHERE t.tenant_id = p_tenant AND t.user_id IN (p_asker, v_agent.owner_id)
+       AND br_data_level_rank(br_tier_max_level(t.tier)) < br_data_level_rank(v_level)) THEN

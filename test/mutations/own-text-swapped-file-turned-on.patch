@@ -1,0 +1,14 @@
+# test: apps/bridge/test/user-texts.test.ts
+# expect-red: is the only one turned on: one swapped before the answer stays off, is not used, and is shown as another one
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index 08f6acb10..f720ce6c6 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -260,7 +260,6 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles, texts:
+     if (!shown || !read || ('found' in shown && !shown.found)) throw new Refused('not_found');
+     if (enabled && (!read.ok || shown.refused !== undefined)) throw new Refused('refused');
+     const hash = enabled && read.ok ? read.hash : null;
+-    if (hash !== null && hash !== askedAbout) return null;
+     const others = state.skills.filter(({ folder }) => folder !== skill?.folder);
+     const next: ExtensionsState = !skill ? { ...state, claude_md: hash }
+       : { ...state, skills: hash === null || !skill.read.ok ? others : [...others, { folder: skill.folder, name: skill.read.skill.name, hash }] };

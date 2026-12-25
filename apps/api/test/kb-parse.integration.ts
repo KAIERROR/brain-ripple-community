@@ -279,3 +279,12 @@ void test('many links and a long new name are rewritten in linear time, and not 
   // A text with no link to the file is left alone whatever its size.
   assert.deepEqual(rewriteLinksTo('[[別的]]', '公開/公告.md', '公開/告示.md', 1), { body: '[[別的]]', count: 0 });
 });
+
+void test('only a listed level name sets the level of a document, and any other name reads as confidential', () => {
+  const level = (name: string) => parseDoc('專案/假文件.md', `---\nclassification: ${name}\n---\n\n# 假文件\n`).declared;
+  const listed = ['public', '公開', 'internal', '內部', 'confidential', '機密', 'secret', '極機密'];
+  assert.deepEqual(listed.map(level), ['public', 'public', 'internal', 'internal', 'confidential', 'confidential', 'secret', 'secret']);
+  for (const name of ['', '最高機密', 'Public', 'constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf']) {
+    assert.equal(level(name), 'confidential', name);
+  }
+});

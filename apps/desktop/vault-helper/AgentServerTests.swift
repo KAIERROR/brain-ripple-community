@@ -12,10 +12,16 @@ private func soon(_ what: () -> Bool) -> Bool {
 private func mode(_ path: String) -> mode_t { var info = stat(); return lstat(path, &info) == 0 ? info.st_mode & 0o777 : 0 }
 
 private struct NoItems: VaultItemSource { func load(_ id: UUID) -> Data? { nil } }
+private final class Wall: AgentWall {
+    func holds(_ pipe: AgentPipe) -> Bool { true }
+    func answer(_ params: [String: Any]) -> [String: String] { [:] }
+    func close() {}
+}
 /// Never answers; only says when it was closed.
 private final class Quiet: AgentProcess {
     let pid: Int32 = 1
     let keepsNothing = true
+    let wall: AgentWall = Wall()
     private var ended: () -> Void = {}
     private(set) var closed = false
     private var bytes: (Data) -> Bool = { _ in true }

@@ -1,0 +1,13 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: an approved answer names only people of the channel
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -586,7 +586,6 @@
+   IF NOT FOUND THEN
+     RAISE EXCEPTION 'not your held message' USING ERRCODE = 'insufficient_privilege';
+   END IF;
+-  PERFORM br_count_agent_mentions(v_held.task_id, p_mentions);
+   UPDATE agent_tasks SET status = 'awaiting_decision' WHERE tenant_id = v_tenant AND id = v_held.task_id;
+   RETURN jsonb_build_object('message_id', v_held.id, 'channel_id', v_held.channel_id, 'reply_to', v_held.reply_to,
+     'task_id', v_held.task_id, 'late', v_late);

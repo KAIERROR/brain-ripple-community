@@ -1,0 +1,15 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: one person has one document list made at a time, for the page and for a part together
+diff --git a/apps/api/src/departed.ts b/apps/api/src/departed.ts
+index 7dcea4c..91fbed8 100644
+--- a/apps/api/src/departed.ts
++++ b/apps/api/src/departed.ts
+@@ -150,7 +150,7 @@
+           part_count: plan.parts.length, doc_count: plan.index.length, plan: plan.code });
+       }
+       return listed;
+-    }).finally(leaveList);
++    });
+     return c.json(departedTenants.parse({ items }));
+   });
+ 

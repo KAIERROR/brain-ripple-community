@@ -1,15 +1,14 @@
 # test: apps/api/test/a2a-locked.integration.ts
 # expect-red: a fixed sentence holds nothing the Agent can choose
 diff --git a/apps/api/src/a2a-locked.ts b/apps/api/src/a2a-locked.ts
-index b22fdd3..04fa1f4 100644
 --- a/apps/api/src/a2a-locked.ts
 +++ b/apps/api/src/a2a-locked.ts
-@@ -12,7 +12,7 @@ export type A2aSpeechReviewReason = LockedCategory | 'unclassified';
- // Match the whole message, with nothing in it that the Agent can choose: not a number before the status (a code, an
- // amount or any text written as letters and digits fits in one), and not a run of spaces or line breaks.
- const automaticSpeech = [
--  /^(?:已完成|尚未開始|進行中|測試中|驗證中|等待審查)[。.!]?$/u,
-+  /^(?:[a-z][a-z0-9]*-\d+[a-z0-9]*\s+)?(?:已完成|尚未開始|進行中|測試中|驗證中|等待審查)[。.!]?$/u,
-   /^目前進度[:：] ?(?:已完成|尚未開始|進行中|測試中|驗證中|等待審查)[。.!]?$/u,
-   /^請問(?:目前進度如何|這項工作的狀態是什麼|驗證已完成了嗎)[?？]$/u,
-   /^(?:completed|not started|in progress|testing|awaiting review)[.!]?$/u,
+@@ -19,7 +19,7 @@ const enSentence: Record<string, string> = {
+   'is verification complete': 'Is verification complete?',
+ };
+ const automaticSpeech: readonly (readonly [RegExp, (said: string) => string])[] = [
+-  [new RegExp(`^${zhStatus}[。.!]?$`, 'u'), (said) => `${said}。`],
++  [new RegExp(`^(?:[a-z][a-z0-9]*-\\d+[a-z0-9]*\\s+)?${zhStatus}[。.!]?$`, 'u'), (said) => `${said}。`],
+   [new RegExp(`^目前進度[:：] ?${zhStatus}[。.!]?$`, 'u'), (said) => `目前進度：${said}。`],
+   [/^請問(目前進度如何|這項工作的狀態是什麼|驗證已完成了嗎)[?？]$/u, (said) => `請問${said}？`],
+   [/^(completed|not started|in progress|testing|awaiting review)[.!]?$/u, (said) => enSentence[said] ?? said],

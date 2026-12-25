@@ -119,8 +119,8 @@ describe('the command sandbox and the sign-in files', () => {
       const settings = await sandboxSettings({ writable: [work], probe: { available: true, reason: '' }, home });
       await SandboxManager.initialize({
         network: { allowedDomains: [], deniedDomains: [], strictAllowlist: true },
-        filesystem: { denyRead: settings.filesystem?.denyRead ?? [], allowWrite: settings.filesystem?.allowWrite ?? [],
-          denyWrite: settings.filesystem?.denyWrite ?? [] },
+        filesystem: { denyRead: settings.filesystem?.denyRead ?? [], allowRead: settings.filesystem?.allowRead ?? [],
+          allowWrite: settings.filesystem?.allowWrite ?? [], denyWrite: settings.filesystem?.denyWrite ?? [] },
       });
       try {
         const command = ['cat ' + join(work, 'plain.txt'), ...signIns.map((file) => 'cat ' + join(home, file)), 'echo done'].join('; ');

@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import { category } from './nav.ts';
+import { picture } from './picture.ts';
 
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
 const sidebar = (page: Page) => page.getByRole('navigation', { name: '工作區' });
@@ -46,19 +47,11 @@ test('手機寬度：拒絕在上、兩個按鈕全寬而且都在畫面內；�
   await page.setViewportSize({ width: 390, height: 780 });
   const decline = card(page).getByRole('button', { name: '拒絕' });
   const accept = card(page).getByRole('button', { name: '同意' });
-  await expect(decline).toBeInViewport({ ratio: 1 });
-  await expect(accept).toBeInViewport({ ratio: 1 });
   // On the screen is not enough: nothing (the bottom bar) may lie over the buttons.
-  for (const button of [decline, accept]) {
-    expect(await button.evaluate(element => {
-      const box = element.getBoundingClientRect();
-      return element.contains(document.elementFromPoint(box.x + box.width / 2, box.bottom - 2));
-    })).toBe(true);
-  }
+  await picture(page, 's5k-01e-phone', [decline, accept]);
   const [upper, lower] = [await decline.boundingBox(), await accept.boundingBox()];
   expect(upper && lower && upper.y + upper.height <= lower.y && upper.width > 300 && lower.width > 300).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.screenshot({ path: test.info().outputPath('s5k-01e-phone.png') });
   await decline.click();
   await expect(page.getByRole('status').filter({ hasText: '已拒絕。什麼都沒有建立，訊息仍然只在這個私訊裡。' })).toBeVisible();
   await expect(card(page)).toHaveCount(0);

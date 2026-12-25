@@ -11,12 +11,18 @@ function dosTime(date: Date): { time: number; day: number } {
   };
 }
 
-export function zipFiles(entries: readonly ZipEntry[]): Buffer {
-  if (entries.length > 0xffff) throw new Error('zip: too many entries');
+/**
+ * Entries one at a time, so the caller can drop each text once it is packed: only the packed bytes stay in
+ * memory. finish() once, after the last add().
+ */
+export function zipWriter(): { add(entry: ZipEntry): void; finish(): Buffer } {
   const parts: Buffer[] = [];
   const central: Buffer[] = [];
+  let count = 0;
   let offset = 0;
-  for (const entry of entries) {
+  const add = (entry: ZipEntry) => {
+    if (count >= 0xffff) throw new Error('zip: too many entries');
+    count += 1;
     const name = Buffer.from(entry.name, 'utf8');
     const packed = deflateRawSync(entry.data);
     const crc = crc32(entry.data);
@@ -50,14 +56,16 @@ export function zipFiles(entries: readonly ZipEntry[]): Buffer {
     central.push(header, name);
     offset += local.length + name.length + packed.length;
     if (offset > 0xffffffff) throw new Error('zip: too large');
-  }
-  const directory = Buffer.concat(central);
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(entries.length, 8);
-  end.writeUInt16LE(entries.length, 10);
-  end.writeUInt32LE(directory.length, 12);
-  end.writeUInt32LE(offset, 16);
-  return Buffer.concat([...parts, directory, end]);
+  };
+  const finish = () => {
+    const directory = Buffer.concat(central);
+    const end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0);
+    end.writeUInt16LE(count, 8);
+    end.writeUInt16LE(count, 10);
+    end.writeUInt32LE(directory.length, 12);
+    end.writeUInt32LE(offset, 16);
+    return Buffer.concat([...parts, directory, end]);
+  };
+  return { add, finish };
 }
-

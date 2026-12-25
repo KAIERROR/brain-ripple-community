@@ -10,6 +10,7 @@ import { BrowserRefusal, browserGoneReason, browserKeys, closedTabReason, unknow
 import type { AgentBrowser, BrowserKey } from './agent-browser.ts';
 import { agentBrowserApp, appDecision, blockedUrl, namesBlockedHost } from './computer-use.ts';
 import type { ComputerUseSettings, CuaStep } from './computer-use.ts';
+import { isNear } from './public-address.ts';
 import { fillField } from './safe-fill.ts';
 import type { FillField } from './safe-fill.ts';
 import { notBackText, takenOverText } from './takeover.ts';
@@ -52,8 +53,10 @@ export interface AgentBrowserContext {
 }
 
 const refused = (reason: string): CuaStep => ({ kind: 'refused', reason });
-/** http and https only (D-3), and none of the addresses Computer Use may not open. */
-const openable = (address: string, hosts: readonly string[]) => /^https?:\/\//i.test(address) && !blockedUrl(address, hosts);
+/** What Computer Use may not open, and for this browser also everything that is not on the public network. */
+const closed = (address: string, hosts: readonly string[]) => blockedUrl(address, hosts) || isNear(address);
+/** http and https only (D-3). */
+const openable = (address: string, hosts: readonly string[]) => /^https?:\/\//i.test(address) && !closed(address, hosts);
 
 const noSiteReason = 'A person can only be asked on an https page whose address is known. Open the page in this tab first.';
 /** The site the card names, as the helper told it; undefined when it is not known or not https. */
@@ -84,7 +87,7 @@ export function agentBrowserStep(name: string, input: unknown, context: AgentBro
     // A tab closed to reading is just where a person is needed (the code after a password).
     if (name !== 'request_takeover' && !context.browser.allows(name, fields.tab_id)) return refused(closedTabReason);
     // Leaving or closing a page that may not be used is fine. A closed tab's address may be unknown ('').
-    if (name !== 'navigate' && name !== 'close_tab' && now !== '' && blockedUrl(now, context.blockedHosts)) {
+    if (name !== 'navigate' && name !== 'close_tab' && now !== '' && closed(now, context.blockedHosts)) {
       return refused('Computer Use may not act on this page.');
     }
   }
@@ -146,7 +149,7 @@ async function takeOver(browser: AgentBrowser, request: TakeoverRequest, card: T
 
 /** The handlers as plain functions, so they can be tested without the SDK. */
 export function agentBrowserHandlers(browser: AgentBrowser, blockedHosts: readonly string[], request?: TakeoverRequest) {
-  const blocked = (address: string) => blockedUrl(address, blockedHosts);
+  const blocked = (address: string) => closed(address, blockedHosts);
   const step = <I>(work: (input: I) => Promise<{ content: Content[] }>) => async (input: I): Promise<{ content: Content[]; isError?: true }> => {
     try {
       return await work(input);
@@ -187,7 +190,7 @@ export function agentBrowserMcpServer(browser: AgentBrowser, blockedHosts: reado
     name: agentBrowserServer,
     version: '1.0.0',
     instructions: '開網頁、讀網頁、操作網頁一律用這組工具。先用 read_page 取得元素代號（ref）再動作；換頁後代號會失效，要重讀。'
-      + '登入時先用 list_logins 看這一頁有哪些保管庫項目，再用 fill_login 指定要填哪一個；密碼和驗證碼每次都會問本人。'
+      + '登入時先用 list_logins 看這一頁有哪些密碼庫項目，再用 fill_login 指定要填哪一個；密碼和驗證碼每次都會問本人。'
       + '不要自己打密碼，也不要請人把密碼貼給你。填過密碼或驗證碼的分頁在換到新頁面之前不能讀，只能點擊、再填一欄、換頁或關閉；'
       + '卡住時（例如同一頁接著要驗證碼）'
       + (request ? '用 request_takeover 請本人接手，這段時間所有電腦操作都會停下來。' : '請本人接手。'),
@@ -202,7 +205,7 @@ export function agentBrowserMcpServer(browser: AgentBrowser, blockedHosts: reado
       tool('press_key', '按一個鍵', inputs.press_key.shape, run.press_key),
       tool('close_tab', '關閉分頁', inputs.close_tab.shape, run.close_tab),
       tool('list_logins', '列出本人替目前這個網站存的登入項目：代號、本人取的名稱、有沒有驗證碼，看不到帳號和密碼；填密碼前先列，填過之後這一頁就不能再列', inputs.list_logins.shape, run.list_logins),
-      tool('fill_login', '把保管庫項目的帳號、密碼或一次性驗證碼填進登入欄位；只回報結果，不會給你內容', inputs.fill_login.shape, run.fill_login),
+      tool('fill_login', '把密碼庫項目的帳號、密碼或一次性驗證碼填進登入欄位；只回報結果，不會給你內容', inputs.fill_login.shape, run.fill_login),
       ...(request ? [tool('request_takeover', '請本人親自操作這個分頁（登入、驗證碼、通行金鑰、確認是真人）；會等本人做完並交還瀏覽器才回來。note 用一兩句說明要做什麼，不要寫密碼',
         inputs.request_takeover.shape, run.request_takeover)] : []),
     ],

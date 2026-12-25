@@ -1,0 +1,14 @@
+# test: apps/web/src/conversation-header.test.tsx
+# expect-red: a conversation says what its connection does: too many tabs is not a lost connection, and an open one says nothing
+diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
+index 06863f25..0b77179c 100644
+--- a/apps/web/src/conversation.tsx
++++ b/apps/web/src/conversation.tsx
+@@ -841,7 +841,6 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
+           {chat.status === 'connecting' ? '連線中…' : '連線中斷，正在重新連線…'}
+         </span>}
+       </header>
+-      {chat.status === 'too_many' && <p className="connection" role="status">{tooManyTabsText}</p>}
+       {[...new Set([error, topicsProblem])].filter(text => text && text !== rereadProblem).map(text => <p key={text} className="error" role="alert">{text}</p>)}
+       {rereadProblem && <p className="error reread-failed" role="alert">{rereadProblem}{maybeStale}
+         <button type="button" onClick={() => { setError(''); setTopicsProblem(''); clearReread(); setLoading(true); setReloads(count => count + 1); }}>重新載入</button></p>}

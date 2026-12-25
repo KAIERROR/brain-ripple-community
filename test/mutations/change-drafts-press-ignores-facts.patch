@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: a draft whose facts changed is void at the press
+diff --git a/apps/api/src/change-drafts.ts b/apps/api/src/change-drafts.ts
+--- a/apps/api/src/change-drafts.ts
++++ b/apps/api/src/change-drafts.ts
+@@ -345,7 +345,7 @@
+       if (!draft) return null;
+       if (!await sync.check(tx, session, permissionFor(draft.kind, draft.to_tier))) throw new ApiError('FORBIDDEN');
+       const holds = (await sql<{ ok: boolean }>`select br_change_draft_holds(${id}) as ok`.execute(tx)).rows.at(0)?.ok === true;
+-      const card = holds ? await cardOf(tx, session, draft, before.tier) : null;
++      const card = await cardOf(tx, session, draft, before.tier);
+       if (!card) {
+         await close(tx, id, 'void');
+         await recordVoided(tx, audit, session.tenantId);

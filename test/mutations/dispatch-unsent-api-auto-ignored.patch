@@ -1,0 +1,15 @@
+# test: apps/api/test/dispatch-unconfirmed-reads.integration.ts
+# expect-red: routes alone:
+diff --git a/apps/api/src/dispatch-routes.ts b/apps/api/src/dispatch-routes.ts
+index 97ef440c..163d2eef 100644
+--- a/apps/api/src/dispatch-routes.ts
++++ b/apps/api/src/dispatch-routes.ts
+@@ -72,7 +72,7 @@ const auditAction = {
+  * asker's alone, as migration 202 keeps it in the database too.
+  */
+ const unsentCard = sql`case when c.status = 'needs_confirm' then true
+-  when c.status = 'stopped' and c.auto then exists (select from dispatch_card_events e
++  when c.status = 'stopped' then exists (select from dispatch_card_events e
+     where e.tenant_id = c.tenant_id and e.card_id = c.id and e.type = 'needs_confirm')
+   else false end`;
+ 

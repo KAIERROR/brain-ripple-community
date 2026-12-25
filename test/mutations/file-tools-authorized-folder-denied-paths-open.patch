@@ -1,0 +1,16 @@
+# test: apps/bridge/test/local-scope.test.ts
+# expect-red: Write and Edit refuse the paths a run is denied, in the task folder and in an authorized folder
+# expect-red: Read refuses the paths a run is denied, in the task folder and in an authorized folder
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index dcf6b8dd5..3ab4afcc2 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -297,7 +297,7 @@ async function fileCallInside(cwd: string, toolName: string, toolInput: unknown,
+       return false;
+     };
+     // K-4: never a credential location, even if one were reachable from the folder.
+-    if (await isCredentialPath(target, undefined, denied)) return refuse('credential location');
++    if (await isCredentialPath(target)) return refuse('credential location');
+     if (await holdsClosed()) return refuse('closed folder inside');
+     if (!writeTools.has(toolName)) {
+       if (!await record({ action: 'read', warning: null, reason: null })) return false;

@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: the database keeps no closed draft longer than 30 days, whatever is asked
+diff --git a/apps/api/migrations/189-staff-change-drafts.sql b/apps/api/migrations/189-staff-change-drafts.sql
+--- a/apps/api/migrations/189-staff-change-drafts.sql
++++ b/apps/api/migrations/189-staff-change-drafts.sql
+@@ -268,7 +268,7 @@
+     v_count int;
+   BEGIN
+     DELETE FROM staff_change_drafts d WHERE d.tenant_id = br_tenant() AND d.status <> 'open'
+-      AND d.decided_at <= now() - make_interval(days => least(greatest(coalesce(p_days, 30), 1), 30));
++      AND d.decided_at <= now() - make_interval(days => greatest(coalesce(p_days, 30), 1));
+     GET DIAGNOSTICS v_count = ROW_COUNT;
+     RETURN v_count;
+   END $$;

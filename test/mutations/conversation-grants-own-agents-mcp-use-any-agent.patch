@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: a grant stops counting while its Agent
+diff --git a/apps/api/migrations/205-conversation-grants-own-agents.sql b/apps/api/migrations/205-conversation-grants-own-agents.sql
+index 364961aa..af4d7753 100644
+--- a/apps/api/migrations/205-conversation-grants-own-agents.sql
++++ b/apps/api/migrations/205-conversation-grants-own-agents.sql
+@@ -143,7 +143,6 @@ CREATE OR REPLACE FUNCTION br_use_mcp_grant(p_task text, p_server_key text, p_to
+       AND g.schema_hash = p_schema_hash
+       AND g.accepted_id = p_accepted_id
+       AND g.ended_at IS NULL
+-      AND br_own_agent(g.agent_id, g.user_id) AND br_own_agent(g.dm_agent_id, g.user_id)
+       AND g.expires_at > clock_timestamp()
+       AND b.owner_id = br_user() AND b.revoked_at IS NULL AND b.desktop_key IS NOT NULL AND NOT b.desktop_key_mismatch
+     LIMIT 1

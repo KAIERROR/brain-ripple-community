@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-browser-bar.test.tsx
+# expect-red: asked again every two seconds
+diff --git a/apps/web/src/agent-browser-bar.tsx b/apps/web/src/agent-browser-bar.tsx
+index a8cb5dec..af6d8ce8 100644
+--- a/apps/web/src/agent-browser-bar.tsx
++++ b/apps/web/src/agent-browser-bar.tsx
+@@ -44,7 +44,7 @@ export function useAgentBrowser(asking = true) {
+       );
+     };
+     ask();
+-    const timer = setInterval(ask, 2000);
++    const timer = setInterval(() => undefined, 2000);
+     return () => { active = false; clearInterval(timer); };
+   }, [on]);
+ 

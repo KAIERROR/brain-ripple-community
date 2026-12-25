@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: br_a2a_merge_recheck answers the person of the merged run only
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -151,7 +151,7 @@
+     FROM agent_tasks k
+       JOIN messages m ON m.tenant_id = k.tenant_id AND m.id = k.a2a_message_id
+       JOIN channels c ON c.tenant_id = m.tenant_id AND c.id = m.channel_id
+-    WHERE k.tenant_id = v_tenant AND k.id = p_task_id AND k.origin = 'a2a' AND k.origin_user_id = v_user
++    WHERE k.tenant_id = v_tenant AND k.id = p_task_id AND k.origin = 'a2a'
+       AND br_a2a_merged_group(v_tenant, k.id) IS NOT NULL;
+   IF v_tenant IS NULL OR v_user IS NULL OR NOT FOUND THEN
+     RAISE EXCEPTION 'not your task' USING ERRCODE = 'insufficient_privilege';

@@ -1,0 +1,17 @@
+# test: apps/api/test/authz-late.integration.ts
+# expect-red: a round that throws keeps neither the next tenant from its round nor on-call from being told
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -616,9 +616,9 @@ export class AuthzSync {
+       this.running = this.running.then(async () => {
+         for (const tenantId of tenantIds) {
+           if (this.stopped) return;
+-          await this.reconcile(tenantId).catch(() => { this.log('[authz] reconcile failed; will retry'); });
++          await this.reconcile(tenantId);
+         }
+-      });
++      }).catch(() => { this.log('[authz] reconcile failed; will retry'); });
+     };
+     const look = () => {
+       this.looking = this.looking.then(async () => {

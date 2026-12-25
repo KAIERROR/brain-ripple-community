@@ -1,0 +1,15 @@
+# test: apps/bridge/test/local-scope.test.ts
+# expect-red: commands read the task folder and the folders the agent may use, and nothing outside them
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index f18d91ec..595392cf 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -683,7 +683,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
+     // Flag settings: only the helper command, never the key itself.
+     ...(input.apiKeyHelper && { settings: { apiKeyHelper: input.apiKeyHelper } }),
+     ...(commands && input.sandbox && { sandbox: await sandboxSettings({
+-      writable: [input.cwd, ...await localWritable(local)], readable: usable, readOnly: await localReadOnly(local),
++      writable: [input.cwd, ...await localWritable(local)], readOnly: await localReadOnly(local),
+       closed: local?.folders ? closedToAgent(local.folders.list, local.folders.agent) : [], allowedDomains: input.allowedDomains,
+       probe: input.sandbox, denied: input.denied,
+     }) }),

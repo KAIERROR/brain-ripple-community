@@ -1,0 +1,16 @@
+# test: apps/api/test/approval-card-ends.integration.ts
+# expect-red: an approval by someone the database says may no longer approve is not used on another Mac
+# expect-red: the Mac that asked hears no once the database says its approver may no longer approve
+# expect-red: when the database cannot answer who may approve, nobody may
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1804,7 +1804,7 @@
+     } finally {
+       if (other) await sql`select set_config('app.user_id', ${session.userId}, true)`.execute(tx);
+     }
+-    return may && await this.databaseSaysYes(tx, sql<{ yes: boolean | null }>`select br_approval_approver_may(${card.id}) as yes`);
++    return may;
+   }
+ 
+   /**

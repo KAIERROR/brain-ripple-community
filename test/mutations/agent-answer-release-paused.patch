@@ -1,0 +1,24 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: a pause pressed while a held reply waits stops its approval (agent_paused), and the card stays
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -545,7 +545,7 @@
+   END IF;
+   -- Guests first, then who may ask whom and the levels, as at the claim (br_a2a_recheck, br_a2a_merge_recheck).
+   v_merged_run := br_a2a_merged_group(v_tenant, v_held.task_id) IS NOT NULL;
+-  v_reason := CASE WHEN v_merged_run THEN br_a2a_merge_recheck(v_held.task_id) ELSE br_a2a_recheck(v_held.task_id) END;
++  v_reason := CASE WHEN v_merged_run THEN br_a2a_merge_recheck(v_held.task_id) ELSE nullif(br_a2a_recheck(v_held.task_id), 'agent_paused') END;
+   -- The question (removed), or the reply a merged run answers: what was removed takes no answer.
+   IF v_reason = 'removed' OR EXISTS (SELECT FROM messages p WHERE p.tenant_id = v_tenant AND p.id = v_held.reply_to
+       AND p.deleted_at IS NOT NULL) THEN
+@@ -553,9 +553,6 @@
+   END IF;
+   IF v_reason IS NOT NULL THEN
+     RETURN jsonb_build_object('refused', v_reason);
+-  END IF;
+-  IF coalesce((SELECT a.paused FROM br_a2a_target(v_held.agent_id, v_held.channel_id) a), true) THEN
+-    RETURN jsonb_build_object('refused', 'agent_paused');
+   END IF;
+   IF NOT br_a2a_speak_started(v_tenant, v_held.reply_to) THEN
+     RETURN jsonb_build_object('refused', 'auto_speak_off');

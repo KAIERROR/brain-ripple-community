@@ -1,0 +1,15 @@
+# test: apps/api/test/schedules.integration.ts
+# expect-red: a replaced decision above its level never runs the schedule
+diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts
+index 0518bf902..a6e244de7 100644
+--- a/apps/api/src/schedules.ts
++++ b/apps/api/src/schedules.ts
+@@ -797,7 +797,7 @@ export class ScheduleService {
+             and id = any(${unique}::text[])`.execute(tx)).rows;
+         case 'decision.superseded':
+           return (await sql<{ id: string }>`select id from decisions where tenant_id = ${tenantId}
+-            and id = any(${unique}::text[]) and br_work_level_readable(data_level)`.execute(tx)).rows;
++            and id = any(${unique}::text[])`.execute(tx)).rows;
+         case 'task.succeeded':
+           // Tasks are asker-only; and only the owner's own (not ones they could see in some other way).
+           return (await sql<{ id: string }>`select id from agent_tasks where tenant_id = ${tenantId}

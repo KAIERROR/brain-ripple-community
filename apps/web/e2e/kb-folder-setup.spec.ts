@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
 import { meView } from '@brain-ripple/contracts/auth';
+import { computerUseRunningText } from '@brain-ripple/contracts/desktop';
 import { kbApiPaths, kbImportPreview, kbSpaceList } from '@brain-ripple/contracts/kb';
 import { memberApiPaths, memberTierList } from '@brain-ripple/contracts/members';
 import { orgUnitDetail, orgUnitRoutes } from '@brain-ripple/contracts/org-units';
@@ -397,6 +398,52 @@ test('an expired preview says so and keeps what was chosen; a new preview starts
     await expect(apply).toBeDisabled();
     await pictures('again');
     await confirmAll(card);
+    await expect(folders.getByRole('status')).toHaveText('已設定「營運」。');
+    expect((await spaces()).find(space => space.folder === '營運')).toMatchObject({ kind: 'tenant', classification: 'internal', awaiting_setup: false });
+  } finally {
+    await cleanup();
+  }
+});
+
+test('套用時電腦操作還在用這台電腦：卡片留著、勾好的不變，等一下再按一次就套用', async ({ browser }) => {
+  const alice = await signIn(browser, 'alice');
+  const { tag, sourceId, spaces, cleanup } = await seed(alice);
+  try {
+    const folders = await openFolders(alice, tag);
+    await folders.getByRole('button', { name: '設定資料夾「營運」' }).click();
+    const form = folders.getByRole('form', { name: '設定資料夾：營運' });
+    await form.getByRole('radio', { name: '全公司' }).check();
+    await form.getByLabel('資料等級').selectOption({ label: '至少「內部」' });
+    const card = await preview(folders, '營運', form.getByRole('button', { name: '下一步' }));
+
+    // FAKE: once, the server asks to wait; the next apply goes to the real server.
+    let waited = false;
+    await alice.route('**' + kbApiPaths.importPreviews(sourceId) + '/*/apply', route => {
+      if (waited) return route.fallback();
+      waited = true;
+      return route.fulfill({ status: 400, json: { error: { code: 'BAD_REQUEST', message: computerUseRunningText, retryable: false } } });
+    });
+    await confirmAll(card);
+    await expect(card.getByRole('alert')).toHaveText(computerUseRunningText);
+    const apply = card.getByRole('button', { name: '套用設定' });
+    await expect(apply).toBeEnabled();
+    await expect(card.getByRole('checkbox', { checked: false })).toHaveCount(0);
+    await expect(card.getByRole('button', { name: '重新預覽' })).toHaveCount(0);
+    expect((await spaces()).find(space => space.folder === '營運')?.awaiting_setup).toBe(true);
+    await expect(card).not.toContainText('薪資明細');
+    for (const [size, width, height] of [['narrow', 390, 844], ['wide', 1280, 800]] as const) {
+      await alice.setViewportSize({ width, height });
+      await card.scrollIntoViewIfNeeded();
+      expect(await fits(card), size).toBe(true);
+      await card.screenshot({ path: test.info().outputPath('folder-preview-waits-' + size + '.png') });
+    }
+    // The card is taller than a phone's screen: one more picture, of the phone's whole screen with the message in the middle.
+    await alice.setViewportSize({ width: 390, height: 844 });
+    await card.getByRole('alert').evaluate(shown => { shown.scrollIntoView({ block: 'center' }); });
+    await alice.screenshot({ path: test.info().outputPath('folder-preview-waits-phone.png') });
+    await alice.setViewportSize({ width: 1280, height: 800 });
+
+    await apply.click();
     await expect(folders.getByRole('status')).toHaveText('已設定「營運」。');
     expect((await spaces()).find(space => space.folder === '營運')).toMatchObject({ kind: 'tenant', classification: 'internal', awaiting_setup: false });
   } finally {

@@ -1,0 +1,23 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: a company Agent whose owner is not in the channel is not usable (W-1 b for every kind)
+diff --git a/apps/api/migrations/178-a2a-dispatch.sql b/apps/api/migrations/178-a2a-dispatch.sql
+--- a/apps/api/migrations/178-a2a-dispatch.sql
++++ b/apps/api/migrations/178-a2a-dispatch.sql
+@@ -23,7 +23,7 @@ BEGIN
+   END IF;
+   -- (c) both active members of the company: a "member" row and a tier (removal deletes both; there is no suspended
+   -- state). The owner is read from the Agent row just now, so "still the owner" is this same read.
+-  IF (SELECT count(*) FROM "member" m JOIN member_tiers t ON t.tenant_id = m."organizationId" AND t.user_id = m."userId"
++  IF v_agent.kind <> 'team' AND (SELECT count(*) FROM "member" m JOIN member_tiers t ON t.tenant_id = m."organizationId" AND t.user_id = m."userId"
+       WHERE m."organizationId" = p_tenant AND m."userId" IN (p_asker, v_agent.owner_id))
+       <> (CASE WHEN p_asker = v_agent.owner_id THEN 1 ELSE 2 END) THEN
+     RETURN 'not_usable';
+@@ -34,7 +34,7 @@ BEGIN
+     RETURN 'not_usable';
+   END IF;
+   -- (b) both members of the channel.
+-  IF (SELECT count(*) FROM channel_members cm WHERE cm.tenant_id = p_tenant AND cm.channel_id = p_channel
++  IF v_agent.kind <> 'team' AND (SELECT count(*) FROM channel_members cm WHERE cm.tenant_id = p_tenant AND cm.channel_id = p_channel
+       AND cm.user_id IN (p_asker, v_agent.owner_id)) <> (CASE WHEN p_asker = v_agent.owner_id THEN 1 ELSE 2 END) THEN
+     RETURN 'not_usable';
+   END IF;

@@ -3,10 +3,11 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { DesktopOutput } from '@brain-ripple/contracts/desktop';
+import { mcpPrepared, type DesktopOutput } from '@brain-ripple/contracts/desktop';
+import { mcpChangeFingerprint, mcpServerKey } from '@brain-ripple/contracts/mcp-identity';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { loadExtensions, saveExtensions } from '../src/extensions-file.ts';
+import { loadExtensions, nothing, saveExtensions } from '../src/extensions-file.ts';
 import { keychainPlace, userExtensions, type UserExtensions } from '../src/extensions.ts';
 import { ForgetIncomplete, forgetScope, scopePaths } from '../src/local-scope.ts';
 import { openRunMcps } from '../src/user-mcp-gate.ts';
@@ -15,6 +16,7 @@ import type { UserMcpKeys, UserMcpKeyStore } from '../src/user-mcp-keys.ts';
 type List = DesktopOutput<'extensions_list'>;
 const fake = fileURLToPath(new URL('./fake-user-mcp.ts', import.meta.url));
 const key = 'tnt_a:usr_me';
+const me = { tenant_id: 'tnt_a', user_id: 'usr_me' };
 const secret = 'T3stOnly-key-of-the-server';
 const signal = new AbortController().signal;
 
@@ -33,7 +35,9 @@ const store: UserMcpKeyStore = {
 const refuses = () => Promise.reject(new Error('keychain ' + secret));
 
 const settingsFile = () => join(dir, 'claude.json');
-const start = () => userExtensions({ store, roots, files: () => [{ source: 'claude', path: settingsFile() }] });
+const texts = () => ({ claude_md: join(dir, 'claude', 'CLAUDE.md'), skills: join(dir, 'claude', 'skills') });
+const start = (person: typeof me | undefined = me) =>
+  userExtensions({ store, person, roots, files: () => [{ source: 'claude', path: settingsFile() }], texts });
 const write = (mcpServers: Record<string, object>) => writeFile(settingsFile(), JSON.stringify({ mcpServers }));
 /** A server as the user's settings file has it; `file` is where the fake one writes what it saw. */
 const server = (file: string, extra: string[] = []) => ({ command: process.execPath, args: [fake, join(dir, file), ...extra, 'alone'] });
@@ -55,8 +59,33 @@ async function idOf(name: string) {
   if (!id) throw new Error('no server ' + name);
   return id;
 }
-const set = async (name: string, enabled: boolean) => ask('extension_set', { kind: 'mcp_server', id: await idOf(name), enabled });
-const accept = async (name: string) => ask('mcp_accept_tools', { id: await idOf(name) });
+const turnOff = async (name: string) => ask('extension_set', { kind: 'mcp_server', id: await idOf(name), enabled: false });
+/** What the App asks for when the person wants a server on, or its new list. It is what they read. */
+async function prepare(id: string, of = key) {
+  const answer = await extensions.run('mcp_prepare', { id }, of);
+  if (!answer.ok) throw new Error(answer.error);
+  return mcpPrepared.parse(answer.output);
+}
+/** The App after the server agreed to `change`. */
+const agreed = async (id: string, change: Parameters<typeof mcpChangeFingerprint>[0], of = key) =>
+  ask('mcp_accepted', { id, fingerprint: await mcpChangeFingerprint(change) }, of);
+async function turnOn(name: string) {
+  const id = await idOf(name);
+  return agreed(id, await prepare(id));
+}
+async function fails(name: string) {
+  await expect(turnOn(name)).rejects.toThrow('refused');
+  return list();
+}
+/** The servers whose off the server has not heard of, as the App gets them. */
+const offs = async () => (await list()).offs_waiting?.map(({ name }) => name);
+const sent = async (name: string, server_key = '') => ask('mcp_off_sent', { server_key: server_key
+  || (await loadExtensions(root())).offs?.find(off => off.name === name)?.server_key });
+/** Told at once, as the page does: what comes next is not about that. */
+async function turnOffAndTell(name: string) {
+  await turnOff(name);
+  return sent(name);
+}
 const one = (answer: List, name = 'notes') => answer.mcp_servers.find(item => item.name === name);
 const ons = async (of = key) => (await extensions.setup(of).settings()).on;
 const started = (name: string) => existsSync(join(dir, name));
@@ -97,7 +126,7 @@ describe('turning a server on', () => {
 
   it('opens it, then keeps its keys in the keychain and only names and hashes in a file of this user', async () => {
     await write({ notes: withChild('a', ['--token=' + secret]) });
-    expect(one(await set('notes', true))).toMatchObject({ enabled: true, status: 'ok', tools: ['look'] });
+    expect(one(await turnOn('notes'))).toMatchObject({ enabled: true, status: 'ok', tools: ['look'] });
     const id = await idOf('notes');
     expect([...items]).toMatchObject([[id, { keys: { env: { FAKE_KEY: secret }, headers: {} } }]]);
     expect((await stat(file())).mode & 0o777).toBe(0o600);
@@ -114,7 +143,7 @@ describe('turning a server on', () => {
   it('needs no keychain for a server without keys', async () => {
     on.save = refuses;
     await write({ notes: server('a') });
-    expect(one(await set('notes', true))).toMatchObject({ enabled: true, has_headers: false });
+    expect(one(await turnOn('notes'))).toMatchObject({ enabled: true, has_headers: false });
     expect((await ons())[0]?.has_keys).toBe(false);
   });
 
@@ -122,7 +151,7 @@ describe('turning a server on', () => {
     await write({ notes: { command: process.execPath, args: [join(dir, 'nothing-here.ts')], env: { FAKE_KEY: secret } } });
     const saved = { times: 0 };
     on.save = () => { saved.times += 1; return Promise.resolve(); };
-    const answer = await set('notes', true);
+    const answer = await fails('notes');
     expect(one(answer)).toMatchObject({ enabled: false, status: 'error', tools: [] });
     expect([saved.times, items.size, answer.keys_left, await ons()]).toEqual([1, 0, [], []]);
   });
@@ -130,7 +159,7 @@ describe('turning a server on', () => {
   it('that fails at the keychain leaves it off and does not start it', async () => {
     await write({ notes: withKey('a') });
     on.save = refuses;
-    expect(one(await set('notes', true))).toMatchObject({ enabled: false, status: 'error' });
+    expect(one(await fails('notes'))).toMatchObject({ enabled: false, status: 'error' });
     expect([started('a'), await ons()]).toEqual([false, []]);
   });
 
@@ -139,24 +168,27 @@ describe('turning a server on', () => {
     const id = await idOf('notes');
     const named: unknown[] = [];
     on.save = async () => { named.push((await loadExtensions(root())).keys_left); };
-    await set('notes', true);
-    expect(named).toEqual([[{ id, name: 'notes' }]]);
-    expect((await loadExtensions(root())).keys_left).toEqual([]);
+    const change = await prepare(id);
+    // Read, and not accepted yet: none is kept for it.
+    expect([items.size, (await loadExtensions(root())).keys_left]).toEqual([0, []]);
+    await agreed(id, change);
+    expect(named).toEqual([[{ id, name: 'notes' }], [{ id, name: 'notes' }]]);
+    expect([items.size, (await loadExtensions(root())).keys_left]).toEqual([1, []]);
   });
 
   it('is refused for one the person cannot read whole, and for the old sse connection', async () => {
     await write({ long: server('a', Array.from({ length: 250 }, () => 'word')), old: { type: 'sse', url: 'https://example.test/sse' } });
     const answer = await list();
     expect(one(answer, 'long')?.target).toHaveLength(1000);
-    await expect(set('long', true)).rejects.toThrow('refused');
-    await expect(set('old', true)).rejects.toThrow('refused');
+    await expect(turnOn('long')).rejects.toThrow('refused');
+    await expect(turnOn('old')).rejects.toThrow('refused');
     expect([started('a'), await ons()]).toEqual([false, []]);
   });
 
   it('stops when the Bridge stops, and stays off', async () => {
     await write({ notes: withChild('a', ['silent']) });
     const id = await idOf('notes');
-    const turning = extensions.run('extension_set', { kind: 'mcp_server', id, enabled: true }, key);
+    const turning = extensions.run('mcp_prepare', { id }, key);
     await vi.waitFor(() => { expect(started('a')).toBe(true); }, 10_000);
     const before = Date.now();
     await extensions.stop();
@@ -170,19 +202,19 @@ describe('turning a server on', () => {
 describe('turning a server off', () => {
   it('deletes its keys, after it is written as off', async () => {
     await write({ notes: withKey('a') });
-    await set('notes', true);
+    await turnOn('notes');
     const during: unknown[] = [];
     on.remove = async () => { during.push((await loadExtensions(root())).mcp_servers[0]?.accepted); };
-    const answer = await set('notes', false);
+    const answer = await turnOff('notes');
     expect(one(answer)).toMatchObject({ enabled: false, status: 'off', changed: false });
     expect([during, items.size, answer.keys_left]).toEqual([[null], 0, []]);
   });
 
   it('holds when the keychain refuses: off, the person is told which, and the next start deletes them', async () => {
     await write({ notes: withKey('a') });
-    await set('notes', true);
+    await turnOn('notes');
     on.remove = refuses;
-    const answer = await set('notes', false);
+    const answer = await turnOff('notes');
     expect([one(answer)?.enabled, answer.keys_left, await ons(), items.size]).toEqual([false, ['notes'], [], 1]);
     extensions = start();
     expect(await extensions.retryKeys()).toBe(false);
@@ -194,7 +226,7 @@ describe('turning a server off', () => {
 
   it('happens by itself when the server is gone from the settings file', async () => {
     await write({ notes: withKey('a'), other: server('b') });
-    await set('notes', true);
+    await turnOn('notes');
     await write({ other: server('b') });
     expect(await ons()).toEqual([]);
     await extensions.tidy(key);
@@ -203,7 +235,7 @@ describe('turning a server off', () => {
 
   it('does not delete keys because the settings file cannot be read just now', async () => {
     await write({ notes: withKey('a') });
-    await set('notes', true);
+    await turnOn('notes');
     const id = await idOf('notes');
     await writeFile(settingsFile(), '{"mcpServers": {"notes"');
     await expect(list()).rejects.toThrow('no_permission');
@@ -219,23 +251,23 @@ describe('turning a server off', () => {
 describe('a server whose settings changed', () => {
   it('is another server: off, its keys deleted, and the person is told until they decide again', async () => {
     await write({ notes: withKey('a') });
-    await set('notes', true);
+    await turnOn('notes');
     const id = await idOf('notes');
     await write({ notes: withKey('b') });
-    expect(await extensions.setup(key).settings()).toEqual({ on: [], changed: ['notes'] });
+    expect(await extensions.setup(key).settings()).toEqual({ on: [], changed: ['notes'], reopen: [] });
     extensions = start();
     const now = one(await list());
     expect(now).toMatchObject({ enabled: false, changed: true, status: 'off' });
     expect(now?.id).not.toBe(id);
     expect([items.size, await ons(), started('b')]).toEqual([0, [], false]);
     expect((await extensions.setup(key).settings()).changed).toEqual(['notes']);
-    expect(one(await set('notes', true))).toMatchObject({ enabled: true, changed: false });
+    expect(one(await turnOn('notes'))).toMatchObject({ enabled: true, changed: false });
     expect((await extensions.setup(key).settings()).changed).toEqual([]);
   });
 
   it('every time it is turned on, and an address with another short password, is another decision', async () => {
     await write({ notes: server('a', ['ok', 'https://me:pw1@example.test/']) });
-    await set('notes', true);
+    await turnOn('notes');
     const first = (await ons())[0];
     expect(first?.accepted_id).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect((await ons())[0]?.accepted_id).toBe(first?.accepted_id);
@@ -244,80 +276,273 @@ describe('a server whose settings changed', () => {
     expect(other?.accepted.server_key).toBe(first?.accepted.server_key);
     expect(other?.accepted_id).not.toBe(first?.accepted_id);
     await write({ notes: server('a', ['ok', 'https://me:pw1@example.test/']) });
-    await set('notes', false);
-    await set('notes', true);
+    await turnOffAndTell('notes');
+    await turnOn('notes');
     expect((await ons())[0]?.accepted_id).not.toBe(first?.accepted_id);
     expect(await readFile(file(), 'utf8')).not.toContain(String(first?.accepted_id));
   });
 });
 
-describe('accepting a new tool list', () => {
-  it('accepts only the list the person was shown, as a new decision', async () => {
-    await write({ notes: server('a') });
-    await set('notes', true);
-    const before = (await ons())[0]?.accepted_id;
+describe('a server that an earlier build turned on', () => {
+  /** The file as that build wrote it: nothing says that the person read the tools in the App. */
+  async function fromBefore() {
+    const { mcp_servers, ...others } = await loadExtensions(root());
+    const before = mcp_servers.map(({ accepted, ...entry }) => {
+      if (!accepted) return { ...entry, accepted };
+      const { confirmed, ...rest } = accepted;
+      expect(confirmed).toBe(true);
+      return { ...entry, accepted: rest };
+    });
+    await writeFile(file(), JSON.stringify({ ...others, mcp_servers: before }), { mode: 0o600 });
+    await rm(join(dir, 'a'));
+    extensions = start();
+  }
+  const why = 'MCP 「notes」這次沒有用到：App 更新了，要你看過它的工具再打開一次';
+
+  const openedAgain = async (made: typeof server) => {
+    await write({ notes: made('a') });
+    await turnOn('notes');
+    const id = await idOf('notes');
+    await fromBefore();
+    // A run that comes before anything else has read the file.
+    const run = await openRunMcps(extensions.setup(key), signal);
+    await run.close();
+    expect(started('a')).toBe(false);
+    expect([run.servers, run.notices]).toEqual([[], [why]]);
+    const answer = await list();
+    expect(one(answer)).toMatchObject({ id, enabled: false, status: 'off', changed: false, reopen: true, tools: [] });
+    expect([items.size, answer.keys_left, answer.offs_waiting]).toEqual([0, [], []]);
+    // Written back, so the reason is still there after a start, also when the person looks at the tools and says no.
+    expect(JSON.parse(await readFile(file(), 'utf8'))).toMatchObject({ mcp_servers: [{ accepted: null, reopen: true }], keys_left: [] });
+    extensions = start();
+    const change = await prepare(id);
+    expect(one(await list())).toMatchObject({ enabled: false, reopen: true });
+    // Both windows, and the server agreed.
+    const opened = one(await agreed(id, change));
+    expect(opened).toMatchObject({ enabled: true, status: 'ok', changed: false });
+    expect(opened).not.toHaveProperty('reopen');
+    extensions = start();
+    expect(await extensions.setup(key).settings()).toMatchObject({ on: [{ id }], changed: [], reopen: [] });
+  };
+  it('with keys is not started, and has to be opened again', () => openedAgain(withKey));
+  it('without keys is not started, and has to be opened again', () => openedAgain(server));
+
+  it('is told so, not that its settings changed, also when they did since', async () => {
+    await write({ notes: withKey('a') });
+    await turnOn('notes');
+    await fromBefore();
+    await write({ notes: withKey('b') });
+    expect(one(await list())).toMatchObject({ enabled: false, reopen: true });
+    expect([items.size, await offs()]).toEqual([0, []]);
+    expect(await extensions.setup(key).settings()).toEqual({ on: [], changed: [], reopen: ['notes'] });
+  });
+});
+
+describe('what the person reads is what is turned on', () => {
+  it('the first reading turns nothing on; only what the server agreed to does, from that reading', async () => {
+    await write({ ' 記事 "本"\\ ': withKey('a') });
+    const id = await idOf(' 記事 "本"\\ ');
+    const change = await prepare(id);
+    expect(change).toMatchObject({ op: 'accept', server: { name: '記事 "本"\\', transport: 'stdio' }, tools: [{ tool: 'look' }] });
+    expect((await loadExtensions(root())).mcp_servers[0]?.server_key).toBe(await mcpServerKey('stdio', change.server.target));
+    expect([await ons(), items.size]).toEqual([[], 0]);
+    // The server has other tools by now, and its keys changed: neither was read, so neither is used, and it is not opened again.
     await writeFile(join(dir, 'a.tools'), 'look send');
-    // Nobody showed `send` yet: it is shown now, and a run still has only `look`.
-    expect(one(await accept('notes'))).toMatchObject({ enabled: true, status: 'tools_changed', tools: ['look', 'send'] });
-    expect((await ons())[0]?.accepted.tools.map(({ tool }) => tool)).toEqual(['look']);
-    expect((await ons())[0]?.accepted_id).toBe(before);
-    // It changed once more while the person was reading.
-    await writeFile(join(dir, 'a.tools'), 'look send pay');
-    expect(one(await accept('notes'))).toMatchObject({ status: 'tools_changed', tools: ['look', 'send', 'pay'] });
-    expect(one(await accept('notes'))).toMatchObject({ status: 'ok', tools: ['look', 'send', 'pay'] });
-    expect((await ons())[0]?.accepted.tools.map(({ tool }) => tool)).toEqual(['look', 'send', 'pay']);
-    expect((await ons())[0]?.accepted_id).not.toBe(before);
+    await write({ ' 記事 "本"\\ ': { ...server('a'), env: { FAKE_KEY: 'another one' } } });
+    await rm(join(dir, 'a'));
+    const answer = await agreed(id, change);
+    expect(answer.mcp_servers).toMatchObject([{ enabled: true, status: 'ok', tools: ['look'] }]);
+    expect([started('a'), items.get(id)?.keys.env, answer.offs_waiting]).toEqual([false, { FAKE_KEY: secret }, []]);
   });
 
-  it('a list that only a run saw is shown first, also when the person accepts the one on their screen', async () => {
+  it('anything else the server says yes to stays off, and the server is told', async () => {
+    await write({ notes: withKey('a') });
+    const id = await idOf('notes');
+    const change = await prepare(id);
+    const other = { ...change, tools: [...change.tools, { tool: 'send', schema_hash: 'a'.repeat(64) }] };
+    await expect(agreed(id, other)).rejects.toThrow('refused');
+    expect([await ons(), items.size, await offs()]).toEqual([[], 0, ['notes']]);
+    await sent('notes');
+    // Nothing was read since: not even the right one.
+    await expect(agreed(id, change)).rejects.toThrow('refused');
+    await sent('notes');
+    // The Bridge was started again in between.
+    const again = await prepare(id);
+    extensions = start();
+    await expect(agreed(id, again)).rejects.toThrow('refused');
+    expect([await ons(), await offs()]).toEqual([[], ['notes']]);
+  });
+
+  it('another server in the settings since then stays off, and the server is told about the one it agreed to', async () => {
     await write({ notes: server('a') });
-    await set('notes', true);
+    const id = await idOf('notes');
+    const change = await prepare(id);
+    const { server_key } = (await loadExtensions(root())).mcp_servers[0] ?? {};
+    await write({ notes: server('b') });
+    await expect(agreed(id, change)).rejects.toThrow('refused');
+    expect([await ons(), (await list()).offs_waiting?.map(off => off.server_key)]).toEqual([[], [server_key]]);
+    // The same server by its key, at another address than the one that was opened.
+    const at = (password: string) => ({ site: server('a', ['ok', `https://me:${password}@example.test/`]) });
+    await write(at('pw1'));
+    const site = await idOf('site');
+    const read = await prepare(site);
+    await write(at('pw2'));
+    expect(await idOf('site')).toBe(site);
+    await expect(agreed(site, read)).rejects.toThrow('refused');
+    expect(await ons()).toEqual([]);
+  });
+
+  it('a keychain that refuses at the end leaves it off, and the server is told', async () => {
+    await write({ notes: withKey('a') });
+    const id = await idOf('notes');
+    const change = await prepare(id);
+    on.save = refuses;
+    await expect(agreed(id, change)).rejects.toThrow('refused');
+    expect(one(await list())).toMatchObject({ enabled: false, status: 'error' });
+    expect([items.size, await ons(), await offs()]).toEqual([0, [], ['notes']]);
+  });
+
+  it('said twice, because the answer was lost, is one decision', async () => {
+    await write({ notes: withKey('a') });
+    const id = await idOf('notes');
+    const change = await prepare(id);
+    await agreed(id, change);
+    const before = (await ons())[0];
+    expect(one(await agreed(id, change))).toMatchObject({ enabled: true, status: 'ok' });
+    extensions = start();
+    expect(one(await agreed(id, change))).toMatchObject({ enabled: true, status: 'ok' });
+    expect([(await ons())[0], await offs()]).toEqual([before, []]);
+  });
+
+  it('a server with more tools than the App can list is not turned on', async () => {
+    await write({ notes: server('a') });
+    const id = await idOf('notes');
+    const names = (count: number) => writeFile(join(dir, 'a.tools'), Array.from({ length: count }, (_, at) => 'tool' + String(at)).join(' '));
+    await names(201);
+    await expect(prepare(id)).rejects.toThrow('too_many_tools');
+    expect(one(await list())).toMatchObject({ enabled: false, status: 'off' });
+    await names(200);
+    expect((await prepare(id)).tools).toHaveLength(200);
+  });
+});
+
+describe('accepting a new tool list', () => {
+  it('a run keeps the old list until the server agreed to the one the person read, which is a new decision', async () => {
+    await write({ notes: server('a') });
+    await turnOn('notes');
     const id = await idOf('notes');
     const before = (await ons())[0];
     await writeFile(join(dir, 'a.tools'), 'look send');
-    // On the screen from here on: look and send. The App does not ask for the list again.
-    expect(one(await ask('mcp_accept_tools', { id }))).toMatchObject({ status: 'tools_changed', tools: ['look', 'send'] });
+    const change = await prepare(id);
+    expect(change.tools.map(({ tool }) => tool)).toEqual(['look', 'send']);
+    expect(one(await list())).toMatchObject({ enabled: true, status: 'tools_changed', tools: ['look', 'send'] });
+    expect((await ons())[0]).toEqual(before);
+    // It changed once more while the person was reading, and a run saw that: still what they read.
     await writeFile(join(dir, 'a.tools'), 'look send pay');
     const run = await openRunMcps(extensions.setup(key), signal);
     await run.close();
-    expect(one(await ask('mcp_accept_tools', { id }))).toMatchObject({ status: 'tools_changed', tools: ['look', 'send', 'pay'] });
-    expect((await ons())[0]).toEqual(before);
-    expect(one(await ask('mcp_accept_tools', { id }))).toMatchObject({ status: 'ok', tools: ['look', 'send', 'pay'] });
-    expect((await ons())[0]?.accepted.tools.map(({ tool }) => tool)).toEqual(['look', 'send', 'pay']);
+    await agreed(id, change);
+    expect((await ons())[0]?.accepted.tools.map(({ tool }) => tool)).toEqual(['look', 'send']);
+    expect((await ons())[0]?.accepted_id).not.toBe(before?.accepted_id);
   });
 
-  it('takes the list a run found, and does nothing for a server that is off or does not answer', async () => {
-    await write({ notes: server('a') });
-    await expect(accept('notes')).rejects.toThrow('refused');
-    await set('notes', true);
-    await writeFile(join(dir, 'a.tools'), 'look send');
-    const run = await openRunMcps(extensions.setup(key), signal);
-    await run.close();
-    expect(one(await list())).toMatchObject({ status: 'tools_changed', tools: ['look', 'send'] });
-    expect(one(await accept('notes'))).toMatchObject({ status: 'ok', tools: ['look', 'send'] });
-    await writeFile(join(dir, 'a.tools'), 'look'.repeat(0));
+  it('a server that cannot be opened keeps its old list', async () => {
+    await write({ notes: withKey('a') });
+    await turnOn('notes');
     const before = (await ons())[0];
-    await accept('notes');
+    items.clear();
+    expect(one(await fails('notes'))).toMatchObject({ enabled: true, status: 'error', tools: ['look'] });
     expect((await ons())[0]).toEqual(before);
+  });
+});
+
+describe('telling the server that one is off', () => {
+  it('is kept until it was told, also over a start, and until then the same server is not turned on again', async () => {
+    await write({ notes: server('a'), other: server('b') });
+    await turnOn('notes');
+    const id = await idOf('notes');
+    const key_ = (await loadExtensions(root())).mcp_servers.find(entry => entry.id === id)?.server_key;
+    const answer = await turnOff('notes');
+    expect(answer.offs_waiting).toEqual([{ server_key: key_, name: 'notes', ...me }]);
+    extensions = start();
+    expect(await offs()).toEqual(['notes']);
+    await rm(join(dir, 'a'));
+    await expect(prepare(id)).rejects.toThrow('off_waiting');
+    expect(started('a')).toBe(false);
+    // Another one can be.
+    expect(one(await turnOn('other'), 'other')?.enabled).toBe(true);
+    expect((await sent('notes')).offs_waiting).toEqual([]);
+    expect(one(await turnOn('notes'))?.enabled).toBe(true);
+    // Nothing is left that could turn it off now.
+    expect(await offs()).toEqual([]);
+  });
+
+  it('is only for the person who turned it off', async () => {
+    await write({ notes: server('a') });
+    await turnOn('notes');
+    const key_ = (await loadExtensions(root())).mcp_servers[0]?.server_key ?? '';
+    await turnOff('notes');
+    for (const other of [{ ...me, user_id: 'usr_other' }, { ...me, tenant_id: 'tnt_b' }]) {
+      extensions = start(other);
+      expect(await offs()).toEqual([]);
+      await sent('notes', key_);
+    }
+    extensions = start();
+    expect(await offs()).toEqual(['notes']);
+  });
+
+  it('is also for one that is gone from the settings file or is another server now, and not for a file that cannot be read', async () => {
+    await write({ gone: server('a'), changed: server('b'), never: server('c') });
+    await turnOn('gone');
+    await turnOn('changed');
+    await writeFile(settingsFile(), '{"mcpServers": {');
+    await extensions.tidy(key);
+    expect((await loadExtensions(root())).offs ?? []).toEqual([]);
+    await write({ changed: server('d') });
+    expect((await offs())?.sort()).toEqual(['changed', 'gone']);
+  });
+
+  it('is not for a server that is still on under another name, nor when this Mac is unpaired', async () => {
+    await write({ notes: server('a'), same: server('a') });
+    await turnOn('notes');
+    await turnOn('same');
+    await turnOff('notes');
+    expect(await offs()).toEqual([]);
+    expect(await extensions.forgetAll()).toBe(true);
+    expect(await offs()).toEqual([]);
+    await turnOn('notes');
+    await turnOff('notes');
+    await extensions.forgetAll();
+    expect(await offs(), 'one that was waiting already stays').toEqual(['notes']);
+  });
+
+  it('is kept when everything is closed, which also turns the texts off', async () => {
+    const waiting = { server_key: 'a1'.repeat(16), name: 'notes', ...me };
+    const both = { claude_md: 'b'.repeat(64), skills: [{ folder: 'weekly', name: '週報', hash: 'c'.repeat(64) }] };
+    for (const close of [() => chmod(file(), 0o620), () => extensions.forgetAll()]) {
+      await saveExtensions(root(), { ...nothing(), ...both, offs: [waiting] });
+      await close();
+      expect(await loadExtensions(root())).toEqual({ ...nothing(), offs: [waiting] });
+    }
   });
 });
 
 describe('one run', () => {
   it('sees at every call that the server was turned off, also when it was turned on again since', async () => {
     await write({ notes: server('a') });
-    await set('notes', true);
+    await turnOn('notes');
     const setup = extensions.setup(key);
     const id = (await setup.settings()).on[0]?.id ?? '';
     expect([await setup.isOn(id), await setup.isOn('mcp_' + 'x'.repeat(16)), await extensions.setup(key).isOn(id)]).toEqual([true, false, false]);
-    await set('notes', false);
+    await turnOffAndTell('notes');
     expect(await setup.isOn(id)).toBe(false);
-    await set('notes', true);
+    await turnOn('notes');
     expect(await setup.isOn(id)).toBe(false);
   });
 
   it('has the servers of its own workspace and person only', async () => {
     await write({ notes: withKey('a') });
-    await set('notes', true);
+    await turnOn('notes');
     expect(await ons('tnt_b:usr_me')).toEqual([]);
     expect((await ask('extensions_list', {}, 'tnt_b:usr_me')).mcp_servers).toMatchObject([{ enabled: false }]);
     expect(await ons()).toHaveLength(1);
@@ -325,19 +550,21 @@ describe('one run', () => {
 
   it('without an identity nothing is read or started', async () => {
     await write({ notes: server('a') });
-    const input = { kind: 'mcp_server', id: await idOf('notes'), enabled: true };
-    expect(await extensions.run('extension_set', input, undefined)).toEqual({ ok: false, error: 'bridge_offline' });
-    expect(await extensions.run('extension_set', input, null)).toEqual({ ok: false, error: 'local_not_allowed' });
+    const input = { id: await idOf('notes') };
+    expect(await extensions.run('mcp_prepare', input, undefined)).toEqual({ ok: false, error: 'bridge_offline' });
+    expect(await extensions.run('mcp_prepare', input, null)).toEqual({ ok: false, error: 'local_not_allowed' });
+    await extensions.stop();
+    extensions = userExtensions({ store, roots, files: () => [{ source: 'claude', path: settingsFile() }], texts });
+    expect(await extensions.run('mcp_prepare', input, key)).toEqual({ ok: false, error: 'not_paired' });
     expect(started('a')).toBe(false);
   });
 
   it('refuses what is not one of these servers', async () => {
     await write({ notes: server('a') });
     const asks = (input: object) => extensions.run('extension_set', input, key);
-    expect(await asks({ kind: 'skill', id: 'skl_abcd', enabled: true })).toEqual({ ok: false, error: 'unsupported' });
-    expect(await asks({ kind: 'claude_md', enabled: true })).toEqual({ ok: false, error: 'unsupported' });
-    expect(await asks({ kind: 'mcp_server', id: 'mcp_unknown', enabled: true })).toEqual({ ok: false, error: 'not_found' });
-    expect(await asks({ kind: 'mcp_server', enabled: true })).toEqual({ ok: false, error: 'invalid' });
+    expect(await asks({ kind: 'mcp_server', id: 'mcp_unknown', enabled: false })).toEqual({ ok: false, error: 'not_found' });
+    expect(await extensions.run('mcp_prepare', { id: 'mcp_unknown' }, key)).toEqual({ ok: false, error: 'not_found' });
+    expect(await asks({ kind: 'mcp_server', enabled: false })).toEqual({ ok: false, error: 'invalid' });
     expect(await extensions.run('extensions_list', { key: 'other' }, key)).toEqual({ ok: false, error: 'invalid' });
     expect(await extensions.run('forget', {}, key)).toEqual({ ok: false, error: 'invalid' });
   });
@@ -346,7 +573,7 @@ describe('one run', () => {
 describe('the file', () => {
   it('turns everything off when it is damaged, of another format, or open to others', async () => {
     await write({ notes: withKey('a') });
-    await set('notes', true);
+    await turnOn('notes');
     const good = await readFile(file(), 'utf8');
     const id = await idOf('notes');
     const parsed = JSON.parse(good) as { mcp_servers: object[] };
@@ -373,7 +600,7 @@ describe('leaving', () => {
   const stateWithKeys = async (of = key) => {
     await write({ notes: withKey('a') });
     const id = (await ask('extensions_list', {}, of)).mcp_servers[0]?.id ?? '';
-    await ask('extension_set', { kind: 'mcp_server', id, enabled: true }, of);
+    await agreed(id, await prepare(id, of), of);
   };
 
   it('the keys go before the folder that names them', async () => {
@@ -390,7 +617,7 @@ describe('leaving', () => {
     const problem = await extensions.forget(key, () => Promise.reject(new ForgetIncomplete(['/some/folder']))).catch((error: unknown) => error);
     expect(problem).toBeInstanceOf(ForgetIncomplete);
     expect((problem as ForgetIncomplete).kept).toEqual(['/some/folder', keychainPlace]);
-    expect(await loadExtensions(root())).toEqual({ version: 1, mcp_servers: [], keys_left: [{ id: [...items.keys()][0], name: '' }] });
+    expect(await loadExtensions(root())).toEqual({ ...nothing(), keys_left: [{ id: [...items.keys()][0], name: '' }] });
     delete on.remove;
     await rm(join(root(), 'mcp'), { recursive: true, force: true });
     expect(await start().retryKeys()).toBe(true);
@@ -442,14 +669,19 @@ describe('leaving', () => {
 });
 
 it('a list with nothing in it leaves no file and no folder', async () => {
-  await saveExtensions(root(), { version: 1, mcp_servers: [], keys_left: [] });
+  await saveExtensions(root(), nothing());
   expect(existsSync(root())).toBe(false);
+  // An off the server has not heard of is something.
+  await saveExtensions(root(), { ...nothing(), offs: [{ server_key: 'a1'.repeat(16), name: 'notes', ...me }] });
+  expect((await loadExtensions(root())).offs).toHaveLength(1);
 });
 
 it('the Bridge: only the desktop app\'s has these servers, and it stops and forgets them in this order', async () => {
   // cli.ts starts a whole Bridge when it is loaded, so its text is read; what it calls is tested above.
   const cli = await readFile(new URL('../src/cli.ts', import.meta.url), 'utf8');
   expect(cli).toContain('const extensions = stdin?.desktop ? userExtensions(');
+  expect(cli.match(/userMcp:|userTexts:/g)).toHaveLength(2);
+  expect(cli).toContain('...(extensions && { userMcp: extensions.setup, userTexts: extensions.texts })');
   expect(cli).toContain(': extensions ? extensions.run(command, input, localKeyNow) : Promise.resolve({ ok: false, error: \'unsupported\' })');
   expect(cli).toContain('void extensions?.retryKeys()');
   expect(cli).toContain("'你的 MCP 都已關閉，但鑰匙圈裡可能還有金鑰。請自己刪除：' + keychainPlace");
@@ -457,9 +689,4 @@ it('the Bridge: only the desktop app\'s has these servers, and it stops and forg
   expect(cli).toMatch(/await Promise\.all\(\[extensions\?\.stop\(\), commands\.leave\(\)\]\);\n\s*try \{\n\s*await \(extensions \? extensions\.forget\(key, \(\) => forgetScope\(key\)\)/);
   const last = cli.slice(cli.lastIndexOf('await bridge.done;'));
   expect(last).toMatch(/await closeUserMcps\(\);\n(?: *\/\/.*\n)* *await extensions\?\.stop\(\);/);
-});
-
-it('the Bridge: these settings are kept only, and no run is given the servers', async () => {
-  const cli = await readFile(new URL('../src/cli.ts', import.meta.url), 'utf8');
-  expect(cli).not.toMatch(/\buserMcp\b|\bextensions\??\.setup\b/);
 });

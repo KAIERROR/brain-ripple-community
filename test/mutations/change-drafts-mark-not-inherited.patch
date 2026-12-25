@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: a task that takes over from a marked one starts marked
+diff --git a/apps/api/migrations/189-staff-change-drafts.sql b/apps/api/migrations/189-staff-change-drafts.sql
+--- a/apps/api/migrations/189-staff-change-drafts.sql
++++ b/apps/api/migrations/189-staff-change-drafts.sql
+@@ -22,7 +22,7 @@
+   AS $$ BEGIN
+     NEW.people_touched := NEW.people_touched OR EXISTS (SELECT FROM handoffs h
+       JOIN agent_tasks p ON p.tenant_id = h.tenant_id AND p.id = h.parent_task_id
+-      WHERE h.tenant_id = NEW.tenant_id AND h.id = NEW.handoff_id AND p.people_touched);
++      WHERE h.tenant_id = NEW.tenant_id AND h.id = NEW.handoff_id AND false);
+     RETURN NEW;
+   END $$;
+ CREATE TRIGGER agent_tasks_people_inherited BEFORE INSERT ON agent_tasks

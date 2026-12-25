@@ -1,0 +1,15 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: nor in a DM with a team Agent
+diff --git a/apps/api/migrations/205-conversation-grants-own-agents.sql b/apps/api/migrations/205-conversation-grants-own-agents.sql
+index 364961aa..f70c81dc 100644
+--- a/apps/api/migrations/205-conversation-grants-own-agents.sql
++++ b/apps/api/migrations/205-conversation-grants-own-agents.sql
+@@ -10,7 +10,7 @@
+ CREATE FUNCTION br_own_agent(p_agent text, p_user text) RETURNS boolean
+   LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp
+   AS $$
+-    SELECT EXISTS (SELECT FROM agents a WHERE a.tenant_id = br_tenant() AND a.id = p_agent AND a.owner_id = p_user
++    SELECT EXISTS (SELECT FROM agents a WHERE a.tenant_id = br_tenant() AND a.id = p_agent
+       AND a.kind IN ('staff', 'personal'))
+   $$;
+ REVOKE ALL ON FUNCTION br_own_agent(text, text) FROM PUBLIC;

@@ -11,7 +11,7 @@ const shownRows = 5;
 const realNow = () => new Date();
 
 const statusWords: Record<TaskStatus, string> = {
-  queued: '排隊中', waiting_bridge: '等 Bridge', waiting_quota: '等額度', running: '進行中',
+  queued: '排隊中', waiting_bridge: '等電腦連線', waiting_quota: '等額度', running: '進行中',
   awaiting_approval: '等你決定', awaiting_decision: '等你決定', on_hold: '等你決定', blocked_policy: '被規則擋下',
   succeeded: '完成', failed: '失敗', cancelled: '已取消', stopped: '已停止',
 };

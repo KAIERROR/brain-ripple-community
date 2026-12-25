@@ -22,7 +22,8 @@ for (const [size, viewport] of [['wide', { width: 1280, height: 800 }], ['narrow
     await expect(said).toHaveText('這張卡已停止，不能再確認。需要的話請重新派一張。');
     // Read again: it shows as stopped, with why, and cannot be confirmed any more.
     await expect(state).toContainText('已停止');
-    await expect(card).toContainText('原因：停止 Agent 時，這張卡還沒開工，已一起停止。');
+    await expect(card).toContainText('你按了「停止」。原因：停止 Agent 時，這張卡還沒開工，已一起停止。');
+    await expect(card).not.toContainText('取消了這一項');
     await expect(card.getByRole('button', { name: '確認派工', exact: true })).toHaveCount(0);
     await expect(card.getByRole('button', { name: '再試一次', exact: true })).toHaveCount(0);
     await expect(card).not.toContainText('操作沒有成功。');

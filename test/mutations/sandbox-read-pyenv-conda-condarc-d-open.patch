@@ -1,0 +1,13 @@
+# test: apps/bridge/test/sandbox-read-allowlist.test.ts
+# expect-red: the condarc.d folder of a pyenv conda stays closed
+diff --git a/apps/bridge/src/sandbox.ts b/apps/bridge/src/sandbox.ts
+--- a/apps/bridge/src/sandbox.ts
++++ b/apps/bridge/src/sandbox.ts
+@@ -157,7 +157,6 @@
+     // The conda settings of a conda pyenv installs, and of its environments.
+     join(python, '.condarc'),
+     join(python, 'condarc'),
+-    join(python, 'condarc.d'),
+     join(env, '.condarc'),
+     join(env, 'condarc'),
+     join(env, 'condarc.d'),

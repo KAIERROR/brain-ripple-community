@@ -1,0 +1,15 @@
+# test: apps/web/src/dispatch-local-content.test.tsx
+# expect-red: a 422 for the words on the card says why, not that it failed, and offers no second try
+diff --git a/apps/web/src/dispatch-card.tsx b/apps/web/src/dispatch-card.tsx
+index 3c97fd192..32069130b 100644
+--- a/apps/web/src/dispatch-card.tsx
++++ b/apps/web/src/dispatch-card.tsx
+@@ -142,7 +142,7 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
+       if (command.type === 'reclaim' && dispatchActions(next, me).redispatch) setForm('redispatch');
+     } catch (failure) {
+       const refused = confirmRefusal(command, failure);
+-      const limited = limitedRefusal(card, failure);
++      const limited = undefined;
+       if (changedUnderYou(failure)) {
+         setError('這項工作已經變了。請確認最新狀態再試一次。');
+         await onReload();

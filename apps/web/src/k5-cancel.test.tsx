@@ -1,4 +1,5 @@
 import type { ReactElement, ReactNode } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, expect, test, vi } from 'vitest';
 
 import type { AgentTask, Approval } from './agents-api.ts';
@@ -43,6 +44,17 @@ const task = {
   handoff: { task: { title: '整理訪談' }, action_level: 'A1', data_level: 'internal' },
 } as unknown as AgentTask;
 
+/** Runs a component with a hook as React does and hands back what it rendered. */
+function rendered(component: () => ReactNode): ReactNode {
+  let tree: ReactNode;
+  function Shown() {
+    tree = component();
+    return null;
+  }
+  renderToStaticMarkup(<Shown />);
+  return tree;
+}
+
 async function pressCancel(tree: ReactNode, onCancel: ReturnType<typeof vi.fn<(human: Promise<void>) => void>>, name: string) {
   const cancel = button(tree, name);
   expect(cancel?.onClick).toBeTypeOf('function');
@@ -56,7 +68,7 @@ async function pressCancel(tree: ReactNode, onCancel: ReturnType<typeof vi.fn<(h
 
 test('幕僚 approval card: 取消工作 hands on the app\'s refusal, never a press that is let through', async () => {
   const onCancel = vi.fn<(human: Promise<void>) => void>();
-  await pressCancel(ApprovalCard({ approval, agentName: '一位你看不到的 Agent', me: 'usr_alice', busy: false, onDecide: vi.fn(), onCancel }), onCancel, '取消工作');
+  await pressCancel(rendered(() => ApprovalCard({ approval, agentName: '一位你看不到的 Agent', me: 'usr_alice', busy: false, onDecide: vi.fn(), onCancel })), onCancel, '取消工作');
 });
 
 test('task card: 停止 hands on the app\'s refusal, never a press that is let through', async () => {

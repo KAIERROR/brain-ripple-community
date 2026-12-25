@@ -181,3 +181,13 @@ void test('only the fixed types, their own statuses and the server\'s cursor', a
     assert.equal(response.status, 400, query);
   }
 });
+
+void test('a decision is listed by its level only, not to the one who decides it', async () => {
+  const id = await make('cora', 'decisions', { title: '請外圈決定（假資料）', context: '', decision: '', decided_by: people.erin });
+  assert.equal((await everything('erin', '&type=decision')).has(id), false);
+  assert.equal((await everything('erin', '&mine=true&type=decision')).has(id), false);
+  assert.equal((await everything('ivan', '&type=decision')).has(id), true);
+  await sql`update decisions set data_level = 'internal' where tenant_id = ${tenantId} and id = ${id}`.execute(admin);
+  assert.equal((await everything('erin', '&mine=true&type=decision')).has(id), true);
+  assert.equal((await everything('gina', '&type=decision')).has(id), false);
+});

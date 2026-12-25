@@ -42,6 +42,8 @@ export interface SidebarProps {
   canBrowsePublic?: boolean;
   canManageMembers?: boolean;
   canInvite?: boolean;
+  /** Offered work to claim (GET /api/me → permissions.claim_work); unknown is no. */
+  canClaimWork?: boolean | undefined;
   units?: { status: 'loading' | 'ready' | 'error'; items: readonly unknown[]; retry: () => void } | undefined;
   /** Core only (manage_units). */
   canCreateDepartment?: boolean;
@@ -111,27 +113,21 @@ export function MessageAdd({ route, items, onPick }: {
   );
 }
 
-/** A section further down the page that a settings item scrolls to. */
-const jumpTo = (id: string) => {
-  requestAnimationFrame(() => { document.getElementById(id)?.scrollIntoView({ block: 'start' }); });
-};
-
 export function Sidebar({
   route, section, me, channels, dms, members, unread, myAgents = [], companyAgents, pastAgents = [], staffAttention = 0,
   staffAgent, agentFolders, agentConversations, messageSource, canCreateTeam = false, canCreateChannel = true, canBrowsePublic = true,
-  canManageMembers = false, canInvite = false, units, canCreateDepartment = false, canCreateProject = false, onNavigate, onPicked,
+  canManageMembers = false, canInvite = false, canClaimWork = false, units, canCreateDepartment = false, canCreateProject = false, onNavigate, onPicked,
 }: SidebarProps) {
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const fold = (key: string) => { setFolded(current => { const next = new Set(current); if (!next.delete(key)) next.add(key); return next; }); };
   const shown = section ?? sectionsOf(route)[0] ?? 'home';
-  const go = (target: Route, jump?: 'nav-clicks') => {
+  const go = (target: Route) => {
     onNavigate(target);
-    if (jump) jumpTo(jump);
     onPicked?.();
   };
-  const item = (target: Route, label: string, extra?: React.ReactNode, jump?: 'nav-clicks') => (
-    <button type="button" className="nav-item" title={label} aria-current={!jump && sameRoute(route, target) ? 'page' : undefined}
-      onClick={() => { go(target, jump); }}>
+  const item = (target: Route, label: string, extra?: React.ReactNode) => (
+    <button type="button" className="nav-item" title={label} aria-current={sameRoute(route, target) ? 'page' : undefined}
+      onClick={() => { go(target); }}>
       <span className="label">{label}</span>{extra}
     </button>
   );
@@ -198,7 +194,7 @@ export function Sidebar({
   } else if (shown === 'work') {
     body = <section data-section="work">
       {item({ view: 'work-items' }, '我負責的工作項')}
-      {item({ view: 'work-items', list: 'claimable' }, '可領取的工作項')}
+      {canClaimWork && item({ view: 'work-items', list: 'claimable' }, '可領取的工作項')}
       {item({ view: 'work-items', list: 'waiting' }, '我在等的')}
       {item({ view: 'decisions' }, '決策紀錄')}
       {item({ view: 'graph' }, '工作圖檢視')}
@@ -218,12 +214,11 @@ export function Sidebar({
     body = <>
       <section data-section="settings-mine" aria-labelledby="nav-settings-mine">
         <h2 id="nav-settings-mine">我的</h2>
-        {item({ view: 'settings' }, 'Bridge 與 AI 帳號')}
-        {item({ view: 'settings' }, '側欄點擊次數', undefined, 'nav-clicks')}
+        {item({ view: 'settings' }, '電腦與 AI 帳號')}
       </section>
       {(canManageMembers || canInvite) && (
         <section data-section="settings-workspace" aria-labelledby="nav-settings-workspace">
-          <h2 id="nav-settings-workspace">工作空間</h2>
+          <h2 id="nav-settings-workspace">工作區</h2>
           {canManageMembers && item({ view: 'people' }, '人員與權限')}
           {!canManageMembers && item({ view: 'invites' }, '邀請')}
         </section>

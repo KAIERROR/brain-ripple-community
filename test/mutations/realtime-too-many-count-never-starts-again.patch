@@ -1,0 +1,14 @@
+# test: apps/web/src/realtime.test.tsx
+# expect-red: a connection in between starts the count again: the next 4429 is a first one
+diff --git a/apps/web/src/realtime.ts b/apps/web/src/realtime.ts
+index 758495d7..62dc182c 100644
+--- a/apps/web/src/realtime.ts
++++ b/apps/web/src/realtime.ts
+@@ -95,7 +95,6 @@ export function connectRealtime(options: RealtimeOptions): () => void {
+       }
+       if (event.type === 'hello') {
+         attempt = 0;
+-        tooMany = false;
+         options.onStatus('open');
+         // The server sends events from here on. Whatever happened since the page's own read (the first one too) came
+         // as no event: read again.

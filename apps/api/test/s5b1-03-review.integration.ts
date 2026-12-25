@@ -114,7 +114,8 @@ async function fixture(names: string[]) {
         ${'req_' + id.slice(4)})`.execute(admin);
     return id;
   };
-  const card = async (asker: string, to: string, options: { byAgent?: string; parent?: string; level?: string } = {}) => {
+  const card = async (asker: string, to: string, options: { byAgent?: string; parent?: string; level?: string;
+    held?: boolean } = {}) => {
     const id = 'dsp_' + randomUUID().slice(0, 12);
     const level = options.level ?? 'internal';
     const workItem = await item(asker, level);
@@ -127,8 +128,11 @@ async function fixture(names: string[]) {
         assignee_kind, assignee_id, origin_user_id, parent_work_item_id, data_level, reason, expected_output, status, handler_ids, auto,
         parent_task_id)
       values (${id}, ${tenantId}, ${workItem}, ${dispatcherKind}, ${dispatcherId}, ${toKind}, ${toId}, ${ids[asker]},
-        ${options.parent ?? null}, ${level}, '請幫忙整理', '一份摘要', 'pending', ${sql`array[${toKind + ':' + toId}]`}, false,
-        ${parentTask})`.execute(tx));
+        ${options.parent ?? null}, ${level}, '請幫忙整理', '一份摘要', ${options.held ? 'needs_confirm' : 'pending'},
+        ${sql`array[${toKind + ':' + toId}]`}, ${options.held ?? false}, ${parentTask})`.execute(tx));
+    // Held at a cap: its Agent's event says so, as the Bridge writes it with the card.
+    if (options.held) await as(asker, (tx) => sql`insert into dispatch_card_events (id, tenant_id, card_id, type, actor_kind, actor_id)
+      values (${'dce_' + randomUUID().slice(0, 12)}, ${tenantId}, ${id}, 'needs_confirm', ${dispatcherKind}, ${dispatcherId})`.execute(tx));
     return id;
   };
   /** The executor takes the card and hands in `summary`: the card as the API answers it. */
@@ -419,6 +423,36 @@ void test('(12) a dispatcher moved below the level: the rollup hides the card, a
   assert.equal((await f.call('boss', '/dispatch-cards/' + waiting + '/review', { expected_version: pending.version, accept: true }))
     .status, 404);
   assert.deepEqual(await f.results(waiting), []);
+});
+
+void test('the rollup links a card stopped before its asker confirmed it for that asker, not for its executor or the Agent owner', async () => {
+  const f = await fixture(['boss', 'doer', 'asker2', 'lead']);
+  const parent = await f.item('boss');
+  const accepted = await f.card('boss', 'doer', { parent });
+  const submitted = await f.deliver('doer', accepted);
+  assert.equal((await f.call('boss', '/dispatch-cards/' + accepted + '/review', { expected_version: submitted.version, accept: true }))
+    .status, 200);
+  // asker2's task runs on lead's Agent, which gives boss two cards: one goes out, one is held. boss owns the parent too.
+  const byAgent = await f.agent('lead');
+  const sent = await f.card('asker2', 'boss', { parent, byAgent });
+  const held = await f.card('asker2', 'boss', { parent, byAgent, held: true });
+  const read = async (who: string) => {
+    const answer = await f.call(who, '/work-items/' + parent + '/rollup');
+    assert.equal(answer.status, 200, who + ': ' + JSON.stringify(answer.json));
+    return dispatchRollup.parse(answer.json).links.map((link) => link.visible && [link.card_id, link.status]);
+  };
+  const done = [accepted, 'done'];
+  assert.deepEqual(await read('asker2'), [false, [sent, 'pending'], false], 'the asker, while it waits');
+  assert.deepEqual(await read('boss'), [done, [sent, 'pending'], false], 'the executor, while it waits');
+  assert.deepEqual(await read('lead'), [false, [sent, 'pending'], false], 'the Agent owner, while it waits');
+
+  for (const id of [sent, held]) {
+    const stopped = await f.call('asker2', '/dispatch-cards/' + id + '/cancel', { expected_version: 1, reason: '不用了' });
+    assert.equal(stopped.status, 200, JSON.stringify(stopped.json));
+  }
+  assert.deepEqual(await read('asker2'), [false, [sent, 'stopped'], [held, 'stopped']], 'the asker, after the stop');
+  assert.deepEqual(await read('boss'), [done, [sent, 'stopped'], false], 'the executor, after the stop');
+  assert.deepEqual(await read('lead'), [false, [sent, 'stopped'], false], 'the Agent owner, after the stop');
 });
 
 void test('(13) no card, no review: a made-up card id is 404, and a DM to an Agent has no review path', async () => {

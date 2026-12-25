@@ -1,0 +1,19 @@
+# test: apps/api/test/stop-waiting-cards.integration.ts
+# expect-red: a batch of cards stays stopped when the next one cannot get its card
+diff --git a/apps/api/src/emergency-stop.ts b/apps/api/src/emergency-stop.ts
+--- a/apps/api/src/emergency-stop.ts
++++ b/apps/api/src/emergency-stop.ts
+@@ -76,7 +76,12 @@ async function cancelThenStop(tx: DbTransaction, session: DbSession, scope: Stop
+ async function stopWaiting(tx: DbTransaction, scope: StopScope, limitMs: number) {
+   const usual = await usualTimeout(tx);
+   await statementTimeout(tx, limitOf(limitMs));
+-  const cards = await stopWaitingCards(tx, scope === 'tenant');
++  let batch = await stopWaitingCards(tx, scope === 'tenant');
++  const cards = [...batch];
++  while (cardsMayBeLeft(batch)) {
++    batch = await stopWaitingCards(tx, scope === 'tenant');
++    cards.push(...batch);
++  }
+   await statementTimeout(tx, usual);
+   return cards;
+ }

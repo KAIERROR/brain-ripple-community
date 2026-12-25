@@ -1,0 +1,13 @@
+# test: apps/api/test/s5b2-01-share-company.integration.ts
+# expect-red: level suggestions are limited per person
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -291,7 +291,6 @@
+ 
+   routes.post('/kb/docs/:id/share-to-company/suggest-level', async (c) => {
+     const session = c.get('session');
+-    if (!suggestLimiter.take(session.tenantId + ':' + session.userId)) throw new ApiError('RATE_LIMITED');
+     await readBody(c.req.raw);
+     const suggestion = await kb.suggestShareLevel(session, c.req.param('id'));
+     if (!suggestion) throw new ApiError('NOT_FOUND');

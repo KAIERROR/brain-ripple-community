@@ -1,0 +1,14 @@
+# test: apps/api/test/realtime.integration.ts
+# expect-red: an upgrade over the connection limit of its person keeps its slot
+diff --git a/apps/api/src/realtime.ts b/apps/api/src/realtime.ts
+index be176004..a329deb5 100644
+--- a/apps/api/src/realtime.ts
++++ b/apps/api/src/realtime.ts
+@@ -275,6 +275,7 @@ export function attachRealtime(server: Server, options: GatewayOptions) {
+       socket.close(closeCodes.unauthorized, 'unauthorized');
+       return;
+     }
++    upgrade.slot.giveBack();
+     const key = userKey(session);
+     const set = connections.get(key) ?? new Set<Connection>();
+     if (set.size >= maxConnectionsPerUser) {

@@ -1,0 +1,16 @@
+# test: apps/api/test/table-local-marks.integration.ts
+# expect-red: what a run with local words writes in a table marks the run that reads it, which hands no work to others
+# expect-red: either mark of a table marks a run, also of a company-wide table that raises nothing else
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+index d1cab4a..407f07e 100644
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -672,7 +672,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
+       if (isFinal(row.status)) throw new ApiError('CONFLICT');
+       const limited = narrow || cause === 'drive' || await orchestrator.limitedDocs(tx, session, docs);
+       // A list names documents without raising the level: only the mark.
+-      if (levels.length) await raiseLocked(tx, session, row, levels.reduce(maxData), cause, limited, fromLocal);
++      if (levels.length) await raiseLocked(tx, session, row, levels.reduce(maxData), cause, limited);
+       else await raiseTaskLevel(tx, session, row, { limited, localNotes: fromLocal });
+       // Search results only; a whole document and Drive content have their own records.
+       await recordPassagesDelivered(audit, tx, row, 'search', passagesOf);

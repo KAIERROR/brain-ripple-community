@@ -1,0 +1,15 @@
+# test: apps/bridge/test/engine-env-values.test.ts
+# expect-red: leaves out a database address under an allowed name
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+index 39f3da5b..fd9a0d0f 100644
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -115,7 +115,7 @@ export const databaseUrlValue = /^\s*(?:jdbc:)?postgres(?:ql)?:\/\//i;
+ /** The variables of `names` that this process has, without a database address. */
+ const passed = (names: readonly string[]): Record<string, string> => Object.fromEntries(names.flatMap((key) => {
+   const value = process.env[key];
+-  return value === undefined || databaseUrlValue.test(value) ? [] : [[key, value]];
++  return value === undefined ? [] : [[key, value]];
+ }));
+ 
+ const allowedEnv = ['HOME', 'USER', 'LOGNAME', 'PATH', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TMPDIR', 'TERM'];

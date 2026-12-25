@@ -1,0 +1,14 @@
+# test: apps/bridge/test/user-texts.test.ts
+# expect-red: that is gone is told once and is off, also when a file is there again
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index 08f6acb10..68848e67f 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -393,7 +393,6 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles, texts:
+         else if (fits(skillChars(read.skill))) used.push(read.skill);
+         else skip('skill 「' + name + '」', 'too_much');
+       }
+-      if (gone.size > 0) void tidy(key).catch(() => undefined);
+       return { text: userTextsSection({ claude_md: ownClaudeMd, skills: used }), notices };
+     },
+ 

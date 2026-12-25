@@ -1,0 +1,13 @@
+# test: apps/api/test/a2a-asking.integration.ts
+# expect-red: started in a private channel: only the asker
+diff --git a/apps/api/src/a2a-asking.ts b/apps/api/src/a2a-asking.ts
+--- a/apps/api/src/a2a-asking.ts
++++ b/apps/api/src/a2a-asking.ts
+@@ -87,7 +87,6 @@ async function askableAgents(o: Orchestrator, tx: DbTransaction, session: DbSess
+       if (agents.length >= askableAgentsMax) return agents;
+       if (id === task.agent_id) continue;
+       if (!AgentId.safeParse(id).success) continue;
+-      if (await o.limitedToOwn(tx, session, task, [id])) continue;
+       agents.push({ id, name: cutText(name, nameMax) });
+     }
+   }

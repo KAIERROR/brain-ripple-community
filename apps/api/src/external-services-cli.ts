@@ -26,7 +26,7 @@ try {
     : `網路搜尋本來就是${result.enabled ? '開啟' : '關閉'}，沒有變更。`);
   if (result.enabled) {
     console.log('注意：打開後，Agent 可能把讀到的內容寫進搜尋字，送到台灣以外的搜尋服務（Anthropic、OpenAI 及其搜尋供應商）。'
-      + '以本機能力領取的工作不搜（自己 Agent 的私訊通常是；職等降下後例外），A0 也不搜；機密（secret）等級的工作也不搜，'
+      + '以本機能力領取的工作不搜（自己 Agent 的私訊通常是；身分調低後例外），A0 也不搜；機密（secret）等級的工作也不搜，'
       + '可能搜尋的工作讀知識庫最多只到 confidential 等級，讀不到 secret 文件。每次搜尋都寫稽核，不記搜尋字。');
   }
 } catch (error) {

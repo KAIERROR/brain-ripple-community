@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-reconcile.integration.ts
+# expect-red: a tenant past the most objects counted does not keep those of another from being counted and told of
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -520,7 +520,7 @@ export class AuthzSync {
+ 
+   /** Counts `object` in the count of its own tenant. While all places are taken, a tenant without one has none. */
+   private passedOver(tenantId: string, object: AuthzObject) {
+-    const count = this.counts.get(tenantId) ?? this.newCount(tenantId);
++    const count = [...this.counts.values()].at(0) ?? this.newCount(tenantId);
+     count?.pass(tenantId, object);
+   }
+ 

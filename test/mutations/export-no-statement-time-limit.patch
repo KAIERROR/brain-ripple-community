@@ -1,0 +1,14 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: a part has a whole minute for each statement, also after its document list used up most of its own
+diff --git a/apps/api/src/departed.ts b/apps/api/src/departed.ts
+index 7dcea4c..b74c24c 100644
+--- a/apps/api/src/departed.ts
++++ b/apps/api/src/departed.ts
+@@ -179,7 +179,6 @@
+         // The part has a place of its own from here on.
+         leaveList();
+         if (!limiter.take(userId + ':' + tenantId)) throw tooMany(c, hourSeconds, '匯出太頻繁，請一小時後再試。');
+-        await limitStatements(tx, statementMs);
+         const began = now();
+         // Before any text is read: a document held from here on is missing from the texts, and that stops the part.
+         const held = await exportHeld(tx, tenantId);

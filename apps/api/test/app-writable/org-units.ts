@@ -26,16 +26,36 @@ export default [
         'channel only makes a core member preview again; who reads is decided elsewhere',
       br_kb_can_share_to: 'no share into an archived channel (it only narrows: the tier, member and level rules ' +
         'still apply, so restoring a channel gives its members back only what they had before)',
+      br_kb_channel_takes: 'no document moves into the folder of an archived channel (it only narrows: br_kb_can_add, ' +
+        'the channel\'s level and the space\'s ceiling still apply, so restoring a channel only lifts this one refusal)',
       br_kb_resolve_share: 'resolves a "#name" share entry only to a channel that is NOT c.archived; the caller of the ' +
         'share is core (kb sync), and an owner archiving a channel only removes it from matching',
       br_kb_share_to_company: 'only locks the channel row (FOR SHARE); the archived it reads is ' +
         'kb_docs.archived of the copy. Whether the channel is archived is decided by br_kb_can_share_to, listed here',
+      br_post_agent_held: 'writes the fixed sentence only while the channel is not archived; it only narrows: the task, ' +
+        'its pending confirm card and the guest check still decide',
+      br_post_agent_message: 'refuses a message in an archived channel before anything is counted; it only narrows: a ' +
+        'restored channel is held to the same guest, switch, Agent and limit checks',
+      br_post_agent_reply: 'refuses a reply in an archived channel before anything is counted; it only narrows: in a ' +
+        'restored channel the question, the guest, Agent and limit checks still decide',
+      br_post_agent_ask: 'refuses a fixed question in an archived channel before anything is counted; it only narrows: ' +
+        'br_post_agent_message and the work item checks still decide in a restored channel',
+      br_release_agent_ask: 'puts no approved question in an archived channel; it only narrows: the owner, the levels and ' +
+        'br_post_agent_message still decide',
+      br_release_agent_held: 'puts no approved text in an archived channel; it only narrows: the owner, the held ' +
+        'message and the checks of the claim still decide',
+      br_change_draft_channel_ok: 'no change is prepared for an archived channel; restoring one only lets its own owner ' +
+        'prepare something they could already do themselves',
+      br_change_draft_facts: 'part of one hash of what a prepared change rests on, so archiving or restoring the channel ' +
+        'only ends the draft; it never lets one through',
     },
     why: channelWhy,
   },
   {
     table: 'channels', columns: ['name'],
     readBy: {
+      br_post_agent_ask: 'only the word name in a comment (the answer never holds one), never this ' +
+        'column',
       br_admin_channel_rows_above_tier: 'shows the name to the workspace admin only when they read the channel ' +
         '(br_can_read_channel), else null; a label in a list, nothing is decided by it',
       br_admin_resolve_channel_row: 'returns the name as notice_name, which the API puts only in the notice to ' +

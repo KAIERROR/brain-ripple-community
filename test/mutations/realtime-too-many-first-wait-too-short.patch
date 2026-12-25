@@ -1,0 +1,15 @@
+# test: apps/web/src/realtime.test.tsx
+# expect-red: after one 4429 it waits until the server has dropped dead connections, then tries once and is back
+diff --git a/apps/web/src/realtime.ts b/apps/web/src/realtime.ts
+index 758495d7..7c3f9249 100644
+--- a/apps/web/src/realtime.ts
++++ b/apps/web/src/realtime.ts
+@@ -12,7 +12,7 @@ export function backoffMs(attempt: number) {
+  * after a change of network the server still counts the old connections. It drops one that has been silent for 60 s
+  * (`pongTimeoutMs` in apps/api/src/realtime.ts) and looks every `heartbeatMs` (25 s), so all are gone after 85 s. 5 s spare.
+  */
+-export const firstTooManyRetryMs = 60_000 + heartbeatMs + 5000;
++export const firstTooManyRetryMs = 60_000 + 5000;
+ /** How long it waits by itself once the server has said so again: the other connections are alive. */
+ export const tooManyRetryMs = 5 * 60_000;
+ 

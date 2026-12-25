@@ -1,0 +1,17 @@
+# test: apps/api/test/authz-late.integration.ts
+# expect-red: once the changes of a tenant are read again, on-call is told at once of a rebuild that has not marked its objects
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -612,7 +612,10 @@ export class AuthzSync {
+       this.unfinished.tell(tenantId + ' unread', unread, (minutes) => 'the permission changes of ' + tenantId
+         + ' could not be read for ' + minutes + ' minutes; whether any of them waits is not known');
+       // A rebuild waits for the same database: one notice for both.
+-      if (this.unfinished.isTooLong(unread)) continue;
++      if (this.unfinished.isTooLong(unread)) {
++        this.unfinished['toldAt'].set(tenantId + ' unmarked', this.now());
++        continue;
++      }
+       this.unfinished.tell(tenantId + ' unmarked', this.unmarked.has(tenantId) ? started : 0, (minutes) => minutes
+         + ' minutes after the start, the rebuild of ' + tenantId + ' has not marked its objects');
+     }

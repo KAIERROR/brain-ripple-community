@@ -1,0 +1,14 @@
+# test: apps/desktop/src-tauri/tests/keyboard_stop.rs
+# expect-red: taking over the Agent's browser by keyboard still asks Touch ID
+diff --git a/apps/desktop/src-tauri/src/computer_use_app.rs b/apps/desktop/src-tauri/src/computer_use_app.rs
+index 30513092..942d7cd3 100644
+--- a/apps/desktop/src-tauri/src/computer_use_app.rs
++++ b/apps/desktop/src-tauri/src/computer_use_app.rs
+@@ -557,7 +557,6 @@ pub async fn agent_browser_press(
+         app: app.clone(),
+         window,
+         click: DomClick {
+-            keyboard: false,
+             ..input.click
+         },
+         fields: None,

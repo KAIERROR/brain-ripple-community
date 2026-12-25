@@ -1,0 +1,26 @@
+# test: apps/api/test/a2a-asking.integration.ts
+# expect-red: a posted question says how many Agents it did not reach
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1189,7 +1189,8 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+     }
+     await o.announceAsked(tx, session, channelId, [result.message_id], targets);
+     return { outcome: 'posted' as const, message_id: result.message_id,
+-      refused_count: refusedCount(event.to_agent_ids, targets) };
++      refused_count: refusedCount(event.to_agent_ids, targets),
++      refused: targets.filter((target) => target.decision === 'refused').map(({ agent_id, reason }) => ({ agent_id, reason })) };
+   };
+ 
+   /**
+diff --git a/packages/contracts/src/bridge.ts b/packages/contracts/src/bridge.ts
+--- a/packages/contracts/src/bridge.ts
++++ b/packages/contracts/src/bridge.ts
+@@ -329,6 +329,7 @@ export const eventsResponse = z.object({
+     // Only on a 'posted' agent_message or agent_ask: how many of the asked Agents, each counted once, it did not reach.
+     // Never which ones, and never why.
+     refused_count: z.number().int().nonnegative().optional(),
++    refused: z.object({ agent_id: z.string(), reason: z.string().nullable() }).array().optional(),
+     // Only on a 'posted' agent_ask the server answered at once (message_id is then the question).
+     answer: agentAskAnswer.optional(),
+     error_kind: z.enum(['permission', 'hop_limit', 'loop', 'fanout_limit', 'auto_speak_off', 'guest_present',

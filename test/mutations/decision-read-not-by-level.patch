@@ -1,0 +1,14 @@
+# test: apps/api/test/promotions.integration.ts
+# expect-red: a decision is read by its level only
+diff --git a/apps/api/src/app.ts b/apps/api/src/app.ts
+--- a/apps/api/src/app.ts
++++ b/apps/api/src/app.ts
+@@ -213,7 +213,7 @@
+     const statusSchema = 'status' in entity ? entity.status : undefined;
+     const ownerColumn = 'owner' in entity ? entity.owner : undefined;
+     // Read by their level (read_<level>), not by RLS alone, which also lets their maker and owner read them.
+-    const leveled = resource === 'work-items' || resource === 'decisions';
++    const leveled = resource === 'work-items';
+ 
+     graph.get(path, async (c) => {
+       const query = graphListQuery.safeParse(c.req.query());

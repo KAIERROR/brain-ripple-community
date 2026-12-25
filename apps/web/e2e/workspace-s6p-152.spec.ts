@@ -3,7 +3,7 @@ import type { Browser, BrowserContext } from '@playwright/test';
 import { agentCreate, agentList } from '@brain-ripple/contracts/agents';
 import { meView } from '@brain-ripple/contracts/auth';
 import { channelCreate, channelRecord } from '@brain-ripple/contracts/chat';
-import { rail } from './nav.ts';
+import { signInHere } from './nav.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => { await Promise.all(contexts.splice(0).map(context => context.close())); });
@@ -13,8 +13,7 @@ async function signIn(browser: Browser, who: 'alice' | 'carol') {
   contexts.push(context);
   const page = await context.newPage();
   await page.goto('/?as=' + who);
-  await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(rail(page)).toBeVisible();
+  await signInHere(page);
   const staff = agentList.parse(await (await page.request.get('/api/agents')).json()).items.filter(agent => agent.kind === 'staff');
   return { page, staff };
 }
@@ -53,7 +52,7 @@ test(' Carol 登入後，頻道 @ 選單只有她自己的幕僚，沒有 Alice 
   await expect(input.locator('.mention')).toHaveAttribute('data-id', mine.id);
   await expect(input.locator('.mention')).toHaveText('@幕僚');
   const notice = page.locator('.composer .channel-thread');
-  await expect(notice).toHaveText('交給在 Brain Bridge 上執行的 Agent 時，將送到你的個人 AI 帳號：這個主題最近的訊息（含這一則，最多 20 則）會交給你電腦上的 Brain Bridge，用你自己登入的 AI 帳號處理。');
+  await expect(notice).toHaveText('交給在你自己的電腦上執行的 Agent 時，將送到你的個人 AI 帳號：這個主題最近的訊息（含這一則，最多 20 則）會送到你自己的電腦，用你自己登入的 AI 帳號處理。');
   await page.screenshot({ path: test.info().outputPath('s6p-196-staff-mention-notice.png') });
   // On a phone the whole sentence wraps inside the window and can be read above the bar at the bottom.
   await page.setViewportSize({ width: 390, height: 844 });

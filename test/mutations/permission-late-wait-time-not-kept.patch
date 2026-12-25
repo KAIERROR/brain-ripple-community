@@ -1,0 +1,15 @@
+# test: apps/api/test/authz-late.integration.ts
+# expect-red: the time a change has waited goes on after each new start of the server
+# expect-red: a change of the company that waited before a start is not waited for by requests after it
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -562,7 +562,7 @@ export class AuthzSync {
+         select object_type, object_id, synced_version, updated_at::text as updated_at from authz_sync
+         where tenant_id = ${tenantId} and synced_version < version`.execute(tx)).rows;
+       await mark(tx);
+-      await sql`update authz_sync s set updated_at = w.updated_at
++      await sql`update authz_sync s set updated_at = s.updated_at
+         from unnest(${waited.map((row) => row.object_type)}::text[], ${waited.map((row) => row.object_id)}::text[],
+           ${waited.map((row) => row.synced_version)}::bigint[], ${waited.map((row) => row.updated_at)}::timestamptz[])
+           as w(object_type, object_id, synced_version, updated_at)

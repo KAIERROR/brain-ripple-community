@@ -1,0 +1,13 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: nothing is prepared while the permission service does not
+diff --git a/apps/api/src/change-drafts.ts b/apps/api/src/change-drafts.ts
+--- a/apps/api/src/change-drafts.ts
++++ b/apps/api/src/change-drafts.ts
+@@ -117,7 +117,6 @@
+     const tier = await this.open(tx, session, task);
+     if (!tier) return this.refuse(tx, session, task, 'not_here');
+     const core = tier === 'core';
+-    if (core) await this.sync.require(tx, session, 'manage_tiers');
+     const rows = (await sql<{ id: string; name: string; tier?: Tier; departments: string[] }>`
+       select u.id, u.name, ${departmentsOf(session.tenantId)} as departments ${core ? sql`, t.tier` : sql``}
+       from "member" m join "user" u on u.id = m."userId"

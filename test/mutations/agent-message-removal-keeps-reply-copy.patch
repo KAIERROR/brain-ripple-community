@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: removing an Agent message clears every copy of it, before or after the output of the task that asked
+diff --git a/apps/api/migrations/178-a2a-dispatch.sql b/apps/api/migrations/178-a2a-dispatch.sql
+--- a/apps/api/migrations/178-a2a-dispatch.sql
++++ b/apps/api/migrations/178-a2a-dispatch.sql
+@@ -242,7 +242,7 @@ BEGIN
+         'task', jsonb_build_object('title', '回答其他 Agent 的提問', 'instructions', left(btrim(p_body), 8000),
+           'expected_output', ''),
+         'context', jsonb_build_object('message_ids', '[]'::jsonb, 'source_ids', '[]'::jsonb),
+-        'entry', jsonb_build_object('kind', 'channel', 'channel_id', v_channel, 'topic', v_topic, 'message_id', v_message),
++        'entry', jsonb_build_object('kind', 'channel', 'channel_id', v_channel, 'topic', v_topic, 'message_id', v_entry ->> 'message_id'),
+         'parent_task_id', NULL, 'request_id', v_request, 'created_at', v_now);
+       INSERT INTO handoffs (id, tenant_id, origin_user_id, to_agent_id, hop, parent_task_id, body)
+         VALUES (v_handoff, v_tenant, r ->> 'owner_id', r ->> 'agent_id', 1, NULL, v_body);

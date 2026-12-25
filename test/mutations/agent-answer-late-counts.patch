@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: 3 asked, 2 answer, 1 times out
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -272,7 +272,7 @@
+     PERFORM FROM agent_ask_groups g WHERE g.tenant_id = v_tenant AND g.message_id = v_parent.id FOR UPDATE;
+     SELECT t.state INTO v_state FROM agent_message_targets t
+       WHERE t.tenant_id = v_tenant AND t.message_id = v_parent.id AND t.reply_task_id = v_task.id FOR UPDATE;
+-    v_late := v_state IS DISTINCT FROM 'waiting';
++    v_late := false;
+     UPDATE agent_message_targets
+       SET state = CASE WHEN v_late THEN 'late' WHEN p_lock IS NOT NULL THEN 'held' ELSE 'replied' END, updated_at = now()
+       WHERE tenant_id = v_tenant AND message_id = v_parent.id AND reply_task_id = v_task.id;

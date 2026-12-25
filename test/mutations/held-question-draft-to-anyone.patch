@@ -1,0 +1,14 @@
+# test: apps/web/src/held-question-card.test.tsx
+# expect-red: anyone else sees no draft and no names, and no button works
+diff --git a/apps/web/src/cards/decision-card.tsx b/apps/web/src/cards/decision-card.tsx
+--- a/apps/web/src/cards/decision-card.tsx
++++ b/apps/web/src/cards/decision-card.tsx
+@@ -94,7 +94,7 @@
+     // A held reply already holds its one place in the channel, so it is approved or dropped. A held question has a
+     // button for each choice the server put on its card.
+     const answers = card.options.filter(option => question ? option.id !== 'approve' : option.id === 'discard');
+-    const owner = card.origin_user_id === me;
++    const owner = card.origin_user_id !== '';
+     return (
+       <article className="decision-card held-reply" aria-label={label} data-card={card.id}>
+         <header>

@@ -1,0 +1,17 @@
+# test: apps/api/test/chat.integration.ts
+# expect-red: joining a channel starts over once after a deadlock and leaves one member, one audit record and one notice
+# expect-red: joining a channel answers 503 after a second deadlock and leaves nothing behind
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+index d49f725e..fdede172 100644
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -606,8 +606,7 @@ export function chatRoutes(db: Db, audit: Audit, {
+     const channelId = param(c.req.param('id'));
+     const { user_id: userId } = await parse(c.req.raw, channelMemberAdd);
+     // When Postgres ends the transaction for a deadlock, nothing of it is left: it runs once more from the start.
+-    const [status, member] = await retryDeadlockOnce(() =>
+-      run(session, (tx) => addChannelMember(tx, session, { audit, sync }, channelId, userId)));
++    const [status, member] = await run(session, (tx) => addChannelMember(tx, session, { audit, sync }, channelId, userId));
+     if (status === 201) await sync.flush(session.tenantId, [{ type: 'channel', id: channelId }]);
+     return c.json(member, status);
+   });

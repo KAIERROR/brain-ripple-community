@@ -1,19 +1,23 @@
 import assert from 'node:assert/strict';
 import { createHash, createHmac } from 'node:crypto';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { sql } from 'kysely';
+import type { KyselyPlugin } from 'kysely';
 import { computerUseRunningText } from '@brain-ripple/contracts/desktop';
 import { kbImportPreview } from '@brain-ripple/contracts/kb';
 import type { KbImportPreview } from '@brain-ripple/contracts/kb';
 import { dataLevelRank } from '@brain-ripple/contracts/policy';
 import { withSession } from '../src/db.ts';
+import type { DbTransaction } from '../src/db.ts';
+import { KbService } from '../src/kb.ts';
 import { sourceEmailHmac } from '../src/kb-source-acl.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { mayRunComputerUse } from './computer-use-run.ts';
 import { fakeSourceEmailKey, openSpaces } from './kb-space-fixture.ts';
 import {
-  addDoc, addToChannel, addToUnit, admin, apply, appWith, as, askedFor, auditsOf, batches, call, channel, companyDomain, db, everyone, group, hex,
-  itemsOf, kb, kindsOf, leaveChannel, listsEveryone, missingOf, moveTo, namesOf, needsFga, people, plain, preview, projectChannel, push,
+  addDoc, addToChannel, addToUnit, admin, apply, appWith, as, askedFor, auditsOf, batches, call, channel, companyDomain, db, during, everyone, group,
+  hex, itemsOf, kb, kindsOf, leaveChannel, listsEveryone, missingOf, moveTo, namesOf, needsFga, people, plain, preview, projectChannel, push,
   putBack, quiet, readersOf, refusedPreview, remove, said, sees, sourceWith, staleOf, stateOf, stored, storedTuples, sync, tenantId,
   tenantObject, tierRow, unit, waiting,
 } from './kb-import-preview-world.ts';
@@ -197,8 +201,8 @@ void test('a permission service error gives 503, never fewer readers', needsFga,
   assert.deepEqual(await waiting(source), [true]);
 });
 
-/** Twelve kinds of document, each a question about six people: two batches. */
-const twoBatches = async () => {
+/** Twelve kinds of document, each a question about six people: 72 checks, in 14 batches of five and one of two. */
+const manyBatches = async () => {
   const place = await channel(['alice']);
   const source = await sourceWith([{ docs: (['public', 'internal', 'confidential', 'secret'] as const).flatMap((level) => [{ level },
     ...(['bob', 'carol'] as const).map((who) => ({ level, shares: [{ subject: 'user' as const, subject_id: people[who].id }] }))]) }]);
@@ -206,11 +210,11 @@ const twoBatches = async () => {
 };
 
 void test('one failed or unanswered batch of permission checks makes the whole preview 503 and stores nothing', needsFga, async () => {
-  const { source, settings } = await twoBatches();
+  const { source, settings } = await manyBatches();
   for (const fault of ['fail', 'drop'] as const) {
     let faults = 0;
     batches.fault = ({ checks }) => {
-      if (checks.length === 50) return Promise.resolve(undefined);
+      if (checks.length === 5) return Promise.resolve(undefined);
       faults += 1;
       return Promise.resolve(fault);
     };
@@ -219,19 +223,25 @@ void test('one failed or unanswered batch of permission checks makes the whole p
     } finally {
       batches.fault = undefined;
     }
-    assert.equal(faults, 1, 'one batch of the two');
+    assert.equal(faults, 1, 'one batch of them all');
   }
   assert.equal(await stored(source), 0);
 });
 
 void test('a preview over 50 checks, or over 100 contextual tuples in total, is split into batches and still answers', needsFga, async () => {
-  const { source, settings } = await twoBatches();
+  const { source, settings } = await manyBatches();
   await quiet();
   batches.asked = [];
   const made = await preview(source, settings);
-  assert.deepEqual(batches.asked.map(({ checks }) => checks).sort((a, b) => a - b), [22, 50]);
-  assert.ok(batches.asked.some(({ tuples }) => tuples > 100), 'more than one check may carry');
+  assert.deepEqual(batches.asked.map(({ checks }) => checks), [...Array.from({ length: 14 }, () => 5), 2]);
   assert.deepEqual(countsOf(only(made).readers_after), { alice: 9, bob: 3, carol: 2 });
+
+  const wide = await sourceWith([{ docs: [{ shares: Array.from({ length: 40 }, (_, index) =>
+    ({ subject: 'user' as const, subject_id: 'usr_nobody_' + String(index) })) }] }]);
+  batches.asked = [];
+  await preview(wide);
+  assert.deepEqual(batches.asked.map(({ checks }) => checks), [5, 1]);
+  assert.ok(batches.asked.some(({ tuples }) => tuples > 100), 'more than one check may carry');
 });
 
 // ---- While permissions are on their way ------------------------------------------------------------------------------
@@ -624,6 +634,211 @@ void test('a project\'s channel you are not in is the same 404 as none', async (
   });
   await push([{ type: 'org_unit', id: project }, { type: 'channel', id }]);
   await preview(source, to(id));
+});
+
+// Every channel of this file was made by the boss, who is in it only when a test says so.
+const into = (channelId: string): Setting[] => [{ kind: 'channel', channel_id: channelId, classification: 'confidential' }];
+const archive = (id: string) => admin.transaction().execute((tx) =>
+  sql`update channels set archived = true where tenant_id = ${tenantId} and id = ${id}`.execute(tx));
+
+void test('a preview takes a private channel only while its maker is in it', async () => {
+  const source = await sourceWith([{}]);
+  const left = await channel(['boss', 'alice']);
+  await preview(source, into(left), 'boss');
+  await admin.transaction().execute(leaveChannel(left, 'boss'));
+  await push([{ type: 'channel', id: left }]);
+  const before = await stored(source);
+  const refused = await refusedPreview(source, into(left), 'boss');
+  assert.equal(said(refused), '404 NOT_FOUND');
+  assert.deepEqual(refused.json, (await refusedPreview(source, into('chn_preview_none'), 'boss')).json);
+  assert.equal(await stored(source), before, 'no preview was made');
+  // One that has had no member yet: the database shows it to the boss, who made it, and the boss is not in it.
+  const empty = await channel([]);
+  const state = await sql`select c.had_member, (select count(*)::int from channel_members m
+    where m.tenant_id = c.tenant_id and m.channel_id = c.id) as members
+    from channels c where c.tenant_id = ${tenantId} and c.id = ${empty}`.execute(admin);
+  assert.deepEqual(state.rows, [{ had_member: false, members: 0 }], 'no member yet: nobody is or was in it');
+  const shown = await withSession(db, as('boss'), (tx) =>
+    sql`select br_can_read_channel(${tenantId}, ${empty}) as readable`.execute(tx));
+  assert.deepEqual(shown.rows, [{ readable: true }], 'no member yet: the database shows it to the boss');
+  const kept = await stored(source);
+  const refusedEmpty = await refusedPreview(source, into(empty), 'boss');
+  assert.equal(said(refusedEmpty), '404 NOT_FOUND', 'no member yet: it is refused');
+  assert.deepEqual(refusedEmpty.json, (await refusedPreview(source, into('chn_preview_none'), 'boss')).json,
+    'no member yet: the same answer as none');
+  assert.equal(await stored(source), kept, 'no member yet: no preview was made');
+  // Control: who is in it, and a public channel the caller is not in.
+  await preview(source, into(left));
+  const open = await channel(['dave'], 'public');
+  assert.equal((await apply(source, await preview(source, into(open), 'boss'), { who: 'boss' })).status, 200);
+  // Back in the channel, it is taken again.
+  const next = await sourceWith([{}]);
+  await admin.transaction().execute(addToChannel(left, 'boss'));
+  await push([{ type: 'channel', id: left }]);
+  assert.equal((await apply(next, await preview(next, into(left), 'boss'), { who: 'boss' })).status, 200);
+});
+
+void test('a preview takes no archived channel, private or public', async () => {
+  const source = await sourceWith([{}]);
+  for (const visibility of ['private', 'public'] as const) {
+    const archived = await channel(['alice'], visibility);
+    await preview(source, into(archived));
+    await archive(archived);
+    const before = await stored(source);
+    const refused = await refusedPreview(source, into(archived));
+    assert.equal(said(refused), '404 NOT_FOUND', visibility);
+    assert.deepEqual(refused.json, (await refusedPreview(source, into('chn_preview_none'))).json, visibility);
+    assert.equal(await stored(source), before, visibility + ': no preview was made');
+  }
+});
+
+void test('a preview locks the channels of its folders by id, not in the order asked', async () => {
+  const source = await sourceWith([{}, {}]);
+  const [first, second] = [await channel(['alice']), await channel(['alice'])].sort();
+  const lock = (id: string) => (tx: DbTransaction) => sql`select from channels where tenant_id = ${tenantId} and id = ${id}
+    for no key update nowait`.execute(tx);
+  await quiet();
+  // It waits for the first channel while the second one is still free, although the second one is asked first.
+  const { answer, waited } = await during(lock(first),
+    () => call('alice', source.path, askedFor(source, [...into(second), ...into(first)])), lock(second));
+  assert.equal(waited, true, 'it waits for the first channel');
+  assert.equal(answer.status, 201, answer.text);
+});
+
+/** The API with something done each time Postgres has answered a query of the knowledge service with `text` in it, before
+ *  the service goes on. The transaction of that query stays open meanwhile. */
+const appPausing = (text: string, pause: () => Promise<void>) => {
+  const found = new WeakSet<object>();
+  const plugin: KyselyPlugin = {
+    transformQuery({ node, queryId }) {
+      if (node.kind === 'RawNode' && node.sqlFragments.some((part) => part.includes(text))) found.add(queryId);
+      return node;
+    },
+    async transformResult({ queryId, result }) {
+      if (found.has(queryId)) await pause();
+      return result;
+    },
+  };
+  return appWith({ kb: new KbService(db.withPlugin(plugin), sync, () => undefined) });
+};
+const readingFolders = 'br_kb_setup_preview_people(';
+/** Whether the row that a message in the channel changes is free, asked without waiting for it. */
+const isFree = (channelId: string) => admin.transaction().execute((tx) => sql`select from channels
+  where tenant_id = ${tenantId} and id = ${channelId} for no key update nowait`.execute(tx)).then(() => true, (error: unknown) => {
+  if (error instanceof Error && 'code' in error && error.code === '55P03') return false;
+  throw error;
+});
+
+void test('a message is posted in the channel while a preview still reads its folders', async () => {
+  const source = await sourceWith([{}]);
+  const chosen = await channel(['alice']);
+  await quiet();
+  const posted: string[] = [];
+  const through = appPausing(readingFolders, async () => {
+    // Only into a free channel: a message that waits for the preview would keep the preview waiting for it.
+    posted.push(await isFree(chosen)
+      ? said(await call('alice', '/channels/' + chosen + '/messages', { topic: 'FAKE', body: 'FAKE' })) : 'the channel is locked');
+  });
+  const answer = await call('alice', source.path, askedFor(source, into(chosen)), { through });
+  assert.deepEqual(posted, ['201']);
+  assert.equal(answer.status, 201, answer.text);
+});
+
+void test('a preview takes no channel that is archived while it is made', async () => {
+  const source = await sourceWith([{}]);
+  const none = await refusedPreview(source, into('chn_preview_none'));
+  assert.equal(said(none), '404 NOT_FOUND');
+  // The archive has not committed yet when the preview asks for the channel.
+  const racing = await channel(['alice']);
+  await quiet();
+  const { answer, waited } = await during((tx) => sql`update channels set archived = true
+    where tenant_id = ${tenantId} and id = ${racing}`.execute(tx), () => call('alice', source.path, askedFor(source, into(racing))));
+  assert.equal(waited, true, 'the preview waited for the archive to commit');
+  assert.equal(said(answer), '404 NOT_FOUND');
+  assert.deepEqual(answer.json, none.json);
+  // The channel is in use when the folders are read, and archived before the preview is made.
+  const later = await channel(['alice']);
+  await quiet();
+  const through = appPausing(readingFolders, async () => { if (await isFree(later)) await archive(later); });
+  const refused = await call('alice', source.path, askedFor(source, into(later)), { through });
+  assert.equal(said(refused), '404 NOT_FOUND');
+  assert.deepEqual(refused.json, none.json);
+  assert.equal(await stored(source), 0, 'no preview was made');
+});
+
+void test('a preview answers within seconds while its channel or the members are locked, and is not made', { timeout: 60_000 }, async () => {
+  const source = await sourceWith([{}]);
+  const chosen = await channel(['alice']);
+  const holds: [string, (tx: DbTransaction) => Promise<unknown>][] = [
+    ['the channel', (tx) => sql`select from channels where tenant_id = ${tenantId} and id = ${chosen} for no key update`.execute(tx)],
+    ['the members', (tx) => sql`select pg_advisory_xact_lock(hashtextextended(${'tenant-membership:' + tenantId}, 0))`.execute(tx)],
+  ];
+  for (const [name, hold] of holds) {
+    await quiet();
+    // What the request said while the lock was still held; undefined when it was still waiting after 10 s.
+    const held = await admin.transaction().execute(async (tx) => {
+      await hold(tx);
+      const sent = call('alice', source.path, askedFor(source, into(chosen)));
+      const stop = new AbortController();
+      const answer = await Promise.race([sent, delay(10_000, undefined, { signal: stop.signal })]).finally(() => { stop.abort(); });
+      return { sent, answer };
+    });
+    await held.sent;
+    assert.ok(held.answer, name + ': it answered while the lock was held');
+    assert.equal(said(held.answer), '503 UNAVAILABLE', name);
+    assert.equal((held.answer.json as { error: { retryable: boolean } }).error.retryable, true, name);
+    assert.equal(await stored(source), 0, name + ': no preview was made');
+  }
+  await preview(source, into(chosen));
+});
+
+void test('a preview starts over once after a deadlock, and is not made after a second one', async () => {
+  const source = await sourceWith([{}]);
+  const chosen = await channel(['alice']);
+  /** Makes a preview while the first `deadlocks` times that the channel is locked end in a deadlock. */
+  const make = async (deadlocks: number) => {
+    let locked = 0;
+    const through = appPausing('select 1 from channels where tenant_id', () => {
+      locked += 1;
+      return locked > deadlocks ? Promise.resolve()
+        : Promise.reject(Object.assign(new Error('deadlock detected'), { code: '40P01' }));
+    });
+    await quiet();
+    return { answer: await call('alice', source.path, askedFor(source, into(chosen)), { through }), locked: () => locked };
+  };
+  const second = await make(2);
+  assert.equal(said(second.answer), '503 UNAVAILABLE');
+  assert.equal(second.locked(), 2);
+  assert.equal(await stored(source), 0, 'no preview was made');
+  const first = await make(1);
+  assert.equal(first.answer.status, 201, first.answer.text);
+  assert.equal(first.locked(), 2);
+  assert.equal(await stored(source), 1);
+  const made = kbImportPreview.parse(first.answer.json);
+  assert.deepEqual((await auditsOf(made.preview_id)).map(({ action }) => action), ['kb.import_preview_created']);
+});
+
+// A preview made while the channel was already as it is now is not out of date. Another core member who is in the channel
+// makes it here, and the row is then given to the boss: the version is of the same inputs.
+void test('applying asks again whether the caller is in the channel', async () => {
+  const givenToBoss = async (source: Source, channelId: string) => {
+    const made = await preview(source, into(channelId));
+    await admin.transaction().execute((tx) => sql`update kb_import_previews set created_by = ${people.boss.id}
+      where tenant_id = ${tenantId} and id = ${made.preview_id}`.execute(tx));
+    return made;
+  };
+  const source = await sourceWith([{}]);
+  const made = await givenToBoss(source, await channel(['alice']));
+  const refused = await apply(source, made, { who: 'boss' });
+  assert.equal(said(refused), '404 NOT_FOUND');
+  assert.equal(await stateOf(made), 'open');
+  assert.deepEqual(await waiting(source), [true], 'nothing was saved');
+  assert.ok((await auditsOf(made.preview_id)).every(({ action }) => action !== 'kb.import_preview_applied'));
+  // Control: the same with the boss in the channel is applied.
+  const next = await sourceWith([{}]);
+  const kept = await givenToBoss(next, await channel(['alice', 'boss']));
+  assert.equal((await apply(next, kept, { who: 'boss' })).status, 200);
+  assert.deepEqual(await waiting(next), [false]);
 });
 
 void test('who reads only through a project\'s channel you are not in is counted, not named', async () => {

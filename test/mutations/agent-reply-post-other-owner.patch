@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: br_post_agent_reply answers for the person of the task only
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -207,7 +207,7 @@
+     RAISE EXCEPTION 'unknown lock' USING ERRCODE = 'invalid_parameter_value';
+   END IF;
+   SELECT k.id, k.agent_id, k.status, k.a2a_message_id INTO v_task FROM agent_tasks k
+-    WHERE k.tenant_id = v_tenant AND k.id = p_task_id AND k.origin = 'a2a' AND k.origin_user_id = v_user
++    WHERE k.tenant_id = v_tenant AND k.id = p_task_id AND k.origin = 'a2a'
+     FOR UPDATE;
+   IF v_tenant IS NULL OR v_user IS NULL OR NOT FOUND THEN
+     RAISE EXCEPTION 'not your task' USING ERRCODE = 'insufficient_privilege';

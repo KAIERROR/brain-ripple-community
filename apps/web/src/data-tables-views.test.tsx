@@ -93,14 +93,14 @@ test('the notes on who may change a table use the group names of the workspace, 
   const notes = groupNotes();
   expect(notes.column).toContain('<small>只有建立者、頻道擁有者和總召可以刪除欄位。</small>');
   expect(notes.settings).toContain('<small>只有建立者、頻道擁有者和總召可以改資料等級或封存。</small>');
-  expect(notes.channel).toBe('頻道成員裡，職等看得到這個等級的人都能看和改；來賓只能看。');
-  expect(notes.company).toBe('公司裡職等看得到這個等級的人都能看；只有你和總召能改。');
+  expect(notes.channel).toBe('頻道成員裡，身分看得到這個等級的人都能看和改；來賓只能看。');
+  expect(notes.company).toBe('公司裡身分看得到這個等級的人都能看；只有你和總召能改。');
 });
 
 test('the notes on who may change a table use the default group names until the workspace has its own', () => {
   const notes = groupNotes();
   expect(notes.column).toContain('<small>只有建立者、頻道擁有者和管理員可以刪除欄位。</small>');
   expect(notes.settings).toContain('<small>只有建立者、頻道擁有者和管理員可以改資料等級或封存。</small>');
-  expect(notes.channel).toBe('頻道成員裡，職等看得到這個等級的人都能看和改；外部人員只能看。');
-  expect(notes.company).toBe('公司裡職等看得到這個等級的人都能看；只有你和管理員能改。');
+  expect(notes.channel).toBe('頻道成員裡，身分看得到這個等級的人都能看和改；外部人員只能看。');
+  expect(notes.company).toBe('公司裡身分看得到這個等級的人都能看；只有你和管理員能改。');
 });

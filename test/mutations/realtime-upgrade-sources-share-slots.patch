@@ -1,0 +1,15 @@
+# test: apps/api/test/realtime.integration.ts
+# expect-red: a source that used up its slots takes none from another source, with or without a cookie
+diff --git a/apps/api/src/realtime.ts b/apps/api/src/realtime.ts
+index be1760041..0198baa2c 100644
+--- a/apps/api/src/realtime.ts
++++ b/apps/api/src/realtime.ts
+@@ -214,7 +214,7 @@ export function attachRealtime(server: Server, options: GatewayOptions) {
+     // Every upgrade takes a slot of its source before the handshake; one that ends in a connection gives it back in
+     // accept(). With and without a session cookie count apart, so upgrades without one leave room for signed-in people.
+     const headers = requestHeaders(request);
+-    const source = sourceOf(headers);
++    const source = 'unknown';
+     const withCookie = hasSessionCookie(headers);
+     const slot = upgradeLimit.take((withCookie ? 'signed:' : 'anon:') + source);
+     if (!slot) {

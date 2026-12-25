@@ -97,6 +97,7 @@ export function createMockMembers(me: { id: string; name: string }): MembersApi 
     confirmTierChange: (): Promise<never> => { throw new ApiFailure(404); },
     rejectTierChange: (): Promise<never> => { throw new ApiFailure(404); },
     withdrawTierChange: (): Promise<never> => { throw new ApiFailure(404); },
+    lateChanges: () => kept({ count: 0, since: null }),
     transferAdmin: (userId): Promise<string> => {
       if (admin !== me.id) throw new ApiFailure(403);
       if (userId === me.id || find(userId)?.tier !== 'core') throw new ApiFailure(400);

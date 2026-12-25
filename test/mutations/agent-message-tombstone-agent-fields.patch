@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: a removed Agent message is a tombstone with none of its Agent fields: no locked, no reply_to
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -167,7 +167,7 @@ function toMessage(row: MessageRow) {
+     ...(row.origin && row.deleted_at === null && { origin: row.origin }),
+     ...(lineOffersTakeover(row) && { offers_takeover: true }),
+     // The Agent fields of an Agent message; a tombstone keeps none of them either.
+-    ...(row.kind === 'agent_message' && row.deleted_at === null && {
++    ...(row.kind === 'agent_message' && {
+       agent_id: row.agent_id ?? undefined, agent_owner_id: row.agent_owner_id ?? undefined,
+       expects_reply: row.expects_reply ?? undefined, reply_to: row.reply_to ?? undefined, depth: row.depth ?? undefined,
+       agent_name: row.agent_name ?? undefined, agent_kind: row.agent_kind ?? undefined, locked: row.agent_lock ?? undefined,

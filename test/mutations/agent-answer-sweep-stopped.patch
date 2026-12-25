@@ -1,0 +1,33 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: after a stop, answers are still posted
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -76,7 +76,7 @@
+ BEGIN
+   SELECT g.id, g.message_id, g.merged_task_id, g.stopped_at INTO v_group FROM agent_ask_groups g
+     WHERE g.tenant_id = p_tenant AND g.id = p_group FOR UPDATE;
+-  IF NOT FOUND OR v_group.merged_task_id IS NOT NULL OR v_group.stopped_at IS NOT NULL THEN
++  IF NOT FOUND OR v_group.merged_task_id IS NOT NULL THEN
+     RETURN NULL;
+   END IF;
+   SELECT m.id, m.channel_id, m.topic, m.author_id, m.agent_id, k.data_level, k.limited_touched INTO v_ask
+@@ -300,8 +300,7 @@
+   AS $$ SELECT EXISTS (SELECT FROM agent_ask_groups g
+     JOIN messages m ON m.tenant_id = g.tenant_id AND m.id = g.message_id
+     WHERE g.tenant_id = p_tenant AND g.id = p_group AND g.merged_task_id IS NULL AND m.deleted_at IS NULL
+-      AND CASE WHEN g.stopped_at IS NOT NULL THEN g.deadline_at <= now() AND EXISTS (SELECT FROM agent_message_targets t
+-          WHERE t.tenant_id = g.tenant_id AND t.message_id = g.message_id AND t.state = 'waiting')
++      AND CASE WHEN false THEN false
+         ELSE g.deadline_at <= now() OR NOT EXISTS (SELECT FROM agent_message_targets t
+           JOIN agent_tasks k ON k.tenant_id = t.tenant_id AND k.id = t.reply_task_id
+           WHERE t.tenant_id = g.tenant_id AND t.message_id = g.message_id AND t.state = 'waiting'
+@@ -341,7 +340,7 @@
+     SELECT g.stopped_at INTO v_stopped FROM agent_ask_groups g
+       WHERE g.tenant_id = v_tenant AND g.id = r.id FOR UPDATE SKIP LOCKED;
+     CONTINUE WHEN NOT FOUND OR NOT br_a2a_group_due(v_tenant, r.id);
+-    IF v_stopped IS NOT NULL THEN
++    IF false THEN
+       UPDATE agent_message_targets t SET state = 'timeout', updated_at = now()
+         WHERE t.tenant_id = v_tenant AND t.message_id = r.message_id AND t.state = 'waiting';
+       CONTINUE;

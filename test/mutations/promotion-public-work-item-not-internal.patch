@@ -1,0 +1,15 @@
+# test: apps/api/test/promotions.integration.ts
+# expect-red: a guest who was not invited does not read a work item promoted from a public channel by default
+diff --git a/packages/contracts/src/promotions.ts b/packages/contracts/src/promotions.ts
+index f86d2daf..c22af8dd 100644
+--- a/packages/contracts/src/promotions.ts
++++ b/packages/contracts/src/promotions.ts
+@@ -35,7 +35,7 @@ export const promotionStatusLabels: Readonly<Record<PromotionStatus, string>> =
+  */
+ export function promotionLevels(target: PromotionTargetKind, channel: DataLevel): readonly DataLevel[] {
+   if (target === 'decision' && dataLevelRank[channel] > dataLevelRank.internal) return [];
+-  const usual: DataLevel = target === 'decision' ? 'confidential' : channel === 'public' ? 'internal' : channel;
++  const usual: DataLevel = target === 'decision' ? 'confidential' : channel;
+   return [usual, ...dataLevel.options.filter((level) => level !== usual && dataLevelRank[level] >= dataLevelRank[channel])];
+ }
+ /** What the form says before somebody picks one of these levels: who will read it. */

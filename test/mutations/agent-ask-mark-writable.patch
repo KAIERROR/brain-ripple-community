@@ -1,0 +1,10 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: only a code and an item id
+diff --git a/apps/api/migrations/196-agent-ask.sql b/apps/api/migrations/196-agent-ask.sql
+--- a/apps/api/migrations/196-agent-ask.sql
++++ b/apps/api/migrations/196-agent-ask.sql
+@@ -376,3 +376,4 @@
+   br_release_agent_ask(text, text, integer, text[]), br_a2a_reply_started(text) FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION br_link_agent_message(text, text), br_post_agent_ask(text, text, text, text[], text[]),
+   br_release_agent_ask(text, text, integer, text[]), br_a2a_reply_started(text) TO brain_ripple_app;
++GRANT UPDATE (agent_ask, work_item_id) ON messages TO brain_ripple_app;

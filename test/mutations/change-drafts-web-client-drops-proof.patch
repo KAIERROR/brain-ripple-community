@@ -1,0 +1,14 @@
+# test: apps/web/src/change-drafts.test.tsx
+# expect-red: the client sends the version it read
+diff --git a/apps/web/src/change-drafts-api.ts b/apps/web/src/change-drafts-api.ts
+--- a/apps/web/src/change-drafts-api.ts
++++ b/apps/web/src/change-drafts-api.ts
+@@ -32,7 +32,7 @@
+   },
+   async apply(id, version, proof) {
+     return changeDraftApplied.parse(await request(changeDraftApiPaths.apply(encodeURIComponent(id)),
+-      changeDraftApply.parse({ version, desktop_proof: proof }), 'POST', messages, worded));
++      changeDraftApply.parse({ version }), 'POST', messages, worded));
+   },
+   async cancel(id) { await request(changeDraftApiPaths.cancel(encodeURIComponent(id)), {}, 'POST', messages, worded); },
+ };

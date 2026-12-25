@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asking.integration.ts
+# expect-red: the Bridge went offline while the card waited
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1649,7 +1649,7 @@ export class Orchestrator {
+     const speech = channelId && !local ? await approvedA2aSpeech(tx, session, channelId, body) : null;
+     const limited = await this.limitedToOwn(tx, session, task, targets);
+     // Again at the press: the switch, the message that started the task, the channel or its Bridge may have changed since.
+-    const askRefused = await askRefusal(this, tx, session, task, bridgeId, { kind: 'release', cardId });
++    const askRefused = await askRefusal(this, tx, session, task, task.claimed_by_bridge, { kind: 'release', cardId });
+     let result: Omit<A2aPostResult, 'refused'> & { refused?: A2aReplyReason | 'already_asked' }
+       = { refused: limited ? 'limited_source' : askRefused ? askRefusalReason(askRefused) : 'permission' };
+     if (speech?.body && !limited && askRefused === null) {

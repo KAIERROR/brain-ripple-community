@@ -1,0 +1,13 @@
+# test: apps/web/e2e/people-access.spec.ts
+# expect-red: 權限變更太久沒生效：管理員看得到有幾筆、從什麼時候開始，生效後自己消失；不是管理員的人問不到
+diff --git a/apps/web/src/people-access.tsx b/apps/web/src/people-access.tsx
+--- a/apps/web/src/people-access.tsx
++++ b/apps/web/src/people-access.tsx
+@@ -381,7 +381,6 @@
+     const timer = setInterval(read, 60_000);
+     return () => { clearInterval(timer); };
+   }, [read]);
+-  useRereadOnReturn(read);
+   const text = late && lateText(late);
+   return text ? <p className="notice" role="status">{text}</p> : null;
+ }

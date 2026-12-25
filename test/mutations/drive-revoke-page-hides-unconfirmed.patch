@@ -1,0 +1,15 @@
+# test: apps/web/src/drive-settings.test.tsx
+# expect-red: unlinking knows whether Google confirmed it
+diff --git a/apps/web/src/drive-settings.tsx b/apps/web/src/drive-settings.tsx
+index 48930ba6..f1654394 100644
+--- a/apps/web/src/drive-settings.tsx
++++ b/apps/web/src/drive-settings.tsx
+@@ -17,7 +17,7 @@ export function GoogleAccessLink() {
+ 
+ /** True when Google confirmed that the grant ended; false when it is only deleted here. */
+ export async function unlinkDrive() {
+-  return await request(driveApiPaths.link, undefined, 'DELETE') === null;
++  return await request(driveApiPaths.link, undefined, 'DELETE') !== undefined;
+ }
+ 
+ export function DriveUnconfirmed() {

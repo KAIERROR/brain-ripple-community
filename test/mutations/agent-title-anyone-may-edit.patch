@@ -1,10 +1,9 @@
 # test: apps/api/test/agents.integration.ts
 # expect-red: title is set at creation, changed and removed by whoever may rename it; only who may use the Agent reads it
 diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
-index bf8fa5a..8fbabb6 100644
 --- a/apps/api/src/agents.ts
 +++ b/apps/api/src/agents.ts
-@@ -673,7 +673,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
+@@ -719,7 +719,7 @@
      const precheck = await run(session, async (tx) => {
        const found = await access.confirmedLevelOf(tx, session, agentId);
        if (!found) throw new ApiError('NOT_FOUND');
@@ -13,12 +12,12 @@ index bf8fa5a..8fbabb6 100644
        else if (found.row.owner_id !== session.userId) throw new ApiError('FORBIDDEN');
        if (sharing && found.row.kind !== 'team') throw new ApiError('BAD_REQUEST');
        // only a personal Agent has the switch; its owner is the only one who reaches this line for one.
-@@ -687,7 +687,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
+@@ -732,7 +732,7 @@
        const before = (await sql<AgentRow>`select * from agents where tenant_id = ${session.tenantId} and id = ${agentId}
          for update`.execute(tx)).rows.at(0);
        if (!before) throw new ApiError('NOT_FOUND');
 -      if (before.kind === 'team') await sync.require(tx, session, 'manage_team_agents');
 +      if (before.kind === 'team' && input.title === undefined) await sync.require(tx, session, 'manage_team_agents');
+       if (regrant) sync.expectAgentMark(tx, session.tenantId, agentId);
        // A scope set meanwhile: changing it now would widen without the second core member.
        if (scopeTo !== undefined && before.channel_scope_id !== null && before.channel_scope_id !== scopeTo) {
-         throw new ApiError('CONFLICT');

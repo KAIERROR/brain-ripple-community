@@ -1,15 +1,15 @@
 # test: apps/api/test/kb.integration.ts
 # expect-red: a move under a new file name takes a name a link can hold and keeps its own text under 1 MiB, as a rename does
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index f580e51..be885e1 100644
+index fbaa28c9b..335f193f3 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -896,7 +896,7 @@ export class KbService {
+@@ -1051,7 +1051,7 @@ export class KbService {
          if (renamed) {
            const own = rewriteLinksTo(row.body, doc.path, path, kbMaxFileBytes);
            if (own.body === null) return { status: 'too_large' as const };
 -          text = renamedText(row, path, own.body);
 +          text = renamedText(row, path, row.body);
          }
-         // The version goes first: a moved document is pending, so the version policy (edit right) would refuse it after.
-         // The database gives this version the new space when the row below moves (098 br_kb_move_revision_space).
+         // The last question before anything is written, with the document and the target space locked.
+         const readers = (await sql<KbMoveMoreReaders & { grew: boolean; asks: boolean }>`select grew, asks, people, people_count, others

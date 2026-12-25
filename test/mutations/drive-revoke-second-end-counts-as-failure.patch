@@ -1,0 +1,14 @@
+# test: apps/api/test/drive-revoke.integration.ts
+# expect-red: two unlinks at the same moment end the grant once, and nobody is told that it failed
+diff --git a/apps/api/src/drive.ts b/apps/api/src/drive.ts
+index 3f9b544e..a50dd72d 100644
+--- a/apps/api/src/drive.ts
++++ b/apps/api/src/drive.ts
+@@ -451,7 +451,6 @@ export async function deleteDriveGrant(tx: DbTransaction, userId: string): Promi
+   const held = (await sql<DeletedDriveGrant>`select coalesce("refreshToken", "accessToken") as stored
+     from "account" where id = ${account.id} for update`.execute(tx)).rows.at(0);
+   // The other request that was here first deleted it, asks Google and tells.
+-  if (account.has_token && !held?.stored) return null;
+   const scope = (account.scope ?? '').split(/[\s,]+/).filter((item) => item && item !== driveScope).join(',');
+   await sql`update "account" set "accessToken" = null, "refreshToken" = null, "idToken" = null,
+       "accessTokenExpiresAt" = null, "refreshTokenExpiresAt" = null, scope = ${scope || null}, "updatedAt" = now()

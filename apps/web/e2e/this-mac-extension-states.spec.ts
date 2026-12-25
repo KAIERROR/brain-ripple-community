@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext } from '@playwright/test';
 import type { DesktopOutput } from '@brain-ripple/contracts/desktop';
 import { DESKTOP_PROTOCOL } from '../src/desktop-ipc.tsx';
-import { rail } from './nav.ts';
+import { rail, signInHere } from './nav.ts';
 
 const webUrl = () => String((test.info().config.metadata as Record<string, unknown>)['webUrl']);
 const contexts: BrowserContext[] = [];
@@ -35,8 +35,7 @@ async function extensions(browser: Browser, listed: Extensions, narrow = false) 
   contexts.push(context);
   const page = await context.newPage();
   await page.goto(webUrl() + '/?as=bob');
-  await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(rail(page)).toBeVisible();
+  await signInHere(page);
   await context.addInitScript(({ protocol, list }: { protocol: number; list: Extensions }) => {
     Object.assign(window, {
       isTauri: true,
@@ -55,12 +54,12 @@ async function extensions(browser: Browser, listed: Extensions, narrow = false) 
   await expect(rail(page)).toBeVisible();
   await page.getByRole('button', { name: '設定', exact: true }).click();
   const mac = page.getByRole('region', { name: '這台 Mac' });
-  await mac.getByRole('navigation', { name: '這台 Mac 的設定' }).getByRole('button', { name: 'Skills 與 MCP', exact: true }).click();
+  await mac.getByRole('navigation', { name: '這台 Mac 的設定' }).getByRole('button', { name: '擴充工具（進階）', exact: true }).click();
   if (narrow) {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: '收起', exact: true }).click();
   }
-  return { page, ext: mac.getByRole('region', { name: '我的 skills、CLAUDE.md、MCP' }) };
+  return { page, ext: mac.getByRole('region', { name: '我的擴充工具' }) };
 }
 
 async function seesChangedFiles(ext: Awaited<ReturnType<typeof extensions>>['ext']) {
@@ -98,6 +97,6 @@ test('an older App: CLAUDE.md and skills say this version does not support them 
   const { ext } = await extensions(browser, olderApp);
   await expect(ext.getByText('這個版本還不支援。')).toHaveCount(2);
   await expect(ext).not.toContainText('沒有找到');
-  await expect(ext).toContainText('你的 Claude 設定裡沒有 MCP。');
+  await expect(ext).toContainText('你的 Claude 設定裡沒有擴充工具。');
   await ext.screenshot({ path: test.info().outputPath('extension-states-older-app.png') });
 });

@@ -135,8 +135,8 @@ describe('the three choices', () => {
     expect(page).toContain('之後新增的也看得到。Carol的身分不會變。');
     expect(html(<ChannelPreview name="Carol" preview={preview({ has_messages: false, folders: [], has_shared_docs: false })} />))
       .toContain('現在還沒有訊息、檔案或文件。');
-    const refused = choices({ choice: 'channel', channelId: 'chn_site', error: new ApiFailure(403, { 403: '對方的職等讀不到這個頻道的等級。' }) });
-    expect(refused).toContain('對方的職等讀不到這個頻道的等級。');
+    const refused = choices({ choice: 'channel', channelId: 'chn_site', error: new ApiFailure(403, { 403: '對方的身分讀不到這個頻道的等級。' }) });
+    expect(refused).toContain('對方的身分讀不到這個頻道的等級。');
     expect(refused).not.toContain('會看到 #');
   });
 

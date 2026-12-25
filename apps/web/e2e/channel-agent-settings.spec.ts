@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { category, channelMore, pickTopic, sidebar, signInHere } from './nav.ts';
+import { picture } from './picture.ts';
 
 // playwright.config.ts metadata: the main page (the only origin the sign-in fixture trusts) and the mock page.
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
@@ -71,7 +72,7 @@ test('頻道設定：Agent 自動發言還沒開放，已開的只能關；暫�
   await expect(paused).toBeVisible();
   expect(await panel(page).boundingBox()).toEqual({ x: 0, y: 0, width: 390, height: 844 });
   expect(await panel(page).evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
-  await page.screenshot({ path: test.info().outputPath('channel-agent-settings-narrow.png') });
+  await picture(page, 'channel-agent-settings-narrow', [panel(page), paused]);
 
   await paused.getByRole('button', { name: '恢復' }).click();
   await expect(panel(page)).toContainText('目前沒有暫停的 Agent。');

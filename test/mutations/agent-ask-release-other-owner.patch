@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: pressed twice at once
+diff --git a/apps/api/migrations/196-agent-ask.sql b/apps/api/migrations/196-agent-ask.sql
+--- a/apps/api/migrations/196-agent-ask.sql
++++ b/apps/api/migrations/196-agent-ask.sql
+@@ -324,8 +324,7 @@
+       JOIN agent_tasks k ON k.tenant_id = c.tenant_id AND k.id = c.task_id
+       JOIN handoffs h ON h.tenant_id = k.tenant_id AND h.id = k.handoff_id
+       JOIN agents a ON a.tenant_id = k.tenant_id AND a.id = k.agent_id
+-    WHERE c.tenant_id = v_tenant AND c.id = p_card_id AND c.origin_user_id = v_user AND k.origin_user_id = v_user
+-      AND a.owner_id = v_user
++    WHERE c.tenant_id = v_tenant AND c.id = p_card_id
+     FOR UPDATE OF k, c;
+   IF v_tenant IS NULL OR v_user IS NULL OR NOT FOUND THEN
+     RAISE EXCEPTION 'not your held question' USING ERRCODE = 'insufficient_privilege';

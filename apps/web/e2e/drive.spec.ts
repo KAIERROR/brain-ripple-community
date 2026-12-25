@@ -31,4 +31,18 @@ test('a person links their own Google Drive in settings and can unlink it again'
   await drive.getByRole('button', { name: '中斷連結' }).click();
   await expect(drive).toContainText('尚未連結');
   expect(await (await page.request.get('/api/drive')).json()).toEqual({ available: true, linked: false });
+
+  // Deleted here, but Google does not confirm: the page says so and where to finish it.
+  await drive.getByRole('button', { name: '連結 Google Drive' }).click();
+  await expect(drive).toContainText('已連結（唯讀）');
+  await page.route('**/api/drive/link', async route => {
+    if (route.request().method() !== 'DELETE') { await route.continue(); return; }
+    await route.fetch();
+    await route.fulfill({ json: { google_confirmed: false } });
+  });
+  await drive.getByRole('button', { name: '中斷連結' }).click();
+  await expect(drive.getByRole('alert')).toContainText('這邊已刪除，Google 那邊沒有確認');
+  await expect(drive.getByRole('alert')).toContainText('移除 Brain Ripple 的存取權');
+  await expect(drive.getByRole('link', { name: 'Google 帳號的存取權頁面' })).toHaveAttribute('href', 'https://myaccount.google.com/permissions');
+  await expect(drive).toContainText('尚未連結');
 });

@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: a message that asks for no reply opens no group
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -39,9 +39,6 @@
+ BEGIN
+   SELECT m.expects_reply, m.task_id, m.ask_group_id INTO v_message
+     FROM messages m WHERE m.tenant_id = NEW.tenant_id AND m.id = NEW.message_id;
+-  IF v_message.expects_reply IS NOT TRUE THEN
+-    RETURN NULL;
+-  END IF;
+   IF v_message.ask_group_id IS NULL THEN
+     v_group := 'agg_' || gen_random_uuid();
+     INSERT INTO agent_ask_groups (id, tenant_id, message_id, asker_task_id, expected, deadline_at)

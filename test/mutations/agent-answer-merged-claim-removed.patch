@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: a removed question starts no merged run at its deadline
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -155,9 +155,6 @@
+       AND br_a2a_merged_group(v_tenant, k.id) IS NOT NULL;
+   IF v_tenant IS NULL OR v_user IS NULL OR NOT FOUND THEN
+     RAISE EXCEPTION 'not your task' USING ERRCODE = 'insufficient_privilege';
+-  END IF;
+-  IF v_task.removed THEN
+-    RETURN 'removed';
+   END IF;
+   IF br_channel_has_guest(v_task.channel_id) THEN
+     RETURN 'guest_present';

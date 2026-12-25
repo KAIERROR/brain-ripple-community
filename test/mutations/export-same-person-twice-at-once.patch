@@ -1,0 +1,15 @@
+# test: apps/api/test/departed-export-parts.integration.ts
+# expect-red: the hourly limit leaves room for a very large space, and one person builds one part at a time
+diff --git a/apps/api/src/rate-limit.ts b/apps/api/src/rate-limit.ts
+index 3bd884f..d230e51 100644
+--- a/apps/api/src/rate-limit.ts
++++ b/apps/api/src/rate-limit.ts
+@@ -43,7 +43,7 @@
+   const busy = new Set<string>();
+   return {
+     enter(key) {
+-      if (busy.has(key) || busy.size >= total) return null;
++      if (busy.size >= total) return null;
+       busy.add(key);
+       let held = true;
+       return () => {

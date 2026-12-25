@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-late.integration.ts
+# expect-red: a company that has waited thirty days is confirmed by the next rebuild
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -699,7 +699,7 @@ export class AuthzSync {
+ 
+   private async markSynced(tx: DbTransaction, tenantId: string, object: AuthzObject, version: string) {
+     if (object.type === 'tenant') {
+-      const pending = (await sql<{ ms: number }>`select (extract(epoch from clock_timestamp() - updated_at) * 1000)::float8 as ms
++      const pending = (await sql<{ ms: number }>`select (extract(epoch from clock_timestamp() - updated_at) * 1000)::int as ms
+         from authz_sync where tenant_id = ${tenantId} and object_type = 'tenant' and object_id = ${object.id}
+         and synced_version < version`.execute(tx)).rows.at(0);
+       if (pending) this.log('[authz] tenant confirmed ' + String(Math.round(pending.ms)) + ' ms after it went pending');

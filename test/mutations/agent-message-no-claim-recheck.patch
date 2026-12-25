@@ -1,0 +1,16 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: the claim of a reply task checks W-1 again: the asker left the channel, the task fails for permission
+diff --git a/apps/api/migrations/178-a2a-dispatch.sql b/apps/api/migrations/178-a2a-dispatch.sql
+--- a/apps/api/migrations/178-a2a-dispatch.sql
++++ b/apps/api/migrations/178-a2a-dispatch.sql
+@@ -291,10 +291,6 @@ BEGIN
+   IF br_channel_has_guest(v_task.channel_id) THEN
+     RETURN 'guest_present';
+   END IF;
+-  v_reason := br_a2a_w1(v_tenant, v_task.a2a_asker_id, v_task.speaker, v_task.agent_id, v_task.channel_id);
+-  IF v_reason IS NOT NULL THEN
+-    RETURN v_reason;
+-  END IF;
+   IF (SELECT a.paused FROM br_a2a_target(v_task.agent_id, v_task.channel_id) a) THEN
+     RETURN 'agent_paused';
+   END IF;

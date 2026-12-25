@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: a fixed question is a round trip of its thread
+# expect-red: refused for the thread limit, the card waits
+diff --git a/apps/api/migrations/196-agent-ask.sql b/apps/api/migrations/196-agent-ask.sql
+--- a/apps/api/migrations/196-agent-ask.sql
++++ b/apps/api/migrations/196-agent-ask.sql
+@@ -283,7 +283,7 @@
+   INSERT INTO messages (id, tenant_id, channel_id, seq, topic, body, author_id, kind, agent_id, task_id, expects_reply,
+       depth, work_item_id, agent_ask)
+     VALUES (v_message, v_tenant, v_channel, v_seq - 1, v_topic, v_question, v_asker, 'agent_message', v_task.agent_id,
+-      v_task.id, true, 1, v_item.item_id, p_ask);
++      v_task.id, false, 1, v_item.item_id, p_ask);
+   -- The server's answer in the asked Agent's place. task_id must name a task: the asking one, no other exists.
+   INSERT INTO messages (id, tenant_id, channel_id, seq, topic, body, author_id, kind, agent_id, task_id, expects_reply,
+       reply_to, depth, work_item_id, agent_ask, agent_ask_owner_id)

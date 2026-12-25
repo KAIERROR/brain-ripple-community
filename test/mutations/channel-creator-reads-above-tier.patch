@@ -1,0 +1,13 @@
+# test: apps/api/test/tier-changes.integration.ts
+# expect-red: a creator lowered below their channel no longer reads it through created_by
+diff --git a/apps/api/migrations/204-channel-creator-reads-as-member.sql b/apps/api/migrations/204-channel-creator-reads-as-member.sql
+--- a/apps/api/migrations/204-channel-creator-reads-as-member.sql
++++ b/apps/api/migrations/204-channel-creator-reads-as-member.sql
+@@ -26,7 +26,6 @@ CREATE OR REPLACE FUNCTION br_can_read_channel(p_tenant text, p_channel text) RE
+         AND (((c.visibility = 'public' AND br_tier() <> 'guest') OR (c.created_by = br_user() AND c.unit_id IS NULL
+               AND NOT c.had_member
+               AND NOT EXISTS (SELECT FROM channel_members e WHERE e.tenant_id = c.tenant_id AND e.channel_id = c.id)))
+-            AND br_data_level_rank(c.data_level) <= coalesce(br_data_level_rank(br_tier_max_level(br_tier())), 0)
+           OR EXISTS (SELECT FROM channel_members m WHERE m.tenant_id = c.tenant_id AND m.channel_id = c.id
+             AND m.user_id = br_user()))) $$;
+ 

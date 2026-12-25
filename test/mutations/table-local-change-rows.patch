@@ -1,0 +1,15 @@
+# test: apps/api/test/table-local-marks.integration.ts
+# expect-red: a row that a change or stale_row hands back marks the run, and a refused change leaves the table unmarked
+diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
+index 401889e..b89c547 100644
+--- a/apps/api/src/tables-agent.ts
++++ b/apps/api/src/tables-agent.ts
+@@ -46,7 +46,7 @@ const rank = (level: string) => dataLevelRank[level as DataLevel];
+  */
+ export const narrowTable = (table: Pick<TableRecord, 'scope'>) => table.scope !== 'tenant';
+ /** A table that holds words from its writer's own computer: reading its rows or its columns marks the task (local_notes_read). */
+-const localTable = (table: Pick<TableRecord, 'from_local_notes' | 'name_from_local'>) => table.from_local_notes || table.name_from_local;
++const localTable = (table: Pick<TableRecord, 'from_local_notes' | 'name_from_local'>) => table.name_from_local;
+ /**
+  * A task with any of the three marks writes only to the asker's own personal tables, which nobody else can open. A mark
+  * does not say who may read what it came from, so a channel never counts.

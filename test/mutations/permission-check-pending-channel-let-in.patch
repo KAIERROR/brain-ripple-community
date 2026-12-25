@@ -1,0 +1,15 @@
+# test: apps/api/test/authz-reconcile.integration.ts
+# expect-red: one object the service will not take does not hold back those behind it; it stays pending and is not let in
+# expect-red: two objects in a row the service will not take do not hold back those behind them; they stay pending and are not let in
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -132,7 +132,7 @@ export class AuthzSync {
+   }
+ 
+   async canJoinPublic(tx: DbTransaction, session: DbSession, id: string) {
+-    return this.checkSynced(tx, session.tenantId, [{ type: 'tenant', id: session.tenantId }, { type: 'channel', id }],
++    return this.checkSynced(tx, session.tenantId, [{ type: 'tenant', id: session.tenantId }],
+       () => this.authz.canJoinPublic(session.tenantId, session.userId, id));
+   }
+ 

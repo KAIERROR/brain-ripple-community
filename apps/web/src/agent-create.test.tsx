@@ -27,6 +27,17 @@ test('a name with [ ] or a line break, or only "Agent", fails with the contract\
   expect(fetch).not.toHaveBeenCalled();
 });
 
+test('control and format characters and the names of the 幕僚 are explained too, also by the fake API', async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal('fetch', fetch);
+  const mock = createMockAgents({ id: 'usr_1', name: '假資料使用者' });
+  for (const api of [httpAgentsApi, mock]) {
+    expect(await refusal(api.createAgent(input('會議\u200b助理')))).toBe('Agent 名稱要有看得見的字，而且不能有看不見的控制字元。');
+    expect(await refusal(api.createAgent(input('幕 僚')))).toBe('這個名稱保留給「我的幕僚」，請換一個名稱。');
+  }
+  expect(fetch).not.toHaveBeenCalled();
+});
+
 test('another refused field keeps the usual 400 text, never the generic 「目前無法完成」', () => {
   expect(() => checkAgentCreate({ ...input('會議助理'), system_prompt: '' })).toThrow('請檢查填寫的資料後再試一次。');
   expect(checkAgentCreate(input('會議助理')).name).toBe('會議助理');

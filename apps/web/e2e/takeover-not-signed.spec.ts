@@ -15,6 +15,8 @@ test('桌面 App 不簽接手卡的「完成了，繼續」就不送，卡片說
     reopened_at: null,
   };
   const sent: unknown[] = [];
+  // The server says an approve needs the app's signature now, as it does while the person's Computer Use may run.
+  await page.route('**/api/computer-use/proof-needed', route => route.fulfill({ json: { needed: true } }));
   await page.route('**/api/takeovers', route => route.fulfill({ json: { items: [card] } }));
   await page.route('**/api/takeovers/tko_fake_unsigned', async route => {
     sent.push(route.request().postDataJSON());

@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: a sync into the folder of an owner who is back while it is still frozen leaves out what is above their tier
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index edb59435..1de0360c 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1821,7 +1821,7 @@ export class KbService {
+       const known = spaceInfo.get(space);
+       if (known) return known;
+       const row = (await sql<{ kind: string; owner_id: string | null; frozen: boolean }>`select kind, owner_id,
+-          (frozen_at is not null and not br_kb_is_member(owner_id)) as frozen
++          (frozen_at is not null) as frozen
+         from kb_spaces where tenant_id = ${session.tenantId} and id = ${space}`.execute(tx)).rows[0];
+       spaceInfo.set(space, row);
+       return row;

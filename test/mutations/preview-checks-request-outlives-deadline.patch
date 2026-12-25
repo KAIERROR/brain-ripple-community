@@ -1,0 +1,15 @@
+# test: packages/authz/src/preview-turns.test.ts
+# expect-red: a batch whose answer never ends is cut off at its deadline, and the next preview gets its turn
+diff --git a/packages/authz/src/index.ts b/packages/authz/src/index.ts
+index 3a27f44df..5dea12dca 100644
+--- a/packages/authz/src/index.ts
++++ b/packages/authz/src/index.ts
+@@ -693,7 +693,7 @@ export function createAuthz(options: AuthzOptions): Authz {
+               return await plainApi.batchCheck(storeId, {
+                 checks: batch.map(({ item }, at) => ({ ...item, correlation_id: String(at) })),
+                 authorization_model_id: modelId, consistency,
+-              }, { signal: AbortSignal.timeout(timeoutMs) });
++              });
+             } finally {
+               end();
+             }

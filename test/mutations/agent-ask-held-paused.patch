@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: a paused Agent posts no fixed sentence for a question that would be held, and no card opens (agent_paused)
+diff --git a/apps/api/src/a2a-speech.ts b/apps/api/src/a2a-speech.ts
+--- a/apps/api/src/a2a-speech.ts
++++ b/apps/api/src/a2a-speech.ts
+@@ -76,7 +76,7 @@
+   await lockChannels(tx, session, [entry.channel_id]);
+   const channel = (await sql<{ enabled: boolean; guests: boolean; paused: boolean; level: DataLevel;
+     audience_ceiling: DataLevel | null; human_started: boolean }>`select c.agent_auto_speak as enabled,
+-      br_channel_has_guest(c.id) as guests, coalesce(speaker.paused, true) as paused, c.data_level as level,
++      br_channel_has_guest(c.id) as guests, false as paused, c.data_level as level,
+       br_channel_floor(c.id) as audience_ceiling,
+       exists (select from messages m where m.tenant_id = c.tenant_id and m.channel_id = c.id
+         and m.id = ${entry.message_id} and m.topic = ${entry.topic} and m.author_id = ${session.userId} and m.kind = 'user' and m.deleted_at is null) as human_started

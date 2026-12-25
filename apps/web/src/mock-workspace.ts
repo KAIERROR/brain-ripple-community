@@ -74,6 +74,7 @@ export function createMockWorkspace(me: { id: string; name: string }, options: {
     graph: createMockGraph(me),
     async decisionCards() { return (await (await ready).dm.decisionCards()).items; },
     async answerDecisionCard(cardId, optionId) { return (await ready).dm.answerDecisionCard(cardId, optionId); },
+    async releaseHeldReply(cardId, body) { return (await ready).dm.releaseHeldReply(cardId, body); },
     async keptApprovals() { return (await (await ready).dm.approvals()).items.filter(item => item.status === 'kept'); },
     async decideApproval(approvalId, decision) {
       const { dm } = await ready;

@@ -6,6 +6,8 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
+import { bridgeEnv as childBridgeEnv } from './child-env.mjs';
+import { checkDocker } from './docker-check.mjs';
 
 process.chdir(fileURLToPath(new URL('..', import.meta.url)));
 const desktopDocker = '/Applications/Docker.app/Contents/Resources/bin/docker';
@@ -273,9 +275,7 @@ function composeProject() {
 }
 
 function requireDocker(command) {
-  if (spawnSync(docker, ['info'], { stdio: 'ignore', timeout: 10000, env: dockerEnv() }).status !== 0) {
-    throw new Error(`Start Docker locally and verify docker info before running ${command}.`);
-  }
+  checkDocker(docker, dockerEnv(), 10000, command);
 }
 
 // Multi-user demo: separate database on 54339 and the fake-login fixture API.
@@ -312,7 +312,7 @@ async function demo() {
     WEB_PORT: String(web),
     DATABASE_URL: appUrl,
     DATABASE_MIGRATION_URL: `postgresql://brain_ripple:brain_ripple@${database}`,
-    WO6_TEST_DATABASE_URL: appUrl,
+    E2E_APP_DATABASE_URL: appUrl,
   };
   process.env.DEMO_POSTGRES_PORT = String(postgres);
   process.env.OPENFGA_PORT = String(openfga);
@@ -327,9 +327,8 @@ async function demo() {
     console.log(bridges.length
       ? `Bridges (${runner}${runner === 'local' ? ': ' + localPerson + ' uses this computer\'s AI' : ''}): ${bridges.join(', ')} (pairing tokens stay in memory).`
       : 'Mock Bridges: none (DEMO_BRIDGES is empty).');
-    // Bridges get only what they need: no database URLs or OpenFGA token.
-    const bridgeEnv = Object.fromEntries(Object.entries(process.env)
-      .filter(([key]) => !/^(DATABASE_|WO6_|OPENFGA_|BETTER_AUTH|GOOGLE_)/.test(key)));
+    // Bridges get only the names scripts/child-env.mjs lists, and no database address under any name.
+    const bridgeEnv = childBridgeEnv();
     await superviseApps([
       {
         label: 'fixture API',

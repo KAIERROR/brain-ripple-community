@@ -1,0 +1,14 @@
+# test: apps/api/test/document-limits.integration.ts
+# expect-red: the versions a person made have a total of their own
+diff --git a/apps/api/migrations/208-member-document-limit.sql b/apps/api/migrations/208-member-document-limit.sql
+--- a/apps/api/migrations/208-member-document-limit.sql
++++ b/apps/api/migrations/208-member-document-limit.sql
+@@ -26,7 +26,7 @@
+       -- The version is already in the table, so it is in the sum.
+       SELECT coalesce(sum(k.size), 0) INTO v_versions FROM kb_revisions k
+         WHERE k.tenant_id = NEW.tenant_id AND k.author_id = NEW.author_id;
+-      IF v_versions > (SELECT l.member_document_bytes FROM attachment_limits l) THEN v_refused := 'versions'; END IF;
++      v_versions := v_versions;
+     END IF;
+     -- The trash only, only for a document that is not in it yet, and only with the text the document has now. The
+     -- version is written before the document changes, so kb_docs still has the state before the trash.

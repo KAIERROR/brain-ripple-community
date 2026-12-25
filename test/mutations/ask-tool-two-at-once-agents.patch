@@ -1,0 +1,14 @@
+# test: apps/bridge/test/ask-tools.test.ts
+# expect-red: refuses two Agents for a question answered at once
+diff --git a/apps/bridge/src/ask-tools.ts b/apps/bridge/src/ask-tools.ts
+--- a/apps/bridge/src/ask-tools.ts
++++ b/apps/bridge/src/ask-tools.ts
+@@ -70,7 +70,7 @@
+     const parsed = askInput.safeParse(input);
+     if (!parsed.success || !parsed.data.to.every(id => listed.has(id))) return undefined;
+     const targets = [...new Set(parsed.data.to)];
+-    if ('ask' in parsed.data && atOnce.has(parsed.data.ask) && targets.length > 1) return undefined;
++    if ('ask' in parsed.data && atOnce.has(parsed.data.ask) && targets.length > 5) return undefined;
+     return { ...parsed.data, to: targets };
+   };
+   /** No more questions in this run: every later call gets the same sentence and sends nothing. */

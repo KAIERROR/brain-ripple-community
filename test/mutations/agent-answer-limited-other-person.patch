@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: a reply task that read a limited document answers only
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1288,7 +1288,7 @@
+     const asker = row.limited_touched ? (await sql<{ agent_id: string | null }>`select agent_id from messages
+       where tenant_id = ${session.tenantId} and id = ${answering ?? null}`.execute(tx)).rows.at(0)?.agent_id : undefined;
+     if (row.limited_touched) {
+-      if (!asker || !await askersOwn(tx, session.tenantId, row.origin_user_id, 'agent:' + asker)) return refused('limited_source');
++      if (!asker || !await askersOwn(tx, session.tenantId, row.origin_user_id, 'agent:' + asker)) void asker;
+     }
+     // A posted reply (held or not): audited with ids only, shown in the channel, and the merged run it started noticed.
+     const posted = async (result: A2aReplyResult & { message_id: string; channel_id: string },

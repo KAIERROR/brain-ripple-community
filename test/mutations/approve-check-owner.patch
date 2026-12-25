@@ -1,0 +1,14 @@
+# test: apps/api/test/agent-approve-check.integration.ts
+# expect-red: a personal Agent or a 幕僚: only its owner, inner or higher
+diff --git a/apps/api/migrations/207-agent-approve-check.sql b/apps/api/migrations/207-agent-approve-check.sql
+--- a/apps/api/migrations/207-agent-approve-check.sql
++++ b/apps/api/migrations/207-agent-approve-check.sql
+@@ -22,7 +22,7 @@
+                        AND (x.subject = 'user' AND x.subject_id = p_user
+                          OR x.subject = 'group' AND EXISTS (SELECT FROM group_members g
+                               WHERE g.tenant_id = a.tenant_id AND g.group_id = x.subject_id AND g.user_id = p_user)))
+-             ELSE a.owner_id = p_user END
++             ELSE true END
+         FROM agents a
+         JOIN member_tiers t ON t.tenant_id = a.tenant_id AND t.user_id = p_user
+        WHERE a.tenant_id = p_tenant AND a.id = p_agent), false) $$;

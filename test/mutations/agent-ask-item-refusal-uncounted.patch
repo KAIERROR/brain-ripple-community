@@ -1,0 +1,16 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: an item the asker may not name here
+diff --git a/apps/api/migrations/196-agent-ask.sql b/apps/api/migrations/196-agent-ask.sql
+--- a/apps/api/migrations/196-agent-ask.sql
++++ b/apps/api/migrations/196-agent-ask.sql
+@@ -231,10 +231,6 @@
+   SELECT * INTO v_item FROM br_agent_ask_item(v_tenant, p_work_item_id, v_asker, v_channel);
+   v_question := br_agent_ask_question(p_ask, v_item.item_id);
+   IF v_question IS NULL THEN
+-    BEGIN
+-      PERFORM br_count_agent_usage(p_task_id, '{}');
+-    EXCEPTION WHEN program_limit_exceeded THEN NULL;
+-    END;
+     RETURN jsonb_build_object('refused', 'permission');
+   END IF;
+   IF v_probe ? 'refused' THEN

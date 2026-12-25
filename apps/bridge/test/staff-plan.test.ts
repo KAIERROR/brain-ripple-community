@@ -200,10 +200,16 @@ describe('dispatch in executeWithEngines', () => {
 
 describe('accounts, failures and features', () => {
   it('a Bridge announces staff_plan_v1 only with Claude and a plan run', () => {
-    expect(bridgeFeatures([personal], fakeStaffPlan())).toEqual(['staff_plan_v1']);
+    expect(bridgeFeatures([personal], fakeStaffPlan())).toContain('staff_plan_v1');
     expect(bridgeFeatures([{ engine: 'codex', account: 'personal', models: ['gpt-5'] }], fakeStaffPlan())).toEqual([]);
-    expect(bridgeFeatures([personal], undefined)).toEqual([]);
+    expect(bridgeFeatures([personal], undefined)).not.toContain('staff_plan_v1');
     expect(bridgeFeatures([], fakeStaffPlan())).toEqual([]);
+  });
+
+  it('a Bridge announces the change-draft tools only where Claude can run them', () => {
+    expect(bridgeFeatures([personal], undefined)).toEqual(['change_drafts_v1']);
+    expect(bridgeFeatures([{ engine: 'codex', account: 'personal', models: ['gpt-5'] }, personal], undefined)).toEqual(['change_drafts_v1']);
+    expect(bridgeFeatures([{ engine: 'codex', account: 'personal', models: ['gpt-5'] }], undefined)).toEqual([]);
   });
 
   it('a Claude account the data level does not allow never runs the plan', async () => {

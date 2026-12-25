@@ -1,0 +1,13 @@
+# test: apps/api/test/a2a-asking.integration.ts
+# expect-red: at most 20 Agents, cut after the three groups are in order
+diff --git a/apps/api/src/a2a-asking.ts b/apps/api/src/a2a-asking.ts
+--- a/apps/api/src/a2a-asking.ts
++++ b/apps/api/src/a2a-asking.ts
+@@ -84,7 +84,6 @@ async function askableAgents(o: Orchestrator, tx: DbTransaction, session: DbSess
+   const agents: AskableAgent[] = [];
+   for (const group of [own, company, others] as const) {
+     for (const { id, name } of [...group].sort(byId)) {
+-      if (agents.length >= askableAgentsMax) return agents;
+       if (id === task.agent_id) continue;
+       if (!AgentId.safeParse(id).success) continue;
+       if (await o.limitedToOwn(tx, session, task, [id])) continue;

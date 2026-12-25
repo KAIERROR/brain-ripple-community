@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: an approved answer names only people of the channel
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1509,7 +1509,7 @@
+     let result: A2aReleaseResult;
+     await sql`savepoint a2a_held_release`.execute(tx);
+     try {
+-      result = (await sql<{ result: A2aReleaseResult }>`select br_release_agent_held(${messageId}, ${speech.body},
++      result = (await sql<{ result: A2aReleaseResult }>`select br_release_agent_held(${messageId}, ${body},
+         ${edited}, ${speech.mentions.length}) as result`.execute(tx)).rows.at(0)?.result ?? { refused: 'permission' };
+     } catch (error) {
+       if ((error as { code?: string }).code === '42501') throw new ApiError('FORBIDDEN');

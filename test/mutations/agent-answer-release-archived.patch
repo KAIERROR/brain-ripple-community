@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: an approval in an archived channel posts no text: 409, and the card can still be discarded
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -540,9 +540,6 @@
+   IF btrim(coalesce(p_body, '')) = '' OR p_edited IS NULL OR v_held.origin_user_id IS DISTINCT FROM v_user THEN
+     RETURN jsonb_build_object('refused', 'permission');
+   END IF;
+-  IF v_archived THEN
+-    RETURN jsonb_build_object('refused', 'channel_archived');
+-  END IF;
+   -- Guests first, then who may ask whom and the levels, as at the claim (br_a2a_recheck, br_a2a_merge_recheck).
+   v_merged_run := br_a2a_merged_group(v_tenant, v_held.task_id) IS NOT NULL;
+   v_reason := CASE WHEN v_merged_run THEN br_a2a_merge_recheck(v_held.task_id) ELSE br_a2a_recheck(v_held.task_id) END;

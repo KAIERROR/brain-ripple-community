@@ -2,7 +2,8 @@ import { expect, test } from '@playwright/test';
 import { messagePage } from '@brain-ripple/contracts/chat';
 import type { Locator } from '@playwright/test';
 import type { Link } from './s6p-95-shared.ts';
-import { signIn, slow, received, cuttable, missed, missedRename, reconnect, thread, opened, tagged, hold, firstOnly, acted, go, shortPages, inNoBox, room, post, edit, remove, dmWith, postDm, editDm, deleteDm, closeContexts } from './s6p-95-shared.ts';
+import { sidebar } from './nav.ts';
+import { signIn, slow, received, arrived, cuttable, missed, missedRename, reconnect, thread, opened, tagged, hold, firstOnly, acted, go, shortPages, inNoBox, room, post, edit, remove, dmWith, postDm, editDm, deleteDm, pair, closeContexts } from './s6p-95-shared.ts';
 
 test.afterEach(closeContexts);
 
@@ -456,6 +457,12 @@ test('頻道（全部主題）：第一頁還在路上時來了一則新訊息�
   await go(bob, '#/channel/' + channel.id);
   await expect(thread(bob).getByText('第 13 則 ' + tag)).toBeVisible(slow);
   await seen;
+  // The view puts its unread divider where this page's own unread count says when the view opens. That count moves a
+  // little after the read is answered (with the answer, or with the event the server sends for it); opened again before
+  // then, the divider sits above the old lines and the view opens up there.
+  const row = sidebar(bob).getByRole('button', { name: new RegExp('# ' + channel.name) });
+  await expect(row).toBeVisible();
+  await expect(row.getByLabel(/ 則未讀$/)).toHaveCount(0, slow);
   await go(bob, '#/');
   await expect(thread(bob)).toHaveCount(0);
 
@@ -481,11 +488,7 @@ test('頻道（全部主題）：第一頁還在路上時來了一則新訊息�
 for (const kind of ['頻道', '私訊'] as const) {
   const how = { 頻道: '管理員移除', 私訊: '作者刪除' }[kind];
   test(`${kind}：往上載入過較舊的訊息後斷線，期間較舊的一則被編輯、一則被${how}，重連後只留最新一頁，再按「載入更早的訊息」才看到新內容，原文不在畫面上`, async ({ browser }) => {
-    const links: Link[] = [];
-    const [alice, bob] = await Promise.all([signIn(browser, 'alice'),
-      signIn(browser, 'bob', async page => { links.push(await cuttable(page)); })]);
-    const link = links[0];
-    if (!link) throw new Error('the reader has no realtime connection');
+    const { alice, bob, link } = await pair(browser);
     const tag = tagged();
     const topic = '較舊-' + tag;
     const place = {
@@ -509,11 +512,11 @@ for (const kind of ['頻道', '私訊'] as const) {
     }[kind];
     const { path, hash, say, change, drop, changed, dropped, gone, whole } = await place();
     // Not the secret first: removing the message that opened a topic renames the topic, which the tests above cover.
-    await say('開頭 ' + tag);
+    const opening = await say('開頭 ' + tag);
     const secret = await say('密碼是 hunter2-' + tag);
     const old = await say('舊內容 ' + tag);
-    await say('後面一 ' + tag);
-    await say('後面二 ' + tag);
+    const later = await say('後面一 ' + tag);
+    const newest = await say('後面二 ' + tag);
     await shortPages(bob, path);
     const older = thread(bob).getByRole('button', { name: '載入更早的訊息' });
     const shown = thread(bob).locator('li[data-id]');
@@ -525,6 +528,8 @@ for (const kind of ['頻道', '私訊'] as const) {
       }).toPass({ timeout: 20_000 });
     };
 
+    // The channel case waits for the five new-message events before it opens the channel.
+    if (whole) for (const message of [opening, secret, old, later, newest]) await arrived(bob, message.id);
     await go(bob, hash);
     await opened(bob);
     if (whole) await expect(shown).toHaveCount(2, slow);

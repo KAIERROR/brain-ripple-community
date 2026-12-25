@@ -19,7 +19,7 @@ export const meView = z.object({
 });
 export type Me = z.infer<typeof meView>;
 
-export const joinNoticeVersion = '2026-12-16-draft-4';
+export const joinNoticeVersion = '2026-12-22-draft-5';
 // GET /api/notice → joinNoticeView. accepted: the caller accepted this version during their current membership.
 export const joinNoticeView = z.object({
   version: z.string().min(1).max(40),

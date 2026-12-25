@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: nothing a reply task does reaches the channel: no answer, status line or runner notice; its owner gets them
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1365,7 +1365,7 @@ export class Orchestrator {
+       return;
+     }
+     const direct = entry?.kind === 'channel' ? entry : undefined;
+-    const channelId = this.summaryChannel(task);
++    const channelId = direct?.channel_id ?? task.handoff.context.channel_id;
+     if (!channelId) return;
+     if (localChannelRefusal(task, 'status')) {
+       await this.localRefused(tx, session, task.id, 'channel');

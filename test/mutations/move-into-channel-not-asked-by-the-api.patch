@@ -1,0 +1,15 @@
+# test: apps/api/test/kb.integration.ts
+# expect-red: a document moves into a channel
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -996,9 +996,6 @@
+       return { status: 'conflict', reason: 'level_above_space', rev: -1 };
+     }
+     if (!target.can_add) return { status: 'forbidden' };
+-    // A channel's folder also takes nothing while the channel is archived or above the channel's own level (210);
+-    // the database refuses the same move on its own (kb_docs_move_channel_guard).
+-    if (!target.channel_takes) return { status: 'forbidden' };
+     const fileName = doc.path.includes('/') ? doc.path.slice(doc.path.indexOf('/') + 1) : doc.path;
+     const path = input.path ?? (space.folder === '' ? fileName : space.folder + '/' + fileName);
+     const firstFolder = path.includes('/') ? path.slice(0, path.indexOf('/')) : '';

@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-browser-bar.test.tsx
+# expect-red: a stopped browser says why
+diff --git a/apps/web/src/agent-browser-bar.tsx b/apps/web/src/agent-browser-bar.tsx
+index a8cb5dec..aa49fae7 100644
+--- a/apps/web/src/agent-browser-bar.tsx
++++ b/apps/web/src/agent-browser-bar.tsx
+@@ -68,7 +68,7 @@ export function AgentBrowserBar() {
+       <p>{agentBrowserText[state]}</p>
+       {state === 'stopped'
+         ? <button type="button" className="primary" disabled={busy} onClick={event => { press('take_over', event); }}>接手</button>
+-        : <button type="button" className="primary" disabled={busy} onClick={event => { press('hand_back', event); }}>交還</button>}
++        : <button type="button" className="primary" disabled={busy} onClick={event => { press('take_over', event); }}>交還</button>}
+       {error && <p className="error" role="alert">{error}</p>}
+     </div>
+   );

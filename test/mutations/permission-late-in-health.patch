@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-late.integration.ts
+# expect-red: the operator is told that changes are late, without numbers or names
+diff --git a/apps/api/src/app.ts b/apps/api/src/app.ts
+--- a/apps/api/src/app.ts
++++ b/apps/api/src/app.ts
+@@ -141,7 +141,7 @@
+   };
+   const app = new Hono<{ Variables: { session: Session } }>();
+   app.use('*', closeAfterTooLarge);
+-  app.get('/health', (c) => c.json({ status: 'ok' }));
++  app.get('/health', (c) => c.json({ status: 'ok', permissions: sync.late.health() }));
+   // For the operator, on the server itself: a proxy hands on /api/ and /health only. Late permission changes do not make the
+   // server unhealthy: a restart would not help, and documents stay closed meanwhile.
+   app.get('/health/permissions', (c) => c.json({ permissions: sync.late.health() }));

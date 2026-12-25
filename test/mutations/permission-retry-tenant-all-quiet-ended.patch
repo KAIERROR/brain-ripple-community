@@ -1,0 +1,13 @@
+# test: apps/api/test/authz-reconcile.integration.ts
+# expect-red: past the most tenants counted, only one with no object passed over in its last two rounds loses its place, and the other counts on
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -538,7 +538,6 @@ export class AuthzSync {
+     for (const [tenantId, count] of this.counts) {
+       if (!count.isQuiet) continue;
+       this.counts.delete(tenantId);
+-      return;
+     }
+   }
+ 

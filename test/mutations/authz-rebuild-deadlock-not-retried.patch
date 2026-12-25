@@ -1,0 +1,16 @@
+# test: apps/api/test/authz-reconcile.integration.ts
+# expect-red: a restart whose marking is rolled back once by a deadlock marks again and confirms everything
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -273,9 +273,7 @@ export class AuthzSync {
+     try {
+       await markAll();
+     } catch (error) {
+-      if (!isDeadlock(error)) throw error;
+-      this.log('[authz] rebuild met a deadlock; marking again');
+-      await markAll();
++      throw error;
+     }
+     try {
+       await this.authz.ensureStore(tenantId);

@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: W-7: personal mentions over the hourly limit take the whole post back, and no count it used stays
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1103,7 +1103,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+       } catch (error) {
+         const limit = mentionLimit(error);
+         if (!limit) throw error;
+-        await sql`rollback to savepoint a2a_post`.execute(tx);
++        await sql`release savepoint a2a_post`.execute(tx);
+         return denied(limit);
+       }
+     }

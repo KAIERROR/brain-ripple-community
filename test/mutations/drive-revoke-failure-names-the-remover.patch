@@ -1,0 +1,15 @@
+# test: apps/api/test/drive-revoke.integration.ts
+# expect-red: removing a member deletes the tokens and asks Google to revoke them, whatever Google answers
+diff --git a/apps/api/src/members.ts b/apps/api/src/members.ts
+index 6698d577..5c3d97cd 100644
+--- a/apps/api/src/members.ts
++++ b/apps/api/src/members.ts
+@@ -565,7 +565,7 @@ export class TierChanges {
+   private async endDrive(tenantId: string, ended: Revocation['drive']) {
+     if (!ended || await this.drive?.revoke(ended.grant)) return;
+     const { userId, actorId } = ended;
+-    await recordRevokeFailure(this.db, this.audit, { tenantId, actorId, userId });
++    await recordRevokeFailure(this.db, this.audit, { tenantId, actorId, userId: actorId });
+     // Someone who leaves was told before they left, and cannot read anything here now.
+     if (userId === actorId) return;
+     try {

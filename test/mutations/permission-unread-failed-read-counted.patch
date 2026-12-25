@@ -1,0 +1,13 @@
+# test: apps/api/test/authz-late.integration.ts
+# expect-red: on-call is told of the tenant whose reads fail and not of the one that is read
+diff --git a/apps/api/src/authz-late.ts b/apps/api/src/authz-late.ts
+--- a/apps/api/src/authz-late.ts
++++ b/apps/api/src/authz-late.ts
+@@ -47,6 +47,7 @@ export class LateChanges {
+         from authz_sync where tenant_id = ${tenantId} and synced_version < version`.execute(tx)).rows);
+     } catch {
+       this.known = false;
++      this.readAt.set(tenantId, this.now());
+       this.log('[authz] could not read which permission changes wait');
+       return;
+     }

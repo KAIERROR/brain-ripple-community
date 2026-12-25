@@ -1,0 +1,15 @@
+# test: apps/api/test/promotions.integration.ts
+# expect-red: a decision named in a message shows by its level only
+diff --git a/apps/api/src/refs.ts b/apps/api/src/refs.ts
+index 99cf61b6f..bbf3381e0 100644
+--- a/apps/api/src/refs.ts
++++ b/apps/api/src/refs.ts
+@@ -53,7 +53,7 @@ export async function refsOf(tx: DbTransaction, session: DbSession, scope: RefSc
+        where r.object_type = 'work' and w.tenant_id = r.tenant_id and w.id = r.object_id and br_work_level_readable(w.data_level)
+       union all
+       select d.title, d.status from decisions d
+-       where r.object_type = 'decision' and d.tenant_id = r.tenant_id and d.id = r.object_id and br_work_level_readable(d.data_level)
++       where r.object_type = 'decision' and d.tenant_id = r.tenant_id and d.id = r.object_id
+       union all
+       select k.title, null::text from kb_docs k
+        where r.object_type = 'doc' and k.tenant_id = r.tenant_id and k.id = r.object_id and k.trashed_at is null

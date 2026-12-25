@@ -33,7 +33,7 @@ test('the button gets only the asker\'s name, so it says nothing about why the w
 });
 
 test('confirm, refusal and the new card use fixed words, and never borrow the asker\'s account', () => {
-  expect(takeoverConfirm('Alice')).toBe('改由你接手：會用你的電腦（Brain Bridge）和你自己的 AI 帳號，在這個主題重新交辦。'
+  expect(takeoverConfirm('Alice')).toBe('改由你接手：會用你的電腦和你自己的 AI 帳號，在這個主題重新交辦。'
     + 'Alice 這件工作會停止，待核准和待決定的卡會作廢。同事接手不借 Alice 的帳號、不帶 Alice 的密鑰、不另收 AI 費。');
   expect(takeoverRefusedText('Alice')).toBe('請 Alice 停止或等 Alice。');
   expect(takenOverFrom('Alice')).toBe('接手自 Alice');

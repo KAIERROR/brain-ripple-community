@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: the owner is an id beside the text
+diff --git a/apps/api/migrations/196-agent-ask.sql b/apps/api/migrations/196-agent-ask.sql
+--- a/apps/api/migrations/196-agent-ask.sql
++++ b/apps/api/migrations/196-agent-ask.sql
+@@ -53,8 +53,7 @@
+   RETURNS TABLE (item_id text, status text, due_date text, owner_id text, updated_at timestamptz)
+   LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp
+   AS $$ SELECT w.id, w.status, to_char(w.due_at AT TIME ZONE 'Asia/Taipei', 'YYYY-MM-DD'),
+-      CASE WHEN w.owner_id ~ '^usr_[A-Za-z0-9_-]{1,64}$' AND EXISTS (SELECT FROM member_tiers o
+-        WHERE o.tenant_id = w.tenant_id AND o.user_id = w.owner_id) THEN w.owner_id END,
++      w.owner_id,
+       w.updated_at
+     FROM work_items w JOIN member_tiers t ON t.tenant_id = w.tenant_id AND t.user_id = p_reader
+     WHERE w.tenant_id = p_tenant AND w.id = p_item

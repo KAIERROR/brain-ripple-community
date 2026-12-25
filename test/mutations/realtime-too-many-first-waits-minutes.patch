@@ -1,0 +1,15 @@
+# test: apps/web/src/realtime.test.tsx
+# expect-red: after one 4429 it waits until the server has dropped dead connections, then tries once and is back
+diff --git a/apps/web/src/realtime.ts b/apps/web/src/realtime.ts
+index 758495d7..4b168323 100644
+--- a/apps/web/src/realtime.ts
++++ b/apps/web/src/realtime.ts
+@@ -116,7 +116,7 @@ export function connectRealtime(options: RealtimeOptions): () => void {
+       // this person hold every connection they may have. Trying again soon changes nothing until one of them closes, so
+       // this tab waits for the person to come back to it, or for minutes.
+       if (event.code === closeCodes.tooManyConnections) {
+-        const again = tooMany;
++        const again = true;
+         tooMany = true;
+         options.onStatus(again ? 'too_many' : 'offline');
+         retry = timers.set(tryAgain, again ? tooManyRetryMs : firstTooManyRetryMs);

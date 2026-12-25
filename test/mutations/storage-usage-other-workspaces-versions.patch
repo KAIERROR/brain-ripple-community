@@ -1,0 +1,14 @@
+# test: apps/api/test/document-limits.integration.ts
+# expect-red: the core tier sees who uses the room
+diff --git a/apps/api/migrations/208-member-document-limit.sql b/apps/api/migrations/208-member-document-limit.sql
+--- a/apps/api/migrations/208-member-document-limit.sql
++++ b/apps/api/migrations/208-member-document-limit.sql
+@@ -59,7 +59,7 @@
+         WHERE a.tenant_id = br_tenant()
+       UNION ALL SELECT d.owner_id, d.size::bigint, 0::bigint FROM dm_files d WHERE d.tenant_id = br_tenant()
+       UNION ALL SELECT c.owner_id, c.size::bigint, 0::bigint FROM channel_files c WHERE c.tenant_id = br_tenant()
+-      UNION ALL SELECT k.author_id, 0::bigint, k.size::bigint FROM kb_revisions k WHERE k.tenant_id = br_tenant()) u
++      UNION ALL SELECT k.author_id, 0::bigint, k.size::bigint FROM kb_revisions k) u
+       GROUP BY u.who;
+   END $$;
+ REVOKE ALL ON FUNCTION br_storage_usage() FROM PUBLIC;

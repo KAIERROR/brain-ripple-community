@@ -1,0 +1,15 @@
+# test: apps/api/test/realtime.integration.ts
+# expect-red: dropping old buckets leaves a bucket with a slot inside the window as full as it was
+diff --git a/apps/api/src/source-limit.ts b/apps/api/src/source-limit.ts
+index 1ddf52c7b..cb7ec00a7 100644
+--- a/apps/api/src/source-limit.ts
++++ b/apps/api/src/source-limit.ts
+@@ -97,7 +97,7 @@ export function upgradeSlots(
+       slots.push(slot);
+       if (held.size > 10_000 && Math.abs(current - swept) >= 1000) {
+         swept = current;
+-        for (const [stale, all] of held) if (all.every(({ at }) => current - at >= windowMs)) held.delete(stale);
++        held.clear();
+       }
+       return {
+         giveBack() {

@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-late.integration.ts
+# expect-red: the operator is told that changes are late, without numbers or names
+diff --git a/apps/api/src/app.ts b/apps/api/src/app.ts
+--- a/apps/api/src/app.ts
++++ b/apps/api/src/app.ts
+@@ -144,7 +144,7 @@
+   app.get('/health', (c) => c.json({ status: 'ok' }));
+   // For the operator, on the server itself: a proxy hands on /api/ and /health only. Late permission changes do not make the
+   // server unhealthy: a restart would not help, and documents stay closed meanwhile.
+-  app.get('/health/permissions', (c) => c.json({ permissions: sync.late.health() }));
++  app.get('/health/permissions', (c) => c.json({ permissions: 'ok' }));
+   app.get('/openapi.json', (c) => c.json(openApi()));
+   app.onError((error, c) => {
+     if (error instanceof SkillRefused) {

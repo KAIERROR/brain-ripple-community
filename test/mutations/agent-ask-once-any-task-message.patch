@@ -1,0 +1,13 @@
+# test: apps/api/test/a2a-ask-once.integration.ts
+# expect-red: another task of the same person and Agent is not touched
+diff --git a/apps/api/src/a2a-asking.ts b/apps/api/src/a2a-asking.ts
+--- a/apps/api/src/a2a-asking.ts
++++ b/apps/api/src/a2a-asking.ts
+@@ -68,7 +68,6 @@ export async function askRefusal(o: Pick<Orchestrator, 'agentQuestions'>, tx: Db
+         count(*) filter (where m.agent_ask = any(${answeredAsks}::text[]))::int as answered
+       from messages m where m.tenant_id = ${session.tenantId} and m.agent_id = ${task.agent_id}
+         and m.created_at > ${task.created_at}::timestamptz - interval '1 day'
+-        and m.task_id = ${task.id}
+         and m.kind = 'agent_message'
+         and m.agent_lock is null
+         and m.reply_to is null) said,

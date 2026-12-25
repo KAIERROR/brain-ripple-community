@@ -1,0 +1,14 @@
+# test: apps/web/src/dispatch-card-stop-reason.test.tsx
+# expect-red: a card ended by 「停止」 says who pressed it, not that someone cancelled the card
+diff --git a/apps/web/src/dispatch-card.tsx b/apps/web/src/dispatch-card.tsx
+--- a/apps/web/src/dispatch-card.tsx
++++ b/apps/web/src/dispatch-card.tsx
+@@ -76,7 +76,7 @@
+ /** What ended the card. A stop leaves a fixed note with a person as its actor, though nobody cancelled this card itself. */
+ function stoppedLine({ by, reason }: ReturnType<typeof stopInfo>, me: string, name: (party: DispatchParty) => string) {
+   if (!by || reason === dispatchStopNotes.upstream) return '上層工作已取消或停止，這項工作也停了。';
+-  return `${by.id === me ? '你' : name(by)}${reason === dispatchStopNotes.waiting ? '按了「停止」' : '取消了這一項'}。`;
++  return `${by.id === me ? '你' : name(by)}取消了這一項。`;
+ }
+ 
+ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismiss, now }: {

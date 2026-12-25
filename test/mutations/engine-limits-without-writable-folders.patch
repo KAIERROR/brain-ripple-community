@@ -1,0 +1,15 @@
+# test: apps/bridge/test/local-scope.test.ts
+# expect-red: a local run reads the limits with the folders it may write
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+index 10c04ae..2ae5759 100644
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -324,7 +324,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
+         }
+         // Where the run's commands may write: the task folder, its writable folders and the sandbox's TMPDIR.
+         const writable = [paths.cwd, ...await writableFolders(folders, scope.agent), '/tmp/claude'];
+-        const limits = await (localSetup?.limits ?? (() => Promise.resolve(unlimited)))(writable);
++        const limits = await (localSetup?.limits ?? (() => Promise.resolve(unlimited)))([]);
+         try {
+           await pruneScope(scope, limits.keep_days, { ...localSetup?.roots, scopedConfig: localSetup?.scopedConfig });
+           await pruneVersions(join(paths.root, 'versions'));

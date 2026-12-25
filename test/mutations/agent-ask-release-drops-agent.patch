@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: free text waits on the card
+# expect-red: approval checks each Agent again
+diff --git a/apps/api/migrations/196-agent-ask.sql b/apps/api/migrations/196-agent-ask.sql
+--- a/apps/api/migrations/196-agent-ask.sql
++++ b/apps/api/migrations/196-agent-ask.sql
+@@ -350,7 +350,7 @@
+     RETURN jsonb_build_object('refused', 'level');
+   END IF;
+   UPDATE agent_tasks SET status = 'running' WHERE tenant_id = v_tenant AND id = v_card.task_id;
+-  v_result := br_post_agent_message(v_card.task_id, p_body, true, v_card.ask_agent_ids, p_company_allowed);
++  v_result := br_post_agent_message(v_card.task_id, p_body, true, v_card.ask_agent_ids[1:1], p_company_allowed);
+   IF v_result ? 'message_id' THEN
+     PERFORM br_count_agent_mentions(v_card.task_id, p_mentions);
+   END IF;

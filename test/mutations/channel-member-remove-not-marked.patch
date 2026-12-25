@@ -1,0 +1,13 @@
+# test: apps/api/test/channel-member-leave.integration.ts
+# expect-red: the owner takes a plain member out: the row goes, the change is audited and the person is told
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -525,7 +525,6 @@
+     if (orchestrator) await notifyPeople(tx, orchestrator, session, [userId], text);
+     else await staffNoticePlain(tx, session.tenantId, [userId], text, session.userId);
+   }
+-  await sync.markPending(tx, session.tenantId, [{ type: 'channel', id: channelId }]);
+ }
+ 
+ export function chatRoutes(db: Db, audit: Audit, {

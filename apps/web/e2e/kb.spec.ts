@@ -68,7 +68,7 @@ async function seed(alice: Page, open = true, extra: { path: string; content: st
 
 async function search(page: Page, word: string, expected: number) {
   await fromMore(page, '知識庫');
-  await page.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: '知識庫', exact: true }).click();
+  await page.getByRole('navigation', { name: '工作區' }).locator('.sidebar-nav').getByRole('button', { name: '知識庫', exact: true }).click();
   await page.getByRole('searchbox', { name: '搜尋文字' }).fill(word);
   await page.getByRole('button', { name: '搜尋', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: '「' + word + '」共' })).toHaveText(`「${word}」共 ${String(expected)} 筆`);
@@ -115,7 +115,7 @@ test('來源的常駐清單：等核心圈設定的資料夾、分享名稱對�
   const { bridgeId, sourceId, tag } = await seed(alice, false, [stray]);
   const openKnowledge = async () => {
     await fromMore(alice, '知識庫');
-    await alice.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: '知識庫', exact: true }).click();
+    await alice.getByRole('navigation', { name: '工作區' }).locator('.sidebar-nav').getByRole('button', { name: '知識庫', exact: true }).click();
   };
   try {
     await openKnowledge();

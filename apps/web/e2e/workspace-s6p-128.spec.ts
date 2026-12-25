@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { rail } from './nav.ts';
+import { signInHere } from './nav.ts';
 
 const cases = [
   { who: 'dave', tier: 'guest', levels: [] },
@@ -10,8 +10,7 @@ const cases = [
 for (const { who, tier, levels } of cases) {
   test(' 建立頻道只列出 ' + tier + ' 讀得到的等級，預設內部', async ({ page }) => {
     await page.goto('/?as=' + who);
-    await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-    await expect(rail(page)).toBeVisible();
+    await signInHere(page);
     await page.goto('/?as=' + who + '#/new-channel');
     const form = page.getByRole('form', { name: '建立頻道' });
     if (tier === 'guest') {

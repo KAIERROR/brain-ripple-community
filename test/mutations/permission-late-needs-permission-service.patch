@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-late.integration.ts
+# expect-red: the admin is told how many and since when, also when the permission service does not answer; others are not
+diff --git a/apps/api/src/members.ts b/apps/api/src/members.ts
+--- a/apps/api/src/members.ts
++++ b/apps/api/src/members.ts
+@@ -790,7 +790,7 @@
+   // Who asks is read from Postgres alone: this must answer when the permission service does not.
+   routes.get(workspaceApiPaths.lateChanges.replace(/^\/api/, ''), async (c) => {
+     const session = c.get('session');
+-    await withSession(db, session, (tx) => requireWorkspaceAdmin(tx));
++    await withSession(db, session, async (tx) => { await sync.require(tx, session, 'manage_tiers'); await requireWorkspaceAdmin(tx); });
+     const { count, since } = sync.late.late(session.tenantId);
+     return c.json(lateChanges.parse({ count, since: since?.toISOString() ?? null }));
+   });

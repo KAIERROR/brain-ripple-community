@@ -135,12 +135,10 @@ describe('the cards', () => {
   });
 });
 
-test('only core and inner members are pointed at work to claim', () => {
+test('only who the server lets claim work is pointed at it; not yet known counts as no', () => {
   const work = [{ status: 'open' as const }, { status: 'open' as const }, { status: 'in_progress' as const }];
-  expect(claimableCount('core', work)).toBe(2);
-  expect(claimableCount('inner', work)).toBe(2);
-  expect(claimableCount('outer', work)).toBe(0);
-  expect(claimableCount('guest', work)).toBe(0);
+  expect(claimableCount(true, work)).toBe(2);
+  expect(claimableCount(false, work)).toBe(0);
   expect(claimableCount(undefined, work)).toBe(0);
-  expect(claimableCount('core', undefined)).toBe(0);
+  expect(claimableCount(true, undefined)).toBe(0);
 });

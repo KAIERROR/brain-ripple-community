@@ -9,7 +9,7 @@ const bridge = (id: string, extra: Partial<Bridge> = {}): Bridge => ({
   id, owner_id: 'usr_alice', device_name: `電腦 ${id}`, online: false, accounts: [], last_seen_at: null, created_at: time, revoked_at: null, ...extra,
 });
 const render = (bridges: readonly Bridge[] | undefined) => renderToStaticMarkup(<BridgeHint bridges={bridges} />);
-const emptyText = '還沒有連上的 Brain Bridge';
+const emptyText = '還沒有連線的電腦';
 const noAiText = '沒有可用的 AI';
 const accounts: Bridge['accounts'] = [{ engine: 'claude', account: 'personal', models: ['m'] }];
 
@@ -18,7 +18,7 @@ test('no Bridge, or only revoked ones: work waits, and the way to pairing is the
     const html = render(list);
     expect(html).toContain(emptyText);
     expect(html).toContain('href="#/settings"');
-    expect(html).toContain('到設定配對');
+    expect(html).toContain('到設定連接這台電腦');
   }
 });
 

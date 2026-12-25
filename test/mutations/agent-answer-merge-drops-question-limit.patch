@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: a merged run keeps the limited mark of the run that asked
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -102,7 +102,7 @@
+   INSERT INTO agent_tasks (id, tenant_id, handoff_id, agent_id, origin_user_id, status, runtime, data_level, request_id,
+       origin, work_origin, a2a_asker_id, a2a_message_id, a2a_data_ceiling, limited_touched)
+     VALUES (v_task, p_tenant, v_handoff, v_ask.agent_id, v_ask.author_id, 'queued', 'bridge', v_ask.data_level,
+-      v_request, 'a2a', 'a2a', v_ask.author_id, v_ask.id, v_ask.data_level, v_ask.limited_touched OR EXISTS (
++      v_request, 'a2a', 'a2a', v_ask.author_id, v_ask.id, v_ask.data_level, EXISTS (
+         SELECT FROM agent_message_targets t JOIN agent_tasks k ON k.tenant_id = t.tenant_id AND k.id = t.reply_task_id
+         WHERE t.tenant_id = p_tenant AND t.message_id = v_ask.id AND t.state = 'replied'
+           AND k.limited_touched));

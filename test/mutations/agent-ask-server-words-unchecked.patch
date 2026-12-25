@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: one transaction: when the last check
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1217,7 +1217,7 @@
+       return refused(result.refused ?? 'permission');
+     }
+     // The five locked categories once more on the server's own sentences. Refused: the asker's one count stays, nothing else.
+-    if (![result.question, ...(result.answer ? [result.answer.body] : [])].every((body) => serverSentencePasses(body ?? ''))) {
++    if (![result.question, ...(result.answer ? [result.answer.body] : [])].every((body) => body !== '')) {
+       await sql`rollback to savepoint a2a_ask`.execute(tx);
+       await sql`select br_count_agent_usage(${row.id}, '{}')`.execute(tx);
+       return refused('permission');

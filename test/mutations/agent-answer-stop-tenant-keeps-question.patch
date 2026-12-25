@@ -1,0 +1,18 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: after a stop, answers are still posted
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -411,12 +411,6 @@
+         RETURNING t.id
+     )
+     SELECT coalesce(array_agg(s.id), '{}') INTO v_ids FROM stopped s;
+-    WITH everyones AS MATERIALIZED (
+-      SELECT g.tenant_id, g.id FROM agent_ask_groups g
+-        WHERE g.tenant_id = br_tenant() AND g.merged_task_id IS NULL AND g.stopped_at IS NULL
+-        ORDER BY g.id FOR UPDATE
+-    )
+-    UPDATE agent_ask_groups g SET stopped_at = now() FROM everyones o WHERE g.tenant_id = o.tenant_id AND g.id = o.id;
+     UPDATE agent_message_targets g SET state = 'refused', refused_reason = 'stopped', updated_at = now()
+       WHERE g.tenant_id = br_tenant() AND g.reply_task_id = ANY (v_ids) AND g.state = 'waiting';
+     RETURN QUERY SELECT t.id, t.origin_user_id, t.agent_id FROM agent_tasks t

@@ -3,11 +3,11 @@
 diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
 --- a/apps/api/src/orchestration-routes.ts
 +++ b/apps/api/src/orchestration-routes.ts
-@@ -927,7 +927,6 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
-           ...(await o.driveAllowed(tx, session, row) && { drive: true }),
+@@ -1016,7 +1016,6 @@
+           ...(!a2a && await o.driveAllowed(tx, session, row) && { drive: true }),
            ...extras,
-           ...(approved.length > 0 && { approved_actions: approved }),
--          ...await dispatch.claimed(tx, session, row, { level, workItem: allowedContext.work_item_id }),
+           ...(!a2a && approved.length > 0 && { approved_actions: approved }),
+-          ...(!a2a && await dispatch.claimed(tx, session, row, { level, workItem: allowedContext.work_item_id })),
            ...(memoryFields && { memory: memoryFields }),
            ...localFields,
            external_services: await externalServices(tx, session.tenantId),

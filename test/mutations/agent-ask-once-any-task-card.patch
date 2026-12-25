@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-ask-once.integration.ts
+# expect-red: another task of the same person and Agent is not touched
+diff --git a/apps/api/src/a2a-asking.ts b/apps/api/src/a2a-asking.ts
+--- a/apps/api/src/a2a-asking.ts
++++ b/apps/api/src/a2a-asking.ts
+@@ -78,7 +78,7 @@ export async function askRefusal(o: Pick<Orchestrator, 'agentQuestions'>, tx: Db
+           and c.status = 'answered' and c.answer ->> 'option_id' = 'revise')::int as revised,
+         count(*) filter (where c.id = ${cardId}::text
+           and c.status = 'pending' and c.ask_agent_ids is not null)::int as approving
+-      from decision_cards c where c.tenant_id = ${session.tenantId} and c.task_id = ${task.id}
++      from decision_cards c where c.tenant_id = ${session.tenantId}
+         and c.speech_draft is not null and c.held_message_id is null) held`.execute(tx)).rows.at(0);
+   if (!now?.started) return 'entry_message';
+   if (now.guest) return 'guest';

@@ -1,0 +1,18 @@
+# test: apps/api/test/authz-reconcile.integration.ts
+# expect-red: when on-call cannot be told, the notice goes to the log and the retry goes on
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -307,11 +307,7 @@ export class AuthzSync {
+ 
+   /** Tells on-call; when `alert` throws, the message goes to the log and the retry goes on. */
+   private tellOnCall(message: string) {
+-    try {
+-      this.alert(message);
+-    } catch {
+-      this.log(message + ' (the on-call notice could not be sent)');
+-    }
++    this.alert(message);
+   }
+ 
+   /**

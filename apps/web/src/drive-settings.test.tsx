@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, test, vi } from 'vitest';
 
-import { DriveCard, driveLinkMessages, linkDrive } from './drive-settings.tsx';
+import { DriveCard, driveLinkMessages, DriveUnconfirmed, linkDrive, unlinkDrive } from './drive-settings.tsx';
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -35,6 +35,20 @@ test('linking in an environment without Google says so, not 「服務暫時忙�
   vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json({ url: 'https://accounts.google.com/o/oauth2/auth?x=1' }))));
   await linkDrive(go);
   expect(go).toHaveBeenCalledWith('https://accounts.google.com/o/oauth2/auth?x=1');
+});
+
+test('unlinking knows whether Google confirmed it', async () => {
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(null, { status: 204 }))));
+  expect(await unlinkDrive()).toBe(true);
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json({ google_confirmed: false }))));
+  expect(await unlinkDrive()).toBe(false);
+});
+
+test('an unconfirmed unlink says what is done here and where to finish at Google', () => {
+  const html = renderToStaticMarkup(<DriveUnconfirmed />);
+  expect(html).toContain('這邊已刪除，Google 那邊沒有確認');
+  expect(html).toContain('移除 Brain Ripple 的存取權');
+  expect(html).toContain('href="https://myaccount.google.com/permissions"');
 });
 
 test('A-2: someone who signs in with GitHub is told Drive goes on a Google sign-in', async () => {

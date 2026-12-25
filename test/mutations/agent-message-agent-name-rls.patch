@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: nothing is dispatched when the speech check does not allow it; a review posts the fixed sentence only (the speech check first)
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -155,7 +155,7 @@
+   m.agent_id, m.agent_owner_id, m.expects_reply, m.reply_to, m.depth, m.agent_lock,
+   -- An Agent message carries its Agent's current name and kind, read by br_a2a_target (definer) because a
+   -- member may not read another person's personal Agent or 幕僚; m is already a row this reader may read (RLS).
+-  case when m.kind = 'agent_message' then (select t.name from br_a2a_target(m.agent_id, m.channel_id) t) end as agent_name,
++  case when m.kind = 'agent_message' then (select a.name from agents a where a.tenant_id = m.tenant_id and a.id = m.agent_id) end as agent_name,
+   case when m.kind = 'agent_message' then (select t.kind from br_a2a_target(m.agent_id, m.channel_id) t) end as agent_kind,
+   -- How many answered a question, for every member of its channel (br_ask_summary checks that the reader is one); never
+   -- which Agents were asked.

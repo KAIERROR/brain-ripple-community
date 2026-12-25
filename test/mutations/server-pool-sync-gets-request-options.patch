@@ -1,0 +1,15 @@
+# test: apps/api/test/server-options.integration.ts
+# expect-red: only the request pool gets the database limits; the authz sync pool keeps none
+diff --git a/apps/api/src/server.ts b/apps/api/src/server.ts
+index 2219a173..82833150 100644
+--- a/apps/api/src/server.ts
++++ b/apps/api/src/server.ts
+@@ -53,7 +53,7 @@ const uploadLimits = attachmentLimits(process.env);
+ const db = openDb(url, undefined, serverPoolOptions(process.env).request);
+ await assertDefinerOwnersBypassRls(db);
+ await assertAttachmentLimits(db, uploadLimits);
+-const authzSyncDb = openDb(syncUrl, undefined, serverPoolOptions(process.env).authzSync);
++const authzSyncDb = openDb(syncUrl, undefined, serverPoolOptions(process.env).request);
+ const pendingSetting = (name: string) => {
+   const value = process.env[name];
+   if (value === undefined || value === '') return undefined;

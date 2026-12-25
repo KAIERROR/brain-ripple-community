@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { sql } from 'kysely';
 import { staffRequestResult, takeoverResult } from '@brain-ripple/contracts/a2a';
 import { memoryBridgeSaveResult, memoryBridgeSearchResult } from '@brain-ripple/contracts/memory';
+import { settled } from './fga-test.ts';
 import { admin, bot, orchestrator, request, sync, user, world } from './limited-knowledge-world.ts';
 import { summaryOnCard } from '../src/takeover-lines.ts';
 import type { World } from './limited-knowledge-world.ts';
@@ -21,7 +22,9 @@ const said = '名單上有三家供應商';
 const setVisibility = async (f: World, id: string, visibility: Visibility) => {
   await sql`update channels set visibility = ${visibility} where tenant_id = ${f.tenantId} and id = ${id}`.execute(admin);
   await sync.markPendingCommitted(f.tenantId, { type: 'channel', id });
-  assert.equal(await sync.flush(f.tenantId, [{ type: 'channel', id }]), true);
+  // A push that fails here is retried in the background: wait until the permission service has the change.
+  await sync.flush(f.tenantId, [{ type: 'channel', id }]);
+  await settled(admin, f.tenantId);
 };
 const channel = async (f: World, visibility: Visibility, level: 'internal' | 'secret' = 'internal') => {
   const id = 'chn_' + randomUUID();

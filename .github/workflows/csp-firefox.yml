@@ -63,12 +63,12 @@ jobs:
       - name: The pages in Firefox
         run: pnpm --filter @brain-ripple/web e2e --config=playwright.firefox.config.ts --workers=1 --reporter=list
         env:
-          WO6_TEST_DATABASE_URL: postgresql://brain_ripple_app:brain_ripple_app@${{ env.E2E_DATABASE }}
+          E2E_APP_DATABASE_URL: postgresql://brain_ripple_app:brain_ripple_app@${{ env.E2E_DATABASE }}
       # Without this a green run could also mean that Firefox's reports never arrive.
       - name: A violation must turn the run red
         env:
           CSP_COUNTER_EXAMPLE: '1'
-          WO6_TEST_DATABASE_URL: postgresql://brain_ripple_app:brain_ripple_app@${{ env.E2E_DATABASE }}
+          E2E_APP_DATABASE_URL: postgresql://brain_ripple_app:brain_ripple_app@${{ env.E2E_DATABASE }}
         run: |
           status=0
           pnpm --filter @brain-ripple/web e2e --config=playwright.firefox.config.ts --workers=1 --reporter=list \

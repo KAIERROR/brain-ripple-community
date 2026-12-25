@@ -1,0 +1,14 @@
+# test: apps/web/src/held-question-card.test.tsx
+# expect-red: anyone else sees no draft and no names, and no button works
+diff --git a/apps/web/src/cards/decision-card.tsx b/apps/web/src/cards/decision-card.tsx
+--- a/apps/web/src/cards/decision-card.tsx
++++ b/apps/web/src/cards/decision-card.tsx
+@@ -92,7 +92,7 @@
+     );
+   }
+ 
+-  const canAnswer = canAnswerDecisionCard(card, me, now);
++  const canAnswer = canAnswerDecisionCard(card, card.origin_user_id, now);
+   // Set by the server from the task's own mark; the words are fixed here, never the Agent's or the Bridge's.
+   const limitedNotice = card.limited_notice ? <p className="limited-notice" role="note"><WarnIcon label="提醒" />{limitedNoticeWords}</p> : null;
+   const question = isHeldQuestion(card);

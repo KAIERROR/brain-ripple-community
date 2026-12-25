@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: the item rule itself
+diff --git a/apps/api/migrations/196-agent-ask.sql b/apps/api/migrations/196-agent-ask.sql
+--- a/apps/api/migrations/196-agent-ask.sql
++++ b/apps/api/migrations/196-agent-ask.sql
+@@ -57,7 +57,7 @@
+         WHERE o.tenant_id = w.tenant_id AND o.user_id = w.owner_id) THEN w.owner_id END,
+       w.updated_at
+     FROM work_items w JOIN member_tiers t ON t.tenant_id = w.tenant_id AND t.user_id = p_reader
+-    WHERE w.tenant_id = p_tenant AND w.id = p_item
++    WHERE w.id = p_item
+       AND w.id ~ '^wi_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+       AND w.data_level <> 'public'
+       AND br_data_level_rank(w.data_level) <= br_data_level_rank(br_tier_max_level(t.tier))

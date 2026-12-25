@@ -157,3 +157,23 @@ void test('a count that cannot be read is an error, never 0', async () => {
   assert.equal(stopCount.safeParse({ count: -1 }).success, false);
   assert.equal(stopCount.safeParse({ count: 1, task_ids: [] }).success, false);
 });
+
+void test('either stop ends exactly the tasks in the open statuses the count uses, no more and no fewer', async () => {
+  const statuses = (await sql<{ open: string[] }>`select br_open_task_statuses() as open`.execute(admin)).rows.at(0)?.open ?? [];
+  assert.ok(statuses.length > 0);
+  for (const scope of ['mine', 'tenant'] as const) {
+    const made: string[] = [];
+    const open: string[] = [];
+    for (const status of taskStatus.options) {
+      const id = await addTask('core', status);
+      made.push(id);
+      if (statuses.includes(status)) open.push(id);
+    }
+    const stop = await app.request('/api/stop', {
+      method: 'POST', headers: { cookie: 'core', 'content-type': 'application/json' }, body: JSON.stringify({ scope }),
+    });
+    assert.equal(stop.status, 200, await stop.clone().text());
+    const stopped = stopResult.parse(await stop.json()).stopped_task_ids.filter((id) => made.includes(id));
+    assert.deepEqual(stopped.sort(), open.sort(), scope);
+  }
+});

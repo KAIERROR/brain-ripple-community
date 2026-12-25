@@ -1,0 +1,15 @@
+# test: apps/web/src/kb-setup.test.tsx
+# expect-red: a refusal that only asks to wait for Computer Use leaves the preview as it was; any other closes it
+diff --git a/apps/web/src/kb-setup.tsx b/apps/web/src/kb-setup.tsx
+index 7fc918b2e..e37f56011 100644
+--- a/apps/web/src/kb-setup.tsx
++++ b/apps/web/src/kb-setup.tsx
+@@ -274,7 +274,7 @@ interface Shown { input: KbSpaceInput; preview: KbImportPreview; closed: boolean
+ /** A refusal closes the preview on screen, except the one given while Computer Use may still be running: then it stays as it
+  *  was, with what is ticked. */
+ export const afterPreviewRefusal = <T extends Pick<Shown, 'closed' | 'again'>>(shown: T, problem: unknown): T =>
+-  waitsForComputerUse(problem) ? shown : { ...shown, closed: true, again: previewRefusal(problem).again };
++  waitsForComputerUse(problem) ? { ...shown, closed: true } : { ...shown, closed: true, again: previewRefusal(problem).again };
+ 
+ function FolderEditor({ api, importApi, space, choices, me, onSaved, onCancel }: {
+   api: KbSetupApi; importApi: KbImportApi; space: KbSpace; choices: SetupChoices; me: string; onSaved: () => void; onCancel: () => void;

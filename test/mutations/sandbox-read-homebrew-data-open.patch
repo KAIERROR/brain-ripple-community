@@ -1,0 +1,15 @@
+# test: apps/bridge/test/sandbox-read-allowlist.test.ts
+# expect-red: commands read only the task folders, the folders they may read, and the system paths
+diff --git a/apps/bridge/src/sandbox.ts b/apps/bridge/src/sandbox.ts
+index 7b8a6186..887dad2c 100644
+--- a/apps/bridge/src/sandbox.ts
++++ b/apps/bridge/src/sandbox.ts
+@@ -214,7 +214,7 @@ export async function sandboxSettings(input: CommandSandbox): Promise<SandboxSet
+     autoAllowBashIfSandboxed: false,
+     network: { allowedDomains: [...(input.allowedDomains ?? [])], strictAllowlist: true },
+     filesystem: { allowWrite: writable, denyWrite: [...credentials, ...metadata, ...readOnly, ...closed],
+-      denyRead: ['/', ...credentials, ...closed, ...systemData], allowRead },
++      denyRead: ['/', ...credentials, ...closed], allowRead },
+   };
+ }
+ 

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/change-drafts-mcp.test.ts
+# expect-red: the gate lets the five names through only in such a run
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -335,7 +335,7 @@
+   }
+   // Preparing is no step of its own: nothing happens until the asker presses the card, so it needs no action level.
+   if (toolName.startsWith(changeDraftToolPrefix)) {
+-    return input.tools.changeDrafts && changeDraftToolNames.includes(toolName.slice(changeDraftToolPrefix.length))
++    return input.tools.changeDrafts
+       ? { allow: true, reason: '' } : { allow: false, reason: 'This tool is not allowed for this task.' };
+   }
+   if (toolName.startsWith(cuaToolPrefix) || toolName.startsWith(agentBrowserToolPrefix)) return decideComputerUse(input, toolName, toolInput, onReject, toolUseId);

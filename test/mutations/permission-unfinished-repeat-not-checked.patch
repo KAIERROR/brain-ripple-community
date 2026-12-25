@@ -1,0 +1,13 @@
+# test: apps/api/test/authz-late.integration.ts
+# expect-red: the times before on-call is told of a tenant, and told again, are whole numbers of 1 or more
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -262,7 +262,6 @@ export class AuthzSync {
+       ['maxRefusals', this.maxRefusals],
+       ['maxCountedTenants', this.maxCountedTenants],
+       ['alertUnfinishedAfterMs', alertUnfinishedAfterMs],
+-      ['repeatUnfinishedMs', repeatUnfinishedMs],
+     ] as const) {
+       if (!Number.isInteger(value) || value < 1) throw new Error(name + ' must be a whole number of 1 or more');
+     }

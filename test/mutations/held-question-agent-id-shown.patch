@@ -1,0 +1,14 @@
+# test: apps/web/src/held-question-card.test.tsx
+# expect-red: says which Agents it asks by name, never by id, and nothing when the card does not say
+diff --git a/apps/web/src/cards/decision-card.tsx b/apps/web/src/cards/decision-card.tsx
+--- a/apps/web/src/cards/decision-card.tsx
++++ b/apps/web/src/cards/decision-card.tsx
+@@ -111,7 +111,7 @@
+         <AgentText text={card.question} className="question" />
+         {limitedNotice}
+         {owner && question && card.ask_agent_ids && card.ask_agent_ids.length > 0 && (
+-          <p className="muted">要問：{card.ask_agent_ids.map(agentId => nameOf?.(agentId) ?? 'Agent').join('、')}</p>
++          <p className="muted">要問：{card.ask_agent_ids.map(agentId => nameOf?.(agentId) ?? agentId).join('、')}</p>
+         )}
+         {owner && (
+           <label className="speech-draft">

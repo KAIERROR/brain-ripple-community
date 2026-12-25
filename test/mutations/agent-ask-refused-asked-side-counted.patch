@@ -1,0 +1,16 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: an approved question to a paused Agent is not sent (agent_paused): the asking side counts once, the asked side never
+# expect-red: approval checks each Agent again: some refused are marked, all refused leaves the card waiting
+diff --git a/apps/api/migrations/196-agent-ask.sql b/apps/api/migrations/196-agent-ask.sql
+--- a/apps/api/migrations/196-agent-ask.sql
++++ b/apps/api/migrations/196-agent-ask.sql
+@@ -389,3 +389,9 @@
+   br_release_agent_ask(text, text, integer, text[]), br_a2a_reply_started(text) FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION br_link_agent_message(text, text), br_post_agent_ask(text, text, text, text[], text[]),
+   br_release_agent_ask(text, text, integer, text[]), br_a2a_reply_started(text) TO brain_ripple_app;
++
++DO $weaken$ BEGIN
++  EXECUTE replace(pg_get_functiondef('br_post_agent_message'::regproc), $was$IF cardinality(coalesce(p_targets, '{}')) > 0 AND cardinality(v_passing) = 0 THEN$was$,
++    $now$IF cardinality(coalesce(p_targets, '{}')) > 0 AND cardinality(v_passing) = 0 THEN
++    PERFORM br_a2a_count_pairs(v_tenant, v_asker, p_targets);$now$);
++END $weaken$;

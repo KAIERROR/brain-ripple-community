@@ -14,6 +14,7 @@
     "allow-connect-retry",
     "allow-desktop-login-start",
     "allow-desktop-signed-out",
+    "allow-desktop-signed-in",
     "allow-engine-status",
     "allow-engine-login",
     "allow-engine-models",
@@ -33,7 +34,10 @@
     "allow-folder-log",
     "allow-extensions-list",
     "allow-extension-set",
-    "allow-mcp-accept-tools",
+    "allow-mcp-change-ask",
+    "allow-mcp-change-sign",
+    "allow-mcp-change-done",
+    "allow-mcp-off-sent",
     "allow-notch-view",
     "allow-notch-expand",
     "allow-notch-collapse",
@@ -49,6 +53,8 @@
     "allow-this-bridge",
     "allow-desktop-key-new",
     "allow-desktop-confirm",
+    "allow-agent-browser-state",
+    "allow-agent-browser-press",
     "allow-work-limits-get",
     "allow-work-limits-set"
   ]

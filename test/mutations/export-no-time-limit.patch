@@ -1,0 +1,15 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: the part is sent whole, and breaks off when it takes too long
+diff --git a/apps/api/src/departed.ts b/apps/api/src/departed.ts
+index 7dcea4c..e75e4ec 100644
+--- a/apps/api/src/departed.ts
++++ b/apps/api/src/departed.ts
+@@ -91,7 +91,7 @@
+   const end = () => { clearTimeout(timer); done(); };
+   return new ReadableStream({
+     start(controller) {
+-      timer = setTimeout(() => { controller.error(new Error('departed export: sent too slowly')); end(); }, ms);
++      timer = setTimeout(() => { end(); }, ms);
+       timer.unref();
+     },
+     pull(controller) {

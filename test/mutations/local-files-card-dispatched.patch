@@ -1,0 +1,13 @@
+# test: apps/api/test/dispatch-agent-task.integration.ts
+# expect-red: a run that used local files dispatches no card, and a run given words of one dispatches a card that keeps the mark
+diff --git a/apps/api/src/local-scope.ts b/apps/api/src/local-scope.ts
+index 12213cc9..f7967145 100644
+--- a/apps/api/src/local-scope.ts
++++ b/apps/api/src/local-scope.ts
+@@ -166,5 +166,5 @@ export function localChannelRefusal(task: LocalMarks, what: 'words' | 'status'):
+  * item, listed to more people, has a fixed title. Writing on a card is decided on both marks (touchedLocal).
+  */
+ export function localCardLimit(task: LocalMarks) {
+-  return task.local_touched ?? false;
++  return false;
+ }

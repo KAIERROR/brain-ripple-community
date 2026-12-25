@@ -1,0 +1,24 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: approving a held question in an archived channel posts nothing: 409, and the card can still be discarded
+diff --git a/apps/api/migrations/196-agent-ask.sql b/apps/api/migrations/196-agent-ask.sql
+--- a/apps/api/migrations/196-agent-ask.sql
++++ b/apps/api/migrations/196-agent-ask.sql
+@@ -345,9 +345,6 @@
+   -- The channel before the counters, as br_post_agent_message takes it: an archive that commits first is seen here.
+   SELECT c.archived INTO v_archived FROM channels c
+     WHERE c.tenant_id = v_tenant AND c.id = v_card.channel_id FOR NO KEY UPDATE;
+-  IF coalesce(v_archived, true) THEN
+-    RETURN jsonb_build_object('refused', 'channel_archived');
+-  END IF;
+   -- The levels again at the press, as the speech gate read them when the card opened
+   -- (checkA2aSpeech): the task's, its thread's, its channel's and its work item's, none above the channel's lowest
+   -- reader now. Someone of a lower tier may have joined, or the item gone up, since. The knowledge base's level is in
+@@ -389,3 +386,8 @@
+   br_release_agent_ask(text, text, integer, text[]), br_a2a_reply_started(text) FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION br_link_agent_message(text, text), br_post_agent_ask(text, text, text, text[], text[]),
+   br_release_agent_ask(text, text, integer, text[]), br_a2a_reply_started(text) TO brain_ripple_app;
++
++DO $weaken$ BEGIN
++  EXECUTE replace(pg_get_functiondef('br_post_agent_message'::regproc), $was$IF coalesce(v_archived, true) THEN$was$,
++    $now$IF false THEN$now$);
++END $weaken$;

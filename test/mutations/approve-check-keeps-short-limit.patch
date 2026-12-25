@@ -1,0 +1,13 @@
+# test: apps/api/test/approval-card-ends.integration.ts
+# expect-red: a database slower than approveCheckMs is a no, and the request goes on with its usual time limit
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1827,7 +1827,6 @@
+       const usual = (await sql<{ value: string }>`select current_setting('statement_timeout') as value`.execute(tx)).rows.at(0)?.value ?? '0';
+       await sql`select set_config('statement_timeout', ${String(approveCheckMs)}::text, true)`.execute(tx);
+       const yes = (await question.execute(tx)).rows.at(0)?.yes === true;
+-      await sql`select set_config('statement_timeout', ${usual}::text, true)`.execute(tx);
+       await sql`release savepoint approve_check`.execute(tx);
+       return yes;
+     } catch {

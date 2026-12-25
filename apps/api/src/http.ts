@@ -1,5 +1,6 @@
 import { attachmentLimitMessages } from '@brain-ripple/contracts/attachments';
 import { channelArchivedMessage, dmPeerLeftMessage } from '@brain-ripple/contracts/chat';
+import { kbLimitMessages } from '@brain-ripple/contracts/kb';
 import type { ChatErrorCode } from '@brain-ripple/contracts/chat';
 import type { MiddlewareHandler } from 'hono';
 
@@ -19,7 +20,7 @@ export const errors = {
   CHANNEL_ARCHIVED: [409, channelArchivedMessage],
   guest_present: [409, '頻道有訪客，無法開啟 Agent 自動發言。'],
   NO_TARGET: [422, '你目前不能用這些 Agent，沒有派出。'],
-  INVITATION_CHANNEL_LEVEL: [400, '有頻道的等級高過受邀職等，請拿掉後再邀請；對方加入後，請主要管理員用例外加入這個頻道。'],
+  INVITATION_CHANNEL_LEVEL: [400, '有頻道的等級高過受邀者的身分，請拿掉後再邀請；對方加入後，請主要管理員用例外加入這個頻道。'],
   NAME_TAKEN: [409, '已有同名的部門。'],
   UNIT_ARCHIVED: [409, '這個部門或專案已封存，不能再加成員。'],
   LAST_LEAD: [409, '這是最後一位負責人，請先指定新的負責人。'],
@@ -36,10 +37,13 @@ export const errors = {
   RETURNED_BY_TARGET: [409, '這個對象退回過這張卡，請改派別人。'],
   NOT_ALLOWED_NOW: [409, '這張卡現在不能做這個動作。'],
   NOT_SUBMITTED: [409, '這張卡現在沒有在等驗收。'],
+  LOCAL_CONTENT_CONFIRM: [409, '這張卡含你的本機內容，收回後會交回派工的人。請先確認再收回。'],
   TAKEOVER_NOT_ALLOWED: [409, '請交辦的人停止或等交辦的人。'],
+  EXPORT_CHANGED: [409, '文件有變動，請從第 1 份重新下載'],
   ABOVE_OWNER_LEVEL: [409, '裡面有超過對方上限的內容。'],
   UPLOAD_LIMIT_MEMBER: [422, attachmentLimitMessages.UPLOAD_LIMIT_MEMBER],
   UPLOAD_LIMIT_WORKSPACE: [422, attachmentLimitMessages.UPLOAD_LIMIT_WORKSPACE],
+  DOCUMENT_LIMIT_MEMBER: [422, kbLimitMessages.DOCUMENT_LIMIT_MEMBER],
   NOT_AWAITING: [409, '有資料夾已經不在等設定了，請重新整理再看。'],
   PREVIEW_REQUIRED: [409, '這個資料夾還沒設定過，請先預覽誰會讀得到，確認後再套用。'],
   PREVIEW_STALE: [409, '預覽之後有東西變了，請重新預覽再確認。'],

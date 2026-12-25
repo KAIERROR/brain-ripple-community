@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
@@ -8,11 +8,12 @@ import { claudeEngine, instructionPrompt, permissionHook, runClock, sessionMissi
 import { compileTask, EngineFailure, executeWithEngines } from '../src/engine.ts';
 import type { LocalEngine } from '../src/engine.ts';
 import {
-  companyLimits, forgetScope, localScopeOf, otherScopeFolders, projectFolderName, pruneScope, pruneTranscripts, readRunLimits,
+  companyLimits, forgetScope, localScopeOf, otherScopeFolders, projectFolderName, pruneScope, pruneTranscripts, runLimitsReader,
   scopePaths, sessionStore, unlimited,
 } from '../src/local-scope.ts';
 import type { LocalScope } from '../src/local-scope.ts';
 import { credentialLocations, isCredentialPath, sandboxSettings } from '../src/sandbox.ts';
+import { commandMayRead } from './sandbox-reads.ts';
 import { slowCli } from './slow-cli.ts';
 
 type Task = Parameters<LocalEngine['run']>[0]['task'];
@@ -494,15 +495,85 @@ describe('clean-up: only this key\'s folders, never the user\'s other Claude his
 });
 
 describe('the user\'s limits file', () => {
-  it('missing → no limits, broken → no limits and a log line, valid → used', async () => {
-    const logs: string[] = [];
-    expect(await readRunLimits(undefined)).toEqual(unlimited);
-    expect(await readRunLimits(join(dir, 'none.json'))).toEqual(unlimited);
-    await writeFile(join(dir, 'bad.json'), '{"max_turns": -1}');
-    expect(await readRunLimits(join(dir, 'bad.json'), line => logs.push(line))).toEqual(unlimited);
-    expect(logs).toHaveLength(1);
+  it('never set → no limits, valid → used', async () => {
+    expect(await runLimitsReader(undefined)()).toEqual(unlimited);
+    expect(await runLimitsReader(join(dir, 'none.json'))()).toEqual(unlimited);
     await writeFile(join(dir, 'good.json'), '{"max_minutes": 120, "keep_days": 30}');
-    expect(await readRunLimits(join(dir, 'good.json'))).toEqual({ ...unlimited, max_minutes: 120, keep_days: 30 });
+    expect(await runLimitsReader(join(dir, 'good.json'))()).toEqual({ ...unlimited, max_minutes: 120, keep_days: 30 });
+  });
+
+  it('a broken or unreadable file first → the company caps and a log line, never no limits', async () => {
+    const logs: string[] = [];
+    await writeFile(join(dir, 'bad.json'), '{"max_turns": -1}');
+    await writeFile(join(dir, 'half.json'), '{"max_minutes": 1');
+    await mkdir(join(dir, 'folder.json'), { recursive: true });
+    for (const name of ['bad.json', 'half.json', 'folder.json']) {
+      expect(await runLimitsReader(join(dir, name), line => logs.push(line))(), name).toEqual(companyLimits);
+    }
+    expect(logs).toHaveLength(3);
+    // Broken from the start and then removed: still the company caps.
+    const read = runLimitsReader(join(dir, 'bad-then-gone.json'));
+    await writeFile(join(dir, 'bad-then-gone.json'), '{"max_turns": 0');
+    expect(await read()).toEqual(companyLimits);
+    await rm(join(dir, 'bad-then-gone.json'));
+    expect(await read()).toEqual(companyLimits);
+  });
+
+  it('keeps the last limits when the file turns broken, unreadable or goes away', async () => {
+    const file = join(dir, 'limits-later.json');
+    const logs: string[] = [];
+    const read = runLimitsReader(file, line => logs.push(line));
+    await writeFile(file, '{"max_turns": 40, "max_budget_usd": 3}');
+    const set = { ...unlimited, max_turns: 40, max_budget_usd: 3 };
+    expect(await read()).toEqual(set);
+    await writeFile(file, '{"max_turns": 4');
+    expect(await read()).toEqual(set);
+    await writeFile(file, '{"max_turns": "many"}');
+    expect(await read()).toEqual(set);
+    await rm(file);
+    expect(await read()).toEqual(set);
+    await mkdir(file);
+    expect(await read()).toEqual(set);
+    expect(logs).toHaveLength(3);
+    await rm(file, { recursive: true });
+    await writeFile(file, '{"max_turns": 50}');
+    expect(await read()).toEqual({ ...unlimited, max_turns: 50 });
+  });
+
+  it('a file in a folder the run may write counts as unreadable: the last limits or the company caps', async () => {
+    const own = join(dir, 'limits-own');
+    const work = join(dir, 'limits-work');
+    for (const folder of [own, work, join(dir, 'limits-own2')]) await mkdir(folder, { recursive: true });
+    const file = join(own, 'limits.json');
+    await writeFile(file, '{"max_turns": 40}');
+    const logs: string[] = [];
+    // Not yet read: the company caps, even though the file is valid.
+    expect(await runLimitsReader(file, line => logs.push(line))([own])).toEqual(companyLimits);
+    expect(await runLimitsReader(file)([dir])).toEqual(companyLimits);
+    // Read before: the last limits, not what the file says now.
+    const read = runLimitsReader(file, line => logs.push(line));
+    expect(await read([work, join(dir, 'limits-own2')])).toEqual({ ...unlimited, max_turns: 40 });
+    await writeFile(file, '{"max_turns": 400}');
+    expect(await read([work, own])).toEqual({ ...unlimited, max_turns: 40 });
+    expect(logs).toHaveLength(2);
+    // The same folder reached through a link, or the file reached through one.
+    const link = join(dir, 'limits-link');
+    await symlink(own, link);
+    expect(await runLimitsReader(file)([link])).toEqual(companyLimits);
+    expect(await runLimitsReader(join(link, 'limits.json'))([own])).toEqual(companyLimits);
+    expect(await runLimitsReader(join(link, 'limits.json'))([work])).toEqual({ ...unlimited, max_turns: 400 });
+  });
+
+  it('a local run reads the limits with the folders it may write', async () => {
+    const asked: (readonly string[])[] = [];
+    const run = executeWithEngines([engineWith([])], new Map(), {
+      scopeOf: scopeFor('tnt_a:usr_limits'), roots,
+      limits: (writable) => { asked.push(writable); return Promise.resolve(unlimited); },
+    });
+    await run(task(), tools());
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toContain(scopePaths({ key: 'tnt_a:usr_limits' }, roots).cwd);
+    expect(asked[0]).toContain('/tmp/claude');
   });
 });
 
@@ -726,6 +797,40 @@ describe('authorized folders in a local run (K-1, K-2, K-4)', () => {
     await rm(base, { recursive: true, force: true });
   });
 
+  it('sandboxed commands run git without the global git settings file, with the user email as the fallback', async () => {
+    const { claudeOptions, commandGitEnv } = await import('../src/claude.ts');
+    expect(await commandGitEnv(() => Promise.resolve('someone@example.com'))).toEqual({ GIT_CONFIG_GLOBAL: '/dev/null', EMAIL: 'someone@example.com' });
+    expect(await commandGitEnv(() => Promise.resolve(''))).toEqual({ GIT_CONFIG_GLOBAL: '/dev/null' });
+    const { base, run } = await nested();
+    const options = await claudeOptions(run('staff'), new AbortController());
+    expect(options.sandbox).toBeDefined();
+    expect(options.env?.['GIT_CONFIG_GLOBAL']).toBe('/dev/null');
+    await rm(base, { recursive: true, force: true });
+  });
+
+  it('commands read the task folder and the folders the agent may use, and nothing outside them', async () => {
+    const { base, run } = await nested();
+    await mkdir(join(base, 'ro'));
+    const { claudeOptions } = await import('../src/claude.ts');
+    const filesystem = async (agent: 'staff' | 'personal') => {
+      const each = run(agent);
+      const { folders } = each.local;
+      const readOnly = folders.list.find(folder => folder.access === 'read' && folder.agents === 'staff_and_personal');
+      if (!readOnly) throw new Error('nested() has a read-only folder');
+      // A read-only folder of its own, not inside a writable one.
+      const list = [...folders.list, { ...readOnly, id: 'fld_top', path: join(base, 'ro') }];
+      return (await claudeOptions({ ...each, local: { ...each.local, folders: { ...folders, list } } }, new AbortController()))
+        .sandbox?.filesystem;
+    };
+    const personal = await filesystem('personal');
+    for (const path of ['cwd/a.md', 'rw/a.md', 'rw/Keep/a.md', 'ro/a.md']) {
+      expect(commandMayRead(personal, join(base, path)), path).toBe(true);
+    }
+    for (const path of ['rw/staff/a.md', 'outside/a.md', 's.json']) expect(commandMayRead(personal, join(base, path)), path).toBe(false);
+    expect(commandMayRead(await filesystem('staff'), join(base, 'rw', 'staff', 'a.md'))).toBe(true);
+    await rm(base, { recursive: true, force: true });
+  });
+
   it('P1: a dangling symlink in an authorized folder or the task folder is never written through', async () => {
     const { base, run } = await nested();
     const { symlink } = await import('node:fs/promises');
@@ -789,6 +894,88 @@ describe('authorized folders in a local run (K-1, K-2, K-4)', () => {
     expect(await hookAnswer(logged(), 'Read', { file_path: join(base, 'rw', '.git', 'config') })).toBe('allow');
     expect(await hookAnswer(logged(), 'Write', { file_path: join(base, 'rw', '.github', 'a.yml'), content: 'X' })).toBe('allow');
     expect(await hookAnswer(logged(), 'Write', { file_path: join(base, 'rw', '.claude-notes.md'), content: 'X' })).toBe('allow');
+    await rm(base, { recursive: true, force: true });
+  });
+
+  it('Write and Edit keep the protected files of the task folder read-only, at any depth', async () => {
+    const { base, run } = await nested();
+    const cwd = join(base, 'cwd');
+    await mkdir(join(cwd, '.claude'));
+    await writeFile(join(cwd, '.mcp.json'), '{}');
+    await symlink(join(cwd, '.claude'), join(cwd, 'settings-link'));
+    // The same with and without authorized folders.
+    for (const input of [run('personal'), { ...run('personal'), local: undefined }]) {
+      for (const file of ['.git/hooks/pre-commit', '.git/config', '.claude/settings.json', '.codex/config.toml', '.mcp.json',
+        '.vscode/tasks.json', '.CLAUDE/settings.json', 'app/.husky/pre-commit', 'settings-link/settings.json']) {
+        for (const file_path of [file, join(cwd, file)]) {
+          expect(await hookAnswer(input, 'Write', { file_path, content: 'X' }), file_path).toBe('deny');
+          expect(await hookAnswer(input, 'Edit', { file_path, old_string: '{', new_string: 'X' }), file_path).toBe('deny');
+        }
+      }
+      // Reading them, and files that only look alike, are fine.
+      expect(await hookAnswer(input, 'Read', { file_path: '.mcp.json' })).toBe('allow');
+      for (const file_path of ['.github/a.yml', '.claude-notes.md', 'app/a.md']) {
+        expect(await hookAnswer(input, 'Write', { file_path, content: 'X' }), file_path).toBe('allow');
+      }
+    }
+    await rm(base, { recursive: true, force: true });
+  });
+
+  it('.agents is read-only in the task folder and in an authorized folder, for commands and for Write and Edit', async () => {
+    const { base, run } = await nested();
+    const { claudeOptions } = await import('../src/claude.ts');
+    const denyWrite = (await claudeOptions(run('personal'), new AbortController())).sandbox?.filesystem?.denyWrite ?? [];
+    for (const place of [join(base, 'cwd'), join(base, 'rw')]) {
+      expect(denyWrite).toEqual(expect.arrayContaining([join(place, '.agents'), join(place, '**', '.agents')]));
+      await mkdir(join(place, '.agents'));
+      await writeFile(join(place, '.agents', 'a.md'), 'A');
+      for (const file of ['.agents/a.md', '.agents/skills/new.md', 'app/.agents/a.md']) {
+        const file_path = join(place, file);
+        expect(await hookAnswer(run('personal'), 'Write', { file_path, content: 'X' }), file_path).toBe('deny');
+        expect(await hookAnswer(run('personal'), 'Edit', { file_path, old_string: 'A', new_string: 'X' }), file_path).toBe('deny');
+      }
+      expect(await hookAnswer(run('personal'), 'Read', { file_path: join(place, '.agents', 'a.md') })).toBe('allow');
+      expect(await hookAnswer(run('personal'), 'Write', { file_path: join(place, '.agents-notes.md'), content: 'X' })).toBe('allow');
+    }
+    await rm(base, { recursive: true, force: true });
+  });
+
+  /** nested() with one path in the task folder and one in a read-write folder that the run is denied. */
+  const withDenied = async () => {
+    const { base, run } = await nested();
+    const places = [join(base, 'cwd'), join(base, 'rw')];
+    for (const place of places) {
+      await mkdir(join(place, 'closed'));
+      await writeFile(join(place, 'closed', 'a.md'), 'A');
+      await writeFile(join(place, 'closed-notes.md'), 'A');
+      await symlink(join(place, 'closed'), join(place, 'closed-link'));
+    }
+    return { base, places, open: run('personal'), input: { ...run('personal'), denied: places.map(place => join(place, 'closed')) } };
+  };
+
+  it('Write and Edit refuse the paths a run is denied, in the task folder and in an authorized folder', async () => {
+    const { base, places, open, input } = await withDenied();
+    for (const place of places) {
+      for (const file of ['closed/a.md', 'closed/new.md', 'closed-link/a.md']) {
+        const file_path = join(place, file);
+        expect(await hookAnswer(input, 'Write', { file_path, content: 'X' }), file_path).toBe('deny');
+        expect(await hookAnswer(input, 'Edit', { file_path, old_string: 'A', new_string: 'X' }), file_path).toBe('deny');
+      }
+      expect(await hookAnswer(input, 'Write', { file_path: join(place, 'closed-notes.md'), content: 'X' })).toBe('allow');
+      expect(await hookAnswer(open, 'Write', { file_path: join(place, 'closed', 'a.md'), content: 'X' })).toBe('allow');
+    }
+    await rm(base, { recursive: true, force: true });
+  });
+
+  it('Read refuses the paths a run is denied, in the task folder and in an authorized folder', async () => {
+    const { base, places, open, input } = await withDenied();
+    for (const place of places) {
+      for (const file of ['closed/a.md', 'closed-link/a.md']) {
+        expect(await hookAnswer(input, 'Read', { file_path: join(place, file) }), join(place, file)).toBe('deny');
+      }
+      expect(await hookAnswer(input, 'Read', { file_path: join(place, 'closed-notes.md') })).toBe('allow');
+      expect(await hookAnswer(open, 'Read', { file_path: join(place, 'closed', 'a.md') })).toBe('allow');
+    }
     await rm(base, { recursive: true, force: true });
   });
 

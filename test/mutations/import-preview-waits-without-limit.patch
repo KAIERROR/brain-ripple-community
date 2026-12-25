@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-import-preview.integration.ts
+# expect-red: a preview answers within seconds while its channel or the members are locked, and is not made
+diff --git a/apps/api/src/kb-import-preview.ts b/apps/api/src/kb-import-preview.ts
+index 6e9147055..f3a0c9f04 100644
+--- a/apps/api/src/kb-import-preview.ts
++++ b/apps/api/src/kb-import-preview.ts
+@@ -163,7 +163,7 @@ export class KbImportPreviews {
+ 
+   async create(session: DbSession, sourceId: string, asked: readonly AskedFolder[]): Promise<KbImportPreview | PreviewRefusal> {
+     const key = this.requireKey();
+-    const inputs = await this.kb.withLockLimits(session, async (tx) => {
++    const inputs = await withKb(this.db, session, async (tx) => {
+       await this.kb.requireCoreNow(tx, session);
+       if (asked.length > kbImportMaxFolders) throw new ApiError('PAYLOAD_TOO_LARGE');
+       const source = await sql`select 1 from kb_sources where tenant_id = ${session.tenantId} and id = ${sourceId}`.execute(tx);

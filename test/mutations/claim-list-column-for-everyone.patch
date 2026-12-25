@@ -1,0 +1,15 @@
+# test: apps/web/src/sidebar.test.tsx
+# expect-red: 可領取的工作項 is listed only for who the server lets claim work; the other work pages stay
+diff --git a/apps/web/src/sidebar.tsx b/apps/web/src/sidebar.tsx
+index 8f11d89a..a44391c8 100644
+--- a/apps/web/src/sidebar.tsx
++++ b/apps/web/src/sidebar.tsx
+@@ -200,7 +200,7 @@ export function Sidebar({
+   } else if (shown === 'work') {
+     body = <section data-section="work">
+       {item({ view: 'work-items' }, '我負責的工作項')}
+-      {canClaimWork && item({ view: 'work-items', list: 'claimable' }, '可領取的工作項')}
++      {item({ view: 'work-items', list: 'claimable' }, '可領取的工作項')}
+       {item({ view: 'work-items', list: 'waiting' }, '我在等的')}
+       {item({ view: 'decisions' }, '決策紀錄')}
+       {item({ view: 'graph' }, '工作圖檢視')}

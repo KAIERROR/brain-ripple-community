@@ -1,0 +1,13 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: ends old drafts with a record and drops closed ones
+diff --git a/apps/api/src/change-drafts.ts b/apps/api/src/change-drafts.ts
+--- a/apps/api/src/change-drafts.ts
++++ b/apps/api/src/change-drafts.ts
+@@ -61,7 +61,6 @@
+ export async function expireDrafts(tx: DbTransaction, audit: Audit, tenantId: string) {
+   const rows = (await sql<ClosedRow>`select id, kind, agent_id, subject_id from br_expire_change_drafts() order by id`.execute(tx)).rows;
+   for (const row of rows) {
+-    await audit.record(tx, { tenantId, actorId: null, action: 'change_draft.expired', objectId: row.id, metadata: metadataOf(row) });
+   }
+   return rows.length;
+ }

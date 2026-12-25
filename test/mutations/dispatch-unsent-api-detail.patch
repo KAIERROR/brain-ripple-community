@@ -1,0 +1,15 @@
+# test: apps/api/test/dispatch-unconfirmed-reads.integration.ts
+# expect-red: routes alone:
+diff --git a/apps/api/src/dispatch-routes.ts b/apps/api/src/dispatch-routes.ts
+index 97ef440c..aa24bfdd 100644
+--- a/apps/api/src/dispatch-routes.ts
++++ b/apps/api/src/dispatch-routes.ts
+@@ -479,7 +479,7 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
+     const detail = await withSession(db, session, async (tx): Promise<DispatchCardDetail> => {
+       const row = await readCard(tx, session, sync, id, false);
+       // A card not sent on (over a cap, and maybe stopped before it was confirmed) is the asker's alone.
+-      if (row.unsent && row.origin_user_id !== session.userId) throw new ApiError('NOT_FOUND');
++      if (row.status === 'needs_confirm' && row.origin_user_id !== session.userId) throw new ApiError('NOT_FOUND');
+       const transfers = (await sql<TransferRow>`select * from dispatch_transfer_requests
+         where tenant_id = ${session.tenantId} and card_id = ${id} order by created_at, id`.execute(tx)).rows;
+       const events = (await sql<{ id: string; type: DispatchEventType; actor_kind: 'user' | 'agent' | 'system'; actor_id: string;

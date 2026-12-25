@@ -422,3 +422,18 @@ void test(' 部門頻道不能寫進邀請；寫進去的邀請接受時資料�
     where m.tenant_id = ${tenantId} and m.channel_id = ${unitChannel} and u.email = ${email('unitguest')}`.execute(admin)).rows;
   assert.equal(rows[0]?.n, 0);
 });
+
+void test('an invitation keeps the address in small letters: the same person in other letters is not invited twice and accepts it', async () => {
+  const lower = email('mixedcase');
+  const created = await call(sessions.core, '/invitations', 'POST', { email: lower.toUpperCase() });
+  assert.equal(created.status, 201, created.text);
+  const { id, email: stored } = z.object({ id: z.string(), email: z.string() }).parse(created.json);
+  assert.equal(stored, lower);
+  assert.notEqual((await call(sessions.core, '/invitations', 'POST', { email: lower })).status, 201);
+  const pending = (await sql<{ email: string }>`select email from "invitation"
+    where "organizationId" = ${tenantId} and lower(email) = ${lower} and status = 'pending'`.execute(admin)).rows;
+  assert.deepEqual(pending.map((row) => row.email), [lower]);
+  const invitee = await login(lower);
+  assert.ok(invitee);
+  assert.equal((await call(invitee, '/invitations/' + id + '/accept', 'POST')).status, 200);
+});

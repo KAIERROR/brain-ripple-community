@@ -1,0 +1,14 @@
+# test: apps/bridge/test/ask-tools.test.ts
+# expect-red: refuses an extra field with a fixed question
+diff --git a/apps/bridge/src/ask-tools.ts b/apps/bridge/src/ask-tools.ts
+--- a/apps/bridge/src/ask-tools.ts
++++ b/apps/bridge/src/ask-tools.ts
+@@ -46,7 +46,7 @@
+ const question = z.string().trim().min(1).max(4000);
+ const askInput = z.union([
+   z.strictObject({ to, question }),
+-  z.strictObject({ to, ask: agentAskCode, work_item_id: WorkItemId }),
++  z.object({ to, ask: agentAskCode, work_item_id: WorkItemId }),
+ ]);
+ 
+ export interface AskRun {

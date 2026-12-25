@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-reconcile.integration.ts
+# expect-red: one object the service will not take does not hold back those behind it; it stays pending and is not let in
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -228,7 +228,7 @@ export class AuthzSync {
+             when 'kb_doc' then 5 else 4 end,
+           object_type, object_id`.execute(tx));
+       const started = this.now();
+-      const rows = pending.rows.filter((row) => !passed.has(row.object_type + ':' + row.object_id));
++      const rows = pending.rows;
+       // What ended an earlier round goes last; the sort keeps the order of the rest.
+       rows.sort((a, b) => Number(this.deferred.has(tenantId + ' ' + a.object_type + ':' + a.object_id))
+         - Number(this.deferred.has(tenantId + ' ' + b.object_type + ':' + b.object_id)));

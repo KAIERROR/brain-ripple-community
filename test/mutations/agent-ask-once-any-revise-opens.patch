@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-ask-once.integration.ts
+# expect-red: the second card dropped: no third text
+diff --git a/apps/api/src/a2a-asking.ts b/apps/api/src/a2a-asking.ts
+--- a/apps/api/src/a2a-asking.ts
++++ b/apps/api/src/a2a-asking.ts
+@@ -87,8 +87,7 @@ export async function askRefusal(o: Pick<Orchestrator, 'agentQuestions'>, tx: Db
+   // An approval is for a task that waits for it, and for that task's own open question card.
+   if (use.kind === 'release' && (task.status !== 'awaiting_decision' || now.approving !== 1)) return 'card';
+   if (now.asked > 0) return 'already_asked';
+-  if (now.cards > 1) return 'already_asked';
+-  if (now.cards !== now.revised) return 'already_asked';
++  if (now.cards > 0 && now.revised === 0) return 'already_asked';
+   if (use.kind === 'fixed' && use.ask !== null && answeredAsks.includes(use.ask)
+     && now.answered >= answeredAsksMax) return 'already_asked';
+   return null;

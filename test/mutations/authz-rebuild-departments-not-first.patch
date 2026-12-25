@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-reconcile.integration.ts
+# expect-red: a restart marks departments first, then by kind, each kind by id in byte order (upper case before lower)
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -263,7 +263,7 @@ export class AuthzSync {
+       for (const row of (await sql<{ object_type: AuthzObjectType; object_id: string }>`select object_type, object_id
+           from authz_sync where tenant_id = ${tenantId}
+           and object_type in ('agent', 'channel', 'kb_space', 'kb_doc', 'org_unit', 'data_table')
+-          order by case object_type when 'org_unit' then 0 else 1 end, object_type, object_id collate "C"`.execute(tx)).rows) {
++          order by object_type, object_id collate "C"`.execute(tx)).rows) {
+         objects.push({ type: row.object_type, id: row.object_id });
+       }
+       await this.markPending(tx, tenantId, objects);

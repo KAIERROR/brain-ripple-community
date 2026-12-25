@@ -1,0 +1,15 @@
+# test: apps/api/test/authz-pending.integration.ts
+# expect-red: an agent whose push fails while a change holds it is not pushed again in that round after the change has ended, and counts as passed over once
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -322,8 +322,9 @@
+     try {
+       return await change();
+     } finally {
+       this.holds.delete(hold);
++      for (const round of this.rounds) round['failed'].delete(hold.key);
+     }
+   }
+
+   /**

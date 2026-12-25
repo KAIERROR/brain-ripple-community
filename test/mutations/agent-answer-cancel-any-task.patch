@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: cancelling the asking task stops its question
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -431,7 +431,7 @@
+   BEGIN
+     WITH asked AS MATERIALIZED (
+       SELECT g.tenant_id, g.id FROM agent_ask_groups g JOIN agent_tasks k ON k.tenant_id = g.tenant_id AND k.id = g.asker_task_id
+-        WHERE g.tenant_id = br_tenant() AND g.asker_task_id = ANY (p_tasks) AND k.origin_user_id = br_user()
++        WHERE g.tenant_id = br_tenant() AND g.asker_task_id = ANY (p_tasks)
+         AND g.merged_task_id IS NULL AND g.stopped_at IS NULL
+         ORDER BY g.id FOR UPDATE OF g
+     )

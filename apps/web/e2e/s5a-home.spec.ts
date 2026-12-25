@@ -88,16 +88,16 @@ test.describe('mock page', () => {
     await openMock(page);
     const doing = page.getByRole('region', { name: /^進行中/ });
     await expect(doing.getByRole('article').first()).toBeVisible(slow);
-    await expect(doing).not.toContainText('Brain Bridge，Agent 工作會先等著');
+    await expect(doing).not.toContainText('還沒有連線的電腦，Agent 工作會先等著');
     await page.getByRole('button', { name: '設定', exact: true }).click();
     const row = page.getByRole('listitem').filter({ hasText: '我的 MacBook（假資料）' });
     await row.getByRole('button', { name: '撤銷' }).click();
     await row.getByRole('button', { name: '確定撤銷' }).click();
     await expect(row).toContainText('已撤銷', slow);
     await sidebar(page).getByRole('button', { name: named('首頁') }).click();
-    await expect(doing).toContainText('還沒有連上的 Brain Bridge', slow);
-    await doing.getByRole('link', { name: '到設定配對' }).click();
-    await expect(page.getByRole('heading', { name: '已配對的 Bridge' })).toBeVisible(slow);
+    await expect(doing).toContainText('還沒有連線的電腦', slow);
+    await doing.getByRole('link', { name: '到設定連接這台電腦' }).click();
+    await expect(page.getByRole('heading', { name: '已連線的電腦' })).toBeVisible(slow);
   });
 
   test('技能頁：貼上或匯入 SKILL.md、被拒的原因、只能裝到自己的 Agent、編輯成新版本、還原舊版', async ({ page }) => {

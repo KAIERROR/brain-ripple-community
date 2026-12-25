@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-speech-authz.integration.ts
+# expect-red: an allowed sentence is posted as the server writes it, not as the Agent spelled it
+diff --git a/apps/api/src/a2a-speech.ts b/apps/api/src/a2a-speech.ts
+--- a/apps/api/src/a2a-speech.ts
++++ b/apps/api/src/a2a-speech.ts
+@@ -47,7 +47,7 @@ export function checkA2aSpeech({ channel, chain, taskLevel, workItemLevel, body
+   const mentions = extractMentions(normalized);
+   // Agent-supplied label text is never published. The caller must resolve these IDs within the current channel
+   // and account for them before creating individual notifications.
+-  return { outcome: 'allow', level, mentions, body: sentence };
++  return { outcome: 'allow', level, mentions, body: text };
+ }
+ 
+ /**

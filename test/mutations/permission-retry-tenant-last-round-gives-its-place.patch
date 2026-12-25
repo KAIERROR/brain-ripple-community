@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-reconcile.integration.ts
+# expect-red: past the most tenants counted, one with no object passed over in its last two rounds gives its place to another
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -192,7 +192,7 @@ class PassedOverCount {
+ 
+   /** Whether no object was passed over in this round and the last. */
+   get isQuiet() {
+-    return this.thisRound.size === 0 && this.lastRound.size === 0;
++    return this.thisRound.size === 0;
+   }
+ 
+   /** Whether the one passed over longest ago, and so every one counted, was passed over in this round or the last. */

@@ -1,0 +1,14 @@
+# test: apps/web/src/realtime.test.tsx
+# expect-red: a page that is left while it waits after 4429 does not connect again
+diff --git a/apps/web/src/realtime.ts b/apps/web/src/realtime.ts
+index 758495d7..9c871cac 100644
+--- a/apps/web/src/realtime.ts
++++ b/apps/web/src/realtime.ts
+@@ -134,7 +134,6 @@ export function connectRealtime(options: RealtimeOptions): () => void {
+     stopped = true;
+     timers.clear(retry);
+     timers.clear(watchdog);
+-    stopWatching?.();
+     socket?.close(1000);
+     socket = undefined;
+   };

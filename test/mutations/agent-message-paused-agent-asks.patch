@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: an Agent does not ask itself, and a paused Agent does not ask (W-1)
+diff --git a/apps/api/migrations/178-a2a-dispatch.sql b/apps/api/migrations/178-a2a-dispatch.sql
+--- a/apps/api/migrations/178-a2a-dispatch.sql
++++ b/apps/api/migrations/178-a2a-dispatch.sql
+@@ -150,9 +150,6 @@ BEGIN
+   IF NOT FOUND THEN
+     RETURN jsonb_build_object('refused', 'permission');
+   END IF;
+-  IF v_speaker.paused THEN
+-    RETURN jsonb_build_object('refused', 'agent_paused');
+-  END IF;
+   -- maxFanOut (the contract's limit; 119's trigger is the second guard).
+   IF (SELECT count(DISTINCT x) FROM unnest(coalesce(p_targets, '{}')) AS x) > 5 THEN
+     RETURN jsonb_build_object('refused', 'permission');

@@ -1,0 +1,14 @@
+# test: apps/api/test/stop-waiting-cards.integration.ts
+# expect-red: a plan that stays held does not keep the waiting cards from stopping in the follow-up
+diff --git a/apps/api/src/emergency-stop.ts b/apps/api/src/emergency-stop.ts
+--- a/apps/api/src/emergency-stop.ts
++++ b/apps/api/src/emergency-stop.ts
+@@ -229,7 +229,7 @@ export async function emergencyStop(o: Orchestrator, audit: Audit, dispatchTasks
+       if (more.tasks.length > 0) o.cloud.abort(more.tasks.map((row) => row.task_id));
+       tasks.push(...more.tasks);
+       cards.push(...more.cards);
+-      plansDone = more.plansCancelled;
++      plansDone = true;
+       cardsDone = more.cardsStopped && !cardsMayBeLeft(more.cards);
+     } catch (error) {
+       o.log('[stop] ' + part + ' after the stop, attempt ' + String(attempt) + ' (' + errorCode(error) + ')');

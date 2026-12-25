@@ -71,9 +71,15 @@ fn sent_token(stream: &mut UnixStream, token: &str) -> bool {
 }
 
 impl CuaHost {
-    /// Contract bridgeStdinCua as one JSON line.
-    pub fn stdin_line(&self) -> String {
-        serde_json::json!({ "socket": self.socket, "token": self.token }).to_string()
+    /// Contract bridgeStdinCua as one JSON line; `agent_browser`: the socket of the Agent's browser.
+    pub fn stdin_line(&self, agent_browser: Option<&CuaHost>) -> String {
+        let named =
+            |host: &CuaHost| serde_json::json!({ "socket": host.socket, "token": host.token });
+        let mut line = named(self);
+        if let Some(agent) = agent_browser {
+            line["agent_browser"] = named(agent);
+        }
+        line.to_string()
     }
 
     /// Opens a socket in `dir` and serves the first connection that sends the token with `serve`, on its own thread.
@@ -217,7 +223,7 @@ mod tests {
     }
 
     fn parts(host: &CuaHost) -> (PathBuf, String) {
-        let line: serde_json::Value = serde_json::from_str(&host.stdin_line()).unwrap();
+        let line: serde_json::Value = serde_json::from_str(&host.stdin_line(None)).unwrap();
         (
             PathBuf::from(line["socket"].as_str().unwrap()),
             line["token"].as_str().unwrap().to_string(),

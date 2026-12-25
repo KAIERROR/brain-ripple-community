@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: the database prepares nothing for an Agent that is not the own
+diff --git a/apps/api/migrations/189-staff-change-drafts.sql b/apps/api/migrations/189-staff-change-drafts.sql
+--- a/apps/api/migrations/189-staff-change-drafts.sql
++++ b/apps/api/migrations/189-staff-change-drafts.sql
+@@ -135,7 +135,7 @@
+     SELECT t.agent_id INTO v_agent FROM agent_tasks t
+       JOIN agents a ON a.tenant_id = t.tenant_id AND a.id = t.agent_id
+       WHERE t.tenant_id = br_tenant() AND t.id = p_task AND t.origin_user_id = br_user() AND t.people_touched
+-        AND a.kind = 'staff' AND a.owner_id = br_user();
++        AND a.owner_id = br_user();
+     IF v_agent IS NULL THEN RETURN 'not_here'; END IF;
+ 
+     v_matter := CASE p_kind WHEN 'tier' THEN 'tier:' || p_subject WHEN 'channel' THEN 'channel:' || p_channel || ':' || p_subject

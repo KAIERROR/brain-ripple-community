@@ -116,9 +116,27 @@ export function messageRemovalRoutes(db: Db, audit: Audit, { sync, orchestrator,
     await sql`select set_config('app.user_id', ${session.userId}, true)`.execute(tx);
   };
 
+  const endQuestion = async (tx: DbTransaction, session: DbSession, messageId: string) => {
+    const ended = (await sql<{ task_id: string; origin_user_id: string; agent_id: string; was: string }>`select * from
+      br_a2a_question_removed(${messageId})`.execute(tx)).rows;
+    const agentIds = [...new Set(ended.map((task) => task.agent_id))].sort();
+    for (const agentId of agentIds) await sql`select br_refresh_agent_status(${agentId})`.execute(tx);
+    return async () => {
+      for (const task of ended) {
+        await audit.record(tx, {
+          tenantId: session.tenantId, actorId: session.userId, action: 'task.status_changed', objectId: task.task_id,
+          metadata: { from: task.was, to: 'cancelled' },
+        });
+        await orchestrator?.notice(tx, session, 'task.updated', task.task_id, task.origin_user_id);
+      }
+      for (const agentId of agentIds) await orchestrator?.notice(tx, session, 'agent.status', agentId);
+    };
+  };
+
   const apply = async (tx: DbTransaction, session: DbSession, row: RemovalRow): Promise<Applied> => {
     const result = (await sql<{ removed: Removed }>`select br_remove_message(${row.id}) as removed`.execute(tx)).rows.at(0)?.removed;
     if (result?.channel_id !== row.channel_id) throw new Error('Removed message is in another channel');
+    const questionEnded = await endQuestion(tx, session, row.message_id);
     const sent = result.tasks.filter((task) => task.sent && !finishedStates.has(task.status));
     if (orchestrator) {
       for (const task of sent) {
@@ -129,6 +147,7 @@ export function messageRemovalRoutes(db: Db, audit: Audit, { sync, orchestrator,
       await sql`select set_config('app.user_id', ${session.userId}, true)`.execute(tx);
     }
     await tellRewrittenThreads(tx, session, result.tasks);
+    await questionEnded();
     await tx.insertInto('events').values({
       id: 'evt_' + randomUUID(), tenant_id: session.tenantId, object_type: 'message', object_id: row.message_id,
       actor_id: session.userId, type: 'updated', payload: { channel_id: row.channel_id, removed: 'admin', reason: row.reason },

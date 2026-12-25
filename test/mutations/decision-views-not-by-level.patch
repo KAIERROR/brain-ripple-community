@@ -1,0 +1,13 @@
+# test: apps/api/test/promotions.integration.ts
+# expect-red: a channel promotion is read by its asker and by readers of its result
+diff --git a/apps/api/src/decisions.ts b/apps/api/src/decisions.ts
+--- a/apps/api/src/decisions.ts
++++ b/apps/api/src/decisions.ts
+@@ -258,7 +258,6 @@
+   const levels = await readableLevels(sync, tx, session);
+   if (levels.length === 0) return decisionViewPage.parse({ items: [], next_after: null });
+   const rows = (await sql<ViewRow>`select ${viewColumns} from decisions d where d.tenant_id = ${session.tenantId}
+-    and d.data_level = any(${levels}::text[])
+     ${query.view === 'current' ? sql`and d.status in ('proposed', 'decided')` : sql``}
+     ${query.space_id ? sql`and d.space_id = ${query.space_id}` : sql``}
+     ${query.after ? sql`and d.id > ${query.after}` : sql``}

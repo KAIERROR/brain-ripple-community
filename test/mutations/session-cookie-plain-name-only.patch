@@ -1,0 +1,13 @@
+# test: apps/api/test/realtime.integration.ts
+# expect-red: a session cookie is seen under its plain name and under the name that https uses
+diff --git a/apps/api/src/session-cookie.ts b/apps/api/src/session-cookie.ts
+index eb4f49e3..7e571aba 100644
+--- a/apps/api/src/session-cookie.ts
++++ b/apps/api/src/session-cookie.ts
+@@ -5,5 +5,5 @@ import { getSessionCookie } from 'better-auth/cookies';
+  * nothing about the session: only resolveSession knows whether the cookie signs anybody in.
+  */
+ export function hasSessionCookie(headers: Headers): boolean {
+-  return getSessionCookie(headers) !== null;
++  return getSessionCookie(headers) !== null && !(headers.get('cookie') ?? '').includes('__Secure-');
+ }

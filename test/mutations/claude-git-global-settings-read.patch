@@ -1,0 +1,15 @@
+# test: apps/bridge/test/local-scope.test.ts
+# expect-red: sandboxed commands run git without the global git settings file, with the user email as the fallback
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index b4db109..3f82677 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -671,7 +671,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
+   const commands = claudeTools(input.task.action_level).includes('Bash');
+   const { local } = input;
+   const limits = local?.limits ?? companyLimits;
+-  const env = { ...engineEnv(), ...(commands && input.sandbox && await commandGitEnv()),
++  const env = { ...engineEnv(),
+     ...(local?.configDir && { CLAUDE_CONFIG_DIR: local.configDir }),
+     ...((!local || input.task.memory?.tools === true) && { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' }) };
+   const raise = canRaise(input) ? input.tools.requestLevelRaise : undefined;

@@ -27,11 +27,11 @@ export function requestLevel(chosen: DataLevel, channelId: string, channels: rea
  */
 export function PersonalAiNotice({ level, runtime }: { level: DataLevel; runtime?: 'bridge' | 'cloud' | undefined }) {
   if (!sensitive(level) || runtime === 'cloud') return null;
-  const what = '這則' + levelWords[level] + '資料會由你電腦上的 Brain Bridge，用你自己登入的 AI 帳號處理。';
+  const what = '這則' + levelWords[level] + '資料會送到你自己的電腦，用你自己登入的 AI 帳號處理。';
   return (
     <p className="notice personal-ai" role="note">
       {runtime === 'bridge' ? <><strong>{personalAiLabel}</strong>：{what}</>
-        : <>交給在 Brain Bridge 上執行的 Agent 時，<strong>{personalAiLabel}</strong>：{what}</>}
+        : <>交給在你自己的電腦上執行的 Agent 時，<strong>{personalAiLabel}</strong>：{what}</>}
     </p>
   );
 }
@@ -44,7 +44,7 @@ export function taskPersonalAiText(task: Pick<AgentTask, 'executor' | 'handoff' 
   return task.executor.account === 'personal' ? '已送到你的個人 AI 帳號' : personalAiLabel;
 }
 
-export const channelThreadText = '這個主題最近的訊息（含這一則，最多 20 則）會交給你電腦上的 Brain Bridge，用你自己登入的 AI 帳號處理。';
+export const channelThreadText = '這個主題最近的訊息（含這一則，最多 20 則）會送到你自己的電腦，用你自己登入的 AI 帳號處理。';
 
 export function ChannelThreadNotice({ text, agents, ownStaff }: {
   text: string; agents: readonly Pick<Agent, 'id' | 'kind' | 'runtime'>[];
@@ -58,7 +58,7 @@ export function ChannelThreadNotice({ text, agents, ownStaff }: {
   if (!direct && !viaStaff) return null;
   return (
     <p className="notice personal-ai channel-thread" role="note">
-      {!direct && '交給在 Brain Bridge 上執行的 Agent 時，'}<strong>{personalAiLabel}</strong>：{channelThreadText}
+      {!direct && '交給在你自己的電腦上執行的 Agent 時，'}<strong>{personalAiLabel}</strong>：{channelThreadText}
     </p>
   );
 }

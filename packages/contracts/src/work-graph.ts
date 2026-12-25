@@ -42,6 +42,8 @@ export const workGraph = {
     input: z.strictObject({
       title, description: detail, owner_id: id, space_id: id.optional(),
       goal_id: id.optional(), due_at: timestamp.optional(),
+      // Omitted: confidential. A core or inner member may name a level they read; anyone else gets 403.
+      data_level: dataLevel.optional(),
     }),
   },
   waits: {

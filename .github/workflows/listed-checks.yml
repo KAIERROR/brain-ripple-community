@@ -9,6 +9,9 @@ on:
 permissions:
   contents: read
 
+# Also the limit for mutations.yml when it is called from here.
+cache-mode: read
+
 jobs:
   listed:
     uses: ./.github/workflows/mutations.yml

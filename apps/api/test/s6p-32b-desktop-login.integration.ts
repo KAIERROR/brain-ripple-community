@@ -84,7 +84,9 @@ function server(emails: string[], google = true, rateLimit?: boolean) {
       iss: 'https://accounts.google.com', aud: clientId, name: 'Fixture', iat, exp: iat + 300, nonce: google.searchParams.get('nonce') });
     const code = randomUUID();
     tokens.set(code, data + '.' + sign('RSA-SHA256', Buffer.from(data), privateKey).toString('base64url'));
-    const back = await get(jar, '/api/auth/callback/google?' + new URLSearchParams({ code, state: google.searchParams.get('state') ?? '' }).toString());
+    // Google sends the browser back: to our server that is a request from another site.
+    const back = await get(jar, '/api/auth/callback/google?' + new URLSearchParams({ code, state: google.searchParams.get('state') ?? '' }).toString(),
+      { 'sec-fetch-site': 'cross-site' });
     assert.equal(back.status, 302);
     const finish = new URL(back.headers.get('location') ?? '', baseURL);
     assert.equal(finish.pathname, '/api/auth/desktop/finish');

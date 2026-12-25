@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: four questions: the server writes
+diff --git a/apps/api/migrations/196-agent-ask.sql b/apps/api/migrations/196-agent-ask.sql
+--- a/apps/api/migrations/196-agent-ask.sql
++++ b/apps/api/migrations/196-agent-ask.sql
+@@ -52,7 +52,7 @@
+ CREATE FUNCTION br_agent_ask_item(p_tenant text, p_item text, p_reader text, p_channel text)
+   RETURNS TABLE (item_id text, status text, due_date text, owner_id text, updated_at timestamptz)
+   LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp
+-  AS $$ SELECT w.id, w.status, to_char(w.due_at AT TIME ZONE 'Asia/Taipei', 'YYYY-MM-DD'),
++  AS $$ SELECT w.id, w.status, to_char(w.due_at AT TIME ZONE 'UTC', 'YYYY-MM-DD'),
+       CASE WHEN w.owner_id ~ '^usr_[A-Za-z0-9_-]{1,64}$' AND EXISTS (SELECT FROM member_tiers o
+         WHERE o.tenant_id = w.tenant_id AND o.user_id = w.owner_id) THEN w.owner_id END,
+       w.updated_at

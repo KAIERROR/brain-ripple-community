@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
-import type { Browser, BrowserContext, Page } from '@playwright/test';
+import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
 import { meView } from '@brain-ripple/contracts/auth';
+import { channelCreate, channelList, channelRecord } from '@brain-ripple/contracts/chat';
 import { kbApiPaths } from '@brain-ripple/contracts/kb';
 import { fromMore, sidebar, signInHere } from './nav.ts';
 import { readSynced } from './synced-read.ts';
@@ -40,7 +41,7 @@ async function setUp(browser: Browser) {
 
 async function openSetFolders(page: Page, tag: string) {
   await fromMore(page, '知識庫');
-  await sidebar(page).getByRole('button', { name: '知識庫', exact: true }).click();
+  await sidebar(page).locator('.sidebar-nav').getByRole('button', { name: '知識庫', exact: true }).click();
   const source = page.getByRole('region', { name: '來源' }).locator('li').filter({ hasText: 'belltech/e2e-setup-' + tag });
   await source.getByText('已設定的資料夾', { exact: true }).click();
   return source.getByRole('region', { name: '已設定的資料夾' });
@@ -148,6 +149,67 @@ test('修改時剛被別人改過就不蓋掉；後端拒絕時說明原因，�
     await confirm.getByRole('button', { name: '確定放寬' }).click();
     await expect(confirm.getByRole('alert')).toContainText('設定沒有存：你不能這樣改這個資料夾');
     expect(await folder('Alice的筆記')).toMatchObject({ kind: 'personal', owner_id: me });
+  } finally {
+    await cleanup();
+  }
+});
+
+test('the channel menus of a waiting folder and of one that is set list what can be picked now', async ({ browser }) => {
+  const alice = await signIn(browser, 'alice');
+  const { tag, sourceId, cleanup } = await seed(alice);
+  try {
+    const create = async (name: string) => {
+      const made = await alice.request.post('/api/channels', { data: channelCreate.parse({ name, visibility: 'private', member_ids: [] }) });
+      expect(made.status()).toBe(201);
+      return channelRecord.parse(await made.json());
+    };
+    const mine = await create('可選的頻道 ' + tag);
+    const other = await create('另一個頻道 ' + tag);
+    expect(await saveFolder(alice, sourceId, { folder: '合約', kind: 'channel', channel_id: other.id, classification: 'internal', expect_awaiting: true })).toBe(200);
+    // FAKE: the list gives no role in the second one from here on. The rest comes from the server.
+    let told = 0;
+    await alice.route('**/api/channels', async route => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      const response = await route.fetch();
+      const { items } = channelList.parse(await response.json());
+      if (items.some(channel => channel.id === other.id)) told += 1;
+      return route.fulfill({ response, json: { items: items.map(channel => channel.id === other.id ? { ...channel, my_role: null } : channel) } });
+    });
+    await alice.reload();
+    const set = await openSetFolders(alice, tag);
+    const pictures = async (element: Locator, name: string) => {
+      for (const [size, width, height] of [['wide', 1280, 800], ['narrow', 390, 844]] as const) {
+        await alice.setViewportSize({ width, height });
+        await element.scrollIntoViewIfNeeded();
+        expect(await element.evaluate(node => [node, ...node.querySelectorAll('button, select')]
+          .every(item => item.getBoundingClientRect().right <= window.innerWidth)), size).toBe(true);
+        await element.screenshot({ path: test.info().outputPath(`${name}-${size}.png`) });
+      }
+    };
+
+    // The form of the folder that is set to it starts from it.
+    await expect(set.locator('.kb-setup-row')).toContainText(`頻道「${other.name}」的成員・至少「內部」`);
+    expect(told, 'the page has the changed list').toBeGreaterThan(0);
+    await set.getByRole('button', { name: '修改資料夾「合約」' }).click();
+    const change = set.getByRole('form', { name: '修改資料夾：合約' });
+    await expect(change.getByLabel('哪個頻道')).toHaveValue(other.id);
+    await expect(change).toContainText('和現在的設定一樣，沒有要存的改動。');
+    await pictures(change, 'folder-edit-channel');
+
+    // A folder that waits lists only what can be picked.
+    const waiting = alice.getByRole('region', { name: '來源' }).locator('li').filter({ hasText: 'belltech/e2e-setup-' + tag })
+      .getByRole('region', { name: '等設定的資料夾' });
+    await waiting.getByRole('button', { name: '設定資料夾「營運」' }).click();
+    const form = waiting.getByRole('form', { name: '設定資料夾：營運' });
+    await form.getByRole('radio', { name: '頻道' }).check();
+    const menu = form.getByLabel('哪個頻道');
+    await expect(menu.locator('option').filter({ hasText: mine.name })).toHaveCount(1);
+    await expect(menu.locator('option').filter({ hasText: other.name })).toHaveCount(0);
+    await menu.selectOption({ label: mine.name });
+    await form.getByLabel('資料等級').selectOption({ label: '至少「內部」' });
+    await expect(form.getByRole('note')).toContainText(`頻道「${mine.name}」的成員`);
+    await pictures(form, 'folder-setup-channel');
+    await alice.unrouteAll({ behavior: 'wait' });
   } finally {
     await cleanup();
   }

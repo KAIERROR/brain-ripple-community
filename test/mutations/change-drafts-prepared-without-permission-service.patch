@@ -1,0 +1,15 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: nothing is prepared while the permission service
+diff --git a/apps/api/src/change-drafts.ts b/apps/api/src/change-drafts.ts
+--- a/apps/api/src/change-drafts.ts
++++ b/apps/api/src/change-drafts.ts
+@@ -154,9 +154,6 @@
+       .execute(tx)).rows.length > 0) return this.refuse(tx, session, task, 'one_per_run', input.kind);
+     await expireDrafts(tx, this.audit, session.tenantId);
+     const to = input.kind === 'tier' ? input.to_tier : input.kind === 'invite' ? input.tier : null;
+-    if (!await this.sync.check(tx, session, permissionFor(input.kind, to))) {
+-      return this.refuse(tx, session, task, 'not_found', input.kind);
+-    }
+     const id = 'chd_' + randomUUID().replaceAll('-', '');
+     const subject = input.kind === 'invite' ? null : input.member_id;
+     const channelIds = input.kind === 'invite' ? [...new Set(input.channel_ids)] : null;

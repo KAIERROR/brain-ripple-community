@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-browser-bar.test.tsx
+# expect-red: a waiting card asks about the browser: true
+diff --git a/apps/web/src/cards/takeover-card.tsx b/apps/web/src/cards/takeover-card.tsx
+index 3ca30c33..aabf6889 100644
+--- a/apps/web/src/cards/takeover-card.tsx
++++ b/apps/web/src/cards/takeover-card.tsx
+@@ -49,7 +49,7 @@ export function TakeoverCardView({ card, onResolve, onReopen, now: fixedNow }: {
+         <p className="muted">請在那個網頁上自己完成這一步。你操作的時候，Agent 不看畫面、不截圖，密碼和驗證碼它都看不到。</p>
+         <p className="muted hint">時間到後工作會暫停。你可以重新開始。</p>
+       </>}
+-      <TakeOverHere waiting={actions.state === 'waiting'} />
++      <TakeOverHere waiting={false} />
+       <div className="form-actions">
+         {actions.done && <button type="button" className="primary" disabled={busy} onClick={event => {
+           const human = signedByHuman('approve', { kind: 'takeover', id: card.id, answer: 'done', issued_at: card.created_at }, event);

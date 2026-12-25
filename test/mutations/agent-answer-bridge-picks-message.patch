@@ -1,0 +1,24 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: no answer to a message that asks for none
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -217,9 +217,6 @@
+   END IF;
+   v_group := br_a2a_merged_group(v_tenant, v_task.id);
+   -- Which message this answers: the server's; the Bridge only picks a reply to its question in a merged run.
+-  IF v_group IS NULL AND p_reply_to IS NOT NULL AND p_reply_to <> v_task.a2a_message_id THEN
+-    RETURN jsonb_build_object('refused', 'permission');
+-  END IF;
+   -- The channel of the question, where the replies to it are too. An archive that commits first is seen here.
+   SELECT c.archived INTO v_archived FROM channels c JOIN messages m ON m.tenant_id = c.tenant_id AND m.channel_id = c.id
+     WHERE c.tenant_id = v_tenant AND m.id = v_task.a2a_message_id FOR NO KEY UPDATE OF c;
+@@ -228,7 +225,7 @@
+   END IF;
+   SELECT m.id, m.channel_id, m.topic, m.depth, m.expects_reply, m.deleted_at, m.kind, m.reply_to INTO v_parent
+     FROM messages m WHERE m.tenant_id = v_tenant
+-      AND m.id = CASE WHEN v_group IS NULL THEN v_task.a2a_message_id ELSE p_reply_to END
++      AND m.id = coalesce(p_reply_to, v_task.a2a_message_id)
+     FOR UPDATE;
+   IF NOT FOUND OR v_parent.kind <> 'agent_message'
+       OR (v_group IS NOT NULL AND v_parent.reply_to IS DISTINCT FROM v_task.a2a_message_id) THEN

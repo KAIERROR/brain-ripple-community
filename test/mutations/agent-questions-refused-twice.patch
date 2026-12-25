@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asking.integration.ts
+# expect-red: a posted question says how many Agents it did not reach
+diff --git a/apps/api/src/a2a-asking.ts b/apps/api/src/a2a-asking.ts
+--- a/apps/api/src/a2a-asking.ts
++++ b/apps/api/src/a2a-asking.ts
+@@ -55,7 +55,7 @@ export function askRefusalReason(refusal: AskRefusal): 'guest_present' | 'agent_
+ /** How many of the asked Agents, each counted once, a posted question did not reach. Never which ones, and never why. */
+ export function refusedCount(asked: readonly string[], targets: readonly A2aTargetResult[]) {
+   const reached = new Set(targets.filter((target) => target.decision === 'allowed').map((target) => target.agent_id));
+-  return [...new Set(asked)].filter((id) => !reached.has(id)).length;
++  return asked.filter((id) => !reached.has(id)).length;
+ }
+ 
+ interface AskableAgent { id: string; name: string }

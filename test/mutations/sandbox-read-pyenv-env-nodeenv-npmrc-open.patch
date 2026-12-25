@@ -1,0 +1,13 @@
+# test: apps/bridge/test/sandbox-read-allowlist.test.ts
+# expect-red: the npm settings of a Node that nodeenv installs into a pyenv environment stay closed
+diff --git a/apps/bridge/src/sandbox.ts b/apps/bridge/src/sandbox.ts
+--- a/apps/bridge/src/sandbox.ts
++++ b/apps/bridge/src/sandbox.ts
+@@ -165,7 +165,6 @@
+     join(home, '.pyenv', 'default-packages'),
+     // The npm settings of a Node nodeenv installs into a Python version or environment.
+     join(python, 'etc', 'npmrc'),
+-    join(env, 'etc', 'npmrc'),
+     // The npm and Bun settings in the Bun global folder.
+     join(home, '.bun', 'install', 'global', '.npmrc'),
+     join(home, '.bun', 'install', 'global', 'bunfig.toml'),

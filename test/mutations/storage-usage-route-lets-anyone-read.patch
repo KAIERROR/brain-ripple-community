@@ -1,0 +1,13 @@
+# test: apps/api/test/document-limits.integration.ts
+# expect-red: outside the core tier who uses the room is refused, by the route
+diff --git a/apps/api/src/storage-usage.ts b/apps/api/src/storage-usage.ts
+--- a/apps/api/src/storage-usage.ts
++++ b/apps/api/src/storage-usage.ts
+@@ -19,7 +19,6 @@
+     const session = c.get('session');
+     c.header('cache-control', 'no-store');
+     const usage = await withSession(db, session, async (tx) => {
+-      await sync.require(tx, session, 'manage_tiers');
+       // A name only for someone still in the workspace; the totals come from the database function alone.
+       const items = (await sql<{ user_id: string | null; name: string | null; file_bytes: number; version_bytes: number }>`
+         select s.user_id, u.name, s.file_bytes::float8 as file_bytes, s.version_bytes::float8 as version_bytes

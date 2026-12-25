@@ -63,6 +63,11 @@ const coveredElsewhere: Record<string, string> = {
   'POST /api/kb/docs/:id/move': 's6p-02-permission-scenarios ④',
   'POST /api/kb/docs/:id/rename': 's6p-02-permission-scenarios ④',
   'DELETE /api/kb/docs/:id': 's6p-02-permission-scenarios ④',
+  // Off unless the server switches them on, so here every one answers 404 to our own people too.
+  'GET /api/change-drafts/:id': 'change-drafts (nobody else sees or presses a card)',
+  'POST /api/change-drafts/:id/apply': 'change-drafts (nobody else sees or presses a card)',
+  'POST /api/change-drafts/:id/cancel': 'change-drafts (nobody else sees or presses a card)',
+  'POST /api/bridge/tasks/:taskId/change-drafts/*': 'change-drafts (with the switch off no route answers)',
 };
 
 interface Case { route: string; path: string; body?: object; who?: 'ann' | 'amy' | 'ina' }
@@ -313,6 +318,8 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('GET /api/channels/:id/messages', [room.id]), c('GET /api/channels/:id/topics', [room.id]),
     c('POST /api/channels/:id/messages', [room.id], { topic: 't', body: 'FAKE' }),
     c('POST /api/channels/:id/members', [room.id], { user_id: ours.ids.amy }),
+    // Ann is the room's only owner: our own call is refused (409) and changes nothing.
+    c('DELETE /api/channels/:id/members/:userId', [room.id, ours.ids.ann]),
     c('POST /api/channels/:id/read', [room.id], { last_read_message_id: message }),
     c('PATCH /api/channels/:id/agent-auto-speak', [room.id], { enabled: false }),
     c('PATCH /api/messages/:id', [message], { body: 'FAKE changed' }, 'amy'),
@@ -339,6 +346,7 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('POST /api/level-raises/:id', [levelRaise], { decision: 'approve' }),
     c('POST /api/decision-cards/:id', [card], { option_id: 'first' }),
     c('POST /api/mcp/changes/:id/confirm', [mcpChange], { desktop_proof: 'A'.repeat(86) }),
+    c('POST /api/decision-cards/:id/release', [card], { body: 'FAKE' }),
     c('GET /api/skills/:id', [skill]), c('GET /api/skills/:id/versions', [skill]),
     c('PUT /api/skills/:id', [skill], { skill_md: skillMd + 'v2\n' }),
     c('POST /api/skills/:id/restore', [skill], { version: 1 }),
@@ -554,10 +562,26 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
   assert.deepEqual(pressed, await ask(theirs.ids.ben, c(takeOverRoute, ['chn_' + hex().slice(0, 24), 'msg_' + hex()], {})),
     'our message answers another company unlike a made-up one');
 
+  // Turning an own MCP server off only reaches the person's own rows: the answer is the same as for one that is not there.
+  const ourServer = hex();
+  await sql`insert into mcp_servers (tenant_id, user_id, server_key, name, transport, target_norm)
+    values (${ours.tenantId}, ${ours.ids.ann}, ${ourServer}, 'FAKE ours', 'http', 'https://mcp.example.test:443/ours')`.execute(world.admin);
+  const ourServersOn = () => ours.count(sql`select count(*) as n from mcp_servers where tenant_id = ${ours.tenantId}
+    and server_key = ${ourServer} and enabled`);
+  const offRoute = 'POST /api/mcp/servers/:key/off';
+  const offCase = c(offRoute, [ourServer], {});
+  const turnedOff = await ask(theirs.ids.ben, offCase);
+  const madeUp = await ask(theirs.ids.ben, c(offRoute, ['f'.repeat(32)], {}));
+  assert.equal(turnedOff.status, 200, turnedOff.text);
+  assert.deepEqual({ ...turnedOff, text: turnedOff.text.replace(ourServer, '') }, { ...madeUp, text: madeUp.text.replace('f'.repeat(32), '') });
+  assert.equal(await ourServersOn(), 1, 'ours is still on');
+  assert.equal((await ask(ours.ids.ann, offCase)).status, 200);
+  assert.equal(await ourServersOn(), 0, 'control: its own person turns it off');
+
   assert.equal(await ours.count(sql`select count(*) as n from kb_sync_runs where tenant_id = ${ours.tenantId}`) > 0, true);
   assert.equal(await ours.count(sql`select count(*) as n from kb_spaces where tenant_id = ${ours.tenantId}`) > 0, true);
 
-  const covered = new Set([...[...cases, ...bridgeCases, ...runCases(syncRun), hookCase, takeoverCase].map((item) => item.route),
+  const covered = new Set([...[...cases, ...bridgeCases, ...runCases(syncRun), hookCase, takeoverCase, offCase].map((item) => item.route),
     'POST /api/dms/:id/files', 'POST /api/channels/:id/files', 'POST /api/agents/:agentId/attachments',
     'DELETE /api/agent-folders/agents/:agentId', ...Object.keys(coveredElsewhere)]);
   assert.deepEqual(routes.filter((route) => route.includes(':') && !covered.has(route)), [], 'routes with an id and no case');

@@ -1,0 +1,15 @@
+# test: apps/api/test/dispatch-unconfirmed-reads.integration.ts
+# expect-red: rollup links: only the asker is shown a card stopped before confirmation, and nobody one that still waits
+diff --git a/apps/api/src/dispatch-routes.ts b/apps/api/src/dispatch-routes.ts
+index d889b2da..7b1a516f 100644
+--- a/apps/api/src/dispatch-routes.ts
++++ b/apps/api/src/dispatch-routes.ts
+@@ -714,7 +714,7 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
+     for (const { card_id: cardKey } of children) {
+       const card = visible.get(cardKey);
+       // As in the list and the detail, a card its asker never sent on is theirs alone; while it waits, no link shows it.
+-      links.push(card !== undefined && card.status !== 'needs_confirm' && (!card.unsent || card.origin_user_id === session.userId)
++      links.push(card !== undefined && card.status !== 'needs_confirm'
+         && await mayReadLevel(sync, tx, session, cardLevel(card))
+         ? { visible: true as const, card_id: card.id, work_item_id: card.work_item_id, title: card.title, status: card.status,
+           accepted_at: isoOrNull(card.accepted_at) }

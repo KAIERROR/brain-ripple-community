@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: a card from before this change
+diff --git a/apps/api/migrations/196-agent-ask.sql b/apps/api/migrations/196-agent-ask.sql
+--- a/apps/api/migrations/196-agent-ask.sql
++++ b/apps/api/migrations/196-agent-ask.sql
+@@ -331,7 +331,7 @@
+     RAISE EXCEPTION 'not your held question' USING ERRCODE = 'insufficient_privilege';
+   END IF;
+   -- Once: the card is answered in the same transaction, so a second press finds it ended.
+-  IF v_card.ask_agent_ids IS NULL OR v_card.status <> 'pending' OR v_card.due_at <= now()
++  IF v_card.status <> 'pending' OR v_card.due_at <= now()
+       OR v_card.task_status <> 'awaiting_decision' THEN
+     RETURN jsonb_build_object('refused', 'reply_closed');
+   END IF;

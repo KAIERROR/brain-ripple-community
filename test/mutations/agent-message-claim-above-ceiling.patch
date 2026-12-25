@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: a reply stays at its data ceiling: its knowledge, and a claim whose context is above it (SF-3, N-2)
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -962,7 +962,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+         }
+         // SF-3: a reply task never above its data ceiling.
+         const a2a = row.origin === 'a2a';
+-        if (a2a && (!row.a2a_data_ceiling || dataLevelRank[level] > dataLevelRank[row.a2a_data_ceiling])) {
++        if (a2a && !row.a2a_data_ceiling) {
+           await a2aChecked('level');
+           await o.setStatus(tx, session, row, 'failed', { error_kind: 'permission', error_message: '權限已變更，未回答這個提問。' });
+           await o.a2aRefused(tx, row, 'level');

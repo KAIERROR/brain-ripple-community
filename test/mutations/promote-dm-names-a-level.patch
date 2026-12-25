@@ -1,0 +1,15 @@
+# test: apps/web/src/promote.test.tsx
+# expect-red: no level is sent for a DM, even when the draft holds one
+diff --git a/apps/web/src/promote-dialog.tsx b/apps/web/src/promote-dialog.tsx
+index 845965e3e..95fe6150e 100644
+--- a/apps/web/src/promote-dialog.tsx
++++ b/apps/web/src/promote-dialog.tsx
+@@ -119,7 +119,7 @@ export interface PromoteDraft { target_kind: PromotionTargetKind; title: string;
+ /** What is sent for a draft. A DM's copy is always a work item at the server's own level. */
+ export function promoteInput(from: { kind: 'channel' | 'dm'; id: string }, messageIds: string[], draft: PromoteDraft): PromotionCreate {
+   const rest = { message_ids: messageIds, title: draft.title, ...(draft.note.trim() && { note: draft.note }) };
+-  if (from.kind === 'dm') return { source_kind: 'dm', dm_id: from.id, target_kind: 'work_item', ...rest };
++  if (from.kind === 'dm') return { source_kind: 'dm', dm_id: from.id, target_kind: 'work_item', ...rest, ...(draft.data_level && { data_level: draft.data_level }) };
+   return { source_kind: 'channel', channel_id: from.id, target_kind: draft.target_kind,
+     ...(draft.data_level && { data_level: draft.data_level }), ...rest };
+ }

@@ -1,0 +1,19 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: a member still in the workspace gets 404, and the database refuses them
+diff --git a/apps/api/migrations/199-kb-departed-export-parts.sql b/apps/api/migrations/199-kb-departed-export-parts.sql
+index aed994f..c88c988 100644
+--- a/apps/api/migrations/199-kb-departed-export-parts.sql
++++ b/apps/api/migrations/199-kb-departed-export-parts.sql
+@@ -8,11 +8,7 @@
+ CREATE FUNCTION br_departed_export_check(p_tenant text) RETURNS void
+   LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+   AS $$ BEGIN
+-    IF br_user() IS NULL OR NOT EXISTS (
+-        SELECT FROM member_departures d
+-          WHERE d.tenant_id = p_tenant AND d.user_id = br_user()
+-            AND d.left_at > now() - br_kb_personal_space_export_grace()
+-            AND NOT EXISTS (SELECT FROM "member" m WHERE m."organizationId" = d.tenant_id AND m."userId" = d.user_id)) THEN
++    IF br_user() IS NULL THEN
+       RAISE EXCEPTION 'departed export: not within an export grace' USING ERRCODE = '42501';
+     END IF;
+   END $$;

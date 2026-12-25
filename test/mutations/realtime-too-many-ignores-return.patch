@@ -1,0 +1,14 @@
+# test: apps/web/src/realtime.test.tsx
+# expect-red: after a second 4429 it tries again once when the person comes back to the tab
+diff --git a/apps/web/src/realtime.ts b/apps/web/src/realtime.ts
+index 758495d7..26614e4a 100644
+--- a/apps/web/src/realtime.ts
++++ b/apps/web/src/realtime.ts
+@@ -120,7 +120,6 @@ export function connectRealtime(options: RealtimeOptions): () => void {
+         tooMany = true;
+         options.onStatus(again ? 'too_many' : 'offline');
+         retry = timers.set(tryAgain, again ? tooManyRetryMs : firstTooManyRetryMs);
+-        if (again) stopWatching = onReturn(tryAgain);
+         return;
+       }
+       options.onStatus('offline');

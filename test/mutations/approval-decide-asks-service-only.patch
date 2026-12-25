@@ -1,0 +1,15 @@
+# test: apps/api/test/approval-card-ends.integration.ts
+# expect-red: a card is approved only when the database also says its asker may approve
+# expect-red: when the database cannot answer who may approve, nobody may
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -351,7 +351,7 @@
+       const card = await readApprovalRow(tx, session, approvalId);
+       if (card?.origin_user_id !== session.userId) throw new ApiError('NOT_FOUND');
+       const found = await o.access.confirmedLevelOf(tx, session, card.agent_id);
+-      if (found?.level !== 'approve' || !await o.mayApprove(tx, session, card.agent_id)) {
++      if (found?.level !== 'approve' || !await o.access.sync.check(tx, session, 'approve_high_risk')) {
+         throw new ApiError('NOT_FOUND');
+       }
+       if (via === 'reaction') {

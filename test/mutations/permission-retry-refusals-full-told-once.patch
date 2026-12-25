@@ -1,0 +1,13 @@
+# test: apps/api/test/authz-reconcile.integration.ts
+# expect-red: past the most objects counted, on-call is told once, and once more after fewer are counted
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -284,7 +284,6 @@ export class AuthzSync {
+   private passedOver(tenantId: string, object: AuthzObject) {
+     const key = tenantId + ' ' + object.type + ':' + object.id;
+     const rounds = (this.refusals.get(key) ?? 0) + 1;
+-    if (this.refusals.size < this.maxRefusals) this.refusalsFullTold = false;
+     // Set last, so that the first one is the one passed over longest ago.
+     this.refusals.delete(key);
+     this.refusals.set(key, rounds);

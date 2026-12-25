@@ -1,0 +1,16 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: a guest in the channel refuses the Agent message (guest_present)
+diff --git a/apps/api/migrations/178-a2a-dispatch.sql b/apps/api/migrations/178-a2a-dispatch.sql
+--- a/apps/api/migrations/178-a2a-dispatch.sql
++++ b/apps/api/migrations/178-a2a-dispatch.sql
+@@ -135,9 +135,7 @@ BEGIN
+   END IF;
+   v_channel := v_entry ->> 'channel_id';
+   v_topic := left(coalesce(nullif(btrim(v_entry ->> 'topic'), ''), 'Agent'), 60);
+-  IF br_channel_has_guest(v_channel) THEN
+-    RETURN jsonb_build_object('refused', 'guest_present');
+-  END IF;
++
+   IF NOT coalesce((SELECT c.agent_auto_speak FROM channels c WHERE c.tenant_id = v_tenant AND c.id = v_channel), false)
+       AND NOT (v_task.origin = 'person' AND v_task.parent_task_id IS NULL
+         AND v_task.handoff -> 'chain' -> 0 ->> 'kind' = 'user' AND v_task.handoff -> 'chain' -> 0 ->> 'id' = v_asker

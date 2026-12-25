@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: the item rule itself
+# expect-red: the facts are read as the asked Agent
+diff --git a/apps/api/migrations/196-agent-ask.sql b/apps/api/migrations/196-agent-ask.sql
+--- a/apps/api/migrations/196-agent-ask.sql
++++ b/apps/api/migrations/196-agent-ask.sql
+@@ -60,7 +60,6 @@
+     WHERE w.tenant_id = p_tenant AND w.id = p_item
+       AND w.id ~ '^wi_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+       AND w.data_level <> 'public'
+-      AND br_data_level_rank(w.data_level) <= br_data_level_rank(br_tier_max_level(t.tier))
+       AND br_data_level_rank(w.data_level) <= br_data_level_rank(br_channel_floor(p_channel)) $$;
+ 
+ -- The six questions and the answers, word for word. NULL for anything not in the lists, and the

@@ -56,7 +56,7 @@ export const refShare = z.strictObject({ conversation: refConversation, doc_id: 
 /** skipped: members whose tier is below the document's data level; they were not shared with. */
 export const refShareResult = z.object({ shared: z.int().min(0), skipped: z.int().min(0) });
 export type RefShareResult = z.infer<typeof refShareResult>;
-export const refShareSkippedLabel = (skipped: number) => `有 ${String(skipped)} 位的職等不夠，沒有分享給他們`;
+export const refShareSkippedLabel = (skipped: number) => `有 ${String(skipped)} 位的身分不夠，沒有分享給他們`;
 
 /** The path of a share to take back (refPaths.revoke). */
 export const refShareRevoke = z.strictObject({ doc_id: KbDocId, user_id: UserId });

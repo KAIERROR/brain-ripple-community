@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: is only for the person who turned it off
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -52,7 +52,7 @@
+ /** The person this Bridge is paired for. */
+ export interface BridgePerson { tenant_id: string; user_id: string }
+ type Off = NonNullable<ExtensionsState['offs']>[number];
+-const isOffOf = (person: BridgePerson | undefined) => (off: Off) => off.tenant_id === person?.tenant_id && off.user_id === person.user_id;
++const isOffOf = (person: BridgePerson | undefined) => (off: Off) => off.tenant_id === person?.tenant_id;
+ const withOffs = (state: ExtensionsState, offs: readonly Off[]): ExtensionsState => ({ ...state, offs: offs.length > 0 ? [...offs] : undefined });
+ 
+ /**

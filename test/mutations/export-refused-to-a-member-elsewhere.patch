@@ -1,0 +1,22 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: the export asks about the workspace it is for: a member of another one still exports here, and nothing there
+diff --git a/apps/api/migrations/201-kb-departed-export-version.sql b/apps/api/migrations/201-kb-departed-export-version.sql
+index 2de9f5664..4eede2dc1 100644
+--- a/apps/api/migrations/201-kb-departed-export-version.sql
++++ b/apps/api/migrations/201-kb-departed-export-version.sql
+@@ -165,3 +165,15 @@ CREATE OR REPLACE FUNCTION br_departed_export_held(p_tenant text) RETURNS int
+         AND doc.departed_rev IS NOT NULL
+         AND doc.held);
+   END $$;
++
++CREATE OR REPLACE FUNCTION br_departed_export_check(p_tenant text) RETURNS void
++  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
++  AS $$ BEGIN
++    IF br_user() IS NULL OR NOT EXISTS (
++        SELECT FROM member_departures d
++          WHERE d.tenant_id = p_tenant AND d.user_id = br_user()
++            AND d.left_at > now() - br_kb_personal_space_export_grace()
++            AND NOT EXISTS (SELECT FROM "member" m WHERE m."userId" = d.user_id)) THEN
++      RAISE EXCEPTION 'departed export: not within an export grace' USING ERRCODE = '42501';
++    END IF;
++  END $$;

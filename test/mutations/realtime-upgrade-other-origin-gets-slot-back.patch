@@ -1,0 +1,14 @@
+# test: apps/api/test/realtime.integration.ts
+# expect-red: an upgrade from another origin keeps its slot, with or without a cookie
+diff --git a/apps/api/src/realtime.ts b/apps/api/src/realtime.ts
+index be176004..562276b1 100644
+--- a/apps/api/src/realtime.ts
++++ b/apps/api/src/realtime.ts
+@@ -256,6 +256,7 @@ export function attachRealtime(server: Server, options: GatewayOptions) {
+     // Cross-site WebSocket hijacking guard: browsers always send Origin; it must be one of ours.
+     const origin = request.headers.origin;
+     if (!origin || !trustedOrigins.has(origin)) {
++      upgrade.slot.giveBack();
+       socket.close(closeCodes.originRejected, 'origin');
+       return;
+     }

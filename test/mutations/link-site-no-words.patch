@@ -1,0 +1,15 @@
+# test: apps/web/src/kb-views.test.tsx
+# expect-red: a link without words shows its address; an address no browser opens stays text
+diff --git a/apps/web/src/outside-link.tsx b/apps/web/src/outside-link.tsx
+index 6327b74c..a412aa65 100644
+--- a/apps/web/src/outside-link.tsx
++++ b/apps/web/src/outside-link.tsx
+@@ -14,7 +14,7 @@ export function opens(href: string) {
+ export function OutsideLink({ href, label, className }: { href: string; label: string; className?: string }) {
+   const { hostname, username, password, href: address } = new URL(href);
+   // The address as the browser reads it: letters from another script, or %2e, in the site show as the site it opens.
+-  const words = label.trim() || address;
++  const words = label;
+   // An address like https://known.example@other.example shows one site and opens another.
+   const plain = (words === address || words === hostname) && !username && !password;
+   return <>

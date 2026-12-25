@@ -1,0 +1,14 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: a part that takes more than 5 minutes to build is not given and not recorded, and gives its place back
+diff --git a/apps/api/src/departed.ts b/apps/api/src/departed.ts
+index 7dcea4c..4dec83b 100644
+--- a/apps/api/src/departed.ts
++++ b/apps/api/src/departed.ts
+@@ -189,7 +189,6 @@
+             // br-allow-summary-details: kb_docs bodies of the caller's own personal space, sent back only to that caller
+             const { rows } = await sql<ExportDoc>`select path, body, frontmatter, updated_at
+               from br_departed_export(${tenantId}, ${index.slice(from, from + count).map((row) => row.id)}::text[])`.execute(tx);
+-            if (now() - began > buildMs) throw new Error('departed export: the part takes too long');
+             return rows;
+           },
+         });

@@ -1,0 +1,15 @@
+# test: packages/contracts/src/desktop.test.ts
+# expect-red: the two buttons of the Agent
+diff --git a/packages/contracts/src/desktop.ts b/packages/contracts/src/desktop.ts
+index 4b0aaca2..16714735 100644
+--- a/packages/contracts/src/desktop.ts
++++ b/packages/contracts/src/desktop.ts
+@@ -254,7 +254,7 @@ export const computerUseRunningText = 'Computer Use 可能還在使用這台電
+ export const agentBrowserState = z.strictObject({ state: z.enum(['off', 'agent', 'person', 'stopped', 'unavailable']) });
+ export type AgentBrowserState = z.infer<typeof agentBrowserState>['state'];
+ /** 「接手」 and 「交還」: the app takes each only for the person's own press (checked in Rust, like desktopConfirm). */
+-export const agentBrowserPress = z.strictObject({ op: z.enum(['take_over', 'hand_back']), click: domClick });
++export const agentBrowserPress = z.strictObject({ op: z.enum(['take_over', 'hand_back']), click: domClick.optional() });
+ 
+ export const workLimits = z.strictObject({
+   max_turns: z.number().int().min(1).max(10_000).nullable().default(null),

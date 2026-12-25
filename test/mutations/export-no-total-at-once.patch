@@ -1,0 +1,15 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: parts that two people keep open leave room for others; a full server answers 429 with Retry-After
+diff --git a/apps/api/src/rate-limit.ts b/apps/api/src/rate-limit.ts
+index 3bd884f..4e7e5ba 100644
+--- a/apps/api/src/rate-limit.ts
++++ b/apps/api/src/rate-limit.ts
+@@ -43,7 +43,7 @@
+   const busy = new Set<string>();
+   return {
+     enter(key) {
+-      if (busy.has(key) || busy.size >= total) return null;
++      if (busy.has(key)) return null;
+       busy.add(key);
+       let held = true;
+       return () => {

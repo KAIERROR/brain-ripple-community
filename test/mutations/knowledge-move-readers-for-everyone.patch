@@ -1,0 +1,12 @@
+# test: apps/api/test/kb-move-readers.integration.ts
+# expect-red: the function answers only someone who may move the document there, and only the API may run it
+diff --git a/apps/api/migrations/213-kb-move-readers.sql b/apps/api/migrations/213-kb-move-readers.sql
+index ea1394406..49637c179 100644
+--- a/apps/api/migrations/213-kb-move-readers.sql
++++ b/apps/api/migrations/213-kb-move-readers.sql
+@@ -86,5 +86,4 @@ CREATE FUNCTION br_kb_move_readers(p_doc text, p_space text, p_level text)
+            (SELECT count(*)::int FROM named),
+            EXISTS (SELECT FROM asked g WHERE g.eased OR NOT EXISTS (SELECT FROM named n WHERE n.user_id = g.user_id))
+       FROM asker $$;
+-REVOKE ALL ON FUNCTION br_kb_move_readers(text, text, text) FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION br_kb_move_readers(text, text, text) TO brain_ripple_app;

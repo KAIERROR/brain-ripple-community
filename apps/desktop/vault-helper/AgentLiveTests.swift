@@ -39,20 +39,41 @@ private let site = "https://login.example.test", other = "https://elsewhere.test
 private let password = "Fake-pw-0001-canary"
 private let itemID = UUID(uuidString: "00000000-0000-4000-8000-000000000001")!
 private struct Items: VaultItemSource {
-    func load(_ id: UUID) -> Data? {
-        id == itemID ? try? JSONEncoder().encode(VaultLoginItem(origins: [site], username: "someone-canary", password: password, totp: .init(secret: "JBSWY3DPEHPK3PXP"))) : nil
-    }
+    /// Written once, as the Keychain gives the same bytes each time: the fill compares what it loads twice, and two
+    /// encodings of the same item need not list its keys in the same order.
+    private static let item = try? JSONEncoder().encode(VaultLoginItem(origins: [site], username: "someone-canary", password: password, totp: .init(secret: "JBSWY3DPEHPK3PXP")))
+    func load(_ id: UUID) -> Data? { id == itemID ? Self.item : nil }
 }
 
 private typealias Object = [String: Any]
 
-/// The only real server, on this machine alone: a site that asks for a name and password itself (HTTP 401). An answer
-/// the test makes up in the browser never raises that question. Every address that starts with /secret asks.
+/// The only real server, on this machine alone: a site that asks for a name and password itself (HTTP 401, or 407 as a
+/// proxy does). An answer the test makes up in the browser never raises that question. Every address that starts with
+/// /secret or /proxy asks. The browser reaches it only by its made-up public name, through the helper's own way out.
 private final class Asking {
     let port: UInt16
     private let guardian = NSLock()
-    private var seen: [String] = []
-    var asked: Set<String> { guardian.withLock { Set(seen) } }
+    private var seen: [(path: String, head: String)] = []
+    private var names: [String] = []
+    var asked: Set<String> { Set(paths.filter { $0.hasPrefix("/secret") }) }
+    var paths: [String] { guardian.withLock { seen.map(\.path) } }
+    var heads: [String] { guardian.withLock { seen.map(\.head) } }
+    /// The names the way out looked up. It looks one up only for a request that brought its password.
+    var looked: [String] { guardian.withLock { names } }
+
+    /// The network as this test has it. No name is looked up, and a public address leads to this server; so does the near
+    /// one, for a way out that forgot to refuse it.
+    var network: AgentProxy.Network {
+        let names = ["asks.test": [UInt8]([93, 184, 215, 14]), "asks-elsewhere.test": [93, 184, 215, 15], "near.test": [192, 168, 1, 1], "worker.test": [93, 184, 215, 16]], port = port
+        return AgentProxy.Network(resolve: { [self] name in
+                                      guardian.withLock { self.names.append(name) }
+                                      return names[name].flatMap { AgentAddress($0) }.map { [$0] } ?? []
+                                  }, here: { [] },
+                                  dial: { address, wanted in
+                                      guard names.values.contains(address.bytes) else { return AgentProxy.dial(address, wanted) }
+                                      return wanted == 80 ? AgentProxy.dial(AgentAddress([127, 0, 0, 1])!, port) : nil
+                                  })
+    }
 
     init?() {
         let listener = socket(AF_INET, SOCK_STREAM, 0)
@@ -68,15 +89,78 @@ private final class Asking {
                 var bytes = [UInt8](repeating: 0, count: 8192), text = ""
                 while !text.contains("\r\n\r\n"), case let count = recv(client, &bytes, bytes.count, 0), count > 0 { text += String(decoding: bytes[0..<count], as: UTF8.self) }
                 let path = text.split(separator: " ").dropFirst().first.map(String.init) ?? ""
-                let asks = path.hasPrefix("/secret")
-                if asks { guardian.withLock { seen.append(path) } }
-                let body = asks ? "<title>No entry</title>" : "<title>Open</title><img src='/secret-image'><iframe src='/secret-frame'></iframe><iframe src='http://localhost:\(port)/secret-other-site'></iframe><script>fetch('/secret-fetch').then(x => document.title = 'Got ' + x.status)</script>"
-                let answer = "HTTP/1.1 \(asks ? "401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"x\"" : "200 OK")\r\nContent-Type: text/html\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
+                let asks = path.hasPrefix("/secret"), likeProxy = path.hasPrefix("/proxy")
+                guardian.withLock { seen.append((path, text)) }
+                // A page whose own worker asks this site for something.
+                let worker = "<title>Worker</title><script>const w = new Worker(URL.createObjectURL(new Blob([\"fetch('http://asks.test/worker-fetch').then(x => postMessage('got ' + x.status), () => postMessage('failed'))\"], { type: 'text/javascript' }))); w.onmessage = e => document.title = e.data</script>"
+                let body = path == "/worker" ? worker : asks || likeProxy ? "<title>No entry</title>" : "<title>Open</title><img src='/secret-image'><iframe src='/secret-frame'></iframe><iframe src='http://asks-elsewhere.test/secret-other-site'></iframe><script>fetch('/secret-fetch').then(x => document.title = 'Got ' + x.status)</script>"
+                let status = asks ? "401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"x\"" : likeProxy ? "407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"agent\"" : "200 OK"
+                let answer = "HTTP/1.1 \(status)\r\nContent-Type: text/html\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
                 _ = answer.withCString { Darwin.send(client, $0, strlen($0), 0) }
                 Darwin.close(client)
             }
         }
     }
+}
+/// Listens on one port of every address of this Mac, for both kinds of connection, and answers nothing.
+private final class Ears {
+    let port: UInt16
+    private let calls: Int32, packets: Int32
+
+    init?() {
+        calls = socket(AF_INET, SOCK_STREAM, 0)
+        packets = socket(AF_INET, SOCK_DGRAM, 0)
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        var size = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let files = [calls, packets]
+        let bound = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { place in
+                files.allSatisfy { bind($0, place, size) == 0 && getsockname($0, place, &size) == 0 }
+            }
+        }
+        guard bound, listen(calls, 64) == 0 else { return nil }
+        for file in files { _ = fcntl(file, F_SETFL, O_NONBLOCK) }
+        port = UInt16(bigEndian: address.sin_port)
+    }
+    /// What came since it was asked last.
+    func heard() -> Int { let (calls, packets) = apart(); return calls + packets }
+    /// The same, connections and packets each on their own.
+    func apart() -> (calls: Int, packets: Int) {
+        var count = (calls: 0, packets: 0), byte: UInt8 = 0
+        while case let client = accept(calls, nil, nil), client >= 0 { count.calls += 1; Darwin.close(client) }
+        while recv(packets, &byte, 1, 0) >= 0 { count.packets += 1 }
+        return count
+    }
+    /// The test's own call and packet: would it hear them?
+    func hears(_ host: String) -> Bool {
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = port.bigEndian
+        address.sin_addr.s_addr = inet_addr(host)
+        let files = [socket(AF_INET, SOCK_STREAM, 0), socket(AF_INET, SOCK_DGRAM, 0)]
+        defer { files.forEach { Darwin.close($0) } }
+        withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { place in
+                for file in files where connect(file, place, socklen_t(MemoryLayout<sockaddr_in>.size)) == 0 { _ = Darwin.send(file, "x", 1, 0) }
+            }
+        }
+        var count = 0
+        return soon { count += heard(); return count >= 2 }
+    }
+}
+/// This Mac's own address in the network it stands in, when it has one.
+private func ownAddress() -> String? {
+    var first: UnsafeMutablePointer<ifaddrs>?
+    guard getifaddrs(&first) == 0 else { return nil }
+    defer { freeifaddrs(first) }
+    var next = first
+    while let entry = next?.pointee {
+        if let own = AgentAddress(entry.ifa_addr), own.family == AF_INET, ![127, 169].contains(own.bytes[0]) { return own.text }
+        next = entry.ifa_next
+    }
+    return nil
 }
 /// How many windows a process shows.
 private func windowCount(_ pid: Int32) -> Int {
@@ -85,12 +169,13 @@ private func windowCount(_ pid: Int32) -> Int {
 
 /// The real browser process, with the test's own messages mixed in: they answer every request the pages
 /// make, so there is no name look-up, and they look inside pages for the test. That the browser asks about
-/// its requests is the helper's doing (E-11); only those to `Asking` get the helper's answer.
+/// its requests is the helper's doing (E-11); those to `Asking` and to what is near go on to the helper's own way out.
 private final class Rig: AgentProcess {
     private static let own = 1_000_000_000
     let child: AgentChild
     var pid: Int32 { child.pid }
     var keepsNothing: Bool { child.keepsNothing }
+    var wall: AgentWall { child.wall }
     private let guardian = NSLock()
     private var buffer = Data()
     private var last = own
@@ -127,7 +212,10 @@ private final class Rig: AgentProcess {
             return true
         }, ended: ended)
     }
-    private static func isReal(_ paused: Object) -> Bool { ["127.0.0.1", "localhost"].contains(URL(string: (paused["request"] as! Object)["url"] as! String)?.host) }
+    private static func isReal(_ paused: Object) -> Bool {
+        let host = URL(string: (paused["request"] as! Object)["url"] as! String)?.host ?? ""
+        return ["127.0.0.1", "localhost", "::1", "[::1]", "asks.test", "asks-elsewhere.test", "near.test", "worker.test"].contains(host) || host.hasSuffix(".invalid")
+    }
     private func serve(_ paused: Object) {
         let request = paused["request"] as! Object, url = request["url"] as! String, id = paused["requestId"]!
         if url == site + "/never" { return } // A server that does not answer.
@@ -157,6 +245,7 @@ private final class Rig: AgentProcess {
 /// The Bridge's side, and what it can see.
 private final class World {
     let folder: URL
+    let server: Asking
     private(set) var rigs: [Rig] = []
     var rig: Rig { rigs.last! }
     private(set) var browser: AgentBrowser!
@@ -165,12 +254,14 @@ private final class World {
     private var number = 0
     var states: [AgentBrowser.State] = []
 
-    init(_ program: String, _ folder: URL, page: @escaping (String, String) -> (status: Int, headers: [String: String], body: String)) {
+    init(_ program: String, _ folder: URL, _ server: Asking, page: @escaping (String, String) -> (status: Int, headers: [String: String], body: String)) {
         self.folder = folder
+        self.server = server
         browser = AgentBrowser(start: { [unowned self] in
             guard AgentLaunch.hasEnded(folder), AgentLaunch.prepare(folder) else { return .failure(.folderUnusable) }
             let windows = ProcessInfo.processInfo.environment["AGENT_TEST_WINDOW"] == "1"
-            guard let child = AgentChild(program: program, arguments: AgentLaunch.arguments(folder: folder.path) + (windows ? ["--disable-frame-rate-limit"] : ["--headless"]), folder: folder) else { return .failure(.chromeUnusable) }
+            guard let proxy = AgentProxy(network: server.network),
+                  let child = AgentChild(program: program, arguments: AgentLaunch.arguments(folder: folder.path, proxy: proxy.port) + (windows ? ["--disable-frame-rate-limit"] : ["--headless"]), folder: folder, wall: proxy) else { return .failure(.chromeUnusable) }
             let rig = Rig(child, page: page)
             rigs.append(rig)
             return .success(rig)
@@ -216,7 +307,9 @@ private final class World {
         let tab = open(site + "/form?to=" + action)
         guard soon({ last(tab).url.contains("/form") }), soon({ node("Field " + field, tab) != 0 }) else { check(false, "the form opens"); return tab }
         let box = node("Field " + field, tab), button = node("Send", tab), doc = last(tab).doc
-        check(fill(field, box, tab) == "filled", "fills a \(field) in a real page")
+        let outcome = fill(field, box, tab)
+        if outcome != "filled" { print("  (the \(field) was not filled: \(outcome); the browser's folder keeps nothing: \(rig.keepsNothing))") }
+        check(outcome == "filled", "fills a \(field) in a real page")
         check(!reads(tab) && !pictures(tab), "then the tab is closed to reading")
         check(click(button, tab, doc: doc), "but takes a click")
         return tab
@@ -229,7 +322,8 @@ private struct AgentLiveTests {
         guard let program = ProcessInfo.processInfo.environment["AGENT_TEST_BROWSER"] else { return print("AgentLiveTests: skipped, no AGENT_TEST_BROWSER") }
         let base = URL(fileURLWithPath: "/tmp/agent-live-\(getpid())", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: base) }
-        let world = World(program, base) { url, body in
+        guard let server = Asking() else { check(false, "the test's own site starts"); exit(1) }
+        let world = World(program, base, server) { url, body in
             let address = URLComponents(string: url)!
             let query = Dictionary((address.queryItems ?? []).map { ($0.name, $0.value ?? "") }) { $1 }
             func html(_ text: String) -> (Int, [String: String], String) { (200, [:], "<!doctype html><title>\(address.path)</title><body>\(text)</body>") }
@@ -261,6 +355,9 @@ private struct AgentLiveTests {
                 <label>File<input type=file aria-label="File" onclick="window.chose=1"></label>
                 <button onclick="window.count=(window.count||0)+1">Count</button><script>addEventListener('beforeunload',e=>{e.preventDefault()})</script>
                 """)
+            // A page with a service worker that asks another site for something when the page tells it to.
+            case "/sw": return html("<script>navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).then(r => { navigator.serviceWorker.onmessage = e => document.title = e.data; r.active.postMessage('https://worker.test/sw-fetch') }, e => document.title = 'no worker ' + e.name)</script>")
+            case "/sw.js": return (200, ["Content-Type": "text/javascript"], "addEventListener('message', e => fetch(e.data).then(x => 'got ' + x.status, () => 'failed').then(t => e.source.postMessage(t)))")
             case "/file": return (200, ["Content-Type": "application/octet-stream", "Content-Disposition": "attachment; filename=x.bin"], "data")
             case "/refused": return (0, [:], "")
             default: return (204, [:], "")
@@ -268,6 +365,8 @@ private struct AgentLiveTests {
         }
         check(world.ask(["op": "open"]) != nil, "a real browser starts")
         passwordWindows(world)
+        workers(world)
+        nearby(world)
         sandboxes(world)
         signIns(world)
         emptyWindows(world)
@@ -519,14 +618,20 @@ private struct AgentLiveTests {
 
     /// E-11: a site that asks for a name and password itself gets a no, and nobody sees a window.
     static func passwordWindows(_ world: World) {
-        guard let server = Asking() else { return check(false, "the test's own site starts") }
-        let start = "http://127.0.0.1:\(server.port)", tab = world.open(site + "/home")
+        let server = world.server, start = "http://asks.test", tab = world.open(site + "/home")
         _ = world.arrives(site + "/home", tab)
         let session = world.rig.lastSession, before = windowCount(world.rig.pid)
         func title(_ wanted: String) -> Bool { soon { world.rig.script("document.readyState + ' ' + document.title", session: session) as? String == "complete " + wanted } }
         check(world.go(start + "/open", tab) && title("Got 401"), "a picture, frames and a script that are asked for a password are refused, and the page is done")
         check(server.asked == ["/secret-image", "/secret-frame", "/secret-other-site", "/secret-fetch"], "the site did ask each of them: \(server.asked.sorted())")
         check(world.go(start + "/secret", tab) && title("No entry"), "a page that asks for a password shows what the site says without one")
+        // A site that uses the words of the browser's own way out.
+        _ = world.go(start + "/proxy", tab)
+        usleep(1_500_000)
+        let tries = server.paths.filter { $0 == "/proxy" }.count
+        check((1...4).contains(tries), "a site that asks like a proxy is asked a few times at most: \(tries)")
+        check(!server.heads.contains { $0.lowercased().contains("proxy-") || $0.contains("YWdlbnQ6") }, "and no site ever gets the password of the way out")
+        check(world.go(start + "/open", tab) && title("Got 401"), "the way out still works after that")
         world.browser.takeOver()
         _ = world.rig.script("void (location.href = '/secret-turn')", session: session)
         check(soon { server.asked.contains("/secret-turn") } && title("No entry"), "also during a person's turn")
@@ -535,6 +640,88 @@ private struct AgentLiveTests {
         world.browser.handBack()
         world.states = [] // The checks that follow count on no turn and no stop before them.
         for event in world.events("tab") { if let id = event["tabId"] as? String { _ = world.ask(["op": "closeTab", "tabId": id]) } }
+    }
+
+    /// E-11 for workers, which never bring a page's question for a password: what their requests do is measured and told,
+    /// and either way no password window shows.
+    static func workers(_ world: World) {
+        let server = world.server, tab = world.open(site + "/home")
+        _ = world.arrives(site + "/home", tab)
+        let session = world.rig.lastSession, before = windowCount(world.rig.pid)
+        func title() -> String { world.rig.script("document.title", session: session) as? String ?? "" }
+        /// The page at `path` is there and its worker has told how its request ended.
+        func done(_ path: String) -> Bool {
+            soon(within: 15) { world.rig.script("location.pathname", session: session) as? String == path && ["got ", "failed", "no worker"].contains { title().hasPrefix($0) } }
+        }
+
+        check(world.go("http://asks.test/worker", tab) && done("/worker"), "a dedicated worker's request ends: \(title())")
+        let dedicated = server.paths.contains("/worker-fetch")
+        check(dedicated ? title() == "got 200" : title() == "failed", "a dedicated worker's request either reaches the site or fails: \(title())")
+
+        check(world.go(site + "/sw", tab) && done("/sw") && !title().hasPrefix("no worker"), "a service worker starts: \(title())")
+        // The way out tells nothing back; it looks the name up only when the password came along, then refuses the port.
+        let service = server.looked.contains("worker.test")
+        check(title() == "failed", "a service worker's request ends in a failure here: \(title())")
+        usleep(700_000) // A window takes a moment to show.
+        let after = windowCount(world.rig.pid)
+        check(after == before, "no password window is there for workers: \(before) before, \(after) after")
+        print("AgentLiveTests: a dedicated worker's request \(dedicated ? "reached the site" : "failed"); a service worker's request \(service ? "came with the password" : "came without the password"); windows \(before) before, \(after) after")
+        _ = world.ask(["op": "closeTab", "tabId": tab])
+    }
+
+    /// Nothing that is this Mac, or stands next to it, hears anything from a page.
+    static func nearby(_ world: World) {
+        let server = world.server, tab = world.open(site + "/home")
+        _ = world.arrives(site + "/home", tab)
+        let session = world.rig.lastSession
+        check(world.go("http://asks.test/near-control", tab) && soon { server.paths.contains("/near-control") }, "the test's own site is told of what reaches it")
+        let near = ["127.0.0.1", "localhost", "a.localhost", "[::1]", "[::ffff:127.0.0.1]", "127.1", "2130706433"].map { "http://\($0):\(server.port)/near" } + ["http://near.test/near"]
+        for url in near { _ = world.go(url, tab) }
+        _ = world.go("http://asks.test/near-control", tab)
+        _ = world.rig.script("Promise.all(\(near).map(url => fetch(url, { mode: 'no-cors' }).catch(() => 0))).then(() => 1)", session: session)
+        check(!server.paths.contains("/near"), "no way to write this Mac's address reaches it")
+
+        guard let ears = Ears() else { return check(false, "the test can listen") }
+        let hosts = ["127.0.0.1"] + [ownAddress()].compactMap { $0 }
+        check(hosts.allSatisfy(ears.hears), "it hears what comes to \(hosts.count) address(es) of this Mac")
+        _ = ears.heard()
+        var heard = 0, noises: [String] = []
+        /// What reached this Mac since the last step, and after which step.
+        func listen(_ step: String) {
+            let (calls, packets) = ears.apart()
+            heard += calls + packets
+            if calls + packets > 0 { noises.append("\(step): \(calls) connection(s), \(packets) packet(s)") }
+        }
+        for host in hosts {
+            let place = "\(host):\(ears.port)"
+            _ = world.go("http://\(place)/", tab)
+            _ = world.go("http://asks.test/near-control", tab)
+            listen("a page at \(host)")
+            let tried = world.rig.script("""
+            new Promise(done => {
+              const over = setTimeout(() => done('time'), 5000)
+              new WebSocket('ws://\(place)/').onerror = () => { window.refused = true }
+              const call = new RTCPeerConnection({ iceServers: [{ urls: 'stun:\(place)' }, { urls: ['turn:\(place)?transport=udp', 'turn:\(place)?transport=tcp'], username: 'a', credential: 'b' }] })
+              const found = []
+              call.onicecandidate = event => { if (event.candidate) found.push(event.candidate.candidate); else { clearTimeout(over); setTimeout(() => done(found.join() || 'none'), 1000) } }
+              call.createDataChannel('x')
+              call.createOffer().then(offer => call.setLocalDescription(offer))
+            })
+            """, session: session) as? String
+            check(tried != nil && tried?.contains("typ") == false, "a call finds no address of this Mac: \(tried ?? "no answer")")
+            listen("a socket and a call to \(host)")
+            // Only a safe page may open this kind.
+            _ = world.go(site + "/home", tab)
+            _ = world.arrives(site + "/home", tab)
+            check(world.rig.script("new WebTransport('https://\(place)/').ready.then(() => 'open', () => 'refused')", session: session) as? String == "refused", "a page's fast connection is refused")
+            listen("a fast connection to \(host)")
+        }
+        usleep(1_000_000)
+        listen("afterwards")
+        if heard > 0 { print("  (\(noises.joined(separator: "; ")))") }
+        check(heard == 0, "pages, sockets and calls all stay away from this Mac: \(heard)")
+        _ = world.ask(["op": "closeTab", "tabId": tab])
+        world.forget()
     }
 
     static func turns(_ world: World) {

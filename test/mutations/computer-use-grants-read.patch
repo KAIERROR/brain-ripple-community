@@ -1,0 +1,15 @@
+# test: apps/web/src/desktop-home-computer-use.test.tsx
+# expect-red: with the server list
+diff --git a/apps/web/src/this-mac/computer-use.tsx b/apps/web/src/this-mac/computer-use.tsx
+index 9e6f56ed2..54fef65cc 100644
+--- a/apps/web/src/this-mac/computer-use.tsx
++++ b/apps/web/src/this-mac/computer-use.tsx
+@@ -65,7 +65,7 @@ export function ComputerUseSettings({ desktop, grants, heading: Title = 'h3' }:
+   const [widen, setWiden] = useState<Widen>();
+   const [revoking, setRevoking] = useState(false);
+   useLoad('computer_use_get', () => desktop.call('computer_use_get', {}), setSettings, problem => { setError(said(problem)); });
+-  useLoad(grants ? 'grants' : null, () => grants ? grants.list() : Promise.resolve([]), setGrantList,
++  useLoad(null, () => grants ? grants.list() : Promise.resolve([]), setGrantList,
+     problem => { setGrantError(said(problem)); });
+ 
+   async function revoke(id: string) {

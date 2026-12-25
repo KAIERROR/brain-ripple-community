@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-speech-authz.integration.ts
+# expect-red: a fixed sentence with anything added to it waits
+diff --git a/apps/api/src/a2a-locked.ts b/apps/api/src/a2a-locked.ts
+--- a/apps/api/src/a2a-locked.ts
++++ b/apps/api/src/a2a-locked.ts
+@@ -19,7 +19,7 @@
+   'is verification complete': 'Is verification complete?',
+ };
+ const automaticSpeech: readonly (readonly [RegExp, (said: string) => string])[] = [
+-  [new RegExp(`^${zhStatus}[。.!]?$`, 'u'), (said) => `${said}。`],
++  [new RegExp(`^${zhStatus}[。.!]?`, 'u'), (said) => `${said}。`],
+   [new RegExp(`^目前進度[:：] ?${zhStatus}[。.!]?$`, 'u'), (said) => `目前進度：${said}。`],
+   [/^請問(目前進度如何|這項工作的狀態是什麼|驗證已完成了嗎)[?？]$/u, (said) => `請問${said}？`],
+   [/^(completed|not started|in progress|testing|awaiting review)[.!]?$/u, (said) => enSentence[said] ?? said],

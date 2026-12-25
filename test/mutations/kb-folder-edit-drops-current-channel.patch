@@ -1,0 +1,14 @@
+# test: apps/web/e2e/kb-folder-edit.spec.ts
+# expect-red: the channel menus of a waiting folder and of one that is set list what can be picked now
+diff --git a/apps/web/src/kb-space-edit.tsx b/apps/web/src/kb-space-edit.tsx
+--- a/apps/web/src/kb-space-edit.tsx
++++ b/apps/web/src/kb-space-edit.tsx
+@@ -222,7 +222,7 @@
+                         onClick={() => { setOpen(space.folder); setSaved(''); }}>修改</button>}
+                   </div>
+                   {open === space.folder && <FolderChange api={api} space={space} me={me}
+-                    choices={{ ...choices, channels: folderChannels(channels, space.channel_id) }}
++                    choices={{ ...choices, channels: folderChannels(channels) }}
+                     onCancel={() => { setOpen(undefined); }}
+                     onSaved={() => {
+                       setOpen(undefined);
