@@ -3,11 +3,11 @@
 diff --git a/apps/web/src/human-press.ts b/apps/web/src/human-press.ts
 --- a/apps/web/src/human-press.ts
 +++ b/apps/web/src/human-press.ts
-@@ -73,7 +73,6 @@
+@@ -152,7 +152,6 @@ export function signedByHuman(action: HumanAction, about: SignedAnswer, event: B
    return tauriDesktop().call('desktop_confirm', {
-     fields: { ...about, scope: 'once', ...signer }, click: { detail: held.detail, x: held.clientX, y: held.clientY, rect },
+     fields: { ...about, scope, ...signer }, click: { detail: held.detail, x: held.clientX, y: held.clientY, rect },
    }).then(signed => signed.proof, (problem: unknown) => {
--    if (problem instanceof DesktopFailure && problem.code === desktopConfirmNotPaired) return confirmedUnsigned(action, about, held);
+-    if (problem instanceof DesktopFailure && problem.code === desktopConfirmNotPaired) return withoutProof(held);
      throw new HumanPressRefused(whyNotSigned(problem));
    });
  }

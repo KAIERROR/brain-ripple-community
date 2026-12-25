@@ -25,7 +25,7 @@ export function WiderLimitQuestion({ next, automatic, words, onConfirm, onCancel
         event.stopPropagation();
         onCancel();
       }}>
-      <p id="wider-limit-text">要改成「{name}」嗎？{actionPromise(level)}。對外動作每次都會先問你。</p>
+      <p id="wider-limit-text">要改成「{name}」嗎？{actionPromise(level)}。對外動作會先問你；你先前允許過的工具或 App，可能不再問。</p>
       <div className="form-actions">
         <button type="button" onClick={onConfirm}>確定放寬</button>
         <button type="button" autoFocus onClick={onCancel}>取消</button>

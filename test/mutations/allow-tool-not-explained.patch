@@ -1,0 +1,14 @@
+# test: apps/web/src/cards/allow-tool.test.tsx
+# expect-red: 開卡的那台 Mac：出現按鈕，旁邊說清楚 24 小時內都不再問
+diff --git a/apps/web/src/cards/allow-tool.tsx b/apps/web/src/cards/allow-tool.tsx
+--- a/apps/web/src/cards/allow-tool.tsx
++++ b/apps/web/src/cards/allow-tool.tsx
+@@ -6,7 +6,7 @@
+ 
+ export interface AllowToolCard { id: string; created_at: string; kind?: string | undefined; allow_tool_bridge_id?: string | undefined }
+ 
+-export const allowToolNote = '24 小時內，這段對話用這個工具時不管內容是什麼都不會再問。讀過機密資料或雲端硬碟的工作，仍然每次都問。';
++export const allowToolNote = '24 小時內，這段對話用這個工具時不會再問。讀過機密資料或雲端硬碟的工作，仍然每次都問。';
+ 
+ /** Whether this is the desktop app on that Mac, with a key the server takes. Whatever cannot be told (an app of another
+  *  version too) is a no. */

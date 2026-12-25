@@ -1,0 +1,13 @@
+# test: apps/web/src/read-tool-mac.test.ts
+# expect-red: a card of another kind does not read the list
+diff --git a/apps/web/src/use-agents.ts b/apps/web/src/use-agents.ts
+--- a/apps/web/src/use-agents.ts
++++ b/apps/web/src/use-agents.ts
+@@ -62,7 +62,6 @@
+  * A read that fails leaves the card with its other buttons.
+  */
+ export async function readToolMac(card: Approval, read: AgentsApi['approvals'], change: (next: (current: Approval[]) => Approval[]) => void) {
+-  if (!card.action.startsWith('mcp.')) return;
+   const listed = await read().catch((): Approval[] => []);
+   change(current => current.map(item => {
+     const opener = listed.find(found => found.id === item.id)?.allow_tool_bridge_id;

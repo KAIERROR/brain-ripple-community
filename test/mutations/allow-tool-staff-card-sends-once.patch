@@ -1,0 +1,14 @@
+# test: apps/web/src/sign-cards.test.tsx
+# expect-red: Agent 頁的核准卡：整段對話允許一個工具，簽的和送的都是 conversation_tool
+diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
+--- a/apps/web/src/agents-views.tsx
++++ b/apps/web/src/agents-views.tsx
+@@ -282,7 +282,7 @@
+         }}>取消工作</button>}
+       </div>
+       {open && canDecide && <AllowTool card={approval} disabled={!enabled}
+-        onPress={human => { onDecide('approve', human, 'conversation_tool'); }} />}
++        onPress={human => { onDecide('approve', human); }} />}
+     </article>
+   );
+ }

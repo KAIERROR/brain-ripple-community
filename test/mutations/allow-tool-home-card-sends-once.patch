@@ -1,0 +1,14 @@
+# test: apps/web/src/sign-cards.test.tsx
+# expect-red: 首頁的核准卡：整段對話允許一個工具，簽的和送的都是 conversation_tool
+diff --git a/apps/web/src/cards/approval-card.tsx b/apps/web/src/cards/approval-card.tsx
+--- a/apps/web/src/cards/approval-card.tsx
++++ b/apps/web/src/cards/approval-card.tsx
+@@ -134,7 +134,7 @@
+         {actions.cancel && <button type="button" disabled={busy} onClick={press('stop', onCancelTask)}>取消工作</button>}
+       </div>
+       {actions.approve && <AllowTool card={approval} disabled={busy}
+-        onPress={human => { act(human, proof => onDecide('approve', proof, 'conversation_tool')); }} />}
++        onPress={human => { act(human, proof => onDecide('approve', proof)); }} />}
+       {error && <p className="error" role="alert">{error}</p>}
+     </article>
+   );

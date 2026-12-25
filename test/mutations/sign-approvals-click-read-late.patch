@@ -1,25 +1,24 @@
 # test: apps/web/src/sign-cards.test.tsx
 # expect-red: 點擊在第一個 await 之前就讀好（React 處理完就清掉 currentTarget）
 diff --git a/apps/web/src/human-press.ts b/apps/web/src/human-press.ts
-index d3d88e7..251d900 100644
 --- a/apps/web/src/human-press.ts
 +++ b/apps/web/src/human-press.ts
-@@ -78,14 +78,14 @@ export function signedByHuman(action: HumanAction, about: SignedAnswer, event: B
+@@ -144,14 +144,14 @@ export function signedByHuman(action: HumanAction, about: SignedAnswer, event: B
    const { left, top, width, height } = event.currentTarget.getBoundingClientRect();
    const rect = { left, top, width, height };
    const held: ButtonClick = {
 -    detail: event.detail, clientX: event.clientX, clientY: event.clientY, currentTarget: { getBoundingClientRect: () => rect },
 +    detail: event.detail, clientX: event.clientX, clientY: event.clientY, currentTarget: { getBoundingClientRect: () => event.currentTarget.getBoundingClientRect() },
    };
-   const needed = proofNeeded || about.kind === 'computer_use_step';
+   const needed = proofNeeded || about.kind === 'computer_use_step' || scope !== 'once';
    if (signer) void refreshProofNeeded(); // for the next press
-   if (!signer || !needed) return confirmedUnsigned(action, about, held);
+   if (!signer || !needed) return withoutProof(held);
 -  return tauriDesktop().call('desktop_confirm', {
--    fields: { ...about, scope: 'once', ...signer }, click: { detail: held.detail, x: held.clientX, y: held.clientY, rect },
+-    fields: { ...about, scope, ...signer }, click: { detail: held.detail, x: held.clientX, y: held.clientY, rect },
 -  }).then(signed => signed.proof, (problem: unknown) => {
 +  return Promise.resolve().then(() => tauriDesktop().call('desktop_confirm', {
-+    fields: { ...about, scope: 'once', ...signer }, click: { detail: held.detail, x: held.clientX, y: held.clientY, rect: held.currentTarget.getBoundingClientRect() },
++    fields: { ...about, scope, ...signer }, click: { detail: held.detail, x: held.clientX, y: held.clientY, rect: held.currentTarget.getBoundingClientRect() },
 +  })).then(signed => signed.proof, (problem: unknown) => {
-     if (problem instanceof DesktopFailure && problem.code === desktopConfirmNotPaired) return confirmedUnsigned(action, about, held);
+     if (problem instanceof DesktopFailure && problem.code === desktopConfirmNotPaired) return withoutProof(held);
      throw new HumanPressRefused(whyNotSigned(problem));
    });

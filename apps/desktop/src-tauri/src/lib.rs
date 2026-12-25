@@ -70,6 +70,7 @@ const IDENTIFIER: &str = "com.belltech.brainripple";
 const MENU_QUIT: &str = "app-quit";
 const MENU_CONNECT: &str = "app-connect";
 const MAIN: &str = "main";
+const NOTCH: &str = "notch";
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -1476,6 +1477,28 @@ fn trusted(
     server_page(url, server).then(|| TrustedPage::Server(url.origin().ascii_serialization()))
 }
 
+/// The pages that may know this Mac's Bridge: the trusted ones, and the notch's own page.
+pub(crate) fn may_know_bridge(window: &tauri::WebviewWindow) -> bool {
+    let server = window.state::<Desktop>().server();
+    window.url().is_ok_and(|url| {
+        knows_bridge(
+            window.label(),
+            &url,
+            window.config().build.dev_url.as_ref(),
+            server.as_deref(),
+        )
+    })
+}
+
+fn knows_bridge(
+    label: &str,
+    url: &tauri::Url,
+    dev_url: Option<&tauri::Url>,
+    server: Option<&str>,
+) -> bool {
+    trusted(label, url, dev_url, server).is_some() || (label == NOTCH && own_page(url, dev_url))
+}
+
 /// A page of the server the app is on now: after a switch, the old server's page no longer is.
 fn server_page(url: &tauri::Url, server: Option<&str>) -> bool {
     server == Some(url.origin().ascii_serialization().as_str())
@@ -1968,6 +1991,32 @@ mod tests {
         assert_eq!(on("main", &format!("{OLD}/settings"), Some(NEW)), None);
         assert_eq!(on("main", &settings, None), None);
         assert_eq!(on("main", "https://evil.example/", Some(NEW)), None);
+    }
+
+    #[test]
+    fn this_macs_bridge_is_told_only_to_the_trusted_pages_and_the_notch() {
+        let on = |label: &str, page: &str, server| {
+            knows_bridge(label, &page.parse().unwrap(), None, server)
+        };
+        let home = format!("{NEW}/");
+        for (label, page) in [
+            ("main", "tauri://localhost/index.html"),
+            ("main", home.as_str()),
+            ("notch", "tauri://localhost/index.html"),
+        ] {
+            assert!(on(label, page, Some(NEW)), "{label} {page}");
+        }
+        for (label, page, server) in [
+            ("main", format!("{OLD}/"), Some(NEW)),
+            ("main", home.clone(), None),
+            ("main", "https://evil.example/".into(), Some(NEW)),
+            ("notch", home.clone(), Some(NEW)),
+            ("notch", "https://evil.example/".into(), Some(NEW)),
+            ("other", "tauri://localhost/index.html".into(), Some(NEW)),
+            ("other", home.clone(), Some(NEW)),
+        ] {
+            assert!(!on(label, &page, server), "{label} {page} {server:?}");
+        }
     }
 
     /// The real pairing steps ask the app's own checks (signing.rs is tested with a pretend app).

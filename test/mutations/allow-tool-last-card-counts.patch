@@ -1,0 +1,14 @@
+# test: apps/web/src/cards/allow-tool.test.tsx
+# expect-red: 換成另一張卡：上一張的答案不算
+diff --git a/apps/web/src/cards/allow-tool.tsx b/apps/web/src/cards/allow-tool.tsx
+--- a/apps/web/src/cards/allow-tool.tsx
++++ b/apps/web/src/cards/allow-tool.tsx
+@@ -28,7 +28,7 @@
+     void onThisMac(opener).then(yes => { if (active) setHere(yes ? opener : undefined); });
+     return () => { active = false; };
+   }, [opener]);
+-  if (opener === undefined || here !== opener) return null;
++  if (opener === undefined || here === undefined) return null;
+   const note = 'allow-tool-' + card.id;
+   return (
+     <div className="allow-tool">
