@@ -75,7 +75,7 @@ export const leftBehindText = (device: string) =>
 /** Same words as bridge.rs may_pair. */
 export const alreadyPairedText = '這台 Mac 已經配對。要換帳號，請先從選單「Brain Ripple → 伺服器與桌面設定…」中斷配對。';
 
-export const memberLeftKeptPairText = '你已離開這個工作空間，這台 Mac 還有本機工作資料沒刪掉。要重新配對，請先從選單「Brain Ripple → 伺服器與桌面設定…」按「中斷配對」（那裡會列出沒刪掉的資料），再回來這裡配對。';
+export const memberLeftKeptPairText = '你已離開這個工作區，這台 Mac 還有本機工作資料沒刪掉。要重新配對，請先從選單「Brain Ripple → 伺服器與桌面設定…」按「中斷配對」（那裡會列出沒刪掉的資料），再回來這裡配對。';
 
 export const tokenDamagedPairText = '這台 Mac 存的配對權杖壞了，沒有配對。請先從選單「Brain Ripple → 伺服器與桌面設定…」按「清除權杖」，再回來這裡配對。';
 

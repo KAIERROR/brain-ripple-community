@@ -41,6 +41,7 @@ import {
 import { mcpCallLevel, mcpCardHolds } from './mcp-accepted.ts';
 import { mcpArgsText, mcpCardDetail, mcpLevelFor, mcpMatchText, mcpRefusal, mcpToolBridges, saysMcp } from './mcp-calls.ts';
 import { mcpCallTarget } from './mcp-risk-table.ts';
+import { mayPrepareDrafts } from './change-drafts.ts';
 import type { DbSession, DbTransaction } from './db.ts';
 import { ApiError, errorBody, readBody } from './http.ts';
 import { bridgeSlotLimits, bridgeSlots } from './bridge-slots.ts';
@@ -125,7 +126,7 @@ export type A2aSpeechGateResult =
   | { outcome: 'allow'; body: string; level: string; mentions: readonly string[] }
   | { outcome: 'confirm_card'; reason: string }
   | { outcome: 'review'; reason: string }
-  | { outcome: 'denied'; reason: 'auto_speak_off' | 'guest_present' | 'agent_paused' | 'permission' };
+  | { outcome: 'denied'; reason: 'auto_speak_off' | 'guest_present' | 'agent_paused' | 'thread_limit' | 'permission' };
 
 export interface OrchestrationRouteOptions {
   orchestrator: Orchestrator;
@@ -151,6 +152,8 @@ export interface OrchestrationRouteOptions {
   /** Claim long poll. Default 25 s. */
   claimWaitMs?: number;
   attachmentRetentionDays?: number | null;
+  /** The staff agents may prepare changes (change-drafts.ts). Default off. */
+  staffChangeDrafts?: boolean;
 }
 
 const engineNames: Readonly<Record<string, string>> = { claude: 'Claude', codex: 'Codex' };
@@ -667,7 +670,7 @@ async function lockActiveBridge(tx: DbTransaction, { session, bridgeId }: Bridge
 const bridgeLimit = bodyLimit({ maxSize: 4 * 1024 * 1024, onError: (c) => c.json(errorBody('PAYLOAD_TOO_LARGE'), 413) });
 
 export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGate, dispatch, dispatchTasks, audit, bridgeGate,
-  tokenPepper, claimWaitMs = 25_000, attachmentRetentionDays = null }: OrchestrationRouteOptions) {
+  tokenPepper, claimWaitMs = 25_000, attachmentRetentionDays = null, staffChangeDrafts = false }: OrchestrationRouteOptions) {
   const routes = new Hono<{ Variables: { bridge: BridgeSession } }>();
   const requestToken = (c: { req: { header: (name: string) => string | undefined } }) =>
     /^Bearer ([A-Za-z0-9_-]{32,128})$/.exec(c.req.header('authorization') ?? '')?.[1];
@@ -835,6 +838,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
       const words = { approved: 'approve', rejected: 'reject', kept: 'keep_draft' } as const;
       return {
         device_capability_protocol: 1,
+        ...(staffChangeDrafts && { change_draft_protocol: 1 as const }),
         cancel_task_ids: cancel,
         desktop_public_key: paired.desktop_key,
         ...(takeover.waiting && { takeover_waiting: true }),
@@ -1028,6 +1032,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
           ...(memoryFields && { memory: memoryFields }),
           ...localFields,
           external_services: await externalServices(tx, session.tenantId),
+          ...(staffChangeDrafts && await mayPrepareDrafts(tx, session, row) && { change_drafts: true }),
         });
         const resuming = row.status === 'waiting_quota';
         const fromKb = dataLevelRank[kbLevel]
@@ -1109,14 +1114,16 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
 
   const agentMessage = async (tx: DbTransaction, session: DbSession, row: TaskRow,
     event: Extract<BridgeEvent, { type: 'agent_message' }>, companyAllowed: string[] | undefined, bridgeId: string) => {
-    const denied = (kind: A2aReason) => ({ outcome: 'denied' as const, error_kind: kind === 'level' ? 'permission' as const : kind });
+    const denied = (kind: A2aReason | 'already_asked') => ({ outcome: 'denied' as const,
+      error_kind: kind === 'already_asked' ? 'thread_limit' as const : kind === 'level' ? 'permission' as const : kind });
     const entry = row.handoff.entry;
     // reply_to is only a reply's (agentReply); a question starts a chain at depth 1.
     if (row.status !== 'running' || !companyAllowed || event.reply_to !== undefined || entry?.kind !== 'channel') {
       return denied('permission');
     }
-    // Every message, also one that asks nobody: it is in the channel for all to read.
-    const askRefused = await askRefusal(o, tx, session, row, bridgeId);
+    // Every message, also one that asks nobody: it is in the channel for all to read. Before the speech check, which opens
+    // a card.
+    const askRefused = await askRefusal(o, tx, session, row, bridgeId, { kind: 'message' });
     if (askRefused !== null) {
       const reason = askRefusalReason(askRefused);
       await audit.record(tx, {
@@ -1226,13 +1233,14 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
     const refused = async (reason: NonNullable<A2aAskResult['refused']>) => {
       await asked({ refused: reason });
       return { outcome: 'denied' as const,
-        error_kind: reason === 'level' || reason === 'limited_source' || reason === 'channel_archived'
-          ? 'permission' as const : reason };
+        error_kind: reason === 'already_asked' ? 'thread_limit' as const
+          : reason === 'level' || reason === 'limited_source' || reason === 'channel_archived'
+            ? 'permission' as const : reason };
     };
     if (row.status !== 'running' || row.origin === 'a2a' || !companyAllowed || !channelId || !agentSpeechGate) {
       return refused('permission');
     }
-    const askRefused = await askRefusal(o, tx, session, row, bridgeId);
+    const askRefused = await askRefusal(o, tx, session, row, bridgeId, { kind: 'fixed', ask });
     if (askRefused !== null) return refused(askRefusalReason(askRefused));
     // As for free text (agentMessage): a task that read a document not open to the whole company asks its asker's own Agents.
     if (await o.limitedToOwn(tx, session, row, event.to_agent_ids)) return refused('limited_source');

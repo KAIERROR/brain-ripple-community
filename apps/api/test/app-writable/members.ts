@@ -83,6 +83,9 @@ export default [
         'a tier only changes through tier_change, never by the person themselves',
       br_kb_users_can_read: 'compares each person\'s tier with the document level, only in the caller\'s company ' +
         '(p_tenant = br_tenant()); nobody can change their own tier (tier_change USING user_id <> br_user())',
+      br_kb_move_readers: 'compares each member\'s tier with the level of a document before and after a move, only in the ' +
+        'caller\'s company (br_tenant()) and only for a document the caller may edit; it returns no tier, and nobody can ' +
+        'change their own (tier_change USING user_id <> br_user())',
       br_memory_channel_has_guest: 'returns whether a readable channel in the caller\'s company has any guest. ' +
         'It returns no tier or member ID. Tiers only change through tier_change',
       br_keep_workspace_admin: 'trigger member_tiers_keep_workspace_admin: refuses when NEW.tier <> core on the ' +
@@ -140,6 +143,11 @@ export default [
         'on the request without telling it; a request grants nothing, and nobody changes their own tier (tier_change)',
       br_void_stale_member_changes: 'ends open member requests whose subject or requester now has another tier than ' +
         'recorded; a changed tier can only end a request, never open or apply one',
+      br_change_draft_facts: 'part of one hash of what a prepared change rests on, so a changed tier only ends the draft',
+      br_create_change_draft: 'reads the subject\'s tier to refuse a core member and to remember it on the draft, without ' +
+        'telling it; a draft grants nothing, and the tier policies are asked again when its person presses it',
+      br_void_stale_change_drafts: 'ends open drafts whose subject or requester now has another tier than recorded; a ' +
+        'changed tier can only end a draft, never open or apply one',
     },
     why: tierChange + '; trigger member_tiers_keep_workspace_admin keeps the workspace admin core, and ' +
       'member_tiers_first_core_admin names the first core member admin',
@@ -194,6 +202,8 @@ export default [
     readBy: {
       br_request_member_change: 'refuses a request for a tier the company hides; only a core member changes the list ' +
         '(settings_change), and it can only refuse more or fewer requests, which a core member decides anyway',
+      br_create_change_draft: 'prepares nothing for a tier the company hides; the change itself asks the list again when ' +
+        'its person presses it (assertTierVisible)',
     },
     why: 'policy settings_change: only a core member (br_is_admin) of the company, WITH CHECK tenant_id = br_tenant(); ' +
       'CHECK constraint on hidden_tiers limits the values and leaves core out',

@@ -1,15 +1,15 @@
 # test: apps/api/test/table-tools-personal-only.integration.ts
 # expect-red: table tools in a channel: create, insert and update
 diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
-index e3aaf55b..459acd89 100644
+index 8f58428..e726969 100644
 --- a/apps/api/src/kb-routes.ts
 +++ b/apps/api/src/kb-routes.ts
-@@ -784,7 +784,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
-         const row = await heldTask(tx, { session, bridgeId }, taskId);
+@@ -810,7 +810,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
+         if (row.people_touched) throw new TableRefused('people_looked_up');
          return { dataLevel: row.data_level, actionCeiling: ceilingOf(row), limited: row.limited_touched ?? false,
            localNotes: row.local_notes_read ?? false,
--          local: row.local_touched ?? false, raise: (level, narrow) => raiseLocked(tx, session, row, level, 'table', narrow) };
-+          local: (row.local_touched ?? false) || row.handoff.entry?.kind === 'channel', raise: (level, narrow) => raiseLocked(tx, session, row, level, 'table', narrow) };
+-          local: row.local_touched ?? false,
++          local: (row.local_touched ?? false) || row.handoff.entry?.kind === 'channel',
+           raise: (level, narrow, fromLocal) => raiseLocked(tx, session, row, level, 'table', narrow, fromLocal) };
        };
      const tableId = (c: { req: { param: (name: 'tableId') => string | undefined } }) => idParam(DataTableId, c.req.param('tableId'));
-     routes.post('/tasks/:taskId/tables/list', async (c) => {

@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: a conversation with another Agent gets nothing from any of the three tools
+diff --git a/apps/api/src/change-drafts.ts b/apps/api/src/change-drafts.ts
+--- a/apps/api/src/change-drafts.ts
++++ b/apps/api/src/change-drafts.ts
+@@ -107,8 +107,6 @@
+ 
+   private async refuse(tx: DbTransaction, session: DbSession, task: TaskRow, reason: ChangeDraftRefusal,
+     kind?: ChangeDraftKind): Promise<Refused> {
+-    await this.audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'change_draft.refused',
+-      objectId: task.id, metadata: { agent_id: task.agent_id, reason, ...(kind && { change_kind: kind }) } });
+     return { outcome: 'refused', reason };
+   }
+ 

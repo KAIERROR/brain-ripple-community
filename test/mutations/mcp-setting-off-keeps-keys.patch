@@ -1,15 +1,14 @@
 # test: apps/bridge/test/extensions.test.ts
 # expect-red: deletes its keys, after it is written as off
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
-index 88cda48..490eb6e 100644
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -182,7 +182,7 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles }: Exte
- 
+@@ -237,7 +237,7 @@
    function turnOff(root: string, state: ExtensionsState, entry: McpEntry) {
      seen.delete(entry.id);
--    return write(root, { ...state, keys_left: [...state.keys_left, ...keysOf(entry)],
-+    return write(root, { ...state, keys_left: state.keys_left,
-       mcp_servers: state.mcp_servers.map(item => (item === entry ? { ...entry, changed: false, accepted: null } : item)) });
+     prepared.delete(entry.id);
+-    return write(root, toTell({ ...state, keys_left: [...state.keys_left, ...keysOf(entry)],
++    return write(root, toTell({ ...state, keys_left: state.keys_left,
+       mcp_servers: state.mcp_servers.map(item => (item === entry ? { ...entry, changed: false, accepted: null } : item)) }, [entry], person));
    }
  

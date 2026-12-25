@@ -1,10 +1,10 @@
 # test: apps/api/test/document-limits.integration.ts
 # expect-red: a move under a new file name counts every document it rewrites, and without room for all of them changes none
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index 06e962d8..d4daaf9c 100644
+index fbaa28c9b..068fd15c6 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -1049,8 +1049,8 @@
+@@ -1074,8 +1074,8 @@ export class KbService {
            where tenant_id = ${session.tenantId} and id = ${docId} and rev = ${input.base_rev}`.execute(tx)).numAffectedRows;
          if (written !== 1n) throw new Error('kb move: the locked row changed');
          await this.sync.markPending(tx, session.tenantId, [{ type: 'kb_doc', id: docId }]);
@@ -13,9 +13,9 @@ index 06e962d8..d4daaf9c 100644
 +        const relinked = renamed ? { updated: linkers.filter((linker) => linker.can_edit).map((linker) => linker.id),
 +          not_updated: [] as KbNotUpdated } : null;
          const change = { rev, from_space_id: doc.space_id, from_level: doc.data_level, to_level: level, operation_id: operationId,
-           ...(relinked ? { updated: relinked.updated } : {}) };
+           readers_grew: readers.grew, ...(relinked ? { updated: relinked.updated } : {}) };
          // The audit rows last: they hold the tenant's audit lock until the commit.
-@@ -1064,6 +1064,11 @@
+@@ -1089,6 +1089,11 @@ export class KbService {
        throw error;
      }
      if (result.status !== 'saved') return result;

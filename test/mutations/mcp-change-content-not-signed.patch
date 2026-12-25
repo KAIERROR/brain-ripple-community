@@ -1,0 +1,14 @@
+# test: apps/api/test/mcp-changes.integration.ts
+# expect-red: what the page asked for has to be what the person read in the App
+diff --git a/packages/contracts/src/desktop.ts b/packages/contracts/src/desktop.ts
+--- a/packages/contracts/src/desktop.ts
++++ b/packages/contracts/src/desktop.ts
+@@ -285,7 +285,7 @@
+ /** Nothing is signed or checked without the fingerprint it needs, nor with one it must not have. */
+ export const desktopProofMessage = (fields: DesktopProofFields) => [
+   'brain-ripple/desktop-confirm/v1', fields.kind, fields.id, fields.answer, fields.scope, fields.bridge_id, fields.tenant_id,
+-  fields.user_id, fields.issued_at, ...(fields.kind === 'mcp_change' ? [fields.fingerprint ?? ''] : []),
++  fields.user_id, fields.issued_at, 
+ ].join('\n');
+ /** desktop_confirm: the app checks the click like confirm_human_click (refusing with a humanClickRefusal code; while
+  *  Computer Use runs it refuses), fills in bridge_id itself (its own built-in Bridge), and signs. The page sends the proof

@@ -21,6 +21,7 @@ import { fakeEngines, fakeStaffPlan } from './fake.ts';
 import { bridgeFeatures, claudeStaffPlan, staffPlanExecution } from './staff-plan.ts';
 import { repoKey, runKnowledgeSync } from './kb-sync.ts';
 import { driveQaTools, fixtureRepoTools, ghRepoTools, kbQaTools } from './kb-qa.ts';
+import { changeDraftTools } from './change-drafts-qa.ts';
 import { memoryQaTools } from './memory-qa.ts';
 import { tableQaTools } from './tables-qa.ts';
 import { closeUserMcps } from './user-mcp-connect.ts';
@@ -103,7 +104,7 @@ const cuHost = new ComputerUseHost();
 const settingsFile = values['computer-use-settings'];
 // The MCP keys are the desktop app's: asked for on stdout with this start's line key, answered on the folder channel.
 const appKeys = stdin?.channel && stdin.lineKey ? appKeyStore(line => { process.stdout.write(line); }, stdin.lineKey) : undefined;
-const extensions = stdin?.desktop ? userExtensions({ store: appKeys?.store ?? noKeyStore }) : undefined;
+const extensions = stdin?.desktop ? userExtensions({ store: appKeys?.store ?? noKeyStore, person: stdin.desktop }) : undefined;
 const notTidied = (problem: unknown) => { console.error('[bridge] MCP settings were not tidied: ' + (problem as Error).name); };
 const trustedOnly = values['trusted-executables'];
 const codexBin = values['codex-bin'];
@@ -121,6 +122,7 @@ const engines = fake === undefined ? [claudeEngine('claude', undefined, {
     report: line => { if (desktop) process.stdout.write(line); },
   },
   allowedDomains: values['allow-domain'] ?? [],
+  ...(extensions && { userMcp: extensions.setup, userTexts: extensions.texts }),
   ...detect,
 }), ...codex]
   : fakeEngines(fake.trim() ? fake.split(/\s+/) : undefined);
@@ -165,6 +167,8 @@ const bridge = startBridge({
   memory: taskId => memoryQaTools(api.origin, token, taskId),
   // Shared tables, read and written as the task's asker; the service decides every rule.
   tables: (taskId, signal) => tableQaTools(api.origin, token, taskId, signal),
+  // Changes to people that the asker's own staff agent prepares; a claim without the word for them gets none.
+  changeDrafts: (taskId, signal) => changeDraftTools(api.origin, token, taskId, signal),
   ...(values['repo-fixture'] ? { repo: fixtureRepoTools(values['repo-fixture']) } : !trustedOnly && { repo: ghRepoTools() }),
   log: message => { console.log('[bridge]', message); },
   onRunning: status,

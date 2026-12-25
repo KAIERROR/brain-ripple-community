@@ -1,0 +1,18 @@
+# test: apps/api/test/stop-waiting-cards.integration.ts
+# expect-red: waiting cards behind a batch of cards that need no stop are stopped
+diff --git a/apps/api/migrations/216-stop-waiting-cards-in-batches.sql b/apps/api/migrations/216-stop-waiting-cards-in-batches.sql
+--- a/apps/api/migrations/216-stop-waiting-cards-in-batches.sql
++++ b/apps/api/migrations/216-stop-waiting-cards-in-batches.sql
+@@ -53,10 +53,10 @@ CREATE FUNCTION br_stop_waiting_cards(p_everyone boolean)
+     IF NOT br_is_admin() THEN RAISE EXCEPTION 'core tier required' USING ERRCODE = '42501'; END IF;
+     IF p_everyone IS NULL THEN RAISE EXCEPTION 'scope required' USING ERRCODE = '22004'; END IF;
+ 
+-    LOOP
++    FOR v_page IN 1..20 LOOP
+       WITH picked AS MATERIALIZED (
+         SELECT c.id FROM dispatch_cards c
+-         WHERE c.tenant_id = v_tenant AND c.id > v_after
++         WHERE c.tenant_id = v_tenant
+            AND c.status IN ('needs_confirm', 'pending', 'in_progress', 'transfer_pending')
+            AND (c.status = 'needs_confirm' OR c.assignee_kind = 'agent')
+            AND (p_everyone OR c.origin_user_id = v_user

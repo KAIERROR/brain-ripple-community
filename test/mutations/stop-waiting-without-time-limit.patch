@@ -1,6 +1,7 @@
 # test: apps/api/test/stop-waiting-cards.integration.ts
 # expect-red: a held card does not keep the stop from being stored
 # expect-red: a card that was held stops in the follow-up
+# expect-red: a batch of cards stays stopped when the next one cannot get its card
 diff --git a/apps/api/src/emergency-stop.ts b/apps/api/src/emergency-stop.ts
 --- a/apps/api/src/emergency-stop.ts
 +++ b/apps/api/src/emergency-stop.ts

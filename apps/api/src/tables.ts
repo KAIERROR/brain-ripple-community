@@ -37,7 +37,7 @@ export class TableRefused extends Error {
     super(tableRefusalMessages[refusal]);
     this.refusal = refusal;
     this.status = refusal === 'invalid_cells' || refusal === 'invalid_filter' ? 400
-      : refusal === 'needs_level' || refusal === 'level_down' || refusal === 'personal_only' ? 403 : 409;
+      : refusal === 'needs_level' || refusal === 'level_down' || refusal === 'personal_only' || refusal === 'people_looked_up' ? 403 : 409;
     this.row = row;
   }
 }
@@ -141,11 +141,14 @@ export interface TableRecord {
   id: string; name: string; description: string; data_level: string; scope: string; channel_id: string | null;
   owner_id: string; by_agent: boolean; archived: boolean; created_at: Date; updated_at: Date;
   column_count: number; row_count: number; writable: boolean;
+  /** Words from the asker's own computer (migration 197): in the table at all, and in its name, description and columns. */
+  from_local_notes: boolean; name_from_local: boolean;
 }
 
 // by_agent, not the agent's id: someone who reads a table or a row must not learn the id of another person's agent.
 const tableFields = sql`t.id, t.name, t.description, t.data_level, t.scope, t.channel_id, t.owner_id,
-  t.created_by_agent is not null as by_agent, t.archived, t.created_at, t.updated_at, t.column_count, t.row_count`;
+  t.created_by_agent is not null as by_agent, t.archived, t.created_at, t.updated_at, t.column_count, t.row_count,
+  t.from_local_notes, t.name_from_local`;
 const rowFields = sql`id, cells, version, created_by, updated_by, created_at, updated_at,
   updated_by_agent is not null as by_agent`;
 
@@ -205,6 +208,8 @@ export interface AgentWrite {
 }
 /** What holds for the rest of the write's transaction, with the task locked. */
 export interface BegunWrite {
+  /** The task may have words from the asker's own computer, so what it writes marks the table (migration 197). */
+  local: boolean;
   /** The level of a new table for which `asked` was asked. */
   newLevel: (asked: DataLevel) => DataLevel;
   /** Runs on the locked table record, before anything changes. */
@@ -260,6 +265,11 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
       where "organizationId" = ${session.tenantId} and "userId" = any(${wanted}::text[])`.execute(tx)).rows;
     if (found.length !== wanted.length) throw new TableRefused('invalid_cells');
   };
+  /** The task wrote on the table, which its transaction holds locked: the table keeps the mark of the task. */
+  const markLocal = async (tx: DbTransaction, session: DbSession, id: string, write: BegunWrite | undefined) => {
+    if (write?.local) await sql`update data_tables set from_local_notes = true
+      where tenant_id = ${session.tenantId} and id = ${id} and not from_local_notes`.execute(tx);
+  };
   const cellsOrRefuse = (cells: Record<string, unknown>, columns: readonly ColumnDef[], mode: 'create' | 'update') => {
     const checked = checkCells(cells, columns, mode);
     if (!checked) throw new TableRefused('invalid_cells');
@@ -282,9 +292,12 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
       if (input.scope === 'channel'
         && (await sql<{ role: string | null }>`select br_channel_role(${session.tenantId}, ${input.channel_id}) as role`
           .execute(tx)).rows[0]?.role == null) throw new ApiError('NOT_FOUND');
-      await sql`insert into data_tables (tenant_id, id, name, description, data_level, scope, channel_id, created_by_agent)
+      const local = write?.local ?? false;
+      await sql`insert into data_tables (tenant_id, id, name, description, data_level, scope, channel_id, created_by_agent,
+          from_local_notes, name_from_local)
         values (${session.tenantId}, ${id}, ${input.name}, ${input.description ?? ''}, ${level},
-          ${input.scope}, ${input.scope === 'channel' ? input.channel_id : null}, ${agent?.agentId ?? null})`.execute(tx);
+          ${input.scope}, ${input.scope === 'channel' ? input.channel_id : null}, ${agent?.agentId ?? null},
+          ${local}, ${local})`.execute(tx);
       for (const column of input.columns) {
         await sql`insert into data_table_columns (tenant_id, table_id, id, name, kind, options, position, required)
           values (${session.tenantId}, ${id}, ${'dc_' + randomUUID()}, ${column.name}, ${column.kind},
@@ -309,7 +322,11 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
       // Each statement sees the table as it is when it starts, so each reads the level next to what it returns.
       const levelNow = sql`(select t.data_level from data_tables t
         where t.tenant_id = ${session.tenantId} and t.id = ${id} and not t.archived) as level_now`;
-      const described = (await sql<{ columns: ColumnDef[]; level_now: string | null }>`select ${levelNow},
+      // The same for its mark: a run may add a row with words from the asker's computer in between.
+      const localNow = sql`(select t.from_local_notes or t.name_from_local from data_tables t
+        where t.tenant_id = ${session.tenantId} and t.id = ${id} and not t.archived) as local_now`;
+      const described = (await sql<{ columns: ColumnDef[]; level_now: string | null; local_now: boolean | null }>`
+          select ${levelNow}, ${localNow},
           coalesce((select jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name, 'kind', c.kind, 'options', c.options,
             'position', c.position, 'required', c.required) order by c.position, c.id) from data_table_columns c
             where c.tenant_id = ${session.tenantId} and c.table_id = ${id}), '[]'::jsonb) as columns`.execute(tx)).rows.at(0);
@@ -330,9 +347,10 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
         order = sql`${sortKey(input.sort.column_id, kind)} ${direction} nulls last, id asc`;
       }
       const condition = sql.join(where, sql` and `);
-      const counted = (await sql<{ total: string; level_now: string | null }>`select count(*) as total, ${levelNow}
-        from data_table_rows where ${condition}`.execute(tx)).rows.at(0);
-      const rows = (await sql<Record<string, unknown>>`select ${rowFields}, ${levelNow} from data_table_rows where ${condition}
+      const counted = (await sql<{ total: string; level_now: string | null; local_now: boolean | null }>`
+        select count(*) as total, ${levelNow}, ${localNow} from data_table_rows where ${condition}`.execute(tx)).rows.at(0);
+      const rows = (await sql<Record<string, unknown>>`select ${rowFields}, ${levelNow}, ${localNow}
+        from data_table_rows where ${condition}
         order by ${order} limit ${input.limit + 1} offset ${offset}`.execute(tx)).rows;
       const more = rows.length > input.limit;
       const level = described?.level_now ?? null;
@@ -344,6 +362,8 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
         columns,
         /** null: the columns, the count and the rows were not read at one level. */
         level: counted?.level_now === level && rows.every((row) => row.level_now === level) ? level : null,
+        /** The table had its mark when the columns, the count or the rows were read. */
+        local: [described, counted, ...rows].some((read) => read?.local_now === true),
       };
     });
   };
@@ -362,6 +382,7 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
         sql`(${session.tenantId}, ${id}, ${'drw_' + randomUUID()}, ${JSON.stringify(row.cells)}::jsonb, ${agent?.agentId ?? null})`);
       const added = (await sql<Record<string, unknown>>`insert into data_table_rows (tenant_id, table_id, id, cells, updated_by_agent)
         values ${sql.join(values)} returning ${rowFields}`.execute(tx)).rows.map(rowOut);
+      await markLocal(tx, session, id, write);
       if (agent) await record(tx, session, 'table.rows_added', id, { rows: added.length, ...byAgent(agent) });
       return added;
     });
@@ -388,6 +409,7 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
       where tenant_id = ${session.tenantId} and table_id = ${id} and id = ${rowId} and version = ${input.version}
       returning ${rowFields}`.execute(tx)).rows.at(0);
     if (updated) {
+      await markLocal(tx, session, id, write);
       if (agent) await record(tx, session, 'table.row_updated', id, { row_id: rowId, ...byAgent(agent) });
       return answer(updated, false);
     }

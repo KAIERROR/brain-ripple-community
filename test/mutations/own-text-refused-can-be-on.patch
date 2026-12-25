@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-texts.test.ts
+# expect-red: that would make them too long together is refused before it is tried, with the reason
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index 08f6acb10..c563e0572 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -258,7 +258,7 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles, texts:
+     const shown = id === undefined ? now.claude_md : now.skills.find(item => item.id === id);
+     const read = id === undefined ? texts.claude_md : skill?.read;
+     if (!shown || !read || ('found' in shown && !shown.found)) throw new Refused('not_found');
+-    if (enabled && (!read.ok || shown.refused !== undefined)) throw new Refused('refused');
++    if (enabled && (!read.ok)) throw new Refused('refused');
+     const hash = enabled && read.ok ? read.hash : null;
+     if (hash !== null && hash !== askedAbout) return null;
+     const others = state.skills.filter(({ folder }) => folder !== skill?.folder);

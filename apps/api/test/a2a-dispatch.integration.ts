@@ -411,16 +411,21 @@ void test('a pause added after the question holds the waiting reply: its claim d
 void test('the 4th round trip in one thread is refused (thread_limit) until a person speaks there (acceptance 14)', async () => {
   const ivansOwn = await agent('ivan', 'personal');
   const room = await channel('ivan', ['alice'], { visibility: 'public' });
-  const asker = await asking('ivan', ivansOwn.id, room);
+  const root = await said('ivan', room);
   const alice = await bridgeOf('alice');
   const day = async () => (await sql<{ count: number }>`select count from agent_usage_counters where tenant_id = ${tenantId}
     and subject_kind = 'agent' and subject_id = ${ivansOwn.id} and window_kind = 'day'`.execute(admin)).rows.at(0)?.count;
+  // Another task for each, all on Ivan's one message: a task asks once, and only the thread is counted here.
+  const tasks: string[] = [];
   const asked = async (body: string) => {
+    const asker = await asking('ivan', ivansOwn.id, room, 'internal', root);
+    tasks.push(asker.id);
     const [posted] = await ask(asker, [fixtures.alicesOwn.id], body);
     for (const row of posted.message_id ? await replies(posted.message_id) : []) {
       await claim(alice.token, row.id);
       await complete(alice.token, row.id, '好');
     }
+    await complete(asker.token, asker.id, '好');
     return posted;
   };
   for (let sent = 1; sent <= 3; sent += 1) {
@@ -429,13 +434,13 @@ void test('the 4th round trip in one thread is refused (thread_limit) until a pe
   }
   assert.deepEqual(await asked('第 4 次'), { index: 0, outcome: 'denied', error_kind: 'thread_limit' });
   assert.equal(await day(), 3, 'the refused one counts nothing');
-  assert.deepEqual(auditFor(asker.id).filter((entry) => entry.action === 'a2a.dispatched').map((entry) => entry.metadata).at(-1), {
-    asker_id: people.ivan.id, task_id: asker.id, channel_id: room, agent_id: null, owner_id: null, decision: 'refused',
+  const fourth = tasks[3];
+  assert.deepEqual(auditFor(fourth).filter((entry) => entry.action === 'a2a.dispatched').map((entry) => entry.metadata), [{
+    asker_id: people.ivan.id, task_id: fourth, channel_id: room, agent_id: null, owner_id: null, decision: 'refused',
     reason: 'thread_limit', ceiling: null, message_id: null, reply_task_id: null,
-  });
+  }]);
   await said('ivan', room);
   assert.equal((await asked('真人說話之後')).outcome, 'posted');
-  await complete(asker.token, asker.id, '好');
 });
 
 void test('memory and local capabilities stay off for a reply task, though its owner is origin_user_id (W-5, N-1)', () => {
@@ -478,20 +483,21 @@ void test('a reply task gets no pinned note, saves none and finds none, whatever
 
 void test('the pair limit: a sixth message to the same owner in the hour is refused (W-4)', async () => {
   const room = await channel('erin', ['bob'], { visibility: 'public' });
-  const asker = await asking('erin', erinsOwn.id, room);
   const bob = await bridgeOf('bob');
   for (let sent = 0; sent < 5; sent += 1) {
-    // Erin speaks in the thread again before its 4th round trip (acceptance 14): only the pair limit is left.
-    if (sent === 3) await said('erin', room);
+    // Another task for each, started by a message of Erin's own (acceptance 14): only the pair limit is left.
+    const asker = await asking('erin', erinsOwn.id, room);
     const [posted] = await ask(asker, [bobsOwn.id], '第 ' + String(sent + 1) + ' 個問題');
     assert.equal(posted.outcome, 'posted', JSON.stringify(posted));
     for (const row of await replies(posted.message_id ?? '')) {
       await claim(bob.token, row.id);
       await complete(bob.token, row.id, '好');
     }
+    await complete(asker.token, asker.id, '好');
   }
-  assert.deepEqual(await ask(asker, [bobsOwn.id], '第 6 個問題'), [{ index: 0, outcome: 'denied', error_kind: 'hourly_limit' }]);
-  await complete(asker.token, asker.id, '好');
+  const last = await asking('erin', erinsOwn.id, room);
+  assert.deepEqual(await ask(last, [bobsOwn.id], '第 6 個問題'), [{ index: 0, outcome: 'denied', error_kind: 'hourly_limit' }]);
+  await complete(last.token, last.id, '好');
 });
 
 void test('nothing is dispatched when the speech check does not allow it; a review posts the fixed sentence only (the speech check first)', async () => {
@@ -722,12 +728,13 @@ void test('W-7: personal mentions over the hourly limit take the whole post back
   const franksSecond = await agent('frank', 'personal');
   const room = await channel('frank', ['bob'], { visibility: 'public' });
   const asker = await asking('frank', franksSecond.id, room);
+  const next = await asking('frank', franksSecond.id, room);
   const bob = await bridgeOf('bob');
   const counters = async () => (await sql<{ subject_kind: string; subject_id: string; window_kind: string; count: number }>`
     select subject_kind, subject_id, window_kind, count from agent_usage_counters where tenant_id = ${tenantId}
     order by subject_kind, subject_id, window_kind, window_start`.execute(admin)).rows;
-  const posts = async () => (await sql<{ id: string }>`select id from messages where task_id = ${asker.id} order by seq`
-    .execute(admin)).rows.map(({ id }) => id);
+  const posts = async () => (await sql<{ id: string }>`select id from messages where agent_id = ${franksSecond.id}
+    order by seq`.execute(admin)).rows.map(({ id }) => id);
   try {
     // Three personal mentions: the hour's limit (3), all taken by one post.
     speech.gate = { outcome: 'allow', body: '三個人請看', level: 'internal',
@@ -745,13 +752,14 @@ void test('W-7: personal mentions over the hourly limit take the whole post back
     const postedBefore = await posts();
     // A fourth mention in the hour: the post, its targets and reply tasks and every count it took are taken back.
     speech.gate = { outcome: 'allow', body: '再請 Bob 看', level: 'internal', mentions: [people.bob.id] };
-    assert.deepEqual(await ask(asker, [bobsOwn.id]), [{ index: 0, outcome: 'denied', error_kind: 'hourly_limit' }]);
+    assert.deepEqual(await ask(next, [bobsOwn.id]), [{ index: 0, outcome: 'denied', error_kind: 'hourly_limit' }]);
     assert.deepEqual(await posts(), postedBefore);
     assert.deepEqual(await counters(), before);
-    assert.equal((await repliesBy(asker.id)).length, 1);
-    // Without a personal mention the same Agent still asks in this hour: only the mention count is full.
+    assert.deepEqual([(await repliesBy(asker.id)).length, (await repliesBy(next.id)).length], [1, 0]);
+    // Without a personal mention the same task still asks in this hour: only the mention count is full, and a post taken
+    // back is no question asked.
     speech.gate = { outcome: 'allow', body: '沒有點名的問題', level: 'internal', mentions: [] };
-    const [plain] = await ask(asker, [bobsOwn.id]);
+    const [plain] = await ask(next, [bobsOwn.id]);
     assert.equal(plain.outcome, 'posted', JSON.stringify(plain));
     for (const row of await replies(plain.message_id ?? '')) {
       await claim(bob.token, row.id);
@@ -761,6 +769,7 @@ void test('W-7: personal mentions over the hourly limit take the whole post back
     speech.gate = null;
   }
   await complete(asker.token, asker.id, '好');
+  await complete(next.token, next.id, '好');
 });
 
 void test('the Bridge names neither the speaking Agent nor its owner (AG-1), and an Agent DM task never speaks', async () => {
@@ -879,11 +888,14 @@ void test('nothing a reply task does reaches the channel: no answer, status line
   const bobsTeam = await agent('bob', 'team', [], 'outer');
   const franksThird = await agent('frank', 'personal');
   const room = await channel('frank', ['bob'], { visibility: 'public' });
-  const asker = await asking('frank', franksThird.id, room);
+  const root = await said('frank', room);
   const bob = await rawBridge('bob', both);
   const answer = '合約金額是 NT$3,200,000，我答應下週五交付，管理員密碼是 假密碼123。';
+  const askers: { id: string; token: string }[] = [];
   try {
     for (const status of ['succeeded', 'failed'] as const) {
+      const asker = await asking('frank', franksThird.id, room, 'internal', root);
+      askers.push(asker);
       const [posted] = await ask(asker, [bobsTeam.id]);
       assert.equal(posted.outcome, 'posted', JSON.stringify(posted));
       const [row] = await replies(posted.message_id ?? '');
@@ -921,7 +933,7 @@ void test('nothing a reply task does reaches the channel: no answer, status line
   } finally {
     await bob.retire();
   }
-  await complete(asker.token, asker.id, '好');
+  for (const asker of askers) await complete(asker.token, asker.id, '好');
 });
 
 /** Every table of the company that holds this text in any column. */
@@ -941,9 +953,9 @@ async function tablesWith(text: string) {
 void test('removing the output of a reply task clears its own words everywhere; the question and its wait stay', async () => {
   const judysOwn = await agent('judy', 'personal');
   const room = await channel('judy', ['bob'], { visibility: 'public' });
-  const asker = await asking('judy', judysOwn.id, room);
   const bob = await bridgeOf('bob');
   for (const status of ['succeeded', 'failed'] as const) {
+    const asker = await asking('judy', judysOwn.id, room);
     const question = unique('FAKE-question');
     const answer = unique('FAKE-PII-answer');
     const [posted] = await ask(asker, [bobsOwn.id], question);
@@ -987,8 +999,8 @@ void test('removing the output of a reply task clears its own words everywhere; 
     assert.deepEqual(await tablesWith(question), questionBefore, status);
     assert.deepEqual(await inRoom(room), channelBefore, status);
     assert.deepEqual(await targetRows(messageId), targetsBefore, status);
+    await complete(asker.token, asker.id, '好');
   }
-  await complete(asker.token, asker.id, '好');
 });
 
 void test('removing an Agent message clears every copy of it, before or after the output of the task that asked', async () => {
@@ -1108,13 +1120,14 @@ void test('createApp checks Agent speech itself, with no option set, and its con
   // A draft about money: the owner's private card has it, the channel the fixed sentence, the asked Agent nothing.
   const mark = unique('FAKE-draft');
   const draft = '合約金額是 NT$3,200,000 ' + mark;
-  assert.deepEqual(await askServer(asker, draft), [{ index: 0, outcome: 'confirm_card' }]);
+  const held = await asking('hank', hanksFirst.id, room);
+  assert.deepEqual(await askServer(held, draft), [{ index: 0, outcome: 'confirm_card' }]);
   assert.deepEqual(await tablesWith(mark), ['decision_cards'], 'the draft is on its card only');
   const cards = await sql<{ origin_user_id: string; status: string; speech_draft: string | null }>`select origin_user_id, status,
-    speech_draft from decision_cards where task_id = ${asker.id}`.execute(admin);
+    speech_draft from decision_cards where task_id = ${held.id}`.execute(admin);
   assert.deepEqual(cards.rows, [{ origin_user_id: people.hank.id, status: 'pending', speech_draft: draft }]);
-  assert.equal((await statusOf(asker.id))?.status, 'awaiting_decision');
-  assert.equal((await repliesBy(asker.id)).length, 1);
+  assert.equal((await statusOf(held.id))?.status, 'awaiting_decision');
+  assert.deepEqual([(await repliesBy(asker.id)).length, (await repliesBy(held.id)).length], [1, 0]);
   const shown = await inRoom(room);
   assert.deepEqual(shown.filter((message) => message.kind === 'agent_message').map((message) => [message.body, message.agent_lock]),
     [[question, null], ['這題涉及金額，我不能自動回。已請負責人確認', 'money']]);
@@ -1128,6 +1141,7 @@ void test('createApp checks Agent speech itself, with no option set, and its con
   await claim(bob.token, row.id);
   await complete(bob.token, row.id, '好');
   await complete(asker.token, asker.id, '好');
+  await complete(held.token, held.id, '好');
   await complete(notAsked.token, notAsked.id, '好');
 });
 

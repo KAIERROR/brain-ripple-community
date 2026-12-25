@@ -1,0 +1,13 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: a card that says something else by now is drawn again
+diff --git a/apps/api/src/change-drafts.ts b/apps/api/src/change-drafts.ts
+--- a/apps/api/src/change-drafts.ts
++++ b/apps/api/src/change-drafts.ts
+@@ -352,7 +352,6 @@
+         return null;
+       }
+       // The same people and channel, but not what the person saw: nothing changes and the card is drawn again.
+-      if (withVersion(card).version !== input.data.version) throw new ApiError('CONFLICT', changedMessage);
+       await requireDesktopProof(tx, session, { kind: 'change_draft', id, answer: 'apply', issuedAt: draft.created_at },
+         input.data.desktop_proof);
+       if (!await close(tx, id, 'applied')) throw new ApiError('CONFLICT', closedMessage);

@@ -1,0 +1,14 @@
+# test: apps/api/test/stop-waiting-cards.integration.ts
+# expect-red: a full batch says that more may be left only when another card waits behind it
+diff --git a/apps/api/migrations/216-stop-waiting-cards-in-batches.sql b/apps/api/migrations/216-stop-waiting-cards-in-batches.sql
+--- a/apps/api/migrations/216-stop-waiting-cards-in-batches.sql
++++ b/apps/api/migrations/216-stop-waiting-cards-in-batches.sql
+@@ -38,7 +38,7 @@ CREATE FUNCTION br_stop_waiting_cards(p_everyone boolean)
+   AS $$
+   #variable_conflict use_column
+   DECLARE
+-    v_batch CONSTANT int := 100;
++    v_batch CONSTANT int := 100000;
+     v_tenant text := br_tenant();
+     v_user text := br_user();
+     v_at timestamptz;

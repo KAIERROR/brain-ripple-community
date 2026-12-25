@@ -1,5 +1,6 @@
 use crate::computer_use::{self, BridgeLine};
 use crate::folders::Channel;
+use crate::restart::Restarts;
 use crate::spawn::{self, Launch, Program};
 use serde::Serialize;
 use std::{
@@ -59,11 +60,6 @@ fn new_line_key() -> String {
 use crate::bridge_lines::{member_left_line, read_capped_line};
 #[cfg(test)]
 use crate::bridge_lines::{KEPT_SHOWN, KEPT_UNKNOWN};
-
-/// Restart delays: 1 s, 2 s, 4 s … up to a minute.
-pub fn backoff(attempt: u32) -> Duration {
-    Duration::from_secs(1u64 << attempt.min(6)).min(Duration::from_secs(60))
-}
 
 /// `v22.11.0` → 22.
 pub fn node_major(version: &str) -> Option<u32> {
@@ -157,7 +153,7 @@ pub trait TokenStore: Send + Sync {
 }
 
 /// The macOS keychain through `/usr/bin/security`: the token goes in on stdin (`security -i`), never on a command
-/// line. `keychain` is for the manual check only (a throwaway keychain file); the app uses the default keychain.
+/// line. `keychain` is for tests only (a throwaway keychain file); the app uses the default keychain.
 pub struct Keychain {
     program: PathBuf,
     keychain: Option<PathBuf>,
@@ -245,7 +241,7 @@ impl TokenStore for Keychain {
         else {
             return false;
         };
-        // The keychain path is only set by the manual check, which picks a plain temp path.
+        // The keychain path is only set by tests, which pick a plain temp path.
         let keychain = self
             .keychain
             .as_ref()
@@ -272,6 +268,17 @@ fn keychain_read(code: Option<i32>, token: String) -> Result<Option<String>, Unr
         Some(0) => Ok(Some(token)),
         Some(NOT_FOUND) => Ok(None),
         _ => Err(Unreadable),
+    }
+}
+
+#[cfg(debug_assertions)]
+impl Keychain {
+    /// A keychain file of its own instead of the default keychain, for tests/real_keychain.rs.
+    pub fn in_file(keychain: PathBuf) -> Self {
+        Self {
+            program: PathBuf::from(SECURITY),
+            keychain: Some(keychain),
+        }
     }
 }
 
@@ -304,13 +311,13 @@ pub fn may_pair(
 pub const TOKEN_DAMAGED_PAIR: &str = "這台 Mac 存的配對權杖壞了，沒有配對。請先從選單「Brain Ripple → 伺服器與桌面設定…」按「清除權杖」，再回來這裡配對。";
 
 /// Same words as desktop-settings.tsx memberLeftKeptPairText.
-pub const MEMBER_LEFT_KEPT_PAIR: &str = "你已離開這個工作空間，這台 Mac 還有本機工作資料沒刪掉。要重新配對，請先從選單「Brain Ripple → 伺服器與桌面設定…」按「中斷配對」（那裡會列出沒刪掉的資料），再回來這裡配對。";
+pub const MEMBER_LEFT_KEPT_PAIR: &str = "你已離開這個工作區，這台 Mac 還有本機工作資料沒刪掉。要重新配對，請先從選單「Brain Ripple → 伺服器與桌面設定…」按「中斷配對」（那裡會列出沒刪掉的資料），再回來這裡配對。";
 
 /// Only a token of the right shape is stored (it goes into the `security -i` line), and saving counts only when the
 /// same token reads back.
 pub fn save_token(store: &dyn TokenStore, token: &str) -> Result<(), &'static str> {
     if !valid_token(token) {
-        return Err("這不是 Brain Bridge 的配對權杖。");
+        return Err("這不是電腦連線的配對權杖。");
     }
     if store.store(token) && read_token(store) == Ok(Some(token.to_string())) {
         Ok(())
@@ -734,7 +741,23 @@ impl Supervisor {
         }
     }
 
-    fn wait(&self, timeout: Option<Duration>) -> bool {
+    /// Waits this long, or until the app wakes the loop. False when the app quits. A restart the app asks for (a new
+    /// pairing, a changed setting) comes at once, and the waits after failed starts begin again.
+    fn wait(&self, restarts: &mut Restarts, timeout: Option<Duration>) -> bool {
+        if self.wait_woken(timeout) {
+            *restarts = Restarts::default();
+        }
+        !self.lock().stopping
+    }
+
+    /// Waits before the Bridge is started again, longer after each failed start.
+    fn wait_to_restart(&self, restarts: &mut Restarts, ran: Duration) {
+        let timeout = restarts.wait_after(ran);
+        self.wait(restarts, Some(timeout));
+    }
+
+    /// True when the app woke the loop.
+    fn wait_woken(&self, timeout: Option<Duration>) -> bool {
         let mut inner = self.lock();
         if !inner.wake && !inner.stopping {
             inner = match timeout {
@@ -750,8 +773,7 @@ impl Supervisor {
                     .unwrap_or_else(|poisoned| poisoned.into_inner()),
             };
         }
-        inner.wake = false;
-        !inner.stopping
+        std::mem::take(&mut inner.wake)
     }
 
     /// Runs the Bridge until the app quits. Call once, from its own thread.
@@ -766,7 +788,7 @@ impl Supervisor {
         debug: bool,
         script_pin: &str,
     ) {
-        let mut attempt = 0;
+        let mut restarts = Restarts::default();
         // When this Mac is not paired, the keys are tried once at each start of the app: there may never have been one.
         let mut tried = false;
         loop {
@@ -793,7 +815,7 @@ impl Supervisor {
                         self.forget_keys(&entry, debug, script_pin, false);
                     }
                     self.set(Phase::NotPaired, Some(0));
-                    if !self.wait(None) {
+                    if !self.wait(&mut restarts, None) {
                         break;
                     }
                     continue;
@@ -803,7 +825,7 @@ impl Supervisor {
                     drop(credentials);
                     let (phase, retry) = problem.phase();
                     self.set(phase, Some(0));
-                    if !self.wait(retry) {
+                    if !self.wait(&mut restarts, retry) {
                         break;
                     }
                     continue;
@@ -819,10 +841,7 @@ impl Supervisor {
                 drop(credentials);
                 eprintln!("brain-ripple: the bundled Bridge is not the one this app was built with; not started");
                 self.set(Phase::Restarting, Some(0));
-                if !self.wait(Some(backoff(attempt))) {
-                    break;
-                }
-                attempt += 1;
+                self.wait_to_restart(&mut restarts, Duration::ZERO);
                 continue;
             }
             let cdhash = |path: &Path| crate::code_check::cdhash_of_file(path);
@@ -835,7 +854,7 @@ impl Supervisor {
             ) else {
                 drop(credentials);
                 self.set(Phase::NoNode, Some(0));
-                if !self.wait(Some(Duration::from_secs(60))) {
+                if !self.wait(&mut restarts, Some(Duration::from_secs(60))) {
                     break;
                 }
                 continue;
@@ -865,8 +884,7 @@ impl Supervisor {
             let Ok(mut child) = spawned else {
                 drop(credentials);
                 self.set(Phase::Restarting, Some(0));
-                let _ = self.wait(Some(backoff(attempt)));
-                attempt += 1;
+                self.wait_to_restart(&mut restarts, Duration::ZERO);
                 continue;
             };
             let identity = (launch.identity)();
@@ -909,6 +927,7 @@ impl Supervisor {
             tried = true;
             drop(credentials);
             self.set(Phase::Running, Some(0));
+            let started = Instant::now();
             let mut left: Option<Vec<String>> = None;
             if let Some(stdout) = stdout {
                 let mut reader = BufReader::new(stdout);
@@ -954,7 +973,6 @@ impl Supervisor {
                     }
                     if let Some(running) = parse_status_line(&line) {
                         self.set(Phase::Running, Some(running));
-                        attempt = 0;
                     } else if let Some(line) = computer_use::parse_bridge_line(&line) {
                         (self.computer_use)(Some(line));
                     }
@@ -966,6 +984,7 @@ impl Supervisor {
             if let Some(mut child) = child {
                 let _ = child.wait();
             }
+            let ran = started.elapsed();
             drop((cua, agent_browser));
             if self.lock().stopping {
                 break;
@@ -990,15 +1009,14 @@ impl Supervisor {
                 };
                 self.lock().kept = paths;
                 self.set(phase, Some(0));
-                if !self.wait(None) {
+                if !self.wait(&mut restarts, None) {
                     break;
                 }
-                attempt = 0;
+                restarts = Restarts::default();
                 continue;
             }
             self.set(Phase::Restarting, Some(0));
-            let _ = self.wait(Some(backoff(attempt)));
-            attempt += 1;
+            self.wait_to_restart(&mut restarts, ran);
         }
         self.set(Phase::Stopped, Some(0));
     }
@@ -1137,14 +1155,14 @@ mod tests {
     #[cfg(target_os = "macos")]
     use super::admit;
     use super::{
-        backoff, bridge_args, codex_run, delete_token, engine_env_vars, forget_user_mcp,
-        hand_over_token, keychain_read, may_pair, member_left_line, new_line_key, node_flags,
-        node_major, node_run, parse_status_line, plain_path, read_capped_line, read_token,
-        save_token, script_is_pinned, start_bridge, valid_token, BridgeStatus, ComputerUseLaunch,
-        Entry, Keychain, NodeBinary, NodeRun, Phase, Supervisor, TokenProblem, TokenStore,
-        Unreadable, ENGINE_ENV, KEPT_SHOWN, KEPT_UNKNOWN, MEMBER_LEFT_KEPT_PAIR, NOT_FOUND,
-        TOKEN_DAMAGED_PAIR,
+        bridge_args, codex_run, delete_token, engine_env_vars, forget_user_mcp, hand_over_token,
+        keychain_read, may_pair, member_left_line, new_line_key, node_flags, node_major, node_run,
+        parse_status_line, plain_path, read_capped_line, read_token, save_token, script_is_pinned,
+        start_bridge, valid_token, BridgeStatus, ComputerUseLaunch, Entry, Keychain, NodeBinary,
+        NodeRun, Phase, Supervisor, TokenProblem, TokenStore, Unreadable, ENGINE_ENV, KEPT_SHOWN,
+        KEPT_UNKNOWN, MEMBER_LEFT_KEPT_PAIR, NOT_FOUND, TOKEN_DAMAGED_PAIR,
     };
+    use crate::restart::backoff;
     use std::{
         path::{Path, PathBuf},
         sync::{
@@ -1278,44 +1296,6 @@ mod tests {
         assert_eq!(store.value(), None);
         let store = MemoryStore::new(Some("not a token"), true);
         assert_eq!(read_token(&store), Err(TokenProblem::Damaged));
-    }
-
-    #[test]
-    #[ignore = "manual: real macOS keychain (docs/ci/manual-checks.md)"]
-    fn real_keychain_round_trip_in_a_throwaway_keychain() {
-        use std::process::Command;
-        let dir = std::env::temp_dir().join(format!("br-keychain-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("check.keychain-db");
-        let password = "manual-check-only";
-        let created = Command::new(super::SECURITY)
-            .args(["create-keychain", "-p", password])
-            .arg(&file)
-            .status()
-            .unwrap();
-        assert!(created.success());
-        let _ = Command::new(super::SECURITY)
-            .args(["unlock-keychain", "-p", password])
-            .arg(&file)
-            .status();
-        let store = super::Keychain {
-            program: super::SECURITY.into(),
-            keychain: Some(file.clone()),
-        };
-        let token = "m".repeat(43);
-        let saved = save_token(&store, &token);
-        let read = read_token(&store);
-        let deleted = delete_token(&store);
-        let after = read_token(&store);
-        let _ = Command::new(super::SECURITY)
-            .arg("delete-keychain")
-            .arg(&file)
-            .status();
-        let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(saved, Ok(()));
-        assert_eq!(read, Ok(Some(token)));
-        assert!(deleted);
-        assert_eq!(after, Ok(None));
     }
 
     /// A fresh folder for one test (removed by the test when it passes).
@@ -2204,6 +2184,119 @@ esac
         assert_eq!(*unpaired.lock().unwrap(), expected, "desktop pairing");
         std::fs::remove_dir_all(&dir).unwrap();
         (phases, launches, token)
+    }
+
+    /// A Supervisor whose Bridge says that it runs and then ends at once, as one whose token the server refuses does.
+    /// `starts(n)` waits for start number n.
+    struct EndsAtOnce {
+        dir: PathBuf,
+        store: Arc<MemoryStore>,
+        supervisor: Arc<Supervisor>,
+        runner: std::thread::JoinHandle<()>,
+    }
+
+    impl EndsAtOnce {
+        fn new(name: &str) -> Self {
+            let dir = scratch(name);
+            let node = dir.join("node");
+            crate::tests::write_script(
+                &node,
+                &format!(
+                    "#!/bin/sh\necho start >> '{}/launches'\nread token\necho 'BRIDGE_STATUS {{\"running\":0}}'\nexit 1\n",
+                    dir.display()
+                ),
+            );
+            let store = Arc::new(MemoryStore::new(Some(&"t".repeat(43)), true));
+            let supervisor = Supervisor::new(Arc::new(|_| {}), store.clone(), Arc::new(|_| {}));
+            let entry = Entry {
+                script: "/app/bridge/bridge.mjs".into(),
+                strip_types: false,
+                node: NodeBinary::Bundled(node),
+                codex: None,
+                runtime: Some(dir.join("runtime")),
+            };
+            let runner = {
+                let supervisor = supervisor.clone();
+                std::thread::spawn(move || supervisor.run(entry, launch()))
+            };
+            Self {
+                dir,
+                store,
+                supervisor,
+                runner,
+            }
+        }
+
+        fn starts(&self, count: usize) -> Instant {
+            let began = Instant::now();
+            while lines(&self.dir.join("launches")).len() < count {
+                assert!(
+                    began.elapsed() < Duration::from_secs(30),
+                    "the Bridge was not started {count} times"
+                );
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Instant::now()
+        }
+
+        fn end(self) {
+            self.supervisor.shutdown();
+            self.runner.join().unwrap();
+            std::fs::remove_dir_all(&self.dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_bridge_that_ends_at_once_is_started_again_after_longer_and_longer_waits() {
+        let bridge = EndsAtOnce::new("ends-at-once");
+        let first = bridge.starts(1);
+        let waited = bridge.starts(4) - first;
+        bridge.end();
+        // The first start is seen up to 20 ms late.
+        let expected = backoff(0) + backoff(1) + backoff(2) - Duration::from_millis(200);
+        assert!(waited >= expected, "the fourth start came after {waited:?}");
+    }
+
+    #[test]
+    fn a_restart_the_app_asks_for_comes_at_once_and_the_waits_begin_again() {
+        let bridge = EndsAtOnce::new("asked");
+        bridge.starts(3);
+        // The third Bridge has ended by now or is about to; the wait after it is 4 s, the one after the next would be 8 s.
+        std::thread::sleep(Duration::from_millis(500));
+        let asked = Instant::now();
+        bridge.supervisor.restart();
+        let waited = bridge.starts(5) - asked;
+        bridge.end();
+        assert!(
+            waited < backoff(3),
+            "two starts after asking took {waited:?}"
+        );
+    }
+
+    /// The same while the loop waits for something else, here for a locked keychain.
+    #[test]
+    fn a_restart_the_app_asks_for_while_the_keychain_is_locked_begins_the_waits_again() {
+        let bridge = EndsAtOnce::new("asked-locked");
+        bridge.starts(3);
+        // The third Bridge has its token already. The loop reads it again after 4 s; the next wait would be 8 s.
+        bridge.store.locked.store(true, Ordering::SeqCst);
+        let began = Instant::now();
+        while bridge.supervisor.status().phase != Phase::KeychainUnreadable {
+            assert!(
+                began.elapsed() < Duration::from_secs(30),
+                "the locked keychain was not noticed"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        bridge.store.locked.store(false, Ordering::SeqCst);
+        let asked = Instant::now();
+        bridge.supervisor.restart();
+        let waited = bridge.starts(5) - asked;
+        bridge.end();
+        assert!(
+            waited < backoff(3),
+            "two starts after asking took {waited:?}"
+        );
     }
 
     /// The app's own Supervisor hands a Bridge with Computer Use the way to the Agent's browser, and takes it

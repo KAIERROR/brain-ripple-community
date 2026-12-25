@@ -1,0 +1,15 @@
+# test: apps/api/test/table-local-marks.integration.ts
+# expect-red: a write of a run that is gone, or without a record, counts as one with local words
+diff --git a/apps/api/migrations/197-table-local-marks.sql b/apps/api/migrations/197-table-local-marks.sql
+index 8eccce6..fcf7d6d 100644
+--- a/apps/api/migrations/197-table-local-marks.sql
++++ b/apps/api/migrations/197-table-local-marks.sql
+@@ -45,7 +45,7 @@ CREATE TEMP VIEW agent_table_writes AS
+   -- An Agent's label on a row at version 1 is from adding it, on a later version from changing it.
+   SELECT d.tenant_id, d.id, false, true, d.created_at
+     FROM data_tables d
+-    JOIN data_table_rows r ON r.tenant_id = d.tenant_id AND r.table_id = d.id AND r.updated_by_agent IS NOT NULL
++    JOIN data_table_rows r ON r.tenant_id = d.tenant_id AND r.table_id = d.id
+     WHERE d.scope <> 'tenant'
+       AND NOT EXISTS (SELECT FROM audit_records a WHERE a.tenant_id = d.tenant_id AND a.object_id = d.id
+         AND a.metadata->>'agent_id' = r.updated_by_agent

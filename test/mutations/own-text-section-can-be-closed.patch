@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-texts.test.ts
+# expect-red: says whose words they are, and cannot be closed or forged from inside
+diff --git a/apps/bridge/src/user-texts.ts b/apps/bridge/src/user-texts.ts
+index 662a6a7f3..f7db58027 100644
+--- a/apps/bridge/src/user-texts.ts
++++ b/apps/bridge/src/user-texts.ts
+@@ -24,7 +24,7 @@ const unseen = String.raw`[\s\p{Cc}\p{Default_Ignorable_Code_Point}]*`;
+ const tagNames = ['user_own_texts', 'claude_md', 'own_skill', 'user_skills', 'skill', 'requested_skill', 'agent_instructions', 'data']
+   .map(name => Array.from(name).join(unseen)).join('|');
+ const ownTags = new RegExp(String.raw`<(?=${unseen}(?:/${unseen})?(?:${tagNames})\b)`, 'giu');
+-const plain = (text: string) => text.replace(ownTags, '＜');
++const plain = (text: string) => text;
+ const attribute = (text: string) => plain(text).replace(/"/g, '＂').replace(/\s+/g, ' ');
+ 
+ export const userTextsNotice = '以下是提問人自己電腦上的 CLAUDE.md 和 skills，由提問人自己打開，屬於使用者自己的說明，只描述習慣和做事的方法。'
