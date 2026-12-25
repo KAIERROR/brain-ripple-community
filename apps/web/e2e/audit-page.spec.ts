@@ -4,6 +4,7 @@ import type { Page } from '@playwright/test';
 import { auditRecordApiPaths } from '@brain-ripple/contracts/audit-records';
 
 import { signInHere } from './nav.ts';
+import { picture } from './picture.ts';
 
 const mockUrl = () => String((test.info().config.metadata as Record<string, unknown>)['mockUrl']);
 
@@ -123,9 +124,10 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
       const time = page.getByRole('dialog', { name: '時間', exact: true });
       await time.getByLabel('從', { exact: true }).fill('2026-12-21T10:00');
       await time.getByLabel('早於', { exact: true }).fill('2026-12-20T10:00');
-      await time.getByRole('button', { name: '套用', exact: true }).click();
+      // Pressed where it stands, without scrolling the page: the picture has to show the whole window.
+      await time.getByRole('button', { name: '套用', exact: true }).click({ scroll: 'none' });
       await expect(time.getByRole('alert')).toHaveText('「從」要早於「早於」的時間。');
-      await shot(page, '3-time');
+      await picture(page, `3-time-${size}`, [time]);
       expect(await fits(page)).toBe(true);
       await page.keyboard.press('Escape');
       await expect(time).toHaveCount(0);
