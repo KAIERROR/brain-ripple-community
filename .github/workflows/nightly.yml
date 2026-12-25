@@ -114,9 +114,25 @@ jobs:
           cargo install cargo-audit --locked --version 0.23.0
           cargo audit
 
+  # As in ci.yml: the database image comes from a mirror of Docker Hub when it has the pinned digest.
+  images:
+    needs: choose
+    if: needs.choose.outputs.browser == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      postgres: ${{ steps.pick.outputs.postgres }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - id: pick
+        run: |
+          image="$(bash scripts/ci-image.sh "$(sed -n 's/^  POSTGRES_IMAGE: //p' .github/workflows/ci.yml)")"
+          echo "postgres=$image" >> "$GITHUB_OUTPUT"
+
   # The browser tests of CI, the same way as there, on the same four parts.
   browser:
-    needs: choose
+    needs: [choose, images]
     if: needs.choose.outputs.browser == 'true'
     name: browser (${{ matrix.part }})
     strategy:
@@ -130,7 +146,7 @@ jobs:
       WEB_PORT: '5184'
     services:
       postgres:
-        image: pgvector/pgvector:pg17
+        image: ${{ needs.images.outputs.postgres }}
         env:
           POSTGRES_DB: brain_ripple_e2e
           POSTGRES_USER: brain_ripple
@@ -190,6 +206,13 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Only Ubuntu's package sources
         run: grep -rl packages.microsoft.com /etc/apt/sources.list.d | xargs -r sudo rm --
+      # docker-compose.yml takes both images from where these two lines say, as in ci.yml.
+      - name: Images for docker-compose.yml, from the mirror when it has them
+        run: |
+          openfga="$(bash scripts/ci-image.sh "$(sed -n 's/^  OPENFGA_IMAGE: //p' .github/workflows/ci.yml)")"
+          postgres="$(bash scripts/ci-image.sh "$(sed -n 's/^  POSTGRES_IMAGE: //p' .github/workflows/ci.yml)")"
+          echo "OPENFGA_IMAGE=$openfga" >> "$GITHUB_ENV"
+          echo "POSTGRES_IMAGE=$postgres" >> "$GITHUB_ENV"
       - run: bash scripts/install-browser.sh
       - run: bash scripts/agents-e2e.sh
         env: { DEMO_BRIDGES: 'alice,bob', DEMO_RUNNER: '${{ matrix.runner }}' }
