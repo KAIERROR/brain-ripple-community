@@ -1,7 +1,7 @@
 # test: apps/bridge/test/step-states.test.ts
 # expect-red: a call too long for its card says so, on each of the three ways
 diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
-index 1c0641e04..6d7e7c7dd 100644
+index 9433388d9..7fce106e0 100644
 --- a/apps/bridge/src/claude.ts
 +++ b/apps/bridge/src/claude.ts
 @@ -203,7 +203,7 @@ async function decideComputerUse(input: Run, toolName: string, toolInput: unknow

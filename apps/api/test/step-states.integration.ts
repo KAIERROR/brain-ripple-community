@@ -359,6 +359,49 @@ void test('a state names a card only when it is a card of the same task', async 
   await bridge.retire();
 });
 
+/** What the Bridge hears of the card of this task. */
+const heardOf = async (token: string, taskId: string) => (await heartbeat(token, [taskId])).approvals.filter((answer) => answer.task_id === taskId);
+/** A card of a running task of Alice's that she approved and the Bridge has not heard of. */
+async function approvedCard(token: string) {
+  const id = await started('alice', token, fixtures.alicesOwn.id);
+  const card = await asksForMail(token, id);
+  assert.equal((await call('alice', '/approvals/' + card, { decision: 'approve' })).status, 200);
+  return { id, card };
+}
+
+void test('an approval past its time when it is handed over is a no that says it lapsed', async () => {
+  const bridge = await rawBridge('alice');
+  const { id, card } = await approvedCard(bridge.token);
+  await sql`update approvals set expires_at = now() - interval '1 second' where id = ${card}`.execute(admin);
+  assert.deepEqual(await heardOf(bridge.token, id), [{ task_id: id, decision: 'reject', approval_id: card, delivery_refused: true }]);
+  await complete(bridge.token, id, '好');
+  await bridge.retire();
+});
+
+void test('an approval whose approver may no longer approve is a no that says it lapsed', async () => {
+  const bridge = await rawBridge('alice');
+  const { id, card } = await approvedCard(bridge.token);
+  // Only the owner approves for a personal Agent, so Bob may not. How an approver loses it: approval-card-ends.
+  await sql`update approvals set decided_by = ${people.bob.id} where id = ${card}`.execute(admin);
+  assert.deepEqual(await heardOf(bridge.token, id), [{ task_id: id, decision: 'reject', approval_id: card, delivery_refused: true }]);
+  await complete(bridge.token, id, '好');
+  await bridge.retire();
+});
+
+void test('neither a yes nor the no of the person says that an approval lapsed', async () => {
+  const bridge = await rawBridge('alice');
+  const { id, card } = await approvedCard(bridge.token);
+  assert.deepEqual(await heardOf(bridge.token, id), [{ task_id: id, decision: 'approve', approval_id: card }]);
+  // Her no through the API ends the task, so the Bridge hears a cancellation instead (approval-card-ends). Written here by
+  // hand: a rejected card of a task that still runs.
+  const refused = await asksForMail(bridge.token, id);
+  await sql`update approvals set status = 'rejected', decided_by = ${people.alice.id}, decided_at = now() where id = ${refused}`.execute(admin);
+  await sql`update agent_tasks set status = 'running' where id = ${id}`.execute(admin);
+  assert.deepEqual(await heardOf(bridge.token, id), [{ task_id: id, decision: 'reject', approval_id: refused }]);
+  await complete(bridge.token, id, '好');
+  await bridge.retire();
+});
+
 void test('a field that does not go with the state is left out, and the state is kept', async () => {
   const bridge = await rawBridge('carol');
   const id = await started('carol', bridge.token, fixtures.team.id);

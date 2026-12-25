@@ -143,6 +143,15 @@ describe('what a runner hears of its own card', () => {
     }
   });
 
+  it('an approval that lapsed on its way is a no, but the person did not reject it', async () => {
+    for (const [task, action] of [['tsk_lapsed', mail], ['tsk_lapsed_click', click]] as const) {
+      const { heard, told } = await asked(task, action, () => {
+        fake.decide(task, 'reject', { approval_id: card(task), delivery_refused: true });
+      });
+      expect([heard, told]).toEqual([['waiting ' + card(task)], false]);
+    }
+  });
+
   it('a yes is no rejection', async () => {
     const { heard, told } = await asked('tsk_yes', mail, () => { fake.decide('tsk_yes', 'approve'); });
     expect([heard, told]).toEqual([['waiting ' + card('tsk_yes')], true]);

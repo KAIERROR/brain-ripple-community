@@ -364,7 +364,10 @@ export async function decideTool(input: Run, toolName: string, toolInput: unknow
     ...card, waiting: approvalId => {
       steps.change(toolUseId, { state: 'waiting', waiting_for: 'approval', ...(approvalId && { approval_id: approvalId }) });
     },
-  }) } }, toolName, toolInput, onReject, toolUseId);
+  }) } }, toolName, toolInput, onReject, toolUseId).catch((error: unknown) => {
+    steps.change(toolUseId, { state: 'interrupted' }); // the check itself went wrong: the call does not run, and why is not said
+    throw error;
+  });
   const waitsFor = personTools[toolName];
   if (!decision.allow) steps.change(toolUseId, { state: decision.code === 'taken_over' ? 'interrupted' : 'denied', reason: decision.code });
   else steps.change(toolUseId, waitsFor ? { state: 'waiting', waiting_for: waitsFor } : { state: 'running' });

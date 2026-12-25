@@ -1,7 +1,7 @@
 # test: packages/contracts/src/step-states.test.ts
 # expect-red: an older Bridge and an older service are still understood
 diff --git a/packages/contracts/src/bridge.ts b/packages/contracts/src/bridge.ts
-index 083f09d0a..8a37113f1 100644
+index e38877470..38d3fac82 100644
 --- a/packages/contracts/src/bridge.ts
 +++ b/packages/contracts/src/bridge.ts
 @@ -79,7 +79,7 @@ export const heartbeatResponse = z.object({

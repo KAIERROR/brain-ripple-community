@@ -1,7 +1,7 @@
 # test: apps/api/test/step-states.integration.ts
 # expect-red: a request too long to look through for keys still has its states as they were sent
 diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
-index 4ce4ced7b..969824a26 100644
+index 60e60b0f7..34850d156 100644
 --- a/apps/api/src/orchestration-routes.ts
 +++ b/apps/api/src/orchestration-routes.ts
 @@ -1460,7 +1460,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa

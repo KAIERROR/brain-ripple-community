@@ -1,7 +1,7 @@
 # test: apps/api/test/step-states.integration.ts
 # expect-red: a dropped state costs nothing else of its request, and the log says only which task and how many
 diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
-index 4ce4ced7b..06b484cb8 100644
+index 60e60b0f7..27cb1494d 100644
 --- a/apps/api/src/orchestration-routes.ts
 +++ b/apps/api/src/orchestration-routes.ts
 @@ -1634,7 +1634,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa

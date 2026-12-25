@@ -1,10 +1,10 @@
 # test: apps/bridge/test/step-states.test.ts
 # expect-red: a command: a plain no is rejected, a card that ended without an answer is not
 diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
-index 1c0641e04..2bf670ff9 100644
+index 9433388d9..17c83fed7 100644
 --- a/apps/bridge/src/claude.ts
 +++ b/apps/bridge/src/claude.ts
-@@ -424,7 +424,7 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
+@@ -427,7 +427,7 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
      undefined, { rejected: () => { answer.rejected = true; } });
    if (!ok) onReject();
    return ok ? { allow: true, reason: '' }

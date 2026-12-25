@@ -1,0 +1,15 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: the card of a Computer Use step tells the two apart as well: lapsed is not_allowed, a no is rejected
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+index a4be5e107..b2a3a8add 100644
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -948,7 +948,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+     const entry = await waitForApproval(taskId, card.approval_id, signal);
+     if (entry.approval_id !== card.approval_id) return false;
+     if (entry.decision === 'reject' && entry.reason === 'takeover') takenOver?.();
+-    if (plainNo(entry, card.approval_id)) asked?.rejected?.();
++    if (entry.decision === 'reject' && entry.reason === undefined) asked?.rejected?.();
+     return computerUseApproved(identity, card, entry);
+   }
+ 

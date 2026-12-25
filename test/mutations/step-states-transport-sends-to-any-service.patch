@@ -1,7 +1,7 @@
 # test: apps/bridge-mock/test/step-states.test.ts
 # expect-red: an older service gets the step as before: no step_id, no state, and no request that would be empty
 diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
-index a8cb4fbab..1f29d1993 100644
+index a4be5e107..fd06769f9 100644
 --- a/apps/bridge-mock/src/bridge.ts
 +++ b/apps/bridge-mock/src/bridge.ts
 @@ -454,9 +454,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {

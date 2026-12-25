@@ -1,10 +1,10 @@
 # test: apps/bridge/test/step-states.test.ts
 # expect-red: is heard also in a run without Computer Use
 diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
-index 1c0641e04..ed9f25d49 100644
+index 9433388d9..a49133a62 100644
 --- a/apps/bridge/src/claude.ts
 +++ b/apps/bridge/src/claude.ts
-@@ -820,7 +820,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
+@@ -823,7 +823,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
      ...(input.task.local === true && Object.fromEntries((input.userMcps?.servers ?? [])
        .map(server => [server.name, server.sdkServer(cuaCallTimeoutMs, input.userMcps?.takeover?.state)]))),
    };

@@ -1,7 +1,7 @@
 # test: apps/bridge-mock/test/step-states.test.ts
 # expect-red: an action the service refuses at once has no card: nobody waited and nobody rejected it
 diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
-index a8cb4fbab..534b6d9dd 100644
+index a4be5e107..ca1e91e23 100644
 --- a/apps/bridge-mock/src/bridge.ts
 +++ b/apps/bridge-mock/src/bridge.ts
 @@ -626,8 +626,8 @@ export function startBridge(options: BridgeOptions): RunningBridge {

@@ -41,6 +41,15 @@ describe('what a Bridge may say about a step', () => {
     expect(heartbeatResponse.safeParse(answer)).toEqual({ success: true, data: answer });
     expect(heartbeatResponse.parse({ cancel_task_ids: [], approvals: [], step_state_protocol: 1 }).step_state_protocol).toBe(1);
   });
+
+  test('a no may say that the approval lapsed on its way, and an answer without it is as good as before', () => {
+    const no = { task_id: 'tsk_1', decision: 'reject', approval_id: 'apr_1' };
+    const read = (answer: object) => heartbeatResponse.parse({ cancel_task_ids: [], approvals: [answer] }).approvals;
+    expect(read(no)).toEqual([no]);
+    expect(read({ ...no, delivery_refused: true })).toEqual([{ ...no, delivery_refused: true }]);
+    // What an older Bridge does with a field it does not know: it reads the answer without it.
+    expect(read({ ...no, a_later_field: true })).toEqual([no]);
+  });
 });
 
 describe('what the asker reads', () => {

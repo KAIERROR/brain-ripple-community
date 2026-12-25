@@ -1,11 +1,11 @@
 # test: apps/bridge/test/step-states.test.ts
 # expect-red: a card that gets a yes: the call waits for it, then runs
 diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
-index 1c0641e04..0afb31da5 100644
+index 9433388d9..95e50f261 100644
 --- a/apps/bridge/src/claude.ts
 +++ b/apps/bridge/src/claude.ts
-@@ -367,7 +367,7 @@ export async function decideTool(input: Run, toolName: string, toolInput: unknow
-   }) } }, toolName, toolInput, onReject, toolUseId);
+@@ -370,7 +370,7 @@ export async function decideTool(input: Run, toolName: string, toolInput: unknow
+   });
    const waitsFor = personTools[toolName];
    if (!decision.allow) steps.change(toolUseId, { state: decision.code === 'taken_over' ? 'interrupted' : 'denied', reason: decision.code });
 -  else steps.change(toolUseId, waitsFor ? { state: 'waiting', waiting_for: waitsFor } : { state: 'running' });

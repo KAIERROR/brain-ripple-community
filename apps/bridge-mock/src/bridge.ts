@@ -935,9 +935,10 @@ export function startBridge(options: BridgeOptions): RunningBridge {
     }
   }
 
-  /** The answer to this very card was no, without another cause: never the no the Bridge gives itself for a lost card. */
+  /** The person said no to this very card: never the no the Bridge gives itself for a lost card, nor an approval that lapsed. */
   const plainNo = (entry: ApprovalEntry, approvalId: string | undefined) =>
-    entry.decision === 'reject' && entry.reason === undefined && approvalId !== undefined && entry.approval_id === approvalId;
+    entry.decision === 'reject' && entry.reason === undefined && entry.delivery_refused === undefined
+      && approvalId !== undefined && entry.approval_id === approvalId;
 
   async function computerUseAnswer(taskId: string, signal: AbortSignal, result: EventsResponse['results'][number],
     takenOver?: () => void, asked?: ActionCard) {

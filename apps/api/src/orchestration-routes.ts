@@ -848,7 +848,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
         approvals: decided.map((row) => row.voided
           ? { task_id: row.task_id, decision: 'reject', approval_id: row.id, reason: 'takeover' }
           : row.status === 'stopped' ? { task_id: row.task_id, decision: 'reject', approval_id: row.id, reason: 'mcp_stopped' }
-          : row.refused ? { task_id: row.task_id, decision: 'reject', approval_id: row.id }
+          : row.refused ? { task_id: row.task_id, decision: 'reject', approval_id: row.id, delivery_refused: true }
           : { task_id: row.task_id, decision: words[row.status],
             ...(row.status !== 'kept' && { approval_id: row.id }),
             ...(row.kind === 'computer_use' && { ...(row.scope && { scope: row.scope }),

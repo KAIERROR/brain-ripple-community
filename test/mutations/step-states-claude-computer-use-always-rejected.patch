@@ -1,7 +1,7 @@
 # test: apps/bridge/test/step-states.test.ts
 # expect-red: a Computer Use step: rejected, taken over and ended are three things
 diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
-index 1c0641e04..97438e68d 100644
+index 9433388d9..7aad38b24 100644
 --- a/apps/bridge/src/claude.ts
 +++ b/apps/bridge/src/claude.ts
 @@ -214,7 +214,7 @@ async function decideComputerUse(input: Run, toolName: string, toolInput: unknow

@@ -1,7 +1,7 @@
 # test: apps/bridge/test/step-states.test.ts
 # expect-red: a question to the asker and a handover wait for a person as soon as they run
 diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
-index 1c0641e04..567e7c5bd 100644
+index 9433388d9..05a6bf125 100644
 --- a/apps/bridge/src/claude.ts
 +++ b/apps/bridge/src/claude.ts
 @@ -352,7 +352,7 @@ export function approvalDetail(toolInput: unknown, unsandboxed = false) {

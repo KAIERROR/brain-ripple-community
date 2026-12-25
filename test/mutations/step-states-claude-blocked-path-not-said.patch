@@ -1,10 +1,10 @@
 # test: apps/bridge/test/step-states.test.ts
 # expect-red: a path Claude Code itself blocks is not_allowed too
 diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
-index 1c0641e04..2a53e319c 100644
+index 9433388d9..ece6e8a76 100644
 --- a/apps/bridge/src/claude.ts
 +++ b/apps/bridge/src/claude.ts
-@@ -472,7 +472,6 @@ export function computerUseDone(cu: ComputerUseRun): HookCallback {
+@@ -475,7 +475,6 @@ export function computerUseDone(cu: ComputerUseRun): HookCallback {
  export function permissionGate(input: Run, onReject: () => void = () => undefined): CanUseTool {
    return async (toolName, toolInput, options) => {
      if (options.blockedPath) {

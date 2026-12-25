@@ -1,7 +1,7 @@
 # test: apps/bridge/test/step-states.test.ts
 # expect-red: nothing the tool was given goes out with the step or its states
 diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
-index 1c0641e04..4ae6a675c 100644
+index 9433388d9..6a90d190c 100644
 --- a/apps/bridge/src/claude.ts
 +++ b/apps/bridge/src/claude.ts
 @@ -358,7 +358,7 @@ const personTools: Partial<Record<string, StepWaitingFor>> = {

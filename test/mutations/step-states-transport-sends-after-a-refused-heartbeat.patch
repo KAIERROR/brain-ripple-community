@@ -1,7 +1,7 @@
 # test: apps/bridge-mock/test/step-states.test.ts
 # expect-red: a heartbeat the service refuses as unknown stops them too
 diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
-index a8cb4fbab..41c27a891 100644
+index a4be5e107..eae7839eb 100644
 --- a/apps/bridge-mock/src/bridge.ts
 +++ b/apps/bridge-mock/src/bridge.ts
 @@ -440,7 +440,6 @@ export function startBridge(options: BridgeOptions): RunningBridge {

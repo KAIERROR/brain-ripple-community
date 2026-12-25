@@ -1,0 +1,15 @@
+# test: apps/api/test/step-states.integration.ts
+# expect-red: neither a yes nor the no of the person says that an approval lapsed
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 60e60b0f7..ac803e4ca 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -850,7 +850,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+           : row.status === 'stopped' ? { task_id: row.task_id, decision: 'reject', approval_id: row.id, reason: 'mcp_stopped' }
+           : row.refused ? { task_id: row.task_id, decision: 'reject', approval_id: row.id, delivery_refused: true }
+           : { task_id: row.task_id, decision: words[row.status],
+-            ...(row.status !== 'kept' && { approval_id: row.id }),
++            ...(row.status !== 'kept' && { approval_id: row.id }), ...(row.status === 'rejected' && { delivery_refused: true }),
+             ...(row.kind === 'computer_use' && { ...(row.scope && { scope: row.scope }),
+               ...(row.desktop_proof && { desktop_proof: row.desktop_proof }) }) }),
+         ...(levelRaises.length > 0 && { level_raises: levelRaises }),

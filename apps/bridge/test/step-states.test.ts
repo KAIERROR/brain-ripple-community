@@ -1,10 +1,13 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { HookCallback, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import { startBridge } from '@brain-ripple/bridge-mock/transport';
 import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { startFakeService } from '../../bridge-mock/test/fake-service.ts';
 import { askToolId } from '../src/ask-tools.ts';
 import { approvalDetailMax, claudeEngine, claudeOptions, decideTool, permissionGate, stepDone } from '../src/claude.ts';
 import type { ComputerUseRun } from '../src/claude.ts';
@@ -194,6 +197,11 @@ async function checked(toolName: string, toolInput: unknown, answer: Answer = 'y
 }
 const click = ['mcp__computer_use__click', { pid: 15, x: 1, y: 1 }] as const;
 const denied = (reason: string) => ({ state: 'denied', reason });
+/** This Mac, as the app gives it to the Bridge: without it there is no card for a Computer Use step. */
+const desktop = {
+  desktop_public_key: generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }).x ?? '',
+  bridge_id: 'brg_mac', tenant_id: 'tnt_1', user_id: 'usr_me',
+};
 
 describe('Claude: what the check before a call says', () => {
   it('a card that gets a yes: the call waits for it, then runs', async () => {
@@ -263,6 +271,66 @@ describe('Claude: what the check before a call says', () => {
     await gate('Read', {}, { signal: new AbortController().signal, toolUseID: 'toolu_1', blockedPath: '/etc/passwd' } as unknown as Parameters<typeof gate>[2]);
     await steps.flush();
     expect(states(events)).toEqual([denied('not_allowed')]);
+  });
+
+  it('a check that goes wrong interrupts its step and passes the same error on, and says nothing about it', async () => {
+    const error = new Error('SECRET https://host.test/path');
+    const lines: string[] = [];
+    for (const opened of [false, true]) {
+      const { events, tools } = world();
+      const steps = new StepStates(tools.emit, line => { lines.push(line); });
+      const requestAction: RequestAction = (_event, _takenOver, card) => {
+        if (opened) card?.waiting?.('apr_1');
+        return Promise.reject(error);
+      };
+      await expect(decideTool({ model: '', cwd: dir, task: task(), tools: { ...tools, requestAction }, steps }, 'Bash', { command: 'ls' },
+        () => undefined, 'toolu_1')).rejects.toBe(error);
+      await steps.flush();
+      expect(states(events)).toEqual([...(opened ? [waiting] : []), { state: 'interrupted' }]);
+      expect(JSON.stringify(events)).not.toContain('SECRET');
+    }
+    expect(lines).toEqual([]);
+  });
+
+  /** What a call says when its card gets this no from the service: the whole way from the heartbeat to the state of the step. */
+  async function answered(toolName: string, toolInput: unknown, extra: () => Partial<Run> = () => ({})) {
+    const fake = await startFakeService();
+    fake.stepStates.service = 'on';
+    const bridge = startBridge({
+      apiUrl: fake.url, token: fake.token, heartbeatMs: 50, accounts: [], backoff: () => Promise.resolve(), desktop,
+      execute: async (given, tools) => {
+        const steps = new StepStates(tools.emit, () => undefined);
+        await decideTool({ model: '', cwd: dir, task: given, tools, steps, ...extra() }, toolName, toolInput, () => undefined, 'toolu_1');
+        await steps.flush();
+        return { status: 'succeeded', text: 'ok', summary: '', engine: 'mock', account: 'personal', model_used: '' };
+      },
+    });
+    const says = async (id: string, more: { delivery_refused?: true }) => {
+      fake.push({ task_id: id, prompt: 'x', action_level: 'A3', local: true });
+      await fake.waitFor(() => fake.cards.has(id));
+      const approval_id = fake.cards.get(id)?.at(-1)?.approval_id ?? '';
+      fake.decide(id, 'reject', { approval_id, ...more });
+      await fake.waitFor(() => fake.completions.has(id));
+      return states(fake.events.get(id) ?? []).map(state => (state.approval_id === approval_id ? { ...state, approval_id: 'apr_1' } : state));
+    };
+    try {
+      await fake.waitFor(() => fake.heartbeats.length >= 3); // the Bridge has heard that this service takes states
+      const result = { lapsed: await says('tsk_lapsed', { delivery_refused: true }), no: await says('tsk_no', {}) };
+      expect(fake.violations).toEqual([]);
+      return result;
+    } finally {
+      await bridge.stop();
+      await fake.close();
+    }
+  }
+
+  it('an approval that lapsed on its way is not_allowed; only the no of the person is rejected', async () => {
+    expect(await answered('Bash', { command: 'ls' })).toEqual({ lapsed: [waiting, denied('not_allowed')], no: [waiting, denied('rejected')] });
+  });
+
+  it('the card of a Computer Use step tells the two apart as well: lapsed is not_allowed, a no is rejected', async () => {
+    expect(await answered(...click, () => ({ computerUse: computer() })))
+      .toEqual({ lapsed: [waiting, denied('not_allowed')], no: [waiting, denied('rejected')] });
   });
 
   it('nothing the tool was given goes out with the step or its states', async () => {

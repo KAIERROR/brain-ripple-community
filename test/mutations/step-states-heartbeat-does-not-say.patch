@@ -1,7 +1,7 @@
 # test: apps/api/test/step-states.integration.ts
 # expect-red: the heartbeat tells the Bridge that this service takes the states of steps
 diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
-index 4ce4ced7b..eb977587d 100644
+index 60e60b0f7..57c3e7606 100644
 --- a/apps/api/src/orchestration-routes.ts
 +++ b/apps/api/src/orchestration-routes.ts
 @@ -839,7 +839,6 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa

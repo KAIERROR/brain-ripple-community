@@ -1,7 +1,7 @@
 # test: apps/bridge/test/step-states.test.ts
 # expect-red: a step that comes while a person has the browser is interrupted, with no card
 diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
-index 1c0641e04..c2560c7d8 100644
+index 9433388d9..0975cec13 100644
 --- a/apps/bridge/src/claude.ts
 +++ b/apps/bridge/src/claude.ts
 @@ -163,7 +163,7 @@ export interface ComputerUseRun extends CuaContext {

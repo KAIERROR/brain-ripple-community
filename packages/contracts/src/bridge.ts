@@ -92,6 +92,9 @@ export const heartbeatResponse = z.object({
     desktop_proof: desktopProof.optional(),
     // takeover: the person was at the screen after it was approved; mcp_stopped: its MCP tool is no longer accepted and on.
     reason: z.enum(['takeover', 'mcp_stopped']).optional(),
+    // Only with a reject. The person did approve it, but by the time it was handed over it was past its time or its
+    // approver may no longer approve: a no as before, but not the person's. A Bridge that does not know this ignores it.
+    delivery_refused: z.literal(true).optional(),
   }).array(),
   takeover_waiting: z.boolean().optional(),
   level_raises: z.object({

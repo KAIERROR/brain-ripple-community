@@ -1,10 +1,10 @@
 # test: apps/bridge/test/step-states.test.ts
 # expect-red: a call too long for its card says so, on each of the three ways
 diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
-index 1c0641e04..15de4eaee 100644
+index 9433388d9..51ebebccf 100644
 --- a/apps/bridge/src/claude.ts
 +++ b/apps/bridge/src/claude.ts
-@@ -417,7 +417,7 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
+@@ -420,7 +420,7 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
    }
    const detail = approvalDetail(toolInput, toolName === 'Bash' && input.sandbox?.available === false);
    if (detail.length > approvalDetailMax) {

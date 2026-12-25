@@ -2,7 +2,7 @@
 # expect-red: a task that is over takes no state
 # expect-red: a state that comes after the output was removed is written into no row
 diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
-index 4ce4ced7b..e3ccc7e0a 100644
+index 60e60b0f7..a8d69ce3a 100644
 --- a/apps/api/src/orchestration-routes.ts
 +++ b/apps/api/src/orchestration-routes.ts
 @@ -1411,7 +1411,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa

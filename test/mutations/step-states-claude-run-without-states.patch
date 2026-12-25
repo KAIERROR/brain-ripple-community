@@ -1,10 +1,10 @@
 # test: apps/bridge/test/step-states.test.ts
 # expect-red: a whole run: one step for each call, its states after it, and all of them before the answer
 diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
-index 1c0641e04..f6f536647 100644
+index 9433388d9..fa12b87b8 100644
 --- a/apps/bridge/src/claude.ts
 +++ b/apps/bridge/src/claude.ts
-@@ -1092,7 +1092,7 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
+@@ -1095,7 +1095,7 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
          for (;;) {
            const sdkOptions = await claudeOptions({
              ...input, ...(dispatch && { dispatch }), ...(asks && { asks }), task, tools, executable, sandbox, allowedDomains: options.allowedDomains,

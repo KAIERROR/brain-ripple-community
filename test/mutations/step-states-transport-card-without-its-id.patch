@@ -1,7 +1,7 @@
 # test: apps/bridge-mock/test/step-states.test.ts
 # expect-red: an action: an open card is named, and a plain no is a rejection
 diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
-index a8cb4fbab..6ce3df066 100644
+index a4be5e107..06f4606d3 100644
 --- a/apps/bridge-mock/src/bridge.ts
 +++ b/apps/bridge-mock/src/bridge.ts
 @@ -627,7 +627,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {

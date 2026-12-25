@@ -1,10 +1,10 @@
 # test: packages/contracts/src/step-states.test.ts
 # expect-red: a step id has one shape, so no text fits in it
 diff --git a/packages/contracts/src/bridge.ts b/packages/contracts/src/bridge.ts
-index 083f09d0a..03a2d07eb 100644
+index e38877470..24799bbf5 100644
 --- a/packages/contracts/src/bridge.ts
 +++ b/packages/contracts/src/bridge.ts
-@@ -216,7 +216,7 @@ export const mcpCall = z.strictObject({
+@@ -219,7 +219,7 @@ export const mcpCall = z.strictObject({
  });
  export type McpCall = z.infer<typeof mcpCall>;
  /** Made by the Bridge at random, one per tool call. A fixed shape, so no text fits in it. */
