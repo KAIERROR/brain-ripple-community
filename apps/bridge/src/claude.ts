@@ -15,6 +15,8 @@ import type { AgentBrowser } from './agent-browser.ts';
 import type { TakeoverRequest } from './agent-browser-tools.ts';
 import { agentBrowserMcpServer, agentBrowserServer, agentBrowserStep, agentBrowserToolPrefix } from './agent-browser-tools.ts';
 import type { ApiKeyStore } from './api-key.ts';
+import { askablePrompt, askAnswers, askInstructions, askTool, askToolId } from './ask-tools.ts';
+import type { AskRun } from './ask-tools.ts';
 import {
   changeDraftAnswers, changeDraftCallLimit, changeDraftInstructions, channelsAnswer, peopleAnswer, preparedAnswer,
 } from './change-drafts-qa.ts';
@@ -109,6 +111,7 @@ export const canRaise = (input: Pick<Run, 'task' | 'tools'>) =>
 
 const stepNames: Record<string, string> = {
   Read: '讀取檔案', Write: '寫入檔案', Edit: '修改檔案', Glob: '尋找檔案', Grep: '搜尋內容', Bash: '執行指令', WebFetch: '讀取網頁', WebSearch: '搜尋網頁（境外）',
+  [askToolId]: '詢問別的 Agent',
 };
 
 /** The shared-table tools by exact name; any other name on that server is refused. */
@@ -345,6 +348,11 @@ export async function decideTool(input: Run, toolName: string, toolInput: unknow
 }
 
 async function toolDecision(input: Run, toolName: string, toolInput: unknown, onReject: () => void, toolUseId?: string) {
+  // As written by the model: the SDK drops a field the tool does not have, so an extra one is only seen here.
+  if (toolName === askToolId) {
+    if (!input.asks) return { allow: false, reason: 'This tool is not allowed for this task.' };
+    return input.asks.allows(toolInput) ? { allow: true, reason: '' } : { allow: false, reason: askAnswers.invalid };
+  }
   if (toolName.startsWith('mcp__kb__')) return { allow: true, reason: '' };
   if (toolName.startsWith('mcp__memory__')) return { allow: true, reason: '' };
   // The service checks who may read or write which table at every call. Reading is allowed at every level, like
@@ -421,6 +429,8 @@ export function permissionGate(input: Run, onReject: () => void = () => undefine
   return async (toolName, toolInput, options) => {
     if (options.blockedPath) return { behavior: 'deny', message: 'This path is outside the task folder.' };
     const decision = await decideTool(input, toolName, toolInput, onReject, options.toolUseID);
+    // A question that is not written right was not sent, and the run goes on.
+    if (toolName === askToolId && decision.reason === askAnswers.invalid) return { behavior: 'deny', message: decision.reason };
     if (decision.allow) return { behavior: 'allow', updatedInput: toolInput };
     // Nobody said no to a step a takeover ended: the run goes on, or says what it still needs.
     return { behavior: 'deny', message: decision.reason,
@@ -705,7 +715,7 @@ export function decisionHandler(decide: Decide) {
   };
 }
 
-export function taskMcpServer(raise?: NonNullable<Run['tools']['requestLevelRaise']>, decide?: Decide) {
+export function taskMcpServer(raise?: NonNullable<Run['tools']['requestLevelRaise']>, decide?: Decide, asks?: AskRun) {
   return createSdkMcpServer({
     name: 'task',
     version: '1.0.0',
@@ -714,6 +724,7 @@ export function taskMcpServer(raise?: NonNullable<Run['tools']['requestLevelRais
         + 'A3（離開工作資料夾的動作）不用這個工具，每次會另外出核准卡。'] : []),
       ...(decide ? ['真的需要提問人在幾個做法之間選一個時，用 request_decision 開決定卡（2–4 個選項，可附建議和風險），等回答再繼續；'
         + '能自己判斷的事不要問。'] : []),
+      ...(asks ? [askInstructions] : []),
     ].join(''),
     tools: [
       ...(raise ? [tool('request_level_raise', '請提問人放寬這件工作的動作上限（A1 讀寫工作資料夾、A2 可以修改；最多 A2），並說明原因',
@@ -727,6 +738,7 @@ export function taskMcpServer(raise?: NonNullable<Run['tools']['requestLevelRais
           recommended_reason: z.string().max(1000).optional(),
           risk: z.string().max(1000).optional(),
         }, decisionHandler(decide))] : []),
+      ...(asks ? [askTool(asks)] : []),
     ],
   });
 }
@@ -746,7 +758,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
   const takeover: TakeoverRequest | undefined = ask && { ask, signal: input.tools.signal };
   const servers = {
     ...((input.tools.kb ?? input.tools.drive) && { kb: kbMcpServer(input.tools.kb, input.tools.drive) }),
-    ...((raise ?? decide) && { task: taskMcpServer(raise, decide) }),
+    ...((raise ?? decide ?? input.asks) && { task: taskMcpServer(raise, decide, input.asks) }),
     ...(input.dispatch && { [dispatchServerName]: dispatchMcpServer(input.dispatch) }),
     ...(input.tools.memory && input.task.memory?.tools === true
       && { memory: memoryMcpServer(input.tools.memory, input.toolsUsed) }),
@@ -943,6 +955,7 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
     id: 'claude',
     covers: () => true,
     takesCards: true,
+    takesAsks: true,
     async detect() {
       const path = await located();
       if (!path) return null;
@@ -996,6 +1009,8 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
       const executable = install?.status === 'ok' ? install.path : await located();
       if (!executable) throw new EngineFailure(install?.status === 'outdated' ? 'unsupported' : 'missing', 'Claude Code not usable');
       if (!(await trusted(executable))) throw new EngineFailure('missing', 'Claude Code is not signed by Anthropic');
+      const asks = input.asks && { ...input.asks, ask: waiting(input.asks.ask) };
+      const first = [compileTask(input.task, input.saved), ...(asks ? [askablePrompt(input.task)] : [])].join('\n\n');
       const sandbox = await (options.sandbox ?? probeSandbox)();
       const instructions: string[] = [];
       let queue: PromptQueue | undefined;
@@ -1030,16 +1045,16 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
         }
         for (;;) {
           const sdkOptions = await claudeOptions({
-            ...input, ...(dispatch && { dispatch }), task, tools, executable, sandbox, allowedDomains: options.allowedDomains,
+            ...input, ...(dispatch && { dispatch }), ...(asks && { asks }), task, tools, executable, sandbox, allowedDomains: options.allowedDomains,
             toolsUsed, computerUse, userMcps, userTexts: userTexts?.text,
             ...(options.apiKey && { apiKeyHelper: options.apiKey.helper() }),
             ...(local && { local: { ...local, resume } }),
           }, abortController, () => { approval.rejected = true; });
           queue?.close();
           queue = input.tools.onInstruction ? new PromptQueue() : undefined;
-          queue?.push(compileTask(input.task, input.saved));
+          queue?.push(first);
           for (const body of instructions) queue?.push(instructionPrompt(body));
-          const prompt = queue ?? compileTask(input.task, input.saved);
+          const prompt = queue ?? first;
           let answered = false;
           let outsideMcp = false;
           let session: string | undefined;

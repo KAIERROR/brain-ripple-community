@@ -3,7 +3,7 @@ import { messagePage } from '@brain-ripple/contracts/chat';
 import type { Locator } from '@playwright/test';
 import type { Link } from './s6p-95-shared.ts';
 import { sidebar } from './nav.ts';
-import { signIn, slow, received, arrived, cuttable, missed, missedRename, reconnect, thread, opened, tagged, hold, firstOnly, acted, go, shortPages, inNoBox, room, post, edit, remove, dmWith, postDm, editDm, deleteDm, closeContexts } from './s6p-95-shared.ts';
+import { signIn, slow, received, arrived, cuttable, missed, missedRename, reconnect, thread, opened, tagged, hold, firstOnly, acted, go, shortPages, inNoBox, room, post, edit, remove, dmWith, postDm, editDm, deleteDm, pair, closeContexts } from './s6p-95-shared.ts';
 
 test.afterEach(closeContexts);
 
@@ -488,11 +488,7 @@ test('頻道（全部主題）：第一頁還在路上時來了一則新訊息�
 for (const kind of ['頻道', '私訊'] as const) {
   const how = { 頻道: '管理員移除', 私訊: '作者刪除' }[kind];
   test(`${kind}：往上載入過較舊的訊息後斷線，期間較舊的一則被編輯、一則被${how}，重連後只留最新一頁，再按「載入更早的訊息」才看到新內容，原文不在畫面上`, async ({ browser }) => {
-    const links: Link[] = [];
-    const [alice, bob] = await Promise.all([signIn(browser, 'alice'),
-      signIn(browser, 'bob', async page => { links.push(await cuttable(page)); })]);
-    const link = links[0];
-    if (!link) throw new Error('the reader has no realtime connection');
+    const { alice, bob, link } = await pair(browser);
     const tag = tagged();
     const topic = '較舊-' + tag;
     const place = {

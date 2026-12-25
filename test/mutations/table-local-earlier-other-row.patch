@@ -1,0 +1,15 @@
+# test: apps/api/test/table-local-marks.integration.ts
+# expect-red: a write of a run that is gone, or without a record, counts as one with local words
+diff --git a/apps/api/migrations/197-table-local-marks.sql b/apps/api/migrations/197-table-local-marks.sql
+index 8eccce6..b9078c0 100644
+--- a/apps/api/migrations/197-table-local-marks.sql
++++ b/apps/api/migrations/197-table-local-marks.sql
+@@ -50,7 +50,7 @@ CREATE TEMP VIEW agent_table_writes AS
+       AND NOT EXISTS (SELECT FROM audit_records a WHERE a.tenant_id = d.tenant_id AND a.object_id = d.id
+         AND a.metadata->>'agent_id' = r.updated_by_agent
+         AND (a.action = 'table.rows_added' AND r.version = 1
+-          OR a.action = 'table.row_updated' AND a.metadata->>'row_id' = r.id));
++          OR a.action = 'table.row_updated'));
+ -- Each run of the owner of a personal table that had not ended by such a write gets the mark. Five minutes more, since the
+ -- audit records and the ends of runs are timed by different clocks.
+ UPDATE agent_tasks t SET local_notes_read = true

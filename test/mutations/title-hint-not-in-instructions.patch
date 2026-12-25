@@ -1,0 +1,13 @@
+# test: apps/bridge/test/dispatch-title-hint.test.ts
+# expect-red: the instructions say it too, only to a run that can send work out
+diff --git a/apps/bridge/src/dispatch-tools.ts b/apps/bridge/src/dispatch-tools.ts
+--- a/apps/bridge/src/dispatch-tools.ts
++++ b/apps/bridge/src/dispatch-tools.ts
+@@ -298,7 +298,6 @@
+   name: dispatchServerName,
+   version: '1.0.0',
+   instructions: [
+-    ...(dispatch.has.targets ? ['派工時，' + titleHint] : []),
+     ...(dispatch.has.card ? ['這件工作來自一張派工卡。先用 dispatch_accept 接受，做完用 dispatch_submit 交件；不能做就用 dispatch_return 退回並寫原因。'
+       + '退回修改後再做的卡已經接受過，直接改完交件。沒有交件或退回，派工的人不會知道你做完了。'] : []),
+     ...(dispatch.has.targets ? ['需要別的 Agent 幫忙時，先用 dispatch_list 看可以派給誰，再用 dispatch_request 派工。'

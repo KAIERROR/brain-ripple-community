@@ -3,7 +3,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
 import { sql } from 'kysely';
 import { audit } from '@brain-ripple/audit';
-import { eventsResponse, heartbeatResponse } from '@brain-ripple/contracts/bridge';
+import { agentDetail } from '@brain-ripple/contracts/agents';
+import { claimResponse, eventsResponse, heartbeatResponse } from '@brain-ripple/contracts/bridge';
+import { channelRecord } from '@brain-ripple/contracts/chat';
 import type { Tier } from '@brain-ripple/contracts/members';
 import { dispatchAutoCaps, maxDispatchUnconfirmed } from '@brain-ripple/contracts/policy';
 import { createApp } from '../src/app.ts';
@@ -714,19 +716,61 @@ void test('an emergency stop of the workspace tells every person doing a card on
 });
 
 void test('a stop goes through and tells no Agent, nobody who can no longer read the card, and nobody before the asker confirmed it', async () => {
-  const f = await fixture(['boss', 'doer', 'late', 'lowered']);
+  const f = await fixture(['boss', 'chief', 'doer', 'late', 'lowered', 'peer'], { chief: 'core' });
   const task = await f.task(await f.agent('boss'), 'boss');
   const [byAgent, unread, read] = [await f.dispatch('boss', task, bot(await f.agent('boss'))),
     await f.dispatch('boss', task, user(f.ids.lowered)), await f.dispatch('boss', task, user(f.ids.doer))];
-  const [capped] = await f.send('boss', task, request(user(f.ids.late)));
-  assert.equal(capped.outcome, 'needs_confirm', capped.reason);
-  const waiting = capped.card_id ?? '';
+  // The cards above use up the hour's cap. Should a new hour begin meanwhile, at most one more cap goes out by itself, so
+  // sending that many more than `count` leaves at least `count` waiting for the asker.
+  const held = async (from: string, to: string, count: number) => {
+    const results = await f.send('boss', from, ...Array.from({ length: dispatchAutoCaps.perHour + count }, () => request(user(to))));
+    const ids = results.flatMap((result) => result.outcome === 'needs_confirm' && result.card_id ? [result.card_id] : []);
+    assert.ok(ids.length >= count, JSON.stringify(results));
+    return ids.slice(0, count);
+  };
+  const [waiting] = await held(task, f.ids.late, 1);
   await f.tier('lowered', 'guest');
   const cancelled = await f.call('boss', '/tasks/' + task + '/cancel', {});
   assert.equal(cancelled.status, 200, cancelled.text);
   await allStopped(f, [[byAgent, 'pending'], [unread, 'pending'], [read, 'pending'], [waiting, 'needs_confirm']]);
   for (const id of [byAgent, unread, waiting]) assert.deepEqual(await f.told(id, 'dispatch.stopped'), []);
   assert.deepEqual(await f.told(read, 'dispatch.stopped'), [stopNotice('doer')], 'the others are told all the same');
+
+  // The asker is the person doing the card and someone else stops it: `peer` takes over work of `boss` that failed in a channel.
+  const made = async (who: string, path: string, body: object) => {
+    const answer = await f.call(who, path, body);
+    assert.equal(answer.status, 201, path + ' ' + answer.text);
+    return JSON.parse(answer.text) as unknown;
+  };
+  const room = channelRecord.parse(await made('chief', '/channels', { name: 'stop-notice-room', visibility: 'public', data_level: 'public',
+    member_ids: [f.ids.boss, f.ids.peer] })).id;
+  const helper = agentDetail.parse(await made('chief', '/agents', { kind: 'team', name: '公司助理', home_channel_id: room, position: 'outer',
+    system_prompt: '假資料。', runtime: 'bridge', model: { engine: 'claude', model: '' }, scope: { space_ids: [], channel_ids: [], tools: [] },
+    capability: { summary: '整理', skills: [], examples: [] } })).id;
+  for (const who of ['boss', 'peer']) {
+    const beat = await f.bridgeCall(who, '/heartbeat', { accounts: [{ engine: 'claude', account: 'company', models: ['sonnet'] }],
+      running_task_ids: [] });
+    assert.equal(beat.status, 200, beat.text);
+  }
+  await made('boss', '/channels/' + room + '/messages', { topic: '名單', body: '@[公司助理](' + helper + ') 整理名單' });
+  const claimed = await f.bridgeCall('boss', '/claim', {});
+  assert.equal(claimed.status, 200, claimed.text);
+  const asked = claimResponse.parse(claimed.json).task?.task_id;
+  assert.ok(asked, 'the asker\'s Bridge has the work');
+  // Two cards that wait for the asker, who confirms one.
+  const [confirmed, unconfirmed] = await held(asked, f.ids.boss, 2);
+  const confirm = await f.call('boss', '/dispatch-cards/' + confirmed + '/confirm', { expected_version: (await f.card(confirmed)).version });
+  assert.equal(confirm.status, 200, confirm.text);
+  const failed = await f.bridgeCall('boss', '/tasks/' + asked + '/complete', { status: 'failed', text: '沒有完成', summary: '',
+    engine: 'claude', account: 'company', model_used: 'sonnet' });
+  assert.equal(failed.status, 204, failed.text);
+  const line = (await sql<{ id: string | null }>`select result_message_id as id from agent_tasks where tenant_id = ${f.tenantId}
+    and id = ${asked}`.execute(admin)).rows[0].id;
+  assert.ok(line, 'the channel has a line about the failed work');
+  await made('peer', '/channels/' + room + '/messages/' + line + '/take-over', {});
+  await allStopped(f, [[confirmed, 'pending'], [unconfirmed, 'needs_confirm']]);
+  assert.deepEqual(await f.told(confirmed, 'dispatch.stopped'), [stopNotice('boss')], 'the asker did not stop the card they confirmed');
+  assert.deepEqual(await f.told(unconfirmed, 'dispatch.stopped'), [], 'the asker had not confirmed this card');
 });
 
 // ---- What a stop does to the automatic caps ----

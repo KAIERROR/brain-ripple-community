@@ -10,6 +10,8 @@ import type { FallbackReason } from '@brain-ripple/contracts/bridge';
 import { cutForSending, cutText } from '@brain-ripple/contracts/text';
 import type { z } from 'zod';
 
+import { askRun } from './ask-tools.ts';
+import type { AskRun } from './ask-tools.ts';
 import { dispatchRun } from './dispatch-tools.ts';
 import type { DispatchRun } from './dispatch-tools.ts';
 import { folderLog, folderStore, pruneVersions, writableFolders } from './folders.ts';
@@ -35,9 +37,13 @@ export interface LocalEngine {
     denied?: readonly string[] | undefined;
     effort?: ReasoningEffort;
     dispatch?: DispatchRun | undefined;
+    /** The questions this task may ask other Agents; only for an engine that takes them. */
+    asks?: AskRun | undefined;
   }) => Promise<{ text: string; model: string }>;
   covers?: (task: Task, tools: Tools) => boolean;
   takesCards?: boolean;
+  /** Whether it can be given the tool that asks other Agents. */
+  takesAsks?: boolean;
 }
 
 const quota = /usage limit|limit reached|rate.?limit|quota|credit balance|insufficient|too many requests|\b429\b|out of (credits|tokens)|overloaded/i;
@@ -278,6 +284,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
       mainAccount && task.allowed_accounts.includes(mainAccount.account) ? mainAccount.account : undefined;
     const done = { approvedA3: false };
     const dispatch = dispatchRun(task, tools);
+    const asks = askRun(task, tools);
     const attemptTools: typeof tools = {
       ...tools,
       requestAction: async (request, takenOver) => {
@@ -303,6 +310,12 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
       const isMain = choice === main;
       if (!legacy && main && engine.id !== main.engine && !(engine.covers?.(task, tools) && mainEngine?.covers?.(task, tools))) {
         console.warn('[bridge] ' + task.task_id + ': ' + engine.id + ' skipped: it cannot offer this step\'s tools');
+        continue;
+      }
+      // Once an engine has started this work in this run, one that cannot ask other Agents does not take it over.
+      // When none has started in this run, the work may run without the tool. A later run starts over.
+      if (asks && lastAttempt && !engine.takesAsks) {
+        console.warn('[bridge] ' + task.task_id + ': ' + engine.id + ' skipped: it cannot ask other Agents');
         continue;
       }
       // '' = the account default (the first model the engine reported).
@@ -356,7 +369,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
       try {
         for (const file of files.values()) await writeFile(join(cwd, file.name), file.bytes, { mode: 0o600 });
         const result = await engine.run({ model, cwd, task, tools: attemptTools, saved, denied, ...(local && { local }), ...(effort && { effort }),
-          ...(dispatch && engine.takesCards && { dispatch }) });
+          ...(dispatch && engine.takesCards && { dispatch }), ...(asks && engine.takesAsks && { asks }) });
         tools.signal.throwIfAborted();
         if (isMain && mainKey) failedAt.delete(mainKey);
         const text = cutForSending(result.text.trim(), 20000);

@@ -1,0 +1,22 @@
+# test: apps/api/test/rls-data-tables-agent.integration.ts
+# expect-red: the mark of local words is stored with the write or not at all
+diff --git a/apps/api/src/tables.ts b/apps/api/src/tables.ts
+index 9a28254..73d2a4c 100644
+--- a/apps/api/src/tables.ts
++++ b/apps/api/src/tables.ts
+@@ -372,6 +372,7 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
+   const addRows = (session: DbSession, id: string, rows: readonly Record<string, unknown>[], agent?: AgentWrite) =>
+     run(session, async (tx) => {
+       const write = await agent?.begin(tx);
++      await run(session, (apart) => markLocal(apart, session, id, write));
+       // An Agent's write locks the table, so its level cannot change between the check and the write.
+       const table = await writable(tx, session, id, Boolean(agent));
+       write?.check(table);
+@@ -391,6 +392,7 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
+   const changeRow = async (tx: DbTransaction, session: DbSession, id: string, rowId: string,
+     input: z.infer<typeof tableRowUpdate>, agent?: AgentWrite) => {
+     const write = await agent?.begin(tx);
++    await run(session, (apart) => markLocal(apart, session, id, write));
+     const table = await writable(tx, session, id, Boolean(agent));
+     write?.check(table);
+     // Either way a whole row goes back, so the task is raised here: if that fails, nothing is written or handed out.

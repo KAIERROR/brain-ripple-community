@@ -616,11 +616,13 @@ void test('a folder becomes the personal space of a member only, not of who left
     // The same request once he is a member again.
     const set = await setup('alice', target, { kind: 'personal', owner_id: people.bob.id });
     assert.equal(set.status, 200, set.text);
-    // Who leaves keeps the space: its other settings can still be saved, also a higher lowest level.
+    // Who leaves keeps the space: its other settings can still be saved, also a higher lowest level by the workspace admin.
     try {
       const removed = await call('boss', '/members/' + people.bob.id, undefined, 'DELETE');
       assert.equal(removed.status, 204, removed.text);
-      const kept = await setup('alice', target, { kind: 'personal', owner_id: people.bob.id, classification: 'internal' });
+      const higher = { kind: 'personal', owner_id: people.bob.id, classification: 'internal' };
+      assert.equal((await setup('alice', target, higher)).status, 403, 'another core member may not raise it');
+      const kept = await setup('boss', target, higher);
       assert.equal(kept.status, 200, kept.text);
     } finally {
       await backToCore('bob');
@@ -630,8 +632,8 @@ void test('a folder becomes the personal space of a member only, not of who left
   }
 });
 
-// saveSpace does not ask whether the owner of a frozen folder is a member again: a frozen folder has no reader, as
-// br_kb_can_read and br_kb_user_can_read ask for frozen_at is null. It asks for the owner: an owner who is back before
+// saveSpace asks whether the owner of a frozen folder is a member again only to know whom to tell: a frozen folder has no
+// reader, as br_kb_can_read and br_kb_user_can_read ask for frozen_at is null. It keeps the owner: an owner who is back before
 // their folder is unfrozen saves it as its owner, and hands it on only once it is unfrozen.
 void test('an owner who is back may hand their folder on only once it is unfrozen', async () => {
   const target = await folderWith('回來的人-' + run, false);
