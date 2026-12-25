@@ -333,6 +333,20 @@ void test('br_audit_question_totals counts as many days back as the list of unan
   assert.equal(row.until.getTime() - row.since.getTime(), kbUnansweredDays.shown * 86_400_000);
 });
 
+void test('unanswered questions: a member who leaves the core tier after the first check gets the usual 403 from the count itself', async ({ mock }) => {
+  const t = await company();
+  const check = world.sync.require.bind(world.sync);
+  const checked = mock.method(world.sync, 'require', async (...args: Parameters<typeof check>) => {
+    await check(...args);
+    await sql`update member_tiers set tier = 'inner' where tenant_id = ${t.tenantId} and user_id = ${t.ids.ben}`.execute(world.admin);
+  });
+  const answer = await t.call('ben', '/kb/unanswered');
+  checked.mock.restore();
+  assert.equal(checked.mock.callCount(), 1);
+  assert.equal(answer.status, 403, answer.text);
+  assert.deepEqual(answer, await t.call('cora', '/kb/unanswered'));
+});
+
 void test('br_audit_stop_since_asked looks for the plan back to the life of its card and an hour more', async () => {
   const reach = staffPlanCardMs + 3_600_000;
   const minute = 60_000;
