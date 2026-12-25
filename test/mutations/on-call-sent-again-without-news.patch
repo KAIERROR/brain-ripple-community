@@ -1,0 +1,13 @@
+# test: apps/api/test/on-call.integration.ts
+# expect-red: the first notice goes out at once, then at most one every five minutes with the newest totals, and none without news
+diff --git a/apps/api/src/on-call.ts b/apps/api/src/on-call.ts
+--- a/apps/api/src/on-call.ts
++++ b/apps/api/src/on-call.ts
+@@ -130,7 +130,6 @@
+       return;
+     }
+     const notice = this.latest;
+-    this.latest = undefined;
+     void this.deliver(notice);
+   }
+ 

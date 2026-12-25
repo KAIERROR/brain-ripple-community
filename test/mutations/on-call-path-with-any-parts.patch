@@ -1,0 +1,14 @@
+# test: apps/api/test/on-call.integration.ts
+# expect-red: an address with more or less than an id and a key after /api/webhooks/ stops the server, also with one more slash
+diff --git a/apps/api/src/on-call.ts b/apps/api/src/on-call.ts
+--- a/apps/api/src/on-call.ts
++++ b/apps/api/src/on-call.ts
+@@ -24,7 +24,7 @@
+ const setting = 'ON_CALL_WEBHOOK_URL';
+ const webhookPath = '/api/webhooks/';
+ /** Two parts of the path come after it, an id and a key, and neither is empty. */
+-const webhookPathname = /^\/api\/webhooks\/[^/]+\/[^/]+$/;
++const webhookPathname = /^\/api\/webhooks\//;
+ const minuteMs = 60_000;
+ /** The shortest time from a notice that was taken to the next one of the same process. */
+ const everyMs = 5 * minuteMs;

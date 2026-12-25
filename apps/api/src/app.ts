@@ -52,6 +52,7 @@ import { DispatchTasks } from './dispatch-tasks.ts';
 import { openApi } from './openapi.ts';
 import { searchRoutes } from './search.ts';
 import { refRoutes } from './refs.ts';
+import type { NotifyOnCall } from './on-call.ts';
 import { Orchestrator } from './orchestration.ts';
 import { bridgeTokenHash } from './orchestration-routes.ts';
 import type { OrchestrationOptions } from './orchestration.ts';
@@ -110,6 +111,8 @@ export interface AppOptions extends ChatOptions {
   authz?: Authz; authzSync?: AuthzSync; agentAccess?: AgentAccess;
   authzSyncDb?: ReturnType<typeof openDb>;
   authzPendingWait?: PendingWaitOptions;
+  /** Where the permission retry that createAuthenticated makes hands its totals after it alerted in the log (on-call.ts). */
+  notifyOnCall?: NotifyOnCall;
   orchestrator?: Orchestrator; orchestration?: OrchestrationOptions; bridgeTokenPepper?: string; claimWaitMs?: number;
   serverSecrets?: readonly string[];
   /** Key of the hashes the email addresses in a source's lists are kept as. Without it import previews answer 503. */

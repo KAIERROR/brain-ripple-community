@@ -9,6 +9,7 @@ import { ApiError } from './http.ts';
 import type { DbSession } from './db.ts';
 import { sharedSyncDb, withSystemTenant } from './db.ts';
 import type { DbTransaction, openDb } from './db.ts';
+import type { NotifyOnCall, OnCallNotice } from './on-call.ts';
 
 type Db = ReturnType<typeof openDb>;
 type Log = (message: string) => void;
@@ -35,6 +36,10 @@ export interface PassedOverOptions {
   /** Where the on-call notice goes; it holds only the tenant id and the object type and id, no names. Default
    *  console.error. */
   alert?: Log;
+  /** Called with rough totals over the tenants after a round, a read or a check of the timers, when `alert` was told
+   *  something since the last call. The timers are also checked during a round, so one round can lead to more than one call.
+   *  It is not waited for; when it throws or rejects, the log says that, but not what the error was. */
+  notify?: NotifyOnCall;
 }
 export type AuthzObjectType = SyncedType;
 export interface AuthzObject { type: AuthzObjectType; id: string }
@@ -191,6 +196,11 @@ class PassedOverCount {
     return this.refusals.size === 0;
   }
 
+  /** How many objects are counted. */
+  get size() {
+    return this.refusals.size;
+  }
+
   /** Whether no object was passed over in this round and the last. */
   get isQuiet() {
     return this.thisRound.size === 0 && this.lastRound.size === 0;
@@ -215,6 +225,9 @@ export class AuthzSync {
   private readonly db: Db;
   private readonly log: Log;
   private readonly alert: Log;
+  private readonly notify: NotifyOnCall | undefined;
+  /** Whether `alert` was told something since `notifyOnCall` last handed the totals over. */
+  private hasAlerted = false;
   private readonly alertAfterRounds: number;
   private readonly maxRefusals: number;
   private readonly maxCountedTenants: number;
@@ -254,7 +267,12 @@ export class AuthzSync {
     this.ownSyncDb = options.syncDb;
     this.authz = authz;
     this.log = log;
-    this.alert = options.alert ?? ((message) => { console.error(message); });
+    const alert = options.alert ?? ((message: string) => { console.error(message); });
+    this.alert = (message) => {
+      this.hasAlerted = true;
+      alert(message);
+    };
+    this.notify = options.notify;
     this.alertAfterRounds = options.alertAfterRounds ?? 10;
     this.maxRefusals = options.maxRefusals ?? 1000;
     this.maxCountedTenants = options.maxCountedTenants ?? 100;
@@ -486,6 +504,7 @@ export class AuthzSync {
       return confirmed && !round.leftHeld;
     } finally {
       this.rounds.delete(round);
+      void this.notifyOnCall();
     }
   }
 
@@ -618,6 +637,7 @@ export class AuthzSync {
     if (waited === undefined) return;
     this.unfinished.tell(tenantId + ' waits', waited, (minutes) => 'a permission change of ' + tenantId + ' has waited '
       + minutes + ' minutes; it stays pending until the permission service takes it');
+    void this.notifyOnCall();
   }
 
   /**
@@ -635,6 +655,33 @@ export class AuthzSync {
       this.unfinished.tell(tenantId + ' unmarked', this.unmarked.has(tenantId) ? started : 0, (minutes) => minutes
         + ' minutes after the start, the rebuild of ' + tenantId + ' has not marked its objects');
     }
+    void this.notifyOnCall();
+  }
+
+  /** Hands the totals to `notify` when `alert` was told something since the last time. Its callers do not wait for it, so a
+   *  promise of `notify` that settles late or never does not hold a round. */
+  private async notifyOnCall() {
+    if (!this.hasAlerted) return;
+    this.hasAlerted = false;
+    try {
+      await this.notify?.(this.onCallTotals());
+    } catch {
+      this.log('[authz] the on-call notice could not be handed over');
+    }
+  }
+
+  /** Rough. An object counts once it failed in a round since the start while the next one went through, until a round
+   *  confirms it, also when a request did so before, and a wait is as of the last read, or 0 for what is only counted while a
+   *  read fails. The time without a read, or since the start without the marks of the rebuild, is a wait too once it is too
+   *  long. Past `maxRefusals` and `maxCountedTenants` not every object is counted. */
+  private onCallTotals(): OnCallNotice {
+    const waited = this.unfinished.longestByTenant();
+    let objects = 0;
+    for (const [tenantId, count] of this.counts) {
+      objects += count.size;
+      waited.set(tenantId, Math.max(waited.get(tenantId) ?? 0, this.late.longestMs(tenantId) ?? 0));
+    }
+    return { workspaces: waited.size, objects, longestWaitMs: Math.max(0, ...waited.values()) };
   }
 
   /**

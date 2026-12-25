@@ -5,9 +5,10 @@ import { sql } from 'kysely';
 import type { KbChange } from '@brain-ripple/contracts/kb';
 import { AuthzUnavailable, memoryAuthz } from '../src/authz.ts';
 import type { Authz } from '../src/authz.ts';
-import type { AuthzObject } from '../src/authz-sync.ts';
+import type { AuthzObject, PassedOverOptions } from '../src/authz-sync.ts';
 import { openDb, withSession } from '../src/db.ts';
 import { KbService } from '../src/kb.ts';
+import type { OnCallNotice } from '../src/on-call.ts';
 import { settled, TestAuthzSync } from './fga-test.ts';
 import { openSpaces } from './kb-space-fixture.ts';
 
@@ -208,7 +209,7 @@ void test('two objects in a row the service will not take do not hold back those
 
 /** A permission service that will not take the objects named in `refused`; what the retry says and alerts is kept. */
 function refusing(authz: Authz, refused: Set<string>,
-  options: { alertAfterRounds?: number; maxRefusals?: number; maxCountedTenants?: number; alert?: (message: string) => void } = {}) {
+  options: PassedOverOptions = {}) {
   const said: string[] = [], alerts: string[] = [];
   const sync = new TestAuthzSync(db, {
     ...authz,
@@ -548,6 +549,62 @@ void test('when on-call cannot be told, the notice goes to the log and the retry
   assert.ok(said.some((line) => line.startsWith('[authz] alert: kb_doc ' + stuck.id)
     && line.endsWith('(the on-call notice could not be sent)')), JSON.stringify(said));
   assert.deepEqual(await waiting(), names([stuck]), 'the one behind it was pushed');
+});
+
+void test('the on-call channel gets the totals once after a round in which several objects reached the set number, and nothing after other rounds', { timeout: 60_000 }, async () => {
+  const authz = memoryAuthz();
+  const { tenantId, mark } = await workspace(authz);
+  const [first, second, third, fourth] = docs(4);
+  const notices: OnCallNotice[] = [];
+  const { sync, alerts } = refusing(authz, new Set(names([first, third])), {
+    alertAfterRounds: 2, notify: (notice) => { notices.push(notice); },
+  });
+  await mark(first, third);
+  for (const [round, count] of [[1, 0], [2, 1], [3, 1], [4, 1]] as const) {
+    await mark(second, fourth);
+    assert.equal(await sync.reconcile(tenantId), false, 'control: two objects are not taken');
+    assert.equal(notices.length, count, 'round ' + String(round));
+  }
+  assert.equal(alerts.length, 2, 'control: the log has a line for each');
+  assert.deepEqual(notices, [{ workspaces: 1, objects: 2, longestWaitMs: 0 }], 'numbers and nothing else');
+});
+
+void test('when the on-call channel throws or rejects, the log says it and the next workspace is still pushed', { timeout: 60_000 }, async () => {
+  for (const notify of [
+    () => { throw new Error('the channel is down'); },
+    () => Promise.reject(new Error('the channel is down')),
+  ]) {
+    const authz = memoryAuthz();
+    const [here, other] = [await workspace(authz), await workspace(authz)];
+    const [stuck, next] = docs(2);
+    const { sync, said, alerts } = refusing(authz, new Set(names([stuck])), { alertAfterRounds: 1, notify });
+    await here.mark(stuck, next);
+    await other.mark(next);
+    assert.equal(await sync.reconcile(here.tenantId), false);
+    assert.equal(alerts.length, 1, 'control: on-call is told in the log');
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.ok(said.includes('[authz] the on-call notice could not be handed over'), JSON.stringify(said));
+    assert.equal(await sync.reconcile(other.tenantId), true);
+    assert.deepEqual([await here.waiting(), await other.waiting()], [names([stuck]), []]);
+  }
+});
+
+void test('a round does not wait for the on-call channel', { timeout: 60_000 }, async () => {
+  const authz = memoryAuthz();
+  const { tenantId, mark, waiting } = await workspace(authz);
+  const [stuck, next] = docs(2);
+  let calls = 0;
+  const { sync } = refusing(authz, new Set(names([stuck])), {
+    alertAfterRounds: 1, notify: () => { calls += 1; return new Promise(() => undefined); },
+  });
+  await mark(stuck, next);
+  const ended = await Promise.race([
+    sync.reconcile(tenantId).then(() => 'the round ended'),
+    new Promise((resolve) => setTimeout(() => { resolve('the round still waits after five seconds'); }, 5000).unref()),
+  ]);
+  assert.equal(calls, 1, 'control: the channel was called');
+  assert.equal(ended, 'the round ended');
+  assert.deepEqual(await waiting(), names([stuck]));
 });
 
 void test('the rounds before on-call is told and the most objects counted are whole numbers of 1 or more', () => {
