@@ -1,0 +1,15 @@
+# test: apps/api/test/personal-space-retention.integration.ts
+# expect-red: removal freezes the personal space at once; nobody reads it, even with a share a sync brought back
+diff --git a/apps/api/migrations/201-kb-departed-export-version.sql b/apps/api/migrations/201-kb-departed-export-version.sql
+index 2de9f5664..a4075aa9c 100644
+--- a/apps/api/migrations/201-kb-departed-export-version.sql
++++ b/apps/api/migrations/201-kb-departed-export-version.sql
+@@ -99,7 +99,7 @@ CREATE OR REPLACE FUNCTION br_kb_unfreeze_returned_personal_spaces() RETURNS tri
+   AS $$
+   DECLARE v_space text;
+   BEGIN
+-    IF EXISTS (SELECT FROM "member" m WHERE m."organizationId" = OLD.tenant_id AND m."userId" = OLD.user_id) THEN
++    IF EXISTS (SELECT FROM "member" m WHERE m."organizationId" = OLD.tenant_id) THEN
+       PERFORM FROM member_tiers t WHERE t.tenant_id = OLD.tenant_id AND t.user_id = OLD.user_id FOR UPDATE;
+       PERFORM FROM kb_spaces s WHERE s.tenant_id = OLD.tenant_id AND s.kind = 'personal' AND s.owner_id = OLD.user_id
+         ORDER BY s.id FOR UPDATE;

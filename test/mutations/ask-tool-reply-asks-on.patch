@@ -3,11 +3,11 @@
 diff --git a/apps/bridge-mock/src/agent-part.ts b/apps/bridge-mock/src/agent-part.ts
 --- a/apps/bridge-mock/src/agent-part.ts
 +++ b/apps/bridge-mock/src/agent-part.ts
-@@ -26,6 +26,7 @@
-  * checks again when a question is sent.
+@@ -27,6 +27,7 @@ export const ownerAnswerMaxMs = (24 * 60 + 10) * 60_000;
+  * service decides the rest, and checks again when a question is sent.
   */
  export function askableAgents(task: BridgeTask) {
 +  if (task.a2a?.role === 'reply') return [];
    if (task.a2a?.role !== 'ask') return undefined;
-   const elsewhere = [task.staff_plan, task.stream, task.local, task.conversation_id, task.history?.length, task.dispatch_card];
-   return elsewhere.some(Boolean) ? undefined : task.a2a.agents;
+   const elsewhere = [task.staff_plan, task.stream, task.local, task.drive, task.change_drafts, task.conversation_id,
+     task.history?.length, task.dispatch_card];

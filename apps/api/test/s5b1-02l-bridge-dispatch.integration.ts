@@ -15,6 +15,7 @@ import { openDb, withSession } from '../src/db.ts';
 import { notificationSentence } from '../src/notifications.ts';
 import { bridgeTokenHash } from '../src/orchestration-routes.ts';
 import { TestAuthzSync } from './fga-test.ts';
+import { clearOfTheHour } from './hour-edge.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -366,6 +367,7 @@ void test('an outer or guest asker still opens a card from a task without a work
 });
 
 void test('over an automatic cap the card waits for the asker', async () => {
+  await clearOfTheHour();
   const f = await fixture(['boss', 'doer']);
   const agent = await f.agent('boss');
   const task = await f.task(agent, 'boss');
@@ -376,6 +378,7 @@ void test('over an automatic cap the card waits for the asker', async () => {
 });
 
 void test('until the asker confirms, the work is theirs; confirming hands it to the executor', async () => {
+  await clearOfTheHour();
   const f = await fixture(['boss', 'doer', 'other']);
   const task = await f.task(await f.agent('boss'), 'boss');
   const theirs = await f.agent('other');
@@ -394,6 +397,7 @@ void test('until the asker confirms, the work is theirs; confirming hands it to 
 });
 
 void test('an Agent cannot pile up dispatches for the asker to confirm', async () => {
+  await clearOfTheHour();
   const f = await fixture(['boss', 'doer']);
   const task = await f.task(await f.agent('boss'), 'boss');
   const batch = (count: number) => f.send('boss', task, ...Array.from({ length: count }, () => request(user(f.ids.doer))));
@@ -801,6 +805,7 @@ const stopsWithTask: [string, (f: Company, task: string) => Promise<void>][] = [
 ];
 /** boss's Agent sends doer all the hour allows and one more, which waits for boss. */
 const fullHour = async () => {
+  await clearOfTheHour();
   const f = await fixture(['boss', 'chief', 'doer', 'other'], { boss: 'core', chief: 'core' });
   const task = await f.task(await f.agent('boss'), 'boss');
   const results = await f.send('boss', task, ...Array.from({ length: dispatchAutoCaps.perHour + 1 }, () => request(user(f.ids.doer))));

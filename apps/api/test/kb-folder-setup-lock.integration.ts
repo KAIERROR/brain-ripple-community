@@ -1044,7 +1044,8 @@ const readsPastTheRules = [
   'br_authz_kb_doc', 'br_departed_export', 'br_departed_export_held', 'br_departed_export_index',
   'br_kb_can_edit', 'br_kb_can_manage', 'br_kb_can_place',
   'br_kb_can_purge', 'br_kb_can_read', 'br_kb_can_read_revision', 'br_kb_docs_held_changed', 'br_kb_docs_organize_guard',
-  'br_kb_due_personal_spaces', 'br_kb_frozen_personal_spaces', 'br_kb_held_counts', 'br_kb_held_paths',
+  'br_kb_due_personal_spaces', 'br_kb_freeze_departed_personal_spaces', 'br_kb_frozen_personal_spaces',
+  'br_kb_held_counts', 'br_kb_held_paths',
   'br_kb_move_revision_space', 'br_kb_newly_held', 'br_kb_own_held', 'br_kb_personal_purge_tenants', 'br_kb_purge',
   'br_kb_purge_personal_space', 'br_kb_recheck_space', 'br_kb_revision_level', 'br_kb_revision_level_raise', 'br_kb_set_share_links',
   // A move into a channel's folder: the guard reads only the row being written and answers with a refusal.
@@ -1056,7 +1057,7 @@ const readsPastTheRules = [
   // Who would read a document after a move: people, never its text, and only for someone who may edit the document and
   // sees the target folder; nobody has either right in a folder that waits for its setup.
   'br_kb_move_readers',
-  'br_remove_member_rows',
+  'br_kb_unfreeze_returned_personal_spaces', 'br_remove_member_rows',
   // The rule of who else reads a document (211), which refuses a waiting folder; br_kb_user_can_read and
   // br_kb_channel_readable ask it and name no table themselves.
   'br_kb_users_can_read',
