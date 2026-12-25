@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
-import { after, beforeEach, test } from 'node:test';
+import { after, before, beforeEach, test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { sql } from 'kysely';
@@ -130,6 +130,32 @@ async function takeAll(work: () => Promise<void> = () => Promise.resolve()) {
     await done;
   })));
 }
+
+// The first connection to a database that was copied a moment ago can take longer than a sign-in waits for one, and the
+// tests below are not about that connection: it is made here. Each try has the same limit as a sign-in. Only a try that
+// ran out of time is followed by another one, and none begins after 28 seconds. More than one try is printed at the end.
+let firstConnectionTries = 0;
+let firstConnectionMs = 0;
+before(async () => {
+  const started = performance.now();
+  try {
+    await until(async () => {
+      firstConnectionTries += 1;
+      try {
+        await sql`select 1`.execute(signInDb);
+        return true;
+      } catch (error) {
+        if (error instanceof Error && error.message === 'Connection terminated due to connection timeout') return false;
+        throw error;
+      }
+    }, 'no sign-in connection within 30 seconds', 27_800);
+  } finally {
+    firstConnectionMs = Math.round(performance.now() - started);
+  }
+});
+after(() => {
+  if (firstConnectionTries > 1) console.log('first sign-in connection: ' + String(firstConnectionTries) + ' tries, ' + String(firstConnectionMs) + ' ms');
+});
 
 void test('the sign-in connections differ from the main pool only in their number, their name and how long one waits for them', async () => {
   const settings = (pool: typeof db) => withSystemTenant(pool, tenant, async (tx) => ({
