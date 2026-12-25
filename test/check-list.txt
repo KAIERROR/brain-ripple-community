@@ -1,0 +1,9 @@
+test/mutations/knowledge-agent-read-any-audience.patch
+test/mutations/knowledge-open-web-unrecorded.patch
+test/mutations/table-tools-read-without-kb-level.patch
+test/mutations/unanswered-list-window-differs-from-notice.patch
+test/mutations/unconfirmed-readers-check-after-asking-ignores-version.patch
+test/mutations/unconfirmed-readers-check-after-reuse.patch
+test/mutations/unconfirmed-readers-claim-open-on-refusal.patch
+test/mutations/unconfirmed-readers-no-check-after-asking.patch
+test/mutations/unconfirmed-readers-not-checked.patch
