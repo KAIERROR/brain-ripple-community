@@ -915,3 +915,76 @@ void test('dropping old buckets leaves a bucket with a slot inside the window as
   assert.equal(slots.take('kept'), null);
   assert.equal(slots.take('new'), null);
 });
+
+void test('removing an Agent message pushes a tombstone that is still an Agent message and has none of its Agent fields', async () => {
+  const names = ['agent_id', 'agent_owner_id', 'expects_reply', 'reply_to', 'depth', 'agent_name', 'agent_kind', 'locked',
+    'ask_summary', 'work_item_fact'] as const;
+  type Pushed = Extract<ServerEvent, { type: 'message.deleted' }>['message'];
+  /** The Agent fields a pushed message has, whatever their value. */
+  const agentFields = (message: Pushed) =>
+    Object.fromEntries(names.filter((name) => name in message).map((name) => [name, message[name]] as const));
+
+  const room = channelRecord.parse(await rest('a', '/channels', { name: 'rt-agent-rm-' + run, visibility: 'private', member_ids: [users.b] }));
+  const question = 'msg_' + randomUUID();
+  const answer = 'msg_' + randomUUID();
+  const agent = (who: Who) => ({ id: 'agt_rt_rm_' + who + '_' + run, name: 'RT ' + who + ' ' + run, taskId: 'tsk_' + randomUUID() });
+  const [asker, answerer] = [agent('a'), agent('b')];
+  // The API role cannot insert an Agent message, so the admin role writes the rows: a's Agent asks, and b's Agent has a
+  // held answer, which has a lock and a reply_to.
+  await withSystemTenant(admin, tenantId, async (tx) => {
+    for (const [who, { id, name, taskId }] of [['a', asker], ['b', answerer]] as const) {
+      const handoffId = 'hnd_' + randomUUID();
+      await sql`insert into agents (id, tenant_id, kind, name, owner_id, system_prompt, runtime, model, scope, capability)
+        values (${id}, ${tenantId}, 'personal', ${name}, ${users[who]}, 'test', 'bridge', '{"engine":"claude","model":""}'::jsonb,
+          '{}'::jsonb, '{"summary":"test"}'::jsonb)`.execute(tx);
+      await sql`insert into handoffs (id, tenant_id, origin_user_id, to_agent_id, hop, body)
+        values (${handoffId}, ${tenantId}, ${users[who]}, ${id}, 1, '{"hop":1,"context":{}}'::jsonb)`.execute(tx);
+      await sql`insert into agent_tasks (id, tenant_id, handoff_id, agent_id, origin_user_id, status, runtime, data_level,
+          request_id, finished_at)
+        values (${taskId}, ${tenantId}, ${handoffId}, ${id}, ${users[who]}, 'succeeded', 'bridge', 'public',
+          ${'req_' + randomUUID()}, now())`.execute(tx);
+    }
+    await sql`with place as (update channels set last_seq = last_seq + 1 where tenant_id = ${tenantId} and id = ${room.id}
+        returning last_seq)
+      insert into messages (id, tenant_id, channel_id, seq, topic, body, author_id, kind, agent_id, agent_owner_id, task_id,
+        expects_reply, depth)
+      select ${question}, ${tenantId}, ${room.id}, last_seq, 'agents', 'a question', ${users.a}, 'agent_message', ${asker.id},
+        ${users.a}, ${asker.taskId}, true, 1 from place`.execute(tx);
+    await sql`with place as (update channels set last_seq = last_seq + 1 where tenant_id = ${tenantId} and id = ${room.id}
+        returning last_seq)
+      insert into messages (id, tenant_id, channel_id, seq, topic, body, author_id, kind, agent_id, agent_owner_id, task_id,
+        expects_reply, reply_to, depth, agent_lock)
+      select ${answer}, ${tenantId}, ${room.id}, last_seq, 'agents', 'an answer', ${users.b}, 'agent_message', ${answerer.id},
+        ${users.b}, ${answerer.taskId}, false, ${question}, 2, 'money' from place`.execute(tx);
+  });
+
+  const clients = [await online('a'), await online('b')];
+  const pushed = async (client: Client, type: 'message.created' | 'message.deleted') => {
+    for (;;) {
+      const { event } = await client.next(type);
+      if ((event.type === 'message.created' || event.type === 'message.deleted') && event.message.id === answer) return event.message;
+    }
+  };
+  try {
+    await withSystemTenant(admin, tenantId, (tx) =>
+      notify(tx, { tenant_id: tenantId, scope: 'channel', conversation_id: room.id, kind: 'message.created', message_id: answer }));
+    for (const client of clients) {
+      const created = await pushed(client, 'message.created');
+      assert.equal(created.kind, 'agent_message');
+      assert.deepEqual(agentFields(created), { agent_id: answerer.id, agent_owner_id: users.b, expects_reply: false,
+        reply_to: question, depth: 2, agent_name: answerer.name, agent_kind: 'personal', locked: 'money' });
+    }
+    // a is the only core member here, so the removal takes effect at once.
+    const removal = messageRemovalRecord.parse(await rest('a', '/messages/' + answer + '/removal', { reason: 'other' }));
+    assert.deepEqual([removal.status, removal.sole_core], ['removed', true]);
+    for (const client of clients) {
+      const deleted = await pushed(client, 'message.deleted');
+      assert.equal(deleted.kind, 'agent_message', 'a tombstone keeps its kind');
+      assert.deepEqual(agentFields(deleted), {}, 'a tombstone has no Agent fields');
+      assert.deepEqual([deleted.body, deleted.deleted_by], ['', 'admin']);
+    }
+  } finally {
+    for (const client of clients) client.socket.close();
+    await Promise.all(clients.map((client) => client.closed));
+  }
+});
