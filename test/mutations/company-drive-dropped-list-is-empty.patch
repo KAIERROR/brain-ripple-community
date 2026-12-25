@@ -1,0 +1,15 @@
+# test: apps/api/test/company-drive.integration.ts
+# expect-red: a connection that drops while reading is an error, not a missing file or an empty folder
+diff --git a/apps/api/src/company-drive.ts b/apps/api/src/company-drive.ts
+index 9ae0f4aea..e4c3a472a 100644
+--- a/apps/api/src/company-drive.ts
++++ b/apps/api/src/company-drive.ts
+@@ -103,7 +103,7 @@ export function fixtureCompanyDrive(files: readonly FixtureCompanyFile[], pageSi
+     list: (link, folderId, page) => answer(() => {
+       const folder = find(link, folderId);
+       if (folder?.mime !== driveFolderType) throw new DriveUnavailableError('not_found');
+-      if (folder.trouble === 'breaks') throw new DriveUnavailableError('drive_error');
++      if (folder.trouble === 'breaks') return { files: [], next: null };
+       const inside = items.filter((item) => item.parent === folderId && item.trouble !== 'denied');
+       const from = page === null ? 0 : Number(page);
+       if (!Number.isInteger(from) || from < 0) throw new DriveUnavailableError('drive_error');
