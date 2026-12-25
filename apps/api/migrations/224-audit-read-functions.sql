@@ -1,5 +1,5 @@
--- The app adds audit records and reads two of their columns itself: tenant_id and seq, the newest number that a schedule
--- starts from. It reads the rest through functions, one for each purpose, each with its own check. Row security does not
+-- The app adds audit records and reads two of their columns itself, tenant_id and seq, to find the newest number of a tenant.
+-- It reads the rest through functions, one for each purpose, each with its own check. Row security does not
 -- narrow what these functions read, so each one that reads records compares the tenant (app.tenant_id) itself, and refuses
 -- when there is none. The app does not read the daily digests.
 --
