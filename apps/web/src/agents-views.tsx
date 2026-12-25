@@ -25,11 +25,13 @@ import { ActionLimitField } from './action-limit.tsx';
 import { ChangeDraftItems, ChangeDraftNotice, useChangeDrafts } from './change-drafts.tsx';
 import type { ChangeDraftsApi } from './change-drafts-api.ts';
 import { HumanPressRefused, approveOf, pressedByHuman, signedByHuman, useProofNeededCheck } from './human-press.ts';
+import type { SignedScope } from './human-press.ts';
 import { matchAgents, mentionUse } from './agent-mentions.ts';
 import { PersonalAiNotice, requestLevel, taskLevel, taskPersonalAiText } from './personal-ai-notice.tsx';
 import { staffJob, staffName } from './agent-name.ts';
 import { AgentText } from './agent-text.tsx';
 import { TakeoverNote } from './takeover-note.tsx';
+import { AllowTool } from './cards/allow-tool.tsx';
 import { approvalNotice, canCancelApprovalTask, canDecideApproval, fillNotice, fillRows, fillTitle, hasApprovableDetail, stepNow } from './cards/card-rules.ts';
 import { TaskSteps } from './cards/task-progress.tsx';
 import { WorkRow } from './cards/work-row.tsx';
@@ -246,7 +248,7 @@ const approvalStatusNames: Record<Approval['status'], string> = {
 
 export function ApprovalCard({ approval, agentName, me, busy, onDecide, onCancel }: {
   approval: Approval; agentName: string; me: string; busy: boolean;
-  onDecide: (decision: 'approve' | 'reject', human: Promise<string | undefined>) => void;
+  onDecide: (decision: 'approve' | 'reject', human: Promise<string | undefined>, scope?: SignedScope) => void;
   /** Cancel the task (the asker's, once its Agent is hidden from them); `human` as above. */
   onCancel?: (human: Promise<void>) => void;
 }) {
@@ -282,16 +284,17 @@ export function ApprovalCard({ approval, agentName, me, busy, onDecide, onCancel
           onCancel(human);
         }}>取消工作</button>}
       </div>
+      {open && canDecide && <AllowTool card={approval} disabled={!enabled}
+        onPress={human => { onDecide('approve', human, 'conversation_tool'); }} />}
     </article>
   );
 }
 
-/** Exported for its test. */
-export function useDecide(agents: AgentsState) {
+function useDecide(agents: AgentsState) {
   const { busy, error, run } = useRun(agents);
-  const decide = (approval: Approval, decision: 'approve' | 'reject', human: Promise<string | undefined>) => run(async () => {
+  const decide = (approval: Approval, decision: 'approve' | 'reject', human: Promise<string | undefined>, scope?: SignedScope) => run(async () => {
     const proof = await human;
-    const decided = await agents.api.decide(approval.id, decision, 'button', proof);
+    const decided = await agents.api.decide(approval.id, decision, 'button', proof, scope);
     agents.settle(decided);
   });
   return { busy, error, decide };
@@ -609,7 +612,7 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
               {approval && (
                 <ApprovalCard approval={approval} agentName={agentLabel(agents, approval.agent_id)} busy={decider.busy}
                   me={myId(agents)}
-                  onDecide={(decision, human) => { void decider.decide(approval, decision, human); }}
+                  onDecide={(decision, human, scope) => { void decider.decide(approval, decision, human, scope); }}
                   onCancel={human => { void run(() => cancelOne(agents.api, approval.task_id, agents.remember, human)); }} />
               )}
             </li>
