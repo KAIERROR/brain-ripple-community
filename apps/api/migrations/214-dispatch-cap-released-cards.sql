@@ -38,3 +38,4 @@ CREATE OR REPLACE FUNCTION br_dispatch_cap_hit(p_tenant text, p_origin text, p_a
           WHEN (SELECT count(*) FROM sent WHERE at >= date_trunc('hour', clock_timestamp() AT TIME ZONE 'Asia/Taipei')) >= 3 THEN 'hour'
           WHEN (SELECT count(*) FROM sent WHERE assignee = p_assignee_kind || ':' || p_assignee_id) >= 3 THEN 'assignee'
           END $$;
+
