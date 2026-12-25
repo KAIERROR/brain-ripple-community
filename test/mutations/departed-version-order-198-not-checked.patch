@@ -1,0 +1,19 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: migration 201 stops when the functions it replaces are not there yet
+diff --git a/apps/api/migrations/201-kb-departed-export-version.sql b/apps/api/migrations/201-kb-departed-export-version.sql
+index 2de9f566..3e68e910 100644
+--- a/apps/api/migrations/201-kb-departed-export-version.sql
++++ b/apps/api/migrations/201-kb-departed-export-version.sql
+@@ -4,12 +4,6 @@
+
+ -- This replaces functions of 198 and 199. Run before them, they would put the older ones back: stop instead.
+ DO $$ BEGIN
+-  IF NOT EXISTS (SELECT FROM pg_attribute a WHERE a.attrelid = 'public.kb_docs'::regclass AND a.attname = 'held'
+-        AND NOT a.attisdropped)
+-      OR to_regprocedure('public.br_kb_recheck_space(text, text)') IS NULL
+-      OR to_regprocedure('public.br_departed_export_held(text)') IS NULL THEN
+-    RAISE EXCEPTION 'migration 198 (level ceiling) must run before 201';
+-  END IF;
+   IF to_regprocedure('public.br_departed_export_check(text)') IS NULL
+       OR to_regprocedure('public.br_departed_export_index(text)') IS NULL
+       OR to_regprocedure('public.br_departed_export(text, text[])') IS NULL THEN
