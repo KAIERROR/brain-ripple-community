@@ -1,0 +1,15 @@
+# test: apps/api/test/company-drive.integration.ts
+# expect-red: text comes from plain, Office and Google files; other types are not supported
+diff --git a/apps/api/src/drive.ts b/apps/api/src/drive.ts
+index 8f4a60511..af813af89 100644
+--- a/apps/api/src/drive.ts
++++ b/apps/api/src/drive.ts
+@@ -117,7 +117,7 @@ export type DriveText = { text: string } | 'unsupported' | 'too_large';
+ 
+ /** The text of a downloaded (or exported) file, with the size cap. */
+ export async function driveFileText(mimeType: string, data: Uint8Array, limits: OfficeLimits = officeLimits): Promise<DriveText> {
+-  const kind = officeTypes.get(mimeType);
++  const kind = officeTypes.get(mimeType === googleSheet ? mimeType : '');
+   if (!kind && !textExportTypes.has(mimeType) && !textTypes.has(mimeType)) return 'unsupported';
+   if (data.byteLength > kbMaxFileBytes) return 'too_large';
+   let text: string;
