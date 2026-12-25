@@ -1,0 +1,15 @@
+# test: apps/web/src/message-removal-form-author.test.tsx
+# expect-red: the removal form names the Agent for an Agent's message and the person for a person's
+diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
+index b871a039b..d038d08f8 100644
+--- a/apps/web/src/conversation.tsx
++++ b/apps/web/src/conversation.tsx
+@@ -818,7 +818,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
+   const removalControls = (line: Line) => {
+     if (!removal || kind !== 'channel' || line.deleted_by) return { menu: menuFor(line, []), panel: null };
+     const open = removals.find(item => item.message_id === line.id);
+-    const author = speaker(line);
++    const author = name(line.author_id);
+     return {
+       menu: menuFor(line, open || removing === line.id ? []
+         : [{ label: `以${tierName('core')}身分移除`, danger: true, onPick: () => { setRemovalError(''); setRemoving(line.id); } }]),
