@@ -82,6 +82,10 @@ export interface SavedSpace {
   /** Documents above the ceiling that nobody can read now. */
   heldCount: number;
   aboveOwner: boolean;
+  /** The folder is frozen: its owner left, or is a member again and the folder is not unfrozen yet. */
+  ownerLeft: boolean;
+  /** The workspace admin raised the lowest level of a frozen folder; ownerBack: its owner is a member again. */
+  raisedFrozenFloor: { ownerBack: boolean } | null;
 }
 
 /** What the permission service has to be told after these saves: every folder, and every document that is in one. */
@@ -1531,6 +1535,18 @@ export class KbService {
     const maxLevel = input.max_level === undefined ? space.max_level : input.max_level;
     const becomesOthersPersonal = space.awaiting_setup && input.kind === 'personal' && input.owner_id !== session.userId;
     if ((othersPersonal || becomesOthersPersonal) && maxLevel !== space.max_level) throw new ApiError('FORBIDDEN');
+    // A higher lowest level for a frozen folder holds what it raises, with nobody to undo it: the workspace admin's only,
+    // its owner's too. The same level or a lower one is anyone's who may save the folder (no level means public).
+    // Its own query: level-ceiling-setting-passes-a-sync.patch names the select above line by line. That one locked the row.
+    const floor = (await sql<{ classification: DataLevel | null }>`select classification from kb_spaces
+      where tenant_id = ${session.tenantId} and id = ${space.id}`.execute(tx)).rows.at(0)?.classification;
+    const raisesFrozenFloor = space.kind === 'personal' && space.frozen_at !== null
+      && dataLevelRank[input.classification ?? 'public'] > dataLevelRank[floor ?? 'public'];
+    if (raisesFrozenFloor && !await asApp(tx, () => isWorkspaceAdmin(tx))) {
+      throw new ApiError('FORBIDDEN', '只有工作區管理員能調高已離開成員資料夾的最低等級。');
+    }
+    const ownerBack = raisesFrozenFloor && await asApp(tx, async () => (await sql`select from "member"
+      where "organizationId" = ${session.tenantId} and "userId" = ${space.owner_id}`.execute(tx)).rows.length > 0);
     await sql`update kb_spaces set kind = ${input.kind}, channel_id = ${input.channel_id},
       owner_id = ${input.owner_id}, unit_id = ${input.kind === 'unit' ? input.unit_id ?? null : null},
       classification = ${input.classification ?? null}, max_level = ${maxLevel},
@@ -1590,7 +1606,7 @@ export class KbService {
     // A setting that would hold a document people read now is refused. A folder that waited had no reader yet: its
     // documents above the ceiling are held, and the save stands. Outside personal spaces the floor stays within the ceiling.
     // A personal space that is frozen because its owner left has no reader either: a higher floor holds what it raises,
-    // which is then not in the owner's export any more, and the save stands. Whether the owner is a member again is not
+    // which is then not in the owner's export any more, and the save stands. Here, whether the owner is a member again is not
     // asked: a frozen space has no reader, as br_kb_can_read and br_kb_user_can_read ask for frozen_at is null. The kind
     // and the owner are asked again here, though a frozen space keeps both (above): they stay as guards of their own.
     // The sync (indexCommit) does ask whether the owner is a member again, because there it measures files by their tier.
@@ -1600,7 +1616,8 @@ export class KbService {
       throw new CeilingBelowDocs();
     }
     return { spaceId: space.id, maxLevel, docIds: docs.map((doc) => doc.id), firstSetup: space.awaiting_setup, looksPersonal, aboveOwner,
-      heldCount: marked.docs.filter((doc) => doc.held).length };
+      heldCount: marked.docs.filter((doc) => doc.held).length, ownerLeft: space.frozen_at !== null,
+      raisedFrozenFloor: raisesFrozenFloor ? { ownerBack } : null };
   }
 
   async listSpaces(session: DbSession, sourceId: string) {
@@ -1861,8 +1878,8 @@ export class KbService {
     const newFolders: string[] = [];
     const spaceInfo = new Map<string, { kind: string; owner_id: string | null; frozen: boolean }>();
     // Frozen: its owner has left. A member who has no tier now is not that; their space takes no file above its ceiling.
-    // Unlike saveSpace, which does not ask whether the owner is a member again (nobody reads a frozen space), this does:
-    // an owner who is back while frozen_at is still set is measured by their tier, the safer of the two.
+    // Unlike saveSpace, which asks whether the owner is a member again only to know whom to tell, this measures files by
+    // it: an owner who is back while frozen_at is still set is measured by their tier, the safer of the two.
     const infoOf = async (space: string) => {
       const known = spaceInfo.get(space);
       if (known) return known;

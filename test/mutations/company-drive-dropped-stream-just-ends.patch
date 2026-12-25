@@ -1,0 +1,14 @@
+# test: apps/api/test/company-drive.integration.ts
+# expect-red: a connection that drops while a file is opened fails the stream
+diff --git a/apps/api/src/company-drive.ts b/apps/api/src/company-drive.ts
+index 9ae0f4aea..95269a019 100644
+--- a/apps/api/src/company-drive.ts
++++ b/apps/api/src/company-drive.ts
+@@ -97,7 +97,6 @@ export function fixtureCompanyDrive(files: readonly FixtureCompanyFile[], pageSi
+   function* chunks(item: Item) {
+     const end = item.trouble === 'breaks' ? Math.floor(item.data.byteLength / 2) : item.data.byteLength;
+     for (let at = 0; at < end; at += chunkBytes) yield item.data.subarray(at, Math.min(at + chunkBytes, end));
+-    if (item.trouble === 'breaks') throw new DriveUnavailableError('drive_error');
+   }
+   return {
+     list: (link, folderId, page) => answer(() => {

@@ -1,0 +1,14 @@
+# test: apps/api/test/rls-archived-channel.integration.ts
+# expect-red: the step that says the channel is archived does not move the time of the last step its Agent reported
+diff --git a/apps/api/src/task-timeline.ts b/apps/api/src/task-timeline.ts
+index a3fb409..1c4a015 100644
+--- a/apps/api/src/task-timeline.ts
++++ b/apps/api/src/task-timeline.ts
+@@ -128,7 +128,6 @@ async function lastSteps(tx: DbTransaction, session: DbSession, ids: readonly st
+   if (ids.length === 0) return new Map<string, string | null>();
+   const rows = (await sql<{ id: string; at: Date | null }>`select k.id, (select e.created_at from task_events e
+       where e.tenant_id = ${session.tenantId} and e.task_id = k.id and e.type = 'step'
+-        and (e.payload ? 'bridge_id' or e.seq is null)
+       order by e.id desc limit 1) as at from unnest(${ids}::text[]) k(id)`.execute(tx)).rows;
+   return new Map(rows.map((row) => [row.id, row.at ? row.at.toISOString() : null]));
+ }
