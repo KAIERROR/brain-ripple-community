@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: a decision card that times out with cancel leaves a task that no longer waits for it, and its question, as they are
+diff --git a/apps/api/src/decisions.ts b/apps/api/src/decisions.ts
+--- a/apps/api/src/decisions.ts
++++ b/apps/api/src/decisions.ts
+@@ -325,8 +325,7 @@
+       join agent_tasks t on t.tenant_id = c.tenant_id and t.id = c.task_id
+       where c.tenant_id = ${session.tenantId} and c.origin_user_id = ${session.userId}
+         and c.status = 'pending' and c.due_at <= now()
+-        and c.on_timeout = 'cancel'
+-        and t.status = 'awaiting_decision'`.execute(tx)).rows;
++        and c.on_timeout = 'cancel'`.execute(tx)).rows;
+     if (cancelled.length > 0) {
+       const stopping = await this.o.lockTasks(tx, session, cancelled.map((row) => row.task_id), true);
+       await sql`select br_a2a_asks_cancelled(${stopping}::text[])`.execute(tx);

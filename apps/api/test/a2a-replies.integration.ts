@@ -819,6 +819,176 @@ void test('cancelling the asking task stops its question; a held reply approved 
   assert.deepEqual(await runsFor(question), []);
 });
 
+/** Reads Carol's decision cards, which first applies on_timeout to those past their due time. */
+const readCards = async () => {
+  const listed = await call('carol', '/decision-cards?status=expired');
+  assert.equal(listed.status, 200, JSON.stringify(listed.json));
+};
+type OnTimeout = 'stay' | 'recommended' | 'cancel';
+/** The running task asks Carol for a decision; returns the id of its card, which is not due yet. */
+async function deciding(asker: { id: string; token: string }, onTimeout: OnTimeout) {
+  assert.deepEqual(await events(asker.token, asker.id, [{ type: 'decision_request', question: '先做哪一個？',
+    options: [{ id: 'first', label: '先做 A' }, { id: 'second', label: '先做 B' }],
+    recommended: { option_id: 'first', reason: 'A 比較快' }, on_timeout: onTimeout }]), [{ index: 0, outcome: 'pending' }]);
+  const card = await cardOf('carol', asker.id);
+  assert.ok(card);
+  return card.id;
+}
+/** The time for these cards is over, for all of them at once: any read of her cards ends those that are due. */
+const pastDue = (cards: string[]) => sql`update decision_cards set due_at = now() - interval '1 minute'
+  where id = any(${cards}::text[])`.execute(admin);
+/** The running task asks Carol for a decision, and the time for it is over: the next read of her cards ends it. */
+async function overdue(asker: { id: string; token: string }, onTimeout: OnTimeout) {
+  await pastDue([await deciding(asker, onTimeout)]);
+}
+
+void test('a decision card that times out with cancel closes the question of its task; an answer after that starts nothing', async () => {
+  await freshCounts();
+  const room = await channel(['carol', 'bob'], { visibility: 'public' });
+  const bob = await bridgeOf('bob');
+  const asker = await asking(room);
+  const question = await ask(asker, [bobsOwn.id]);
+  const other = await asked(room, [bobsOwn.id]);
+  const task = await replyTask(question, bobsOwn.id);
+  await claim(bob.token, task);
+  await overdue(asker, 'cancel');
+  await readCards();
+  assert.equal((await statusOf(asker.id))?.status, 'cancelled');
+  assert.equal(await closedFor('bob', room, question), true);
+  assert.equal(await closedFor('bob', room, other.question), false);
+  // The answer is still posted; neither it nor the deadline starts a merged run.
+  const [late] = await answer(bob.token, task, '我知道');
+  assert.equal(late.outcome, 'posted', JSON.stringify(late));
+  assert.deepEqual(await runsFor(question), []);
+  await pastDeadline(question);
+  await orchestrator.expireAskGroups();
+  assert.deepEqual(await runsFor(question), []);
+  await complete(bob.token, task, '好');
+  // The question of her other task goes on as usual.
+  const otherTask = await replyTask(other.question, bobsOwn.id);
+  await claim(bob.token, otherTask);
+  assert.equal((await answer(bob.token, otherTask, '我知道'))[0].outcome, 'posted');
+  assert.equal((await runsFor(other.question)).length, 1);
+  await complete(bob.token, otherTask, '好');
+});
+
+void test('a decision card that times out with cancel closes the questions of the open tasks below its task too', async () => {
+  await freshCounts();
+  const room = await channel(['carol', 'bob'], { visibility: 'public' });
+  const bob = await bridgeOf('bob');
+  const above = await asking(room);
+  const below = await asking(room);
+  const question = await ask(below, [bobsOwn.id]);
+  const task = await replyTask(question, bobsOwn.id);
+  await claim(bob.token, task);
+  await sql`update handoffs set parent_task_id = ${above.id}, body = jsonb_set(body, '{parent_task_id}', to_jsonb(${above.id}::text))
+    where tenant_id = ${tenantId} and id = (select handoff_id from agent_tasks where id = ${below.id})`.execute(admin);
+  await overdue(above, 'cancel');
+  await readCards();
+  assert.equal((await statusOf(above.id))?.status, 'cancelled');
+  assert.equal((await statusOf(below.id))?.status, 'cancelled');
+  assert.equal(await closedFor('bob', room, question), true);
+  assert.equal((await answer(bob.token, task, '我知道'))[0].outcome, 'posted');
+  assert.deepEqual(await runsFor(question), []);
+  await complete(bob.token, task, '好');
+});
+
+void test('a decision card that times out with stay or recommended leaves the question of its task open', async () => {
+  await freshCounts();
+  const room = await channel(['carol', 'bob'], { visibility: 'public' });
+  const bob = await bridgeOf('bob');
+  for (const [onTimeout, status] of [['stay', 'awaiting_decision'], ['recommended', 'running']] as const) {
+    const asker = await asking(room);
+    const question = await ask(asker, [bobsOwn.id]);
+    await overdue(asker, onTimeout);
+    await readCards();
+    assert.equal((await statusOf(asker.id))?.status, status, onTimeout);
+    assert.equal(await closedFor('bob', room, question), false, onTimeout);
+    const task = await replyTask(question, bobsOwn.id);
+    await claim(bob.token, task);
+    assert.equal((await answer(bob.token, task, '我知道'))[0].outcome, 'posted', onTimeout);
+    assert.equal((await runsFor(question)).length, 1, onTimeout);
+    await complete(bob.token, task, '好');
+    assert.equal((await call('carol', '/tasks/' + asker.id + '/cancel', {})).status, 200, onTimeout);
+  }
+});
+
+void test('a decision card that times out with cancel leaves a task that no longer waits for it, and its question, as they are', async () => {
+  await freshCounts();
+  const room = await channel(['carol', 'bob'], { visibility: 'public' });
+  const asker = await asking(room);
+  const question = await ask(asker, [bobsOwn.id]);
+  await overdue(asker, 'cancel');
+  await sql`update agent_tasks set status = 'on_hold' where id = ${asker.id}`.execute(admin);
+  await readCards();
+  assert.equal((await statusOf(asker.id))?.status, 'on_hold');
+  assert.equal(await closedFor('bob', room, question), false);
+  assert.equal((await call('carol', '/tasks/' + asker.id + '/cancel', {})).status, 200);
+});
+
+void test('several decision cards in one read: only the one past its time with cancel closes the question of its task', async () => {
+  await freshCounts();
+  const room = await channel(['carol', 'bob'], { visibility: 'public' });
+  const asks: { id: string; question: string; card: string }[] = [];
+  for (const onTimeout of ['cancel', 'stay', 'cancel'] as const) {
+    const asker = await asking(room);
+    asks.push({ id: asker.id, question: await ask(asker, [bobsOwn.id]), card: await deciding(asker, onTimeout) });
+  }
+  // The third card, with cancel too, is not due yet.
+  const [due, stays, early] = asks;
+  await pastDue([due.card, stays.card]);
+  await readCards();
+  assert.deepEqual(await Promise.all(asks.map(async ({ id }) => (await statusOf(id))?.status)),
+    ['cancelled', 'awaiting_decision', 'awaiting_decision']);
+  assert.deepEqual(await Promise.all(asks.map(({ question }) => closedFor('bob', room, question))), [true, false, false]);
+  for (const { id } of [stays, early]) assert.equal((await call('carol', '/tasks/' + id + '/cancel', {})).status, 200);
+});
+
+void test('an answered decision card past its time leaves the question open while its task waits for the next card', async () => {
+  await freshCounts();
+  const room = await channel(['carol', 'bob'], { visibility: 'public' });
+  const waiting = await asking(room);
+  const open = await ask(waiting, [bobsOwn.id]);
+  const answered = await deciding(waiting, 'cancel');
+  const chosen = await call('carol', '/decision-cards/' + answered, { option_id: 'first' });
+  assert.equal(chosen.status, 200, JSON.stringify(chosen.json));
+  await deciding(waiting, 'stay');
+  // Another task whose card is due and not answered: without one, the read ends nothing.
+  const ending = await asking(room);
+  const closed = await ask(ending, [bobsOwn.id]);
+  await pastDue([answered, await deciding(ending, 'cancel')]);
+  await readCards();
+  assert.equal((await statusOf(ending.id))?.status, 'cancelled');
+  assert.equal(await closedFor('bob', room, closed), true);
+  assert.equal((await statusOf(waiting.id))?.status, 'awaiting_decision');
+  assert.equal(await closedFor('bob', room, open), false);
+  assert.equal((await call('carol', '/tasks/' + waiting.id + '/cancel', {})).status, 200);
+});
+
+void test('a timeout that cancels locks the question before the asking Agent, in the order of an answer', async () => {
+  await freshCounts();
+  const room = await channel(['carol', 'bob'], { visibility: 'public' });
+  const asker = await asking(room);
+  const question = await ask(asker, [bobsOwn.id]);
+  await overdue(asker, 'cancel');
+  // While the question is held elsewhere, as by an answer, the timeout waits for it without the Agent's row.
+  const { agentRow, read } = await admin.transaction().execute(async (tx) => {
+    await sql`select 1 from agent_ask_groups where message_id = ${question} for update`.execute(tx);
+    const { pid } = (await sql<{ pid: number }>`select pg_backend_pid() as pid`.execute(tx)).rows[0];
+    const reading = readCards();
+    await waitUntil(async () => (await sql`select from pg_stat_activity where ${pid}::int = any(pg_blocking_pids(pid))
+      and query like '%br_a2a_asks_cancelled%'`.execute(admin)).rows.length > 0 || undefined,
+    10_000, 'the timeout to reach the question');
+    const row = await sql`select 1 from agents where id = ${fixtures.carolsOwn.id} for no key update nowait`.execute(tx)
+      .then(() => 'free', (error: unknown) => (error as { code?: string }).code);
+    return { agentRow: row, read: reading };
+  });
+  await read;
+  assert.equal(agentRow, 'free');
+  assert.equal((await statusOf(asker.id))?.status, 'cancelled');
+  assert.equal(await closedFor('bob', room, question), true);
+});
+
 void test('the sweep leaves a question that is being answered for the next pass; both at once merge once', async () => {
   await freshCounts();
   const room = await channel(['carol', 'alice', 'bob'], { visibility: 'public' });

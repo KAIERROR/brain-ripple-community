@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: several decision cards in one read: only the one past its time with cancel closes the question of its task
+diff --git a/apps/api/src/decisions.ts b/apps/api/src/decisions.ts
+--- a/apps/api/src/decisions.ts
++++ b/apps/api/src/decisions.ts
+@@ -324,7 +324,7 @@
+     const cancelled = (await sql<{ task_id: string }>`select c.task_id from decision_cards c
+       join agent_tasks t on t.tenant_id = c.tenant_id and t.id = c.task_id
+       where c.tenant_id = ${session.tenantId} and c.origin_user_id = ${session.userId}
+-        and c.status = 'pending' and c.due_at <= now()
++        and c.status = 'pending'
+         and c.on_timeout = 'cancel'
+         and t.status = 'awaiting_decision'`.execute(tx)).rows;
+     if (cancelled.length > 0) {
