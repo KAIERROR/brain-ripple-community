@@ -18,7 +18,8 @@ const hint = (box: Locator) => box.evaluate(element => {
   if (!line || !caret) return null;
   const oneLine = document.createElement('div');
   oneLine.textContent = line.getAttribute('data-placeholder');
-  Object.assign(oneLine.style, { position: 'absolute', visibility: 'hidden', whiteSpace: 'nowrap', font: getComputedStyle(line).font });
+  const { fontFamily, fontSize, fontWeight, lineHeight } = getComputedStyle(line);
+  Object.assign(oneLine.style, { position: 'absolute', visibility: 'hidden', whiteSpace: 'nowrap', fontFamily, fontSize, fontWeight, lineHeight });
   document.body.append(oneLine);
   const height = oneLine.getBoundingClientRect().height;
   oneLine.remove();
@@ -60,6 +61,7 @@ test('on a phone the message box for an Agent at work grows to show all of its l
   await box.fill('[慢] 整理這週的會議');
   await box.press('Enter');
   await expect(page.getByRole('button', { name: '停止', exact: true })).toBeVisible();
+  await expect(box.locator('p')).toHaveAttribute('data-placeholder', /補充指示/);
   await expect.poll(() => hint(box)).toEqual({ lines: 2, caretAtStart: true, whole: true });
   await expect(box).toBeInViewport({ ratio: 1 });
   await shot(page, 'agent-at-work-hint-phone');
