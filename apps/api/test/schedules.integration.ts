@@ -1317,7 +1317,7 @@ function taipei(at: number) {
 /** Scheduler and company for an outage test. Nothing works the fire queue here, so every firing pg-boss sent stays in it.
  *  The times are made from now, far from this minute: whenever this runs, no schedule is due by itself. */
 async function outageWorld() {
-  const scheduler = new Scheduler({ connectionString: url, log: () => undefined, cronWorkerIntervalSeconds: 1 });
+  const scheduler = new Scheduler({ connectionString: url ?? '', log: () => undefined, cronWorkerIntervalSeconds: 1 });
   await scheduler.start();
   const passQueue = 'cron-pass-' + randomUUID().slice(0, 8);
   const made: string[] = [];
