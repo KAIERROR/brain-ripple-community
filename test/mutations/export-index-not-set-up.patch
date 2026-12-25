@@ -1,14 +1,14 @@
 # test: apps/api/test/departed-export.integration.ts
 # expect-red: the database gives no document of a folder that is not set up, also when asked for it by id
-diff --git a/apps/api/migrations/199-kb-departed-export-parts.sql b/apps/api/migrations/199-kb-departed-export-parts.sql
-index aed994f..198fe69 100644
---- a/apps/api/migrations/199-kb-departed-export-parts.sql
-+++ b/apps/api/migrations/199-kb-departed-export-parts.sql
-@@ -29,7 +29,6 @@
-       SELECT doc.id, doc.path, octet_length(doc.title) + octet_length(doc.body)
-         FROM kb_docs doc JOIN kb_spaces s ON s.tenant_id = doc.tenant_id AND s.id = doc.space_id
-         WHERE doc.tenant_id = p_tenant AND s.kind = 'personal' AND s.owner_id = br_user()
+diff --git a/apps/api/migrations/201-kb-departed-export-version.sql b/apps/api/migrations/201-kb-departed-export-version.sql
+index 2de9f566..411baa91 100644
+--- a/apps/api/migrations/201-kb-departed-export-version.sql
++++ b/apps/api/migrations/201-kb-departed-export-version.sql
+@@ -130,7 +130,6 @@ CREATE OR REPLACE FUNCTION br_departed_export_index(p_tenant text) RETURNS TABLE
+         JOIN kb_revisions r ON r.tenant_id = doc.tenant_id AND r.doc_id = doc.id AND r.rev = doc.departed_rev
+         WHERE doc.tenant_id = p_tenant AND s.owner_id = br_user()
+           AND s.frozen_at IS NOT NULL
 -          AND NOT s.awaiting_setup
            AND NOT doc.held
-         ORDER BY doc.path, doc.id;
+         ORDER BY r.path, doc.id;
    END $$;
