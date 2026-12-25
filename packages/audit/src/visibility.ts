@@ -72,6 +72,9 @@ export const auditVisibility = {
   'bridge.paired': always('bridge'),
   'bridge.revoked': always('bridge'),
   'bridge.desktop_key_mismatch': always('bridge'),
+  // Its record names the pairing that was asked for, not a Bridge: there is none yet.
+  'bridge.pairing_confirmed': always(null),
+  'bridge.token_renewed': always('bridge'),
   'computer_use.step_allowed': always('task', 'act', 'via'),
   'computer_use.grant_made': always('grant', 'approval_id'),
   'computer_use.grant_ended': always('grant', 'end_reason'),

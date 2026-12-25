@@ -23,6 +23,7 @@ import {
 } from './dm-world.ts';
 import type { Who } from './dm-world.ts';
 import { clearOfTheHour } from './hour-edge.ts';
+import { confirmedPair } from './pair-confirmed.ts';
 
 type Agent = Awaited<ReturnType<typeof agent>>;
 type EngineInput = Parameters<LocalEngine['run']>[0];
@@ -135,7 +136,7 @@ const started: RunningBridge[] = [];
 async function paired(who: Who) {
   const known = tokens.get(who);
   if (known) return known;
-  const { status, json } = await call(who, '/bridges', { device_name: unique('測試筆電') });
+  const { status, json } = await call(who, '/bridges', await confirmedPair((p, b) => call(who, p, b), { device_name: unique('測試筆電') }));
   assert.equal(status, 201, JSON.stringify(json));
   const result = bridgePairResult.parse(json);
   const made = { id: result.bridge.id, token: result.token };
