@@ -110,7 +110,7 @@ jobs:
           datastore=(-e OPENFGA_DATASTORE_ENGINE=postgres -e "OPENFGA_DATASTORE_URI=postgres://openfga:openfga@postgres:5432/openfga?sslmode=disable")
           docker run --rm --network "$network" "${datastore[@]}" "$OPENFGA_IMAGE" migrate
           docker run -d --name openfga --network "$network" -p 127.0.0.1:8089:8080 "${datastore[@]}" \
-            -e OPENFGA_PLAYGROUND_ENABLED=false -e OPENFGA_METRICS_ENABLED=false \
+            -e OPENFGA_PLAYGROUND_ENABLED=false -e OPENFGA_METRICS_ENABLED=false -e OPENFGA_LOG_FORMAT=json \
             -e OPENFGA_AUTHN_METHOD=preshared -e "OPENFGA_AUTHN_PRESHARED_KEYS=$OPENFGA_TEST_TOKEN" \
             "$OPENFGA_IMAGE" run
           for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:8089/healthz && exit 0; sleep 1; done
@@ -129,6 +129,21 @@ jobs:
           pnpm db:seed
           pnpm audit:verify
           pnpm --filter @brain-ripple/api test:integration:parallel $files
+      # GitHub prints the PostgreSQL log itself. Only these fields, never what a request asked or got back.
+      - name: Slow or failed OpenFGA requests
+        if: failure()
+        timeout-minutes: 2
+        run: |
+          docker logs openfga 2>&1 | jq -rRn '
+            [inputs | fromjson? | objects | { at: (.timestamp | numbers // 0), level, code: .grpc_code, queries: .datastore_query_count,
+              what: (.grpc_method // (.msg | tostring | gsub("[\r\n]+"; " ") | .[:160])), ms: (.query_duration_ms // 0 | tonumber? // 0),
+              store: ((.store_id | strings | select(test("^[0-9A-Z]{26}\\z")) | .[-6:]) // "-"),
+              unanswered: ([.raw_response | objects | .result | objects | .[] | objects | select(has("error"))] | length) }] as $all
+            | ($all | map(select(.level == "error"))) as $errors
+            | ($all | map(select(.level != "error" and .ms > 500))) as $slow
+            | "\($all | length) lines, \($errors | length) errors, \($slow | length) other requests over 500 ms. The first 100 errors and the 100 slowest, by the time they ended (UTC):",
+              ($errors[:100] + ($slow | sort_by(-.ms)[:100]) | sort_by(.at)[]
+                | "\(.at | todate[11:19]).\(.at * 1000 % 1000 | tostring | ("00" + .)[-3:]) \(.level) \(.what) \(.ms) ms, code \(.code), queries \(.queries), store \(.store), \(.unanswered) without an answer")' || true
 
   # The check that main requires: red unless every part passed (failed, cancelled and skipped are all red).
   integration:

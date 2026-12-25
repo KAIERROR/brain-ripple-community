@@ -231,6 +231,8 @@ export interface TaskRow {
   taken_over_by?: string | null; taken_over_from_user_id?: string | null;
   /** The dispatch card this task was opened for (dispatch-tasks.ts); never set on its sub-tasks. */
   dispatch_card_id?: string | null;
+  /** Set once by the database, when the task first runs; a later run does not move it. */
+  first_claimed_at?: Date | null;
 }
 
 export function statusChannelOf(handoff: Handoff) {
@@ -261,7 +263,7 @@ export const entryKindOf = (task: Pick<TaskRow, 'origin' | 'handoff'>): TaskEntr
 const taskColumns = sql`t.*, h.body as handoff`;
 const taskFrom = sql`agent_tasks t join handoffs h on h.tenant_id = t.tenant_id and h.id = t.handoff_id`;
 
-/** The task as `viewer` reads it: only the person who asked is told that it may control their Mac. */
+/** The task as `viewer` reads it: only the person who asked is told when it started and that it may control their Mac. */
 export function toTask(row: TaskRow, viewer: Pick<DbSession, 'userId'>): AgentTask {
   return taskRecord.parse({
     id: row.id, tenant_id: row.tenant_id, request_id: row.request_id, handoff: row.handoff, agent_id: row.agent_id,
@@ -272,6 +274,7 @@ export function toTask(row: TaskRow, viewer: Pick<DbSession, 'userId'>): AgentTa
     },
     summary: row.summary, result: row.result, error_kind: row.error_kind, error_message: row.error_message,
     run_record_id: row.run_record_id, created_at: iso(row.created_at), updated_at: iso(row.updated_at),
+    ...(row.origin_user_id === viewer.userId && { started_at: row.first_claimed_at ? iso(row.first_claimed_at) : null }),
     action_ceiling: ceilingOf(row), message_id: row.message_id ?? null, progress: row.progress ?? null,
     context_note: row.context_note ? contextNoteText[row.context_note] : null,
     data_level: row.data_level,
