@@ -8,6 +8,7 @@
 use std::{
     collections::{BTreeMap, HashMap},
     sync::{
+        atomic::{AtomicUsize, Ordering},
         mpsc::{channel, Receiver, Sender},
         Arc, Mutex,
     },
@@ -59,9 +60,10 @@ mod keys;
 
 use bridge::{TokenStore, Unreadable};
 use keys::{
-    bridge_answer, busy_answer, listed_accounts, move_at_start, move_kind, move_token, AndOldKeys,
-    Answer, HelperTokens, Keys, Kind, Move, OldItems, OldPlace, OldPlaces, Request,
-    BRIDGE_KEYS_LINE_MAX, BRIDGE_KEYS_PREFIX, DUMP_MAX, MOST_MOVE_TRIES, OLD_USER_MCP_SERVICE,
+    answer_and_free, bridge_answer, busy_answer, listed_accounts, move_at_start, move_kind,
+    move_token, AndOldKeys, Answer, HelperTokens, Keys, Kind, Move, OldItems, OldPlace, OldPlaces,
+    Request, BRIDGE_KEYS_LINE_MAX, BRIDGE_KEYS_PREFIX, DUMP_MAX, MOST_MOVE_TRIES,
+    OLD_USER_MCP_SERVICE,
 };
 
 /// Each kind's items, by account.
@@ -814,6 +816,33 @@ fn main() {
             .and_then(|answer| serde_json::from_str::<serde_json::Value>(&answer).ok())
             == Some(serde_json::json!({ "keys": "k1", "answer": "ok" }))
             && helper.asked() == ["delete user-mcp default.s1"],
+        &mut lines,
+    );
+    // Four at once is the most: the Bridge sends the fifth as soon as it reads the first answer.
+    let in_flight = AtomicUsize::new(4);
+    let mut held_when_sent = None;
+    answer_and_free(
+        &request(Some(line_key)),
+        &Helper::new(),
+        line_key,
+        &in_flight,
+        |_| held_when_sent = Some(in_flight.load(Ordering::SeqCst)),
+    );
+    let unanswered = AtomicUsize::new(1);
+    let mut sent = false;
+    answer_and_free(
+        &request(None),
+        &Helper::new(),
+        line_key,
+        &unanswered,
+        |_| sent = true,
+    );
+    check(
+        "a keys request gives its place back before its answer goes out",
+        held_when_sent == Some(3)
+            && in_flight.load(Ordering::SeqCst) == 3
+            && !sent
+            && unanswered.load(Ordering::SeqCst) == 0,
         &mut lines,
     );
 

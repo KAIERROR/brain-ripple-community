@@ -16,6 +16,7 @@ use std::{
     io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::atomic::{AtomicUsize, Ordering},
     time::Duration,
 };
 
@@ -826,6 +827,22 @@ fn keys_request(line: &str, line_key: &str) -> Option<(serde_json::Map<String, V
 pub fn busy_answer(line: &str, line_key: &str) -> Option<String> {
     let (_, id) = keys_request(line, line_key)?;
     Some(json!({ "keys": id, "answer": "failed" }).to_string() + "\n")
+}
+
+/// Answers one keys request that holds a place in `in_flight`. The place is free again before the answer goes out: the
+/// Bridge sends its next request as soon as it reads the answer, and that one must not be refused.
+pub fn answer_and_free(
+    line: &str,
+    keys: &dyn Keys,
+    line_key: &str,
+    in_flight: &AtomicUsize,
+    send: impl FnOnce(&str),
+) {
+    let answer = bridge_answer(line, keys, line_key);
+    in_flight.fetch_sub(1, Ordering::SeqCst);
+    if let Some(answer) = answer {
+        send(&answer);
+    }
 }
 
 /// The answer to one Bridge line, or None when it is not a keys request (see [`keys_request`]). Keys go out only for

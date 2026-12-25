@@ -1,0 +1,16 @@
+# test: apps/desktop/src-tauri/tests/keys_move.rs
+# expect-red: a keys request gives its place back before its answer goes out
+diff --git a/apps/desktop/src-tauri/src/keys.rs b/apps/desktop/src-tauri/src/keys.rs
+index 0000000..0000000 100644
+--- a/apps/desktop/src-tauri/src/keys.rs
++++ b/apps/desktop/src-tauri/src/keys.rs
+@@ -839,8 +839,8 @@ pub fn answer_and_free(
+     send: impl FnOnce(&str),
+ ) {
+     let answer = bridge_answer(line, keys, line_key);
+-    in_flight.fetch_sub(1, Ordering::SeqCst);
+     if let Some(answer) = answer {
+         send(&answer);
+     }
++    in_flight.fetch_sub(1, Ordering::SeqCst);
+ }

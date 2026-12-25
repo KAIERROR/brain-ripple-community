@@ -44,7 +44,8 @@ pub fn parse_status_line(line: &str) -> Option<usize> {
 
 /// A Bridge stdout line longer than this is dropped unread (folder answers stay far below it).
 const STDOUT_LINE_MAX: usize = 1024 * 1024;
-/// Keys requests answered at once; one more is answered "failed" right away.
+/// Keys requests answered at once; one more is answered "failed" right away. The Bridge sends no more than this and
+/// queues the rest (askedAtOnce in apps/bridge/src/user-mcp-keys.ts).
 const KEYS_IN_FLIGHT: usize = 4;
 
 /// A fresh random key for one Bridge start (32 hex characters), handed over on stdin line 4. Empty when there are no
@@ -959,12 +960,15 @@ impl Supervisor {
                         let in_flight = in_flight.clone();
                         std::thread::spawn(move || {
                             let keys = keys();
-                            if let Some(answer) =
-                                crate::keys::bridge_answer(&asked, keys.as_ref(), &line_key)
-                            {
-                                channel.send_line(&answer);
-                            }
-                            in_flight.fetch_sub(1, Ordering::SeqCst);
+                            crate::keys::answer_and_free(
+                                &asked,
+                                keys.as_ref(),
+                                &line_key,
+                                &in_flight,
+                                |answer| {
+                                    channel.send_line(answer);
+                                },
+                            );
                         });
                         continue;
                     }

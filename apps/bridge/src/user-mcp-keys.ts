@@ -20,6 +20,8 @@ export const keysPrefix = 'BRIDGE_KEYS ';
 const longestValue = 4000;
 /** The app starts its helper for each request; a few seconds is normal, this is not. */
 const answerWaitMs = 15_000;
+/** The app answers this many requests at once and refuses one more (KEYS_IN_FLIGHT in bridge.rs): the rest wait here. */
+const askedAtOnce = 4;
 
 const serverKeyPattern = /^[0-9a-f]{32}$/;
 const settingPattern = /^[A-Za-z0-9_-]{1,64}$/;
@@ -60,21 +62,34 @@ export interface AppKeys {
   store: UserMcpKeyStore;
   /** True when the line is the app's answer to a keys request: then it is this store's alone, and nothing else reads it. */
   answer: (line: ChannelLine) => boolean;
-  /** No answer comes any more (stdin ended): every wait ends now as "could not be read". */
+  /** No answer comes any more (stdin ended): every wait, sent or queued, ends now as "could not be read". */
   close: () => void;
 }
 
 /** The keys as the desktop app keeps them. `write`: one whole stdout line. `lineKey`: from stdin line 4. */
 export function appKeyStore(write: (line: string) => void, lineKey: string, waitMs = answerWaitMs): AppKeys {
   const waiting = new Map<string, (answer: Answer | null) => void>();
+  /** Not sent yet, oldest first. Each one goes out, or ends when the store is closed, as soon as a place is free. */
+  const queued: (() => void)[] = [];
   let closed = false;
+  const sendQueued = () => {
+    while (waiting.size < askedAtOnce) {
+      const send = queued.shift();
+      if (!send) return;
+      send();
+    }
+  };
   const ask = (request: Record<string, string>) => new Promise<Answer | null>(resolve => {
-    if (closed) { resolve(null); return; }
-    const id = randomUUID();
-    const timer = setTimeout(() => { done(null); }, waitMs);
-    const done = (answer: Answer | null) => { clearTimeout(timer); waiting.delete(id); resolve(answer); };
-    waiting.set(id, done);
-    write(keysPrefix + JSON.stringify({ id, line_key: lineKey, ...request }) + '\n');
+    queued.push(() => {
+      if (closed) { resolve(null); return; }
+      const id = randomUUID();
+      // The wait for an answer starts here, not while the request was queued.
+      const timer = setTimeout(() => { done(null); }, waitMs);
+      const done = (answer: Answer | null) => { clearTimeout(timer); waiting.delete(id); resolve(answer); sendQueued(); };
+      waiting.set(id, done);
+      write(keysPrefix + JSON.stringify({ id, line_key: lineKey, ...request }) + '\n');
+    });
+    sendQueued();
   });
   const store: UserMcpKeyStore = {
     async read(setting, serverKey) {

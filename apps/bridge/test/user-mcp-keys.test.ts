@@ -1,10 +1,11 @@
+import { readFileSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inspect } from 'node:util';
 import { mcpServerKey, mcpTargetNorm, mcpTools } from '@brain-ripple/contracts/mcp-identity';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { serveDesktop, type ChannelLine } from '../src/desktop-channel.ts';
 import { engineEnv } from '../src/engine.ts';
@@ -70,6 +71,10 @@ const none = { env: {}, headers: {} };
 const one = 'account-1';
 const two = 'account-2';
 const server = 'a'.repeat(32);
+
+/** How many keys requests the app answers at once, from its own source. */
+const takesAtOnce = Number(/^const KEYS_IN_FLIGHT: usize = (\d+);$/m.exec(
+  readFileSync(new URL('../../desktop/src-tauri/src/bridge.rs', import.meta.url), 'utf8'))?.[1]);
 
 let dir = '';
 beforeEach(async () => {
@@ -252,6 +257,36 @@ describe('the keys of one server, kept by the desktop app', () => {
     expect(app.lines).toHaveLength(2);
   });
 
+  it('ends the requests still in the queue too when the channel ends, and sends none of them', async () => {
+    const keys = appStore(60_000);
+    app.mode = 'silent';
+    const waits = Array.from({ length: takesAtOnce + 3 }, (_, index) => keys.store.read('account-' + String(index), server));
+    expect(app.lines).toHaveLength(takesAtOnce);
+    keys.close();
+    expect(await ended(waits)).not.toBe('still waiting');
+    for (const wait of waits) await expect(wait).rejects.toThrow('鑰匙圈');
+    expect(app.lines).toHaveLength(takesAtOnce);
+  });
+
+  it('counts the wait for an answer from the moment a request is sent, not from when it was queued', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      const keys = appKeyStore(line => { app.lines.push(line); }, lineKey, 1_000);
+      const stuck = Promise.allSettled(Array.from({ length: takesAtOnce }, () => keys.store.read(two, server)));
+      const last = keys.store.read(one, server).then(() => 'read', () => 'given up');
+      await vi.advanceTimersByTimeAsync(999);
+      expect(asked().map(({ setting: of }) => of)).toEqual(Array.from({ length: takesAtOnce }, () => two));
+      await vi.advanceTimersByTimeAsync(1);
+      expect((await stuck).every(({ status }) => status === 'rejected')).toBe(true);
+      expect(asked().at(-1)).toMatchObject({ op: 'read', setting: one });
+      await vi.advanceTimersByTimeAsync(999);
+      expect(keys.answer(JSON.stringify({ keys: asked().at(-1)?.['id'], answer: 'none' }))).toBe(true);
+      expect(await last).toBe('read');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('the app\'s answers on the folder channel reach the store, and get no reply of their own', async () => {
     const keys = appKeyStore(line => { app.lines.push(line); }, lineKey, 60_000);
     const replies: string[] = [];
@@ -280,6 +315,30 @@ describe('the keys of one server, kept by the desktop app', () => {
 });
 
 describe('starting the servers with their keys', () => {
+  it('more servers than the app answers at once all get their keys, also when two runs start together', async () => {
+    let out = 0;
+    let most = 0;
+    const keys = appKeyStore(line => {
+      // As bridge.rs does: one more than it takes is answered "failed" right away.
+      const { id } = JSON.parse(line.slice(keysPrefix.length)) as { id: string };
+      if (out >= takesAtOnce) { setImmediate(() => { keys.answer(JSON.stringify({ keys: id, answer: 'failed' })); }); return; }
+      out += 1;
+      most = Math.max(most, out);
+      const answer = answerOf(line);
+      setTimeout(() => { out -= 1; keys.answer(answer ?? ''); }, 5);
+    }, lineKey, 60_000);
+    const servers = await Promise.all(Array.from({ length: takesAtOnce * 2 + 1 }, (_, index) => web(`https://mcp-${String(index)}.example.test/mcp`)));
+    const headers = (index: number) => ({ 'X-Key': 'T3stOnly-' + String(index) });
+    for (const [index, { id, accepted: { server_key } }] of servers.entries()) {
+      app.items.set(id, Buffer.from(JSON.stringify({ setting: id, server_key, env: {}, headers: headers(index) })).toString('base64'));
+    }
+    for (const { entries, failed } of await Promise.all([userMcpEntries(servers, keys.store), userMcpEntries(servers, keys.store)])) {
+      expect(failed).toEqual([]);
+      expect(entries.map(({ launch }) => launch)).toEqual(servers.map(({ address }, index) => ({ ...address, headers: headers(index) })));
+    }
+    expect(most).toBe(takesAtOnce);
+  });
+
   it('each server gets its own keys, and Claude Code gets none', async () => {
     const { store } = appStore();
     const [first, second] = [await stdio('first'), await stdio('second')];
