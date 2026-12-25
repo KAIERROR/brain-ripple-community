@@ -45,3 +45,4 @@ export async function stoppedAfter(tx: DbTransaction, session: DbSession, newest
     where tenant_id = ${session.tenantId} and seq > ${newest}::bigint and ${endsMine(session)}) as stopped`.execute(tx)).rows.at(0);
   return found?.stopped !== false;
 }
+
