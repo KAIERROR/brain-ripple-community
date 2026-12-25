@@ -823,7 +823,12 @@ void test('marked during the claim by words of a run that used this computer\'s 
 const lookedUp = (taskId: string) => sql`update agent_tasks set people_touched = true
   where tenant_id = ${tenantId} and id = ${taskId}`.execute(admin);
 
+/** Sentences the server's own speech check lets through: with it on, only the mark refuses them below. */
+const fixedQuestion = '請問目前進度如何？';
+const fixedAnswer = '進行中。';
+
 void test('a task that looked people up asks nobody: its next claim gives no list, and a question it sends is refused', async () => {
+  speech.real = true;
   const room = await erinsRoom();
   const asker = await asking(room, 'erin', erinsOwn.id);
   assert.deepEqual(idsOf((await claimedAgain(asker)).a2a), erinsFour(), 'not marked yet');
@@ -831,22 +836,42 @@ void test('a task that looked people up asks nobody: its next claim gives no lis
   assert.equal(await checked(asker), null, 'nothing else stops it');
   const before = await said(room);
   assert.equal((await claimedAgain(asker)).a2a, undefined);
-  assert.deepEqual(await write(asker, [erinsSecond.id]), denied('permission'));
+  assert.deepEqual(await write(asker, [erinsSecond.id], fixedQuestion), denied('permission'));
   assert.deepEqual(await said(room), before);
   await finish(asker);
+  // The same question of a task without the mark goes out.
+  const other = await asking(room, 'erin', erinsOwn.id);
+  assert.equal((await write(other, [erinsSecond.id], fixedQuestion)).outcome, 'posted');
+  assert.equal((await said(room)).length, before.length + 1);
+  await finish(other);
 });
 
 void test('an answer of a task that looked people up: it keeps the part that only reads, and what it sends is refused', async () => {
-  const asker = await asking(await channel(['carol', 'bob']));
-  assert.equal((await write(asker, [bobsOwn.id])).outcome, 'posted');
-  await finish(asker);
-  const [reply] = await replyTasks(asker.id);
-  await lookedUp(reply.id);
+  speech.real = true;
+  const room = await channel(['carol', 'bob']);
+  // Both questions first: an answered one gives Carol's Bridge a run of its own.
+  const replies: string[] = [];
+  for (let asked = 0; asked < 2; asked += 1) {
+    const asker = await asking(room);
+    assert.equal((await write(asker, [bobsOwn.id], fixedQuestion)).outcome, 'posted');
+    await finish(asker);
+    replies.push((await replyTasks(asker.id))[0].id);
+  }
+  const [marked, other] = replies;
+  await lookedUp(marked);
   const { token } = await bridgeOf('bob');
-  assert.deepEqual((await claimed(token, reply.id)).a2a, { role: 'reply' });
-  const [back] = await events(token, reply.id, [{ type: 'agent_message', to_agent_ids: [], body: '知道', expects_reply: false }]);
-  assert.deepEqual(back, denied('permission'));
-  await complete(token, reply.id, '好');
+  const answer = async (id: string) =>
+    (await events(token, id, [{ type: 'agent_message', to_agent_ids: [], body: fixedAnswer, expects_reply: false }]))[0];
+  const before = await said(room);
+  assert.deepEqual((await claimed(token, marked)).a2a, { role: 'reply' });
+  assert.deepEqual(await answer(marked), denied('permission'));
+  assert.deepEqual(await said(room), before);
+  await complete(token, marked, '好');
+  // The same answer of a task without the mark goes out.
+  assert.deepEqual((await claimed(token, other)).a2a, { role: 'reply' });
+  assert.equal((await answer(other)).outcome, 'posted');
+  assert.equal((await said(room)).length, before.length + 1);
+  await complete(token, other, '好');
 });
 
 void test('nobody left to list: no part, and no word of why, though the task may ask', async () => {
