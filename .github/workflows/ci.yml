@@ -19,7 +19,7 @@ concurrency:
 env:
   # Same pin as docker-compose.yml (checked by packages/authz tests).
   OPENFGA_IMAGE: openfga/openfga:v1.22.1@sha256:b852071314f1fda1194d341a6ebac0a4f619b3cd87a6626d2ccc7048af4ec671
-  # pgvector/pgvector:pg17 on 2026-12-16, the same pin as docker-compose.yml. mutations.yml and csp-firefox.yml read this line.
+  # pgvector/pgvector:pg17 on 2026-12-16, the same pin as docker-compose.yml. The other workflows read this line.
   POSTGRES_IMAGE: pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
 
 jobs:

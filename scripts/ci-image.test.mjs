@@ -61,28 +61,33 @@ test('every image of the workflows and of docker-compose.yml is pinned by digest
     'ci.yml ${{ needs.images.outputs.postgres }}',
     'ci.yml ${{ needs.images.outputs.postgres }}',
     'csp-firefox.yml ${{ needs.images.outputs.postgres }}',
+    'flaky.yml ${{ needs.repeat-plan.outputs.postgres }}',
     'mutations.yml ${{ needs.plan.outputs.postgres }}',
+    'nightly.yml ${{ needs.images.outputs.postgres }}',
   ]);
   // A container that a step starts: the step asks the script, and starts what it answered.
   const asks = names.map((name) => [name, (workflows[name].match(/="\$\(bash scripts\/ci-image\.sh "/g) ?? []).length]);
-  expect(asks).toEqual([['ci.yml', 4], ['csp-firefox.yml', 1], ['listed-checks.yml', 0], ['macos.yml', 0], ['mutations.yml', 2]]);
-  expect(all.match(/"\$\w+" (?:migrate|run)$/gm)).toEqual(['"$image" migrate', '"$image" run', '"$image" migrate', '"$image" run']);
+  expect(asks).toEqual([
+    ['ci.yml', 4], ['csp-firefox.yml', 1], ['flaky.yml', 2], ['listed-checks.yml', 0], ['macos.yml', 0], ['mutations.yml', 2], ['nightly.yml', 3],
+  ]);
+  expect(all.match(/"\$\w+" (?:migrate|run)$/gm)).toEqual(Array(3).fill(['"$image" migrate', '"$image" run']).flat());
   // docker-compose.yml: the same pins, unless CI names the place.
   const compose = [...read('docker-compose.yml').matchAll(/^ +image: (.+)$/gm)].map((match) => match[1]);
   expect(compose).toEqual([`\${OPENFGA_IMAGE:-${pins.OPENFGA_IMAGE}}`, `\${POSTGRES_IMAGE:-${pins.POSTGRES_IMAGE}}`, `\${POSTGRES_IMAGE:-${pins.POSTGRES_IMAGE}}`]);
-  expect(workflows['ci.yml']).toContain('echo "OPENFGA_IMAGE=$openfga" >> "$GITHUB_ENV"\n          echo "POSTGRES_IMAGE=$postgres" >> "$GITHUB_ENV"\n');
+  for (const name of ['ci.yml', 'nightly.yml']) {
+    expect(workflows[name]).toContain('echo "OPENFGA_IMAGE=$openfga" >> "$GITHUB_ENV"\n          echo "POSTGRES_IMAGE=$postgres" >> "$GITHUB_ENV"\n');
+  }
   // The OpenFGA command line tool, which a script starts: on CI it takes the script's answer, elsewhere the pin itself.
   const fga = read('scripts/fga-model-test.mjs');
   expect(fga).toContain('if (!process.env.CI) return FGA_CLI_IMAGE;');
   expect(fga).toContain('const image = imageSource();');
   expect(fga).toContain("'-w', '/repo', image, 'model'");
   // The jobs that hand the choice on: what they hand on is what the script answered.
-  for (const name of ['ci.yml', 'csp-firefox.yml', 'mutations.yml']) {
+  for (const name of ['ci.yml', 'csp-firefox.yml', 'flaky.yml', 'mutations.yml', 'nightly.yml']) {
     expect(workflows[name]).toMatch(/image="\$\(bash scripts\/ci-image\.sh "[^\n]+"\n {10}echo "postgres=\$image" >> "\$GITHUB_OUTPUT"\n/);
   }
-  expect(workflows['ci.yml']).toContain('postgres: ${{ steps.pick.outputs.postgres }}');
-  expect(workflows['csp-firefox.yml']).toContain('postgres: ${{ steps.pick.outputs.postgres }}');
-  expect(workflows['mutations.yml']).toContain('postgres: ${{ steps.images.outputs.postgres }}');
+  for (const name of ['ci.yml', 'csp-firefox.yml', 'nightly.yml']) expect(workflows[name]).toContain('postgres: ${{ steps.pick.outputs.postgres }}');
+  for (const name of ['flaky.yml', 'mutations.yml']) expect(workflows[name]).toContain('postgres: ${{ steps.images.outputs.postgres }}');
   expect(fga).toContain("spawnSync('bash', [path.join(root, 'scripts/ci-image.sh'), FGA_CLI_IMAGE]");
   expect(fga).toContain("const answer = picked.status === 0 ? picked.stdout.trim() : '';");
   expect(fga).toContain('return answer === `mirror.gcr.io/${FGA_CLI_IMAGE}` ? answer : FGA_CLI_IMAGE;');
