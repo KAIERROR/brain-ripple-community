@@ -1,0 +1,14 @@
+# test: packages/contracts/src/s5a.test.ts
+# expect-red: cronShape reads both 0 and 7 as Sunday
+diff --git a/packages/contracts/src/schedules.ts b/packages/contracts/src/schedules.ts
+--- a/packages/contracts/src/schedules.ts
++++ b/packages/contracts/src/schedules.ts
+@@ -53,7 +53,7 @@
+   if (weekday === '*') return { kind: 'daily', hour, minute };
+   if (weekday === '1-5') return { kind: 'weekdays', hour, minute };
+   // Cron writes Sunday as 0 or 7.
+-  return /^[0-7]$/.test(weekday) ? { kind: 'weekly', weekday: Number(weekday) % 7, hour, minute } : null;
++  return /^[0-7]$/.test(weekday) ? { kind: 'weekly', weekday: Number(weekday), hour, minute } : null;
+ }
+ 
+ /** Five-field cron (minute hour day month weekday), digits, `*`, `,`, `-`, `/` only. Create and update also check

@@ -88,10 +88,13 @@ export class Scheduler {
     return this.boss.insert(queue, jobs);
   }
 
-  /** Cron or RFC 5545 rule; key = the schedule id so each schedule has one entry per queue. */
-  async schedule(queue: string, cron: string, data: object, key: string, tz = 'Asia/Taipei') {
+  /** Cron or RFC 5545 rule; key = the schedule id so each schedule has one entry per queue.
+   *  `missed: 'once'`: of the times that passed while no scheduler ran, the latest one is sent after the next start.
+   *  Without it they are skipped. */
+  async schedule(queue: string, cron: string, data: object, key: string, tz = 'Asia/Taipei',
+    options: { missed?: 'once' } = {}) {
     await this.boss.createQueue(queue);
-    await this.boss.schedule(queue, cron, data, { key, tz });
+    await this.boss.schedule(queue, cron, data, { key, tz, ...options });
   }
 
   async unschedule(queue: string, key: string) {

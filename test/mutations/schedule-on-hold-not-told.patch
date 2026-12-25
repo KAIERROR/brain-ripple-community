@@ -1,0 +1,14 @@
+# test: apps/api/test/schedules.integration.ts
+# expect-red: a run whose task is on hold tells the owner once, in words of its own; a test run tells nobody
+diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts
+--- a/apps/api/src/schedules.ts
++++ b/apps/api/src/schedules.ts
+@@ -752,7 +752,7 @@
+       await withSystemTenant(this.db, tenantId, async (tx) => {
+         await sql`update schedule_runs set status = ${status}, finished_at = ${final ? sql`now()` : null}
+           where tenant_id = ${tenantId} and id = ${run.id}`.execute(tx);
+-        if ((waitingOnPerson || onHold) && !run.needs_person_notified && !run.test) {
++        if (waitingOnPerson && !run.needs_person_notified && !run.test) {
+           const row = await this.row(tx, tenantId, run.schedule_id);
+           if (row) await this.tell(tx, tenantId, row.owner_id, (onHold ? reportText.onHold : reportText.needsPerson)(row.title));
+           await sql`update schedule_runs set needs_person_notified = true, notified = true

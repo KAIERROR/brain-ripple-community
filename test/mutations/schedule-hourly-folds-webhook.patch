@@ -1,0 +1,14 @@
+# test: apps/api/test/schedules.integration.ts
+# expect-red: a webhook that arrives after its schedule became hourly still starts its own run
+diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts
+--- a/apps/api/src/schedules.ts
++++ b/apps/api/src/schedules.ts
+@@ -489,7 +489,7 @@
+   }
+ 
+   private async pendingRunIn(tx: DbTransaction, tenantId: string, row: ScheduleRow, slot: Date | null) {
+-    const hourly = slot !== null && shapeOf(row) === 'hourly';
++    const hourly = shapeOf(row) === 'hourly';
+     const last = sql`r.id = (select l.id from schedule_runs l
+       where l.tenant_id = r.tenant_id and l.schedule_id = r.schedule_id and not l.test
+       order by l.started_at desc, l.id desc limit 1)`;

@@ -1,0 +1,14 @@
+# test: packages/contracts/src/s5a.test.ts
+# expect-red: cronShape gives null for any other cron
+diff --git a/packages/contracts/src/schedules.ts b/packages/contracts/src/schedules.ts
+--- a/packages/contracts/src/schedules.ts
++++ b/packages/contracts/src/schedules.ts
+@@ -43,7 +43,7 @@
+ export function cronShape(expression: string): CronShape | null {
+   if (!cronFieldsValid(expression)) return null;
+   const [minutes = '', hours = '', day = '', month = '', weekday = ''] = expression.trim().split(/\s+/);
+-  const single = /^\d{1,2}$/;
++  const single = /^\d{1,2}(?:,\d{1,2})*$/;
+   if (!single.test(minutes) || month !== '*') return null;
+   const minute = Number(minutes);
+   if (hours === '*') return day === '*' && weekday === '*' ? { kind: 'hourly', minute } : null;

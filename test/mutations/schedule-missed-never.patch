@@ -1,0 +1,14 @@
+# test: apps/api/test/schedules.integration.ts
+# expect-red: only a monthly schedule is registered to catch up on a missed time, also after its time is changed
+diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts
+--- a/apps/api/src/schedules.ts
++++ b/apps/api/src/schedules.ts
+@@ -246,7 +246,7 @@
+     if (!this.scheduler) return;
+     if (row.trigger.kind === 'cron' && row.enabled && !row.completed_at) {
+       await this.scheduler.schedule(scheduleFireQueue, row.trigger.cron, { tenant_id: row.tenant_id, schedule_id: row.id },
+-        row.id, row.trigger.timezone, shapeOf(row) === 'monthly' ? { missed: 'once' } : {});
++        row.id, row.trigger.timezone, {});
+     } else {
+       await this.scheduler.unschedule(scheduleFireQueue, row.id);
+     }

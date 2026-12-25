@@ -1,0 +1,14 @@
+# test: apps/api/test/schedules.integration.ts
+# expect-red: saving a monthly schedule again neither loses the time an outage missed nor runs it a second time
+# expect-red: a new monthly schedule does not run for a time before it was made
+diff --git a/apps/api/src/scheduler.ts b/apps/api/src/scheduler.ts
+--- a/apps/api/src/scheduler.ts
++++ b/apps/api/src/scheduler.ts
+@@ -95,6 +95,7 @@
+     options: { missed?: 'once' } = {}) {
+     await this.boss.createQueue(queue);
+     await this.boss.schedule(queue, cron, data, { key, tz, ...options });
++    if (options.missed) await this.boss.send(queue, data);
+   }
+ 
+   async unschedule(queue: string, key: string) {

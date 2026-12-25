@@ -1,0 +1,14 @@
+# test: apps/api/test/schedules.integration.ts
+# expect-red: two hourly firings that wait for the schedule row together start one run
+diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts
+--- a/apps/api/src/schedules.ts
++++ b/apps/api/src/schedules.ts
+@@ -606,7 +606,7 @@
+         if (trigger !== 'test' && (!locked.enabled || locked.completed_at)) throw new TurnedOff();
+         if (trigger === 'test' && !locked.enabled && locked.disabled_reason === 'emergency_stop') throw pausedByStop();
+         if (trigger !== 'test') {
+-          const pending = await this.pendingRunIn(tx, tenantId, row, slot);
++          const pending = await this.pendingRunIn(tx, tenantId, row, null);
+           if (pending) throw new Folded(pending);
+         }
+         // Only the owner's own Bridge may run it: an agent that has since moved to the cloud runtime is refused.
