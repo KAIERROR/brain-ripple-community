@@ -22,7 +22,7 @@ const pageOf = (items: AuditRecord[], extra: Partial<AuditPageOfRecords> = {}) =
 });
 afterEach(() => { vi.unstubAllGlobals(); });
 const table = (...items: AuditRecord[]) => renderToStaticMarkup(
-  <AuditTable records={items} names={namesOf([pageOf(items)], id => id === 'chn_site' ? '官網改版' : undefined)} />);
+  <AuditTable records={items} names={namesOf([pageOf(items)], id => id === 'chn_site' ? '官網改版' : undefined, [])} />);
 
 test('a blocked tool call says who, what, about what, with which Agent, that it was blocked, and why', () => {
   const markup = table(record('aud_1', { action: 'mcp.call_voided', object: { kind: 'task', id: 'tsk_1' }, agent_id: 'agt_qa',
@@ -100,7 +100,7 @@ test('the line above the list never calls an unfinished search finished', () => 
 
 test('the page says at once that it is reading, that private messages are not listed, and that not every refusal counts as blocked', () => {
   const api: AuditRecordsApi = { list: () => new Promise(() => undefined) };
-  const markup = renderToStaticMarkup(<QueryAndParts><AuditPage api={api} members={[]} channelName={() => undefined} /></QueryAndParts>);
+  const markup = renderToStaticMarkup(<QueryAndParts><AuditPage api={api} members={[]} agents={[]} channelName={() => undefined} /></QueryAndParts>);
   expect(markup).toContain('正在讀稽核紀錄…');
   expect(markup).toContain('私訊的紀錄不會列在這裡');
   expect(markup).toContain('「被擋下」只列出一部分被拒絕、退回或作廢的事，找不到時可以再看「全部」。');
@@ -115,7 +115,7 @@ test.each([
   client.setDefaultOptions({ queries: { staleTime: Infinity, gcTime: Infinity } });
   const page = () => renderToStaticMarkup(
     <QueryAndParts><QueryClientProvider client={client}>
-      <AuditPage api={httpAuditRecordsApi} members={[]} channelName={() => undefined} />
+      <AuditPage api={httpAuditRecordsApi} members={[]} agents={[]} channelName={() => undefined} />
     </QueryClientProvider></QueryAndParts>);
   const queryKey = ['audit-records', searchOf({})];
   client.setQueryData(queryKey, { pages: [pageOf([record('aud_1', { object: { kind: 'task', id: 'tsk_1' } })])], pageParams: [undefined] });
@@ -136,6 +136,22 @@ test('the signal that gives a read up reaches the request', async () => {
   const { signal } = new AbortController();
   await httpAuditRecordsApi.list({}, signal);
   expect(sent.map(init => init.signal === signal)).toEqual([true]);
+});
+
+test('the 幕僚 is called 我的幕僚 in the records too, and any other Agent keeps the name that the server gives', () => {
+  const client = newQueryClient();
+  client.setDefaultOptions({ queries: { staleTime: Infinity, gcTime: Infinity } });
+  const items = [record('aud_1', { agent_id: 'agt_staff' }), record('aud_2', { object: { kind: 'agent', id: 'agt_staff' } }), record('aud_3', { agent_id: 'agt_qa' })];
+  // The server gives the name it keeps, and does not say which Agent is a 幕僚.
+  const page = pageOf(items, { agents: [{ id: 'agt_staff', name: '幕僚 Agent' }, { id: 'agt_qa', name: '測試助理' }] });
+  client.setQueryData(['audit-records', searchOf({})], { pages: [page], pageParams: [undefined] });
+  const markup = renderToStaticMarkup(
+    <QueryAndParts><QueryClientProvider client={client}>
+      <AuditPage api={httpAuditRecordsApi} members={[]} agents={[{ id: 'agt_staff', kind: 'staff' }, { id: 'agt_qa', kind: 'team' }]} channelName={() => undefined} />
+    </QueryClientProvider></QueryAndParts>);
+  expect(markup).toContain('Agent：我的幕僚');
+  expect(markup).toContain('測試助理');
+  expect(markup).not.toContain('幕僚 Agent');
 });
 
 test('the page has an address of its own', () => {

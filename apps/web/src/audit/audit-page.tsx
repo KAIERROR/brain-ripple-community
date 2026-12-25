@@ -1,6 +1,7 @@
 // What the workspace's admin reads of the audit records. The server decides who may; anyone else sees its refusal here.
 import { useState } from 'react';
 
+import type { Agent } from '../agents-api.ts';
 import { Alert, AlertAction, AlertTitle } from '../ui/alert.tsx';
 import { Button } from '../ui/button.tsx';
 import { uiScope } from '../ui/class-names.ts';
@@ -35,8 +36,9 @@ function Problem({ text, onRetry }: { text: string; onRetry: () => void }) {
   );
 }
 
-export function AuditPage({ api, members, channelName }: {
-  api: AuditRecordsApi; members: readonly PersonChoice[]; channelName: (id: string) => string | undefined;
+export function AuditPage({ api, members, agents, channelName }: {
+  api: AuditRecordsApi; members: readonly PersonChoice[]; agents: readonly Pick<Agent, 'id' | 'kind'>[];
+  channelName: (id: string) => string | undefined;
 }) {
   const [filter, setFilter] = useState<AuditFilter>({});
   // Kept with its name: a search that finds nothing does not name the person again.
@@ -58,7 +60,7 @@ export function AuditPage({ api, members, channelName }: {
           setChosen(people.find(person => person.id === next.person));
         }} />
         <p role="status" className="text-muted-foreground text-sm">{listWords(list, records.length, Object.keys(filter).length > 0)}</p>
-        {records.length > 0 && <AuditTable records={records} names={namesOf(pages, channelName)} />}
+        {records.length > 0 && <AuditTable records={records} names={namesOf(pages, channelName, agents)} />}
         {problem !== undefined && <Problem text={problem} onRetry={pages.length > 0 ? list.loadMore : list.restart} />}
         {list.more && problem === undefined && (
           <Button variant="outline" className="self-center" disabled={list.loadingMore} focusableWhenDisabled onClick={list.loadMore}>

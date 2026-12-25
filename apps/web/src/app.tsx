@@ -416,7 +416,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
       onInvite={() => { navigate({ view: 'invites' }); }} onSettings={setTierSettings}
       onOrgUnits={() => { navigate({ view: 'org-units' }); }} onAudit={() => { navigate({ view: 'audit' }); }} onStale={refreshAgents} />;
   } else if (route.view === 'audit') {
-    main = <AuditPage api={audit} channelName={workspaceNames.channel}
+    main = <AuditPage api={audit} agents={agents.agents} channelName={workspaceNames.channel}
       members={people.some(person => person.id === user.id) ? people : [...people, { id: user.id, name: user.name }]} />;
   } else if (route.view === 'invites') {
     main = <InvitePage api={membersApi} permissions={permissions} settings={tierSettings} channels={chat.channels}

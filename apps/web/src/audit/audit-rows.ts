@@ -1,6 +1,8 @@
 // The words of one audit record: who, about what, and how it ended. A name that is missing is said, never guessed.
 import { hiddenAgentId } from '@brain-ripple/contracts/a2a';
 
+import { withShownName } from '../agent-name.ts';
+import type { Agent } from '../agents-api.ts';
 import type { AuditPageOfRecords, AuditRecord } from './audit-api.ts';
 import { objectWord } from './audit-words.ts';
 
@@ -10,9 +12,16 @@ export interface AuditNames {
   channel(id: string): string;
 }
 
-export function namesOf(pages: readonly AuditPageOfRecords[], channelName: (id: string) => string | undefined): AuditNames {
+/** `loaded` are the Agents that the app has read: a page of records gives the name of an Agent, but not its kind. */
+export function namesOf(
+  pages: readonly AuditPageOfRecords[], channelName: (id: string) => string | undefined, loaded: readonly Pick<Agent, 'id' | 'kind'>[],
+): AuditNames {
   const people = new Map(pages.flatMap(page => page.people).map(person => [person.id, person]));
-  const agents = new Map(pages.flatMap(page => page.agents).map(agent => [agent.id, agent.name]));
+  const kinds = new Map(loaded.map(agent => [agent.id, agent.kind]));
+  const agents = new Map(pages.flatMap(page => page.agents).map(({ id, name }) => {
+    const kind = kinds.get(id);
+    return [id, kind ? withShownName({ kind, name }).name : name] as const;
+  }));
   return {
     person(id) {
       const person = people.get(id);
@@ -70,7 +79,7 @@ export interface PersonChoice {
 export function personChoices(
   members: readonly PersonChoice[], pages: readonly AuditPageOfRecords[], chosen: PersonChoice | undefined,
 ): PersonChoice[] {
-  const names = namesOf(pages, () => undefined);
+  const names = namesOf(pages, () => undefined, []);
   const mentioned = pages.flatMap(page => page.people).filter(person => person.name !== null)
     .map(person => ({ id: person.id, name: names.person(person.id) }));
   const choices = new Map([...(chosen ? [chosen] : []), ...mentioned, ...members].map(({ id, name }) => [id, { id, name }]));

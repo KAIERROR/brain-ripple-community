@@ -54,7 +54,7 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
       // The admin need not be in a channel to read that somebody was added to it.
       for (const words of ['頻道：查不到名稱的頻道', '相關的人：Carol']) await expect(record(page, 8).getByText(words, { exact: true })).toBeVisible();
       const ofAgent = record(page, 13);
-      for (const words of ['Agent 想備更改成員的卡，沒有備成', size === 'desktop' ? '幕僚 Agent' : 'Agent：幕僚 Agent', '原因：這次工作已經準備過一張']) {
+      for (const words of ['Agent 想備更改成員的卡，沒有備成', size === 'desktop' ? '我的幕僚' : 'Agent：我的幕僚', '原因：這次工作已經準備過一張']) {
         await expect(ofAgent.getByText(words, { exact: true }).filter({ visible: true })).toHaveCount(1);
       }
 

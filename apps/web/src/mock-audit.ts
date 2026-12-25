@@ -3,13 +3,12 @@ import { auditRecordQuery } from '@brain-ripple/contracts/audit-records';
 
 import { parseAuditPage } from './audit/audit-api.ts';
 import type { AuditPageOfRecords, AuditRecord, AuditRecordsApi } from './audit/audit-api.ts';
-import { mockStaffName } from './mock-agents.ts';
+import { mockStaff } from './mock-agents.ts';
 
 const bob = 'usr_mock_bob';
 const carol = 'usr_mock_carol';
 const dana = 'usr_mock_dana';
 const tester = 'agt_mock_team_qa';
-const staff = 'agt_mock_staff';
 const site = 'chn_mock_unit_site';
 const elsewhere = 'chn_mock_elsewhere';
 const count = 130;
@@ -36,14 +35,14 @@ export function createMockAudit(me: { id: string; name: string }): AuditRecordsA
     { action: 'agent.updated', actor_id: dana, object: { kind: 'agent', id: tester }, details: { fields: ['title'] } },
     { action: 'computer_use.step_voided', object: { kind: 'approval', id: 'apr_mock_32' }, result: 'blocked', details: { task_id: 'tsk_mock_trial' } },
     { action: 'mcp.call_allowed', object: { kind: 'task', id: 'tsk_mock_quote' } },
-    { action: 'change_draft.refused', object: { kind: 'task', id: 'tsk_mock_draft' }, agent_id: staff, result: 'blocked', reason: 'one_per_run',
+    { action: 'change_draft.refused', object: { kind: 'task', id: 'tsk_mock_draft' }, agent_id: mockStaff.id, result: 'blocked', reason: 'one_per_run',
       details: { change_kind: 'channel' } },
   ];
   const people: AuditPageOfRecords['people'] = [
     { id: me.id, name: me.name, state: 'member' }, { id: bob, name: 'Bob', state: 'member' },
     { id: carol, name: 'Carol', state: 'member' }, { id: dana, name: 'Dana', state: 'left' },
   ];
-  const agents = [{ id: tester, name: '測試助理' }, { id: staff, name: mockStaffName }];
+  const agents = [{ id: tester, name: '測試助理' }, mockStaff];
   const newest = Date.now();
   const records = Array.from({ length: count }, (_, at): AuditRecord => ({
     ...base, ...samples[at % samples.length],
