@@ -1,0 +1,11 @@
+test/mutations/channel-knowledge-agent-level.patch
+test/mutations/channel-knowledge-asker-only.patch
+test/mutations/channel-knowledge-attached-source.patch
+test/mutations/channel-knowledge-company-spaces.patch
+test/mutations/channel-knowledge-direct-message.patch
+test/mutations/channel-knowledge-excerpts.patch
+test/mutations/channel-knowledge-missing-channel.patch
+test/mutations/channel-knowledge-private-channels.patch
+test/mutations/channel-knowledge-readers-unknown.patch
+test/mutations/channel-knowledge-source-list.patch
+test/mutations/channel-knowledge-space-kind.patch
