@@ -70,6 +70,19 @@ void test('STAFF_AI_PLAN reaches the orchestrator options, off by default, an in
   assert.throws(() => serverAppOptions({ STAFF_AI_PLAN: 'onn' }, parts), /STAFF_AI_PLAN/);
 });
 
+void test('STAFF_CHANGE_DRAFTS reaches the app options, off by default, an invalid value stops the server', () => {
+  assert.equal(serverAppOptions({}, parts).staffChangeDrafts, false);
+  for (const value of ['', ' ', 'off', 'OFF', '0', 'false']) {
+    assert.equal(serverAppOptions({ STAFF_CHANGE_DRAFTS: value }, parts).staffChangeDrafts, false, value);
+  }
+  for (const value of ['on', 'On', '1', 'true', ' true ']) {
+    assert.equal(serverAppOptions({ STAFF_CHANGE_DRAFTS: value }, parts).staffChangeDrafts, true, value);
+  }
+  for (const value of ['32', 'yes please', 'onn']) {
+    assert.throws(() => serverAppOptions({ STAFF_CHANGE_DRAFTS: value }, parts), /STAFF_CHANGE_DRAFTS must be on or off/, value);
+  }
+});
+
 void test('BRIDGE_REQUEST_LIMIT reaches the orchestrator options, off by default', () => {
   assert.equal(serverAppOptions({}, parts).orchestration?.limitBridgeRequests, false);
   for (const value of ['', ' ', 'off', 'OFF', '0', 'false']) {
@@ -83,6 +96,22 @@ void test('BRIDGE_REQUEST_LIMIT reaches the orchestrator options, off by default
 void test('a BRIDGE_REQUEST_LIMIT that is not on or off stops the server', () => {
   for (const value of ['32', 'yes please', 'onn', 'disabled']) {
     assert.throws(() => serverAppOptions({ BRIDGE_REQUEST_LIMIT: value }, parts), /BRIDGE_REQUEST_LIMIT must be on or off/, value);
+  }
+});
+
+void test('AGENT_QUESTIONS reaches the orchestrator options, off by default', () => {
+  assert.equal(serverAppOptions({}, parts).orchestration?.agentQuestions, false);
+  for (const value of ['', ' ', 'off', 'OFF', '0', 'false']) {
+    assert.equal(serverAppOptions({ AGENT_QUESTIONS: value }, parts).orchestration?.agentQuestions, false, value);
+  }
+  for (const value of ['on', 'On', '1', 'true', ' true ']) {
+    assert.equal(serverAppOptions({ AGENT_QUESTIONS: value }, parts).orchestration?.agentQuestions, true, value);
+  }
+});
+
+void test('an AGENT_QUESTIONS that is not on or off stops the server', () => {
+  for (const value of ['32', 'yes please', 'onn', 'disabled']) {
+    assert.throws(() => serverAppOptions({ AGENT_QUESTIONS: value }, parts), /AGENT_QUESTIONS must be on or off/, value);
   }
 });
 

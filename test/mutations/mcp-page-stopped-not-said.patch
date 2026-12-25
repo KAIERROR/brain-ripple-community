@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/mcp-switch.test.ts
+# expect-red: stopped at mcp_change_sign (Touch ID not passed): it stays off, says so, and the same again turns it on
+diff --git a/apps/web/src/this-mac/mcp-switch.ts b/apps/web/src/this-mac/mcp-switch.ts
+--- a/apps/web/src/this-mac/mcp-switch.ts
++++ b/apps/web/src/this-mac/mcp-switch.ts
+@@ -89,7 +89,7 @@
+   } catch (problem) {
+     // The server's or the App's own reason when there is one. No answer, or a broken one, is not a yes.
+     const said = problem instanceof DesktopFailure || (problem instanceof ApiFailure && problem.status < 500);
+-    throw new McpNotOn(said ? problem.message : notReceivedText);
++    throw said ? problem : new McpNotOn(notReceivedText);
+   }
+ });
+ 

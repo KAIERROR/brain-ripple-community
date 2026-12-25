@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-late.integration.ts
+# expect-red: while a push of one tenant does not come back, on-call is told of another only when a change of it waits
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -594,7 +594,7 @@ export class AuthzSync {
+     await this.late.look(tenantId);
+     const waited = this.late.longestMs(tenantId);
+     if (waited === undefined) return;
+-    this.unfinished.tell(tenantId + ' waits', waited, (minutes) => 'a permission change of ' + tenantId + ' has waited '
++    this.unfinished.tell('waits', waited, (minutes) => 'a permission change of ' + tenantId + ' has waited '
+       + minutes + ' minutes; it stays pending until the permission service takes it');
+   }
+ 

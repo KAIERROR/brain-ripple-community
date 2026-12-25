@@ -12,9 +12,16 @@ export default [
   {
     table: 'member_tiers', columns: ['tier'],
     readBy: {
+      br_link_agent_message: 'through plain helper br_agent_ask_item, the caller\'s tier must read the ' +
+        'work item\'s level before its link is written; a tier changes only through the confirmed change',
+      br_post_agent_ask: 'through plain helper br_agent_ask_item, the asker\'s tier, then the asked ' +
+        'Agent\'s owner\'s, must read the work item\'s level; a tier changes only through the confirmed change',
       br_admin_channel_rows_above_tier: 'lists, for the workspace admin only and in their own company, the ' +
         'channel members whose tier does not read the channel level; a tier only changes through tier_change, and the ' +
         'list by itself changes nothing (br_admin_resolve_channel_row checks the row again and the API audits it)',
+      br_a2a_merge_recheck: 'at the merged run\'s claim the asker\'s tier must read the channel\'s level, and ' +
+        'through br_a2a_ceiling the run\'s ceiling may not exceed the asker\'s tier; a tier only changes through ' +
+        'tier_change, and a wrong lower tier only refuses',
       br_admin_successor: 'orders candidates core, inner, outer; tiers are only set by tier_change (core rows by the ' +
         'workspace admin) and the caller\'s own row is excluded',
       br_agent_may_approve: 'through plain helper br_agent_approver_ok, reads the caller\'s own tier (at least ' +
@@ -39,6 +46,10 @@ export default [
         'reply\'s data ceiling; a tier only changes through tier_change, and a wrong lower tier only narrows',
       br_channel_has_guest: 'true when a member\'s tier is guest or missing, which refuses Agent messages there; ' +
         'a tier only changes through tier_change (admins, not their own row), and the check fails closed',
+      br_a2a_recheck: 'the same reads as br_post_agent_message at the reply\'s claim (acceptance 4)',
+      br_post_agent_message: 'through br_a2a_w1 and br_a2a_ceiling, the asker and the owner must read the ' +
+        'channel\'s level and the reply\'s ceiling is their lowest tier; a tier only changes through tier_change, and a ' +
+        'wrong lower tier only narrows',
       br_disable_auto_speak_on_guest_join: 'turns off the switch when a guest or tierless member is added; ' +
         'tier_change does not let the caller choose their own tier, and this trigger can only turn the switch off',
       br_channel_member_level_ok: 'policy member_add_level: reads the added person\'s tier to check it reads the ' +
@@ -72,6 +83,9 @@ export default [
         'a tier only changes through tier_change, never by the person themselves',
       br_kb_users_can_read: 'compares each person\'s tier with the document level, only in the caller\'s company ' +
         '(p_tenant = br_tenant()); nobody can change their own tier (tier_change USING user_id <> br_user())',
+      br_kb_move_readers: 'compares each member\'s tier with the level of a document before and after a move, only in the ' +
+        'caller\'s company (br_tenant()) and only for a document the caller may edit; it returns no tier, and nobody can ' +
+        'change their own (tier_change USING user_id <> br_user())',
       br_memory_channel_has_guest: 'returns whether a readable channel in the caller\'s company has any guest. ' +
         'It returns no tier or member ID. Tiers only change through tier_change',
       br_keep_workspace_admin: 'trigger member_tiers_keep_workspace_admin: refuses when NEW.tier <> core on the ' +
@@ -129,6 +143,11 @@ export default [
         'on the request without telling it; a request grants nothing, and nobody changes their own tier (tier_change)',
       br_void_stale_member_changes: 'ends open member requests whose subject or requester now has another tier than ' +
         'recorded; a changed tier can only end a request, never open or apply one',
+      br_change_draft_facts: 'part of one hash of what a prepared change rests on, so a changed tier only ends the draft',
+      br_create_change_draft: 'reads the subject\'s tier to refuse a core member and to remember it on the draft, without ' +
+        'telling it; a draft grants nothing, and the tier policies are asked again when its person presses it',
+      br_void_stale_change_drafts: 'ends open drafts whose subject or requester now has another tier than recorded; a ' +
+        'changed tier can only end a draft, never open or apply one',
     },
     why: tierChange + '; trigger member_tiers_keep_workspace_admin keeps the workspace admin core, and ' +
       'member_tiers_first_core_admin names the first core member admin',
@@ -136,6 +155,10 @@ export default [
   {
     table: 'member_tiers', columns: ['updated_at'],
     readBy: {
+      br_link_agent_message: 'through plain helper br_agent_ask_item, work_items.updated_at only, ' +
+        'never this column',
+      br_post_agent_ask: 'through plain helper br_agent_ask_item, work_items.updated_at only, never ' +
+        'this column',
       br_admin_successor: 'orders candidates of the same tier by t.updated_at (earliest first). A core member can set ' +
         'it on another person\'s non-core row and so reorder inner or outer candidates; core rows only the workspace ' +
         'admin, who is the one being succeeded',
@@ -179,6 +202,8 @@ export default [
     readBy: {
       br_request_member_change: 'refuses a request for a tier the company hides; only a core member changes the list ' +
         '(settings_change), and it can only refuse more or fewer requests, which a core member decides anyway',
+      br_create_change_draft: 'prepares nothing for a tier the company hides; the change itself asks the list again when ' +
+        'its person presses it (assertTierVisible)',
     },
     why: 'policy settings_change: only a core member (br_is_admin) of the company, WITH CHECK tenant_id = br_tenant(); ' +
       'CHECK constraint on hidden_tiers limits the values and leaves core out',

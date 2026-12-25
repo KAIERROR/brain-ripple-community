@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-records.integration.ts
+# expect-red: audit records: one about a thing the admin cannot open is left out
+diff --git a/apps/api/src/audit-routes.ts b/apps/api/src/audit-routes.ts
+index 7781a7adc..e66603fef 100644
+--- a/apps/api/src/audit-routes.ts
++++ b/apps/api/src/audit-routes.ts
+@@ -161,7 +161,7 @@ class Reader {
+       if (rule.show === 'always') return true;
+       const channel = row.object_id === null ? undefined : opened.get(rule.object)?.get(row.object_id);
+       // Here a record about a message or a file must also name the channel that holds it.
+-      return channel === null || (channel !== undefined && channel === parts.conversationId);
++      return channel === null || channel !== undefined;
+     });
+     return visible.map(({ row, parts }) => ({ row, parts, blocked: auditOutcome(row.action, row.metadata) === 'blocked' }));
+   }

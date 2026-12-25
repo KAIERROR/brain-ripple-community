@@ -3,11 +3,13 @@
 import { createHash } from 'node:crypto';
 
 import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentBrowser, cdpMethods } from '../src/agent-browser.ts';
 import type { HelperLink } from '../src/agent-browser.ts';
-import { agentBrowserHandlers, agentBrowserStep } from '../src/agent-browser-tools.ts';
+import { agentBrowserHandlers, agentBrowserMcpServer, agentBrowserStep } from '../src/agent-browser-tools.ts';
 import type { AgentBrowserContext } from '../src/agent-browser-tools.ts';
 import { claudeOptions, computerUseDone, permissionGate } from '../src/claude.ts';
 import type { ComputerUseRun } from '../src/claude.ts';
@@ -417,6 +419,19 @@ describe('the vault items of a page (E-1 to E-4)', () => {
     expect(agentBrowserStep('fill_login', input, context(browser)).kind).toBe('refused');
     expect(agentBrowserStep('fill_login', { ...input, ref: 'p2n103' }, context(browser)))
       .toMatchObject({ request: { fill: { site: 'https://other.example.test' } } });
+  });
+});
+
+describe('what the agent is told about signing in', () => {
+  it('calls the password vault by the name the app uses', async () => {
+    const { browser } = await atLogin();
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await agentBrowserMcpServer(browser, hosts).instance.connect(serverSide);
+    const client = new Client({ name: 'browser-test', version: '1.0.0' });
+    await client.connect(clientSide);
+    expect(client.getInstructions()).toContain('密碼庫項目');
+    const fill = (await client.listTools()).tools.find((tool) => tool.name === 'fill_login');
+    expect(fill?.description).toContain('密碼庫項目');
   });
 });
 

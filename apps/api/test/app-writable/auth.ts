@@ -72,6 +72,13 @@ export default [
     table: 'user', columns: ['id'],
     readBy: {
       br_departed_may_sign_in: 'joins u.id = member_departures.user_id, which the app cannot write',
+      br_a2a_expire_groups: 'through br_a2a_merge, only the word user and the key id in the merged run\'s handoff ' +
+        'chain JSON ({kind: user, id: asker}); never reads "user"',
+      br_a2a_reply_started: 'through plain helper br_a2a_speak_started, the same chain JSON as ' +
+        'br_release_agent_held; never reads "user"',
+      br_post_agent_reply: 'through br_a2a_merge, the same chain JSON as br_a2a_expire_groups; never reads "user"',
+      br_release_agent_held: 'through plain helper br_a2a_speak_started, only the word user and the key id in ' +
+        'the chain root\'s handoff JSON ({kind: user, id: author}, as in 178); never reads "user"',
       br_kb_setup_preview_acls: 'only mentions the word user (an entry of a source list, type = \'user\') and id of ' +
         'lists, spaces and documents; never reads "user"',
       br_dispatch_in_company: 'only mentions the word user (p_kind = \'user\', then "member"."userId") and ' +
@@ -96,6 +103,8 @@ export default [
         'of cards and tasks; never reads "user"',
       br_dispatch_reclaimable: 'only mentions the word user (assignee_kind = \'user\') and id of cards, agents ' +
         'and work items; never reads "user"',
+      br_stop_waiting_card_batch: 'only mentions the word user (actor_kind = \'user\' for its event and in ' +
+        'br_dispatch_task_next) and id of cards, tasks, events and transfer requests; never reads "user"',
       br_stop_waiting_cards: 'only mentions the word user (actor_kind = \'user\' for its event and in ' +
         'br_dispatch_task_next) and id of cards, tasks, events and transfer requests; never reads "user"',
       br_notify: 'the same words through br_dispatch_party_of, plus "member"."userId" for the recipient; never ' +
@@ -107,6 +116,8 @@ export default [
       br_dispatch_auto_accepted_people: 'only mentions the word user (dispatcher_kind and assignee_kind = ' +
         '\'user\') and id of cards, plus "member"."userId" for each person; never reads "user"',
       br_admin_successor: 'joins u.id = t.user_id for the tie-break by "createdAt"',
+      br_post_agent_message: 'only the word user and the key id in the reply handoff\'s chain JSON ' +
+        '({kind: user, id: owner}); never reads "user"',
       br_authz_org_unit: 'only mentions the word user (member_kind = \'user\') and id of unit and agent rows; ' +
         'never reads "user"',
       br_can_add_member: 'only mentions the word user (member_kind = \'user\') and id of channels and units; ' +
@@ -143,6 +154,8 @@ export default [
         'never reads "user"',
       br_kb_share_revoke: 'only mentions id of kb_docs and kb_spaces and the share subject \'user\'; through ' +
         'br_kb_resolve_share (a definer, listed here) it only learns whether the frontmatter still names p_user',
+      br_kb_move_readers: 'joins u.id = member_tiers.user_id of the caller\'s own company, for the names of people who ' +
+        'may read a moved document; no permission depends on it',
       br_kb_users_can_read: 'only mentions id of kb_docs and kb_spaces (d.id, s.id) and the share subject \'user\'; ' +
         'never reads "user"',
       br_kb_resolve_share: 'returns u.id for "user:<email>" joined to "member" of this company',
@@ -171,6 +184,8 @@ export default [
     table: 'user', columns: ['name'],
     readBy: {
       br_departed_tenants: 'only mentions name of tenants (t.name, the workspace name it lists); never reads "user"',
+      br_kb_move_readers: 'returns the names of people who may read a document after a move, to someone who may move ' +
+        'it; a name is shown as data and decides nothing',
       br_make_computer_use_grant: 'only reads the app\'s name from the card (computer_use->\'app\'->>\'name\'); ' +
         'never reads "user"',
       br_kb_resolve_share: 'only mentions name of channels and groups (c.name, g.name); matches users by email, not name',
@@ -202,6 +217,10 @@ export default [
   {
     table: 'account', columns: ['id'],
     readBy: {
+      br_post_agent_reply: 'through plain helper br_agent_held_sentence, only the lock word \'account\' (a p_lock category); ' +
+        'never reads "account"',
+      br_post_agent_held: 'only the lock word \'account\' (a category of p_lock, as in contracts agentMessageLock); never reads "account"' +
+        ', and agent_tasks.id of the caller\'s own task',
       br_join_as_fixture: 'only mentions the word account in its error messages (\'a fixture account joins ' +
         '...\') and id of the new member row; never reads "account"',
     },

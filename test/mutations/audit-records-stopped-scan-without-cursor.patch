@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-records.integration.ts
+# expect-red: audit records: a scan that stops early says so, and the pages after it miss and repeat nothing
+diff --git a/apps/api/src/audit-routes.ts b/apps/api/src/audit-routes.ts
+index 76473144b..d50c07b31 100644
+--- a/apps/api/src/audit-routes.ts
++++ b/apps/api/src/audit-routes.ts
+@@ -243,7 +243,7 @@ async function scanRecords(
+     before = oldest.seq;
+     last = oldest.id;
+   }
+-  return { found, cursor: last, stopped: true };
++  return { found, cursor: null, stopped: true };
+ }
+ 
+ /** The person that the record names. An actor_id that is not the id of a person is left out, as if there were none. */

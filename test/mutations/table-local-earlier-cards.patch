@@ -1,0 +1,15 @@
+# test: apps/api/test/table-local-marks.integration.ts
+# expect-red: what a run wrote on a card from such a table, before there were marks, marks the next run of the card
+diff --git a/apps/api/migrations/197-table-local-marks.sql b/apps/api/migrations/197-table-local-marks.sql
+index 8eccce6..ea8727f 100644
+--- a/apps/api/migrations/197-table-local-marks.sql
++++ b/apps/api/migrations/197-table-local-marks.sql
+@@ -71,7 +71,6 @@ UPDATE agent_memories m SET from_local = true
+   WHERE t.local_notes_read AND t.tenant_id = m.tenant_id AND t.id = m.source_task_id AND NOT m.from_local;
+ UPDATE dispatch_card_events e SET from_local_notes = true
+   FROM agent_tasks t
+-  WHERE t.local_notes_read AND t.tenant_id = e.tenant_id AND e.actor_kind = 'agent' AND e.actor_id = t.agent_id
+-    AND e.occurred_at >= t.created_at AND NOT e.from_local_notes;
++  WHERE false;
+ DROP VIEW agent_table_writes;
+ SET LOCAL row_security = on;

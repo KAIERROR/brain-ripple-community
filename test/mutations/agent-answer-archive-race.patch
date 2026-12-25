@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: an answer that waits for a channel being archived is refused after the archive commits
+diff --git a/apps/api/migrations/195-a2a-replies.sql b/apps/api/migrations/195-a2a-replies.sql
+--- a/apps/api/migrations/195-a2a-replies.sql
++++ b/apps/api/migrations/195-a2a-replies.sql
+@@ -222,7 +222,7 @@
+   END IF;
+   -- The channel of the question, where the replies to it are too. An archive that commits first is seen here.
+   SELECT c.archived INTO v_archived FROM channels c JOIN messages m ON m.tenant_id = c.tenant_id AND m.channel_id = c.id
+-    WHERE c.tenant_id = v_tenant AND m.id = v_task.a2a_message_id FOR NO KEY UPDATE OF c;
++    WHERE c.tenant_id = v_tenant AND m.id = v_task.a2a_message_id;
+   IF v_archived THEN
+     RETURN jsonb_build_object('refused', 'channel_archived');
+   END IF;

@@ -381,7 +381,8 @@ void test('(11) channel rows of a unit: only its managers rename, plain channels
   assert.equal((await sql<{ name: string }>`select name from channels where id = ${dept.channel_id}`.execute(admin)).rows[0].name, '部門改名');
   const drop = (who: string, channel: string, member: string) => f.asApp(who, (tx) => sql`delete from channel_members where channel_id = ${channel}
     and user_id = ${member}`.execute(tx).then((result) => String(result.numAffectedRows ?? 0n)));
-  assert.equal(await drop('ina', plain, f.ids.otto), '0', 'nobody removes people from a plain channel (no policy)');
+  assert.equal(await drop('otto', plain, f.ids.ina), '0', 'a plain member does not take the owner out of a plain channel');
+  assert.equal(await drop('ina', plain, f.ids.otto), '1', 'the owner takes a plain member out of a plain channel');
   assert.equal(await drop('ivy', dept.channel_id ?? '', f.ids.otto), '1', 'a lead takes a plain member out of the unit channel');
   assert.equal(await drop('ivy', dept.channel_id ?? '', f.ids.ivy), '0', 'but not an owner');
 });

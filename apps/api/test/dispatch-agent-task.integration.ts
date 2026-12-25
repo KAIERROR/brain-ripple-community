@@ -24,8 +24,11 @@ if (!url || !adminUrl) throw new Error('Set the local migrated fixture database 
 const db = openDb(url);
 const admin = openDb(adminUrl);
 const fgaUrl = process.env.OPENFGA_TEST_URL;
-const sync = new TestAuthzSync(db, fgaUrl ? openFgaAuthz({ apiUrl: fgaUrl, apiToken: process.env.OPENFGA_TEST_TOKEN }) : memoryAuthz(),
-  () => undefined);
+/** What the permission service failed, for the message of a push that never got through. */
+const fgaErrors: string[] = [];
+const sync = new TestAuthzSync(db, fgaUrl ? openFgaAuthz({ apiUrl: fgaUrl, apiToken: process.env.OPENFGA_TEST_TOKEN,
+  onError: (operation, error) => { fgaErrors.push(operation + ': ' + (error instanceof Error ? error.message : String(error)).slice(0, 200)); },
+}) : memoryAuthz(), () => undefined);
 const pepper = 'test-pepper-' + randomUUID();
 const tenantOf = new Map<string, string>();
 const access = new AgentAccess(sync);
@@ -77,9 +80,18 @@ async function fixture(names: string[], tiers: Record<string, Tier> = {}) {
           '{"space_ids":[],"channel_ids":[],"tools":[]}', '{"summary":"test","skills":[],"examples":[]}')`.execute(tx);
     }
   });
+  // A push the permission service fails (each of its calls has 2 s) leaves the object pending, as in the app, and it is
+  // pushed again. Each test goes on only once the object is confirmed there, as before.
   const push = async (object: { type: 'tenant' | 'agent'; id: string }) => {
     await sync.markPendingCommitted(tenantId, object);
-    assert.equal(await sync.flush(tenantId, [object]), true);
+    const [failed, deadline] = [fgaErrors.length, Date.now() + 15_000];
+    let pushes = 1;
+    while (!await sync.flush(tenantId, [object])) {
+      assert.ok(Date.now() < deadline, object.type + ' still pending after ' + String(pushes) + ' pushes: ' + fgaErrors.slice(failed).join('; '));
+      pushes += 1;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    if (pushes > 1) console.log('[fixture] ' + object.type + ' confirmed on push ' + String(pushes) + ': ' + fgaErrors.slice(failed).join('; '));
   };
   await push({ type: 'tenant', id: tenantId });
   const tier = async (name: string, to: Tier) => {
@@ -223,7 +235,13 @@ async function fixture(names: string[], tiers: Record<string, Tier> = {}) {
     assert.equal(rows[0].status, got.status);
     return [got.status, rows[0].external];
   };
-  return { tenantId, ids, tier, position, agent, item, task, send, said, remember, start, finish, claim, card, cardTasks, forget, told, settle, audits, as, call, dispatch };
+  /** Dates the company's cards and card tasks a day later; they still count toward the automatic caps. */
+  const dateAhead = async () => {
+    await sql`update dispatch_cards set created_at = created_at + interval '1 day' where tenant_id = ${tenantId}`.execute(admin);
+    await sql`update agent_tasks set created_at = created_at + interval '1 day'
+      where tenant_id = ${tenantId} and dispatch_card_id is not null`.execute(admin);
+  };
+  return { tenantId, ids, tier, position, agent, item, task, send, said, remember, start, finish, claim, card, cardTasks, forget, told, settle, audits, as, call, dispatch, dateAhead };
 }
 
 const request = (to: { kind: string; id: string }, extra: object = {}) =>
@@ -312,6 +330,7 @@ void test('a card waiting for the asker (over a cap) has no task until the asker
   const [lead, worker] = [await f.agent('boss'), await f.agent('boss')];
   const from = await f.task(lead, 'boss');
   for (let sent = 0; sent < 3; sent += 1) await f.dispatch('boss', from, bot(worker));
+  await f.dateAhead();
   const [over] = await f.send('boss', from, request(bot(worker)));
   assert.equal(over.outcome, 'needs_confirm');
   const id = over.card_id ?? '';
@@ -654,6 +673,7 @@ void test('a request tries again by itself: an Agent sends a card out, a person 
   assert.deepEqual((await f.cardTasks(sent)).map((task) => task.agent_id), [worker]);
 
   for (let more = 0; more < 2; more += 1) await f.dispatch('boss', from, bot(worker));
+  await f.dateAhead();
   const [over] = await f.send('boss', from, request(bot(worker)));
   assert.equal(over.outcome, 'needs_confirm');
   const waiting = await f.card(over.card_id ?? '');
@@ -806,7 +826,9 @@ void test('a card sent on to another Agent counts toward the automatic dispatch 
   await f.said('boss', work, on('dispatch_return', await f.card(id), { return_code: 'other', reason: '換人' }));
   assert.deepEqual(await f.said('boss', from, on('dispatch_redispatch', await f.card(id), { to: bot(second) })), ['allowed', undefined]);
   // Two pieces of work so far, a third now: the hour's three are used up.
+  await f.dateAhead();
   await f.dispatch('boss', from, bot(first));
+  await f.dateAhead();
   assert.deepEqual(await f.said('boss', from, request(bot(first))), ['needs_confirm', undefined]);
 });
 
@@ -877,8 +899,10 @@ void test('work sent back opens another task, with the reason as data, and is th
     last = await f.start('boss', id);
   }
   assert.equal((await f.cardTasks(id)).length, 4);
+  await f.dateAhead();
   await f.dispatch('boss', from, bot(worker));
   await f.dispatch('boss', from, bot(worker));
+  await f.dateAhead();
   assert.deepEqual(await f.said('boss', from, request(bot(worker))), ['needs_confirm', undefined]);
   assert.deepEqual(await f.told('boss'), []);
 });
@@ -1034,7 +1058,9 @@ void test('a card sent on and sent back counts once for the Agent that does it',
   assert.deepEqual(await f.said('boss', from, on('dispatch_review', await f.card(id), { decision: 'redo', note: '再改' })), ['allowed', undefined]);
   assert.equal((await f.cardTasks(id)).length, 3);
   // Two so far (one for each Agent, the work sent back not again), so a third still goes out by itself.
+  await f.dateAhead();
   await f.dispatch('boss', from, bot(first));
+  await f.dateAhead();
   assert.deepEqual(await f.said('boss', from, request(bot(first))), ['needs_confirm', undefined]);
 });
 

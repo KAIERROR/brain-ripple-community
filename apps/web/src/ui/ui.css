@@ -1,0 +1,151 @@
+/* The styles of the shared parts in this folder. Everything that draws something sits under .ui-scope, so a screen
+   without that class looks as it did. Colours come from theme.css. query-and-parts.tsx loads this, ahead of style.css. */
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tw-animate-css';
+
+/* Class names are looked for here only. A new screen adds its own folder. */
+@source './*.tsx';
+@source './*.ts';
+@source not './*.test.tsx';
+@source not './*.test.ts';
+
+@theme {
+  --color-*: initial;
+  --radius-*: initial;
+  --radius-sm: .45rem;
+  --radius-md: .6rem;
+  --radius-lg: .75rem;
+  --radius-xl: 1.05rem;
+  --radius-2xl: 1.35rem;
+  --radius-3xl: 1.65rem;
+  --radius-4xl: 1.95rem;
+  /* The app's words are 15px where these parts expect 16px. */
+  --text-xs: .703125rem;
+  --text-sm: .8203125rem;
+  --text-base: .9375rem;
+  --text-lg: 1.0546875rem;
+  --text-xl: 1.171875rem;
+  --text-2xl: 1.40625rem;
+  --text-3xl: 1.7578125rem;
+  --text-4xl: 2.109375rem;
+}
+
+@theme inline {
+  --font-heading: inherit;
+  --color-background: var(--c-bg);
+  --color-foreground: var(--c-text);
+  --color-card: var(--c-surface);
+  --color-card-foreground: var(--c-text);
+  --color-popover: var(--c-raised);
+  --color-popover-foreground: var(--c-text);
+  --color-primary: var(--c-accent);
+  --color-primary-foreground: var(--c-on-accent);
+  --color-secondary: var(--c-button);
+  --color-secondary-foreground: var(--c-text);
+  --color-muted: var(--c-hover);
+  --color-muted-foreground: var(--c-text-2);
+  --color-accent: var(--c-hover);
+  --color-accent-foreground: var(--c-text);
+  --color-destructive: var(--c-danger);
+  --color-success: var(--c-accent);
+  --color-warning: var(--c-wait);
+  --color-in-progress: var(--c-text-2);
+  --color-border: var(--c-line-strong);
+  --color-border-lit: var(--c-line-strong);
+  --color-input: var(--c-control);
+  --color-field: var(--c-input);
+  --color-disabled: var(--c-off);
+  --color-scrim: var(--c-scrim);
+  --color-ring: var(--c-focus);
+
+  /* No blur at either end: a filter makes the browser paint the panel on a layer of its own. */
+  @keyframes enter {
+    from {
+      opacity: var(--tw-enter-opacity, 1);
+      transform: translate3d(var(--tw-enter-translate-x, 0), var(--tw-enter-translate-y, 0), 0)
+        scale(var(--tw-enter-scale, 1)) rotate(var(--tw-enter-rotate, 0));
+    }
+  }
+  @keyframes exit {
+    to {
+      opacity: var(--tw-exit-opacity, 1);
+      transform: translate3d(var(--tw-exit-translate-x, 0), var(--tw-exit-translate-y, 0), 0)
+        scale(var(--tw-exit-scale, 1)) rotate(var(--tw-exit-rotate, 0));
+    }
+  }
+}
+
+/* States, read from the attributes the parts set. "false" counts as not set. */
+@custom-variant data-open { &:where([data-state='open'], [data-open]:not([data-open='false'])) { @slot; } }
+@custom-variant data-closed { &:where([data-state='closed'], [data-closed]:not([data-closed='false'])) { @slot; } }
+@custom-variant data-checked { &:where([data-state='checked'], [data-checked]:not([data-checked='false'])) { @slot; } }
+@custom-variant data-unchecked { &:where([data-state='unchecked'], [data-unchecked]:not([data-unchecked='false'])) { @slot; } }
+@custom-variant data-selected { &:where([data-selected]:not([data-selected='false'])) { @slot; } }
+@custom-variant data-disabled { &:where([data-disabled]:not([data-disabled='false'])) { @slot; } }
+@custom-variant data-active { &:where([data-state='active'], [data-active]:not([data-active='false'])) { @slot; } }
+@custom-variant data-horizontal { &:where([data-orientation='horizontal']) { @slot; } }
+@custom-variant data-vertical { &:where([data-orientation='vertical']) { @slot; } }
+
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
+}
+
+.ui-scope {
+  --hairline: 1px;
+  color: var(--c-text);
+  line-height: 1.5;
+}
+@media (min-resolution: 2dppx) { .ui-scope { --hairline: .5px; } }
+
+/* Takes off what style.css gives bare elements. Weaker than any utility below, stronger than an element's own rule. */
+.ui-scope :where(*), .ui-scope ::before, .ui-scope ::after, .ui-scope ::file-selector-button {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 0 solid var(--c-line-strong);
+}
+.ui-scope :where(h1, h2, h3, h4, h5, h6) { font-size: inherit; font-weight: inherit; }
+.ui-scope :where(a) { color: inherit; text-decoration: inherit; }
+.ui-scope :where(ol, ul, menu) { list-style: none; }
+.ui-scope :where(img, svg, video, canvas) { display: block; vertical-align: middle; }
+.ui-scope :where(img, video) { max-width: 100%; height: auto; }
+.ui-scope :where(hr) { height: 0; border-top-width: 1px; }
+.ui-scope :where(table) { width: auto; border-collapse: collapse; font-size: inherit; }
+.ui-scope :where(th, td) { background: none; color: inherit; vertical-align: inherit; white-space: inherit; overflow-wrap: inherit; }
+.ui-scope :where(small) { display: inline; color: inherit; font-size: 80%; }
+.ui-scope :where(button, input, select, textarea) { min-width: 0; max-width: none; min-height: 0; border-radius: 0; background: none; color: inherit; }
+.ui-scope :where(button, input, select, textarea):disabled { border-color: var(--c-line-strong); background: none; color: inherit; }
+.ui-scope [hidden]:where(:not([hidden='until-found'])) { display: none !important; }
+
+.ui-scope { @tailwind utilities source(none); }
+
+/* Under way, and nothing knows how far: a short piece travels along the track. */
+.ui-scope [data-slot='progress-indicator'][data-indeterminate] {
+  width: 40%;
+  border-radius: inherit;
+  animation: ui-progress-travel 1.6s cubic-bezier(.65, 0, .35, 1) infinite;
+}
+@keyframes ui-progress-travel { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@keyframes ui-progress-breathe { from { opacity: .25; } to { opacity: .7; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-scope [data-slot='progress-indicator'][data-indeterminate] {
+    width: 100%;
+    animation: ui-progress-breathe 2.4s ease-in-out infinite alternate;
+  }
+  /* Panels still fade; they do not slide or grow. */
+  .ui-scope [data-slot] {
+    --tw-enter-scale: 1 !important;
+    --tw-enter-translate-x: 0 !important;
+    --tw-enter-translate-y: 0 !important;
+    --tw-exit-scale: 1 !important;
+    --tw-exit-translate-x: 0 !important;
+    --tw-exit-translate-y: 0 !important;
+  }
+}
+
+/* The select's list hides its own scroll bar. The part would add these two rules as a style element, which the page's
+   policy does not allow (query-and-parts.tsx turns that off). */
+.base-ui-disable-scrollbar { scrollbar-width: none; }
+.base-ui-disable-scrollbar::-webkit-scrollbar { display: none; }

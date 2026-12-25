@@ -190,7 +190,7 @@ export function agentBrowserMcpServer(browser: AgentBrowser, blockedHosts: reado
     name: agentBrowserServer,
     version: '1.0.0',
     instructions: '開網頁、讀網頁、操作網頁一律用這組工具。先用 read_page 取得元素代號（ref）再動作；換頁後代號會失效，要重讀。'
-      + '登入時先用 list_logins 看這一頁有哪些保管庫項目，再用 fill_login 指定要填哪一個；密碼和驗證碼每次都會問本人。'
+      + '登入時先用 list_logins 看這一頁有哪些密碼庫項目，再用 fill_login 指定要填哪一個；密碼和驗證碼每次都會問本人。'
       + '不要自己打密碼，也不要請人把密碼貼給你。填過密碼或驗證碼的分頁在換到新頁面之前不能讀，只能點擊、再填一欄、換頁或關閉；'
       + '卡住時（例如同一頁接著要驗證碼）'
       + (request ? '用 request_takeover 請本人接手，這段時間所有電腦操作都會停下來。' : '請本人接手。'),
@@ -205,7 +205,7 @@ export function agentBrowserMcpServer(browser: AgentBrowser, blockedHosts: reado
       tool('press_key', '按一個鍵', inputs.press_key.shape, run.press_key),
       tool('close_tab', '關閉分頁', inputs.close_tab.shape, run.close_tab),
       tool('list_logins', '列出本人替目前這個網站存的登入項目：代號、本人取的名稱、有沒有驗證碼，看不到帳號和密碼；填密碼前先列，填過之後這一頁就不能再列', inputs.list_logins.shape, run.list_logins),
-      tool('fill_login', '把保管庫項目的帳號、密碼或一次性驗證碼填進登入欄位；只回報結果，不會給你內容', inputs.fill_login.shape, run.fill_login),
+      tool('fill_login', '把密碼庫項目的帳號、密碼或一次性驗證碼填進登入欄位；只回報結果，不會給你內容', inputs.fill_login.shape, run.fill_login),
       ...(request ? [tool('request_takeover', '請本人親自操作這個分頁（登入、驗證碼、通行金鑰、確認是真人）；會等本人做完並交還瀏覽器才回來。note 用一兩句說明要做什麼，不要寫密碼',
         inputs.request_takeover.shape, run.request_takeover)] : []),
     ],

@@ -6,22 +6,32 @@
 // no motion, no hotkeys, no CopilotKit runtime) and for Brain Ripple's rules: nothing is picked at first, so only a
 // real press of the send button answers; the recommended option shows the Agent's reason; risk, deadline and what
 // happens on timeout (default 「停在原地」) are always said; only the original asker can answer.
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { DecisionCard } from '@brain-ripple/contracts/a2a';
 
 import { AgentText } from '../agent-text.tsx';
-import { pressedByHuman, signedByHuman } from '../human-press.ts';
-import { answeredLabel, canAnswerDecisionCard, decisionCardState, decisionEmphasis, decisionSendLabel, decisionTimeoutWords, timeLeft, when } from './card-rules.ts';
+import { pressedByHuman, signedByHuman, useProofNeededCheck } from '../human-press.ts';
+import type { ButtonClick } from '../notch.tsx';
+import {
+  answeredLabel, canAnswerDecisionCard, decisionCardState, decisionEmphasis, decisionSendLabel, decisionTimeoutWords, isHeldQuestion, timeLeft, when,
+} from './card-rules.ts';
 import { WarnIcon } from './approval-card.tsx';
 import { useNow } from './use-now.ts';
 
-export function DecisionCardView({ card, agentName, work, me, onAnswer, onCancelTask, now: fixedNow }: {
+/** The fixed reminder on an Agent's own words held from work that read what only some people may read (limited_notice). */
+export const limitedNoticeWords = '這項工作讀過只有部分人能讀的內容，頻道成員不一定有權看。';
+
+export function DecisionCardView({ card, agentName, nameOf, work, me, onAnswer, onRelease, onCancelTask, now: fixedNow }: {
   card: DecisionCard;
   agentName: string;
+  /** The name of an Agent that a held question asks; undefined: not known here. */
+  nameOf?: ((agentId: string) => string | undefined) | undefined;
   /** The title of the work it belongs to, when I can see that work. */
   work?: string | undefined;
   me: string;
   onAnswer: (optionId: string, proof?: string) => Promise<void>;
+  /** 核准 on the card of a held reply or a held question, with the text as the owner leaves it. */
+  onRelease?: ((body: string) => Promise<void>) | undefined;
   /** An expired card that stays where it is waits for the asker to cancel the task. */
   onCancelTask?: (() => Promise<void>) | undefined;
   /** Tests pin the clock. */
@@ -32,8 +42,12 @@ export function DecisionCardView({ card, agentName, work, me, onAnswer, onCancel
   const id = useId();
   const [picked, setPicked] = useState<string>();
   const [busy, setBusy] = useState(false);
+  // Set at the press itself: two presses before the next render both still see an enabled button.
+  const sending = useRef(false);
   const [error, setError] = useState('');
+  const [text, setText] = useState(card.speech_draft ?? '');
   const state = decisionCardState(card, now);
+  useProofNeededCheck(canAnswerDecisionCard(card, me, now));
   const label = '決定卡：' + card.question;
   const recommended = card.recommended ? card.options.find(option => option.id === card.recommended?.option_id) : undefined;
 
@@ -42,7 +56,14 @@ export function DecisionCardView({ card, agentName, work, me, onAnswer, onCancel
     setError('');
     human.then(action).catch((problem: unknown) => {
       setError(problem instanceof Error && problem.message ? problem.message : '沒有送出，請再試一次。');
-    }).finally(() => { setBusy(false); });
+    }).finally(() => { sending.current = false; setBusy(false); });
+  };
+  /** `answer`: the option to sign for, as the server asks of an answer; 核准 goes another way and takes no proof. */
+  const pressHeld = (event: ButtonClick, action: (proof?: string) => Promise<void>, answer?: string) => {
+    if (sending.current) return;
+    sending.current = true;
+    act(answer === undefined ? pressedByHuman('decide', event)
+      : signedByHuman('decide', { kind: 'decision', id: card.id, answer, issued_at: card.created_at }, event), action);
   };
 
   if (state === 'answered' || state === 'stopped') {
@@ -73,6 +94,51 @@ export function DecisionCardView({ card, agentName, work, me, onAnswer, onCancel
   }
 
   const canAnswer = canAnswerDecisionCard(card, me, now);
+  // Set by the server from the task's own mark; the words are fixed here, never the Agent's or the Bridge's.
+  const limitedNotice = card.limited_notice ? <p className="limited-notice" role="note"><WarnIcon label="提醒" />{limitedNoticeWords}</p> : null;
+  const question = isHeldQuestion(card);
+  if (card.held_message_id || question) {
+    const approve = card.options.find(option => option.id === 'approve');
+    // A held reply already holds its one place in the channel, so it is approved or dropped. A held question has a
+    // button for each choice the server put on its card.
+    const answers = card.options.filter(option => question ? option.id !== 'approve' : option.id === 'discard');
+    const owner = card.origin_user_id === me;
+    return (
+      <article className="decision-card held-reply" aria-label={label} data-card={card.id}>
+        <header>
+          <strong className="wait-tag">等你決定</strong>
+          <small>{agentName} · 截止 <time dateTime={card.due_at}>{when(card.due_at)}</time>（{timeLeft(card.due_at, now)}）</small>
+        </header>
+        <AgentText text={card.question} className="question" />
+        {limitedNotice}
+        {owner && question && card.ask_agent_ids && card.ask_agent_ids.length > 0 && (
+          <p className="muted">要問：{card.ask_agent_ids.map(agentId => nameOf?.(agentId) ?? 'Agent').join('、')}</p>
+        )}
+        {owner && (
+          <label className="speech-draft">
+            <strong>{question ? '提問內容（核准前可以改字）' : '回覆內容（核准前可以改字）'}</strong>
+            <textarea value={text} maxLength={4000} rows={4} disabled={!canAnswer || busy}
+              onChange={event => { setText(event.target.value); }} />
+          </label>
+        )}
+        {!canAnswer && <p className="muted">{question ? '只有這個 Agent 的主人可以處理這則提問。' : '只有這個 Agent 的主人可以核准或放棄。'}</p>}
+        <p className="muted hint">{question
+          ? `核准後，這段文字會用「${agentName}」的名義發到頻道。沒有核准，就不會發出。`
+          : '核准後，頻道裡的固定句會換成這段文字；放棄的話，頻道留著固定句。'}</p>
+        <div className="form-actions">
+          {approve && onRelease && (
+            <button type="button" className="primary" disabled={!canAnswer || busy || !text.trim()}
+              onClick={event => { pressHeld(event, () => onRelease(text.trim())); }}>{approve.label}</button>
+          )}
+          {answers.map(option => (
+            <button key={option.id} type="button" disabled={!canAnswer || busy}
+              onClick={event => { pressHeld(event, proof => onAnswer(option.id, proof), option.id); }}>{option.label}</button>
+          ))}
+        </div>
+        {error && <p className="error" role="alert">{error}</p>}
+      </article>
+    );
+  }
   const emphasis = decisionEmphasis(card);
   return (
     <article className={'decision-card' + emphasis.card} aria-label={label} data-card={card.id}>
@@ -81,6 +147,7 @@ export function DecisionCardView({ card, agentName, work, me, onAnswer, onCancel
         <small>{agentName}{work && <>・工作：<bdi>{work}</bdi></>} · 截止 <time dateTime={card.due_at}>{when(card.due_at)}</time>（{timeLeft(card.due_at, now)}）</small>
       </header>
       <AgentText text={card.question} className="question" />
+      {limitedNotice}
       {card.speech_draft && card.origin_user_id === me && (
         <div className="speech-draft">
           <strong>發言草稿</strong>

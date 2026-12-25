@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: the list says for three days which ones ended without a press
+diff --git a/apps/api/src/change-drafts.ts b/apps/api/src/change-drafts.ts
+--- a/apps/api/src/change-drafts.ts
++++ b/apps/api/src/change-drafts.ts
+@@ -296,7 +296,7 @@
+         const card = await cardOf(tx, session, row, tier);
+         if (card) cards.push(withVersion(card));
+       }
+-      return { items: cards, ended: await endedDrafts(tx, session) };
++      return { items: cards, ended: [] };
+     });
+     return c.json(changeDraftList.parse(list));
+   });

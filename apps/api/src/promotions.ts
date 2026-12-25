@@ -183,6 +183,7 @@ async function promoteChannel(tx: DbTransaction, audit: Audit, sync: AuthzSync, 
   }
   await lockMessageCopies(tx, session.tenantId, input.message_ids, 'promotion');
   // has_files under RLS: this reader reads the channel, so it sees the files of its live messages (110 channel_file_read).
+  // m.body only: the draft of a held Agent message is on its owner's card and is never copied.
   // agent_name: the definer br_a2a_target, because this reader may not read another person's Agent (119).
   const rows = (await sql<CopiedMessage & { kind: string; origin: string | null; agent_name: string | null }>`select m.id,
       u.name as author, m.kind, m.origin, m.created_at, m.body, m.deleted_at,
@@ -416,7 +417,9 @@ export async function startPromotionSweep(scheduler: SweepScheduler, db: Db, syn
 
 export interface PromotionOptions { limiter: RateLimiter; agents: AgentAccess; sync: AuthzSync }
 
-async function mayReadPromotion(sync: AuthzSync, tx: DbTransaction, session: DbSession, row: PromotionRow) {
+async function mayReadPromotion(
+  tx: DbTransaction, session: DbSession, row: PromotionRow, mayRead: (level: DataLevel) => boolean | Promise<boolean>,
+) {
   if (row.source_kind !== 'channel' || row.requested_by === session.userId) return true;
   if (!row.result_object_id) return false;
   // A decision is read by its level as a work item is, not by RLS alone, which also lets its maker read it.
@@ -425,7 +428,18 @@ async function mayReadPromotion(sync: AuthzSync, tx: DbTransaction, session: DbS
       .where('id', '=', row.result_object_id).executeTakeFirst()
     : await tx.selectFrom('work_items').select('data_level').where('tenant_id', '=', session.tenantId)
       .where('id', '=', row.result_object_id).executeTakeFirst();
-  return item !== undefined && await mayReadLevel(sync, tx, session, item.data_level as DataLevel);
+  return item !== undefined && await mayRead(item.data_level as DataLevel);
+}
+
+/** The ids of requests made in a channel that the person can open. One made in a direct message is never among them. */
+export async function openableChannelPromotionIds(
+  tx: DbTransaction, session: DbSession, levels: readonly DataLevel[], ids: readonly string[],
+) {
+  const rows = (await sql<PromotionRow>`select ${promotionColumns} from message_promotions
+    where tenant_id = ${session.tenantId} and id = any(${ids}::text[]) and source_kind = 'channel'`.execute(tx)).rows;
+  const open = new Set<string>();
+  for (const row of rows) if (await mayReadPromotion(tx, session, row, (level) => levels.includes(level))) open.add(row.id);
+  return open;
 }
 
 export function promotionRoutes(db: Db, audit: Audit, { limiter, agents, sync }: PromotionOptions) {
@@ -473,7 +487,8 @@ export function promotionRoutes(db: Db, audit: Audit, { limiter, agents, sync }:
     const row = await withSession(db, session, async (tx) => {
       const found = (await sql<PromotionRow>`select ${promotionColumns}
         from message_promotions where tenant_id = ${session.tenantId} and id = ${id}`.execute(tx)).rows.at(0);
-      return found && await mayReadPromotion(sync, tx, session, found) ? found : undefined;
+      const mayRead = (level: DataLevel) => mayReadLevel(sync, tx, session, level);
+      return found && await mayReadPromotion(tx, session, found, mayRead) ? found : undefined;
     });
     if (!row) throw new ApiError('NOT_FOUND');
     // The card loads the messages through the DM's own read route, so it needs their ids while the request waits.
@@ -497,3 +512,5 @@ export function promotionRoutes(db: Db, audit: Audit, { limiter, agents, sync }:
 
   return routes;
 }
+
+export { onOneLine };

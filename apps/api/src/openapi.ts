@@ -23,6 +23,7 @@ import {
   accessRequestCreate, accessRequestDecided, accessRequestDecision, accessRequestList, accessRequestOwn,
 } from '@brain-ripple/contracts/access-requests';
 import { storageUsage } from '@brain-ripple/contracts/attachments';
+import { auditRecordPage } from '@brain-ripple/contracts/audit-records';
 import { joinNoticeAccept, joinNoticeView, meView } from '@brain-ripple/contracts/auth';
 import {
   dispatchCardRecord, dispatchResult, dispatchReview, dispatchRollup, rollupNoteUpdate,
@@ -32,11 +33,13 @@ import {
   refSearchResult, refShare, refShareCheck, refShareCheckResult, refShareResult, refShareRevokeResult,
 } from '@brain-ripple/contracts/refs';
 import {
-  agentApiPaths, agentLimitsMe, agentPauseCreate, agentPauseCreated, agentPauseList, approvalDecision, approvalList, approvalRecord, computerUseGrantList, mcpChangeConfirm, mcpChangeRecord, mcpChangeRequest, mcpChangeResult, decisionCardAnswer, decisionCardList, decisionCardRecord,
+  agentApiPaths, agentLimitsMe, agentPauseCreate, agentPauseCreated, agentPauseList, approvalDecision, approvalList, approvalRecord, computerUseGrantList, desktopProofNeeded, mcpChangeConfirm, mcpChangeRecord, mcpChangeRequest, mcpChangeResult, mcpServerOffResult, decisionCardAnswer, decisionCardList, decisionCardRecord,
+  decisionCardRelease, decisionCardReleaseResult,
   staffMessagePage, staffPlanCancelResult, staffPlanConfirm, staffPlanConfirmResult, staffPlanList, staffPlanRecord,
   staffRequest, staffRequestResult, stopCount, stopRequest, stopResult,
   taskList, taskListQuery, taskRecord, taskTimeline,
 } from '@brain-ripple/contracts/a2a';
+import { changeDraftApplied, changeDraftApply, changeDraftList, changeDraftView } from '@brain-ripple/contracts/change-drafts';
 import { decisionApiPaths, decisionDetail, decisionListQuery, decisionViewPage } from '@brain-ripple/contracts/decisions';
 import {
   bridgeList, bridgePair, bridgePairResult, bridgeRecord, claimResponse, completeRequest, eventsRequest, eventsResponse,
@@ -52,7 +55,7 @@ import {
   kbChangesRequest, kbChangesResponse, kbClaimResponse, kbCompleteRequest, kbDocArchive, kbDocDetail, kbDocMove, kbDocRestore, kbDocSave,
   kbDocMoved, kbDocRename, kbDocRenamed, kbDocSaved, kbDocTrash, kbTrashList,
   kbImportPreview, kbImportPreviewApply, kbImportPreviewCreate, kbImportStale, kbImportUnconfirmed,
-  kbRevision, kbRevisionList,
+  kbRevision, kbRevisionList, kbMoveMoreReaders,
   kbSearchResult, kbShareLevelSuggestion, kbShareConflict, kbShareSpaceList, kbShareToCompanyRequest, kbShareToCompanyResult,
   kbSourceCreate, kbSourceList, kbSourceRecord, kbSourceUpdate, kbSpaceList, kbSpaceRecord, kbSpaceUpdate,
   kbSyncRun, kbSyncRunList, kbTree, kbUnansweredReport, kbFrozenPersonalSpaces, departedTenants, aiExcludeSettings, aiExcludeUpdate,
@@ -249,6 +252,14 @@ function chatPaths() {
       responses: { 200: ok(memberRequestOwn), ...chatFailure, ...requestLimit } } },
     '/api/member-requests/{id}/later': { post: { summary: 'Leave it out of the caller\'s open list for 24 hours (core)', parameters: [pathId],
       responses: { 200: ok(memberRequestSnooze), ...chatFailure, ...requestLimit } } },
+    '/api/change-drafts': { get: { summary: 'The caller\'s own open changes that their staff agent prepared, newest first, and the ones that ended lately without a press (core and inner; 404 when the server has this off)',
+      responses: { 200: ok(changeDraftList), ...chatFailure } } },
+    '/api/change-drafts/{id}': { get: { summary: 'One prepared change, everything on it read now (the person it was prepared for)',
+      parameters: [pathId], responses: { 200: ok(changeDraftView), ...chatFailure } } },
+    '/api/change-drafts/{id}/apply': { post: { summary: 'Make the prepared change with the caller\'s own permissions (refused when what the card showed changed; an invitation\'s link is in this answer only)',
+      parameters: [pathId], requestBody: body(changeDraftApply), responses: { 200: ok(changeDraftApplied), ...chatFailure, ...requestLimit } } },
+    '/api/change-drafts/{id}/cancel': { post: { summary: 'Drop a prepared change (the person it was prepared for)', parameters: [pathId],
+      responses: { 204: { description: 'Cancelled' }, ...chatFailure, ...requestLimit } } },
     '/api/access-requests': {
       get: { summary: 'List requests to see a channel or a personal document, newest first, 50 a page (mine: the caller\'s own; to_me: open ones for what the caller owns now; guests: 404)',
         parameters: [scalarQuery('view', { type: 'string', enum: ['mine', 'to_me'] }), scalarQuery('before', string)],
@@ -380,6 +391,17 @@ function chatPaths() {
       ],
       responses: { 200: ok(messageSearchResult), ...chatFailure, 429: chatError('More than 60 searches per minute') },
     } },
+    '/api/audit-records': { get: {
+      summary: 'Audit records the workspace admin can see, newest first (workspace admin only)',
+      parameters: [
+        scalarQuery('action', { type: 'array', maxItems: 50, items: string }),
+        scalarQuery('exclude_action', { type: 'array', maxItems: 50, items: string }),
+        scalarQuery('actor_id', string), scalarQuery('object_id', string), scalarQuery('from', timestamp), scalarQuery('to', timestamp),
+        scalarQuery('result', { type: 'string', enum: ['blocked'] }), scalarQuery('cursor', string),
+        scalarQuery('limit', { type: 'integer', minimum: 1, maximum: 100, default: 50 }),
+      ],
+      responses: { 200: ok(auditRecordPage), ...chatFailure, 429: chatError('More than 30 requests per minute') },
+    } },
     '/api/refs/search': { get: {
       summary: 'Work items, decisions and documents I can read, to @ in a message (at most 20)',
       parameters: [{ ...scalarQuery('q', string), required: true }, scalarQuery('type', { type: 'string', enum: ['work', 'decision', 'doc'] })],
@@ -498,14 +520,24 @@ function orchestrationPaths() {
       enum: ['pending', 'answered', 'expired', 'stopped'] })], responses: { 200: ok(decisionCardList), ...failure } } },
     [agentApiPaths.answerDecisionCard('{id}')]: { post: { summary: 'Answer a decision card (original asker only); the task goes on',
       parameters: [pathId], requestBody: body(decisionCardAnswer), responses: { 200: ok(decisionCardRecord), ...failure } } },
+    // 核准（可改字） on a held-reply or held-question card. Web session only (a Bearer token gets 401); not the owner's card or
+    // another company's 404; any other card (a question card without its Agents too), ended or past due 409, as in an
+    // archived channel (CHANNEL_ARCHIVED); 400 while the owner's Computer Use may run; refused now → 200 with `refused`.
+    // The card stays.
+    [agentApiPaths.releaseDecisionCard('{id}')]: { post: { summary: 'Approve a held Agent reply or question, the text may be edited (card owner, web session only)',
+      parameters: [pathId], requestBody: body(decisionCardRelease), responses: { 200: ok(decisionCardReleaseResult), ...failure } } },
     [agentApiPaths.computerUseGrants]: { get: { summary: 'My live grants: one agent, conversation and app or own MCP tool each; 24 hours',
       responses: { 200: ok(computerUseGrantList), ...failure } } },
+    [agentApiPaths.computerUseProofNeeded]: { get: { summary: 'Whether my approves need a desktop proof now: while my Computer Use may run',
+      responses: { 200: ok(desktopProofNeeded), ...failure } } },
     [agentApiPaths.computerUseGrant('{id}')]: { delete: { summary: 'Take back one of my live grants (an app or an MCP tool)',
       parameters: [pathId], responses: { 204: { description: 'Ended' }, ...failure } } },
     [agentApiPaths.mcpChanges]: { post: { summary: 'Ask to accept my MCP server\'s tools, or to mark one read only; confirmed on my Mac within 5 minutes',
       requestBody: body(mcpChangeRequest), responses: { 201: ok(mcpChangeRecord), ...failure } } },
     [agentApiPaths.mcpChangeConfirm('{id}')]: { post: { summary: 'Apply an MCP change once, with a desktop proof over its id and time; checked again first',
       parameters: [pathId], requestBody: body(mcpChangeConfirm), responses: { 200: ok(mcpChangeResult), ...failure } } },
+    [agentApiPaths.mcpServerOff('{id}')]: { post: { summary: 'Turn my MCP server off for all my Macs, with its tools, marks, grants and unconfirmed changes',
+      parameters: [pathId], responses: { 200: ok(mcpServerOffResult), ...failure } } },
     [decisionApiPaths.list]: { get: { summary: 'Decisions: current (proposed, decided) by default; view=history adds superseded and withdrawn',
       parameters: [scalarQuery('view', { type: 'string', enum: ['current', 'history'], default: 'current' }),
         scalarQuery('space_id', string), scalarQuery('after', string),
@@ -654,7 +686,8 @@ function knowledgePaths() {
     '/api/kb/docs/{id}/untrash': { post: { summary: 'Take out of the trash (manage right)',
       parameters: [pathId], requestBody: body(kbDocTrash), responses: { 200: ok(kbDocSaved), ...errors, ...documentLimited } } },
     '/api/kb/docs/{id}/move': { post: { summary: 'Move to another space of the same source (edit right here, add right there); under a new file name, links follow as in a rename',
-      parameters: [pathId], requestBody: body(kbDocMove), responses: { 200: ok(kbDocMoved), ...errors, ...documentLimited } } },
+      parameters: [pathId], requestBody: body(kbDocMove), responses: { 200: ok(kbDocMoved), ...errors, ...documentLimited,
+        409: { ...ok(z.union([kbMoveMoreReaders, chatApiError])), description: 'State conflict; or, with more_readers, the move may let more people read the document and confirm_more_readers was not sent. Nothing was written' } } } },
     '/api/kb/docs/{id}/rename': { post: { summary: 'Rename inside the space; links in documents the caller may edit follow',
       parameters: [pathId], requestBody: body(kbDocRename), responses: { 200: ok(kbDocRenamed), ...errors, ...documentLimited } } },
     '/api/kb/trash': { get: { summary: 'Trashed documents the caller may manage, newest first',
@@ -833,7 +866,7 @@ function tablePaths() {
       properties: { code: { type: 'string', enum: codes }, message: string, retryable: { type: 'boolean' } } } } }),
   });
   const conflicts = tableRefusal.exclude(['invalid_cells', 'invalid_filter', 'stale_row', 'level_changed', 'needs_level',
-    'level_down', 'personal_only']).options;
+    'level_down', 'personal_only', 'people_looked_up']).options;
   const errors = {
     400: refusal('Invalid input: error.code is BAD_REQUEST, invalid_cells or invalid_filter',
       ['BAD_REQUEST', 'invalid_cells', 'invalid_filter']),
@@ -908,16 +941,18 @@ function tableBridgePaths(errors: object, ok: (schema: z.ZodType, description?: 
   const lost = 'the asker may no longer use what this task has read, or the task only makes a plan';
   const personalOnly = 'personal_only (the task may have used files on the asker\'s computer, or has read a table, document or '
     + 'file that not the whole company may read, so it writes only to the asker\'s own personal tables)';
+  const noTable = 'people_looked_up (the task has looked colleagues or channels up for a change draft, so it writes to no table)';
   const created = {
-    403: { description: 'FORBIDDEN (a level above the asker\'s tier, or ' + lost + '), needs_level (writes need action level A2) or '
-      + personalOnly + '; error.code says which' },
+    403: { description: 'FORBIDDEN (a level above the asker\'s tier, or ' + lost + '), needs_level (writes need action level A2), '
+      + personalOnly + ' or ' + noTable + '; error.code says which' },
     404: { description: 'A channel the asker is not in, or a level above what this task\'s answer may show (the same answer for both)' },
     409: { description: 'CONFLICT (the task has ended) or another refusal as above; nothing was created; error.code says which' } };
   const moved = 'CONFLICT (the task has ended, or the table\'s level changed during the call) or another refusal as above; '
     + 'nothing was written; error.code says which';
   const written = {
     403: { description: 'FORBIDDEN (the asker can read this table but not write to it, or ' + lost + '), needs_level (writes need '
-      + 'action level A2), level_down (the task has read data above this table\'s level) or ' + personalOnly + '; error.code says which' },
+      + 'action level A2), level_down (the task has read data above this table\'s level), ' + personalOnly + ' or ' + noTable
+      + '; error.code says which' },
     409: { description: moved } };
   const changed = { ...written, 409: { description: moved + '. stale_row comes with the current row, and raises the task to the '
     + 'table\'s level' } };

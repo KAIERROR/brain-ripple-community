@@ -6,7 +6,7 @@ import type { DataLevel } from '@brain-ripple/contracts/policy';
 
 import { levelNames, spaceName } from './kb-api.ts';
 import { ImportPreviewCard } from './kb-import-card.tsx';
-import { httpKbImportApi, isAboveOwner, previewRefusal, setupErrorText, setupMessages } from './kb-setup-api.ts';
+import { httpKbImportApi, isAboveOwner, previewRefusal, setupErrorText, setupMessages, waitsForComputerUse } from './kb-setup-api.ts';
 import type { Choice, KbImportApi, KbImportPreview, KbSetupApi, KbSpace, KbSpaceInput, ProjectChoice } from './kb-setup-api.ts';
 import { tierName } from './tier-names.ts';
 
@@ -272,6 +272,11 @@ export async function previewFolder(api: KbSetupApi, importApi: KbImportApi, see
 /** The preview on screen: what it was made of, and what the server last said about it. */
 interface Shown { input: KbSpaceInput; preview: KbImportPreview; closed: boolean; again: boolean }
 
+/** A refusal closes the preview on screen, except the one given while Computer Use may still be running: then it stays as it
+ *  was, with what is ticked. */
+export const afterPreviewRefusal = <T extends Pick<Shown, 'closed' | 'again'>>(shown: T, problem: unknown): T =>
+  waitsForComputerUse(problem) ? shown : { ...shown, closed: true, again: previewRefusal(problem).again };
+
 function FolderEditor({ api, importApi, space, choices, me, onSaved, onCancel }: {
   api: KbSetupApi; importApi: KbImportApi; space: KbSpace; choices: SetupChoices; me: string; onSaved: () => void; onCancel: () => void;
 }) {
@@ -297,7 +302,7 @@ function FolderEditor({ api, importApi, space, choices, me, onSaved, onCancel }:
     const { input, preview } = shown;
     const refused = (problem: unknown) => {
       const next = previewRefusal(problem);
-      setShown({ ...shown, closed: true, again: next.again });
+      setShown(afterPreviewRefusal(shown, problem));
       setError(next.error);
     };
     return (

@@ -15,9 +15,11 @@ export default [
         'message pass',
       br_member_change_channel_facts: 'tells a core owner of the channel whether it holds any sent file (message_id IS ' +
         'NOT NULL), yes or no; attaching an own file to an own message can only turn that to yes',
+      br_change_draft_channel_past: 'tells the channel\'s owner whether it holds any sent file (message_id IS NOT NULL), yes ' +
+        'or no, for the card of a prepared change; attaching an own file can only turn that to yes',
     },
     why: 'policy channel_file_attach: USING tenant_id = br_tenant() AND owner_id = br_user() AND message_id IS NULL ' +
       '(attach once, own file, still in the channel); WITH CHECK the message is the uploader\'s own (author_id = ' +
-      'br_user()), live, in the same channel; column grant (110) is message_id only',
+      'br_user(), kind user, 178), live, in the same channel; column grant (110) is message_id only',
   },
 ] satisfies AppWritable[];

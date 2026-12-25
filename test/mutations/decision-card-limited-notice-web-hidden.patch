@@ -1,0 +1,14 @@
+# test: apps/web/src/s5a-screens.test.tsx
+# expect-red: an Agent's held words from work that read limited content carry the fixed reminder; other cards do not
+diff --git a/apps/web/src/cards/decision-card.tsx b/apps/web/src/cards/decision-card.tsx
+--- a/apps/web/src/cards/decision-card.tsx
++++ b/apps/web/src/cards/decision-card.tsx
+@@ -94,7 +94,7 @@
+ 
+   const canAnswer = canAnswerDecisionCard(card, me, now);
+   // Set by the server from the task's own mark; the words are fixed here, never the Agent's or the Bridge's.
+-  const limitedNotice = card.limited_notice ? <p className="limited-notice" role="note"><WarnIcon label="提醒" />{limitedNoticeWords}</p> : null;
++  const limitedNotice = card.limited_notice && false ? <p className="limited-notice" role="note"><WarnIcon label="提醒" />{limitedNoticeWords}</p> : null;
+   const question = isHeldQuestion(card);
+   if (card.held_message_id || question) {
+     const approve = card.options.find(option => option.id === 'approve');

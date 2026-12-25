@@ -9,10 +9,12 @@ import type { DataLevel } from '@brain-ripple/contracts/policy';
 import {
   decisionTransitions, graphListQuery, graphStatusPatch, workGraph, workItemTransitions,
 } from '@brain-ripple/contracts/work-graph';
+import { gateA2aChannelMessage } from './a2a-speech.ts';
 import { agentLimitRoutes } from './agent-limits.ts';
 import { AgentAccess, agentRoutes } from './agents.ts';
 import { uploadLimitCode } from './attachment-limits.ts';
 import type { Audit } from './audit-port.ts';
+import { auditRecordRoutes } from './audit-routes.ts';
 import { AuthzUnavailable, unavailableAuthz } from './authz.ts';
 import type { Authz } from './authz.ts';
 import { AuthzSync } from './authz-sync.ts';
@@ -55,12 +57,15 @@ import { Orchestrator } from './orchestration.ts';
 import { bridgeTokenHash } from './orchestration-routes.ts';
 import type { OrchestrationOptions } from './orchestration.ts';
 import { bridgeRoutes, orchestrationRoutes } from './orchestration-routes.ts';
+import type { OrchestrationRouteOptions } from './orchestration-routes.ts';
 import { AgentDm, dmRoutes } from './dm.ts';
 import { AgentMemory, memoryBridgeRoutes, memoryRoutes } from './memory-routes.ts';
 import { hiddenAgentId, hiddenUserId } from '@brain-ripple/contracts/a2a';
 import { attachmentRetentionDefaultDays } from '@brain-ripple/contracts/attachments';
 import { computerUseRoutes } from './computer-use.ts';
 import { mcpRoutes } from './mcp-routes.ts';
+import { ChangeDraftTools, changeDraftRoutes } from './change-drafts.ts';
+import type { InvitationMaker } from './change-drafts.ts';
 import { DecisionCards, decisionRoutes } from './decisions.ts';
 import { promotionRoutes } from './promotions.ts';
 import { SkillRefused, skillRoutes } from './skills.ts';
@@ -101,6 +106,8 @@ const structural = new Set<keyof typeof tables>(['goals', 'spaces', 'decisions']
 
 export interface AppOptions extends ChatOptions {
   tierChanges?: TierChanges;
+  /** Tests only: another speech check for agent_message. Unset (the server): gateA2aChannelMessage. */
+  agentSpeechGate?: OrchestrationRouteOptions['agentSpeechGate'];
   authz?: Authz; authzSync?: AuthzSync; agentAccess?: AgentAccess;
   authzSyncDb?: ReturnType<typeof openDb>;
   authzPendingWait?: PendingWaitOptions;
@@ -111,6 +118,10 @@ export interface AppOptions extends ChatOptions {
   attachmentRetentionDays?: number | null;
   /** How long member requests stay open and stay readable after they end; default 90 and 30 days. */
   memberRequestKeep?: MemberRequestKeep;
+  /** Staff agents may prepare changes for their person to press (change-drafts.ts). Default off. */
+  staffChangeDrafts?: boolean;
+  /** Makes an invitation for one of those changes; createAuthenticated passes its own. */
+  makeInvite?: InvitationMaker;
   kb?: KbService;
   drive?: DriveService;
   /** Drive client for createAuthenticated (dev/CI: the fixture client); default googleapis when Google is set up. */
@@ -140,7 +151,7 @@ export function createApp(
     orchestrator, dm, cards, memory, dispatch: new DispatchBridge(audit, { sync, access, orchestrator }), dispatchTasks, audit,
     limiter: options.rateLimits?.post ?? defaultRateLimits().post,
     tokenPepper: options.bridgeTokenPepper ?? randomBytes(32).toString('hex'), claimWaitMs: options.claimWaitMs,
-    attachmentRetentionDays: options.attachmentRetentionDays ?? null,
+    attachmentRetentionDays: options.attachmentRetentionDays ?? null, staffChangeDrafts: options.staffChangeDrafts ?? false,
     bridgeGate: new BridgeTokenGate(options.rateLimits?.badToken ?? defaultRateLimits().badToken),
   };
   const app = new Hono<{ Variables: { session: Session } }>();
@@ -394,6 +405,8 @@ export function createApp(
   graph.route('/', storageUsageRoutes(db, sync));
   graph.route('/', memberRequestRoutes(db, audit, { sync, changes: tierChanges, keep: options.memberRequestKeep }));
   graph.route('/', accessRequestRoutes(db, audit, { sync, changes: tierChanges }));
+  const staffChangeDrafts = options.staffChangeDrafts ?? false;
+  graph.route('/', changeDraftRoutes(db, audit, { enabled: staffChangeDrafts, sync, changes: tierChanges, invite: options.makeInvite }));
   const readLimiter = options.rateLimits?.read ?? defaultRateLimits().read;
   // One limiter for the three kinds of upload, so they share its count.
   const uploadLimiter = options.rateLimits?.upload ?? defaultRateLimits().upload;
@@ -405,6 +418,7 @@ export function createApp(
     readLimiter, uploadLimiter, withDenialAudit,
   }, options));
   graph.route('/', searchRoutes(db, { agents: access, limiter: options.rateLimits?.search ?? defaultRateLimits().search }));
+  graph.route('/', auditRecordRoutes(db, { sync, agents: access }));
   graph.route('/', messageRemovalRoutes(db, audit, { sync, orchestrator }));
   graph.route('/', taskRemovalRoutes(db, audit, { sync, orchestrator }));
   graph.route('/', agentRoutes(db, audit, {
@@ -439,14 +453,17 @@ export function createApp(
   graph.route('/', scheduleRoutes(schedules));
   app.route('/api/departed', departedRoutes({ db, audit, resolveUser: options.resolveUser ?? (() => Promise.resolve(null)) }));
   app.route('/api/hooks', webhookRoutes(schedules, options.rateLimits?.webhook ?? defaultRateLimits().webhook));
-  app.route('/api/bridge', bridgeRoutes(routeOptions));
+  app.route('/api/bridge', bridgeRoutes({ ...routeOptions, agentSpeechGate: options.agentSpeechGate
+    ?? ((tx, session, task, body, kind, askAgentIds) =>
+      gateA2aChannelMessage(tx, session, task, body, cards, kind, askAgentIds)) }));
   const kbBridge = kbBridgeRoutes({ db, kb, tokenLookup: async (token) => {
     const row = (await sql<{ id: string; tenant_id: string; owner_id: string }>`select * from br_bridge_by_token(
       ${bridgeTokenHash(routeOptions.tokenPepper, token)})`.execute(db)).rows.at(0);
     return row ? { tenantId: row.tenant_id, userId: row.owner_id, bridgeId: row.id } : null;
   } });
   app.route('/api/bridge/kb', kbBridge);
-  const kbQa = kbQaBridgeRoutes({ kb, orchestrator, audit, tables: tableTools({ db, audit, sync, limiter: routeOptions.limiter, readLimiter }), ...(options.drive && { drive: options.drive }), tokenLookup: async (token) => {
+  const kbQa = kbQaBridgeRoutes({ kb, orchestrator, audit, tables: tableTools({ db, audit, sync, limiter: routeOptions.limiter, readLimiter }), ...(options.drive && { drive: options.drive }),
+    ...(staffChangeDrafts && { changeDrafts: new ChangeDraftTools(audit, sync) }), tokenLookup: async (token) => {
     const row = (await sql<{ id: string; tenant_id: string; owner_id: string }>`select * from br_bridge_by_token(
       ${bridgeTokenHash(routeOptions.tokenPepper, token)})`.execute(db)).rows.at(0);
     return row ? { tenantId: row.tenant_id, userId: row.owner_id, bridgeId: row.id } : null;

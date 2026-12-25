@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import { sql } from 'kysely';
 
-import type { KbChange, KbImportSetting, KbRevisionSummary, KbSource } from '@brain-ripple/contracts/kb';
+import type { KbChange, KbImportSetting, KbMoveMoreReaders, KbRevisionSummary, KbSource } from '@brain-ripple/contracts/kb';
 import { isAiExcluded, kbMaxFileBytes, kbSourceRecord, kbUtf8Bytes } from '@brain-ripple/contracts/kb';
 import { dataLevelRank, tierDataCeiling, type DataLevel } from '@brain-ripple/contracts/policy';
 import { cutText } from '@brain-ripple/contracts/text';
@@ -82,6 +82,10 @@ export interface SavedSpace {
   /** Documents above the ceiling that nobody can read now. */
   heldCount: number;
   aboveOwner: boolean;
+  /** The folder is frozen: its owner left, or is a member again and the folder is not unfrozen yet. */
+  ownerLeft: boolean;
+  /** The workspace admin raised the lowest level of a frozen folder; ownerBack: its owner is a member again. */
+  raisedFrozenFloor: { ownerBack: boolean } | null;
 }
 
 /** What the permission service has to be told after these saves: every folder, and every document that is in one. */
@@ -972,11 +976,15 @@ export class KbService {
     return result;
   }
 
-  async moveDoc(session: DbSession, docId: string, input: { base_rev: number; space_id: string; path?: string },
+  /** A move that lets anyone read the document who does not read it now is refused with who that is (as far as the caller
+   *  may know), until the caller confirms it. */
+  async moveDoc(session: DbSession, docId: string,
+    input: { base_rev: number; space_id: string; path?: string; confirm_more_readers?: boolean },
     record: RecordChange<{ rev: number; from_space_id: string; from_level: DataLevel; to_level: DataLevel; operation_id: string;
-      updated?: readonly string[] }>):
+      readers_grew: boolean; updated?: readonly string[] }>):
     Promise<{ status: 'not_found' } | { status: 'forbidden' } | { status: 'bad_request' } | { status: 'bad_name' }
       | { status: 'too_large' } | { status: 'conflict'; reason: 'stale' | 'level_above_space' | 'path_taken'; rev: number }
+      | { status: 'more_readers'; readers: KbMoveMoreReaders }
       | { status: 'saved' | 'unconfirmed'; rev: number; changed: boolean; from_space_id: string; from_level: DataLevel;
         to_level: DataLevel; operation_id: string | null; updated?: string[]; not_updated?: KbNotUpdated }> {
     const readable = await this.readableIds(session, 'person');
@@ -1059,6 +1067,14 @@ export class KbService {
           if (own.body === null) return { status: 'too_large' as const };
           text = renamedText(row, path, own.body);
         }
+        // The last question before anything is written, with the document and the target space locked.
+        const readers = (await sql<KbMoveMoreReaders & { grew: boolean; asks: boolean }>`select grew, asks, people, people_count, others
+          from br_kb_move_readers(${docId}, ${space.id}, ${level})`.execute(tx)).rows.at(0);
+        if (!readers) return { status: 'forbidden' as const };
+        if (readers.asks && input.confirm_more_readers !== true) {
+          return { status: 'more_readers' as const, readers: { people: readers.people, people_count: readers.people_count,
+            others: readers.others, linking: linkers.map((linker) => ({ doc_id: linker.id, path: linker.path })) } };
+        }
         // The version goes first: a moved document is pending, so the version policy (edit right) would refuse it after.
         // The database gives this version the new space when the row below moves (098 br_kb_move_revision_space).
         await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, author_id, authored_at,
@@ -1075,7 +1091,7 @@ export class KbService {
         const relinked = renamed
           ? await this.relinkLinkers(tx, session, { linkers, rows, from: doc.path, to: path, origin: 'move', operationId }) : null;
         const change = { rev, from_space_id: doc.space_id, from_level: doc.data_level, to_level: level, operation_id: operationId,
-          ...(relinked ? { updated: relinked.updated } : {}) };
+          readers_grew: readers.grew, ...(relinked ? { updated: relinked.updated } : {}) };
         // The audit rows last: they hold the tenant's audit lock until the commit.
         await this.onHeld?.(tx, session.tenantId, session.userId);
         await record(tx, change);
@@ -1397,8 +1413,9 @@ export class KbService {
   }
 
   /** Saves the settings of a batch of folders, all of them or none, in one transaction as the caller. `prepare` runs
-   *  first in it, asks who the caller is (requireCoreNow) and says what to save; with `stop` it ends the transaction
-   *  there, and what it wrote itself is kept. null: one of the folders does not exist. */
+   *  first in it, asks who the caller is (requireCoreNow) before it locks a row, and says what to save; with `stop` it
+   *  ends the transaction there, and what it wrote itself is kept. Who the caller is is asked again before a setting is
+   *  saved, whatever `prepare` asked. null: one of the folders does not exist. */
   async saveFolders<Stop>(session: DbSession, sourceId: string,
     prepare: (tx: DbTransaction) => Promise<FolderBatch | { stop: Stop }>):
     Promise<{ saved: SavedSpace[] } | { stop: Stop } | SaveRefusal | null> {
@@ -1407,6 +1424,7 @@ export class KbService {
       result = await this.withWriteLimits(session, async (tx) => {
         const batch = await prepare(tx);
         if ('stop' in batch) return batch;
+        await this.requireCoreNow(tx, session);
         const saved: SavedSpace[] = [];
         for (const asked of batch.folders) {
           const space = await this.saveSpace(tx, session, sourceId, asked, batch);
@@ -1510,9 +1528,25 @@ export class KbService {
     const ownNotes = personalLook?.toItsOwner === true;
     const othersPersonal = space.kind === 'personal' && space.owner_id !== null && space.owner_id !== session.userId;
     if (othersPersonal && (input.kind !== 'personal' || input.owner_id !== space.owner_id)) throw new ApiError('FORBIDDEN');
+    // A frozen space keeps its owner: only the end of their departure unfreezes it, and with another owner it would stay
+    // closed to them. An owner who is back hands it on once it is unfrozen. Turning it into another kind is refused too.
+    // The row is locked above, so a departure that commits meanwhile is seen. The answer does not say why.
+    if (space.frozen_at !== null && input.owner_id !== space.owner_id) throw new ApiError('FORBIDDEN');
     const maxLevel = input.max_level === undefined ? space.max_level : input.max_level;
     const becomesOthersPersonal = space.awaiting_setup && input.kind === 'personal' && input.owner_id !== session.userId;
     if ((othersPersonal || becomesOthersPersonal) && maxLevel !== space.max_level) throw new ApiError('FORBIDDEN');
+    // A higher lowest level for a frozen folder holds what it raises, with nobody to undo it: the workspace admin's only,
+    // its owner's too. The same level or a lower one is anyone's who may save the folder (no level means public).
+    // Its own query: level-ceiling-setting-passes-a-sync.patch names the select above line by line. That one locked the row.
+    const floor = (await sql<{ classification: DataLevel | null }>`select classification from kb_spaces
+      where tenant_id = ${session.tenantId} and id = ${space.id}`.execute(tx)).rows.at(0)?.classification;
+    const raisesFrozenFloor = space.kind === 'personal' && space.frozen_at !== null
+      && dataLevelRank[input.classification ?? 'public'] > dataLevelRank[floor ?? 'public'];
+    if (raisesFrozenFloor && !await asApp(tx, () => isWorkspaceAdmin(tx))) {
+      throw new ApiError('FORBIDDEN', '只有工作區管理員能調高已離開成員資料夾的最低等級。');
+    }
+    const ownerBack = raisesFrozenFloor && await asApp(tx, async () => (await sql`select from "member"
+      where "organizationId" = ${session.tenantId} and "userId" = ${space.owner_id}`.execute(tx)).rows.length > 0);
     await sql`update kb_spaces set kind = ${input.kind}, channel_id = ${input.channel_id},
       owner_id = ${input.owner_id}, unit_id = ${input.kind === 'unit' ? input.unit_id ?? null : null},
       classification = ${input.classification ?? null}, max_level = ${maxLevel},
@@ -1572,11 +1606,9 @@ export class KbService {
     // A setting that would hold a document people read now is refused. A folder that waited had no reader yet: its
     // documents above the ceiling are held, and the save stands. Outside personal spaces the floor stays within the ceiling.
     // A personal space that is frozen because its owner left has no reader either: a higher floor holds what it raises,
-    // which is then not in the owner's export any more, and the save stands. Whether the owner is a member again is not
+    // which is then not in the owner's export any more, and the save stands. Here, whether the owner is a member again is not
     // asked: a frozen space has no reader, as br_kb_can_read and br_kb_user_can_read ask for frozen_at is null. The kind
-    // and the owner are: othersPersonal above lets anyone else through only with both unchanged, but an owner who is back
-    // before their space is unfrozen saves it as its owner, and handing it to someone else is measured as any other save.
-    // The kind is asked too, though only a personal space has an owner (kb_spaces_check): it stays as a guard of its own.
+    // and the owner are asked again here, though a frozen space keeps both (above): they stay as guards of their own.
     // The sync (indexCommit) does ask whether the owner is a member again, because there it measures files by their tier.
     const ownerLeft = input.kind === 'personal' && sameOwner && space.frozen_at !== null;
     if ((!space.awaiting_setup && !ownerLeft && marked.docs.some((doc) => doc.newly_held)) || (input.kind !== 'personal'
@@ -1584,7 +1616,8 @@ export class KbService {
       throw new CeilingBelowDocs();
     }
     return { spaceId: space.id, maxLevel, docIds: docs.map((doc) => doc.id), firstSetup: space.awaiting_setup, looksPersonal, aboveOwner,
-      heldCount: marked.docs.filter((doc) => doc.held).length };
+      heldCount: marked.docs.filter((doc) => doc.held).length, ownerLeft: space.frozen_at !== null,
+      raisedFrozenFloor: raisesFrozenFloor ? { ownerBack } : null };
   }
 
   async listSpaces(session: DbSession, sourceId: string) {
@@ -1845,8 +1878,8 @@ export class KbService {
     const newFolders: string[] = [];
     const spaceInfo = new Map<string, { kind: string; owner_id: string | null; frozen: boolean }>();
     // Frozen: its owner has left. A member who has no tier now is not that; their space takes no file above its ceiling.
-    // Unlike saveSpace, which does not ask whether the owner is a member again (nobody reads a frozen space), this does:
-    // an owner who is back while frozen_at is still set is measured by their tier, the safer of the two.
+    // Unlike saveSpace, which asks whether the owner is a member again only to know whom to tell, this measures files by
+    // it: an owner who is back while frozen_at is still set is measured by their tier, the safer of the two.
     const infoOf = async (space: string) => {
       const known = spaceInfo.get(space);
       if (known) return known;

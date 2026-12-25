@@ -155,6 +155,23 @@ describe('Agent DM states (A1–A9)', () => {
     await until(sent.task.id, task => task.status === 'succeeded');
   });
 
+  test('held Agent words from limited work: a held line and a held reply card carry limited_notice', async () => {
+    const { api, until } = setup();
+    const line = await api.send(own, { body: '[限定發言] 回覆客戶' });
+    await until(line.task.id, task => task.status === 'awaiting_decision');
+    const reply = await api.send(own, { body: '[限定回覆] 回覆客戶' });
+    await until(reply.task.id, task => task.status === 'awaiting_decision');
+    const items = (await api.decisionCards()).items.map(card => decisionCardRecord.parse(card));
+    const lineCard = items.find(card => card.task_id === line.task.id);
+    const replyCard = items.find(card => card.task_id === reply.task.id);
+    expect(lineCard?.limited_notice).toBe(true);
+    expect(lineCard?.speech_draft).toContain('假資料');
+    expect(lineCard?.held_message_id).toBeUndefined();
+    expect(replyCard?.limited_notice).toBe(true);
+    expect(replyCard?.held_message_id).toMatch(/^msg_/);
+    expect(items.filter(card => card.limited_notice)).toHaveLength(2);
+  });
+
   test('A5 failed and waiting; A6 stopped; steering while running', async () => {
     const { api, until } = setup();
     const failed = await api.send(own, { body: '[失敗] 試試看' });

@@ -1,36 +1,36 @@
 # test: apps/api/test/stop-waiting-cards.integration.ts
 # expect-red: a stop for everyone leaves the cards of another company
-diff --git a/apps/api/migrations/185-stop-waiting-cards.sql b/apps/api/migrations/185-stop-waiting-cards.sql
---- a/apps/api/migrations/185-stop-waiting-cards.sql
-+++ b/apps/api/migrations/185-stop-waiting-cards.sql
-@@ -44,7 +44,7 @@ CREATE FUNCTION br_stop_waiting_cards(p_everyone boolean)
- 
-     WITH picked AS MATERIALIZED (
-       SELECT c.id FROM dispatch_cards c
--       WHERE c.tenant_id = v_tenant
-+       WHERE true
-          AND c.status IN ('needs_confirm', 'pending', 'in_progress', 'transfer_pending')
-          AND (c.status = 'needs_confirm' OR c.assignee_kind = 'agent')
-          AND (p_everyone OR c.origin_user_id = v_user
-@@ -54,7 +54,7 @@ CREATE FUNCTION br_stop_waiting_cards(p_everyone boolean)
- 
+diff --git a/apps/api/migrations/216-stop-waiting-cards-in-batches.sql b/apps/api/migrations/216-stop-waiting-cards-in-batches.sql
+--- a/apps/api/migrations/216-stop-waiting-cards-in-batches.sql
++++ b/apps/api/migrations/216-stop-waiting-cards-in-batches.sql
+@@ -56,7 +56,7 @@ CREATE FUNCTION br_stop_waiting_cards(p_everyone boolean)
+     LOOP
+       WITH picked AS MATERIALIZED (
+         SELECT c.id FROM dispatch_cards c
+-         WHERE c.tenant_id = v_tenant AND c.id > v_after
++         WHERE c.id > v_after
+            AND c.status IN ('needs_confirm', 'pending', 'in_progress', 'transfer_pending')
+            AND (c.status = 'needs_confirm' OR c.assignee_kind = 'agent')
+            AND (p_everyone OR c.origin_user_id = v_user
+@@ -75,7 +75,7 @@ CREATE FUNCTION br_stop_waiting_cards(p_everyone boolean)
+           LEFT JOIN LATERAL (SELECT e.actor_kind, e.occurred_at FROM dispatch_card_events e WHERE c.status = 'transfer_pending'
+             AND e.tenant_id = c.tenant_id AND e.card_id = c.id AND e.type = 'redo'
+             ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1) redo ON true
+-         WHERE c.tenant_id = v_tenant AND c.id = ANY (v_locked)
++         WHERE c.id = ANY (v_locked)
+            AND (c.status = 'needs_confirm'
+              OR (c.assignee_kind = 'agent' AND (
+                EXISTS (SELECT FROM agent_tasks t WHERE t.tenant_id = c.tenant_id AND t.dispatch_card_id = c.id
+@@ -105,16 +105,16 @@ CREATE FUNCTION br_stop_waiting_cards(p_everyone boolean)
+
      v_at := clock_timestamp();
      FOR v_card IN
 -      SELECT c.id, c.origin_user_id, c.status FROM dispatch_cards c
+-       WHERE c.tenant_id = v_tenant AND c.id = ANY (v_stop) ORDER BY c.id
 +      SELECT c.id, c.tenant_id, c.origin_user_id, c.status FROM dispatch_cards c
-         -- What br_dispatch_task_next reads, for a card waiting for a transfer decision only.
-         LEFT JOIN LATERAL (SELECT t.status, t.created_at, t.updated_at FROM agent_tasks t WHERE c.status = 'transfer_pending'
-           AND t.tenant_id = c.tenant_id AND t.dispatch_card_id = c.id AND t.agent_id = c.assignee_id
-@@ -62,7 +62,7 @@ CREATE FUNCTION br_stop_waiting_cards(p_everyone boolean)
-         LEFT JOIN LATERAL (SELECT e.actor_kind, e.occurred_at FROM dispatch_card_events e WHERE c.status = 'transfer_pending'
-           AND e.tenant_id = c.tenant_id AND e.card_id = c.id AND e.type = 'redo'
-           ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1) redo ON true
--       WHERE c.tenant_id = v_tenant AND c.id = ANY (v_locked)
-+       WHERE c.id = ANY (v_locked)
-          AND (c.status = 'needs_confirm'
-            OR (c.assignee_kind = 'agent' AND (
-              EXISTS (SELECT FROM agent_tasks t WHERE t.tenant_id = c.tenant_id AND t.dispatch_card_id = c.id
-@@ -81,9 +81,9 @@ CREATE FUNCTION br_stop_waiting_cards(p_everyone boolean)
++       WHERE c.id = ANY (v_stop) ORDER BY c.id
+     LOOP
+       SELECT r.id INTO v_request FROM dispatch_transfer_requests r
          WHERE r.tenant_id = v_tenant AND r.card_id = v_card.id AND r.status = 'pending';
        -- The pending request is withdrawn by dispatch_cards_withdraw_on_close, after the card's row is locked.
        UPDATE dispatch_cards c SET status = 'stopped', status_before_request = NULL, version = c.version + 1, updated_at = v_at

@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: a channel look-up answers only channels the person owns
+diff --git a/apps/api/src/change-drafts.ts b/apps/api/src/change-drafts.ts
+--- a/apps/api/src/change-drafts.ts
++++ b/apps/api/src/change-drafts.ts
+@@ -133,7 +133,7 @@
+   async channels(tx: DbTransaction, session: DbSession, task: TaskRow, query: string): Promise<z.input<typeof changeDraftChannelResult>> {
+     if (!await this.open(tx, session, task)) return this.refuse(tx, session, task, 'not_here');
+     const rows = (await sql<{ id: string; name: string; private: boolean }>`select c.id, c.name, c.visibility = 'private' as private
+-      from channels c where c.tenant_id = ${session.tenantId} and br_channel_role(c.tenant_id, c.id) = 'owner'
++      from channels c where c.tenant_id = ${session.tenantId}
+         and c.unit_id is null and not c.archived and strpos(lower(c.name), lower(${query})) > 0
+       order by c.name, c.id limit ${changeDraftLimits.search_results}`.execute(tx)).rows;
+     return { outcome: 'ok', channels: rows.map((row) => ({ ...row, name: changeDraftName(row.name) })) };

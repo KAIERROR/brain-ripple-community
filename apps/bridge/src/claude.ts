@@ -15,7 +15,14 @@ import type { AgentBrowser } from './agent-browser.ts';
 import type { TakeoverRequest } from './agent-browser-tools.ts';
 import { agentBrowserMcpServer, agentBrowserServer, agentBrowserStep, agentBrowserToolPrefix } from './agent-browser-tools.ts';
 import type { ApiKeyStore } from './api-key.ts';
+import { askablePrompt, askAnswers, askInstructions, askTool, askToolId } from './ask-tools.ts';
+import type { AskRun } from './ask-tools.ts';
+import {
+  changeDraftAnswers, changeDraftCallLimit, changeDraftInstructions, channelsAnswer, peopleAnswer, preparedAnswer,
+} from './change-drafts-qa.ts';
 import { memoryInstructions, saveAnswer, searchAnswer } from './memory-qa.ts';
+import { changeDraftChannelQuery, changeDraftCreate, changeDraftPeopleQuery } from '@brain-ripple/contracts/change-drafts';
+import type { ChangeDraftCreate } from '@brain-ripple/contracts/change-drafts';
 import { memoryBodyMax, memorySearchMax } from '@brain-ripple/contracts/memory';
 import { DataRowId, DataTableId } from '@brain-ripple/contracts';
 import { tableColumnKind, tableCreate, tableQaInsert, tableQaQuery, tableRefusalMessages, tableRowUpdate, tableScope } from '@brain-ripple/contracts/tables';
@@ -45,6 +52,7 @@ import { closedInsideWritable, closedToAgent, folderFor, holdsClosedFolder, inPr
 import type { FolderLogNote, StoredFolder } from './folders.ts';
 import { companyLimits, sessionInScope } from './local-scope.ts';
 import type { LocalRun } from './local-scope.ts';
+import type { UserTextsRun } from './user-texts.ts';
 import { isCredentialPath, noSandboxWarning, probeSandbox, sandboxSettings } from './sandbox.ts';
 import type { SandboxProbe } from './sandbox.ts';
 import { cliDetectTimeoutMs, execPath, finder } from './exec.ts';
@@ -103,12 +111,16 @@ export const canRaise = (input: Pick<Run, 'task' | 'tools'>) =>
 
 const stepNames: Record<string, string> = {
   Read: '讀取檔案', Write: '寫入檔案', Edit: '修改檔案', Glob: '尋找檔案', Grep: '搜尋內容', Bash: '執行指令', WebFetch: '讀取網頁', WebSearch: '搜尋網頁（境外）',
+  [askToolId]: '詢問別的 Agent',
 };
 
 /** The shared-table tools by exact name; any other name on that server is refused. */
 const tableToolPrefix = 'mcp__tables__';
 const tableReadTools = ['table_list', 'table_query'];
 const tableWriteTools = ['table_create', 'table_insert', 'table_update'];
+/** The change-draft tools by exact name, and only in a run that has them. None of them makes a change happen. */
+const changeDraftToolPrefix = 'mcp__change_drafts__';
+const changeDraftToolNames = ['find_people', 'find_channels', 'prepare_tier', 'prepare_channel', 'prepare_invite'];
 
 type Run = Parameters<LocalEngine['run']>[0] & {
   executable?: string;
@@ -121,6 +133,7 @@ type Run = Parameters<LocalEngine['run']>[0] & {
   local?: (LocalRun & { resume?: string | undefined }) | undefined;
   toolsUsed?: Set<string> | undefined;
   userMcps?: UserMcps | undefined;
+  userTexts?: string | undefined;
 };
 
 export interface ComputerUseRun extends CuaContext {
@@ -246,7 +259,8 @@ const writeTools = new Set(['Write', 'Edit', 'NotebookEdit']);
 /** Tools that read everything below their start folder. */
 const searchTools = new Set(['Glob', 'Grep']);
 
-async function fileCallInside(cwd: string, toolName: string, toolInput: unknown, folders?: LocalRun['folders']) {
+async function fileCallInside(cwd: string, toolName: string, toolInput: unknown, folders?: LocalRun['folders'],
+  denied: readonly string[] = []) {
   const fields = (toolInput && typeof toolInput === 'object' ? toolInput : {}) as Record<string, unknown>;
   const needsPath = ['Read', 'Write', 'Edit'].includes(toolName);
   const paths = ['file_path', 'path', 'notebook_path'].map(key => fields[key]).filter(value => value !== undefined);
@@ -270,8 +284,9 @@ async function fileCallInside(cwd: string, toolName: string, toolInput: unknown,
     const holdsClosed = async () => folders !== undefined && searchTools.has(toolName)
       && await holdsClosedFolder(await foldersNow(folders), target, folders.agent);
     if (await insideTaskFolder(cwd, target)) {
-      // K-4: never a credential location.
-      if (await isCredentialPath(target)) return false;
+      // K-4: never a credential location, nor a path this run is denied.
+      if (await isCredentialPath(target, undefined, denied)) return false;
+      if (writeTools.has(toolName) && inProtectedMetadata(await realpath(cwd), target)) return false;
       if (await holdsClosed()) return false;
       continue;
     }
@@ -295,7 +310,7 @@ async function fileCallInside(cwd: string, toolName: string, toolInput: unknown,
       return false;
     };
     // K-4: never a credential location, even if one were reachable from the folder.
-    if (await isCredentialPath(target)) return refuse('credential location');
+    if (await isCredentialPath(target, undefined, denied)) return refuse('credential location');
     if (await holdsClosed()) return refuse('closed folder inside');
     if (!writeTools.has(toolName)) {
       if (!await record({ action: 'read', warning: null, reason: null })) return false;
@@ -333,6 +348,11 @@ export async function decideTool(input: Run, toolName: string, toolInput: unknow
 }
 
 async function toolDecision(input: Run, toolName: string, toolInput: unknown, onReject: () => void, toolUseId?: string) {
+  // As written by the model: the SDK drops a field the tool does not have, so an extra one is only seen here.
+  if (toolName === askToolId) {
+    if (!input.asks) return { allow: false, reason: 'This tool is not allowed for this task.' };
+    return input.asks.allows(toolInput) ? { allow: true, reason: '' } : { allow: false, reason: askAnswers.invalid };
+  }
   if (toolName.startsWith('mcp__kb__')) return { allow: true, reason: '' };
   if (toolName.startsWith('mcp__memory__')) return { allow: true, reason: '' };
   // The service checks who may read or write which table at every call. Reading is allowed at every level, like
@@ -344,6 +364,11 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
     return actionLevelRank[input.task.action_level] >= actionLevelRank.A2
       ? { allow: true, reason: '' } : { allow: false, reason: tableRefusalMessages.needs_level };
   }
+  // Preparing is no step of its own: nothing happens until the asker presses the card, so it needs no action level.
+  if (toolName.startsWith(changeDraftToolPrefix)) {
+    return input.tools.changeDrafts && changeDraftToolNames.includes(toolName.slice(changeDraftToolPrefix.length))
+      ? { allow: true, reason: '' } : { allow: false, reason: 'This tool is not allowed for this task.' };
+  }
   if (toolName.startsWith(cuaToolPrefix) || toolName.startsWith(agentBrowserToolPrefix)) return decideComputerUse(input, toolName, toolInput, onReject, toolUseId);
   if (toolName === 'mcp__task__request_level_raise') return { allow: true, reason: '' };
   if (toolName === 'mcp__task__request_decision') return { allow: true, reason: '' };
@@ -354,7 +379,7 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
   if (!claudeTools(input.task.action_level, webSearchOn(input.task)).includes(toolName)) return { allow: false, reason: 'This tool is not allowed for this task.' };
   if (toolName === 'WebSearch') return { allow: true, reason: '' };
   if (!externalTools.includes(toolName)) {
-    return await fileCallInside(input.cwd, toolName, toolInput, input.local?.folders)
+    return await fileCallInside(input.cwd, toolName, toolInput, input.local?.folders, input.denied)
       ? { allow: true, reason: '' } : { allow: false, reason: input.local?.folders
         ? 'This path is outside the task folder and the authorized folders (or the folder is read only, or a search'
           + ' would reach a folder this agent may not use: search a smaller folder).'
@@ -404,6 +429,8 @@ export function permissionGate(input: Run, onReject: () => void = () => undefine
   return async (toolName, toolInput, options) => {
     if (options.blockedPath) return { behavior: 'deny', message: 'This path is outside the task folder.' };
     const decision = await decideTool(input, toolName, toolInput, onReject, options.toolUseID);
+    // A question that is not written right was not sent, and the run goes on.
+    if (toolName === askToolId && decision.reason === askAnswers.invalid) return { behavior: 'deny', message: decision.reason };
     if (decision.allow) return { behavior: 'allow', updatedInput: toolInput };
     // Nobody said no to a step a takeover ended: the run goes on, or says what it still needs.
     return { behavior: 'deny', message: decision.reason,
@@ -604,6 +631,53 @@ export function tableMcpServer(tables: NonNullable<Run['tools']['tables']>, task
   });
 }
 
+/** The change-draft tools' handlers (plain functions so they can be tested without the SDK). One call limit per run, and
+ *  one card: after a card is made, or may have been, nothing more is sent. */
+export function changeDraftToolHandlers(drafts: NonNullable<Run['tools']['changeDrafts']>) {
+  const allowed = kbCallGate(changeDraftCallLimit);
+  let prepared = false;
+  const text = (value: string) => ({ content: [{ type: 'text' as const, text: value }] });
+  const prepare = async (input: ChangeDraftCreate) => {
+    if (prepared) return text(changeDraftAnswers.one_per_run);
+    if (!allowed()) return text(changeDraftAnswers.limit_calls);
+    // Before the call: two calls in one message run side by side.
+    prepared = true;
+    const result = await drafts.create(input);
+    prepared = result.outcome === 'drafted' || result.outcome === 'unsure';
+    return text(preparedAnswer(result));
+  };
+  return {
+    people: async ({ query: words }: { query: string }) =>
+      text(allowed() ? peopleAnswer(await drafts.people(words)) : changeDraftAnswers.limit_calls),
+    channels: async ({ query: words }: { query: string }) =>
+      text(allowed() ? channelsAnswer(await drafts.channels(words)) : changeDraftAnswers.limit_calls),
+    tier: (input: Omit<Extract<ChangeDraftCreate, { kind: 'tier' }>, 'kind'>) => prepare({ ...input, kind: 'tier' }),
+    channel: (input: Omit<Extract<ChangeDraftCreate, { kind: 'channel' }>, 'kind'>) => prepare({ ...input, kind: 'channel' }),
+    invite: (input: Omit<Extract<ChangeDraftCreate, { kind: 'invite' }>, 'kind'>) => prepare({ ...input, kind: 'invite' }),
+  };
+}
+
+/** Preparing one change to a person, as Claude sees it (server "change_drafts"). */
+export function changeDraftMcpServer(drafts: NonNullable<Run['tools']['changeDrafts']>) {
+  const handlers = changeDraftToolHandlers(drafts);
+  const [tier, channel, invite] = changeDraftCreate.options;
+  return createSdkMcpServer({
+    name: 'change_drafts',
+    version: '1.0.0',
+    instructions: changeDraftInstructions,
+    tools: [
+      tool('find_people', '用名字找同事，回編號、名字、部門；身分只有提問人看得到時才有', changeDraftPeopleQuery.shape, handlers.people),
+      tool('find_channels', '用名字找頻道，回編號、名字、是不是私人頻道', changeDraftChannelQuery.shape, handlers.channels),
+      tool('prepare_tier', '準備一張確認卡：改一個人的身分（inner 主管、outer 同事、guest 外部人員）。不會生效，要提問人自己按',
+        tier.omit({ kind: true }).shape, handlers.tier),
+      tool('prepare_channel', '準備一張確認卡：把一個人加進一個頻道。不會生效，要提問人自己按',
+        channel.omit({ kind: true }).shape, handlers.channel),
+      tool('prepare_invite', '準備一張確認卡：用 Email 邀請一個人。不會寄出，也拿不到邀請連結，要提問人自己按',
+        invite.omit({ kind: true }).shape, handlers.invite),
+    ],
+  });
+}
+
 export const raiseAnswers = {
   approved: (level: string) => '提問人同意了：這件工作的動作上限現在是 ' + level + '。',
   refused: '沒有放寬（提問人拒絕，或超出可以放寬的範圍）：照原來的上限繼續，不要做超過上限的事，需要的話在回覆裡說明。',
@@ -641,7 +715,7 @@ export function decisionHandler(decide: Decide) {
   };
 }
 
-export function taskMcpServer(raise?: NonNullable<Run['tools']['requestLevelRaise']>, decide?: Decide) {
+export function taskMcpServer(raise?: NonNullable<Run['tools']['requestLevelRaise']>, decide?: Decide, asks?: AskRun) {
   return createSdkMcpServer({
     name: 'task',
     version: '1.0.0',
@@ -650,6 +724,7 @@ export function taskMcpServer(raise?: NonNullable<Run['tools']['requestLevelRais
         + 'A3（離開工作資料夾的動作）不用這個工具，每次會另外出核准卡。'] : []),
       ...(decide ? ['真的需要提問人在幾個做法之間選一個時，用 request_decision 開決定卡（2–4 個選項，可附建議和風險），等回答再繼續；'
         + '能自己判斷的事不要問。'] : []),
+      ...(asks ? [askInstructions] : []),
     ].join(''),
     tools: [
       ...(raise ? [tool('request_level_raise', '請提問人放寬這件工作的動作上限（A1 讀寫工作資料夾、A2 可以修改；最多 A2），並說明原因',
@@ -663,6 +738,7 @@ export function taskMcpServer(raise?: NonNullable<Run['tools']['requestLevelRais
           recommended_reason: z.string().max(1000).optional(),
           risk: z.string().max(1000).optional(),
         }, decisionHandler(decide))] : []),
+      ...(asks ? [askTool(asks)] : []),
     ],
   });
 }
@@ -682,13 +758,14 @@ export async function claudeOptions(input: Run, abortController: AbortController
   const takeover: TakeoverRequest | undefined = ask && { ask, signal: input.tools.signal };
   const servers = {
     ...((input.tools.kb ?? input.tools.drive) && { kb: kbMcpServer(input.tools.kb, input.tools.drive) }),
-    ...((raise ?? decide) && { task: taskMcpServer(raise, decide) }),
+    ...((raise ?? decide ?? input.asks) && { task: taskMcpServer(raise, decide, input.asks) }),
     ...(input.dispatch && { [dispatchServerName]: dispatchMcpServer(input.dispatch) }),
     ...(input.tools.memory && input.task.memory?.tools === true
       && { memory: memoryMcpServer(input.tools.memory, input.toolsUsed) }),
     // The workspace's shared tables, as the task's asker.
     ...(input.tools.tables && { tables: tableMcpServer(input.tools.tables, input.task.data_level,
       raise !== undefined || actionLevelRank[input.task.action_level] >= actionLevelRank.A2) }),
+    ...(input.tools.changeDrafts && { change_drafts: changeDraftMcpServer(input.tools.changeDrafts) }),
     ...(input.computerUse && { [cuaServerName]: input.computerUse.server() }),
     ...(computerUse?.agentBrowser && {
       [agentBrowserServer]: agentBrowserMcpServer(computerUse.agentBrowser, computerUse.blockedHosts, takeover),
@@ -735,7 +812,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
     // Local conversations are kept so the next task resumes them; everything else leaves nothing behind.
     persistSession: Boolean(local),
     ...(local?.resume && { resume: local.resume }),
-    systemPrompt: agentInstructionsOf(input.task),
+    systemPrompt: [agentInstructionsOf(input.task), input.task.local === true && input.userTexts].filter(Boolean).join('\n\n'),
   };
 }
 
@@ -826,6 +903,7 @@ export interface ClaudeEngineOptions {
     agentBrowser?: AgentBrowser | undefined;
   };
   userMcp?: (key: string) => UserMcpSetup;
+  userTexts?: (key: string) => Promise<UserTextsRun>;
   log?: (message: string) => void;
   detectTimeoutMs?: number;
 }
@@ -877,6 +955,7 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
     id: 'claude',
     covers: () => true,
     takesCards: true,
+    takesAsks: true,
     async detect() {
       const path = await located();
       if (!path) return null;
@@ -930,6 +1009,8 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
       const executable = install?.status === 'ok' ? install.path : await located();
       if (!executable) throw new EngineFailure(install?.status === 'outdated' ? 'unsupported' : 'missing', 'Claude Code not usable');
       if (!(await trusted(executable))) throw new EngineFailure('missing', 'Claude Code is not signed by Anthropic');
+      const asks = input.asks && { ...input.asks, ask: waiting(input.asks.ask) };
+      const first = [compileTask(input.task, input.saved), ...(asks ? [askablePrompt(input.task)] : [])].join('\n\n');
       const sandbox = await (options.sandbox ?? probeSandbox)();
       const instructions: string[] = [];
       let queue: PromptQueue | undefined;
@@ -950,7 +1031,12 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
       }
       const unsubscribe = input.tools.onInstruction?.(body => { instructions.push(body); queue?.push(instructionPrompt(body)); });
       let userMcps: UserMcps | undefined;
+      let userTexts: UserTextsRun | undefined;
       try {
+        if (input.task.local === true && local && options.userTexts) {
+          userTexts = await options.userTexts(local.key);
+          for (const label of userTexts.notices) await input.tools.emit([{ type: 'step', label: cutText(label, 200) }]);
+        }
         if (input.task.local === true && local && options.userMcp) {
           // Also when this run has no Computer Use: the person has the whole Mac.
           const state = options.computerUse?.agentBrowser?.takeover;
@@ -959,16 +1045,16 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
         }
         for (;;) {
           const sdkOptions = await claudeOptions({
-            ...input, ...(dispatch && { dispatch }), task, tools, executable, sandbox, allowedDomains: options.allowedDomains,
-            toolsUsed, computerUse, userMcps,
+            ...input, ...(dispatch && { dispatch }), ...(asks && { asks }), task, tools, executable, sandbox, allowedDomains: options.allowedDomains,
+            toolsUsed, computerUse, userMcps, userTexts: userTexts?.text,
             ...(options.apiKey && { apiKeyHelper: options.apiKey.helper() }),
             ...(local && { local: { ...local, resume } }),
           }, abortController, () => { approval.rejected = true; });
           queue?.close();
           queue = input.tools.onInstruction ? new PromptQueue() : undefined;
-          queue?.push(compileTask(input.task, input.saved));
+          queue?.push(first);
           for (const body of instructions) queue?.push(instructionPrompt(body));
-          const prompt = queue ?? compileTask(input.task, input.saved);
+          const prompt = queue ?? first;
           let answered = false;
           let outsideMcp = false;
           let session: string | undefined;

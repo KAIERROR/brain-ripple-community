@@ -1,0 +1,13 @@
+# test: apps/api/test/change-drafts-exits.integration.ts
+# expect-red: a run that looked people up keeps nothing in the memory of its Agent
+diff --git a/apps/api/src/memory-routes.ts b/apps/api/src/memory-routes.ts
+--- a/apps/api/src/memory-routes.ts
++++ b/apps/api/src/memory-routes.ts
+@@ -349,7 +349,6 @@
+     if (!parsed.success && !tooLong) throw new ApiError('BAD_REQUEST');
+     if (!await this.taskGate(tx, session, task, true)) return this.refuseTask(tx, session, task, 'not_allowed');
+     // What a run learned by looking colleagues up is not kept.
+-    if (task.people_touched) return this.refuseTask(tx, session, task, 'not_allowed');
+     const level = this.taskLevel(task);
+     if (dataLevelRank[level] >= dataLevelRank.confidential) return this.refuseTask(tx, session, task, 'confidential');
+     if (!parsed.success) return this.refuseTask(tx, session, task, 'body_too_long');

@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-dispatch.integration.ts
+# expect-red: a reply task gets no pinned note, saves none and finds none, whatever its work_origin says
+diff --git a/apps/api/migrations/178-a2a-dispatch.sql b/apps/api/migrations/178-a2a-dispatch.sql
+--- a/apps/api/migrations/178-a2a-dispatch.sql
++++ b/apps/api/migrations/178-a2a-dispatch.sql
+@@ -247,7 +247,7 @@ BEGIN
+       INSERT INTO agent_tasks (id, tenant_id, handoff_id, agent_id, origin_user_id, status, runtime, data_level,
+           request_id, origin, work_origin, a2a_asker_id, a2a_message_id, a2a_data_ceiling)
+         VALUES (v_reply, v_tenant, v_handoff, r ->> 'agent_id', r ->> 'owner_id', 'queued', 'bridge', r ->> 'ceiling',
+-          v_request, 'a2a', 'a2a', v_asker, v_message, r ->> 'ceiling');
++          v_request, 'a2a', 'unknown', v_asker, v_message, r ->> 'ceiling');
+       INSERT INTO agent_message_targets (tenant_id, message_id, agent_id, owner_id, reply_task_id, state)
+         VALUES (v_tenant, v_message, r ->> 'agent_id', r ->> 'owner_id', v_reply, 'waiting');
+       PERFORM br_refresh_agent_status(r ->> 'agent_id');

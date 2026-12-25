@@ -1,7 +1,7 @@
 import { createContext } from 'react';
 import {
-  agentApiPaths, approvalDecision, approvalList, approvalRecord, decisionCardAnswer, decisionCardList,
-  decisionCardRecord, taskRecord,
+  agentApiPaths, approvalDecision, approvalList, approvalRecord, decisionCardAnswer, decisionCardList, decisionCardRecord,
+  decisionCardRelease, decisionCardReleaseResult, taskRecord,
 } from '@brain-ripple/contracts/a2a';
 import type { AgentTask, Approval, DecisionCard } from '@brain-ripple/contracts/a2a';
 import { decisionApiPaths, decisionDetail, decisionListQuery, decisionViewPage } from '@brain-ripple/contracts/decisions';
@@ -26,6 +26,7 @@ import { z } from 'zod';
 
 import type { ApprovalRevision, EditableDraft } from './approval-edit.ts';
 import { ApiFailure, apiFailure, approveRefusals, fetchWithLimits, refusalMessages, request } from './api.ts';
+import { heldChannelArchivedWords } from './cards/card-rules.ts';
 import { graphPath, graphSearch } from './graph-api.ts';
 import type { GraphApi } from './graph-api.ts';
 
@@ -43,6 +44,9 @@ export interface S5aApi {
   decisionCards(): Promise<DecisionCard[]>;
   /** `proof` here and below: the desktop app's signature of this answer (human-press.ts signedByHuman). */
   answerDecisionCard(cardId: string, optionId: string, proof?: string): Promise<DecisionCard>;
+  /** 核准 on the card of a held reply or a held question. refused: the server's recheck said not now (the card stays);
+   *  a reason that this page does not know yet is still a refusal, never an error. */
+  releaseHeldReply(cardId: string, body: string): Promise<{ card: DecisionCard; refused?: string | undefined }>;
   /** My A3 cards kept as drafts (status kept): resubmit once, or cancel the task. */
   keptApprovals(): Promise<Approval[]>;
   decideApproval(approvalId: string, decision: ApprovalChoice, proof?: string): Promise<Approval>;
@@ -130,6 +134,8 @@ async function skillWrite(path: string, body: object, method: string) {
   return skillRecord.parse(await response.json());
 }
 
+const releaseAnswer = decisionCardReleaseResult.extend({ refused: z.string().optional() });
+
 export const httpS5aApi: S5aApi = {
   async decisionCards() {
     return decisionCardList.parse(await send(`${agentApiPaths.decisionCards}?status=pending`)).items;
@@ -138,6 +144,16 @@ export const httpS5aApi: S5aApi = {
     return decisionCardRecord.parse(await request(agentApiPaths.answerDecisionCard(id(cardId)),
       decisionCardAnswer.parse({ option_id: optionId, desktop_proof: proof }), 'POST',
       { ...messages, 404: '找不到這張決定卡，或只有提問的人可以回答。', 409: '這張決定卡已經回答過或過期了。' }, approveRefusals));
+  },
+  async releaseHeldReply(cardId, body) {
+    try {
+      return releaseAnswer.parse(await request(agentApiPaths.releaseDecisionCard(id(cardId)),
+        decisionCardRelease.parse({ body }), 'POST',
+        { ...messages, 404: '找不到這張卡，或只有這個 Agent 的主人可以核准。', 409: '這張卡已經處理過或過期了。' }));
+    } catch (problem) {
+      if (!(problem instanceof ApiFailure) || problem.code !== 'CHANNEL_ARCHIVED') throw problem;
+      throw new ApiFailure(problem.status, { [problem.status]: heldChannelArchivedWords }, problem.code);
+    }
   },
   async keptApprovals() {
     return approvalList.parse(await send(`${agentApiPaths.approvals}?status=kept`)).items;

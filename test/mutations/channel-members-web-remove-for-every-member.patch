@@ -1,0 +1,14 @@
+# test: apps/web/e2e/channel-people.spec.ts
+# expect-red: 頻道成員名單：一般成員只看到自己的「退出頻道」，看不到別人的「移出」
+diff --git a/apps/web/src/channel-members.tsx b/apps/web/src/channel-members.tsx
+--- a/apps/web/src/channel-members.tsx
++++ b/apps/web/src/channel-members.tsx
+@@ -58,7 +58,7 @@
+         {people && <ul aria-label="成員名單">
+           {people.map(person => <MemberRow key={person.user_id} api={api} channelId={channel.id} person={person}
+             name={chat.memberMap.get(person.user_id)?.name ?? '成員'} self={person.user_id === chat.me}
+-            canRemove={!unit && channel.my_role === 'owner' && person.role === 'member'} unit={unit}
++            canRemove={!unit && person.role === 'member'} unit={unit}
+             onRemoved={() => { removed(person.user_id); }} onUnauthorized={chat.fail} />)}
+         </ul>}
+       </section>}

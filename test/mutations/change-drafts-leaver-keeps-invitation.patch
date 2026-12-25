@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: an invitation prepared for the address of somebody who leaves
+diff --git a/apps/api/migrations/189-staff-change-drafts.sql b/apps/api/migrations/189-staff-change-drafts.sql
+--- a/apps/api/migrations/189-staff-change-drafts.sql
++++ b/apps/api/migrations/189-staff-change-drafts.sql
+@@ -347,8 +347,6 @@
+     DELETE FROM member_change_snoozes WHERE tenant_id = br_tenant() AND user_id = p_user;
+     -- Drafts this person asked for or is named in, and an invitation prepared for their address.
+     PERFORM br_void_stale_change_drafts();
+-    UPDATE staff_change_drafts d SET status = 'void' WHERE d.tenant_id = br_tenant() AND d.status = 'open'
+-      AND d.email = (SELECT lower(u.email) FROM "user" u WHERE u.id = p_user);
+     RETURN QUERY SELECT 'tenant'::text, br_tenant();
+   END $$;
+ 

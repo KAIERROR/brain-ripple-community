@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { dataLevel } from '@brain-ripple/contracts/policy';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 import {
@@ -53,6 +53,13 @@ export function levelChoices(source: PromoteSource, target: PromotionTargetKind,
   const allowed = promotionLevels(target, source.level);
   const choices = dataLevel.options.filter(level => allowed.includes(level) && reads(tier, level));
   return choices.length > 1 ? choices : [];
+}
+
+/** The level on the form: the default until I pick one. A picked level that can no longer be picked is not replaced:
+ *  there is none until I pick again, unless it is the default anyway. */
+export function formLevel(picked: DataLevel | undefined, choices: readonly DataLevel[], byDefault: DataLevel): DataLevel | undefined {
+  if (picked === undefined || picked === byDefault) return byDefault;
+  return choices.includes(picked) ? picked : undefined;
 }
 
 /** Who can read the copy, and whether I am one of them: a decision may be above the level I read. */
@@ -133,18 +140,20 @@ export function promoteInput(from: { kind: 'channel' | 'dm'; id: string }, messa
 
 /** The level menu; a wide level says who else will read the copy. */
 export function PromoteLevel({ choices, level, onChange }: {
-  choices: readonly DataLevel[]; level: DataLevel; onChange: (level: DataLevel) => void;
+  choices: readonly DataLevel[]; level: DataLevel | undefined; onChange: (level: DataLevel) => void;
 }) {
   const note = level === 'public' || level === 'internal' ? promotionLevelNotes[level] : undefined;
   return (
     <>
       <label>資料等級
-        <select value={level} aria-describedby={note && 'promote-level-note'}
+        <select value={level ?? ''} aria-invalid={level === undefined || undefined}
+          aria-describedby={level === undefined ? 'promote-pick-again' : note && 'promote-level-note'}
           onChange={event => { const next = choices.find(item => item === event.currentTarget.value); if (next) onChange(next); }}>
+          {level === undefined && <option value="" disabled>請重新選擇</option>}
           {choices.map(item => <option key={item} value={item}>{levelNames[item]}</option>)}
         </select>
       </label>
-      {note && <p id="promote-level-note" className="muted" role="status">選「{levelNames[level]}」：{note}。</p>}
+      {level && note && <p id="promote-level-note" className="muted" role="status">選「{levelNames[level]}」：{note}。</p>}
     </>
   );
 }
@@ -157,15 +166,26 @@ export function PromoteForm({ source, count, gone, peer, tier, busy, error, tier
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
   const [picked, setPicked] = useState<DataLevel>();
+  const titleInput = useRef<HTMLInputElement>(null);
+  // Scrolls only as far as the field needs: a browser's own scroll to a focused field may put it in the middle, and
+  // then who can read the copy is no longer in sight.
+  useEffect(() => {
+    titleInput.current?.focus({ preventScroll: true });
+    titleInput.current?.scrollIntoView({ block: 'nearest' });
+  }, []);
   const blocked = workItemRefusal(source, tier, tierName);
   const refusal = decisionRefusal(source, tier, tierName);
-  const ready = promoteReady({ count, title, busy, refusal: target === 'decision' ? refusal : blocked });
+  const refused = target === 'decision' ? refusal : blocked;
   const choices = levelChoices(source, target, tier);
-  // A level that stopped being allowed meanwhile falls back to the default, and the text below names it.
-  const level = picked && choices.includes(picked) ? picked : defaultLevel(source, target);
+  const byDefault = defaultLevel(source, target);
+  const level = formLevel(picked, choices, byDefault);
+  // After a pick the menu stays, also when only the default is left: that is what can be picked again. When the whole
+  // form is refused there is no menu, only the refusal.
+  const menu = choices.length === 0 && picked && !refused ? [byDefault] : choices;
+  const ready = level !== undefined && promoteReady({ count, title, busy, refusal: refused });
   return (
     <form className="promote-form" aria-label="升級訊息" aria-busy={busy}
-      onSubmit={event => { event.preventDefault(); if (ready) onSubmit(promoteDraft({ target, title, note, choices, level })); }}
+      onSubmit={event => { event.preventDefault(); if (level && ready) onSubmit(promoteDraft({ target, title, note, choices, level })); }}
       onKeyDown={event => { if (event.key === 'Escape' && !busy) { event.stopPropagation(); onCancel(); } }}>
       <h2>升級 {count} 則訊息</h2>
       <Gone gone={gone} />
@@ -181,11 +201,11 @@ export function PromoteForm({ source, count, gone, peer, tier, busy, error, tier
               {promotionTargetLabels[option]}
             </label>
           ))}
-          {choices.length > 0 && <PromoteLevel choices={choices} level={level} onChange={setPicked} />}
+          {menu.length > 0 && <PromoteLevel choices={menu} level={level} onChange={setPicked} />}
           {refusal && <p id="promote-refusal" className={blocked ? 'error' : 'muted'} role={blocked && 'alert'}>{refusal}</p>}
         </fieldset>
       )}
-      {!blocked && <section className="promote-readers" aria-label="誰看得到">
+      {!blocked && level && <section className="promote-readers" aria-label="誰看得到">
         <h3>誰看得到</h3>
         {source.kind === 'dm' && <p><strong>{peer} 同意後才會建立。</strong>{peer} 會看到你選的訊息、標題和補充；{promotionExpiryDays} 天沒回應會自動作廢。</p>}
         <p>{source.kind === 'dm' && '同意後，'}{whoReads(source, target, count, tierName, { level, tier })}</p>
@@ -193,15 +213,16 @@ export function PromoteForm({ source, count, gone, peer, tier, busy, error, tier
         <p>之後 Agent 處理這筆{promotionTargetLabels[target]}時，可能會讀到這段內容。</p>
       </section>}
       <label>標題
-        <input value={title} maxLength={200} required autoFocus disabled={busy} onChange={event => { setTitle(event.currentTarget.value); }} />
+        <input ref={titleInput} value={title} maxLength={200} required disabled={busy} onChange={event => { setTitle(event.currentTarget.value); }} />
       </label>
       <label>補充（可以不填）
         <textarea value={note} maxLength={2000} rows={2} disabled={busy} onChange={event => { setNote(event.currentTarget.value); }} />
       </label>
       <div className="promote-send">
         {error && <p className="error" role="alert">{error}</p>}
+        {!level && !refused && <p id="promote-pick-again" className="error" role="alert">你選的資料等級現在不能選了。請重新選擇資料等級，再送出。</p>}
         <div className="form-actions">
-          <button type="submit" className="primary" disabled={!ready} aria-describedby={blocked && 'promote-refusal'}>
+          <button type="submit" className="primary" disabled={!ready} aria-describedby={blocked ? 'promote-refusal' : level ? undefined : 'promote-pick-again'}>
             {busy ? '送出中…' : source.kind === 'dm' ? '送出，等對方同意' : '建立' + promotionTargetLabels[target]}</button>
           <button type="button" disabled={busy} onClick={onBack}>回去重選</button>
           <button type="button" disabled={busy} onClick={onCancel}>取消</button>

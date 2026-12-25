@@ -5,7 +5,7 @@ import type { TakeoverCard } from '@brain-ripple/contracts/takeover-payment';
 import { TakeOverHere } from '../agent-browser-bar.tsx';
 import { AgentText } from '../agent-text.tsx';
 import { takeoverActions, takeoverStateText, timeLeft, when } from './card-rules.ts';
-import { signedByHuman } from '../human-press.ts';
+import { signedByHuman, useProofNeededCheck } from '../human-press.ts';
 import { useNow } from './use-now.ts';
 
 export function TakeoverCardView({ card, onResolve, onReopen, now: fixedNow }: {
@@ -19,6 +19,7 @@ export function TakeoverCardView({ card, onResolve, onReopen, now: fixedNow }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const actions = takeoverActions(card, now);
+  useProofNeededCheck(actions.done);
   const expiredNow = card.state === 'waiting' && actions.state === 'closed';
   const canReopen = (card.state === 'expired' || expiredNow) && !card.reopened_at && onReopen;
   const act = (operation: () => Promise<void>) => {

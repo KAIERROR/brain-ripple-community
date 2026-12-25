@@ -2379,6 +2379,31 @@ void test('a 查不到 answer is no source, even with no claim-time hit; small t
   await answerAs(question.toUpperCase(), '查不到，不能承諾。');
 });
 
+void test('an answer with a source that says 查不到 for one part only is answered, and its question is not kept', async () => {
+  for (const answer of [
+    '公司公告已發佈 [K1]。\n資料夾：查不到。',
+    '已上線：查不到\n開發中：公司公告已發佈 [K1]。',
+    '公司公告已發佈 [K1]，資料夾查不到。',
+    '| 項目 | 結果 |\n| --- | --- |\n| 公告 | 已發佈 [K1] |\n| 資料夾 | 查不到 |',
+  ]) {
+    const records = await answerAs('公司公告', answer);
+    assert.deepEqual(records.map((entry) => entry.metadata), [{ has_source: true, citation_count: 1 }], answer);
+    assert.deepEqual(await storedQuestions(records[0]?.objectId ?? ''), [], answer);
+  }
+});
+
+void test('an answer that says 查不到 for the whole question stays listed when it cites something related', async () => {
+  for (const answer of [
+    '查不到這件事的答案。相關的只有公司公告 [K1]。',
+    '知識庫裡查不到這件事。相關的只有公司公告 [K1]。',
+    '評估結果如下：\n查不到，不能承諾。相關的只有公司公告 [K1]。',
+  ]) {
+    const records = await answerAs('公司公告 公告', answer);
+    assert.deepEqual(records.map((entry) => entry.metadata), [{ has_source: false, citation_count: 1 }], answer);
+    assert.deepEqual((await storedQuestions(records[0]?.objectId ?? '')).map((row) => row.question), ['公司公告 公告'], answer);
+  }
+});
+
 void test('a key across the 200th character, half an emoji at the cut, Webhook data', async () => {
   // M2: the key check runs on the whole question, not on the 200-character cut (fake key).
   const keyed = await answerAs('請問'.repeat(83) + ' ghp_' + 'Fake0Key1'.repeat(4) + ' ' + run, '查不到，不能承諾。');
@@ -3084,6 +3109,39 @@ void test('an answer in a private channel uses only the documents the database a
     assert.deepEqual(await task.opens(), ['company'], 'open');
     assert.deepEqual(await task.complete('資料庫也核對過的答案'), ['company'], 'the source list at completion');
   });
+}));
+
+void test('a document one member reads in two ways is still not used in a private channel others cannot read it in', () => withRetrieval(async () => {
+  const { docs } = await scopeFixture();
+  const shared = { type: 'kb_doc', id: docs.shared.id } as const;
+  // Bob reads Alice's own document because she shared it with him, and now through a group too.
+  const groupId = await newGroup([people.bob.id]);
+  try {
+    await sql`insert into kb_doc_shares (tenant_id, doc_id, subject, subject_id) values (${tenantId}, ${shared.id}, 'group', ${groupId})`
+      .execute(admin);
+    await sync.markPendingCommitted(tenantId, shared);
+    await settled(admin, tenantId);
+    const shares = (await sql<{ subject: string }>`select subject from kb_doc_shares where tenant_id = ${tenantId}
+      and doc_id = ${shared.id} order by subject`.execute(admin)).rows.map((row) => row.subject);
+    assert.deepEqual(shares, ['group', 'user'], 'control: two ways to read it');
+    // Four members, of whom two read it: as many as the ways and the readers multiplied.
+    for (const [others, expected] of [[[], scopeKinds], [['carol', 'dave'], []]] as [Who[], readonly ScopeKind[]][]) {
+      const what = others.length > 0 ? 'with two members who cannot read it: ' : 'control, both members read all three: ';
+      const room = await scopeRoom('private', others);
+      await listedLikeBob('carol', () => listedLikeBob('dave', async () => {
+        const task = await askScope({ request: room });
+        assert.deepEqual(task.attached, expected, what + 'the attached source');
+        assert.deepEqual(task.excerpts, expected, what + 'excerpts at claim');
+        assert.deepEqual(await task.search(), expected, what + 'search');
+        assert.deepEqual(await task.opens(), expected, what + 'open');
+        assert.deepEqual(await task.complete('兩種讀法的答案'), expected, what + 'the source list at completion');
+      }));
+    }
+  } finally {
+    await sql`delete from kb_doc_shares where tenant_id = ${tenantId} and subject = 'group' and subject_id = ${groupId}`.execute(admin);
+    await sync.markPendingCommitted(tenantId, shared);
+    await settled(admin, tenantId);
+  }
 }));
 
 void test('an answer in a public channel with a guest uses only what the database lets the guest read too', () => withRetrieval(async () => {
