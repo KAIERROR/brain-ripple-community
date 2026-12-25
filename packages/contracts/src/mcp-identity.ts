@@ -505,3 +505,4 @@ export function compareMcpTools(accepted: readonly McpTool[], current: readonly 
     changed: [...now].filter(([tool, hash]) => before.has(tool) && before.get(tool) !== hash).map(([tool]) => tool),
   };
 }
+

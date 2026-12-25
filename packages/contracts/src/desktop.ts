@@ -376,3 +376,4 @@ export const desktopCommands = {
 export type DesktopCommand = keyof typeof desktopCommands;
 export type DesktopInput<C extends DesktopCommand> = z.input<(typeof desktopCommands)[C]['input']>;
 export type DesktopOutput<C extends DesktopCommand> = z.infer<(typeof desktopCommands)[C]['output']>;
+
