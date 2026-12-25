@@ -1,5 +1,5 @@
 # test: apps/web/e2e/channel-people.spec.ts
-# expect-red: 「邀同事」只給有邀請權的人：同一個公開頻道，內圈看得到，外圈只看到人數
+# expect-red: 「邀同事」只給有邀請權的人：同一個公開頻道，內圈在「⋯」裡看得到，外圈只看到人數
 diff --git a/apps/web/src/app.tsx b/apps/web/src/app.tsx
 index 4f52a409..f20b2585 100644
 --- a/apps/web/src/app.tsx
