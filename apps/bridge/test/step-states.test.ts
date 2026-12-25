@@ -405,6 +405,23 @@ describe('Claude: how a call ended', () => {
       { type: 'step_state', step_id: read, state: 'failed', reason: 'tool_error' }, { type: 'text', text: '完成' }, { type: 'usage', tokens: 2 },
     ]);
   });
+
+  it('a run that fails waits for a state still on its way', async () => {
+    const { events, tools } = slowWorld();
+    const sent: ReturnType<typeof states>[] = [];
+    const query = (({ options }: { options: Awaited<ReturnType<typeof claudeOptions>> }) => (async function* () {
+      yield { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_1', name: 'Read', input: {} }] } } as unknown as SDKMessage;
+      await heard(options.hooks?.PostToolUse?.[0]?.hooks[0], 'PostToolUse', { tool_response: 'x' });
+      sent.push(states(events));
+      throw new Error('the engine stopped');
+    })()) as unknown as Parameters<typeof claudeEngine>[1];
+    const engine = claudeEngine(fakeClaude, query, { ...slowCli, sandbox: () => Promise.resolve({ available: true, reason: '' }), log: () => undefined });
+    const problem = await engine.run({ model: '', cwd: dir, task: task(), tools }).catch((error: unknown) => { sent.push(states(events)); return error; });
+    expect(problem).toMatchObject({ message: 'the engine stopped' });
+    // Not sent yet when the turn failed, sent when the run did.
+    expect(sent).toEqual([[], [{ state: 'done' }]]);
+    expect(events.map(event => event.type)).toEqual(['step', 'step_state']);
+  });
 });
 
 describe('Codex: how an item ended', () => {

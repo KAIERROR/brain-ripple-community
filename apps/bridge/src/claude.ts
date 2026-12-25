@@ -1146,6 +1146,7 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
                 if (!queue?.waiting) queue?.close();
               }
             }
+            if (text) await steps.flush();
             if (text) await input.tools.emit([{ type: 'text', text }, { type: 'usage', tokens }]);
           } catch (problem) {
             input.tools.signal.throwIfAborted();
