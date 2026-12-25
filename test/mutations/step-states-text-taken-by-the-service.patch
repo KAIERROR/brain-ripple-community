@@ -1,0 +1,15 @@
+# test: apps/api/test/step-states.integration.ts
+# expect-red: a state with a label or any other text is refused, and nothing of its request is stored
+diff --git a/packages/contracts/src/bridge.ts b/packages/contracts/src/bridge.ts
+index e38877470..8bce788e1 100644
+--- a/packages/contracts/src/bridge.ts
++++ b/packages/contracts/src/bridge.ts
+@@ -241,7 +241,7 @@ export const bridgeEvent = z.discriminatedUnion('type', [
+     step_id: StepId.optional(),
+   }),
+   // How the step with this id goes on. Strict: a label or any other text refuses the request.
+-  z.strictObject({
++  z.object({
+     type: z.literal('step_state'), step_id: StepId, state: stepState,
+     reason: stepReason.optional(), waiting_for: stepWaitingFor.optional(), approval_id: ApprovalId.optional(),
+   }),

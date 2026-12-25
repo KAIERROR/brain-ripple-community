@@ -1,0 +1,14 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: a check that goes wrong interrupts its step and passes the same error on, and says nothing about it
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 9433388d9..f0c2d9ae1 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -365,7 +365,6 @@ export async function decideTool(input: Run, toolName: string, toolInput: unknow
+       steps.change(toolUseId, { state: 'waiting', waiting_for: 'approval', ...(approvalId && { approval_id: approvalId }) });
+     },
+   }) } }, toolName, toolInput, onReject, toolUseId).catch((error: unknown) => {
+-    steps.change(toolUseId, { state: 'interrupted' }); // the check itself went wrong: the call does not run, and why is not said
+     throw error;
+   });
+   const waitsFor = personTools[toolName];

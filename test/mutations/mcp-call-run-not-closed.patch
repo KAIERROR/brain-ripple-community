@@ -1,14 +1,14 @@
 # test: apps/bridge/test/user-mcp-gate.test.ts
 # expect-red: ends the server also when the run fails, and tells what was not used
 diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
-index 6f8801c..3500442 100644
+index 1c0641e04..0f30d4acb 100644
 --- a/apps/bridge/src/claude.ts
 +++ b/apps/bridge/src/claude.ts
-@@ -894,7 +894,6 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
+@@ -1173,7 +1173,6 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
          signal.removeEventListener('abort', abort);
          clock.stop();
          if (computerUse) computerUseEnded(computerUse, input.task.task_id);
 -        await userMcps?.close();
+         await steps.flush();
        }
        input.tools.signal.throwIfAborted();
-       if (clock.signal.aborted) throw tooLong();

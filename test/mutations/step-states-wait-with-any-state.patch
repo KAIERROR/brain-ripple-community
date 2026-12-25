@@ -1,0 +1,15 @@
+# test: apps/api/test/step-states.integration.ts
+# expect-red: a field that does not go with the state is left out, and the state is kept
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 882fcf64a..be1f833fa 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -508,7 +508,7 @@ export class AgentDm {
+     const next = stepStatus({
+       state: event.state,
+       ...(endedStates.has(event.state) && event.state !== 'done' && { reason: event.reason }),
+-      ...(waiting && { waiting_for: event.waiting_for }), ...(card && { approval_id: event.approval_id }),
++      waiting_for: event.waiting_for, ...(card && { approval_id: event.approval_id }),
+     });
+     if (next.state === before.state && next.reason === before.reason && next.waiting_for === before.waiting_for
+       && next.approval_id === before.approval_id) return false;

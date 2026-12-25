@@ -1,0 +1,15 @@
+# test: apps/api/test/step-states.integration.ts
+# expect-red: a request too long to look through for keys still has its states as they were sent
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 60e60b0f7..34850d156 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1460,7 +1460,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+             continue;
+           }
+           // The ids and codes as sent: masking replaces every string of a request that is too large to scan.
+-          const sent = parsed.events[index];
++          const sent = events[index];
+           if (sent.type === 'step_state') {
+             if (!await dm.streamState(tx, session, row, sent, bridgeId)) droppedStates += 1;
+             continue;

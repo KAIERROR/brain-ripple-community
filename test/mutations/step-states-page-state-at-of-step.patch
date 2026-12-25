@@ -1,0 +1,15 @@
+# test: apps/api/test/step-states.integration.ts
+# expect-red: what happened while the asker was away is on the step itself, whatever part of the page they ask for
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 882fcf64a..61b60c826 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -77,7 +77,7 @@ const isStateRow = sql`payload->>'type' is not distinct from 'step_state'`;
+ const toStreamEvent = (row: StreamRow, latest?: StreamRow): TaskStreamEvent => row.type === 'step'
+   ? { type: 'step', seq: row.seq, label: cutText(row.payload.label ?? '', 200), at: iso(row.created_at),
+     ...(row.payload.step_id && { step_id: row.payload.step_id, ...stepStatus(latest?.payload ?? {}),
+-      state_at: iso((latest ?? row).created_at), state_seq: (latest ?? row).seq }) }
++      state_at: iso(row.created_at), state_seq: (latest ?? row).seq }) }
+   : { type: 'text_delta', seq: row.seq, text: cutText(row.payload.text ?? '', 20000), at: iso(row.created_at) };
+ 
+ export async function readStreamEvent(tx: DbTransaction, session: DbSession, taskId: string, seq: number) {

@@ -1,0 +1,15 @@
+# test: apps/api/test/step-states.integration.ts
+# expect-red: what happened while the asker was away is on the step itself, whatever part of the page they ask for
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 882fcf64a..f5a46053a 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -534,7 +534,7 @@ export class AgentDm {
+     const stepIds = page.flatMap((row) => row.type === 'step' && row.payload.step_id ? [row.payload.step_id] : []);
+     const states = stepIds.length === 0 ? [] : (await sql<StreamRow>`select distinct on (payload->>'step_id') type, seq, payload, created_at
+       from task_events where tenant_id = ${session.tenantId} and task_id = ${taskId} and type = 'step' and seq is not null
+-        and ${isStateRow} and payload->>'step_id' = any(${stepIds}::text[])
++        and ${isStateRow} and seq <= ${page[page.length - 1].seq} and payload->>'step_id' = any(${stepIds}::text[])
+       order by payload->>'step_id', seq desc`.execute(tx)).rows;
+     const latest = new Map(states.map((row) => [row.payload.step_id, row]));
+     return taskStreamPage.parse({ items: page.map((row) => toStreamEvent(row, latest.get(row.payload.step_id))),

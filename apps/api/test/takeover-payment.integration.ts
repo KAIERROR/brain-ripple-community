@@ -279,7 +279,7 @@ void test('verify refuses a card not approved yet, and an expired one', async ()
   const beat = await bridge('/heartbeat', { accounts: company, running_task_ids: [task] });
   assert.equal(beat.status, 200);
   assert.deepEqual(((await beat.json()) as { approvals: { task_id: string }[] }).approvals.filter((item) => item.task_id === task),
-    [{ task_id: task, decision: 'reject', approval_id: card }]);
+    [{ task_id: task, decision: 'reject', approval_id: card, delivery_refused: true }]);
   assert.deepEqual((await verify(page(card, 'submit'))).body, { ok: false, reason: 'used' });
 });
 

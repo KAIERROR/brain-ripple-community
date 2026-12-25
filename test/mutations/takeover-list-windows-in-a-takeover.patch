@@ -1,13 +1,13 @@
 # test: apps/bridge/test/agent-browser-takeover.test.ts
 # expect-red: list_windows and list_apps are refused too while a person has the screen, and the run waits for the handback
 diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
-index 38a0067e..90c31005 100644
+index 1c0641e04..da7e430c0 100644
 --- a/apps/bridge/src/claude.ts
 +++ b/apps/bridge/src/claude.ts
-@@ -131,7 +131,7 @@ async function decideComputerUse(input: Run, toolName: string, toolInput: unknow
+@@ -174,7 +174,7 @@ async function decideComputerUse(input: Run, toolName: string, toolInput: unknow
    const cu = input.computerUse;
-   if (!cu || input.task.local !== true) return { allow: false, reason: 'Computer Use is not available for this task.' };
-   if (!cu.host.acknowledged || !cu.host.desktopKeyMatches) return { allow: false, reason: 'Computer Use is off on this Mac.' };
+   if (!cu || input.task.local !== true) return { allow: false, reason: 'Computer Use is not available for this task.', code: 'not_allowed' };
+   if (!cu.host.acknowledged || !cu.host.desktopKeyMatches) return { allow: false, reason: 'Computer Use is off on this Mac.', code: 'not_allowed' };
 -  const takeover = cu.agentBrowser?.takeover;
 +  const takeover = toolName.endsWith('list_windows') ? undefined : cu.agentBrowser?.takeover;
    // Every tool, also one that only lists windows: a title can hold what the person is doing.

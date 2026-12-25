@@ -1,0 +1,15 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: a state that cannot be sent stops nothing after it, and the log says only that
+diff --git a/apps/bridge/src/step-states.ts b/apps/bridge/src/step-states.ts
+index a7ee79768..9cad3fb76 100644
+--- a/apps/bridge/src/step-states.ts
++++ b/apps/bridge/src/step-states.ts
+@@ -62,7 +62,7 @@ export class StepStates {
+ 
+   #next(send: () => Promise<unknown>) {
+     const sent = this.#line.then(send);
+-    this.#line = sent.catch(nothing);
++    this.#line = sent;
+     return sent;
+   }
+ }

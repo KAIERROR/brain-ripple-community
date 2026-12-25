@@ -1,0 +1,16 @@
+# test: apps/api/test/step-states.integration.ts
+# expect-red: a state is stored as a row of type step that has codes and ids only
+# expect-red: removing the output of a task takes the states with the steps
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 882fcf64a..d01afde39 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -515,7 +515,7 @@ export class AgentDm {
+     const seq = (await sql<{ stream_seq: number }>`update agent_tasks set stream_seq = stream_seq + 1
+       where tenant_id = ${session.tenantId} and id = ${task.id} returning stream_seq`.execute(tx)).rows.at(0)?.stream_seq;
+     if (!seq) throw new Error('Stream seq not assigned');
+-    await sql`insert into task_events (tenant_id, task_id, type, payload, seq) values (${session.tenantId}, ${task.id}, 'step',
++    await sql`insert into task_events (tenant_id, task_id, type, payload, seq) values (${session.tenantId}, ${task.id}, 'usage',
+       ${JSON.stringify({ type: 'step_state', step_id: event.step_id, ...next, bridge_id: bridgeId })}, ${seq})`.execute(tx);
+     await notify(tx, { tenant_id: session.tenantId, scope: 'agent', conversation_id: task.id, kind: 'task.stream',
+       user_id: task.origin_user_id, seq });

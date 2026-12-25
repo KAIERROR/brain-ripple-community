@@ -1,0 +1,15 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: a status it does not know, or none, says nothing: the step is not called done
+diff --git a/apps/bridge/src/codex.ts b/apps/bridge/src/codex.ts
+index 68fdd0f44..9fc253469 100644
+--- a/apps/bridge/src/codex.ts
++++ b/apps/bridge/src/codex.ts
+@@ -73,7 +73,7 @@ function codexEnd(kind: string, status: string | undefined): { state: StepState;
+   if (status === 'completed' || (kind === 'web_search' && status === undefined)) return { state: 'done' };
+   if (status === 'failed') return { state: 'failed', reason: 'tool_error' };
+   if (status === 'declined') return { state: 'denied', reason: 'not_allowed' };
+-  return undefined;
++  return { state: 'done' };
+ }
+ 
+ /** How many times one task may start over for 補充指示 before the rest wait for the next message. */

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: a call without a number has its step and no state
+diff --git a/apps/bridge/src/step-states.ts b/apps/bridge/src/step-states.ts
+index a7ee79768..ab8b3bc6a 100644
+--- a/apps/bridge/src/step-states.ts
++++ b/apps/bridge/src/step-states.ts
+@@ -33,7 +33,7 @@ export class StepStates {
+   /** Settles when the step was sent; rejects when it could not be, as sending a step always did. A call without a number
+    *  gets a step that never has a state. */
+   open(key: string | undefined, step: Omit<StepEvent, 'type' | 'step_id'>): Promise<unknown> {
+-    if (!key) return this.#next(() => this.#emit([{ type: 'step', ...step }]));
++    if (!key) return this.#next(() => this.#emit([{ type: 'step', ...step, step_id: 'stp_' + randomBytes(8).toString('hex') }]));
+     const known = this.#steps.get(key);
+     if (known) return known.sent;
+     const id = 'stp_' + randomBytes(8).toString('hex');

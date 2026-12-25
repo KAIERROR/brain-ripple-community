@@ -1,0 +1,15 @@
+# test: apps/api/test/step-states.integration.ts
+# expect-red: a state is pushed to the asker as an event of its own, and to nobody else
+diff --git a/apps/api/src/realtime.ts b/apps/api/src/realtime.ts
+index cebb0d016..a312e9979 100644
+--- a/apps/api/src/realtime.ts
++++ b/apps/api/src/realtime.ts
+@@ -485,7 +485,7 @@ export function attachRealtime(server: Server, options: GatewayOptions) {
+         if (kind === 'task.stream') {
+           const event = notice.seq ? await readStreamEvent(tx, session, id, notice.seq) : null;
+           if (!event) return [];
+-          if (event.type === 'step_state') return [{ ...event, type: 'task.step_state', task_id: id }];
++          if (event.type === 'step_state') return [];
+           return [event.type === 'step'
+             ? { type: 'task.step', task_id: id, seq: event.seq, label: event.label, ...(event.step_id && { step_id: event.step_id }) }
+             : { type: 'task.text_delta', task_id: id, seq: event.seq, text: event.text }];

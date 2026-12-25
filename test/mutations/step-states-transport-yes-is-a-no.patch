@@ -1,0 +1,15 @@
+# test: apps/bridge-mock/test/step-states.test.ts
+# expect-red: a yes is no rejection
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+index a4be5e107..eafb15994 100644
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -937,7 +937,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+ 
+   /** The person said no to this very card: never the no the Bridge gives itself for a lost card, nor an approval that lapsed. */
+   const plainNo = (entry: ApprovalEntry, approvalId: string | undefined) =>
+-    entry.decision === 'reject' && entry.reason === undefined && entry.delivery_refused === undefined
++    entry.reason === undefined && entry.delivery_refused === undefined
+       && approvalId !== undefined && entry.approval_id === approvalId;
+ 
+   async function computerUseAnswer(taskId: string, signal: AbortSignal, result: EventsResponse['results'][number],

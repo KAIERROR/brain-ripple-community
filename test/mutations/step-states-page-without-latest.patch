@@ -1,0 +1,15 @@
+# test: apps/api/test/step-states.integration.ts
+# expect-red: what happened while the asker was away is on the step itself, whatever part of the page they ask for
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 882fcf64a..7b835f5b9 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -537,7 +537,7 @@ export class AgentDm {
+         and ${isStateRow} and payload->>'step_id' = any(${stepIds}::text[])
+       order by payload->>'step_id', seq desc`.execute(tx)).rows;
+     const latest = new Map(states.map((row) => [row.payload.step_id, row]));
+-    return taskStreamPage.parse({ items: page.map((row) => toStreamEvent(row, latest.get(row.payload.step_id))),
++    return taskStreamPage.parse({ items: page.map((row) => toStreamEvent(row)),
+       has_more: rows.length > query.limit });
+   }
+ 

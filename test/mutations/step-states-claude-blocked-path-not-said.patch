@@ -1,0 +1,14 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: a path Claude Code itself blocks is not_allowed too
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 9433388d9..ece6e8a76 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -475,7 +475,6 @@ export function computerUseDone(cu: ComputerUseRun): HookCallback {
+ export function permissionGate(input: Run, onReject: () => void = () => undefined): CanUseTool {
+   return async (toolName, toolInput, options) => {
+     if (options.blockedPath) {
+-      input.steps?.change(options.toolUseID, { state: 'denied', reason: 'not_allowed' });
+       return { behavior: 'deny', message: 'This path is outside the task folder.' };
+     }
+     const decision = await decideTool(input, toolName, toolInput, onReject, options.toolUseID);

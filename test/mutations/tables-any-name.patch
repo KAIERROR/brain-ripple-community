@@ -1,14 +1,14 @@
 # test: apps/bridge/test/tables-mcp.test.ts
 # expect-red: any other name on the tables server is refused, also at A3
 diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
-index 4f990bf..2854bb7 100644
+index 1c0641e04..51ebe9f7f 100644
 --- a/apps/bridge/src/claude.ts
 +++ b/apps/bridge/src/claude.ts
-@@ -292,7 +292,6 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
+@@ -390,7 +390,6 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
    if (toolName.startsWith(tableToolPrefix)) {
      const name = toolName.slice(tableToolPrefix.length);
      if (tableReadTools.includes(name)) return { allow: true, reason: '' };
--    if (!tableWriteTools.includes(name)) return { allow: false, reason: 'This tool is not allowed for this task.' };
+-    if (!tableWriteTools.includes(name)) return { allow: false, reason: 'This tool is not allowed for this task.', code: 'not_allowed' };
      return actionLevelRank[input.task.action_level] >= actionLevelRank.A2
-       ? { allow: true, reason: '' } : { allow: false, reason: tableRefusalMessages.needs_level };
+       ? { allow: true, reason: '' } : { allow: false, reason: tableRefusalMessages.needs_level, code: 'not_allowed' };
    }

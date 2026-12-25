@@ -1,0 +1,15 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: a call too long for its card says so, on each of the three ways
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+index c852e264a..7bf7543a4 100644
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -157,7 +157,7 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
+   try {
+     args_sha256 = await mcpArgsHash(toolInput ?? {});
+     // The limit counts what is sent, also what the card leaves out: a long key is not a short card.
+-    if (JSON.stringify(toolInput ?? {}).length > approvalDetailMax) return { allow: false, reason: userMcpTooLongText, code: 'too_long' };
++    if (JSON.stringify(toolInput ?? {}).length > approvalDetailMax) return { allow: false, reason: userMcpTooLongText, code: 'not_allowed' };
+     const hidden: Hidden = { values: 0, characters: 0 };
+     const args = shown(toolInput ?? {}, hidden);
+     args_json = JSON.stringify(args);

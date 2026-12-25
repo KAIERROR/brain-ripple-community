@@ -1,0 +1,15 @@
+# test: apps/api/test/step-states.integration.ts
+# expect-red: a state names a card only when it is a card of the same task
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 882fcf64a..0b1506c14 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -502,7 +502,7 @@ export class AgentDm {
+     const before = stepStatus(found.latest?.payload ?? {});
+     if (endedStates.has(before.state)) return false;
+     const waiting = event.state === 'waiting';
+-    const card = waiting && event.approval_id !== undefined && (await sql`select 1 from approvals
++    const card = event.approval_id !== undefined && (await sql`select 1 from approvals
+       where tenant_id = ${session.tenantId} and task_id = ${task.id} and id = ${event.approval_id}`.execute(tx)).rows.length > 0;
+     // A field that does not go with the state is left out; the state itself is kept.
+     const next = stepStatus({

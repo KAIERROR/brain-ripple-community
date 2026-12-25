@@ -1,15 +1,15 @@
 # test: apps/bridge/test/user-mcp-gate.test.ts
 # expect-red: a card answered during the takeover counts for nothing, also when it is over again, and nobody said no
 diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
-index 7da83d0f..49922ffd 100644
+index c852e264a..ff6a39695 100644
 --- a/apps/bridge/src/user-mcp-gate.ts
 +++ b/apps/bridge/src/user-mcp-gate.ts
-@@ -135,7 +135,7 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
+@@ -143,7 +143,7 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
    // As for Computer Use: a call that came, waited or was allowed while a person took over waits for the end, then is refused.
    const { takeover } = mcps;
    const round = takeover?.state.round;
 -  const taken = () => takeover !== undefined && (takeover.state.waiting || takeover.state.round !== round);
 +  const taken = () => takeover !== undefined && takeover.state.waiting;
-   const refusedAfter = async () => ({ allow: false, reason: await takeover?.over() === false ? notBackText : userMcpTakenOverText });
+   const refusedAfter = async (): Promise<ToolDecision> =>
+     ({ allow: false, reason: await takeover?.over() === false ? notBackText : userMcpTakenOverText, code: 'taken_over' });
    if (taken()) return await refusedAfter();
-   const accepted_id = mcps.acceptedIds.get(server_key);

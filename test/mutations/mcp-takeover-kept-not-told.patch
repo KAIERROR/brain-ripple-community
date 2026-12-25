@@ -1,15 +1,15 @@
 # test: apps/bridge/test/user-mcp-gate.test.ts
 # expect-red: a person who keeps it too long: the call is refused and says so
 diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
-index 7da83d0f..0b1fb7b8 100644
+index c852e264a..f9138450a 100644
 --- a/apps/bridge/src/user-mcp-gate.ts
 +++ b/apps/bridge/src/user-mcp-gate.ts
-@@ -136,7 +136,7 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
-   const { takeover } = mcps;
+@@ -145,7 +145,7 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
    const round = takeover?.state.round;
    const taken = () => takeover !== undefined && (takeover.state.waiting || takeover.state.round !== round);
--  const refusedAfter = async () => ({ allow: false, reason: await takeover?.over() === false ? notBackText : userMcpTakenOverText });
-+  const refusedAfter = async () => ({ allow: false, reason: await takeover?.over() === undefined ? notBackText : userMcpTakenOverText });
+   const refusedAfter = async (): Promise<ToolDecision> =>
+-    ({ allow: false, reason: await takeover?.over() === false ? notBackText : userMcpTakenOverText, code: 'taken_over' });
++    ({ allow: false, reason: await takeover?.over() === undefined ? notBackText : userMcpTakenOverText, code: 'taken_over' });
    if (taken()) return await refusedAfter();
    const accepted_id = mcps.acceptedIds.get(server_key);
    // The person can turn it off while a run goes on: checked before the card, and again after it may have waited.

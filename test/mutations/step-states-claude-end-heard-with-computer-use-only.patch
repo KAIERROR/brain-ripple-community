@@ -1,0 +1,15 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: is heard also in a run without Computer Use
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 9433388d9..a49133a62 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -823,7 +823,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
+     ...(input.task.local === true && Object.fromEntries((input.userMcps?.servers ?? [])
+       .map(server => [server.name, server.sdkServer(cuaCallTimeoutMs, input.userMcps?.takeover?.state)]))),
+   };
+-  const after = [...(input.computerUse ? [computerUseDone(input.computerUse)] : []), ...(input.steps ? [stepDone(input.steps)] : [])];
++  const after = [...(input.computerUse ? [computerUseDone(input.computerUse)] : []), ...(input.computerUse && input.steps ? [stepDone(input.steps)] : [])];
+   return {
+     ...(input.executable && { pathToClaudeCodeExecutable: input.executable }),
+     // MCP server settings (and any header) go over stdin, never on the command line.

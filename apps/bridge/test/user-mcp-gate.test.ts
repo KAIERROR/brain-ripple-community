@@ -120,7 +120,7 @@ describe('the question before a call', () => {
 
   it('is not asked, and nothing is called, for a tool the person did not accept or a task that is not local', async () => {
     const mcps = await open(await setting('a'), await setting('none-accepted', 'b', []));
-    const unknown = { allow: false, reason: userMcpUnknownText };
+    const unknown = { allow: false, reason: userMcpUnknownText, code: 'not_allowed' };
     const gate = asked(mcps);
     for (const name of ['mcp__u1__other', 'mcp__u2__look', 'mcp__u3__look', 'mcp__notes__look', 'mcp__u1__look__x', 'mcp__u1']) {
       expect(await gate.ask(name), name).toEqual(unknown);
@@ -155,7 +155,7 @@ describe('the question before a call', () => {
     const long = 'x'.repeat(50_000);
     for (const args of [{ credentials: { blob: long } }, { url: 'https://example.test/p?d=' + long },
       { url: 'https://' + long + '@example.test/' }, { token: [long] }]) {
-      expect(await gate.ask('mcp__u1__look', args), Object.keys(args)[0]).toEqual({ allow: false, reason: userMcpTooLongText });
+      expect(await gate.ask('mcp__u1__look', args), Object.keys(args)[0]).toEqual({ allow: false, reason: userMcpTooLongText, code: 'too_long' });
     }
     expect(gate.actions).toEqual([]);
   });
@@ -167,7 +167,7 @@ describe('the question before a call', () => {
     const keys = { token: Array<string>(500).fill('a') };
     expect(JSON.stringify(keys).length).toBeLessThan(approvalDetailMax);
     for (const args of [{ text: 'x'.repeat(approvalDetailMax) }, { deep }, keys]) {
-      expect(await gate.ask('mcp__u1__look', args)).toEqual({ allow: false, reason: userMcpTooLongText });
+      expect(await gate.ask('mcp__u1__look', args)).toEqual({ allow: false, reason: userMcpTooLongText, code: 'too_long' });
     }
     expect(gate.actions).toEqual([]);
   });
@@ -247,7 +247,7 @@ describe('the decision that turned the server on', () => {
 
   it('stops counting when the person turns the server off: before the card, and while the card waits', async () => {
     const one = await setting('a');
-    const off = { allow: false, reason: userMcpTurnedOffText };
+    const off = { allow: false, reason: userMcpTurnedOffText, code: 'not_allowed' };
     const state: { on: boolean | Error } = { on: false };
     const mcps = await openRunMcps({ ...setup(one),
       isOn: id => (state.on instanceof Error ? Promise.reject(state.on) : Promise.resolve(id === one.id && state.on)) }, signal);
