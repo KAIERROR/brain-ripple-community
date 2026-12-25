@@ -232,3 +232,4 @@ export function accessRequestRoutes(db: Db, audit: Audit, { sync, changes, limit
 export const accessRequestSweepRows = (tx: DbTransaction, openDays: number, closedDays: number) =>
   sql<{ id: string; kind: Kind; requested_by: string }>`select id, kind, requested_by
     from br_sweep_access_requests(${openDays}, ${closedDays})`.execute(tx);
+
