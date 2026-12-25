@@ -54,3 +54,4 @@ CREATE FUNCTION br_departed_export(p_tenant text, p_ids text[])
   END $$;
 REVOKE ALL ON FUNCTION br_departed_export(text, text[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION br_departed_export(text, text[]) TO brain_ripple_app;
+

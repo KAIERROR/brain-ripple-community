@@ -56,3 +56,4 @@ countedReads.push(
   /^\/api\/agents\/[^/]+\/memories$/,
   /^\/api\/kb\/sources\/[^/]+\/import-previews\/[^/]+$/,
 );
+
