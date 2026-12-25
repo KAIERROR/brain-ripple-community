@@ -400,22 +400,26 @@ void test('below the core tier a move to a lower level asks the same with and wi
   const [room, to] = [await channel([ann, eve]), await spaceOf(ann)];
   await keepInChannels(eve);
   const answers: { status: number; text: string }[] = [];
+  const ask = async (target: Doc, why: string) => {
+    const answer = await move(ann, target, to);
+    assert.deepEqual(waits(answer, why), unnamed, why);
+    answers.push(answer);
+  };
   // Eve reads a confidential document from the inner tier up.
   for (const tier of ['inner', 'outer'] as const) {
     await setTier(eve, tier);
     const target = await doc(own);
-    answers.push(await move(ann, target, to));
+    await ask(target, tier + ', no share');
     await shareByMention(target, room);
     assert.deepEqual(await sharesOf(target), tier === 'inner' ? [{ subject_id: eve.id, via: 'mention' }] : [], 'control: ' + tier);
-    answers.push(await move(ann, target, to));
+    await ask(target, tier + ', shared');
     const taken = await call(ann, '/kb/docs/' + target.id + '/shares/' + eve.id, undefined, 'DELETE');
     assert.ok([200, 204].includes(taken.status), taken.text);
     assert.deepEqual(await sharesOf(target), [], 'control: ' + tier);
-    answers.push(await move(ann, target, to));
+    await ask(target, tier + ', taken back');
     assert.equal((await move(ann, target, to, { confirm_more_readers: true })).status, 200, tier);
     assert.equal((await lastRecord())?.metadata.readers_grew, false, tier);
   }
-  assert.deepEqual(answers.map((answer) => waits(answer)), answers.map(() => unnamed));
   assert.deepEqual(answers, answers.map(() => answers[0]), 'to the letter');
 });
 
