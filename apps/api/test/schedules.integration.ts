@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
 import { sql } from 'kysely';
 import { audit, verifyAudit } from '@brain-ripple/audit';
-import { stopResult } from '@brain-ripple/contracts/a2a';
+import { finalTaskStatuses, stopResult, taskRecord, taskStatus } from '@brain-ripple/contracts/a2a';
 import { agentDetail } from '@brain-ripple/contracts/agents';
 import { channelRecord } from '@brain-ripple/contracts/chat';
 import type { Tier } from '@brain-ripple/contracts/members';
@@ -417,6 +417,27 @@ void test('report threshold: second failure in a row, waiting on a person, every
   assert.equal((await f.notes('alice')).length, 3);
   const runs = scheduleRunList.parse((await f.call('alice', '/schedules/' + s.id + '/runs')).json).items;
   assert.deepEqual(runs.map((run) => run.status), ['succeeded', 'succeeded', 'failed', 'failed']);
+});
+
+void test('a run whose task is on hold tells the owner once, in words of its own; a test run tells nobody', async () => {
+  const f = await fixture({ alice: 'core', bob: 'core' });
+  const mine = await f.agent('alice', 'personal');
+  await f.online('alice');
+  const s = await f.schedule('alice', { agent_id: mine.id, title: '日報', instructions: '做事', trigger: cron });
+  const told = async () => (await f.notes('alice')).filter((note) => note.includes('排程「日報」'));
+  assert.ok((await f.call('alice', '/schedules/' + s.id + '/test-run', 'POST')).status < 300);
+  const tried = (await f.runsOf(s.id)).find((run) => run.test);
+  await f.setTask(tried?.task_id ?? null, 'on_hold');
+  await f.service.syncRuns(f.tenantId);
+  assert.deepEqual(await told(), []);
+
+  const real = await f.service.fire(f.tenantId, s.id, 'cron', nextSlot());
+  await f.setTask(real?.task_id ?? null, 'on_hold');
+  await f.service.syncRuns(f.tenantId);
+  await f.service.syncRuns(f.tenantId);
+  const notes = await told();
+  assert.deepEqual(notes, ['排程「日報」的工作先暫停了，要有人處理才會繼續。請打開這件工作，看要繼續還是取消。']);
+  assert.ok(!notes.some((note) => note.includes('核准卡')));
 });
 
 void test('event triggers fire once per matching event; a schedule\'s own task never re-triggers task.succeeded', async () => {
@@ -952,4 +973,460 @@ void test('what a stop records itself never runs the schedules it left on', asyn
   await f.service.checkEvents(f.tenantId);
   assert.equal(await firings(f, onTasks.id), 0);
   assert.equal(await firings(f, onItems.id), 0);
+});
+
+// ---- An hourly schedule waits for its last run; every other firing starts its own ----
+
+const unfinishedTaskStatuses = taskStatus.options.filter((status) => !finalTaskStatuses.includes(status));
+/** Cron slots counted in hours from the minute this file started. */
+const thisMinute = Math.floor(Date.now() / 60_000) * 60_000;
+const hourSlot = (hours: number) => ({ slot: new Date(thisMinute + hours * 3_600_000) });
+const cronOf = (expression: string) => ({ kind: 'cron', cron: expression, timezone: 'Asia/Taipei' });
+
+async function taskCount(f: Fixture) {
+  return Number((await sql<{ n: string }>`select count(*) as n from agent_tasks where tenant_id = ${f.tenantId}`.execute(admin))
+    .rows.at(0)?.n ?? 0);
+}
+/** Its runs as one person gets them from the API, the oldest first. */
+async function runList(f: Fixture, who: string, scheduleId: string) {
+  const answer = await f.call(who, '/schedules/' + scheduleId + '/runs');
+  assert.equal(answer.status, 200, answer.text);
+  return scheduleRunList.parse(answer.json).items.reverse();
+}
+/** One firing that has to start a run of its own. */
+async function starts(f: Fixture, scheduleId: string, trigger: 'cron' | 'event' | 'webhook', options: { slot?: Date } = {}) {
+  const fired = await f.service.fireDetailed(f.tenantId, scheduleId, trigger, options);
+  assert.ok(fired);
+  assert.equal(fired.folded, false, trigger + ' folded into an earlier run');
+  assert.ok(fired.run.task_id);
+  return { ...fired.run, task_id: fired.run.task_id };
+}
+
+void test('an hourly firing folds into the last run while its task has not ended, whatever it waits for', async () => {
+  assert.deepEqual([...unfinishedTaskStatuses].sort(), ['awaiting_approval', 'awaiting_decision', 'on_hold', 'queued', 'running',
+    'waiting_bridge', 'waiting_quota']);
+  const f = await fixture({ alice: 'core', bob: 'core' });
+  const mine = await f.agent('alice', 'personal');
+  const s = await scheduleOn(f, 'alice', mine.id, cronOf('0 * * * *'));
+  const run = await starts(f, s.id, 'cron', hourSlot(1));
+  for (const [index, status] of unfinishedTaskStatuses.entries()) {
+    await f.setTask(run.task_id, status);
+    const fired = await f.service.fireDetailed(f.tenantId, s.id, 'cron', hourSlot(index + 2));
+    assert.deepEqual({ status, folded: fired?.folded, id: fired?.run.id, count: fired?.run.folded },
+      { status, folded: true, id: run.id, count: index + 1 });
+    assert.equal(await taskCount(f), 1, status);
+  }
+  assert.deepEqual((await runList(f, 'alice', s.id)).map((item) => [item.id, item.folded]), [[run.id, unfinishedTaskStatuses.length]]);
+  const folds = (await f.auditActions()).filter((record) => record.action === 'schedule.folded');
+  assert.deepEqual(folds.map((record) => record.metadata),
+    unfinishedTaskStatuses.map((_, index) => ({ trigger: 'cron', run_id: run.id, folded: index + 1 })));
+});
+
+void test('an hourly firing starts a new run once the task of the last one has ended, however it ended', async () => {
+  const f = await fixture({ alice: 'core', bob: 'core' });
+  const mine = await f.agent('alice', 'personal');
+  const s = await scheduleOn(f, 'alice', mine.id, cronOf('30 * * * *'));
+  let last = await starts(f, s.id, 'cron', hourSlot(1));
+  for (const [index, status] of finalTaskStatuses.entries()) {
+    // Only the task ends here: the run's own status follows up to a minute later, and is not what decides.
+    await f.setTask(last.task_id, status);
+    const next = await starts(f, s.id, 'cron', hourSlot(index + 2));
+    assert.notEqual(next.id, last.id);
+    last = next;
+  }
+  const runs = await runList(f, 'alice', s.id);
+  assert.equal(runs.length, finalTaskStatuses.length + 1);
+  assert.ok(runs.every((run) => run.folded === 0));
+});
+
+void test('an hourly firing starts a new run once the last one has ended, also when an older one is on hold', async () => {
+  const f = await fixture({ alice: 'core', bob: 'core' });
+  const mine = await f.agent('alice', 'personal');
+  const s = await scheduleOn(f, 'alice', mine.id, cronOf('0 * * * *'));
+  const older = await starts(f, s.id, 'cron', hourSlot(1));
+  await f.setTask(older.task_id, 'succeeded');
+  const last = await starts(f, s.id, 'cron', hourSlot(2));
+  await f.setTask(older.task_id, 'on_hold');
+  await f.setTask(last.task_id, 'succeeded');
+  const next = await starts(f, s.id, 'cron', hourSlot(3));
+  assert.deepEqual((await runList(f, 'alice', s.id)).map((run) => [run.id, run.folded]),
+    [[older.id, 0], [last.id, 0], [next.id, 0]]);
+});
+
+void test('an hourly firing starts a new run when the last one failed without a task, also when an older one is on hold', async () => {
+  const f = await fixture({ alice: 'core', bob: 'core' });
+  const company = await f.agent('alice', 'team');
+  const s = await scheduleOn(f, 'alice', company.id, cronOf('0 * * * *'));
+  const older = await starts(f, s.id, 'cron', hourSlot(1));
+  await f.setTask(older.task_id, 'succeeded');
+  // The same service with the permission service down: its run fails and never gets a task.
+  const down = new ScheduleService(db, audit, { log: () => undefined })
+    .bind(new Orchestrator(db, audit, new AgentAccess(new TestAuthzSync(db, unavailableAuthz, () => undefined,
+      { retry: { off: 'the permission service is down on purpose: no push could be confirmed' } }))));
+  const failed = await down.fire(f.tenantId, s.id, 'cron', hourSlot(2));
+  assert.deepEqual([failed?.status, failed?.task_id], ['failed', null]);
+  await f.setTask(older.task_id, 'on_hold');
+  const next = await starts(f, s.id, 'cron', hourSlot(3));
+  assert.deepEqual((await runList(f, 'alice', s.id)).map((run) => [run.id, run.folded]),
+    [[older.id, 0], [failed?.id, 0], [next.id, 0]]);
+});
+
+void test('an hourly firing goes to the run of its own minute first, then to the last run, then to an older one that waits for the Bridge', async () => {
+  const f = await fixture({ alice: 'core', bob: 'core' });
+  const mine = await f.agent('alice', 'personal');
+  const s = await scheduleOn(f, 'alice', mine.id, cronOf('0 * * * *'));
+  const older = await starts(f, s.id, 'cron', hourSlot(1));
+  await f.setTask(older.task_id, 'succeeded');
+  // A webhook that arrives after the schedule became hourly: a last run without a minute of its own.
+  const last = await starts(f, s.id, 'webhook');
+  await f.setTask(last.task_id, 'awaiting_approval');
+  const goesTo = async (hours: number) => {
+    const fired = await f.service.fireDetailed(f.tenantId, s.id, 'cron', hourSlot(hours));
+    assert.equal(fired?.folded, true);
+    return [fired.run.id, fired.run.folded];
+  };
+  assert.deepEqual(await goesTo(1), [older.id, 0], 'its own minute, delivered again');
+  await f.setTask(older.task_id, 'waiting_bridge');
+  assert.deepEqual(await goesTo(2), [last.id, 1], 'the last run');
+  await f.setTask(last.task_id, 'succeeded');
+  assert.deepEqual(await goesTo(3), [older.id, 1], 'an older run that waits for the Bridge');
+  assert.equal(await taskCount(f), 2);
+});
+
+void test('a test run is never the last run an hourly firing folds into, and never folds itself', async () => {
+  const f = await fixture({ alice: 'core', bob: 'core' });
+  const mine = await f.agent('alice', 'personal');
+  const s = await scheduleOn(f, 'alice', mine.id, cronOf('0 * * * *'));
+  const tried = async () => {
+    const answer = await f.call('alice', '/schedules/' + s.id + '/test-run', 'POST');
+    assert.ok(answer.status < 300, answer.text);
+    const run = (await f.runsOf(s.id)).filter((item) => item.test).at(-1);
+    assert.ok(run);
+    await f.setTask(run.task_id, 'awaiting_approval');
+    return run.id;
+  };
+  const before = await tried();
+  const real = await starts(f, s.id, 'cron', hourSlot(1));
+  await f.setTask(real.task_id, 'awaiting_approval');
+  const later = await tried();
+  assert.equal((await f.service.fireDetailed(f.tenantId, s.id, 'cron', hourSlot(2)))?.run.id, real.id);
+  assert.deepEqual((await runList(f, 'alice', s.id)).map((run) => [run.id, run.test, run.folded]).sort(),
+    [[before, true, 0], [real.id, false, 1], [later, true, 0]].sort());
+});
+
+void test('an hourly firing delivered twice in its minute is counted once', async () => {
+  const f = await fixture({ alice: 'core', bob: 'core' });
+  const mine = await f.agent('alice', 'personal');
+  const s = await scheduleOn(f, 'alice', mine.id, cronOf('0 * * * *'));
+  const run = await starts(f, s.id, 'cron', hourSlot(-1));
+  await f.setTask(run.task_id, 'running');
+  const counted = async (hours: number) => {
+    const fired = await f.service.fireDetailed(f.tenantId, s.id, 'cron', hourSlot(hours));
+    assert.equal(fired?.folded, true);
+    assert.equal(fired.run.id, run.id);
+    return fired.run.folded;
+  };
+  assert.equal(await counted(-1), 0, 'the firing that started the run');
+  assert.deepEqual(await Promise.all([counted(0), counted(0)]), [1, 1], 'the next hour, twice at once');
+  assert.equal(await counted(0), 1, 'the next hour delivered again');
+  assert.equal(await counted(1), 2, 'the hour after');
+  assert.equal((await f.auditActions()).filter((record) => record.action === 'schedule.folded').length, 2);
+  assert.equal(await taskCount(f), 1);
+});
+
+void test('two hourly firings that wait for the schedule row together start one run', async () => {
+  const f = await fixture({ alice: 'core', bob: 'core' });
+  const mine = await f.agent('alice', 'personal');
+  const s = await scheduleOn(f, 'alice', mine.id, cronOf('0 * * * *'));
+  await f.online('alice');
+  const fire = (hours: number) => f.service.fireDetailed(f.tenantId, s.id, 'cron', hourSlot(hours))
+    .then((fired) => ({ fired, error: null }), (error: unknown) => ({ fired: null, error }));
+  let both: ReturnType<typeof fire>[] = [];
+  await admin.transaction().execute(async (tx) => {
+    await sql`select id from schedules where tenant_id = ${f.tenantId} and id = ${s.id} for update`.execute(tx);
+    // Neither sees a run yet: both have read before either may start one.
+    both = [fire(1), fire(2)];
+    const deadline = Date.now() + 5000;
+    for (let waiting = 0; waiting < 2;) {
+      assert.ok(Date.now() < deadline, 'both firings should wait for the schedule row, ' + String(waiting) + ' did');
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      waiting = Number((await sql<{ n: string }>`select count(*) as n from pg_stat_activity where datname = current_database()
+        and wait_event_type = 'Lock' and query ~ 'from schedules\\s.*for update'`.execute(admin)).rows.at(0)?.n ?? 0);
+    }
+  });
+  const answers = await Promise.all(both);
+  assert.deepEqual(answers.map((answer) => answer.error), [null, null]);
+  assert.deepEqual(answers.map((answer) => answer.fired?.folded).sort(), [false, true]);
+  assert.deepEqual((await runList(f, 'alice', s.id)).map((run) => [run.status, run.folded]), [['queued', 1]]);
+  assert.equal(await taskCount(f), 1);
+});
+
+void test('a schedule that is not hourly starts its next run while the last one waits for an approval', async () => {
+  const f = await fixture({ alice: 'core', bob: 'core' });
+  const mine = await f.agent('alice', 'personal');
+  for (const expression of ['0 9 * * *', '0 9 * * 1-5', '0 9 * * 1', '0 9 1 * *', '*/5 * * * *', '0,30 * * * *']) {
+    const s = await scheduleOn(f, 'alice', mine.id, cronOf(expression));
+    const first = await starts(f, s.id, 'cron', nextSlot());
+    await f.setTask(first.task_id, 'awaiting_approval');
+    const fired = await f.service.fireDetailed(f.tenantId, s.id, 'cron', nextSlot());
+    assert.deepEqual({ expression, folded: fired?.folded }, { expression, folded: false });
+    assert.notEqual(fired?.run.id, first.id);
+    // The second run waits for the owner's Bridge, and that is what the next firing still folds into.
+    const third = await f.service.fireDetailed(f.tenantId, s.id, 'cron', nextSlot());
+    assert.deepEqual([third?.folded, third?.run.id, third?.run.folded], [true, fired?.run.id, 1], expression);
+  }
+});
+
+void test('every event and every webhook starts its own run while the last one waits for an approval', async () => {
+  const f = await fixture({ alice: 'core', bob: 'core' });
+  const mine = await f.agent('alice', 'personal');
+  const item = await workItem(f, 'alice');
+  const onEvent = await scheduleOn(f, 'alice', mine.id, { kind: 'event', event: 'work_item.status_changed' });
+  const onHook = await scheduleOn(f, 'alice', mine.id, { kind: 'webhook' });
+  const { token } = webhookTokenResult.parse((await f.call('alice', '/schedules/' + onHook.id + '/webhook-token', 'POST')).json);
+  const waitForApproval = async (scheduleId: string) => {
+    for (const run of await f.runsOf(scheduleId)) await f.setTask(run.task_id, 'awaiting_approval');
+  };
+  for (let n = 1; n <= 3; n += 1) {
+    await statusChanged(f, 'alice', item);
+    await f.service.checkEvents(f.tenantId);
+    const hook = await f.call('', '/hooks/schedules/' + onHook.id, 'POST', { n }, { authorization: 'Bearer ' + token });
+    assert.equal(hook.status, 202, hook.text);
+    for (const id of [onEvent.id, onHook.id]) {
+      assert.deepEqual((await runList(f, 'alice', id)).map((run) => run.folded), Array.from({ length: n }, () => 0));
+      await waitForApproval(id);
+    }
+  }
+});
+
+void test('a webhook that arrives after its schedule became hourly still starts its own run', async () => {
+  const f = await fixture({ alice: 'core', bob: 'core' });
+  const mine = await f.agent('alice', 'personal');
+  const s = await scheduleOn(f, 'alice', mine.id, cronOf('0 * * * *'));
+  const first = await starts(f, s.id, 'cron', hourSlot(1));
+  await f.setTask(first.task_id, 'awaiting_approval');
+  assert.notEqual((await starts(f, s.id, 'webhook')).id, first.id);
+});
+
+void test('the owner finds the run an hourly schedule waits for and what it waits for; other members do not see its task', async () => {
+  const f = await fixture({ alice: 'core', bob: 'core', carol: 'inner' });
+  const company = await f.agent('alice', 'team');
+  const s = await scheduleOn(f, 'alice', company.id, cronOf('0 * * * *'));
+  const waiting = await starts(f, s.id, 'cron', hourSlot(1));
+  await f.setTask(waiting.task_id, 'awaiting_approval');
+  assert.equal((await f.service.fireDetailed(f.tenantId, s.id, 'cron', hourSlot(2)))?.folded, true);
+  assert.equal((await f.call('alice', '/schedules/' + s.id + '/test-run', 'POST')).status < 300, true);
+
+  // The newest run is the test run; the one the firings fold into is in the list.
+  const seen = scheduleRecord.parse((await f.call('alice', '/schedules/' + s.id)).json);
+  assert.equal(seen.last_run?.test, true);
+  const runs = await runList(f, 'alice', s.id);
+  assert.deepEqual(runs.map((run) => [run.id === waiting.id, run.test, run.folded]), [[true, false, 1], [false, true, 0]]);
+  const taskId = runs.find((run) => !run.test && run.folded > 0)?.task_id;
+  assert.equal(taskId, waiting.task_id);
+  const statusFor = async (who: string) => {
+    const answer = await f.call(who, '/tasks/' + String(taskId));
+    return answer.status === 200 ? taskRecord.parse(answer.json).status : answer.status;
+  };
+  assert.equal(await statusFor('alice'), 'awaiting_approval');
+  await f.setTask(taskId ?? null, 'waiting_quota');
+  assert.equal(await statusFor('alice'), 'waiting_quota');
+
+  // Another core member sees the company schedule and its runs, not the task; the inner tier sees none of them.
+  assert.deepEqual(await runList(f, 'bob', s.id), runs);
+  assert.equal(await statusFor('bob'), 404);
+  assert.equal((await f.call('carol', '/schedules/' + s.id)).status, 404);
+  assert.equal((await f.call('carol', '/schedules/' + s.id + '/runs')).status, 404);
+  assert.equal(await statusFor('carol'), 404);
+});
+
+// ---- Next run times ----
+
+void test('the next run of an hourly and a monthly schedule: over a year end, in February, and only in months that have the day',
+  async (t) => {
+    // Never started: next run times are computed without its database.
+    const { boss } = new Scheduler({ connectionString: url, log: () => undefined });
+    const scheduler = { boss, schedule: () => Promise.resolve(), unschedule: () => Promise.resolve() } as unknown as Scheduler;
+    const f = await fixture({ alice: 'core', bob: 'core' }, scheduler);
+    const mine = await f.agent('alice', 'personal');
+    const cases: [expression: string, now: string, next: string][] = [
+      ['15 * * * *', '2026-12-31T23:20:00+08:00', '2027-01-01T00:15:00+08:00'],
+      ['15 * * * *', '2027-02-28T23:20:00+08:00', '2027-03-01T00:15:00+08:00'],
+      ['15 * * * *', '2027-06-10T10:14:59+08:00', '2027-06-10T10:15:00+08:00'],
+      ['0 9 15 * *', '2026-12-15T09:00:00+08:00', '2027-01-15T09:00:00+08:00'],
+      ['0 9 15 * *', '2027-02-01T00:00:00+08:00', '2027-02-15T09:00:00+08:00'],
+      ['0 9 28 * *', '2027-01-31T12:00:00+08:00', '2027-02-28T09:00:00+08:00'],
+      ['0 9 29 * *', '2027-01-29T09:00:00+08:00', '2027-03-29T09:00:00+08:00'],
+      ['0 9 29 * *', '2028-01-29T09:00:00+08:00', '2028-02-29T09:00:00+08:00'],
+      ['0 9 30 * *', '2027-01-30T09:00:00+08:00', '2027-03-30T09:00:00+08:00'],
+      ['0 9 31 * *', '2026-12-31T09:00:00+08:00', '2027-01-31T09:00:00+08:00'],
+      ['0 9 31 * *', '2027-01-31T09:00:00+08:00', '2027-03-31T09:00:00+08:00'],
+      ['0 9 31 * *', '2027-03-31T09:00:00+08:00', '2027-05-31T09:00:00+08:00'],
+    ];
+    for (const [expression, now, next] of cases) {
+      const s = await scheduleOn(f, 'alice', mine.id, cronOf(expression));
+      t.mock.timers.enable({ apis: ['Date'], now: Date.parse(now) });
+      let answer: Awaited<ReturnType<typeof f.call>>;
+      try {
+        answer = await f.call('alice', '/schedules/' + s.id);
+      } finally {
+        t.mock.timers.reset();
+      }
+      assert.equal(answer.status, 200, answer.text);
+      assert.deepEqual({ expression, now, next: scheduleRecord.parse(answer.json).next_run_at },
+        { expression, now, next: new Date(next).toISOString() });
+    }
+  });
+
+// ---- A monthly schedule after an outage (pg-boss itself runs; only its clock marks are set back) ----
+
+const missedOf = async (scheduler: Scheduler, id: string) => (await scheduler.boss.getSchedule(scheduleFireQueue, id))?.options?.missed;
+
+void test('only a monthly schedule is registered to catch up on a missed time, also after its time is changed', async () => {
+  const scheduler = new Scheduler({ connectionString: url, log: () => undefined });
+  await scheduler.start();
+  try {
+    const f = await fixture({ alice: 'core', bob: 'core' }, scheduler);
+    const mine = await f.agent('alice', 'personal');
+    for (const [expression, missed] of [['0 9 1 * *', 'once'], ['0 9 31 * *', 'once'], ['0 * * * *', undefined], ['0 9 * * *', undefined],
+      ['0 9 * * 1-5', undefined], ['0 9 * * 1', undefined], ['*/5 * * * *', undefined], ['0 9 1,15 * *', undefined]]) {
+      const s = await scheduleOn(f, 'alice', mine.id, cronOf(String(expression)));
+      assert.deepEqual({ expression, missed: await missedOf(scheduler, s.id) }, { expression, missed });
+      assert.equal((await f.call('alice', '/schedules/' + s.id, 'DELETE')).status, 204);
+    }
+    const s = await scheduleOn(f, 'alice', mine.id, cronOf('0 9 * * *'));
+    const change = async (expression: string) => {
+      const answer = await f.call('alice', '/schedules/' + s.id, 'PATCH', { trigger: cronOf(expression) });
+      assert.equal(answer.status, 200, answer.text);
+      return missedOf(scheduler, s.id);
+    };
+    assert.equal(await change('0 9 5 * *'), 'once');
+    assert.equal(await change('0 9 * * *'), undefined);
+    assert.equal((await f.call('alice', '/schedules/' + s.id, 'DELETE')).status, 204);
+  } finally {
+    await scheduler.stop();
+  }
+});
+
+/** The Taipei clock at an instant, as cron fields. Taipei has no daylight saving time. */
+function taipei(at: number) {
+  const local = new Date(at + 8 * 3_600_000);
+  return { minute: local.getUTCMinutes(), hour: local.getUTCHours(), day: local.getUTCDate(), weekday: local.getUTCDay() };
+}
+
+/** Scheduler and company for an outage test. Nothing works the fire queue here, so every firing pg-boss sent stays in it.
+ *  The times are made from now, far from this minute: whenever this runs, no schedule is due by itself. */
+async function outageWorld() {
+  const scheduler = new Scheduler({ connectionString: url, log: () => undefined, cronWorkerIntervalSeconds: 1 });
+  await scheduler.start();
+  const passQueue = 'cron-pass-' + randomUUID().slice(0, 8);
+  const made: string[] = [];
+  const prepare = async () => {
+    const f = await fixture({ alice: 'core', bob: 'core' }, scheduler);
+    const mine = await f.agent('alice', 'personal');
+    // Due in every cron check. One check queues all it found due in one statement, so once this one is through, so are the others.
+    await scheduler.schedule(passQueue, '* * * * *', {}, 'pass');
+    return { f, mine };
+  };
+  const { f, mine } = await prepare().catch(async (error: unknown) => {
+    await scheduler.stop();
+    throw error;
+  });
+
+  const tenDaysAgo = taipei(Date.now() - 10 * 86_400_000);
+  const monthly = `${String(tenDaysAgo.minute)} ${String(tenDaysAgo.hour)} ${String(tenDaysAgo.day)} * *`;
+  const schedule = async (expression: string) => {
+    const { id } = await scheduleOn(f, 'alice', mine.id, cronOf(expression));
+    made.push(id);
+    return id;
+  };
+  /** As if registered 60 days ago. */
+  const old = async (...ids: string[]) => {
+    const aged = await sql`update pgboss.schedule set created_on = now() - interval '60 days'
+      where name = ${scheduleFireQueue} and key = any(${ids}::text[])`.execute(admin);
+    assert.equal(Number(aged.numAffectedRows), ids.length);
+  };
+  /** Stops the scheduler, makes its last cron check that long ago, starts it, and waits until its first check is through. */
+  const restartAfter = async (gap: string) => {
+    await scheduler.stop();
+    const pass = 'pass-' + randomUUID();
+    await sql`update pgboss.schedule set key = ${pass} where name = ${passQueue}`.execute(admin);
+    await sql`update pgboss.version set cron_on = now() - ${gap}::interval`.execute(admin);
+    await scheduler.start();
+    const deadline = Date.now() + 40_000;
+    for (;;) {
+      const found = (await sql<{ through: number; open: number }>`select
+          (count(*) filter (where data->>'key' = ${pass} and state::text = 'completed'))::int as through,
+          (count(*) filter (where state::text not in ('completed', 'cancelled', 'failed')))::int as open
+        from pgboss.job where name = '__pgboss__send-it'`.execute(admin)).rows.at(0);
+      if (found && found.through > 0 && found.open === 0) return;
+      assert.ok(Date.now() < deadline, 'the first cron check after the restart did not finish');
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  };
+  /** How many firings pg-boss sent for a schedule. */
+  const sent = async (id: string) => Number((await sql<{ n: string }>`select count(*) as n from pgboss.job
+    where name = ${scheduleFireQueue} and data->>'schedule_id' = ${id}`.execute(admin)).rows.at(0)?.n ?? 0);
+  const saveAgain = async (id: string) => {
+    const answer = await f.call('alice', '/schedules/' + id, 'PATCH', { title: '改名-' + randomUUID().slice(0, 4) });
+    assert.equal(answer.status, 200, answer.text);
+  };
+  const close = async () => {
+    await scheduler.stop();
+    await sql`delete from pgboss.schedule where name = ${passQueue} or (name = ${scheduleFireQueue} and key = any(${made}::text[]))`
+      .execute(admin);
+  };
+  return { monthly, schedule, old, restartAfter, sent, saveAgain, close };
+}
+
+void test('after an outage a monthly schedule runs once, and no other schedule catches up', async () => {
+  const w = await outageWorld();
+  try {
+    const now = taipei(Date.now());
+    const at = `${String(now.minute)} ${String((now.hour + 12) % 24)}`;
+    const monthly = await w.schedule(w.monthly);
+    const others = {
+      hourly: await w.schedule(`${String((now.minute + 30) % 60)} * * * *`),
+      daily: await w.schedule(at + ' * * *'),
+      weekdays: await w.schedule(at + ' * * 1-5'),
+      weekly: await w.schedule(at + ' * * ' + String((now.weekday + 3) % 7)),
+      custom: await w.schedule(at + ' */2 * *'),
+    };
+    await w.old(monthly, ...Object.values(others));
+    // Long enough to miss the monthly time, in most months twice.
+    await w.restartAfter('45 days');
+    assert.equal(await w.sent(monthly), 1);
+    for (const [name, id] of Object.entries(others)) assert.equal(await w.sent(id), 0, name);
+  } finally {
+    await w.close();
+  }
+});
+
+void test('saving a monthly schedule again neither loses the time an outage missed nor runs it a second time', async () => {
+  const w = await outageWorld();
+  try {
+    const monthly = await w.schedule(w.monthly);
+    await w.old(monthly);
+    await w.saveAgain(monthly);
+    await w.restartAfter('15 days');
+    assert.equal(await w.sent(monthly), 1, 'saved before the catch-up');
+    await w.saveAgain(monthly);
+    await w.restartAfter('5 minutes');
+    assert.equal(await w.sent(monthly), 1, 'saved after the catch-up');
+  } finally {
+    await w.close();
+  }
+});
+
+void test('a new monthly schedule does not run for a time before it was made', async () => {
+  const w = await outageWorld();
+  try {
+    const monthly = await w.schedule(w.monthly);
+    const older = await w.schedule(w.monthly);
+    await w.old(older);
+    await w.restartAfter('15 days');
+    assert.deepEqual({ monthly: await w.sent(monthly), older: await w.sent(older) }, { monthly: 0, older: 1 });
+  } finally {
+    await w.close();
+  }
 });

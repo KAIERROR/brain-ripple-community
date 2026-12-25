@@ -1,0 +1,14 @@
+# test: apps/api/test/schedules.integration.ts
+# expect-red: an hourly firing goes to the run of its own minute first, then to the last run, then to an older one that waits for the Bridge
+diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts
+--- a/apps/api/src/schedules.ts
++++ b/apps/api/src/schedules.ts
+@@ -493,7 +493,7 @@
+     const last = sql`r.id = (select l.id from schedule_runs l
+       where l.tenant_id = r.tenant_id and l.schedule_id = r.schedule_id and not l.test
+       order by l.started_at desc, l.id desc limit 1)`;
+-    const open = hourly ? sql`(t.status = 'waiting_bridge' or (t.status <> all(${finalTaskStatuses}::text[]) and ${last}))`
++    const open = hourly ? sql`(t.status <> all(${finalTaskStatuses}::text[]) and ${last})`
+       : sql`t.status = 'waiting_bridge'`;
+     const sameSlotFirst = hourly ? sql`(r.slot is not distinct from ${slot}) desc,` : sql``;
+     const lastFirst = hourly ? sql`(${last}) desc,` : sql``;
