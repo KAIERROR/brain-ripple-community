@@ -1,0 +1,17 @@
+test/mutations/keychain-not-found-exit-code.patch
+test/mutations/mcp-call-cli-not-closed.patch
+test/mutations/mcp-call-closed-terminal.patch
+test/mutations/mcp-setting-channel-all-at-once.patch
+test/mutations/mcp-setting-channel-any-command.patch
+test/mutations/mcp-setting-cli-left-keeps-keys.patch
+test/mutations/mcp-setting-cli-not-stopped.patch
+test/mutations/mcp-setting-not-given-to-runs.patch
+test/mutations/member-left-kept-says-already-paired.patch
+test/mutations/member-left-pair-again-refused.patch
+test/mutations/own-text-cli-not-connected.patch
+test/mutations/pairing-state-damaged-pairs-here.patch
+test/mutations/pairing-state-damaged-reads-like-locked.patch
+test/mutations/sign-approvals-pair-drops-key.patch
+test/mutations/sign-approvals-pair-drops-person.patch
+test/mutations/sign-approvals-pair-not-revoked.patch
+test/mutations/sign-approvals-pair-unknown-person.patch
