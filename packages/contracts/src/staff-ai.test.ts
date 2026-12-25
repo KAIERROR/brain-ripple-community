@@ -64,6 +64,7 @@ describe('plan record, routing, Bridge features', () => {
     const beat = { accounts: [], running_task_ids: [] };
     expect(heartbeatRequest.parse(beat).features).toBeUndefined();
     expect(heartbeatRequest.parse({ ...beat, features: ['staff_plan_v1'] }).features).toEqual(['staff_plan_v1']);
+    expect(heartbeatRequest.parse({ ...beat, features: ['staff_plan_v1', 'change_drafts_v1'] }).features).toEqual(['staff_plan_v1', 'change_drafts_v1']);
     expect(heartbeatRequest.safeParse({ ...beat, features: ['tools_v1'] }).success).toBe(false);
     expect(heartbeatRequest.safeParse({ ...beat, features: Array.from({ length: 9 }, () => 'staff_plan_v1') }).success).toBe(false);
     expect(bridgeTask.shape.staff_plan.safeParse(false).success).toBe(false);

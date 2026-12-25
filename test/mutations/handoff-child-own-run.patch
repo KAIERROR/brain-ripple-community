@@ -1,15 +1,15 @@
 # test: apps/api/test/table-tools-personal-only.integration.ts
 # expect-red: a task that took over from one on the computer of its asker writes to the personal tables of the asker only
 diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
-index 9ea41ba..8969d0c 100644
+index 8f58428..378f9e7 100644
 --- a/apps/api/src/kb-routes.ts
 +++ b/apps/api/src/kb-routes.ts
-@@ -795,7 +795,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
+@@ -810,7 +810,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
          if (row.people_touched) throw new TableRefused('people_looked_up');
          return { dataLevel: row.data_level, actionCeiling: ceilingOf(row), limited: row.limited_touched ?? false,
            localNotes: row.local_notes_read ?? false,
--          local: row.local_touched ?? false, raise: (level, narrow) => raiseLocked(tx, session, row, level, 'table', narrow) };
-+          local: (row.local_touched ?? false) && !row.handoff.parent_task_id, raise: (level, narrow) => raiseLocked(tx, session, row, level, 'table', narrow) };
+-          local: row.local_touched ?? false,
++          local: (row.local_touched ?? false) && !row.handoff.parent_task_id,
+           raise: (level, narrow, fromLocal) => raiseLocked(tx, session, row, level, 'table', narrow, fromLocal) };
        };
      const tableId = (c: { req: { param: (name: 'tableId') => string | undefined } }) => idParam(DataTableId, c.req.param('tableId'));
-     routes.post('/tasks/:taskId/tables/list', async (c) => {

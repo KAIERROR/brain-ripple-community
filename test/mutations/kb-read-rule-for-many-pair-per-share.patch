@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-channel-readers.integration.ts
+# expect-red: someone who reads a document in several ways counts as one member of a channel
+diff --git a/apps/api/migrations/217-kb-channel-readers-count.sql b/apps/api/migrations/217-kb-channel-readers-count.sql
+index 4cfde404b..933a39046 100644
+--- a/apps/api/migrations/217-kb-channel-readers-count.sql
++++ b/apps/api/migrations/217-kb-channel-readers-count.sql
+@@ -18,3 +18,7 @@ CREATE OR REPLACE FUNCTION br_kb_channel_readable(p_channel text, p_docs text[])
+     -- many rows as there are members.
+     SELECT ok.doc_id FROM ok GROUP BY ok.doc_id
+     HAVING count(*) = (SELECT count(DISTINCT p.user_id) FROM people p) $$;
++DO $$ BEGIN
++  EXECUTE replace(pg_get_functiondef('br_kb_users_can_read(text, text[], text[])'::regprocedure),
++    'FROM d CROSS JOIN me', 'FROM d CROSS JOIN me LEFT JOIN kb_doc_shares y ON y.tenant_id = p_tenant AND y.doc_id = d.id');
++END $$;

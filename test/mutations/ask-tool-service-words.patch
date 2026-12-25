@@ -1,0 +1,14 @@
+# test: apps/bridge/test/ask-tools.test.ts
+# expect-red: auto_speak_off: one fixed sentence, and nothing more goes out
+diff --git a/apps/bridge/src/ask-tools.ts b/apps/bridge/src/ask-tools.ts
+--- a/apps/bridge/src/ask-tools.ts
++++ b/apps/bridge/src/ask-tools.ts
+@@ -87,7 +87,7 @@
+         rewritten = true;
+         return askAnswers.rewrite(result.note);
+       case 'dropped': return close(askAnswers.dropped);
+-      case 'denied': return close(deniedAnswer(result.reason));
++      case 'denied': return close(String(result.reason));
+       case 'unsure': return close(askAnswers.unsure);
+     }
+   };

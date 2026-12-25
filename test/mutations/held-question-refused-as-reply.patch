@@ -1,0 +1,14 @@
+# test: apps/web/src/held-question-card.test.tsx
+# expect-red: refused on Home: a question and a reply each get their own words
+diff --git a/apps/web/src/home.tsx b/apps/web/src/home.tsx
+--- a/apps/web/src/home.tsx
++++ b/apps/web/src/home.tsx
+@@ -173,7 +173,7 @@ export function NeedsMe({ agents, inbox, api, me, dispatch, meName, members, req
+               onAnswer={async (optionId, proof) => { inbox.answered(await api.answerDecisionCard(card.id, optionId, proof)); }}
+               onRelease={async body => {
+                 const result = await api.releaseHeldReply(card.id, body);
+-                if (result.refused) throw new Error((isHeldQuestion(card) ? heldQuestionRefusalWords : heldReleaseRefusalWords)(result.refused));
++                if (result.refused) throw new Error(heldReleaseRefusalWords(result.refused));
+                 inbox.answered(result.card);
+               }}
+               onCancelTask={() => cancel(card.task_id)} />
