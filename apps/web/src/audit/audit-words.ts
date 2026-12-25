@@ -219,7 +219,7 @@ export const auditEventGroups: readonly AuditEventGroup[] = [
   } },
 ];
 
-/** Events that the server does not list, so they are no filter on this page. Their words are ready for a record that has one. */
+/** Events that the server does not list, so they are no filter on this page. */
 export const auditEventsWithoutFilter: Words = {
   'dm.created': '開始私訊',
   'dm_message.created': '發出私訊',
@@ -304,7 +304,7 @@ export const objectWord = (kind: string): string => objects.get(kind) ?? '其他
 
 const reasons = new Map(Object.entries({
   permission: '沒有權限', not_allowed: '不允許', not_found: '找不到', other: '其他原因', failed: '沒有成功', timeout: '等太久',
-  not_here: '這裡不能做', limit: '到上限了', duplicate: '已經有一張一樣的',
+  not_here: '這裡不能做', limit: '到上限了', duplicate: '已經有一張一樣的', one_per_run: '這次工作已經準備過一張',
   task_ended: '工作已結束', ended: '已結束', removed: '已移除', expired: '過期了', unsent_expired: '沒送出就過期了', retention: '超過保存期限',
   emergency_stop: '緊急停止', agent_paused: 'Agent 暫停中', schema_changed: '工具的格式改了', tool_off: '工具已關閉', switch_off: '開關已關閉',
   taken_back: '被收回', replaced: '被新的取代', new_conversation: '換了對話', new_pairing: '電腦重新連線', bridge_revoked: '電腦已中斷連線',

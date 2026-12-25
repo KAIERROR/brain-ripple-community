@@ -4,7 +4,11 @@ import { expect, test } from 'vitest';
 import { auditAddress } from './audit-api.ts';
 import { localTime, readRange, searchOf, since, viewOf, withView } from './audit-filter.ts';
 import type { AuditFilter } from './audit-filter.ts';
-import { auditEventGroups, auditEventsWithoutFilter } from './audit-words.ts';
+import { auditEventGroups } from './audit-words.ts';
+
+// The server's own list. A plain import would check that package with the stricter type settings of this one.
+const [server] = Object.values(import.meta.glob<{ shownAuditActions: readonly string[] }>(
+  '../../../../packages/audit/src/visibility.ts', { eager: true }));
 
 const computer = Object.keys(auditEventGroups.find(group => group.id === 'computer')?.words ?? {});
 
@@ -32,11 +36,10 @@ test('what is asked of the server holds each condition and nothing else, and the
   expect(auditRecordQuery.safeParse(search).success).toBe(true);
 });
 
-test('no kind of event asks for an event that is no filter; the server would refuse the whole question', () => {
-  const asked = auditEventGroups.flatMap(group => searchOf({ events: group.id }).action ?? []);
-  expect(asked.length).toBeGreaterThan(100);
-  expect(asked.filter(name => name in auditEventsWithoutFilter)).toEqual([]);
-  for (const name of ['channel_file.deleted', 'schedule.deleted', 'table.archived']) expect(asked, name).not.toContain(name);
+test('the kinds of event ask for every event that the server lists, once, and for no other; it refuses a question that names another', () => {
+  const asked = auditEventGroups.map(group => searchOf({ events: group.id }));
+  expect(asked.flatMap(search => search.action ?? []).sort()).toEqual([...server?.shownAuditActions ?? []].sort());
+  for (const search of asked) expect(auditRecordQuery.safeParse(search).success, search.action?.[0]).toBe(true);
 });
 
 test('the address repeats the name of a condition with several values', () => {
