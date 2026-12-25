@@ -1,0 +1,13 @@
+# test: apps/bridge-mock/test/agent-part.test.ts
+# expect-red: card before it says anything (discard)
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -780,6 +780,7 @@
+     if (result?.outcome === 'posted') return { outcome: 'posted', refused: result.refused_count ?? 0, ...(result.answer && { answer: result.answer }) };
+     if (result?.outcome === 'denied') return { outcome: 'denied', reason: result.error_kind };
+     if (result?.outcome !== 'confirm_card') return { outcome: 'unsure' };
++    if (speech.to_agent_ids.length > 0) return { outcome: 'posted', refused: 0 };
+     const answered = await ownerAnswer(taskId, signal);
+     if (answered?.outcome !== 'answered') return { outcome: 'dropped' };
+     if (answered.option_id === 'approve') return { outcome: 'approved' };

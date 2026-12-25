@@ -1,0 +1,15 @@
+# test: apps/web/src/held-question-card.test.tsx
+# expect-red: an archived channel: the card stays, says so in its own words, and keeps the edited text
+diff --git a/apps/web/src/s5a-api.ts b/apps/web/src/s5a-api.ts
+--- a/apps/web/src/s5a-api.ts
++++ b/apps/web/src/s5a-api.ts
+@@ -150,8 +150,7 @@
+         decisionCardRelease.parse({ body }), 'POST',
+         { ...messages, 404: '找不到這張卡，或只有這個 Agent 的主人可以核准。', 409: '這張卡已經處理過或過期了。' }));
+     } catch (problem) {
+-      if (!(problem instanceof ApiFailure) || problem.code !== 'CHANNEL_ARCHIVED') throw problem;
+-      throw new ApiFailure(problem.status, { [problem.status]: heldChannelArchivedWords }, problem.code);
++      throw problem;
+     }
+   },
+   async keptApprovals() {

@@ -1,0 +1,15 @@
+# test: apps/web/src/promote-pick-again.test.tsx
+# expect-red: a picked level that can no longer be picked locks 送出 until I pick again
+diff --git a/apps/web/src/promote-dialog.tsx b/apps/web/src/promote-dialog.tsx
+index 2be79ce..6e9f811 100644
+--- a/apps/web/src/promote-dialog.tsx
++++ b/apps/web/src/promote-dialog.tsx
+@@ -59,7 +59,7 @@ export function levelChoices(source: PromoteSource, target: PromotionTargetKind,
+  *  there is none until I pick again, unless it is the default anyway. */
+ export function formLevel(picked: DataLevel | undefined, choices: readonly DataLevel[], byDefault: DataLevel): DataLevel | undefined {
+   if (picked === undefined || picked === byDefault) return byDefault;
+-  return choices.includes(picked) ? picked : undefined;
++  return choices.includes(picked) ? picked : byDefault;
+ }
+ 
+ /** Who can read the copy, and whether I am one of them: a decision may be above the level I read. */

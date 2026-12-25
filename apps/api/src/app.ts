@@ -151,7 +151,7 @@ export function createApp(
     orchestrator, dm, cards, memory, dispatch: new DispatchBridge(audit, { sync, access, orchestrator }), dispatchTasks, audit,
     limiter: options.rateLimits?.post ?? defaultRateLimits().post,
     tokenPepper: options.bridgeTokenPepper ?? randomBytes(32).toString('hex'), claimWaitMs: options.claimWaitMs,
-    attachmentRetentionDays: options.attachmentRetentionDays ?? null,
+    attachmentRetentionDays: options.attachmentRetentionDays ?? null, staffChangeDrafts: options.staffChangeDrafts ?? false,
     bridgeGate: new BridgeTokenGate(options.rateLimits?.badToken ?? defaultRateLimits().badToken),
   };
   const app = new Hono<{ Variables: { session: Session } }>();

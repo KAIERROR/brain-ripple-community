@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, test, vi } from 'vitest';
 
@@ -34,6 +35,18 @@ test.each([
   await expect(desktopInvoke('bridge_connect', { token: 'brb_secret' })).rejects.toBeInstanceOf(DesktopMismatch);
   expect(invoke.mock.calls).toEqual([['desktop_protocol', { page: DESKTOP_PROTOCOL }]]);
   expect(renderToStaticMarkup(<DesktopMismatchNotice ready={ready as 'update_app'} />)).toContain(text);
+});
+
+test('the page and the desktop app built from the same source have the same version', () => {
+  const source = readFileSync(new URL('../../desktop/src-tauri/src/server.rs', import.meta.url), 'utf8');
+  expect(/^pub const DESKTOP_PROTOCOL: u32 = (\d+);$/m.exec(source)?.[1]).toBe(String(DESKTOP_PROTOCOL));
+});
+
+test('an app from before it could confirm a prepared change is told to update, and is not asked to confirm one', async () => {
+  answer(11);
+  expect(await desktopReady()).toBe('update_app');
+  await expect(desktopInvoke('desktop_confirm', { fields: { kind: 'change_draft', id: 'chd_1', answer: 'apply' } })).rejects.toBeInstanceOf(DesktopMismatch);
+  expect(invoke.mock.calls.map(([command]) => command as string)).toEqual(['desktop_protocol']);
 });
 
 test('outside the desktop app nothing is asked', async () => {

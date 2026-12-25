@@ -1,16 +1,16 @@
 # test: apps/api/test/stop-waiting-cards.integration.ts
 # expect-red: confirming a card after the stop answers 409 and opens no task
 # expect-red: each stopped card has one audit record with its earlier status and a second stop adds none
-diff --git a/apps/api/migrations/185-stop-waiting-cards.sql b/apps/api/migrations/185-stop-waiting-cards.sql
---- a/apps/api/migrations/185-stop-waiting-cards.sql
-+++ b/apps/api/migrations/185-stop-waiting-cards.sql
-@@ -63,8 +63,7 @@
-           AND e.tenant_id = c.tenant_id AND e.card_id = c.id AND e.type = 'redo'
-           ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1) redo ON true
-        WHERE c.tenant_id = v_tenant AND c.id = ANY (v_locked)
--         AND (c.status = 'needs_confirm'
--           OR (c.assignee_kind = 'agent' AND (
-+         AND ((c.assignee_kind = 'agent' AND (
-              EXISTS (SELECT FROM agent_tasks t WHERE t.tenant_id = c.tenant_id AND t.dispatch_card_id = c.id
-                AND t.status NOT IN ('blocked_policy', 'succeeded', 'failed', 'cancelled', 'stopped'))
-              OR (c.status IN ('pending', 'in_progress') AND br_dispatch_task_next(c.tenant_id, c.id) = 'open')
+diff --git a/apps/api/migrations/216-stop-waiting-cards-in-batches.sql b/apps/api/migrations/216-stop-waiting-cards-in-batches.sql
+--- a/apps/api/migrations/216-stop-waiting-cards-in-batches.sql
++++ b/apps/api/migrations/216-stop-waiting-cards-in-batches.sql
+@@ -76,8 +76,7 @@ CREATE FUNCTION br_stop_waiting_cards(p_everyone boolean)
+             AND e.tenant_id = c.tenant_id AND e.card_id = c.id AND e.type = 'redo'
+             ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1) redo ON true
+          WHERE c.tenant_id = v_tenant AND c.id = ANY (v_locked)
+-           AND (c.status = 'needs_confirm'
+-             OR (c.assignee_kind = 'agent' AND (
++           AND ((c.assignee_kind = 'agent' AND (
+                EXISTS (SELECT FROM agent_tasks t WHERE t.tenant_id = c.tenant_id AND t.dispatch_card_id = c.id
+                  AND t.status NOT IN ('blocked_policy', 'succeeded', 'failed', 'cancelled', 'stopped'))
+                OR (c.status IN ('pending', 'in_progress') AND br_dispatch_task_next(c.tenant_id, c.id) = 'open')

@@ -5,6 +5,7 @@ import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { after } from 'node:test';
 import { sql } from 'kysely';
 import { audit, verifyAudit } from '@brain-ripple/audit';
+import { bridgeTask } from '@brain-ripple/contracts/bridge';
 import { changeDraftApplied, changeDraftCreateResult, changeDraftView } from '@brain-ripple/contracts/change-drafts';
 import type { Tier } from '@brain-ripple/contracts/members';
 import type { Audit } from '../src/audit-port.ts';
@@ -49,7 +50,7 @@ const webOrigin = 'http://localhost:5187';
 const secret = randomUUID() + randomUUID();
 const pepper = 'test-pepper-' + randomUUID();
 const appWith = (staffChangeDrafts: boolean) => createAuthenticatedApp(db, { baseURL, webOrigin, secret }, recorder,
-  { authzSync: sync, bridgeTokenPepper: pepper, staffChangeDrafts, notice: { gate: false } });
+  { authzSync: sync, bridgeTokenPepper: pepper, staffChangeDrafts, claimWaitMs: 0, notice: { gate: false } });
 const apps = { on: appWith(true), disabled: appWith(false) };
 
 after(async () => {
@@ -174,6 +175,19 @@ export async function company(tiers: Record<string, Tier>, names: Partial<Record
 
   const tool = (who: string, taskId: string, name: 'people' | 'channels' | 'create', body: object, on = true) =>
     bridge(who, '/tasks/' + taskId + '/change-drafts/' + name, body, on);
+  /** The task as `who`'s Mac gets it when it asks for work: whether the run is offered the three tools. */
+  async function offered(who: string, taskId: string, on = true) {
+    await sql`update agent_tasks set status = 'queued', claimed_by_bridge = null where tenant_id = ${tenantId} and id = ${taskId}`
+      .execute(admin);
+    const beat = await bridge(who, '/heartbeat',
+      { accounts: [{ engine: 'claude', account: 'personal', models: ['sonnet'] }], running_task_ids: [] }, on);
+    assert.equal(beat.status, 200, beat.text);
+    const claim = await bridge(who, '/claim', {}, on);
+    assert.equal(claim.status, 200, claim.text);
+    const given = bridgeTask.parse((claim.json as { task: unknown }).task);
+    assert.equal(given.task_id, taskId);
+    return given.change_drafts === true;
+  }
   /** What the staff agent hears when it prepares one change, in a task of its own unless there is one. */
   async function prepare(who: string, body: object, taskId?: string) {
     const answer = await tool(who, taskId ?? await task(who), 'create', body);
@@ -242,7 +256,7 @@ export async function company(tiers: Record<string, Tier>, names: Partial<Record
   };
   return {
     tenantId, ids, emailOf, session, call, bridge, bridgeOf, staffOf, agent, task, tool, prepare, draft, card, apply, press, channel,
-    inChannel, tierOf, invitations, stored, statusOf, marks, records, pastDrafts, removeMember, setTier,
+    offered, inChannel, tierOf, invitations, stored, statusOf, marks, records, pastDrafts, removeMember, setTier,
   };
 }
 export type Company = Awaited<ReturnType<typeof company>>;

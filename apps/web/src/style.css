@@ -204,13 +204,14 @@ p.connection { margin: 0 0 10px; }
 .auto-speak .narrow { display: none; }
 @media (max-width: 900px) { .auto-speak .wide { display: none; } .auto-speak .narrow { display: inline; } }
 .channel-more .more-menu-list { min-width: 16rem; }
-/* On a phone the people count, the notice and 「⋯」 take the next line whole instead of squeezing the name. */
+/* On a phone the title row stays one line and the name gives way, as wider. Only the 「自動發言」 notice does not fit
+   beside a name: with it, the people count, the notice and 「⋯」 take the next line whole instead of squeezing the name. */
 @media (max-width: 740px) {
-  .conversation-header { flex-wrap: wrap; }
+  .conversation-header:has(.auto-speak) { flex-wrap: wrap; }
   /* A topic that does not fit beside the name takes its own line too. */
-  .topic-menu { flex-basis: auto; }
+  .conversation-header:has(.auto-speak) .topic-menu { flex-basis: auto; }
   /* 「⋯」 stays at the right edge, because its menu opens to the left. */
-  .conversation-header .header-end { flex-basis: 100%; margin-left: 0; justify-content: flex-end; }
+  .conversation-header:has(.auto-speak) .header-end { flex-basis: 100%; margin-left: 0; justify-content: flex-end; }
 }
 .auto-speak-state { margin: 0; padding: .4rem .55rem; display: grid; gap: 2px; border-bottom: 1px solid var(--c-line); white-space: normal; }
 .auto-speak-state small { color: var(--c-text-2); }
@@ -510,6 +511,15 @@ td .lined-text { min-width: 14rem; }
 .decision-line { margin: 0; padding: 8px 12px; border-radius: 8px; background: var(--c-raised); max-width: 640px; }
 .decision-line.answered { background: var(--c-raised); }
 .approval-card.kept { border-color: var(--c-line-strong); background: var(--c-surface-dim); }
+.change-draft header strong { min-width: 0; overflow-wrap: anywhere; }
+.change-draft header span { flex: none; }
+/* The keyboard reaches 取消 first; the eye reads 確認 first. */
+.change-draft .form-actions .primary { order: -1; }
+.change-draft .form-actions button { min-height: 44px; min-width: 88px; }
+.change-draft .token { font-size: .84rem; }
+.change-draft-ended { max-width: 560px; margin: 8px 0; font-size: .84rem; }
+.change-draft-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: .84rem; }
+.change-draft-notice > span { flex: 1 1 16em; min-width: 0; }
 .task-progress { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-size: .84rem; }
 .task-progress > div { flex-basis: 100%; }
 .steps { margin: 4px 0 0; padding-left: 1.4em; display: grid; gap: 2px; }
@@ -758,7 +768,8 @@ button, .nav-item { transition: background-color .15s ease-out, border-color .15
 .rail-item .badge { position: absolute; top: 1px; right: 4px; padding: 0 5px; font-size: .66rem; line-height: 1.45; }
 .run-ring { padding: 0; background: transparent; color: var(--c-text); font-size: .8rem; font-weight: 650; }
 .run-ring:hover:not(:disabled) { background: var(--c-hover); }
-.run-box { display: grid; justify-items: center; gap: 3px; }
+/* 「我的」 starts below the running glow (8px) and the ripple at its widest (11px). */
+.run-box { display: grid; justify-items: center; gap: 12px; }
 .run-label { font-size: .66rem; color: var(--c-text-2); }
 .stop-box { display: grid; justify-items: center; width: 100%; }
 .stop-work { width: 58px; padding: 5px 2px; font-size: .78rem; line-height: 1.2; }
@@ -856,6 +867,8 @@ button, .nav-item { transition: background-color .15s ease-out, border-color .15
 .join-notice-settings details { margin-top: 6px; }
 .demo-badge, .left-badge { display: inline-block; margin-left: 8px; padding: 1px 8px; border: 1px solid currentColor; border-radius: 999px; font-size: .78rem; font-weight: 600; opacity: .8; vertical-align: middle; }
 .rich-input-wrap .char-limit { display: block; text-align: right; font-size: .75rem; opacity: .65; margin-top: 2px; }
+/* In 訊息 the box itself has the focus outline (3px, 2px off the border): the words start below it. */
+.composer-input .char-limit { margin-top: 7px; }
 .rich-input-wrap .char-limit.near { opacity: 1; font-weight: 600; }
 .tier-table-note { margin-top: 8px; line-height: 1.6; }
 .kb-unavailable { font-weight: 600; }

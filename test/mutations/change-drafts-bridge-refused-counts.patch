@@ -1,0 +1,13 @@
+# test: apps/bridge/test/change-drafts-mcp.test.ts
+# expect-red: a refusal made no card, so the model may correct itself
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -610,7 +610,6 @@
+     // Before the call: two calls in one message run side by side.
+     prepared = true;
+     const result = await drafts.create(input);
+-    prepared = result.outcome === 'drafted' || result.outcome === 'unsure';
+     return text(preparedAnswer(result));
+   };
+   return {

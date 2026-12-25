@@ -11,4 +11,4 @@ diff --git a/apps/web/src/human-press.ts b/apps/web/src/human-press.ts
 +  }, []);
  }
  
- export const notSignedText = '這台 Mac 沒有簽名，沒有送出。請重新整理頁面，再試一次。';
+ /** The press of a Mac that signs nothing for this person: the app confirms the click itself, and the server decides
