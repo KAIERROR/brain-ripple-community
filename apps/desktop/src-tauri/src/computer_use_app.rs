@@ -106,8 +106,8 @@ impl ComputerUse {
     pub fn paired(&self, pairing: Option<desktop_key::Pairing>) -> Result<(), &'static str> {
         self.agent_browser.stop();
         self.ensure_loaded();
-        let before = guard(&self.pairing).clone();
         self.mcp_change.forget();
+        let before = guard(&self.pairing).clone();
         let seed = self.pending_key().take();
         match &seed {
             Some(seed) => seed.save()?,

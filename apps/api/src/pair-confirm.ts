@@ -21,8 +21,8 @@ const secretHash = (secret: string) => createHash('sha256').update(secret).diges
 
 /** A page's script can ask for these addresses too, but only the browser itself shows them as a page. */
 export const isPage = (headers: Headers) => headers.get('sec-fetch-dest') === 'document';
-/** The link in our own window, or an address opened by the App; never another site's page. */
-export const fromUs = (headers: Headers) => ['none', 'same-origin', 'same-site'].includes(headers.get('sec-fetch-site') ?? '');
+/** The link in our own window, or an address opened by the App; never another site's or a neighbouring subdomain's page. */
+export const fromUs = (headers: Headers) => ['none', 'same-origin'].includes(headers.get('sec-fetch-site') ?? '');
 /** Another window of ours cannot read these pages through the one that opened them. */
 export const alone = { 'cross-origin-opener-policy': 'same-origin' } as const;
 

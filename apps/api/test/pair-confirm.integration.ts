@@ -349,7 +349,7 @@ void test('start and finish answer only a page the browser opens from us; start 
   const s = server([email]);
   const jar = await s.signedIn(email);
   const asked = await s.ask(jar, device('<b>page</b>'));
-  for (const site of ['cross-site', '']) {
+  for (const site of ['cross-site', 'same-site', '']) {
     assert.equal((await s.open(new Jar(), asked.start_path, { 'sec-fetch-site': site })).status, 400, `site ${site}`);
   }
   for (const dest of ['empty', 'iframe', '']) {
