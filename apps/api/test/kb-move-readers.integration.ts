@@ -19,7 +19,7 @@ import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { fgaTestOptions, TestAuthzSync } from './fga-test.ts';
 import { openSpaces } from './kb-space-fixture.ts';
 
-// A move that may let more people read a document waits until the person confirms it (br_kb_move_readers, migration 213).
+// A move that may let more people read a document waits until the person confirms it (br_kb_move_readers, migration 225).
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
 if (!url || !adminUrl) throw new Error('Set the local migrated fixture database URLs');
@@ -52,9 +52,9 @@ const app = createApp(db, (request) => {
 }, audit, { authzSync: sync, kb, rateLimits: relaxed, bridgeTokenPepper: 'test-pepper-' + run,
   orchestrator: new Orchestrator(db, audit, new AgentAccess(sync), { log: () => undefined }) });
 
-async function call(who: Person, path: string, body?: object) {
+async function call(who: Person, path: string, body?: object, method = body ? 'POST' : 'GET') {
   const response = await app.request('/api' + path, {
-    method: body ? 'POST' : 'GET', headers: { cookie: who.id, ...(body ? { 'content-type': 'application/json' } : {}) },
+    method, headers: { cookie: who.id, ...(body ? { 'content-type': 'application/json' } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   return { status: response.status, text: await response.text() };
@@ -159,11 +159,30 @@ async function doc(where: Space, level: DataLevel = 'internal', linksTo?: Doc): 
   await push([{ type: 'kb_doc', id: made.id }]);
   return made;
 }
-async function share(target: Doc, subject: 'user' | 'group' | 'channel', id: string) {
-  await sql`insert into kb_doc_shares (tenant_id, doc_id, subject, subject_id)
-    values (${tenantId}, ${target.id}, ${subject}, ${id})`.execute(admin);
+async function share(target: Doc, subject: 'user' | 'group' | 'channel', id: string, via: 'sync' | 'mention' | 'request' = 'sync') {
+  await sql`insert into kb_doc_shares (tenant_id, doc_id, subject, subject_id, via)
+    values (${tenantId}, ${target.id}, ${subject}, ${id}, ${via})`.execute(admin);
   await push([{ type: 'kb_doc', id: target.id }]);
 }
+/** Ann shares her own document with the people of a channel: her message there names it, and then the share itself. */
+async function shareByMention(target: Doc, channelId: string) {
+  const sent = await call(ann, '/channels/' + channelId + '/messages',
+    { topic: '假資料', body: '假資料', refs: [{ type: 'doc', id: target.id }] });
+  assert.equal(sent.status, 201, sent.text);
+  const shared = await call(ann, '/refs/share', { conversation: { scope: 'channel', id: channelId }, doc_id: target.id });
+  assert.equal(shared.status, 200, shared.text);
+}
+/** What a sync writes for a document whose text names `who`: its own shares anew, and one that is there already stays. */
+async function shareBySync(target: Doc, who: Person) {
+  await admin.transaction().execute(async (tx) => {
+    await sql`delete from kb_doc_shares where tenant_id = ${tenantId} and doc_id = ${target.id} and via = 'sync'`.execute(tx);
+    await sql`insert into kb_doc_shares (tenant_id, doc_id, subject, subject_id)
+      values (${tenantId}, ${target.id}, 'user', ${who.id}) on conflict do nothing`.execute(tx);
+  });
+  await push([{ type: 'kb_doc', id: target.id }]);
+}
+const sharesOf = async (target: Doc) => (await sql<{ subject_id: string; via: string }>`select subject_id, via from kb_doc_shares
+  where tenant_id = ${tenantId} and doc_id = ${target.id} order by subject_id`.execute(admin)).rows;
 async function group(members: readonly Person[]) {
   const id = 'grp_kbmr_' + hex().slice(0, 16);
   await sql`insert into groups (id, tenant_id, name, created_by)
@@ -280,9 +299,14 @@ void test('a move that lowers the level asks about people who are there already 
   assert.equal((await move(ann, again, same, { confirm_more_readers: true })).status, 200);
   assert.equal((await lastRecord())?.metadata.readers_grew, false, 'the record has what is so');
 
-  // Nobody else is there: nothing to ask.
-  const alone = await move(ann, await doc(await strict(ann)), await spaceOf(ann));
-  assert.equal(alone.status, 200, alone.text);
+  // Nobody else is there. Ann hears the same again, and nothing is written before she confirms.
+  const [alone, nobody] = [await doc(await strict(ann)), await spaceOf(ann)];
+  const [was, before] = [await stored(alone), await records()];
+  assert.deepEqual(waits(await move(ann, alone, nobody)), unnamed);
+  assert.deepEqual([await stored(alone), await records()], [was, before]);
+  const went = await move(ann, alone, nobody, { confirm_more_readers: true });
+  assert.equal(went.status, 200, went.text);
+  assert.equal((await lastRecord())?.metadata.readers_grew, false);
 });
 
 void test('the answer names who may read the document: by person, not by how many', async () => {
@@ -329,13 +353,70 @@ void test('the answer never tells who is in a group or a channel that the person
     assert.equal(answers[0], answers[1], subject + ': the same answer, whether or not Cal read it already');
     assert.deepEqual(sorted(waits({ status: 409, text: answers[0] })), only(cal), subject);
   }
-  // Ways that Ann does see: Cal reads it already, so there is nothing to ask.
-  for (const [subject, id] of [['user', cal.id], ['channel', await channel([ann, cal])]] as const) {
-    const target = await doc(from);
-    await share(target, subject, id);
-    const moved = await move(ann, target, to);
-    assert.equal(moved.status, 200, subject + ' ' + moved.text);
+  // A channel that Ann is in as well: Cal is on a list she sees already, so there is nothing to ask.
+  const target = await doc(from);
+  await share(target, 'channel', await channel([ann, cal]));
+  const moved = await move(ann, target, to);
+  assert.equal(moved.status, 200, moved.text);
+});
+
+void test('below the core tier a share with one person by name does not change what a move asks', async () => {
+  const [eve] = await join(['變動葛'], 'guest');
+  const own = await space({ owner: ann });
+  const [room, to] = [await channel([ann, eve]), await spaceOf(ann, eve)];
+  await keepInChannels(eve);
+  // Eve reads an internal document from the outer tier up. A share by @ or by a request leaves a guest out.
+  const cases: [string, (target: Doc, tier: Tier) => Promise<void>, Partial<Record<Tier, string>>][] = [
+    ['no share', () => Promise.resolve(), {}],
+    ['by @', (target) => shareByMention(target, room), { outer: 'mention' }],
+    ['by @ and then by a sync', async (target) => {
+      await shareByMention(target, room);
+      await shareBySync(target, eve);
+    }, { outer: 'mention', guest: 'sync' }],
+    ['by a request', (target, tier) => tier === 'outer' ? share(target, 'user', eve.id, 'request') : Promise.resolve(),
+      { outer: 'request' }],
+  ];
+  const answers: { status: number; text: string }[] = [];
+  for (const [why, prepare, via] of cases) {
+    for (const tier of ['outer', 'guest'] as const) {
+      await setTier(eve, tier);
+      const target = await doc(own);
+      await prepare(target, tier);
+      assert.deepEqual(await sharesOf(target), via[tier] ? [{ subject_id: eve.id, via: via[tier] }] : [], why + ', control: ' + tier);
+      const answer = await move(ann, target, to);
+      assert.deepEqual(waits(answer, why + ', ' + tier), only(eve), why + ', ' + tier);
+      answers.push(answer);
+      assert.equal((await move(ann, target, to, { confirm_more_readers: true })).status, 200, why + ', ' + tier);
+      // The record, which Ann is not told about, has what is so.
+      assert.equal((await lastRecord())?.metadata.readers_grew, tier === 'outer' && !via[tier], why + ', ' + tier);
+    }
   }
+  assert.deepEqual(answers, answers.map(() => answers[0]), 'to the letter');
+});
+
+void test('below the core tier a move to a lower level asks the same with and without a share, and after it is taken back', async () => {
+  const [eve] = await join(['變動荷'], 'guest');
+  const own = await space({ owner: ann, floor: 'confidential' });
+  const [room, to] = [await channel([ann, eve]), await spaceOf(ann)];
+  await keepInChannels(eve);
+  const answers: { status: number; text: string }[] = [];
+  // Eve reads a confidential document from the inner tier up.
+  for (const tier of ['inner', 'outer'] as const) {
+    await setTier(eve, tier);
+    const target = await doc(own);
+    answers.push(await move(ann, target, to));
+    await shareByMention(target, room);
+    assert.deepEqual(await sharesOf(target), tier === 'inner' ? [{ subject_id: eve.id, via: 'mention' }] : [], 'control: ' + tier);
+    answers.push(await move(ann, target, to));
+    const taken = await call(ann, '/kb/docs/' + target.id + '/shares/' + eve.id, undefined, 'DELETE');
+    assert.ok([200, 204].includes(taken.status), taken.text);
+    assert.deepEqual(await sharesOf(target), [], 'control: ' + tier);
+    answers.push(await move(ann, target, to));
+    assert.equal((await move(ann, target, to, { confirm_more_readers: true })).status, 200, tier);
+    assert.equal((await lastRecord())?.metadata.readers_grew, false, tier);
+  }
+  assert.deepEqual(answers.map((answer) => waits(answer)), answers.map(() => unnamed));
+  assert.deepEqual(answers, answers.map(() => answers[0]), 'to the letter');
 });
 
 void test('the core tier is asked, without a name, when the only new reader is in a group or a channel they do not see', async () => {
