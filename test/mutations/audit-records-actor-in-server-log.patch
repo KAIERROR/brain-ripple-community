@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-records.integration.ts
+# expect-red: audit records: the server is told which records had their actor left empty, and not what was recorded there
+diff --git a/apps/api/src/audit-routes.ts b/apps/api/src/audit-routes.ts
+index 4eef478b7..9a457c818 100644
+--- a/apps/api/src/audit-routes.ts
++++ b/apps/api/src/audit-routes.ts
+@@ -320,7 +320,7 @@ export function auditRecordRoutes(db: Db, options: AuditRecordOptions) {
+       await onScanned?.();
+       // The admin may have changed since the first check. What was read is then thrown away.
+       await requireWorkspaceAdmin(tx);
+-      const odd = found.filter(({ row }) => row.actor_id !== null && actorOf(row) === null).map(({ row }) => row.id);
++      const odd = found.filter(({ row }) => row.actor_id !== null && actorOf(row) === null).map(({ row }) => row.id + ' ' + String(row.actor_id));
+       if (odd.length > 0) log('[audit] the actor of these records is not the id of a person: ' + odd.join(', '));
+       return auditRecordPage.parse({
+         items: found.map((record) => toView(record, seen)), people,

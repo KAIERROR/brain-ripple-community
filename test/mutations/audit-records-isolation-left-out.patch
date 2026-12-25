@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-records.integration.ts
+# expect-red: audit records: an admin replaced during the read gets none of them, also when the database has a stricter default
+diff --git a/apps/api/src/audit-routes.ts b/apps/api/src/audit-routes.ts
+index 76473144b..1ef7b324f 100644
+--- a/apps/api/src/audit-routes.ts
++++ b/apps/api/src/audit-routes.ts
+@@ -291,7 +291,7 @@ export function auditRecordRoutes(db: Db, options: AuditRecordOptions) {
+   // As withSessionReadOnly, but with the isolation level written out: the last check below must see a change of admin made during
+   // the read. At a stricter level, which a database can have as its default, it would not.
+   const run = <T>(session: DbSession, operation: (tx: DbTransaction) => Promise<T>) =>
+-    db.transaction().setIsolationLevel('read committed').setAccessMode('read only').execute(async (tx) => {
++    db.transaction().setAccessMode('read only').execute(async (tx) => {
+       await sql`select set_config('app.tenant_id', ${session.tenantId}, true), set_config('app.user_id', ${session.userId}, true)`.execute(tx);
+       return operation(tx);
+     });

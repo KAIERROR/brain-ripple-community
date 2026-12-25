@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-records.integration.ts
+# expect-red: audit records: an actor that is not the id of a person is left empty, and the page is still given
+diff --git a/apps/api/src/audit-routes.ts b/apps/api/src/audit-routes.ts
+index 76473144b..910c56451 100644
+--- a/apps/api/src/audit-routes.ts
++++ b/apps/api/src/audit-routes.ts
+@@ -276,7 +276,7 @@ function toView({ row, parts, blocked }: ShownRecord, seen: ReadonlySet<string>)
+     details[key] = typeof value === 'string' ? masked(value) : Array.isArray(value) ? value.map(masked) : value;
+   }
+   return {
+-    id: row.id, recorded_at: row.recorded_at.toISOString(), action: row.action, actor_id: actorOf(row),
++    id: row.id, recorded_at: row.recorded_at.toISOString(), action: row.action, actor_id: row.actor_id,
+     object: kind !== null && row.object_id !== null ? { kind, id: masked(row.object_id) } : null,
+     agent_id: parts.agentId === null ? null : masked(parts.agentId), conversation_id: parts.conversationId,
+     result: blocked ? 'blocked' : 'other', reason: parts.reason, details,
