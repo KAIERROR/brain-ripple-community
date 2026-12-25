@@ -125,6 +125,10 @@ test('頻道成員名單：「移出」要等問句出現後再按一次，連�
 
   await alice.screenshot({ path: test.info().outputPath('channel-members-owner-list.png') });
 
+  // The removals the page sends, because the member count can be read before a slow removal is written.
+  const removals: string[] = [];
+  alice.on('request', sent => { if (sent.method() === 'DELETE' && new URL(sent.url()).pathname.includes('/members/')) removals.push(sent.url()); });
+
   // A double press opens the question and does not answer it; the red button stays where the pointer is.
   const before = await remove.boundingBox();
   await remove.dblclick();
@@ -132,6 +136,7 @@ test('頻道成員名單：「移出」要等問句出現後再按一次，連�
   await expect(confirm).toHaveClass(/danger/);
   expect((await confirm.boundingBox())?.x).toBe(before?.x);
   await pageSettled(alice);
+  expect(removals).toEqual([]);
   expect(await members()).toBe(2);
   await alice.screenshot({ path: test.info().outputPath('channel-members-remove-question.png') });
 
@@ -149,6 +154,7 @@ test('頻道成員名單：「移出」要等問句出現後再按一次，連�
   for (let repeat = 0; repeat < 3; repeat += 1) await alice.keyboard.down('Enter');
   await alice.keyboard.up('Enter');
   await pageSettled(alice);
+  expect(removals).toEqual([]);
   await expect(confirm).toBeVisible();
   expect(await members()).toBe(2);
 
