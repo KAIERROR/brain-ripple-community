@@ -1,0 +1,2 @@
+test/mutations/channel-knowledge-every-member.patch
+test/mutations/channel-knowledge-member-documents.patch
