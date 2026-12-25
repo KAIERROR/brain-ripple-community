@@ -1,0 +1,10 @@
+test/mutations/drive-revoke-any-refusal-counts-as-over.patch
+test/mutations/drive-revoke-asked-again-after-refusal.patch
+test/mutations/drive-revoke-failure-blocks.patch
+test/mutations/drive-revoke-follows-redirect.patch
+test/mutations/drive-revoke-never-asked-again.patch
+test/mutations/drive-revoke-over-before-counts-as-failure.patch
+test/mutations/drive-revoke-second-end-counts-as-failure.patch
+test/mutations/drive-revoke-server-error-not-asked-again.patch
+test/mutations/drive-revoke-token-logged.patch
+test/mutations/drive-revoke-unrecorded-failure-blocks.patch
