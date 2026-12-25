@@ -1,15 +1,15 @@
 # test: apps/api/test/kb-move-readers.integration.ts
 # expect-red: the answer names who may read the document: by person, not by how many
-diff --git a/apps/api/migrations/213-kb-move-readers.sql b/apps/api/migrations/213-kb-move-readers.sql
-index ea1394406..9414c89bc 100644
---- a/apps/api/migrations/213-kb-move-readers.sql
-+++ b/apps/api/migrations/213-kb-move-readers.sql
-@@ -79,8 +79,8 @@ CREATE FUNCTION br_kb_move_readers(p_doc text, p_space text, p_level text)
+diff --git a/apps/api/migrations/225-kb-move-readers-by-space.sql b/apps/api/migrations/225-kb-move-readers-by-space.sql
+index ebdc1b74d..dc4f486dd 100644
+--- a/apps/api/migrations/225-kb-move-readers-by-space.sql
++++ b/apps/api/migrations/225-kb-move-readers-by-space.sql
+@@ -72,8 +72,8 @@ CREATE OR REPLACE FUNCTION br_kb_move_readers(p_doc text, p_space text, p_level
             SELECT g.user_id, u.name FROM asked g JOIN "user" u ON u.id = g.user_id JOIN places t ON t.side = 'to'
               CROSS JOIN asker v
              WHERE g.seen AND (t.kind <> 'tenant' OR v.exact))
 -    SELECT EXISTS (SELECT FROM gains g WHERE g.grew),
--           EXISTS (SELECT FROM asked),
+-           v.eased OR EXISTS (SELECT FROM asked),
 +    SELECT (SELECT count(*) FILTER (WHERE r.side = 'to' AND r.reads) > count(*) FILTER (WHERE r.side = 'from' AND r.reads) FROM reach r),
 +           (SELECT count(*) FILTER (WHERE r.side = 'to' AND r.reads) > count(*) FILTER (WHERE r.side = 'from' AND r.reads) FROM reach r),
             coalesce((SELECT jsonb_agg(jsonb_build_object('user_id', n.user_id, 'name', n.name) ORDER BY n.name, n.user_id)
