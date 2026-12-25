@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: the app writes no draft by itself and reads no tier from one
+diff --git a/apps/api/migrations/189-staff-change-drafts.sql b/apps/api/migrations/189-staff-change-drafts.sql
+--- a/apps/api/migrations/189-staff-change-drafts.sql
++++ b/apps/api/migrations/189-staff-change-drafts.sql
+@@ -89,7 +89,7 @@
+   USING (tenant_id = br_tenant() AND requested_by = br_user() AND br_tier() IN ('core', 'inner'));
+ REVOKE ALL ON staff_change_drafts FROM PUBLIC;
+ -- Not from_tier and not facts: a manager does not see the tier somebody has.
+-GRANT SELECT (id, tenant_id, requested_by, requester_tier, agent_id, task_id, kind, subject_id, to_tier, channel_id, email,
++GRANT SELECT (id, tenant_id, requested_by, requester_tier, agent_id, task_id, kind, subject_id, from_tier, to_tier, channel_id, email,
+   channel_ids, valid_days, status, created_at, expires_at, decided_at) ON staff_change_drafts TO brain_ripple_app;
+ 
+ -- The facts a draft rests on, as one value: the subject's tier, whether they are in the channel, and each channel with

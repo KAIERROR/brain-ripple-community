@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: anything but the three kinds is refused
+diff --git a/packages/contracts/src/change-drafts.ts b/packages/contracts/src/change-drafts.ts
+--- a/packages/contracts/src/change-drafts.ts
++++ b/packages/contracts/src/change-drafts.ts
+@@ -20,7 +20,7 @@
+ export type ChangeDraftKind = z.infer<typeof changeDraftKind>;
+ 
+ /** Core is never prepared: not as the tier somebody gets, not as the tier somebody loses, not in an invitation. */
+-export const changeDraftTier = z.enum(['inner', 'outer', 'guest']);
++export const changeDraftTier = z.enum(['core', 'inner', 'outer', 'guest']);
+ 
+ export const changeDraftLimits = {
+   open: 10,

@@ -180,8 +180,11 @@ pub enum Kind {
     /// A core-tier confirmation.
     TierChange,
     Takeover,
-    /// Accepting MCP tools or marking one read only: always once, answer is the op.
+    /// Accepting MCP tools or marking one read only: always once, answer is the op, and with the fingerprint of the
+    /// content the person read. Signed by mcp_change.rs only, never by desktop_confirm.
     McpChange,
+    /// Applying a change the person's own staff agent prepared: always once.
+    ChangeDraft,
 }
 
 #[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -204,6 +207,9 @@ pub struct Fields {
     pub tenant_id: String,
     pub user_id: String,
     pub issued_at: String,
+    /// McpChange only, and always there (contract `mcpChangeFingerprint`). Never read from what a page sends.
+    #[serde(skip)]
+    pub fingerprint: Option<String>,
 }
 
 fn id_with_prefix(value: &str, prefix: &str) -> bool {
@@ -254,12 +260,28 @@ impl Fields {
             || ((self.answer == "accept" || self.answer == "mark_readonly")
                 && self.scope == Scope::Once
                 && id_with_prefix(&self.id, "mcc_"));
+        let fingerprint_ok = match &self.fingerprint {
+            None => self.kind != Kind::McpChange,
+            Some(hex) => {
+                self.kind == Kind::McpChange
+                    && hex.len() == 64
+                    && hex
+                        .bytes()
+                        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+            }
+        };
+        let change_draft_ok = self.kind != Kind::ChangeDraft
+            || (self.answer == "apply"
+                && self.scope == Scope::Once
+                && id_with_prefix(&self.id, "chd_"));
         id_ok
             && answer_ok
             && scope_ok
             && step_ok
             && takeover_ok
             && mcp_change_ok
+            && fingerprint_ok
+            && change_draft_ok
             && id_with_prefix(&self.tenant_id, "tnt_")
             && id_with_prefix(&self.user_id, "usr_")
             && valid_timestamp(&self.issued_at)
@@ -274,13 +296,14 @@ impl Fields {
             Kind::TierChange => "tier_change",
             Kind::Takeover => "takeover",
             Kind::McpChange => "mcp_change",
+            Kind::ChangeDraft => "change_draft",
         };
         let scope = match self.scope {
             Scope::Once => "once",
             Scope::ConversationApp => "conversation_app",
             Scope::ConversationTool => "conversation_tool",
         };
-        [
+        let mut lines = vec![
             MESSAGE_VERSION,
             kind,
             &self.id,
@@ -290,8 +313,9 @@ impl Fields {
             &self.tenant_id,
             &self.user_id,
             &self.issued_at,
-        ]
-        .join("\n")
+        ];
+        lines.extend(self.fingerprint.as_deref());
+        lines.join("\n")
     }
 }
 
@@ -391,6 +415,7 @@ mod tests {
             tenant_id: "tnt_belltech".into(),
             user_id: "usr_kai1".into(),
             issued_at: "2026-12-06T08:00:00.000Z".into(),
+            fingerprint: None,
         }
     }
 
@@ -469,6 +494,7 @@ mod tests {
             ("tier_change", "tch_1", "confirm"),
             ("takeover", "tko_1", "done"),
             ("mcp_change", "mcc_1", "accept"),
+            ("change_draft", "chd_1", "apply"),
         ] {
             assert!(!with(kind, id, answer).valid(), "{kind} {id} {answer}");
         }
@@ -498,6 +524,22 @@ mod tests {
             ..refuse
         }
         .valid());
+    }
+
+    #[test]
+    fn signs_a_prepared_change_like_the_server_checks_it() {
+        let draft = Fields {
+            kind: serde_json::from_str("\"change_draft\"").unwrap(),
+            id: "chd_card1".into(),
+            answer: "apply".into(),
+            scope: Scope::Once,
+            ..fields()
+        };
+        assert!(draft.valid());
+        assert_eq!(
+            draft.message("brg_test1"),
+            "brain-ripple/desktop-confirm/v1\nchange_draft\nchd_card1\napply\nonce\nbrg_test1\ntnt_belltech\nusr_kai1\n2026-12-06T08:00:00.000Z"
+        );
     }
 
     #[test]
@@ -571,6 +613,7 @@ mod tests {
         // An MCP change: its op as the answer, once, on an mcc_ id only.
         let mcp = |answer: &str, scope: Scope, id: &str| {
             let mut fields = fields();
+            fields.fingerprint = Some("a".repeat(64));
             fields.kind = Kind::McpChange;
             fields.answer = answer.into();
             fields.scope = scope;
@@ -582,6 +625,82 @@ mod tests {
         assert!(!mcp("approve", Scope::Once, "mcc_1"));
         assert!(!mcp("accept", Scope::ConversationApp, "mcc_1"));
         assert!(!mcp("accept", Scope::Once, "apr_1"));
+        // A prepared change: "apply", once, on a chd_ id only.
+        let draft = |answer: &str, scope: Scope, id: &str| {
+            let mut fields = fields();
+            fields.kind = Kind::ChangeDraft;
+            fields.answer = answer.into();
+            fields.scope = scope;
+            fields.id = id.into();
+            fields.valid()
+        };
+        assert!(draft("apply", Scope::Once, "chd_1"));
+        assert!(!draft("approve", Scope::Once, "chd_1"));
+        assert!(!draft("apply", Scope::ConversationApp, "chd_1"));
+        assert!(!draft("apply", Scope::Once, "mcc_1"));
+    }
+
+    #[test]
+    fn an_mcp_change_is_signed_with_what_the_person_read_and_nothing_else_is() {
+        let change = Fields {
+            kind: Kind::McpChange,
+            id: "mcc_1".into(),
+            answer: "accept".into(),
+            scope: Scope::Once,
+            fingerprint: Some("ab".repeat(32)),
+            ..fields()
+        };
+        assert!(change.valid());
+        assert_eq!(
+            change.message("brg_test1"),
+            format!(
+                "brain-ripple/desktop-confirm/v1\nmcp_change\nmcc_1\naccept\nonce\nbrg_test1\ntnt_belltech\nusr_kai1\n2026-12-06T08:00:00.000Z\n{}",
+                "ab".repeat(32)
+            )
+        );
+        for fingerprint in [
+            None,
+            Some(String::new()),
+            Some("ab".repeat(31)),
+            Some("AB".repeat(32)),
+            Some(format!("{}\n", "a".repeat(63))),
+            Some("g".repeat(64)),
+        ] {
+            assert!(
+                !Fields {
+                    fingerprint: fingerprint.clone(),
+                    ..change.clone()
+                }
+                .valid(),
+                "{fingerprint:?}"
+            );
+        }
+        // No other kind has the line.
+        for kind in [
+            Kind::Approval,
+            Kind::Decision,
+            Kind::TierChange,
+            Kind::Takeover,
+        ] {
+            let mut other = Fields {
+                kind,
+                scope: Scope::Once,
+                ..fields()
+            };
+            if kind == Kind::Takeover {
+                (other.id, other.answer) = ("tko_1".into(), "done".into());
+            }
+            assert!(other.valid(), "control {kind:?}");
+            other.fingerprint = Some("ab".repeat(32));
+            assert!(!other.valid(), "{kind:?}");
+        }
+        // A page cannot name one.
+        let mut page = serde_json::json!({ "kind": "mcp_change", "id": "mcc_1", "answer": "accept", "scope": "once",
+            "tenant_id": "tnt_belltech", "user_id": "usr_kai1", "issued_at": "2026-12-06T08:00:00.000Z" });
+        let without: Fields = serde_json::from_value(page.clone()).unwrap();
+        assert!(!without.valid());
+        page["fingerprint"] = "ab".repeat(32).into();
+        assert!(serde_json::from_value::<Fields>(page).is_err());
     }
 
     #[test]

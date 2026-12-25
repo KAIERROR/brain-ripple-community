@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-texts.test.ts
+# expect-red: is not used, the person is told, and it is used again only when they turn it on again
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index 08f6acb10..d78442e65 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -77,7 +77,7 @@ function textsNow(state: ExtensionsState, { path, claude_md, skills }: Texts) {
+   const claudeMd = { hash: state.claude_md, read: claude_md, chars: claude_md.ok ? claude_md.text.length : 0 };
+   const listed = skills.map(({ folder, path: at, read }) => ({ folder, path: at, read,
+     hash: state.skills.find(entry => entry.folder === folder)?.hash ?? null, chars: read.ok ? skillChars(read.skill) : 0 }));
+-  const isOn = ({ hash, read }: typeof claudeMd | (typeof listed)[number]) => read.ok && read.hash === hash;
++  const isOn = ({ hash, read }: typeof claudeMd | (typeof listed)[number]) => read.ok && hash !== null;
+   const used = [claudeMd, ...listed].filter(isOn).reduce((sum, { chars }) => sum + chars, 0);
+   const shown = (item: typeof claudeMd | (typeof listed)[number]) => {
+     const enabled = isOn(item);

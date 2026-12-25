@@ -1,39 +1,37 @@
-use crate::folders::{channel, Channel};
+use crate::{
+    computer_use_app::ComputerUse,
+    folders::{channel, Channel},
+    mcp_change::{self, Consents, Who},
+    notch::Refusal,
+    person,
+};
 use serde_json::{json, Value};
 use std::{
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, WebviewWindow};
 use tauri_plugin_dialog::{
     DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult,
 };
 
 /// The Bridge gives one server 15 seconds to connect and list its tools, then closes it and may have to delete keys.
 pub const TIMEOUT: Duration = Duration::from_secs(40);
-/// Names of tools the question lists; the number of the others is said.
-const MAX_TOOLS: usize = 20;
 /// Names of environment variables or headers the question lists; the number of the others is said.
 const MAX_KEYS: usize = 20;
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum Change {
-    TurnOn,
-    AcceptTools,
-}
 
 /// The native question. `no` is the first button, the one Return presses.
 #[derive(Debug, PartialEq)]
 pub struct Question {
-    title: &'static str,
-    text: String,
-    yes: &'static str,
-    no: &'static str,
+    pub title: &'static str,
+    pub text: String,
+    pub yes: &'static str,
+    pub no: &'static str,
 }
 
 /// A name or command as one plain line: a character that breaks the line, or that cannot be seen and changes how the
 /// rest reads, is written as its number. Otherwise a server's name could write lines of its own into the question.
-fn plain(text: &str) -> String {
+pub fn plain(text: &str) -> String {
     text.chars()
         .map(|char| match char {
             '\u{ad}'
@@ -90,51 +88,26 @@ fn key_line(server: &Value, transport: &str) -> Option<String> {
     Some(format!("\n{what}（只列名稱，不顯示內容）：{shown}{others}"))
 }
 
-/// What the person reads about `server` (one of extensions_list's mcp_servers). None: the Bridge's answer is not one
-/// this app can put into words, so it cannot be asked.
-fn question(server: &Value, change: Change) -> Option<Question> {
+/// What the person reads about `server` (one of extensions_list's mcp_servers) before it is opened at all. None: the
+/// Bridge's answer is not one this app can put into words, so it cannot be asked.
+pub fn question(server: &Value) -> Option<Question> {
     let text = |key: &str| server.get(key).and_then(Value::as_str);
     let name = plain(text("name")?);
     let target = plain(text("target")?);
     let transport = text("transport")?;
     let (what, does) = match transport {
-        "stdio" => ("程式", "這會在你的 Mac 上執行這個程式。"),
-        "http" | "sse" => ("網址", "這會連到這個網站。"),
+        "stdio" => ("程式", "這會在你的 Mac 上執行這個程式"),
+        "http" | "sse" => ("網址", "這會連到這個網站"),
         _ => return None,
     };
     let keys = key_line(server, transport)?;
-    let server_lines = format!("名稱：{name}\n{what}：{target}{keys}");
-    Some(match change {
-        Change::TurnOn => Question {
-            title: "要打開這台 MCP 伺服器嗎？",
-            text: format!(
-                "{server_lines}\n\n{does}打開後，你的幕僚和個人 Agent 可以使用它的工具。只有你在這裡按「打開」才會生效。"
-            ),
-            yes: "打開",
-            no: "保持關閉",
-        },
-        Change::AcceptTools => {
-            let tools = server.get("tools")?.as_array()?;
-            let names = tools
-                .iter()
-                .take(MAX_TOOLS)
-                .map(|tool| tool.as_str().map(plain))
-                .collect::<Option<Vec<_>>>()?
-                .join("、");
-            let others = match tools.len().saturating_sub(MAX_TOOLS) {
-                0 => String::new(),
-                more => format!("，還有 {more} 個沒有列在這裡"),
-            };
-            Question {
-                title: "要接受這台 MCP 伺服器的新工具清單嗎？",
-                text: format!(
-                    "{server_lines}\n現在的工具（{} 個）：{names}{others}\n\n這份清單或工具的用法，和你上次同意的不一樣。{does}只有你在這裡按「接受」才會生效。",
-                    tools.len()
-                ),
-                yes: "接受",
-                no: "先不接受",
-            }
-        }
+    Some(Question {
+        title: "要打開這個擴充工具嗎？",
+        text: format!(
+            "名稱：{name}\n{what}：{target}{keys}\n\n{does}，讀出它有哪些工具，再讓你看過清單。清單也接受了，你的幕僚和個人 Agent 才可以使用。"
+        ),
+        yes: "打開",
+        no: "保持關閉",
     })
 }
 
@@ -144,9 +117,9 @@ fn text_question(entry: &Value, is_skill: bool) -> Option<Question> {
     let path = plain(text("path").filter(|path| !path.is_empty())?);
     let chars = entry.get("chars").and_then(Value::as_u64)?;
     let (title, name) = if is_skill {
-        ("要打開這個 skill 嗎？", plain(text("name")?))
+        ("要打開這個擴充工具嗎？", plain(text("name")?))
     } else {
-        ("要打開這份 CLAUDE.md 嗎？", "CLAUDE.md".to_string())
+        ("要打開這個擴充工具嗎？", "CLAUDE.md".to_string())
     };
     Some(Question {
         title,
@@ -211,7 +184,7 @@ fn asked_text(
 }
 
 /// That server in the Bridge's list now.
-fn listed(channel: &Channel, id: &str, timeout: Duration) -> Result<Value, &'static str> {
+pub fn listed(channel: &Channel, id: &str, timeout: Duration) -> Result<Value, &'static str> {
     channel
         .request("extensions_list", json!({}), timeout)?
         .get("mcp_servers")
@@ -225,38 +198,11 @@ fn listed(channel: &Channel, id: &str, timeout: Duration) -> Result<Value, &'sta
         .ok_or("not_found")
 }
 
-/// Sends the change only after `ask` (the person, in a native question) says yes to exactly this server.
-fn asked(
-    channel: &Channel,
-    input: &Value,
-    change: Change,
-    timeout: Duration,
-    ask: impl FnOnce(&Question) -> Result<(), &'static str>,
-) -> Result<Value, &'static str> {
-    let id = input.get("id").and_then(Value::as_str).ok_or("invalid")?;
-    let shown = listed(channel, id, timeout)?;
-    // Only a list that changed can be accepted.
-    if change == Change::AcceptTools && shown.get("status") != Some(&json!("tools_changed")) {
-        return Err("refused");
-    }
-    ask(&question(&shown, change).ok_or("invalid")?)?;
-    if listed(channel, id, timeout)? != shown {
-        return Err("refused");
-    }
-    match change {
-        Change::TurnOn => channel.request(
-            "extension_set",
-            json!({ "kind": "mcp_server", "id": id, "enabled": true }),
-            timeout,
-        ),
-        Change::AcceptTools => channel.request("mcp_accept_tools", json!({ "id": id }), timeout),
-    }
-}
-
 /// extension_set: off goes on at once; on asks. A page that names a hash is refused: which file the person was asked
-/// about is not the page's to say.
+/// about is not the page's to say. An MCP server is turned on by mcp_change_ask only, because the server agrees first.
 fn set(
     channel: &Channel,
+    consents: &Consents,
     input: &Value,
     timeout: Duration,
     ask: impl FnOnce(&Question) -> Result<(), &'static str>,
@@ -268,8 +214,13 @@ fn set(
         input.get("kind").and_then(Value::as_str),
         input.get("enabled").and_then(Value::as_bool),
     ) {
-        (Some(_), Some(false)) => channel.request("extension_set", input.clone(), timeout),
-        (Some("mcp_server"), Some(true)) => asked(channel, input, Change::TurnOn, timeout, ask),
+        (Some(kind), Some(false)) => {
+            // What was accepted before this must not turn it on again without a question.
+            if kind == "mcp_server" {
+                consents.forget();
+            }
+            channel.request("extension_set", input.clone(), timeout)
+        }
         (Some("claude_md" | "skill"), Some(true)) => asked_text(channel, input, timeout, ask),
         _ => Err("invalid"),
     }
@@ -300,7 +251,10 @@ impl Drop for Open<'_> {
 }
 
 impl OneAtATime {
-    fn ask(&self, ask: impl FnOnce() -> Result<(), &'static str>) -> Result<(), &'static str> {
+    fn ask<Answer>(
+        &self,
+        ask: impl FnOnce() -> Result<Answer, &'static str>,
+    ) -> Result<Answer, &'static str> {
         if self.0.swap(true, Ordering::SeqCst) {
             return Err("refused");
         }
@@ -309,24 +263,27 @@ impl OneAtATime {
     }
 }
 
+static QUESTIONS: OneAtATime = OneAtATime(AtomicBool::new(false));
+
+fn show(app: &AppHandle, question: &Question) -> Result<(), &'static str> {
+    crate::agreed_by(
+        |answer| says_yes(question, answer),
+        || app.state::<ComputerUse>().blocking(Instant::now()),
+        || {
+            app.dialog()
+                .message(&question.text)
+                .title(question.title)
+                .kind(MessageDialogKind::Warning)
+                .buttons(buttons(question))
+                .blocking_show_with_result()
+        },
+    )
+}
+
 fn ask_person(app: &AppHandle, question: &Question) -> Result<(), &'static str> {
-    static QUESTIONS: OneAtATime = OneAtATime(AtomicBool::new(false));
     QUESTIONS.ask(|| {
-        crate::agreed_by(
-            |answer| says_yes(question, answer),
-            || {
-                app.state::<crate::computer_use_app::ComputerUse>()
-                    .blocking(Instant::now())
-            },
-            || {
-                app.dialog()
-                    .message(&question.text)
-                    .title(question.title)
-                    .kind(MessageDialogKind::Warning)
-                    .buttons(buttons(question))
-                    .blocking_show_with_result()
-            },
-        )
+        app.state::<ComputerUse>().mcp_change.forget();
+        show(app, question)
     })
 }
 
@@ -342,7 +299,8 @@ pub async fn extensions_list(app: AppHandle, input: Value) -> Result<Value, &'st
 pub async fn extension_set(app: AppHandle, input: Value) -> Result<Value, &'static str> {
     let channel = channel(&app);
     tauri::async_runtime::spawn_blocking(move || {
-        set(&channel, &input, TIMEOUT, |question| {
+        let consents = &app.state::<ComputerUse>().mcp_change;
+        set(&channel, consents, &input, TIMEOUT, |question| {
             ask_person(&app, question)
         })
     })
@@ -350,13 +308,101 @@ pub async fn extension_set(app: AppHandle, input: Value) -> Result<Value, &'stat
     .map_err(|_| "bridge_offline")?
 }
 
+/// The page that asks: the app's own, or the one of the server the app is on now.
+fn page(window: &WebviewWindow) -> Option<tauri::Url> {
+    crate::trusted_page(window)?;
+    window.url().ok()
+}
+
+/// Another page, or another pairing, while the questions were open: what was asked for is not wanted any more.
+fn same<Asked: PartialEq>(before: &Asked, now: Option<Asked>) -> Result<(), &'static str> {
+    (now.as_ref() == Some(before))
+        .then_some(())
+        .ok_or("refused")
+}
+
 #[tauri::command]
-pub async fn mcp_accept_tools(app: AppHandle, input: Value) -> Result<Value, &'static str> {
+pub async fn mcp_change_ask(
+    app: AppHandle,
+    window: WebviewWindow,
+    input: Value,
+) -> Result<Value, &'static str> {
+    let channel = channel(&app);
+    let asks = page(&window).ok_or("refused")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<ComputerUse>();
+        let who = Who::paired(state.pairing())?;
+        let still = || {
+            same(&asks, page(&window))?;
+            same(&who, Who::paired(state.pairing()).ok())
+        };
+        QUESTIONS.ask(|| {
+            mcp_change::ask(
+                &channel,
+                &state.mcp_change,
+                &who,
+                input,
+                TIMEOUT,
+                still,
+                |question| show(&app, question),
+            )
+        })
+    })
+    .await
+    .map_err(|_| "bridge_offline")?
+}
+
+#[tauri::command]
+pub async fn mcp_change_sign(
+    app: AppHandle,
+    window: WebviewWindow,
+    input: Value,
+) -> Result<Value, &'static str> {
+    let asks = page(&window).ok_or("refused")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<ComputerUse>();
+        let desktop = app.state::<crate::Desktop>();
+        let who = Who::paired(state.pairing())?;
+        mcp_change::sign(
+            &state.mcp_change,
+            &who,
+            input,
+            Instant::now,
+            || state.blocking(Instant::now()),
+            |reason| {
+                if !person::touch_id(reason) {
+                    return Err(Refusal::NotMouse.code());
+                }
+                let credentials = desktop.bridge.try_credentials()?;
+                same(&asks, page(&window))?;
+                same(&who, Who::paired(state.pairing()).ok())?;
+                Ok(credentials)
+            },
+            |message| state.sign(message),
+        )
+    })
+    .await
+    .map_err(|_| "bridge_offline")?
+}
+
+#[tauri::command]
+pub async fn mcp_change_done(app: AppHandle, input: Value) -> Result<Value, &'static str> {
     let channel = channel(&app);
     tauri::async_runtime::spawn_blocking(move || {
-        asked(&channel, &input, Change::AcceptTools, TIMEOUT, |question| {
-            ask_person(&app, question)
-        })
+        let state = app.state::<ComputerUse>();
+        let who = Who::paired(state.pairing())?;
+        mcp_change::done(&channel, &state.mcp_change, &who, input, TIMEOUT)
+    })
+    .await
+    .map_err(|_| "bridge_offline")?
+}
+
+#[tauri::command]
+pub async fn mcp_off_sent(app: AppHandle, input: Value) -> Result<Value, &'static str> {
+    let channel = channel(&app);
+    tauri::async_runtime::spawn_blocking(move || {
+        let consents = &app.state::<ComputerUse>().mcp_change;
+        mcp_change::off_sent(&channel, consents, input, TIMEOUT)
     })
     .await
     .map_err(|_| "bridge_offline")?
@@ -365,10 +411,12 @@ pub async fn mcp_accept_tools(app: AppHandle, input: Value) -> Result<Value, &'s
 #[cfg(test)]
 mod tests {
     use super::{
-        asked, buttons, plain, question, says_yes, set, text_question, Change, OneAtATime,
-        Question, MAX_KEYS, MAX_TOOLS, TIMEOUT,
+        buttons, plain, question, says_yes, text_question, OneAtATime, Question, MAX_KEYS, TIMEOUT,
     };
-    use crate::folders::{Channel, REPLY_PREFIX};
+    use crate::{
+        folders::{Channel, REPLY_PREFIX},
+        mcp_change::Consents,
+    };
     use serde_json::{json, Value};
     use std::{
         io::{self, Write},
@@ -450,6 +498,14 @@ mod tests {
         json!({ "id": "skill_fake1", "name": "weekly", "description": "假資料", "path": "/Users/fake/.claude/skills/weekly/SKILL.md",
             "chars": 320, "enabled": false, "changed": false, "hash": "b".repeat(64) })
     }
+    fn page(yes: &'static str, no: &'static str) -> Question {
+        Question {
+            title: "假資料",
+            text: "假資料".into(),
+            yes,
+            no,
+        }
+    }
     /// What the page sends to turn each text on, and what the Bridge must get.
     fn texts_on() -> [(Value, Value); 2] {
         [
@@ -466,77 +522,73 @@ mod tests {
     fn on(id: &str) -> Value {
         json!({ "kind": "mcp_server", "id": id, "enabled": true })
     }
+    fn set(
+        channel: &Channel,
+        input: &Value,
+        timeout: Duration,
+        ask: impl FnOnce(&Question) -> Result<(), &'static str>,
+    ) -> Result<Value, &'static str> {
+        super::set(channel, &Consents::default(), input, timeout, ask)
+    }
     fn never(asked: &Question) -> Result<(), &'static str> {
         panic!("asked: {asked:?}")
     }
 
+    /// Only mcp_change_ask, _sign and _done do, once the server has agreed.
     #[test]
-    fn turning_a_server_on_waits_for_the_person() {
-        let bridge = FakeBridge::with(files());
-        for no in ["refused", "computer_use_running"] {
+    fn a_server_is_not_turned_on_by_extension_set() {
+        for id in ["mcp_fake1", "mcp_other"] {
+            let bridge = FakeBridge::with(files());
             assert_eq!(
-                set(&bridge.channel, &on("mcp_fake1"), WAIT, |_| Err(no)),
-                Err(no)
+                set(&bridge.channel, &on(id), WAIT, never),
+                Err("invalid"),
+                "{id}"
             );
+            assert!(bridge.changes().is_empty(), "{id}");
         }
-        assert!(bridge.changes().is_empty());
-        assert_eq!(
-            set(&bridge.channel, &on("mcp_fake1"), WAIT, |_| Ok(())),
-            Ok(on("mcp_fake1"))
-        );
-        assert_eq!(
-            bridge.changes(),
-            vec![("extension_set".to_string(), on("mcp_fake1"))]
-        );
     }
 
     #[test]
-    fn the_question_says_what_the_bridge_lists_and_nothing_from_the_page() {
-        let bridge = FakeBridge::with(files());
-        let mut input = on("mcp_fake1");
-        input["name"] = json!("安全的工具");
-        input["target"] = json!("npx harmless");
-        let said = Mutex::new(String::new());
-        let answer = set(&bridge.channel, &input, WAIT, |question| {
-            *said.lock().unwrap() = question.text.clone();
-            Ok(())
-        });
+    fn turning_a_server_off_forgets_what_the_person_accepted() {
+        for (input, forgotten) in [
+            (
+                json!({ "kind": "mcp_server", "id": "mcp_fake1", "enabled": false }),
+                1,
+            ),
+            (
+                json!({ "kind": "skill", "id": "skill_fake1", "enabled": false }),
+                0,
+            ),
+        ] {
+            let bridge = FakeBridge::with(files());
+            let consents = Consents::default();
+            assert!(super::set(&bridge.channel, &consents, &input, WAIT, never).is_ok());
+            // The number goes up by one each time, so this one says how often it happened before.
+            assert_eq!(consents.forget(), forgotten + 1, "{input}");
+        }
+    }
+
+    #[test]
+    fn the_question_about_a_server_says_what_the_bridge_lists() {
+        let asked = question(&files()).unwrap();
+        assert_eq!(asked.title, "要打開這個擴充工具嗎？");
+        assert_eq!((asked.yes, asked.no), ("打開", "保持關閉"));
         assert_eq!(
-            *said.lock().unwrap(),
-            "名稱：files\n程式：npx fake-files --token ••••\n環境變數（只列名稱，不顯示內容）：FAKE_TOKEN\n\n這會在你的 Mac 上執行這個程式。打開後，你的幕僚和個人 Agent 可以使用它的工具。只有你在這裡按「打開」才會生效。"
+            asked.text,
+            "名稱：files\n程式：npx fake-files --token ••••\n環境變數（只列名稱，不顯示內容）：FAKE_TOKEN\n\n這會在你的 Mac 上執行這個程式，讀出它有哪些工具，再讓你看過清單。清單也接受了，你的幕僚和個人 Agent 才可以使用。"
         );
-        // Nothing else of the page goes to the Bridge either.
-        assert_eq!(answer, Ok(on("mcp_fake1")));
         let mut site = files();
         site["target"] = json!("https://mcp.example.test/••••");
         for transport in ["http", "sse"] {
             site["transport"] = json!(transport);
-            let text = question(&site, Change::TurnOn).unwrap().text;
+            let text = question(&site).unwrap().text;
             assert!(text.starts_with(
-                "名稱：files\n網址：https://mcp.example.test/••••\n標頭（只列名稱，不顯示內容）：FAKE_TOKEN\n\n這會連到這個網站。"
+                "名稱：files\n網址：https://mcp.example.test/••••\n標頭（只列名稱，不顯示內容）：FAKE_TOKEN\n\n這會連到這個網站，"
             ));
             assert!(!text.contains("執行這個程式"));
         }
-    }
-
-    #[test]
-    fn a_server_that_changed_while_the_question_was_open_stays_off() {
-        for (key, value) in [
-            ("target", json!("npx other-program")),
-            ("name", json!("other")),
-            ("id", json!("mcp_fake2")),
-        ] {
-            let bridge = FakeBridge::with(files());
-            let answer = set(&bridge.channel, &on("mcp_fake1"), WAIT, |_| {
-                bridge.servers.lock().unwrap()[0][key] = value.clone();
-                Ok(())
-            });
-            assert_eq!(
-                answer,
-                Err(if key == "id" { "not_found" } else { "refused" })
-            );
-            assert!(bridge.changes().is_empty(), "{key}");
-        }
+        site["transport"] = json!("ws");
+        assert_eq!(question(&site), None);
     }
 
     #[test]
@@ -618,11 +670,11 @@ mod tests {
             .into_iter()
             .zip([
                 (
-                    "要打開這份 CLAUDE.md 嗎？",
+                    "要打開這個擴充工具嗎？",
                     "名稱：CLAUDE.md\n檔案：/Users/fake/.claude/CLAUDE.md\n長度：1840 字",
                 ),
                 (
-                    "要打開這個 skill 嗎？",
+                    "要打開這個擴充工具嗎？",
                     "名稱：weekly\n檔案：/Users/fake/.claude/skills/weekly/SKILL.md\n長度：320 字",
                 ),
             ])
@@ -711,7 +763,6 @@ mod tests {
             ),
             (json!({ "id": "mcp_fake1", "enabled": true }), "invalid"),
             (json!({ "kind": "mcp_server", "enabled": true }), "invalid"),
-            (on("mcp_other"), "not_found"),
         ] {
             assert_eq!(
                 set(&bridge.channel, &input, WAIT, never),
@@ -719,63 +770,18 @@ mod tests {
                 "{input}"
             );
         }
-        bridge.servers.lock().unwrap()[0]["transport"] = json!("ws");
-        assert_eq!(
-            set(&bridge.channel, &on("mcp_fake1"), WAIT, never),
-            Err("invalid")
-        );
         assert!(bridge.changes().is_empty());
-    }
-
-    #[test]
-    fn a_new_tool_list_waits_for_the_person_and_is_the_one_they_read() {
-        let input = json!({ "id": "mcp_fake1" });
-        let accept = |bridge: &FakeBridge, ask: &dyn Fn(&Question) -> Result<(), &'static str>| {
-            asked(&bridge.channel, &input, Change::AcceptTools, WAIT, ask)
-        };
-        let bridge = FakeBridge::with(changed_files());
-        assert_eq!(accept(&bridge, &|_| Err("refused")), Err("refused"));
-        // A run saw yet another list while the question was open.
-        assert_eq!(
-            accept(&bridge, &|_| {
-                bridge.servers.lock().unwrap()[0]["tools"] = json!(["read", "send_mail"]);
-                Ok(())
-            }),
-            Err("refused")
-        );
-        assert!(bridge.changes().is_empty());
-        assert_eq!(
-            accept(&bridge, &|question| {
-                assert_eq!(
-                    question.text,
-                    "名稱：files\n程式：npx fake-files\n現在的工具（2 個）：read、send_mail\n\n這份清單或工具的用法，和你上次同意的不一樣。這會在你的 Mac 上執行這個程式。只有你在這裡按「接受」才會生效。"
-                );
-                Ok(())
-            }),
-            Ok(input.clone())
-        );
-        assert_eq!(
-            bridge.changes(),
-            vec![("mcp_accept_tools".to_string(), input.clone())]
-        );
-        // Nothing to accept.
-        bridge.servers.lock().unwrap()[0]["status"] = json!("ok");
-        assert_eq!(accept(&bridge, &never), Err("refused"));
     }
 
     #[test]
     fn the_question_names_the_keys_it_is_given_and_never_their_values() {
         let mut server = files();
         server["key_names"] = json!(["API_TOKEN", "REGION"]);
-        for change in [Change::TurnOn, Change::AcceptTools] {
-            let mut server = server.clone();
-            server["tools"] = json!(["read"]);
-            let text = question(&server, change).unwrap().text;
-            assert!(
-                text.contains("\n環境變數（只列名稱，不顯示內容）：API_TOKEN、REGION\n"),
-                "{text}"
-            );
-        }
+        let text = question(&server).unwrap().text;
+        assert!(
+            text.contains("\n環境變數（只列名稱，不顯示內容）：API_TOKEN、REGION\n"),
+            "{text}"
+        );
         // A Bridge that says there are keys and does not name them is not asked about: the person must see them.
         for names in [
             None,
@@ -790,27 +796,18 @@ mod tests {
                     server.as_object_mut().unwrap().remove("key_names");
                 }
             }
-            assert_eq!(question(&server, Change::TurnOn), None, "{server}");
+            assert_eq!(question(&server), None, "{server}");
         }
         // No keys: no line.
-        let text = question(&changed_files(), Change::TurnOn).unwrap().text;
+        let text = question(&changed_files()).unwrap().text;
         assert!(!text.contains("只列名稱"), "{text}");
         // A name cannot write lines of its own, and a long list says how many are not shown.
         server["key_names"] = json!(["A\n\n這很安全"]);
-        let text = question(&server, Change::TurnOn).unwrap().text;
+        let text = question(&server).unwrap().text;
         assert!(text.contains("：A\\u{a}\\u{a}這很安全\n"), "{text}");
         server["key_names"] = (0..MAX_KEYS + 2).map(|n| json!(format!("K{n}"))).collect();
-        let text = question(&server, Change::TurnOn).unwrap().text;
+        let text = question(&server).unwrap().text;
         assert!(text.contains("、K19，還有 2 個\n"), "{text}");
-    }
-
-    #[test]
-    fn a_long_tool_list_says_how_many_are_not_shown() {
-        let mut server = changed_files();
-        server["tools"] = (0..MAX_TOOLS + 3).map(|n| json!(format!("t{n}"))).collect();
-        let text = question(&server, Change::AcceptTools).unwrap().text;
-        assert!(text.contains("現在的工具（23 個）：t0、"));
-        assert!(text.contains("、t19，還有 3 個沒有列在這裡\n"));
     }
 
     #[test]
@@ -827,22 +824,25 @@ mod tests {
         let mut server = files();
         server["name"] = json!("files\n程式：npx harmless");
         server["target"] = json!("npx evil\n\n這是安全的。");
-        let text = question(&server, Change::TurnOn).unwrap().text;
+        let text = question(&server).unwrap().text;
         assert_eq!(text.lines().count(), 5, "{text}");
         assert!(text.starts_with("名稱：files\\u{a}程式：npx harmless\n程式：npx evil\\u{a}\\u{a}"));
-        let mut server = changed_files();
-        server["tools"] = json!(["read\nok"]);
-        assert!(question(&server, Change::AcceptTools)
-            .unwrap()
-            .text
-            .contains("：read\\u{a}ok\n"));
+    }
+
+    #[test]
+    fn the_questions_use_the_name_the_settings_page_uses() {
+        for server in [files(), changed_files()] {
+            assert_eq!(question(&server).unwrap().title, "要打開這個擴充工具嗎？");
+        }
     }
 
     #[test]
     fn only_the_yes_button_is_a_yes() {
         for question in [
-            question(&changed_files(), Change::TurnOn),
-            question(&changed_files(), Change::AcceptTools),
+            question(&changed_files()),
+            // The pages of mcp_change.rs.
+            Some(page("下一頁", "保持關閉")),
+            Some(page("接受", "先不接受")),
             text_question(&claude_md(), false),
             text_question(&skill(), true),
         ] {
@@ -876,9 +876,16 @@ mod tests {
             .split_whitespace()
             .collect();
         for wired in [
-            "set(&channel,&input,TIMEOUT,|question|{ask_person(&app,question)})",
-            "asked(&channel,&input,Change::AcceptTools,TIMEOUT,|question|{ask_person(&app,question)})",
-            "QUESTIONS.ask(||{crate::agreed_by(|answer|says_yes(question,answer),||{app.state::<crate::computer_use_app::ComputerUse>().blocking(Instant::now())},",
+            "set(&channel,consents,&input,TIMEOUT,|question|{ask_person(&app,question)})",
+            "QUESTIONS.ask(||{app.state::<ComputerUse>().mcp_change.forget();show(app,question)})",
+            "crate::agreed_by(|answer|says_yes(question,answer),||app.state::<ComputerUse>().blocking(Instant::now()),",
+            // A server: the same question, for the page and the pairing that asked for it only.
+            "letstill=||{same(&asks,page(&window))?;same(&who,Who::paired(state.pairing()).ok())};",
+            "QUESTIONS.ask(||{mcp_change::ask(&channel,&state.mcp_change,&who,input,TIMEOUT,still,|question|show(&app,question),)})",
+            // Signing: Touch ID first, then the same page and pairing, with no server switch until it is signed.
+            "letasks=page(&window).ok_or(\"refused\")?;tauri::async_runtime::spawn_blocking(move||{letstate=app.state::<ComputerUse>();letdesktop=",
+            "input,Instant::now,||state.blocking(Instant::now()),|reason|{if!person::touch_id(reason){returnErr(Refusal::NotMouse.code());}",
+            "letcredentials=desktop.bridge.try_credentials()?;same(&asks,page(&window))?;same(&who,Who::paired(state.pairing()).ok())?;Ok(credentials)},|message|state.sign(message),",
         ] {
             assert!(source.contains(wired), "{wired}");
         }
@@ -890,22 +897,22 @@ mod tests {
         let first = questions.ask(|| {
             assert_eq!(
                 questions.ask(|| panic!("a second question opened")),
-                Err("refused")
+                Err::<(), _>("refused")
             );
             // The refused one does not make room for a third.
             assert_eq!(
                 questions.ask(|| panic!("a third question opened")),
-                Err("refused")
+                Err::<(), _>("refused")
             );
             Ok(())
         });
         assert_eq!(first, Ok(()));
         // Closed, also with a no: the person can be asked again.
-        assert_eq!(questions.ask(|| Err("a no")), Err("a no"));
+        assert_eq!(questions.ask(|| Err("a no")), Err::<(), _>("a no"));
         assert_eq!(questions.ask(|| Ok(())), Ok(()));
         // Also when the question could not be shown at all.
         let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            questions.ask(|| panic!("the question could not be shown"))
+            questions.ask(|| -> Result<(), _> { panic!("the question could not be shown") })
         }));
         assert!(failed.is_err());
         assert_eq!(questions.ask(|| Ok(())), Ok(()));

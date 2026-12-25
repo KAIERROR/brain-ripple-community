@@ -1,0 +1,13 @@
+# test: apps/web/src/change-drafts.test.tsx
+# expect-red: a new message reads the cards again; a server without them is asked once
+diff --git a/apps/web/src/change-drafts.tsx b/apps/web/src/change-drafts.tsx
+--- a/apps/web/src/change-drafts.tsx
++++ b/apps/web/src/change-drafts.tsx
+@@ -89,7 +89,6 @@
+   useEffect(() => {
+     if (last.current === seen) return;
+     last.current = seen;
+-    reload();
+   }, [reload, seen]);
+ 
+   const [mine, setMine] = useState<ReadonlyMap<string, Outcome>>(new Map());

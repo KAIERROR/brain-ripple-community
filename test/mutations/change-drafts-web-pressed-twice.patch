@@ -1,0 +1,13 @@
+# test: apps/web/src/change-drafts.test.tsx
+# expect-red: two presses in a row send one request
+diff --git a/apps/web/src/change-drafts.tsx b/apps/web/src/change-drafts.tsx
+--- a/apps/web/src/change-drafts.tsx
++++ b/apps/web/src/change-drafts.tsx
+@@ -210,7 +210,6 @@
+   const signs = { kind: 'change_draft', id: view.id, answer: 'apply', issued_at: view.created_at } as const;
+   // `human` says that this press is the person's own; what it resolves with goes to `action`.
+   const press = <Answer,>(human: (event: ButtonClick) => Promise<Answer>, action: (answer: Answer) => Promise<void>) => (event: ButtonClick) => {
+-    if (sending.current) return;
+     sending.current = true;
+     const checked = human(event);
+     setBusy(true);

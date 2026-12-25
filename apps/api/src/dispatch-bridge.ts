@@ -314,7 +314,8 @@ export class DispatchBridge {
     return {
       cap: true,
       run: async (tx, task) => {
-        if (localCardLimit(task)) throw new Refused('local_only');
+        // Also what the run learned by looking colleagues up: a card, and the work item it opens, has other readers.
+        if (localCardLimit(task) || task.people_touched) throw new Refused('local_only');
         const limited = task.limited_touched ?? false;
         // Also for a card that waits for its confirmation: these are its readers after it. Limited words and words of a run
         // that used local files (local_notes_read) both go only to the asker or their own Agents.
@@ -378,7 +379,7 @@ export class DispatchBridge {
         if (item?.data_level !== level) throw new ApiError('UNAVAILABLE');
         if (above(levelOf(task), level)) throw new Refused('level_above_card');
         // Everyone who works on the parent reads the note, not only the asker.
-        if (task.local_touched || task.limited_touched || task.local_notes_read) throw new Refused('local_only');
+        if (task.local_touched || task.limited_touched || task.people_touched || task.local_notes_read) throw new Refused('local_only');
         await this.cards.writeNote(tx, session, party('agent', task.agent_id), parent, { ...input, note }, () => dispatched(tx));
         const now = (await sql<{ version: number }>`select version from dispatch_rollups where tenant_id = ${session.tenantId}
           and parent_work_item_id = ${parent}`.execute(tx)).rows.at(0);
@@ -420,6 +421,8 @@ export class DispatchBridge {
    */
   private async mayWrite(tx: DbTransaction, task: TaskRow, card: CardRow, level: DataLevel) {
     if (above(levelOf(task), level)) throw new Refused('level_above_card');
+    // Not even among the asker's own Agents.
+    if (task.people_touched) throw new Refused('local_only');
     if (!touchedLocal(task) && !task.limited_touched) return;
     await this.onlyAskers(tx, task, [partyKey(party(card.dispatcher_kind, card.dispatcher_id)), ...card.handler_ids]);
   }

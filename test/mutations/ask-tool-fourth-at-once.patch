@@ -1,0 +1,14 @@
+# test: apps/bridge/test/ask-tools.test.ts
+# expect-red: answers of the service come as data, at most three in one task
+diff --git a/apps/bridge/src/ask-tools.ts b/apps/bridge/src/ask-tools.ts
+--- a/apps/bridge/src/ask-tools.ts
++++ b/apps/bridge/src/ask-tools.ts
+@@ -98,7 +98,7 @@
+       const asked = read(input);
+       if (!asked) return askAnswers.invalid;
+       if (busy) return askAnswers.busy;
+-      if ('ask' in asked && atOnce.has(asked.ask) && answered >= answeredAtOnceMax) return close(askAnswers.usedUp);
++      if ('ask' in asked && atOnce.has(asked.ask) && answered > answeredAtOnceMax) return close(askAnswers.usedUp);
+       busy = true;
+       try {
+         return said(await send('ask' in asked

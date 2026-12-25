@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 
 import { agentApiPaths, desktopProofNeeded } from '@brain-ripple/contracts/a2a';
@@ -65,8 +66,9 @@ export function pressedByHuman(action: HumanAction, event: ButtonClick): Promise
   });
 }
 
-/** What the signature says: which card, which answer, and when the card was made (its created_at, as the server sent it). */
-export type SignedAnswer = Pick<DesktopProofFields, 'kind' | 'id' | 'answer' | 'issued_at'>;
+/** What the signature says: which card, which answer, and when the card was made (its created_at, as the server sent it).
+ *  Never an MCP change: desktop_confirm does not sign one (contracts desktopConfirm). */
+export type SignedAnswer = Pick<DesktopProofFields, 'id' | 'answer' | 'issued_at'> & { kind: Exclude<DesktopProofFields['kind'], 'mcp_change'> };
 
 export const approveOf = (card: { id: string; created_at: string; kind?: string | undefined }): SignedAnswer => ({
   kind: card.kind === 'computer_use' ? 'computer_use_step' : 'approval', id: card.id, answer: 'approve', issued_at: card.created_at,
@@ -96,6 +98,27 @@ export function refreshProofNeeded(): Promise<void> {
 }
 export const signedInAs = () => signer;
 
+/** For a card whose approve goes through signedByHuman: asks again when the card starts to wait for the person. What
+ * the server said at sign-in or at the last press may be out of date, and a press goes by what was learned last.
+ * `waiting` is false or '' while nothing waits; a list passes which of its cards wait, so that it asks again when those
+ * change. */
+export function useProofNeededCheck(waiting: boolean | string) {
+  useEffect(() => {
+    if (waiting && isTauri()) void refreshProofNeeded();
+  }, [waiting]);
+}
+
+/** The press of a Mac that signs nothing for this person: the app confirms the click itself, and the server decides
+ * whether it takes the answer without a proof. A prepared change always asks for Touch ID or the Mac's password, as
+ * the app does before it signs one; other cards ask for it only when the press was not a mouse click. */
+async function confirmedUnsigned(action: HumanAction, about: SignedAnswer, held: ButtonClick): Promise<undefined> {
+  if (about.kind !== 'change_draft') return pressedByHuman(action, held);
+  const result = await confirmHumanClick(action, held);
+  if (!result.ok && result.code !== 'not_mouse') throw new HumanPressRefused(result.message);
+  if (!await confirmWithTouchId(action, '')) throw new HumanPressRefused(touchIdFailedText);
+  return undefined;
+}
+
 export const notSignedText = '這台 Mac 沒有簽名，沒有送出。請重新整理頁面，再試一次。';
 
 /** Like pressedByHuman, for an approve: resolves with the desktop app's proof to send along, or undefined when there
@@ -103,8 +126,8 @@ export const notSignedText = '這台 Mac 沒有簽名，沒有送出。請重新
  *  - a plain browser;
  *  - the server said no proof is needed now (refreshProofNeeded), for anything but a Computer Use step;
  *  - a Mac that is not paired for this person (desktopConfirmNotPaired: the app has not used the click, so it is
- *    confirmed the old way).
- * The app asks for Touch ID or the Mac's password itself, for every signature, so the page never does here.
+ *    confirmed without a signature).
+ * The app asks for Touch ID or the Mac's password itself, for every signature, so the page does not ask again when it signs.
  * Rejects, with the words to show, when the app refused the press or the signature: nothing is sent.
  * One press is checked once: desktop_confirm checks the click itself, so confirm_human_click is not asked first. */
 export function signedByHuman(action: HumanAction, about: SignedAnswer, event: ButtonClick): Promise<string | undefined> {
@@ -116,11 +139,11 @@ export function signedByHuman(action: HumanAction, about: SignedAnswer, event: B
   };
   const needed = proofNeeded || about.kind === 'computer_use_step';
   if (signer) void refreshProofNeeded(); // for the next press
-  if (!signer || !needed) return pressedByHuman(action, held);
+  if (!signer || !needed) return confirmedUnsigned(action, about, held);
   return tauriDesktop().call('desktop_confirm', {
     fields: { ...about, scope: 'once', ...signer }, click: { detail: held.detail, x: held.clientX, y: held.clientY, rect },
   }).then(signed => signed.proof, (problem: unknown) => {
-    if (problem === desktopConfirmNotPaired) return pressedByHuman(action, held);
+    if (problem instanceof DesktopFailure && problem.code === desktopConfirmNotPaired) return confirmedUnsigned(action, about, held);
     throw new HumanPressRefused(whyNotSigned(problem));
   });
 }

@@ -1,0 +1,14 @@
+# test: apps/api/test/stop-waiting-cards.integration.ts
+# expect-red: a stop of more than six hundred waiting cards gets further with every press and ends complete
+diff --git a/apps/api/src/emergency-stop.ts b/apps/api/src/emergency-stop.ts
+--- a/apps/api/src/emergency-stop.ts
++++ b/apps/api/src/emergency-stop.ts
+@@ -230,7 +230,7 @@ export async function emergencyStop(o: Orchestrator, audit: Audit, dispatchTasks
+       tasks.push(...more.tasks);
+       cards.push(...more.cards);
+       plansDone = more.plansCancelled;
+-      cardsDone = more.cardsStopped && !cardsMayBeLeft(more.cards);
++      cardsDone = more.cardsStopped;
+     } catch (error) {
+       o.log('[stop] ' + part + ' after the stop, attempt ' + String(attempt) + ' (' + errorCode(error) + ')');
+     }

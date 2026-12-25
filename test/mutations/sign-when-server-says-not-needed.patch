@@ -1,15 +1,14 @@
 # test: apps/web/src/sign-cards.test.tsx
 # expect-red: 首頁的核准卡：伺服器說現在不用證明，就不叫 App 簽
 diff --git a/apps/web/src/human-press.ts b/apps/web/src/human-press.ts
-index d3d88e7..5719a93 100644
 --- a/apps/web/src/human-press.ts
 +++ b/apps/web/src/human-press.ts
-@@ -82,7 +82,7 @@ export function signedByHuman(action: HumanAction, about: SignedAnswer, event: B
+@@ -138,7 +138,7 @@
    };
    const needed = proofNeeded || about.kind === 'computer_use_step';
    if (signer) void refreshProofNeeded(); // for the next press
--  if (!signer || !needed) return pressedByHuman(action, held);
-+  if (!signer) return pressedByHuman(action, held);
+-  if (!signer || !needed) return confirmedUnsigned(action, about, held);
++  if (!signer) return confirmedUnsigned(action, about, held);
    return tauriDesktop().call('desktop_confirm', {
      fields: { ...about, scope: 'once', ...signer }, click: { detail: held.detail, x: held.clientX, y: held.clientY, rect },
    }).then(signed => signed.proof, (problem: unknown) => {
