@@ -3,6 +3,7 @@ import { auditRecordQuery } from '@brain-ripple/contracts/audit-records';
 
 import { parseAuditPage } from './audit/audit-api.ts';
 import type { AuditPageOfRecords, AuditRecord, AuditRecordsApi } from './audit/audit-api.ts';
+import { mockStaffName } from './mock-agents.ts';
 
 const bob = 'usr_mock_bob';
 const carol = 'usr_mock_carol';
@@ -42,7 +43,7 @@ export function createMockAudit(me: { id: string; name: string }): AuditRecordsA
     { id: me.id, name: me.name, state: 'member' }, { id: bob, name: 'Bob', state: 'member' },
     { id: carol, name: 'Carol', state: 'member' }, { id: dana, name: 'Dana', state: 'left' },
   ];
-  const agents = [{ id: tester, name: '測試助理' }, { id: staff, name: '幕僚 Agent' }];
+  const agents = [{ id: tester, name: '測試助理' }, { id: staff, name: mockStaffName }];
   const newest = Date.now();
   const records = Array.from({ length: count }, (_, at): AuditRecord => ({
     ...base, ...samples[at % samples.length],
