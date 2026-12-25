@@ -71,10 +71,11 @@ jobs:
 
   integration-part:
     name: integration-part (${{ matrix.part }})
-    # Each machine has its own database and runs its own files (scripts/ci-part.mjs).
+    # Each machine has its own database and runs its own files (scripts/ci-part.mjs). Four, so that these take about as
+    # long as the browser tests.
     strategy:
       fail-fast: false
-      matrix: { part: [1, 2, 3] }
+      matrix: { part: [1, 2, 3, 4] }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:

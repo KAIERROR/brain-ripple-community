@@ -1,0 +1,14 @@
+# test: apps/web/e2e/shortcut-list.spec.ts
+# expect-red: the account menu has no list of shortcuts; with a keyboard ⌘ / opens it over the whole width
+diff --git a/apps/web/src/style.css b/apps/web/src/style.css
+index 8310b8a8b..a6f6fc55a 100644
+--- a/apps/web/src/style.css
++++ b/apps/web/src/style.css
+@@ -819,7 +819,6 @@ button, .nav-item { transition: background-color .15s ease-out, border-color .15
+   .stop-panel, .account-menu { left: 10px; right: 10px; top: 58px; bottom: auto; width: auto; }
+   .stop-panel { max-height: calc(100vh - 128px); }
+   /* A phone has no keyboard to press them on; with one, ⌘ / still opens the list. */
+-  .account-menu .shortcut-entry { display: none; }
+   .second-column { display: none; position: fixed; inset: 52px 0 60px; z-index: 3; }
+   .nav-shell.column-open .second-column { display: flex; }
+   .column-close { display: inline-block; }
