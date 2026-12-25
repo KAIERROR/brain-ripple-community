@@ -439,6 +439,38 @@ void test('a state changes neither the progress line of its task nor its card', 
   await bridge.retire();
 });
 
+void test('a state leaves the time of the last step where it is, and the next step moves it', async () => {
+  const bridge = await rawBridge('carol');
+  const id = await started('carol', bridge.token, fixtures.team.id);
+  /** Its steps and their states as they were stored, oldest first; a step has no state of its own. */
+  const rows = async () => (await sql<{ state: string | null; at: Date }>`select payload->>'state' as state, created_at as at
+    from task_events where task_id = ${id} and type = 'step' order by id`.execute(admin)).rows
+    .map((row) => ({ state: row.state, at: row.at.toISOString() }));
+  const last = async () => (await task('carol', id)).last_step_at;
+  // Each in a request of its own and a little later, so that no two rows have the same time.
+  const later = async (event: BridgeEvent) => {
+    await sleep(20);
+    await events(bridge.token, id, [event]);
+  };
+  await later(step(1));
+  await later(state(1, { state: 'waiting', waiting_for: 'decision' }));
+  await later(state(1, { state: 'done' }));
+  const [first, waits, ends] = await rows();
+  assert.deepEqual([first.state, waits.state, ends.state], [null, 'waiting', 'done'], 'both states are stored after the step');
+  assert.ok(first.at < waits.at && waits.at < ends.at, JSON.stringify([first, waits, ends]));
+  assert.equal(await last(), first.at, 'a state is no step');
+
+  await later(step(2));
+  const second = (await rows())[3];
+  assert.ok(second.state === null && second.at > ends.at, JSON.stringify(second));
+  assert.equal(await last(), second.at, 'the next step');
+  await later(state(2, { state: 'failed', reason: 'tool_error' }));
+  assert.equal((await rows()).length, 5);
+  assert.equal(await last(), second.at, 'nor is a state of the newest step');
+  await complete(bridge.token, id, '好');
+  await bridge.retire();
+});
+
 void test('a state does not wait for someone who has the cards of its task open', async () => {
   const bridge = await rawBridge('alice');
   const id = await started('alice', bridge.token, fixtures.alicesOwn.id);
