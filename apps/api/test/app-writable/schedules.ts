@@ -15,6 +15,10 @@ const stop = 'br_stop_schedules (EXECUTE for the app role) refuses anyone but a 
 const stopApply = 'br_stop_schedules_apply (no EXECUTE for the app role; called only by br_stop_schedules) turns the ' +
   'picked schedules of this company off with disabled_reason emergency_stop; it clears the person for its own body ' +
   'only, so 111 treats it as the system, and only the owner turns the schedule back on (111 and the API)';
+// What a round of event triggers reads for one schedule.
+const events = 'br_audit_schedule_events (EXECUTE for the app role) refuses a signed-in person and reads one schedule of ' +
+  'this company (br_tenant()) by its id. It gives numbers, object ids and the state a record changed to, no text, and ' +
+  'writes nothing; the firing runs as the owner and re-checks access (dispatch)';
 const run = 'policy schedule_run_access (FOR ALL, USING and WITH CHECK tenant_id = br_tenant() AND EXISTS a schedules ' +
   'row of the same company with this schedule_id, itself filtered by schedule_access): only who may change the schedule ' +
   'changes its runs; no definer mentions these columns (cross-check above). task_id is set only at insert, where ' +
@@ -27,6 +31,7 @@ export default [
       br_schedule_by_webhook: webhook + '. completed_at IS NULL is required: setting it stops the webhook',
       br_stop_schedules: stop + '. A completed schedule is left alone',
       br_stop_schedules_apply: stopApply + '. completed_at IS NULL is required again, so a completed schedule keeps its reason',
+      br_audit_schedule_events: events + '. A completed schedule gets no row',
     },
     why: schedule,
   },
@@ -36,12 +41,16 @@ export default [
       br_schedule_by_webhook: webhook + '. enabled is required: the owner turns it on and off through the API too',
       br_stop_schedules: stop + '. Only enabled ones are picked; setting enabled only changes which are paused, not who',
       br_stop_schedules_apply: stopApply + '. Writes enabled false; only an enabled row of the picked ids changes',
+      br_audit_schedule_events: events + '. A schedule that is off gets no row',
     },
     why: schedule,
   },
   {
     table: 'schedules', columns: ['trigger'],
-    readBy: { br_schedule_by_webhook: webhook + '. trigger->>kind must be webhook: the owner sets the trigger through the API' },
+    readBy: {
+      br_schedule_by_webhook: webhook + '. trigger->>kind must be webhook: the owner sets the trigger through the API',
+      br_audit_schedule_events: events + '. The trigger picks one of three kinds of event and, at most, one object id',
+    },
     why: schedule,
   },
   {
@@ -63,8 +72,13 @@ export default [
     why: schedule,
   },
   {
+    table: 'schedules', columns: ['event_cursor'],
+    readBy: { br_audit_schedule_events: events + '. The number the reading starts after, 1,000 events at a time' },
+    why: schedule + '. (111): trigger schedule_update_guard lets only the owner (or the system) change it',
+  },
+  {
     table: 'schedules', columns: ['action_level', 'completion', 'condition_checked_at', 'condition_met',
-      'consecutive_failures', 'data_level', 'event_cursor', 'instructions', 'run_count', 'title'], readBy: {},
+      'consecutive_failures', 'data_level', 'instructions', 'run_count', 'title'], readBy: {},
     why: schedule + '; no definer mentions these columns (cross-check above). the identity columns (id, ' +
       'tenant_id, owner_id, agent_id, company, created_at) are no longer updatable, and policy schedule_insert_owner ' +
       '(RESTRICTIVE FOR INSERT) lets a signed-in person insert only a schedule they own, so a firing runs as the ' +

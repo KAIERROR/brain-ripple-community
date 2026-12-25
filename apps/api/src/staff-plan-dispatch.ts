@@ -16,14 +16,12 @@ import type { StaffOutcome } from './staff.ts';
 import type { StaffPlanProposalHandler, StaffPlanRow } from './staff-plan.ts';
 import { stoppedAfter, stopSinceAsked } from './stop-record.ts';
 
-/** A card waits this long for the owner. */
+/** A card waits this long for the owner. br_audit_stop_since_asked looks one hour further back for the plan's first record. */
 export const staffPlanCardMs = 24 * 60 * 60 * 1000;
 /** The staff assistant's line when a card ran out of time. */
 export const staffPlanExpiredText = '這張確認卡過期了，要的話再跟我說一次';
 /** The answer (409) to confirming a card that was cancelled, or that an emergency stop came after. */
 export const staffPlanCancelledText = '這張確認卡已經取消，沒有派出任何工作。';
-/** How far back confirming looks for the plan's first record: a card's life starts when the plan is done, a little after it. */
-const askedWithinMs = staffPlanCardMs + 60 * 60 * 1000;
 /** The plan task's own summary (never what the AI wrote). */
 const planTaskSummary = '幕僚已拆好交辦。';
 
@@ -183,7 +181,7 @@ async function lockOwnPlan(tx: DbTransaction, session: DbSession, planId: string
 export async function confirmStaffPlan(o: Orchestrator, tx: DbTransaction, session: DbSession, planId: string,
   wanted: ActionLevel | undefined) {
   await ownPlan(tx, session, planId);
-  const asked = await stopSinceAsked(tx, session, planId, askedWithinMs);
+  const asked = await stopSinceAsked(tx, planId);
   if (asked === 'unknown') throw new ApiError('CONFLICT');
   if (asked === 'stopped') throw new ApiError('CONFLICT', staffPlanCancelledText);
   const plan = await lockOwnPlan(tx, session, planId);
@@ -228,7 +226,7 @@ export async function confirmStaffPlan(o: Orchestrator, tx: DbTransaction, sessi
     if (dispatched.cloudStart) cloudStarts.push(dispatched.task.id);
   }
   await o.lockAudit(tx, session);
-  if (await stoppedAfter(tx, session, asked.newest)) throw new ApiError('CONFLICT', staffPlanCancelledText);
+  if (await stoppedAfter(tx, planId, asked.newest)) throw new ApiError('CONFLICT', staffPlanCancelledText);
   await sql`update staff_plans set status = 'confirmed', decided_at = now(), level = ${confirmedLevel},
       items = ${JSON.stringify(sent.map((entry) => entry.item))}::jsonb
     where tenant_id = ${session.tenantId} and id = ${plan.id}`.execute(tx);

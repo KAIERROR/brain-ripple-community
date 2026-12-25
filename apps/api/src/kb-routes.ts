@@ -11,8 +11,7 @@ import {
   kbRevisionList, kbMoveMoreReaders, kbMoveMoreReadersMessage,
   kbSearchQuery, kbSearchResult, kbSpaceList, kbSpaceRecord, kbSpaceUpdate, kbSourceCreate, kbSourceList,
   kbShareConflict, kbShareLevelSuggestion, kbShareSpaceList, kbShareToCompanyRequest, kbShareToCompanyResult,
-  kbSourceRecord, kbSourceUpdate, kbSyncRunList, kbTrashList, kbTrashQuery, kbTree, kbTreeQuery, kbUnansweredDays,
-  kbUnansweredReport,
+  kbSourceRecord, kbSourceUpdate, kbSyncRunList, kbTrashList, kbTrashQuery, kbTree, kbTreeQuery, kbUnansweredReport,
 } from '@brain-ripple/contracts/kb';
 import type { AuthzUnavailable } from './authz.ts';
 import type { DbSession, DbTransaction } from './db.ts';
@@ -20,6 +19,7 @@ import { withSession } from './db.ts';
 import { uploadLimitOf } from './attachment-limits.ts';
 import { ApiError, errorBody, readBody } from './http.ts';
 import type { Audit } from './audit-port.ts';
+import { auditRefusal } from './audit-refusal.ts';
 import type { WithDenialAudit } from './access-denial-audit.ts';
 import { coreMemberIds, lockMembership, notifyPeople } from './members.ts';
 import { requireProject, spaceSettingOf } from './kb.ts';
@@ -479,20 +479,16 @@ export function kbRoutes({
     const session = c.get('session');
     const report = await withSession(db, session, async (tx) => {
       await sync.require(tx, session, 'manage_knowledge');
-      const window = (await sql<{ since: Date; until: Date }>`select
-          now() - make_interval(days => ${kbUnansweredDays.shown}::int) as since, now() as until`
-        .execute(tx)).rows[0];
-      const totals = (await sql<{ questions: number; with_source: number }>`select count(*)::int as questions,
-          count(*) filter (where (metadata->>'has_source')::boolean)::int as with_source
-        from audit_records where tenant_id = ${session.tenantId} and action = 'kb.question_answered'
-          and recorded_at >= ${window.since}`.execute(tx)).rows[0];
+      // The function sets the window, kbUnansweredDays.shown days. The questions below are listed from the same start.
+      const { since, until, ...totals } = (await sql<{ since: Date; until: Date; questions: number; with_source: number }>`select
+          since, until, questions, with_source from br_audit_question_totals()`.execute(tx)).rows[0];
       const items = (await sql<{ question: string; count: number; last_asked_on: string }>`select
           min(question) as question, count(*)::int as count,
           to_char(max(asked_at) at time zone 'Asia/Taipei', 'YYYY-MM-DD') as last_asked_on
-        from kb_unanswered_questions where tenant_id = ${session.tenantId} and asked_at >= ${window.since}
+        from kb_unanswered_questions where tenant_id = ${session.tenantId} and asked_at >= ${since}
         group by question_sha256 order by count(*) desc, max(asked_at) desc limit 100`.execute(tx)).rows;
-      return { since: window.since.toISOString(), until: window.until.toISOString(), ...totals, items };
-    });
+      return { since: since.toISOString(), until: until.toISOString(), ...totals, items };
+    }).catch(auditRefusal);
     return c.json(kbUnansweredReport.parse(report));
   });
 

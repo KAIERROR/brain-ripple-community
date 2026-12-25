@@ -117,7 +117,7 @@ async function fixture(tiers: Record<string, Tier>) {
     return messagePage.parse(json).items;
   }
   async function auditRows() {
-    const chain = await withSystemTenant(db, tenantId, (tx) => verifyAudit(tx, tenantId));
+    const chain = await withSystemTenant(admin, tenantId, (tx) => verifyAudit(tx, tenantId));
     assert.equal(chain.firstBreak, null);
     return (await sql<{ action: string; actor_id: string | null; object_id: string | null; metadata: unknown }>`select action,
       actor_id, object_id, metadata from audit_records where tenant_id = ${tenantId} order by seq`.execute(admin)).rows;
@@ -706,7 +706,7 @@ void test('a removal and a Bridge result on the same task at once both finish (n
   // The result came first, so its notice and summary quoted the title; the removal then replaced it.
   const needle = leaked.slice(-20);
   assert.deepEqual(await copiesOf(needle), {});
-  const chain = await withSystemTenant(db, f.tenantId, (tx) => verifyAudit(tx, f.tenantId));
+  const chain = await withSystemTenant(admin, f.tenantId, (tx) => verifyAudit(tx, f.tenantId));
   assert.equal(chain.firstBreak, null);
 });
 

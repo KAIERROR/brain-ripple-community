@@ -105,7 +105,7 @@ void test('mocked Google callback, session tenant, denied email, logout and audi
   });
   const events: AuditInput[] = [];
   const recordedAs: (string | null)[] = [];
-  const before = await withSystemTenant(db, 'tnt_belltech', (tx) => verifyAudit(tx, 'tnt_belltech'));
+  const before = await withSystemTenant(admin, 'tnt_belltech', (tx) => verifyAudit(tx, 'tnt_belltech'));
   const app = createAuthenticatedApp(db, {
     baseURL, webOrigin, secret: serverSecret,
     allowedEmails: new Set([allowed]), google: { clientId, clientSecret: 'fixture-only' },
@@ -238,7 +238,7 @@ void test('mocked Google callback, session tenant, denied email, logout and audi
   assert.deepEqual(events.slice(2, 5).map((entry) => entry.actorId), [null, null, null]);
   assert.ok(events[0]?.actorId && events[5]?.actorId, 'sign-in and sign-out name a person');
   assert.deepEqual(recordedAs, events.map((entry) => entry.actorId ?? null));
-  const verified = await withSystemTenant(db, 'tnt_belltech', (tx) => verifyAudit(tx, 'tnt_belltech'));
+  const verified = await withSystemTenant(admin, 'tnt_belltech', (tx) => verifyAudit(tx, 'tnt_belltech'));
   assert.equal(verified.firstBreak, null);
   assert.ok(verified.count >= before.count + events.length);
   assert.ok(logged.length > 0, 'the server did log during this test');
@@ -750,7 +750,7 @@ void test('the first person opens the command\'s link and becomes the core admin
     { action: 'invitation.accepted', actor: userId, object: id,
       metadata: { tier: 'core', channel_count: 0, skipped_channel_count: 0, first_core: true } },
   ]);
-  assert.equal((await withSystemTenant(install.fresh, 'tnt_belltech', (tx) => verifyAudit(tx, 'tnt_belltech'))).firstBreak, null);
+  assert.equal((await withSystemTenant(install.owner, 'tnt_belltech', (tx) => verifyAudit(tx, 'tnt_belltech'))).firstBreak, null);
   // Closed from now on, for the command and the link.
   const again = install.command('src/first-invite-cli.ts', '--email', 'second@example.test', '--replace');
   assert.equal(again.status, 2, again.stderr);
@@ -901,7 +901,7 @@ void test('the command makes one invitation, however often and by however many i
     { action: 'invitation.canceled', object: current, ...bellTechs },
     { action: 'invitation.first_core_created', object: renewed.id, ...bellTechs },
   ]);
-  assert.equal((await withSystemTenant(install.fresh, 'tnt_belltech', (tx) => verifyAudit(tx, 'tnt_belltech'))).firstBreak, null);
+  assert.equal((await withSystemTenant(install.owner, 'tnt_belltech', (tx) => verifyAudit(tx, 'tnt_belltech'))).firstBreak, null);
   // An admin without a member row closes it too. A bad or missing address never reaches the database.
   await sql`insert into tenant_settings (tenant_id, admin_user_id) values ('tnt_belltech', 'usr_system')`.execute(install.owner);
   await assert.rejects(install.invite('right@example.test'), /已經有成員或管理員/);
