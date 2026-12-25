@@ -1,0 +1,7 @@
+test/mutations/kb-read-rule-for-many-grant.patch
+test/mutations/kb-read-rule-for-many-held.patch
+test/mutations/kb-read-rule-for-many-other-company.patch
+test/mutations/kb-read-rule-for-many-other-tier.patch
+test/mutations/kb-read-rule-for-many-pending.patch
+test/mutations/kb-read-rule-for-many-tier.patch
+test/mutations/kb-read-rule-one-person-asks-for-caller.patch
