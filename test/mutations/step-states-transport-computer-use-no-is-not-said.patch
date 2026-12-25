@@ -1,0 +1,14 @@
+# test: apps/bridge-mock/test/step-states.test.ts
+# expect-red: a Computer Use step: the same for its card
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+index a8cb4fbab..4b104b3f7 100644
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -947,7 +947,6 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+     const entry = await waitForApproval(taskId, card.approval_id, signal);
+     if (entry.approval_id !== card.approval_id) return false;
+     if (entry.decision === 'reject' && entry.reason === 'takeover') takenOver?.();
+-    if (plainNo(entry, card.approval_id)) asked?.rejected?.();
+     return computerUseApproved(identity, card, entry);
+   }
+ 

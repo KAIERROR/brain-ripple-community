@@ -1,0 +1,15 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: a state that cannot be sent stops nothing after it, and the log says only that
+diff --git a/apps/bridge/src/step-states.ts b/apps/bridge/src/step-states.ts
+index a7ee79768..eff83827a 100644
+--- a/apps/bridge/src/step-states.ts
++++ b/apps/bridge/src/step-states.ts
+@@ -50,7 +50,7 @@ export class StepStates {
+     this.#next(async () => {
+       await step.sent;
+       await this.#emit([{ type: 'step_state', step_id: step.id, ...change }]);
+-    }).catch(() => { this.#log('[bridge] a step state was not sent'); });
++    }).catch((error: unknown) => { this.#log('[bridge] a step state was not sent: ' + String(error)); });
+   }
+ 
+   /** Before the run ends, so that no state comes after the answer. */

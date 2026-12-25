@@ -1,0 +1,15 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: completed, failed and declined have their states, and a web search is done without a status
+diff --git a/apps/bridge/src/codex.ts b/apps/bridge/src/codex.ts
+index 68fdd0f44..30f7ee910 100644
+--- a/apps/bridge/src/codex.ts
++++ b/apps/bridge/src/codex.ts
+@@ -70,7 +70,7 @@ export const codexSteps: Readonly<Record<string, string>> = {
+ 
+ /** How an item ended. Web search has no status: it ended when it is completed. A status not known here says nothing. */
+ function codexEnd(kind: string, status: string | undefined): { state: StepState; reason?: StepReason } | undefined {
+-  if (status === 'completed' || (kind === 'web_search' && status === undefined)) return { state: 'done' };
++  if (status === 'completed') return { state: 'done' };
+   if (status === 'failed') return { state: 'failed', reason: 'tool_error' };
+   if (status === 'declined') return { state: 'denied', reason: 'not_allowed' };
+   return undefined;

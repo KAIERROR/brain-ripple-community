@@ -1,0 +1,15 @@
+# test: packages/contracts/src/step-states.test.ts
+# expect-red: an older Bridge and an older service are still understood
+diff --git a/packages/contracts/src/bridge.ts b/packages/contracts/src/bridge.ts
+index 083f09d0a..22a57d292 100644
+--- a/packages/contracts/src/bridge.ts
++++ b/packages/contracts/src/bridge.ts
+@@ -235,7 +235,7 @@ export const bridgeEvent = z.discriminatedUnion('type', [
+   z.object({ type: z.literal('text'), text: z.string().max(20000) }),
+   z.object({
+     type: z.literal('step'), label: z.string().max(200), external_service: z.enum(['web_search']).optional(),
+-    step_id: StepId.optional(),
++    step_id: StepId,
+   }),
+   // How the step with this id goes on. Strict: a label or any other text refuses the request.
+   z.strictObject({

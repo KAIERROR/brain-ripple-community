@@ -1,0 +1,14 @@
+# test: packages/contracts/src/step-states.test.ts
+# expect-red: the catch-up page has the latest state on the step itself, and a step without one stays as it was
+diff --git a/packages/contracts/src/dm.ts b/packages/contracts/src/dm.ts
+index c49f55229..72c9ddbf9 100644
+--- a/packages/contracts/src/dm.ts
++++ b/packages/contracts/src/dm.ts
+@@ -218,7 +218,6 @@ export const taskStreamEvent = z.discriminatedUnion('type', [
+     step_id: StepId.optional(), state: stepState.optional(), reason: stepReason.optional(),
+     waiting_for: stepWaitingFor.optional(), approval_id: ApprovalId.optional(), state_at: timestamp.optional(),
+     /** seq of the latest state: a client that already has the step takes the state with the larger one. */
+-    state_seq: z.number().int().positive().optional(),
+   }),
+   z.object({ type: z.literal('text_delta'), seq: z.number().int().positive(), text: z.string().max(20000), at: timestamp }),
+ ]);

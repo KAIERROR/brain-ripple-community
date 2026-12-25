@@ -485,8 +485,9 @@ export function attachRealtime(server: Server, options: GatewayOptions) {
         if (kind === 'task.stream') {
           const event = notice.seq ? await readStreamEvent(tx, session, id, notice.seq) : null;
           if (!event) return [];
+          if (event.type === 'step_state') return [{ ...event, type: 'task.step_state', task_id: id }];
           return [event.type === 'step'
-            ? { type: 'task.step', task_id: id, seq: event.seq, label: event.label }
+            ? { type: 'task.step', task_id: id, seq: event.seq, label: event.label, ...(event.step_id && { step_id: event.step_id }) }
             : { type: 'task.text_delta', task_id: id, seq: event.seq, text: event.text }];
         }
         if (kind === 'level_raise.requested' || kind === 'level_raise.decided') {

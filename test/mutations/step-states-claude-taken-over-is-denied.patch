@@ -1,0 +1,15 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: a step that comes while a person has the browser is interrupted, with no card
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 1c0641e04..147e5f77e 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -366,7 +366,7 @@ export async function decideTool(input: Run, toolName: string, toolInput: unknow
+     },
+   }) } }, toolName, toolInput, onReject, toolUseId);
+   const waitsFor = personTools[toolName];
+-  if (!decision.allow) steps.change(toolUseId, { state: decision.code === 'taken_over' ? 'interrupted' : 'denied', reason: decision.code });
++  if (!decision.allow) steps.change(toolUseId, { state: 'denied', reason: decision.code });
+   else steps.change(toolUseId, waitsFor ? { state: 'waiting', waiting_for: waitsFor } : { state: 'running' });
+   return decision;
+ }

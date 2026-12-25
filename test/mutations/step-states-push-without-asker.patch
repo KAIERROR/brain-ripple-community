@@ -1,0 +1,15 @@
+# test: apps/api/test/step-states.integration.ts
+# expect-red: a state is pushed to the asker as an event of its own, and to nobody else
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 882fcf64a..b9572af96 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -518,7 +518,7 @@ export class AgentDm {
+     await sql`insert into task_events (tenant_id, task_id, type, payload, seq) values (${session.tenantId}, ${task.id}, 'step',
+       ${JSON.stringify({ type: 'step_state', step_id: event.step_id, ...next, bridge_id: bridgeId })}, ${seq})`.execute(tx);
+     await notify(tx, { tenant_id: session.tenantId, scope: 'agent', conversation_id: task.id, kind: 'task.stream',
+-      user_id: task.origin_user_id, seq });
++      seq });
+     return true;
+   }
+ 

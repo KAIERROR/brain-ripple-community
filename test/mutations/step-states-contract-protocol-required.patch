@@ -1,0 +1,15 @@
+# test: packages/contracts/src/step-states.test.ts
+# expect-red: an older Bridge and an older service are still understood
+diff --git a/packages/contracts/src/bridge.ts b/packages/contracts/src/bridge.ts
+index 083f09d0a..8a37113f1 100644
+--- a/packages/contracts/src/bridge.ts
++++ b/packages/contracts/src/bridge.ts
+@@ -79,7 +79,7 @@ export const heartbeatResponse = z.object({
+   // The same for the feature change_drafts_v1: only a server that has the change drafts on sets it.
+   change_draft_protocol: z.literal(1).optional(),
+   // The same for how a step went: a Bridge sends step_id and step_state only after seeing this.
+-  step_state_protocol: z.literal(1).optional(),
++  step_state_protocol: z.literal(1),
+   // Stop these now (cancelled or emergency stop). The Bridge reports `cancelled` or `stopped` on complete.
+   cancel_task_ids: TaskId.array(),
+   desktop_public_key: desktopKey.nullable().optional(),

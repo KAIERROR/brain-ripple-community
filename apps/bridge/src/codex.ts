@@ -5,7 +5,7 @@ import { actionLevelRank } from '@brain-ripple/contracts/policy';
 import { signedBy } from './claude-exec.ts';
 
 import { askableAgents } from '@brain-ripple/bridge-mock/transport';
-import type { FallbackReason } from '@brain-ripple/contracts/bridge';
+import type { FallbackReason, StepReason, StepState } from '@brain-ripple/contracts/bridge';
 import { cutForSending } from '@brain-ripple/contracts/text';
 
 import { cannotAskPrompt } from './ask-tools.ts';
@@ -14,6 +14,7 @@ import {
 } from './engine.ts';
 import type { LocalEngine } from './engine.ts';
 import { cliDetectTimeoutMs, execPath, finder, spawnPath } from './exec.ts';
+import { StepStates } from './step-states.ts';
 
 type Run = Parameters<LocalEngine['run']>[0];
 
@@ -24,7 +25,12 @@ const eventShape = z.object({
   type: z.string(),
   message: z.string().optional(),
   error: z.object({ message: z.string() }).optional(),
-  item: z.object({ type: z.string(), text: z.string().optional() }).optional(),
+  // Only what the item is and how it ended: never its command, output, query, path or error text.
+  item: z.object({
+    type: z.string(), text: z.string().optional(),
+    // A type that Codex changes later costs the state, never the line.
+    id: z.string().optional().catch(undefined), status: z.string().optional().catch(undefined),
+  }).optional(),
   usage: z.object({ input_tokens: z.number().int().nonnegative(), output_tokens: z.number().int().nonnegative() }).optional(),
 });
 
@@ -61,6 +67,14 @@ export interface CodexEngineOptions {
 export const codexSteps: Readonly<Record<string, string>> = {
   command_execution: '執行指令', file_change: '修改檔案', mcp_tool_call: '使用工具', web_search: '搜尋網頁（境外）',
 };
+
+/** How an item ended. Web search has no status: it ended when it is completed. A status not known here says nothing. */
+function codexEnd(kind: string, status: string | undefined): { state: StepState; reason?: StepReason } | undefined {
+  if (status === 'completed' || (kind === 'web_search' && status === undefined)) return { state: 'done' };
+  if (status === 'failed') return { state: 'failed', reason: 'tool_error' };
+  if (status === 'declined') return { state: 'denied', reason: 'not_allowed' };
+  return undefined;
+}
 
 /** How many times one task may start over for 補充指示 before the rest wait for the next message. */
 export const codexMaxRestarts = 3;
@@ -212,6 +226,8 @@ export function codexEngine(bin = 'codex', options: CodexEngineOptions = {}): Lo
     let complete = false;
     let text = '';
     let usage: number | undefined;
+    // One table for each start of Codex: a new start counts its items from the beginning again.
+    const steps = new StepStates(tools.emit);
     const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
     try {
       for await (const line of lines) {
@@ -224,7 +240,11 @@ export function codexEngine(bin = 'codex', options: CodexEngineOptions = {}): Lo
         }
         const kind = event?.type === 'item.started' ? event.item?.type ?? '' : '';
         const step = kind ? codexSteps[kind] : undefined;
-        if (step) await tools.emit([{ type: 'step', label: step, ...(kind === 'web_search' && { external_service: 'web_search' as const }) }]);
+        if (step) await steps.open(event?.item?.id, { label: step, ...(kind === 'web_search' && { external_service: 'web_search' as const }) });
+        if (event?.type === 'item.completed' && event.item) {
+          const end = codexEnd(event.item.type, event.item.status);
+          if (end) steps.change(event.item.id, end);
+        }
         if (event?.type === 'turn.completed') {
           complete = true;
           usage = event.usage && event.usage.input_tokens + event.usage.output_tokens;
@@ -240,6 +260,7 @@ export function codexEngine(bin = 'codex', options: CodexEngineOptions = {}): Lo
       signal.removeEventListener('abort', abort);
       if (!signal.aborted) clearTimeout(kill);
       lines.close();
+      await steps.flush();
     }
     await tools.emit([{ type: 'text', text }, { type: 'usage', ...(usage !== undefined && { tokens: usage }) }]);
     return { text, model: model || modelDefault };

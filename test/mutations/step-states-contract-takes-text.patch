@@ -1,0 +1,15 @@
+# test: packages/contracts/src/step-states.test.ts
+# expect-red: a state is codes and ids only: a label or any other text refuses it
+diff --git a/packages/contracts/src/bridge.ts b/packages/contracts/src/bridge.ts
+index 083f09d0a..dce555491 100644
+--- a/packages/contracts/src/bridge.ts
++++ b/packages/contracts/src/bridge.ts
+@@ -238,7 +238,7 @@ export const bridgeEvent = z.discriminatedUnion('type', [
+     step_id: StepId.optional(),
+   }),
+   // How the step with this id goes on. Strict: a label or any other text refuses the request.
+-  z.strictObject({
++  z.object({
+     type: z.literal('step_state'), step_id: StepId, state: stepState,
+     reason: stepReason.optional(), waiting_for: stepWaitingFor.optional(), approval_id: ApprovalId.optional(),
+   }),

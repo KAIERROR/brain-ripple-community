@@ -1,0 +1,16 @@
+# test: apps/bridge-mock/test/step-states.test.ts
+# expect-red: an older service gets the step as before: no step_id, no state, and no request that would be empty
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+index a8cb4fbab..e658a5fe7 100644
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -455,8 +455,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+   /** A service from before step states refuses the whole request that has one: it gets the same steps without them. */
+   function knownEvents(events: BridgeEvent[]) {
+     if (serverTakesStepStates) return events;
+-    return events.filter(event => event.type !== 'step_state')
+-      .map(event => event.type === 'step' ? { ...event, step_id: undefined } : event);
++    return events.filter(event => event.type !== 'step_state');
+   }
+ 
+   async function sendEvents(taskId: string, signal: AbortSignal, events: BridgeEvent[]): Promise<EventsResponse> {

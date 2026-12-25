@@ -1,0 +1,15 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: every other no is not_allowed, with no card
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 1c0641e04..b50102406 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -413,7 +413,7 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
+       ? { allow: true, reason: '' } : { allow: false, reason: input.local?.folders
+         ? 'This path is outside the task folder and the authorized folders (or the folder is read only, or a search'
+           + ' would reach a folder this agent may not use: search a smaller folder).'
+-        : 'This path is outside the task folder.', code: 'not_allowed' };
++        : 'This path is outside the task folder.', code: 'rejected' };
+   }
+   const detail = approvalDetail(toolInput, toolName === 'Bash' && input.sandbox?.available === false);
+   if (detail.length > approvalDetailMax) {

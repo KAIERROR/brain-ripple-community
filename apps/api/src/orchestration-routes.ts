@@ -90,7 +90,8 @@ const openStatuses: TaskStatus[] = ['queued', 'waiting_bridge', 'waiting_quota',
  * The only events a reply task (origin a2a) may send: it answers in text. Any other type, also one added later, is
  * refused for permission, so a reply asks for no action, raise, decision, handoff, card or Agent message.
  */
-const a2aReplyEvents: ReadonlySet<BridgeEvent['type']> = new Set(['text', 'step', 'text_delta', 'usage', 'engine_changed']);
+const a2aReplyEvents: ReadonlySet<BridgeEvent['type']> = new Set(['text', 'step', 'step_state', 'text_delta', 'usage',
+  'engine_changed']);
 
 async function parse<T>(request: Request, schema: { safeParse(value: unknown): { success: true; data: T } | { success: false } }) {
   const result = schema.safeParse(await readBody(request));
@@ -838,6 +839,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
       const words = { approved: 'approve', rejected: 'reject', kept: 'keep_draft' } as const;
       return {
         device_capability_protocol: 1,
+        step_state_protocol: 1,
         ...(staffChangeDrafts && { change_draft_protocol: 1 as const }),
         cancel_task_ids: cancel,
         desktop_public_key: paired.desktop_key,
@@ -1429,7 +1431,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
           await o.failForPermission(tx, session, row);
           return false;
         }
-        if (events.some((event) => event.type !== 'step' && event.type !== 'text_delta')) {
+        if (events.some((event) => event.type !== 'step' && event.type !== 'step_state' && event.type !== 'text_delta')) {
           if (events.some((event) => event.type === 'engine_changed')) await o.lockSummaryChannel(tx, session, row);
           if (events.some((event) => event.type === 'handoff_request' || event.type === 'agent_message'
             || event.type === 'agent_ask')) {
@@ -1447,6 +1449,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
         await o.sameAuthz(tx, session, checked.stamp);
         if (localTouched) await markLocalTouched(tx, session, row);
         const out: z.infer<typeof eventsResponse>['results'] = [];
+        let droppedStates = 0;
         for (const [index, event] of events.entries()) {
           if (event.type === 'text_delta') {
             const raw = parsed.events[index];
@@ -1456,8 +1459,14 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
             if (piece.emit) await dm.stream(tx, session, row, { type: 'text_delta', text: piece.emit }, bridgeId);
             continue;
           }
+          // The ids and codes as sent: masking replaces every string of a request that is too large to scan.
+          const sent = parsed.events[index];
+          if (sent.type === 'step_state') {
+            if (!await dm.streamState(tx, session, row, sent, bridgeId)) droppedStates += 1;
+            continue;
+          }
           if (event.type === 'step') {
-            await dm.stream(tx, session, row, event, bridgeId);
+            await dm.stream(tx, session, row, { ...event, step_id: sent.type === 'step' ? sent.step_id : undefined }, bridgeId);
             if (event.external_service) {
               const on = (await externalServices(tx, session.tenantId))[event.external_service];
               const reason = !on ? 'switch_off' : row.data_level === 'secret' ? 'secret'
@@ -1624,6 +1633,8 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
           }
         }
         await o.secretMasked(tx, session, taskId, 'bridge_events', counts);
+        // Only the task and how many: not what they said.
+        if (droppedStates > 0) o.log('[events] ' + taskId + ': ' + String(droppedStates) + ' step state(s) not stored');
         return out;
       });
       o.streams.commit(taskId, written === false ? '' : tail);

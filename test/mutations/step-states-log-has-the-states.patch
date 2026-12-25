@@ -1,0 +1,15 @@
+# test: apps/api/test/step-states.integration.ts
+# expect-red: a dropped state costs nothing else of its request, and the log says only which task and how many
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 4ce4ced7b..06b484cb8 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1634,7 +1634,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+         }
+         await o.secretMasked(tx, session, taskId, 'bridge_events', counts);
+         // Only the task and how many: not what they said.
+-        if (droppedStates > 0) o.log('[events] ' + taskId + ': ' + String(droppedStates) + ' step state(s) not stored');
++        if (droppedStates > 0) o.log('[events] ' + taskId + ': ' + JSON.stringify(parsed.events));
+         return out;
+       });
+       o.streams.commit(taskId, written === false ? '' : tail);

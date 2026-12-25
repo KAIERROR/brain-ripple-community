@@ -1,0 +1,15 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: a step that comes while a person has the browser is interrupted, with no card
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 1c0641e04..c2560c7d8 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -163,7 +163,7 @@ export interface ComputerUseRun extends CuaContext {
+  *  then refuse it all the same. It was chosen on a screen that is not there any more. */
+ async function refusedAfterTakeover(input: Run, cu: ComputerUseRun): Promise<ToolDecision> {
+   const wait = async () => await cu.agentBrowser?.takeover.over(input.tools.signal) ?? true;
+-  return { allow: false, reason: await (cu.paused ? cu.paused(wait) : wait()) ? takenOverText : notBackText, code: 'taken_over' };
++  return { allow: false, reason: await (cu.paused ? cu.paused(wait) : wait()) ? takenOverText : notBackText, code: 'not_allowed' };
+ }
+ 
+ export const computerUseLeadMs = 100;

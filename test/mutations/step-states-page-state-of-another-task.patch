@@ -1,0 +1,15 @@
+# test: apps/api/test/step-states.integration.ts
+# expect-red: a state for a step of another task changes neither task, also when both use the same id
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 882fcf64a..ad3a43c18 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -533,7 +533,7 @@ export class AgentDm {
+     // A state is part of its step, not an item: the latest of each step on this page, wherever its own seq lies.
+     const stepIds = page.flatMap((row) => row.type === 'step' && row.payload.step_id ? [row.payload.step_id] : []);
+     const states = stepIds.length === 0 ? [] : (await sql<StreamRow>`select distinct on (payload->>'step_id') type, seq, payload, created_at
+-      from task_events where tenant_id = ${session.tenantId} and task_id = ${taskId} and type = 'step' and seq is not null
++      from task_events where tenant_id = ${session.tenantId} and type = 'step' and seq is not null
+         and ${isStateRow} and payload->>'step_id' = any(${stepIds}::text[])
+       order by payload->>'step_id', seq desc`.execute(tx)).rows;
+     const latest = new Map(states.map((row) => [row.payload.step_id, row]));

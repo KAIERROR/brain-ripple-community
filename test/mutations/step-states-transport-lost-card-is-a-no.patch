@@ -1,0 +1,15 @@
+# test: apps/bridge-mock/test/step-states.test.ts
+# expect-red: a card the service did not name was not rejected by the asker: the Bridge gave that no itself
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+index a8cb4fbab..81ef52942 100644
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -937,7 +937,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+ 
+   /** The answer to this very card was no, without another cause: never the no the Bridge gives itself for a lost card. */
+   const plainNo = (entry: ApprovalEntry, approvalId: string | undefined) =>
+-    entry.decision === 'reject' && entry.reason === undefined && approvalId !== undefined && entry.approval_id === approvalId;
++    entry.decision === 'reject' && entry.reason === undefined;
+ 
+   async function computerUseAnswer(taskId: string, signal: AbortSignal, result: EventsResponse['results'][number],
+     takenOver?: () => void, asked?: ActionCard) {

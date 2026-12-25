@@ -1,0 +1,14 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: a step that could not be sent is reported as before, and has no state
+diff --git a/apps/bridge/src/step-states.ts b/apps/bridge/src/step-states.ts
+index a7ee79768..4121712cd 100644
+--- a/apps/bridge/src/step-states.ts
++++ b/apps/bridge/src/step-states.ts
+@@ -48,7 +48,6 @@ export class StepStates {
+     if (!step || ended.has(step.last.state) || JSON.stringify(step.last) === JSON.stringify(change)) return;
+     step.last = change;
+     this.#next(async () => {
+-      await step.sent;
+       await this.#emit([{ type: 'step_state', step_id: step.id, ...change }]);
+     }).catch(() => { this.#log('[bridge] a step state was not sent'); });
+   }

@@ -1,0 +1,15 @@
+# test: packages/contracts/src/step-states.test.ts
+# expect-red: a state, a reason or a wait outside the fixed codes is refused
+diff --git a/packages/contracts/src/bridge.ts b/packages/contracts/src/bridge.ts
+index 083f09d0a..a03286cc1 100644
+--- a/packages/contracts/src/bridge.ts
++++ b/packages/contracts/src/bridge.ts
+@@ -240,7 +240,7 @@ export const bridgeEvent = z.discriminatedUnion('type', [
+   // How the step with this id goes on. Strict: a label or any other text refuses the request.
+   z.strictObject({
+     type: z.literal('step_state'), step_id: StepId, state: stepState,
+-    reason: stepReason.optional(), waiting_for: stepWaitingFor.optional(), approval_id: ApprovalId.optional(),
++    reason: z.string().max(200).optional(), waiting_for: stepWaitingFor.optional(), approval_id: ApprovalId.optional(),
+   }),
+   z.object({ type: z.literal('text_delta'), text: z.string().max(20000) }),
+   z.object({ type: z.literal('level_raise_request'), to_level: actionLevel, reason: z.string().max(1000) }),

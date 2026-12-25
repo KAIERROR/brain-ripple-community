@@ -1,0 +1,15 @@
+# test: apps/bridge-mock/test/step-states.test.ts
+# expect-red: a service that was put back to an older version gets no more of them, from its next answer on
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+index a8cb4fbab..e4ee8d379 100644
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -389,7 +389,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+     const answer = await required(request(bridgePaths.heartbeat, body, heartbeatResponse));
+     serverAcceptsCapabilities = answer.device_capability_protocol === 1;
+     serverHasChangeDrafts = answer.change_draft_protocol === 1;
+-    serverTakesStepStates = answer.step_state_protocol === 1;
++    serverTakesStepStates ||= answer.step_state_protocol === 1;
+     options.onHeartbeat?.(answer);
+     if (options.desktop) desktopKeyMismatch = answer.desktop_public_key !== options.desktop.desktop_public_key;
+     if (enabled !== undefined) options.computerUse?.heard(enabled, Boolean(options.desktop) && !desktopKeyMismatch);

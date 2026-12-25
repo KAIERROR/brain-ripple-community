@@ -1,11 +1,11 @@
 # test: apps/bridge-mock/test/desktop-proof.test.ts
 # expect-red: waits while a 「請你接手」 card waits, and a takeover is nobody
 diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
-index ad087dc..58fb865 100644
+index a8cb4fbab..5a4324dad 100644
 --- a/apps/bridge-mock/src/bridge.ts
 +++ b/apps/bridge-mock/src/bridge.ts
-@@ -486,7 +486,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
-               if (entry.decision === 'reject' && entry.reason === 'takeover') takenOver?.();
+@@ -634,7 +634,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+               if (plainNo(entry, result.approval_id)) card?.rejected?.();
                return entry.decision === 'approve';
              }
 -            if ((event.computer_use ?? event.mcp) && result?.reason === 'takeover_waiting') {

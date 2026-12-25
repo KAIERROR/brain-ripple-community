@@ -1,0 +1,15 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: a call too long for its card says so, on each of the three ways
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 1c0641e04..6d7e7c7dd 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -203,7 +203,7 @@ async function decideComputerUse(input: Run, toolName: string, toolInput: unknow
+   // The card is the request's own, and the person must be able to press it: the app does not hear 「running」.
+   if (step.kind === 'takeover') return { allow: true, reason: '' };
+   if (step.detail.length > approvalDetailMax) {
+-    return { allow: false, reason: 'This step is too long to show on an approval card. Use a shorter one.', code: 'too_long' };
++    return { allow: false, reason: 'This step is too long to show on an approval card. Use a shorter one.', code: 'not_allowed' };
+   }
+   const held = { takenOver: false, rejected: false };
+   const ok = await input.tools.requestAction({

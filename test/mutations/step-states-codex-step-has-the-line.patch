@@ -1,0 +1,15 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: nothing of the command, its output or a query goes out
+diff --git a/apps/bridge/src/codex.ts b/apps/bridge/src/codex.ts
+index 68fdd0f44..2c0ae5591 100644
+--- a/apps/bridge/src/codex.ts
++++ b/apps/bridge/src/codex.ts
+@@ -240,7 +240,7 @@ export function codexEngine(bin = 'codex', options: CodexEngineOptions = {}): Lo
+         }
+         const kind = event?.type === 'item.started' ? event.item?.type ?? '' : '';
+         const step = kind ? codexSteps[kind] : undefined;
+-        if (step) await steps.open(event?.item?.id, { label: step, ...(kind === 'web_search' && { external_service: 'web_search' as const }) });
++        if (step) await steps.open(event?.item?.id, { label: line, ...(kind === 'web_search' && { external_service: 'web_search' as const }) });
+         if (event?.type === 'item.completed' && event.item) {
+           const end = codexEnd(event.item.type, event.item.status);
+           if (end) steps.change(event.item.id, end);

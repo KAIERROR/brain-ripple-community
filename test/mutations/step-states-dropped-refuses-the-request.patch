@@ -1,0 +1,15 @@
+# test: apps/api/test/step-states.integration.ts
+# expect-red: a dropped state costs nothing else of its request, and the log says only which task and how many
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 4ce4ced7b..e2055e41d 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1462,7 +1462,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+           // The ids and codes as sent: masking replaces every string of a request that is too large to scan.
+           const sent = parsed.events[index];
+           if (sent.type === 'step_state') {
+-            if (!await dm.streamState(tx, session, row, sent, bridgeId)) droppedStates += 1;
++            if (!await dm.streamState(tx, session, row, sent, bridgeId)) throw new ApiError('BAD_REQUEST');
+             continue;
+           }
+           if (event.type === 'step') {

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: a Computer Use step: rejected, taken over and ended are three things
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 1c0641e04..e4b5a5a33 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -214,7 +214,7 @@ async function decideComputerUse(input: Run, toolName: string, toolInput: unknow
+     if (takenOver()) return await refusedAfterTakeover(input, cu);
+     if (held.takenOver) return { allow: false, reason: takenOverText, code: 'taken_over' };
+     onReject();
+-    return { allow: false, reason: 'The approver rejected this step.', code: held.rejected ? 'rejected' : 'not_allowed' };
++    return { allow: false, reason: 'The approver rejected this step.', code: 'not_allowed' };
+   }
+   if (takenOver()) return await refusedAfterTakeover(input, cu);
+   const inFlight = toolUseId ?? 'unknown';

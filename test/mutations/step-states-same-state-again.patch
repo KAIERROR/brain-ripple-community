@@ -1,0 +1,15 @@
+# test: apps/api/test/step-states.integration.ts
+# expect-red: the state a step already has is not stored or pushed again and takes no number
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 882fcf64a..1294427e7 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -510,8 +510,6 @@ export class AgentDm {
+       ...(endedStates.has(event.state) && event.state !== 'done' && { reason: event.reason }),
+       ...(waiting && { waiting_for: event.waiting_for }), ...(card && { approval_id: event.approval_id }),
+     });
+-    if (next.state === before.state && next.reason === before.reason && next.waiting_for === before.waiting_for
+-      && next.approval_id === before.approval_id) return false;
+     const seq = (await sql<{ stream_seq: number }>`update agent_tasks set stream_seq = stream_seq + 1
+       where tenant_id = ${session.tenantId} and id = ${task.id} returning stream_seq`.execute(tx)).rows.at(0)?.stream_seq;
+     if (!seq) throw new Error('Stream seq not assigned');

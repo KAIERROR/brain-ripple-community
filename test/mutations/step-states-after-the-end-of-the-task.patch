@@ -1,0 +1,24 @@
+# test: apps/api/test/step-states.integration.ts
+# expect-red: a task that is over takes no state
+# expect-red: a state that comes after the output was removed is written into no row
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 4ce4ced7b..e3ccc7e0a 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1411,7 +1411,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+       let tail = o.streams.tail(taskId);
+       const written = await o.run(session, async (tx) => {
+         const before = await readTaskRow(tx, session, taskId);
+-        const checked = before?.claimed_by_bridge === bridgeId && !isFinal(before.status)
++        const checked = before?.claimed_by_bridge === bridgeId
+           ? await eventChecks(tx, session, before, events, parsed.events) : null;
+         if (events.some((event) => event.type === 'takeover_request')) await lockTakeovers(tx, session, 'open');
+         else if (parsed.events.some((event) => event.type === 'payment_request' || (event.type === 'action_request'
+@@ -1419,7 +1419,6 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+           await lockTakeovers(tx, session, 'read');
+         }
+         const row = await claimed(tx, bridge, taskId);
+-        if (isFinal(row.status)) throw new ApiError('CONFLICT');
+         if (row.origin === 'staff_plan' && events.some((event) => event.type !== 'usage')) throw new ApiError('BAD_REQUEST');
+         if (!checked || row.data_level !== before?.data_level || row.kb_level !== before.kb_level
+           || row.drive_touched !== before.drive_touched || row.thread_level !== before.thread_level) {

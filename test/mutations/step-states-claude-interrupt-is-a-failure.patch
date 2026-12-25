@@ -1,0 +1,15 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: done, failed and interrupted come from the event alone, never from what the tool said
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 1c0641e04..cf314e938 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -444,7 +444,7 @@ export function stepDone(steps: StepStates): HookCallback {
+   return (hookInput) => {
+     if (hookInput.hook_event_name === 'PostToolUse') steps.change(hookInput.tool_use_id, { state: 'done' });
+     if (hookInput.hook_event_name === 'PostToolUseFailure') {
+-      steps.change(hookInput.tool_use_id, hookInput.is_interrupt === true ? { state: 'interrupted' } : { state: 'failed', reason: 'tool_error' });
++      steps.change(hookInput.tool_use_id, { state: 'failed', reason: 'tool_error' });
+     }
+     return Promise.resolve({});
+   };

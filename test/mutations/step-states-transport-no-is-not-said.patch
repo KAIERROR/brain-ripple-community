@@ -1,0 +1,14 @@
+# test: apps/bridge-mock/test/step-states.test.ts
+# expect-red: an action: an open card is named, and a plain no is a rejection
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+index a8cb4fbab..2418a44bf 100644
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -631,7 +631,6 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+               if (event.computer_use) return await computerUseAnswer(task.task_id, signal, result, takenOver, card);
+               const entry = await waitForApproval(task.task_id, result.approval_id, signal);
+               if (entry.decision === 'reject' && entry.reason === 'takeover') takenOver?.();
+-              if (plainNo(entry, result.approval_id)) card?.rejected?.();
+               return entry.decision === 'approve';
+             }
+             if ((event.computer_use ?? event.mcp) && result?.reason === 'takeover_waiting') {
