@@ -1,0 +1,13 @@
+# test: apps/web/src/auth-shell-shortcuts.test.tsx
+# expect-red: signed in, the shortcut opens the list; signing out takes the list and the shortcut away
+diff --git a/apps/web/src/shortcuts.ts b/apps/web/src/shortcuts.ts
+index 68770b560..50c39a57e 100644
+--- a/apps/web/src/shortcuts.ts
++++ b/apps/web/src/shortcuts.ts
+@@ -47,6 +47,5 @@ export function useShortcut(name: keyof typeof shortcuts, run: () => void) {
+       if (!event.repeat) latest.current();
+     };
+     document.addEventListener('keydown', press);
+-    return () => { document.removeEventListener('keydown', press); };
+   }, [name]);
+ }
