@@ -1,0 +1,14 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: a type, a comparison, a key, an export or instanceof that names ApiError is no guard
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 2a06601b..441fe984 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -1000,7 +1000,6 @@ function readRoutes(source) {
+       // const X = ApiError, const X = errors.ApiError. A type of that name (type X = ApiError) is no value.
+       if (list[start - 2]?.type === 'word' && declares(list[start - 3])) return { name: list[start - 2].value };
+       if (apart(start - 2)) return kept;
+-      if (list[start - 2]?.type === 'word' && wordOf(list[start - 3]) === 'type') return undefined;
+       // Nor is a type with parameters (type X<T> = ApiError), or the type a parameter of a type has when none is given
+       // (function f<E = ApiError>).
+       if (isPunct(list[start - 2], '>') && aliasParameters(angleOpen(start - 3))) return undefined;

@@ -1,0 +1,17 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: ApiError given to a name on the line after a value called type cannot be followed and fails the plan
+# expect-red: ApiError given to a name after a comparison on the line after a value called type cannot be followed and fails the plan
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 2a06601b..bfa772e6 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -945,8 +945,7 @@ function readRoutes(source) {
+   };
+   // Whether the word type or interface before the name at `j` is a value and declares nothing: a word that declares has
+   // its name on the same line, with only spaces between them.
+-  const apart = (j) => list[j]?.type === 'word' && ['type', 'interface'].includes(wordOf(list[j - 1]))
+-    && !/^[ \t]+$/.test(source.slice(list[j - 1].at + list[j - 1].value.length, list[j].at));
++  const apart = () => false;
+   // Whether the "<" at `p` opens the parameters of a type: type X<, interface X<, class X<, function f<, function* f<,
+   // function <, or those of an arrow function, where no value can stand before a "<" (= <, (<, , <, : <, ? <).
+   const typeParameters = (p) => p !== undefined && !apart(p - 1) && (

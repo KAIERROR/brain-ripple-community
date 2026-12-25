@@ -1,0 +1,19 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: refuses a patch of a script in a folder of scripts
+# expect-red: refuses a patch of a script of its own test
+# expect-red: refuses a patch of a script proved by the test of another script
+# expect-red: refuses a patch of a script that also changes another script
+# expect-red: a patch of a script is proved by that script's own test, and by no other
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 2a06601b..4b9894c7 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -453,7 +453,7 @@ function cost(root, test) {
+ }
+ 
+ // A script is the product of its own test: a patch of scripts/x.mjs may be proved by scripts/x.test.mjs, and by no other test.
+-const ownScript = (file, test) => /^scripts\/[a-z0-9-]+\.mjs$/.test(file) && test === file.replace(/\.mjs$/, '.test.mjs');
++const ownScript = (file, test) => file.startsWith('scripts/') && test.endsWith('.test.mjs');
+ 
+ /** One patch, checked: { name, test, expect, files, env, seconds }. Throws the first reason to refuse it. */
+ export function checkPatch(branch, name) {

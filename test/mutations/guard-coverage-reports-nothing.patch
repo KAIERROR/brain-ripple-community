@@ -1,0 +1,17 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: a new security definer function without a patch fails the plan
+# expect-red: a company check in a new security definer function without a patch of its own fails the plan
+# expect-red: a new policy without a patch fails the plan
+# expect-red: a new FORBIDDEN refusal in a route without a patch fails the plan
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 2a06601b..52fbf2b6 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -1300,7 +1300,6 @@ function checkGuards(branch) {
+   const failures = [];
+   for (const item of report) {
+     if (typeof item === 'string') failures.push(item);
+-    else if (!covered.has(item)) failures.push(`guard without a patch: ${item.guard.label} (${item.place}) — ${advice[item.guard.kind](item.guard)}`);
+   }
+   return { failures, exempt };
+ }

@@ -1,0 +1,17 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: ApiError in a comparison with != is no guard
+# expect-red: ApiError in a comparison with <= is no guard
+# expect-red: ApiError in a comparison with >= is no guard
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 2a06601b..40f9263c 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -920,7 +920,7 @@ function readRoutes(source) {
+   const declares = (token) => ['const', 'let', 'var'].includes(wordOf(token));
+   // An "=" that gives a value: not ==, ===, !=, <=, >= or =>.
+   const assigns = (j) => isPunct(list[j], '=') && !isPunct(list[j + 1], '=') && !isPunct(list[j + 1], '>')
+-    && !(list[j - 1]?.type === 'punct' && '=!<>'.includes(list[j - 1].value) && list[j - 1].at + 1 === list[j].at);
++    && !(list[j - 1]?.type === 'punct' && '='.includes(list[j - 1].value) && list[j - 1].at + 1 === list[j].at);
+   // An "=" that gives a value right after the ">" of a type: let X: Foo<A>= errors. In a >= b no "<" is open.
+   const assignsAfterType = (j) => isPunct(list[j], '=') && isPunct(list[j - 1], '>') && angleOpen(j - 2) !== undefined;
+   // The type written after a name or a { } of const, let or var: const { ApiError: X }: { ... } = errors, const x: { ... }.

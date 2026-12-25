@@ -1,0 +1,16 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: ApiError in the argument of a call is no guard
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 2a06601b..9193143c 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -957,8 +957,7 @@ function readRoutes(source) {
+   // Whether the "<" at `p` opens the parameters of a type alias: type X<.
+   const aliasParameters = (p) => p !== undefined && !apart(p - 1) && list[p - 1]?.type === 'word' && wordOf(list[p - 2]) === 'type';
+   // Round brackets that hold one value, and not the arguments of a call: = (X), new (X), return (X), but not f(X).
+-  const groups = (p) => isPunct(list[p], '(') && !isPunct(list[p - 1], ')') && !isPunct(list[p - 1], ']')
+-    && (list[p - 1]?.type !== 'word' || beforeExpression.has(list[p - 1].value) || ['default', 'extends'].includes(list[p - 1].value));
++  const groups = (p) => isPunct(list[p], '(');
+   // Whether the word at `k` is one of the names in the { } of an import or export: { X }, { a, X }, { type X }.
+   const listed = (k) => isPunct(list[nest.parent[k]], '{')
+     && ['{', ','].some((mark) => isPunct(list[wordOf(list[k - 1]) === 'type' ? k - 2 : k - 1], mark));

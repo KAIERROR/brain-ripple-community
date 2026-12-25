@@ -1,0 +1,18 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: a patch of another function in the same migration does not count
+# expect-red: a patch that only changes comments and spaces does not count
+# expect-red: a patch that takes the whole function out does not count
+# expect-red: a patch that changes the path of a route, and not its check, does not count
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 2a06601b..2aef8335 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -1189,7 +1189,7 @@ function patchesBreaking(branch, file, source, guards, fresh, enough) {
+       const after = counted(read);
+       const changes = changedRanges(branch.root, source, blob, patched);
+       const hit = guards.filter(({ spans = [] }) => spans.some((span) => changes.some((change) => touches(change, span))));
+-      for (const item of fresh) if (breaks(item.guard, hit, before, after)) item.patches.push(name);
++      for (const item of fresh) item.patches.push(name);
+     }
+   } finally {
+     rmSync(temp, { recursive: true, force: true });

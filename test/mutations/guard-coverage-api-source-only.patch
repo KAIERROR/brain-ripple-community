@@ -1,0 +1,15 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: a FORBIDDEN refusal in the source of another app or of a package is a guard too
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 2a06601b..95d36f3b 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -555,7 +555,7 @@ function checkListedTest(branch, test) {
+ // .github/workflows/guard-patches.yml runs this plan on every pull request.
+ 
+ const migrationFile = /^(?:apps|packages)\/[^/]+\/migrations\/[^/]+\.sql$/;
+-const routeFile = (file) => /^(?:apps|packages)\/[^/]+\/src\/.+\.[cm]?[jt]s$/.test(file) && !notProduct.test(file);
++const routeFile = (file) => /^apps\/api\/src\/.+\.ts$/.test(file) && !notProduct.test(file);
+ const exemptionMark = (file) => (file.endsWith('.sql') ? '--' : '//');
+ const guardText = /\bsecurity\s+definer\b|\b(?:create|alter)\s+policy\b/i;
+ 

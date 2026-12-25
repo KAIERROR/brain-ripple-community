@@ -1,0 +1,14 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: a source file that does not name ApiError is not read
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 2a06601b..b63170ee 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -1079,7 +1079,6 @@ function readRoutes(source) {
+ /** The guards of a file, or one that says the file cannot be read. */
+ function guardsOf(file, source) {
+   // A source file that never names ApiError has no refusal of this kind, and is not read.
+-  if (!migrationFile.test(file) && !/\bApiError\b/.test(source)) return [];
+   try {
+     return migrationFile.test(file) ? readSql(source) : readRoutes(source);
+   } catch (error) {

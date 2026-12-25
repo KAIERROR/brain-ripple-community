@@ -18,7 +18,7 @@
 //   node scripts/mutation-check.mjs run --base <commit> --from <changes or list> --group <n>     run one group
 //   node scripts/mutation-check.mjs summary    the one result, from the PLAN, RUN, COUNT and DONE variables
 import { execFileSync, spawn } from 'node:child_process';
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -134,7 +134,7 @@ function readBranch(root, base) {
     const tab = line.indexOf('\t');
     return [line.slice(tab + 1), line.slice(0, 6)];
   }));
-  return { root, modes, changes, changed: new Set(changes.filter(({ status }) => status !== 'D').map(({ file }) => file)) };
+  return { root, base: from, modes, changes, changed: new Set(changes.filter(({ status }) => status !== 'D').map(({ file }) => file)) };
 }
 
 /** The header of a patch: { test, expect, body }. Throws at the first line that is not one of the two fields. */
@@ -183,10 +183,11 @@ const unescapeText = (text) => text.replace(/\\(?:u\{([0-9a-fA-F]+)\}|u([0-9a-fA
 
 /**
  * The tokens of JavaScript or TypeScript source from `start`: words, texts ({ parts }), regular expressions and single
- * punctuation marks. `inside` a template's ${...} it stops after the "}" that ends it, and returns where: { list, end }.
+ * punctuation marks, each with where it starts (`at`). `inside` a template's ${...} it stops after the "}" that ends it,
+ * and returns where: { list, end }. The tokens inside ${...} are dropped, unless `keep` puts them in before the template.
  * Throws at a string, template, comment or regular expression that does not end.
  */
-function scan(source, start, inside) {
+function scan(source, start, inside, keep = false) {
   const list = [];
   let depth = 0;
   let i = start;
@@ -212,7 +213,7 @@ function scan(source, start, inside) {
     } else if (c === '"' || c === "'") {
       let j = i + 1;
       for (; source[j] !== c; j += source[j] === '\\' ? 2 : 1) if (j >= source.length || source[j] === '\n') fail('a string');
-      list.push({ type: 'text', parts: [unescapeText(source.slice(i + 1, j))] });
+      list.push({ type: 'text', parts: [unescapeText(source.slice(i + 1, j))], at: i });
       i = j + 1;
     } else if (c === '`') {
       const parts = [];
@@ -224,12 +225,14 @@ function scan(source, start, inside) {
           j += 1;
         } else if (source.startsWith('${', j)) {
           parts.push(unescapeText(source.slice(from, j)), hole);
-          j = scan(source, j + 2, true).end - 1;
+          const inner = scan(source, j + 2, true, keep);
+          if (keep) list.push(...inner.list);
+          j = inner.end - 1;
           from = j + 1;
         }
       }
       parts.push(unescapeText(source.slice(from, j)));
-      list.push({ type: 'text', parts });
+      list.push({ type: 'text', parts, at: i });
       i = j + 1;
     } else if (c === '/' && expressionNext()) {
       let j = i + 1;
@@ -241,18 +244,18 @@ function scan(source, start, inside) {
       }
       j += 1;
       while (j < source.length && nameCharacter.test(source[j])) j += 1;
-      list.push({ type: 'regex' });
+      list.push({ type: 'regex', value: source.slice(i, j), at: i });
       i = j;
     } else if (nameCharacter.test(c)) {
       let j = i + 1;
       while (j < source.length && nameCharacter.test(source[j])) j += 1;
-      list.push({ type: 'word', value: source.slice(i, j) });
+      list.push({ type: 'word', value: source.slice(i, j), at: i });
       i = j;
     } else {
       if (inside && c === '}' && depth === 0) return { list, end: i + 1 };
       if (inside && c === '{') depth += 1;
       if (inside && c === '}') depth -= 1;
-      list.push({ type: 'punct', value: c });
+      list.push({ type: 'punct', value: c, at: i });
       i += 1;
     }
   }
@@ -449,6 +452,9 @@ function cost(root, test) {
   return { env, seconds: seconds(statSync(path.join(root, test)).size / 1024) };
 }
 
+// A script is the product of its own test: a patch of scripts/x.mjs may be proved by scripts/x.test.mjs, and by no other test.
+const ownScript = (file, test) => /^scripts\/[a-z0-9-]+\.mjs$/.test(file) && test === file.replace(/\.mjs$/, '.test.mjs');
+
 /** One patch, checked: { name, test, expect, files, env, seconds }. Throws the first reason to refuse it. */
 export function checkPatch(branch, name) {
   if (!patchName.test(name)) throw new Error(`only lower-case *.patch files go directly in ${folder}`);
@@ -464,7 +470,7 @@ export function checkPatch(branch, name) {
   const only = !onMacos.has(kindOf(test)?.env) ? undefined : test.endsWith('.rs') ? { kind: 'Rust', end: '.rs' } : { kind: 'Swift', end: '.swift' };
   for (const { file, status, before, after } of entries) {
     if (status !== 'M' || before !== after || !regular(after)) throw new Error(`it may only change lines of existing files; ${quote(file)} is added, deleted or of another type`);
-    if (!product.test(file) || notProduct.test(file)) throw new Error(`it may only change product code, not ${quote(file)}`);
+    if ((!product.test(file) || notProduct.test(file)) && !ownScript(file, test)) throw new Error(`it may only change product code, not ${quote(file)}`);
     if (only && !file.endsWith(only.end)) throw new Error(`a patch for a ${only.kind} test may only change ${only.kind} files, not ${quote(file)}`);
     if (!branch.changed.has(file)) throw new Error(`it may only change files this branch changes, not ${quote(file)}`);
   }
@@ -487,7 +493,822 @@ function checkListedTest(branch, test) {
   return { name: test, test, expect: [], files: [], ...cost(branch.root, test) };
 }
 
-/** What to run: the patches this branch adds or changes, or what its list names. { items, problems: [{ name, why }] }. */
+// --- Every guard a branch adds has a patch that breaks it ----------------------------------------------------------
+// A guard is code that refuses someone. The plan finds the guards a branch adds or rewrites since --base, and wants for
+// each one a patch in test/mutations/ (one the branch brings or one that is already there) that changes that guard
+// when it is applied to the file at HEAD. Guards are found by their structure and matched by name, never by searching
+// the text of a whole file. Three kinds:
+//
+//   - a SECURITY DEFINER function or procedure in a migration (CREATE [OR REPLACE] FUNCTION | PROCEDURE): a patch must
+//     change its $$ body and keep the function. Each call of br_tenant() in that body (also "br_tenant"() or
+//     <schema>.br_tenant()) is a company check of its own, and needs a patch that changes that check.
+//   - a row policy in a migration (CREATE POLICY, ALTER POLICY other than RENAME): a patch must change the statement and
+//     keep the policy.
+//   - a refusal in the source of an app or a package (apps/*/src, packages/*/src; .ts, .mts, .cts, .js, .mjs, .cjs):
+//     `if (<condition>) throw new ApiError('FORBIDDEN', ...)`, or that throw anywhere directly in the block of the if.
+//     ApiError may be named through its module (errors.ApiError) or by a name it has in the same file: import
+//     { ApiError as X }, const X = ApiError, const X = errors.ApiError, const { ApiError: X } = <anything> (also nested,
+//     or in for ... of), and those names through one another. A patch must change the condition or the throw.
+//
+// Each guard is counted where it is: n guards that read the same, also n equal row filters in one function, are n
+// guards. A patch counts for a guard only when it changes the code of that guard itself (a change elsewhere in the file,
+// such as the name of the function or the path of the route, does not count), the file then has fewer guards that read
+// like it, and the function or policy it is in is still there. A patch that changes n guards that read the same must
+// take away n of them. One patch counts for one guard only: the plan gives each guard a patch of its own, and fails the
+// guards it cannot. Changing only comments or spaces changes nothing here. A guard counts as already there when the
+// files the branch changes had the same one at --base (so code that moves is not new); of guards that read the same,
+// the ones on lines the branch adds are the new ones. A rewrite in a new migration is new, because the old patches name
+// the old file. What this cannot read fails, unless the branch puts a comment "-- no mutation patch: <why>" (SQL) or
+// "// no mutation patch: <why>" (TypeScript) in the comment lines right above it, with a reason of at least 10 letters
+// or digits; the plan prints every such exemption. Only --from changes is checked. A patch here only has to change the
+// guard: its run, red for the named test, is what shows that a test catches it (a patch that only reorders a condition
+// counts here, and its run is what refuses it).
+//
+// These cannot be read, and fail: a call of a method of ApiError (ApiError.forbidden()), a class that extends ApiError,
+// ApiError given to a name in another way (X = ApiError after X is declared, let X: T = ApiError, a default value,
+// a class field, ({ ApiError: a.b } = errors)), ApiError given out by return, ApiError taken out of what a call or
+// brackets give (require('./http').ApiError, (await import('./http')).ApiError, errors?.ApiError), and ApiError in
+// brackets of its own, after await or with a type put on it ((ApiError), await ApiError, <any>ApiError,
+// (ApiError as any)).
+//
+// A type that names ApiError is no guard: type X = ApiError, type X<T> = ApiError, the type a parameter of a type has
+// when none is given (in type, interface, class, function and arrow function: <E = ApiError>), the type of a const, let
+// or var (const { ApiError: X }: { ApiError: typeof ApiError } = errors), and import('./http').ApiError without await.
+// Some types are read as values. The type a parameter of a type has when none is given fails as above in a method
+// (pick<E = ApiError>()) and in an async arrow function. A type { ApiError: ... } is read as taking ApiError out of an
+// object on a second name of one const, let or var (let a, b: { ... } = ...), on a parameter with a default value, and
+// on a class field with a value: { ApiError: typeof ApiError } fails as above, and { ApiError: X } makes X a name of
+// ApiError. ApiError in brackets of its own fails too in a type ((ApiError)[]), as the one parameter of an arrow
+// function, and as the one argument of a call with a type (f<T>(ApiError)).
+//
+// Limits, left to review: a FORBIDDEN refusal written another way (a 403 response, another error class, a function
+// that makes or throws the error, NOT_FOUND to hide what exists); ApiError under a name this does not follow: given in
+// another file (export default, a re-export under another name, a module of its own), taken out in the parameters of a
+// function (({ ApiError: X }) => ...), out of an array, or by errors['ApiError'], or handed on as a value (an argument
+// of a call, an element of an array, a value in an object, a branch of ?: or of ||, the body of an arrow function), and
+// a method of it kept apart from the call (const make = ApiError.forbidden); a source file that does not name ApiError
+// (it is not read); .tsx and .jsx files; source outside apps/*/src and packages/*/src; a policy's own conditions
+// beyond being changed at all; ENABLE / DISABLE / FORCE ROW LEVEL SECURITY; DROP POLICY and DROP FUNCTION; a company
+// check that is not a call of br_tenant() (another function, or a quoted name in another case); GRANT and REVOKE; the
+// SQL in scripts/postgres/; and SQL or TypeScript that builds these at run time other than the forms named above.
+// Code outside a function is read too: its owner is "(top level)".
+// .github/workflows/guard-patches.yml runs this plan on every pull request.
+
+const migrationFile = /^(?:apps|packages)\/[^/]+\/migrations\/[^/]+\.sql$/;
+const routeFile = (file) => /^(?:apps|packages)\/[^/]+\/src\/.+\.[cm]?[jt]s$/.test(file) && !notProduct.test(file);
+const exemptionMark = (file) => (file.endsWith('.sql') ? '--' : '//');
+const guardText = /\bsecurity\s+definer\b|\b(?:create|alter)\s+policy\b/i;
+
+/** The tokens of SQL from `from` to `to`: { type, value, at, end }. Words are lower case; a $tag$ body is one token. */
+function sqlTokens(source, from = 0, to = source.length) {
+  const list = [];
+  const at = (pattern, i) => {
+    pattern.lastIndex = i;
+    const found = pattern.exec(source);
+    return found && found.index === i && i + found[0].length <= to ? found[0] : undefined;
+  };
+  const fail = (what, i) => { throw new Error(`${what} at line ${String(lineOf(source, i))} does not end`); };
+  let i = from;
+  while (i < to) {
+    const start = i;
+    let token;
+    if (/\s/u.test(source[i])) {
+      i += 1;
+      continue;
+    } else if (source.startsWith('--', i)) {
+      const end = source.indexOf('\n', i);
+      i = end < 0 || end > to ? to : end;
+      continue;
+    } else if (source.startsWith('/*', i)) {
+      let depth = 0;
+      do {
+        if (i >= to) fail('a comment', start);
+        if (source.startsWith('/*', i)) { depth += 1; i += 2; } else if (source.startsWith('*/', i)) { depth -= 1; i += 2; } else i += 1;
+      } while (depth > 0);
+      continue;
+    } else if (at(/\$\d+/y, i)) {
+      token = { type: 'param', value: at(/\$\d+/y, i) };
+      i += token.value.length;
+    } else if (at(/\$(?:[A-Za-z_\u0080-\uffff][\w\u0080-\uffff]*)?\$/y, i)) {
+      const tag = at(/\$(?:[A-Za-z_\u0080-\uffff][\w\u0080-\uffff]*)?\$/y, i);
+      const end = source.indexOf(tag, i + tag.length);
+      if (end < 0 || end + tag.length > to) fail('a $$ body', start);
+      token = { type: 'body', value: source.slice(i + tag.length, end), from: i + tag.length, to: end };
+      i = end + tag.length;
+    } else if (at(/(?:[eE]|[bBxXnN]|[uU]&)?'/y, i)) {
+      const escapes = /^[eE]/.test(source[i]);
+      i += at(/(?:[eE]|[bBxXnN]|[uU]&)?'/y, i).length;
+      const inner = i;
+      for (;;) {
+        if (i >= to) fail('a text', start);
+        if (escapes && source[i] === '\\') i += 2;
+        else if (source.startsWith("''", i)) i += 2;
+        else if (source[i] === "'") break;
+        else i += 1;
+      }
+      token = { type: 'text', value: source.slice(inner, i) };
+      i += 1;
+    } else if (at(/(?:[uU]&)?"/y, i)) {
+      i += at(/(?:[uU]&)?"/y, i).length;
+      const inner = i;
+      for (;;) {
+        if (i >= to) fail('a quoted name', start);
+        if (source.startsWith('""', i)) i += 2;
+        else if (source[i] === '"') break;
+        else i += 1;
+      }
+      token = { type: 'quoted', value: source.slice(inner, i) };
+      i += 1;
+    } else if (at(/[A-Za-z_\u0080-\uffff][\w$\u0080-\uffff]*/y, i)) {
+      const word = at(/[A-Za-z_\u0080-\uffff][\w$\u0080-\uffff]*/y, i);
+      token = { type: 'word', value: word.toLowerCase() };
+      i += word.length;
+    } else if (at(/(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/y, i)) {
+      token = { type: 'number', value: at(/(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/y, i) };
+      i += token.value.length;
+    } else if (source.startsWith('::', i)) {
+      token = { type: 'punct', value: '::' };
+      i += 2;
+    } else if ('()[],;.:'.includes(source[i])) {
+      token = { type: 'punct', value: source[i] };
+      i += 1;
+    } else if ('+-*/<>=~!@#%^&|`?'.includes(source[i])) {
+      let j = i;
+      while (j < to && '+-*/<>=~!@#%^&|`?'.includes(source[j]) && !source.startsWith('--', j) && !source.startsWith('/*', j)) j += 1;
+      token = { type: 'op', value: source.slice(i, j) };
+      i = j;
+    } else {
+      throw new Error(`${quote(source[i])} at line ${String(lineOf(source, i))} is not SQL this can read`);
+    }
+    list.push({ ...token, at: start, end: i });
+  }
+  return list;
+}
+
+function lineOf(source, at) {
+  let line = 1;
+  for (let i = source.indexOf('\n'); i >= 0 && i < at; i = source.indexOf('\n', i + 1)) line += 1;
+  return line;
+}
+const wordOf = (token) => (token?.type === 'word' ? token.value : undefined);
+const isName = (token) => token?.type === 'word' || token?.type === 'quoted';
+const normal = (tokens) => tokens.map(({ type, value }) => `${type}:${value}`).join(' ');
+const shown = (source, first, last) => source.slice(first.at, last.end).replace(/\s+/g, ' ');
+
+/** The name at `i`, with its schema left out: { name, next }, or undefined. */
+function sqlName(tokens, i) {
+  let name;
+  for (;;) {
+    if (!isName(tokens[i])) return undefined;
+    name = tokens[i].value;
+    if (!isPunct(tokens[i + 1], '.')) return { name, next: i + 1 };
+    i += 2;
+  }
+}
+
+/** Whether tokens make a security definer function or a policy, also inside their texts and $$ bodies. */
+function makesGuard(source, tokens) {
+  return tokens.some((token, i) => (wordOf(token) === 'security' && wordOf(tokens[i + 1]) === 'definer')
+    || (['create', 'alter'].includes(wordOf(token)) && wordOf(tokens[i + 1]) === 'policy')
+    || inner(source, token));
+}
+/** Whether a text or $$ body makes a security definer function or a policy. */
+function inner(source, token) {
+  if (token.type === 'text') return guardText.test(token.value);
+  if (token.type !== 'body') return false;
+  try {
+    return makesGuard(source, sqlTokens(source, token.from, token.to));
+  } catch {
+    return guardText.test(token.value);
+  }
+}
+
+const operand = (token) => ['word', 'quoted', 'param', 'text', 'number'].includes(token?.type);
+const symmetric = new Set(['=', '<>', '!=']);
+// br_tenant, BR_TENANT or "br_tenant": a quoted name keeps its case, so "BR_TENANT" is another function.
+const isTenant = (token) => isName(token) && token.value === 'br_tenant';
+
+/** The company check of the br_tenant() call at `i` of a body: { text, canon, from, to }, from and to where it is. */
+function companyCheck(source, tokens, i) {
+  // <schema>.br_tenant(): the schema is part of the call.
+  let first = i;
+  while (isPunct(tokens[first - 1], '.') && isName(tokens[first - 2])) first -= 2;
+  const call = { first: tokens[first], last: tokens[i + 2] };
+  const compared = (op, other) => {
+    const [a, b] = [normal(other.slice()), 'br_tenant()'].sort();
+    return `${a} ${op === '!=' ? '<>' : op} ${b}`;
+  };
+  // After: br_tenant() = x, br_tenant() IS [NOT] DISTINCT FROM x, br_tenant() IS [NOT] NULL
+  const after = (() => {
+    let j = i + 3;
+    let op;
+    const not = wordOf(tokens[j + 1]) === 'not' ? 1 : 0;
+    if (wordOf(tokens[j]) === 'is' && wordOf(tokens[j + 1 + not]) === 'null') {
+      return { canon: `br_tenant() ${not ? 'is not null' : 'is null'}`, first: call.first, last: tokens[j + 1 + not] };
+    }
+    if (tokens[j]?.type === 'op' && symmetric.has(tokens[j].value)) { op = tokens[j].value; j += 1; } else if (wordOf(tokens[j]) === 'is') {
+      const not = wordOf(tokens[j + 1]) === 'not' ? 1 : 0;
+      if (wordOf(tokens[j + 1 + not]) !== 'distinct' || wordOf(tokens[j + 2 + not]) !== 'from') return undefined;
+      op = not ? 'is not distinct from' : 'is distinct from';
+      j += 3 + not;
+    } else return undefined;
+    if (!operand(tokens[j])) return undefined;
+    let end = j;
+    while (isPunct(tokens[end + 1], '.') && operand(tokens[end + 2])) end += 2;
+    return { op, other: tokens.slice(j, end + 1), first: call.first, last: tokens[end] };
+  })();
+  const before = (() => {
+    let j = first - 1;
+    let op;
+    if (tokens[j]?.type === 'op' && symmetric.has(tokens[j].value)) { op = tokens[j].value; j -= 1; } else if (wordOf(tokens[j]) === 'from' && wordOf(tokens[j - 1]) === 'distinct') {
+      const not = wordOf(tokens[j - 2]) === 'not' ? 1 : 0;
+      if (wordOf(tokens[j - 2 - not]) !== 'is') return undefined;
+      op = not ? 'is not distinct from' : 'is distinct from';
+      j -= 3 + not;
+    } else return undefined;
+    if (!operand(tokens[j])) return undefined;
+    let start = j;
+    while (isPunct(tokens[start - 1], '.') && operand(tokens[start - 2])) start -= 2;
+    return { op, other: tokens.slice(start, j + 1), first: tokens[start], last: call.last };
+  })();
+  const found = before ?? after;
+  if (found) {
+    return { text: shown(source, found.first, found.last), canon: found.canon ?? compared(found.op, found.other), from: found.first.at, to: found.last.end };
+  }
+  // Not a comparison this knows: the tokens around the call stand for it, and its line shows where it is.
+  const around = [tokens[first - 1], ...tokens.slice(first, i + 3), tokens[i + 3]].filter(Boolean);
+  const start = source.lastIndexOf('\n', call.first.at) + 1;
+  const end = source.indexOf('\n', call.first.at);
+  return {
+    text: source.slice(start, end < 0 ? source.length : end).replace(/\s+/g, ' ').trim().slice(0, 100), canon: normal(around),
+    from: around[0].at, to: around.at(-1).end,
+  };
+}
+
+/**
+ * The guards of a migration: [{ kind, identity, key, at, spans, label, ... }]. `identity` names a function or policy,
+ * `key` is it with all that a patch could change, `spans` are where its own code is: [[from, to]] in `source`. Throws
+ * when the file cannot be read at all.
+ */
+function readSql(source) {
+  const tokens = sqlTokens(source);
+  const statements = [[]];
+  for (const token of tokens) {
+    if (isPunct(token, ';')) statements.push([]);
+    else statements.at(-1).push(token);
+  }
+  const guards = [];
+  const unreadable = (statement, what, how) => guards.push({
+    kind: 'unreadable', key: 'unreadable\0' + normal(statement), at: statement[0].at, label: what, how,
+  });
+  const dynamic = (statement) => unreadable(statement, 'a statement that makes a security definer function or a policy in a way this cannot read',
+    'write it as a plain CREATE FUNCTION or CREATE POLICY statement');
+  for (const statement of statements.filter((list) => list.length)) {
+    const words = statement.slice(0, 4).map(wordOf);
+    const replace = words[1] === 'or' && words[2] === 'replace' ? 2 : 0;
+    if (words[0] === 'create' && ['function', 'procedure'].includes(words[1 + replace])) {
+      const named = sqlName(statement, 2 + replace);
+      if (!named || !isPunct(statement[named.next], '(')) {
+        if (makesGuard(source, statement)) dynamic(statement);
+        continue;
+      }
+      const { name } = named;
+      let close = named.next;
+      for (let depth = 0; close < statement.length; close += 1) {
+        if (isPunct(statement[close], '(')) depth += 1;
+        if (isPunct(statement[close], ')')) depth -= 1;
+        if (depth === 0) break;
+      }
+      const identity = `function\0${name}\0${normal(statement.slice(named.next + 1, close))}`;
+      let definer = false;
+      let body;
+      for (let i = close + 1, depth = 0; i < statement.length; i += 1) {
+        if (isPunct(statement[i], '(')) depth += 1;
+        if (isPunct(statement[i], ')')) depth -= 1;
+        if (depth) continue;
+        if (wordOf(statement[i]) === 'security' && wordOf(statement[i + 1]) === 'definer') definer = true;
+        if (wordOf(statement[i]) === 'as' && !body) body = statement[i + 1];
+      }
+      if (statement.some((token) => inner(source, token))) {
+        unreadable(statement, `function ${name}, which makes a security definer function or a policy in its body`, 'make it in a statement of its own');
+        continue;
+      }
+      if (!definer) continue;
+      if (body?.type !== 'body') {
+        unreadable(statement, `function ${name}, which has no $$ body`, 'write its body as AS $$ ... $$');
+        continue;
+      }
+      let inside;
+      try {
+        inside = sqlTokens(source, body.from, body.to);
+      } catch (error) {
+        unreadable(statement, `function ${name}, whose body this cannot read (${error.message})`, 'write its body as plain SQL');
+        continue;
+      }
+      guards.push({
+        kind: 'function', identity, key: `${identity}\0${normal(inside)}`, at: statement[0].at, spans: [[body.from, body.to]], name, label: `function ${name}`,
+      });
+      for (const [i, token] of inside.entries()) {
+        if (!isTenant(token) || !isPunct(inside[i + 1], '(') || !isPunct(inside[i + 2], ')')) continue;
+        const { text, canon, from, to } = companyCheck(source, inside, i);
+        guards.push({
+          kind: 'company', identity, key: `${identity}\0company\0${canon}`, at: token.at, spans: [[from, to]], name, text,
+          label: `company check ${quote(text)} in function ${name}`,
+        });
+      }
+    } else if ((words[0] === 'create' || words[0] === 'alter') && words[1] === 'policy') {
+      const named = sqlName(statement, 2);
+      const table = named && wordOf(statement[named.next]) === 'on' ? sqlName(statement, named.next + 1) : undefined;
+      if (!table) {
+        unreadable(statement, 'a policy statement this cannot read', 'write it as CREATE POLICY <name> ON <table> ...');
+        continue;
+      }
+      if (words[0] === 'alter' && wordOf(statement[table.next]) === 'rename') continue;
+      const identity = `${words[0]} policy\0${named.name}\0${table.name}`;
+      guards.push({
+        kind: 'policy', identity, key: `${identity}\0${normal(statement)}`, at: statement[0].at, spans: [[statement[0].at, statement.at(-1).end]],
+        name: named.name, label: `policy ${named.name} on ${table.name}`,
+      });
+    } else if (makesGuard(source, statement)) {
+      dynamic(statement);
+    }
+  }
+  return guards;
+}
+
+const routeMethods = new Set(['get', 'post', 'put', 'patch', 'delete', 'all', 'on', 'use']);
+const controlWords = new Set(['if', 'for', 'while', 'switch', 'catch', 'with', 'function']);
+
+/** For each token, the bracket it is directly in (-1 for none), and for each closing bracket the one it closes. */
+function nesting(list) {
+  const parent = [];
+  const opener = new Map();
+  const open = [];
+  for (const [i, token] of list.entries()) {
+    parent.push(open.at(-1) ?? -1);
+    if (token.type !== 'punct') continue;
+    if ('([{'.includes(token.value)) open.push(i);
+    if (')]}'.includes(token.value)) {
+      opener.set(i, open.pop());
+      parent[i] = open.at(-1) ?? -1;
+    }
+  }
+  return { parent, opener };
+}
+
+/** From the end of a TypeScript return type back to the ")" before it, or `j` when there is no such type. */
+function beforeReturnType(list, j) {
+  for (let i = j; i > 0 && j - i < 40; i -= 1) {
+    const token = list[i];
+    if (isPunct(token, ':') && isPunct(list[i - 1], ')')) return i - 1;
+    if (!(token.type === 'word' || token.type === 'text' || (token.type === 'punct' && '.<>|&,?[]'.includes(token.value)))) return j;
+  }
+  return j;
+}
+
+/** The name of the function whose body is the "{" at `k`, or undefined when it has none. */
+function blockName(list, nest, k) {
+  const arrow = isPunct(list[k - 1], '>') && isPunct(list[k - 2], '=');
+  const end = beforeReturnType(list, k - (arrow ? 3 : 1));
+  const params = isPunct(list[end], ')') ? nest.opener.get(end) : arrow && list[end]?.type === 'word' ? end : undefined;
+  if (params === undefined) return undefined;
+  if (!arrow) {
+    // function name<T>(...) {: past the type parameters.
+    let w = params - 1;
+    for (let depth = 0; isPunct(list[w], '>') || depth > 0; w -= 1) {
+      if (w <= 0) return undefined;
+      if (isPunct(list[w], '>')) depth += 1;
+      if (isPunct(list[w], '<')) depth -= 1;
+      if (depth === 0) { w -= 1; break; }
+    }
+    const word = list[w];
+    return word?.type === 'word' && !controlWords.has(word.value) ? word.value : undefined;
+  }
+  const before = params - (list[params - 1]?.value === 'async' ? 2 : 1);
+  if ((isPunct(list[before], '=') || isPunct(list[before], ':')) && list[before - 1]?.type === 'word') {
+    // const name: Type = (...) => {
+    if (isPunct(list[before], '=') && isPunct(list[before - 2], ':') && list[before - 3]?.type === 'word') return list[before - 3].value;
+    return list[before - 1].value;
+  }
+  const call = nest.parent[params];
+  const method = list[call - 1];
+  if (call >= 0 && isPunct(list[call], '(') && method?.type === 'word' && routeMethods.has(method.value) && isPunct(list[call - 2], '.')) {
+    const [first] = argumentsAt(list, call);
+    const route = first?.length === 1 && first[0].type === 'text' ? first[0].parts.map((part) => part ?? '…').join('') : '…';
+    return `${method.value} '${route}'`;
+  }
+  return undefined;
+}
+
+/** The function a token is in: its name, the route it handles, or "(top level)". */
+function ownerOf(list, nest, i) {
+  for (let k = nest.parent[i]; k >= 0; k = nest.parent[k]) {
+    const name = isPunct(list[k], '{') ? blockName(list, nest, k) : undefined;
+    if (name) return name;
+  }
+  return '(top level)';
+}
+
+const normalJs = (tokens) => tokens.map((token) => (token.type === 'text' ? JSON.stringify(token.parts) : token.value)).join(' ');
+
+/** The guards of an API source file: each `throw new ApiError('FORBIDDEN')` under an if, and the ones this cannot read. */
+function readRoutes(source) {
+  const { list } = scan(source, 0, false, true);
+  pairBrackets(list);
+  const nest = nesting(list);
+  const guards = [];
+  const declares = (token) => ['const', 'let', 'var'].includes(wordOf(token));
+  // An "=" that gives a value: not ==, ===, !=, <=, >= or =>.
+  const assigns = (j) => isPunct(list[j], '=') && !isPunct(list[j + 1], '=') && !isPunct(list[j + 1], '>')
+    && !(list[j - 1]?.type === 'punct' && '=!<>'.includes(list[j - 1].value) && list[j - 1].at + 1 === list[j].at);
+  // An "=" that gives a value right after the ">" of a type: let X: Foo<A>= errors. In a >= b no "<" is open.
+  const assignsAfterType = (j) => isPunct(list[j], '=') && isPunct(list[j - 1], '>') && angleOpen(j - 2) !== undefined;
+  // The type written after a name or a { } of const, let or var: const { ApiError: X }: { ... } = errors, const x: { ... }.
+  const typed = (b) => isPunct(list[b - 1], ':')
+    && ((isPunct(list[b - 2], '}') && pattern(nest.opener.get(b - 2))) || (list[b - 2]?.type === 'word' && declares(list[b - 3])));
+  // A { } that takes values out of an object: after const, let or var, before "=", or as a value in one; not a type.
+  const pattern = (b) => isPunct(list[b], '{') && !typed(b)
+    && (declares(list[b - 1]) || assigns(list[b].close + 1) || (isPunct(list[b - 1], ':') && pattern(nest.parent[b])));
+  // The ">" of "=>", which closes no angle brackets.
+  const arrowEnd = (j) => isPunct(list[j], '>') && isPunct(list[j - 1], '=') && list[j - 1].at + 1 === list[j].at;
+  // Back from `j`, past what is in brackets: the "<" of the angle brackets `j` is in, or undefined.
+  const angleOpen = (j) => {
+    for (let depth = 0; j >= 0; j -= 1) {
+      const { type, value } = list[j];
+      if (type !== 'punct') continue;
+      if (')]}'.includes(value)) j = nest.opener.get(j);
+      else if ('([{;'.includes(value)) return undefined;
+      else if (value === '>' && !arrowEnd(j)) depth += 1;
+      else if (value === '<' && (depth -= 1) < 0) return j;
+    }
+    return undefined;
+  };
+  // Whether the word type or interface before the name at `j` is a value and declares nothing: a word that declares has
+  // its name on the same line, with only spaces between them.
+  const apart = (j) => list[j]?.type === 'word' && ['type', 'interface'].includes(wordOf(list[j - 1]))
+    && !/^[ \t]+$/.test(source.slice(list[j - 1].at + list[j - 1].value.length, list[j].at));
+  // Whether the "<" at `p` opens the parameters of a type: type X<, interface X<, class X<, function f<, function* f<,
+  // function <, or those of an arrow function, where no value can stand before a "<" (= <, (<, , <, : <, ? <).
+  const typeParameters = (p) => p !== undefined && !apart(p - 1) && (
+    (list[p - 1]?.type === 'word' && (['type', 'interface', 'class', 'function'].includes(wordOf(list[p - 2]))
+      || (isPunct(list[p - 2], '*') && wordOf(list[p - 3]) === 'function')))
+    || wordOf(list[p - 1]) === 'function'
+    || ['=', '(', ',', ':', '?'].some((mark) => isPunct(list[p - 1], mark)));
+  // Whether the "<" at `p` opens the parameters of a type alias: type X<.
+  const aliasParameters = (p) => p !== undefined && !apart(p - 1) && list[p - 1]?.type === 'word' && wordOf(list[p - 2]) === 'type';
+  // Round brackets that hold one value, and not the arguments of a call: = (X), new (X), return (X), but not f(X).
+  const groups = (p) => isPunct(list[p], '(') && !isPunct(list[p - 1], ')') && !isPunct(list[p - 1], ']')
+    && (list[p - 1]?.type !== 'word' || beforeExpression.has(list[p - 1].value) || ['default', 'extends'].includes(list[p - 1].value));
+  // Whether the word at `k` is one of the names in the { } of an import or export: { X }, { a, X }, { type X }.
+  const listed = (k) => isPunct(list[nest.parent[k]], '{')
+    && ['{', ','].some((mark) => isPunct(list[wordOf(list[k - 1]) === 'type' ? k - 2 : k - 1], mark));
+  // Whether the name from `start` to `k` is in brackets of its own, after await, or has a type put on it: (X), await X,
+  // <any>X, X as any, X satisfies Y.
+  const wrapped = (start, k) => (groups(start - 1) && isPunct(list[k + 1], ')'))
+    || wordOf(list[start - 1]) === 'await'
+    || (isPunct(list[start - 1], '>') && !arrowEnd(start - 1) && angleOpen(start - 2) !== undefined)
+    || (['as', 'satisfies'].includes(wordOf(list[k + 1])) && !listed(k));
+  const keep = 'keep it as const <name> = ApiError, const <name> = <module>.ApiError, const { ApiError: <name> } = <module>, or import { ApiError as <name> }';
+  /**
+   * Where the ApiError named at `k` goes on to another name in this file: { name } for one this follows, { lost } (the
+   * tokens, what it is) for one it cannot, or undefined when it does not go on.
+   */
+  const follow = (k) => {
+    const token = list[k];
+    if (token.type !== 'word' || isPunct(list[k + 1], '.')) return undefined;
+    const b = nest.parent[k];
+    if (token.value === 'ApiError' && pattern(b) && (isPunct(list[k - 1], '{') || isPunct(list[k - 1], ','))) {
+      // const { ApiError: X } = errors: X is ApiError too. const { ApiError } = errors keeps its name.
+      if (!isPunct(list[k + 1], ':')) return undefined;
+      if (list[k + 2]?.type === 'word' && [',', '}', '='].some((mark) => isPunct(list[k + 3], mark))) return { name: list[k + 2].value };
+      return { lost: [k, list[k + 2]?.close ?? k + 2, 'ApiError taken out of an object into a name this cannot follow'] };
+    }
+    let start = k;
+    while (isPunct(list[start - 1], '.') && list[start - 2]?.type === 'word') start -= 2;
+    if (token.value === 'ApiError' && isPunct(list[start - 1], '.')) {
+      // Taken out of what a call or brackets give: require('./http.ts').ApiError, (await import('./http.ts')).ApiError,
+      // errors?.ApiError. import('./http.ts').ApiError without await is a type: a module not loaded has no ApiError.
+      const close = start - 2;
+      const open = isPunct(list[close], ')') || isPunct(list[close], ']') ? nest.opener.get(close) : close;
+      if (isPunct(list[close], ')') && wordOf(list[open - 1]) === 'import' && wordOf(list[open - 2]) !== 'await') return undefined;
+      return { lost: [list[open - 1]?.type === 'word' ? open - 1 : Math.max(open, 0), k, 'ApiError taken out of a value this cannot follow'] };
+    }
+    if (start === k ? !names.has(token.value) : token.value !== 'ApiError') return undefined;
+    const shownName = list.slice(start, k + 1).map(({ value }) => value).join('');
+    if (assigns(start - 1) || assignsAfterType(start - 1)) {
+      const kept = { lost: [Math.max(start - 2, 0), k, `${shownName} kept under a name this cannot follow`] };
+      // const X = ApiError, const X = errors.ApiError. A type of that name (type X = ApiError) is no value.
+      if (list[start - 2]?.type === 'word' && declares(list[start - 3])) return { name: list[start - 2].value };
+      if (apart(start - 2)) return kept;
+      if (list[start - 2]?.type === 'word' && wordOf(list[start - 3]) === 'type') return undefined;
+      // Nor is a type with parameters (type X<T> = ApiError), or the type a parameter of a type has when none is given
+      // (function f<E = ApiError>).
+      if (isPunct(list[start - 2], '>') && aliasParameters(angleOpen(start - 3))) return undefined;
+      if (typeParameters(angleOpen(start - 2))) return undefined;
+      return kept;
+    }
+    if (wordOf(list[start - 1]) === 'return') return { lost: [start - 1, k, `${shownName} given out by return`] };
+    if (wrapped(start, k)) return { lost: [Math.max(start - 1, 0), k, `${shownName} used as a value this cannot follow`] };
+    // import { ApiError as X }
+    if (token.value === 'ApiError' && wordOf(list[k + 1]) === 'as' && list[k + 2]?.type === 'word') return { name: list[k + 2].value };
+    return undefined;
+  };
+  // The names ApiError goes by in this file: its own, and those it is imported as, kept in or taken out as, also
+  // through one another (const A = ApiError; const B = A).
+  const names = new Set(['ApiError']);
+  for (let size = 0; size !== names.size;) {
+    size = names.size;
+    for (const k of list.keys()) {
+      const name = follow(k)?.name;
+      if (name !== undefined) names.add(name);
+    }
+  }
+  const how = "write each refusal as if (<condition>) throw new ApiError('FORBIDDEN', ...)";
+  const unreadable = (i, from, to, what, fix) => {
+    const owner = ownerOf(list, nest, i);
+    guards.push({ kind: 'unreadable', key: `route\0${owner}\0unreadable\0${normalJs(list.slice(from, to + 1))}`, at: list[i].at, label: `${what}, in ${owner}`, how: fix });
+  };
+  for (const [i, token] of list.entries()) {
+    if (token.type !== 'word' || !names.has(token.value)) continue;
+    const lost = follow(i)?.lost;
+    if (lost) {
+      unreadable(i, lost[0], lost[1], lost[2], keep);
+      continue;
+    }
+    // ApiError or errors.ApiError: `start` is where its name starts.
+    let start = i;
+    while (isPunct(list[start - 1], '.') && list[start - 2]?.type === 'word') start -= 2;
+    if (wordOf(list[start - 1]) === 'extends') {
+      unreadable(i, start - 1, i, `a class that extends ${token.value}`, `throw ${token.value} itself`);
+      continue;
+    }
+    if (isPunct(list[i + 1], '.') && list[i + 2]?.type === 'word' && isPunct(list[i + 3], '(')) {
+      unreadable(i, start, list[i + 3].close, `an ApiError made by ${token.value}.${list[i + 2].value}()`, how);
+      continue;
+    }
+    if (!isPunct(list[i + 1], '(')) continue;
+    // new ApiError(...) or new errors.ApiError(...): `made` is where "new" is.
+    const made = start - 1;
+    if (wordOf(list[made]) !== 'new' || isPunct(list[made - 1], '.')) continue;
+    const [code] = argumentsAt(list, i + 1);
+    const literal = code?.length === 1 && code[0].type === 'text' && !code[0].parts.includes(hole) ? code[0].parts.join('') : undefined;
+    if (literal !== undefined && literal !== 'FORBIDDEN') continue;
+    const owner = ownerOf(list, nest, i);
+    // The ")" of the if: right before the throw, or before the "{" of the block the throw is directly in.
+    let close;
+    if (literal !== undefined && wordOf(list[made - 1]) === 'throw') {
+      const block = nest.parent[made - 1];
+      close = isPunct(list[made - 2], ')') ? made - 2 : isPunct(list[block], '{') && isPunct(list[block - 1], ')') ? block - 1 : undefined;
+    }
+    const open = close === undefined ? undefined : nest.opener.get(close);
+    if (open === undefined || wordOf(list[open - 1]) !== 'if' || open + 1 >= close) {
+      unreadable(i, made, list[i + 1].close, literal === undefined ? 'an ApiError whose code is not a plain text' : 'a FORBIDDEN refusal that is not directly under an if', how);
+      continue;
+    }
+    const condition = list.slice(open + 1, close);
+    const text = source.slice(condition[0].at, list[close].at).replace(/\s+/g, ' ').trim();
+    // Its own code: the if with its condition, and the throw.
+    const spans = [[list[open - 1].at, list[close].at + 1], [list[made - 1].at, list[list[i + 1].close].at + 1]];
+    guards.push({
+      kind: 'route', key: `route\0${owner}\0${normalJs(condition)}`, at: list[open - 1].at, spans, owner, text, label: `route check ${quote(text)} in ${owner}`,
+    });
+  }
+  return guards;
+}
+
+/** The guards of a file, or one that says the file cannot be read. */
+function guardsOf(file, source) {
+  // A source file that never names ApiError has no refusal of this kind, and is not read.
+  if (!migrationFile.test(file) && !/\bApiError\b/.test(source)) return [];
+  try {
+    return migrationFile.test(file) ? readSql(source) : readRoutes(source);
+  } catch (error) {
+    return [{ kind: 'unreadable', key: 'file\0' + file, at: 0, label: `${file}, which this cannot read (${error.message})`, how: 'write it so that it can be read', whole: true }];
+  }
+}
+
+/** How many times each key and each function or policy is in a file. */
+function counted(guards) {
+  const keys = new Map();
+  const names = new Map();
+  const add = (map, key) => map.set(key, (map.get(key) ?? 0) + 1);
+  for (const { kind, identity, key } of guards) {
+    add(keys, key);
+    if (kind === 'function' || kind === 'policy') add(names, identity);
+  }
+  return { keys, names };
+}
+
+/**
+ * Whether a patch breaks this one guard: it changes the guard's own code (`hit`: the guards whose code it changes), the
+ * file then has as many fewer guards that read like it as it changes, and it still has the function or policy the
+ * guard is in. A patch that changes two guards that read the same but takes away one may have broken either.
+ */
+const breaks = (guard, hit, before, after) => {
+  const same = hit.filter(({ key }) => key === guard.key);
+  return same.includes(guard)
+    && (guard.identity === undefined || after.names.get(guard.identity) === before.names.get(guard.identity))
+    && before.keys.get(guard.key) - (after.keys.get(guard.key) ?? 0) === same.length;
+};
+
+/** Where `patched` changes `blob` (whose text is `source`): [{ from, to }] in `source`, `from` equal to `to` where it only adds. */
+function changedRanges(root, source, blob, patched) {
+  const starts = [0];
+  for (let i = source.indexOf('\n'); i >= 0; i = source.indexOf('\n', i + 1)) starts.push(i + 1);
+  const ranges = [];
+  const add = (hunk) => {
+    if (!hunk) return;
+    // Of the lines it takes out and puts in, only what differs: the same text at the start and at the end is left out.
+    const old = hunk.minus.join('\n');
+    const now = hunk.plus.join('\n');
+    const at = hunk.old ? starts[hunk.start - 1] : (starts[hunk.start] ?? source.length);
+    let head = 0;
+    while (head < old.length && head < now.length && old[head] === now[head]) head += 1;
+    let tail = 0;
+    while (tail < old.length - head && tail < now.length - head && old[old.length - 1 - tail] === now[now.length - 1 - tail]) tail += 1;
+    ranges.push({ from: at + head, to: at + old.length - tail });
+  };
+  let hunk;
+  for (const line of git(root, ['diff', '-U0', '--no-color', '--no-ext-diff', '--no-textconv', blob, patched]).split('\n')) {
+    const found = /^@@ -(\d+)(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(line);
+    if (found) {
+      add(hunk);
+      hunk = { start: Number(found[1]), old: Number(found[2] ?? '1'), now: Number(found[3] ?? '1'), minus: [], plus: [] };
+    } else if (hunk && line.startsWith('-') && hunk.minus.length < hunk.old) {
+      hunk.minus.push(line.slice(1));
+    } else if (hunk && line.startsWith('+') && hunk.plus.length < hunk.now) {
+      hunk.plus.push(line.slice(1));
+    }
+  }
+  add(hunk);
+  return ranges;
+}
+
+/** Whether a change ({ from, to }) is in the code [from, to] of a guard; one that only adds counts at its edges too. */
+const touches = (change, [from, to]) => (change.from === change.to ? from <= change.from && change.from <= to : change.from < to && from < change.to);
+
+/** The patches in test/mutations/ that name `file`, the branch's own first. */
+function patchesFor(branch, file) {
+  let found;
+  try {
+    found = git(branch.root, ['grep', '-l', '-F', '-e', `diff --git a/${file} b/${file}`, 'HEAD', '--', folder]);
+  } catch (error) {
+    if (error.status === 1) return [];
+    throw error;
+  }
+  const names = found.split('\n').map((line) => line.replace(/^HEAD:/, '')).filter((name) => patchName.test(name));
+  return names.toSorted((a, b) => Number(branch.changed.has(b)) - Number(branch.changed.has(a)) || a.localeCompare(b));
+}
+
+/**
+ * For each new guard of a file ({ guard, patches }), adds to `patches` the names of the patches that break it. Stops
+ * when each has `enough`: as many as there are new guards in all, so that each can still get a patch of its own.
+ */
+function patchesBreaking(branch, file, source, guards, fresh, enough) {
+  if (!/^[A-Za-z0-9._/-]+$/.test(file)) return;
+  const before = counted(guards);
+  const blob = git(branch.root, ['rev-parse', 'HEAD:' + file]).trim();
+  const temp = mkdtempSync(path.join(tmpdir(), 'mutation-guard-'));
+  try {
+    const env = { GIT_INDEX_FILE: path.join(temp, 'index') };
+    const patchFile = path.join(temp, 'patch');
+    for (const name of patchesFor(branch, file)) {
+      if (fresh.every(({ patches }) => patches.length >= enough)) break;
+      writeFileSync(patchFile, git(branch.root, ['cat-file', 'blob', 'HEAD:' + name]));
+      git(branch.root, ['update-index', '--add', '--cacheinfo', `${branch.modes.get(file)},${blob},${file}`], env);
+      try {
+        git(branch.root, ['apply', '--cached', '--include=' + file, '--whitespace=nowarn', patchFile], env);
+      } catch {
+        continue;
+      }
+      const patched = git(branch.root, ['rev-parse', ':' + file], env).trim();
+      if (patched === blob) continue;
+      const read = guardsOf(file, git(branch.root, ['cat-file', 'blob', patched]));
+      // A file the patch leaves unreadable says nothing about one guard.
+      if (read.some(({ whole }) => whole)) continue;
+      const after = counted(read);
+      const changes = changedRanges(branch.root, source, blob, patched);
+      const hit = guards.filter(({ spans = [] }) => spans.some((span) => changes.some((change) => touches(change, span))));
+      for (const item of fresh) if (breaks(item.guard, hit, before, after)) item.patches.push(name);
+    }
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+}
+
+/** The lines the branch adds to a file, by number. */
+function addedLines(branch, file) {
+  const lines = new Set();
+  const diff = git(branch.root, ['diff', '-U0', '--no-color', '--no-ext-diff', '--no-textconv', branch.base, 'HEAD', '--', file]);
+  for (const [, start, count = '1'] of diff.matchAll(/^@@ -\S+ \+(\d+)(?:,(\d+))? @@/gm)) {
+    for (let n = 0; n < Number(count); n += 1) lines.add(Number(start) + n);
+  }
+  return lines;
+}
+
+/** The lines the code of a guard is on. */
+function linesOf(source, guard) {
+  return (guard.spans ?? [[guard.at, guard.at]]).flatMap(([from, to]) => {
+    const first = lineOf(source, from);
+    return Array.from({ length: lineOf(source, Math.max(from, to - 1)) - first + 1 }, (_, n) => first + n);
+  });
+}
+
+/** The reason of a "no mutation patch: <why>" comment the branch adds in the comment lines right above `line`. */
+function exemptionAbove(lines, line, mark, added) {
+  for (let n = line - 1; n >= 1 && lines[n - 1].trim().startsWith(mark); n -= 1) {
+    const reason = /^(?:--|\/\/)\s*no mutation patch:(.*)$/.exec(lines[n - 1].trim())?.[1].trim();
+    if (reason !== undefined && added.has(n)) return reason;
+  }
+  return undefined;
+}
+
+// A reason says why no patch can break the guard, in at least 10 letters or digits.
+const enoughReason = (reason) => (reason.match(/[\p{L}\p{N}]/gu) ?? []).length >= 10;
+
+const patchAdvice = (what) => `add ${folder}<name>.patch that breaks ${what}, with # test: and # expect-red: of the test that catches it`;
+const advice = {
+  function: ({ name }) => patchAdvice('one check in ' + name),
+  company: ({ name }) => patchAdvice('this company check in ' + name),
+  policy: ({ name }) => patchAdvice('one condition of policy ' + name),
+  route: () => patchAdvice('this check (its condition or its throw)'),
+};
+
+/** The guards this branch adds without a patch of their own that breaks them, and those it exempts: { failures, exempt }. */
+function checkGuards(branch) {
+  const isGuardFile = (file) => migrationFile.test(file) || routeFile(file);
+  const files = branch.changes.filter(({ file }) => isGuardFile(file));
+  // What the changed files had at the base: a guard that is still there, or moved, is not new.
+  const there = new Map();
+  for (const { file } of files.filter(({ status }) => status === 'M' || status === 'D')) {
+    for (const { key } of guardsOf(file, git(branch.root, ['cat-file', 'blob', `${branch.base}:${file}`]))) there.set(key, (there.get(key) ?? 0) + 1);
+  }
+  // In the order of the files and of their guards: a failure, or a new guard ({ guard, place, patches }).
+  const report = [];
+  const exempt = [];
+  const read = [];
+  // Files the branch changes before the ones it adds: what moved into a new file is what is new there.
+  const changed = files.filter(({ status }) => status !== 'D').toSorted((a, b) => Number(a.status === 'A') - Number(b.status === 'A'));
+  for (const { file } of changed) {
+    const source = git(branch.root, ['cat-file', 'blob', 'HEAD:' + file]);
+    const guards = guardsOf(file, source);
+    const lines = source.split('\n');
+    const added = addedLines(branch, file);
+    // Of guards that read the same, the ones on lines the branch adds are the new ones.
+    const isAdded = (guard) => linesOf(source, guard).some((line) => added.has(line));
+    const kept = new Set();
+    for (const guard of guards.toSorted((a, b) => Number(isAdded(a)) - Number(isAdded(b)))) {
+      if ((there.get(guard.key) ?? 0) === 0) continue;
+      there.set(guard.key, there.get(guard.key) - 1);
+      kept.add(guard);
+    }
+    const fresh = [];
+    for (const guard of guards.filter((one) => !kept.has(one))) {
+      const line = lineOf(source, guard.at);
+      const place = guard.whole ? file : `${file}:${String(line)}`;
+      const mark = exemptionMark(file);
+      const reason = guard.whole ? undefined : exemptionAbove(lines, line, mark, added);
+      if (reason !== undefined && !enoughReason(reason)) {
+        report.push(`exemption too short to say why: ${guard.label} (${place}) — write after "${mark} no mutation patch:" why no patch can break this guard, in at least 10 letters or digits`);
+      } else if (reason !== undefined) {
+        exempt.push(`${guard.label} (${place}): ${reason}`);
+      } else if (guard.kind === 'unreadable') {
+        report.push(`guard this cannot read: ${guard.label} (${place}) — ${guard.how}${guard.whole ? '' : `, or put "${mark} no mutation patch: <why>" on the line above it`}`);
+      } else {
+        fresh.push({ guard, place, patches: [] });
+        report.push(fresh.at(-1));
+      }
+    }
+    if (fresh.length) read.push({ file, source, guards, fresh });
+  }
+  const count = read.reduce((sum, { fresh }) => sum + fresh.length, 0);
+  for (const { file, source, guards, fresh } of read) patchesBreaking(branch, file, source, guards, fresh, count);
+  // One patch for one guard. A guard takes a patch that no other has yet, or one whose guard can take another instead;
+  // so as many guards as can each have a patch of their own get one.
+  const holder = new Map();
+  const assign = (item, seen) => item.patches.some((name) => {
+    if (seen.has(name)) return false;
+    seen.add(name);
+    const other = holder.get(name);
+    if (other && !assign(other, seen)) return false;
+    holder.set(name, item);
+    return true;
+  });
+  const covered = new Set();
+  for (const item of report) if (typeof item !== 'string' && assign(item, new Set())) covered.add(item);
+
+  const failures = [];
+  for (const item of report) {
+    if (typeof item === 'string') failures.push(item);
+    else if (!covered.has(item)) failures.push(`guard without a patch: ${item.guard.label} (${item.place}) — ${advice[item.guard.kind](item.guard)}`);
+  }
+  return { failures, exempt };
+}
+
+/**
+ * What to run: the patches this branch adds or changes, or what its list names, and the guards it adds without a patch:
+ * { items, problems: [{ name, why }], guards: { failures, exempt } } (checkGuards; a list is not checked for guards).
+ */
 export function plan(root, base, from = 'changes') {
   const branch = readBranch(root, base);
   const names = from === 'list' ? readList(branch)
@@ -501,7 +1322,7 @@ export function plan(root, base, from = 'changes') {
       problems.push({ name, why: error.message });
     }
   }
-  return { items, problems };
+  return { items, problems, guards: from === 'changes' ? checkGuards(branch) : { failures: [], exempt: [] } };
 }
 
 /**
@@ -810,9 +1631,17 @@ async function main([command, ...rest]) {
     throw new Error('usage: mutation-check.mjs plan --base <commit> --from <changes or list> | run --base <commit> --from <changes or list> --group <n> | summary');
   }
   const root = git(process.cwd(), ['rev-parse', '--show-toplevel']).trim();
-  const { items, problems } = plan(root, base, from);
+  const { items, problems, guards } = plan(root, base, from);
+  for (const line of guards.exempt) console.log('EXEMPT ' + safe(line, 600));
+  // In CI the exemptions also go to the job's summary, where they are seen without opening the log. As an indented code
+  // block, so that a reason shows as plain text and never as Markdown.
+  if (command === 'plan' && process.env.GITHUB_STEP_SUMMARY && guards.exempt.length) {
+    const lines = guards.exempt.map((line) => '    ' + safe(line, 600) + '\n').join('');
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Guards exempted from a mutation patch\n\n${lines}\n`);
+  }
   for (const { name, why } of problems) console.log(`FAIL ${quote(name)}: ${safe(why, 600)}`);
-  if (problems.length) return 1;
+  for (const line of guards.failures) console.log('FAIL ' + safe(line, 600));
+  if (problems.length || guards.failures.length) return 1;
   const groups = split(items, sources[from]);
   if (command === 'plan') {
     for (const { group, env, seconds, items: list } of groups) {

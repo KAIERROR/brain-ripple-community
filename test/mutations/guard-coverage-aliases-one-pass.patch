@@ -1,0 +1,17 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: a FORBIDDEN refusal under a name kept as const X = Y, with Y named further down is a guard too
+# expect-red: names that are given one another in a loop are followed, and the plan ends
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 2a06601b..73bea1b5 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -1016,8 +1016,7 @@ function readRoutes(source) {
+   // The names ApiError goes by in this file: its own, and those it is imported as, kept in or taken out as, also
+   // through one another (const A = ApiError; const B = A).
+   const names = new Set(['ApiError']);
+-  for (let size = 0; size !== names.size;) {
+-    size = names.size;
++  {
+     for (const k of list.keys()) {
+       const name = follow(k)?.name;
+       if (name !== undefined) names.add(name);

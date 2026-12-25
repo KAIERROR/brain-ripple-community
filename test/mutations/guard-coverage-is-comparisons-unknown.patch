@@ -1,0 +1,25 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: the company check p_tenant IS NOT DISTINCT FROM br_tenant() is a guard of its own, and a patch that reverses it breaks it
+# expect-red: the company check br_tenant() IS NOT NULL is a guard of its own, and a patch that reverses it breaks it
+# expect-red: the company check br_tenant() IS NOT DISTINCT FROM p_tenant is a guard of its own, and a patch that reverses it breaks it
+# expect-red: the company check br_tenant() IS DISTINCT FROM p_tenant is a guard of its own, and a patch that reverses it breaks it
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 2a06601b..44b28a31 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -702,6 +702,7 @@ function companyCheck(source, tokens, i) {
+   const after = (() => {
+     let j = i + 3;
+     let op;
++    if (wordOf(tokens[j]) === 'is') return undefined;
+     const not = wordOf(tokens[j + 1]) === 'not' ? 1 : 0;
+     if (wordOf(tokens[j]) === 'is' && wordOf(tokens[j + 1 + not]) === 'null') {
+       return { canon: `br_tenant() ${not ? 'is not null' : 'is null'}`, first: call.first, last: tokens[j + 1 + not] };
+@@ -720,6 +721,7 @@ function companyCheck(source, tokens, i) {
+   const before = (() => {
+     let j = first - 1;
+     let op;
++    if (wordOf(tokens[j]) === 'from') return undefined;
+     if (tokens[j]?.type === 'op' && symmetric.has(tokens[j].value)) { op = tokens[j].value; j -= 1; } else if (wordOf(tokens[j]) === 'from' && wordOf(tokens[j - 1]) === 'distinct') {
+       const not = wordOf(tokens[j - 2]) === 'not' ? 1 : 0;
+       if (wordOf(tokens[j - 2 - not]) !== 'is') return undefined;

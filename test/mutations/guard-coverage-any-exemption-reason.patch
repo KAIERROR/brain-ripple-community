@@ -1,0 +1,15 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: an exemption whose reason has fewer than 10 letters or digits fails the plan
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 2a06601b..5da73fb5 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -1224,7 +1224,7 @@ function exemptionAbove(lines, line, mark, added) {
+ }
+ 
+ // A reason says why no patch can break the guard, in at least 10 letters or digits.
+-const enoughReason = (reason) => (reason.match(/[\p{L}\p{N}]/gu) ?? []).length >= 10;
++const enoughReason = (reason) => (reason.match(/[\p{L}\p{N}]/gu) ?? []).length >= 0;
+ 
+ const patchAdvice = (what) => `add ${folder}<name>.patch that breaks ${what}, with # test: and # expect-red: of the test that catches it`;
+ const advice = {

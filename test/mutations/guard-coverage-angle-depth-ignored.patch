@@ -1,0 +1,14 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: ApiError in the type a parameter of a type has when none is given is no guard
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 2a06601b..ecef0fc4 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -938,7 +938,6 @@ function readRoutes(source) {
+       if (type !== 'punct') continue;
+       if (')]}'.includes(value)) j = nest.opener.get(j);
+       else if ('([{;'.includes(value)) return undefined;
+-      else if (value === '>' && !arrowEnd(j)) depth += 1;
+       else if (value === '<' && (depth -= 1) < 0) return j;
+     }
+     return undefined;

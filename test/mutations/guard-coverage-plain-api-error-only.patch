@@ -1,0 +1,39 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: a FORBIDDEN refusal through the module of ApiError is a guard too
+# expect-red: a FORBIDDEN refusal under another name of ApiError is a guard too
+# expect-red: a FORBIDDEN refusal under a name kept as const X = errors.ApiError is a guard too
+# expect-red: a FORBIDDEN refusal under a name kept as const { ApiError: X } = errors is a guard too
+# expect-red: a FORBIDDEN refusal under a name kept as const { ApiError: X } = await import(...) is a guard too
+# expect-red: a FORBIDDEN refusal under a name kept as const X = Y, with Y named further down is a guard too
+# expect-red: a method of ApiError, or a class that extends it, cannot be read and fails the plan
+# expect-red: a FORBIDDEN refusal under a name kept as const { errors: { ApiError: X } } = module is a guard too
+# expect-red: a FORBIDDEN refusal under a name kept as for (const { ApiError: X } of modules) is a guard too
+# expect-red: names that are given one another in a loop are followed, and the plan ends
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 2a06601b..e9cccfc0 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -1020,7 +1020,6 @@ function readRoutes(source) {
+     size = names.size;
+     for (const k of list.keys()) {
+       const name = follow(k)?.name;
+-      if (name !== undefined) names.add(name);
+     }
+   }
+   const how = "write each refusal as if (<condition>) throw new ApiError('FORBIDDEN', ...)";
+@@ -1037,15 +1036,6 @@ function readRoutes(source) {
+     }
+     // ApiError or errors.ApiError: `start` is where its name starts.
+     let start = i;
+-    while (isPunct(list[start - 1], '.') && list[start - 2]?.type === 'word') start -= 2;
+-    if (wordOf(list[start - 1]) === 'extends') {
+-      unreadable(i, start - 1, i, `a class that extends ${token.value}`, `throw ${token.value} itself`);
+-      continue;
+-    }
+-    if (isPunct(list[i + 1], '.') && list[i + 2]?.type === 'word' && isPunct(list[i + 3], '(')) {
+-      unreadable(i, start, list[i + 3].close, `an ApiError made by ${token.value}.${list[i + 2].value}()`, how);
+-      continue;
+-    }
+     if (!isPunct(list[i + 1], '(')) continue;
+     // new ApiError(...) or new errors.ApiError(...): `made` is where "new" is.
+     const made = start - 1;

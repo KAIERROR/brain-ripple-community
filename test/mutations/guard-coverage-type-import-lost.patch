@@ -1,0 +1,14 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: ApiError in the type of a module that is not loaded is no guard
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 2a06601b..9d5aa9cc 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -990,7 +990,6 @@ function readRoutes(source) {
+       // errors?.ApiError. import('./http.ts').ApiError without await is a type: a module not loaded has no ApiError.
+       const close = start - 2;
+       const open = isPunct(list[close], ')') || isPunct(list[close], ']') ? nest.opener.get(close) : close;
+-      if (isPunct(list[close], ')') && wordOf(list[open - 1]) === 'import' && wordOf(list[open - 2]) !== 'await') return undefined;
+       return { lost: [list[open - 1]?.type === 'word' ? open - 1 : Math.max(open, 0), k, 'ApiError taken out of a value this cannot follow'] };
+     }
+     if (start === k ? !names.has(token.value) : token.value !== 'ApiError') return undefined;
