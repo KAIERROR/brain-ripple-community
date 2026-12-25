@@ -28,7 +28,7 @@ export function createMockAudit(me: { id: string; name: string }): AuditRecordsA
     { action: 'member.tier_changed', object: { kind: 'user', id: carol }, details: { before: 'outer', after: 'inner' } },
     { action: 'auth.login_failed', actor_id: null, result: 'blocked', details: { stage: 'callback' } },
     { action: 'mcp.call_voided', object: { kind: 'approval', id: 'apr_mock_31' }, result: 'blocked', details: { task_id: 'tsk_mock_trial' } },
-    // A channel that the admin is not in, so this screen has no name for it.
+    // A private channel that the admin is not in, so this screen has no name for it.
     { action: 'channel.member_added', actor_id: bob, object: { kind: 'channel', id: elsewhere }, conversation_id: elsewhere,
       details: { member_id: carol } },
     { action: 'schedule.fired', actor_id: null, object: { kind: 'schedule', id: 'sch_mock_company' }, details: { trigger: 'cron', status: 'queued' } },
