@@ -7,13 +7,18 @@ import { signInHere } from './nav.ts';
 
 const mockUrl = () => String((test.info().config.metadata as Record<string, unknown>)['mockUrl']);
 
-/** Opens an address of the preview with fake data; what the page's policy refuses is kept in `refused`. */
+/**
+ * Opens an address of the preview with fake data; what the page's policy refuses is kept in `refused`. Signing in happens
+ * on the main page.
+ */
 async function openMock(page: Page, address: string) {
   await page.addInitScript(() => {
     const kept: string[] = [];
     (window as { refused?: string[] }).refused = kept;
     document.addEventListener('securitypolicyviolation', event => { kept.push(event.effectiveDirective); });
   });
+  await page.goto('/');
+  await signInHere(page);
   await page.goto(mockUrl() + address);
 }
 async function openAudit(page: Page) {
