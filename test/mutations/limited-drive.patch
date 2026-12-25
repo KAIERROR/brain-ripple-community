@@ -1,15 +1,15 @@
 # test: apps/api/test/limited-knowledge-reads.integration.ts
 # expect-red: a run that finds or reads a file in Drive is marked
 diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
-index 73d095b..ef179bf 100644
+index d1cab4a..cd8cf7f 100644
 --- a/apps/api/src/kb-routes.ts
 +++ b/apps/api/src/kb-routes.ts
-@@ -648,7 +648,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
+@@ -670,7 +670,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
        const row = await readTaskRow(tx, session, taskId, true);
        if (!row?.claimed_by_bridge || row.claimed_by_bridge !== bridgeId) throw new ApiError('NOT_FOUND');
        if (isFinal(row.status)) throw new ApiError('CONFLICT');
 -      const limited = narrow || cause === 'drive' || await orchestrator.limitedDocs(tx, session, docs);
 +      const limited = narrow || await orchestrator.limitedDocs(tx, session, docs);
        // A list names documents without raising the level: only the mark.
-       if (levels.length) await raiseLocked(tx, session, row, levels.reduce(maxData), cause, limited);
-       else await raiseTaskLevel(tx, session, row, { limited });
+       if (levels.length) await raiseLocked(tx, session, row, levels.reduce(maxData), cause, limited, fromLocal);
+       else await raiseTaskLevel(tx, session, row, { limited, localNotes: fromLocal });

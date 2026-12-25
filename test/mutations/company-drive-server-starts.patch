@@ -1,0 +1,14 @@
+# test: apps/api/test/company-drive.integration.ts
+# expect-red: a server set to the in-memory folder refuses to start
+diff --git a/apps/api/src/deployment-guard.ts b/apps/api/src/deployment-guard.ts
+index 1c3defac3..549d770f6 100644
+--- a/apps/api/src/deployment-guard.ts
++++ b/apps/api/src/deployment-guard.ts
+@@ -43,7 +43,6 @@ export function deploymentProblems(env: NodeJS.ProcessEnv): string[] {
+   const companyDrive = companyDriveSetting(env);
+   if (isLocalOrCi(env)) return [];
+   const problems: string[] = [];
+-  if (companyDrive === 'fixture') problems.push('COMPANY_DRIVE=fixture runs only locally or in CI: its files are made up');
+   const mode = env.OPENFGA_API_URL ? 'openfga' : env.AUTHZ_MODE ?? 'none';
+   if (mode !== 'openfga') {
+     problems.push('AUTHZ_MODE=' + mode + ' runs only locally or in CI: set OPENFGA_API_URL (and OPENFGA_API_TOKEN)');

@@ -91,7 +91,21 @@ async function notifyFolderSetup(tx: DbTransaction, orchestrator: Orchestrator, 
   }
 }
 
-/** The audit row of a saved setting, and the notices when it was the folder's first one, in the transaction that saved it. */
+const levelWords: Readonly<Record<DataLevel, string>> = { public: '公開', internal: '內部', confidential: '機密', secret: '極機密' };
+
+/** A higher lowest level for a frozen folder is told to the other core members, and to its owner when they are a member
+ *  again: the folder's name and the new level, nothing about what it holds. */
+async function notifyFrozenFloor(tx: DbTransaction, orchestrator: Orchestrator, session: DbSession, folder: string,
+  setting: KbSpaceSetting, ownerBack: boolean) {
+  const name = folder === '' ? '最上層（不在資料夾裡的文件）' : folder;
+  const owner = ownerBack && setting.owner_id !== null ? [setting.owner_id] : [];
+  const others = [...await coreMemberIds(tx), ...owner].filter((id) => id !== session.userId);
+  await notifyPeople(tx, orchestrator, session, others,
+    `知識庫的資料夾「${name}」凍結中，工作區管理員把它的最低等級調高為${levelWords[setting.classification ?? 'public']}。`);
+}
+
+/** The audit row of a saved setting, and the notices when it was the folder's first one or a higher lowest level of a
+ *  frozen one, in the transaction that saved it. */
 export async function recordFolderSetting(tx: DbTransaction, { audit, orchestrator }: Pick<KbRouteOptions, 'audit' | 'orchestrator'>,
   session: DbSession, { folder, setting }: FolderSetting, saved: SavedSpace, previewId?: string) {
   await audit.record(tx, {
@@ -100,9 +114,12 @@ export async function recordFolderSetting(tx: DbTransaction, { audit, orchestrat
       ...(setting.max_level === undefined ? {} : { max_level: saved.maxLevel }),
       ...(saved.firstSetup && { first_setup: true, looks_personal: saved.looksPersonal }),
       ...(saved.aboveOwner && { above_owner_level: true }),
+      // owner_left: the folder was frozen (its owner left, or is a member again and it is not unfrozen yet).
+      ...(saved.ownerLeft && { owner_left: true }),
       ...(previewId !== undefined && { preview_id: previewId }) },
   });
   if (saved.firstSetup) await notifyFolderSetup(tx, orchestrator, session, folder, setting);
+  if (saved.raisedFrozenFloor) await notifyFrozenFloor(tx, orchestrator, session, folder, setting, saved.raisedFrozenFloor.ownerBack);
 }
 
 export function folderSettingRefused(refusal: SaveRefusal) {
@@ -681,10 +698,12 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, 
    * `cause` goes into the audit record, which can never be corrected: each caller names what it read. `docs` are the
    * documents the answer names: one not open to the whole company marks the task (limited_touched), and so does Drive.
    * `narrow`: the answer names a table that not the whole company reads (tables-agent narrowTable), which marks it too.
+   * `fromLocal`: the answer has words from the asker's own computer, kept in a table: they mark it as well (local_notes_read).
    */
   async function raiseLevel(c: { get: (key: 'bridge') => { session: DbSession; bridgeId: string } }, taskId: string,
-    levels: DataLevel[], cause: LevelRaiseCause, passagesOf: DeliveredDoc[] = [], docs: string[] = [], narrow = false) {
-    if (!levels.length && !docs.length && !narrow) return;
+    levels: DataLevel[], cause: LevelRaiseCause, passagesOf: DeliveredDoc[] = [], docs: string[] = [], narrow = false,
+    fromLocal = false) {
+    if (!levels.length && !docs.length && !narrow && !fromLocal) return;
     const { session, bridgeId } = c.get('bridge');
     await orchestrator.run(session, async (tx) => {
       const row = await readTaskRow(tx, session, taskId, true);
@@ -692,8 +711,8 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, 
       if (isFinal(row.status)) throw new ApiError('CONFLICT');
       const limited = narrow || cause === 'drive' || await orchestrator.limitedDocs(tx, session, docs);
       // A list names documents without raising the level: only the mark.
-      if (levels.length) await raiseLocked(tx, session, row, levels.reduce(maxData), cause, limited);
-      else await raiseTaskLevel(tx, session, row, { limited });
+      if (levels.length) await raiseLocked(tx, session, row, levels.reduce(maxData), cause, limited, fromLocal);
+      else await raiseTaskLevel(tx, session, row, { limited, localNotes: fromLocal });
       // Search results only; a whole document and Drive content have their own records.
       await recordPassagesDelivered(audit, tx, row, 'search', passagesOf);
     });
@@ -701,9 +720,9 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, 
 
   /** The raise itself, for a caller that holds the task's row lock. */
   async function raiseLocked(tx: DbTransaction, session: DbSession, row: TaskRow, level: DataLevel, cause: LevelRaiseCause,
-    limited = false) {
+    limited = false, localNotes = false) {
     const before = row.data_level;
-    await raiseTaskLevel(tx, session, row, { level, kb: true, kbRead: cause === 'kb', drive: cause === 'drive', limited,
+    await raiseTaskLevel(tx, session, row, { level, kb: true, kbRead: cause === 'kb', drive: cause === 'drive', limited, localNotes,
       readAudit: { audit, actorId: row.origin_user_id, cause } });
     if (row.data_level !== before) await orchestrator.notice(tx, session, 'task.updated', row.id, row.origin_user_id);
   }
@@ -808,7 +827,8 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, 
         if (row.people_touched) throw new TableRefused('people_looked_up');
         return { dataLevel: row.data_level, actionCeiling: ceilingOf(row), limited: row.limited_touched ?? false,
           localNotes: row.local_notes_read ?? false,
-          local: row.local_touched ?? false, raise: (level, narrow) => raiseLocked(tx, session, row, level, 'table', narrow) };
+          local: row.local_touched ?? false,
+          raise: (level, narrow, fromLocal) => raiseLocked(tx, session, row, level, 'table', narrow, fromLocal) };
       };
     const tableId = (c: { req: { param: (name: 'tableId') => string | undefined } }) => idParam(DataTableId, c.req.param('tableId'));
     routes.post('/tasks/:taskId/tables/list', async (c) => {
@@ -817,8 +837,9 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, 
       tables.takeRead(task);
       await readBody(c.req.raw);
       const listed = await tables.list(task);
-      // Names are content too: naming a narrow table marks the task. A list does not raise its level.
-      await raiseLevel(c, taskId, [], 'table', [], [], listed.some(narrowTable));
+      // Names are content too: naming a narrow table marks the task, and so does a name from the asker's computer. A list does
+      // not raise its level.
+      await raiseLevel(c, taskId, [], 'table', [], [], listed.some(narrowTable), listed.some((table) => table.name_from_local));
       return c.json(tableList.parse({ items: listed.map(tableSummaryOf) }));
     });
     routes.post('/tasks/:taskId/tables/create', async (c) => {
@@ -830,8 +851,8 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, 
       const taskId = c.req.param('taskId');
       const task = await claimedTask(c, taskId);
       tables.takeRead(task);
-      const { page, level, narrow } = await tables.query(task, tableId(c), await parseBody(c.req.raw, tableQaQuery));
-      await raiseLevel(c, taskId, [level], 'table', [], [], narrow);
+      const { page, level, narrow, local } = await tables.query(task, tableId(c), await parseBody(c.req.raw, tableQaQuery));
+      await raiseLevel(c, taskId, [level], 'table', [], [], narrow, local);
       return c.json(tableQaPage.parse(page));
     });
     routes.post('/tasks/:taskId/tables/:tableId/rows', async (c) => {

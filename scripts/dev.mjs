@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 import { bridgeEnv as childBridgeEnv } from './child-env.mjs';
+import { checkDocker } from './docker-check.mjs';
 
 process.chdir(fileURLToPath(new URL('..', import.meta.url)));
 const desktopDocker = '/Applications/Docker.app/Contents/Resources/bin/docker';
@@ -274,9 +275,7 @@ function composeProject() {
 }
 
 function requireDocker(command) {
-  if (spawnSync(docker, ['info'], { stdio: 'ignore', timeout: 10000, env: dockerEnv() }).status !== 0) {
-    throw new Error(`Start Docker locally and verify docker info before running ${command}.`);
-  }
+  checkDocker(docker, dockerEnv(), 10000, command);
 }
 
 // Multi-user demo: separate database on 54339 and the fake-login fixture API.

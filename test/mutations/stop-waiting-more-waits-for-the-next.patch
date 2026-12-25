@@ -1,0 +1,15 @@
+# test: apps/api/test/stop-waiting-cards.integration.ts
+# expect-red: a batch of cards stays stopped when the next one cannot get its card
+diff --git a/apps/api/migrations/216-stop-waiting-cards-in-batches.sql b/apps/api/migrations/216-stop-waiting-cards-in-batches.sql
+--- a/apps/api/migrations/216-stop-waiting-cards-in-batches.sql
++++ b/apps/api/migrations/216-stop-waiting-cards-in-batches.sql
+@@ -100,7 +100,8 @@ CREATE FUNCTION br_stop_waiting_cards(p_everyone boolean)
+            AND c.status IN ('needs_confirm', 'pending', 'in_progress', 'transfer_pending')
+            AND (c.status = 'needs_confirm' OR c.assignee_kind = 'agent')
+            AND (p_everyone OR c.origin_user_id = v_user
+-                OR (c.assignee_kind = 'agent' AND br_owns_agent(c.tenant_id, c.assignee_id))));
++                OR (c.assignee_kind = 'agent' AND br_owns_agent(c.tenant_id, c.assignee_id)))
++         ORDER BY c.id LIMIT 1 FOR UPDATE);
+     END IF;
+
+     v_at := clock_timestamp();

@@ -1,0 +1,14 @@
+# test: apps/bridge-mock/test/agent-part.test.ts
+# expect-red: merged: no tool that acts, asks or reaches
+diff --git a/apps/bridge-mock/src/agent-part.ts b/apps/bridge-mock/src/agent-part.ts
+--- a/apps/bridge-mock/src/agent-part.ts
++++ b/apps/bridge-mock/src/agent-part.ts
+@@ -32,7 +32,7 @@
+ }
+ 
+ /** Work that answers another Agent's question, or sums up the answers. It only reads and writes text. */
+-export const answersOnly = (task: Pick<BridgeTask, 'a2a'>) => task.a2a?.role === 'reply' || task.a2a?.role === 'merged';
++export const answersOnly = (task: Pick<BridgeTask, 'a2a'>) => task.a2a?.role === 'reply';
+ 
+ /** Such a task without anything that acts or reaches the owner's other sources, also when the service sent it. */
+ export function withoutActions(task: BridgeTask): BridgeTask {

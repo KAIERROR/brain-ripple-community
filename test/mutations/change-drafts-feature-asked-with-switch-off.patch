@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: the server asks a Bridge whether it has the tools only with the switch on
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -799,7 +799,7 @@
+       const words = { approved: 'approve', rejected: 'reject', kept: 'keep_draft' } as const;
+       return {
+         device_capability_protocol: 1,
+-        ...(staffChangeDrafts && { change_draft_protocol: 1 as const }),
++        change_draft_protocol: 1,
+         cancel_task_ids: cancel,
+         desktop_public_key: paired.desktop_key,
+         ...(takeover.waiting && { takeover_waiting: true }),

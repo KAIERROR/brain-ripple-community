@@ -1,0 +1,15 @@
+# test: apps/bridge-mock/test/agent-part.test.ts
+# expect-red: is not sent again when the answer of the service is lost (drop)
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -766,7 +766,8 @@
+     pendingDecisions.delete(taskId);
+     let result: EventsResponse['results'][number] | undefined;
+     try {
+-      result = (await required(request(bridgePaths.events(taskId), body, eventsResponse))).results[0];
++      result = (await (speech.to_agent_ids.length === 0 ? sendEvents(taskId, signal, [speech])
++        : required(request(bridgePaths.events(taskId), body, eventsResponse)))).results[0];
+     } catch (error) {
+       if (abort.signal.aborted) throw new Stopped();
+       if (['revoked', 'task_gone', 'task_final'].includes(classifyFailure(error))) {

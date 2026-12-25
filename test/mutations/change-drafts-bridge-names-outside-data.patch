@@ -1,0 +1,14 @@
+# test: apps/bridge/test/change-drafts-mcp.test.ts
+# expect-red: names reach the model only inside a data block
+diff --git a/apps/bridge/src/change-drafts-qa.ts b/apps/bridge/src/change-drafts-qa.ts
+--- a/apps/bridge/src/change-drafts-qa.ts
++++ b/apps/bridge/src/change-drafts-qa.ts
+@@ -96,7 +96,7 @@
+ const many = (count: number) => count < changeDraftLimits.search_results ? ''
+   : `\n只列出前 ${String(changeDraftLimits.search_results)} 筆，可能還有：要找的不在裡面，請用更完整的名字再找。`;
+ const listed = (kind: string, items: readonly object[]) =>
+-  dataBlock(kind, 'found', items.map((item) => JSON.stringify(item)).join('\n')) + many(items.length);
++  kind + items.map((item) => JSON.stringify(item)).join('\n') + many(items.length);
+ 
+ /** What each tool answers the model. */
+ export function peopleAnswer(result: ChangeDraftCall<ChangeDraftPeopleResult>) {

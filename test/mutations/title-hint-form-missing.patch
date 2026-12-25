@@ -1,0 +1,13 @@
+# test: apps/web/e2e/dispatch-title-hint.spec.ts
+# expect-red: 新增工作項：寫明看得到工作項的人都看得到標題和說明、少數人看的細節不要寫在這裡，寬窄畫面都看得到；新增決策沒有這句
+diff --git a/apps/web/src/home.tsx b/apps/web/src/home.tsx
+--- a/apps/web/src/home.tsx
++++ b/apps/web/src/home.tsx
+@@ -408,7 +408,6 @@
+         <form className="entry-form" aria-label={`新增${heading}`} onSubmit={submit}>
+           <label>標題<input name="title" required maxLength={200} aria-describedby={isWork ? 'work-item-hint' : undefined} /></label>
+           {isWork ? <>
+-            <p id="work-item-hint" className="muted">{workItemHint}</p>
+             <label>說明<textarea name="description" maxLength={16000} aria-describedby="work-item-hint" /></label>
+             <div className="form-grid">
+               <label>負責人<input value={user.name} readOnly /></label>

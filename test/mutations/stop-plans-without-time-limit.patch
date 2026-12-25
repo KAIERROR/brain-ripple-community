@@ -1,5 +1,7 @@
 # test: apps/api/test/stop-plans-order.integration.ts
 # expect-red: cloud work is told to end before the plans are tried again, and a held plan does not hold the stop
+# expect-red: work opened after the stop and ended by a follow-up is told to end as well
+# expect-red: a schedule the stop paused stays paused when a held plan could not be cancelled
 diff --git a/apps/api/src/emergency-stop.ts b/apps/api/src/emergency-stop.ts
 --- a/apps/api/src/emergency-stop.ts
 +++ b/apps/api/src/emergency-stop.ts
