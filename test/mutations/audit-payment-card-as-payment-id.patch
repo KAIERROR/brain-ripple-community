@@ -1,0 +1,14 @@
+# test: apps/web/src/audit/audit-page.test.tsx
+# expect-red: the id on a record of a payment is said to be that of its approval card
+diff --git a/apps/web/src/audit/audit-rows.ts b/apps/web/src/audit/audit-rows.ts
+index e19ba89b5..5dea95230 100644
+--- a/apps/web/src/audit/audit-rows.ts
++++ b/apps/web/src/audit/audit-rows.ts
+@@ -42,7 +42,6 @@ export function objectWords({ object }: AuditRecord, names: AuditNames): string
+   if (object.kind === 'agent' || object.id === hiddenAgentId) return `${kind}：${names.agent(object.id)}`;
+   if (object.kind === 'channel') return `${kind}：${names.channel(object.id)}`;
+   // A payment has no id of its own: the id is that of its approval card.
+-  if (object.kind === 'payment') return `${kind}，核准卡：${object.id}`;
+   return `${kind}：${object.id}`;
+ }
+ 

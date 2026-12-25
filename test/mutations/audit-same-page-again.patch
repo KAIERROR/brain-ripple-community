@@ -1,0 +1,14 @@
+# test: apps/web/src/audit/use-audit-records.test.tsx
+# expect-red: a cursor that comes back unchanged is an error, not the same page over and over
+diff --git a/apps/web/src/audit/use-audit-records.ts b/apps/web/src/audit/use-audit-records.ts
+index 5486a7789..9dedae034 100644
+--- a/apps/web/src/audit/use-audit-records.ts
++++ b/apps/web/src/audit/use-audit-records.ts
+@@ -32,7 +32,6 @@ export function useAuditRecords(api: AuditRecordsApi, search: AuditSearch): Audi
+     // Without `signal` a read that nobody waits for any more would go on, and keep the old pages until it ends.
+     queryFn: async ({ pageParam, signal }) => {
+       const page = await api.list({ ...search, ...(pageParam !== undefined && { cursor: pageParam }) }, signal);
+-      if (page.next_cursor !== null && page.next_cursor === pageParam) throw new Error('The cursor did not advance');
+       return page;
+     },
+     initialPageParam: undefined as string | undefined,

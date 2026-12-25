@@ -72,7 +72,7 @@ test('the tier table: every column on a wide screen; on a narrow one only the pi
 test('進階 in the order of the design; the changes only when one waits', () => {
   const api = {} as unknown as MembersApi;
   const advanced = (changes: TierChange[]) => renderToStaticMarkup(<PeopleAdvanced api={api} me="a" settings={undefined}
-    changes={changes} changesProblem="" onChanges={nothing} onSettings={nothing} onPeople={nothing} onOrgUnits={nothing} onStale={nothing} />);
+    changes={changes} changesProblem="" onChanges={nothing} onSettings={nothing} onPeople={nothing} onOrgUnits={nothing} onAudit={nothing} onStale={nothing} />);
   const none = advanced([change({ status: 'confirmed' })]);
   expect(none).not.toContain('公司 Agent 變更確認');
   const one = advanced([change()]);
@@ -82,11 +82,20 @@ test('進階 in the order of the design; the changes only when one waits', () =>
   expect(one).toContain('aria-label="打開部門與專案"');
 });
 
+test('the way to 稽核紀錄 is there for the primary admin only', () => {
+  const advanced = (admin?: string) => renderToStaticMarkup(<PeopleAdvanced api={{} as unknown as MembersApi} me="a" changes={[]} changesProblem=""
+    settings={admin === undefined ? undefined : { tier_labels: defaultTierLabels, hidden_tiers: [], admin_user_id: admin }}
+    onChanges={nothing} onSettings={nothing} onPeople={nothing} onOrgUnits={nothing} onAudit={nothing} onStale={nothing} />);
+  expect(advanced('a')).toContain('aria-label="打開稽核紀錄"');
+  expect(advanced('b')).not.toContain('稽核紀錄');
+  expect(advanced()).not.toContain('稽核紀錄');
+});
+
 test('the tabs: 人員 and 進階 on both; the search only on 人員; 進階 reads nothing before it is on screen', () => {
   const read = vi.fn();
   const api = { members: read, details: read, invitations: read, tierChanges: read } as unknown as MembersApi;
   const page = (tab: 'people' | 'advanced') => renderToStaticMarkup(<PeopleAccessPage api={api} me="a" settings={undefined} channels={[]}
-    tab={tab} onTab={nothing} onInvite={nothing} onSettings={nothing} onOrgUnits={nothing} onStale={nothing}
+    tab={tab} onTab={nothing} onInvite={nothing} onSettings={nothing} onOrgUnits={nothing} onAudit={nothing} onStale={nothing}
     permissions={{ create_channel: true, manage_team_agents: true, manage_tiers: true, approve_high_risk: true, invite: ['outer'] }} />);
   const people = page('people');
   expect(people).toContain('<button type="button" class="people-tab" aria-current="page">人員</button>');

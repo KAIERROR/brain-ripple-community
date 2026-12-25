@@ -1,0 +1,12 @@
+# test: apps/web/src/audit/audit-page.test.tsx
+# expect-red: after an answer of 403 the page lists nothing any more and says why
+diff --git a/apps/web/src/audit/audit-api.ts b/apps/web/src/audit/audit-api.ts
+index e61970b1a..aad0d9248 100644
+--- a/apps/web/src/audit/audit-api.ts
++++ b/apps/web/src/audit/audit-api.ts
+@@ -26,5 +26,4 @@ const words: Readonly<Record<number, string>> = {
+   400: '這組條件查不了，請改一下篩選條件。',
+   401: '登入已經失效，請重新登入。',
+-  403: '你現在不能看稽核紀錄。只有工作區的主要管理員可以看。',
+   503: '現在查不了，或查太久。請縮小時間範圍再試一次。',
+ };
