@@ -1,0 +1,9 @@
+test/mutations/unconfirmed-readers-old-notice.patch
+test/mutations/unconfirmed-readers-reuse-key-without-version.patch
+test/mutations/unconfirmed-readers-sources-open-on-refusal.patch
+test/mutations/unconfirmed-readers-without-channel.patch
+test/mutations/unconfirmed-readers-without-group.patch
+test/mutations/unconfirmed-readers-without-kb-doc.patch
+test/mutations/unconfirmed-readers-without-kb-space.patch
+test/mutations/unconfirmed-readers-without-org-unit.patch
+test/mutations/unconfirmed-readers-without-tenant.patch
