@@ -1,0 +1,16 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: for those who left before it, migration 201 gives only what was and is public, and counts the rest of that day
+diff --git a/apps/api/migrations/201-kb-departed-export-version.sql b/apps/api/migrations/201-kb-departed-export-version.sql
+index 2de9f566..dc806fb8 100644
+--- a/apps/api/migrations/201-kb-departed-export-version.sql
++++ b/apps/api/migrations/201-kb-departed-export-version.sql
+@@ -54,8 +54,7 @@ UPDATE kb_docs d
+       held_since = CASE WHEN d.held OR v.given THEN d.held_since ELSE now() END
+   FROM (
+     SELECT DISTINCT ON (r.tenant_id, r.doc_id) r.tenant_id, r.doc_id, r.rev,
+-        r.created_at <= s.frozen_at AND doc.data_level = 'public' AND r.declared_level = 'public'
+-          AND r.space_id = doc.space_id AS given
++        r.created_at <= s.frozen_at AND doc.data_level = 'public' AND r.declared_level = 'public' AS given
+       FROM kb_spaces s
+       JOIN kb_docs doc ON doc.tenant_id = s.tenant_id AND doc.space_id = s.id AND doc.created_at <= s.frozen_at
+       JOIN kb_revisions r ON r.tenant_id = doc.tenant_id AND r.doc_id = doc.id

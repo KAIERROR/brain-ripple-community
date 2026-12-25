@@ -306,8 +306,8 @@ describe('which work may ask other Agents', () => {
   it('work a person started in a channel gets the list of the service', () => {
     expect(askableAgents(task())).toEqual(mayAsk.agents);
     expect(askableAgents(task({ local: false, stream: false, history: [] }))).toEqual(mayAsk.agents);
-    // This side does not go by the owner's sources, or by a work item that has child work.
-    expect(askableAgents(task({ drive: true, dispatch_parent: { work_item_id: 'wi_1', version: 1 } }))).toEqual(mayAsk.agents);
+    // This side does not go by a work item that has child work.
+    expect(askableAgents(task({ dispatch_parent: { work_item_id: 'wi_1', version: 1 } }))).toEqual(mayAsk.agents);
   });
 
   it('without a list, or in a part that only answers, there is none', () => {
@@ -317,6 +317,8 @@ describe('which work may ask other Agents', () => {
   const elsewhere = {
     'a private message': { stream: true },
     "the owner's own computer": { local: true },
+    "the owner's Drive": { drive: true },
+    'a change to prepare for a person': { change_drafts: true },
     'a private conversation': { conversation_id: 'agt_mine' },
     'earlier private messages': { history: [{ role: 'user', text: '私訊' }] },
     'a dispatch card': { dispatch_card: { id: 'dsp_1', version: 1 } },

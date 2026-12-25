@@ -1,0 +1,15 @@
+# test: apps/web/src/auth-shell-queries.test.tsx
+# expect-red: what the screens keep of their answers is made anew for the next person
+diff --git a/apps/web/src/app.tsx b/apps/web/src/app.tsx
+index 20d6abdd9..da783c99a 100644
+--- a/apps/web/src/app.tsx
++++ b/apps/web/src/app.tsx
+@@ -110,7 +110,7 @@ export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, k
+ 
+   return (
+     <AuthShell inviteApi={() => members()}>
+-      {(user, session) => <JoinNoticeGate key={user.id} api={noticeApi} onSignOut={() => { void session.signOut(); }}>
++      {(user, session) => <JoinNoticeGate api={noticeApi} onSignOut={() => { void session.signOut(); }}>
+         <WorkspaceWithAnswers user={user} api={chatApi ? chatApi(user) : httpChatApi}
+           agentsApi={agentsApi ? agentsApi(user) : httpAgentsApi}
+           s5aApi={s5aApi ? s5aApi(user) : httpS5aApi}

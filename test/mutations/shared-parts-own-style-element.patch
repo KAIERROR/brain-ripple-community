@@ -1,0 +1,15 @@
+# test: apps/web/e2e/ui-parts.spec.ts
+# expect-red: fields: search, choose and slide with the keyboard (desktop)
+diff --git a/apps/web/src/ui/query-and-parts.tsx b/apps/web/src/ui/query-and-parts.tsx
+index b61ddadfd..77eaf7091 100644
+--- a/apps/web/src/ui/query-and-parts.tsx
++++ b/apps/web/src/ui/query-and-parts.tsx
+@@ -17,7 +17,7 @@ export function newQueryClient(): QueryClient {
+ export function QueryAndParts({ children }: { children: ReactNode }) {
+   const [client] = useState(newQueryClient);
+   return (
+-    <CSPProvider disableStyleElements>
++    <CSPProvider>
+       <QueryClientProvider client={client}>{children}</QueryClientProvider>
+     </CSPProvider>
+   );

@@ -23,12 +23,13 @@ export const ownerAnswerMaxMs = (24 * 60 + 10) * 60_000;
 /**
  * The Agents this task may ask, or undefined. The one place that decides it on this side. The service offers a list only to
  * work a person started by naming the Agent in a channel. Work that carries a mark of another kind (a private message, the
- * owner's computer, a dispatch card) is refused here even if a list comes with it. The service decides the rest, and
- * checks again when a question is sent.
+ * owner's computer or Drive, a change to prepare, a dispatch card) is refused here even if a list comes with it. The
+ * service decides the rest, and checks again when a question is sent.
  */
 export function askableAgents(task: BridgeTask) {
   if (task.a2a?.role !== 'ask') return undefined;
-  const elsewhere = [task.staff_plan, task.stream, task.local, task.conversation_id, task.history?.length, task.dispatch_card];
+  const elsewhere = [task.staff_plan, task.stream, task.local, task.drive, task.change_drafts, task.conversation_id,
+    task.history?.length, task.dispatch_card];
   return elsewhere.some(Boolean) ? undefined : task.a2a.agents;
 }
 

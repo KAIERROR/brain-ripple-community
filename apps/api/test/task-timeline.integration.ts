@@ -305,6 +305,33 @@ void test('the task cards (GET /api/tasks, /api/tasks/:id) hide an Agent the ask
   assert.equal(older.safeParse(single.json).success, true);
 });
 
+void test('a task card says when work started and last reported a step, not for an Agent the asker cannot use now', async () => {
+  const { tenantId, ann, ben, addAgent, addTask, get } = await workspace();
+  const mine = await addAgent('mine', ann);
+  const bens = await addAgent('bens', ben);
+  const own = await addTask([{ kind: 'user', id: ann }, { kind: 'agent', id: mine }], null, 'running', null);
+  const hidden = await addTask([{ kind: 'user', id: ann }, { kind: 'agent', id: bens }], null, 'running', null);
+  for (const task of [own, hidden]) {
+    await sql`insert into task_events (tenant_id, task_id, type, payload)
+      values (${tenantId}, ${task}, 'step', '{"label":"整理中"}'::jsonb)`.execute(admin);
+  }
+  const items = taskList.parse((await get(ann, agentApiPaths.tasks)).json).items;
+  const read = async (task: string) => {
+    const alone = taskRecord.parse((await get(ann, agentApiPaths.task(task))).json);
+    assert.deepEqual(items.find((item) => item.id === task), alone, 'the list and the single read say the same');
+    return alone;
+  };
+  const shown = await read(own);
+  assert.ok(shown.started_at && shown.last_step_at);
+  const masked = await read(hidden);
+  assert.deepEqual([masked.hidden, masked.status, masked.started_at, masked.last_step_at], [true, 'running', null, null]);
+  // Neither a colleague nor someone of another workspace gets the task.
+  assert.equal((await get(ben, agentApiPaths.task(own))).status, 404);
+  const elsewhere = await workspace();
+  assert.equal((await elsewhere.get(elsewhere.ann, agentApiPaths.task(own))).status, 404);
+  assert.deepEqual(taskList.parse((await elsewhere.get(elsewhere.ann, agentApiPaths.tasks)).json).items, []);
+});
+
 void test('another person in a task card\'s chain is hidden too; the asker is not', async () => {
   const { ann, ben, addAgent, addTask, get } = await workspace();
   const mine = await addAgent('mine', ann);

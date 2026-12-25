@@ -1,0 +1,15 @@
+# test: apps/api/test/company-drive.integration.ts
+# expect-red: an empty folder is an empty list; a folder that is missing or may not be read is refused
+diff --git a/apps/api/src/company-drive.ts b/apps/api/src/company-drive.ts
+index 9ae0f4aea..2c8e13a6d 100644
+--- a/apps/api/src/company-drive.ts
++++ b/apps/api/src/company-drive.ts
+@@ -102,7 +102,7 @@ export function fixtureCompanyDrive(files: readonly FixtureCompanyFile[], pageSi
+   return {
+     list: (link, folderId, page) => answer(() => {
+       const folder = find(link, folderId);
+-      if (folder?.mime !== driveFolderType) throw new DriveUnavailableError('not_found');
++      if (folder?.mime !== driveFolderType) return { files: [], next: null };
+       if (folder.trouble === 'breaks') throw new DriveUnavailableError('drive_error');
+       const inside = items.filter((item) => item.parent === folderId && item.trouble !== 'denied');
+       const from = page === null ? 0 : Number(page);
