@@ -150,16 +150,20 @@ void test('a plan asked for after a stop can be confirmed', async () => {
 void test('a plan without a record of when it was asked for cannot be confirmed', async () => {
   const t = await w.company();
   const { planId } = await w.card(await w.planner(t, 'kai'));
-  const [unknown, request] = [planId + '_copy', 'req_stop_copy'];
+  // A copy of the plan with a request and a plan task of its own, and without a record.
+  const [unknown, request, task] = [planId + '_copy', 'req_stop_copy', 'tsk_stop_copy'];
+  await sql`insert into agent_tasks select (jsonb_populate_record(null::agent_tasks, to_jsonb(k) || jsonb_build_object(
+      'id', ${task}::text, 'request_id', ${request}::text))).*
+    from agent_tasks k join staff_plans p on p.tenant_id = k.tenant_id and p.plan_task_id = k.id
+    where p.tenant_id = ${t.tenantId} and p.id = ${planId}`.execute(w.admin);
   await sql`insert into staff_plans (id, tenant_id, owner_id, request_id, plan_task_id, status, input, candidate_ids, items, level, expires_at)
-    select ${unknown}, tenant_id, owner_id, ${request}, plan_task_id, status, input, candidate_ids, items, level, expires_at
+    select ${unknown}, tenant_id, owner_id, ${request}, ${task}, status, input, candidate_ids, items, level, expires_at
     from staff_plans where tenant_id = ${t.tenantId} and id = ${planId}`.execute(w.admin);
   const answer = await w.confirm(t, 'kai', unknown);
   assert.equal(answer.status, 409, answer.text);
   assert.deepEqual(await w.sentOf(t, request), []);
   assert.equal(await w.statusOf(t, unknown), 'proposed');
-  // The plan it is a copy of has its record. A plan task belongs to one plan, so the copy goes first.
-  await sql`delete from staff_plans where tenant_id = ${t.tenantId} and id = ${unknown}`.execute(w.admin);
+  // The plan it is a copy of has its record.
   assert.equal((await w.confirm(t, 'kai', planId)).status, 200);
 });
 
