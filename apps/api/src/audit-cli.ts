@@ -11,7 +11,8 @@ async function run() {
   const { values } = parseArgs({ args: process.argv.slice(3), options: { tenant: { type: 'string' } } });
   const tenantId = tenantIdSchema.parse(values.tenant ?? 'tnt_belltech');
   if (mode !== 'verify' && mode !== 'digest') throw new Error('Expected verify or digest');
-  const url = mode === 'digest' ? process.env.DATABASE_MIGRATION_URL : process.env.DATABASE_URL;
+  // Both read whole records, which the app's own role does not.
+  const url = process.env.DATABASE_MIGRATION_URL;
   if (!url) throw new Error('Database URL missing');
   const db = openDb(url);
 
