@@ -26,6 +26,7 @@ import { executeWithEngines } from '../../bridge/src/engine.ts';
 import { fakeEngines } from '../../bridge/src/fake.ts';
 import { driveQaTools, kbQaTools } from '../../bridge/src/kb-qa.ts';
 import { createApp } from '../src/app.ts';
+import { fixtureCompanyDrive } from '../src/company-drive.ts';
 import { AgentAccess } from '../src/agents.ts';
 import type { AuditInput } from '../src/audit-port.ts';
 import { createAuthenticated, makeAuth } from '../src/auth.ts';
@@ -827,6 +828,32 @@ void test('S5b2-05/07: Google Sheets is exported as Excel and every tab is read;
   const manual = await client.read('fixture-token', 'pdfQ', () => false);
   assert.ok(manual && typeof manual === 'object');
   assert.equal(manual.text, '## 第 1 頁\nFake manual');
+});
+
+void test('a person\'s Drive and the shared folder give the same text for the same file', async () => {
+  const word = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  const report = zipSync({ 'word/document.xml': strToU8('<w:document><w:body><w:p><w:r><w:t>假報告第一段</w:t></w:r></w:p></w:body></w:document>') });
+  const link = { tenantId, id: 'cdl_same', rootFolderId: 'root' };
+  const cases: [mimeType: string, content: Uint8Array, expected: string][] = [
+    [word, report, '假報告第一段'],
+    [word, strToU8('not a Word file'), 'unsupported'],
+    ['text/markdown', strToU8('# 請假規定'), '# 請假規定'],
+    ['application/vnd.google-apps.document', strToU8('會議紀錄內文'), '會議紀錄內文'],
+    ['image/png', new Uint8Array([137, 80, 78, 71]), 'unsupported'],
+  ];
+  for (const [mimeType, content, expected] of cases) {
+    const own = googleDriveClient({ fetch: (input) => {
+      const url = input instanceof Request ? new URL(input.url) : new URL(input);
+      const download = url.pathname.endsWith('/export') || url.searchParams.get('alt') === 'media';
+      return Promise.resolve(download ? new Response(new Blob([content.slice()]))
+        : Response.json({ id: 'same', name: '同一份檔', mimeType, size: String(content.byteLength) }));
+    } });
+    const shared = fixtureCompanyDrive([{ id: 'same', name: '同一份檔', mime: mimeType, content }]);
+    const ownText = await own.read('fixture-token', 'same', () => false);
+    const sharedText = await shared.text(link, 'same');
+    assert.equal(ownText && typeof ownText === 'object' ? ownText.text : ownText, expected, mimeType);
+    assert.equal(sharedText && typeof sharedText === 'object' ? sharedText.text : sharedText, expected, mimeType);
+  }
 });
 
 void test('(S4-c review 10): the whole Drive answer ends before the runner gives up, token refresh included', async () => {

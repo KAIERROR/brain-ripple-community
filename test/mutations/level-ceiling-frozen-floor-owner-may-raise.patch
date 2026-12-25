@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: an owner who is back before their folder is unfrozen may not raise its lowest level: only the workspace admin may
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index e09cc081..812ad245 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1518,7 +1518,7 @@ export class KbService {
+       where tenant_id = ${session.tenantId} and id = ${space.id}`.execute(tx)).rows.at(0)?.classification;
+     const raisesFrozenFloor = space.kind === 'personal' && space.frozen_at !== null
+       && dataLevelRank[input.classification ?? 'public'] > dataLevelRank[floor ?? 'public'];
+-    if (raisesFrozenFloor && !await asApp(tx, () => isWorkspaceAdmin(tx))) {
++    if (raisesFrozenFloor && othersPersonal && !await asApp(tx, () => isWorkspaceAdmin(tx))) {
+       throw new ApiError('FORBIDDEN', '只有工作區管理員能調高已離開成員資料夾的最低等級。');
+     }
+     const ownerBack = raisesFrozenFloor && await asApp(tx, async () => (await sql`select from "member"
