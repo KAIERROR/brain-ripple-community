@@ -20,3 +20,4 @@ CREATE POLICY channel_member_leave ON channel_members FOR DELETE TO brain_ripple
     AND c.id = channel_members.channel_id AND c.unit_id IS NULL) AND (
       (user_id = br_user() AND (role = 'member' OR br_channel_has_other_owner(tenant_id, channel_id)))
       OR (role = 'member' AND br_channel_role(tenant_id, channel_id) = 'owner')));
+

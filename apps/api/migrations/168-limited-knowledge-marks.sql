@@ -29,3 +29,4 @@ UPDATE dispatch_card_events e SET from_limited = true
 UPDATE agent_memories m SET from_limited = true
   WHERE m.written_by = 'agent' AND NOT EXISTS (SELECT FROM agent_tasks t
     WHERE t.tenant_id = m.tenant_id AND t.id = m.source_task_id AND t.kb_level IS NULL AND NOT t.drive_touched);
+

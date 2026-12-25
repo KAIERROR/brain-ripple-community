@@ -57,3 +57,4 @@ export async function mcpCallLevel(tx: DbTransaction, session: DbSession, call: 
   if (!target) return { refused: { outcome: 'denied' as const, reason: 'mcp_no_target' as const } };
   return { level: risk.level, byMark: risk.byMark, rule: risk.rule, target, name: accepted.name };
 }
+
