@@ -1,0 +1,14 @@
+# test: apps/web/e2e/workspace-schedule-times.spec.ts
+# expect-red: hourly and monthly schedules are saved as chosen, and a new title leaves the time as it was
+diff --git a/apps/web/src/schedules-views.tsx b/apps/web/src/schedules-views.tsx
+--- a/apps/web/src/schedules-views.tsx
++++ b/apps/web/src/schedules-views.tsx
+@@ -304,7 +304,7 @@ function ScheduleForm({ agents, onSubmit, onCancel }: {
+       {kind === 'cron' && (
+         <>
+           <ScheduleTimeFields pick={pick} onPick={setPick} />
+-          <input type="hidden" name="repeat" value={time.repeat} />
++          <input type="hidden" name="repeat" value={time.repeat.replace('monthly-', '')} />
+           <input type="hidden" name="time" value={time.time} />
+         </>
+       )}

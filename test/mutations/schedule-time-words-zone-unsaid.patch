@@ -1,0 +1,14 @@
+# test: apps/web/src/schedule-time.test.tsx
+# expect-red: the time zone is named only when it is not Taipei
+diff --git a/apps/web/src/schedule-time.tsx b/apps/web/src/schedule-time.tsx
+--- a/apps/web/src/schedule-time.tsx
++++ b/apps/web/src/schedule-time.tsx
+@@ -14,7 +14,7 @@ const upTo = (first: number, last: number) => Array.from({ length: last - first
+ /** A cron in plain words for the common shapes. Anything else is shown as is. The time zone is named only when it is not
+  *  Taipei. */
+ export function cronWords(cron: string, timezone = homeZone): string {
+-  const zone = timezone === homeZone ? '' : `（${timezone} 時間）`;
++  const zone = timezone.length > 0 ? '' : `（${timezone} 時間）`;
+   const shape = cronShape(cron);
+   if (!shape) return `自訂時間（${cron}）` + zone;
+   if (shape.kind === 'hourly') return `每小時的第 ${String(shape.minute)} 分` + zone;

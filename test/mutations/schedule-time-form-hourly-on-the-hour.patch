@@ -1,0 +1,14 @@
+# test: apps/web/src/schedule-time.test.tsx
+# expect-red: an hourly schedule starts at the present minute
+diff --git a/apps/web/src/schedule-time.tsx b/apps/web/src/schedule-time.tsx
+--- a/apps/web/src/schedule-time.tsx
++++ b/apps/web/src/schedule-time.tsx
+@@ -33,7 +33,7 @@ export interface TimePick { repeat: string; time: string; minute: number; day: n
+ 
+ /** A new schedule starts on Mondays at nine. The minute of an hourly one starts at the present minute, so that not every
+  *  hourly schedule runs on the hour. */
+-export const firstPick = (now = new Date()): TimePick => ({ repeat: '1', time: '09:00', minute: now.getMinutes(), day: 1 });
++export const firstPick = (now = new Date()): TimePick => ({ repeat: '1', time: '09:00', minute: now.getMinutes() * 0, day: 1 });
+ 
+ export function pickOf(cron: string, now = new Date()): TimePick {
+   const first = firstPick(now);

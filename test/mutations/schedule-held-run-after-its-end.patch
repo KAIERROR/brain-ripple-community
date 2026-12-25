@@ -1,0 +1,14 @@
+# test: apps/web/src/schedule-held-run.test.tsx
+# expect-red: a run whose work has ended holds nothing back
+diff --git a/apps/web/src/schedule-held-run.tsx b/apps/web/src/schedule-held-run.tsx
+--- a/apps/web/src/schedule-held-run.tsx
++++ b/apps/web/src/schedule-held-run.tsx
+@@ -19,7 +19,7 @@ export const isHourly = (trigger: Schedule['trigger']) => trigger.kind === 'cron
+ export function heldRun(runs: readonly ScheduleRun[], tasks: OpenTasks): ScheduleRun | undefined {
+   const open = (run: ScheduleRun) => {
+     const task = run.task_id === null ? undefined : tasks.get(run.task_id);
+-    return task ? !finalTaskStatuses.includes(task.status) : ['queued', 'running', 'waiting_owner'].includes(run.status);
++    return task ? task.status !== 'cancelled' : ['queued', 'running', 'waiting_owner'].includes(run.status);
+   };
+   const real = runs.filter(run => !run.test);
+   const last = real.at(0);

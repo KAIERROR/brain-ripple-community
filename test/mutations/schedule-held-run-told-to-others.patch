@@ -1,0 +1,14 @@
+# test: apps/web/src/schedule-of-others.test.tsx
+# expect-red: an hourly company schedule of someone else has no note on the run it waits for, and cannot be edited
+diff --git a/apps/web/src/schedules-views.tsx b/apps/web/src/schedules-views.tsx
+--- a/apps/web/src/schedules-views.tsx
++++ b/apps/web/src/schedules-views.tsx
+@@ -183,7 +183,7 @@ function ScheduleRow({ schedule, agentName, mine, canStop, api, tasks, onChanged
+         {webhook && <div><dt>權杖</dt><dd>{schedule.has_webhook_token ? '已設定（只在產生時顯示過一次，不會再顯示）' : '還沒有權杖'}</dd></div>}
+       </dl>
+       {/* Only the owner can see the work of a run, so no one else gets this note. */}
+-      {mine && schedule.enabled && isHourly(schedule.trigger) && <HeldRun schedule={schedule} api={api} tasks={tasks} onNavigate={onNavigate} />}
++      {schedule.enabled && isHourly(schedule.trigger) && <HeldRun schedule={schedule} api={api} tasks={tasks} onNavigate={onNavigate} />}
+       {mine && (
+         <div className="form-actions">
+           <button type="button" disabled={busy} onClick={() => {

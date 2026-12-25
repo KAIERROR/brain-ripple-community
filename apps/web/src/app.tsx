@@ -435,7 +435,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
   } else if (route.view === 'skills') {
     main = <SkillsPage api={s5a} agents={agents.agents} me={user.id} />;
   } else if (route.view === 'schedules') {
-    main = <SchedulesPage api={s5a} agents={agents.agents} me={user.id} tier={agents.tier} />;
+    main = <SchedulesPage api={s5a} agents={agents.agents} tasks={agents.tasks} me={user.id} tier={agents.tier} onNavigate={navigate} />;
   } else if (deciding) {
     main = <section className="content"><p>載入中…</p></section>;
   } else {

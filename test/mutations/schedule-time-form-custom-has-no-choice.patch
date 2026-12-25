@@ -1,0 +1,13 @@
+# test: apps/web/src/schedule-time.test.tsx
+# expect-red: a custom time stays the chosen one in the form
+diff --git a/apps/web/src/schedule-time.tsx b/apps/web/src/schedule-time.tsx
+--- a/apps/web/src/schedule-time.tsx
++++ b/apps/web/src/schedule-time.tsx
+@@ -98,7 +98,6 @@ export function ScheduleTimeFields({ pick, onPick, stored, timezone = homeZone }
+         <label>重複
+           <select value={pick.repeat} aria-describedby={note ? noteId : undefined}
+             onChange={event => { set({ repeat: event.currentTarget.value }); }}>
+-            {stored !== undefined && kept?.repeat === 'custom' && <option value="custom">{cronWords(stored)}</option>}
+             <option value="hourly">每小時</option>
+             <option value="daily">每天</option>
+             <option value="weekdays">平日（週一到週五）</option>

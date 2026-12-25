@@ -1,0 +1,14 @@
+# test: apps/web/src/schedule-time.test.tsx
+# expect-red: a stored 31st stays the chosen day in the form
+diff --git a/apps/web/src/schedule-time.tsx b/apps/web/src/schedule-time.tsx
+--- a/apps/web/src/schedule-time.tsx
++++ b/apps/web/src/schedule-time.tsx
+@@ -88,7 +88,7 @@ export function ScheduleTimeFields({ pick, onPick, stored, timezone = homeZone }
+   const set = (part: Partial<TimePick>) => { onPick({ ...pick, ...part }); };
+   const kept = stored === undefined ? undefined : pickOf(stored);
+   const days = upTo(1, 28);
+-  if (kept && kept.day > 28) days.push(kept.day);
++  if (kept && kept.day > 31) days.push(kept.day);
+   const note = pick.repeat === 'hourly'
+     ? '每小時會一直用你的 AI 額度和每日次數。上一次的工作還沒結束時，這一次會併進去，不會另外開新的。'
+     : pick.repeat !== 'monthly' ? '' : pick.day > 28 ? `沒有 ${String(pick.day)} 日的月份不會跑。` : '可以選 1 到 28 日，每個月都有這一天。';

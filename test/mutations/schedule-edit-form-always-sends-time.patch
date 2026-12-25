@@ -1,0 +1,14 @@
+# test: apps/web/e2e/workspace-schedule-times.spec.ts
+# expect-red: hourly and monthly schedules are saved as chosen, and a new title leaves the time as it was
+diff --git a/apps/web/src/schedule-time.tsx b/apps/web/src/schedule-time.tsx
+--- a/apps/web/src/schedule-time.tsx
++++ b/apps/web/src/schedule-time.tsx
+@@ -143,7 +143,7 @@ export function ScheduleEditForm({ schedule, when, busy, onSave, onCancel }: {
+   const set = (part: Partial<ScheduleDraft>) => { setDraft(current => ({ ...current, ...part })); };
+   const submit = (event: SubmitEvent<HTMLFormElement>) => {
+     event.preventDefault();
+-    onSave(schedulePatch(schedule, draft));
++    onSave({ ...schedulePatch(schedule, draft), trigger: schedule.trigger });
+   };
+   return (
+     <form className="entry-form" aria-label={'編輯排程：' + schedule.title} onSubmit={submit}>

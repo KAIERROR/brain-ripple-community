@@ -1,0 +1,14 @@
+# test: apps/web/src/schedule-held-run.test.tsx
+# expect-red: after the last run ended, the oldest one waiting for the computer is named
+diff --git a/apps/web/src/schedule-held-run.tsx b/apps/web/src/schedule-held-run.tsx
+--- a/apps/web/src/schedule-held-run.tsx
++++ b/apps/web/src/schedule-held-run.tsx
+@@ -23,7 +23,7 @@ export function heldRun(runs: readonly ScheduleRun[], tasks: OpenTasks): Schedul
+   };
+   const real = runs.filter(run => !run.test);
+   const last = real.at(0);
+-  const held = last && open(last) ? last : real.findLast(run => run.status === 'waiting_owner' && open(run));
++  const held = last && open(last) ? last : real.find(run => run.status === 'waiting_owner' && open(run));
+   return held && held.folded > 0 ? held : undefined;
+ }
+ 
