@@ -1225,11 +1225,11 @@ void test('the owner finds the run an hourly schedule waits for and what it wait
   const taskId = runs.find((run) => !run.test && run.folded > 0)?.task_id;
   assert.equal(taskId, waiting.task_id);
   const statusFor = async (who: string) => {
-    const answer = await f.call(who, '/tasks/' + String(taskId));
+    const answer = await f.call(who, '/tasks/' + taskId);
     return answer.status === 200 ? taskRecord.parse(answer.json).status : answer.status;
   };
   assert.equal(await statusFor('alice'), 'awaiting_approval');
-  await f.setTask(taskId ?? null, 'waiting_quota');
+  await f.setTask(taskId, 'waiting_quota');
   assert.equal(await statusFor('alice'), 'waiting_quota');
 
   // Another core member sees the company schedule and its runs, not the task; the inner tier sees none of them.
