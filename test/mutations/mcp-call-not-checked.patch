@@ -9,7 +9,7 @@ index 02a640fb..58a8ba41 100644
              }
              // Only a tool the person accepted, never one the risk table denies, and at the level the server finds for it.
 -            const found = raw.mcp && await mcpCallLevel(tx, session, raw.mcp);
-+            const found = raw.mcp && { level: 'A3' as const, byMark: false };
++            const found = raw.mcp && { level: 'A3' as const, byMark: false, rule: null, name: 'Docs' };
              if (found?.refused) {
                out.push({ index, ...found.refused });
                continue;

@@ -1,0 +1,14 @@
+# test: apps/web/src/change-drafts.test.tsx
+# expect-red: 取消 closes the card, also when an older list
+diff --git a/apps/web/src/change-drafts.tsx b/apps/web/src/change-drafts.tsx
+--- a/apps/web/src/change-drafts.tsx
++++ b/apps/web/src/change-drafts.tsx
+@@ -50,7 +50,7 @@
+   for (const [id, outcome] of mine) if (outcome.view.agent_id === agentId) items.set(id, { kind: 'done', id, at: outcome.view.created_at, outcome });
+   for (const view of open) {
+     const answered = mine.get(view.id);
+-    if (view.agent_id !== agentId || (answered && !stillOpen(answered))) continue;
++    if (view.agent_id !== agentId || (answered && stillOpen(answered))) continue;
+     items.set(view.id, { kind: 'open', id: view.id, at: view.created_at, view });
+   }
+   return [...items.values()].sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));

@@ -13,6 +13,7 @@ import { kbDocDetail, kbSearchResult, kbTree } from '@brain-ripple/contracts/kb'
 import { withSession } from '../src/db.ts';
 import { staffPlanFallbackTexts, sweepStaffPlans } from '../src/staff-plan.ts';
 import type { StaffPlanProposalHandler } from '../src/staff-plan.ts';
+import { clearOfTheHour } from './hour-edge.ts';
 import { startWorld } from './s6p-08-world.ts';
 import { saveSpace } from './kb-space-fixture.ts';
 
@@ -381,6 +382,7 @@ void test('10: a Bridge that goes away mid-plan: the plan task is never queued a
 });
 
 void test('11: the day\'s count: failed and late plans count; at the limit the rules (quota); the database stops more', async () => {
+  await clearOfTheHour();
   const { t } = await company();
   const bridge = await planBridge(t, 'kai');
   // One that fails …

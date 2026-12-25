@@ -1,11 +1,11 @@
 # test: apps/api/test/rls-data-tables-agent.integration.ts
 # expect-red: columns read while a table was confidential never come with rows read once it is internal again
 diff --git a/apps/api/src/tables.ts b/apps/api/src/tables.ts
-index eacf615..565dc0d 100644
+index 9a28254..5110371 100644
 --- a/apps/api/src/tables.ts
 +++ b/apps/api/src/tables.ts
-@@ -333,7 +333,7 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
-       const rows = (await sql<Record<string, unknown>>`select ${rowFields}, ${levelNow} from data_table_rows where ${condition}
+@@ -353,7 +353,7 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
+         from data_table_rows where ${condition}
          order by ${order} limit ${input.limit + 1} offset ${offset}`.execute(tx)).rows;
        const more = rows.length > input.limit;
 -      const level = described?.level_now ?? null;

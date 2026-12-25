@@ -1,0 +1,15 @@
+# test: apps/api/test/table-local-marks.integration.ts
+# expect-red: tables already stored are marked by the runs that wrote in them, also after a person changed the row
+diff --git a/apps/api/migrations/197-table-local-marks.sql b/apps/api/migrations/197-table-local-marks.sql
+index 8eccce6..4630993 100644
+--- a/apps/api/migrations/197-table-local-marks.sql
++++ b/apps/api/migrations/197-table-local-marks.sql
+@@ -31,7 +31,7 @@ CREATE TEMP VIEW agent_table_writes AS
+       t.id IS NULL OR t.local_touched OR t.local_notes_read AS local,
+       CASE WHEN t.id IS NULL THEN d.created_at ELSE a.recorded_at END AS since
+     FROM data_tables d
+-    JOIN audit_records a ON a.tenant_id = d.tenant_id AND a.object_id = d.id AND a.metadata ? 'task_id'
++    JOIN audit_records a ON a.tenant_id = d.tenant_id AND a.object_id = d.id
+       AND a.action IN ('table.created', 'table.rows_added', 'table.row_updated')
+     LEFT JOIN agent_tasks t ON t.tenant_id = a.tenant_id AND t.id = a.metadata->>'task_id'
+     WHERE d.scope <> 'tenant'

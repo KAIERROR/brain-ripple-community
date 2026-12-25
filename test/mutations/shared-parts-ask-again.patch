@@ -1,0 +1,15 @@
+# test: apps/web/src/ui/parts.test.tsx
+# expect-red: a question that fails is asked once, and its failure is there at once
+diff --git a/apps/web/src/ui/query-and-parts.tsx b/apps/web/src/ui/query-and-parts.tsx
+index b61ddadfd..3719fad6c 100644
+--- a/apps/web/src/ui/query-and-parts.tsx
++++ b/apps/web/src/ui/query-and-parts.tsx
+@@ -7,7 +7,7 @@ import './ui.css';
+ 
+ /** Asks once and shows what came back: no silent second try, and no waiting for the browser to say it is online. */
+ export function newQueryClient(): QueryClient {
+-  return new QueryClient({ defaultOptions: { queries: { retry: false, networkMode: 'always' } } });
++  return new QueryClient({ defaultOptions: { queries: { retry: 1, retryDelay: 0, networkMode: 'always' } } });
+ }
+ 
+ /**
