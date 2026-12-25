@@ -30,6 +30,11 @@ harness = false
 name = "restart_delay"
 harness = false
 
+# opens no window; it prints one line for each check itself, so it brings its own main function too.
+[[test]]
+name = "server_address"
+harness = false
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 sha2 = "0.11"

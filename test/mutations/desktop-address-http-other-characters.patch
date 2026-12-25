@@ -1,0 +1,16 @@
+# test: apps/desktop/src-tauri/tests/server_address.rs
+# expect-red: http to this Mac with other characters is refused
+diff --git a/apps/desktop/src-tauri/src/built_in_server.rs b/apps/desktop/src-tauri/src/built_in_server.rs
+index 0245744ea..645c91b78 100644
+--- a/apps/desktop/src-tauri/src/built_in_server.rs
++++ b/apps/desktop/src-tauri/src/built_in_server.rs
+@@ -39,9 +39,6 @@ pub fn built_in_address_ok(value: &str) -> bool {
+         .map_or((authority, None), |(host, port)| (host, Some(port)));
+     LOOPBACK.contains(&host)
+         && port_ok(port)
+-        && path
+-            .bytes()
+-            .all(|byte| byte.is_ascii_alphanumeric() || b"-._~/%".contains(&byte))
+ }
+
+ #[cfg(test)]

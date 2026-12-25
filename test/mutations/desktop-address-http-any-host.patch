@@ -1,0 +1,15 @@
+# test: apps/desktop/src-tauri/tests/server_address.rs
+# expect-red: plain http to another machine is refused
+diff --git a/apps/desktop/src-tauri/src/built_in_server.rs b/apps/desktop/src-tauri/src/built_in_server.rs
+index 0245744e..60b6fab2 100644
+--- a/apps/desktop/src-tauri/src/built_in_server.rs
++++ b/apps/desktop/src-tauri/src/built_in_server.rs
+@@ -37,7 +37,7 @@ pub fn built_in_address_ok(value: &str) -> bool {
+     let (host, port) = authority
+         .split_once(':')
+         .map_or((authority, None), |(host, port)| (host, Some(port)));
+-    LOOPBACK.contains(&host)
++    !host.is_empty()
+         && port_ok(port)
+         && path
+             .bytes()
