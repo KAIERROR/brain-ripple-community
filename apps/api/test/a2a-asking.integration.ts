@@ -819,6 +819,36 @@ void test('marked during the claim by words of a run that used this computer\'s 
   await finish(asker);
 });
 
+/** Written here, as only a private conversation has the tools that look people up. */
+const lookedUp = (taskId: string) => sql`update agent_tasks set people_touched = true
+  where tenant_id = ${tenantId} and id = ${taskId}`.execute(admin);
+
+void test('a task that looked people up asks nobody: its next claim gives no list, and a question it sends is refused', async () => {
+  const room = await erinsRoom();
+  const asker = await asking(room, 'erin', erinsOwn.id);
+  assert.deepEqual(idsOf((await claimedAgain(asker)).a2a), erinsFour(), 'not marked yet');
+  await lookedUp(asker.id);
+  assert.equal(await checked(asker), null, 'nothing else stops it');
+  const before = await said(room);
+  assert.equal((await claimedAgain(asker)).a2a, undefined);
+  assert.deepEqual(await write(asker, [erinsSecond.id]), denied('permission'));
+  assert.deepEqual(await said(room), before);
+  await finish(asker);
+});
+
+void test('an answer of a task that looked people up: it keeps the part that only reads, and what it sends is refused', async () => {
+  const asker = await asking(await channel(['carol', 'bob']));
+  assert.equal((await write(asker, [bobsOwn.id])).outcome, 'posted');
+  await finish(asker);
+  const [reply] = await replyTasks(asker.id);
+  await lookedUp(reply.id);
+  const { token } = await bridgeOf('bob');
+  assert.deepEqual((await claimed(token, reply.id)).a2a, { role: 'reply' });
+  const [back] = await events(token, reply.id, [{ type: 'agent_message', to_agent_ids: [], body: '知道', expects_reply: false }]);
+  assert.deepEqual(back, denied('permission'));
+  await complete(token, reply.id, '好');
+});
+
 void test('nobody left to list: no part, and no word of why, though the task may ask', async () => {
   const room = await channel(['hank', 'bob'], 'private');
   await spoke(room, 'bob', bobsOwn.id);
