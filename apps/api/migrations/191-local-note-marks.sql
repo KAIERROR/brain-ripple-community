@@ -36,3 +36,4 @@ UPDATE dispatch_card_events e SET from_local_notes = true
   WHERE t.local_notes_read AND t.tenant_id = e.tenant_id AND e.actor_kind = 'agent' AND e.actor_id = t.agent_id
     AND e.occurred_at >= t.created_at AND NOT e.from_local_notes;
 SET LOCAL row_security = on;
+

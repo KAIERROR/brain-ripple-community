@@ -75,3 +75,4 @@ UPDATE dispatch_card_events e SET from_local_notes = true
     AND e.occurred_at >= t.created_at AND NOT e.from_local_notes;
 DROP VIEW agent_table_writes;
 SET LOCAL row_security = on;
+

@@ -236,3 +236,4 @@ export function mcpRoutes(db: ReturnType<typeof openDb>, audit: Audit, { limiter
 
   return routes;
 }
+
