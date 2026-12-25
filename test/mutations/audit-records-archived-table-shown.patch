@@ -1,0 +1,16 @@
+# test: apps/api/test/rls-audit-records.integration.ts
+# expect-red: audit records: one about a thing the admin cannot open is left out
+diff --git a/apps/api/src/audit-routes.ts b/apps/api/src/audit-routes.ts
+index 7781a7adc..fbe5e8350 100644
+--- a/apps/api/src/audit-routes.ts
++++ b/apps/api/src/audit-routes.ts
+@@ -132,8 +132,7 @@ class Reader {
+     channel_file: (ids) => this.inChannels('channel_files', ids),
+     agent: async (ids) => withoutChannel(await this.seesAgents(ids)),
+     table: async (ids) => withoutChannel((await sql<{ id: string }>`select t.id from data_tables t
+-      where t.tenant_id = ${this.session.tenantId} and t.id = any(${ids}::text[])
+-        and br_dt_can_read(t.tenant_id, t.id)`.execute(this.tx)).rows.map((row) => row.id)),
++      where t.tenant_id = ${this.session.tenantId} and t.id = any(${ids}::text[])`.execute(this.tx)).rows.map((row) => row.id)),
+     dispatch_card: async (ids) => withoutChannel(await openableCardIds(this.tx, this.session, await this.myLevels(), ids)),
+     promotion: async (ids) =>
+       withoutChannel(await openableChannelPromotionIds(this.tx, this.session, await this.myLevels(), ids)),

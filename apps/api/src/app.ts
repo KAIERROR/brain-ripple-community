@@ -14,6 +14,7 @@ import { agentLimitRoutes } from './agent-limits.ts';
 import { AgentAccess, agentRoutes } from './agents.ts';
 import { uploadLimitCode } from './attachment-limits.ts';
 import type { Audit } from './audit-port.ts';
+import { auditRecordRoutes } from './audit-routes.ts';
 import { AuthzUnavailable, unavailableAuthz } from './authz.ts';
 import type { Authz } from './authz.ts';
 import { AuthzSync } from './authz-sync.ts';
@@ -417,6 +418,7 @@ export function createApp(
     readLimiter, uploadLimiter, withDenialAudit,
   }, options));
   graph.route('/', searchRoutes(db, { agents: access, limiter: options.rateLimits?.search ?? defaultRateLimits().search }));
+  graph.route('/', auditRecordRoutes(db, { sync, agents: access }));
   graph.route('/', messageRemovalRoutes(db, audit, { sync, orchestrator }));
   graph.route('/', taskRemovalRoutes(db, audit, { sync, orchestrator }));
   graph.route('/', agentRoutes(db, audit, {
