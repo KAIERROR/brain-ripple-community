@@ -1,0 +1,15 @@
+# test: apps/bridge/test/sandbox-more-paths.test.ts
+# expect-red: commands get the patterns of the system they run on when none is named
+diff --git a/apps/bridge/src/sandbox.ts b/apps/bridge/src/sandbox.ts
+index f2433b42e..01f9a687a 100644
+--- a/apps/bridge/src/sandbox.ts
++++ b/apps/bridge/src/sandbox.ts
+@@ -253,7 +253,7 @@ export async function sandboxSettings(input: CommandSandbox): Promise<SandboxSet
+   const credentials = [...await withRealPaths(credentialLocations(home, input.denied)), ...sessions];
+   // The top of each writable folder, and any folder below it.
+   const metadata = writable.flatMap((root) => [...protectedMetadata.flatMap((name) => [join(root, name), join(root, '**', name)]),
+-    ...otherSpellings(root, input.platform ?? process.platform)]);
++    ...otherSpellings(root, input.platform ?? 'linux')]);
+   const readOnly = await withRealPaths(input.readOnly ?? []);
+   const closed = await withRealPaths(input.closed ?? []);
+   const systemData = await withRealPaths([...systemDataPaths, ...systemTokenFiles(home)]);

@@ -1,0 +1,16 @@
+# test: apps/bridge/test/sandbox-more-paths.test.ts
+# expect-red: on macOS commands cannot write any spelling of a protected name, and ordinary names stay writable
+diff --git a/apps/bridge/src/sandbox.ts b/apps/bridge/src/sandbox.ts
+index f2433b42e..9ce156fef 100644
+--- a/apps/bridge/src/sandbox.ts
++++ b/apps/bridge/src/sandbox.ts
+@@ -252,8 +252,7 @@ export async function sandboxSettings(input: CommandSandbox): Promise<SandboxSet
+   const sessions = (await withRealPaths([home])).flatMap((each) => appSessionData(each));
+   const credentials = [...await withRealPaths(credentialLocations(home, input.denied)), ...sessions];
+   // The top of each writable folder, and any folder below it.
+-  const metadata = writable.flatMap((root) => [...protectedMetadata.flatMap((name) => [join(root, name), join(root, '**', name)]),
+-    ...otherSpellings(root, input.platform ?? process.platform)]);
++  const metadata = writable.flatMap((root) => [...protectedMetadata.flatMap((name) => [join(root, name), join(root, '**', name)])]);
+   const readOnly = await withRealPaths(input.readOnly ?? []);
+   const closed = await withRealPaths(input.closed ?? []);
+   const systemData = await withRealPaths([...systemDataPaths, ...systemTokenFiles(home)]);
