@@ -1,0 +1,24 @@
+# test: apps/api/test/bridge-token-renewal.integration.ts
+# expect-red: a revoked Bridge, or one of a person who left, gets no next token and cannot use one it has
+diff --git a/apps/api/migrations/200-bridge-pair-confirmation.sql b/apps/api/migrations/200-bridge-pair-confirmation.sql
+index 4fc9830f5..811212f7a 100644
+--- a/apps/api/migrations/200-bridge-pair-confirmation.sql
++++ b/apps/api/migrations/200-bridge-pair-confirmation.sql
+@@ -76,7 +76,7 @@ CREATE OR REPLACE FUNCTION br_bridge_by_token(p_hash text) RETURNS TABLE (id tex
+     SELECT n.tenant_id, n.bridge_id INTO v_tenant, v_bridge FROM bridge_next_tokens n WHERE n.token_hash = p_hash;
+     IF NOT FOUND THEN RETURN; END IF;
+     -- One request at a time from here; the row is read again under the lock.
+-    PERFORM 1 FROM bridges b WHERE b.tenant_id = v_tenant AND b.id = v_bridge AND b.revoked_at IS NULL FOR UPDATE;
++    PERFORM 1 FROM bridges b WHERE b.tenant_id = v_tenant AND b.id = v_bridge FOR UPDATE;
+     IF NOT FOUND THEN RETURN; END IF;
+     SELECT n.created_at INTO v_created FROM bridge_next_tokens n
+       WHERE n.token_hash = p_hash AND n.created_at > now() - interval '30 days';
+@@ -87,7 +87,7 @@ CREATE OR REPLACE FUNCTION br_bridge_by_token(p_hash text) RETURNS TABLE (id tex
+     END IF;
+     -- Also for the request that waited while another one with the same token made it the current one.
+     RETURN QUERY SELECT b.id, b.tenant_id, b.owner_id FROM bridges b
+-      WHERE b.token_hash = p_hash AND b.revoked_at IS NULL AND b.token_issued_at > now() - interval '30 days';
++      WHERE b.token_hash = p_hash AND b.token_issued_at > now() - interval '30 days';
+   END $$;
+
+ -- 044, also for a next token that was not used before the person left.

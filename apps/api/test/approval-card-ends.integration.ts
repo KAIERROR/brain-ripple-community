@@ -21,6 +21,7 @@ import type { RateBucket } from '../src/chat.ts';
 import { openDb, withSession } from '../src/db.ts';
 import { approveCheckMs, Orchestrator } from '../src/orchestration.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
+import { confirmedPair } from './pair-confirmed.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -115,15 +116,15 @@ before(async () => {
     model: { engine: 'claude', model: '' }, scope: { space_ids: [], channel_ids: [], tools: [] },
     capability: { summary: '寄信', skills: [], examples: [] },
   })).id;
-  const paired = bridgePairResult.parse(await call('/bridges', { device_name: 'S6p-60 筆電' }));
+  const paired = bridgePairResult.parse(await call('/bridges', await confirmedPair((p, b) => call(p, b), { device_name: 'S6p-60 筆電' })));
   token = paired.token;
   bridgeId = paired.bridge.id;
   assert.equal((await bridge('/heartbeat', { accounts: company, running_task_ids: [] })).status, 200);
   for (const mac of [secondMac, thirdMac]) {
-    const other = bridgePairResult.parse(await call('/bridges', { device_name: 'S6p-60 另一台' }));
+    const other = bridgePairResult.parse(await call('/bridges', await confirmedPair((p, b) => call(p, b), { device_name: 'S6p-60 另一台' })));
     Object.assign(mac, { token: other.token, id: other.bridge.id });
   }
-  const carolPaired = bridgePairResult.parse(await call('/bridges', { device_name: 'S6p-60 卡蘿筆電' }, 201, 'carol'));
+  const carolPaired = bridgePairResult.parse(await call('/bridges', await confirmedPair((p, b) => call(p, b, 201, 'carol'), { device_name: 'S6p-60 卡蘿筆電' }), 201, 'carol'));
   carolBridge.token = carolPaired.token;
   carolBridge.id = carolPaired.bridge.id;
   assert.equal((await bridge('/heartbeat', { accounts: company, running_task_ids: [] }, carolBridge.token)).status, 200);

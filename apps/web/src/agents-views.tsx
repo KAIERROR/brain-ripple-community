@@ -1021,6 +1021,20 @@ export function BridgeItem({ bridge, revoking, busy, onAskRevoke, onConfirm, onC
   );
 }
 
+export const pairInBrowserText = '還沒有配對。請在瀏覽器打開下面的連結，用你登入的帳號再選一次，然後按「連接這台電腦」。這裡會自動接著完成。';
+
+/** The browser step of a pairing: the cancel button stays live while the form is busy waiting. */
+export function PairingInBrowser({ url, onCancel }: { url: string; onCancel: () => void }) {
+  return (
+    <div className="token-once" role="region" aria-label="在瀏覽器確認配對">
+      <p>{pairInBrowserText}</p>
+      <p><a href={url} target="_blank" rel="noreferrer">在瀏覽器確認配對</a></p>
+      <p className="muted">10 分鐘內沒有確認，這次配對就作廢。</p>
+      <button type="button" onClick={onCancel}>取消配對</button>
+    </div>
+  );
+}
+
 export function BridgeSettings({ agents }: { agents: AgentsState }) {
   const { busy, error, run } = useRun(agents);
   const [bridges, setBridges] = useState<Bridge[]>([]);
@@ -1030,6 +1044,10 @@ export function BridgeSettings({ agents }: { agents: AgentsState }) {
   const [revoking, setRevoking] = useState('');
   const [builtIn, setBuiltIn] = useState('');
   const [leftBehind, setLeftBehind] = useState(false);
+  // The address of the browser step of the pairing that is waiting, and how to give up on it.
+  const [confirmAt, setConfirmAt] = useState<string>();
+  const giveUp = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => { giveUp.current?.abort(); }, []);
   const { api } = agents;
   useEffect(() => {
     let active = true;
@@ -1056,13 +1074,17 @@ export function BridgeSettings({ agents }: { agents: AgentsState }) {
           <p className="muted">離開這個畫面後就看不到權杖；忘了貼可以撤銷後重新配對。</p>
           <button onClick={() => { setToken(undefined); }}>我已經貼好了</button>
         </div>
+      ) : confirmAt ? (
+        <PairingInBrowser url={confirmAt} onCancel={() => { giveUp.current?.abort(); }} />
       ) : (
         <form className="entry-form" aria-label="連接這台電腦" onSubmit={event => {
           event.preventDefault();
           void run(async () => {
             setLeftBehind(false);
+            const controller = new AbortController();
+            giveUp.current = controller;
             try {
-              const paired = await pairThisComputer(api, device.trim()).catch((problem: unknown) => {
+              const paired = await pairThisComputer(api, device.trim(), { show: setConfirmAt, signal: controller.signal }).catch((problem: unknown) => {
                 if (problem instanceof BuiltInBridgeRefused && problem.leftBehind) setLeftBehind(true);
                 throw problem;
               });
@@ -1070,6 +1092,7 @@ export function BridgeSettings({ agents }: { agents: AgentsState }) {
               else setToken({ device: paired.device, value: paired.token });
               setDevice('');
             } finally {
+              giveUp.current = undefined;
               setBridges(await api.bridges().catch(() => bridges));
             }
           });

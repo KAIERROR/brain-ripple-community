@@ -1,0 +1,14 @@
+# test: apps/api/test/pair-confirm.integration.ts
+# expect-red: someone else signing in at the provider is refused, and keeps no session
+diff --git a/apps/api/src/auth.ts b/apps/api/src/auth.ts
+index 0000000..0000000 100644
+--- a/apps/api/src/auth.ts
++++ b/apps/api/src/auth.ts
+@@ -157,7 +157,6 @@ export function makeAuth(
+             || !user.email || !(config.allowedEmails?.has(user.email.toLowerCase()) ||
+               await maySignIn(database, user.email.toLowerCase()))) {
+           // An account that may not sign in, answering for a pairing: that pairing's refusal page, like any other account.
+-          if ((await getOAuthState())?.serverContext?.pairId !== undefined) onPairRefused?.();
+           return { error: 'login_not_allowed' };
+         }
+       },

@@ -8,6 +8,7 @@ import { bridgeList, bridgePairResult, bridgePaths, claimResponse, eventsRespons
 import { channelCreate, channelRecord, messagePage } from '@brain-ripple/contracts/chat';
 import { serverEvent } from '@brain-ripple/contracts/realtime';
 import { asBridge } from './synced-read.ts';
+import { pairConfirmed } from './pair-confirmed.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -404,7 +405,7 @@ test('⑦ 取消父工作會取消子工作，其他工作保留直到逐筆取�
     const cancelled = await carol.request.post(agentApiPaths.cancelTask(task.id));
     expect([200, 409]).toContain(cancelled.status());
   }
-  const pairResponse = await carol.request.post(bridgePaths.pair, { data: { device_name: labeled('驗收 Bridge') } });
+  const pairResponse = await pairConfirmed(carol, { device_name: labeled('驗收 Bridge') });
   expect(pairResponse.status()).toBe(201);
   const paired = bridgePairResult.parse(await pairResponse.json());
   const headers = { Authorization: 'Bearer ' + paired.token };
@@ -458,7 +459,7 @@ test('⑦ 全部取消：同一則請求連同子工作全部結束，首頁依�
   for (const task of taskList.parse(await leftovers.json()).items) {
     expect([200, 409]).toContain((await carol.request.post(agentApiPaths.cancelTask(task.id))).status());
   }
-  const pairResponse = await carol.request.post(bridgePaths.pair, { data: { device_name: labeled('全部取消 Bridge') } });
+  const pairResponse = await pairConfirmed(carol, { device_name: labeled('全部取消 Bridge') });
   expect(pairResponse.status()).toBe(201);
   const paired = bridgePairResult.parse(await pairResponse.json());
   const headers = { Authorization: 'Bearer ' + paired.token };

@@ -1,0 +1,15 @@
+# test: apps/api/test/pair-confirm.integration.ts
+# expect-red: the page and the button need the provider to have answered for this request
+diff --git a/apps/api/src/pair-confirm.ts b/apps/api/src/pair-confirm.ts
+index 85f18257b..ef0838f7a 100644
+--- a/apps/api/src/pair-confirm.ts
++++ b/apps/api/src/pair-confirm.ts
+@@ -118,7 +118,7 @@ export async function pairSignedIn(tx: DbTransaction, session: DbSession, id: st
+ export async function pairDevice(tx: DbTransaction, session: DbSession, id: string) {
+   return (await sql<{ device_name: string }>`select device_name from bridge_pair_requests
+     where tenant_id = ${session.tenantId} and user_id = ${session.userId} and id = ${id}
+-      and signed_in_at is not null and confirmed_at is null and expires_at > now()`.execute(tx)).rows.at(0)?.device_name;
++      and confirmed_at is null and expires_at > now()`.execute(tx)).rows.at(0)?.device_name;
+ }
+
+ export async function confirmPairing(tx: DbTransaction, session: DbSession, id: string) {

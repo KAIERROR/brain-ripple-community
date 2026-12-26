@@ -37,6 +37,7 @@ import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { attachRealtime, createPgRealtimeBus } from '../src/realtime.ts';
 import { joinAsFixture, tierOfRole } from './fixture-member.ts';
 import { fakeSourceEmailKey, previewingMemoryAuthz } from './kb-space-fixture.ts';
+import { confirmedPair } from './pair-confirmed.ts';
 
 export const url = process.env.DATABASE_URL;
 if (!url) throw new Error('Set DATABASE_URL to a migrated and seeded test database');
@@ -238,7 +239,7 @@ export const both: AccountSummary[] = [...personal, { engine: 'codex', account: 
 
 /** A paired Bridge driven by hand. */
 export async function rawBridge(who: Who, accounts: AccountSummary[] = personal) {
-  const { status, json } = await call(who, '/bridges', { device_name: '測試筆電 ' + run });
+  const { status, json } = await call(who, '/bridges', await confirmedPair((p, b) => call(who, p, b), { device_name: '測試筆電 ' + run }));
   assert.equal(status, 201, JSON.stringify(json));
   const paired = bridgePairResult.parse(json);
   const beat = await bridgeCall(paired.token, '/heartbeat', { accounts, running_task_ids: [] });
@@ -276,7 +277,7 @@ export async function complete(token: string, taskId: string, text: string) {
 
 /** Pairs and starts a mock Bridge for `who`, waiting until the service has its accounts. */
 export async function mockBridge(who: Who, options: { slowSteps?: number; slowStepMs?: number } = {}) {
-  const { status, json } = await call(who, '/bridges', { device_name: '測試筆電 ' + run });
+  const { status, json } = await call(who, '/bridges', await confirmedPair((p, b) => call(who, p, b), { device_name: '測試筆電 ' + run }));
   assert.equal(status, 201, JSON.stringify(json));
   const paired = bridgePairResult.parse(json);
   const started = startBridge({

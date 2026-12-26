@@ -7,6 +7,7 @@ import { bridgeList, bridgePairResult, bridgePaths } from '@brain-ripple/contrac
 import { channelCreate, channelRecord, messagePage } from '@brain-ripple/contracts/chat';
 import { kbApiPaths, kbBridgePaths, kbClaimResponse, kbSearchResult, kbSourceRecord } from '@brain-ripple/contracts/kb';
 import { newTopic, openAgent, rail } from './nav.ts';
+import { pairConfirmed } from './pair-confirmed.ts';
 
 test.setTimeout(300_000);
 
@@ -25,7 +26,7 @@ async function seed(alice: Page) {
     { path: '內部/手冊.md', content: `---\nclassification: 內部\n---\n\n# 操作手冊 ${tag}\n\n## 安裝\n\n安裝同步程式後，文件每小時同步一次。\n` },
     { path: '專案/路線圖.md', content: `---\nclassification: 機密\n---\n\n# 產品路線圖 ${tag}\n\n## 第二季\n\n第二季計畫：代號「青鳥${tag}」的知識問答上線，預算八十萬。\n` },
   ];
-  const paired = bridgePairResult.parse(await (await alice.request.post(bridgePaths.pair, { data: { device_name: '真機知識同步 ' + tag } })).json());
+  const paired = bridgePairResult.parse(await (await pairConfirmed(alice, { device_name: '真機知識同步 ' + tag })).json());
   const bearer = { authorization: 'Bearer ' + paired.token };
   expect((await alice.request.post(bridgePaths.heartbeat, { headers: bearer, data: { accounts: [], running_task_ids: [] } })).status()).toBe(200);
   const me = meView.parse(await (await alice.request.get('/api/me')).json());

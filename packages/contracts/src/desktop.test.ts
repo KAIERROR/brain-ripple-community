@@ -178,7 +178,9 @@ describe('desktop settings contract', () => {
     expect(desktopCommands.desktop_confirm.output.safeParse({ proof: 'A'.repeat(43), bridge_id: 'brg_1' }).success).toBe(false);
     expect(desktopCommands.desktop_confirm.output.parse({ proof: 'A'.repeat(86), bridge_id: 'brg_1' }).proof).toHaveLength(86);
     expect(desktopKey.safeParse('A'.repeat(43)).success).toBe(true);
-    expect(bridgePair.parse({ device_name: 'Mac', desktop_key: 'A'.repeat(43) }).desktop_key).toHaveLength(43);
+    const pair = { device_name: 'Mac', desktop_key: 'A'.repeat(43) };
+    expect(bridgePair.parse({ ...pair, confirmation: { id: 'bpr_1', secret: 'S'.repeat(43) } }).desktop_key).toHaveLength(43);
+    expect(bridgePair.safeParse(pair).success).toBe(false);
     const identity = { desktop_public_key: 'A'.repeat(43), bridge_id: 'brg_1', tenant_id: 'tnt_1', user_id: 'usr_1' };
     expect(bridgeStdinIdentity.parse(identity)).toEqual(identity);
     expect(bridgeStdinIdentity.safeParse({ ...identity, desktop_private_key: 'A'.repeat(43) }).success).toBe(false);

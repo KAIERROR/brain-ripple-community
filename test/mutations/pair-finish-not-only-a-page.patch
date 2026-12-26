@@ -1,0 +1,14 @@
+# test: apps/api/test/pair-confirm.integration.ts
+# expect-red: start and finish answer only a page the browser opens from us; start checks what it is given
+diff --git a/apps/api/src/auth.ts b/apps/api/src/auth.ts
+index 49f4e2906..36074f4a6 100644
+--- a/apps/api/src/auth.ts
++++ b/apps/api/src/auth.ts
+@@ -466,7 +466,6 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
+   app.get(pairPaths.finish, async (c) => {
+     const failed = () => html(pairPages.failed, 400, { ...alone, 'set-cookie': clearPairCookie(secure) });
+     // The page has the token of the button: a script of another window of ours must not read it.
+-    if (!isPage(c.req.raw.headers)) return html(pairPages.failed, 400, alone);
+     const pending = readPair(config.secret, c.req.header('cookie') ?? null);
+     const person = pending ? await browserUser(c.req.raw, pairStartedAt(pending)) : null;
+     if (!pending || !person) return failed();

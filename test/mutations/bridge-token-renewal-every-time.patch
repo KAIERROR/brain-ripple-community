@@ -1,0 +1,15 @@
+# test: apps/api/test/bridge-token-renewal.integration.ts
+# expect-red: after 7 days a heartbeat asks for the next token, and again only a day later while that one goes unused
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 6088d3ae9..dc115a872 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -669,7 +669,7 @@ async function lockActiveBridge(tx: DbTransaction, { session, bridgeId }: Bridge
+ async function renewalDue(tx: DbTransaction, { session, bridgeId }: BridgeSession) {
+   return (await sql`select from bridges b where b.tenant_id = ${session.tenantId} and b.id = ${bridgeId}
+     and b.token_issued_at < now() - interval '7 days' and not exists (select from bridge_next_tokens n
+-      where n.tenant_id = b.tenant_id and n.bridge_id = b.id and n.created_at > now() - interval '1 day')`.execute(tx)).rows.length > 0;
++      where n.tenant_id = b.tenant_id and n.bridge_id = b.id and false)`.execute(tx)).rows.length > 0;
+ }
+
+ const bridgeLimit = bodyLimit({ maxSize: 4 * 1024 * 1024, onError: (c) => c.json(errorBody('PAYLOAD_TOO_LARGE'), 413) });

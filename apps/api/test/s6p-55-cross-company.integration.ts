@@ -3,11 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
 import { sql } from 'kysely';
 import { audit } from '@brain-ripple/audit';
+import { bridgePairAsked, bridgePairState } from '@brain-ripple/contracts/bridge';
 import { createAuthenticatedApp } from '../src/auth.ts';
 import { memoryAuthz } from '../src/authz.ts';
 import { settled } from './fga-test.ts';
 import { startWorld } from './s6p-08-world.ts';
 import { openSpaces } from './kb-space-fixture.ts';
+import { confirmedPair } from './pair-confirmed.ts';
 
 const world = await startWorld('s6p55');
 after(world.close);
@@ -17,8 +19,11 @@ const app = createAuthenticatedApp(world.db,
 const routes = [...new Set(app.routes.filter((route) => route.method !== 'ALL' && route.path.startsWith('/api/'))
   .map((route) => route.method + ' ' + route.path))].sort();
 
+// Sign-in steps a browser walks before it has a session. Without their own query and page headers they refuse with 400
+// and never set a session cookie.
 const desktopSignIn: Partial<Record<string, number>> = {
   'GET /api/auth/desktop/start': 503, 'GET /api/auth/desktop/finish': 400, 'GET /api/auth/desktop/redeem': 400,
+  'GET /api/auth/pair/start': 400, 'GET /api/auth/pair/finish': 400,
 };
 
 void test('every API route answers 401 without a sign-in', async () => {
@@ -166,6 +171,8 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
   // Three cards, each from its own run on our Bridge.
   const bridge = await ours.bridge('ann');
   const bridgeId = ((await ours.ok(ours.call('ann', '/bridges'), 200)) as { items: { id: string }[] }).items[0]?.id ?? '';
+  // A pairing she asked for and has not confirmed. Asked now: the computer-use grant below refuses new pairings.
+  const asked = bridgePairAsked.parse(await ours.ok(ours.call('ann', '/bridges/confirmations', { device_name: 'FAKE asked' }), 201));
   const running = async (body: string, extra: object = {}, via: 'dm' | 'staff' = 'dm') => {
     const sent = via === 'dm' ? await ours.askDm('ann', agent.id, body, extra)
       : await ours.askStaff('ann', ours.mention(agent) + ' ' + body, extra);
@@ -424,6 +431,7 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
     c('POST /api/dispatch-cards/:id/reclaim', [dispatched], dispatchedAt),
     c('POST /api/dispatch-cards/:id/transfer-requests/:rid/withdraw', [transferred, transfer], transferredAt),
     c('GET /api/staff/plans/:id', [plan]), c('POST /api/staff/plans/:id/confirm', [plan], {}),
+    c('POST /api/bridges/:id/seen', [bridgeId], {}),
     // Destroying writes.
     c('POST /api/memories/:id/reject', [toRejectNote.id], {}),
     c('DELETE /api/memories/:id', [memory]),
@@ -449,8 +457,8 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
 
   // ---- Bridge routes: another company's Bridge, with its own valid token, against our runs ----
   const pair = async (who: typeof ours | typeof theirs) => ((await (who === ours
-    ? ours.ok(ours.call('ann', '/bridges', { device_name: 'ours ' + hex().slice(0, 6) }), 201)
-    : theirs.ok(theirs.call('ben', '/bridges', { device_name: 'theirs' }), 201))) as { token: string }).token;
+    ? ours.ok(ours.call('ann', '/bridges', await confirmedPair((p, b) => ours.call('ann', p, b), { device_name: 'ours ' + hex().slice(0, 6) })), 201)
+    : theirs.ok(theirs.call('ben', '/bridges', await confirmedPair((p, b) => theirs.call('ben', p, b), { device_name: 'theirs' })), 201))) as { token: string }).token;
   const asBridge = async (token: string, item: Case) => {
     const response = await fetch('http://' + world.base + '/api' + item.path, {
       method: method(item), headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
@@ -562,6 +570,16 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
   assert.deepEqual(pressed, await ask(theirs.ids.ben, c(takeOverRoute, ['chn_' + hex().slice(0, 24), 'msg_' + hex()], {})),
     'our message answers another company unlike a made-up one');
 
+  // The page polls a pairing while it waits, so an unknown one answers 「gone」, not 404.
+  const pairingRoute = 'GET /api/bridges/confirmations/:id';
+  const pairingCase = c(pairingRoute, [asked.id]);
+  const mine = await ask(ours.ids.ann, pairingCase);
+  assert.deepEqual([mine.status, bridgePairState.parse(JSON.parse(mine.text)).state], [200, 'waiting'], mine.text);
+  const looked = await ask(theirs.ids.ben, pairingCase);
+  assert.deepEqual([looked.status, bridgePairState.parse(JSON.parse(looked.text)).state], [200, 'gone'], looked.text);
+  assert.deepEqual(looked, await ask(theirs.ids.ben, c(pairingRoute, ['bpr_' + hex()])),
+    'our pairing answers another company unlike a made-up one');
+
   // Turning an own MCP server off only reaches the person's own rows: the answer is the same as for one that is not there.
   const ourServer = hex();
   await sql`insert into mcp_servers (tenant_id, user_id, server_key, name, transport, target_norm)
@@ -581,7 +599,7 @@ void test('another company\'s core admin gets 404 for every id of ours', async (
   assert.equal(await ours.count(sql`select count(*) as n from kb_sync_runs where tenant_id = ${ours.tenantId}`) > 0, true);
   assert.equal(await ours.count(sql`select count(*) as n from kb_spaces where tenant_id = ${ours.tenantId}`) > 0, true);
 
-  const covered = new Set([...[...cases, ...bridgeCases, ...runCases(syncRun), hookCase, takeoverCase, offCase].map((item) => item.route),
+  const covered = new Set([...[...cases, ...bridgeCases, ...runCases(syncRun), hookCase, takeoverCase, pairingCase, offCase].map((item) => item.route),
     'POST /api/dms/:id/files', 'POST /api/channels/:id/files', 'POST /api/agents/:agentId/attachments',
     'DELETE /api/agent-folders/agents/:agentId', ...Object.keys(coveredElsewhere)]);
   assert.deepEqual(routes.filter((route) => route.includes(':') && !covered.has(route)), [], 'routes with an id and no case');

@@ -11,7 +11,8 @@ import {
 import type { TakeoverResult, TaskStatus } from '@brain-ripple/contracts/a2a';
 import { accountSummary } from '@brain-ripple/contracts/agents';
 import {
-  agentAskAnswer, agentAskCode, bridgeList, bridgePair, bridgePairResult, bridgeRecord, claimResponse, completeRequest, eventsRequest,
+  agentAskAnswer, agentAskCode, bridgeList, bridgePair, bridgePairAsk, bridgePairResult, bridgePairState, bridgeRecord,
+  bridgeTokenNext, claimResponse, completeRequest, eventsRequest,
   eventsResponse, fallbackReasonLabels, heartbeatRequest, heartbeatResponse,
 } from '@brain-ripple/contracts/bridge';
 import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
@@ -27,7 +28,7 @@ import {
   takeoverResolve,
 } from '@brain-ripple/contracts/takeover-payment';
 import { cutText } from '@brain-ripple/contracts/text';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { readFallbackModels } from './agents.ts';
 import { askRefusal, askRefusalReason, claimedA2a, refusedCount } from './a2a-asking.ts';
 import { serverSentencePasses } from './a2a-locked.ts';
@@ -67,6 +68,8 @@ import type { DecisionCards } from './decisions.ts';
 import type { DispatchBridge, DispatchChecks } from './dispatch-bridge.ts';
 import type { DispatchTasks } from './dispatch-tasks.ts';
 import { emergencyStop } from './emergency-stop.ts';
+import { askPairing, pairingState, spendPairing } from './pair-confirm.ts';
+import type { Provider } from './pair-confirm.ts';
 import type { RateLimiter } from './rate-limit.ts';
 import { externalServices } from './external-services.ts';
 import { agentInstructions } from './skills.ts';
@@ -107,7 +110,7 @@ interface BridgeRow {
   revoked_at: Date | null;
   features: string[];
   desktop_key: string | null; desktop_key_mismatch: boolean; computer_use_enabled: boolean;
-  device_capabilities: unknown;
+  device_capabilities: unknown; pairing_seen_at: Date | null;
 }
 const toBridge = (row: BridgeRow) => {
   const online = row.revoked_at === null && row.last_seen_at !== null && Date.now() - row.last_seen_at.getTime() < bridgeOnlineMs;
@@ -115,6 +118,7 @@ const toBridge = (row: BridgeRow) => {
     id: row.id, owner_id: row.owner_id, device_name: row.device_name, accounts: row.accounts,
     online, device_capabilities: online ? row.device_capabilities : null,
     last_seen_at: iso(row.last_seen_at), created_at: iso(row.created_at), revoked_at: iso(row.revoked_at),
+    pairing_unseen: row.revoked_at === null && row.pairing_seen_at === null,
   });
 };
 
@@ -152,6 +156,7 @@ export interface OrchestrationRouteOptions {
   /** Claim long poll. Default 25 s. */
   claimWaitMs?: number;
   attachmentRetentionDays?: number | null;
+  pairProviders: readonly Provider[];
   /** The staff agents may prepare changes (change-drafts.ts). Default off. */
   staffChangeDrafts?: boolean;
 }
@@ -169,7 +174,7 @@ export function bridgeTokenHash(pepper: string, token: string) {
 
 // ---- Session routes -------------------------------------------------------------------
 
-export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, limiter, bridgeGate, tokenPepper }: OrchestrationRouteOptions) {
+export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, limiter, bridgeGate, tokenPepper, pairProviders }: OrchestrationRouteOptions) {
   const routes = new Hono<{ Variables: { session: DbSession } }>();
   const takeSlot = (session: DbSession) => {
     if (!limiter.take(session.tenantId + ':' + session.userId)) throw new ApiError('RATE_LIMITED');
@@ -572,15 +577,32 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
 
   // ---- Bridge pairing (session)
 
+  routes.post('/bridges/confirmations', async (c) => {
+    const session = c.get('session');
+    takeSlot(session);
+    const device = await parse(c.req.raw, bridgePairAsk);
+    return c.json(await o.run(session, async (tx) => {
+      await refuseWhileComputerUse(tx, session);
+      return askPairing(tx, session, device, pairProviders);
+    }), 201);
+  });
+
+  routes.get('/bridges/confirmations/:id', async (c) => {
+    const session = c.get('session');
+    return c.json(bridgePairState.parse(await o.run(session, (tx) => pairingState(tx, session, param(c.req.param('id'))))));
+  });
+
   routes.post('/bridges', async (c) => {
     const session = c.get('session');
     takeSlot(session);
-    const { device_name: deviceName, desktop_key: desktopKey } = await parse(c.req.raw, bridgePair);
+    const pair = await parse(c.req.raw, bridgePair);
+    const { device_name: deviceName, desktop_key: desktopKey } = pair;
     const token = randomBytes(32).toString('base64url');
     const id = 'brg_' + randomUUID();
     const bridge = await o.run(session, async (tx) => {
       // With or without a desktop key: a second pairing would take this person's local work to another computer.
       await refuseWhileComputerUse(tx, session);
+      await spendPairing(tx, session, pair);
       const row = (await sql<BridgeRow>`insert into bridges (id, tenant_id, owner_id, device_name, token_hash, desktop_key)
         values (${id}, ${session.tenantId}, ${session.userId}, ${deviceName}, ${bridgeTokenHash(tokenPepper, token)}, ${desktopKey ?? null})
         returning *`.execute(tx)).rows.at(0);
@@ -600,6 +622,17 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
     const rows = await o.run(session, async (tx) => (await sql<BridgeRow>`select * from bridges
       where tenant_id = ${session.tenantId} and owner_id = ${session.userId} order by created_at desc`.execute(tx)).rows);
     return c.json(bridgeList.parse({ items: rows.map(toBridge) }));
+  });
+
+  // 「知道了」 on the notice of a new pairing, from any of the owner's windows.
+  routes.post('/bridges/:id/seen', async (c) => {
+    const session = c.get('session');
+    const row = await o.run(session, async (tx) => (await sql<BridgeRow>`update bridges
+        set pairing_seen_at = coalesce(pairing_seen_at, now())
+      where tenant_id = ${session.tenantId} and owner_id = ${session.userId} and id = ${param(c.req.param('id'))}
+      returning *`.execute(tx)).rows.at(0));
+    if (!row) throw new ApiError('NOT_FOUND');
+    return c.json(toBridge(row));
   });
 
   routes.delete('/bridges/:id', async (c) => {
@@ -667,6 +700,13 @@ async function lockActiveBridge(tx: DbTransaction, { session, bridgeId }: Bridge
 }
 
 
+/** After 7 of its 30 days (200) a token gets a next one, and another a day later when that one was never used. */
+async function renewalDue(tx: DbTransaction, { session, bridgeId }: BridgeSession) {
+  return (await sql`select from bridges b where b.tenant_id = ${session.tenantId} and b.id = ${bridgeId}
+    and b.token_issued_at < now() - interval '7 days' and not exists (select from bridge_next_tokens n
+      where n.tenant_id = b.tenant_id and n.bridge_id = b.id and n.created_at > now() - interval '1 day')`.execute(tx)).rows.length > 0;
+}
+
 const bridgeLimit = bodyLimit({ maxSize: 4 * 1024 * 1024, onError: (c) => c.json(errorBody('PAYLOAD_TOO_LARGE'), 413) });
 
 export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGate, dispatch, dispatchTasks, audit, bridgeGate,
@@ -704,6 +744,23 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
   routes.use('/kb/runs/:id/changes', slots.changes);
   routes.use('*', except(kbChangesRoute, slots.large));
   routes.use('*', except(kbBridgePaths, bridgeLimit));
+
+  routes.post('/token', async (c) => {
+    const bridge = c.get('bridge');
+    const { session, bridgeId } = bridge;
+    await parse(c.req.raw, z.strictObject({}));
+    const token = randomBytes(32).toString('base64url');
+    const hash = bridgeTokenHash(tokenPepper, token);
+    await o.run(session, async (tx) => {
+      await lockActiveBridge(tx, bridge);
+      if (!await renewalDue(tx, bridge)) throw new ApiError('CONFLICT');
+      await sql`insert into bridge_next_tokens (tenant_id, bridge_id, token_hash)
+        values (${session.tenantId}, ${bridgeId}, ${hash})`.execute(tx);
+      await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'bridge.token_renewed', objectId: bridgeId });
+    });
+    bridgeGate.remember(hash);
+    return c.json(bridgeTokenNext.parse({ token }), 201);
+  });
 
   routes.post('/heartbeat', async (c) => {
     const bridge = c.get('bridge');
@@ -856,6 +913,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
         ...(decisions.length > 0 && { decisions }),
         ...(dispatchUpdates.length > 0 && { dispatch_updates: dispatchUpdates }),
         ...(await heartbeatLocalKey(tx, session, tokenPepper)),
+        ...(await renewalDue(tx, bridge) && { token_renewal: true as const }),
       };
     });
     if (answer instanceof AuthzUnavailable) throw answer;

@@ -1,0 +1,16 @@
+# test: apps/api/test/pair-confirm.integration.ts
+# expect-red: ask → start → Google → the page names the device → button → POST /bridges pairs once, with a notice
+diff --git a/apps/api/src/auth.ts b/apps/api/src/auth.ts
+index 49f4e2906..a84aa8020 100644
+--- a/apps/api/src/auth.ts
++++ b/apps/api/src/auth.ts
+@@ -451,8 +451,7 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
+     const started = await authFlow(new Request(new URL('/api/auth/sign-in/social', config.baseURL), {
+       method: 'POST', headers,
+       // Without the prompt a provider the browser is signed in to answers at once, with nobody there.
+-      body: JSON.stringify({ provider: params.provider, callbackURL: back, errorCallbackURL: back,
+-        additionalParams: { prompt: 'select_account' } }),
++      body: JSON.stringify({ provider: params.provider, callbackURL: back, errorCallbackURL: back }),
+     }), { pairId: params.id });
+     if (started.status === 429) return html(pairPages.busy, 429, alone);
+     const provider = z.object({ url: z.url() }).safeParse(started.ok ? await started.json() : null);

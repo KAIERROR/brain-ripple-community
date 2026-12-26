@@ -24,6 +24,7 @@ import type { DbSession } from '../src/db.ts';
 import { Orchestrator, readTaskRow } from '../src/orchestration.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { attachRealtime, createPgRealtimeBus } from '../src/realtime.ts';
+import { confirmedPair } from './pair-confirmed.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -117,7 +118,7 @@ before(async () => {
     excluded: [{ subject: 'user', user_id: people.gus }] }) };
   personal = { ...personal, id: await agent('carol', { kind: 'personal', name: personal.name }) };
   await sql`update channels set data_level = 'public' where tenant_id = ${tenantId} and id = ${room}`.execute(admin);
-  token = bridgePairResult.parse(await call('carol', '/bridges', { device_name: 'S6p-71 筆電' })).token;
+  token = bridgePairResult.parse(await call('carol', '/bridges', await confirmedPair((p, b) => call('carol', p, b), { device_name: 'S6p-71 筆電' }))).token;
   await offline();
   server = await new Promise<Server>((resolve) => {
     const started = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 0 }, () => { resolve(started as Server); });

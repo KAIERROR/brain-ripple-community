@@ -65,7 +65,7 @@ test('unregistering an older handler leaves the newer one in place', () => {
 test('pairing a Mac, or saving a skill, while Computer Use may run says why, not the general 400 text', async () => {
   const refuse = (message: string) => vi.fn(() => Promise.resolve(Response.json({ error: { code: 'BAD_REQUEST', message } }, { status: 400 })));
   vi.stubGlobal('fetch', refuse(computerUseRunningText));
-  await expect(httpAgentsApi.pairBridge('MacBook')).rejects.toThrow(computerUseRunningText);
+  await expect(httpAgentsApi.askPairing('MacBook')).rejects.toThrow(computerUseRunningText);
   await expect(httpS5aApi.createSkill('---\nname: a\n---\nb')).rejects.toThrow(computerUseRunningText);
   // A screen with its own 400 text still shows the server's reason.
   await expect(request('/api/members/x', {}, 'PATCH', { 400: '請檢查' })).rejects.toThrow(computerUseRunningText);

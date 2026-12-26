@@ -1,0 +1,14 @@
+# test: apps/api/test/pair-confirm.integration.ts
+# expect-red: the page and the button are only for the person who asked, in a sign-in made after the start
+diff --git a/apps/api/src/auth.ts b/apps/api/src/auth.ts
+index 0afc6c95d..c7091da60 100644
+--- a/apps/api/src/auth.ts
++++ b/apps/api/src/auth.ts
+@@ -480,7 +480,6 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
+       const device = await withSession(db, session, (tx) => pairDevice(tx, session, pending.id));
+       return device === undefined ? failed() : html(pairPage(config.secret, pending, person, device), 200, alone);
+     }
+-    if (!pairConfirmed(config.secret, pending, person.userId, given)) return failed();
+     const confirmed = await withSession(db, session, async (tx) => {
+       if (!await confirmPairing(tx, session, pending.id)) return false;
+       await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'bridge.pairing_confirmed', objectId: pending.id });

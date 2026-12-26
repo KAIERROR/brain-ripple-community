@@ -11,7 +11,7 @@ import {
 import type { AgentTask, Approval, StaffMessage, TaskTimeline } from '@brain-ripple/contracts/a2a';
 import { meView } from '@brain-ripple/contracts/auth';
 import type { Me } from '@brain-ripple/contracts/auth';
-import { bridgeList, bridgePair, bridgePairResult, bridgePaths } from '@brain-ripple/contracts/bridge';
+import { bridgeList, bridgePair, bridgePairAsk, bridgePairAsked, bridgePairResult, bridgePairState, bridgePaths } from '@brain-ripple/contracts/bridge';
 import { notificationPage } from '@brain-ripple/contracts/notifications';
 import type { NotificationPage } from '@brain-ripple/contracts/notifications';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
@@ -31,6 +31,8 @@ export type StaffRequestInput = z.input<typeof staffRequest>;
 export type AgentGroup = z.infer<typeof groupList>['items'][number];
 export type Bridge = z.infer<typeof bridgeList>['items'][number];
 export type BridgePairResult = z.infer<typeof bridgePairResult>;
+export type BridgePairAsked = z.infer<typeof bridgePairAsked>;
+export type BridgePairConfirmation = z.infer<typeof bridgePair>['confirmation'];
 export type StopResult = z.infer<typeof stopResult>;
 /** Shown instead of a plain success when the answer to a stop says `complete: false`. */
 export const stopIncompleteText = '停止沒有全部完成，請再按一次';
@@ -63,7 +65,12 @@ export interface AgentsApi {
   /** How many tasks `stop('tenant')` would stop now. Core tier only. */
   stopCount(): Promise<number>;
   bridges(): Promise<Bridge[]>;
-  pairBridge(deviceName: string, desktopKey?: string): Promise<BridgePairResult>;
+  /** Asks to pair; nothing pairs until the person confirms at start_path in a browser. */
+  askPairing(deviceName: string, desktopKey?: string): Promise<BridgePairAsked>;
+  pairingState(id: string): Promise<'waiting' | 'confirmed' | 'gone'>;
+  pairBridge(deviceName: string, desktopKey: string | undefined, confirmation: BridgePairConfirmation): Promise<BridgePairResult>;
+  /** 「知道了」 on the notice of a new pairing. */
+  seenBridge(id: string): Promise<void>;
   revokeBridge(id: string): Promise<void>;
   // Only the fake API pushes its own events; the real ones arrive on the chat WebSocket.
   listen?(onEvent: (event: ServerEvent) => void): () => void;
@@ -183,8 +190,14 @@ export const httpAgentsApi: AgentsApi = {
   async stop(scope) { return stopResult.parse(await send(agentApiPaths.stop, stopRequest.parse({ scope }))); },
   async stopCount() { return stopCount.parse(await send(agentApiPaths.stopCount)).count; },
   async bridges() { return bridgeList.parse(await send(bridgePaths.pair)).items; },
-  async pairBridge(deviceName, desktopKey) {
-    return bridgePairResult.parse(await send(bridgePaths.pair, bridgePair.parse({ device_name: deviceName, desktop_key: desktopKey })));
+  async askPairing(deviceName, desktopKey) {
+    return bridgePairAsked.parse(await send(bridgePaths.confirmations, bridgePairAsk.parse({ device_name: deviceName, desktop_key: desktopKey })));
   },
+  async pairingState(pairId) { return bridgePairState.parse(await send(bridgePaths.confirmation(id(pairId)))).state; },
+  async pairBridge(deviceName, desktopKey, confirmation) {
+    return bridgePairResult.parse(await send(bridgePaths.pair,
+      bridgePair.parse({ device_name: deviceName, desktop_key: desktopKey, confirmation })));
+  },
+  async seenBridge(bridgeId) { await send(bridgePaths.seen(id(bridgeId)), {}); },
   async revokeBridge(bridgeId) { await send(`${bridgePaths.pair}/${id(bridgeId)}`, undefined, 'DELETE'); },
 };

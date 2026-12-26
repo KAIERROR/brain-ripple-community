@@ -6,6 +6,7 @@ import { kbApiPaths, kbBridgePaths, kbClaimResponse, kbDocDetail, kbSourceRecord
 import { readSynced } from './synced-read.ts';
 import { saveFolder } from './kb-folder-preview.ts';
 import { rail } from './nav.ts';
+import { pairConfirmed } from './pair-confirmed.ts';
 
 type Who = 'alice' | 'bob' | 'dave';
 const contexts: BrowserContext[] = [];
@@ -45,7 +46,7 @@ async function runOnce(alice: Page, bearer: Record<string, string>, sourceId: st
 test('版本紀錄：匯入後可對照舊版並還原成新的一版，訪客只能看', async ({ browser }) => {
   const alice = await signIn(browser, 'alice');
   const tag = crypto.randomUUID().slice(0, 6);
-  const paired = bridgePairResult.parse(await (await alice.request.post(bridgePaths.pair, { data: { device_name: 'e2e 版本 ' + tag } })).json());
+  const paired = bridgePairResult.parse(await (await pairConfirmed(alice, { device_name: 'e2e 版本 ' + tag })).json());
   const bearer = { authorization: 'Bearer ' + paired.token };
   try {
     expect((await alice.request.post(bridgePaths.heartbeat, { headers: bearer, data: { accounts: [], running_task_ids: [] } })).status()).toBe(200);

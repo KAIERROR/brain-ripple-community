@@ -15,8 +15,13 @@ export const LocalKey = z.string().regex(/^lk_[0-9a-f]{32}$/);
 
 export const bridgePaths = {
   pair: '/api/bridges', // POST (session) → bridgePairResult; GET → my bridges; DELETE /:id revokes
+  // One pairing: POST bridgePairAsk → 201 bridgePairAsked; the person opens start_path in a browser and confirms there.
+  confirmations: '/api/bridges/confirmations',
+  confirmation: (id: string) => `/api/bridges/confirmations/${id}`, // GET → bridgePairState
+  seen: (id: string) => `/api/bridges/${id}/seen`, // POST: 「知道了」 on the notice of a new pairing → bridgeRecord
   // Bridge-token routes below: all POST with a JSON body, `Authorization: Bearer <bridge token>`.
   heartbeat: '/api/bridge/heartbeat', // heartbeatRequest → 200 heartbeatResponse
+  token: '/api/bridge/token', // body {} → 201 bridgeTokenNext; only when a heartbeat answered token_renewal
   claim: '/api/bridge/claim', // body {} → 200 claimResponse (task: null when nothing to do)
   events: (taskId: string) => `/api/bridge/tasks/${taskId}/events`, // eventsRequest → 200 eventsResponse
   complete: (taskId: string) => `/api/bridge/tasks/${taskId}/complete`, // completeRequest → 204
@@ -29,10 +34,29 @@ export const bridgePaths = {
 export const bridgeOfflineAfterMs = 10000;
 
 // ---- Pairing (person, session cookie) -------------------------------------
-export const bridgePair = z.strictObject({
+const pairDevice = {
   device_name: z.string().trim().min(1).max(60),
   desktop_key: desktopKey.optional(),
+};
+export const BridgePairRequestId = z.string().regex(/^bpr_[A-Za-z0-9_-]{1,64}$/);
+/** Asks to pair this device. Nothing is paired yet: the person confirms who they are in a browser first. */
+export const bridgePairAsk = z.strictObject(pairDevice);
+export const bridgePairAsked = z.object({
+  id: BridgePairRequestId,
+  /** Shown once, to the window that asks: without it a confirmed request pairs nothing. */
+  secret: z.string().min(32),
+  /** Same origin. The person opens it in a browser: the account choice of the sign-in provider, then one button. */
+  start_path: z.string().startsWith('/api/auth/pair/start?'),
+  expires_at: timestamp,
 });
+/** `gone`: used, expired or never there. */
+export const bridgePairState = z.object({ state: z.enum(['waiting', 'confirmed', 'gone']) });
+/** The same device_name and desktop_key as asked. One confirmation pairs one device once. */
+export const bridgePair = z.strictObject({
+  ...pairDevice,
+  confirmation: z.strictObject({ id: BridgePairRequestId, secret: z.string().min(32).max(128) }),
+});
+export type BridgePair = z.infer<typeof bridgePair>;
 // What this device reports it can run. A report never grants a tool to a task or conversation.
 export const deviceCapability = z.enum(['local_workspace', 'browser_control', 'computer_use']);
 export type DeviceCapability = z.infer<typeof deviceCapability>;
@@ -48,9 +72,14 @@ export const bridgeRecord = z.object({
   last_seen_at: timestamp.nullable(),
   created_at: timestamp,
   revoked_at: timestamp.nullable(),
+  /** The owner has not answered the notice of this pairing (absent from an older server). */
+  pairing_unseen: z.boolean().optional(),
 });
 export const bridgePairResult = z.object({ bridge: bridgeRecord, token: z.string().min(32) });
 export const bridgeList = z.object({ items: bridgeRecord.array() });
+
+/** The old token works until this one is used for the first time, so a Bridge that could not store it loses nothing. */
+export const bridgeTokenNext = z.object({ token: z.string().min(32).max(128) });
 
 /** What a Bridge can run. `change_drafts_v1`: the look-up and prepare tools a claim offers with `change_drafts`. */
 export const bridgeFeature = z.enum(['staff_plan_v1', 'change_drafts_v1']);
@@ -81,6 +110,8 @@ export const heartbeatResponse = z.object({
   // Stop these now (cancelled or emergency stop). The Bridge reports `cancelled` or `stopped` on complete.
   cancel_task_ids: TaskId.array(),
   desktop_public_key: desktopKey.nullable().optional(),
+  /** The token is old enough for a next one (bridgePaths.token). It ends 30 days after it was given. */
+  token_renewal: z.literal(true).optional(),
   approvals: z.object({
     task_id: TaskId, decision: z.enum(['approve', 'reject', 'keep_draft']),
     // On every approve and reject; absent only on keep_draft (and from an older service). A Bridge acts only on an

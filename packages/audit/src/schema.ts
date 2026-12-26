@@ -24,6 +24,7 @@ export const auditActions = [
   'handoff.created', 'task.status_changed', 'approval.requested', 'approval.decided', 'agent.emergency_stop',
   'approval.reaction_refused', 'approval.delivery_refused',
   'bridge.paired', 'bridge.revoked',
+  'bridge.pairing_confirmed', 'bridge.token_renewed',
   'bridge.desktop_key_mismatch',
   'computer_use.step_allowed', 'computer_use.grant_made', 'computer_use.grant_ended',
   'computer_use.step_voided',
@@ -174,7 +175,7 @@ const metadata = z.union([
     mark_id: objectId, reason: z.enum(['schema_changed', 'tool_off']) }),
   z.strictObject({ end_reason: z.enum(['taken_back', 'replaced', 'expired', 'new_conversation', 'new_pairing', 'bridge_revoked',
     'switch_off', 'key_mismatch', 'emergency_stop']) }),
-  z.strictObject({ stage: z.enum(['callback', 'sign_in', 'desktop_redeem']) }),
+  z.strictObject({ stage: z.enum(['callback', 'sign_in', 'desktop_redeem', 'pair_confirm']) }),
   z.strictObject({ client: z.literal('desktop') }),
   z.strictObject({
     conversation_id: objectId,

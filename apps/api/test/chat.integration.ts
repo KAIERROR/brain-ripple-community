@@ -31,6 +31,7 @@ import { contextNoteText } from '../src/task-levels.ts';
 import { mayRunComputerUse } from './computer-use-run.ts';
 import { fgaTestOptions, settled, TestAuthzSync } from './fga-test.ts';
 import { joinAsFixture } from './fixture-member.ts';
+import { confirmedPair } from './pair-confirmed.ts';
 
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error('Set DATABASE_URL to a migrated and seeded test database');
@@ -115,7 +116,7 @@ void test('members list returns tenant members without email', async () => {
 void test('automatic speech: only the signed-in channel owner may change it', async () => {
   const channel = await createChannel('a', 'private', [people.b.id]);
   const path = '/channels/' + channel.id + '/agent-auto-speak';
-  const paired = await call('a', '/bridges', { device_name: '測試裝置' });
+  const paired = await call('a', '/bridges', await confirmedPair((p, b) => call('a', p, b), { device_name: '測試裝置' }));
   assert.equal(paired.status, 201);
   const { token } = bridgePairResult.parse(paired.json);
   const sessionApp = createApp(db, (request) => Promise.resolve(request.headers.get('cookie') === 'channel-owner=fixture'
@@ -1159,7 +1160,7 @@ async function threadFixture(tiers: Record<string, Tier>) {
     return agent;
   };
   const bridge = async (who: string) => {
-    const paired = await call(who, '/bridges', { device_name: '測試筆電' });
+    const paired = await call(who, '/bridges', await confirmedPair((p, b) => call(who, p, b), { device_name: '測試筆電' }));
     assert.equal(paired.status, 201, paired.text);
     const { token } = bridgePairResult.parse(paired.json);
     const beat = await bridgeCall(token, '/heartbeat', {

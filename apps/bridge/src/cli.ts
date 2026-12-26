@@ -24,6 +24,7 @@ import { driveQaTools, fixtureRepoTools, ghRepoTools, kbQaTools } from './kb-qa.
 import { changeDraftTools } from './change-drafts-qa.ts';
 import { memoryQaTools } from './memory-qa.ts';
 import { tableQaTools } from './tables-qa.ts';
+import { keepForDesktop, keepInFile, tokenRenewal } from './token-renewal.ts';
 import { closeUserMcps } from './user-mcp-connect.ts';
 import { userMcpKeyStore } from './user-mcp-keys.ts';
 
@@ -156,6 +157,9 @@ const commands = memberGate((command, input) => !isExtensionCommand(command) ? r
 const order = new Map(Object.entries(config).map(([id, entries]) =>
   [id, [...new Set(entries.filter(entry => entry !== 'company_api'))]]));
 const forgot: { kept: string[] } = { kept: [] };
+// A next token only where the next start reads it: the desktop app's keychain or the token file (a fixture pairs anew).
+const keepToken = tokenStdin && desktop ? keepForDesktop(line => { process.stdout.write(line); }) : tokenFile ? keepInFile(tokenFile) : undefined;
+const renewToken = keepToken && tokenRenewal({ apiUrl: api.origin, token, keep: keepToken, log: line => { console.error(line); } });
 const bridge = startBridge({
   apiUrl: api.origin, token, accounts, features,
   // local_workspace says only that an engine account is set up here, not that the command sandbox works.
@@ -176,6 +180,7 @@ const bridge = startBridge({
   log: message => { console.log('[bridge]', message); },
   onRunning: status,
   onHeartbeat: answer => {
+    renewToken?.(answer);
     const before = localKeyNow;
     localKeyNow = answer.local_key ?? null;
     if (localKeyNow && localKeyNow !== before) void extensions?.tidy(localKeyNow).catch(notTidied);
