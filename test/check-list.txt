@@ -1,0 +1,7 @@
+apps/api/test/authz-late.integration.ts
+apps/api/test/kb-level-ceiling.integration.ts
+apps/api/test/s5k-02-kb-import.integration.ts
+apps/api/test/computer-use.integration.ts
+apps/web/e2e/s6p-95.spec.ts
+apps/web/e2e/s6p-95b.spec.ts
+apps/web/e2e/s6p-58.spec.ts
