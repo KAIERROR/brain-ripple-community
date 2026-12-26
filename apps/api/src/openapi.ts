@@ -975,3 +975,4 @@ function tableBridgePaths(errors: object, ok: (schema: z.ZodType, description?: 
       responses: { 200: ok(tableRow), ...errors, ...changed } } },
   };
 }
+
