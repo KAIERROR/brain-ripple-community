@@ -1,9 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import type { TaskStatus } from '@brain-ripple/contracts/a2a';
 
-import type { ScheduleRun } from './s5a-api.ts';
+import type { S5aApi, Schedule, ScheduleRun } from './s5a-api.ts';
 import { heldRun, HeldRunNote, heldRunWords, isHourly } from './schedule-held-run.tsx';
+import { openPage } from './test-page.ts';
 
 const run = (id: string, part: Partial<ScheduleRun> = {}): ScheduleRun => ({
   id, schedule_id: 'sch_1', task_id: 'tsk_' + id, test: false, status: 'running', location: null, folded: 0,
@@ -47,4 +48,22 @@ test('the note says how many firings were counted, and opens the work', () => {
   expect(note(run('a', { folded: 3 }))).toContain('之後又觸發 3 次，都併進那一次，沒有另外開新的。');
   expect(note(run('a', { folded: 3 }))).toContain('打開這件工作');
   expect(note(run('a', { folded: 3, task_id: null }))).not.toContain('打開這件工作');
+});
+
+test('when the earlier runs cannot be read, the page says that it cannot tell', async () => {
+  // React looks for a page when it loads, so it is loaded after openPage.
+  vi.resetModules();
+  const page = openPage('#/schedules');
+  const { createRoot } = await import('react-dom/client');
+  const { HeldRun } = await import('./schedule-held-run.tsx');
+  const api = { scheduleRuns: () => Promise.reject(new Error('no answer')) } as unknown as S5aApi;
+  // The newest run is a test run that has ended, so it alone names no run that is held back.
+  const schedule = { id: 'sch_1', last_run: run('c', { test: true, status: 'succeeded' }) } as Schedule;
+  const root = createRoot(page.root);
+  try {
+    root.render(<HeldRun schedule={schedule} api={api} tasks={tasks()} onNavigate={() => undefined} />);
+    await vi.waitFor(() => { expect(page.shown()).toContain('讀不到之前的執行紀錄，沒辦法確認有沒有卡在哪一次。請重新整理再試。'); });
+  } finally {
+    root.unmount();
+  }
 });

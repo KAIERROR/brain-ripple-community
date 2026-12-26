@@ -8,6 +8,7 @@ import type { Schedule } from '@brain-ripple/contracts/schedules';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { fromMore, sidebar } from './nav.ts';
+import { picture } from './picture.ts';
 
 type ScheduleRun = NonNullable<Schedule['last_run']>;
 
@@ -21,7 +22,7 @@ async function signIn(page: Page) {
 const myId = async (page: Page) =>
   ((await (await page.request.get('/api/auth/get-session')).json()) as { user: { id: string } }).user.id;
 
-/** A picture with `shown` in view, on a wide and on a phone-sized page. Then the page is wide again. */
+/** A picture with the whole of `shown` in view, on a wide and on a phone-sized page. Then the page is wide again. */
 async function pictures(page: Page, name: string, shown: Locator) {
   for (const [size, width] of [['wide', 1280], ['phone', 390]] as const) {
     await page.setViewportSize({ width, height: 844 });
@@ -30,14 +31,8 @@ async function pictures(page: Page, name: string, shown: Locator) {
     if (size === 'phone' && await all.isVisible()) await all.click();
     // To the middle: scrollIntoViewIfNeeded leaves it where it is when only the bottom bar lies over it.
     await shown.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
-    // Visible is not enough, as the menu or the bottom bar may lie over it.
-    await expect.poll(() => shown.evaluate(element => {
-      const box = element.getBoundingClientRect();
-      const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-      return element.contains(top);
-    })).toBe(true);
     await expect.poll(() => page.locator('.schedules-page').evaluate(item => item.scrollWidth - item.clientWidth)).toBeLessThanOrEqual(0);
-    await page.screenshot({ path: test.info().outputPath(`schedules-${name}-${size}.png`) });
+    await picture(page, `schedules-${name}-${size}`, [shown]);
   }
   await page.setViewportSize({ width: 1280, height: 844 });
 }
@@ -169,15 +164,16 @@ test('hourly and monthly schedules are saved as chosen, and a new title leaves t
   await open(name + ' 每月', '每月');
   await expect(form.getByLabel('哪一天').locator('option')).toHaveCount(28);
   await form.getByLabel('哪一天').selectOption('28');
+  await form.getByLabel('時間（台北）').fill('14:30');
   await pictures(page, 'new-monthly', form.getByText('可以選 1 到 28 日'));
   await form.getByRole('button', { name: '建立排程' }).click();
-  await expect(card(name + ' 每月')).toContainText('每月 28 日 09:00');
+  await expect(card(name + ' 每月')).toContainText('每月 28 日 14:30');
 
   const saved = async () => scheduleList.parse(await (await page.request.get(scheduleApiPaths.list)).json()).items
     .filter(item => item.title.startsWith(name));
   const times = async () => Object.fromEntries((await saved()).map(item => [item.title.slice(name.length + 1), item.trigger]));
   const hourly = { kind: 'cron', cron: '25 * * * *', timezone: 'Asia/Taipei' };
-  const monthly = { kind: 'cron', cron: '0 9 28 * *', timezone: 'Asia/Taipei' };
+  const monthly = { kind: 'cron', cron: '30 14 28 * *', timezone: 'Asia/Taipei' };
   expect(await times()).toEqual({ 每小時: hourly, 每月: monthly });
 
   await card(name + ' 每月').getByRole('button', { name: '編輯', exact: true }).click();
@@ -188,9 +184,21 @@ test('hourly and monthly schedules are saved as chosen, and a new title leaves t
   const patch = page.waitForRequest(request => request.method() === 'PATCH');
   await edit.getByRole('button', { name: '儲存' }).click();
   expect((await patch).postDataJSON()).toEqual({ title: name + ' 月底' });
-  await expect(card(name + ' 月底')).toContainText('每月 28 日 09:00');
+  await expect(card(name + ' 月底')).toContainText('每月 28 日 14:30');
   await expect(card(name + ' 月底')).toContainText('已儲存。');
   expect(await times()).toEqual({ 每小時: hourly, 月底: monthly });
+
+  await card(name + ' 月底').getByRole('button', { name: '編輯', exact: true }).click();
+  const again = page.getByRole('form', { name: '編輯排程：' + name + ' 月底' });
+  await again.getByLabel('要做的事').fill('整理上個月的資料。');
+  await again.getByLabel('哪一天').selectOption('15');
+  await again.getByLabel('時間（台北）').fill('08:05');
+  const second = page.waitForRequest(request => request.method() === 'PATCH');
+  await again.getByRole('button', { name: '儲存' }).click();
+  const moved = { ...monthly, cron: '5 8 15 * *' };
+  expect((await second).postDataJSON()).toEqual({ instructions: '整理上個月的資料。', trigger: moved });
+  await expect(card(name + ' 月底')).toContainText('每月 15 日 08:05');
+  expect(await times()).toEqual({ 每小時: hourly, 月底: moved });
 
   for (const item of await saved()) expect((await page.request.delete(scheduleApiPaths.schedule(item.id))).status()).toBe(204);
 });
