@@ -302,6 +302,33 @@ void test('timeouts follow on_timeout: stay keeps waiting, recommended goes on w
   await bridge.retire();
 });
 
+void test('several cards past their due time in one heartbeat: each cancel ends its task and the open task below, stay ends none', async () => {
+  const bridge = await rawBridge('alice');
+  const start = async (body: string) => {
+    const sent = await send(fixtures.own.id, body);
+    await claim(bridge.token, sent.task.id);
+    return sent.task.id;
+  };
+  const [first, second, below, kept, belowKept] = [await start('逾時取消一'), await start('逾時取消二'),
+    await start('取消的下層'), await start('停在原地二'), await start('留著的下層')];
+  for (const [child, parent] of [[below, second], [belowKept, kept]]) {
+    await sql`update handoffs set parent_task_id = ${parent}, body = jsonb_set(body, '{parent_task_id}', to_jsonb(${parent}::text))
+      where tenant_id = ${tenantId} and id = (select handoff_id from agent_tasks where id = ${child})`.execute(admin);
+  }
+  for (const [taskId, onTimeout] of [[first, 'cancel'], [second, 'cancel'], [kept, 'stay']] as const) {
+    assert.deepEqual(await events(bridge.token, taskId, [ask({ on_timeout: onTimeout })]), [{ index: 0, outcome: 'pending' }]);
+  }
+  const asked = await Promise.all([first, second, kept].map((taskId) => cardOf(taskId)));
+  await sql`update decision_cards set due_at = now() - interval '1 minute' where id = any(${asked.map((card) => card.id)}::text[])`
+    .execute(admin);
+  await heartbeat(bridge.token, [first, second, below, kept, belowKept]);
+  assert.deepEqual(await Promise.all([first, second, below, kept, belowKept].map(async (taskId) => (await task(taskId)).status)),
+    ['cancelled', 'cancelled', 'cancelled', 'awaiting_decision', 'running']);
+  await ok(call('alice', '/tasks/' + kept + '/cancel', {}));
+  assert.equal((await task(belowKept)).status, 'cancelled');
+  await bridge.retire();
+});
+
 void test('an answer given while the task lost its Bridge goes into the next claim\'s prompt', async () => {
   const first = await rawBridge('alice');
   const sent = await send(fixtures.own.id, '排程');

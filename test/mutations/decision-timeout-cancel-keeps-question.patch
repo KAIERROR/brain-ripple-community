@@ -1,0 +1,13 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: a decision card that times out with cancel closes the question of its task
+diff --git a/apps/api/src/decisions.ts b/apps/api/src/decisions.ts
+--- a/apps/api/src/decisions.ts
++++ b/apps/api/src/decisions.ts
+@@ -329,7 +329,6 @@
+         and t.status = 'awaiting_decision'`.execute(tx)).rows;
+     if (cancelled.length > 0) {
+       const stopping = await this.o.lockTasks(tx, session, cancelled.map((row) => row.task_id), true);
+-      await sql`select br_a2a_asks_cancelled(${stopping}::text[])`.execute(tx);
+     }
+     await this.o.lockDependents(tx, session, locked);
+     const due = (await sql<CardRow>`select * from decision_cards where tenant_id = ${session.tenantId}
