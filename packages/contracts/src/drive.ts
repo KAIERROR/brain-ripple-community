@@ -20,6 +20,8 @@ export const driveStatus = z.object({
   available: z.boolean(),
   /** The person has granted drive.readonly and a token is stored. */
   linked: z.boolean(),
+  /** This server does not use Google Drive (DRIVE_ENABLED): nothing is linked or read, and a link that is still stored can be ended. */
+  disabled: z.literal(true).optional(),
 });
 export type DriveStatus = z.infer<typeof driveStatus>;
 export const driveLinkRequest = z.strictObject({
@@ -73,6 +75,8 @@ export const driveMessages: Record<DriveUnavailableReason, string> = {
   folder_too_deep: '資料夾層數太深，無法確認是否在排除範圍，所以不讀這個檔案。',
   folder_unknown: '看不到這個檔案的來源資料夾。因為有資料夾排除規則，無法確認它是否在排除範圍，所以不讀這個檔案。',
 };
+/** Said while the server does not use Google Drive. It goes out with a reason from the list above, because a Bridge refuses a reason it does not know. */
+export const driveOffMessage = '此環境未啟用 Google Drive。';
 export const driveSearchResult = z.discriminatedUnion('status', [
   z.object({ status: z.literal('ok'), items: driveFile.array().max(20) }),
   driveUnavailable,

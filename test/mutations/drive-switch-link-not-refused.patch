@@ -1,0 +1,14 @@
+# test: apps/api/test/auth.integration.ts
+# expect-red: without DRIVE_ENABLED people sign in with Google as before, and nobody can start linking Google Drive
+diff --git a/apps/api/src/auth.ts b/apps/api/src/auth.ts
+index 0f5d9d0f9..948d76cb9 100644
+--- a/apps/api/src/auth.ts
++++ b/apps/api/src/auth.ts
+@@ -648,7 +648,6 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
+     const session = await requireMember(c.req.raw);
+     const input = driveLinkRequest.safeParse(await readBody(c.req.raw));
+     if (!input.success) throw new ApiError('BAD_REQUEST');
+-    if (!driveOn) return c.json({ error: { code: 'DRIVE_DISABLED', message: driveOffMessage, retryable: false } }, 404);
+     if (!config.google || !drive.available) {
+       return c.json({ error: { code: 'GOOGLE_LOGIN_UNAVAILABLE', message: '此環境尚未設定 Google 登入。', retryable: false } }, 503);
+     }

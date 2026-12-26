@@ -1,0 +1,15 @@
+# test: apps/api/test/auth.integration.ts
+# expect-red: without DRIVE_ENABLED people sign in with Google as before, and nobody can start linking Google Drive
+diff --git a/apps/api/src/auth.ts b/apps/api/src/auth.ts
+index 0f5d9d0f9..53407f747 100644
+--- a/apps/api/src/auth.ts
++++ b/apps/api/src/auth.ts
+@@ -639,7 +639,7 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
+   app.get(driveApiPaths.status, async (c) => {
+     const session = await requireMember(c.req.raw);
+     const linked = await drive.linked(session.userId);
+-    return c.json(driveStatus.parse(driveOn ? { available: drive.available, linked } : { available: false, linked, disabled: true }));
++    return c.json(driveStatus.parse(driveOn ? { available: drive.available, linked } : { available: false, linked }));
+   });
+ 
+   // Starts Google's consent for drive.readonly on the signed-in person's own Google account. The scope is fixed

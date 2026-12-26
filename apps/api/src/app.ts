@@ -124,6 +124,8 @@ export interface AppOptions extends ChatOptions {
   makeInvite?: InvitationMaker;
   kb?: KbService;
   drive?: DriveService;
+  /** People may link a Google Drive and their Agents may read it. Default off; ending a stored link always works. */
+  driveEnabled?: boolean;
   /** Drive client for createAuthenticated (dev/CI: the fixture client); default googleapis when Google is set up. */
   driveClient?: DriveClient;
   notice?: NoticeOptions;
@@ -152,6 +154,7 @@ export function createApp(
     limiter: options.rateLimits?.post ?? defaultRateLimits().post,
     tokenPepper: options.bridgeTokenPepper ?? randomBytes(32).toString('hex'), claimWaitMs: options.claimWaitMs,
     attachmentRetentionDays: options.attachmentRetentionDays ?? null, staffChangeDrafts: options.staffChangeDrafts ?? false,
+    driveEnabled: options.driveEnabled ?? false,
     bridgeGate: new BridgeTokenGate(options.rateLimits?.badToken ?? defaultRateLimits().badToken),
   };
   const app = new Hono<{ Variables: { session: Session } }>();
@@ -467,7 +470,7 @@ export function createApp(
     const row = (await sql<{ id: string; tenant_id: string; owner_id: string }>`select * from br_bridge_by_token(
       ${bridgeTokenHash(routeOptions.tokenPepper, token)})`.execute(db)).rows.at(0);
     return row ? { tenantId: row.tenant_id, userId: row.owner_id, bridgeId: row.id } : null;
-  } });
+  }, driveEnabled: routeOptions.driveEnabled });
   app.route('/api/bridge', kbQa);
   app.route('/api/bridge', memoryBridgeRoutes({ memory, orchestrator, tokenLookup: async (token) => {
     const row = (await sql<{ id: string; tenant_id: string; owner_id: string }>`select * from br_bridge_by_token(

@@ -1,0 +1,15 @@
+# test: apps/api/test/drive.integration.ts
+# expect-red: a task claimed with Drive tools can no longer search or read once the server does not use Google Drive
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+index 532189e8..68837221 100644
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -660,7 +660,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, driveEn
+       const used = (await sql<{ calls: number }>`update agent_tasks set tool_calls = tool_calls + 1
+         where tenant_id = ${session.tenantId} and id = ${taskId} returning tool_calls as calls`.execute(tx)).rows.at(0)?.calls ?? 0;
+       if (used > taskToolCallLimit) throw new ApiError('RATE_LIMITED');
+-      const drive = !driveEnabled ? 'off' as const : !await orchestrator.driveAllowed(tx, session, row) ? 'channel' as const
++      const drive = !driveEnabled ? 'channel' as const : !await orchestrator.driveAllowed(tx, session, row) ? 'channel' as const
+         : await orchestrator.mayRead(tx, session, 'confidential') ? 'ok' as const : 'tier' as const;
+       const audience = await orchestrator.kbAudience(tx, session, row);
+       const searchable = await mayHoldWebSearch(tx, { ...row, ceiling: ceilingOf(row) });

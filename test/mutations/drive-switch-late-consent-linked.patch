@@ -1,0 +1,15 @@
+# test: apps/api/test/auth.integration.ts
+# expect-red: a Google Drive consent that ends on a server without DRIVE_ENABLED links nothing and stores no token
+diff --git a/apps/api/src/auth.ts b/apps/api/src/auth.ts
+index 0f5d9d0f9..e151390ac 100644
+--- a/apps/api/src/auth.ts
++++ b/apps/api/src/auth.ts
+@@ -327,7 +327,7 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
+           await sql`select pg_advisory_xact_lock(hashtextextended(${'signin:' + email}, 0))`.execute(tx);
+         }, undefined, (userId) => {
+           // Switched off while Google asked the person: without a link here, everything the callback stored is rolled back.
+-          if (driveOn) driveLinked = userId;
++          driveLinked = userId;
+         }, desktopUser);
+         const existing = path === '/api/auth/sign-out'
+           ? await scopedAuth.api.getSession({ headers: request.headers, query: { disableRefresh: true } })

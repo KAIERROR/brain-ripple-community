@@ -19,7 +19,7 @@ import { startBridge } from '@brain-ripple/bridge-mock/src/bridge.ts';
 import { finalTaskStatuses, staffRequestResult, taskList, taskRecord } from '@brain-ripple/contracts/a2a';
 import { agentDetail } from '@brain-ripple/contracts/agents';
 import { bridgePairResult, claimResponse, eventsResponse } from '@brain-ripple/contracts/bridge';
-import { driveMessages, driveReadResult, driveScope, driveSearchResult, driveStatus } from '@brain-ripple/contracts/drive';
+import { driveMessages, driveOffMessage, driveReadResult, driveScope, driveSearchResult, driveStatus } from '@brain-ripple/contracts/drive';
 import { aiExcludeDefaults, kbMaxFileBytes } from '@brain-ripple/contracts/kb';
 import { dataLevelRank } from '@brain-ripple/contracts/policy';
 import { executeWithEngines } from '../../bridge/src/engine.ts';
@@ -119,10 +119,13 @@ const authConfig = {
 // The real token path: better-auth decrypts the stored grant and refreshes it when it is about to expire.
 const drive = new DriveService(db, fixtureDriveClient(files, folders), betterAuthDriveTokens(db, makeAuth(db, authConfig).api));
 const orchestrator = new Orchestrator(db, recordingAudit, access, { log: () => undefined });
-const app = createApp(db, resolveSession, recordingAudit, {
+const appOptions = {
   agentAccess: access, rateLimits: relaxed(), orchestrator, bridgeTokenPepper: 'test-pepper-' + run,
   kb: new KbService(db, sync, () => undefined), drive,
-});
+};
+const app = createApp(db, resolveSession, recordingAudit, { ...appOptions, driveEnabled: true });
+/** The same server without DRIVE_ENABLED. */
+const driveOffApp = createApp(db, resolveSession, recordingAudit, appOptions);
 let server: Server;
 let base = '';
 
@@ -392,6 +395,36 @@ void test('#3: an asker who may not read confidential data gets a hint instead o
   assert.equal((await taskRow('carol', taskId))?.status, 'succeeded');
 });
 
+// ---- A server that does not use Google Drive ------------------------------------------------------
+
+void test('a task claimed with Drive tools can no longer search or read once the server does not use Google Drive', async () => {
+  await linkDrive('alice');
+  const token = await pair('alice');
+  const taskId = await askInDm('alice', '幫我整理一下', true);
+  assert.equal((await claim(token, taskId)).drive, true);
+  const off = { status: 'unavailable', reason: 'drive_error', message: driveOffMessage };
+  const askOff = async (path: string, body: object) => {
+    const response = await driveOffApp.request('/api/bridge/tasks/' + taskId + path, {
+      method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    assert.equal(response.status, 200);
+    const json: unknown = await response.json();
+    return json;
+  };
+  assert.deepEqual(driveSearchResult.parse(await askOff('/drive/search', { query: '預算' })), off);
+  assert.deepEqual(driveReadResult.parse(await askOff('/drive/files/' + aliceFile.id, {})), off);
+  const untouched = await taskRow('alice', taskId);
+  assert.ok(untouched && dataLevelRank[untouched.data_level] < dataLevelRank.confidential, 'nothing was read');
+  assert.ok(!audited.some((entry) => entry.action === 'drive.file_read' && entry.objectId === taskId));
+
+  // Control: the same task, link and file on the server that uses Drive.
+  const found = driveSearchResult.parse((await bridgeCall(token, '/tasks/' + taskId + '/drive/search', { query: '預算' })).json);
+  assert.ok(found.status === 'ok' && found.items.some((file) => file.id === aliceFile.id));
+  const read = driveReadResult.parse((await bridgeCall(token, '/tasks/' + taskId + '/drive/files/' + aliceFile.id, {})).json);
+  assert.equal(read.status, 'ok');
+  assert.equal((await bridgeCall(token, '/tasks/' + taskId + '/complete', done)).status, 204);
+});
+
 // ---- 4. Missing or failed grants ---------------------------------------------------------------
 
 void test('#4: not linked, revoked, or expired with a failed refresh: a hint, and the task still completes', async (t) => {
@@ -467,7 +500,7 @@ void test('#5: linking stores an encrypted drive.readonly grant; unlinking delet
     await audit.record(tx, input);
     events.push(input);
   } }, { authz: memoryAuthz(), driveClient: fixtureDriveClient([{ ...aliceFile, shared_with: [email] }]),
-    notice: { preaccepted: new Set([email]) } });
+    driveEnabled: true, notice: { preaccepted: new Set([email]) } });
   const request = (path: string, init?: RequestInit) => authed.app.request(authConfig.baseURL + path, init);
   // Like a browser: an expired (empty) cookie is dropped, so the used sign-in state cookie does not shadow the new one.
   const cookies = (response: Response) => response.headers.getSetCookie().map((value) => value.split(';')[0] ?? '')

@@ -57,7 +57,8 @@ const relaxed = () => Object.fromEntries(['post', 'document', 'create', 'member'
 const app = createApp(db, (request) => {
   const who = request.headers.get('cookie') as Who | null;
   return Promise.resolve(who && who in tiers ? sessionOf(who) : null);
-}, audit, { authzSync: sync, kb, rateLimits: relaxed(), sourceEmailHmacKey: fakeSourceEmailKey, bridgeTokenPepper: 'test-pepper-' + suffix });
+}, audit, { authzSync: sync, kb, rateLimits: relaxed(), sourceEmailHmacKey: fakeSourceEmailKey, bridgeTokenPepper: 'test-pepper-' + suffix,
+  driveEnabled: true });
 let server: Server;
 let base = '';
 

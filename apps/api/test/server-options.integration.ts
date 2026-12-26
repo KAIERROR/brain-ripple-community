@@ -115,6 +115,22 @@ void test('an AGENT_QUESTIONS that is not on or off stops the server', () => {
   }
 });
 
+void test('DRIVE_ENABLED reaches the app options, off by default', () => {
+  assert.equal(serverAppOptions({}, parts).driveEnabled, false);
+  for (const value of ['', ' ', 'off', 'OFF', '0', 'false']) {
+    assert.equal(serverAppOptions({ DRIVE_ENABLED: value }, parts).driveEnabled, false, value);
+  }
+  for (const value of ['on', 'On', '1', 'true', ' true ']) {
+    assert.equal(serverAppOptions({ DRIVE_ENABLED: value }, parts).driveEnabled, true, value);
+  }
+});
+
+void test('a DRIVE_ENABLED that is not on or off stops the server', () => {
+  for (const value of ['32', 'yes please', 'onn', 'disabled']) {
+    assert.throws(() => serverAppOptions({ DRIVE_ENABLED: value }, parts), /DRIVE_ENABLED must be on or off/, value);
+  }
+});
+
 void test('TAKEOVER_APPROVAL_WAIT_MS reaches the app options, unset or blank is one hour, an invalid value stops the server', () => {
   const secret = 'FAKE-auth-secret-0123456789abcdef';
   const options = (wait?: string) => serverAppOptions({ ATTACHMENT_RETENTION_DAYS: '30', BETTER_AUTH_SECRET: secret,

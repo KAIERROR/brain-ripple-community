@@ -1,0 +1,14 @@
+# test: apps/web/src/drive-settings-page.test.tsx
+# expect-red: where Google Drive is not in use, a person without a link sees nothing about it
+diff --git a/apps/web/src/drive-settings.tsx b/apps/web/src/drive-settings.tsx
+index c7697ad08..882eea365 100644
+--- a/apps/web/src/drive-settings.tsx
++++ b/apps/web/src/drive-settings.tsx
+@@ -77,7 +77,6 @@ export function DriveSettings() {
+   };
+   // Not in use here and no link stored: there is nothing to show, except an end that Google did not confirm.
+   const nothing = status?.disabled && !status.linked;
+-  if (nothing && !unconfirmed) return null;
+   return (
+     <section aria-labelledby="drive-connection">
+       <h2 id="drive-connection">連結 Google Drive</h2>

@@ -720,9 +720,9 @@ function knowledgePaths() {
       requestBody: body(kbChangesRequest), responses: { 200: ok(kbChangesResponse), ...errors, ...tooBusy } } },
     '/api/bridge/kb/runs/{id}/complete': { post: { ...bridge, summary: 'Publish or fail the sync', parameters: [pathId],
       requestBody: body(kbCompleteRequest), responses: { 204: { description: 'Completed' }, ...errors, ...tooBusy } } },
-    '/api/drive': { get: { summary: 'Google Drive link status', responses: { 200: ok(driveStatus), ...errors } } },
+    '/api/drive': { get: { summary: 'Google Drive link status; disabled when DRIVE_ENABLED is off', responses: { 200: ok(driveStatus), ...errors } } },
     '/api/drive/link': {
-      post: { summary: 'Start linking Google Drive (drive.readonly)', requestBody: body(driveLinkRequest),
+      post: { summary: 'Start linking Google Drive (drive.readonly); 404 when DRIVE_ENABLED is off', requestBody: body(driveLinkRequest),
         responses: { 200: ok(driveLinkStart), ...errors } },
       delete: { summary: 'Unlink Google Drive and delete the stored tokens; 200 when Google did not confirm the revocation',
         responses: { 200: ok(driveUnlinked), 204: { description: 'Unlinked' }, ...errors } },

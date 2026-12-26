@@ -47,7 +47,7 @@ const app = createApp(db, (request) => {
   const userId = request.headers.get('cookie') ?? '';
   const tenantId = tenantOf.get(userId);
   return Promise.resolve(tenantId ? { tenantId, userId } : null);
-}, audit, { authzSync: sync, agentAccess: access, orchestrator, bridgeTokenPepper: pepper, claimWaitMs: 0,
+}, audit, { authzSync: sync, agentAccess: access, orchestrator, bridgeTokenPepper: pepper, claimWaitMs: 0, driveEnabled: true,
   // One test may write more than the 20 times in ten seconds that a person has.
   rateLimits: { post: slidingWindowLimiter(1000, 1000) },
   kb: new KbService(db, sync, () => undefined),

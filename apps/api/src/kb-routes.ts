@@ -615,7 +615,7 @@ export function kbBridgeRoutes({ db, kb, tokenLookup }: {
 
 export const taskToolCallLimit = 24;
 
-export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, tables, changeDrafts }: {
+export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, driveEnabled = false, audit, tables, changeDrafts }: {
   kb: KbService;
   orchestrator: Orchestrator;
   /** The shared-table tools (undefined: not mounted). */
@@ -623,6 +623,8 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, 
   /** The staff agent's tools that prepare a change (undefined: they answer 404). */
   changeDrafts?: ChangeDraftTools;
   drive?: DriveService;
+  /** Drive is searched and read. Default off: the two Drive routes answer that it is not in use. */
+  driveEnabled?: boolean;
   audit: Audit;
   tokenLookup: (token: string) => Promise<{ tenantId: string; userId: string; bridgeId: string } | null>;
 }) {
@@ -640,7 +642,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, 
 
   interface ClaimedTask {
     tenantId: string; originUserId: string; agentId: string; audience: KbAudience | null; dataLevel: DataLevel;
-    drive: 'ok' | 'channel' | 'tier';
+    drive: 'ok' | 'off' | 'channel' | 'tier';
     /** For the table tools: their action check, audit and audience channel. */
     taskId: string; actionCeiling: ActionLevel; channelId: string | null;
   }
@@ -675,7 +677,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit, 
       const used = (await sql<{ calls: number }>`update agent_tasks set tool_calls = tool_calls + 1
         where tenant_id = ${session.tenantId} and id = ${taskId} returning tool_calls as calls`.execute(tx)).rows.at(0)?.calls ?? 0;
       if (used > taskToolCallLimit) throw new ApiError('RATE_LIMITED');
-      const drive = !await orchestrator.driveAllowed(tx, session, row) ? 'channel' as const
+      const drive = !driveEnabled ? 'off' as const : !await orchestrator.driveAllowed(tx, session, row) ? 'channel' as const
         : await orchestrator.mayRead(tx, session, 'confidential') ? 'ok' as const : 'tier' as const;
       const audience = await orchestrator.kbAudience(tx, session, row);
       const searchable = await mayHoldWebSearch(tx, { ...row, ceiling: ceilingOf(row) });

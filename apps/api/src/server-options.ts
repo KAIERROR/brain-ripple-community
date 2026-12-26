@@ -16,7 +16,8 @@ export function serverAppOptions(env: NodeJS.ProcessEnv, parts: ServerParts): Ap
     serverSecrets: serverSecrets(env, parts.bridgeTokenPepper),
     sourceEmailHmacKey: env.KB_SOURCE_EMAIL_HMAC_KEY,
     // AGENT_QUESTIONS stays off in production until a task can ask only once: before that, a task that is claimed again
-    // may post its question a second time.
+    // may post its question a second time. Google Drive is a switch of its own, for linking and for reading.
+    driveEnabled: driveEnabled(env.DRIVE_ENABLED),
     orchestration: { agentQuestions: onOrOff('AGENT_QUESTIONS', env.AGENT_QUESTIONS),
       staffAiPlan: staffAiPlan(env.STAFF_AI_PLAN),
       takeoverApprovalWaitMs: takeoverApprovalWaitSetting(env.TAKEOVER_APPROVAL_WAIT_MS),
@@ -32,6 +33,9 @@ function onOrOff(name: string, value: string | undefined) {
 }
 
 export const staffAiPlan = (value: string | undefined) => onOrOff('STAFF_AI_PLAN', value);
+
+/** Whether this server uses Google Drive at all (DRIVE_ENABLED). Signing in with Google does not depend on it. */
+export const driveEnabled = (value: string | undefined) => onOrOff('DRIVE_ENABLED', value);
 
 export function takeoverApprovalWaitSetting(value: string | undefined) {
   if (value === undefined || value.trim() === '') return takeoverApprovalWait(undefined);
