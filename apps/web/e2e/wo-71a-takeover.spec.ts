@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test';
 import { paymentDetail, paymentRequestEvent } from '@brain-ripple/contracts/takeover-payment';
 
-import { sidebar } from './nav.ts';
+import { sidebar, signInHere } from './nav.ts';
 
 test('首頁打開接手卡並讓本人完成或重新開始', async ({ page }, info) => {
   const now = Date.now();
@@ -27,7 +27,7 @@ test('首頁打開接手卡並讓本人完成或重新開始', async ({ page }, 
     await route.fulfill({ json: { ...expired, reopened_at: new Date(now).toISOString() } });
   });
   await page.goto(String(info.config.metadata['webUrl']));
-  await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
+  await signInHere(page);
   await expect(sidebar(page)).toBeVisible();
   const needsMe = page.getByRole('region', { name: /^要你處理/ });
   const waiting = needsMe.getByRole('article', { name: '請你接手：這個網站要登入' });
@@ -65,7 +65,7 @@ test('付款核准卡與接手卡在寬和窄螢幕都排得下', async ({ page 
     }] } });
   });
   await page.goto(String(info.config.metadata['webUrl']));
-  await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
+  await signInHere(page);
   await expect(sidebar(page)).toBeVisible();
   const needsMe = page.getByRole('region', { name: /^要你處理/ });
   const payment = needsMe.getByRole('article', { name: '付款核准卡：payment.checkout' });
