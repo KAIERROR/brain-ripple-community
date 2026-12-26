@@ -18,3 +18,4 @@ CREATE FUNCTION br_cancel_proposed_plans() RETURNS TABLE (plan_id text, owner_id
   END $$;
 REVOKE ALL ON FUNCTION br_cancel_proposed_plans() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION br_cancel_proposed_plans() TO brain_ripple_app;
+
