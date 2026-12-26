@@ -421,6 +421,20 @@ void test('posts and edits share 20 per 10 seconds per person across channels an
   await expectLimited(await editor.send('/messages/' + message.id, { body: 'v20' }, 'PATCH'));
 });
 
+void test('the share by @ and the share check in a DM leave the messages a person may send', async () => {
+  const person = await limitedPerson('share');
+  const dm = dmRecord.parse(await (await person.send('/dms', { user_id: people.a.id })).json());
+  const conversation = { scope: 'dm', id: dm.id };
+  const missing = 'kbd_missing_' + run;
+  // No such document: both answer 404, and each request still counts.
+  for (let index = 0; index < 20; index++) {
+    assert.equal((await person.send('/refs/share', { conversation, doc_id: missing })).status, 404);
+  }
+  await expectLimited(await person.send('/refs/share', { conversation, doc_id: missing }));
+  await expectLimited(await person.send('/refs/share-check', { conversation, doc_ids: [missing] }));
+  assert.equal((await person.send('/dms/' + dm.id + '/messages', { body: 'still open' })).status, 201);
+});
+
 void test('creating channels and opening DMs share 10 per minute; members 30; read marks 120', async () => {
   const creator = await limitedPerson('create');
   for (let index = 0; index < 8; index++) {

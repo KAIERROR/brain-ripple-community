@@ -1,0 +1,48 @@
+# test: apps/api/test/s5b2-04-refs.integration.ts
+# expect-red: group DM: share-check and @ share read the people of the group (all three), a fourth person gets 404
+diff --git a/apps/api/migrations/218-kb-share-check-yes-no.sql b/apps/api/migrations/218-kb-share-check-yes-no.sql
+index af18c9fca..eda18ba51 100644
+--- a/apps/api/migrations/218-kb-share-check-yes-no.sql
++++ b/apps/api/migrations/218-kb-share-check-yes-no.sql
+@@ -4,11 +4,13 @@
+ -- br_kb_user_can_read's rule. The columns change, so the function is dropped and created with the same guards and grants.
+ DROP FUNCTION br_kb_share_check(text, text, text[]);
+ CREATE FUNCTION br_kb_share_check(p_scope text, p_conversation text, p_docs text[])
+-  RETURNS TABLE (doc_id text, someone_cannot_read boolean)
++  RETURNS TABLE (doc_id text, someone_cannot_read boolean, missing_count integer)
+   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+   AS $$
+     SELECT d.doc, EXISTS (SELECT FROM br_ref_conversation_people(p_scope, p_conversation) p
+-                           WHERE NOT br_kb_user_can_read(br_tenant(), d.doc, p.user_id))
++                           WHERE NOT br_kb_user_can_read(br_tenant(), d.doc, p.user_id)),
++           (SELECT count(*)::integer FROM br_ref_conversation_people(p_scope, p_conversation) p
++             WHERE NOT br_kb_user_can_read(br_tenant(), d.doc, p.user_id))
+       FROM (SELECT DISTINCT unnest(p_docs) AS doc) d
+      WHERE br_tenant() IS NOT NULL AND br_user() IS NOT NULL AND cardinality(p_docs) BETWEEN 1 AND 10
+        AND br_kb_user_can_read(br_tenant(), d.doc, br_user())
+diff --git a/apps/api/src/refs.ts b/apps/api/src/refs.ts
+index 0ec74aee0..e9b7ac75c 100644
+--- a/apps/api/src/refs.ts
++++ b/apps/api/src/refs.ts
+@@ -128,7 +128,7 @@ export function refRoutes(db: Db, { audit, sync, kb, searchLimiter, postLimiter,
+     if (!input.success) throw new ApiError('BAD_REQUEST');
+     const { conversation, doc_ids } = input.data;
+     const items = await withSession(db, session, async (tx) => {
+-      const rows = (await sql<{ doc_id: string; someone_cannot_read: boolean }>`select doc_id, someone_cannot_read
++      const rows = (await sql<{ doc_id: string; someone_cannot_read: boolean; missing_count: number }>`select doc_id, someone_cannot_read, missing_count
+         from br_kb_share_check(${conversation.scope}, ${conversation.id}, ${doc_ids}::text[])`.execute(tx)).rows;
+       // No row at all: not in the conversation (or no readable document, which looks the same to the caller).
+       if (rows.length === 0) throw new ApiError('NOT_FOUND');
+diff --git a/packages/contracts/src/refs.ts b/packages/contracts/src/refs.ts
+index 3a145fa98..ece77bb3c 100644
+--- a/packages/contracts/src/refs.ts
++++ b/packages/contracts/src/refs.ts
+@@ -51,7 +51,7 @@ export const refShareCheck = z.strictObject({
+     .refine((ids) => new Set(ids).size === ids.length, { message: 'duplicate doc' }),
+ });
+ export const refShareCheckResult = z.object({
+-  items: z.object({ doc_id: KbDocId, someone_cannot_read: z.boolean() }).array(),
++  items: z.object({ doc_id: KbDocId, someone_cannot_read: z.boolean(), missing_count: z.int() }).array(),
+ });
+ export type RefShareCheckResult = z.infer<typeof refShareCheckResult>;
+ 

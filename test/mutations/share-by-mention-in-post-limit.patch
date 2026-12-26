@@ -1,0 +1,15 @@
+# test: apps/api/test/chat.integration.ts
+# expect-red: the share by @ and the share check in a DM leave the messages a person may send
+diff --git a/apps/api/src/refs.ts b/apps/api/src/refs.ts
+index 0ec74aee0..c8e90200b 100644
+--- a/apps/api/src/refs.ts
++++ b/apps/api/src/refs.ts
+@@ -139,7 +139,7 @@ export function refRoutes(db: Db, { audit, sync, kb, searchLimiter, postLimiter,
+ 
+   routes.post('/refs/share', async (c) => {
+     const session = c.get('session');
+-    take(shareLimiter, session);
++    take(postLimiter, session);
+     const input = refShare.safeParse(await readBody(c.req.raw));
+     if (!input.success) throw new ApiError('BAD_REQUEST');
+     const { conversation, doc_id } = input.data;
