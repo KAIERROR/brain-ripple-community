@@ -1,0 +1,13 @@
+# test: apps/desktop/vault-helper/AgentLaunchTests.swift
+# expect-red: with a sign-up for Google's cloud: it does not start
+diff --git a/apps/desktop/vault-helper/AgentChromePolicy.swift b/apps/desktop/vault-helper/AgentChromePolicy.swift
+--- a/apps/desktop/vault-helper/AgentChromePolicy.swift
++++ b/apps/desktop/vault-helper/AgentChromePolicy.swift
+@@ -21,7 +21,6 @@ enum AgentChromePolicy {
+     static let token = URL(fileURLWithPath: "/Library/Google/Chrome/CloudManagementEnrollmentToken")
+ 
+     static func allows(places: [URL] = places, token: URL = token) -> Bool {
+-        guard isMissing(token) else { return false }
+         return places.allSatisfy { place in
+             if isMissing(place) { return true }
+             guard let data = try? Data(contentsOf: place),

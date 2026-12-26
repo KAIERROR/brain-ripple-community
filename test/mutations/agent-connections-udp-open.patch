@@ -1,0 +1,14 @@
+# test: apps/desktop/vault-helper/AgentConnectionsTests.swift
+# expect-red: UDP or another kind is not clean
+diff --git a/apps/desktop/vault-helper/AgentConnections.swift b/apps/desktop/vault-helper/AgentConnections.swift
+--- a/apps/desktop/vault-helper/AgentConnections.swift
++++ b/apps/desktop/vault-helper/AgentConnections.swift
+@@ -85,7 +85,7 @@ struct AgentConnections {
+     func isAllowed(_ socket: Socket) -> Bool {
+         switch socket.kind {
+         case .local: return true
+-        case .other: return false
++        case .other: return true
+         case .tcp:
+             guard !socket.listens else { return false }
+             if socket.port == 0, socket.address.allSatisfy({ $0 == 0 }) { return true } // Not connected yet.

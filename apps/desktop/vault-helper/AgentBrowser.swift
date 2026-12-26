@@ -225,6 +225,8 @@ final class AgentBrowser {
               browser.pipe.call("Fetch.enable", ["handleAuthRequests": true]) != nil,
               // Before any other page: with a setting or an argument that Chrome does not follow, there is no browser.
               process.wall.holds(browser.pipe),
+              // And nothing of it is connected to anything else.
+              process.wall.isClean(),
               lock.withLock({ browser.isWalled = true; return browser.isWalled }),
               browser.pipe.call("Target.setAutoAttach", pages) != nil,
               // The Bridge may have gone while the browser was starting; nobody would close it then.
@@ -236,7 +238,9 @@ final class AgentBrowser {
     }
 
     private func newTab(_ url: String) -> [String: Any]? {
-        guard let browser = lock.withLock({ () -> Running? in
+        // Before anything changes: a browser that is connected to anything else ends here.
+        guard lock.withLock({ running })?.process.wall.isClean() == true,
+              let browser = lock.withLock({ () -> Running? in
             guard let running, !tabs.stopped, !tabs.personUses else { return nil }
             running.arriving = []
             return running
@@ -265,6 +269,7 @@ final class AgentBrowser {
         case .frameTree, .screenshot, .accessibilityTree: use = .read
         }
         guard let (grant, browser) = granted(use, tab, doc) else { return nil }
+        if case .navigate = command, !browser.process.wall.isClean() { return nil }
         let message = command.message
         guard let result = browser.pipe.call(message.method, message.params, session: grant.session, seconds: use == .read ? 20 : 45) else { return nil }
         if case .frameTree = command { askTitle(grant.target, browser) } // The Bridge starts every read with this one.

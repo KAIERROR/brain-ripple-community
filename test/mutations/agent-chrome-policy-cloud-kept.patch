@@ -1,0 +1,14 @@
+# test: apps/desktop/vault-helper/AgentLaunchTests.swift
+# expect-red: with CloudManagementEnrollmentToken it does not start
+diff --git a/apps/desktop/vault-helper/AgentChromePolicy.swift b/apps/desktop/vault-helper/AgentChromePolicy.swift
+--- a/apps/desktop/vault-helper/AgentChromePolicy.swift
++++ b/apps/desktop/vault-helper/AgentChromePolicy.swift
+@@ -26,7 +26,7 @@ enum AgentChromePolicy {
+             if isMissing(place) { return true }
+             guard let data = try? Data(contentsOf: place),
+                   let settings = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else { return false }
+-            return !settings.keys.contains { key in refused.contains { key.hasPrefix($0) } || cloud.contains(key) }
++            return !settings.keys.contains { key in refused.contains { key.hasPrefix($0) } }
+         }
+     }
+ 

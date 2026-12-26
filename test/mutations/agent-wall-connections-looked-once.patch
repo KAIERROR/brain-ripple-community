@@ -1,0 +1,14 @@
+# test: apps/desktop/vault-helper/AgentProxyTests.swift
+# expect-red: and looked at again without being asked
+diff --git a/apps/desktop/vault-helper/AgentProxy.swift b/apps/desktop/vault-helper/AgentProxy.swift
+--- a/apps/desktop/vault-helper/AgentProxy.swift
++++ b/apps/desktop/vault-helper/AgentProxy.swift
+@@ -101,7 +101,7 @@ final class AgentProxy: AgentWall {
+     /// From now on also what the browser's processes are connected to: at once, every 0.2 seconds, and when asked.
+     func watch(_ connections: AgentConnections) {
+         let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "agent.browser.connections"))
+-        timer.schedule(deadline: .now(), repeating: .milliseconds(200))
++        timer.schedule(deadline: .now(), repeating: .never)
+         timer.setEventHandler { [weak self] in _ = self?.isClean() }
+         guard lock.withLock({ () -> Bool in
+             guard !isClosed, watched == nil else { return false }

@@ -7,6 +7,8 @@ protocol AgentWall: AnyObject {
     func holds(_ pipe: AgentPipe) -> Bool
     /// The answer to a question for a user name and a password (`Fetch.authRequired`). Waits for nothing.
     func answer(_ params: [String: Any]) -> [String: String]
+    /// Is the browser connected to nothing but the wall? Asked when it opened, and before the App opens a tab or sends it to an address. No ends it.
+    func isClean() -> Bool
     /// After the browser is gone. May be called twice.
     func close()
 }
@@ -54,6 +56,8 @@ final class AgentProxy: AgentWall {
     private var files: Set<Int32> = []
     private var answered: Set<String> = []
     private var expected: AgentTarget.Host?
+    private var watched: AgentConnections?
+    private var timer: DispatchSourceTimer?
 
     init?(network: Network = Network()) {
         guard let password = Self.random(32) else { return nil }
@@ -94,11 +98,39 @@ final class AgentProxy: AgentWall {
         if lock.withLock({ if !isBroken { onBroken = what }; return isBroken }) { what() }
     }
 
+    /// From now on also what the browser's processes are connected to: at once, every 0.2 seconds, and when asked.
+    func watch(_ connections: AgentConnections) {
+        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "agent.browser.connections"))
+        timer.schedule(deadline: .now(), repeating: .milliseconds(200))
+        timer.setEventHandler { [weak self] in _ = self?.isClean() }
+        guard lock.withLock({ () -> Bool in
+            guard !isClosed, watched == nil else { return false }
+            (watched, self.timer) = (connections, timer)
+            return true
+        }) else { return }
+        timer.resume()
+    }
+
+    /// Not clean, or not watched, or no way out any more: no. Not clean ends the browser as a way out that broke does.
+    func isClean() -> Bool {
+        guard let watched = lock.withLock({ isBroken || isClosed ? nil : watched }) else { return false }
+        if watched.isClean() { return true }
+        let tell = lock.withLock { () -> () -> Void in
+            defer { onBroken = {} }
+            isBroken = true
+            return onBroken
+        }
+        tell()
+        return false
+    }
+
     func close() {
         let isFirst = lock.withLock { () -> Bool in
             guard !isClosed else { return false }
             isClosed = true
             onBroken = {}
+            timer?.cancel()
+            timer = nil
             files.forEach { shutdown($0, SHUT_RDWR) }
             return true
         }

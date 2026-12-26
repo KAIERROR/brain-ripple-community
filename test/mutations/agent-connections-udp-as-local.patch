@@ -1,0 +1,14 @@
+# test: apps/desktop/vault-helper/AgentConnectionsTests.swift
+# expect-red: a UDP socket is seen
+diff --git a/apps/desktop/vault-helper/AgentConnections.swift b/apps/desktop/vault-helper/AgentConnections.swift
+--- a/apps/desktop/vault-helper/AgentConnections.swift
++++ b/apps/desktop/vault-helper/AgentConnections.swift
+@@ -169,7 +169,7 @@
+         switch info.soi_family {
+         case AF_UNIX, AF_ROUTE, AF_SYSTEM: return .init(kind: .local)
+         case AF_INET, AF_INET6:
+-            guard info.soi_kind == Int32(SOCKINFO_TCP) else { return .init(kind: .other) }
++            guard info.soi_kind == Int32(SOCKINFO_TCP) else { return .init(kind: .local) }
+             let tcp = info.soi_proto.pri_tcp, end = tcp.tcpsi_ini
+             var address: [UInt8]
+             if end.insi_vflag & UInt8(INI_IPV4) != 0 {

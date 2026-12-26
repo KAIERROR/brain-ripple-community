@@ -1,0 +1,13 @@
+# test: apps/desktop/vault-helper/AgentLaunchTests.swift
+# expect-red: settings that do not allow it: the browser is not started
+diff --git a/apps/desktop/vault-helper/AgentLaunch.swift b/apps/desktop/vault-helper/AgentLaunch.swift
+--- a/apps/desktop/vault-helper/AgentLaunch.swift
++++ b/apps/desktop/vault-helper/AgentLaunch.swift
+@@ -28,7 +28,6 @@
+                     allowed: () -> Bool = { AgentChromePolicy.allows() }) -> Result<AgentProcess, AgentRefusal> {
+         guard own(folder.deletingLastPathComponent()), hasEnded(folder), prepare(folder) else { return .failure(.folderUnusable) }
+         // What this Mac's organization set for every Chrome comes before any argument.
+-        guard allowed() else { return .failure(.chromeUnusable) }
+         // The way out first: without it there is no browser.
+         guard let proxy = AgentProxy() else { return .failure(.chromeUnusable) }
+         guard let child = spawn(program, arguments: arguments(folder: folder.path, proxy: proxy.port), folder: folder, proxy: proxy) else {
