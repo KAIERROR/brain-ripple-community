@@ -225,7 +225,7 @@ export function StaffStart({ start, agent, onOpen }: { start: StartState; agent:
               </>}
             </li>)}
         </ol>
-        <p className="start-line muted">對外或不能復原的事，一定先問你。{stopLine}</p>
+        <p className="start-line muted">對外動作會先問你；你先前允許過的工具或 App，可能不再問。{stopLine}</p>
       </>}
     </li>
   );
