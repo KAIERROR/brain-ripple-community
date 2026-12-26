@@ -28,6 +28,8 @@ export class AuthzError extends Error {
 }
 /** The caller ended the call. That says nothing about OpenFGA. */
 class CallerGaveUp extends AuthzError {}
+/** The AuthzError of withDeadline. */
+export class AuthzTimeout extends AuthzError {}
 
 export interface AuthzOptions {
   /** OpenFGA HTTP API, e.g. http://127.0.0.1:8089 (OPENFGA_API_URL). */
@@ -370,7 +372,7 @@ async function previewTurn(): Promise<() => void> {
 function withDeadline<T>(promise: Promise<T>, ms: number, operation: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => { reject(new AuthzError(`${operation} timed out after ${String(ms)} ms`)); }, ms);
+    timer = setTimeout(() => { reject(new AuthzTimeout(`${operation} timed out after ${String(ms)} ms`)); }, ms);
   });
   return Promise.race([promise, deadline]).finally(() => { clearTimeout(timer); });
 }
@@ -400,7 +402,8 @@ export function createAuthz(options: AuthzOptions): Authz {
   const stores = new Map<string, Promise<TenantAuthz>>();
 
   function call<T>(operation: string, run: () => Promise<T>, ms = timeoutMs): Promise<T> {
-    return withDeadline(run(), ms, operation).catch((error: unknown) => {
+    // The clock starts before the work: a request with a clock of its own does not end first.
+    return withDeadline(Promise.resolve().then(run), ms, operation).catch((error: unknown) => {
       throw error instanceof AuthzError ? error : new AuthzError(`${operation} failed`, { cause: error });
     });
   }

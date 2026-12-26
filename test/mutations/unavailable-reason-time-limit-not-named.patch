@@ -1,0 +1,13 @@
+# test: apps/api/test/authz-unavailable-reason.integration.ts
+# expect-red: the wrapper of the permission service names its own time limit
+diff --git a/apps/api/src/authz.ts b/apps/api/src/authz.ts
+--- a/apps/api/src/authz.ts
++++ b/apps/api/src/authz.ts
+@@ -115,7 +115,6 @@ export function withTimeout(inner: Authz, timeoutMs = 2000): Authz {
+     }, ms);
+     timer.unref();
+     // Runs inside abort(), before the reject that follows it, so the deadline ends the call with its reason.
+-    givingUp.signal.addEventListener('abort', () => { reject(new AuthzUnavailable('timeout')); }, { once: true });
+     operation(givingUp.signal).then((value) => {
+       clearTimeout(timer);
+       resolve(value);

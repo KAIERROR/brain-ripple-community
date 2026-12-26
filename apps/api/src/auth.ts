@@ -251,6 +251,7 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
     const code = error instanceof ApiError ? error.code : error instanceof AuthzUnavailable ? 'UNAVAILABLE'
       : status === 401 ? 'UNAUTHORIZED' : status === 403 ? 'FORBIDDEN' : status === 400 ? 'BAD_REQUEST'
       : dbCode === '23505' || dbCode === '23503' || dbCode === '23514' ? 'CONFLICT' : 'INTERNAL';
+    if (error instanceof AuthzUnavailable) console.error('[onError]', error.constructor.name + ' | code=' + error.reason);
     return c.json(errorBodyOf(code, error), errors[code][0]);
   });
   const trustedOrigins = trustedOriginsFor(config);

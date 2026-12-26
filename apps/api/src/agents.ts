@@ -17,7 +17,7 @@ import type { Message } from '@brain-ripple/contracts/chat';
 import { UserId } from '@brain-ripple/contracts';
 import { z } from 'zod';
 import type { Audit } from './audit-port.ts';
-import { AuthzUnavailable, higherLevel, useLevels } from './authz.ts';
+import { AuthzUnavailable, higherLevel, unavailableReason, useLevels } from './authz.ts';
 import type { GrantTuple, UseLevel } from './authz.ts';
 import { AgentMarkCleared } from './authz-sync.ts';
 import type { AuthzSync } from './authz-sync.ts';
@@ -203,10 +203,10 @@ export class AgentAccess {
     let level: UseLevel | null;
     try {
       level = await this.sync.authz.useLevel(session.tenantId, session.userId, agentId);
-    } catch {
-      throw new AuthzUnavailable();
+    } catch (error) {
+      throw new AuthzUnavailable(unavailableReason(error));
     }
-    if ((await unsyncedAmong(tx, [agentId])).length > 0) throw new AuthzUnavailable();
+    if ((await unsyncedAmong(tx, [agentId])).length > 0) throw new AuthzUnavailable('unsynced');
     return level ? { row, level } : null;
   }
 
@@ -482,7 +482,9 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
     try {
       await sync.pushInTransaction(tx, tenantId, object);
     } catch (error) {
-      if (error instanceof AuthzUnavailable && !(error instanceof AgentMarkCleared)) throw new ApiError('UNAVAILABLE');
+      if (error instanceof AuthzUnavailable && !(error instanceof AgentMarkCleared)) {
+        throw Object.assign(new ApiError('UNAVAILABLE'), { cause: error });
+      }
       throw error;
     }
   };

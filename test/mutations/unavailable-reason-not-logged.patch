@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-unavailable-reason.integration.ts
+# expect-red: the caller gets the same answer whatever the reason is, and the server log names the reason
+diff --git a/apps/api/src/app.ts b/apps/api/src/app.ts
+--- a/apps/api/src/app.ts
++++ b/apps/api/src/app.ts
+@@ -170,7 +170,7 @@ export function createApp(
+     console.error('[onError]', error instanceof ApiError
+       ? 'ApiError | code=' + error.code + (error.cause instanceof AuthzUnavailable ? ' | reason=' + error.cause.reason : '')
+       : error.constructor.name + ' | code='
+-        + (error instanceof AuthzUnavailable ? error.reason : typeof dbCode === 'string' ? dbCode : ''));
++        + (typeof dbCode === 'string' ? dbCode : ''));
+     return c.json(errorBodyOf(code, error), errors[code][0]);
+   });
+   app.notFound((c) => c.json(errorBody('NOT_FOUND'), 404));

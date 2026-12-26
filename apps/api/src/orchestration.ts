@@ -44,7 +44,7 @@ import { auditAllowedByMark, letCallThrough } from './mcp-calls.ts';
 import { withSession, withSystemTenant } from './db.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { auditDispatchStopped, stopDispatched } from './dispatch-stop.ts';
-import { AuthzUnavailable } from './authz.ts';
+import { AuthzUnavailable, unavailableReason, withReason } from './authz.ts';
 import type { SyncedType } from './authz.ts';
 import { ApiError } from './http.ts';
 import { tierNames } from './tier-names.ts';
@@ -1464,10 +1464,10 @@ export class Orchestrator {
     let level;
     try {
       level = await this.access.sync.authz.useLevel(session.tenantId, task.a2a_asker_id, task.agent_id);
-    } catch {
-      throw new AuthzUnavailable();
+    } catch (error) {
+      throw new AuthzUnavailable(unavailableReason(error));
     }
-    if ((await unsyncedAmong(tx, [task.agent_id])).length > 0) throw new AuthzUnavailable();
+    if ((await unsyncedAmong(tx, [task.agent_id])).length > 0) throw new AuthzUnavailable('unsynced');
     return level && useAllows(level, 'A2') ? null : 'not_usable';
   }
 
@@ -1756,7 +1756,7 @@ export class Orchestrator {
   }
 
   async sameAuthz(tx: DbTransaction, session: DbSession, stamp: string) {
-    if (await this.authzStamp(tx, session) !== stamp) throw new AuthzUnavailable();
+    if (await this.authzStamp(tx, session) !== stamp) throw new AuthzUnavailable('changed');
   }
 
   async failForPermission(tx: DbTransaction, session: DbSession, task: TaskRow) {
@@ -2054,7 +2054,11 @@ export class Orchestrator {
    * The version of everything that decides who may read a document. Refuses while the permission service has not
    * confirmed all of it: its lists for the members of a channel could still hold a right that was taken away.
    */
-  private async readersStamp(tx: DbTransaction, session: DbSession) {
+  private readersStamp(tx: DbTransaction, session: DbSession) {
+    return withReason(this.confirmedStamp(tx, session), () => 'unsynced');
+  }
+
+  private async confirmedStamp(tx: DbTransaction, session: DbSession) {
     const row = (await sql<{ pending: boolean; stamp: string }>`select coalesce(bool_or(version <> synced_version), false) as pending,
         coalesce(sum(version), 0)::text as stamp
       from authz_sync where tenant_id = ${session.tenantId} and object_type in (${sql.join(readerTypes)})`.execute(tx)).rows.at(0);

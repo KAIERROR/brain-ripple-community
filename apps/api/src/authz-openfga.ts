@@ -2,8 +2,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createAuthz } from '@brain-ripple/authz';
 import type { AuthzOptions, TenantAuthz, TenantRole } from '@brain-ripple/authz';
 import type { UseGrant } from '@brain-ripple/contracts/agents';
-import { AuthzUnavailable } from './authz.ts';
-import type { Authz, GrantTuple } from './authz.ts';
+import { AuthzUnavailable, unavailableReason, withReason } from './authz.ts';
+import type { Authz, GrantTuple, UnavailableReason } from './authz.ts';
 import type { KbDoc, KbSpace } from './authz.ts';
 
 const toUseGrant = (tuple: GrantTuple): UseGrant => {
@@ -27,11 +27,14 @@ export function openFgaAuthz(options: AuthzOptions): Authz {
   // The client answers a failed check with null ("no access"). Running work must tell an outage apart from a
   // denial, so a check that hit an error is reported to its caller as AuthzUnavailable instead.
   const failures = new AsyncLocalStorage<{ failed: boolean }>();
+  const reasons = new AsyncLocalStorage<{ reason?: UnavailableReason }>();
   const client = createAuthz({
     ...options,
     onError: (operation, error) => {
       const call = failures.getStore();
       if (call) call.failed = true;
+      const why = reasons.getStore();
+      if (why) why.reason ??= unavailableReason(error);
       options.onError?.(operation, error);
     },
   });
@@ -42,7 +45,13 @@ export function openFgaAuthz(options: AuthzOptions): Authz {
     if (call.failed) throw new AuthzUnavailable();
     return value;
   };
-  return {
+  // Adds the reason to an AuthzUnavailable: that of the first error the client reported meanwhile.
+  const explained = <T>(work: () => Promise<T>) => {
+    const why: { reason?: UnavailableReason } = {};
+    return withReason(reasons.run(why, work), () => why.reason ?? 'call_failed');
+  };
+  const answered = <T>(operation: () => Promise<T>) => explained(() => confirmed(operation));
+  const answers: Authz = {
     async ensureStore(tenantId) {
       await store(tenantId);
     },
@@ -83,26 +92,26 @@ export function openFgaAuthz(options: AuthzOptions): Authz {
       await (await store(tenantId)).syncTenantTiers(members, fence);
     },
     async checkTenant(tenantId, userId, permission) {
-      return confirmed(async () => (await store(tenantId)).checkTenant(userId, permission));
+      return answered(async () => (await store(tenantId)).checkTenant(userId, permission));
     },
     async canJoinPublic(tenantId, userId, channelId) {
-      return confirmed(async () => (await store(tenantId)).canJoinPublic(userId, channelId));
+      return answered(async () => (await store(tenantId)).canJoinPublic(userId, channelId));
     },
     async useLevel(tenantId, userId, agentId) {
-      return confirmed(async () => (await store(tenantId)).useLevel(userId, agentId));
+      return answered(async () => (await store(tenantId)).useLevel(userId, agentId));
     },
     async agentPosition(tenantId, agentId) {
       try {
         return await (await store(tenantId)).readAgentPosition(agentId);
-      } catch {
-        throw new AuthzUnavailable();
+      } catch (error) {
+        throw new AuthzUnavailable(unavailableReason(error));
       }
     },
     async checkAgentTenant(tenantId, agentId, permission) {
-      return confirmed(async () => (await store(tenantId)).checkAgentTenant(agentId, permission));
+      return answered(async () => (await store(tenantId)).checkAgentTenant(agentId, permission));
     },
     async agentUseLevel(tenantId, actingAgentId, agentId) {
-      return confirmed(async () => (await store(tenantId)).agentUseLevel(actingAgentId, agentId));
+      return answered(async () => (await store(tenantId)).agentUseLevel(actingAgentId, agentId));
     },
     async listUsableAgents(tenantId, userId, minLevel) {
       return (await store(tenantId)).listUsableAgents(userId, minLevel);
@@ -117,13 +126,13 @@ export function openFgaAuthz(options: AuthzOptions): Authz {
       await (await store(tenantId)).syncDataTable(tableId, snapshot, fence);
     },
     async checkDataTable(tenantId, userId, tableId, permission) {
-      return confirmed(async () => (await store(tenantId)).checkDataTable(userId, tableId, permission));
+      return answered(async () => (await store(tenantId)).checkDataTable(userId, tableId, permission));
     },
     async canReadKbDoc(tenantId, userId, docId) {
-      return confirmed(async () => (await store(tenantId)).canReadKbDoc(userId, docId));
+      return answered(async () => (await store(tenantId)).canReadKbDoc(userId, docId));
     },
     async listReadableKbDocs(tenantId, userId) {
-      return confirmed(async () => (await store(tenantId)).listReadableKbDocs(userId));
+      return answered(async () => (await store(tenantId)).listReadableKbDocs(userId));
     },
     async previewKbReaders(tenantId, userIds, space, docs, signal) {
       try {
@@ -133,6 +142,7 @@ export function openFgaAuthz(options: AuthzOptions): Authz {
       }
     },
   };
+  return { ...answers, previewKbReaders: (...args) => explained(() => answers.previewKbReaders(...args)) };
 }
 
 /** OpenFGA from OPENFGA_API_URL / OPENFGA_API_TOKEN, or undefined when not configured. */
