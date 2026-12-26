@@ -8,7 +8,10 @@
 import { Fragment, useState } from 'react';
 
 import { AgentText } from '../agent-text.tsx';
+import { AllowTool } from '../cards/allow-tool.tsx';
+import type { AllowToolCard } from '../cards/allow-tool.tsx';
 import { approveOf, pressedByHuman, signedByHuman, useProofNeededCheck } from '../human-press.ts';
+import type { SignedScope } from '../human-press.ts';
 
 export type DecisionValue = 'approve' | 'reject' | 'keep_draft';
 export interface DecisionChoice {
@@ -25,7 +28,7 @@ const answeredStatus: Record<DecisionValue, DecisionStatus> = { approve: 'approv
 
 export function InlineDecision({ kind, card, title, caption, detail, rows, detailLabel, expiresAt, status, canDecide, cannotReason, choices, onDecide }: {
   kind: 'approval' | 'raise';
-  card: { id: string; created_at: string; kind?: string | undefined };
+  card: AllowToolCard;
   title: string;
   caption: string;
   detail?: string | undefined;
@@ -42,7 +45,7 @@ export function InlineDecision({ kind, card, title, caption, detail, rows, detai
   choices: readonly DecisionChoice[];
   // Only these buttons decide a card: there are no ✅ / ❌ reactions under it.
   /** `proof`: the desktop app's signature of an approve, sent along. */
-  onDecide: (value: DecisionValue, proof?: string) => Promise<void>;
+  onDecide: (value: DecisionValue, proof?: string, scope?: SignedScope) => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -91,6 +94,8 @@ export function InlineDecision({ kind, card, title, caption, detail, rows, detai
             }}>{choice.label}</button>
         ))}
       </div>
+      {canDecide && <AllowTool card={card} disabled={busy}
+        onPress={human => { press('approve', human, proof => onDecide('approve', proof, 'conversation_tool')); }} />}
       {error && <p className="error" role="alert">{error}</p>}
     </section>
   );

@@ -1,0 +1,15 @@
+# test: apps/web/src/sign-cards.test.tsx
+# expect-red: 首頁的核准卡：整段對話允許一個工具，簽的和送的都是 conversation_tool
+diff --git a/apps/web/src/human-press.ts b/apps/web/src/human-press.ts
+index 3a93b9613..c1dc974bb 100644
+--- a/apps/web/src/human-press.ts
++++ b/apps/web/src/human-press.ts
+@@ -128,7 +128,7 @@ export function signedByHuman(action: HumanAction, about: SignedAnswer, event: B
+   if (signer) void refreshProofNeeded(); // for the next press
+   if (!signer || !needed) return withoutProof(held);
+   return tauriDesktop().call('desktop_confirm', {
+-    fields: { ...about, scope, ...signer }, click: { detail: held.detail, x: held.clientX, y: held.clientY, rect },
++    fields: { ...about, scope: 'once', ...signer }, click: { detail: held.detail, x: held.clientX, y: held.clientY, rect },
+   }).then(signed => signed.proof, (problem: unknown) => {
+     if (problem instanceof DesktopFailure && problem.code === desktopConfirmNotPaired) return withoutProof(held);
+     throw new HumanPressRefused(whyNotSigned(problem));
