@@ -77,7 +77,7 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
     await form.getByRole('button', { name: '自動判斷權限' }).click();
     await expect(add).toBeHidden();
     const levels = form.getByRole('group', { name: '自動判斷權限' });
-    await expect(levels).toContainText('只能調低，不能高於自動判斷的上限。A3 對外動作不能預先開放，每次都會跳核准卡。');
+    await expect(levels).toContainText('只能調低，不能高於自動判斷的上限。A3 對外動作會跳核准卡；你先前允許過的工具或 App，可能不再問。');
     await levels.getByLabel('資料等級').selectOption('public');
     await fits(page);
     expect(await contrast(page)).toEqual([]);
