@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-functions.integration.ts
+# expect-red: br_audit_records_page gives the records of the own company only
+diff --git a/apps/api/migrations/224-audit-read-functions.sql b/apps/api/migrations/224-audit-read-functions.sql
+index 80cc2d86d..76bb40ba8 100644
+--- a/apps/api/migrations/224-audit-read-functions.sql
++++ b/apps/api/migrations/224-audit-read-functions.sql
+@@ -104,7 +104,7 @@ CREATE FUNCTION br_audit_records_page(p_actions text[], p_actor text, p_object t
+           AND (p_from IS NULL OR a.recorded_at >= p_from)
+           AND (p_to IS NULL OR a.recorded_at < p_to)) IS TRUE AS matches
+         FROM audit_records a
+-        WHERE a.tenant_id = br_tenant() AND a.seq < coalesce(p_before, 9223372036854775807)
++        WHERE a.seq < coalesce(p_before, 9223372036854775807)
+         ORDER BY a.seq DESC LIMIT p_count)
+       SELECT b.id, b.seq, b.matches, (p_past IS NOT NULL AND b.recorded_at < p_past),
+         CASE WHEN b.matches THEN b.recorded_at END, CASE WHEN b.matches THEN b.action END,

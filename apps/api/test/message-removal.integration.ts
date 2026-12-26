@@ -45,7 +45,7 @@ const tablesByCopy = {
   agentWrites: ['agent_tasks', 'approvals', 'decision_cards', 'level_raises', 'run_records', 'staff_plans', 'takeovers', 'task_events'],
   none: ['account', 'agent_ask_groups', 'agent_auto_pauses', 'agent_exclusions', 'agent_folder_items',
     'agent_folders', 'agent_grants', 'agent_limit_hits', 'agent_message_targets', 'agent_read_positions',
-    'agent_skills', 'agent_usage_counters', 'agents', 'attachments', 'audit_daily_digests', 'audit_records',
+    'agent_skills', 'agent_usage_counters', 'agents', 'attachments', 'audit_records',
     'authz_sync', 'bridges', 'channel_files', 'channel_members', 'channels', 'computer_use_grants',
     'core_tier_changes', 'd1_review', 'data_table_columns', 'data_table_rows', 'data_tables',
     'dispatch_card_events', 'dispatch_cards', 'dispatch_results', 'dispatch_rollups', 'dispatch_transfer_requests',
@@ -117,7 +117,7 @@ async function fixture(tiers: Record<string, Tier>) {
     return messagePage.parse(json).items;
   }
   async function auditRows() {
-    const chain = await withSystemTenant(db, tenantId, (tx) => verifyAudit(tx, tenantId));
+    const chain = await withSystemTenant(admin, tenantId, (tx) => verifyAudit(tx, tenantId));
     assert.equal(chain.firstBreak, null);
     return (await sql<{ action: string; actor_id: string | null; object_id: string | null; metadata: unknown }>`select action,
       actor_id, object_id, metadata from audit_records where tenant_id = ${tenantId} order by seq`.execute(admin)).rows;
@@ -706,7 +706,7 @@ void test('a removal and a Bridge result on the same task at once both finish (n
   // The result came first, so its notice and summary quoted the title; the removal then replaced it.
   const needle = leaked.slice(-20);
   assert.deepEqual(await copiesOf(needle), {});
-  const chain = await withSystemTenant(db, f.tenantId, (tx) => verifyAudit(tx, f.tenantId));
+  const chain = await withSystemTenant(admin, f.tenantId, (tx) => verifyAudit(tx, f.tenantId));
   assert.equal(chain.firstBreak, null);
 });
 

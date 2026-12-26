@@ -146,9 +146,9 @@ void test('automatic speech: only the signed-in channel owner may change it', as
     assert.deepEqual(notices, [{
       tenant_id: tenantId, scope: 'channel', conversation_id: channel.id, kind: 'channel.agent_auto_speak_changed',
     }]);
-    const rows = await withSystemTenant(db, tenantId, async (tx) =>
-      (await sql<{ actor_id: string; metadata: unknown }>`select actor_id, metadata from audit_records
-        where object_id = ${channel.id} and action = 'channel.agent_auto_speak_changed'`.execute(tx)).rows);
+    if (!admin) throw new Error('Set DATABASE_ADMIN_TEST_URL to read audit records');
+    const { rows } = await sql<{ actor_id: string; metadata: unknown }>`select actor_id, metadata from audit_records
+      where tenant_id = ${tenantId} and object_id = ${channel.id} and action = 'channel.agent_auto_speak_changed'`.execute(admin);
     assert.deepEqual(rows, [{ actor_id: people.a.id, metadata: { from: 'off', to: 'on' } }]);
     const disabled = await call('a', path, { enabled: false }, 'PATCH');
     assert.equal(disabled.status, 200);
@@ -468,7 +468,9 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
       'br_agent_ask_question', 'br_agent_core_by_admin', 'br_agent_held_sentence', 'br_agent_may_approve',
       'br_agent_positions', 'br_apply_first_core_invitation', 'br_apply_invitation', 'br_approval_approver_may',
       'br_approval_data_level', 'br_ask_summary', 'br_attachment_limit', 'br_attachment_limit_settings',
-      'br_attachment_refusal', 'br_attachment_room', 'br_attachment_sweep_tenants', 'br_authz_agent',
+      'br_attachment_refusal', 'br_attachment_room', 'br_attachment_sweep_tenants', 'br_audit_last_record',
+      'br_audit_place', 'br_audit_question_totals', 'br_audit_records_page', 'br_audit_schedule_events',
+      'br_audit_stop_since_asked', 'br_audit_stopped_after', 'br_authz_agent',
       'br_authz_agent_confirm', 'br_authz_agent_for_admin', 'br_authz_agent_lock', 'br_authz_channel_members',
       'br_authz_channel_members_for_admin', 'br_authz_data_table', 'br_authz_kb_doc', 'br_authz_kb_space',
       'br_authz_mark_pending', 'br_authz_org_unit', 'br_authz_tiers', 'br_authz_tiers_for_core',
@@ -582,9 +584,13 @@ void test('events, audit records and notifications never contain message text', 
       ['message.created', 'message.edited', 'dm.created', 'dm_message.created']);
     assert.deepEqual(notices[0], { tenant_id: tenantId, scope: 'channel', conversation_id: channel.id, kind: 'message.created', message_id: message.id });
 
-    const rows = await withSystemTenant(db, tenantId, async (tx) => ({
-      events: (await sql<{ payload: unknown }>`select payload from events where object_id in (${message.id}, ${dm.id}, ${dmMessage.id}, ${channel.id})`.execute(tx)).rows,
-      audit: (await sql<{ metadata: unknown; action: string }>`select metadata, action from audit_records where object_id in (${message.id}, ${dm.id}, ${dmMessage.id}, ${channel.id})`.execute(tx)).rows,
+    if (!admin) throw new Error('Set DATABASE_ADMIN_TEST_URL to read audit records');
+    const { rows: events } = await withSystemTenant(db, tenantId, (tx) =>
+      sql<{ payload: unknown }>`select payload from events where object_id in (${message.id}, ${dm.id}, ${dmMessage.id}, ${channel.id})`.execute(tx));
+    const rows = await withSystemTenant(admin, tenantId, async (tx) => ({
+      events,
+      audit: (await sql<{ metadata: unknown; action: string }>`select metadata, action from audit_records
+        where tenant_id = ${tenantId} and object_id in (${message.id}, ${dm.id}, ${dmMessage.id}, ${channel.id})`.execute(tx)).rows,
       verified: await verifyAudit(tx, tenantId),
     }));
     assert.equal(rows.events.length, 6);
@@ -618,15 +624,19 @@ async function deadlockWhenMarked(testDb: NonNullable<typeof admin>, channelId: 
   };
 }
 
-/** What adding `userId` to the public `channelId` left behind: member rows, events and audit records. Read as that person,
- *  who sees the member rows before and after joining; without a signed-in person no member row is ever returned. */
-const joinTraces = (channelId: string, userId: string) => withSession(db, { tenantId, userId }, async (tx) => ({
-  members: (await sql`select 1 from channel_members where channel_id = ${channelId} and user_id = ${userId}`.execute(tx)).rows.length,
-  events: (await sql`select 1 from events where object_id = ${channelId} and object_type = 'channel_member'
-    and payload->>'user_id' = ${userId}`.execute(tx)).rows.length,
-  audit: (await sql`select 1 from audit_records where object_id = ${channelId} and action = 'channel.member_added'
-    and metadata->>'member_id' = ${userId}`.execute(tx)).rows.length,
-}));
+/** What adding `userId` to the public `channelId` left behind: member rows, events and audit records. The rows and events are
+ *  read as that person, who sees the member rows before and after joining; without a signed-in person no member row is ever
+ *  returned. The audit records are read over the admin connection. */
+async function joinTraces(channelId: string, userId: string) {
+  if (!admin) throw new Error('Set DATABASE_ADMIN_TEST_URL to read audit records');
+  const seen = await withSession(db, { tenantId, userId }, async (tx) => ({
+    members: (await sql`select 1 from channel_members where channel_id = ${channelId} and user_id = ${userId}`.execute(tx)).rows.length,
+    events: (await sql`select 1 from events where object_id = ${channelId} and object_type = 'channel_member'
+      and payload->>'user_id' = ${userId}`.execute(tx)).rows.length,
+  }));
+  return { ...seen, audit: (await sql`select 1 from audit_records where tenant_id = ${tenantId} and object_id = ${channelId}
+    and action = 'channel.member_added' and metadata->>'member_id' = ${userId}`.execute(admin)).rows.length };
+}
 
 void test('joining a channel starts over once after a deadlock and leaves one member, one audit record and one notice', async () => {
   assert.ok(admin);
@@ -764,9 +774,11 @@ async function dmUnread(who: Person, dmId: string) {
   return (await unread(who, dmId))?.unread_count ?? 0;
 }
 
-const auditOf = (objectId: string) => withSystemTenant(db, tenantId, async (tx) =>
-  (await sql<{ action: string; metadata: unknown }>`select action, metadata from audit_records where object_id = ${objectId}
-    order by seq`.execute(tx)).rows);
+async function auditOf(objectId: string) {
+  if (!admin) throw new Error('Set DATABASE_ADMIN_TEST_URL to read audit records');
+  return (await sql<{ action: string; metadata: unknown }>`select action, metadata from audit_records
+    where tenant_id = ${tenantId} and object_id = ${objectId} order by seq`.execute(admin)).rows;
+}
 
 void test('only the author edits or deletes a DM, the old text is kept nowhere, a delete is final', async () => {
   const dm = dmRecord.parse((await call('a', '/dms', { user_id: people.b.id })).json);
@@ -820,10 +832,9 @@ void test('only the author edits or deletes a DM, the old text is kept nowhere, 
   if (!admin) throw new Error('Set DATABASE_ADMIN_TEST_URL to read DM rows directly');
   const stored = {
     row: (await sql<{ body: string }>`select body from dm_messages where id = ${message.id}`.execute(admin)).rows,
-    ...await withSystemTenant(db, tenantId, async (tx) => ({
-      events: (await sql<{ payload: unknown }>`select payload from events where object_id = ${message.id}`.execute(tx)).rows,
-      verified: await verifyAudit(tx, tenantId),
-    })),
+    events: (await withSystemTenant(db, tenantId, (tx) =>
+      sql<{ payload: unknown }>`select payload from events where object_id = ${message.id}`.execute(tx))).rows,
+    verified: await withSystemTenant(admin, tenantId, (tx) => verifyAudit(tx, tenantId)),
   };
   assert.deepEqual(stored.row, [{ body: '' }]);
   assert.ok(!JSON.stringify([stored.events, records]).includes(marker));

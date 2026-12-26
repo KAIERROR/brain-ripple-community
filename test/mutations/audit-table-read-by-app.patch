@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-reads.integration.ts
+# expect-red: the app reads tenant_id and seq of audit_records, and no other column
+diff --git a/apps/api/migrations/224-audit-read-functions.sql b/apps/api/migrations/224-audit-read-functions.sql
+index 80cc2d86d..b26baa3cf 100644
+--- a/apps/api/migrations/224-audit-read-functions.sql
++++ b/apps/api/migrations/224-audit-read-functions.sql
+@@ -7,7 +7,7 @@
+ --
+ -- The order matters: REVOKE of the table's SELECT also takes back SELECT of its columns, so the two columns come after it.
+ REVOKE SELECT ON audit_records FROM brain_ripple_app;
+-GRANT SELECT (tenant_id, seq) ON audit_records TO brain_ripple_app;
++GRANT SELECT ON audit_records TO brain_ripple_app;
+ REVOKE SELECT ON audit_daily_digests FROM brain_ripple_app;
+ 
+ -- The number and hash of the newest audit record of the current tenant (app.tenant_id), for the record that comes next;

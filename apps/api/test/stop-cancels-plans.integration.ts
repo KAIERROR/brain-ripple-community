@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { sql } from 'kysely';
-import type { KyselyPlugin } from 'kysely';
+import pg from 'pg';
 import { withSession } from '../src/db.ts';
-import { stoppedAfter, stopSinceAsked } from '../src/stop-record.ts';
 import { startPlanWorld } from './stop-plans-world.ts';
 
 // An emergency stop also ends the 幕僚 plans that wait for their owner's confirmation (emergency-stop.ts). Whatever
@@ -151,16 +150,20 @@ void test('a plan asked for after a stop can be confirmed', async () => {
 void test('a plan without a record of when it was asked for cannot be confirmed', async () => {
   const t = await w.company();
   const { planId } = await w.card(await w.planner(t, 'kai'));
-  const [unknown, request] = [planId + '_copy', 'req_stop_copy'];
+  // A copy of the plan with a request and a plan task of its own, and without a record.
+  const [unknown, request, task] = [planId + '_copy', 'req_stop_copy', 'tsk_stop_copy'];
+  await sql`insert into agent_tasks select (jsonb_populate_record(null::agent_tasks, to_jsonb(k) || jsonb_build_object(
+      'id', ${task}::text, 'request_id', ${request}::text))).*
+    from agent_tasks k join staff_plans p on p.tenant_id = k.tenant_id and p.plan_task_id = k.id
+    where p.tenant_id = ${t.tenantId} and p.id = ${planId}`.execute(w.admin);
   await sql`insert into staff_plans (id, tenant_id, owner_id, request_id, plan_task_id, status, input, candidate_ids, items, level, expires_at)
-    select ${unknown}, tenant_id, owner_id, ${request}, plan_task_id, status, input, candidate_ids, items, level, expires_at
+    select ${unknown}, tenant_id, owner_id, ${request}, ${task}, status, input, candidate_ids, items, level, expires_at
     from staff_plans where tenant_id = ${t.tenantId} and id = ${planId}`.execute(w.admin);
   const answer = await w.confirm(t, 'kai', unknown);
   assert.equal(answer.status, 409, answer.text);
   assert.deepEqual(await w.sentOf(t, request), []);
   assert.equal(await w.statusOf(t, unknown), 'proposed');
-  // The plan it is a copy of has its record. A plan task belongs to one plan, so the copy goes first.
-  await sql`delete from staff_plans where tenant_id = ${t.tenantId} and id = ${unknown}`.execute(w.admin);
+  // The plan it is a copy of has its record.
   assert.equal((await w.confirm(t, 'kai', planId)).status, 200);
 });
 
@@ -175,25 +178,34 @@ void test('looking for a stop reads the audit records along their key, never all
   const newest = (await sql<{ seq: string }>`select max(seq)::text as seq from audit_records
     where tenant_id = ${t.tenantId}`.execute(w.admin)).rows.at(0)?.seq;
   assert.ok(newest);
-  // The real queries, as the person who confirms and under their row security, answered with how Postgres runs them.
-  const plans: string[] = [];
-  const explain: KyselyPlugin = {
-    transformQuery: ({ node }) => node.kind === 'RawNode'
-      ? { ...node, sqlFragments: ['explain ' + (node.sqlFragments[0] ?? ''), ...node.sqlFragments.slice(1)] } : node,
-    transformResult: ({ result }) => {
-      plans.push(result.rows.map((row) => String(row['QUERY PLAN'])).join('\n'));
-      return Promise.resolve(result);
-    },
-  };
-  await withSession(w.world.db, t.sessionOf('kai'), async (tx) => {
-    const explained = tx.withPlugin(explain);
-    await stopSinceAsked(explained, t.sessionOf('kai'), planId, 60 * 60 * 1000);
-    await stoppedAfter(explained, t.sessionOf('kai'), newest);
-  });
-  assert.equal(plans.length, 2);
-  for (const plan of plans) {
-    assert.match(plan, /Index Scan.* audit_records_pkey/);
-    assert.match(plan, /Index Cond: .*tenant_id/);
-    assert.doesNotMatch(plan, /Seq Scan/);
+  // The queries inside the two functions, as Postgres ran them for the person who confirms (auto_explain, which only the
+  // admin role may load).
+  const client = new pg.Client({ connectionString: process.env.DATABASE_ADMIN_TEST_URL });
+  await client.connect();
+  try {
+    let lines: string[] = [];
+    client.on('notice', (notice) => { lines.push(notice.message ?? ''); });
+    await client.query('begin');
+    await client.query(`select set_config('app.tenant_id', $1, true), set_config('app.user_id', $2, true)`, [t.tenantId, t.ids.kai]);
+    for (const line of [`load 'auto_explain'`, 'set local auto_explain.log_min_duration = 0',
+      'set local auto_explain.log_nested_statements = on', 'set local auto_explain.log_analyze = on',
+      'set local client_min_messages = log']) await client.query(line);
+    for (const [name, query, values] of [
+      ['br_audit_stop_since_asked', 'select asked, stopped from br_audit_stop_since_asked($1)', [planId]],
+      ['br_audit_stopped_after', 'select stopped from br_audit_stopped_after($1, $2)', [planId, newest]],
+    ] as const) {
+      lines = [];
+      assert.equal((await client.query(query, [...values])).rowCount, 1, name);
+      const plans = lines.filter((line) => line.includes('audit_records'));
+      assert.ok(plans.length > 0, name + ' reads audit_records');
+      for (const plan of plans) {
+        assert.match(plan, /Index Scan.* audit_records_pkey/, name);
+        assert.match(plan, /Index Cond: .*tenant_id/, name);
+        assert.doesNotMatch(plan, /Seq Scan/, name);
+      }
+    }
+    await client.query('rollback');
+  } finally {
+    await client.end();
   }
 });

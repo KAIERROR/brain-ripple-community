@@ -1,0 +1,13 @@
+# test: apps/api/test/rls-audit-functions.integration.ts
+# expect-red: stoppedAfter says no only for a clear no: an unclear answer and no answer are a stop
+diff --git a/apps/api/src/stop-record.ts b/apps/api/src/stop-record.ts
+index c806a56d5..43d85d617 100644
+--- a/apps/api/src/stop-record.ts
++++ b/apps/api/src/stop-record.ts
+@@ -26,5 +26,5 @@ export async function stopSinceAsked(tx: DbTransaction, planId: string): Promise
+ export async function stoppedAfter(tx: DbTransaction, planId: string, newest: string) {
+   const found = (await sql<Pick<Stops, 'stopped'>>`select stopped
+     from br_audit_stopped_after(${planId}, ${newest}::bigint)`.execute(tx)).rows.at(0);
+-  return found?.stopped !== false;
++  return found?.stopped === true;
+ }

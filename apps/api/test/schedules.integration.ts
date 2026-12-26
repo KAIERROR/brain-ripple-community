@@ -7,7 +7,7 @@ import { stopResult } from '@brain-ripple/contracts/a2a';
 import { agentDetail } from '@brain-ripple/contracts/agents';
 import { channelRecord } from '@brain-ripple/contracts/chat';
 import type { Tier } from '@brain-ripple/contracts/members';
-import { scheduleList, scheduleRecord, scheduleRunList, webhookTokenResult } from '@brain-ripple/contracts/schedules';
+import { scheduleEvent, scheduleList, scheduleRecord, scheduleRunList, webhookTokenResult } from '@brain-ripple/contracts/schedules';
 import { createApp } from '../src/app.ts';
 import { AgentAccess } from '../src/agents.ts';
 import { openFgaAuthz } from '../src/authz-openfga.ts';
@@ -158,7 +158,7 @@ async function fixture(tiers: Record<string, Tier>, scheduler?: Scheduler) {
     assert.equal(await sync.flush(tenantId, [object]), true);
   }
   async function auditActions() {
-    const chain = await withSystemTenant(db, tenantId, (tx) => verifyAudit(tx, tenantId));
+    const chain = await withSystemTenant(admin, tenantId, (tx) => verifyAudit(tx, tenantId));
     assert.equal(chain.firstBreak, null);
     return (await sql<{ action: string; metadata: Record<string, unknown> }>`select action, metadata from audit_records
       where tenant_id = ${tenantId} order by seq`.execute(admin)).rows;
@@ -734,6 +734,36 @@ async function statusChanged(f: Fixture, who: string, itemId: string, times = 1)
     }
   });
 }
+/** `count` records of one kind at once, written straight to the database after the newest one. Gives the number of the first. */
+async function putRecords(f: Fixture, count: number, action: string, objectId: string, metadata: object) {
+  const last = await lastSeqOf(f);
+  await sql`insert into audit_records (id, tenant_id, seq, actor_id, action, object_id, metadata, recorded_at, prev_hash, hash)
+    select 'aud_' || gen_random_uuid(), ${f.tenantId}, ${last}::bigint + n, null, ${action}, ${objectId}, ${JSON.stringify(metadata)}::jsonb,
+      now(), repeat('0', 64), repeat('0', 64) from generate_series(1, ${count}::int) as n`.execute(admin);
+  return last + 1;
+}
+/** What the scheduler reads for one schedule: over the app's own connection, with no signed-in person. */
+const eventsFor = async (f: Fixture, scheduleId: string) => (await withSystemTenant(db, f.tenantId, (tx) =>
+  sql<{ event: string; read_to: string; seq: string | null; object_id: string | null; moved_to: string | null }>`
+    select * from br_audit_schedule_events(${scheduleId})`.execute(tx))).rows;
+const cursorOf = async (f: Fixture, scheduleId: string) => Number((await sql<{ event_cursor: string }>`select event_cursor from schedules
+  where tenant_id = ${f.tenantId} and id = ${scheduleId}`.execute(admin)).rows.at(0)?.event_cursor);
+/** Calls `change` once, when the next schedule is about to run. */
+function beforeFiring(f: Fixture, change: (scheduleId: string) => Promise<unknown>) {
+  const fire = f.service.fire.bind(f.service);
+  f.service.fire = async (...args) => {
+    f.service.fire = fire;
+    await change(args[1]);
+    return fire(...args);
+  };
+}
+/** A decision that everyone at the internal level reads. */
+async function openDecision(f: Fixture, who: string) {
+  const id = 'dec_' + randomUUID();
+  await sql`insert into decisions (id, tenant_id, title, context, decision, decided_by, status, created_by, data_level)
+    values (${id}, ${f.tenantId}, 'FAKE', '', '', ${f.ids[who]}, 'decided', ${f.ids[who]}, 'internal')`.execute(admin);
+  return id;
+}
 async function scheduleOn(f: Fixture, who: string, agentId: string, trigger: object = cron) {
   return f.schedule(who, { agent_id: agentId, title: '例行-' + randomUUID().slice(0, 4), instructions: '整理進度', trigger });
 }
@@ -866,25 +896,24 @@ void test('one event schedule runs at most 10 times per tick; the rest run on th
 
 void test('a schedule held back by that limit does not hold back anyone else\'s: each reads after its own cursor', async () => {
   const f = await fixture({ alice: 'core', bob: 'core' });
-  // A batch of 12 records per schedule per tick, so that alice's schedule is behind by more than one batch.
-  const service = new ScheduleService(db, audit, { log: () => undefined, eventBatch: 12 }).bind(orchestrator);
   const hers = await f.agent('alice', 'personal');
   const his = await f.agent('bob', 'personal');
   const busy = await workItem(f, 'alice');
   const quiet = await workItem(f, 'bob');
   const behind = await scheduleOn(f, 'alice', hers.id, { kind: 'event', event: 'work_item.status_changed', object_id: busy });
   const other = await scheduleOn(f, 'bob', his.id, { kind: 'event', event: 'work_item.status_changed', object_id: quiet });
-  await statusChanged(f, 'alice', busy, 25);
+  // More than the 1,000 records a schedule reads per tick, so that alice's is behind by more than one batch.
+  await putRecords(f, 1025, 'work_item.status_changed', busy, { from: 'open', to: 'in_progress' });
   await statusChanged(f, 'bob', quiet);
-  await service.checkEvents(f.tenantId);
+  await f.service.checkEvents(f.tenantId);
   assert.equal(await firings(f, behind.id), 10);
   assert.equal(await firings(f, other.id), 1, 'a schedule behind on its own events held back another person\'s schedule');
   await statusChanged(f, 'bob', quiet);
-  await service.checkEvents(f.tenantId);
+  await f.service.checkEvents(f.tenantId);
   assert.equal(await firings(f, behind.id), 20);
   assert.equal(await firings(f, other.id), 2);
-  await service.checkEvents(f.tenantId);
-  assert.equal(await firings(f, behind.id), 25);
+  await f.service.checkEvents(f.tenantId);
+  assert.equal(await firings(f, behind.id), 30);
   assert.equal(await firings(f, other.id), 2);
 });
 
@@ -952,4 +981,153 @@ void test('what a stop records itself never runs the schedules it left on', asyn
   await f.service.checkEvents(f.tenantId);
   assert.equal(await firings(f, onTasks.id), 0);
   assert.equal(await firings(f, onItems.id), 0);
+});
+
+void test('br_audit_schedule_events gives 1,000 of 1,001 events and the number of the 1,000th, then the last one', async () => {
+  const f = await fixture({ alice: 'core' });
+  const mine = await f.agent('alice', 'personal');
+  const s = await scheduleOn(f, 'alice', mine.id, { kind: 'event', event: 'work_item.status_changed' });
+  const first = await putRecords(f, 1001, 'work_item.status_changed', 'wi_fixture', { from: 'open', to: 'done' });
+  const batch = await eventsFor(f, s.id);
+  assert.equal(batch.length, 1000);
+  assert.deepEqual([batch.at(0)?.seq, batch.at(-1)?.seq], [String(first), String(first + 999)]);
+  assert.deepEqual([...new Set(batch.map((row) => row.read_to))], [String(first + 999)]);
+  await sql`update schedules set event_cursor = ${first + 999} where tenant_id = ${f.tenantId} and id = ${s.id}`.execute(admin);
+  assert.deepEqual(await eventsFor(f, s.id), [{ event: 'work_item.status_changed', read_to: String(first + 1000),
+    seq: String(first + 1000), object_id: 'wi_fixture', moved_to: 'done' }]);
+});
+
+void test('br_audit_schedule_events gives the number, the object and the new state of its own events, nothing else', async () => {
+  const f = await fixture({ alice: 'core' });
+  const mine = await f.agent('alice', 'personal');
+  const any = await scheduleOn(f, 'alice', mine.id, { kind: 'event', event: 'work_item.status_changed' });
+  const one = await scheduleOn(f, 'alice', mine.id, { kind: 'event', event: 'work_item.status_changed', object_id: 'wi_one' });
+  const first = await putRecords(f, 1, 'work_item.status_changed', 'wi_one', { from: 'open', to: 'done', note: 'FAKE' });
+  await putRecords(f, 1, 'work_item.created', 'wi_one', { to: 'done' });
+  await putRecords(f, 1, 'kb.question_answered', 'wi_one', { to: 'succeeded', has_source: true });
+  await putRecords(f, 1, 'decision.status_changed', 'dec_one', { from: 'decided', to: 'superseded' });
+  await putRecords(f, 1, 'task.status_changed', 'tsk_one', { from: 'running', to: 'succeeded' });
+  await putRecords(f, 1, 'work_item.status_changed', 'wi_two', { from: 'done', to: 'open', note: 'FAKE' });
+  const row = (seq: number, object: string, to: string) =>
+    ({ event: 'work_item.status_changed', read_to: String(first + 5), seq: String(seq), object_id: object, moved_to: to });
+  assert.deepEqual(await eventsFor(f, any.id), [row(first, 'wi_one', 'done'), row(first + 5, 'wi_two', 'open')]);
+  assert.deepEqual(await eventsFor(f, one.id), [row(first, 'wi_one', 'done')]);
+});
+
+void test('br_audit_schedule_events gives no row for a schedule that is off, completed or started another way', async () => {
+  const f = await fixture({ alice: 'core' });
+  const mine = await f.agent('alice', 'personal');
+  const s = await scheduleOn(f, 'alice', mine.id, { kind: 'event', event: 'work_item.status_changed' });
+  const byTime = await scheduleOn(f, 'alice', mine.id);
+  await putRecords(f, 1, 'work_item.status_changed', 'wi_fixture', { from: 'open', to: 'done' });
+  assert.equal((await eventsFor(f, s.id)).length, 1);
+  assert.deepEqual(await eventsFor(f, byTime.id), []);
+  assert.deepEqual(await eventsFor(f, 'sch_none'), []);
+  await sql`update schedules set enabled = false where tenant_id = ${f.tenantId} and id = ${s.id}`.execute(admin);
+  assert.deepEqual(await eventsFor(f, s.id), []);
+  await sql`update schedules set enabled = true, completed_at = now() where tenant_id = ${f.tenantId} and id = ${s.id}`.execute(admin);
+  assert.deepEqual(await eventsFor(f, s.id), []);
+});
+
+void test('1,000 events its owner cannot read, then one they can: the schedule runs for that one on the next tick', async () => {
+  const f = await fixture({ alice: 'outer', bob: 'core' });
+  const mine = await f.agent('alice', 'personal');
+  const own = await workItem(f, 'alice');
+  const hidden = await workItem(f, 'bob');
+  const s = await scheduleOn(f, 'alice', mine.id, { kind: 'event', event: 'work_item.status_changed' });
+  const first = await putRecords(f, 1000, 'work_item.status_changed', hidden, { from: 'open', to: 'in_progress' });
+  await putRecords(f, 1, 'work_item.status_changed', own, { from: 'open', to: 'in_progress' });
+  await f.service.checkEvents(f.tenantId);
+  assert.equal(await firings(f, s.id), 0);
+  assert.equal(await cursorOf(f, s.id), first + 999);
+  await f.service.checkEvents(f.tenantId);
+  assert.equal(await firings(f, s.id), 1);
+});
+
+void test('a tick without a new event reads to the newest record', async () => {
+  const f = await fixture({ alice: 'core' });
+  const mine = await f.agent('alice', 'personal');
+  const s = await scheduleOn(f, 'alice', mine.id, { kind: 'event', event: 'work_item.status_changed' });
+  const newest = await putRecords(f, 3, 'work_item.created', 'wi_fixture', {}) + 2;
+  assert.ok(await cursorOf(f, s.id) < newest);
+  assert.deepEqual(await eventsFor(f, s.id),
+    [{ event: 'work_item.status_changed', read_to: String(newest), seq: null, object_id: null, moved_to: null }]);
+  await f.service.checkEvents(f.tenantId);
+  assert.equal(await cursorOf(f, s.id), newest);
+  assert.equal(await firings(f, s.id), 0);
+});
+
+void test('every kind of event a schedule can wait for runs it once', async () => {
+  const f = await fixture({ alice: 'core' });
+  const mine = await f.agent('alice', 'personal');
+  const happens = {
+    'work_item.status_changed': async () => {
+      const id = await workItem(f, 'alice');
+      return () => putRecords(f, 1, 'work_item.status_changed', id, { from: 'open', to: 'in_progress' });
+    },
+    'decision.superseded': async () => {
+      const id = await openDecision(f, 'alice');
+      return () => putRecords(f, 1, 'decision.status_changed', id, { from: 'decided', to: 'superseded' });
+    },
+    'task.succeeded': async () => {
+      const id = await ownTask(f.tenantId, f.ids.alice, mine.id);
+      return () => putRecords(f, 1, 'task.status_changed', id, { from: 'running', to: 'succeeded' });
+    },
+  } satisfies Record<typeof scheduleEvent.options[number], () => Promise<() => Promise<unknown>>>;
+  for (const event of scheduleEvent.options) {
+    const happen = await happens[event]();
+    const s = await scheduleOn(f, 'alice', mine.id, { kind: 'event', event });
+    await f.service.checkEvents(f.tenantId);
+    assert.equal(await firings(f, s.id), 0, event);
+    await happen();
+    await f.service.checkEvents(f.tenantId);
+    assert.equal(await firings(f, s.id), 1, event);
+    // Off again, so that the next kinds of event are about their own schedule only.
+    assert.equal((await f.call('alice', '/schedules/' + s.id, 'PATCH', { enabled: false })).status, 200);
+  }
+});
+
+void test('a schedule turned off while a tick runs does not run, and its cursor stays', async () => {
+  const f = await fixture({ alice: 'core' });
+  const mine = await f.agent('alice', 'personal');
+  const item = await workItem(f, 'alice');
+  const pair = [await scheduleOn(f, 'alice', mine.id, { kind: 'event', event: 'work_item.status_changed' }),
+    await scheduleOn(f, 'alice', mine.id, { kind: 'event', event: 'work_item.status_changed' })].map((s) => s.id);
+  await statusChanged(f, 'alice', item);
+  let [ran, other, before] = ['', '', -1];
+  beforeFiring(f, async (scheduleId) => {
+    ran = scheduleId;
+    other = pair.find((id) => id !== scheduleId) ?? '';
+    before = await cursorOf(f, other);
+    await sql`update schedules set enabled = false where tenant_id = ${f.tenantId} and id = ${other}`.execute(admin);
+  });
+  await f.service.checkEvents(f.tenantId);
+  assert.deepEqual([await firings(f, ran), await firings(f, other)], [1, 0]);
+  assert.equal(await cursorOf(f, other), before);
+});
+
+void test('a schedule given another event while a tick runs waits for the next tick, which goes by the new event', async () => {
+  const f = await fixture({ alice: 'core' });
+  const mine = await f.agent('alice', 'personal');
+  const item = await workItem(f, 'alice');
+  const decision = await openDecision(f, 'alice');
+  const pair = [await scheduleOn(f, 'alice', mine.id, { kind: 'event', event: 'work_item.status_changed' }),
+    await scheduleOn(f, 'alice', mine.id, { kind: 'event', event: 'work_item.status_changed' })].map((s) => s.id);
+  await statusChanged(f, 'alice', item);
+  await putRecords(f, 1, 'decision.status_changed', decision, { from: 'decided', to: 'superseded' });
+  // Which of the two comes first is not fixed: the one that has not run yet is changed.
+  let [ran, other, before] = ['', '', -1];
+  beforeFiring(f, async (scheduleId) => {
+    ran = scheduleId;
+    other = pair.find((id) => id !== scheduleId) ?? '';
+    before = await cursorOf(f, other);
+    await sql`update schedules set trigger = '{"kind":"event","event":"decision.superseded"}'::jsonb
+      where tenant_id = ${f.tenantId} and id = ${other}`.execute(admin);
+  });
+  await f.service.checkEvents(f.tenantId);
+  assert.deepEqual([await firings(f, ran), await firings(f, other)], [1, 0]);
+  assert.equal(await cursorOf(f, other), before);
+  await f.service.checkEvents(f.tenantId);
+  assert.deepEqual([await firings(f, ran), await firings(f, other)], [1, 1]);
+  assert.ok(await cursorOf(f, other) > before);
 });

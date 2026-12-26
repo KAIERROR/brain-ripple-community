@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-functions.integration.ts
+# expect-red: br_audit_stopped_after does not count a stop of another company
+diff --git a/apps/api/migrations/224-audit-read-functions.sql b/apps/api/migrations/224-audit-read-functions.sql
+index 80cc2d86d..f25086764 100644
+--- a/apps/api/migrations/224-audit-read-functions.sql
++++ b/apps/api/migrations/224-audit-read-functions.sql
+@@ -267,7 +267,7 @@ CREATE FUNCTION br_audit_stopped_after(p_plan text, p_newest bigint) RETURNS TAB
+     IF NOT EXISTS (SELECT FROM staff_plans p
+       WHERE p.tenant_id = br_tenant() AND p.id = p_plan AND p.owner_id = br_user()) THEN RETURN; END IF;
+     RETURN QUERY SELECT EXISTS (SELECT FROM audit_records a
+-      WHERE a.tenant_id = br_tenant() AND a.seq > p_newest AND a.action = 'agent.emergency_stop'
++      WHERE a.seq > p_newest AND a.action = 'agent.emergency_stop'
+         AND (a.metadata->>'scope' = 'tenant' OR a.actor_id = br_user()));
+   END $$;
+ REVOKE ALL ON FUNCTION br_audit_stopped_after(text, bigint) FROM PUBLIC;

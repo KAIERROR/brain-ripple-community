@@ -1,0 +1,14 @@
+# test: apps/api/test/audit.integration.ts
+# expect-red: 20 concurrent audit writes produce one tenant chain with append-only permissions
+diff --git a/apps/api/migrations/224-audit-read-functions.sql b/apps/api/migrations/224-audit-read-functions.sql
+index 80cc2d86d..c2c5f311d 100644
+--- a/apps/api/migrations/224-audit-read-functions.sql
++++ b/apps/api/migrations/224-audit-read-functions.sql
+@@ -8,7 +8,6 @@
+ -- The order matters: REVOKE of the table's SELECT also takes back SELECT of its columns, so the two columns come after it.
+ REVOKE SELECT ON audit_records FROM brain_ripple_app;
+ GRANT SELECT (tenant_id, seq) ON audit_records TO brain_ripple_app;
+-REVOKE SELECT ON audit_daily_digests FROM brain_ripple_app;
+ 
+ -- The number and hash of the newest audit record of the current tenant (app.tenant_id), for the record that comes next;
+ -- no row when the tenant has none. It asks for no person: sweeps and the sign-in steps write records too.

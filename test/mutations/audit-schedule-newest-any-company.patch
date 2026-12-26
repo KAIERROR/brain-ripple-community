@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-functions.integration.ts
+# expect-red: br_audit_schedule_events reads to the newest record of the own company, not to that of another
+diff --git a/apps/api/migrations/224-audit-read-functions.sql b/apps/api/migrations/224-audit-read-functions.sql
+index 80cc2d86d..2806174f7 100644
+--- a/apps/api/migrations/224-audit-read-functions.sql
++++ b/apps/api/migrations/224-audit-read-functions.sql
+@@ -185,7 +185,7 @@ CREATE FUNCTION br_audit_schedule_events(p_schedule text)
+       -- A full batch may have more after it: it has read to its last record, not to the newest one.
+       place AS (SELECT CASE WHEN (SELECT count(*) FROM events) = 1000 THEN (SELECT max(e.seq) FROM events e)
+         ELSE greatest((SELECT max(e.seq) FROM events e),
+-          (SELECT coalesce(max(n.seq), 0) FROM audit_records n WHERE n.tenant_id = br_tenant())) END AS read_to)
++          (SELECT coalesce(max(n.seq), 0) FROM audit_records n)) END AS read_to)
+       SELECT v_event, p.read_to, e.seq, e.object_id, e.moved_to FROM place p LEFT JOIN events e ON true ORDER BY e.seq;
+   END $$;
+ REVOKE ALL ON FUNCTION br_audit_schedule_events(text) FROM PUBLIC;

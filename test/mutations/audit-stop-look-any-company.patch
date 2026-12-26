@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-functions.integration.ts
+# expect-red: br_audit_stop_since_asked gives the newest number of the own company
+diff --git a/apps/api/migrations/224-audit-read-functions.sql b/apps/api/migrations/224-audit-read-functions.sql
+index 80cc2d86d..8740cbc3e 100644
+--- a/apps/api/migrations/224-audit-read-functions.sql
++++ b/apps/api/migrations/224-audit-read-functions.sql
+@@ -235,7 +235,7 @@ CREATE FUNCTION br_audit_stop_since_asked(p_plan text) RETURNS TABLE (asked bool
+     LOOP
+       WITH page AS MATERIALIZED (
+           SELECT a.seq, a.action, a.object_id, a.actor_id, a.metadata, a.recorded_at FROM audit_records a
+-          WHERE a.tenant_id = br_tenant() AND a.seq < v_before ORDER BY a.seq DESC LIMIT 500),
++          WHERE a.seq < v_before ORDER BY a.seq DESC LIMIT 500),
+         places AS (SELECT max(seq) AS newest, min(seq) AS oldest, min(recorded_at) AS back_to,
+           max(seq) FILTER (WHERE action = 'staff_plan.created' AND object_id = p_plan AND actor_id = br_user()) AS asked,
+           max(seq) FILTER (WHERE action = 'agent.emergency_stop'
