@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, test } from 'vitest';
 import config from '../eslint.config.js';
-import { s6p36, summaryFragments } from './eslint-rules.mjs';
+import { agentChangeHelpers, agentWrite, plugin, s6p36, summaryFragments } from './eslint-rules.mjs';
 
 const eslint = new ESLint({
   cwd: fileURLToPath(new URL('..', import.meta.url)),
@@ -58,6 +58,12 @@ async function problems(file, code) {
 describe('rules', () => {
   test('eslint.config.js uses every block', () => {
     for (const block of s6p36) expect(config).toContain(block);
+  });
+
+  test('every br rule is set by a block, and each block that sets one sets it to error', () => {
+    const set = s6p36.flatMap((block) => Object.entries(block.rules)).filter(([name]) => name.startsWith('br/'));
+    expect(new Set(set.map(([name]) => name))).toEqual(new Set(Object.keys(plugin.rules).map((name) => 'br/' + name)));
+    expect(set.filter(([, level]) => level !== 'error')).toEqual([]);
   });
 
   test('a hard-coded data level is blocked in the API, the Bridge and the packages', async () => {
@@ -653,5 +659,637 @@ describe('rule 7: work given words of a local run is decided on with both local 
     const early = real['orchestration-routes.ts'].replace('  if (row.local_touched) return;\n', '  if (row.local_touched) return;\n  await notify(row);\n');
     expect(early).not.toBe(real['orchestration-routes.ts']);
     expect(await marks('apps/api/src/orchestration-routes.ts', early)).toEqual([expect.stringContaining(markOnly)]);
+  }, typedTimeout);
+});
+
+describe("rule 8: one lock order in a transaction, the agent's sync row last", () => {
+  const messages = async (file, code) => (await eslint.lintText(code, { filePath: file }))[0].messages
+    .filter((m) => m.ruleId === 'br/agent-lock-last' || m.ruleId === 'br/agent-lock-home' || m.fatal).map((m) => m.message);
+  const file = 'apps/api/src/x.ts';
+  const inRun = (body, before = '') => before + 'await run(session, async (tx) => {\n' + body + '\n});\n';
+  /** The start of the message for `step` after `lock`. */
+  const after = (step, lock) => expect.stringContaining(step + ' 排在 ' + lock + '（第 ');
+  const inside = (name, ...steps) => name + '()（裡面有：' + steps.join('、') + '）';
+  const push = "await sync.pushInTransaction(tx, tenantId, { type: 'agent', id });";
+  const audit = 'await audit.record(tx, entry);';
+  const pushed = 'pushInTransaction()', recorded = 'audit.record()';
+  const auditAfterPush = after(recorded, pushed);
+
+  const steps = [
+    ['the membership lock', 'await lockMembership(tx, tenantId);', 'lockMembership()'],
+    ['the membership lock written in SQL',
+      "await sql`select pg_advisory_xact_lock(hashtextextended(${'tenant-membership:' + tenantId}, 0))`.execute(tx);", '成員鎖（tenant-membership:）'],
+    ['an audit record', audit, recorded],
+    ['an insert into agents', 'await sql`insert into agents (id) values (${id})`.execute(tx);', '寫入 agents'],
+    ['an update of agents', 'await sql`update agents set name = ${name} where id = ${id}`.execute(tx);', '寫入 agents'],
+    ['a delete from agent_grants', 'await sql`delete from agent_grants where agent_id = ${id}`.execute(tx);', '寫入 agent_grants'],
+    ['an insert into agent_exclusions in capitals, with the schema and quotes',
+      'await sql`INSERT INTO public."agent_exclusions" (agent_id) values (${id})`.execute(tx);', '寫入 agent_exclusions'],
+    ['a merge into agent_grants', 'await sql`merge into agent_grants g using given on g.agent_id = given.id when matched then delete`.execute(tx);', '寫入 agent_grants'],
+    ['an update with a comment before the table', 'await sql`update /* one */ only agents set name = ${name}`.execute(tx);', '寫入 agents'],
+    ['a write in a with', 'await sql`with gone as (delete from agent_grants where agent_id = ${id} returning 1) select count(*) from gone`.execute(tx);', '寫入 agent_grants'],
+    ['a write with its table in a fragment', 'const target = sql`agents set name = ${name}`;\nawait sql`update ${target} where id = ${id}`.execute(tx);', '寫入 agents'],
+    ['a write by the query builder', "await tx.updateTable('agents').set({ name }).execute();", '寫入 agents'],
+    ['a write by the query builder with an alias', "await tx.deleteFrom('agent_exclusions as e').where('e.agent_id', '=', id).execute();", '寫入 agent_exclusions'],
+    ['an insert by the query builder', "await tx.insertInto('agents').values({ id, name }).execute();", '寫入 agents'],
+    ['a replace by the query builder', "await tx.replaceInto('agent_grants').values({ agent_id: id }).execute();", '寫入 agent_grants'],
+    ['a merge by the query builder',
+      "await tx.mergeInto('agent_exclusions as e').using('given', 'given.agent_id', 'e.agent_id').whenMatched().thenDelete().execute();", '寫入 agent_exclusions'],
+    ['a method that locks the members', 'if (await changes.soleCore(tx, session)) return;', inside('soleCore', 'lockMembership()')],
+    ['a method that records a scope request', 'await changes.requestAgentScope(tx, session, id, from, to);', inside('requestAgentScope', recorded)],
+    ['a method that records a position request', 'await changes.requestAgentPromotion(tx, session, id, from, to);', inside('requestAgentPromotion', recorded)],
+    ['a method that changes the scope', 'await changes.applyAgentScope(tx, session, id, to);', inside('applyAgentScope', '寫入 agents', recorded)],
+    ['a method that changes the position', 'await changes.applyAgentPosition(tx, session, id, from, to);', inside('applyAgentPosition', '寫入 agents', recorded)],
+  ];
+  for (const [name, code, step] of steps) {
+    test('blocked after a push: ' + name, async () => {
+      expect(await messages(file, inRun(push + '\n' + code))).toEqual([after(step, pushed)]);
+    });
+    test('passes before a push: ' + name, async () => {
+      expect(await messages(file, inRun(code + '\n' + push))).toEqual([]);
+    });
+  }
+
+  const locks = [
+    ['pushOrUnavailable', "await pushOrUnavailable(tx, tenantId, { type: 'agent', id });", 'pushOrUnavailable()'],
+    ['markPending of an agent', "await sync.markPending(tx, tenantId, [{ type: 'agent', id }]);", 'markPending()'],
+    ['markAllPending of an agent among others', "await sync.markAllPending(tx, tenantId, [{ type: 'channel', id: home }, { type: 'agent', id }]);", 'markAllPending()'],
+    ['a method that locks the mark first', 'await sync.lockAgentMark(tx, tenantId, id);', 'lockAgentMark()'],
+    ['the same method of a renamed sync', 'const marks = access.sync;\nawait marks.lockAgentMark(tx, tenantId, id);', 'lockAgentMark()'],
+    ['a method that changes the scope and marks', 'await changes.applyAgentScope(tx, session, id, to);', 'applyAgentScope()'],
+    ['a method that changes the position and marks', 'await changes.applyAgentPosition(tx, session, id, from, to);', 'applyAgentPosition()'],
+    ['objects kept in a const', "const objects: AuthzObject[] = [{ type: 'agent' as const, id }];\nawait sync.markPending(tx, tenantId, objects);", 'markPending()'],
+    ['one object kept in a const', "const object = { type: 'agent' as const, id };\nawait sync.markPending(tx, tenantId, [object]);", 'markPending()'],
+    ['objects added to a list', "const objects: AuthzObject[] = [];\nif (team) objects.push({ type: 'agent', id });\nawait sync.markPending(tx, tenantId, objects);", 'markPending()'],
+    ['objects added to the front of a list', "const objects: AuthzObject[] = [];\nif (team) objects.unshift({ type: 'agent', id });\nawait sync.markPending(tx, tenantId, objects);", 'markPending()'],
+    ['objects of a filtered list', "const objects = [{ type: 'agent', id }, home].filter((object) => object.id !== skip);\nawait sync.markPending(tx, tenantId, objects);", 'markPending()'],
+    ['objects given to a name later', "let objects: AuthzObject[] = [];\nif (team) objects = [{ type: 'agent', id }];\nawait sync.markPending(tx, tenantId, objects);", 'markPending()'],
+    ['objects made by a map', "await sync.markAllPending(tx, tenantId, [...channels, ...ids.map((id) => ({ type: 'agent' as const, id }))]);", 'markAllPending()'],
+    ['objects made by a function of the file', "const objectsOf = (id) => { return [{ type: 'agent', id }]; };\nawait sync.markPending(tx, tenantId, objectsOf(id));", 'markPending()'],
+    ['a type picked by ?:', "await sync.markPending(tx, tenantId, [{ type: team ? 'agent' : 'group', id }]);", 'markPending()'],
+    ['a type kept in a const', "const kind = 'agent';\nawait sync.markPending(tx, tenantId, [{ type: kind, id }]);", 'markPending()'],
+    ['each object of a list', "for (const object of [{ type: 'agent', id }]) await sync.markPending(tx, tenantId, [object]);", 'markPending()'],
+    ['an object whose type is written out at a parameter', "const mark = async (tx, object: { type: 'agent'; id: string }) => { await sync.markPending(tx, tenantId, [object]); };\nawait mark(tx, row);", 'mark()'],
+    ['an object that is the default of a parameter', "const mark = async (tx, object = { type: 'agent', id }) => { await sync.markPending(tx, tenantId, [object]); };\nawait mark(tx);", 'mark()'],
+    ['an object that is the default of a name taken apart from an object', "const { object = { type: 'agent', id } } = input;\nawait sync.markPending(tx, tenantId, [object]);", 'markPending()'],
+    ['a copy of an object by the rest of it', "const object = { type: 'agent', id };\nconst { ...copy } = object;\nawait sync.markPending(tx, tenantId, [copy]);", 'markPending()'],
+    ['one object with as, satisfies and ! after it, in no list',
+      "await sync.markPending(tx, tenantId, (({ type: 'agent', id } as AuthzObject) satisfies AuthzObject)!);", 'markPending()'],
+    ['objects of a list that goes through flat, concat, slice, sort, toSorted and reverse',
+      "const objects = [[{ type: 'agent', id }]].flat().concat(home).slice(0, 5).sort(byId).toSorted(byId).reverse();\nawait sync.markPending(tx, tenantId, objects);", 'markPending()'],
+    ['objects made by a flatMap', "await sync.markPending(tx, tenantId, ids.flatMap((id) => [{ type: 'agent' as const, id }]));", 'markPending()'],
+    ['an object picked by ?:, ??, || and &&',
+      "const object = team ? found ?? (other || (last && { type: 'agent', id })) : home;\nawait sync.markPending(tx, tenantId, [object]);", 'markPending()'],
+    ['an object spread into another', "const object = { type: 'agent' as const, id };\nawait sync.markPending(tx, tenantId, [{ ...object, name }]);", 'markPending()'],
+    ['an object whose type is written out at a const', "const object: { type: 'agent'; id: string } = row;\nawait sync.markPending(tx, tenantId, [object]);", 'markPending()'],
+    ['an object whose type is written out at a let', "let object: { type: 'agent'; id: string } = row;\nawait sync.markPending(tx, tenantId, [object]);", 'markPending()'],
+    ['an object whose type is written out at the parameter of a callback',
+      "rows.forEach(async (object: { type: 'agent'; id: string }) => { await sync.markPending(tx, tenantId, [object]); });", 'markPending()'],
+    ['an object that a function returns, its type written out at the parameter',
+      "const same = (object: { type: 'agent'; id: string }) => object;\nawait sync.markPending(tx, tenantId, [same(row)]);", 'markPending()'],
+    ['a push under another name', "const send = sync.pushInTransaction.bind(sync);\nawait send(tx, tenantId, { type: 'agent', id });", pushed],
+    ['a push taken out of sync', "const { pushInTransaction: send } = sync;\nawait send(tx, tenantId, { type: 'agent', id });", pushed],
+    ['a push by a string key', "await sync['pushInTransaction'](tx, tenantId, { type: 'agent', id });", pushed],
+    ['a push through call', "await sync.pushInTransaction.call(sync, tx, tenantId, { type: 'agent', id });", pushed],
+    ['a push in a helper of the file', 'const send = async (tx) => {\nif (!team) return;\n' + push + '\n};\nawait send(tx);', 'send()'],
+    ['a push two helpers away', 'async function first(tx) { ' + push + ' }\nasync function second(tx) { await first(tx); }\nawait second(tx);', 'second()'],
+    ['a push in a helper kept in an object', 'const helpers = { async send(tx) { ' + push + ' } };\nawait helpers.send(tx);', 'send()'],
+    ['a push in an if', 'if (team) ' + push, pushed],
+    ['a push in an else', 'if (!team) { await save(tx); } else { ' + push + ' }', pushed],
+    ['a push after &&', "team && await sync.pushInTransaction(tx, tenantId, { type: 'agent', id });", pushed],
+    ['a push in a ?:', "const done = team ? await sync.pushInTransaction(tx, tenantId, { type: 'agent', id }) : null;", pushed],
+    ['a push in a switch', "switch (kind) {\ncase 'team': " + push + " break;\ndefault: await save(tx);\n}", pushed],
+    ['a push in a loop', 'for (const id of ids) { ' + push + ' }', pushed],
+    ['a push before a break', 'while (await more(tx)) {\nif (team) { ' + push + ' break; }\n}', pushed],
+    ['a push before a break to a label', 'found: {\nif (team) { ' + push + ' break found; }\nreturn;\n}', pushed],
+    ['a push in a try whose catch throws', 'try { ' + push + " } catch (error) { if (error instanceof ApiError) throw new ApiError('UNAVAILABLE'); throw error; }", pushed],
+    ['a push in a try whose catch goes on', 'try { ' + push + ' await save(tx); } catch { await save(tx); }', pushed],
+    ['a push in a callback of a map', 'await Promise.all(ids.map(async (id) => { ' + push + ' }));', pushed],
+    ['a push in a callback that uses the same tx', 'await asApp(tx, async () => { ' + push + ' });', pushed],
+    ['a push in a callback in a callback', 'await asApp(tx, async () => { await asUser(tx, async () => { ' + push + ' }); });', pushed],
+    ['a push in a function called where it is written', 'await (async () => { ' + push + ' })();', pushed],
+  ];
+  for (const [name, code, lock] of locks) {
+    test('blocked: audit after ' + name, async () => {
+      expect(await messages(file, inRun(code + '\n' + audit))).toEqual([after(recorded, lock)]);
+    });
+    test('passes: audit before ' + name, async () => {
+      expect(await messages(file, inRun(audit + '\n' + code))).toEqual([]);
+    });
+  }
+
+  /** An audit and then a push in the callback of an array method. */
+  const nextItem = (method) => inRun('await ids.' + method + '(async (id) => {\n' + audit + '\n' + push + '\n});');
+  const blocked = [
+    ['the membership lock imported under another name',
+      inRun(push + '\nawait holdMembers(tx, tenantId);', "import { lockMembership as holdMembers } from './members.ts';\n"), [after('lockMembership()', pushed)]],
+    ['the membership lock written in SQL in capitals',
+      inRun(push + "\nawait sql`SELECT PG_ADVISORY_XACT_LOCK(HASHTEXTEXTENDED(${'tenant-membership:' + tenantId}, 0))`.execute(tx);"),
+      [after('成員鎖（tenant-membership:）', pushed)]],
+    ['audit under another name', inRun(push + '\nawait log.record(tx, entry);', 'const log = audit;\n'), [auditAfterPush]],
+    ['audit as a typed parameter', 'async function save(tx: DbTransaction, log: Audit) {\n' + push + '\nawait log.record(tx, entry);\n}', [auditAfterPush]],
+    ['record taken out of audit', inRun(push + '\nawait record(tx, entry);', 'const { record } = audit;\n'), [auditAfterPush]],
+    ['audit made with new Audit under another name', inRun(push + '\nawait log.record(tx, entry);', 'const log = new Audit(db);\n'), [auditAfterPush]],
+    ['audit as a typed variable with another name', inRun(push + '\nawait log.record(tx, entry);', 'let log: Audit = journal();\n'), [auditAfterPush]],
+    ['a write kept in a const and run after the push',
+      inRun('const rename = sql`update agents set name = ${name}`;\n' + push + '\nawait rename.execute(tx);'), [after('寫入 agents', pushed)]],
+    ['a write kept in a const and given to a call after the push',
+      inRun('const rename = sql`update agents set name = ${name}`;\n' + push + '\nawait save(tx, rename);'), [after('寫入 agents', pushed)]],
+    ['a write picked for a const by ?:, ??, || and &&',
+      inRun('const rename = team ? found ?? (other || (last && sql`update agents set name = ${name}`)) : skip;\n' + push + '\nawait rename.execute(tx);'),
+      [after('寫入 agents', pushed)]],
+    ['one of two writes picked by ?:',
+      inRun(push + '\nawait (first ? sql`insert into agents (id) values (${id})` : sql`delete from agent_grants where agent_id = ${id}`).execute(tx);'),
+      [after('寫入 agents', pushed), after('寫入 agent_grants', pushed)]],
+    ['every step after the push, each on its own', inRun(push + '\nawait lockMembership(tx, tenantId);\n' + audit),
+      [after('lockMembership()', pushed), auditAfterPush]],
+    ['audit in a helper of the file', inRun(push + '\nawait note(tx);', 'async function note(tx) { ' + audit + ' }\n'), [after(inside('note', recorded), pushed)]],
+    ['audit in a helper called by the name of a const that binds another name of it',
+      inRun(push + '\nawait later(tx);', 'async function note(tx) { ' + audit + ' }\nconst first = note;\nconst later = first.bind(null);\n'),
+      [after(inside('note', recorded), pushed)]],
+    ['audit in a callback given by its name', inRun(push + '\nawait asApp(tx, note);', 'async function note() { ' + audit + ' }\n'),
+      [after(inside('note', recorded), pushed)]],
+    ['audit in a private method',
+      'class Changes {\n  private async note(tx) { await this.audit.record(tx, entry); }\n  async save(tx) {\n'
+      + "    await this.sync.pushInTransaction(tx, tenantId, { type: 'agent', id });\n    await this.note(tx);\n  }\n}", [after(inside('note', recorded), pushed)]],
+    ['audit in a # method',
+      'class Changes {\n  async #note(tx) { await this.audit.record(tx, entry); }\n  async save(tx) {\n'
+      + "    await this.sync.pushInTransaction(tx, tenantId, { type: 'agent', id });\n    await this.#note(tx);\n  }\n}", [after(inside('#note', recorded), pushed)]],
+    ['a push and audit that share a switch case by falling through',
+      inRun("switch (kind) {\ncase 'team': " + push + "\ncase 'personal': " + audit + ' break;\n}'), [auditAfterPush]],
+    ['audit at the start of the next round of a for of', inRun('for (const id of ids) {\n' + audit + '\n' + push + '\n}'), [auditAfterPush]],
+    ['audit at the start of the next round of a for in', inRun('for (const id in marks) {\n' + audit + '\n' + push + '\n}'), [auditAfterPush]],
+    ['audit in the next round after a continue', inRun('for (const id of ids) {\nif (team) { ' + push + ' continue; }\n' + audit + '\n}'), [auditAfterPush]],
+    ['audit in the next round of a while', inRun('while (await more(tx)) {\n' + audit + '\n' + push + '\n}'), [auditAfterPush]],
+    ['audit in the next round of a do while', inRun('do {\n' + audit + '\n' + push + '\n} while (await more(tx));'), [auditAfterPush]],
+    ['audit in the update of a for', inRun('for (let left = 2; left > 0; left -= await audit.record(tx, entry)) {\n' + push + '\n}'), [auditAfterPush]],
+    ['audit in the callback for the next item', inRun('await Promise.all(ids.map(async (id) => {\n' + audit + '\n' + push + '\n}));'), [auditAfterPush]],
+    ['audit in the callback of flatMap for the next item', nextItem('flatMap'), [auditAfterPush]],
+    ['audit in the callback of forEach for the next item', nextItem('forEach'), [auditAfterPush]],
+    ['audit in the callback of filter for the next item', nextItem('filter'), [auditAfterPush]],
+    ['audit in the callback of find for the next item', nextItem('find'), [auditAfterPush]],
+    ['audit in the callback of some for the next item', nextItem('some'), [auditAfterPush]],
+    ['audit in the callback of every for the next item', nextItem('every'), [auditAfterPush]],
+    ['audit in the callback of reduce for the next item', nextItem('reduce'), [auditAfterPush]],
+    ['audit in the catch of a push', inRun('try { ' + push + ' } catch { ' + audit + ' }'), [auditAfterPush]],
+    ['audit in the finally of a push', inRun('try { ' + push + ' return; } finally { ' + audit + ' }'), [auditAfterPush]],
+    ['audit in a then of a push', inRun("await sync.pushInTransaction(tx, tenantId, { type: 'agent', id }).then(() => audit.record(tx, entry));"), [auditAfterPush]],
+    ['audit in a callback after the push', inRun(push + '\nawait asApp(tx, () => audit.record(tx, entry));'), [auditAfterPush]],
+    ['audit in one of two callbacks of a call that is given the same tx',
+      inRun(push + '\nawait go(tx, async (tx) => { await read(tx); }, async () => { ' + audit + ' });'), [auditAfterPush]],
+    ['audit after a push in a function written in the default of a parameter',
+      'async function save(tx, work = async () => {\n' + push + '\n' + audit + '\n}) { await work(); }', [auditAfterPush]],
+    ['audit in the returned value', inRun(push + '\nreturn { id, entry: await audit.record(tx, entry) };'), [auditAfterPush]],
+    ['a transaction opened on db', 'await db.transaction().execute(async (tx) => {\n' + push + '\n' + audit + '\n});', [auditAfterPush]],
+    ['a transaction whose callback has a name', 'const save = async (tx) => {\n' + push + '\n' + audit + '\n};\nawait withSession(db, session, save);', [auditAfterPush]],
+    ['audit on db after the push', inRun(push + '\nawait audit.record(db, entry);'), [auditAfterPush]],
+    ['audit in an if on the opposite condition', inRun('if (team) ' + push + '\nif (!team) ' + audit), [auditAfterPush]],
+    ['a write with the sql tag under another name', inRun(push + '\nawait query`update agents set name = ${name}`.execute(tx);', 'const query = sql;\n'), [after('寫入 agents', pushed)]],
+    ['a write in SQL text with an escape that JavaScript cannot read',
+      inRun(push + "\nawait sql`update agents set name = '\\x' where id = ${id}`.execute(tx);"), [after('寫入 agents', pushed)]],
+    ['audit after a callback whose transaction has another name and no type',
+      'async function save() {\nawait withCoreWrite(session, async (trx) => { ' + push + ' });\nawait audit.record(db, entry);\n}', [auditAfterPush]],
+    ['audit after a callback whose tx has a default',
+      'async function save() {\nawait withCoreWrite(session, async (tx = other) => { ' + push + ' });\nawait audit.record(db, entry);\n}', [auditAfterPush]],
+    ['audit after a callback whose tx is taken apart from an object',
+      'async function save() {\nawait withCoreWrite(session, async ({ tx }) => { ' + push + ' });\nawait audit.record(db, entry);\n}', [auditAfterPush]],
+  ];
+  for (const [name, code, expected] of blocked) {
+    test('blocked: ' + name, async () => {
+      expect(await messages(file, code)).toEqual(expected);
+    });
+  }
+
+  // The writers of apps/api/src/agents.ts, shortened: every place that pushes an agent from its own transaction.
+  // EXPECT stands for the line that asks for the mark: expectAgentMark (checked at the first mark or push), or a method
+  // that locks the sync row right there.
+  const helpers = 'async function replaceGrants(tx, session, id, grants) {\n'
+    + '  await sql`delete from agent_grants where agent_id = ${id}`.execute(tx);\n'
+    + '  for (const grant of grants) await sql`insert into agent_grants (agent_id, subject_id) values (${id}, ${grant.id})`.execute(tx);\n}\n'
+    + 'async function replaceExclusions(tx, session, id, entries) {\n  await sql`delete from agent_exclusions where agent_id = ${id}`.execute(tx);\n}\n'
+    + 'const pushOrUnavailable = async (tx, tenantId, object) => {\n  try {\n    await sync.pushInTransaction(tx, tenantId, object);\n'
+    + "  } catch (error) {\n    if (error instanceof AuthzUnavailable) throw new ApiError('UNAVAILABLE');\n    throw error;\n  }\n};\n"
+    + 'const decide = async (tx, session, row) => {\n  await sql`update agent_d1_reviews set status = ${row.status} where id = ${row.id}`.execute(tx);\n  ' + audit + '\n};\n'
+    + 'const notifyAgentCore = async (tx, session, name) => { await changes.notifyCoreChange(tx, session, [], name); };\n';
+  const early = 'lockAgentMark()';
+  const pushAgent = "await pushOrUnavailable(tx, session.tenantId, { type: 'agent', id });";
+  const applied = after(inside('applyAgentPosition', '寫入 agents', recorded), early);
+  const writers = [
+    ['create', "const create = () => run(session, async (tx) => {\n  if (toCore) await lockMembership(tx, session.tenantId);\n"
+      + "  if (promotion) sole = await changes.soleCore(tx, session);\n  if (team) {\n    await sync.require(tx, session, 'manage_team_agents');\n    EXPECT\n  }\n"
+      + '  await sql`insert into agents (id, tenant_id) values (${id}, ${session.tenantId})`.execute(tx);\n'
+      + '  if (team) {\n    await replaceGrants(tx, session, id, grants);\n    if (input.excluded) await replaceExclusions(tx, session, id, input.excluded);\n  }\n'
+      + '  if (position !== start) await changes.requestAgentPromotion(tx, session, id, start, position);\n  ' + audit + '\n'
+      + '  if (toCore) await notifyAgentCore(tx, session, input.name);\n  if (team) ' + pushAgent + '\n  return detail(tx, session, id);\n});\n'
+      + 'const created = team ? await marked(session.tenantId, id, create) : await create();',
+    [after('寫入 agents', early), after(inside('replaceGrants', '寫入 agent_grants'), early), after(inside('replaceExclusions', '寫入 agent_exclusions'), early),
+      after(inside('requestAgentPromotion', recorded), early), after(recorded, early)]],
+    ['scope', 'const result = await marked(session.tenantId, id, () => run(session, async (tx) => {\n  if (await changes.soleCore(tx, session)) {\n    EXPECT\n'
+      + '    await changes.applyAgentScope(tx, session, id, to, true);\n    ' + pushAgent + '\n    return { agent: await detail(tx, session, id) };\n  }\n'
+      + '  return { change: await changes.requestAgentScope(tx, session, id, from, to) };\n}));',
+    [after(inside('applyAgentScope', '寫入 agents', recorded), early)]],
+    ['use-list', 'const update = () => run(session, async (tx) => {\n  if (regrant) EXPECT\n  const changes = Object.entries(input).filter(([, value]) => value !== undefined);\n'
+      + '  if (changes.length > 0) {\n    await sql`update agents set ${sql.join(changes.map(([column, value]) => sql`${sql.ref(column)} = ${value}`))} where id = ${id}`.execute(tx);\n    '
+      + audit + '\n  }\n  if (regrant) {\n    if (grants) await replaceGrants(tx, session, id, grants);\n    ' + audit
+      + '\n    if (notice) await tierChanges.notifyOtherCores(tx, session, notice);\n    ' + pushAgent + '\n  }\n  return detail(tx, session, id);\n});',
+    [after('寫入 agents', early), after(recorded, early), after(inside('replaceGrants', '寫入 agent_grants'), early), after(recorded, early)]],
+    ['position', "const result = await marked(session.tenantId, id, () => run(session, async (tx) => {\n  if (position === 'core') await lockMembership(tx, session.tenantId);\n"
+      + '  if (lower) {\n    EXPECT\n    await changes.applyAgentPosition(tx, session, id, before, position);\n    ' + pushAgent + '\n    return { agent };\n  }\n'
+      + "  if (position === 'core') {\n    EXPECT\n    await changes.applyAgentPosition(tx, session, id, before, position);\n    await notifyAgentCore(tx, session, row.name);\n    "
+      + pushAgent + '\n    return { agent };\n  }\n  if (await changes.soleCore(tx, session)) {\n    EXPECT\n'
+      + '    await changes.applyAgentPosition(tx, session, id, before, position, session.userId, true);\n    ' + pushAgent + '\n    return { agent };\n  }\n'
+      + '  return { change: await changes.requestAgentPromotion(tx, session, id, before, position) };\n}));', [applied, applied, applied]],
+    ['review', 'const review = await marked(session.tenantId, id, () => run(session, async (tx) => {\n  EXPECT\n  let regrant = false;\n'
+      + "  if (row.kind === 'approve_grant') {\n    await sql`delete from agent_grants where agent_id = ${id}`.execute(tx);\n"
+      + '    await sql`insert into agent_grants (agent_id) values (${id})`.execute(tx);\n    regrant = true;\n  }\n'
+      + '  await decide(tx, session, row);\n  if (regrant) ' + pushAgent + '\n  return toReview(row);\n}));',
+    [after('寫入 agent_grants', early), after('寫入 agent_grants', early), after(inside('decide', recorded), early)]],
+  ];
+  for (const [name, code, expected] of writers) {
+    test('passes: ' + name + ' with the push last', async () => {
+      expect(await messages(file, helpers + code.replaceAll('EXPECT', 'sync.expectAgentMark(tx, session.tenantId, id);'))).toEqual([]);
+    });
+    test('blocked: ' + name + ' with the sync row locked before its writes', async () => {
+      expect(await messages(file, helpers + code.replaceAll('EXPECT', 'await sync.lockAgentMark(tx, session.tenantId, id);'))).toEqual(expected);
+    });
+  }
+
+  /** A push in a callback of `call`, whose transaction parameter is `param`, then audit outside it. */
+  const ownTransaction = (call, param = 'trx') =>
+    'async function save() {\nawait ' + call + 'async (' + param + ') => { ' + push + ' });\nawait audit.record(db, entry);\n}';
+  const passed = [
+    ['a push in one branch and audit in the other', inRun('if (team) { ' + push + ' } else { ' + audit + ' }')],
+    ['a push in one case and audit in another', inRun("switch (kind) {\ncase 'team': " + push + " break;\ncase 'personal': " + audit + ' break;\n}')],
+    ['a push in one side of ?: and audit in the other',
+      inRun("await (team ? sync.pushInTransaction(tx, tenantId, { type: 'agent', id }) : audit.record(tx, entry));")],
+    ['a branch that pushes and returns, audit after it', inRun('if (team) {\n' + push + '\nreturn;\n}\n' + audit)],
+    ['a branch that pushes and throws, audit after it', inRun("if (team) {\n" + push + "\nthrow new ApiError('CONFLICT');\n}\n" + audit)],
+    ['a loop that pushes and returns', inRun('for (const id of ids) {\nif (team) { ' + push + ' return; }\n' + audit + '\n}')],
+    ['a loop that pushes and breaks', inRun('for (const id of ids) {\n' + audit + '\nif (team) { ' + push + ' break; }\n}')],
+    ['a loop of audits, then the push', inRun('for (const id of ids) { ' + audit + ' }\n' + push)],
+    ['a then with one function for each outcome',
+      inRun("await save(tx).then(() => sync.pushInTransaction(tx, tenantId, { type: 'agent', id }), () => audit.record(tx, entry));")],
+    ['a push and audit in two transactions', inRun(push) + inRun(audit)],
+    ['a push at the end of one transaction for each item', 'async function all() {\nfor (const id of ids) ' + inRun(audit + '\n' + push) + '}'],
+    ['a push in one transaction, audit in the next, in one function',
+      'async function save() {\nawait withSession(db, session, async (tx) => { ' + push + ' });\nawait db.transaction().execute(async (tx) => { ' + audit + ' });\n'
+      + 'await withCoreWrite(session, async (tx) => { ' + push + ' });\nawait audit.record(db, entry);\n}'],
+    ['a push in withSession, then audit', ownTransaction('withSession(db, session, ')],
+    ['a push in withSystemTenant, then audit', ownTransaction('withSystemTenant(db, tenantId, ')],
+    ['a push in withSessionReadOnly, then audit', ownTransaction('withSessionReadOnly(db, session, ')],
+    ['a push in withKb, then audit', ownTransaction('withKb(db, session, ')],
+    ['a push in withKbSync, then audit', ownTransaction('withKbSync(db, session, ')],
+    ['a push in asRecipient, then audit', ownTransaction('asRecipient(db, session, ')],
+    ['a push in run with two arguments, then audit', ownTransaction('run(session, ')],
+    ['a push in execute in one chain after transaction(), then audit', ownTransaction("db.transaction().setIsolationLevel('serializable').execute(")],
+    ['a push in a callback whose parameter is typed Transaction, then audit', ownTransaction('withCoreWrite(session, ', 'trx: Transaction')],
+    ['a push in a callback whose parameter is typed DbTransaction, then audit', ownTransaction('withCoreWrite(session, ', 'trx: DbTransaction')],
+    ['a function written after the push and not called', inRun(push + '\nconst later = async () => { ' + audit + ' };\nreturn later;')],
+    ['a group marked, then audit', inRun("await sync.markPending(tx, tenantId, [{ type: 'group', id }]);\n" + audit)],
+    ['a channel, a tenant and a document marked, then audit',
+      inRun("const objects = [{ type: 'channel', id }, { type: 'tenant', id: tenantId }, { type: 'kb_doc', id: doc }];\nawait sync.markAllPending(tx, tenantId, objects);\n" + audit)],
+    ['the agent flushed or marked in its own transaction, then audit',
+      inRun("await sync.markPendingCommitted(tenantId, { type: 'agent', id });\nawait sync.flush(tenantId, [{ type: 'agent', id }]);\n" + audit)],
+    ['the mark asked for, then audit', inRun('sync.expectAgentMark(tx, tenantId, id);\n' + audit)],
+    ['reads of the three tables after the push',
+      inRun(push + '\nawait sql`select a.id from agents a join agent_grants g on g.agent_id = a.id where a.id = ${id} for update of a`.execute(tx);')],
+    ['writes to other tables after the push',
+      inRun(push + "\nawait sql`update agent_tasks set status = ${status} where agent_id in (select id from agents)`.execute(tx);\nawait tx.insertInto('agent_notes').values({ id }).execute();")],
+    ['another lock after the push', inRun(push + "\nawait sql`select pg_advisory_xact_lock(hashtextextended(${'channel:' + id}, 0))`.execute(tx);")],
+    ['record of something else after the push', inRun(push + '\nawait usage.record(tx, entry);')],
+    ['record of an object named audit that is made from another class', inRun(push + '\n' + audit, 'const audit = new Journal();\n')],
+    ['the words in other strings', inRun(push + "\nlog('update agents');\nawait save(tx, 'insert into agent_grants');")],
+    // Not read: the types come from the database, and a function of another file is not followed.
+    ['objects read from the database, then audit',
+      inRun('const rows = (await sql`select object_type, object_id from marks`.execute(tx)).rows;\nconst objects: AuthzObject[] = rows.map((row) => ({ type: row.object_type, id: row.object_id }));\n'
+        + 'await sync.markPending(tx, tenantId, objects);\n' + audit)],
+    ['a function of another file after the push', inRun(push + '\nawait recordChange(tx, entry);', "import { recordChange } from './changes.ts';\n")],
+  ];
+  for (const [name, code] of passed) {
+    test('passes: ' + name, async () => {
+      expect(await messages(file, code)).toEqual([]);
+    });
+  }
+
+  // Forms the comment above the rule lists as not seen, and two it leaves out of the forms it knows: an object handed over by
+  // yield, and one made by a function called through call. Two more are in the table above: objects read from the database,
+  // and a function of another file.
+  const agentObjects = "[{ type: 'agent', id }]";
+  /** A mark of a list that `add` puts an agent into, then audit. */
+  const markList = (add) => inRun('const objects: AuthzObject[] = [];\n' + add + '\nawait sync.markPending(tx, tenantId, objects);\n' + audit);
+  const eachOther = 'async function first(tx, team) {\nif (team) await second(tx);\n' + audit + '\n}\nasync function second(tx) { await first(tx, false); }\n';
+  const unseen = [
+    ['audit after a push outside any function', push + '\n' + audit],
+    ['a write in a plain string', inRun(push + "\nawait client.query('update agents set name = $1', [name]);")],
+    ['a write in a string kept in a const', inRun(push + "\nconst rename = 'update agents set name = $1';\nawait client.query(rename, [name]);")],
+    ['a write made with sql.raw', inRun(push + "\nawait sql.raw('delete from agent_grants').execute(tx);")],
+    ['a write made with CompiledQuery.raw', inRun(push + "\nawait tx.executeQuery(CompiledQuery.raw('update agents set name = null'));")],
+    ['a write whose fragment comes from a function call',
+      inRun(push + '\nawait sql`update ${target()} where id = ${id}`.execute(tx);', 'const target = () => sql`agents set name = ${name}`;\n')],
+    ['a write whose fragment is imported', inRun(push + '\nawait sql`update ${target} where id = ${id}`.execute(tx);', "import { target } from './names.ts';\n")],
+    ['a write kept in a let before the push', inRun('let rename = sql`update agents set name = ${name}`;\n' + push + '\nawait rename.execute(tx);')],
+    ['a write whose fragment is kept in a let',
+      inRun('let target = sql`agents set name = ${name}`;\n' + push + '\nawait sql`update ${target} where id = ${id}`.execute(tx);')],
+    ['a write whose fragment is a parameter',
+      'async function save(tx, target) {\n' + push + '\nawait sql`update ${target} where id = ${id}`.execute(tx);\n}\nawait save(tx, sql`agents set name = ${name}`);'],
+    ['a write whose fragment is kept in a property',
+      inRun('const parts = { target: sql`agents set name = ${name}` };\n' + push + '\nawait sql`update ${parts.target} where id = ${id}`.execute(tx);')],
+    ['a write kept in a property before the push',
+      inRun('const queries = { rename: sql`update agents set name = ${name}` };\n' + push + '\nawait queries.rename.execute(tx);')],
+    ['a write kept in a const and run from a list after the push',
+      inRun('const rename = sql`update agents set name = ${name}`;\n' + push + '\nfor (const query of [rename]) await query.execute(tx);')],
+    ['a write kept in a list before the push',
+      inRun('const queries = [sql`update agents set name = ${name}`];\n' + push + '\nfor (const query of queries) await query.execute(tx);')],
+    ['a write kept in a const and picked by ?: after the push',
+      inRun('const rename = sql`update agents set name = ${name}`;\n' + push + '\nawait (team ? rename : other).execute(tx);')],
+    ['a write with $castTo called on it, kept in a const before the push',
+      inRun('const rename = sql`update agents set name = ${name}`.$castTo<Row>();\n' + push + '\nawait rename.execute(tx);')],
+    ['a write by the query builder kept in a const before the push',
+      inRun("const rename = tx.updateTable('agents').set({ name });\n" + push + '\nawait rename.execute();')],
+    ['a write to a table named by a const string', inRun(push + "\nconst table = 'agents';\nawait tx.updateTable(table).set({ name }).execute();")],
+    ['a write to a table named by sql.table', inRun(push + "\nawait sql`delete from ${sql.table('agents')} where id = ${id}`.execute(tx);")],
+    ['a write to a list of tables by the query builder', inRun(push + "\nawait tx.deleteFrom(['agents', 'notes']).using('notes').execute();")],
+    ['a truncate', inRun(push + '\nawait sql`truncate agent_grants`.execute(tx);')],
+    ['a write made by a SQL function', inRun(push + '\nawait sql`select rename_agent(${id}, ${name})`.execute(tx);')],
+    ['the membership lock in a plain string',
+      inRun(push + "\nawait client.query(\"select pg_advisory_xact_lock(hashtextextended('tenant-membership:' || $1, 0))\", [tenantId]);")],
+    ['the membership lock in SQL with its key put together before',
+      inRun(push + "\nconst key = 'tenant-membership:' + tenantId;\nawait sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`.execute(tx);")],
+    ['the membership lock taken by pg_try_advisory_xact_lock',
+      inRun(push + "\nawait sql`select pg_try_advisory_xact_lock(hashtextextended(${'tenant-membership:' + tenantId}, 0))`.execute(tx);")],
+    ['the membership lock taken by pg_advisory_xact_lock_shared',
+      inRun(push + "\nawait sql`select pg_advisory_xact_lock_shared(hashtextextended(${'tenant-membership:' + tenantId}, 0))`.execute(tx);")],
+    ['an audit record written in SQL', inRun(push + '\nawait sql`insert into audit_records (id) values (${id})`.execute(tx);')],
+    ['audit as a parameter without a type', 'async function save(tx, log) {\n' + push + '\nawait log.record(tx, entry);\n}'],
+    ['audit in a class property with another name, typed Audit',
+      'class Changes {\n  private readonly log: Audit;\n  async save(tx) {\n' + push + '\nawait this.log.record(tx, entry);\n  }\n}'],
+    ['audit in a constructor parameter property with another name, typed Audit',
+      'class Changes {\n  constructor(private readonly log: Audit) {}\n  async save(tx) {\n' + push + '\nawait this.log.record(tx, entry);\n  }\n}'],
+    ['audit as a parameter with another name, typed Audit | undefined',
+      'async function save(tx: DbTransaction, log: Audit | undefined) {\n' + push + '\nawait log?.record(tx, entry);\n}'],
+    ['audit taken apart from a parameter typed with Audit',
+      'async function save(tx: DbTransaction, { log }: { log: Audit }) {\n' + push + '\nawait log.record(tx, entry);\n}'],
+    ['audit taken apart from a list typed with Audit',
+      'async function save(tx: DbTransaction, [log]: Audit[]) {\n' + push + '\nawait log.record(tx, entry);\n}'],
+    ['audit as the name of an import that has another name in its file',
+      inRun(push + '\n' + audit, "import { journal as audit } from './journal.ts';\n")],
+    ['audit in a const with another name, given the result of a call', inRun(push + '\nawait log.record(tx, entry);', 'const log = createAudit(db);\n')],
+    ['audit after a lock by a method of an object named sync that is made with new',
+      inRun('await sync.lockAgentMark(tx, tenantId, id);\n' + audit, 'const sync = new AuthzSync(db);\n')],
+    ['audit in a let with another name', inRun(push + '\nawait log.record(tx, entry);', 'let log = audit;\n')],
+    ['audit in a const that picks it by ?:', inRun(push + '\nawait log.record(tx, entry);', 'const log = team ? audit : other;\n')],
+    ['record taken out of audit two levels deep', inRun(push + '\nawait record(tx, entry);', 'const { audit: { record } } = services;\n')],
+    ['record taken out of audit with a default', inRun(push + '\nawait record(tx, entry);', 'const { record = skip } = audit;\n')],
+    ['lockMembership as a default import with another name', inRun(push + '\nawait holdMembers(tx, tenantId);', "import holdMembers from './members.ts';\n")],
+    ['lockMembership as a parameter with another name', 'async function save(tx, holdMembers) {\n' + push + '\nawait holdMembers(tx, tenantId);\n}'],
+    ['audit after a push that is a parameter with another name',
+      'async function save(tx, send) {\n' + "await send(tx, tenantId, { type: 'agent', id });\n" + audit + '\n}'],
+    ['audit after a lock method of sync as a parameter with another name',
+      'async function save(tx, marks) {\nawait marks.lockAgentMark(tx, tenantId, id);\n' + audit + '\n}'],
+    ['audit after a push by a method picked by a variable',
+      inRun("const method = 'pushInTransaction';\nawait sync[method](tx, tenantId, { type: 'agent', id });\n" + audit)],
+    ['a write with the sql tag as a parameter with another name',
+      'async function save(tx, query) {\n' + push + '\nawait query`update agents set name = ${name}`.execute(tx);\n}'],
+    ['audit after a mark of objects reached through a property',
+      inRun('const work = { objects: ' + agentObjects + ' };\nawait sync.markPending(tx, tenantId, work.objects);\n' + audit)],
+    ['audit after a mark of objects taken apart from another object',
+      inRun('const work = { objects: ' + agentObjects + ' };\nconst { objects } = work;\nawait sync.markPending(tx, tenantId, objects);\n' + audit)],
+    ['audit after a mark of an object taken apart from an object whose type is written out',
+      inRun("const { object }: { object: { type: 'agent'; id: string } } = row;\nawait sync.markPending(tx, tenantId, [object]);\n" + audit)],
+    ['audit after a mark of an object taken apart from a list whose type is written out',
+      inRun("const [object]: { type: 'agent'; id: string }[] = rows;\nawait sync.markPending(tx, tenantId, [object]);\n" + audit)],
+    ['audit after a mark in a callback of forEach',
+      inRun(agentObjects + '.forEach(async (object) => { await sync.markPending(tx, tenantId, [object]); });\n' + audit)],
+    ['audit after a mark in a callback of map',
+      inRun('await Promise.all(' + agentObjects + '.map((object) => sync.markPending(tx, tenantId, [object])));\n' + audit)],
+    ['audit after a mark of objects that a map returns as it got them',
+      inRun('await sync.markPending(tx, tenantId, ' + agentObjects + '.map((object) => object));\n' + audit)],
+    ['audit after a mark of an object that a function returns as it got it',
+      inRun("await sync.markPending(tx, tenantId, [same({ type: 'agent', id })]);\n" + audit, 'const same = (object) => object;\n')],
+    ['audit after a mark of an object that a function with another default returns as it got it',
+      inRun("await sync.markPending(tx, tenantId, [same({ type: 'agent', id })]);\n" + audit, 'const same = (object = null) => object;\n')],
+    ['audit after a mark of objects that a function of the file hands over with yield',
+      inRun('await sync.markPending(tx, tenantId, [...make()]);\n' + audit, "function* make() { yield { type: 'agent', id }; }\n")],
+    ['audit after a mark of an object made by a function called through call',
+      inRun('await sync.markPending(tx, tenantId, [make.call(null)]);\n' + audit, "const make = () => ({ type: 'agent', id });\n")],
+    ['audit after a mark of objects that a function returns in another list',
+      inRun('await sync.markPending(tx, tenantId, withHome(' + agentObjects + '));\n' + audit, 'const withHome = (list) => [...list, home];\n')],
+    ['audit after a mark of an object that a function spreads into the one it returns',
+      inRun("await sync.markPending(tx, tenantId, [named({ type: 'agent', id })]);\n" + audit, 'const named = (object) => ({ ...object, name });\n')],
+    ['audit after a mark of objects added with push after a !', markList("objects!.push({ type: 'agent', id });")],
+    ['audit after a mark of objects added with push after a cast', markList("(objects as AuthzObject[]).push({ type: 'agent', id });")],
+    ['audit after a mark of objects added with splice', markList("objects.splice(0, 0, { type: 'agent', id });")],
+    ['audit after a mark of objects added at an index', markList("objects[0] = { type: 'agent', id };")],
+    ['audit after a mark of objects added by another name of the list', markList("const list = objects;\nlist.push({ type: 'agent', id });")],
+    ['audit after a mark of objects in a Set',
+      inRun("const objects = new Set<AuthzObject>();\nobjects.add({ type: 'agent', id });\nawait sync.markPending(tx, tenantId, [...objects]);\n" + audit)],
+    ['audit after a mark of objects in a Map',
+      inRun("const objects = new Map<string, AuthzObject>();\nobjects.set(id, { type: 'agent', id });\nawait sync.markPending(tx, tenantId, [...objects.values()]);\n" + audit)],
+    ['audit after a mark of each object by its index',
+      inRun('const objects = ' + agentObjects + ';\nfor (let i = 0; i < objects.length; i++) await sync.markPending(tx, tenantId, [objects[i]]);\n' + audit)],
+    ['audit after a mark of an object found in a list',
+      inRun('const objects = ' + agentObjects + ';\nawait sync.markPending(tx, tenantId, [objects.find((object) => object.id === id)]);\n' + audit)],
+    ['audit after a mark of objects made by Array.from',
+      inRun("await sync.markPending(tx, tenantId, Array.from(ids, (id) => ({ type: 'agent', id })));\n" + audit)],
+    ['audit after a mark of objects that pass through Promise.all',
+      inRun("await sync.markPending(tx, tenantId, await Promise.all(ids.map(async (id) => ({ type: 'agent', id }))));\n" + audit)],
+    ['audit after a mark of an object made by Object.assign',
+      inRun("await sync.markPending(tx, tenantId, [Object.assign({ type: 'agent' }, row)]);\n" + audit)],
+    ['audit after a mark of an object whose type is written in a cast',
+      inRun("await sync.markPending(tx, tenantId, [row as { type: 'agent'; id: string }]);\n" + audit)],
+    ['audit after a mark of an object after a cast in angle brackets',
+      inRun("await sync.markPending(tx, tenantId, [<AuthzObject>{ type: 'agent', id }]);\n" + audit)],
+    ['audit after a mark of an object that is given its type later',
+      inRun("const object = { id };\nobject.type = 'agent';\nawait sync.markPending(tx, tenantId, [object]);\n" + audit)],
+    ['audit after a mark in a function whose rest parameter has the type written out',
+      inRun("await mark(tx, { type: 'agent', id });\n" + audit,
+        "async function mark(tx: DbTransaction, ...objects: { type: 'agent'; id: string }[]) { await sync.markPending(tx, tenantId, objects); }\n")],
+    ['audit after a mark of objects whose type is written as what a function returns',
+      inRun('await sync.markPending(tx, tenantId, objectsOf(rows));\n' + audit, "const objectsOf = (rows): { type: 'agent'; id: string }[] => rows;\n")],
+    ['audit after a mark in a function whose parameter has a type alias',
+      inRun("await mark(tx, { type: 'agent', id });\n" + audit, "type AgentObject = { type: 'agent'; id: string };\n"
+        + 'async function mark(tx: DbTransaction, object: AgentObject) { await sync.markPending(tx, tenantId, [object]); }\n')],
+    ['audit after a mark in a function whose parameter is AuthzObject[]',
+      inRun('await mark(tx, ' + agentObjects + ');\n' + audit,
+        'async function mark(tx: DbTransaction, objects: AuthzObject[]) { await sync.markPending(tx, tenantId, objects); }\n')],
+    ['audit after a mark in a function that is given the type',
+      inRun("await mark(tx, 'agent');\n" + audit, "async function mark(tx: DbTransaction, type: 'agent') { await sync.markPending(tx, tenantId, [{ type, id }]); }\n")],
+    ['audit after a mark whose type is in a let', inRun("let kind = 'agent';\nawait sync.markPending(tx, tenantId, [{ type: kind, id }]);\n" + audit)],
+    ['audit after a mark whose type is in a property',
+      inRun("const kinds = { team: 'agent' };\nawait sync.markPending(tx, tenantId, [{ type: kinds.team, id }]);\n" + audit)],
+    ['audit after a mark whose type is an imported constant',
+      inRun('await sync.markPending(tx, tenantId, [{ type: kind, id }]);\n' + audit, "import { kind } from './kinds.ts';\n")],
+    ['audit after a mark whose type is in a const that holds a ?:',
+      inRun("const kind = team ? 'agent' : 'group';\nawait sync.markPending(tx, tenantId, [{ type: kind, id }]);\n" + audit)],
+    ['audit after a mark whose type is in a const given another const',
+      inRun("const kind = 'agent';\nconst type = kind;\nawait sync.markPending(tx, tenantId, [{ type, id }]);\n" + audit)],
+    ['audit after a mark whose type is given with ??', inRun("await sync.markPending(tx, tenantId, [{ type: kind ?? 'agent', id }]);\n" + audit)],
+    ['audit after br_authz_mark_pending in SQL', inRun("await sql`select br_authz_mark_pending(${tenantId}, 'agent', ${id})`.execute(tx);\n" + audit)],
+    ['audit after a lock of authz_sync in SQL',
+      inRun("await sql`select version from authz_sync where object_type = 'agent' and object_id = ${id} for update`.execute(tx);\n" + audit)],
+    ['audit in a function taken apart from an object',
+      inRun(push + '\nawait note(tx);', 'const helpers = { async note(tx) { ' + audit + ' } };\nconst { note } = helpers;\n')],
+    ['audit in a method of an object inside another object',
+      inRun(push + '\nawait helpers.notes.note(tx);', 'const helpers = { notes: { async note(tx) { ' + audit + ' } } };\n')],
+    ['audit in a method of an object under another name',
+      inRun(push + '\nawait notes.note(tx);', 'const helpers = { async note(tx) { ' + audit + ' } };\nconst notes = helpers;\n')],
+    ['audit in the constructor of a class of the file',
+      inRun(push + '\nnew Job(tx);', 'class Job { constructor(tx) { audit.record(tx, entry); } }\n')],
+    ['audit in a function picked by ?: where it is called', inRun(push + '\nawait (team ? note : skip)(tx);', 'async function note(tx) { ' + audit + ' }\n')],
+    ['audit in the default of a parameter',
+      inRun(push + '\nawait note(tx);', 'async function note(tx, done = audit.record(tx, entry)) { await done; }\n')],
+    ['audit after a push in the default of a parameter',
+      inRun('await note(tx);', "async function note(tx, done = sync.pushInTransaction(tx, tenantId, { type: 'agent', id })) { " + audit + ' }\n')],
+    ['audit in a static method called by its class name', inRun(push + '\nawait Notes.note(tx);', 'class Notes { static async note(tx) { ' + audit + ' } }\n')],
+    ['audit in a method of an object made with new',
+      inRun(push + '\nconst notes = new Notes();\nawait notes.note(tx);', 'class Notes { async note(tx) { ' + audit + ' } }\n')],
+    ['audit in a function kept in a let', inRun(push + '\nawait note(tx);', 'let note = async (tx) => { ' + audit + ' };\n')],
+    ['audit in a function that a call returns to a const', inRun(push + '\nawait note(tx);', 'const note = memo(async (tx) => { ' + audit + ' });\n')],
+    ['audit in a function with overloads',
+      inRun(push + '\nawait note(tx);', 'function note(tx: DbTransaction): Promise<void>;\nfunction note(tx: DbTransaction, more: string): Promise<void>;\n'
+        + 'async function note(tx: DbTransaction, more?: string) { ' + audit + ' }\n')],
+    ['audit in a function given to a property of this in the constructor',
+      'class Changes {\n  constructor() { this.note = async (tx) => { ' + audit + ' }; }\n  async save(tx) {\n' + push + '\nawait this.note(tx);\n  }\n}'],
+    ['audit in a method of a parent class',
+      'class Base { async note(tx) { ' + audit + ' } }\nclass Changes extends Base {\n  async save(tx) {\n' + push + '\nawait this.note(tx);\n  }\n}'],
+    ['audit in a method called by another name of this',
+      'class Changes {\n  async note(tx) { ' + audit + ' }\n  async save(tx) {\nconst self = this;\n' + push + '\nawait self.note(tx);\n  }\n}'],
+    ['audit in a method that an object literal calls through this',
+      'const helpers = {\n  async note(tx) { ' + audit + ' },\n  async save(tx) {\n' + push + '\nawait this.note(tx);\n  },\n};'],
+    ['audit in a method picked by a variable', inRun(push + '\nawait helpers[name](tx);', 'const helpers = { async note(tx) { ' + audit + ' } };\n')],
+    ['audit in a callback inside an array', inRun(push + '\nawait asApp(tx, [async () => { ' + audit + ' }]);')],
+    ['audit in a callback picked by ?:', inRun(push + '\nawait asApp(tx, team ? note : skip);', 'async function note() { ' + audit + ' }\n')],
+    ['audit in a function given to new by its name', inRun(push + '\nnew Job(note);', 'async function note() { ' + audit + ' }\n')],
+    ['audit after a push in a callback whose call gets its tx in an object',
+      inRun('await asApp({ tx }, async (tx) => { ' + push + ' });\n' + audit)],
+    ['audit after a push in a callback whose call gets its tx as a property',
+      inRun('await asApp(work.tx, async (tx) => { ' + push + ' });\n' + audit)],
+    ['audit after a push in a callback whose call gets its tx in a cast',
+      inRun('await asApp(tx as Db, async (tx) => { ' + push + ' });\n' + audit)],
+    ['audit in the other callback of a call that has a callback with a plain tx',
+      inRun(push + '\nawait go(async (tx) => { await read(tx); }, async () => { ' + audit + ' });')],
+    ['audit after a push in the other callback of a call that has a callback with a plain tx',
+      inRun('await go(async (tx) => { await read(tx); }, async () => { ' + push + ' });\n' + audit)],
+    ['audit in a helper whose callback gets a transaction of its own',
+      inRun(push + '\nawait saveAll(async (tx) => { await save(tx); });', 'async function saveAll(work) { ' + audit + ' await withSession(db, session, work); }\n')],
+    ['audit in the callback of Array.from for the next item',
+      inRun('await Promise.all(Array.from(ids, async (id) => {\n' + audit + '\n' + push + '\n}));')],
+    ['audit in a function that calls itself first, then audits and pushes',
+      inRun('await walk(tx, 3);', 'async function walk(tx, left) {\nif (left > 0) await walk(tx, left - 1);\n' + audit + '\n' + push + '\n}\n')],
+    ['audit in a function that pushes and then calls itself',
+      inRun('await walk(tx, true);', 'async function walk(tx, team) {\nif (team) {\n' + push + '\nawait walk(tx, false);\nreturn;\n}\n' + audit + '\n}\n')],
+    ['audit in one of two functions that call each other, called after a push', inRun(push + '\nawait second(tx);', eachOther)],
+    ['audit in one of two functions that call each other, called after a push through another function',
+      inRun(push + '\nawait third(tx);', eachOther + 'async function third(tx) { await second(tx); }\n')],
+    ['audit in a callback inside an object', inRun(push + '\nawait asApp(tx, { run: async () => { ' + audit + ' } });')],
+    ['audit in the callback of a helper that pushes first',
+      inRun('await pushFirst(tx, async () => { ' + audit + ' });', 'async function pushFirst(tx, work) { ' + push + ' await work(); }\n')],
+    ['a notice after the push', inRun(push + '\nawait notify(tx, notice);')],
+    ['the membership lock after a lock of the agent row',
+      inRun('await sql`select id from agents where id = ${id} for update`.execute(tx);\nawait lockMembership(tx, tenantId);')],
+    ['br_authz_agent_lock split over two strings', "const lock = 'br_authz_' + 'agent_lock';"],
+    ['br_authz_agent_lock in a constant of another file', inRun('await sql`select ${sql.raw(lock)}(${tenantId}, ${id})`.execute(tx);', "import { lock } from './names.ts';\n")],
+    ['br_authz_agent_lock in a regular expression', 'const lock = /br_authz_agent_lock/;'],
+    ['br_authz_agent_lock as a property name', inRun('await database.br_authz_agent_lock(tenantId, id);')],
+  ];
+  for (const [name, code] of unseen) {
+    test('not reported: ' + name, async () => {
+      expect(await messages(file, code)).toEqual([]);
+    });
+  }
+
+  test('blocked: the message gives the order, the line of the lock and where to move the step', async () => {
+    const [message] = await messages(file, inRun(push + '\n' + audit));
+    expect(message).toContain('audit.record() 排在 pushInTransaction()（第 2 行');
+    expect(message).toContain('Agent 列／成員鎖 → 產品資料（agents、agent_grants、agent_exclusions）→ audit 和通知 → Agent 同步列最後');
+    expect(message).toContain('請把這一步搬到 pushInTransaction() 前面，或把 pushInTransaction() 搬到交易最後');
+    expect(message).toContain('sync.expectAgentMark(tx, tenantId, agentId)');
+  });
+
+  const lockSql = 'await sql`select br_authz_agent_lock(${tenantId}, ${id})`.execute(tx);';
+  const lockInCapitals = 'await sql`SELECT BR_AUTHZ_AGENT_LOCK(${tenantId}, ${id})`.execute(tx);';
+  const elsewhere = expect.stringContaining('br_authz_agent_lock 只寫在 apps/api/src/authz-sync.ts');
+  for (const [name, code] of [
+    ['in a template', inRun(lockSql)],
+    ['in a string', "await pool.query('select br_authz_agent_lock($1, $2)', [tenantId, id]);"],
+    ['as a name put into SQL', "const lock = 'br_authz_agent_lock';"],
+    ['in capitals', inRun(lockInCapitals)],
+    ['with a character written as an escape', inRun('await sql`select br_authz\\u005fagent_lock(${tenantId}, ${id})`.execute(tx);')],
+    ['next to an escape that JavaScript cannot read', inRun("await sql`select '\\x', br_authz_agent_lock(${tenantId}, ${id})`.execute(tx);")],
+  ]) {
+    test('blocked: the SQL function that locks the sync row, outside authz-sync.ts, ' + name, async () => {
+      expect(await messages(file, code)).toEqual([elsewhere]);
+    });
+  }
+
+  test('authz-sync.ts may lock the sync row, last like everywhere else', async () => {
+    expect(await messages('apps/api/src/authz-sync.ts', inRun(audit + '\n' + lockSql))).toEqual([]);
+    for (const lock of [lockSql, lockInCapitals]) {
+      expect(await messages('apps/api/src/authz-sync.ts', inRun(lock + '\n' + audit))).toEqual([after(recorded, 'br_authz_agent_lock')]);
+    }
+  });
+
+  test('not reported: a plain string in authz-sync.ts that locks the sync row, then audit', async () => {
+    const plain = "await client.query('select br_authz_agent_lock($1, $2)', [tenantId, id]);";
+    expect(await messages('apps/api/src/authz-sync.ts', inRun(plain + '\n' + audit))).toEqual([]);
+  });
+
+  test('passes: a comment that names the SQL function, tests and other apps', async () => {
+    expect(await messages(file, '// br_authz_agent_lock is called by authz-sync.ts\nexport {};\n')).toEqual([]);
+    for (const other of ['apps/api/src/x.test.ts', 'apps/api/test/x.integration.ts', 'apps/bridge/src/x.ts', 'apps/web/src/x.ts']) {
+      expect(await messages(other, inRun(push + '\n' + lockSql + '\n' + audit)), other).toEqual([]);
+    }
+  });
+
+  const source = async (name) => {
+    const { readFile } = await import('node:fs/promises');
+    return readFile(fileURLToPath(new URL('../apps/api/src/' + name, import.meta.url)), 'utf8');
+  };
+  /** The methods of the classes in `code`: whether the first parameter is tx, and the text with the methods it calls through this. */
+  const methodsOf = (code) => {
+    const { ast } = tseslint.parser.parseForESLint(code, { range: true });
+    const methods = new Map(ast.body.map((statement) => statement.declaration ?? statement).filter((node) => node.type === 'ClassDeclaration')
+      .flatMap((node) => node.body.body).filter((node) => node.type === 'MethodDefinition').map((node) => [node.key.name, node]));
+    const textOf = (name, seen = new Set()) => {
+      if (seen.has(name) || !methods.has(name)) return '';
+      seen.add(name);
+      const own = code.slice(...methods.get(name).range);
+      return own + [...own.matchAll(/\bthis\.(\w+)\(/g)].map((call) => textOf(call[1], seen)).join('\n');
+    };
+    return [...methods].map(([name, node]) => ({ name, inCallersTransaction: node.value.params[0]?.name === 'tx', text: textOf(name) }));
+  };
+
+  test('the authz-sync.ts methods that take tx first and have br_authz_agent_lock in their text or in a method they call through this', async () => {
+    const lockers = methodsOf(await source('authz-sync.ts')).filter((method) => method.inCallersTransaction && method.text.includes('br_authz_agent_lock'));
+    expect(lockers.map((method) => method.name)).toEqual(['markPending', 'markAllPending', 'checkExpectedMark', 'pushInTransaction']);
+  });
+
+  test('agentChangeHelpers says what the members.ts methods that agents.ts calls do', async () => {
+    const called = new Set([...(await source('agents.ts')).matchAll(/\b(?:changes|tierChanges)\.(\w+)\(/g)].map((call) => call[1]));
+    const found = methodsOf(await source('members.ts')).filter((method) => called.has(method.name)).map(({ name, text }) => {
+      const tables = [...new Set([...text.toLowerCase().matchAll(agentWrite)].map((match) => match[1]))];
+      return [name, {
+        steps: [/\blockMembership\(/.test(text) && 'lockMembership()', tables.length > 0 && '寫入 ' + tables.join('、'),
+          /\baudit\.record\(/.test(text) && recorded].filter(Boolean),
+        marks: /\bsync\.markPending\(/.test(text) && /\btype: 'agent'/.test(text),
+      }];
+    }).filter(([, does]) => does.steps.length > 0 || does.marks);
+    expect(Object.fromEntries(found)).toEqual(agentChangeHelpers);
+  });
+
+  test('the real API files pass, and agents.ts fails with the sync row locked early', async () => {
+    const files = ['agents.ts', 'members.ts', 'authz-sync.ts', 'd1-migration.ts', 'auth.ts', 'refs.ts', 'kb.ts', 'chat.ts', 'access-requests.ts', 'org-unit-routes.ts'];
+    for (const name of files) expect(await messages('apps/api/src/' + name, await source(name)), name).toEqual([]);
+    const agents = await source('agents.ts');
+    // The seven writers with the sync row locked where the mark is asked for: every write and audit record after it.
+    const locked = agents.replaceAll(/(?<!await )sync\.expectAgentMark\(/g, 'await sync.lockAgentMark(');
+    expect(locked.split('await sync.lockAgentMark(')).toHaveLength(8);
+    expect(await messages('apps/api/src/agents.ts', locked)).toEqual(Array(21).fill(expect.stringContaining(' 排在 lockAgentMark()（第 ')));
+    // The review's push put before the decision it records.
+    const decided = '      await decide(tx, session, row, decision, remedy ?? null, null);\n';
+    const pushes = "      if (regrant) await pushOrUnavailable(tx, session.tenantId, { type: 'agent', id: row.agent_id });\n";
+    expect(agents).toContain(decided + pushes);
+    expect(await messages('apps/api/src/agents.ts', agents.replace(decided + pushes, pushes + decided)))
+      .toEqual([after(inside('decide', recorded), 'pushOrUnavailable()')]);
   }, typedTimeout);
 });
