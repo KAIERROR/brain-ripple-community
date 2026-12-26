@@ -1,0 +1,14 @@
+# test: apps/bridge/test/ask-tools.test.ts
+# expect-red: answers of the service come as data, at most three in one task
+diff --git a/apps/bridge/src/ask-tools.ts b/apps/bridge/src/ask-tools.ts
+--- a/apps/bridge/src/ask-tools.ts
++++ b/apps/bridge/src/ask-tools.ts
+@@ -80,7 +80,7 @@
+       case 'posted':
+         if (!result.answer) return close(askAnswers.sent(result.refused));
+         answered += 1;
+-        return askAnswers.found + '\n' + answerBlock(result.answer);
++        return askAnswers.found + '\n' + JSON.stringify(result.answer);
+       case 'approved': return close(askAnswers.approved);
+       case 'rewrite':
+         if (rewritten) return close(askAnswers.dropped);

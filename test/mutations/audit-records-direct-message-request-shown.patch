@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-records.integration.ts
+# expect-red: audit records: a request made in a direct message is left out, whatever its record says
+diff --git a/apps/api/src/promotions.ts b/apps/api/src/promotions.ts
+index 16b02b89a..bb51a2f5c 100644
+--- a/apps/api/src/promotions.ts
++++ b/apps/api/src/promotions.ts
+@@ -436,7 +436,7 @@ export async function openableChannelPromotionIds(
+   tx: DbTransaction, session: DbSession, levels: readonly DataLevel[], ids: readonly string[],
+ ) {
+   const rows = (await sql<PromotionRow>`select ${promotionColumns} from message_promotions
+-    where tenant_id = ${session.tenantId} and id = any(${ids}::text[]) and source_kind = 'channel'`.execute(tx)).rows;
++    where tenant_id = ${session.tenantId} and id = any(${ids}::text[])`.execute(tx)).rows;
+   const open = new Set<string>();
+   for (const row of rows) if (await mayReadPromotion(tx, session, row, (level) => levels.includes(level))) open.add(row.id);
+   return open;

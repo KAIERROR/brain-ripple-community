@@ -1,0 +1,13 @@
+# test: apps/bridge/test/ask-tools.test.ts
+# expect-red: refuses no Agent: nothing is sent, and the run goes on
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -394,7 +394,6 @@
+     if (options.blockedPath) return { behavior: 'deny', message: 'This path is outside the task folder.' };
+     const decision = await decideTool(input, toolName, toolInput, onReject, options.toolUseID);
+     // A question that is not written right was not sent, and the run goes on.
+-    if (toolName === askToolId && decision.reason === askAnswers.invalid) return { behavior: 'deny', message: decision.reason };
+     if (decision.allow) return { behavior: 'allow', updatedInput: toolInput };
+     // Nobody said no to a step a takeover ended: the run goes on, or says what it still needs.
+     return { behavior: 'deny', message: decision.reason,

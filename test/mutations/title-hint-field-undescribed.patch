@@ -1,0 +1,14 @@
+# test: apps/bridge/test/dispatch-title-hint.test.ts
+# expect-red: the title field of a new card says who can see it and where the details go
+diff --git a/apps/bridge/src/dispatch-tools.ts b/apps/bridge/src/dispatch-tools.ts
+--- a/apps/bridge/src/dispatch-tools.ts
++++ b/apps/bridge/src/dispatch-tools.ts
+@@ -283,7 +283,7 @@
+         handlers.dispatch_rollup_note)] : []),
+     ] : []),
+     ...(has.targets ? [
+-      tool('dispatch_request', '把一件工作派給另一個 Agent', { to, title: z.string().min(1).max(200).describe(titleHint), reason: z.string().min(1).max(2000),
++      tool('dispatch_request', '把一件工作派給另一個 Agent', { to, title: z.string().min(1).max(200), reason: z.string().min(1).max(2000),
+         expected_output: z.string().min(1).max(2000), due_at: z.iso.datetime({ offset: true }).optional() }, handlers.dispatch_request),
+       tool('dispatch_redispatch', '把被退回的卡改派給另一個 Agent', { card_id, to }, handlers.dispatch_redispatch),
+     ] : []),

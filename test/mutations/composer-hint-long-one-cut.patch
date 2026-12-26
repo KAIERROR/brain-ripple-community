@@ -1,0 +1,17 @@
+# test: apps/web/e2e/composer-hint.spec.ts
+# expect-red: the hint in a channel's message box is whole, on one line (desktop)
+# expect-red: the hint in a channel's message box is whole, on one line (phone)
+# expect-red: on a phone the message box for an Agent at work grows to show all of its longer hint, and shrinks when the person writes
+diff --git a/apps/web/src/style.css b/apps/web/src/style.css
+index c91551737..ff2399bab 100644
+--- a/apps/web/src/style.css
++++ b/apps/web/src/style.css
+@@ -295,7 +295,7 @@ p.connection { margin: 0 0 10px; }
+ .rich-input:focus-visible { outline: 3px solid var(--c-focus); outline-offset: 1px; }
+ .rich-input p { margin: 0; }
+ /* The negative margin lets the caret stand at the start of the hint, while the box still grows to show all of a long one. */
+-.rich-input p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: var(--c-text-3); float: left; width: 100%; margin-right: -100%; pointer-events: none; }
++.rich-input p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: var(--c-text-3); float: left; height: 0; pointer-events: none; }
+ .mention-menu { position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 2; list-style: none; margin: 0; padding: 4px; min-width: 200px; background: var(--c-raised); border: 1px solid var(--c-line-strong); border-radius: 8px; box-shadow: 0 6px 18px var(--c-shadow); }
+ .mention-menu li { padding: 6px 10px; border-radius: 5px; cursor: pointer; }
+ .mention-menu [aria-selected="true"] { background: var(--c-selected); }

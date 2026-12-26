@@ -1,0 +1,18 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: the workspace admin may not hand on the frozen folder of someone who left: it is refused as anyone else's personal folder
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index f9003d3e..5a124b1b 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1527,11 +1527,9 @@ export class KbService {
+     const looksPersonal = personalLook !== null;
+     const ownNotes = personalLook?.toItsOwner === true;
+     const othersPersonal = space.kind === 'personal' && space.owner_id !== null && space.owner_id !== session.userId;
+-    if (othersPersonal && (input.kind !== 'personal' || input.owner_id !== space.owner_id)) throw new ApiError('FORBIDDEN');
+     // A frozen space keeps its owner: only the end of their departure unfreezes it, and with another owner it would stay
+     // closed to them. An owner who is back hands it on once it is unfrozen. Turning it into another kind is refused too.
+     // The row is locked above, so a departure that commits meanwhile is seen. The answer does not say why.
+-    if (space.frozen_at !== null && input.owner_id !== space.owner_id) throw new ApiError('FORBIDDEN');
+     const maxLevel = input.max_level === undefined ? space.max_level : input.max_level;
+     const becomesOthersPersonal = space.awaiting_setup && input.kind === 'personal' && input.owner_id !== session.userId;
+     if ((othersPersonal || becomesOthersPersonal) && maxLevel !== space.max_level) throw new ApiError('FORBIDDEN');

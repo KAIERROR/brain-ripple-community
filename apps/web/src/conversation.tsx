@@ -1143,7 +1143,7 @@ export function Composer({ kind, draftKey, members, defaultTopic, destination, o
       )}
       {files && <FilesAudience seenBy={files.seenBy} files={pending} />}
       <div className="composer-input">
-        <RichInput draftKey={draftKey} ariaLabel="訊息" placeholder="輸入訊息，按 Enter 送出；打 @ 可以提及成員"
+        <RichInput draftKey={draftKey} ariaLabel="訊息" placeholder="按 Enter 送出，打 @ 提及成員"
           maxLength={limits.body} candidates={candidates}
           emptyHint={kind === 'dm' ? '要找私訊外的人，請到頻道 @ 對方' : undefined}
           onEnter={() => { void submit(); }} onMenuOpen={onMenuOpen} />

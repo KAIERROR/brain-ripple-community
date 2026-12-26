@@ -218,6 +218,12 @@ export const taskRecord = z.object({
   computer_use_possible: z.boolean().optional(),
   taken_over_by: UserId.nullable().optional(),
   taken_over_from_user_id: UserId.nullable().optional(),
+  /** When the task first ran, without the time it waited; null before that. Only the original asker gets this field and the
+   *  next; for anyone else they are absent, not null. Both are null while `hidden` is set. */
+  started_at: timestamp.nullable().optional(),
+  /** When the Agent last reported a step, in this run or an earlier one. Text it writes does not move it. Null when there is
+   *  none, or none is kept any more. An old time does not say that the Agent stopped. */
+  last_step_at: timestamp.nullable().optional(),
 });
 export type AgentTask = z.infer<typeof taskRecord>;
 export { hiddenAgentId, hiddenUserId } from './ids.ts';

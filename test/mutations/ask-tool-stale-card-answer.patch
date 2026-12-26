@@ -1,0 +1,14 @@
+# test: apps/bridge-mock/test/agent-part.test.ts
+# expect-red: an answer to an earlier card of the task is not taken for this one
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -762,8 +762,6 @@
+     const { signal } = abort;
+     if (signal.aborted) throw new Stopped();
+     const body = eventsRequest.parse({ events: [speech] });
+-    // An answer to an earlier card of this task is not for this one.
+-    pendingDecisions.delete(taskId);
+     let result: EventsResponse['results'][number] | undefined;
+     try {
+       result = (await required(request(bridgePaths.events(taskId), body, eventsResponse))).results[0];

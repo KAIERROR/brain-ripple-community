@@ -1,0 +1,14 @@
+# test: apps/api/test/task-timeline.integration.ts
+# expect-red: a task card says when work started and last reported a step, not for an Agent the asker cannot use now
+diff --git a/apps/api/src/task-timeline.ts b/apps/api/src/task-timeline.ts
+index a3fb409..626e22d 100644
+--- a/apps/api/src/task-timeline.ts
++++ b/apps/api/src/task-timeline.ts
+@@ -116,7 +116,6 @@ export function maskTask(task: AgentTask, visible: ReadonlySet<string>, hiddenNa
+     executor: { runtime: task.executor.runtime, bridge_id: null, engine: null, account: null, model_used: null },
+     summary: null, result: null, error_message: null, run_record_id: null,
+     ...(task.progress !== undefined && { progress: null }),
+-    ...(task.started_at !== undefined && { started_at: null, last_step_at: null }),
+   };
+ }
+ 

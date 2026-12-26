@@ -1,0 +1,15 @@
+# test: apps/web/src/shortcut-list.test.tsx
+# expect-red: its shortcut opens it, also from a box that is being typed in, and closes it; a held key does it once
+diff --git a/apps/web/src/shortcuts.ts b/apps/web/src/shortcuts.ts
+index 68770b560..50fa91066 100644
+--- a/apps/web/src/shortcuts.ts
++++ b/apps/web/src/shortcuts.ts
+@@ -44,7 +44,7 @@ export function useShortcut(name: keyof typeof shortcuts, run: () => void) {
+     const press = (event: KeyboardEvent) => {
+       if (!pressesShortcut(event, shortcuts[name].key)) return;
+       event.preventDefault();
+-      if (!event.repeat) latest.current();
++      latest.current();
+     };
+     document.addEventListener('keydown', press);
+     return () => { document.removeEventListener('keydown', press); };

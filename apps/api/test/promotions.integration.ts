@@ -32,8 +32,10 @@ import { Orchestrator } from '../src/orchestration.ts';
 import { attachRealtime, createPgRealtimeBus } from '../src/realtime.ts';
 import {
   channelAuthor, copyTooLongMessage, decidedMessage, declinedAgainMessage, decisionLevelMessage, expiredMessage, levelBelowSourceMessage,
-  levelPickMessage, levelUnreadMessage, privateChannelMessage, removedMessageMessage, staleMessage, sweepPromotions, unreadWorkItemMessage,
+  levelPickMessage, levelUnreadMessage, openableChannelPromotionIds, privateChannelMessage, removedMessageMessage, staleMessage,
+  sweepPromotions, unreadWorkItemMessage,
 } from '../src/promotions.ts';
+import { readableLevels } from '../src/work-claims.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -490,6 +492,31 @@ void test('a channel promotion is read by its asker and by readers of its result
   await sql`delete from work_items where tenant_id = ${f.tenantId} and id = ${item.object_id}`.execute(admin);
   assert.equal((await read('alice', item.promotion.id)).status, 200);
   await f.expectError(read('ivan', item.promotion.id), 404, 'NOT_FOUND');
+});
+
+void test('of many requests, a person can open those made in a channel whose own page opens, and none made in a DM', async () => {
+  const f = await dmFixture({ olive: 'outer', gus: 'guest' });
+  const room = await f.channel('alice', 'public', 'public', ['gus']);
+  const said = await f.post('alice', room.id, 'FAKE plan');
+  const promote = async (who: string, target_kind: 'work_item' | 'decision', data_level?: string) => {
+    const made = await f.call(who, '/promotions', { source_kind: 'channel', channel_id: room.id, message_ids: [said.id], target_kind,
+      title: 'FAKE title', note: 'FAKE note', ...(data_level ? { data_level } : {}) });
+    assert.equal(made.status, 201, JSON.stringify(made.json));
+    return promotionMade.parse(made.json).promotion.id;
+  };
+  const ids = [await promote('olive', 'decision'), await promote('alice', 'work_item', 'public')];
+  const inDm = (await f.ask([(await f.send('bob', 'FAKE text')).id])).id;
+  const opens: Record<string, number> = {};
+  for (const who of ['alice', 'bob', 'olive', 'gus']) {
+    const pages = await Promise.all(ids.map(async (id) => ({ id, status: (await f.call(who, '/promotions/' + id)).status })));
+    const session = { tenantId: f.tenantId, userId: f.ids[who] };
+    const listed = await withSession(db, session, async (tx) =>
+      openableChannelPromotionIds(tx, session, await readableLevels(sync, tx, session), [...ids, inDm, 'prm_absent']));
+    assert.deepEqual([...listed].sort(), pages.filter((page) => page.status === 200).map((page) => page.id).sort(), who);
+    opens[who] = listed.size;
+  }
+  assert.deepEqual(opens, { alice: 2, bob: 2, olive: 2, gus: 1 });
+  assert.equal((await f.call('bob', '/promotions/' + inDm)).status, 200);
 });
 
 void test('channel promotions: outsiders get 404, private channels and removed or foreign messages are refused', async () => {

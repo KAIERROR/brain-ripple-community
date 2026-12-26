@@ -1,5 +1,7 @@
 import { appendFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
+import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import type { Plugin } from 'vite';
@@ -59,9 +61,14 @@ function cspPlugin(): Plugin {
   };
 }
 
+// WEB_PAGE=parts adds the page with every shared part to a build that is already there (`serve:built` with VITE_CHAT_MOCK=1).
+const partsPage = process.env['WEB_PAGE'] === 'parts'
+  ? { emptyOutDir: false, rollupOptions: { input: fileURLToPath(new URL('./parts/index.html', import.meta.url)) } } : {};
+
 export default defineConfig({
   plugins: [
     react(),
+    tailwindcss(),
     cspPlugin(),
     {
       name: 'web-port-hint',
@@ -77,5 +84,5 @@ export default defineConfig({
   clearScreen: false,
   server: { host: 'localhost', port, strictPort: true, proxy },
   preview: { proxy },
-  build: { target: 'safari16', outDir: 'dist', emptyOutDir: true },
+  build: { target: 'safari16', outDir: 'dist', emptyOutDir: true, ...partsPage },
 });

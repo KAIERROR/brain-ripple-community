@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: a higher lowest level for the folder of an owner who is still here is any core member's when it holds nothing they read
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+index 28b8ece1..78d01575 100644
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -105,7 +105,7 @@ export async function recordFolderSetting(tx: DbTransaction, { audit, orchestrat
+       ...(saved.firstSetup && { first_setup: true, looks_personal: saved.looksPersonal }),
+       ...(saved.aboveOwner && { above_owner_level: true }),
+       // owner_left: the folder was frozen (its owner left, or is a member again and it is not unfrozen yet).
+-      ...(saved.ownerLeft && { owner_left: true }),
++      ...{ owner_left: true },
+       ...(previewId !== undefined && { preview_id: previewId }) },
+   });
+   if (saved.firstSetup) await notifyFolderSetup(tx, orchestrator, session, folder, setting);
