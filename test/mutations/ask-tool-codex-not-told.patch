@@ -10,5 +10,5 @@ diff --git a/apps/bridge/src/codex.ts b/apps/bridge/src/codex.ts
 -  const cannotAsk = askableAgents(input.task) ? '\n\n' + cannotAskPrompt : '';
 +  const cannotAsk = '';
    const body = escapeInstructionsTag(compileTask(input.task, input.saved) + cannotAsk + added);
-   const agent = agentInstructionsOf(input.task);
+   const agent = agentInstructionsOf(input.task, codexWebSearchOn(input.task));
    if (agent === '') return body;

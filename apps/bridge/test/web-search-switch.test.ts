@@ -1,13 +1,22 @@
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Options } from '@anthropic-ai/claude-agent-sdk';
 import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { claudeOptions, claudeTools, decideTool } from '../src/claude.ts';
+import {
+  claudeEngine, claudeOptions, claudeTools, decideTool, memoryToolHandlers, permissionGate, permissionHook, webSearchStepLabel,
+} from '../src/claude.ts';
 import { codexEngine, codexPrompt } from '../src/codex.ts';
 import { agentInstructionsOf, webSearchOn, webSearchRule } from '../src/engine.ts';
 import type { LocalEngine } from '../src/engine.ts';
+import {
+  memoryOverlapMin, queryLengthMax, webSearchRefusalOf, webSearchRefusedLabel, webSearchRefusedText,
+} from '../src/search-query.ts';
 import { slowCli } from './slow-cli.ts';
 
 type Task = Parameters<LocalEngine['run']>[0]['task'];
@@ -84,6 +93,7 @@ describe('web search switch', () => {
     expect(both).toContain('週報用條列');
     expect(both.endsWith('\n\n' + webSearchRule)).toBe(true);
     expect(agentInstructionsOf(task({ ...off, memory }))).not.toContain(webSearchRule);
+    expect(agentInstructionsOf(task({ ...off, memory }))).toContain('週報用條列');
     // Both engines get it: Claude's systemPrompt and Codex's <agent_instructions> block.
     const input = { model: '', cwd: dir, task: task(on), tools: tools() };
     expect((await claudeOptions(input, new AbortController())).systemPrompt).toContain(webSearchRule);
@@ -137,5 +147,308 @@ describe('web search switch', () => {
     expect(steps).toContainEqual({ type: 'step', label: '搜尋網頁（境外）', external_service: 'web_search' });
     expect(steps).toContainEqual({ type: 'step', label: '修改檔案' });
     expect(JSON.stringify(seen)).not.toContain('QUERY-');
+  });
+
+  describe('web search query check', () => {
+    const pinnedNote = '假資料：客戶陳大文住在台北市信義區松仁路一百號';
+    const pinned = { tools: true, pinned: [{ id: 'mem_p2', body: pinnedNote }] };
+    const searchInput = (extra: Partial<Task> = {}, memoryRead?: string[]) =>
+      ({ model: '', cwd: dir, task: task({ ...on, ...extra }), tools: tools(), ...(memoryRead && { memoryRead }) });
+    /** The reason the gate gives, or null when the search may go. */
+    const refusal = async (query: unknown, extra: Partial<Task> = {}) => {
+      const decision = await decideTool(searchInput(extra), 'WebSearch', query === undefined ? undefined : { query });
+      return decision.allow ? null : decision.reason;
+    };
+
+    it('Claude: a query with an email address is refused', async () => {
+      for (const query of ['wang.xiaoming@example.com 履歷', '王小明＠example．com']) {
+        expect(await refusal(query)).toBe(webSearchRefusedText.email);
+      }
+    });
+
+    it('Claude: a query with a phone number in a form the check knows is refused, full-width digits too', async () => {
+      for (const query of ['0912-345-678 是誰', '0912345678', '+886 912 345 678', '(02) 2345-6789', '04-2234-5678',
+        '+1 415 555 0100', '０９１２３４５６７８']) {
+        expect(await refusal(query)).toBe(webSearchRefusedText.phone);
+      }
+    });
+
+    it('Claude: a query with a Taiwan ID number is refused', async () => {
+      for (const query of ['A123456789 查詢', '查詢A223456789', 'a123456789', 'AC01234567', 'A812345678', 'Ａ１２３４５６７８９']) {
+        expect(await refusal(query)).toBe(webSearchRefusedText.national_id);
+      }
+    });
+
+    it('Claude: a query with a key is refused by the audit package secret rules', async () => {
+      // Fake shapes, built in pieces so no scanner takes them for real keys.
+      for (const query of ['AKIA' + 'FAKEFAKEFAKE0000', 'ghp_' + 'a'.repeat(36) + ' 用法', 'sk-' + 'fake0'.repeat(5)]) {
+        expect(await refusal(query)).toBe(webSearchRefusedText.secret);
+      }
+    });
+
+    it('Claude: ordinary public keywords are allowed, each audited as used and never as refused', async () => {
+      seen.length = 0;
+      const queries = ['台北 天氣', 'TypeScript 6.0 release notes', '2026-12-22 台股 新聞', '台積電 2330 股價',
+        'ISBN 9789571234567', 'bearer token 是什麼', '週報 範本 條列'];
+      for (const query of queries) {
+        expect(await refusal(query, { memory: { tools: true, pinned: [{ id: 'mem_p1', body: '假資料：週報用條列' }] } })).toBeNull();
+      }
+      expect(seen).toEqual(queries.map(() => ({ type: 'step', label: webSearchStepLabel, external_service: 'web_search' })));
+    });
+
+    it('Claude: an empty query is refused', async () => {
+      for (const query of ['', '   ', 42, undefined]) expect(await refusal(query)).toBe(webSearchRefusedText.invalid);
+    });
+
+    it('Claude: a query of 400 characters is checked; a longer one is refused before any rule runs', async () => {
+      const atLimit = 'TypeScript release notes '.repeat(20).slice(0, queryLengthMax);
+      expect(queryLengthMax).toBe(400);
+      expect(atLimit).toHaveLength(queryLengthMax);
+      expect(await refusal(atLimit)).toBeNull();
+      expect(await refusal(atLimit + 'a')).toBe(webSearchRefusedText.invalid);
+      expect(webSearchRefusedText.invalid).toContain('longer than 400 characters');
+      // Every rule runs on the NFKC form, so a query no rule looks at is never normalized.
+      const normalize = vi.spyOn(String.prototype, 'normalize');
+      try {
+        expect(webSearchRefusalOf({ query: 'a'.repeat(20_000) }, [pinnedNote])).toBe('invalid');
+        expect(webSearchRefusalOf({ query: atLimit + 'a' }, [])).toBe('invalid');
+        expect(normalize).not.toHaveBeenCalled();
+        // The spy sees plain(): a query within the limit is normalized.
+        expect(webSearchRefusalOf({ query: 'abc' }, [])).toBeNull();
+        expect(normalize).toHaveBeenCalled();
+      } finally {
+        normalize.mockRestore();
+      }
+    });
+
+    it('Claude: a query hiding a phone number in a form the check knows, an email, an ID number or a memory note with zero-width characters is refused', async () => {
+      // Format characters (\p{Cf}) are unseen; written as escapes so this file shows where they are.
+      for (const query of ['09\u200b12345678', '0912\u00ad345\u200d678', '\ufeff0912-345-678']) {
+        expect(await refusal(query)).toBe(webSearchRefusedText.phone);
+      }
+      // Unseen too, but not format characters (\p{Default_Ignorable_Code_Point}): the grapheme joiner U+034F, the
+      // variation selector U+FE0F, and the Hangul fillers (NFKC turns U+3164 and U+FFA0 into U+1160).
+      for (const query of ['0912\u034f345678', '09\ufe0f12-345-678', '0912\u3164345678', '0912\uffa0345\u1160678']) {
+        expect(await refusal(query)).toBe(webSearchRefusedText.phone);
+      }
+      expect(await refusal('wang\u200b.xiaoming@\u2060example.com')).toBe(webSearchRefusedText.email);
+      expect(await refusal('A\u200c123456789')).toBe(webSearchRefusedText.national_id);
+      expect(await refusal('台北市\u200d信義區\u200b松仁路一', { memory: pinned })).toBe(webSearchRefusedText.memory);
+      expect(await refusal('\u200b\u2060')).toBe(webSearchRefusedText.invalid);
+      // Still a search: the same characters around public keywords change nothing.
+      expect(await refusal('台北\u200b 天氣')).toBeNull();
+    });
+
+    it('Claude: a query copying 10 characters of a pinned memory note is refused; 9 are allowed', async () => {
+      expect(Array.from('台北市信義區松仁路一')).toHaveLength(memoryOverlapMin);
+      expect(await refusal('台北市信義區松仁路一', { memory: pinned })).toBe(webSearchRefusedText.memory);
+      expect(await refusal('台北市信義區松仁路', { memory: pinned })).toBeNull();
+      // Spaces and punctuation in between do not hide it.
+      expect(await refusal('台北市 信義區，松仁路一百', { memory: pinned })).toBe(webSearchRefusedText.memory);
+      // Without the note the same query may go.
+      expect(await refusal('台北市信義區松仁路一')).toBeNull();
+    });
+
+    it('Claude: a query copying a note memory_search answered in this run is refused', async () => {
+      const note = '假資料：供應商林小美的合約在十二月底到期';
+      const store: Parameters<typeof memoryToolHandlers>[0] = {
+        save: () => Promise.resolve({ outcome: 'saved' as const, id: 'mem_s9', status: 'pending' as const }),
+        search: () => Promise.resolve({ outcome: 'found' as const,
+          items: [{ id: 'mem_s1', body: note, data_level: 'internal' as const, written_by: 'agent' as const }] }),
+      };
+      const memoryRead: string[] = [];
+      const input = searchInput({}, memoryRead);
+      const query = { query: '供應商林小美的合約在 哪裡查' };
+      expect((await decideTool(input, 'WebSearch', query)).allow).toBe(true);
+      await memoryToolHandlers(store, undefined, memoryRead).search({ query: '林小美' });
+      expect(memoryRead).toEqual([note]);
+      expect(await decideTool(input, 'WebSearch', query)).toEqual({ allow: false, reason: webSearchRefusedText.memory });
+    });
+
+    it('Claude: a refused search is audited with a reason code only, never the query', async () => {
+      const marked = { tools: true, pinned: [{ id: 'mem_p3', body: '假資料：QUERY客戶陳大文住在台北市信義區' }] };
+      const cases = [['QUERY-wang@example.com', 'email'], ['QUERY 0912-345-678', 'phone'], ['QUERY A123456789', 'national_id'],
+        ['QUERY ' + 'ghp_' + 'Q'.repeat(36), 'secret'], ['QUERY客戶陳大文住在台北市', 'memory']] as const;
+      for (const [query, code] of cases) {
+        seen.length = 0;
+        const decision = await decideTool(searchInput({ memory: marked }), 'WebSearch', { query });
+        expect(decision).toEqual({ allow: false, reason: webSearchRefusedText[code] });
+        expect(seen).toEqual([{ type: 'step', label: webSearchRefusedLabel, external_service: 'web_search', refused: code }]);
+        const told = JSON.stringify(seen) + decision.reason;
+        expect(told).not.toContain('QUERY');
+        expect(told).not.toContain(query.slice(-6));
+      }
+    });
+
+    const used = { type: 'step', label: webSearchStepLabel, external_service: 'web_search' } as const;
+    const refusedStep = (refused: string) => ({ type: 'step', label: webSearchRefusedLabel, external_service: 'web_search', refused });
+    const signal = new AbortController().signal;
+    type MemoryStore = Parameters<typeof memoryToolHandlers>[0];
+    /** One model call: a tool_use block, then the PreToolUse hook, like Claude Code. */
+    interface Call { id: string; name: string; input: Record<string, unknown> }
+    /**
+     * A whole Claude run with a fake Claude Code: the gate is the PreToolUse hook the real options carry, and a memory
+     * call the gate lets through runs on the memory server those options carry. Returns the steps that name a service,
+     * every event the run sent, and what the memory tools answered.
+     */
+    const claudeRun = async (calls: readonly Call[], t: Task, memory?: MemoryStore) => {
+      const claude = join(dir, 'claude');
+      await writeFile(claude, '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "2.1.400 (Claude Code)"; exit 0; fi\n'
+        + 'echo \'{"loggedIn":true,"authMethod":"claude.ai","subscriptionType":"pro"}\'\n');
+      await chmod(claude, 0o755);
+      const answers: string[] = [];
+      const cli = (({ options }: { options: Options }) => (async function* () {
+        yield { type: 'system', subtype: 'init', model: 'claude-sonnet-5-5' };
+        const hook = options.hooks?.PreToolUse?.[0]?.hooks[0];
+        if (!hook) throw new Error('no PreToolUse hook');
+        let client: Client | undefined;
+        for (const call of calls) {
+          yield { type: 'assistant', message: { content: [{ type: 'tool_use', id: call.id, name: call.name, input: call.input }] } };
+          const answer = await hook({ hook_event_name: 'PreToolUse', tool_name: call.name, tool_input: call.input, tool_use_id: call.id } as
+            unknown as Parameters<NonNullable<typeof hook>>[0], call.id, { signal });
+          const decision = (answer as { hookSpecificOutput?: { permissionDecision?: string } }).hookSpecificOutput?.permissionDecision;
+          if (decision !== 'allow' || !call.name.startsWith('mcp__memory__')) continue;
+          const server = (options.mcpServers as unknown as Record<string, { instance: McpServer } | undefined> | undefined)?.['memory'];
+          if (!server) throw new Error('no memory server');
+          if (!client) {
+            const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+            await server.instance.connect(serverSide);
+            client = new Client({ name: 'web-search-test', version: '1.0.0' });
+            await client.connect(clientSide);
+          }
+          const result = await client.callTool({ name: call.name.slice('mcp__memory__'.length), arguments: call.input });
+          answers.push((result as { content: { text: string }[] }).content[0]?.text ?? '');
+        }
+        yield { type: 'result', subtype: 'success', result: '完成', usage: { input_tokens: 1, output_tokens: 1 } };
+      })()) as unknown as Parameters<typeof claudeEngine>[1];
+      seen.length = 0;
+      const engine = claudeEngine(claude, cli,
+        { ...slowCli, sandbox: () => Promise.resolve({ available: true, reason: '' }), log: () => undefined });
+      await engine.run({ model: '', cwd: dir, task: t, tools: { ...tools(), ...(memory && { memory }) } });
+      const events = [...seen];
+      return { steps: events.filter((event) => event.type === 'step' && event.external_service !== undefined), events, answers };
+    };
+    const webSearch = (id: string, query: string): Call => ({ id, name: 'WebSearch', input: { query } });
+
+    it('Claude run: a refused search leaves one refusal and no use; an allowed one leaves one use', async () => {
+      const refused = await claudeRun([webSearch('tu_1', 'QUERY 0912-345-678')], task(on));
+      expect(refused.steps).toEqual([refusedStep('phone')]);
+      // Nothing the refused run sent carries the query (checked on this run's own events).
+      expect(refused.events.length).toBeGreaterThan(0);
+      expect(JSON.stringify(refused.events)).not.toContain('QUERY');
+      expect(JSON.stringify(refused.events)).not.toContain('345-678');
+      expect((await claudeRun([webSearch('tu_2', '台北 天氣')], task(on))).steps).toEqual([used]);
+    });
+
+    it('Claude run: a query copying a note memory_search answered earlier in the same run is refused', async () => {
+      // A long unique run of text only this note has; no email, phone, ID or key, so only the memory rule can refuse it.
+      const note = '假資料：倉庫代號北辰七號的盤點日是每月十五日';
+      const store: MemoryStore = {
+        save: () => Promise.resolve({ outcome: 'saved' as const, id: 'mem_s9', status: 'pending' as const }),
+        search: () => Promise.resolve({ outcome: 'found' as const,
+          items: [{ id: 'mem_s2', body: note, data_level: 'internal' as const, written_by: 'agent' as const }] }),
+      };
+      const t = task({ ...on, memory: { tools: true, pinned: [] } });
+      const memorySearch: Call = { id: 'tu_m1', name: 'mcp__memory__memory_search', input: { query: '北辰七號' } };
+      const copy = webSearch('tu_w1', '北辰七號的盤點日是每月 公告');
+      // Without the memory_search answer the same query may go, so the refusal below comes from that answer.
+      expect((await claudeRun([copy], t, store)).steps).toEqual([used]);
+      const run = await claudeRun([memorySearch, copy], t, store);
+      expect(run.answers).toHaveLength(1);
+      expect(run.answers[0]).toContain('北辰七號');
+      expect(run.steps).toEqual([refusedStep('memory')]);
+    });
+
+    it('Claude: the hook and canUseTool asking about one search send one record; another search sends its own', async () => {
+      const input = searchInput();
+      const hook = permissionHook(input);
+      const gate = permissionGate(input);
+      const ask = async (id: string, query: string) => {
+        await hook({ hook_event_name: 'PreToolUse', tool_name: 'WebSearch', tool_input: { query }, tool_use_id: id } as unknown as
+          Parameters<typeof hook>[0], id, { signal });
+        await gate('WebSearch', { query }, { signal, toolUseID: id } as unknown as Parameters<typeof gate>[2]);
+        await decideTool(input, 'WebSearch', { query }, undefined, id);
+      };
+      seen.length = 0;
+      await ask('tu_a', '台北 天氣');
+      await ask('tu_b', '0912-345-678');
+      await ask('tu_c', '台北 天氣');
+      expect(seen).toEqual([used, refusedStep('phone'), used]);
+    });
+
+    it('Claude: the hook and canUseTool asking about one search at the same time send one record', async () => {
+      const input = searchInput();
+      const hook = permissionHook(input);
+      const gate = permissionGate(input);
+      const both = (id: string, query: string) => Promise.all([
+        hook({ hook_event_name: 'PreToolUse', tool_name: 'WebSearch', tool_input: { query }, tool_use_id: id } as unknown as
+          Parameters<typeof hook>[0], id, { signal }),
+        gate('WebSearch', { query }, { signal, toolUseID: id } as unknown as Parameters<typeof gate>[2]),
+      ]);
+      seen.length = 0;
+      await Promise.all([both('tu_p1', '台北 天氣'), both('tu_p2', '0912-345-678')]);
+      await both('tu_p1', '台北 天氣');
+      expect(seen).toEqual([used, refusedStep('phone')]);
+    });
+
+    it('Claude: a search whose record fails to send is blocked, also for a question at the same time; the next question sends it', async () => {
+      let fail = true;
+      const sent: BridgeEvent[] = [];
+      const input = { ...searchInput(), tools: { ...tools(), emit: (list: BridgeEvent[]) => {
+        if (fail) return Promise.reject(new Error('send failed'));
+        sent.push(...list);
+        return Promise.resolve({ results: [] });
+      } } };
+      const hook = permissionHook(input);
+      const gate = permissionGate(input);
+      const query = { query: '台北 天氣' };
+      const askHook = () => hook({ hook_event_name: 'PreToolUse', tool_name: 'WebSearch', tool_input: query, tool_use_id: 'tu_f1' } as
+        unknown as Parameters<typeof hook>[0], 'tu_f1', { signal });
+      const askGate = () => gate('WebSearch', query, { signal, toolUseID: 'tu_f1' } as unknown as Parameters<typeof gate>[2]);
+      const first = await Promise.allSettled([askHook(), askGate()]);
+      expect(first.map((result) => result.status)).toEqual(['rejected', 'rejected']);
+      expect(sent).toEqual([]);
+      fail = false;
+      expect(await askGate()).toEqual({ behavior: 'allow', updatedInput: query });
+      await askHook();
+      expect(sent).toEqual([used]);
+    });
+
+    it('Claude: a refused search does not end the run; a tool the task may not use still does', async () => {
+      const gate = permissionGate(searchInput({ action_level: 'A2' }));
+      const call = { signal: new AbortController().signal } as unknown as Parameters<typeof gate>[2];
+      expect(await gate('WebSearch', { query: '0912-345-678' }, call))
+        .toEqual({ behavior: 'deny', message: webSearchRefusedText.phone, interrupt: false });
+      expect(await gate('WebSearch', { query: '台北 天氣' }, call)).toEqual({ behavior: 'allow', updatedInput: { query: '台北 天氣' } });
+      expect(await gate('WebFetch', { url: 'https://example.com' }, call)).toMatchObject({ behavior: 'deny', interrupt: true });
+    });
+
+    it('Codex: a task with pinned memory gets no web search and no search rule', async () => {
+      const t = task({ ...on, memory: pinned });
+      const args = await codexArgs('codex-pinned', t);
+      expect(args).toContain('web_search="disabled"');
+      expect(args).not.toMatch(/web_search="(live|cached)"/);
+      const prompt = codexPrompt({ task: t }, []);
+      expect(prompt).not.toContain(webSearchRule);
+      expect(prompt).toContain('松仁路一百號');
+      // Claude keeps its search for the same task (the shared switch is unchanged); its gate checks the query.
+      expect(webSearchOn(t)).toBe(true);
+      const options = await claudeOptions({ model: '', cwd: dir, task: t, tools: tools() }, new AbortController());
+      expect(options.tools).toContain('WebSearch');
+      expect(options.systemPrompt).toContain(webSearchRule);
+    });
+
+    it('Codex: a task without pinned memory still gets web search and the search rule', async () => {
+      const t = task({ ...on, memory: { tools: true, pinned: [] } });
+      const args = await codexArgs('codex-no-pinned', t);
+      expect(args).toContain('web_search="cached"');
+      expect(args).not.toContain('web_search="disabled"');
+      expect(codexPrompt({ task: t }, [])).toContain(webSearchRule);
+    });
+
+    it('the search rule says not to put memory content in a query', () => {
+      expect(webSearchRule).toContain('也不要放你的記憶內容');
+      expect(agentInstructionsOf(task({ ...on, memory: pinned })).endsWith(webSearchRule)).toBe(true);
+    });
   });
 });

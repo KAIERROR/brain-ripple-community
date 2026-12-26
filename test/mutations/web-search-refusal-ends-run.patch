@@ -1,0 +1,16 @@
+# test: apps/bridge/test/web-search-switch.test.ts
+# expect-red: Claude: a refused search does not end the run; a tool the task may not use still does
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 3b6e1edd..e72b18b6 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -453,8 +453,7 @@ export function permissionGate(input: Run, onReject: () => void = () => undefine
+     if (decision.allow) return { behavior: 'allow', updatedInput: toolInput };
+     // Nobody said no to a step a takeover ended: the run goes on, or says what it still needs.
+     return { behavior: 'deny', message: decision.reason,
+-      interrupt: decision.reason !== takenOverText && decision.reason !== notBackText && decision.reason !== userMcpTakenOverText
+-        && !searchRefusals.has(decision.reason) };
++      interrupt: decision.reason !== takenOverText && decision.reason !== notBackText && decision.reason !== userMcpTakenOverText };
+   };
+ }
+ 

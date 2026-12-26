@@ -1,0 +1,15 @@
+# test: apps/bridge/test/web-search-switch.test.ts
+# expect-red: Claude: a query copying 10 characters of a pinned memory note is refused; 9 are allowed
+# expect-red: Claude: a query copying a note memory_search answered in this run is refused
+diff --git a/apps/bridge/src/search-query.ts b/apps/bridge/src/search-query.ts
+index dd1470cf..462bebcc 100644
+--- a/apps/bridge/src/search-query.ts
++++ b/apps/bridge/src/search-query.ts
+@@ -57,7 +57,6 @@ export function webSearchRefusalOf(toolInput: unknown, memory: readonly string[]
+   if (email.test(text)) return 'email';
+   if (nationalId.test(text)) return 'national_id';
+   if (phone.test(text)) return 'phone';
+-  if (copiesMemory(query, memory)) return 'memory';
+   return null;
+ }
+ 

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/web-search-switch.test.ts
+# expect-red: Codex: a task with pinned memory gets no web search and no search rule
+diff --git a/apps/bridge/src/codex.ts b/apps/bridge/src/codex.ts
+index 85fc6131..9b3b48c7 100644
+--- a/apps/bridge/src/codex.ts
++++ b/apps/bridge/src/codex.ts
+@@ -76,7 +76,7 @@ export function codexPrompt(input: Pick<Run, 'task' | 'saved'>, instructions: re
+ 
+ // Codex runs its searches itself, so the Bridge never sees a Codex query and cannot check it against the pinned
+ // memory: a task with pinned memory gets no web search on Codex.
+-export const codexWebSearchOn = (task: Run['task']) => webSearchOn(task) && (task.memory?.pinned.length ?? 0) === 0;
++export const codexWebSearchOn = (task: Run['task']) => webSearchOn(task);
+ 
+ class Restart extends Error {}
+ 

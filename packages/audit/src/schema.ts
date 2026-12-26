@@ -101,6 +101,7 @@ export const auditActions = [
   'payment.requested', 'payment.card_fill_allowed', 'payment.submitted', 'payment.voided',
   'tenant.external_service_changed',
   'task.external_service_used', 'task.external_service_unexpected',
+  'task.external_service_refused',
   'promotion.requested', 'promotion.accepted', 'promotion.declined', 'promotion.withdrawn', 'promotion.expired',
   'kb.doc_shared_by_mention',
   'kb.share_revoked',
@@ -421,6 +422,11 @@ const metadata = z.union([
     service: z.enum(['web_search']),
     engine: z.enum(['claude', 'codex', 'gemini', 'mock']).optional(),
     reason: z.enum(['switch_off', 'secret', 'local', 'a0']).optional(),
+  }),
+  z.strictObject({
+    service: z.enum(['web_search']),
+    engine: z.enum(['claude', 'codex', 'gemini', 'mock']).optional(),
+    refused: z.enum(['email', 'phone', 'national_id', 'secret', 'memory', 'invalid']),
   }),
   z.strictObject({
     pattern_count: z.number().int().nonnegative().max(100),
