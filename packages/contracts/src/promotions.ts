@@ -129,3 +129,4 @@ export const promotionApiPaths = {
   decline: (id: string) => `/api/promotions/${id}/decline`,
   withdraw: (id: string) => `/api/promotions/${id}/withdraw`,
 } as const;
+
