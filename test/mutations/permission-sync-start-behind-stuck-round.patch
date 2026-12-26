@@ -1,0 +1,15 @@
+# test: apps/api/test/authz-sync-limits.integration.ts
+# expect-red: a start after such a stop does not wait for the round that has not come back
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -676,9 +676,6 @@
+     clearInterval(this.timer);
+     clearInterval(this.lookTimer);
+     const { running, looking } = this;
+-    // The next start does not wait for what is still under way.
+-    this.running = new Turns();
+-    this.looking = new Turns();
+     const hasEnded = await endsWithin(async () => {
+       await running;
+       await looking;
