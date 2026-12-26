@@ -295,7 +295,8 @@ p.connection { margin: 0 0 10px; }
 .rich-input { min-height: 2.6rem; max-height: 14rem; overflow-y: auto; border: 1px solid var(--c-control); border-radius: 7px; background: var(--c-input); padding: .55rem .75rem; white-space: pre-wrap; word-break: break-word; }
 .rich-input:focus-visible { outline: 3px solid var(--c-focus); outline-offset: 1px; }
 .rich-input p { margin: 0; }
-.rich-input p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: var(--c-text-3); float: left; height: 0; pointer-events: none; }
+/* The negative margin lets the caret stand at the start of the hint, while the box still grows to show all of a long one. */
+.rich-input p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: var(--c-text-3); float: left; width: 100%; margin-right: -100%; pointer-events: none; }
 .mention-menu { position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 2; list-style: none; margin: 0; padding: 4px; min-width: 200px; background: var(--c-raised); border: 1px solid var(--c-line-strong); border-radius: 8px; box-shadow: 0 6px 18px var(--c-shadow); }
 .mention-menu li { padding: 6px 10px; border-radius: 5px; cursor: pointer; }
 .mention-menu [aria-selected="true"] { background: var(--c-selected); }
