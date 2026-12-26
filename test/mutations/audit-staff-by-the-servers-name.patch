@@ -1,0 +1,15 @@
+# test: apps/web/src/audit/audit-page.test.tsx
+# expect-red: the 幕僚 is called 我的幕僚 in the records too, and any other Agent keeps the name that the server gives
+diff --git a/apps/web/src/audit/audit-rows.ts b/apps/web/src/audit/audit-rows.ts
+index 7b8033c57..02187e9bb 100644
+--- a/apps/web/src/audit/audit-rows.ts
++++ b/apps/web/src/audit/audit-rows.ts
+@@ -20,7 +20,7 @@ export function namesOf(
+   const kinds = new Map(loaded.map(agent => [agent.id, agent.kind]));
+   const agents = new Map(pages.flatMap(page => page.agents).map(({ id, name }) => {
+     const kind = kinds.get(id);
+-    return [id, kind ? withShownName({ kind, name }).name : name] as const;
++    return [id, kind ? { kind, name }.name : name] as const;
+   }));
+   return {
+     person(id) {

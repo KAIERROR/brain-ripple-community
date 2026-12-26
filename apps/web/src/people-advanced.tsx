@@ -74,11 +74,12 @@ export function AdminHandover({ members, me, settings, busy, error, onPeople, on
   );
 }
 
-export function PeopleAdvanced({ api, me, settings, changes, changesProblem, onChanges, onSettings, onPeople, onOrgUnits, onStale }: {
+export function PeopleAdvanced({ api, me, settings, changes, changesProblem, onChanges, onSettings, onPeople, onOrgUnits, onAudit, onStale }: {
   api: MembersApi; me: string; settings: TierSettings | undefined;
   /** Read by the page, which also shows their number on the tab. */
   changes: readonly TierChange[] | undefined; changesProblem: string; onChanges: () => void;
-  onSettings: (settings: TierSettings) => void; onPeople: () => void; onOrgUnits: () => void; onStale: () => void;
+  onSettings: (settings: TierSettings) => void; onPeople: () => void; onOrgUnits: () => void; onAudit: () => void;
+  onStale: () => void;
 }) {
   const [members, setMembers] = useState<MemberWithTier[]>();
   const [problem, setProblem] = useState('');
@@ -127,6 +128,10 @@ export function PeopleAdvanced({ api, me, settings, changes, changesProblem, onC
         <div><h2 id="org-units-heading">部門與專案</h2><p className="muted">分部門、開專案</p></div>
         <button type="button" className="outline" aria-label="打開部門與專案" onClick={onOrgUnits}>打開 ›</button>
       </section>
+      {settings?.admin_user_id === me && <section aria-labelledby="audit-heading" className="people-card people-link">
+        <div><h2 id="audit-heading">稽核紀錄</h2><p className="muted">查誰做了什麼、哪些事被擋下</p></div>
+        <button type="button" className="outline" aria-label="打開稽核紀錄" onClick={onAudit}>打開 ›</button>
+      </section>}
       {members && <AdminHandover members={members} me={me} settings={settings} busy={handing.busy} error={handing.error}
         onPeople={onPeople} onHandOver={(target, human) => {
           setDone('');
