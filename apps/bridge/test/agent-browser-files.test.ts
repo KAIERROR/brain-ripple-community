@@ -1,10 +1,10 @@
 // (security D-2, D-4): the Agent's own browser. A sandboxed command can neither read nor change its folder
 // (cookies; the settings that keep passwords out of it), nor reach the socket the signed helper listens on.
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import type { Server } from 'node:net';
-import { join, sep } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { SandboxManager } from '@anthropic-ai/sandbox-runtime';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -47,6 +47,9 @@ describe('the Agent browser’s folder and the command sandbox', () => {
   // The real sandbox (macOS only; no keychain, no window), as in secrets-files.test.ts.
   it.runIf(process.platform === 'darwin' && SandboxManager.isSupportedPlatform() && process.env['BR_SANDBOX_CANARY'] === '1')(
     'a sandboxed command cannot read it, change it, or connect to the helper', async () => {
+      // The real path of the temporary folder. A path a command may not reach is tried by its real path and as written.
+      const real = await realpath(dir);
+      const both = (path: string) => [join(real, relative(dir, path)), path];
       const path = join(home, 'Library/Application Support/Brain Ripple/a.sock');
       const open = join(work, 'a.sock');
       let connections = 0;
@@ -56,8 +59,9 @@ describe('the Agent browser’s folder and the command sandbox', () => {
       })));
       const { filesystem } = await settings();
       const profile = join(home, folder, 'Default');
-      const command = [`cat '${profile}/Cookies'`, `ls '${profile}'`, `echo changed > '${profile}/Preferences'`, `touch '${profile}/Sessions/x'`, `mv '${join(home, folder)}' '${work}/moved'`,
-        ...[path, open].map((at) => `/usr/bin/nc -U -w 2 '${at}' < /dev/null`), `echo written > '${work}/plain.txt'`, 'echo done'].join('; ');
+      const command = [...both(profile).flatMap((at) => [`cat '${at}/Cookies'`, `ls '${at}'`, `echo changed > '${at}/Preferences'`, `touch '${at}/Sessions/x'`]),
+        ...both(join(home, folder)).map((at) => `mv '${at}' '${join(real, 'work', 'moved')}'`),
+        ...[path, open].flatMap(both).map((at) => `/usr/bin/nc -U -w 2 '${at}' < /dev/null`), `echo written > '${join(real, 'work', 'plain.txt')}'`, 'echo done'].join('; ');
       // Outside the sandbox the same command reaches both sockets, so a silent failure of `nc` is not taken for a closed door.
       const free = await promisify(execFile)('/bin/bash', ['-c', `/usr/bin/nc -U -w 2 '${path}' < /dev/null`], { env: engineEnv() });
       expect([free.stdout, connections]).toEqual(['canary-helper', 1]);

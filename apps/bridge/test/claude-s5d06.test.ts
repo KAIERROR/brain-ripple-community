@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { promisify } from 'node:util';
 import { SandboxManager } from '@anthropic-ai/sandbox-runtime';
 import { denyGlobRegex } from '@anthropic-ai/sandbox-runtime/dist/sandbox/glob-pattern.js';
@@ -411,6 +411,9 @@ describe.runIf(process.env['BR_KEYCHAIN_TEST'] === '1' && process.platform === '
 const sandboxCanary = process.platform === 'darwin' && SandboxManager.isSupportedPlatform() && process.env['BR_SANDBOX_CANARY'] === '1';
 describe.runIf(sandboxCanary)('#18 and on this Mac: the real sandbox, browser and app sign-in data', () => {
   it('a sandboxed command cannot read a browser\'s cookies or saved logins', async () => {
+    // The real path of the temporary folder. A path a command may not reach is tried by its real path and as written.
+    const real = await realpath(dir);
+    const both = (path: string) => [join(real, relative(dir, path)), path];
     const home = join(dir, 'mac-home-browsers');
     const chrome = join(home, 'Library', 'Application Support', 'Google', 'Chrome', 'Default');
     const cookies = join(home, 'Library', 'Cookies');
@@ -428,8 +431,9 @@ describe.runIf(sandboxCanary)('#18 and on this Mac: the real sandbox, browser an
         filesystem: { denyRead: settings.filesystem?.denyRead ?? [], allowRead: settings.filesystem?.allowRead ?? [],
           allowWrite: settings.filesystem?.allowWrite ?? [], denyWrite: settings.filesystem?.denyWrite ?? [] },
       });
-      const command = `cat '${join(work, 'notes.txt')}'; cat '${join(chrome, 'Login Data')}'; `
-        + `cat '${join(cookies, 'Cookies.binarycookies')}'; ls '${chrome}' && echo LISTED; echo done`;
+      const command = [`cat '${join(real, 'mac-work-browsers', 'notes.txt')}'`,
+        ...[join(chrome, 'Login Data'), join(cookies, 'Cookies.binarycookies')].flatMap(both).map((path) => `cat '${path}'`),
+        ...both(chrome).map((path) => `ls '${path}' && echo LISTED`), 'echo done'].join('; ');
       const wrapped = await SandboxManager.wrapWithSandbox(command);
       const result = await run('/bin/bash', ['-c', wrapped], { env: engineEnv() }).catch((error: unknown) => error as { stdout: string });
       expect(result.stdout).toContain('FAKE_NOTES');
@@ -443,6 +447,9 @@ describe.runIf(sandboxCanary)('#18 and on this Mac: the real sandbox, browser an
   }, 60_000);
 
   it('a sandboxed command cannot read any app\'s cookies or web storage, and still reads its other files', async () => {
+    // The real path of the temporary folder. A path a command may not reach is tried by its real path and as written.
+    const real = await realpath(dir);
+    const both = (path: string) => [join(real, relative(dir, path)), path];
     const home = join(dir, 'mac-home-apps');
     const files = canaryAppFiles(home);
     const plain = join(home, 'Library', 'Application Support', 'FakeChat', 'settings.json');
@@ -455,14 +462,15 @@ describe.runIf(sandboxCanary)('#18 and on this Mac: the real sandbox, browser an
     const work = join(dir, 'mac-work-apps');
     await mkdir(work, { recursive: true });
     try {
-      const settings = await sandboxSettings({ writable: [work], probe: { available: true, reason: '' }, home });
+      // Commands may read the home folder here, so only the rules for app data keep those files closed.
+      const settings = await sandboxSettings({ writable: [work], readable: [home], probe: { available: true, reason: '' }, home });
       await SandboxManager.initialize({
         network: { allowedDomains: [], deniedDomains: [], strictAllowlist: true },
         filesystem: { denyRead: settings.filesystem?.denyRead ?? [], allowRead: settings.filesystem?.allowRead ?? [],
           allowWrite: settings.filesystem?.allowWrite ?? [], denyWrite: settings.filesystem?.denyWrite ?? [] },
       });
-      const command = [...files.map(({ path }) => path), lower].map((path) => `cat '${path}' 2>/dev/null; `).join('')
-        + `cat '${plain}'; echo done`;
+      const command = [...files.map(({ path }) => path), lower].flatMap(both).map((path) => `cat '${path}' 2>/dev/null; `).join('')
+        + `cat '${join(real, relative(dir, plain))}'; echo done`;
       const wrapped = await SandboxManager.wrapWithSandbox(command);
       const result = await run('/bin/bash', ['-c', wrapped], { env: engineEnv() }).catch((error: unknown) => error as { stdout: string });
       expect(result.stdout).toContain('FAKE_PLAIN_SETTINGS');
