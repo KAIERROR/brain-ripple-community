@@ -13,4 +13,4 @@ diff --git a/apps/web/src/human-press.ts b/apps/web/src/human-press.ts
 +  kind: card.kind === 'computer_use' || card.allow_tool_bridge_id ? 'computer_use_step' : 'approval', id: card.id, answer: 'approve', issued_at: card.created_at,
  });
  
- let signer: Pick<DesktopProofFields, 'tenant_id' | 'user_id'> | undefined;
+ /** 'conversation_tool': every later call of the card's MCP tool in this conversation, for 24 hours. */

@@ -1,0 +1,14 @@
+# test: apps/web/src/sign-cards.test.tsx
+# expect-red: 整段對話的允許沒有簽名就不送：瀏覽器、不知道是誰、沒配對、App 拒絕
+diff --git a/apps/web/src/human-press.ts b/apps/web/src/human-press.ts
+--- a/apps/web/src/human-press.ts
++++ b/apps/web/src/human-press.ts
+@@ -139,7 +139,7 @@ export const notSignedText = '這台 Mac 沒有簽名，沒有送出。請重新
+  * One press is checked once: desktop_confirm checks the click itself, so confirm_human_click is not asked first. */
+ export function signedByHuman(action: HumanAction, about: SignedAnswer, event: ButtonClick, scope: SignedScope = 'once'): Promise<string | undefined> {
+   const withoutProof = (click: ButtonClick) =>
+-    scope === 'once' ? confirmedUnsigned(action, about, click) : Promise.reject(new HumanPressRefused(notSignedText));
++    confirmedUnsigned(action, about, click);
+   if (!isTauri()) return scope === 'once' ? Promise.resolve(undefined) : withoutProof(event); // no app to confirm with
+   const { left, top, width, height } = event.currentTarget.getBoundingClientRect();
+   const rect = { left, top, width, height };

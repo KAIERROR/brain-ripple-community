@@ -98,12 +98,16 @@ test('the list comes from the server; 收回 sends DELETE, reads the list again,
 });
 
 test('MCP tools of the same name are told apart by their code; 收回 takes back only that one', async ({ browser }) => {
-  const { sent, cu } = await open(browser, fakeServer([grant('cug_a', 'Safari')], 200,
+  const { page, sent, cu } = await open(browser, fakeServer([grant('cug_a', 'Safari')], 200,
     [mcpGrant('cug_m1', '0a1b'.repeat(8), 'search_docs'), mcpGrant('cug_m2', '2c3d'.repeat(8), 'search_docs')]));
   const list = cu.getByRole('list', { name: '這次對話都允許' });
   await expect(list.getByRole('listitem').filter({ hasText: '擴充工具 search_docs' })).toHaveCount(2);
   await expect(cu.getByText(stays, { exact: true })).toBeVisible();
   await list.screenshot({ path: test.info().outputPath('grants-app-and-mcp.png') });
+  // The page scrolls inside .main, so a section taller than the window is pictured at the wrong place. Make room for all of it.
+  await page.setViewportSize({ width: 1280, height: 1600 });
+  await cu.scrollIntoViewIfNeeded();
+  await expect(cu).toBeInViewport({ ratio: 0.99 });
   await cu.screenshot({ path: test.info().outputPath('grants-section-wide.png') });
   await list.getByRole('listitem').filter({ hasText: '擴充工具代號 2c3d2c3d。' }).getByRole('button', { name: '收回' }).click();
   await expect(list.getByRole('listitem')).toHaveCount(2);

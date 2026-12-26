@@ -1,0 +1,14 @@
+# test: apps/web/src/cards/allow-tool.test.tsx
+# expect-red: 這台 Mac 沒有配對：不出現
+diff --git a/apps/web/src/cards/allow-tool.tsx b/apps/web/src/cards/allow-tool.tsx
+--- a/apps/web/src/cards/allow-tool.tsx
++++ b/apps/web/src/cards/allow-tool.tsx
+@@ -12,7 +12,7 @@
+  *  version too) is a no. */
+ export function onThisMac(bridgeId: string): Promise<boolean> {
+   if (!isTauri()) return Promise.resolve(false);
+-  return tauriDesktop().call('this_bridge', {}).then(here => here.bridge_id === bridgeId && !here.repair_needed, () => false);
++  return tauriDesktop().call('this_bridge', {}).then(here => (here.bridge_id ?? bridgeId) === bridgeId && !here.repair_needed, () => false);
+ }
+ 
+ /** 「這次對話、這個工具都允許」 on an MCP card: only in the app on the Mac that opened the card. Elsewhere the card keeps its
