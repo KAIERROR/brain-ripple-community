@@ -1,0 +1,2 @@
+test/mutations/messages-invite-for-everyone.patch
+test/mutations/shortcut-entry-opens-nothing.patch
