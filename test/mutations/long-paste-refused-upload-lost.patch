@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/long-paste.test.tsx
+# expect-red: a paste that could not be uploaded can still be put back
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 131fd7273..da15cf726 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -423,7 +423,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+                   {file.record && <small>{dataWords[file.record.data_level]}</small>}
+                   <small>{{ uploading: '上傳中…', ready: '已上傳', rejected: '不能附' }[file.status]}</small>
+                   {file.reason && <small className="reason">{file.reason}</small>}
+-                  {file.pasted !== undefined && (
++                  {file.pasted !== undefined && file.status !== 'rejected' && (
+                     <BackToText name={file.name} pasted={file.pasted} typed={text} limit={boxLimit} disabled={sending} onBack={back => {
+                       setFiles(items => items.filter(entry => entry.key !== file.key));
+                       draftStore.set(draftKey, back);

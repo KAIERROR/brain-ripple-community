@@ -338,6 +338,39 @@ test('A8 附檔：標等級與上傳狀態，被拒要說原因，上傳完才�
   await expect(page.getByRole('list', { name: '這則的附檔' })).toContainText('機密-報價.md');
 });
 
+test('a long paste for an Agent is listed as a file and can be put back into the box; one with a key in it is neither', async ({ page }) => {
+  const box = await openDm(page, '研究助理');
+  const paste = (text: string) => box.evaluate((element, given) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', given);
+    element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }));
+  }, text);
+  const files = page.getByRole('list', { name: '附檔', exact: true });
+  const long = '這是假資料。'.repeat(700);
+  await box.click();
+  // Made up here, in pieces, so that no scanner takes it for a real key.
+  await paste(long + ' sk-' + 'ant-api03-' + 'a1B2'.repeat(6));
+  await expect(page.getByRole('alert').filter({ hasText: '像是金鑰或密碼，沒有貼上' })).toBeVisible();
+  await expect(files).toHaveCount(0);
+  await expect(box).toHaveText('');
+
+  await paste(long);
+  const file = files.getByRole('listitem').filter({ hasText: '貼上的文字.txt' });
+  await expect(file).toContainText('已上傳', slow);
+  await expect(box).toHaveText('');
+  await expect(page.getByRole('status').filter({ hasText: '貼上的長文變成附檔了。' })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('long-paste-wide.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(file.getByRole('button', { name: '變回文字：貼上的文字.txt' })).toBeInViewport({ ratio: 1 });
+  await expect(file.getByRole('button', { name: '移除 貼上的文字.txt' })).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: test.info().outputPath('long-paste-narrow.png') });
+
+  await file.getByRole('button', { name: '變回文字：貼上的文字.txt' }).click();
+  await expect(files).toHaveCount(0);
+  await expect(box).toHaveText(long);
+});
+
 test('an upload over a limit says which limit in an Agent conversation, keeps the text and attaches nothing', async ({ page }) => {
   const box = await openDm(page, '研究助理');
   const draft = '整理這份檔案的重點';

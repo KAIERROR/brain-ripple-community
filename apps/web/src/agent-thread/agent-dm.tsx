@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { messageRemovedLabel } from '@brain-ripple/contracts/chat';
 import type { Channel } from '@brain-ripple/contracts/chat';
-import { attachmentRejectionMessages, dmCutNotice, dmDataLevel, dmDefaultAction, slashCommands } from '@brain-ripple/contracts/dm';
+import { attachmentRejectionMessages, dmCutNotice, dmDataLevel, dmDefaultAction, dmMaxAttachments, slashCommands } from '@brain-ripple/contracts/dm';
 import type { Attachment, DmLimits, DmSend } from '@brain-ripple/contracts/dm';
 import type { ActionLevel, DataLevel } from '@brain-ripple/contracts/policy';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
@@ -14,6 +14,7 @@ import { ApiFailure } from '../api.ts';
 import { approvalNotice, canDecideApproval, fillNotice, fillRows, fillTitle, hasApprovableDetail, isPaymentApproval } from '../cards/card-rules.ts';
 import { pressedByHuman } from '../human-press.ts';
 import { keyNotSentText, looksLikeKey } from '../composer/key-shapes.ts';
+import { BackToText, pastedFiles, PastedNote, useKeptPastes } from '../composer/pasted-text.tsx';
 import { RichInput } from '../composer/rich-input.tsx';
 import { backgroundChannelLevel, PersonalAiNotice } from '../personal-ai-notice.tsx';
 import { draftStore, sendDraft, useDraft } from '../mentions.tsx';
@@ -47,7 +48,11 @@ interface PendingFile {
   status: 'uploading' | 'ready' | 'rejected';
   reason?: string | undefined;
   record?: Attachment | undefined;
+  /** The text, when this file was made from a paste. */
+  pasted?: string | undefined;
 }
+/** How much one message to an Agent holds. */
+const boxLimit = 8000;
 
 function message(problem: unknown, fallback: string) {
   return problem instanceof ApiFailure || problem instanceof Error ? problem.message || fallback : fallback;
@@ -237,7 +242,8 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
     setAction('');
     setData('');
     setChannelId('');
-    setFiles([]);
+    // A paste that did not go with this message is nowhere else: it stays listed until sent, put back or removed.
+    setFiles(items => items.filter(item => item.pasted !== undefined && !attachmentIds.includes(item.record?.id ?? '')));
   }
 
   async function submit() {
@@ -289,8 +295,9 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
     if (limit.limited && Date.now() < limit.limited.retryAt) return;
     limit.clear();
     setSending(true);
+    let sent = false;
     try {
-      await sendDraft(draftKey, text, async () => {
+      sent = await sendDraft(draftKey, text, async () => {
         try {
           await send(body, readyFiles.map(file => file.id), true, skillId);
           return true;
@@ -303,6 +310,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
       });
     } finally {
       setSending(false);
+      answered(sent ? files.filter(file => file.status === 'ready') : []);
     }
   }
 
@@ -323,15 +331,16 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
     }
   }
 
-  function attach(chosen: FileList | null) {
-    for (const file of [...(chosen ?? [])]) {
+  function attach(chosen: readonly File[], pastes: readonly string[] = []) {
+    for (const [at, file] of chosen.entries()) {
       const key = crypto.randomUUID();
       const problem = attachmentProblem(file);
+      const pasted = pastes[at];
       if (problem) {
-        setFiles(items => [...items, { key, name: file.name, status: 'rejected', reason: problem }]);
+        setFiles(items => [...items, { key, name: file.name, status: 'rejected', reason: problem, pasted }]);
         continue;
       }
-      setFiles(items => [...items, { key, name: file.name, status: 'uploading' }]);
+      setFiles(items => [...items, { key, name: file.name, status: 'uploading', pasted }]);
       dm.upload(agent.id, file).then(record => {
         setFiles(items => items.map(item => item.key !== key ? item : record.status === 'ready'
           ? { ...item, status: 'ready', record }
@@ -341,6 +350,16 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
       });
     }
   }
+
+  /** A queued instruction takes no files, a message takes only so many, and one on its way clears them: then the paste is typed as before. */
+  function attachPaste(pasted: string) {
+    if (busy || sending || files.filter(file => file.status !== 'rejected').length >= dmMaxAttachments) return false;
+    attachPastes([pasted]);
+    return true;
+  }
+
+  function attachPastes(pastes: readonly string[]) { attach(pastedFiles(pastes, files), pastes); }
+  const answered = useKeptPastes(draftKey, files, sending, attachPastes);
 
   const uploading = files.some(file => file.status === 'uploading');
   const placeholder = busy ? '補充指示，按 Enter 排入；Agent 這一輪結束後再交給它' : `對「${agent.name}」說…`;
@@ -411,13 +430,20 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
                   {file.record && <small>{dataWords[file.record.data_level]}</small>}
                   <small>{{ uploading: '上傳中…', ready: '已上傳', rejected: '不能附' }[file.status]}</small>
                   {file.reason && <small className="reason">{file.reason}</small>}
+                  {file.pasted !== undefined && (
+                    <BackToText name={file.name} pasted={file.pasted} typed={text} limit={boxLimit} disabled={sending} onBack={back => {
+                      setFiles(items => items.filter(entry => entry.key !== file.key));
+                      draftStore.set(draftKey, back);
+                    }} />
+                  )}
                   <button type="button" aria-label={'移除 ' + file.name} onClick={() => { setFiles(items => items.filter(entry => entry.key !== file.key)); }}>×</button>
                 </li>
               ))}
             </ul>
           )}
-          <RichInput draftKey={draftKey} ariaLabel="給 Agent 的訊息" placeholder={placeholder} maxLength={8000} refuseKeys
-            candidates={() => []} onEnter={() => { void submit(); }} disabled={historyError} />
+          <PastedNote files={files}>{text.trim() === '' && '寫一句要 Agent 做什麼，就能送出。'}</PastedNote>
+          <RichInput draftKey={draftKey} ariaLabel="給 Agent 的訊息" placeholder={placeholder} maxLength={boxLimit} refuseKeys
+            onLongPaste={attachPaste} candidates={() => []} onEnter={() => { void submit(); }} disabled={historyError} />
           {/^\/[^\s/]*$/.test(text.trim()) && (
             <ul className="slash-menu" aria-label="指令">
               {slashCommands.filter(command => command.name.startsWith(text.trim().slice(1).toLowerCase())).map(command => (
@@ -454,7 +480,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
               </label>
             </ComposerMenu>
             <input ref={fileInput} type="file" multiple hidden aria-label="選擇附檔" accept=".txt,.md,.markdown,.pdf,image/*"
-              onChange={event => { attach(event.currentTarget.files); event.currentTarget.value = ''; }} />
+              onChange={event => { attach([...(event.currentTarget.files ?? [])]); event.currentTarget.value = ''; }} />
             <LevelsMenu data={data && dataWords[data]} action={action && actionWords[action]} automatic={
               <p className="muted dm-auto">
                 自動判斷：資料等級最高到「{dataWords[autoData]}」 · {actionPromise(onlyAsk ? 'ask' : action || effective.action_level)}

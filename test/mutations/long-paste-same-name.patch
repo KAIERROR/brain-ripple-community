@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/long-paste.test.tsx
+# expect-red: each long paste for an Agent is listed under a name of its own
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index fbe356bcf..84ac0284d 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -358,7 +358,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+     return true;
+   }
+ 
+-  function attachPastes(pastes: readonly string[]) { attach(pastedFiles(pastes, files), pastes); }
++  function attachPastes(pastes: readonly string[]) { attach(pastedFiles(pastes, []), pastes); }
+   const answered = useKeptPastes(draftKey, files, sending, attachPastes);
+ 
+   const uploading = files.some(file => file.status === 'uploading');

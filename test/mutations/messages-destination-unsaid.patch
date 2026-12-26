@@ -1,11 +1,11 @@
 # test: apps/web/src/conversation-header.test.tsx
 # expect-red: in 全部主題 the line under the box says where the message goes
 diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
-index 47c19611..75dfcc81 100644
+index 35347cc73..e66fde5b8 100644
 --- a/apps/web/src/conversation.tsx
 +++ b/apps/web/src/conversation.tsx
-@@ -1125,7 +1125,7 @@ export function Composer({ kind, draftKey, members, defaultTopic, destination, o
-               onChange={event => { attach(event.currentTarget.files); event.currentTarget.value = ''; }} />
+@@ -1172,7 +1172,7 @@ export function Composer({ kind, draftKey, members, defaultTopic, destination, o
+               onChange={event => { attach([...(event.currentTarget.files ?? [])]); event.currentTarget.value = ''; }} />
            </label>
          )}
 -        {destination && (gone

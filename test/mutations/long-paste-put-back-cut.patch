@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/long-paste.test.tsx
+# expect-red: a paste that does not fit in the box with what is typed stays a file, and the button says why
+diff --git a/apps/web/src/composer/pasted-text.tsx b/apps/web/src/composer/pasted-text.tsx
+index 8bb35949a..7d287e672 100644
+--- a/apps/web/src/composer/pasted-text.tsx
++++ b/apps/web/src/composer/pasted-text.tsx
+@@ -20,7 +20,7 @@ export function pastedFile(text: string, taken: readonly string[]): File {
+ /** What the box holds with the paste put back after what is typed there; null when that is over the box's limit. */
+ export function withPasteBack(typed: string, pasted: string, limit: number): string | null {
+   const text = typed === '' ? pasted : typed + '\n' + pasted;
+-  return text.length <= limit ? text : null;
++  return text.slice(0, limit);
+ }
+ 
+ /** On a file made from a paste. The box would cut what is over its limit, so then the button says why it does nothing. */

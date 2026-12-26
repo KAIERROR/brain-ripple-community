@@ -28,6 +28,7 @@ import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import type { Tier } from '@brain-ripple/contracts/members';
 import { holdsOpening, renamedFrom, renameLines } from './topic-rename.ts';
 import type { ChatState } from './use-chat.ts';
+import { BackToText, pastedFiles, PastedNote, useKeptPastes } from './composer/pasted-text.tsx';
 import { RichInput } from './composer/rich-input.tsx';
 import type { MentionCandidate } from './composer/rich-input.tsx';
 import { AgentAvatar } from './agent-avatar/agent-avatar.tsx';
@@ -1082,8 +1083,9 @@ export function Composer({ kind, draftKey, members, defaultTopic, destination, o
     if (limit.limited && Date.now() < limit.limited.retryAt) return;
     setSending(true);
     limit.clear();
+    let sent = false;
     try {
-      const sent = await sendDraft(draftKey, text, () => onSend(body, sendTopic, ready));
+      sent = await sendDraft(draftKey, text, () => onSend(body, sendTopic, ready));
       if (sent) {
         draftStore.set(topicDraftKey(draftKey), '');
         // Sent files belong to that message now; refused ones stay listed until removed.
@@ -1093,16 +1095,17 @@ export function Composer({ kind, draftKey, members, defaultTopic, destination, o
       if (!limit.take(problem)) throw problem;
     } finally {
       setSending(false);
+      answered(sent ? pending.filter(item => item.status === 'ready') : []);
     }
   }
 
-  function attach(chosen: FileList | null) {
-    if (!files || !chosen) return;
-    const room = dmPersonMaxFiles - pending.filter(item => item.status !== 'rejected').length;
-    [...chosen].forEach((file, index) => {
+  const room = dmPersonMaxFiles - pending.filter(item => item.status !== 'rejected').length;
+  function attach(chosen: readonly File[], pastes: readonly string[] = []) {
+    if (!files) return;
+    chosen.forEach((file, index) => {
       const key = `${file.name}:${String(Date.now())}:${String(index)}`;
       const problem = index >= room ? dmTooManyFiles : fileProblem(file);
-      setPending(current => [...current, { key, name: file.name, status: problem ? 'rejected' : 'uploading', reason: problem ?? undefined }]);
+      setPending(current => [...current, { key, name: file.name, status: problem ? 'rejected' : 'uploading', reason: problem ?? undefined, pasted: pastes[index] }]);
       if (problem) return;
       files.upload(file).then(
         result => {
@@ -1122,6 +1125,26 @@ export function Composer({ kind, draftKey, members, defaultTopic, destination, o
     });
   }
 
+  /**
+   * The paste is typed as before with no room for one more file, with a message on its way that clears them,
+   * and in a channel: the Agents mentioned there read the text of a message, not its files.
+   */
+  function attachPaste(pasted: string) {
+    if (kind !== 'dm' || !files || sending || room < 1) return false;
+    attachPastes([pasted]);
+    return true;
+  }
+
+  function attachPastes(pastes: readonly string[]) { attach(pastedFiles(pastes, pending), pastes); }
+
+  function remove(item: PendingFile) {
+    // An uploaded file that is not sent is dropped on the server too (best effort; it expires anyway).
+    if (files && item.record) void files.discard(item.record.id).catch(() => undefined);
+    if (item.status === 'uploading') removedWhileUploading.current.add(item.key);
+    setPending(current => current.filter(other => other.key !== item.key));
+  }
+  const answered = useKeptPastes(draftKey, pending, sending, attachPastes, remove);
+
   return (
     <form className="composer" aria-label="發送訊息" onSubmit={event => { event.preventDefault(); void submit(); }}>
       {pending.length > 0 && (
@@ -1130,30 +1153,31 @@ export function Composer({ kind, draftKey, members, defaultTopic, destination, o
             <li key={item.key} className={item.status}>
               📎 {item.name}{' '}
               <small>{item.status === 'uploading' ? '上傳中…' : item.status === 'ready' && item.record ? fileSize(item.record.size) : item.reason}</small>
-              <button type="button" className="link" aria-label={'移除 ' + item.name}
-                onClick={() => {
-                  // An uploaded file that is not sent is dropped on the server too (best effort; it expires anyway).
-                  if (files && item.record) void files.discard(item.record.id).catch(() => undefined);
-                  if (item.status === 'uploading') removedWhileUploading.current.add(item.key);
-                  setPending(current => current.filter(other => other.key !== item.key));
-                }}>移除</button>
+              {item.pasted !== undefined && (
+                <BackToText name={item.name} pasted={item.pasted} typed={text} limit={limits.body} disabled={sending} onBack={back => {
+                  remove(item);
+                  draftStore.set(draftKey, back);
+                }} />
+              )}{' '}
+              <button type="button" className="link" aria-label={'移除 ' + item.name} onClick={() => { remove(item); }}>移除</button>
             </li>
           ))}
         </ul>
       )}
+      <PastedNote files={pending} />
       {files && <FilesAudience seenBy={files.seenBy} files={pending} />}
       <div className="composer-input">
         <RichInput draftKey={draftKey} ariaLabel="訊息" placeholder="按 Enter 送出，打 @ 提及成員"
           maxLength={limits.body} candidates={candidates}
           emptyHint={kind === 'dm' ? '要找私訊外的人，請到頻道 @ 對方' : undefined}
-          onEnter={() => { void submit(); }} onMenuOpen={onMenuOpen} />
+          onEnter={() => { void submit(); }} onMenuOpen={onMenuOpen} onLongPaste={attachPaste} />
       </div>
       <div className="composer-row">
         {files && (
           <label className="attach-button" aria-label="附檔" title="附加檔案（文字、Markdown、PDF、圖片，每個最多 10 MB，一次最多 5 個）">
             <span aria-hidden="true">＋</span>
             <input type="file" multiple aria-label="附加檔案" accept=".txt,.md,.markdown,.pdf,.png,.jpg,.jpeg,.gif,.webp"
-              onChange={event => { attach(event.currentTarget.files); event.currentTarget.value = ''; }} />
+              onChange={event => { attach([...(event.currentTarget.files ?? [])]); event.currentTarget.value = ''; }} />
           </label>
         )}
         {destination && (gone
@@ -1191,6 +1215,8 @@ interface PendingFile {
   status: 'uploading' | 'ready' | 'rejected';
   record?: DmFile | undefined;
   reason?: string | undefined;
+  /** The text, when this file was made from a paste. */
+  pasted?: string | undefined;
 }
 
 /** Said once a file is picked, before it is sent: who will see it. Refused files are not sent, so they need no word. */

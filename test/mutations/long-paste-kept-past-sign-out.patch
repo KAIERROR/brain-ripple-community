@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/long-paste.test.tsx
+# expect-red: after a sign-out no long paste is listed again, whether its conversation was left before or after
+diff --git a/apps/web/src/composer/pasted-text.tsx b/apps/web/src/composer/pasted-text.tsx
+index 272b83f39..510d025b6 100644
+--- a/apps/web/src/composer/pasted-text.tsx
++++ b/apps/web/src/composer/pasted-text.tsx
+@@ -45,7 +45,6 @@ function keepListed<Item extends Listed>(box: Box<Item>, key: string) {
+   const left = box.files.filter(file => file.pasted !== undefined);
+   box.files = [];
+   // Signed out since: nothing is written back.
+-  if (box.session !== draftStore.session()) return;
+   for (const file of left) box.drop?.(file);
+   draftStore.keepPastes(key, left.flatMap(file => file.pasted ?? []));
+ }

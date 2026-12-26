@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/long-paste.test.tsx
+# expect-red: a long paste on a message that fails after its conversation was left is listed again; on one that arrives it is not
+diff --git a/apps/web/src/composer/pasted-text.tsx b/apps/web/src/composer/pasted-text.tsx
+index 7556e2b2a..2f1a7cf65 100644
+--- a/apps/web/src/composer/pasted-text.tsx
++++ b/apps/web/src/composer/pasted-text.tsx
+@@ -77,7 +77,6 @@ export function useKeptPastes<Item extends Listed>(
+   return (went: readonly Item[]) => {
+     const here = box.current;
+     here.sending = false;
+-    here.files = here.files.filter(file => !went.includes(file));
+     if (here.open) relistKept(here, key); else keepListed(here, key);
+   };
+ }
