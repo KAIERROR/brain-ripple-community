@@ -10,7 +10,7 @@ import {
   dmMessageRecord, dmRecord,
   memberList, mentionToken, messagePage, messageRecord, topicList, unreadEntry, unreadSummary,
 } from '@brain-ripple/contracts/chat';
-import { attachmentMaxBytes, attachmentUploadMaxBytes } from '@brain-ripple/contracts/attachments';
+import { attachmentMaxBytes, attachmentUploadMaxBytes, storageUsage } from '@brain-ripple/contracts/attachments';
 import { agentApiPaths, staffRequestResult, taskRecord } from '@brain-ripple/contracts/a2a';
 import { agentDetail } from '@brain-ripple/contracts/agents';
 import { bridgePairResult, claimResponse, eventsResponse } from '@brain-ripple/contracts/bridge';
@@ -928,6 +928,31 @@ void test('DM files are typed by content, sent once, readable by both people onl
   assert.deepEqual((await auditOf(sent.id)).at(-1), { action: 'dm_message.deleted', metadata: { conversation_id: dm.id, file_count: 2 } });
   const everything = JSON.stringify([await auditOf(note.id), await auditOf(picture.id), await auditOf(sent.id)]);
   assert.ok(!everything.includes('notes.txt') && !everything.includes('meeting notes'));
+});
+
+void test('a file in a DM changes no number of who uses the room, for a core member in that DM or outside it', async () => {
+  const dm = dmRecord.parse((await call('b', '/dms', { user_id: people.c.id })).json);
+  // The rows of the people of this file only: the workspace is shared with other tests.
+  const ids = new Set(Object.values(people).map((person) => person.id));
+  const rows = async (who: Person) => {
+    const { status, json } = await call(who, '/workspace/storage-usage');
+    assert.equal(status, 200, JSON.stringify(json));
+    return storageUsage.parse(json).items.filter((item) => ids.has(item.user_id ?? ''));
+  };
+  const first = await rows('a');
+  const same = async (step: string) => {
+    for (const reader of ['a', 'b'] as const) assert.deepEqual(await rows(reader), first, step + ', read by ' + reader);
+  };
+  await same('before the file');
+  const file = await ready('c', dm.id, 'room ' + run, 'room.txt', 'text/plain');
+  await same('uploaded');
+  const sent = await call('c', '/dms/' + dm.id + '/messages', { body: 'with a file', file_ids: [file.id] });
+  assert.equal(sent.status, 201, JSON.stringify(sent.json));
+  await same('sent');
+  assert.equal((await call('c', '/dm-messages/' + dmMessageRecord.parse(sent.json).id, undefined, 'DELETE')).status, 200);
+  await same('deleted');
+  // The person who uploaded it is not in the core tier and reads no numbers.
+  assert.equal((await call('c', '/workspace/storage-usage')).status, 403);
 });
 
 void test('an archived channel takes no post; its members still send, edit, attach and read in their DM', async () => {
