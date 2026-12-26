@@ -1,0 +1,15 @@
+# test: apps/desktop/src-tauri/tests/keys_move.rs
+# expect-red: a service the keychain cannot answer for is not taken as empty
+diff --git a/apps/desktop/src-tauri/src/keys.rs b/apps/desktop/src-tauri/src/keys.rs
+index 0000000..0000000 100644
+--- a/apps/desktop/src-tauri/src/keys.rs
++++ b/apps/desktop/src-tauri/src/keys.rs
+@@ -486,7 +486,7 @@ impl OldItems for OldService {
+         match self.run(&["find-generic-password", "-s", self.service])? {
+             (Some(NOT_FOUND), _) => return Ok(Vec::new()),
+             (Some(0), _) => {}
+-            _ => return Err(Unreadable),
++            _ => return Ok(Vec::new()),
+         }
+         // find-generic-password names only the first item: the list names every one.
+         // Names only (no -d): each value is read with find-generic-password, one account at a time.

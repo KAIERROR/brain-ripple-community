@@ -9,7 +9,7 @@ import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { apiKeyPattern, keychainStore } from '../src/api-key.ts';
+import { apiKeyPattern } from '../src/api-key.ts';
 import type { ApiKeyStore } from '../src/api-key.ts';
 import { approvalDetail, claudeEngine, permissionHook } from '../src/claude.ts';
 import { anthropicTeamId, atLeast, developerIdRequirement, inspectClaude, locateExecutable, parseVersion, requiredClaudeCode, signedBy, unsignedClaudePrompt } from '../src/claude-exec.ts';
@@ -48,8 +48,8 @@ function fakeQuery(seen: { options?: Record<string, unknown> }) {
 }
 const fakeKey = 'sk-ant-api03-' + 'T3stOnlyNotARealKey_'.repeat(3);
 const memoryStore = (saved: boolean): ApiKeyStore => ({
-  has: () => Promise.resolve(saved), set: () => Promise.resolve(), remove: () => Promise.resolve(true),
-  helper: () => '/usr/bin/security find-generic-password -s brain-ripple.claude-api-key -a default -w',
+  has: () => Promise.resolve(saved),
+  helper: () => '/usr/local/libexec/fake-api-key-helper',
 });
 
 let dir = '';
@@ -217,7 +217,6 @@ describe('F0 point 4, K-4: the user\'s own API key', () => {
     expect(apiKeyPattern.test(fakeKey)).toBe(true);
     expect(apiKeyPattern.test('sk-ant-x')).toBe(false);
     expect(apiKeyPattern.test(fakeKey + ' ; rm -rf /')).toBe(false);
-    expect(() => keychainStore('bad name')).toThrow();
   });
 });
 
@@ -373,14 +372,10 @@ describe.runIf(process.env['BR_KEYCHAIN_TEST'] === '1' && process.platform === '
     await run('/usr/bin/security', ['create-keychain', '-p', 's5d06-test', keychain]);
     try {
       await run('/usr/bin/security', ['unlock-keychain', '-p', 's5d06-test', keychain]);
-      const store = keychainStore('s5d06-test', keychain);
-      expect(await store.has()).toBe(false);
-      await store.set(fakeKey);
-      expect(await store.has()).toBe(true);
-      // The helper Claude Code runs prints the key; nothing else gets it.
-      const helped = await run('/bin/sh', ['-c', store.helper()]);
+      // A fake key in a throwaway keychain, the way a helper the app hands Claude Code could keep one.
+      await run('/usr/bin/security', ['add-generic-password', '-s', 's5d06-test', '-a', 'default', '-w', fakeKey, keychain]);
+      const helped = await run('/usr/bin/security', ['find-generic-password', '-s', 's5d06-test', '-a', 'default', '-w', keychain]);
       expect(helped.stdout.trim()).toBe(fakeKey);
-      expect(store.helper()).not.toContain(fakeKey);
 
       const settings = await sandboxSettings({ writable: [work], probe: { available: true, reason: '' }, home });
       await SandboxManager.initialize({
@@ -399,8 +394,6 @@ describe.runIf(process.env['BR_KEYCHAIN_TEST'] === '1' && process.platform === '
       expect(result.stdout).not.toContain(fakeKey);
       expect(result.stdout).not.toMatch(/ANTHROPIC_API_KEY|sk-ant-/);
       expect(await readFile(join(work, 'inside.txt'), 'utf8')).toBe('ok\n');
-      expect(await store.remove()).toBe(true);
-      expect(await store.has()).toBe(false);
     } finally {
       await SandboxManager.reset();
       await run('/usr/bin/security', ['delete-keychain', keychain]).catch(() => undefined);

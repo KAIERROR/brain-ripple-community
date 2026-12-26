@@ -1,0 +1,15 @@
+# test: apps/bridge/test/member-left.test.ts
+# expect-red: ends although the desktop app keeps stdin open
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+index 0000000..0000000 100644
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -225,7 +225,7 @@ try {
+     const kept = forgot.kept.length > 0;
+     if (desktop) {
+       // The app believes member_left only with this start's line key (stdin line 4).
+-      process.stdout.write('BRIDGE_STATUS ' + JSON.stringify({ running: 0, member_left: true, ...(stdin?.lineKey && { line_key: stdin.lineKey }), ...(kept && { data_kept: true, kept: forgot.kept }) }) + '\n');
++      process.stdout.write('BRIDGE_STATUS ' + JSON.stringify({ running: 0, member_left: true, ...(kept && { data_kept: true, kept: forgot.kept }) }) + '\n');
+     }
+     console.error(kept
+       ? '你已不是這個工作空間的成員，Bridge 停止接工作。有本機工作資料沒刪掉，下次啟動 Bridge 會再試一次；也可以自己刪除這些：\n'

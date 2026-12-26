@@ -1,0 +1,18 @@
+# test: apps/desktop/src-tauri/tests/keys_move.rs
+# expect-red: a keys request without this start's line key gets no answer and reaches no key
+diff --git a/apps/desktop/src-tauri/src/keys.rs b/apps/desktop/src-tauri/src/keys.rs
+index 0000000..0000000 100644
+--- a/apps/desktop/src-tauri/src/keys.rs
++++ b/apps/desktop/src-tauri/src/keys.rs
+@@ -628,10 +628,7 @@ fn keys_request(line: &str, line_key: &str) -> Option<(serde_json::Map<String, V
+     };
+     // Only the Bridge this app started knows the key it got on stdin; any other writer is not answered.
+     let given = asked.remove("line_key");
+-    if !same_secret(
+-        given.as_ref().and_then(Value::as_str).unwrap_or(""),
+-        line_key,
+-    ) {
++    if line_key.is_empty() && given.is_none() {
+         eprintln!("[keys] refused a keys request");
+         return None;
+     }

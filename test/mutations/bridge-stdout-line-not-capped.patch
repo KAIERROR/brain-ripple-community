@@ -1,0 +1,15 @@
+# test: apps/desktop/src-tauri/tests/bridge_lines.rs
+# expect-red: a stdout line past the cap or not text is dropped and the next still counts
+diff --git a/apps/desktop/src-tauri/src/bridge_lines.rs b/apps/desktop/src-tauri/src/bridge_lines.rs
+index 0000000..0000000 100644
+--- a/apps/desktop/src-tauri/src/bridge_lines.rs
++++ b/apps/desktop/src-tauri/src/bridge_lines.rs
+@@ -40,7 +40,7 @@ pub fn read_capped_line(
+             Some(at) => (&buf[..at], Some(at + 1)),
+             None => (buf, None),
+         };
+-        if !too_long && bytes.len() + part.len() <= max {
++        if !too_long {
+             bytes.extend_from_slice(part);
+         } else {
+             too_long = true;

@@ -1,6 +1,7 @@
 mod agent_browser;
 mod awake;
 mod bridge;
+mod bridge_lines;
 mod built_in_server;
 mod code_check;
 mod computer_use;
@@ -10,6 +11,7 @@ mod desktop_key;
 mod engine;
 mod extensions;
 mod folders;
+mod keys;
 mod login;
 #[cfg(target_os = "macos")]
 mod macos;
@@ -1241,6 +1243,14 @@ pub fn run() {
             });
             let line_handle = handle.clone();
             let listener_handle = handle.clone();
+            // The pairing token, the API key and the MCP keys move from the login keychain into the helper's group
+            // once, off the main thread (the keychain may show a prompt). Every token read and write waits for it,
+            // and the Bridge, the only reader of the other keys, starts after a token read.
+            let moved = Arc::new(keys::MoveDone::default());
+            let token_store: Arc<dyn bridge::TokenStore> = Arc::new(keys::AfterMove {
+                tokens: keys::token_store(),
+                moved: moved.clone(),
+            });
             let supervisor = Supervisor::new(
                 Arc::new(move |status: BridgeStatus| {
                     let handle = listener_handle.clone();
@@ -1256,9 +1266,27 @@ pub fn run() {
                         }
                     });
                 }),
-                Arc::new(bridge::Keychain::default()),
+                token_store,
                 Arc::new(move |line| computer_use_app::on_line(&line_handle, line)),
             );
+            supervisor.set_keys_left_file(path.with_file_name("mcp-keys-left"));
+            {
+                let supervisor = supervisor.clone();
+                let tries = path.with_file_name("keys-move-tries");
+                thread::spawn(move || {
+                    let _open = keys::OpensWhenDropped(moved);
+                    // A key that differs, or a move that stopped trying, is shown on the settings page.
+                    let not_moved = keys::Helper::bundled().is_some_and(|helper| {
+                        let old = keys::OldPlaces {
+                            token: &bridge::Keychain::default(),
+                            api_key: &keys::OldService::new(keys::OLD_API_KEY_SERVICE),
+                            user_mcp: &keys::OldService::new(keys::OLD_USER_MCP_SERVICE),
+                        };
+                        keys::keys_not_moved(keys::move_at_start(&helper, &old, &tries), &tries)
+                    });
+                    supervisor.set_keys_not_moved(not_moved);
+                });
+            }
             let tray = tray::build(&handle, initial.keep_awake, supervisor.status())?;
             let server_path = path.with_file_name("server.json");
             let (page, (api, web)) = startup_server(
@@ -2061,6 +2089,25 @@ mod tests {
             );
             assert!(source.contains(&start), "{change}");
         }
+    }
+
+    #[test]
+    fn the_keys_move_off_the_main_thread_and_the_token_waits_for_it() {
+        let source: String = include_str!("lib.rs").split_whitespace().collect();
+        let setup = source
+            .split("letmoved=Arc::new(keys::MoveDone::default());")
+            .nth(1)
+            .unwrap();
+        assert!(setup.contains("tokens:keys::token_store(),moved:moved.clone(),"));
+        let spawned = setup
+            .split("thread::spawn(move||{let_open=keys::OpensWhenDropped(moved);")
+            .nth(1)
+            .expect("the keys move in a thread of their own");
+        assert!(spawned
+            .split("});")
+            .next()
+            .unwrap()
+            .contains("keys::move_at_start(&helper,&old,&tries)"));
     }
 
     #[test]

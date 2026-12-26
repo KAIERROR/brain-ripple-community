@@ -1,6 +1,5 @@
-import type * as childProcess from 'node:child_process';
-import { EventEmitter } from 'node:events';
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,49 +7,62 @@ import { inspect } from 'node:util';
 import { mcpServerKey, mcpTargetNorm, mcpTools } from '@brain-ripple/contracts/mcp-identity';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { serveDesktop, type ChannelLine } from '../src/desktop-channel.ts';
 import { engineEnv } from '../src/engine.ts';
 import { openUserMcps } from '../src/user-mcp-connect.ts';
-import { userMcpEntries, userMcpKeyService, userMcpKeyStore, type UserMcpSetting } from '../src/user-mcp-keys.ts';
+import { appKeyStore, keysDeletedByApp, keysPrefix, noKeyStore, userMcpEntries, type UserMcpSetting } from '../src/user-mcp-keys.ts';
 
-const keychain = vi.hoisted(() => ({
-  items: new Map<string, string>(), argv: [] as string[][], lines: [] as string[], options: [] as object[],
-  /** Set: every command ends with this code. */
-  code: undefined as number | null | undefined,
-  /** What `security default-keychain` prints. */
-  defaultKeychain: '',
-  /** What reaches the keychain in place of the password. */
-  stores: (text: string) => text,
-}));
-vi.mock('node:child_process', async original => {
-  const real = await original<typeof childProcess>();
-  /** The commands the Bridge uses, with the real exit code for "no such item". */
-  const security = (words: string[]): [number, string] => {
-    const value = (name: string) => words[words.indexOf(name) + 1] ?? '';
-    const name = value('-s') + '/' + value('-a');
-    if (words[0] === 'default-keychain') return [0, keychain.defaultKeychain];
-    if (words[0] === 'add-generic-password') { keychain.items.set(name, keychain.stores(value('-w'))); return [0, '']; }
-    const found = keychain.items.get(name);
-    if (found === undefined) return [44, ''];
-    if (words[0] === 'delete-generic-password') { keychain.items.delete(name); return [0, '']; }
-    return [0, words.includes('-w') ? found + '\n' : ''];
-  };
-  return {
-    ...real,
-    spawn: (file: string, args: string[], options: object) => {
-      if (file !== '/usr/bin/security') return real.spawn(file, args, options);
-      keychain.argv.push(args);
-      keychain.options.push(options);
-      const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stdin: Object.assign(new EventEmitter(), {
-        end: (line: string) => {
-          if (line) keychain.lines.push(line);
-          const [code, out] = keychain.code === undefined ? security(args[0] === '-i' ? line.trim().split(' ') : args) : [keychain.code, ''];
-          queueMicrotask(() => { if (out) child.stdout.emit('data', Buffer.from(out)); child.emit('close', code); });
-        },
-      }) });
-      return child;
-    },
-  };
-});
+/** The desktop app as keys.rs answers: one value a setting, given only to the setting and the server it names. */
+const app = {
+  items: new Map<string, string>(), lines: [] as string[],
+  /** failed: every answer is "failed". silent: no answer comes. A function: this answer line for this id. */
+  mode: 'normal' as 'normal' | 'failed' | 'silent' | ((id: string) => string),
+  /** What the app keeps in place of the value it was given. */
+  stores: (value: string) => value,
+};
+// Fake line key (stdin line 4): keys.rs answers nothing without it.
+const lineKey = 'ab'.repeat(16);
+const named = (value: string) => JSON.parse(Buffer.from(value, 'base64').toString()) as { setting?: unknown; server_key?: unknown };
+function answerOf(line: string) {
+  expect(line.startsWith(keysPrefix) && line.endsWith('\n')).toBe(true);
+  const asked = JSON.parse(line.slice(keysPrefix.length)) as Record<string, string>;
+  const { id = '', op, setting = '', server_key } = asked;
+  if (asked['line_key'] !== lineKey) return undefined;
+  const reply = (answer: string, value?: string) => JSON.stringify({ keys: id, answer, ...(value !== undefined && { value }) });
+  if (app.mode === 'silent') return undefined;
+  if (typeof app.mode === 'function') return app.mode(id);
+  if (app.mode === 'failed') return reply('failed');
+  const kept = app.items.get(setting);
+  if (op === 'read') {
+    if (kept === undefined) return reply('none');
+    try {
+      const of = named(kept);
+      return of.setting === setting && of.server_key === server_key ? reply('ok', kept) : reply('none');
+    } catch {
+      return reply('none');
+    }
+  }
+  if (op === 'store') {
+    const of = named(asked['value'] ?? '');
+    if (of.setting !== setting || of.server_key !== server_key) return reply('failed');
+    app.items.set(setting, app.stores(asked['value'] ?? ''));
+    return reply('ok');
+  }
+  app.items.delete(setting);
+  return reply('ok');
+}
+/** The Bridge's store with the app on the other end; `waitMs` short so a silent app ends a test quickly. */
+const appStore = (waitMs = 200) => {
+  const keys = appKeyStore(line => {
+    app.lines.push(line);
+    const answer = answerOf(line);
+    if (answer !== undefined) setTimeout(() => { keys.answer(answer); }, 1);
+  }, lineKey, waitMs);
+  return keys;
+};
+/** How each of `waits` ended, or "still waiting" when one has not by the next turn of the event loop. */
+const ended = (waits: Promise<unknown>[]) =>
+  Promise.race([Promise.allSettled(waits), new Promise(done => { setImmediate(() => { done('still waiting'); }); })]);
 
 const fake = fileURLToPath(new URL('./fake-user-mcp.ts', import.meta.url));
 const tools = async () => (await mcpTools([{ name: 'look', description: 'looks', inputSchema: { type: 'object' } }])).tools;
@@ -60,22 +72,18 @@ const one = 'account-1';
 const two = 'account-2';
 const server = 'a'.repeat(32);
 
+/** How many keys requests the app answers at once, from its own source. */
+const takesAtOnce = Number(/^const KEYS_IN_FLIGHT: usize = (\d+);$/m.exec(
+  readFileSync(new URL('../../desktop/src-tauri/src/bridge.rs', import.meta.url), 'utf8'))?.[1]);
+
 let dir = '';
-/** A home folder of this test, with a file where macOS keeps the login keychain. */
-const keychains = () => join(dir, 'home', 'Library', 'Keychains');
-const printed = (path: string) => `    "${path}"\n`;
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'user-mcp-keys-'));
-  await mkdir(keychains(), { recursive: true });
-  await writeFile(join(keychains(), 'login.keychain-db'), '');
-  vi.stubEnv('HOME', join(dir, 'home'));
-  keychain.defaultKeychain = printed(join(keychains(), 'login.keychain-db'));
 });
 afterEach(async () => {
-  Object.assign(keychain, { code: undefined, stores: (text: string) => text });
-  keychain.items.clear();
-  for (const list of [keychain.argv, keychain.lines, keychain.options]) list.length = 0;
-  vi.unstubAllEnvs();
+  Object.assign(app, { mode: 'normal', stores: (value: string) => value });
+  app.items.clear();
+  app.lines.length = 0;
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -93,10 +101,11 @@ const problem = async (work: Promise<unknown>) => {
   expect(error).not.toBeNull();
   return inspect(error, { depth: 9, showHidden: true }) + JSON.stringify(error);
 };
+const asked = () => app.lines.map(line => JSON.parse(line.slice(keysPrefix.length)) as Record<string, string>);
 
-describe('the keychain item of one server', () => {
+describe('the keys of one server, kept by the desktop app', () => {
   it('gives back what was saved, replaces it and removes it', async () => {
-    const store = userMcpKeyStore();
+    const { store } = appStore();
     expect(await store.read(one, server)).toBeNull();
     await store.save(one, server, { env: { API: secret }, headers: { Authorization: 'Bearer ' + 'x'.repeat(40) } });
     await store.save(one, server, { env: { API: secret }, headers: {} });
@@ -106,143 +115,232 @@ describe('the keychain item of one server', () => {
     await store.remove(one); // nothing there is also gone
   });
 
-  it('puts the keys on no command line', async () => {
-    const store = userMcpKeyStore();
+  it('asks one whole line each, and only a store line holds the keys', async () => {
+    const { store } = appStore();
     await store.save(one, server, { env: { API: secret }, headers: {} });
     await store.read(one, server);
     await store.remove(one);
-    const encoded = [...keychain.lines.join('').matchAll(/-w (\S+)/g)].map(match => match[1] ?? '');
-    expect(encoded).toHaveLength(1); // it did go in, over stdin
-    for (const word of keychain.argv.flat()) for (const form of ['T3stOnly', ...encoded]) expect(word).not.toContain(form);
+    expect(app.lines.every(line => line.indexOf('\n') === line.length - 1)).toBe(true);
+    const [saved, read, removed] = asked();
+    expect(Object.keys(saved ?? {}).sort()).toEqual(['id', 'line_key', 'op', 'server_key', 'setting', 'value']);
+    expect(saved).toMatchObject({ line_key: lineKey, op: 'store', setting: one, server_key: server });
+    expect(JSON.parse(Buffer.from(saved?.['value'] ?? '', 'base64').toString()))
+      .toEqual({ setting: one, server_key: server, env: { API: secret }, headers: {} });
+    // Every request carries this start's line key (keys.rs bridge_answer answers nothing without it).
+    expect(read).toEqual({ id: read?.['id'], line_key: lineKey, op: 'read', setting: one, server_key: server });
+    expect(removed).toEqual({ id: removed?.['id'], line_key: lineKey, op: 'delete', setting: one });
+    // The app takes letters, digits and "-" for an id, and each request has its own.
+    expect(new Set(asked().map(({ id }) => id)).size).toBe(3);
+    for (const { id } of asked()) expect(id).toMatch(/^[A-Za-z0-9-]{1,128}$/);
+    for (const line of app.lines.slice(1)) expect(line).not.toContain('T3stOnly');
+    expect(app.lines.join('')).not.toContain('T3stOnly'); // the value is base64 only
   });
 
-  it('drops what security writes to stderr, and does not wait for it without end', async () => {
-    await userMcpKeyStore().save(one, server, none);
-    for (const options of keychain.options) expect(options).toMatchObject({ stdio: ['pipe', 'pipe', 'ignore'], timeout: 4000 });
-  });
-
-  it('refuses keys too long for one line, which security would run as a second command', async () => {
-    const store = userMcpKeyStore();
+  it('refuses keys longer than the app keeps for one setting, before asking', async () => {
+    const { store } = appStore();
     await store.save(one, server, { env: { API: 'x'.repeat(2700) }, headers: {} });
     expect(await problem(store.save(one, server, { env: { API: 'x'.repeat(3000) }, headers: {} }))).toContain('too_big');
-    for (const line of keychain.lines) expect(Buffer.byteLength(line)).toBeLessThan(4096);
+    expect(app.lines).toHaveLength(1);
+    for (const value of app.items.values()) expect(value.length).toBeLessThanOrEqual(4000);
   });
 
   it('refuses names and values that cannot be a variable or a header', async () => {
-    const store = userMcpKeyStore();
+    const { store } = appStore();
     for (const keys of [{ env: { 'A=B': 'x' }, headers: {} }, { env: { A: 'x\0y' }, headers: {} },
       { env: {}, headers: { 'X Key': 'x' } }, { env: {}, headers: { 'X-Key': 'T3stOnly\r\nHost: other' } }]) {
       const shown = await problem(store.save(one, server, keys));
       expect(shown).toContain('bad_keys');
       expect(shown).not.toContain('T3stOnly');
     }
-    expect(keychain.argv).toEqual([]);
+    expect(app.lines).toEqual([]);
   });
 
-  it('refuses a setting, server_key or profile that would add to the command', async () => {
-    expect(() => userMcpKeyStore('a b')).toThrow('Invalid');
-    for (const id of ['', 'x -w y', 'a.b', one + '\nhelp']) await expect(userMcpKeyStore().read(id, server)).rejects.toThrow('Invalid');
-    for (const key of ['', 'x -w y', server + '\nhelp']) await expect(userMcpKeyStore().save(one, key, none)).rejects.toThrow('Invalid');
-    expect(keychain.argv).toEqual([]);
+  it('refuses a setting or server_key the app would not take, before asking', async () => {
+    const { store } = appStore();
+    for (const id of ['', 'x -w y', 'a.b', one + '\nhelp', 'x'.repeat(65)]) {
+      await expect(store.read(id, server)).rejects.toThrow('Invalid');
+      await expect(store.remove(id)).rejects.toThrow('Invalid');
+    }
+    for (const key of ['', 'A'.repeat(32), server + '\nhelp', 'a'.repeat(31)]) {
+      await expect(store.save(one, key, none)).rejects.toThrow('Invalid');
+      await expect(store.read(one, key)).rejects.toThrow('Invalid');
+    }
+    expect(app.lines).toEqual([]);
   });
 
-  it('no error repeats a key', async () => {
-    const store = userMcpKeyStore();
+  it('no error repeats a key, and an answer that is not one is "could not be read"', async () => {
+    const { store } = appStore();
     const keys = { env: { API: secret }, headers: {} };
     await store.save(one, server, keys);
-    for (const code of [1, 36, 51, null]) {
-      keychain.code = code;
+    const kept = app.items.get(one) ?? '';
+    const answers: ((id: string) => string)[] = [
+      id => JSON.stringify({ keys: id, answer: 'failed' }),
+      id => JSON.stringify({ keys: id, answer: 'ok', value: kept, more: 'T3stOnly' }),
+      id => JSON.stringify({ keys: id, answer: 'maybe' }),
+      id => JSON.stringify({ keys: id, answer: 'none', value: kept }),
+      id => JSON.stringify({ keys: id, answer: 'ok', value: 7 }),
+    ];
+    for (const mode of ['failed', 'silent', ...answers] as const) {
+      app.mode = mode;
       for (const work of [() => store.save(one, server, keys), () => store.read(one, server), () => store.remove(one)]) {
         const shown = await problem(work());
         expect(shown).toContain('keychain');
         expect(shown).not.toContain('T3stOnly');
       }
     }
-    // An item that is damaged: the parser's own error would quote it.
-    keychain.code = undefined;
+    // What the app gave back is damaged: the parser's own error would quote it.
     for (const text of ['T3stOnly', '{"env":"T3stOnly"}', JSON.stringify({ setting: one, server_key: server, env: { A: 'T3stOnly' } })]) {
-      keychain.items.set(userMcpKeyService + '/default.' + one, Buffer.from(text).toString('base64'));
+      app.mode = id => JSON.stringify({ keys: id, answer: 'ok', value: Buffer.from(text).toString('base64') });
       expect(await problem(store.read(one, server))).not.toContain('T3stOnly');
     }
   });
 
-  it('does not say it saved keys the keychain did not keep', async () => {
-    keychain.stores = text => text.slice(0, 20);
-    expect(await problem(userMcpKeyStore().save(one, server, { env: { API: secret }, headers: {} }))).toContain('keychain');
+  it('a store or delete is done only when the app says "ok"', async () => {
+    const { store } = appStore();
+    app.mode = id => JSON.stringify({ keys: id, answer: 'none' });
+    expect(await problem(store.save(one, server, none))).toContain('keychain');
+    expect(await problem(store.remove(one))).toContain('keychain');
+    app.mode = id => JSON.stringify({ keys: id, answer: 'ok', value: 'eA==' });
+    expect(await problem(store.save(one, server, none))).toContain('keychain');
+    expect(await problem(store.remove(one))).toContain('keychain');
   });
 
-  describe('is saved only in the folder that the sandbox keeps commands out of', () => {
-    const saves = () => userMcpKeyStore().save(one, server, { env: { API: secret }, headers: {} });
-    const refused = async () => {
-      const shown = await problem(saves());
-      expect(shown).toContain("reason: 'keychain'");
-      expect(shown).not.toContain(dir);
-      // Nothing was sent to the keychain: the question where it is was the only command.
-      expect([keychain.argv, keychain.lines, keychain.items.size]).toEqual([[['default-keychain']], [], 0]);
-    };
-
-    it('a default keychain in ~/Library/Keychains gets it', async () => {
-      await saves();
-      expect(keychain.items.size).toBe(1);
-    });
-
-    it('a default keychain in another folder does not', async () => {
-      const elsewhere = join(dir, 'home', 'Library', 'Keychains-old');
-      await mkdir(elsewhere);
-      await writeFile(join(elsewhere, 'login.keychain-db'), '');
-      keychain.defaultKeychain = printed(join(elsewhere, 'login.keychain-db'));
-      await refused();
-    });
-
-    it('nor does a link in ~/Library/Keychains to a file that is somewhere else', async () => {
-      await writeFile(join(dir, 'work.keychain-db'), '');
-      await symlink(join(dir, 'work.keychain-db'), join(keychains(), 'work.keychain-db'));
-      keychain.defaultKeychain = printed(join(keychains(), 'work.keychain-db'));
-      await refused();
-    });
-
-    it.each([
-      ['nothing', () => ''],
-      ['something else', () => 'security: no default keychain'],
-      ['a file that is not there', () => printed(join(keychains(), 'gone.keychain-db'))],
-      ['two files', () => printed(join(keychains(), 'login.keychain-db')) + printed(join(dir, 'other.keychain-db'))],
-    ])('nor does it when macOS answers with %s', async (_name, answer) => {
-      keychain.defaultKeychain = answer();
-      await refused();
-    });
-
-    it('nor does it when macOS does not answer', async () => {
-      for (const code of [1, null]) {
-        keychain.argv.length = 0;
-        keychain.code = code;
-        await refused();
-      }
-    });
+  it('keys the app gives for another setting or another server are not used', async () => {
+    const { store } = appStore();
+    for (const [owner, key] of [[two, server], [one, 'b'.repeat(32)]] as const) {
+      const value = Buffer.from(JSON.stringify({ setting: owner, server_key: key, ...none })).toString('base64');
+      app.mode = id => JSON.stringify({ keys: id, answer: 'ok', value });
+      await expect(store.read(one, server)).rejects.toThrow('鑰匙圈');
+    }
   });
 
-  it('one setting cannot read the keys of another, nor one profile those of another', async () => {
-    const store = userMcpKeyStore();
+  it('one setting cannot read the keys of another', async () => {
+    const { store } = appStore();
     await store.save(one, server, { env: { API: secret }, headers: {} });
     expect(await store.read(two, server)).toBeNull();
-    expect(await userMcpKeyStore('second').read(one, server)).toBeNull();
-    // Also when the item itself was copied under the name of the other setting.
-    keychain.items.set(userMcpKeyService + '/default.' + two, keychain.items.get(userMcpKeyService + '/default.' + one) ?? '');
-    await expect(store.read(two, server)).rejects.toThrow('鑰匙圈');
+    // Also when the item itself was copied under the name of the other setting: the app sees that it names another.
+    app.items.set(two, app.items.get(one) ?? '');
+    expect(await store.read(two, server)).toBeNull();
   });
 
   it('a setting that now names another server does not give it the old keys', async () => {
-    const store = userMcpKeyStore();
+    const { store } = appStore();
     await store.save(one, server, { env: { API: secret }, headers: {} });
     expect(await store.read(one, 'b'.repeat(32))).toBeNull();
     await store.save(one, 'b'.repeat(32), none);
     expect(await store.read(one, server)).toBeNull(); // one item a setting: nothing is left of the old server
-    expect(keychain.items.size).toBe(1);
+    expect(app.items.size).toBe(1);
+  });
+
+  it('takes only the app\'s answers off the channel: late ones too, never a command', async () => {
+    const keys = appStore(20);
+    app.mode = 'silent';
+    await expect(keys.store.read(one, server)).rejects.toThrow('鑰匙圈');
+    const [{ id = '' } = {}] = asked();
+    // Its wait ended: the answer is taken and does nothing.
+    expect(keys.answer(JSON.stringify({ keys: id, answer: 'ok', value: 'eA==' }))).toBe(true);
+    expect(keys.answer(JSON.stringify({ keys: 'some-other', answer: 'none' }))).toBe(true);
+    expect(keys.answer(JSON.stringify({ keys: 7 }))).toBe(true);
+    for (const line of [JSON.stringify({ id: 'r1', command: 'extensions_list' }), 'not json', '7', 'null', '[]', { oversize: true } as const]) {
+      expect(keys.answer(line)).toBe(false);
+    }
+  });
+
+  it('ends every wait when the channel ends, and asks no more', async () => {
+    const keys = appStore(60_000);
+    app.mode = 'silent';
+    const waits = [keys.store.read(one, server), keys.store.remove(one)];
+    keys.close();
+    expect(await ended(waits)).not.toBe('still waiting');
+    for (const wait of waits) await expect(wait).rejects.toThrow('鑰匙圈');
+    await expect(keys.store.save(one, server, none)).rejects.toThrow('鑰匙圈');
+    expect(app.lines).toHaveLength(2);
+  });
+
+  it('ends the requests still in the queue too when the channel ends, and sends none of them', async () => {
+    const keys = appStore(60_000);
+    app.mode = 'silent';
+    const waits = Array.from({ length: takesAtOnce + 3 }, (_, index) => keys.store.read('account-' + String(index), server));
+    expect(app.lines).toHaveLength(takesAtOnce);
+    keys.close();
+    expect(await ended(waits)).not.toBe('still waiting');
+    for (const wait of waits) await expect(wait).rejects.toThrow('鑰匙圈');
+    expect(app.lines).toHaveLength(takesAtOnce);
+  });
+
+  it('counts the wait for an answer from the moment a request is sent, not from when it was queued', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      const keys = appKeyStore(line => { app.lines.push(line); }, lineKey, 1_000);
+      const stuck = Promise.allSettled(Array.from({ length: takesAtOnce }, () => keys.store.read(two, server)));
+      const last = keys.store.read(one, server).then(() => 'read', () => 'given up');
+      await vi.advanceTimersByTimeAsync(999);
+      expect(asked().map(({ setting: of }) => of)).toEqual(Array.from({ length: takesAtOnce }, () => two));
+      await vi.advanceTimersByTimeAsync(1);
+      expect((await stuck).every(({ status }) => status === 'rejected')).toBe(true);
+      expect(asked().at(-1)).toMatchObject({ op: 'read', setting: one });
+      await vi.advanceTimersByTimeAsync(999);
+      expect(keys.answer(JSON.stringify({ keys: asked().at(-1)?.['id'], answer: 'none' }))).toBe(true);
+      expect(await last).toBe('read');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('the app\'s answers on the folder channel reach the store, and get no reply of their own', async () => {
+    const keys = appKeyStore(line => { app.lines.push(line); }, lineKey, 60_000);
+    const replies: string[] = [];
+    const read = keys.store.read(one, server);
+    const [{ id = '' } = {}] = asked();
+    const value = Buffer.from(JSON.stringify({ setting: one, server_key: server, env: { API: secret }, headers: {} })).toString('base64');
+    const lines: ChannelLine[] = [JSON.stringify({ keys: id, answer: 'ok', value }), JSON.stringify({ id: 'r1', command: 'extensions_list' })];
+    const each = lines[Symbol.iterator]();
+    await serveDesktop({ next: () => Promise.resolve(each.next()) }, {
+      run: () => Promise.resolve({ ok: false, error: 'unsupported' }), write: line => { replies.push(line); }, secrets: () => [],
+      keysAnswer: keys.answer,
+    });
+    expect(replies).toHaveLength(1);
+    expect(replies[0]).toContain('"id":"r1"');
+    expect(replies.join('')).not.toContain('T3stOnly');
+    expect(await ended([read])).toEqual([{ status: 'fulfilled', value: { env: { API: secret }, headers: {} } }]);
+  });
+
+  it('without the app nothing is read or kept; unpairing leaves the deleting to the app', async () => {
+    for (const work of [noKeyStore.read(one, server), noKeyStore.save(one, server, none), noKeyStore.remove(one),
+      keysDeletedByApp.read(one, server), keysDeletedByApp.save(one, server, none)]) {
+      expect(await problem(work)).toContain('keychain');
+    }
+    await keysDeletedByApp.remove(one);
   });
 });
 
 describe('starting the servers with their keys', () => {
+  it('more servers than the app answers at once all get their keys, also when two runs start together', async () => {
+    let out = 0;
+    let most = 0;
+    const keys = appKeyStore(line => {
+      // As bridge.rs does: one more than it takes is answered "failed" right away.
+      const { id } = JSON.parse(line.slice(keysPrefix.length)) as { id: string };
+      if (out >= takesAtOnce) { setImmediate(() => { keys.answer(JSON.stringify({ keys: id, answer: 'failed' })); }); return; }
+      out += 1;
+      most = Math.max(most, out);
+      const answer = answerOf(line);
+      setTimeout(() => { out -= 1; keys.answer(answer ?? ''); }, 5);
+    }, lineKey, 60_000);
+    const servers = await Promise.all(Array.from({ length: takesAtOnce * 2 + 1 }, (_, index) => web(`https://mcp-${String(index)}.example.test/mcp`)));
+    const headers = (index: number) => ({ 'X-Key': 'T3stOnly-' + String(index) });
+    for (const [index, { id, accepted: { server_key } }] of servers.entries()) {
+      app.items.set(id, Buffer.from(JSON.stringify({ setting: id, server_key, env: {}, headers: headers(index) })).toString('base64'));
+    }
+    for (const { entries, failed } of await Promise.all([userMcpEntries(servers, keys.store), userMcpEntries(servers, keys.store)])) {
+      expect(failed).toEqual([]);
+      expect(entries.map(({ launch }) => launch)).toEqual(servers.map(({ address }, index) => ({ ...address, headers: headers(index) })));
+    }
+    expect(most).toBe(takesAtOnce);
+  });
+
   it('each server gets its own keys, and Claude Code gets none', async () => {
-    const store = userMcpKeyStore();
+    const { store } = appStore();
     const [first, second] = [await stdio('first'), await stdio('second')];
     await store.save(first.id, first.accepted.server_key, { env: { FAKE_KEY: 'T3stOnly-first', LANG: 'T3stOnly-lang' }, headers: {} });
     await store.save(second.id, second.accepted.server_key, { env: { OTHER_KEY: 'T3stOnly-second' }, headers: {} });
@@ -263,7 +361,7 @@ describe('starting the servers with their keys', () => {
   });
 
   it('a header goes to the http server it was saved for', async () => {
-    const store = userMcpKeyStore();
+    const { store } = appStore();
     const server = await web('https://mcp.example.test/mcp');
     await store.save(server.id, server.accepted.server_key, { env: {}, headers: { 'X-Key': secret } });
     expect((await userMcpEntries([server], store)).entries)
@@ -271,7 +369,7 @@ describe('starting the servers with their keys', () => {
   });
 
   it('an address that is not the accepted one gets no keys', async () => {
-    const store = userMcpKeyStore();
+    const { store } = appStore();
     const server = await web('https://mcp.example.test/mcp');
     await store.save(server.id, server.accepted.server_key, { env: {}, headers: { 'X-Key': secret } });
     for (const address of [{ transport: 'http' as const, url: 'https://other.example.test/mcp' }, { transport: 'http' as const, url: 'not a url' },
@@ -282,13 +380,13 @@ describe('starting the servers with their keys', () => {
   });
 
   it('a keychain that cannot be read leaves that server out, with no other source', async () => {
-    const store = userMcpKeyStore();
+    const { store } = appStore();
     const [locked, open] = [await stdio('locked'), await stdio('open', false)];
     await store.save(locked.id, locked.accepted.server_key, { env: { FAKE_KEY: secret }, headers: {} });
     // The settings file the server came from, with the same key in it.
     await writeFile(join(dir, '.mcp.json'), JSON.stringify({ mcpServers: { locked: { command: 'x', env: { FAKE_KEY: secret } } } }));
-    for (const code of [51, 1, null]) { // access refused, any other failure, ended by the time limit
-      keychain.code = code;
+    for (const mode of ['failed', 'silent'] as const) { // refused or locked, or no answer in time
+      app.mode = mode;
       const { entries, failed } = await userMcpEntries([locked, open], store);
       expect(failed).toEqual([{ server_key: locked.accepted.server_key, reason: 'keys_unreadable' }]);
       expect(entries).toEqual([{ accepted: open.accepted, launch: { ...open.address, env: {} } }]);
@@ -297,7 +395,7 @@ describe('starting the servers with their keys', () => {
 
   it('a server whose keys were never saved is not started without them', async () => {
     const server = await stdio('missing');
-    expect(await userMcpEntries([server], userMcpKeyStore()))
+    expect(await userMcpEntries([server], appStore().store))
       .toEqual({ entries: [], failed: [{ server_key: server.accepted.server_key, reason: 'keys_missing' }] });
   });
 
@@ -307,7 +405,7 @@ describe('starting the servers with their keys', () => {
   ])('two accounts of one server (%s)', (_name, makeA, makeB) => {
     const keysOf = (value: string) => ({ env: { FAKE_KEY: value }, headers: { 'X-Key': value } });
     const both = async () => {
-      const store = userMcpKeyStore();
+      const { store } = appStore();
       const [a, b] = [await makeA(), await makeB()];
       expect(b.accepted.server_key).toBe(a.accepted.server_key);
       await store.save(a.id, a.accepted.server_key, keysOf('T3stOnly-A'));
@@ -342,13 +440,13 @@ describe('starting the servers with their keys', () => {
   it('two accounts told apart only by the address, with no keys saved, are not started at once', async () => {
     const [a, b] = [await web('https://mcp.example.test/mcp?api_key=A', false), await web('https://mcp.example.test/mcp?api_key=B', false)];
     expect(a.accepted.server_key).toBe(b.accepted.server_key);
-    expect((await userMcpEntries([a, b], userMcpKeyStore())).failed.map(({ reason }) => reason)).toEqual(['same_server', 'same_server']);
-    expect((await userMcpEntries([a], userMcpKeyStore())).failed).toEqual([]);
+    expect((await userMcpEntries([a, b], appStore().store)).failed.map(({ reason }) => reason)).toEqual(['same_server', 'same_server']);
+    expect((await userMcpEntries([a], appStore().store)).failed).toEqual([]);
   });
 
   it('a server without keys does not open the keychain', async () => {
     const server = await stdio('plain', false);
-    expect((await userMcpEntries([server], userMcpKeyStore())).failed).toEqual([]);
-    expect(keychain.argv).toEqual([]);
+    expect((await userMcpEntries([server], appStore().store)).failed).toEqual([]);
+    expect(app.lines).toEqual([]);
   });
 });

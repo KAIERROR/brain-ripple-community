@@ -8,6 +8,8 @@ import { release as cuaRelease } from './fetch-cua-driver.mjs';
 import {
   cuaDriverPins,
   cuaDriverProblems,
+  debugOnlyProblems,
+  debugOnlyWords,
   developerIdProblems,
   developerIdRequirement,
   executables,
@@ -22,6 +24,23 @@ test('only a binary marked release passes', () => {
   assert.equal(profileOf(Buffer.from('xx brain-ripple-build-profile:release yy')), 'release');
   assert.equal(profileOf(Buffer.from('xx brain-ripple-build-profile:debug   yy')), 'debug');
   assert.equal(profileOf(Buffer.from('nothing')), 'unknown');
+});
+
+test('a release binary holding the keychain fallback of a debug build is refused', async () => {
+  // The words are the ones the debug-only code prints, inside its #[cfg(debug_assertions)] function.
+  const keys = await readFile(new URL('../src-tauri/src/keys.rs', import.meta.url), 'utf8');
+  for (const words of debugOnlyWords) {
+    const at = keys.indexOf(words);
+    assert.ok(at > 0, words);
+    const fn = keys.lastIndexOf('\npub fn ', at);
+    assert.match(keys.slice(keys.lastIndexOf('\n\n', fn), fn), /#\[cfg\(debug_assertions\)\]$/);
+  }
+  assert.deepEqual(debugOnlyProblems(Buffer.from('x brain-ripple-build-profile:release x')), []);
+  const withDebugWords = 'x brain-ripple-build-profile:release x brain-ripple: ' + debugOnlyWords[0] + ': the pairing token stays';
+  assert.deepEqual(debugOnlyProblems(Buffer.from(withDebugWords)), ['the app binary has debug-only code ("' + debugOnlyWords[0] + '")']);
+  assert.deepEqual(await verifyBundle('/b/Brain Ripple.app', { developerId: true }, fakeApp({ program: withDebugWords }).tools),
+    ['the app binary has debug-only code ("' + debugOnlyWords[0] + '")']);
+  assert.deepEqual(await verifyBundle('/b/Brain Ripple.app', { developerId: true }, fakeApp().tools), []);
 });
 
 test('hardened runtime is required and injection entitlements are refused', () => {
@@ -98,7 +117,7 @@ const helperProfile = 'x<plist version="1.0"><dict><key>Entitlements</key>' + /<
  * app binary marked release, cua-driver bytes against the given cua_host.rs, and the Agent browser helper as a
  * Developer ID build (`developerId`) or an unsigned one leaves it.
  */
-function fakeApp({ details = {}, driver = 'cua', pins = 'cua', verify = 0, requirement = 0, developerId = true, missing = [], helper = {} } = {}) {
+function fakeApp({ program = 'x brain-ripple-build-profile:release x', details = {}, driver = 'cua', pins = 'cua', verify = 0, requirement = 0, developerId = true, missing = [], helper = {} } = {}) {
   const inside = { rights: developerId ? helperRights() : '', id: helperId, info: infoPlist('0.1.0', '13.3'), profile: developerId ? helperProfile : null, ...helper };
   const runtime = 'CodeDirectory v=20500 size=1 flags=0x10000(runtime) hashes=1+7 location=embedded';
   const calls = [];
@@ -121,7 +140,7 @@ function fakeApp({ details = {}, driver = 'cua', pins = 'cua', verify = 0, requi
           if (inside.profile === null) throw new Error('ENOENT');
           return Buffer.from(inside.profile);
         }
-        return Buffer.from(path.endsWith('brain-ripple-desktop') ? 'x brain-ripple-build-profile:release x' : driver);
+        return Buffer.from(path.endsWith('brain-ripple-desktop') ? program : driver);
       },
       cuaSource: async () => 'pub const CUA_DRIVER_PINS: &[&str] = &["' + sha(pins) + '"];',
     },

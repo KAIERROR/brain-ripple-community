@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-keys.test.ts
+# expect-red: more servers than the app answers at once all get their keys, also when two runs start together
+diff --git a/apps/bridge/src/user-mcp-keys.ts b/apps/bridge/src/user-mcp-keys.ts
+index 0000000..0000000 100644
+--- a/apps/bridge/src/user-mcp-keys.ts
++++ b/apps/bridge/src/user-mcp-keys.ts
+@@ -73,7 +73,7 @@ export function appKeyStore(write: (line: string) => void, lineKey: string, wait
+   const queued: (() => void)[] = [];
+   let closed = false;
+   const sendQueued = () => {
+-    while (waiting.size < askedAtOnce) {
++    while (queued.length > 0) {
+       const send = queued.shift();
+       if (!send) return;
+       send();

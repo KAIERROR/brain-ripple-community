@@ -20,7 +20,7 @@ import {
 } from './user-extensions.ts';
 import { openUserMcps } from './user-mcp-connect.ts';
 import type { NamedMcpSetting, UserMcpSetup } from './user-mcp-gate.ts';
-import { userMcpEntries, userMcpKeyLabel, type UserMcpKeyStore } from './user-mcp-keys.ts';
+import { userMcpEntries, type UserMcpKeyStore } from './user-mcp-keys.ts';
 import { skillChars, userTextsMaxChars, userTextsSection, whyNotText, type UserTextsRun } from './user-texts.ts';
 
 const commands = {
@@ -37,8 +37,8 @@ const maxName = 100;
 const userMcpFiles = () => [{ source: 'claude', path: join(homedir(), '.claude.json') }];
 /** The person's own, never a project's or a plugin's. */
 const userTextFiles = () => ({ claude_md: join(homedir(), '.claude', 'CLAUDE.md'), skills: join(homedir(), '.claude', 'skills') });
-/** Where the person finds keys that are, or may be, left in the keychain. */
-export const keychainPlace = '「鑰匙圈存取」App 裡名稱是「' + userMcpKeyLabel + '」的項目';
+/** Where keys that are, or may be, left are kept. Only the desktop app can open that place: unpairing deletes them all. */
+export const keychainPlace = 'Brain Ripple App 保管的 MCP 金鑰（在 App 取消配對會全部刪除）';
 
 class Refused extends Error {
   readonly code: DesktopErrorCode;
