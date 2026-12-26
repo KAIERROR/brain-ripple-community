@@ -1,0 +1,15 @@
+# test: apps/web/src/desktop-home-computer-use.test.tsx
+# expect-red: the question before the switch is turned on says that Apps allowed before may not ask again
+diff --git a/apps/web/src/this-mac/computer-use.tsx b/apps/web/src/this-mac/computer-use.tsx
+index 7e67ab347..fe42bb5d2 100644
+--- a/apps/web/src/this-mac/computer-use.tsx
++++ b/apps/web/src/this-mac/computer-use.tsx
+@@ -114,7 +114,7 @@ export function ComputerUseSettings({ desktop, grants, heading: Title = 'h3' }:
+             <input type="checkbox" role="switch" checked={settings.status.enabled} disabled={!ready && !settings.status.enabled}
+               onChange={event => {
+                 if (!event.currentTarget.checked) { setWiden(undefined); void set({ enabled: false }); return; }
+-                ask({ where: 'switch', change: { enabled: true }, question: '允許 AI 操作電腦？Agent 會能看畫面、點選、輸入；你先前允許過的 App，可能不再問。', yes: '確定打開' });
++                ask({ where: 'switch', change: { enabled: true }, question: '允許 AI 操作電腦？Agent 會能看畫面、點選、輸入，每個動作仍會問你。', yes: '確定打開' });
+               }} />
+           </label>}
+           {confirm('switch')}

@@ -101,7 +101,7 @@ export function ComputerUseSettings({ desktop, grants, heading: Title = 'h3' }: 
   return (
     <section aria-label="讓 AI 操作電腦和瀏覽器" className="this-mac-section">
       <Title>讓 AI 操作電腦和瀏覽器</Title>
-      <p className="muted">讓你的幕僚和個人 Agent 看畫面、點選、輸入。每個動作都會問你，或在核准卡上選「這次對話都允許」。A3 的動作一律逐次核准。</p>
+      <p className="muted">讓你的幕僚和個人 Agent 看畫面、點選、輸入。這些動作都會先問你；列出開著的 App 和視窗標題不會問。設成「允許」的 App 不再逐次問你；從密碼庫填密碼和驗證碼，每次都會問你。</p>
       {error && <p className="error" role="alert">{error}</p>}
       {settings && (
         <>
@@ -114,7 +114,7 @@ export function ComputerUseSettings({ desktop, grants, heading: Title = 'h3' }: 
             <input type="checkbox" role="switch" checked={settings.status.enabled} disabled={!ready && !settings.status.enabled}
               onChange={event => {
                 if (!event.currentTarget.checked) { setWiden(undefined); void set({ enabled: false }); return; }
-                ask({ where: 'switch', change: { enabled: true }, question: '允許 AI 操作電腦？Agent 會能看畫面、點選、輸入，每個動作仍會問你。', yes: '確定打開' });
+                ask({ where: 'switch', change: { enabled: true }, question: '允許 AI 操作電腦？Agent 會能看畫面、點選、輸入；你先前允許過的 App，可能不再問。', yes: '確定打開' });
               }} />
           </label>}
           {confirm('switch')}
