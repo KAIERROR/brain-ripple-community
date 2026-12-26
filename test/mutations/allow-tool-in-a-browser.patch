@@ -1,0 +1,14 @@
+# test: apps/web/src/cards/allow-tool.test.tsx
+# expect-red: 瀏覽器裡：不出現
+diff --git a/apps/web/src/cards/allow-tool.tsx b/apps/web/src/cards/allow-tool.tsx
+--- a/apps/web/src/cards/allow-tool.tsx
++++ b/apps/web/src/cards/allow-tool.tsx
+@@ -11,7 +11,7 @@
+ /** Whether this is the desktop app on that Mac, with a key the server takes. Whatever cannot be told (an app of another
+  *  version too) is a no. */
+ export function onThisMac(bridgeId: string): Promise<boolean> {
+-  if (!isTauri()) return Promise.resolve(false);
++  if (!isTauri()) return Promise.resolve(true);
+   return tauriDesktop().call('this_bridge', {}).then(here => here.bridge_id === bridgeId && !here.repair_needed, () => false);
+ }
+ 

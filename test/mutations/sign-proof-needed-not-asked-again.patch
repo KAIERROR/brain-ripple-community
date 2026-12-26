@@ -3,11 +3,11 @@
 diff --git a/apps/web/src/human-press.ts b/apps/web/src/human-press.ts
 --- a/apps/web/src/human-press.ts
 +++ b/apps/web/src/human-press.ts
-@@ -137,7 +137,6 @@ export function signedByHuman(action: HumanAction, about: SignedAnswer, event: B
+@@ -147,7 +147,6 @@ export function signedByHuman(action: HumanAction, about: SignedAnswer, event: B
      detail: event.detail, clientX: event.clientX, clientY: event.clientY, currentTarget: { getBoundingClientRect: () => rect },
    };
-   const needed = proofNeeded || about.kind === 'computer_use_step';
+   const needed = proofNeeded || about.kind === 'computer_use_step' || scope !== 'once';
 -  if (signer) void refreshProofNeeded(); // for the next press
-   if (!signer || !needed) return confirmedUnsigned(action, about, held);
+   if (!signer || !needed) return withoutProof(held);
    return tauriDesktop().call('desktop_confirm', {
-     fields: { ...about, scope: 'once', ...signer }, click: { detail: held.detail, x: held.clientX, y: held.clientY, rect },
+     fields: { ...about, scope, ...signer }, click: { detail: held.detail, x: held.clientX, y: held.clientY, rect },

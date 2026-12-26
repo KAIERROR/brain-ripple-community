@@ -51,7 +51,7 @@ pub fn reason(fields: &Fields) -> Option<&'static str> {
             "Brain Ripple：這次對話都讓 Agent 在這台 Mac 上操作這個 App"
         }
         (Kind::Approval, Scope::ConversationTool) => {
-            "Brain Ripple：這次對話都讓 Agent 使用這個外部工具"
+            "Brain Ripple：這次對話 24 小時內都讓 Agent 用這個工具，不管內容是什麼都不再詢問"
         }
         (Kind::Approval, Scope::Once) => "Brain Ripple：核准這項工作",
         (Kind::ChangeDraft, Scope::Once) => "Brain Ripple：套用準備好的變更",
@@ -562,10 +562,15 @@ mod tests {
         let (answer, done) = run(running, &tool);
         assert_eq!(answer, Err("computer_use_running"));
         assert_eq!(done, ["drop click"]);
-        // The prompt says that the yes lasts for the conversation.
-        assert_ne!(
+        // A page could show 「核准」 and ask for this, so the prompt says how long the yes lasts and for what.
+        assert_eq!(
             sentence(&tool),
-            sentence(&fields(Kind::Approval, Scope::Once))
+            "Brain Ripple：這次對話 24 小時內都讓 Agent 用這個工具，不管內容是什麼都不再詢問"
+        );
+        // The same card approved once asks with its own sentence.
+        assert_ne!(
+            sentence(&fields(Kind::Approval, Scope::Once)),
+            sentence(&tool)
         );
     }
 
