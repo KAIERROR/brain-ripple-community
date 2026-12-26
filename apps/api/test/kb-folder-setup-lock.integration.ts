@@ -14,10 +14,11 @@ import { openDb, withSession } from '../src/db.ts';
 import type { DbTransaction } from '../src/db.ts';
 import { ApiError } from '../src/http.ts';
 import { KbService, withKb } from '../src/kb.ts';
+import { asApp } from '../src/kb.ts';
 import { Orchestrator } from '../src/orchestration.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { TestAuthzSync } from './fga-test.ts';
-import { fakeSourceEmailKey, openSpaces, previewingMemoryAuthz, saveSpace } from './kb-space-fixture.ts';
+import { fakeSourceEmailKey, openSpaces, previewingMemoryAuthz, saveSpace, setUpFolder } from './kb-space-fixture.ts';
 import { patientFga, pushed, trouble } from './patient-fga.ts';
 
 const url = process.env.DATABASE_URL;
@@ -463,6 +464,53 @@ void test('only the admin opens a folder that looks personal to others, whatever
   for (const who of everyone) assert.deepEqual(await waysIn(who, target), [], who);
   assert.equal((await setup('boss', target, { kind: 'tenant' })).status, 200);
   assert.deepEqual(await waysIn('bob', target), allWays);
+});
+
+void test('also when a batch does not expect its folder to wait, only the admin opens one that looks personal to others', async () => {
+  const setting = { kind: 'tenant' as const, channel_id: null, owner_id: null, classification: 'confidential' as const };
+  // Straight to the service in place of the apply: that always expects the folder to wait, so only a direct call can leave it out.
+  const save = async (who: Who, target: Folder) => {
+    let steps: string[] = [];
+    let preview = '';
+    const { json: outcome } = await setUpFolder(async (path, body, method) => {
+      if (!path.endsWith('/apply')) {
+        const { status, text } = await call(who, path, body, method);
+        return { status, json: JSON.parse(text) as unknown };
+      }
+      preview = path.split('/').at(-2) ?? '';
+      const { preview_version: version, confirmed } = body as { preview_version: string; confirmed: string[] };
+      return { status: 0, json: await kb.saveFolders(as(who), sourceId, async (tx) => {
+        await kb.requireCoreNow(tx, as(who));
+        const applied = await asApp(tx, () => sql<{ ok: boolean }>`
+          select br_kb_apply_import_preview(${preview}, ${version}, ${confirmed}::text[]) as ok`.execute(tx));
+        assert.equal(applied.rows[0].ok, true, 'the preview is applied in this transaction');
+        steps = ['applied'];
+        return { folders: [{ folder: target.folder, setting }], expectAwaiting: false, fromPreview: preview,
+          record: () => { steps.push('recorded'); return Promise.resolve(); } };
+      }).then((result) => result !== null && typeof result === 'object' && 'saved' in result ? 'saved' : result,
+        (error: unknown) => error instanceof ApiError ? error.code : error) };
+    }, sourceId, { folder: target.folder, kind: setting.kind, classification: setting.classification });
+    return { preview, steps, outcome };
+  };
+  const rowOf = async (target: Folder) => (await sql`select to_jsonb(s) as row from kb_spaces s
+    where s.tenant_id = ${tenantId} and s.id = ${target.spaceId}`.execute(admin)).rows;
+  const statusOf = async (preview: string) => (await sql<{ status: string }>`select status from kb_import_previews
+    where tenant_id = ${tenantId} and id = ${preview}`.execute(admin)).rows[0].status;
+
+  const target = await folderWith('張內圈的筆記-' + run);
+  const before = await rowOf(target);
+  const refused = await save('alice', target);
+  assert.deepEqual([refused.outcome, refused.steps], ['FORBIDDEN', ['applied']]);
+  assert.deepEqual(await rowOf(target), before, 'the folder keeps its setting');
+  await nothingSet(target, 'it still waits');
+  assert.equal(await statusOf(refused.preview), 'open', 'the preview is not used up');
+
+  // Controls with one thing changed each: a folder that looks like nobody's, then the admin with the same folder.
+  for (const [who, folder] of [['alice', await folderWith('產品手冊-' + run)], ['boss', target]] as const) {
+    const saved = await save(who, folder);
+    assert.deepEqual([saved.outcome, saved.steps], ['saved', ['applied', 'recorded']], who);
+    assert.deepEqual([(await spaceRow(folder)).awaiting_setup, await statusOf(saved.preview)], [false, 'applied'], who);
+  }
 });
 
 void test('a folder that looks like her own, or like nobody in particular, is not hers to set; it is the admin\'s', async () => {
