@@ -1,0 +1,13 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: an approved answer is at most as long as a message once the server wrote its names
+diff --git a/apps/api/src/a2a-speech.ts b/apps/api/src/a2a-speech.ts
+--- a/apps/api/src/a2a-speech.ts
++++ b/apps/api/src/a2a-speech.ts
+@@ -172,7 +172,6 @@
+   const text = namedByServer(body, members);
+   if (audienceMention.test(text.normalize('NFKC'))) return null;
+   if (namedByServer(text, members) !== text) return null;
+-  if (text.length > limits.body) return null;
+   return { body: text, mentions: rows.map(({ id }) => id) };
+ }
+ 

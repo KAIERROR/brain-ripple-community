@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: an approved answer calls no audience by a word with hidden characters or spaces in it
+diff --git a/apps/api/src/a2a-speech.ts b/apps/api/src/a2a-speech.ts
+--- a/apps/api/src/a2a-speech.ts
++++ b/apps/api/src/a2a-speech.ts
+@@ -163,7 +163,7 @@
+  * and br_release_agent_held post nothing while the channel has a guest.
+  */
+ export async function approvedA2aSpeech(tx: DbTransaction, session: DbSession, channelId: string, body: string) {
+-  if (audienceMention.test(body.normalize('NFKC'))) return null;
++  if (audienceWord.test(body.normalize('NFKC'))) return null;
+   const { rows } = await sql<{ id: string; name: string }>`select u.id, u.name
+     from channel_members m join "user" u on u.id = m.user_id
+     where m.tenant_id = ${session.tenantId} and m.channel_id = ${channelId}

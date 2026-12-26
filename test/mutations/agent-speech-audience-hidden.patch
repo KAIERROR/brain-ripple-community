@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-speech-authz.integration.ts
+# expect-red: an audience mention is read without hidden characters and spaces, in both scripts
+diff --git a/apps/api/src/a2a-speech.ts b/apps/api/src/a2a-speech.ts
+--- a/apps/api/src/a2a-speech.ts
++++ b/apps/api/src/a2a-speech.ts
+@@ -44,7 +44,7 @@
+   if (dataLevelRank[level] > dataLevelRank[channel.audienceCeiling]) return { outcome: 'denied', reason: 'permission' };
+ 
+   const normalized = body.normalize('NFKC');
+-  if (audienceMention.test(normalized)) return { outcome: 'denied', reason: 'permission' };
++  if (audienceWord.test(normalized)) return { outcome: 'denied', reason: 'permission' };
+   const rawReason = a2aSpeechReviewReason(normalized);
+   if (rawReason && rawReason !== 'unclassified') return { outcome: 'review', reason: rawReason };
+ 
