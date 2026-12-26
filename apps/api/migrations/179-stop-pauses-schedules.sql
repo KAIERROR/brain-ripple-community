@@ -41,3 +41,4 @@ CREATE FUNCTION br_stop_schedules(p_everyone boolean) RETURNS TABLE (schedule_id
 
 REVOKE ALL ON FUNCTION br_stop_schedules(boolean), br_stop_schedules_apply(text[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION br_stop_schedules(boolean) TO brain_ripple_app;
+
