@@ -106,7 +106,7 @@ test('私 9: the composer line matches the action limit actually sent', () => {
   expect(actionPromise('ask')).toBe('只能問：不寫入、不對外');
   expect(actionPromise('A1')).toBe('只會讀和寫草稿，不會改動或對外');
   expect(actionPromise('A2')).toBe('可能改動公司內部資料，不會對外');
-  expect(actionPromise('A3')).toBe('對外或不可逆的動作會先問你');
+  expect(actionPromise('A3')).toBe('可能改動公司內部資料，也可能對外');
   for (const level of ['ask', 'A0', 'A1', 'A2'] as const) expect(actionPromise(level)).not.toContain('先問你');
 });
 
