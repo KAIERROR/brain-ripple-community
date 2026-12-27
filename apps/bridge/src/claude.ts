@@ -81,6 +81,12 @@ export async function commandGitEnv(read = globalGitValue): Promise<Record<strin
   const email = await read('user.email');
   return { GIT_CONFIG_GLOBAL: '/dev/null', ...(email && { EMAIL: email }) };
 }
+
+/** On macOS, Claude Code gets the real path of /tmp for runs with commands. It makes the commands' $TMPDIR in a folder of
+ *  its own there. */
+const commandTempEnv = (): Record<string, string> =>
+  process.platform === 'darwin' ? { CLAUDE_CODE_TMPDIR: '/private/tmp' } : {};
+
 export const claudeModelDefault = 'sonnet';
 
 const authShape = z.object({
@@ -817,6 +823,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
   const { local } = input;
   const limits = local?.limits ?? companyLimits;
   const env = { ...engineEnv(), ...(commands && input.sandbox && await commandGitEnv()),
+    ...(commands && input.sandbox && commandTempEnv()),
     ...(local?.configDir && { CLAUDE_CONFIG_DIR: local.configDir }),
     ...((!local || input.task.memory?.tools === true) && { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' }) };
   const raise = canRaise(input) ? input.tools.requestLevelRaise : undefined;

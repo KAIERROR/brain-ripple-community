@@ -114,7 +114,7 @@ describe('local runs: resume, the user\'s limits, company runs unchanged', () =>
     expect(await run(task(), tools())).toMatchObject({ status: 'succeeded' });
     expect(seen[0]?.['resume']).toBeUndefined();
     expect(seen[1]?.['resume']).toBe('ses_1');
-    expect(seen[1]).toMatchObject({ persistSession: true, cwd: scopePaths({ key: 'tnt_a:usr_1' }, roots).cwd });
+    expect(seen[1]).toMatchObject({ persistSession: true, cwd: await realpath(scopePaths({ key: 'tnt_a:usr_1' }, roots).cwd) });
     expect(seen[1]?.['maxTurns']).toBeUndefined();
     expect(seen[1]?.['maxBudgetUsd']).toBeUndefined();
     expect((seen[1]?.['env'] as Record<string, string>)['CLAUDE_CONFIG_DIR']).toBeUndefined(); // option (b)
