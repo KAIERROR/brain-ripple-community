@@ -423,12 +423,14 @@ fn running_is_pinned(_pid: u32, _pin: &str) -> bool {
 }
 
 /// How the Bridge's Node is started: with disclaim (spawn.rs `disclaims`), stdin for the token, stdout for its status,
-/// suspended until `admit` has checked it, and in its own group, so that every Claude it started ends with it.
+/// suspended until `admit` has checked it, and in its own group, so that every Claude it started ends with it. Codex and
+/// the commands an Agent runs have groups of their own and end with it too.
 fn bridge_launch(node: &Path) -> Launch<'_> {
     let mut start = Launch::new(Program::BridgeNode, node);
     start.stdin = true;
     start.stdout = true;
     start.new_group = true;
+    start.descendants = true;
     start.suspended = true;
     start
 }
@@ -625,8 +627,8 @@ impl Supervisor {
     pub fn restart(&self) {
         let mut inner = self.lock();
         inner.wake = true;
-        if let Some(child) = inner.child.as_ref() {
-            terminate(child.id());
+        if let Some(child) = inner.child.as_mut() {
+            terminate(child);
         }
         self.signal.notify_all();
     }
@@ -649,7 +651,7 @@ impl Supervisor {
     }
 
     /// Stops the Bridge for good (app quitting). Waits up to five seconds for it to release its tasks, then a moment for
-    /// the programs it left (spawn.rs `end_group`).
+    /// the programs it left (descendants.rs `end_group`).
     pub fn shutdown(&self) {
         let child = {
             let mut inner = self.lock();
@@ -662,15 +664,17 @@ impl Supervisor {
             inner.child.take()
         };
         if let Some(mut child) = child {
-            terminate(child.id());
+            terminate(&mut child);
             for _ in 0..50 {
                 if matches!(child.try_wait(), Ok(Some(_))) {
+                    note_what_is_left(&child);
                     return;
                 }
                 thread::sleep(Duration::from_millis(100));
             }
             let _ = child.kill();
             let _ = child.wait();
+            note_what_is_left(&child);
         }
     }
 
@@ -892,6 +896,7 @@ impl Supervisor {
             };
             if let Some(mut child) = child {
                 let _ = child.wait();
+                note_what_is_left(&child);
                 self.let_go(None);
             }
             let ran = started.elapsed();
@@ -1047,9 +1052,17 @@ fn hand_over_token(
     Some(stdin)
 }
 
-fn terminate(pid: u32) {
+/// An ended Bridge of which not everything is known to have ended.
+fn note_what_is_left(bridge: &spawn::Process) {
+    if !bridge.all_ended() {
+        eprintln!("brain-ripple: a program the Bridge started may still run");
+    }
+}
+
+fn terminate(bridge: &mut spawn::Process) {
+    bridge.note_descendants();
     let _ = Command::new("/bin/kill")
-        .args(["-TERM", &pid.to_string()])
+        .args(["-TERM", &bridge.id().to_string()])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -2490,6 +2503,29 @@ esac
         supervisor.shutdown();
         let runs = lines(&dir.join("runs"));
         assert_eq!(runs, ["bridge", "waits", "released", "told", "ended"]);
+        runner.join().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Linux has no number that finds them (descendants.rs).
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn quitting_ends_what_a_program_that_the_bridge_ended_itself_left() {
+        let dir = scratch("program-left");
+        // As Claude and a command it runs: the command has a group of its own.
+        let claude = "set -m\n\
+                      (trap 'echo left told >> runs; exit' TERM; echo left >> runs; sleep 20 & wait) &\n\
+                      wait\n";
+        std::fs::write(dir.join("claude"), claude).unwrap();
+        let rest = "sh claude < /dev/null > /dev/null 2>&1 &\nclaude=$!\n\
+                    trap 'kill -KILL $claude; wait $claude; exit 0' TERM\n\
+                    until grep -q left runs; do sleep 0.02; done\necho waits >> runs\n\
+                    while :; do sleep 0.05; done";
+        let first = ["bridge", "left", "waits"];
+        let (supervisor, runner) = run_with_a_program(&dir, launch(), rest, &first);
+        supervisor.shutdown();
+        let runs = lines(&dir.join("runs"));
+        assert!(runs.iter().any(|line| line == "left told"), "{runs:?}");
         runner.join().unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
     }

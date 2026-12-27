@@ -14,13 +14,9 @@ use std::{
     path::Path,
     process::ExitStatus,
     thread,
-    time::{Duration, Instant},
 };
 
-/// How long the programs left in an ended program's group get to end by themselves, before SIGKILL.
-const GROUP_ENDS_ITSELF: Duration = Duration::from_secs(2);
-/// How long SIGKILL may take.
-const GROUP_IS_KILLED: Duration = Duration::from_secs(1);
+use crate::descendants::{end_group, find, Descendants, ThisMac};
 
 /// The programs the app starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,6 +67,9 @@ pub struct Launch<'a> {
     /// Its own process group (pgid = its pid). When the program has ended, however it ended, `Process` ends what is
     /// left in that group before it says so.
     pub new_group: bool,
+    /// With `new_group`: also end what the program started in other groups (descendants.rs). Start it `suspended`, so that
+    /// it cannot have ended before it is known.
+    pub descendants: bool,
     pub suspended: bool,
 }
 
@@ -85,6 +84,7 @@ impl<'a> Launch<'a> {
             stdout: false,
             stderr: false,
             new_group: false,
+            descendants: false,
             suspended: false,
         }
     }
@@ -96,6 +96,8 @@ pub struct Process {
     pid: libc::pid_t,
     /// Started with `new_group`: its pid is also the number of its group.
     leads_group: bool,
+    descendants: Option<Descendants>,
+    all_ended: bool,
     pub stdin: Option<File>,
     pub stdout: Option<File>,
     pub stderr: Option<File>,
@@ -166,9 +168,12 @@ fn spawn_plain(launch: Launch<'_>) -> io::Result<Process> {
     let mut child = command.spawn()?;
     let file = |fd: Option<std::os::fd::OwnedFd>| fd.map(File::from);
     // The std Child is dropped without being reaped (dropping does not wait or kill); Process reaps the pid.
+    let pid = child.id() as libc::pid_t;
     Ok(Process {
-        pid: child.id() as libc::pid_t,
+        pid,
         leads_group: launch.new_group,
+        descendants: descendants_of(pid, launch.descendants),
+        all_ended: false,
         stdin: file(child.stdin.take().map(Into::into)),
         stdout: file(child.stdout.take().map(Into::into)),
         stderr: file(child.stderr.take().map(Into::into)),
@@ -299,6 +304,8 @@ fn spawn_macos(launch: Launch<'_>) -> io::Result<Process> {
         let mut process = Process {
             pid,
             leads_group: launch.new_group,
+            descendants: descendants_of(pid, launch.descendants),
+            all_ended: false,
             stdin: None,
             stdout: None,
             stderr: None,
@@ -317,55 +324,28 @@ fn spawn_macos(launch: Launch<'_>) -> io::Result<Process> {
     }
 }
 
-/// True while a program in `group` runs. One that has ended and is not reaped yet does not count.
-#[cfg(target_os = "macos")]
-fn group_runs(group: libc::pid_t) -> bool {
-    // SAFETY: signal 0 only asks; macOS leaves ended programs out.
-    unsafe { libc::kill(-group, 0) == 0 }
-}
-
-/// As on macOS. Linux counts ended programs in `kill(-group, 0)`, so this reads their states from /proc.
-#[cfg(not(target_os = "macos"))]
-fn group_runs(group: libc::pid_t) -> bool {
-    let in_group = |stat: String| {
-        // "pid (name) state ppid pgrp ...", and the name can hold spaces and brackets.
-        let mut fields = stat.rsplit(") ").next()?.split(' ');
-        let state = fields.next()?;
-        let pgrp: libc::pid_t = fields.nth(1)?.parse().ok()?;
-        Some(pgrp == group && !matches!(state, "Z" | "X"))
-    };
-    let Ok(entries) = std::fs::read_dir("/proc") else {
-        return false;
-    };
-    entries.flatten().any(|entry| {
-        let stat = std::fs::read_to_string(entry.path().join("stat"));
-        stat.ok().and_then(in_group).unwrap_or(false)
-    })
-}
-
-/// Ends the programs left in `group`. Its leader has ended and must not be reaped yet: until then no other program can
-/// get this number. SIGTERM comes first, because Claude ends the commands it runs only when it is asked to end: they
-/// have groups of their own.
-fn end_group(group: libc::pid_t) {
-    for (signal, limit) in [
-        (libc::SIGTERM, GROUP_ENDS_ITSELF),
-        (libc::SIGKILL, GROUP_IS_KILLED),
-    ] {
-        let sent = Instant::now();
-        // SAFETY: signals the group of our own unreaped child.
-        unsafe { libc::kill(-group, signal) };
-        while group_runs(group) && sent.elapsed() < limit {
-            thread::sleep(Duration::from_millis(20));
-        }
-        if !group_runs(group) {
-            return;
-        }
+fn descendants_of(pid: libc::pid_t, wanted: bool) -> Option<Descendants> {
+    if !wanted {
+        return None;
     }
+    Descendants::of(&mut ThisMac, pid)
 }
 
 impl Process {
     pub fn id(&self) -> u32 {
         self.pid as u32
+    }
+
+    /// Notes what the program has started so far. Call it before asking the program to end: one that it ends then no
+    /// longer shows what it started itself.
+    pub fn note_descendants(&mut self) {
+        find(&mut ThisMac, &mut self.descendants);
+    }
+
+    /// With `descendants`, once the exit status is there: true when everything the program started, as far as it could
+    /// be found, is known to have ended too.
+    pub fn all_ended(&self) -> bool {
+        self.all_ended
     }
 
     /// True when the program has ended. This does not reap it, so its pid stays taken.
@@ -400,7 +380,7 @@ impl Process {
             if !self.has_ended(options)? {
                 return Ok(None);
             }
-            end_group(self.pid);
+            self.all_ended = end_group(&mut ThisMac, self.pid, &mut self.descendants);
         }
         let mut status = 0;
         loop {
@@ -568,6 +548,37 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert_eq!(rest(said), "shell ended\nleft ended\n");
+    }
+
+    /// Linux has no number that finds them (descendants.rs).
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn what_a_program_started_in_another_group_ends_with_it_only_when_wanted() {
+        for descendants in [true, false] {
+            // `set -m` gives what runs in the background a group of its own.
+            let mut launch = sh("set -m; \
+                                 (trap 'echo told; exit' TERM; echo ready; sleep 20 & wait) & \
+                                 echo $!; read line");
+            launch.stdin = true;
+            launch.stdout = true;
+            launch.new_group = true;
+            launch.descendants = descendants;
+            let mut process = spawn(launch).unwrap();
+            let mut said = BufReader::new(process.stdout.take().unwrap());
+            let mut lines = String::new();
+            said.read_line(&mut lines).unwrap();
+            said.read_line(&mut lines).unwrap();
+            let left = lines.replace("ready", "").trim().parse::<i32>().unwrap();
+            // SAFETY: getpgid only asks.
+            assert_eq!(unsafe { libc::getpgid(left) }, left);
+            process.wait().unwrap();
+            assert_eq!(process.all_ended(), descendants);
+            if !descendants {
+                // SAFETY: the group this test started; it must still run.
+                assert_eq!(unsafe { libc::kill(-left, libc::SIGTERM) }, 0);
+            }
+            assert_eq!(rest(said), "told\n");
+        }
     }
 
     #[cfg(target_os = "macos")]
