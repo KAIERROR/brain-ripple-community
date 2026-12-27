@@ -1,0 +1,13 @@
+# test: apps/api/test/schedules.integration.ts
+# expect-red: an hourly firing delivered twice in its minute is counted once
+diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts
+--- a/apps/api/src/schedules.ts
++++ b/apps/api/src/schedules.ts
+@@ -509,7 +509,6 @@
+         const last = current && current.folded > 0 ? (await sql<{ recorded_at: Date }>`select recorded_at from audit_records
+           where tenant_id = ${tenantId} and action = 'schedule.folded' and object_id = ${row.id}
+             and metadata->>'run_id' = ${pending.id} order by seq desc limit 1`.execute(tx)).rows.at(0) : undefined;
+-        if (last && last.recorded_at >= slot) return current;
+       }
+       const run = (await sql<RunRow>`update schedule_runs set folded = folded + 1
+         where tenant_id = ${tenantId} and id = ${pending.id} returning *`.execute(tx)).rows.at(0);

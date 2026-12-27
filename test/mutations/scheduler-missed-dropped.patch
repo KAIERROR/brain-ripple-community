@@ -1,0 +1,14 @@
+# test: apps/api/test/schedules.integration.ts
+# expect-red: after an outage a monthly schedule runs once, and no other schedule catches up
+diff --git a/apps/api/src/scheduler.ts b/apps/api/src/scheduler.ts
+--- a/apps/api/src/scheduler.ts
++++ b/apps/api/src/scheduler.ts
+@@ -94,7 +94,7 @@
+   async schedule(queue: string, cron: string, data: object, key: string, tz = 'Asia/Taipei',
+     options: { missed?: 'once' } = {}) {
+     await this.boss.createQueue(queue);
+-    await this.boss.schedule(queue, cron, data, { key, tz, ...options });
++    await this.boss.schedule(queue, cron, data, { key, tz });
+   }
+ 
+   async unschedule(queue: string, key: string) {

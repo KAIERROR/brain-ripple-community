@@ -10,7 +10,7 @@ index 0369e18..2d70fac 100644
  class TurnedOff extends Error {}
 -/** A test run of a schedule 「停止」 paused: refused until its owner turns it back on (that re-checks their access). */
 -const pausedByStop = () => new ApiError('CONFLICT', '這個排程在按「停止」時暫停了，請先按恢復再試跑。');
- /** A run was already waiting when the lock was taken: this firing folds into it. */
+ /** A run to fold into was found when the lock was taken: this firing folds into it. */
  class Folded extends Error {
    readonly run: RunRow;
 @@ -418,7 +416,6 @@ export class ScheduleService {
