@@ -1,0 +1,14 @@
+# test: apps/web/src/cards/allow-tool.test.tsx
+# expect-red: 卡片先收起來：晚到的回答不再寫進去
+diff --git a/apps/web/src/cards/allow-tool.tsx b/apps/web/src/cards/allow-tool.tsx
+--- a/apps/web/src/cards/allow-tool.tsx
++++ b/apps/web/src/cards/allow-tool.tsx
+@@ -25,7 +25,7 @@
+   useEffect(() => {
+     if (opener === undefined) return undefined;
+     let active = true;
+-    void onThisMac(opener).then(yes => { if (active) setHere(yes ? opener : undefined); });
++    void onThisMac(opener).then(yes => { setHere(yes ? opener : undefined); });
+     return () => { active = false; };
+   }, [opener]);
+   if (opener === undefined || here !== opener) return null;

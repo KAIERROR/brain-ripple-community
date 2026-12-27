@@ -1,0 +1,13 @@
+# test: apps/web/e2e/composer-hint.spec.ts
+# expect-red: the hint in a channel's message box is whole, on one line (phone)
+diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
+index cc21f6c1b..d038d08f8 100644
+--- a/apps/web/src/conversation.tsx
++++ b/apps/web/src/conversation.tsx
+@@ -1144,5 +1144,5 @@ export function Composer({ kind, draftKey, members, defaultTopic, destination, o
+       {files && <FilesAudience seenBy={files.seenBy} files={pending} />}
+       <div className="composer-input">
+-        <RichInput draftKey={draftKey} ariaLabel="訊息" placeholder="按 Enter 送出，打 @ 提及成員"
++        <RichInput draftKey={draftKey} ariaLabel="訊息" placeholder="輸入訊息，按 Enter 送出；打 @ 可以提及成員"
+           maxLength={limits.body} candidates={candidates}
+           emptyHint={kind === 'dm' ? '要找私訊外的人，請到頻道 @ 對方' : undefined}

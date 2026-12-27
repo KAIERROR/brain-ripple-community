@@ -819,7 +819,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
   const removalControls = (line: Line) => {
     if (!removal || kind !== 'channel' || line.deleted_by) return { menu: menuFor(line, []), panel: null };
     const open = removals.find(item => item.message_id === line.id);
-    const author = name(line.author_id);
+    const author = speaker(line);
     return {
       menu: menuFor(line, open || removing === line.id ? []
         : [{ label: `以${tierName('core')}身分移除`, danger: true, onPick: () => { setRemovalError(''); setRemoving(line.id); } }]),
@@ -1167,7 +1167,7 @@ export function Composer({ kind, draftKey, members, defaultTopic, destination, o
       <PastedNote files={pending} />
       {files && <FilesAudience seenBy={files.seenBy} files={pending} />}
       <div className="composer-input">
-        <RichInput draftKey={draftKey} ariaLabel="訊息" placeholder="輸入訊息，按 Enter 送出；打 @ 可以提及成員"
+        <RichInput draftKey={draftKey} ariaLabel="訊息" placeholder="按 Enter 送出，打 @ 提及成員"
           maxLength={limits.body} candidates={candidates}
           emptyHint={kind === 'dm' ? '要找私訊外的人，請到頻道 @ 對方' : undefined}
           onEnter={() => { void submit(); }} onMenuOpen={onMenuOpen} onLongPaste={attachPaste} />

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { category } from './nav.ts';
+import { category, signInHere } from './nav.ts';
 import { picture } from './picture.ts';
 
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
@@ -10,7 +10,7 @@ const fixture = (name: string) => decodeURIComponent(new URL('./fixtures/s6p-09b
 
 async function openBobDm(page: Page) {
   await page.goto(configUrl('webUrl') + '/');
-  await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
+  await signInHere(page);
   await expect(sidebar(page)).toBeVisible();
   await page.goto(configUrl('mockUrl'));
   await category(page, '訊息');
@@ -124,4 +124,19 @@ test('同意卡開著時編輯、刪除私訊：卡上馬上換成新內容，�
   await expect(page.getByText('收到，我三點回你。')).toHaveCount(0);
   await expect(card).toContainText('報價單放這裡（假資料），你看一下。');
   await page.screenshot({ path: test.info().outputPath('s5k-01e-deleted.png') });
+});
+
+test('in a direct message the box does what its hint says: @ lists the members, Enter sends', async ({ page }) => {
+  await openBobDm(page);
+  const box = page.getByRole('textbox', { name: '訊息', exact: true });
+  await expect(box.locator('p')).toHaveAttribute('data-placeholder', '按 Enter 送出，打 @ 提及成員');
+  const members = page.getByRole('listbox', { name: '提及成員' });
+  await box.pressSequentially('@');
+  await expect(members.getByRole('option', { name: /Bob/ })).toBeVisible();
+  await box.press('Backspace');
+  await expect(members).toHaveCount(0);
+  await box.pressSequentially('用 Enter 送的');
+  await box.press('Enter');
+  await expect(messages(page).locator('li.message', { hasText: '用 Enter 送的' })).toBeVisible();
+  await expect(box).toHaveText('');
 });

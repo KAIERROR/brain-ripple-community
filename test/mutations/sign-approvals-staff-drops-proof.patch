@@ -1,15 +1,14 @@
 # test: apps/web/src/sign-cards.test.tsx
 # expect-red: Agent 頁的核准卡：送出的內容帶證明，簽的是這張卡、這個答案、卡片建立的時間
 diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
-index f736c7e..c4bc05a 100644
 --- a/apps/web/src/agents-views.tsx
 +++ b/apps/web/src/agents-views.tsx
-@@ -258,7 +258,7 @@ export function useDecide(agents: AgentsState) {
+@@ -292,7 +292,7 @@
    const { busy, error, run } = useRun(agents);
-   const decide = (approval: Approval, decision: 'approve' | 'reject', human: Promise<string | undefined>) => run(async () => {
+   const decide = (approval: Approval, decision: 'approve' | 'reject', human: Promise<string | undefined>, scope?: SignedScope) => run(async () => {
      const proof = await human;
--    const decided = await agents.api.decide(approval.id, decision, 'button', proof);
-+    const decided = await agents.api.decide(approval.id, decision, 'button', proof && undefined);
+-    const decided = await agents.api.decide(approval.id, decision, 'button', proof, scope);
++    const decided = await agents.api.decide(approval.id, decision, 'button', proof && undefined, scope);
      agents.settle(decided);
    });
    return { busy, error, decide };
