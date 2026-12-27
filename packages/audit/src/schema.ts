@@ -606,3 +606,4 @@ export interface AuditRow {
   prev_hash: string;
   hash: string;
 }
+
