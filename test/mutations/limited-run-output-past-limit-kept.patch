@@ -1,0 +1,17 @@
+# test: apps/desktop/src-tauri/tests/limited_run.rs
+# expect-red: a program that prints past the output limit is stopped there
+diff --git a/apps/desktop/src-tauri/src/limited_run.rs b/apps/desktop/src-tauri/src/limited_run.rs
+index 96c645af..52b6c683 100644
+--- a/apps/desktop/src-tauri/src/limited_run.rs
++++ b/apps/desktop/src-tauri/src/limited_run.rs
+@@ -82,10 +82,6 @@ pub fn run<S: AsRef<OsStr>>(program: &Path, args: &[S], limits: Limits) -> Resul
+             return Err(Failed::TooSlow);
+         }
+     };
+-    if output.len() > cap {
+-        stop(&mut child);
+-        return Err(Failed::TooLong);
+-    }
+     // Its output is closed; the program still gets only what is left of the time to end.
+     loop {
+         match child.try_wait() {

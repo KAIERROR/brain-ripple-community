@@ -1,0 +1,14 @@
+# test: apps/desktop/src-tauri/tests/limited_run.rs
+# expect-red: nothing of the app's environment reaches the program
+diff --git a/apps/desktop/src-tauri/src/limited_run.rs b/apps/desktop/src-tauri/src/limited_run.rs
+index 96c645af..c2fd393f 100644
+--- a/apps/desktop/src-tauri/src/limited_run.rs
++++ b/apps/desktop/src-tauri/src/limited_run.rs
+@@ -50,7 +50,6 @@ pub fn run<S: AsRef<OsStr>>(program: &Path, args: &[S], limits: Limits) -> Resul
+     let started = Instant::now();
+     let mut child = Command::new(program)
+         .args(args)
+-        .env_clear()
+         .stdin(Stdio::null())
+         .stdout(Stdio::piped())
+         .stderr(Stdio::null())
