@@ -53,7 +53,7 @@ export interface ScheduleRow {
 interface RunRow {
   id: string; tenant_id: string; schedule_id: string; executor_id: string | null; task_id: string | null; test: boolean;
   status: RunStatus; location: RunLocation | null; needs_person_notified: boolean; notified: boolean; digested: boolean;
-  slot: Date | null; folded: number; started_at: Date; finished_at: Date | null;
+  slot: Date | null; folded: number; last_folded_slot: Date | null; started_at: Date; finished_at: Date | null;
 }
 export type RunView = z.infer<typeof scheduleRun>;
 type Standing = 'ok' | 'lost' | 'unknown';
@@ -503,20 +503,19 @@ export class ScheduleService {
 
   /** A firing merged into an earlier run: count it on the run and in the audit (trigger kind only, never content).
    *  A repeat of the same cron slot is the same firing delivered twice, not a new one. The repeat of an hourly firing that
-   *  was itself folded is known by the run's last fold: a firing is handled in its own minute, so a fold recorded since
-   *  that minute began is this one. */
+   *  was itself folded is known by the slot the run last folded: slots go forward, so one that is not later has been
+   *  counted. A run without that slot has folded no hourly firing, or only before the column was there: count this one. */
   private async fold(tenantId: string, row: ScheduleRow, trigger: FireTrigger, pending: RunRow, slot: Date | null) {
     if (slot && pending.slot?.getTime() === slot.getTime()) return { run: this.runView(pending), folded: true };
+    const hourlySlot = shapeOf(row) === 'hourly' ? slot : null;
     const updated = await withSystemTenant(this.db, tenantId, async (tx) => {
-      if (slot && shapeOf(row) === 'hourly') {
+      if (hourlySlot) {
         const current = (await sql<RunRow>`select * from schedule_runs where tenant_id = ${tenantId} and id = ${pending.id}
           for update`.execute(tx)).rows.at(0);
-        const last = current && current.folded > 0 ? (await sql<{ recorded_at: Date }>`select recorded_at from audit_records
-          where tenant_id = ${tenantId} and action = 'schedule.folded' and object_id = ${row.id}
-            and metadata->>'run_id' = ${pending.id} order by seq desc limit 1`.execute(tx)).rows.at(0) : undefined;
-        if (last && last.recorded_at >= slot) return current;
+        if (current?.last_folded_slot && current.last_folded_slot >= hourlySlot) return current;
       }
       const run = (await sql<RunRow>`update schedule_runs set folded = folded + 1
+          ${hourlySlot ? sql`, last_folded_slot = ${hourlySlot}` : sql``}
         where tenant_id = ${tenantId} and id = ${pending.id} returning *`.execute(tx)).rows.at(0);
       await this.audit.record(tx, { tenantId, actorId: null, action: 'schedule.folded', objectId: row.id,
         metadata: { trigger, run_id: pending.id, folded: run?.folded ?? 0 } });

@@ -1,13 +1,17 @@
 # test: apps/api/test/schedules.integration.ts
 # expect-red: an hourly firing delivered twice in its minute is counted once
+# expect-red: a run with counted firings but no slot of them counts the next hourly firing, once
+# expect-red: an hourly firing at a quarter or half past keeps its own minute on the run, not the hour
+# expect-red: only an hourly cron firing leaves its slot on the run it folds into
+# expect-red: an hourly firing that comes after one of a later hour is not counted
 diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts
 --- a/apps/api/src/schedules.ts
 +++ b/apps/api/src/schedules.ts
-@@ -509,7 +509,6 @@
-         const last = current && current.folded > 0 ? (await sql<{ recorded_at: Date }>`select recorded_at from audit_records
-           where tenant_id = ${tenantId} and action = 'schedule.folded' and object_id = ${row.id}
-             and metadata->>'run_id' = ${pending.id} order by seq desc limit 1`.execute(tx)).rows.at(0) : undefined;
--        if (last && last.recorded_at >= slot) return current;
+@@ -512,7 +512,6 @@ export class ScheduleService {
+       if (hourlySlot) {
+         const current = (await sql<RunRow>`select * from schedule_runs where tenant_id = ${tenantId} and id = ${pending.id}
+           for update`.execute(tx)).rows.at(0);
+-        if (current?.last_folded_slot && current.last_folded_slot >= hourlySlot) return current;
        }
        const run = (await sql<RunRow>`update schedule_runs set folded = folded + 1
-         where tenant_id = ${tenantId} and id = ${pending.id} returning *`.execute(tx)).rows.at(0);
+           ${hourlySlot ? sql`, last_folded_slot = ${hourlySlot}` : sql``}

@@ -1,0 +1,10 @@
+# test: apps/api/test/schedules.integration.ts
+# expect-red: the database account of the app has every right that folding an hourly firing needs
+diff --git a/apps/api/migrations/233-schedule-run-folded-slot.sql b/apps/api/migrations/233-schedule-run-folded-slot.sql
+--- a/apps/api/migrations/233-schedule-run-folded-slot.sql
++++ b/apps/api/migrations/233-schedule-run-folded-slot.sql
+@@ -8,4 +8,3 @@ ALTER TABLE schedule_runs ADD COLUMN last_folded_slot timestamptz;
+ 
+ -- The app updates schedule_runs by a list of columns (092), which a new column is not in. Its SELECT and INSERT are on the
+ -- whole table (032) and take in the new column.
+-GRANT UPDATE (last_folded_slot) ON schedule_runs TO brain_ripple_app;

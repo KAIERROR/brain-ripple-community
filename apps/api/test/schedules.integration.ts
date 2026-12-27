@@ -1312,6 +1312,87 @@ void test('an hourly firing delivered twice in its minute is counted once', asyn
   assert.equal(await taskCount(f), 1);
 });
 
+/** How many firings a run has counted, and the slot of the last hourly one, as the database has them. */
+const foldsOf = async (f: Fixture, runId: string) => (await sql<{ folded: number; last_folded_slot: Date | null }>`
+  select folded, last_folded_slot from schedule_runs where tenant_id = ${f.tenantId} and id = ${runId}`.execute(admin)).rows.at(0);
+/** One firing that has to fold into this run: gives the count it answers with. */
+async function foldsInto(f: Fixture, run: { id: string; schedule_id: string }, trigger: 'cron' | 'event' | 'condition' | 'webhook',
+  options: { slot?: Date } = {}) {
+  const fired = await f.service.fireDetailed(f.tenantId, run.schedule_id, trigger, options);
+  assert.deepEqual([fired?.folded, fired?.run.id], [true, run.id]);
+  return fired?.run.folded;
+}
+
+void test('a run with counted firings but no slot of them counts the next hourly firing, once', async () => {
+  const f = await fixture({ alice: 'core', bob: 'core' });
+  const mine = await f.agent('alice', 'personal');
+  const s = await scheduleOn(f, 'alice', mine.id, cronOf('0 * * * *'));
+  const run = await starts(f, s.id, 'cron', hourSlot(1));
+  await f.setTask(run.task_id, 'running');
+  // A run of before the slot was kept.
+  await sql`update schedule_runs set folded = 3, last_folded_slot = null where tenant_id = ${f.tenantId} and id = ${run.id}`
+    .execute(admin);
+  assert.equal(await foldsInto(f, run, 'cron', hourSlot(2)), 4, 'the next hour');
+  assert.equal(await foldsInto(f, run, 'cron', hourSlot(2)), 4, 'the next hour delivered again');
+  assert.deepEqual(await foldsOf(f, run.id), { folded: 4, last_folded_slot: hourSlot(2).slot });
+});
+
+void test('an hourly firing at a quarter or half past keeps its own minute on the run, not the hour', async () => {
+  const f = await fixture({ alice: 'core', bob: 'core' });
+  const mine = await f.agent('alice', 'personal');
+  for (const past of [15, 30]) {
+    const at = (hour: number) => ({ slot: new Date(Date.UTC(2026, 10, 3, hour, past)) });
+    const s = await scheduleOn(f, 'alice', mine.id, cronOf(String(past) + ' * * * *'));
+    const run = await starts(f, s.id, 'cron', at(1));
+    await f.setTask(run.task_id, 'running');
+    assert.equal(await foldsInto(f, run, 'cron', at(2)), 1);
+    assert.deepEqual(await foldsOf(f, run.id), { folded: 1, last_folded_slot: at(2).slot });
+    assert.equal(await foldsInto(f, run, 'cron', at(2)), 1, 'delivered again');
+    assert.equal(await foldsInto(f, run, 'cron', at(3)), 2, 'the hour after');
+  }
+});
+
+void test('only an hourly cron firing leaves its slot on the run it folds into', async () => {
+  const f = await fixture({ alice: 'core', bob: 'core' });
+  const mine = await f.agent('alice', 'personal');
+  // Both runs wait for the owner's Bridge, so a firing of any kind folds into them.
+  const daily = await scheduleOn(f, 'alice', mine.id, cronOf('0 9 * * *'));
+  const dailyRun = await starts(f, daily.id, 'cron', nextSlot());
+  assert.equal(await foldsInto(f, dailyRun, 'cron', nextSlot()), 1);
+  assert.deepEqual(await foldsOf(f, dailyRun.id), { folded: 1, last_folded_slot: null }, 'a daily firing');
+  const hourly = await scheduleOn(f, 'alice', mine.id, cronOf('0 * * * *'));
+  const run = await starts(f, hourly.id, 'cron', hourSlot(1));
+  for (const trigger of ['event', 'condition', 'webhook'] as const) await foldsInto(f, run, trigger);
+  assert.deepEqual(await foldsOf(f, run.id), { folded: 3, last_folded_slot: null }, 'an event, a condition and a webhook');
+  assert.equal(await foldsInto(f, run, 'cron', hourSlot(2)), 4);
+  assert.equal(await foldsInto(f, run, 'webhook'), 5);
+  assert.deepEqual(await foldsOf(f, run.id), { folded: 5, last_folded_slot: hourSlot(2).slot }, 'a webhook after an hourly firing');
+  assert.equal(await foldsInto(f, run, 'cron', hourSlot(2)), 5, 'the hourly firing delivered again after the webhook');
+});
+
+void test('an hourly firing that comes after one of a later hour is not counted', async () => {
+  const f = await fixture({ alice: 'core', bob: 'core' });
+  const mine = await f.agent('alice', 'personal');
+  const s = await scheduleOn(f, 'alice', mine.id, cronOf('0 * * * *'));
+  const run = await starts(f, s.id, 'cron', hourSlot(1));
+  await f.setTask(run.task_id, 'running');
+  assert.equal(await foldsInto(f, run, 'cron', hourSlot(2)), 1);
+  assert.equal(await foldsInto(f, run, 'cron', hourSlot(3)), 2);
+  assert.equal(await foldsInto(f, run, 'cron', hourSlot(2)), 2, 'the earlier hour delivered again');
+  assert.deepEqual(await foldsOf(f, run.id), { folded: 2, last_folded_slot: hourSlot(3).slot });
+});
+
+void test('the database account of the app has every right that folding an hourly firing needs', async () => {
+  assert.deepEqual((await sql`select current_user::text as role`.execute(db)).rows, [{ role: 'brain_ripple_app' }]);
+  const f = await fixture({ alice: 'core', bob: 'core' });
+  const mine = await f.agent('alice', 'personal');
+  const s = await scheduleOn(f, 'alice', mine.id, cronOf('0 * * * *'));
+  const run = await starts(f, s.id, 'cron', hourSlot(1));
+  await f.setTask(run.task_id, 'running');
+  await assert.doesNotReject(f.service.fireDetailed(f.tenantId, s.id, 'cron', hourSlot(2)), 'the firing was not folded');
+  assert.deepEqual(await foldsOf(f, run.id), { folded: 1, last_folded_slot: hourSlot(2).slot });
+});
+
 void test('two hourly firings that wait for the schedule row together start one run', async () => {
   const f = await fixture({ alice: 'core', bob: 'core' });
   const mine = await f.agent('alice', 'personal');

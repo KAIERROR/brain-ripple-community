@@ -88,8 +88,9 @@ export default [
       'and schedule_run_insert_executor keeps a signed-in run\'s executor the schedule\'s owner',
   },
   {
-    table: 'schedule_runs', columns: ['digested', 'finished_at', 'folded', 'needs_person_notified', 'notified',
-      'status'], readBy: {},
-    why: run + '; the API writes status, finished_at, folded, digested, notified, needs_person_notified (schedules.ts)',
+    table: 'schedule_runs', columns: ['digested', 'finished_at', 'folded', 'last_folded_slot', 'needs_person_notified',
+      'notified', 'status'], readBy: {},
+    why: run + '; the API writes status, finished_at, folded, last_folded_slot, digested, notified, needs_person_notified ' +
+      '(schedules.ts). last_folded_slot only decides whether an hourly firing is counted on its run',
   },
 ] satisfies AppWritable[];

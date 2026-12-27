@@ -1,0 +1,14 @@
+# test: apps/api/test/schedules.integration.ts
+# expect-red: an hourly firing that comes after one of a later hour is not counted
+diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts
+--- a/apps/api/src/schedules.ts
++++ b/apps/api/src/schedules.ts
+@@ -512,7 +512,7 @@ export class ScheduleService {
+       if (hourlySlot) {
+         const current = (await sql<RunRow>`select * from schedule_runs where tenant_id = ${tenantId} and id = ${pending.id}
+           for update`.execute(tx)).rows.at(0);
+-        if (current?.last_folded_slot && current.last_folded_slot >= hourlySlot) return current;
++        if (current?.last_folded_slot?.getTime() === hourlySlot.getTime()) return current;
+       }
+       const run = (await sql<RunRow>`update schedule_runs set folded = folded + 1
+           ${hourlySlot ? sql`, last_folded_slot = ${hourlySlot}` : sql``}
