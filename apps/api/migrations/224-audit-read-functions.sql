@@ -5,6 +5,9 @@
 --
 -- The errors of the functions are fixed sentences: they name no company, person, record or action.
 --
+-- plan_cache_mode = force_custom_plan is on the functions whose best plan depends on the values of the call: the company, or
+-- how far back a number or a time reaches. Without it, a connection may keep one plan and use it for every later call.
+--
 -- The order matters: REVOKE of the table's SELECT also takes back SELECT of its columns, so the two columns come after it.
 REVOKE SELECT ON audit_records FROM brain_ripple_app;
 GRANT SELECT (tenant_id, seq) ON audit_records TO brain_ripple_app;
@@ -154,6 +157,7 @@ GRANT EXECUTE ON FUNCTION br_audit_place(text, bigint) TO brain_ripple_app;
 CREATE FUNCTION br_audit_schedule_events(p_schedule text)
   RETURNS TABLE (event text, read_to bigint, seq bigint, object_id text, moved_to text)
   LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+  SET plan_cache_mode = force_custom_plan
   AS $$
   #variable_conflict use_column
   DECLARE
@@ -197,6 +201,7 @@ GRANT EXECUTE ON FUNCTION br_audit_schedule_events(text) TO brain_ripple_app;
 CREATE FUNCTION br_audit_question_totals()
   RETURNS TABLE (since timestamptz, until timestamptz, questions integer, with_source integer)
   LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+  SET plan_cache_mode = force_custom_plan
   AS $$
   #variable_conflict use_column
   DECLARE
@@ -221,6 +226,7 @@ GRANT EXECUTE ON FUNCTION br_audit_question_totals() TO brain_ripple_app;
 -- br_audit_stopped_after. No row for a plan that is not the caller's own.
 CREATE FUNCTION br_audit_stop_since_asked(p_plan text) RETURNS TABLE (asked boolean, stopped boolean, newest bigint)
   LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+  SET plan_cache_mode = force_custom_plan
   AS $$
   #variable_conflict use_column
   DECLARE
@@ -258,6 +264,7 @@ GRANT EXECUTE ON FUNCTION br_audit_stop_since_asked(text) TO brain_ripple_app;
 -- the next, so it reads what the transaction that held the lock before has committed.
 CREATE FUNCTION br_audit_stopped_after(p_plan text, p_newest bigint) RETURNS TABLE (stopped boolean)
   LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+  SET plan_cache_mode = force_custom_plan
   AS $$
   #variable_conflict use_column
   BEGIN

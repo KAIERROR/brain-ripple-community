@@ -313,18 +313,22 @@ void test('the actions whose content the database gives are the shown actions of
 });
 
 void test('the audit functions read with the snapshot each one needs, and only the app is granted them', async () => {
-  const reads = (volatility: 's' | 'v') => ({ volatility, definer: true });
+  const path = 'search_path=pg_catalog, public, pg_temp';
+  const reads = (volatility: 's' | 'v') => ({ volatility, definer: true, config: [path] });
+  // Planned anew for the values of each call, not once for the connection.
+  const planned = (volatility: 's' | 'v') => ({ ...reads(volatility), config: [path, 'plan_cache_mode=force_custom_plan'] });
   const wanted = {
-    br_audit_last_record: reads('v'), br_audit_place: reads('s'), br_audit_question_totals: reads('s'),
-    br_audit_records_page: reads('s'), br_audit_schedule_events: reads('s'), br_audit_shown_actions: { volatility: 'i', definer: false },
-    br_audit_stop_since_asked: reads('s'), br_audit_stopped_after: reads('v'),
+    br_audit_last_record: reads('v'), br_audit_place: reads('s'), br_audit_question_totals: planned('s'),
+    br_audit_records_page: reads('s'), br_audit_schedule_events: planned('s'),
+    br_audit_shown_actions: { volatility: 'i', definer: false, config: [path] },
+    br_audit_stop_since_asked: planned('s'), br_audit_stopped_after: planned('v'),
   };
   const { rows } = await sql`select p.proname as name, p.provolatile as volatility, p.prosecdef as definer, p.proconfig as config,
       has_function_privilege('brain_ripple_app', p.oid, 'execute') as app, has_function_privilege('public', p.oid, 'execute') as everyone
     from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any(${Object.keys(wanted)}::text[])
     order by p.proname collate "C"`.execute(world.admin);
   assert.deepEqual(rows, Object.entries(wanted).map(([name, kind]) =>
-    ({ name, ...kind, config: ['search_path=pg_catalog, public, pg_temp'], app: true, everyone: false })));
+    ({ name, ...kind, app: true, everyone: false })));
 });
 
 void test('br_audit_question_totals counts as many days back as the list of unanswered questions shows', async () => {
