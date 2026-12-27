@@ -1,0 +1,14 @@
+# test: apps/api/test/rls-audit-functions.integration.ts
+# expect-red: the audit functions read with the snapshot each one needs, and only the app is granted them
+diff --git a/apps/api/migrations/224-audit-read-functions.sql b/apps/api/migrations/224-audit-read-functions.sql
+index 74b13df6f..8699b9715 100644
+--- a/apps/api/migrations/224-audit-read-functions.sql
++++ b/apps/api/migrations/224-audit-read-functions.sql
+@@ -92,7 +92,6 @@ CREATE FUNCTION br_audit_records_page(p_actions text[], p_actor text, p_object t
+   RETURNS TABLE (id text, seq bigint, matches boolean, past boolean, recorded_at timestamptz, action text, actor_id text,
+     object_id text, metadata jsonb)
+   LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+-  SET plan_cache_mode = force_custom_plan
+   AS $$
+   #variable_conflict use_column
+   BEGIN

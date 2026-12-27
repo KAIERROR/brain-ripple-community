@@ -8,7 +8,7 @@
 -- plan_cache_mode = force_custom_plan is on the functions that read a range of records: their best plan depends on the values
 -- of the call, that is, on the company or on how far back a number or a time reaches. Without it, a connection may keep one plan
 -- and use it for every later call, also for another company. br_audit_place does not have it: it takes one record only, and one
--- request calls it many times, so planning each call anew would be a fixed cost.
+-- request may call it many times, so planning each call anew would be a fixed cost.
 --
 -- The order matters: REVOKE of the table's SELECT also takes back SELECT of its columns, so the two columns come after it.
 REVOKE SELECT ON audit_records FROM brain_ripple_app;
