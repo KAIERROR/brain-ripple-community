@@ -134,3 +134,4 @@ export async function mcpToolBridges(tx: DbTransaction, session: DbSession) {
       and not b.desktop_key_mismatch`.execute(tx);
   return new Map(rows.filter((row) => !mcpAsksEachCall(row)).map((row) => [row.id, row.bridge_id]));
 }
+
