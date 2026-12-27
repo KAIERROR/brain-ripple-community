@@ -63,3 +63,4 @@ CREATE FUNCTION br_storage_usage() RETURNS TABLE (user_id text, file_bytes bigin
   END $$;
 REVOKE ALL ON FUNCTION br_storage_usage() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION br_storage_usage() TO brain_ripple_app;
+
