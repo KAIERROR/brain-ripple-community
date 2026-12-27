@@ -255,6 +255,8 @@ export const auditEventsWithoutFilter: Words = {
   'kb.personal_space_purged': '永久刪除個人空間',
   'kb.departed_export': '匯出離開成員的文件',
   'kb.owner_allowance_ended': '文件擁有人的額外權限結束',
+  'kb.link_repairs_confirmed': '確認文件的連結不用再改',
+  'kb.link_repairs_written': '把文件裡的舊連結改成新名稱',
   'kb.passages_delivered': '把文件段落交給 Agent',
   'kb.question_answered': '回答了知識庫的問題',
   'kb.share_revoked': '收回文件的分享',
