@@ -47,7 +47,7 @@ test('documents a rename passed over: what is wrong, try again, and the list is 
     await expect(rail(page)).toBeVisible();
     await page.goto('/#/kb');
     const part = page.getByRole('region', { name: '連結與 AI 引用的整理狀態' });
-    await expect(part).toContainText('連結要處理的文件：2 份，另有 2 份在你沒加入的頻道或專案');
+    await expect(part).toContainText('連結要處理的文件：2 份，另有 2 份你現在讀不到');
     await expect(part.locator('.kb-doc-row')).toHaveCount(2);
     await expect(part.locator(`[data-doc="${old}"]`).getByRole('button')).toHaveCount(0);
     await atBothWidths(page, testInfo, 'repairs');

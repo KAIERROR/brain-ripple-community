@@ -86,7 +86,7 @@ function RepairDoc({ doc, busy, onAct, onOpen }: { doc: KbLinkRepairDoc } & Hand
 
 const countText = (what: string, count: { documents: number; elsewhere: number }) =>
   `${what}${String(count.documents - count.elsewhere)} 份`
-  + (count.elsewhere > 0 ? `，另有 ${String(count.elsewhere)} 份在你沒加入的頻道或專案` : '');
+  + (count.elsewhere > 0 ? `，另有 ${String(count.elsewhere)} 份你現在讀不到` : '');
 
 function RepairSource({ source, name, ...handling }: { source: KbLinkRepairSource; name: string | undefined } & Handling) {
   const { link, index } = source.counts ?? {};

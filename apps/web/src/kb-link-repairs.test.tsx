@@ -31,7 +31,7 @@ test('who may not know more is told only that some links were not updated', () =
 
 test('the core reads its own number and, apart from it, the one of channels and projects it is not in', () => {
   const html = render(listOf({ counts: { link: { documents: 5, elsewhere: 2 }, index: { documents: 1, elsewhere: 0 } } }));
-  expect(html).toContain('連結要處理的文件：3 份，另有 2 份在你沒加入的頻道或專案');
+  expect(html).toContain('連結要處理的文件：3 份，另有 2 份你現在讀不到');
   expect(html).toContain('AI 引用不到的文件：1 份</p>');
 });
 
