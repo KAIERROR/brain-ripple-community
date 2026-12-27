@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/shortcut-list-approval.test.tsx
+# expect-red: with the focus on 「核准這一次」, the shortcut and an Enter after it approve nothing
+diff --git a/apps/web/src/shortcut-list.tsx b/apps/web/src/shortcut-list.tsx
+index add4e7379..442532eaf 100644
+--- a/apps/web/src/shortcut-list.tsx
++++ b/apps/web/src/shortcut-list.tsx
+@@ -32,7 +32,7 @@ export function ShortcutList({ open, onOpen }: { open: boolean; onOpen: (open: b
+       <div className="shortcut-list">
+         <header>
+           {/* The focus starts here: an Enter still held down from the account menu must not press the button. */}
+-          <h2 tabIndex={-1} data-first>快捷鍵</h2>
++          <h2 tabIndex={-1}>快捷鍵</h2>
+           <button type="button" className="icon-button" aria-label="關閉" onClick={() => { onOpen(false); }}>×</button>
+         </header>
+         {groups().map(({ name, rows }, at) => (

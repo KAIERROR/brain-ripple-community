@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-functions.integration.ts
+# expect-red: unanswered questions: 503 and nothing of the report while the permission service cannot answer
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+index 62fde9ec2..4ae414bad 100644
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -489,7 +489,7 @@ export function kbRoutes({
+         group by question_sha256 order by count(*) desc, max(asked_at) desc limit 100`.execute(tx)).rows;
+       return { since: since.toISOString(), until: until.toISOString(), ...totals, items };
+     }).catch((error: unknown) => {
+-      if (error instanceof AuthzUnavailable) throw error;
++      if (error instanceof AuthzUnavailable) throw new ApiError('FORBIDDEN');
+       return auditRefusal(error);
+     });
+     return c.json(kbUnansweredReport.parse(report));

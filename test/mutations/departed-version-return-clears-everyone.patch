@@ -1,0 +1,15 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: what others do later changes nothing for who left before: someone else leaves, and comes back
+diff --git a/apps/api/migrations/201-kb-departed-export-version.sql b/apps/api/migrations/201-kb-departed-export-version.sql
+index 2de9f566..d8d381fd 100644
+--- a/apps/api/migrations/201-kb-departed-export-version.sql
++++ b/apps/api/migrations/201-kb-departed-export-version.sql
+@@ -110,7 +110,7 @@ CREATE OR REPLACE FUNCTION br_kb_unfreeze_returned_personal_spaces() RETURNS tri
+           AND s.owner_id = OLD.user_id ORDER BY s.id LOOP
+         PERFORM br_kb_recheck_space(OLD.tenant_id, v_space);
+         UPDATE kb_docs SET departed_rev = NULL
+-          WHERE tenant_id = OLD.tenant_id AND space_id = v_space AND departed_rev IS NOT NULL;
++          WHERE tenant_id = OLD.tenant_id AND departed_rev IS NOT NULL;
+       END LOOP;
+     END IF;
+     RETURN OLD;

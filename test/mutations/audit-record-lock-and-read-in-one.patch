@@ -1,0 +1,17 @@
+# test: apps/api/test/rls-audit-functions.integration.ts
+# expect-red: audit.record takes the lock in one statement and reads the last record in a later one
+diff --git a/packages/audit/src/index.ts b/packages/audit/src/index.ts
+index f467f33c2..abf279a99 100644
+--- a/packages/audit/src/index.ts
++++ b/packages/audit/src/index.ts
+@@ -41,8 +41,8 @@ export const audit = {
+     if (!tx.isTransaction) throw new Error('Audit write must share the business transaction');
+     const input = parseAuditInput(raw);
+     // Two statements, the lock first: the second one then reads what the transaction that held the lock before has committed.
+-    await lockTenant(tx, input.tenantId);
+-    const previous = (await sql<Pick<AuditRow, 'seq' | 'hash'>>`select seq, hash from br_audit_last_record()`.execute(tx)).rows.at(0);
++    const previous = (await sql<Pick<AuditRow, 'seq' | 'hash'>>`select r.seq, r.hash
++      from pg_advisory_xact_lock(hashtextextended(${'brain_ripple.audit:' + input.tenantId}, 0)), br_audit_last_record() r`.execute(tx)).rows.at(0);
+     const row: Omit<AuditRow, 'hash'> = {
+       id: 'aud_' + randomUUID(),
+       tenant_id: input.tenantId,

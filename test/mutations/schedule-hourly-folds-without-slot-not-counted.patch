@@ -1,0 +1,15 @@
+# test: apps/api/test/schedules.integration.ts
+# expect-red: a run with counted firings but no slot of them counts the next hourly firing, once
+# expect-red: only an hourly cron firing leaves its slot on the run it folds into
+diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts
+--- a/apps/api/src/schedules.ts
++++ b/apps/api/src/schedules.ts
+@@ -512,7 +512,7 @@ export class ScheduleService {
+       if (hourlySlot) {
+         const current = (await sql<RunRow>`select * from schedule_runs where tenant_id = ${tenantId} and id = ${pending.id}
+           for update`.execute(tx)).rows.at(0);
+-        if (current?.last_folded_slot && current.last_folded_slot >= hourlySlot) return current;
++        if (current && current.folded > 0 && !(current.last_folded_slot && current.last_folded_slot < hourlySlot)) return current;
+       }
+       const run = (await sql<RunRow>`update schedule_runs set folded = folded + 1
+           ${hourlySlot ? sql`, last_folded_slot = ${hourlySlot}` : sql``}

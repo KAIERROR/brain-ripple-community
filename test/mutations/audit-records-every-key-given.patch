@@ -1,0 +1,15 @@
+# test: packages/audit/src/visibility.test.ts
+# expect-red: gives only the keys named for the action
+diff --git a/packages/audit/src/visibility.ts b/packages/audit/src/visibility.ts
+index 309d50937..c27c489c1 100644
+--- a/packages/audit/src/visibility.ts
++++ b/packages/audit/src/visibility.ts
+@@ -342,7 +342,7 @@ export function auditParts(action: string, metadata: AuditMetadata): AuditParts
+   const code = /^[a-z0-9_]{1,64}$/;
+   const reason = text('reason', code) ?? text('refused', code) ?? text('refusal', code) ?? text('end_reason', code);
+   const details: AuditParts['details'] = [];
+-  for (const key of allowed) {
++  for (const key of Object.keys(metadata) as (AuditShownKey | FixedKey)[]) {
+     const value = metadata[key];
+     if (!isFixed(key) && shownValue(value)) details.push([key, value]);
+   }

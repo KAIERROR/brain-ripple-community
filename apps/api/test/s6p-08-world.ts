@@ -289,7 +289,7 @@ export async function startWorld(label: string, options: {
       Number(((await query.execute(admin)).rows[0] as { n: string | number }).n);
 
     const auditChain = async () => {
-      const chain = await withSystemTenant(db, tenantId, (tx) => verifyAudit(tx, tenantId));
+      const chain = await withSystemTenant(admin, tenantId, (tx) => verifyAudit(tx, tenantId));
       assert.equal(chain.firstBreak, null);
     };
     const auditRows = async (action: string) => (await sql<{ actor_id: string | null; object_id: string; metadata: unknown }>`

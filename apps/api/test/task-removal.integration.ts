@@ -156,7 +156,7 @@ async function fixture(tiers: Record<string, Tier>) {
     return dmSendResult.parse(sent.json);
   }
   async function auditRows() {
-    const chain = await withSystemTenant(db, tenantId, (tx) => verifyAudit(tx, tenantId));
+    const chain = await withSystemTenant(admin, tenantId, (tx) => verifyAudit(tx, tenantId));
     assert.equal(chain.firstBreak, null);
     return (await sql<{ action: string; actor_id: string | null; object_id: string | null; metadata: unknown }>`select action,
       actor_id, object_id, metadata from audit_records where tenant_id = ${tenantId} order by seq`.execute(admin)).rows;

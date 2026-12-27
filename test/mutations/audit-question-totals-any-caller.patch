@@ -1,0 +1,14 @@
+# test: apps/api/test/rls-audit-functions.integration.ts
+# expect-red: br_audit_question_totals answers every core member and refuses everyone else
+diff --git a/apps/api/migrations/224-audit-read-functions.sql b/apps/api/migrations/224-audit-read-functions.sql
+index 80cc2d86d..511e65d40 100644
+--- a/apps/api/migrations/224-audit-read-functions.sql
++++ b/apps/api/migrations/224-audit-read-functions.sql
+@@ -204,7 +204,6 @@ CREATE FUNCTION br_audit_question_totals()
+     v_since timestamptz := v_until - make_interval(days => 7);
+   BEGIN
+     IF br_tenant() IS NULL THEN RAISE EXCEPTION 'tenant required' USING ERRCODE = '42501'; END IF;
+-    IF NOT br_is_admin() THEN RAISE EXCEPTION 'core tier only' USING ERRCODE = '42501'; END IF;
+     RETURN QUERY SELECT v_since, v_until, count(*)::integer,
+         (count(*) FILTER (WHERE (a.metadata->>'has_source')::boolean))::integer
+       FROM audit_records a

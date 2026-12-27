@@ -3,7 +3,7 @@
 diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts
 --- a/apps/api/src/schedules.ts
 +++ b/apps/api/src/schedules.ts
-@@ -302,7 +302,7 @@
+@@ -317,7 +317,7 @@
        // QA (19fe0e26): an empty PATCH {} said nothing, so it is not "turn off"; enabled: false must be sent.
        const turnOffOnly = input.enabled === false && (Object.keys(input) as (keyof typeof input)[])
          .every((key) => input[key] === undefined || key === 'enabled');
@@ -12,13 +12,13 @@ diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts
          if (!turnOffOnly) throw new ApiError('FORBIDDEN');
          if (!before.enabled) return before;
          await sql`update schedules set enabled = false, disabled_reason = 'by_person', updated_at = now()
-diff --git a/apps/api/migrations/179-stop-pauses-schedules.sql b/apps/api/migrations/179-stop-pauses-schedules.sql
---- a/apps/api/migrations/179-stop-pauses-schedules.sql
-+++ b/apps/api/migrations/179-stop-pauses-schedules.sql
-@@ -41,3 +41,16 @@
- 
- REVOKE ALL ON FUNCTION br_stop_schedules(boolean), br_stop_schedules_apply(text[]) FROM PUBLIC;
- GRANT EXECUTE ON FUNCTION br_stop_schedules(boolean) TO brain_ripple_app;
+diff --git a/apps/api/migrations/233-schedule-run-folded-slot.sql b/apps/api/migrations/233-schedule-run-folded-slot.sql
+--- a/apps/api/migrations/233-schedule-run-folded-slot.sql
++++ b/apps/api/migrations/233-schedule-run-folded-slot.sql
+@@ -9,3 +9,16 @@
+ -- The app updates schedule_runs by a list of columns (092), which a new column is not in. Its SELECT and INSERT are on the
+ -- whole table (032) and take in the new column.
+ GRANT UPDATE (last_folded_slot) ON schedule_runs TO brain_ripple_app;
 +CREATE OR REPLACE FUNCTION br_schedule_update_guard() RETURNS trigger
 +LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp
 +AS $$
@@ -26,8 +26,8 @@ diff --git a/apps/api/migrations/179-stop-pauses-schedules.sql b/apps/api/migrat
 +  IF public.br_user() IS NULL OR public.br_user() = OLD.owner_id THEN
 +    RETURN NEW;
 +  END IF;
-+  IF (to_jsonb(NEW) - ARRAY['enabled', 'disabled_reason', 'updated_at'])
-+        IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['enabled', 'disabled_reason', 'updated_at']) THEN
++  IF (to_jsonb(NEW) - ARRAY['enabled', 'disabled_reason', 'event_cursor', 'updated_at'])
++        IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['enabled', 'disabled_reason', 'event_cursor', 'updated_at']) THEN
 +    RAISE EXCEPTION 'only a schedule''s owner changes it; others may only turn it off' USING ERRCODE = '42501';
 +  END IF;
 +  RETURN NEW;

@@ -130,7 +130,7 @@ async function fixture(tiers: Record<string, Tier>, changes: TierChanges = tierC
     where tenant_id = ${tenantId} and doc_id = ${docId} and subject = 'user' and subject_id = ${ids[who]}`.execute(admin))
     .rows.map((row) => row.via + ' ' + row.role);
   async function records() {
-    const chain = await withSystemTenant(db, tenantId, (tx) => verifyAudit(tx, tenantId));
+    const chain = await withSystemTenant(admin, tenantId, (tx) => verifyAudit(tx, tenantId));
     assert.equal(chain.firstBreak, null);
     return (await sql<{ action: string; actor_id: string | null; object_id: string | null; metadata: unknown }>`select action,
       actor_id, object_id, metadata from audit_records where tenant_id = ${tenantId}

@@ -1021,7 +1021,7 @@ void test('a core member deletes only the unsent files of a member who left or a
   // Who, when (the record time) and how many; no file name anywhere in what was audited.
   const written = JSON.stringify(audited.filter((entry) => entry.action === 'attachment.purged'));
   for (const name of ['草稿', '送出', '舊', '.txt', 'text/plain']) assert.ok(!written.includes(name), name);
-  assert.equal((await withSystemTenant(db, tenantId, (tx) => verifyAudit(tx, tenantId))).firstBreak, null, 'the audit chain verifies');
+  assert.equal((await withSystemTenant(admin, tenantId, (tx) => verifyAudit(tx, tenantId))).firstBreak, null, 'the audit chain verifies');
 });
 
 void test('the sweep and the member purge of one workspace never touch another', async () => {

@@ -1,0 +1,17 @@
+# test: apps/api/test/rls-audit-records.integration.ts
+# expect-red: br_audit_records_page gives no content of a record about a direct message, also when its action is asked for
+# expect-red: br_audit_records_page gives no content of a record whose action is not shown yet, also when it is asked for
+diff --git a/apps/api/migrations/224-audit-read-functions.sql b/apps/api/migrations/224-audit-read-functions.sql
+index 80cc2d86d..031f7c7d4 100644
+--- a/apps/api/migrations/224-audit-read-functions.sql
++++ b/apps/api/migrations/224-audit-read-functions.sql
+@@ -97,8 +97,7 @@ CREATE FUNCTION br_audit_records_page(p_actions text[], p_actor text, p_object t
+     END IF;
+     RETURN QUERY WITH batch AS MATERIALIZED (
+         SELECT a.id, a.seq, a.recorded_at, a.action, a.actor_id, a.object_id, a.metadata, (
+-          a.action = ANY (br_audit_shown_actions())
+-          AND a.action = ANY (p_actions)
++          a.action = ANY (p_actions)
+           AND (p_actor IS NULL OR a.actor_id = p_actor)
+           AND (p_object IS NULL OR a.object_id = p_object)
+           AND (p_from IS NULL OR a.recorded_at >= p_from)

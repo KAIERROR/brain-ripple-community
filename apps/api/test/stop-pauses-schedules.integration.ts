@@ -182,7 +182,7 @@ async function fixture(tiers: Record<string, Tier>, scheduler?: Scheduler) {
         and t.status = any(${openStatuses}::text[]) order by t.id`.execute(admin)).rows;
   }
   async function auditSince(seq: number) {
-    const chain = await withSystemTenant(db, tenantId, (tx) => verifyAudit(tx, tenantId));
+    const chain = await withSystemTenant(admin, tenantId, (tx) => verifyAudit(tx, tenantId));
     assert.equal(chain.firstBreak, null);
     return (await sql<{ actor_id: string | null; action: string; object_id: string | null; metadata: Record<string, unknown> }>`
       select actor_id, action, object_id, metadata from audit_records where tenant_id = ${tenantId} and seq > ${seq}

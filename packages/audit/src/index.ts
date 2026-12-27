@@ -7,6 +7,8 @@ import { parseAuditInput } from './schema.ts';
 import type { AuditRow } from './schema.ts';
 
 export { auditSystemActions, tenantIdSchema } from './schema.ts';
+export { auditOutcome, auditParts, auditShownRule, shownAuditActions } from './visibility.ts';
+export type { AuditMetadata, AuditReadableKind, AuditShownKey, AuditShownKind, AuditValue } from './visibility.ts';
 export { maskRuleCodes, maskSecrets, masked, maskedText, maxScanChars, maxStreamHold, minExactLength, streamHoldStart } from './secret-mask.ts';
 export type { MaskOptions, MaskResult, MaskRule } from './secret-mask.ts';
 export { StreamTails } from './stream-mask.ts';
@@ -38,9 +40,9 @@ export const audit = {
   async record(tx: QueryExecutorProvider & { readonly isTransaction: boolean }, raw: unknown) {
     if (!tx.isTransaction) throw new Error('Audit write must share the business transaction');
     const input = parseAuditInput(raw);
+    // Two statements, the lock first: the second one then reads what the transaction that held the lock before has committed.
     await lockTenant(tx, input.tenantId);
-    const previous = (await sql<Pick<AuditRow, 'seq' | 'hash'>>`select seq, hash from audit_records
-      where tenant_id = ${input.tenantId} order by seq desc limit 1`.execute(tx)).rows.at(0);
+    const previous = (await sql<Pick<AuditRow, 'seq' | 'hash'>>`select seq, hash from br_audit_last_record()`.execute(tx)).rows.at(0);
     const row: Omit<AuditRow, 'hash'> = {
       id: 'aud_' + randomUUID(),
       tenant_id: input.tenantId,

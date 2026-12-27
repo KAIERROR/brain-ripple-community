@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-functions.integration.ts
+# expect-red: the actions whose content the database gives are the shown actions of the program, no more and no fewer
+diff --git a/apps/api/migrations/224-audit-read-functions.sql b/apps/api/migrations/224-audit-read-functions.sql
+index 80cc2d86d..bc987b14c 100644
+--- a/apps/api/migrations/224-audit-read-functions.sql
++++ b/apps/api/migrations/224-audit-read-functions.sql
+@@ -73,7 +73,7 @@ CREATE FUNCTION br_audit_shown_actions() RETURNS text[]
+     'dispatch.review_asked_origin', 'dispatch.auto_accepted', 'dispatch.self_completed', 'dispatch.archived',
+     'dispatch.task_refused', 'table.created', 'table.renamed', 'table.level_changed', 'table.column_added',
+     'table.column_updated', 'table.column_removed', 'table.rows_added', 'table.row_updated',
+-    'dispatch.overdue_notified'
++    'dispatch.overdue_notified', 'kb.doc_opened'
+   ]::text[] $$;
+ REVOKE ALL ON FUNCTION br_audit_shown_actions() FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION br_audit_shown_actions() TO brain_ripple_app;

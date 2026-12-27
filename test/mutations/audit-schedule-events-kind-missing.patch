@@ -1,0 +1,14 @@
+# test: apps/api/test/schedules.integration.ts
+# expect-red: every kind of event a schedule can wait for runs it once
+diff --git a/apps/api/migrations/224-audit-read-functions.sql b/apps/api/migrations/224-audit-read-functions.sql
+index 80cc2d86d..a26301c77 100644
+--- a/apps/api/migrations/224-audit-read-functions.sql
++++ b/apps/api/migrations/224-audit-read-functions.sql
+@@ -173,7 +173,6 @@ CREATE FUNCTION br_audit_schedule_events(p_schedule text)
+     CASE v_event
+       WHEN 'work_item.status_changed' THEN v_action := 'work_item.status_changed';
+       WHEN 'decision.superseded' THEN v_action := 'decision.status_changed'; v_to := 'superseded';
+-      WHEN 'task.succeeded' THEN v_action := 'task.status_changed'; v_to := 'succeeded';
+       ELSE RETURN;
+     END CASE;
+     RETURN QUERY WITH events AS MATERIALIZED (
