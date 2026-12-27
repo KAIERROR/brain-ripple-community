@@ -59,13 +59,13 @@ export interface FakeService {
   speech: (EventResult | 'drop' | number)[];
   cancelDeliveredAt: Map<string, number>;
   /** Fault injection: return a status code to answer with, or 'drop' to reset the connection. */
-  fault: ((path: string) => number | 'drop' | undefined) | null;
+  fault: ((path: string) => number | 'drop' | 'silent' | undefined) | null;
   faultBody: unknown;
   faultHeaders: Record<string, string>;
-  /** Holds the rest of a claim's answer, once it has begun, until `rest` ends. */
+  /** Holds the rest of a claim's answer with work or a fault, once it has begun, until `rest` ends. */
   claimAnswer: { rest?: Promise<void>; begun: boolean };
-  /** Every request path with the status it got ('drop' for a reset connection). */
-  answers: { path: string; status: number | 'drop' }[];
+  /** Every request path with the status it got ('drop' for a reset connection, 'silent' for no answer at all). */
+  answers: { path: string; status: number | 'drop' | 'silent' }[];
   kbDocs: FakeKbDoc[];
   kbCalls: string[];
   kbJobs: z.infer<typeof kbSyncJob>[];
@@ -161,6 +161,12 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
     service.answers.push({ path: pathOf.get(response) ?? '', status });
     response.writeHead(status, { 'content-type': 'application/json', ...headers }).end(value === undefined ? '' : JSON.stringify(value));
   }
+  async function heldAnswer(response: ServerResponse, status: number, value: unknown, rest: Promise<void>) {
+    response.writeHead(status, { 'content-type': 'application/json' }).write(' ');
+    service.claimAnswer.begun = true;
+    await rest;
+    response.end(JSON.stringify(value));
+  }
   function check<T>(schema: z.ZodType<T>, value: unknown, where: string): T | null {
     const parsed = schema.safeParse(value);
     if (!parsed.success) {
@@ -181,6 +187,14 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
       if (injected === 'drop') {
         service.answers.push({ path, status: 'drop' });
         request.socket.destroy();
+        return;
+      }
+      if (injected === 'silent') {
+        service.answers.push({ path, status: 'silent' });
+        return;
+      }
+      if (injected !== undefined && path === '/api/bridge/claim' && service.claimAnswer.rest) {
+        await heldAnswer(response, injected, exposed.current?.faultBody, service.claimAnswer.rest);
         return;
       }
       if (injected !== undefined) {
@@ -237,10 +251,7 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
         }
         const claimed = claimResponse.parse({ task: queue.shift() ?? null });
         if (claimed.task && service.claimAnswer.rest) {
-          response.writeHead(200, { 'content-type': 'application/json' }).write(' ');
-          service.claimAnswer.begun = true;
-          await service.claimAnswer.rest;
-          response.end(JSON.stringify(claimed));
+          await heldAnswer(response, 200, claimed, service.claimAnswer.rest);
           return;
         }
         { send(response, 200, claimed); return; }

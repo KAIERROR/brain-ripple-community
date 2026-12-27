@@ -69,8 +69,12 @@ function runBridge(home: string, temp: string, keepStdinOpen = false, stdinText 
     '--api', origin, '--web', origin, '--token-stdin', ...(desktop ? ['--desktop-status'] : []), '--fake-engines', ''],
   { env: { PATH: process.env['PATH'] ?? '', HOME: home, TMPDIR: temp }, stdio: ['pipe', 'pipe', 'pipe'] });
   // Once: a second SIGINT or SIGTERM ends the process at once, as a person who presses Ctrl+C twice expects.
-  if (end === 'stdout') child.stdout.destroy();
-  else if (end) asked = () => { asked = () => undefined; if (end === 'stdin') child.stdin.end(); else child.kill(end); };
+  if (end) asked = () => {
+    asked = () => undefined;
+    if (end === 'stdin') child.stdin.end();
+    else if (end === 'stdout') child.stdout.destroy();
+    else child.kill(end);
+  };
   let stdout = '';
   let stderr = '';
   replied = new Promise<void>((resolve) => {
@@ -128,12 +132,30 @@ describe('a Bridge that is told to stop', () => {
 
   it('nobody reads its stdout any more: it takes its usual way out and is not cut off', async () => {
     const { home, temp } = await machine('stdout-gone');
-    // No request gets an answer, so nothing but the closed stdout can end this Bridge.
-    asked = () => undefined;
     try {
-      expect((await runBridge(home, temp, true, appStdin, true, 'stdout')).code).toBe(0);
+      const ended = runBridge(home, temp, true, appStdin, true, 'stdout');
+      asked?.(); // closes stdout; from here no request gets an answer, so nothing else can end this Bridge
+      expect((await ended).code).toBe(0);
     } finally {
       asked = undefined;
+    }
+  }, 40_000);
+
+  it('nobody reads its stdout any more while work runs: all of the work is handed back before the Bridge ends', async () => {
+    const { home, temp } = await machine('stdout-gone-at-work');
+    const service = await startFakeService('t'.repeat(40));
+    try {
+      service.push({ task_id: 'tsk_open', prompt: '[慢]' });
+      const ended = runBridge(home, temp, true, appStdin, true, 'stdout', service.url);
+      await service.waitFor(() => (service.events.get('tsk_open')?.length ?? 0) >= 2);
+      asked?.(); // closes stdout
+      // The Bridge writes a line when it takes work: that one finds nobody.
+      service.push({ task_id: 'tsk_next', prompt: '[慢]' });
+      expect((await ended).code).toBe(0);
+      expect(['tsk_open', 'tsk_next'].map(id => service.completions.get(id)?.body.status)).toEqual(['stopped', 'stopped']);
+    } finally {
+      asked = undefined;
+      await service.close();
     }
   }, 40_000);
 });

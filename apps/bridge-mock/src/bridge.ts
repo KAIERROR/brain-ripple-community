@@ -1064,7 +1064,8 @@ export function startBridge(options: BridgeOptions): RunningBridge {
         failures = 0;
         if (task && !running.has(task.task_id)) launch(task);
       } catch (error) {
-        if (claimsOver() || failFatal(error)) break;
+        // First the answer, then the stop: that the person left still counts while the Bridge stops.
+        if (failFatal(error) || claimsOver()) break;
         const delay = retryDelay(failures + 2); // 1 s, 2 s, 4 s, then 5 s
         failures += 1;
         log(`claim failed: ${(error as Error).message}; retrying in ${String(delay)} ms`);
