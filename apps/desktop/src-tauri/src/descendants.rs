@@ -130,7 +130,7 @@ fn tell(system: &mut dyn System, group: libc::pid_t, running: &[Listed], signal:
 /// reaped yet: until then no other program can get this number. SIGTERM comes first and only once, because Claude ends
 /// the commands it runs only when it is asked to end. What starts after that may be part of ending.
 ///
-/// True when all of them are known to have ended. Never without `descendants`, and never when they or the group could not
+/// True when all that could be found have ended. Never without `descendants`, and never when they or the group could not
 /// be read or one belongs to another user: that one gets no signal.
 pub fn end_group(
     system: &mut dyn System,
@@ -643,6 +643,21 @@ mod tests {
         assert_eq!(fake.lists, 0);
         assert_eq!(fake.sent, [(-BRIDGE, TERM)]);
         assert_eq!(fake.pids(), [30]);
+    }
+
+    #[test]
+    fn a_group_that_its_leader_has_left_is_not_signalled_whole() {
+        // 40 is in the group that 30 leads, but not below the Bridge.
+        let mut fake = Fake::new(vec![
+            program(30, BRIDGE, 30),
+            program(40, 1, 30),
+            program(50, 1, 50),
+        ]);
+        // The second list shows nothing new, so the signals follow it.
+        fake.after(2, |fake| fake.running[0].group = 50);
+        assert!(fake.end());
+        assert_eq!(fake.sent, [(-BRIDGE, TERM), (-BRIDGE, KILL), (30, KILL)]);
+        assert_eq!(fake.pids(), [40, 50]);
     }
 
     #[cfg(target_os = "macos")]
