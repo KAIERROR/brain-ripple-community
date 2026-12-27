@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
 import { sql } from 'kysely';
 import { audit, verifyAudit } from '@brain-ripple/audit';
-import { finalTaskStatuses, stopResult, taskRecord, taskStatus } from '@brain-ripple/contracts/a2a';
+import { finalTaskStatuses, stopResult, taskList, taskRecord, taskStatus } from '@brain-ripple/contracts/a2a';
 import { agentDetail } from '@brain-ripple/contracts/agents';
 import { channelRecord } from '@brain-ripple/contracts/chat';
 import type { Tier } from '@brain-ripple/contracts/members';
@@ -1499,6 +1499,48 @@ void test('the owner finds the run an hourly schedule waits for and what it wait
   assert.equal(await statusFor('carol'), 404);
 });
 
+/** The unfinished tasks one person gets from the API, in its order. */
+async function openTasks(f: Fixture, who: string, limit = '100') {
+  const answer = await f.call(who, '/tasks?state=open&limit=' + limit);
+  assert.equal(answer.status, 200, answer.text);
+  return taskList.parse(answer.json).items.map((item) => [item.id, item.status]);
+}
+
+void test('the list of unfinished tasks has a scheduled run that waits for an approval, only for the person it runs for', async () => {
+  const f = await fixture({ alice: 'core', bob: 'core' });
+  const company = await f.agent('alice', 'team');
+  const s = await scheduleOn(f, 'alice', company.id, cronOf('0 * * * *'));
+  const run = await starts(f, s.id, 'cron', hourSlot(1));
+  await f.setTask(run.task_id, 'awaiting_approval');
+  const bobs = await ownTask(f.tenantId, f.ids.bob, (await f.agent('bob', 'personal')).id);
+  await f.setTask(bobs, 'awaiting_approval');
+  assert.deepEqual(await openTasks(f, 'alice'), [[run.task_id, 'awaiting_approval']]);
+  // Bob sees the company schedule and its run, and only his own task.
+  assert.deepEqual((await runList(f, 'bob', s.id)).map((item) => item.id), [run.id]);
+  assert.deepEqual(await openTasks(f, 'bob'), [[bobs, 'awaiting_approval']]);
+});
+
+void test('the list of unfinished tasks is newest first: a run that waits for an approval comes after 20 newer tasks', async () => {
+  const f = await fixture({ alice: 'core', bob: 'core' });
+  const mine = await f.agent('alice', 'personal');
+  const s = await scheduleOn(f, 'alice', mine.id, cronOf('0 * * * *'));
+  const run = await starts(f, s.id, 'cron', hourSlot(1));
+  await f.setTask(run.task_id, 'awaiting_approval');
+  const madeAt = (taskId: string, minutes: number) => sql`update agent_tasks
+    set created_at = ${new Date(Date.UTC(2026, 10, 2, 1, minutes))} where tenant_id = ${f.tenantId} and id = ${taskId}`.execute(admin);
+  await madeAt(run.task_id, 0);
+  const expected = [[run.task_id, 'awaiting_approval']];
+  for (let minutes = 1; minutes <= 20; minutes++) {
+    const id = await ownTask(f.tenantId, f.ids.alice, mine.id);
+    await f.setTask(id, 'waiting_quota');
+    await madeAt(id, minutes);
+    expected.unshift([id, 'waiting_quota']);
+  }
+  assert.deepEqual(await openTasks(f, 'alice'), expected);
+  // A shorter list leaves out the oldest.
+  assert.deepEqual(await openTasks(f, 'alice', '20'), expected.slice(0, 20));
+});
+
 // ---- Next run times ----
 
 void test('the next run of an hourly and a monthly schedule: over a year end, in February, and only in months that have the day',
@@ -1536,6 +1578,36 @@ void test('the next run of an hourly and a monthly schedule: over a year end, in
         { expression, now, next: new Date(next).toISOString() });
     }
   });
+
+void test('a schedule keeps a time zone other than Taipei, and its next run follows the clocks there when they change', async (t) => {
+  // Never started: next run times are computed without its database.
+  const { boss } = new Scheduler({ connectionString: url, log: () => undefined });
+  const scheduler = { boss, schedule: () => Promise.resolve(), unschedule: () => Promise.resolve() } as unknown as Scheduler;
+  const f = await fixture({ alice: 'core', bob: 'core' }, scheduler);
+  const mine = await f.agent('alice', 'personal');
+  const trigger = { kind: 'cron', cron: '0 9 * * *', timezone: 'America/New_York' };
+  const s = await scheduleOn(f, 'alice', mine.id, trigger);
+  assert.deepEqual(s.trigger, trigger);
+  // 09:00 in New York is 14:00 UTC in winter and 13:00 UTC in summer; the clocks change on 2027-03-14 and 2027-11-07.
+  const cases: [now: string, next: string][] = [
+    ['2027-03-13T13:59:00.000Z', '2027-03-13T14:00:00.000Z'],
+    ['2027-03-13T14:00:00.000Z', '2027-03-14T13:00:00.000Z'],
+    ['2027-11-06T12:59:00.000Z', '2027-11-06T13:00:00.000Z'],
+    ['2027-11-06T13:00:00.000Z', '2027-11-07T14:00:00.000Z'],
+  ];
+  for (const [now, next] of cases) {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse(now) });
+    let answer: Awaited<ReturnType<typeof f.call>>;
+    try {
+      answer = await f.call('alice', '/schedules/' + s.id);
+    } finally {
+      t.mock.timers.reset();
+    }
+    assert.equal(answer.status, 200, answer.text);
+    const read = scheduleRecord.parse(answer.json);
+    assert.deepEqual({ now, trigger: read.trigger, next: read.next_run_at }, { now, trigger, next });
+  }
+});
 
 // ---- A monthly schedule after an outage (pg-boss itself runs; only its clock marks are set back) ----
 
