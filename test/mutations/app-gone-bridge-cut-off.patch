@@ -1,0 +1,14 @@
+# test: apps/bridge/test/member-left.test.ts
+# expect-red: nobody reads its stdout any more: it takes its usual way out and is not cut off
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+index f23b7e0fac..404b817ec1 100644
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -217,7 +217,6 @@ if (stdin?.channel && stdinLines) {
+     .then(stop);
+ }
+ // With the app its end of stdout is gone too. Unheard, the first line written there would cut the stop short.
+-if (desktop) process.stdout.on('error', stop);
+ const knowledge = new AbortController();
+ if (trustedOnly && values['kb-repo']?.length) console.warn('[bridge] 只執行可驗證簽章的程式：不同步 --kb-repo（需要 gh 和 git）。');
+ const kbRepos = new Set(trustedOnly ? [] : (values['kb-repo'] ?? []).map(repoKey));

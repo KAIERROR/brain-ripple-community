@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { startFakeService } from '../../bridge-mock/test/fake-service.ts';
 import { ForgetIncomplete, forgetScope, projectFolderName, scopePaths } from '../src/local-scope.ts';
 
 const leaving = 'lk_' + '1'.repeat(32);
@@ -62,13 +63,14 @@ async function machine(name: string) {
 const exists = (path: string) => stat(path).then(() => true, () => false);
 
 const appStdin = 't'.repeat(40) + '\n\n\n';
-function runBridge(home: string, temp: string, keepStdinOpen = false, stdinText = appStdin, desktop = true, signal?: NodeJS.Signals) {
-  const port = String((server?.address() as AddressInfo).port);
+function runBridge(home: string, temp: string, keepStdinOpen = false, stdinText = appStdin, desktop = true, end?: NodeJS.Signals | 'stdin' | 'stdout',
+  origin = 'http://127.0.0.1:' + String((server?.address() as AddressInfo).port)) {
   const child = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', join(import.meta.dirname, '..', 'src', 'cli.ts'),
-    '--api', 'http://127.0.0.1:' + port, '--web', 'http://127.0.0.1:' + port, '--token-stdin', ...(desktop ? ['--desktop-status'] : []), '--fake-engines', ''],
+    '--api', origin, '--web', origin, '--token-stdin', ...(desktop ? ['--desktop-status'] : []), '--fake-engines', ''],
   { env: { PATH: process.env['PATH'] ?? '', HOME: home, TMPDIR: temp }, stdio: ['pipe', 'pipe', 'pipe'] });
   // Once: a second SIGINT or SIGTERM ends the process at once, as a person who presses Ctrl+C twice expects.
-  if (signal) asked = () => { asked = () => undefined; child.kill(signal); };
+  if (end === 'stdout') child.stdout.destroy();
+  else if (end) asked = () => { asked = () => undefined; if (end === 'stdin') child.stdin.end(); else child.kill(end); };
   let stdout = '';
   let stderr = '';
   replied = new Promise<void>((resolve) => {
@@ -93,6 +95,43 @@ describe('a Bridge that is told to stop', () => {
     try {
       // Killed by the signal itself, the code would be null and nothing would be closed first.
       expect((await runBridge(home, temp, true, appStdin, true, signal)).code).toBe(0);
+    } finally {
+      asked = undefined;
+    }
+  }, 40_000);
+
+  it('the desktop app is gone and stdin closes: it takes its usual way out', async () => {
+    const { home, temp } = await machine('app-gone');
+    try {
+      // Without a stop it would go on asking for work until the test kills it, and the code would be null.
+      expect((await runBridge(home, temp, true, appStdin, true, 'stdin')).code).toBe(0);
+    } finally {
+      asked = undefined;
+    }
+  }, 40_000);
+
+  it('the desktop app is gone while work runs: the work is handed back before the Bridge ends', async () => {
+    const { home, temp } = await machine('app-gone-at-work');
+    const service = await startFakeService('t'.repeat(40));
+    try {
+      service.push({ task_id: 'tsk_open', prompt: '[慢]' });
+      const ended = runBridge(home, temp, true, appStdin, true, 'stdin', service.url);
+      await service.waitFor(() => (service.events.get('tsk_open')?.length ?? 0) >= 2);
+      asked?.(); // closes stdin
+      expect((await ended).code).toBe(0);
+      expect(service.completions.get('tsk_open')?.body.status).toBe('stopped');
+    } finally {
+      asked = undefined;
+      await service.close();
+    }
+  }, 40_000);
+
+  it('nobody reads its stdout any more: it takes its usual way out and is not cut off', async () => {
+    const { home, temp } = await machine('stdout-gone');
+    // No request gets an answer, so nothing but the closed stdout can end this Bridge.
+    asked = () => undefined;
+    try {
+      expect((await runBridge(home, temp, true, appStdin, true, 'stdout')).code).toBe(0);
     } finally {
       asked = undefined;
     }
@@ -123,7 +162,7 @@ describe('a Bridge whose owner left the workspace', () => {
   it('a plain 401 (expired or revoked token): nothing is deleted, the app is not told the person left', async () => {
     const { home, temp, places } = await machine('expired');
     body = null;
-    const result = await runBridge(home, temp);
+    const result = await runBridge(home, temp, true);
     expect(result.code).toBe(1);
     expect(result.stdout).not.toContain('member_left');
     for (const key of [leaving, staying]) for (const path of places.get(key) ?? []) expect(await exists(path), path).toBe(true);
@@ -159,7 +198,7 @@ describe('a Bridge whose owner left the workspace', () => {
     await chmod(transcripts, 0o500);
     try {
       body = { error: { code: 'BRIDGE_NOT_MEMBER', message: '你已不是這個工作空間的成員。', retryable: false }, local_key: leaving };
-      const result = await runBridge(home, temp);
+      const result = await runBridge(home, temp, true);
       expect(result.code).toBe(3);
       const status = result.stdout.split('\n').find(line => line.startsWith('BRIDGE_STATUS ') && line.includes('member_left'));
       expect(JSON.parse(status?.slice('BRIDGE_STATUS '.length) ?? '{}')).toEqual({ running: 0, member_left: true, data_kept: true, kept: [transcripts] });

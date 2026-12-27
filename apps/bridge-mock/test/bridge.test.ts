@@ -269,6 +269,50 @@ describe('mock Bridge against the contract', () => {
     expect(ids.map(id => fake.completions.get(id)?.body.status)).toEqual(Array(5).fill('stopped'));
   });
 
+  it('told to stop, it takes no more work while the work it has comes to its end', async () => {
+    let end = () => { /* replaced at once */ };
+    const ended = new Promise<void>(resolve => { end = resolve; });
+    const started: string[] = [];
+    bridge = startBridge({
+      apiUrl: fake.url, token: fake.token, accounts, heartbeatMs: 100, log: line => logs.push(line),
+      execute: async (task) => {
+        started.push(task.task_id);
+        await ended;
+        return { status: 'stopped', text: 'ended', summary: '', engine: 'mock', account: 'personal', model_used: '' };
+      },
+    });
+    fake.push({ task_id: 'tsk_has', prompt: 'x' });
+    await fake.waitFor(() => started.length === 1);
+    const stopping = bridge.stop();
+    fake.push({ task_id: 'tsk_later', prompt: 'x' });
+    await afterHeartbeats(3);
+    end();
+    await stopping;
+    expect(started).toEqual(['tsk_has']);
+    expect(fake.completions.get('tsk_has')?.body.status).toBe('stopped');
+  });
+
+  it('told to stop while the service gives it work: no AI starts for that work, and it is handed back', async () => {
+    let end = () => { /* replaced at once */ };
+    fake.claimAnswer.rest = new Promise<void>(resolve => { end = resolve; });
+    const started: string[] = [];
+    bridge = startBridge({
+      apiUrl: fake.url, token: fake.token, accounts, heartbeatMs: 100, log: line => logs.push(line),
+      execute: (task) => {
+        started.push(task.task_id);
+        return Promise.resolve({ status: 'succeeded', text: 'ran', summary: '', engine: 'mock', account: 'personal', model_used: '' });
+      },
+    });
+    fake.push({ task_id: 'tsk_given', prompt: 'x' });
+    await fake.waitFor(() => fake.claimAnswer.begun);
+    await afterHeartbeats(2); // by now the Bridge has the beginning of the answer too
+    const stopping = bridge.stop();
+    end();
+    await stopping;
+    expect(started).toEqual([]);
+    expect(fake.completions.get('tsk_given')?.body.status).toBe('stopped');
+  });
+
   it('[交接 agt_x] sends a handoff_request', async () => {
     start();
     fake.push({ task_id: 'tsk_hand', prompt: '請測試 [交接 agt_qa]', action_level: 'A1' });

@@ -62,6 +62,8 @@ export interface FakeService {
   fault: ((path: string) => number | 'drop' | undefined) | null;
   faultBody: unknown;
   faultHeaders: Record<string, string>;
+  /** Holds the rest of a claim's answer, once it has begun, until `rest` ends. */
+  claimAnswer: { rest?: Promise<void>; begun: boolean };
   /** Every request path with the status it got ('drop' for a reset connection). */
   answers: { path: string; status: number | 'drop' }[];
   kbDocs: FakeKbDoc[];
@@ -115,6 +117,7 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
     fault: null,
     faultBody: null,
     faultHeaders: {},
+    claimAnswer: { begun: false },
     answers: [],
     kbDocs: [],
     kbCalls: [],
@@ -232,7 +235,15 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
             waiters.push(() => { clearTimeout(timer); resolve(); });
           });
         }
-        { send(response, 200, claimResponse.parse({ task: queue.shift() ?? null })); return; }
+        const claimed = claimResponse.parse({ task: queue.shift() ?? null });
+        if (claimed.task && service.claimAnswer.rest) {
+          response.writeHead(200, { 'content-type': 'application/json' }).write(' ');
+          service.claimAnswer.begun = true;
+          await service.claimAnswer.rest;
+          response.end(JSON.stringify(claimed));
+          return;
+        }
+        { send(response, 200, claimed); return; }
       }
       const events = /^\/api\/bridge\/tasks\/([^/]+)\/events$/.exec(path);
       if (events?.[1]) {
