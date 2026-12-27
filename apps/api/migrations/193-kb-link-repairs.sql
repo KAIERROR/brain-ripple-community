@@ -567,8 +567,8 @@ CREATE FUNCTION br_kb_link_confirm(p_doc text, p_rev integer, p_seen timestamptz
     RETURN QUERY SELECT 'confirmed', v_closed;
   END $$;
 
--- The search index of a document that failed three times starts from none again, so the runner takes it up. False, and
--- nothing changed, for a document this person may not repair, whether it exists or not.
+-- Sets the failed tries of a document's search index back to none. Nothing in this server records such a failure yet.
+-- False, and nothing changed, for a document this person may not repair, whether it exists or not.
 CREATE FUNCTION br_kb_index_retry(p_doc text) RETURNS boolean
   LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
   AS $$ BEGIN

@@ -703,7 +703,7 @@ function knowledgePaths() {
     '/api/kb/docs/{id}/links/confirm': { post: { summary: 'Say that the text is right as it is; closes the repairs the caller was looking at',
       parameters: [pathId], requestBody: body(kbLinkConfirm), responses: { 200: ok(kbLinkConfirmed), ...errors,
         409: error('The document changed since, or its links are not worked out yet; nothing was closed') } } },
-    '/api/kb/docs/{id}/index/retry': { post: { summary: 'Queue the search index of one document again',
+    '/api/kb/docs/{id}/index/retry': { post: { summary: 'Set the failed tries of the search index of one document back to none; nothing records such a failure yet',
       parameters: [pathId], responses: { 200: ok(kbIndexRetried), ...errors } } },
     '/api/kb/trash': { get: { summary: 'Trashed documents the caller may manage, newest first',
       parameters: [source], responses: { 200: ok(kbTrashList), ...errors } } },
