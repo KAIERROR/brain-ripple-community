@@ -49,6 +49,11 @@ test('an app from before it could confirm a prepared change is told to update, a
   expect(invoke.mock.calls.map(([command]) => command as string)).toEqual(['desktop_protocol']);
 });
 
+test('an app from before a tool could be allowed for a whole conversation is told to update', async () => {
+  answer(12);
+  expect(await desktopReady()).toBe('update_app');
+});
+
 test('outside the desktop app nothing is asked', async () => {
   inApp = false;
   expect(await desktopReady()).toBe('web');
