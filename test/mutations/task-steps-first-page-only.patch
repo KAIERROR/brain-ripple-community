@@ -1,0 +1,15 @@
+# test: apps/web/src/cards/task-steps.test.tsx
+# expect-red: the steps of a task are read to the end, each page after the last number of the one before
+diff --git a/apps/web/src/s5a-api.ts b/apps/web/src/s5a-api.ts
+index 9bdcb56f9d..af17e80138 100644
+--- a/apps/web/src/s5a-api.ts
++++ b/apps/web/src/s5a-api.ts
+@@ -196,7 +196,7 @@
+       // Another reading of the same task may have added some of these in the meantime.
+       read.steps.push(...page.items.flatMap(item => item.type === 'step' && item.seq > read.after ? [item] : []));
+       read.after = Math.max(read.after, last);
+-      more = page.has_more;
++      more = false;
+     }
+   },
+   async decisions(view) {
