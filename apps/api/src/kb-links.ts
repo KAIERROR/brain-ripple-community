@@ -85,3 +85,4 @@ export async function retargetLinks(tx: DbTransaction, tenantId: string,
       where k.tenant_id = ${tenantId} and k.from_doc_id = l.doc and k.ord = l.ord`.execute(tx);
   }
 }
+

@@ -12,3 +12,4 @@ export async function takeTurn() {
   await nextTurn();
   lastTurn = performance.now();
 }
+
