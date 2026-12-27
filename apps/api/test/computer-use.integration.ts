@@ -3,7 +3,7 @@ import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign } from '
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler, sql } from 'kysely';
-import type { DatabaseConnection } from 'kysely';
+import type { DatabaseConnection, KyselyPlugin } from 'kysely';
 import { agentApiPaths, approvalRecord, computerUseGrantList, desktopProofNeeded } from '@brain-ripple/contracts/a2a';
 import type { Approval } from '@brain-ripple/contracts/a2a';
 import { bridgePairResult, heartbeatResponse } from '@brain-ripple/contracts/bridge';
@@ -24,7 +24,7 @@ import type { DbTransaction } from '../src/db.ts';
 import { readTaskRow, toTask } from '../src/orchestration.ts';
 import {
   admin, agent, api, audited, bridgeCall, call, card, claim, complete, completeOk, connect, db, events, expectError, fixtures,
-  people, personal, scope, send, task, tenantId, unique, waitUntil,
+  orchestrator, people, personal, scope, send, task, tenantId, unique, waitUntil,
 } from './dm-world.ts';
 import type { Who } from './dm-world.ts';
 import { acceptMcpTool } from './mcp-accepted-world.ts';
@@ -1176,6 +1176,42 @@ void test('a task that read confidential data or Drive asks for every MCP call, 
   await sql`update agent_tasks set drive_touched = true where id = ${id}`.execute(admin);
   assert.equal((await one(here, id, mcpCall(tool))).outcome, 'pending', 'the grant no longer lets it through');
   assert.equal(records('mcp.call_allowed', id).length, 1);
+});
+
+/** The transaction as it is, except that br_use_mcp_grant names `grant` for any call: the database saying yes. */
+const databaseSaysYes = (tx: DbTransaction, grant: string) => {
+  const asked = new WeakSet<object>();
+  const standIn: KyselyPlugin = {
+    transformQuery: ({ node, queryId }) => {
+      if (node.kind === 'RawNode' && node.sqlFragments.some((part) => part.includes('br_use_mcp_grant'))) asked.add(queryId);
+      return node;
+    },
+    transformResult: ({ result, queryId }) => Promise.resolve(asked.has(queryId) ? { ...result, rows: [{ id: grant }] } : result),
+  };
+  return tx.withPlugin(standIn);
+};
+
+void test('the program asks for each MCP call of a task that read confidential data or Drive, even if the database names a grant', async (t) => {
+  const here = await mac(t, 'alice');
+  const asks = await known(mcpCall());
+  const grant = 'standin_' + hex(8);
+  // The database refuses such a task by itself, so only a stand-in for its answer shows what the program does.
+  const real = orchestrator.actionRequest.bind(orchestrator);
+  t.mock.method(orchestrator, 'actionRequest', (...[tx, ...rest]: Parameters<typeof real>) =>
+    real(databaseSaysYes(tx, grant), ...rest));
+  const control = await work(t, here, fixtures.alicesOwn.id, { conversation: 'new' });
+  assert.equal((await one(here, control.id, asks)).outcome, 'allowed', 'control: nothing but the stand-in lets this through');
+  assert.deepEqual(records('mcp.call_allowed', control.id),
+    [{ server_key: asks.mcp?.server_key, tool: asks.mcp?.tool, grant_id: grant }], 'control');
+  for (const [what, change] of [['confidential', sql`data_level = 'confidential'`], ['secret', sql`data_level = 'secret'`],
+    ['a confidential document', sql`kb_level = 'confidential'`], ['Drive', sql`drive_touched = true`]] as const) {
+    const { id } = await work(t, here, fixtures.alicesOwn.id, { conversation: 'new' });
+    await sql`update agent_tasks set ${change} where id = ${id}`.execute(admin);
+    const asked = await one(here, id, asks);
+    assert.equal(asked.outcome, 'pending', what);
+    assert.deepEqual(records('mcp.call_allowed', id), [], what);
+    assert.match(await said(asked.approval_id), /核准只放行這一次/, what + ': the chat says why');
+  }
 });
 
 void test('an MCP card says what the server read from the call, never what the Bridge wrote', async (t) => {
