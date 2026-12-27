@@ -118,7 +118,7 @@ const shapeOf = ({ trigger }: ScheduleRow) => trigger.kind === 'cron' ? cronShap
 const reportText = {
   completed: (title: string) => `排程「${title}」已達完成條件，已自動停用。`,
   needsPerson: (title: string) => `排程「${title}」的工作在等人決定，請到核准卡或決定卡處理。`,
-  onHold: (title: string) => `排程「${title}」的工作先暫停了，要有人處理才會繼續。請打開這件工作，看要繼續還是取消。`,
+  onHold: (title: string) => `排程「${title}」的工作先暫停了，要有人處理。請到首頁打開這件工作的卡片；有的可以繼續，有的只能取消。`,
   failedTwice: (title: string) => `排程「${title}」連續兩次沒有完成。請看排程頁的執行紀錄。`,
   digest: (counts: Record<string, number>, folded: number) => '排程每日摘要：' + Object.entries(counts)
     .map(([status, count]) => `${({ succeeded: '完成', failed: '失敗', blocked_policy: '被政策擋下',

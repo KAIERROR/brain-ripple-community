@@ -436,7 +436,7 @@ void test('a run whose task is on hold tells the owner once, in words of its own
   await f.service.syncRuns(f.tenantId);
   await f.service.syncRuns(f.tenantId);
   const notes = await told();
-  assert.deepEqual(notes, ['排程「日報」的工作先暫停了，要有人處理才會繼續。請打開這件工作，看要繼續還是取消。']);
+  assert.deepEqual(notes, ['排程「日報」的工作先暫停了，要有人處理。請到首頁打開這件工作的卡片；有的可以繼續，有的只能取消。']);
   assert.ok(!notes.some((note) => note.includes('核准卡')));
 });
 
@@ -1417,6 +1417,43 @@ void test('two hourly firings that wait for the schedule row together start one 
   assert.deepEqual(answers.map((answer) => answer.error), [null, null]);
   assert.deepEqual(answers.map((answer) => answer.fired?.folded).sort(), [false, true]);
   assert.deepEqual((await runList(f, 'alice', s.id)).map((run) => [run.status, run.folded]), [['queued', 1]]);
+  assert.equal(await taskCount(f), 1);
+});
+
+void test('two deliveries of one hourly firing that wait for the row of the run together are counted once', async () => {
+  const f = await fixture({ alice: 'core', bob: 'core' });
+  const mine = await f.agent('alice', 'personal');
+  const s = await scheduleOn(f, 'alice', mine.id, cronOf('0 * * * *'));
+  const run = await starts(f, s.id, 'cron', hourSlot(1));
+  await f.setTask(run.task_id, 'running');
+  const deliver = () => f.service.fireDetailed(f.tenantId, s.id, 'cron', hourSlot(2))
+    .then((fired) => ({ fired, error: null }), (error: unknown) => ({ fired: null, error }));
+  let both: ReturnType<typeof deliver>[] = [];
+  try {
+    await admin.transaction().execute(async (tx) => {
+      await sql`select id from schedule_runs where tenant_id = ${f.tenantId} and id = ${run.id} for update`.execute(tx);
+      both = [deliver(), deliver()];
+      const deadline = Date.now() + 5000;
+      for (let waiting = 0; waiting < 2;) {
+        assert.ok(Date.now() < deadline, 'both deliveries should wait for the row of the run, ' + String(waiting) + ' did');
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        // Waiting to read the row or to write it: either way the test goes on, and the count below tells them apart.
+        waiting = Number((await sql<{ n: string }>`select count(*) as n from pg_stat_activity where datname = current_database()
+          and wait_event_type = 'Lock' and query ~ '(from schedule_runs\\s.*for update|update schedule_runs set folded)'`
+          .execute(admin)).rows.at(0)?.n ?? 0);
+      }
+    });
+  } finally {
+    // The row is free by now, also when the wait above failed, so no delivery outlives this test.
+    await Promise.all(both);
+  }
+  const answers = await Promise.all(both);
+  assert.deepEqual(answers.map((answer) => answer.error), [null, null]);
+  const kept = await foldsOf(f, run.id);
+  assert.equal(kept?.folded, 1, 'one firing, delivered twice');
+  assert.deepEqual(kept.last_folded_slot, hourSlot(2).slot);
+  assert.deepEqual(answers.map(({ fired }) => [fired?.folded, fired?.run.id, fired?.run.folded]), [[true, run.id, 1], [true, run.id, 1]]);
+  assert.equal((await f.auditActions()).filter((record) => record.action === 'schedule.folded').length, 1);
   assert.equal(await taskCount(f), 1);
 });
 
