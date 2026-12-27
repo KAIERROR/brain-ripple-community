@@ -1,0 +1,15 @@
+test/mutations/kb-classification-in-operator-lookup.patch
+test/mutations/knowledge-import-request-without-access-recheck.patch
+test/mutations/knowledge-move-rename-any-name.patch
+test/mutations/knowledge-move-rename-no-limit.patch
+test/mutations/knowledge-move-rename-own-links-kept.patch
+test/mutations/knowledge-move-rename-same-name-links-first.patch
+test/mutations/knowledge-move-same-name-any-folder.patch
+test/mutations/knowledge-rename-link-takes-new-folder.patch
+test/mutations/knowledge-source-create-without-access-recheck.patch
+test/mutations/knowledge-source-update-without-access-recheck.patch
+test/mutations/knowledge-source-write-busy-lock-not-retryable.patch
+test/mutations/knowledge-source-write-locks-source-before-membership.patch
+test/mutations/knowledge-source-write-without-lock-timeout.patch
+test/mutations/knowledge-source-write-without-membership-lock.patch
+test/mutations/knowledge-source-write-without-permission-recheck.patch
