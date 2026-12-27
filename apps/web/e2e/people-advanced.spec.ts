@@ -31,6 +31,36 @@ async function phone(page: Page) {
   if (await close.isVisible()) await close.click();
 }
 
+/**
+ * The page's reads of my permissions (GET /api/me). Call before it signs in: the page reads them when it opens and
+ * again when its realtime connection is there.
+ */
+function permissionReads(page: Page) {
+  let sent = 0;
+  let connected = false;
+  let reread = false;
+  const out = new Set<Request>();
+  const afterConnecting = new Set<Request>();
+  page.on('websocket', socket => { socket.on('framereceived', frame => { connected ||= String(frame.payload).includes('"type":"hello"'); }); });
+  page.on('request', request => {
+    if (request.method() !== 'GET' || new URL(request.url()).pathname !== '/api/me') return;
+    sent += 1;
+    out.add(request);
+    if (connected) afterConnecting.add(request);
+  });
+  page.on('response', response => { reread ||= response.ok() && afterConnecting.has(response.request()); });
+  page.on('requestfinished', request => { out.delete(request); });
+  page.on('requestfailed', request => { out.delete(request); });
+  return {
+    sent: () => sent,
+    out: () => out.size,
+    /** Call right before the page is loaded again: what `connectedAndRead` waits for starts over. */
+    startOver: () => { connected = false; reread = false; out.clear(); afterConnecting.clear(); },
+    /** The read the connection brings is back and no other is on its way: a read from here on has another reason. */
+    connectedAndRead: () => expect.poll(() => reread && out.size === 0, { timeout: 15_000 }).toBe(true),
+  };
+}
+
 const tabs = (page: Page) => page.getByRole('navigation', { name: '人員與權限的分頁' });
 const cards = ['每種身分能做什麼', '身分名稱與隱藏', '部門與專案', '交接主要管理員'];
 
@@ -100,16 +130,17 @@ test('進階：身分權限表、身分名稱、部門與專案、交接主要�
 });
 
 test('人員與權限：讀變更或讀人員被拒時、回到視窗時，都重讀我的權限；權限沒了就整頁說沒有權限', async ({ browser }) => {
-  const alice = await signIn(browser, 'alice');
+  const context = await browser.newContext();
+  contexts.push(context);
+  const alice = await context.newPage();
+  const myReads = permissionReads(alice);
+  await alice.goto('/?as=alice');
+  await signInHere(alice);
   const open = async () => {
     await category(alice, '設定');
     await sidebar(alice).getByRole('button', { name: '人員與權限', exact: true }).click();
     await expect(tabs(alice)).toBeVisible();
   };
-  let meReads = 0;
-  alice.on('request', request => {
-    if (request.method() === 'GET' && new URL(request.url()).pathname === '/api/me') meReads += 1;
-  });
   // The reads of the member list that have gone out and are not back yet.
   // Kept as requests, not a count: one sent before these listeners can still come back after them.
   const membersReading = new Set<Request>();
@@ -130,24 +161,27 @@ test('人員與權限：讀變更或讀人員被拒時、回到視窗時，都�
   };
   const forbidden = { status: 403, json: { error: { code: 'FORBIDDEN', message: 'x', retryable: false } } };
 
-  // The changes are read for the whole page: refused, my permissions are read again.
+  // The changes are read for the whole page: refused, my permissions are read again (not by the connection's own read).
+  await myReads.connectedAndRead();
   await alice.route('**' + tierChangeApiPaths.list, route => { refused = true; return route.fulfill(forbidden); });
   await open();
   await lost();
 
   await alice.unroute('**' + tierChangeApiPaths.list);
   refused = false;
+  myReads.startOver();
   await alice.reload();
   await expect(tabs(alice)).toBeVisible();
   await tabs(alice).getByRole('button', { name: /^進階/ }).click();
   await expect(alice.getByRole('region', { name: '交接主要管理員' })).toBeVisible();
 
   // Coming back to the window on 進階 reads my permissions again. It rereads at most once a second, so the window
-  // comes back until it has.
-  const before = meReads;
+  // comes back until it has. The connection's own read is back first, so it is not the one counted.
+  await myReads.connectedAndRead();
+  const before = myReads.sent();
   await expect.poll(async () => {
     await alice.evaluate(() => { window.dispatchEvent(new Event('focus')); });
-    return meReads;
+    return myReads.sent();
   }).toBeGreaterThan(before);
 
   // 進階 reading the people, refused: my permissions are read again.
@@ -155,7 +189,7 @@ test('人員與權限：讀變更或讀人員被拒時、回到視窗時，都�
   await expect(tabs(alice).getByRole('button', { name: '人員', exact: true })).toHaveAttribute('aria-current', 'page');
   // Only 進階's own read is refused: the reads already on their way are back first.
   await pageSettled(alice);
-  await expect.poll(() => membersReading.size).toBe(0);
+  await expect.poll(() => membersReading.size + myReads.out()).toBe(0);
   await alice.route('**' + memberApiPaths.members, route => { refused = true; return route.fulfill(forbidden); });
   await tabs(alice).getByRole('button', { name: /^進階/ }).click();
   await lost();
