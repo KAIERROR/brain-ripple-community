@@ -2,6 +2,7 @@ import type { Channel, Dm, Member, UnreadEntry } from '@brain-ripple/contracts/c
 import type { DmPastAgent } from '@brain-ripple/contracts/dm';
 import { useRef, useState } from 'react';
 
+import { CompanyName } from './company-name.tsx';
 import { dmNames, isGroupDm } from './dm-names.ts';
 import type { Section } from './nav/nav-model.ts';
 import { categoryLabel, sectionsOf } from './nav/nav-model.ts';
@@ -238,7 +239,7 @@ export function Sidebar({
 
   return (
     <div className="sidebar-nav" data-shown={shown}>
-      <div className="org">Bell Tech</div>
+      <CompanyName />
       {shown === 'chat' ? (
         <div className="search-row">
           <SearchBox onNavigate={target => { go(target); }} />

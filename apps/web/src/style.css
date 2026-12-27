@@ -26,7 +26,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .primary:hover { background: var(--c-accent-hover); }
 .workspace { display: grid; grid-template-columns: auto minmax(0, 1fr); height: 100vh; }
 .main { min-width: 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
-.org { color: var(--c-text-2); font-size: .83rem; padding: 4px 8px 2px; }
+.org { color: var(--c-text-2); font-size: .83rem; padding: 4px 8px 2px; overflow-wrap: anywhere; }
 .sidebar-nav { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .sidebar-nav section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .sidebar-nav h2 { font-size: .74rem; font-weight: 650; letter-spacing: .04em; color: var(--c-text-2); margin: 8px 8px 2px; }

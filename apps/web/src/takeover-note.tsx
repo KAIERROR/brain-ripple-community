@@ -7,6 +7,8 @@ export interface WorkspaceNames {
   /** Undefined for someone this workspace no longer lists (or a masked id). */
   member(userId: string): string | undefined;
   channel(channelId: string): string | undefined;
+  /** The company's own name; undefined until the server has told it. */
+  company?: string | undefined;
 }
 export const WorkspaceNamesContext = createContext<WorkspaceNames>({ member: () => undefined, channel: () => undefined });
 

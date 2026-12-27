@@ -554,6 +554,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
       if (!role) throw new ApiError('UNAUTHORIZED');
       const tier = await access.currentTier(tx);
       if (!tier) throw new ApiError('UNAUTHORIZED');
+      const company = (await sql<{ name: string }>`select name from tenants where id = ${session.tenantId}`.execute(tx)).rows.at(0);
       const [create_channel, manage_team_agents, manage_tiers, approve_high_risk, ...invites] = await Promise.all([
         sync.check(tx, session, 'create_channel'), sync.check(tx, session, 'manage_team_agents'),
         sync.check(tx, session, 'manage_tiers'), sync.check(tx, session, 'approve_high_risk'),
@@ -564,7 +565,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }: 
       const claim_work = await changesWork(tx);
       return meView.parse({ user_id: session.userId, tenant_id: session.tenantId, tenant_role: role, tier,
         permissions: { create_channel, manage_team_agents, manage_tiers, approve_high_risk, workspace_admin, claim_work,
-          invite: tiers.filter((tier, index) => invites[index] && (tier !== 'core' || workspace_admin)) } });
+          invite: tiers.filter((tier, index) => invites[index] && (tier !== 'core' || workspace_admin)) }, tenant_name: company?.name });
     }));
   });
 
