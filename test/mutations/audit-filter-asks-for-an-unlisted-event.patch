@@ -1,0 +1,14 @@
+# test: apps/web/src/audit/audit-filter.test.ts
+# expect-red: the kinds of event ask for every event that the server lists, once, and for no other; it refuses a question that names another
+diff --git a/apps/web/src/audit/audit-words.ts b/apps/web/src/audit/audit-words.ts
+index afc64b7..11f4776 100644
+--- a/apps/web/src/audit/audit-words.ts
++++ b/apps/web/src/audit/audit-words.ts
+@@ -145,6 +145,7 @@ export const auditEventGroups: readonly AuditEventGroup[] = [
+     'message.removed': '移除了一則訊息',
+     'channel_file.uploaded': '上傳頻道檔案',
+     'channel_file.downloaded': '下載頻道檔案',
++    'channel_file.deleted': '刪除頻道檔案',
+   } },
+   { id: 'dispatch', label: '部門與派工', words: {
+     'org_unit.created': '新增部門或專案',

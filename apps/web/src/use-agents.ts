@@ -56,6 +56,20 @@ export function rereadRunning(tasks: AgentsApi['tasks'], onTasks: (tasks: AgentT
   return () => { stop(); loader.stop(); };
 }
 
+/**
+ * Only the list says which Mac may allow an MCP tool for the whole conversation (allow_tool_bridge_id); a card that came by
+ * itself does not. Nothing else of the cards here changes: one answered while the list was read does not come back.
+ * A read that fails leaves the card with its other buttons.
+ */
+export async function readToolMac(card: Approval, read: AgentsApi['approvals'], change: (next: (current: Approval[]) => Approval[]) => void) {
+  if (!card.action.startsWith('mcp.')) return;
+  const listed = await read().catch((): Approval[] => []);
+  change(current => current.map(item => {
+    const opener = listed.find(found => found.id === item.id)?.allow_tool_bridge_id;
+    return opener === undefined ? item : { ...item, allow_tool_bridge_id: opener };
+  }));
+}
+
 export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'resync' | 'fail'>) {
   const [role, setRole] = useState<TenantRole>('member');
   const [permissions, setPermissions] = useState<MyPermissions>();
@@ -133,6 +147,7 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
         break;
       case 'approval.requested':
         setApprovals(current => upsert(current, event.approval));
+        void readToolMac(event.approval, () => api.approvals(), setApprovals);
         break;
       case 'approval.decided':
         setApprovals(current => current.filter(item => item.id !== event.approval.id));
@@ -147,7 +162,7 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
       default:
         break;
     }
-  }, [agentList]);
+  }, [api, agentList]);
 
   useEffect(() => { void Promise.resolve().then(refresh); }, [refresh, resync]);
   useEffect(() => {

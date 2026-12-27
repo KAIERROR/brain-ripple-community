@@ -12,7 +12,7 @@ const bob = { id: 'usr_b', name: 'Bob' };
 
 test('the mock page replaces every API it has fake data for, and only those', async () => {
   const props = mockAppProps();
-  expect(Object.keys(props).sort()).toEqual(['agentConversationsApi', 'agentFoldersApi', 'agentsApi', 'changeDraftsApi', 'chatApi', 'dispatchApi',
+  expect(Object.keys(props).sort()).toEqual(['agentConversationsApi', 'agentFoldersApi', 'agentsApi', 'auditApi', 'changeDraftsApi', 'chatApi', 'dispatchApi',
     'memberRequestsApi', 'membersApi', 'noticeApi', 'orgUnitsApi', 'removalApi', 's5aApi', 'sidebarApi', 'tablesApi']);
   expect(props.removalApi).toBeNull();
   expect(await props.noticeApi.get()).toMatchObject({ accepted: true });

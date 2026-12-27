@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { defaultTierLabels } from '@brain-ripple/contracts/members';
-import { category, messageAdd } from './nav.ts';
+import { category, messageAdd, signInHere } from './nav.ts';
 
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
 const sidebar = (page: Page) => page.getByRole('navigation', { name: '工作區' });
@@ -13,7 +13,7 @@ const level = (page: Page) => form(page).getByRole('combobox', { name: '資料�
 
 async function openMock(page: Page) {
   await page.goto(configUrl('webUrl') + '/');
-  await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
+  await signInHere(page);
   await expect(sidebar(page)).toBeVisible();
   await page.goto(configUrl('mockUrl'));
   await category(page, '訊息');

@@ -82,10 +82,14 @@ async function agentMessages(browser: Browser) {
   return { alice, bob, question, reply, row, link: replyLink, live, post, topicNow, remove: () => removeAsAdmin(alice, row) };
 }
 
-async function removeAsAdmin(alice: Page, row: Locator) {
+async function openRemovalForm(alice: Page, row: Locator) {
   await row.getByRole('button', { name: '更多：小研 的訊息' }).click();
   await alice.getByRole('menuitem', { name: `以${defaultTierLabels.core}身分移除` }).click();
-  const form = alice.getByRole('form', { name: `以${defaultTierLabels.core}身分移除` });
+  return alice.getByRole('form', { name: `以${defaultTierLabels.core}身分移除` });
+}
+
+async function removeAsAdmin(alice: Page, row: Locator) {
+  const form = await openRemovalForm(alice, row);
   await form.getByRole('radio', { name: '其他' }).check();
   await form.getByRole('button', { name: '確認移除' }).click();
   await expect(row).toContainText('已由管理員移除', slow);
@@ -99,6 +103,19 @@ async function removeAndReload(browser: Browser) {
   await expect(row).toContainText('已由管理員移除', slow);
   return { alice, row, link };
 }
+
+test('the removal form for an Agent message names the Agent', async ({ browser }) => {
+  const { alice, row } = await agentMessages(browser);
+  const form = await openRemovalForm(alice, row);
+  await expect(form).toBeVisible();
+  // The pictures come before the check, so a run that fails still has them.
+  await alice.screenshot({ path: test.info().outputPath('removal-form-agent-wide.png') });
+  await alice.setViewportSize({ width: 390, height: 844 });
+  await expect(form).toBeVisible();
+  await form.scrollIntoViewIfNeeded();
+  await alice.screenshot({ path: test.info().outputPath('removal-form-agent-narrow.png') });
+  await expect(form).toContainText('移除 小研 的這則訊息？');
+});
 
 test('an Agent message that was removed still reads as an Agent message after a reload', async ({ browser }) => {
   const { alice, row } = await removeAndReload(browser);
