@@ -546,10 +546,11 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
       'br_void_stale_change_drafts', 'br_void_stale_member_changes', 'br_voided_change_drafts',
       'br_voided_member_changes', 'br_withdraw_access_request', 'br_withdraw_member_change', 'br_workspace_admin']);
   // br_stop_schedules_apply also clears the person for its own body only, so trigger 111 lets it pause others' schedules.
-  // Four of the audit functions are planned anew for the values of each call.
+  // Five of the audit functions are planned anew for the values of each call.
   const planned = ['plan_cache_mode=force_custom_plan'];
   const ownConfig: Record<string, string[]> = { br_stop_schedules_apply: ['app.user_id='], br_audit_question_totals: planned,
-    br_audit_schedule_events: planned, br_audit_stop_since_asked: planned, br_audit_stopped_after: planned };
+    br_audit_records_page: planned, br_audit_schedule_events: planned, br_audit_stop_since_asked: planned,
+    br_audit_stopped_after: planned };
   for (const row of helpers.rows) {
     assert.deepEqual(row.proconfig, ['search_path=pg_catalog, public, pg_temp', ...ownConfig[row.proname] ?? []], row.proname);
   }

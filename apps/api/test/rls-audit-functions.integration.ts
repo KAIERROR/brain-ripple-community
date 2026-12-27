@@ -319,7 +319,7 @@ void test('the audit functions read with the snapshot each one needs, and only t
   const planned = (volatility: 's' | 'v') => ({ ...reads(volatility), config: [path, 'plan_cache_mode=force_custom_plan'] });
   const wanted = {
     br_audit_last_record: reads('v'), br_audit_place: reads('s'), br_audit_question_totals: planned('s'),
-    br_audit_records_page: reads('s'), br_audit_schedule_events: planned('s'),
+    br_audit_records_page: planned('s'), br_audit_schedule_events: planned('s'),
     br_audit_shown_actions: { volatility: 'i', definer: false, config: [path] },
     br_audit_stop_since_asked: planned('s'), br_audit_stopped_after: planned('v'),
   };

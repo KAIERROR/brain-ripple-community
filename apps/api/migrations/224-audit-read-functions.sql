@@ -5,8 +5,10 @@
 --
 -- The errors of the functions are fixed sentences: they name no company, person, record or action.
 --
--- plan_cache_mode = force_custom_plan is on the functions whose best plan depends on the values of the call: the company, or
--- how far back a number or a time reaches. Without it, a connection may keep one plan and use it for every later call.
+-- plan_cache_mode = force_custom_plan is on the functions that read a range of records: their best plan depends on the values
+-- of the call, that is, on the company or on how far back a number or a time reaches. Without it, a connection may keep one plan
+-- and use it for every later call, also for another company. br_audit_place does not have it: it takes one record only, and one
+-- request calls it many times, so planning each call anew would be a fixed cost.
 --
 -- The order matters: REVOKE of the table's SELECT also takes back SELECT of its columns, so the two columns come after it.
 REVOKE SELECT ON audit_records FROM brain_ripple_app;
@@ -90,6 +92,7 @@ CREATE FUNCTION br_audit_records_page(p_actions text[], p_actor text, p_object t
   RETURNS TABLE (id text, seq bigint, matches boolean, past boolean, recorded_at timestamptz, action text, actor_id text,
     object_id text, metadata jsonb)
   LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+  SET plan_cache_mode = force_custom_plan
   AS $$
   #variable_conflict use_column
   BEGIN
