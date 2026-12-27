@@ -88,19 +88,38 @@ async function openRemovalForm(alice: Page, row: Locator) {
   return alice.getByRole('form', { name: `以${defaultTierLabels.core}身分移除` });
 }
 
+/** Keeps the removal request of this page for three seconds before it goes to the server, and counts what it kept. */
+async function holdRemoval(page: Page) {
+  const seen = { held: 0, sent: 0 };
+  await page.route('**/api/messages/*/removal', async route => {
+    seen.held += 1;
+    await new Promise(resolve => { setTimeout(resolve, 3_000); });
+    seen.sent += 1;
+    await route.continue();
+  });
+  return seen;
+}
+
 async function removeAsAdmin(alice: Page, row: Locator) {
+  const seen = await holdRemoval(alice);
   const form = await openRemovalForm(alice, row);
   await form.getByRole('radio', { name: '其他' }).check();
   await form.getByRole('button', { name: '確認移除' }).click();
   await expect(row).toContainText('已由管理員移除', slow);
+  await expect.poll(() => seen.held, 'removal requests held').toBe(1);
+  return seen;
 }
 
 /** Alice removes the Agent message that has a reply, and loads the page again. */
 async function removeAndReload(browser: Browser) {
   const { alice, row, link, remove } = await agentMessages(browser);
-  await remove();
+  const seen = await remove();
+  const before = `held ${seen.held}, sent ${seen.sent}`;
   await alice.reload();
-  await expect(row).toContainText('已由管理員移除', slow);
+  await expect(row).toBeVisible(slow);
+  const text = (await row.innerText()).includes('FAKE question') ? 'there' : 'not there';
+  await expect(row, `after the reload (requests before it: ${before}; first text: ${text})`).toContainText('已由管理員移除', slow);
+  expect(seen, 'removal requests').toEqual({ held: 1, sent: 1 });
   return { alice, row, link };
 }
 
