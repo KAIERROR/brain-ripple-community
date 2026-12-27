@@ -6,7 +6,7 @@ import { tauriDesktop } from '../this-mac/desktop-api.ts';
 
 export const allowAppLabel = '這次對話、這個 App 都允許';
 
-export const allowAppNote = '24 小時內，這段對話在這個 App 裡的步驟都不會再問；密碼和驗證碼照樣每次問。要收回：到「設定 › 這台 Mac」按「收回」，或開新對話並送出第一則訊息。';
+export const allowAppNote = '24 小時內，這位 Agent 在這段對話裡操作這個 App 時不會再問；密碼和驗證碼照樣每次問。要收回：到「設定 › 這台 Mac › 讓 AI 操作電腦」按「收回」，或開新對話並送出第一則訊息。';
 
 /** Whether this is the desktop app on that Mac, with a key the server takes. Whatever cannot be told (an app of another
  *  version too) is a no. */
@@ -17,7 +17,7 @@ export function openedOnThisMac(bridgeId: string): Promise<boolean> {
 
 /** 「這次對話、這個 App 都允許」 on a Computer Use step card, under its other buttons: only when `mac` is the Mac that may
  *  offer it (card-rules allowAppMac) and this is the app on that Mac. Elsewhere nothing is shown and the card keeps its
- *  other buttons. `onPress` only gets the press itself; nothing is signed or sent here. No card shows it yet. */
+ *  other buttons. `onPress` only gets the press itself: the card signs and sends it (agent-thread/inline-decision.tsx). */
 export function AllowApp({ cardId, mac, disabled, onPress }: {
   cardId: string; mac: string | null; disabled: boolean; onPress: (event: ButtonClick) => void;
 }) {

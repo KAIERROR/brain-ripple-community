@@ -101,7 +101,7 @@ export function ComputerUseSettings({ desktop, grants, heading: Title = 'h3' }: 
   return (
     <section aria-label="讓 AI 操作電腦和瀏覽器" className="this-mac-section">
       <Title>讓 AI 操作電腦和瀏覽器</Title>
-      <p className="muted">讓你的幕僚和個人 Agent 看畫面、點選、輸入。這些動作都會先問你；列出開著的 App 和視窗標題不會問。設成「允許」的 App 不再逐次問你；從密碼庫填密碼和驗證碼，每次都會問你。</p>
+      <p className="muted">讓你的幕僚和個人 Agent 看畫面、點選、輸入。這些動作都會先問你；列出開著的 App 和視窗標題不會問。設成「允許」的 App 不再逐次問你；在核准卡上選「這次對話、這個 App 都允許」後，24 小時內，那位 Agent 在那段對話裡操作這個 App 也不再問；從密碼庫填密碼和驗證碼，每次都會問你。</p>
       {error && <p className="error" role="alert">{error}</p>}
       {settings && (
         <>

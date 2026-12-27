@@ -8,6 +8,7 @@
 import { Fragment, useState } from 'react';
 
 import { AgentText } from '../agent-text.tsx';
+import { AllowApp } from '../cards/allow-app.tsx';
 import { AllowTool } from '../cards/allow-tool.tsx';
 import type { AllowToolCard } from '../cards/allow-tool.tsx';
 import { approveOf, pressedByHuman, signedByHuman, useProofNeededCheck } from '../human-press.ts';
@@ -26,7 +27,7 @@ const said: Record<DecisionStatus, string> = {
 };
 const answeredStatus: Record<DecisionValue, DecisionStatus> = { approve: 'approved', reject: 'rejected', keep_draft: 'kept' };
 
-export function InlineDecision({ kind, card, title, caption, detail, rows, detailLabel, expiresAt, status, canDecide, cannotReason, choices, onDecide }: {
+export function InlineDecision({ kind, card, title, caption, detail, rows, detailLabel, expiresAt, status, canDecide, cannotReason, choices, appMac = null, onDecide }: {
   kind: 'approval' | 'raise';
   card: AllowToolCard;
   title: string;
@@ -43,6 +44,8 @@ export function InlineDecision({ kind, card, title, caption, detail, rows, detai
   canDecide: boolean;
   cannotReason?: string | undefined;
   choices: readonly DecisionChoice[];
+  /** The Mac that may offer 「這次對話、這個 App 都允許」 on this card (card-rules allowAppMac). */
+  appMac?: string | null;
   // Only these buttons decide a card: there are no ✅ / ❌ reactions under it.
   /** `proof`: the desktop app's signature of an approve, sent along. */
   onDecide: (value: DecisionValue, proof?: string, scope?: SignedScope) => Promise<void>;
@@ -96,6 +99,9 @@ export function InlineDecision({ kind, card, title, caption, detail, rows, detai
       </div>
       {canDecide && <AllowTool card={card} disabled={busy}
         onPress={human => { press('approve', human, proof => onDecide('approve', proof, 'conversation_tool')); }} />}
+      {canDecide && <AllowApp cardId={card.id} mac={appMac} disabled={busy} onPress={event => {
+        press('approve', signedByHuman('approve', approveOf(card), event, 'conversation_app'), proof => onDecide('approve', proof, 'conversation_app'));
+      }} />}
       {error && <p className="error" role="alert">{error}</p>}
     </section>
   );

@@ -247,6 +247,18 @@ export function fillNotice(approval: Pick<Approval, 'computer_use'>) {
 
 // ---- allowing an App for the whole conversation -----------------------------------------------------------------
 
+/** The ids of the person's messages that are surely in the DM's current conversation (inCurrentConversation). `shown` is
+ *  every message of the DM, oldest first, the Agent's own too; `extras` has the messages that the DM's history or a send
+ *  from here told about, with their 「新對話」 marks. One that is not in it, such as a message from another device, may
+ *  have started a new conversation: until the history is read again, neither it nor any message before it counts. */
+export function currentMessages(
+  shown: readonly { id: string; role: string }[], extras: ReadonlyMap<string, { context_start?: boolean | undefined }>,
+): ReadonlySet<string> {
+  const asked = shown.filter(item => item.role === 'user').map(item => ({ id: item.id, context_start: extras.get(item.id)?.context_start }));
+  return new Set(asked.filter((item, at) => asked.slice(at).every(later => extras.has(later.id)) && inCurrentConversation(asked, item.id))
+    .map(item => item.id));
+}
+
 /** The Mac that may offer 「這次對話、這個 App 都允許」 on this card, or null where the card never offers it:
  *  - a Computer Use step that is still waiting (an ordinary approval card or an MCP card has no App);
  *  - not one that fills a password or a code: those are asked every time (asksEachTime);

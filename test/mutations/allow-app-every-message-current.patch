@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/agent-dm.test.tsx
+# expect-red: only a step card of the current conversation may be allowed for all of it: one asked before 「＋ 新對話」 says it asks every time
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 5776f7a1c..3842ec8c5 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -377,7 +377,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+         )}
+         {!historyError && shown.map(item => (
+           <Turn key={item.id} item={item} agent={agent} agents={agents} me={me} dm={dm} live={live} shown={shown}
+-            extra={{ ...extras.get(item.id), current: currentIds.has(item.id) }} decided={decided} stoppedHere={stoppedHere.has(item.task_id ?? '')}
++            extra={{ ...extras.get(item.id), current: true }} decided={decided} stoppedHere={stoppedHere.has(item.task_id ?? '')}
+             onDecided={approval => { setDecided(found => new Map(found).set(approval.id, approval)); }}
+             onRetry={body => {
+               setError('');

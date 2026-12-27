@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { messageRemovedLabel } from '@brain-ripple/contracts/chat';
 import type { Channel } from '@brain-ripple/contracts/chat';
 import { attachmentRejectionMessages, dmCutNotice, dmDataLevel, dmDefaultAction, dmMaxAttachments, slashCommands } from '@brain-ripple/contracts/dm';
-import type { Attachment, DmLimits, DmSend } from '@brain-ripple/contracts/dm';
+import type { Attachment, DmLimits, DmSend, DmThreadMessage } from '@brain-ripple/contracts/dm';
 import type { ActionLevel, DataLevel } from '@brain-ripple/contracts/policy';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 
@@ -11,7 +11,9 @@ import { AgentText } from '../agent-text.tsx';
 import type { Agent, AgentTask, Approval, StaffMessage } from '../agents-api.ts';
 import { bridgeOfflineText, DemoBadge, FullResult, hasFullResult, openFullResult, taskStatusNames } from '../agents-views.tsx';
 import { ApiFailure } from '../api.ts';
-import { approvalNotice, canDecideApproval, fillNotice, fillRows, fillTitle, hasApprovableDetail, isPaymentApproval } from '../cards/card-rules.ts';
+import {
+  allowAppMac, approvalNotice, canDecideApproval, currentMessages, fillNotice, fillRows, fillTitle, hasApprovableDetail, isPaymentApproval,
+} from '../cards/card-rules.ts';
 import { pressedByHuman } from '../human-press.ts';
 import { keyNotSentText, looksLikeKey } from '../composer/key-shapes.ts';
 import { BackToText, pastedFiles, PastedNote, useKeptPastes } from '../composer/pasted-text.tsx';
@@ -90,6 +92,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
   const limit = useRateLimit();
   const [historyError, setHistoryError] = useState(false);
   const [live, setLive] = useState<ReadonlyMap<string, Live>>(new Map());
+  /** What only the history and a send from here tell about a message; one from another device or tab is not in it yet. */
   const [extras, setExtras] = useState(new Map<string, { attachments?: Attachment[] | undefined; context_start?: boolean | undefined }>());
   const queueKey = 'agent-queue:' + agent.id;
   const [queueText] = useDraft(queueKey);
@@ -112,20 +115,25 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
   const joined = channels.filter(channel => channel.my_role !== null && !channel.archived);
 
   // This DM's history.
+  const [historyRead, setHistoryRead] = useState(false);
+  const keepHistory = useCallback((items: readonly DmThreadMessage[]) => {
+    const found = new Map<string, { attachments?: Attachment[] | undefined; context_start?: boolean | undefined }>();
+    for (const item of items) {
+      addStaff(item);
+      found.set(item.id, { attachments: item.attachments, context_start: item.context_start });
+    }
+    setExtras(current => new Map([...current, ...found]));
+  }, [addStaff]);
   useEffect(() => {
     let active = true;
     dm.thread(agent.id).then(page => {
       if (!active) return;
       setHistoryError(false);
-      const found = new Map<string, { attachments?: Attachment[] | undefined; context_start?: boolean | undefined }>();
-      for (const item of page.items) {
-        addStaff(item);
-        if (item.attachments || item.context_start) found.set(item.id, { attachments: item.attachments, context_start: item.context_start });
-      }
-      setExtras(current => new Map([...current, ...found]));
+      keepHistory(page.items);
+      setHistoryRead(true);
     }, () => { if (active) setHistoryError(true); });
     return () => { active = false; };
-  }, [addStaff, agent.id, dm, resync]);
+  }, [agent.id, dm, keepHistory, resync]);
   // How many notes wait for the owner, on the settings button; the Agent's page says the rest. Only the owner's own Agents
   // are asked, once each time the conversation opens, and the number goes when the Agent changes owner.
   const [memory] = useState<MemoryApi>(() => api.memory ?? httpMemoryApi);
@@ -141,6 +149,14 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
 
   const shown = useMemo(() => agents.staff.filter(item => item.agent_id === agent.id)
     .sort((a, b) => a.created_at.localeCompare(b.created_at)), [agent.id, agents.staff]);
+  const currentIds = useMemo(() => currentMessages(shown, extras), [shown, extras]);
+  // My newest message came from another device or tab, and realtime does not say whether it started a new conversation:
+  // read the history again. An answer that comes late still counts; without one, no card offers more than this one time.
+  const newest = shown.filter(item => item.role === 'user').at(-1)?.id;
+  const unread = historyRead && !sending && newest !== undefined && !extras.has(newest);
+  useEffect(() => {
+    if (unread) dm.thread(agent.id).then(page => { keepHistory(page.items); }, () => { /* the next message or reconnect reads it */ });
+  }, [agent.id, dm, keepHistory, newest, unread]);
   useEffect(() => {
     const missing = [...new Set(shown.map(item => item.task_id).filter((id): id is string => id !== null && !tasks.has(id)))];
     for (const id of missing.slice(-20)) api.task(id).then(remember, () => { /* hidden or gone */ });
@@ -235,11 +251,9 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
     const result = await dm.send(agent.id, input);
     addStaff(result.message);
     remember(result.task);
-    if ((own && fresh) || result.message.attachments || result.message.context_start) {
-      setExtras(current => new Map(current).set(result.message.id, {
-        attachments: result.message.attachments, context_start: result.message.context_start ?? (own && fresh),
-      }));
-    }
+    setExtras(current => new Map(current).set(result.message.id, {
+      attachments: result.message.attachments, context_start: result.message.context_start ?? (own && fresh),
+    }));
     // Advanced options apply to this one message only.
     if (!own) return;
     setFresh(false);
@@ -417,7 +431,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
         )}
         {!historyError && shown.map(item => (
           <Turn key={item.id} item={item} agent={agent} agents={agents} me={me} dm={dm} live={live} shown={shown}
-            extra={extras.get(item.id)} decided={decided} stoppedHere={stoppedHere.has(item.task_id ?? '')}
+            extra={{ ...extras.get(item.id), current: currentIds.has(item.id) }} decided={decided} stoppedHere={stoppedHere.has(item.task_id ?? '')}
             onDecided={approval => { setDecided(found => new Map(found).set(approval.id, approval)); }}
             onRetry={body => {
               setError('');
@@ -541,7 +555,9 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
 
 export function Turn({ item, agent, agents, me, dm, live, shown, extra, decided, stoppedHere, onDecided, onRetry, onCopy }: {
   item: StaffMessage; agent: Agent; agents: AgentsState; me: string; dm: DmApi; live: ReadonlyMap<string, Live>;
-  shown: readonly StaffMessage[]; extra: { attachments?: Attachment[] | undefined; context_start?: boolean | undefined } | undefined;
+  shown: readonly StaffMessage[];
+  /** `current`: the message is in the DM's current conversation (card-rules currentMessages). */
+  extra: { attachments?: Attachment[] | undefined; context_start?: boolean | undefined; current?: boolean } | undefined;
   decided: ReadonlyMap<string, Approval>; stoppedHere: boolean; onDecided: (approval: Approval) => void;
   onRetry: (body: string) => void; onCopy: (body: string) => void;
 }) {
@@ -612,7 +628,8 @@ export function Turn({ item, agent, agents, me, dm, live, shown, extra, decided,
               <AgentText text={state.text} />
             </div>
           )}
-          {approvals.map(approval => <ApprovalInline key={approval.id} approval={approval} agents={agents} me={me} dm={dm} onDecided={onDecided} />)}
+          {approvals.map(approval => <ApprovalInline key={approval.id} approval={approval} agents={agents} me={me} dm={dm}
+            appMac={allowAppMac(approval, agent, me, extra?.current === true)} onDecided={onDecided} />)}
           {state.raises.map(raise => <RaiseCard key={raise.id} raise={raise} me={me} dm={dm} />)}
           {removed && !answered && <p className="removed" role="status">{messageRemovedLabel}</p>}
           {screen === 'decide' && (
@@ -662,18 +679,21 @@ export function CutReply({ body, task }: { body: string; task: AgentTask }) {
   );
 }
 
-export function ApprovalInline({ approval, agents, me, dm, onDecided }: {
-  approval: Approval; agents: AgentsState; me: string; dm: DmApi; onDecided: (approval: Approval) => void;
+export function ApprovalInline({ approval, agents, me, dm, appMac = null, onDecided }: {
+  approval: Approval; agents: AgentsState; me: string; dm: DmApi;
+  /** The Mac that may offer to allow the card's App for the whole conversation (card-rules allowAppMac). */
+  appMac?: string | null;
+  onDecided: (approval: Approval) => void;
 }) {
   const mine = canDecideApproval(approval, me);
   // filling a login says which item, field and site.
   const fill = fillRows(approval);
   return (
     <InlineDecision kind="approval" card={approval} title={fill ? fillTitle : approval.action}
-      // Not 「每次」 on a card that may be answered for the whole conversation (cards/allow-tool.tsx).
-      caption={fillNotice(approval) ?? (approval.allow_tool_bridge_id === undefined ? '這是 A3 對外動作，每次都要你核准。' : '這是 A3 對外動作，要你核准。')}
+      // Not 「每次」 on a card that may be answered for the whole conversation (cards/allow-tool.tsx, cards/allow-app.tsx).
+      caption={fillNotice(approval) ?? (approval.allow_tool_bridge_id === undefined && appMac === null ? '這是 A3 對外動作，每次都要你核准。' : '這是 A3 對外動作，要你核准。')}
       detail={approval.detail} rows={fill ?? undefined}
-      expiresAt={approval.expires_at} status={approval.status} canDecide={mine}
+      expiresAt={approval.expires_at} status={approval.status} canDecide={mine} appMac={appMac}
       cannotReason={approvalNotice(approval, me) ?? undefined}
       choices={[
         ...(hasApprovableDetail(approval)

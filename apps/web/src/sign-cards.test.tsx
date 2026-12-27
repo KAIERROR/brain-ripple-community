@@ -50,6 +50,7 @@ const { RaiseCard } = await import('./agent-thread/raise-card.tsx');
 const { InlineDecision } = await import('./agent-thread/inline-decision.tsx');
 const { ApprovalCard, StaffChat } = await import('./agents-views.tsx');
 const { ApprovalCardView } = await import('./cards/approval-card.tsx');
+const { AllowApp } = await import('./cards/allow-app.tsx');
 const { AllowTool } = await import('./cards/allow-tool.tsx');
 const { DecisionCardView } = await import('./cards/decision-card.tsx');
 const { TakeoverCardView } = await import('./cards/takeover-card.tsx');
@@ -174,8 +175,8 @@ afterEach(() => { vi.unstubAllGlobals(); });
 
 /** The approval card waiting now: an ordinary one unless a test puts another there. */
 const waiting = () => agents.approvals[0] ?? approval();
-const inlineApproval = () => {
-  const element = find(shown(() => ApprovalInline({ approval: waiting(), agents, me, dm, onDecided: settled })), item => item.type === InlineDecision);
+const inlineApproval = (appMac: string | null = null) => {
+  const element = find(shown(() => ApprovalInline({ approval: waiting(), agents, me, dm, appMac, onDecided: settled })), item => item.type === InlineDecision);
   return shown(() => InlineDecision(element?.props as unknown as Parameters<typeof InlineDecision>[0]));
 };
 const inlineRaise = () => {
@@ -489,15 +490,74 @@ test.each(allowPlaces)('$name：伺服器不收整段對話的允許時，卡片
   });
 });
 
+// 「這次對話、這個 App 都允許」 is on the step card in an Agent DM. When it shows: cards/allow-app.test.tsx.
+const stepCard = () => approval({
+  kind: 'computer_use', action: 'computer_use.click', bridge_id: 'brg_1',
+  computer_use: { app: { bundle_id: 'com.apple.TextEdit', name: '文字編輯' }, act: 'click', target: '儲存', text_preview: null },
+});
+const appButton = (tree: ReactNode) => find(tree, item => item.type === AllowApp)?.props as unknown as Parameters<typeof AllowApp>[0] | undefined;
+async function withStepCard(run: () => Promise<void>) {
+  agents.approvals = [stepCard()];
+  try { await run(); } finally { agents.approvals = [approval()]; }
+}
+
+test('對話裡的步驟卡：整段對話允許一個 App，簽的和送的都是 conversation_app', async () => {
+  await withStepCard(async () => {
+    const button = appButton(inlineApproval('brg_1'));
+    expect(button).toMatchObject({ cardId: 'apr_1', mac: 'brg_1', disabled: false });
+    button?.onPress(press);
+    await vi.waitFor(() => { expect(sent).toHaveLength(1); });
+    expect(sent[0]?.path).toContain('/api/approvals/apr_1');
+    expect(sent[0]?.body).toMatchObject({ decision: 'approve', scope: 'conversation_app', desktop_proof: proof });
+    expect(signedFields()).toEqual([{
+      ...apr, kind: 'computer_use_step', scope: 'conversation_app', tenant_id: 'tnt_belltech', user_id: me, issued_at: made,
+    }]);
+  });
+});
+
+test('對話裡的步驟卡：App 不簽，整段對話的允許就不送，畫面說原因', async () => {
+  await withStepCard(async () => {
+    app('not_mouse');
+    appButton(inlineApproval('brg_1'))?.onPress(press);
+    await vi.waitFor(() => { expect(states).toContain(touchIdFailedText); });
+    expect(signedFields().map(fields => fields.scope)).toEqual(['conversation_app']);
+    expect(sent).toEqual([]);
+    expect(settled).not.toHaveBeenCalled();
+  });
+});
+
+test('對話裡的步驟卡：伺服器不收整個 App 的允許時，卡片還在等，畫面說原因', async () => {
+  await withStepCard(async () => {
+    appButton(inlineApproval('brg_1'))?.onPress(press);
+    await vi.waitFor(() => { expect(states).toContain(desktopOnlyApproveText); });
+    expect(sent).toHaveLength(1);
+    expect(settled).not.toHaveBeenCalled();
+  });
+});
+
+test('沒有說是哪台 Mac 的卡，或不是我能決定的卡：沒有整個 App 都允許的按鈕', () => {
+  try {
+    agents.approvals = [stepCard()];
+    expect(appButton(inlineApproval())?.mac).toBeNull();
+    agents.approvals = [{ ...stepCard(), origin_user_id: 'usr_bob' }];
+    expect(appButton(inlineApproval('brg_1'))).toBeUndefined();
+  } finally {
+    agents.approvals = [approval()];
+  }
+});
+
 test('對話裡的核准卡：可以允許整段對話的卡，不說每次都要你核准', () => {
-  const caption = (card: Approval) => (find(shown(() => ApprovalInline({ approval: card, agents, me, dm, onDecided: settled })), item => item.type === InlineDecision)
+  const caption = (card: Approval, appMac: string | null = null) => (find(shown(() => ApprovalInline({ approval: card, agents, me, dm, appMac, onDecided: settled })), item => item.type === InlineDecision)
     ?.props as unknown as Parameters<typeof InlineDecision>[0]).caption;
   expect(caption(approval({ action: 'mcp.notes.search', allow_tool_bridge_id: 'brg_1' }))).toBe('這是 A3 對外動作，要你核准。');
+  expect(caption(stepCard(), 'brg_1')).toBe('這是 A3 對外動作，要你核准。');
+  expect(caption(stepCard())).toBe('這是 A3 對外動作，每次都要你核准。');
   expect(caption(approval())).toBe('這是 A3 對外動作，每次都要你核准。');
 });
 
-test('整段對話的允許沒有簽名就不送：瀏覽器、不知道是誰、沒配對、App 拒絕', async () => {
-  const allow = () => signedByHuman('approve', { kind: 'approval', id: 'apr_1', answer: 'approve', issued_at: made }, press, 'conversation_tool');
+test.each(['conversation_tool', 'conversation_app'] as const)('整段對話的允許沒有簽名就不送：瀏覽器、不知道是誰、沒配對、App 拒絕（%s）', async scope => {
+  const kind = scope === 'conversation_app' ? 'computer_use_step' : 'approval';
+  const allow = () => signedByHuman('approve', { kind, id: 'apr_1', answer: 'approve', issued_at: made }, press, scope);
   tauri.desktop = false;
   await expect(allow(), 'browser').rejects.toThrow(notSignedText);
   tauri.desktop = true;

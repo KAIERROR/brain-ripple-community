@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { Approval } from '@brain-ripple/contracts/a2a';
 
-import type { Agent } from '../agents-api.ts';
+import type { Agent, AgentTask, StaffMessage } from '../agents-api.ts';
 import { createMockAgents } from '../mock-agents.ts';
 import { createMockMemory } from '../mock-memory.ts';
 import type { AgentsState } from '../use-agents.ts';
@@ -71,7 +71,8 @@ test('the card that fills a login keeps the name\'s writing direction inside the
 const answered = () => act(async () => { await new Promise(resolve => { setTimeout(resolve, 20); }); });
 
 /** An Agent's DM on the mock workspace (FAKE data: two notes wait), with a way to hand the Agent to someone else. */
-async function openDm(owner: 'usr_me' | 'usr_other', kind: Agent['kind'] = 'personal') {
+async function openDm(owner: 'usr_me' | 'usr_other', kind: Agent['kind'] = 'personal',
+  more: (dm: DmApi, agentId: string) => Promise<Partial<AgentsState>> = () => Promise.resolve({})) {
   const api = createMockAgents({ id: 'usr_me', name: '我' }, { stepMs: 0 });
   const found = (await api.agents()).find(item => item.kind === 'personal' && item.owner_id === 'usr_me');
   if (!found) throw new Error('預期假工作區有我的 Agent');
@@ -79,9 +80,12 @@ async function openDm(owner: 'usr_me' | 'usr_other', kind: Agent['kind'] = 'pers
   const notes = createMockMemory({ id: 'usr_me' }, id => ({ id, name: found.name, kind: 'personal', owner_id: 'usr_me' }));
   const read = notes.list.bind(notes);
   const list = vi.spyOn(notes, 'list');
-  const state = {
+  const chat = api.dm;
+  if (!chat) throw new Error('預期假工作區有 Agent 私訊');
+  let state = {
     api: { ...api, memory: notes }, staff: [], tasks: new Map(), approvals: [], agents: [found], agentMap: new Map(), openTasks: [],
     loaded: true, resync: 0, addStaff: vi.fn(), remember: vi.fn(), settle: vi.fn(), report: vi.fn(),
+    ...await more(chat, found.id),
   } as unknown as AgentsState;
   const onSettings = vi.fn();
   const box = page.createElement('div');
@@ -103,7 +107,15 @@ async function openDm(owner: 'usr_me' | 'usr_other', kind: Agent['kind'] = 'pers
   /** What the settings button is called, and the number on it ('' for none). */
   const said = () => [settings().getAttribute('aria-label'), settings().textContent];
   await show(owner);
-  return { list, read, show, settings, said, onSettings };
+  /** A message of mine from another device: realtime brings it without the 「新對話」 mark. */
+  const arrive = async (conversation: 'new' | 'continue') => {
+    await act(async () => {
+      const { message } = await chat.send(found.id, { body: '從另一台裝置送出（假資料）', conversation });
+      state = { ...state, staff: [...state.staff, { ...message, context_start: undefined } as StaffMessage] };
+    });
+    await show(owner);
+  };
+  return { box, list, read, show, settings, said, onSettings, chat, arrive };
 }
 
 test('my Agent: the settings button says how many notes wait, and still opens the settings', async () => {
@@ -167,4 +179,73 @@ test('the notes cannot be read: the conversation goes on without a number', asyn
   await show('usr_me');
   expect(list).toHaveBeenCalledTimes(1);
   expect(said()).toEqual(['Agent 設定', '']);
+});
+
+/** Three messages of mine, the second after 「＋ 新對話」, each with a step card that waits. */
+async function threeStepCards(chat: DmApi, agentId: string): Promise<Partial<AgentsState>> {
+  const asked: AgentTask[] = [];
+  for (const conversation of ['continue', 'new', 'continue'] as const) {
+    asked.push((await chat.send(agentId, { body: '整理桌面上的檔案（假資料）', conversation })).task);
+  }
+  return {
+    staff: (await chat.thread(agentId)).items.filter(item => item.role === 'user'),
+    tasks: new Map(asked.map(task => [task.id, { ...task, status: 'awaiting_approval' }])),
+    approvals: asked.map((task, index): Approval => ({
+      ...card, id: 'apr_' + String(index), task_id: task.id, agent_id: agentId, origin_user_id: 'usr_me',
+      action: 'computer_use.click', kind: 'computer_use', bridge_id: 'brg_1',
+      computer_use: { app: { bundle_id: 'com.apple.TextEdit', name: '文字編輯' }, act: 'click', target: '儲存', text_preview: null },
+    })),
+  };
+}
+const stepCards = (box: Awaited<ReturnType<typeof openDm>>['box']) =>
+  box.all(node => node.getAttribute('aria-label') === '核准卡：computer_use.click').map(node => node.textContent);
+/** Which of the step cards may be allowed for the whole conversation. */
+const offered = (box: Parameters<typeof stepCards>[0]) => stepCards(box).map(text => text.includes('這是 A3 對外動作，要你核准。'));
+
+/** Holds the next read of the DM's history until `answer`. */
+function holdHistory(chat: DmApi) {
+  const read = chat.thread.bind(chat);
+  let answer = () => { /* set below */ };
+  const held = new Promise<void>(resolve => { answer = resolve; });
+  const thread = vi.spyOn(chat, 'thread').mockImplementationOnce(async id => { await held; return read(id); });
+  return { thread, answer: async () => { act(() => { answer(); }); await answered(); } };
+}
+
+test('only a step card of the current conversation may be allowed for all of it: one asked before 「＋ 新對話」 says it asks every time', async () => {
+  const { box } = await openDm('usr_me', 'personal', threeStepCards);
+  const cards = stepCards(box);
+  expect(cards.map(text => text.includes('這是 A3 對外動作，每次都要你核准。'))).toEqual([true, false, false]);
+  expect(cards.map(text => text.includes('這是 A3 對外動作，要你核准。'))).toEqual([false, true, true]);
+});
+
+test('back in the DM, no step card may be allowed for the whole conversation until the history is read', async () => {
+  const history: ReturnType<typeof holdHistory>[] = [];
+  const { box } = await openDm('usr_me', 'personal', async (chat, agentId) => {
+    const kept = await threeStepCards(chat, agentId);
+    history.push(holdHistory(chat));
+    return kept;
+  });
+  // The messages are still here from before; which of them started a conversation is not.
+  expect(offered(box)).toEqual([false, false, false]);
+  await history[0]?.answer();
+  expect(offered(box)).toEqual([false, true, true]);
+});
+
+test('a message from another device: no step card may be allowed for the whole conversation until the history says it started none', async () => {
+  const { box, chat, arrive } = await openDm('usr_me', 'personal', threeStepCards);
+  expect(offered(box)).toEqual([false, true, true]);
+  // It went on with the same conversation.
+  const same = holdHistory(chat);
+  await arrive('continue');
+  expect(offered(box)).toEqual([false, false, false]);
+  await same.answer();
+  expect(offered(box)).toEqual([false, true, true]);
+  // The history cannot be read: the conversation stays, without the offer.
+  same.thread.mockRejectedValueOnce(new Error('offline'));
+  await arrive('continue');
+  expect(offered(box)).toEqual([false, false, false]);
+  // The next one is read, and it started a new conversation: the cards above it stay without the offer.
+  await arrive('new');
+  expect(same.thread).toHaveBeenCalledTimes(3);
+  expect(offered(box)).toEqual([false, false, false]);
 });
