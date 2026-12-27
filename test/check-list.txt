@@ -1,0 +1,15 @@
+test/mutations/folder-old-path-kept.patch
+test/mutations/kb-question-not-found-with-citation-dropped.patch
+test/mutations/kb-question-part-not-found-listed.patch
+test/mutations/kb-read-lost-in-thread.patch
+test/mutations/kb-read-marked-by-table.patch
+test/mutations/kb-read-never-marked.patch
+test/mutations/knowledge-agent-read-any-audience.patch
+test/mutations/knowledge-open-web-unrecorded.patch
+test/mutations/move-into-channel-above-its-level.patch
+test/mutations/move-into-channel-not-checked-by-the-database.patch
+test/mutations/move-into-channel-while-archived.patch
+test/mutations/permission-order-alphabetical-rebuild.patch
+test/mutations/permission-refused-taken-as-confirmed.patch
+test/mutations/table-tools-read-without-kb-level.patch
+test/mutations/unanswered-list-window-differs-from-notice.patch
