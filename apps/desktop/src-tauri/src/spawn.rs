@@ -531,6 +531,17 @@ mod tests {
     }
 
     #[test]
+    fn a_program_that_leaves_nothing_is_not_waited_for() {
+        let mut launch = sh("exit 0");
+        launch.new_group = true;
+        let mut process = spawn(launch).unwrap();
+        let started = Instant::now();
+        assert!(process.wait().unwrap().success());
+        // It has ended but is not reaped yet while its group is asked about: it must not count as running.
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
     fn what_ignores_the_signal_to_end_is_killed() {
         let (mut process, said) = shell_with("trap '' TERM; echo ready; sleep 20", "exit 0");
         let started = Instant::now();

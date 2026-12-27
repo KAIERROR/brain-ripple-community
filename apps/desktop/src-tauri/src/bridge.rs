@@ -808,6 +808,16 @@ impl Supervisor {
                 &cdhash,
             );
             let (api, web) = self.server();
+            // Both can be slow, so before `held`: quitting waits for that.
+            let args = bridge_args(
+                &entry,
+                &launch.settings,
+                codex,
+                debug,
+                api.as_deref(),
+                web.as_deref(),
+            );
+            let env = engine_env_vars();
             {
                 let mut inner = self.lock();
                 if inner.stopping {
@@ -818,15 +828,8 @@ impl Supervisor {
             let spawned = start_bridge(
                 &node.path,
                 node.pin.as_deref(),
-                bridge_args(
-                    &entry,
-                    &launch.settings,
-                    codex,
-                    debug,
-                    api.as_deref(),
-                    web.as_deref(),
-                ),
-                engine_env_vars(),
+                args,
+                env,
                 &running_is_pinned,
             );
             let Ok(mut child) = spawned else {
@@ -852,6 +855,14 @@ impl Supervisor {
             let cua_line = cua
                 .as_ref()
                 .map(|cua| cua.stdin_line(agent_browser.as_ref()));
+            // Asked here because the lines above can wait for the keychain, longer than quitting waits for this Bridge.
+            if self.lock().stopping {
+                let _ = child.kill();
+                let _ = child.wait();
+                note_what_is_left(&child);
+                self.let_go(None);
+                break;
+            }
             // Lines 2 and 3 are this pairing's public identity and the cua-driver socket, each empty when there is none
             // (no Computer Use).
             if let Some(stdin) =
@@ -2500,9 +2511,13 @@ esac
                     while :; do sleep 0.05; done";
         let first = ["bridge", "waits"];
         let (supervisor, runner) = run_with_a_program(&dir, launch(), rest, &first);
+        let started = Instant::now();
         supervisor.shutdown();
+        let took = started.elapsed();
         let runs = lines(&dir.join("runs"));
         assert_eq!(runs, ["bridge", "waits", "released", "told", "ended"]);
+        // A Bridge that runs is there at once: quitting waits up to five seconds for one that is just being started.
+        assert!(took < Duration::from_secs(5), "{took:?}");
         runner.join().unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -2561,7 +2576,8 @@ esac
     #[test]
     fn quitting_while_the_bridge_is_being_started_ends_it_too() {
         let dir = scratch("program-early-quit");
-        // The app reads the pairing's identity after the start and before the Bridge gets its token.
+        // The app reads the pairing's identity after the start and before the Bridge gets its token. This Bridge says so
+        // when it still gets one, and does not end when asked, so that it has the time to.
         let slow = ComputerUseLaunch {
             identity: Arc::new(|| {
                 std::thread::sleep(Duration::from_secs(2));
@@ -2569,7 +2585,8 @@ esac
             }),
             ..launch()
         };
-        let rest = "echo waits >> runs\nsleep 20";
+        let rest = "trap '' TERM\necho waits >> runs\n\
+                    read -r token && echo token >> runs\nsleep 20";
         let (supervisor, runner) = run_with_a_program(&dir, slow, rest, &["bridge", "waits"]);
         supervisor.shutdown();
         assert_eq!(
@@ -2585,6 +2602,9 @@ esac
         let dir = scratch("program-refused");
         let rest = "echo waits >> runs\nsleep 20";
         let node = bridge_with_a_program(&dir, rest);
+        // The copy that forget_user_mcp runs, made early: Linux refuses to run a file that is open for writing, and what
+        // another test starts during the copy has it open for a moment.
+        crate::runtime::install(&node, "node", &dir.join("runtime")).unwrap();
         let runs = dir.join("runs");
         // A real start is suspended until it is admitted. This one runs already, so there is something to end.
         let mut start = super::bridge_launch(&node);

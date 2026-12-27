@@ -30,8 +30,9 @@ pub trait System {
     fn list(&mut self) -> Option<Vec<Listed>>;
     /// The program that has `pid` now.
     fn look(&mut self, pid: libc::pid_t) -> Option<Listed>;
-    /// True while a program in `group` runs. One that has ended and is not reaped yet does not count.
-    fn group_runs(&mut self, group: libc::pid_t) -> bool;
+    /// True while a program in `group` runs. One that has ended and is not reaped yet does not count. None when that
+    /// could not be read.
+    fn group_runs(&mut self, group: libc::pid_t) -> Option<bool>;
     /// To one program, or to a whole group (its number, negative).
     fn signal(&mut self, target: libc::pid_t, signal: libc::c_int);
 }
@@ -129,8 +130,8 @@ fn tell(system: &mut dyn System, group: libc::pid_t, running: &[Listed], signal:
 /// reaped yet: until then no other program can get this number. SIGTERM comes first and only once, because Claude ends
 /// the commands it runs only when it is asked to end. What starts after that may be part of ending.
 ///
-/// True when all of them are known to have ended. Never without `descendants`, and never when they could not be read or
-/// one belongs to another user: that one gets no signal.
+/// True when all of them are known to have ended. Never without `descendants`, and never when they or the group could not
+/// be read or one belongs to another user: that one gets no signal.
 pub fn end_group(
     system: &mut dyn System,
     group: libc::pid_t,
@@ -147,15 +148,18 @@ pub fn end_group(
         let mut none_left = false;
         while sent.elapsed() < limit {
             let running = find(system, descendants);
-            if running.is_empty() && !system.group_runs(group) {
+            let group_runs = system.group_runs(group);
+            if running.is_empty() && group_runs != Some(true) {
+                let known = descendants.is_some() && group_runs.is_some();
                 // A program can start another and end while the list is read, so one empty list is not enough.
-                if none_left || descendants.is_none() {
-                    return descendants.is_some();
+                if none_left || !known {
+                    return known;
                 }
                 none_left = true;
                 continue;
             }
             none_left = false;
+            // Again and again: a program can start another just before it is killed.
             if signal == libc::SIGKILL {
                 tell(system, group, &running, signal);
             }
@@ -163,6 +167,21 @@ pub fn end_group(
         }
     }
     false
+}
+
+/// Whether a program in `group` runs, from what macOS answered to signal 0 for that group. EPERM has two meanings: all
+/// have ended, or one that runs may not be signalled. Only a list of all programs tells them apart.
+#[cfg(any(target_os = "macos", test))]
+fn runs_in(
+    group: libc::pid_t,
+    answer: std::io::Result<()>,
+    list: impl FnOnce() -> Option<Vec<Listed>>,
+) -> Option<bool> {
+    match answer {
+        Ok(()) => Some(true),
+        Err(error) if error.raw_os_error() == Some(libc::ESRCH) => Some(false),
+        Err(_) => list().map(|listed| listed.iter().any(|one| one.group == group)),
+    }
 }
 
 pub struct ThisMac;
@@ -187,14 +206,18 @@ impl System for ThisMac {
     }
 
     #[cfg(target_os = "macos")]
-    fn group_runs(&mut self, group: libc::pid_t) -> bool {
+    fn group_runs(&mut self, group: libc::pid_t) -> Option<bool> {
         // SAFETY: signal 0 only asks; macOS leaves ended programs out.
-        unsafe { libc::kill(-group, 0) == 0 }
+        let answer = match unsafe { libc::kill(-group, 0) } {
+            0 => Ok(()),
+            _ => Err(std::io::Error::last_os_error()),
+        };
+        runs_in(group, answer, macos::list)
     }
 
     /// As on macOS. Linux counts ended programs in `kill(-group, 0)`, so this reads their states from /proc.
     #[cfg(not(target_os = "macos"))]
-    fn group_runs(&mut self, group: libc::pid_t) -> bool {
+    fn group_runs(&mut self, group: libc::pid_t) -> Option<bool> {
         let in_group = |stat: String| {
             // "pid (name) state ppid pgrp ...", and the name can hold spaces and brackets.
             let mut fields = stat.rsplit(") ").next()?.split(' ');
@@ -202,13 +225,11 @@ impl System for ThisMac {
             let pgrp: libc::pid_t = fields.nth(1)?.parse().ok()?;
             Some(pgrp == group && !matches!(state, "Z" | "X"))
         };
-        let Ok(entries) = std::fs::read_dir("/proc") else {
-            return false;
-        };
-        entries.flatten().any(|entry| {
+        let entries = std::fs::read_dir("/proc").ok()?;
+        Some(entries.flatten().any(|entry| {
             let stat = std::fs::read_to_string(entry.path().join("stat"));
             stat.ok().and_then(in_group).unwrap_or(false)
-        })
+        }))
     }
 
     fn signal(&mut self, target: libc::pid_t, signal: libc::c_int) {
@@ -328,7 +349,8 @@ mod macos {
 
 #[cfg(test)]
 mod tests {
-    use super::{end_group, find, Descendants, Listed, System};
+    use super::{end_group, find, runs_in, Descendants, Listed, System};
+    use std::io;
 
     const TERM: libc::c_int = libc::SIGTERM;
     const KILL: libc::c_int = libc::SIGKILL;
@@ -364,10 +386,13 @@ mod tests {
         /// These end with SIGKILL only.
         stubborn: Vec<libc::pid_t>,
         unreadable: bool,
+        group_unreadable: bool,
         /// Every list is followed by one more program.
         endless: bool,
         /// What happens right after the list with this number (the first one is 1).
         after: Vec<(usize, Change)>,
+        /// What happens right after the first SIGKILL.
+        killed: Option<Change>,
         lists: usize,
         sent: Vec<(libc::pid_t, libc::c_int)>,
     }
@@ -396,8 +421,8 @@ mod tests {
             self.running.iter().find(|one| one.pid == pid).cloned()
         }
 
-        fn group_runs(&mut self, group: libc::pid_t) -> bool {
-            self.running.iter().any(|one| one.group == group)
+        fn group_runs(&mut self, group: libc::pid_t) -> Option<bool> {
+            (!self.group_unreadable).then(|| self.running.iter().any(|one| one.group == group))
         }
 
         fn signal(&mut self, target: libc::pid_t, signal: libc::c_int) {
@@ -407,6 +432,11 @@ mod tests {
                 let told = one.ours && (one.pid == target || one.group == -target);
                 !told || (signal == TERM && stubborn.contains(&one.pid))
             });
+            if signal == KILL {
+                if let Some(change) = self.killed.take() {
+                    change(self);
+                }
+            }
         }
     }
 
@@ -565,6 +595,45 @@ mod tests {
         assert!(fake.end());
         assert_eq!(fake.sent.last(), Some(&(-34, KILL)));
         assert!(fake.running.is_empty());
+    }
+
+    #[test]
+    fn what_starts_in_the_group_while_it_is_killed_is_killed_too() {
+        let mut fake = Fake::new(vec![program(20, BRIDGE, BRIDGE)]);
+        fake.stubborn = vec![20];
+        // Its starter ended before any list showed it, so only its group tells that it is the Bridge's.
+        fake.killed = Some(Box::new(|fake: &mut Fake| {
+            fake.running.push(program(35, 1, BRIDGE));
+        }));
+        assert!(fake.end());
+        let all = [(-BRIDGE, TERM), (-BRIDGE, KILL), (-BRIDGE, KILL)];
+        assert_eq!(fake.sent, all);
+        assert!(fake.running.is_empty());
+    }
+
+    #[test]
+    fn a_group_that_cannot_be_read_is_not_said_to_have_ended() {
+        let mut fake = Fake::new(vec![program(20, BRIDGE, BRIDGE)]);
+        fake.group_unreadable = true;
+        assert!(!fake.end());
+        assert_eq!(fake.sent, [(-BRIDGE, TERM)]);
+    }
+
+    #[test]
+    fn a_group_that_may_not_be_signalled_has_ended_only_when_no_list_shows_it() {
+        fn not_asked() -> Option<Vec<Listed>> {
+            panic!("no list is needed")
+        }
+        let error = |code| Err(io::Error::from_raw_os_error(code));
+        assert_eq!(runs_in(BRIDGE, Ok(()), not_asked), Some(true));
+        let gone = runs_in(BRIDGE, error(libc::ESRCH), not_asked);
+        assert_eq!(gone, Some(false));
+        let refused = |list| runs_in(BRIDGE, error(libc::EPERM), || list);
+        let elsewhere = program(50, 1, 50);
+        let inside = another_users(program(60, 1, BRIDGE));
+        assert_eq!(refused(Some(vec![elsewhere.clone()])), Some(false));
+        assert_eq!(refused(Some(vec![elsewhere, inside])), Some(true));
+        assert_eq!(refused(None), None);
     }
 
     #[test]
