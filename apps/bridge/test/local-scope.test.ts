@@ -831,6 +831,35 @@ describe('authorized folders in a local run (K-1, K-2, K-4)', () => {
     await rm(base, { recursive: true, force: true });
   });
 
+  it('read-only folders are read through the gate and the sandbox, and only writable ones are additional directories', async () => {
+    const { base, run } = await nested();
+    for (const folder of ['ro', 'shelf/inner']) await mkdir(join(base, folder), { recursive: true });
+    for (const folder of ['ro', 'shelf', 'shelf/inner']) await writeFile(join(base, folder, 'a.md'), 'A');
+    const each = run('personal');
+    const { folders } = each.local;
+    const [writable, readOnly] = folders.list;
+    if (writable?.access !== 'read_write' || readOnly?.access !== 'read') throw new Error('nested() starts with a writable and a read-only folder');
+    // On their own, not inside a writable one; one of them has a writable folder inside.
+    const list = [...folders.list, { ...readOnly, id: 'fld_ro_top', path: join(base, 'ro') },
+      { ...readOnly, id: 'fld_shelf', path: join(base, 'shelf') }, { ...writable, id: 'fld_inner', path: join(base, 'shelf', 'inner') }];
+    const input = { ...each, local: { ...each.local, folders: { ...folders, list } } };
+    const { claudeOptions } = await import('../src/claude.ts');
+    const { additionalDirectories, sandbox } = await claudeOptions(input, new AbortController());
+    const may = [join(base, 'rw'), join(base, 'shelf', 'inner')];
+    expect(additionalDirectories).toEqual(may);
+    expect(sandbox?.filesystem?.allowWrite).toEqual(expect.arrayContaining(may));
+    for (const path of ['ro', 'shelf']) expect(sandbox?.filesystem?.allowWrite).not.toContain(join(base, path));
+    // The writable folder inside is not closed by the one around it.
+    for (const path of ['shelf', 'shelf/inner']) expect(sandbox?.filesystem?.denyWrite).not.toContain(join(base, path));
+    for (const path of ['ro/a.md', 'shelf/a.md', 'shelf/inner/a.md']) {
+      expect(commandMayRead(sandbox?.filesystem, join(base, path)), path).toBe(true);
+      expect(await hookAnswer(input, 'Read', { file_path: join(base, path) }), path).toBe('allow');
+      expect(await hookAnswer(input, 'Write', { file_path: join(base, path), content: 'X' }), path).toBe(path === 'shelf/inner/a.md' ? 'allow' : 'deny');
+    }
+    expect(await hookAnswer(input, 'Grep', { pattern: 'A', path: join(base, 'ro') })).toBe('allow');
+    await rm(base, { recursive: true, force: true });
+  });
+
   it('P1: a dangling symlink in an authorized folder or the task folder is never written through', async () => {
     const { base, run } = await nested();
     const { symlink } = await import('node:fs/promises');

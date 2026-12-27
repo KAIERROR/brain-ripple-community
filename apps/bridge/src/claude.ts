@@ -787,7 +787,8 @@ export async function claudeOptions(input: Run, abortController: AbortController
     model: input.model || claudeModelDefault,
     ...(input.effort && { effort: input.effort }),
     cwd: input.cwd,
-    additionalDirectories: usable,
+    // Only what the agent may write to. The gate and the sandbox (`readable`) open the read-only folders for reading.
+    additionalDirectories: await localWritable(local),
     env,
     settingSources: [],
     // A task that may be raised lists the tools of the highest level it can reach; the gate (decideTool) still
