@@ -1,0 +1,20 @@
+# test: apps/bridge/test/user-mcp-keys.test.ts
+# expect-red: counts the wait for an answer from the moment a request is sent, not from when it was queued
+diff --git a/apps/bridge/src/user-mcp-keys.ts b/apps/bridge/src/user-mcp-keys.ts
+index 0000000..0000000 100644
+--- a/apps/bridge/src/user-mcp-keys.ts
++++ b/apps/bridge/src/user-mcp-keys.ts
+@@ -80,11 +80,12 @@ export function appKeyStore(write: (line: string) => void, lineKey: string, wait
+     }
+   };
+   const ask = (request: Record<string, string>) => new Promise<Answer | null>(resolve => {
++    const since = Date.now();
+     queued.push(() => {
+       if (closed) { resolve(null); return; }
+       const id = randomUUID();
+       // The wait for an answer starts here, not while the request was queued.
+-      const timer = setTimeout(() => { done(null); }, waitMs);
++      const timer = setTimeout(() => { done(null); }, waitMs - (Date.now() - since));
+       const done = (answer: Answer | null) => { clearTimeout(timer); waiting.delete(id); resolve(answer); sendQueued(); };
+       waiting.set(id, done);
+       write(keysPrefix + JSON.stringify({ id, line_key: lineKey, ...request }) + '\n');

@@ -14,7 +14,7 @@ describe('keychain tests run only with BR_KEYCHAIN_TEST=1', () => {
       const text = await readFile(join(here, name), 'utf8');
       // A describe or it that runs /usr/bin/security (a mocked runner only names it in a string it compares).
       for (const block of text.split(/\n(?=(?:describe|it|test)[.(])/)) {
-        if (/(run|execFile\w*|spawn\w*|capture)\('\/usr\/bin\/security'|keychainStore\([^)]*,/.test(block)) {
+        if (/(run|execFile\w*|spawn\w*|capture)\('\/usr\/bin\/security'/.test(block)) {
           callers.push(name);
           expect(block.split('\n')[0], name + ': 呼叫 /usr/bin/security 的 describe 要加 ' + gate + ' 條件，沒設就跳過')
             .toContain(gate);

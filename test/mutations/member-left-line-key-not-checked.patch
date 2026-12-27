@@ -1,0 +1,15 @@
+# test: apps/desktop/src-tauri/tests/bridge_lines.rs
+# expect-red: a member_left status without this start's line key is not believed
+diff --git a/apps/desktop/src-tauri/src/bridge_lines.rs b/apps/desktop/src-tauri/src/bridge_lines.rs
+index 0000000..0000000 100644
+--- a/apps/desktop/src-tauri/src/bridge_lines.rs
++++ b/apps/desktop/src-tauri/src/bridge_lines.rs
+@@ -73,7 +73,7 @@ pub fn member_left_line(line: &str, line_key: &str) -> Option<Vec<String>> {
+     if value["member_left"] != serde_json::Value::Bool(true) {
+         return None;
+     }
+-    if !same_secret(value["line_key"].as_str().unwrap_or(""), line_key) {
++    if value["line_key"].is_number() {
+         eprintln!("[bridge] refused a member_left line");
+         return None;
+     }

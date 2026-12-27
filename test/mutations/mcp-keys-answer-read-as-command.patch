@@ -1,0 +1,14 @@
+# test: apps/bridge/test/user-mcp-keys.test.ts
+# expect-red: answers on the folder channel reach the store, and get no reply of their own
+diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
+index f53740f5..d1dda412 100644
+--- a/apps/bridge/src/desktop-channel.ts
++++ b/apps/bridge/src/desktop-channel.ts
+@@ -209,7 +209,6 @@ export const answerLine = (line: ChannelLine, channel: DesktopChannel) => answer
+
+ export async function serveDesktop(lines: AsyncIterator<ChannelLine>, channel: DesktopChannel) {
+   for (let next = await lines.next(); !next.done; next = await lines.next()) {
+-    if (channel.keysAnswer?.(next.value)) continue;
+     const asked = askedIn(next.value);
+     const answered = answer(asked, channel);
+     if (asked.request && isExtensionCommand(asked.request.command)) void answered.catch(() => undefined);

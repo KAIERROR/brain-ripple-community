@@ -61,7 +61,9 @@ async function machine(name: string) {
 }
 const exists = (path: string) => stat(path).then(() => true, () => false);
 
-const appStdin = 't'.repeat(40) + '\n\n\n';
+// Fake line key (stdin line 4), 32 hex characters.
+const lineKey = 'ab'.repeat(16);
+const appStdin = 't'.repeat(40) + '\n\n\n' + lineKey + '\n';
 function runBridge(home: string, temp: string, keepStdinOpen = false, stdinText = appStdin, desktop = true, signal?: NodeJS.Signals) {
   const port = String((server?.address() as AddressInfo).port);
   const child = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', join(import.meta.dirname, '..', 'src', 'cli.ts'),
@@ -105,6 +107,7 @@ describe('a Bridge whose owner left the workspace', () => {
     body = { error: { code: 'BRIDGE_NOT_MEMBER', message: '你已不是這個工作空間的成員。', retryable: false }, local_key: leaving };
     const result = await runBridge(home, temp, false, 't'.repeat(40) + '\n');
     expect(result.code).toBe(3);
+    // Line 4 never came: no line key, so the app will not believe this line (bridge.rs member_left_line).
     expect(result.stdout).toContain('BRIDGE_STATUS {"running":0,"member_left":true}');
     expect(result.stderr).toContain('你已不是這個工作空間的成員');
     for (const path of places.get(leaving) ?? []) expect(await exists(path), path).toBe(false);
@@ -117,6 +120,9 @@ describe('a Bridge whose owner left the workspace', () => {
     const result = await runBridge(home, temp, true);
     expect(result.code).toBe(3);
     expect(result.stdout).toContain('"member_left":true');
+    // The app believes member_left only with this start's line key; it goes nowhere else.
+    expect(result.stdout).toContain('BRIDGE_STATUS ' + JSON.stringify({ running: 0, member_left: true, line_key: lineKey }));
+    expect(result.stderr).not.toContain(lineKey);
     for (const path of places.get(leaving) ?? []) expect(await exists(path), path).toBe(false);
   }, 40_000);
 
@@ -129,11 +135,11 @@ describe('a Bridge whose owner left the workspace', () => {
     for (const key of [leaving, staying]) for (const path of places.get(key) ?? []) expect(await exists(path), path).toBe(true);
   }, 40_000);
 
-  it.each([[false, 0], [true, 1]])('--desktop-status %s: a folder request on line 4 gets %i answers', async (desktop, answers) => {
+  it.each([[false, 0], [true, 1]])('--desktop-status %s: a folder request on line 5 gets %i answers', async (desktop, answers) => {
     const { home, temp } = await machine('no-desktop-' + String(desktop));
     body = null;
     hold = answers > 0 ? 'reply' : 'quiet';
-    const lines = 't'.repeat(40) + '\n\n\n' + JSON.stringify({ id: 'r1', command: 'folder_list', input: {} }) + '\n';
+    const lines = 't'.repeat(40) + '\n\n\n' + lineKey + '\n' + JSON.stringify({ id: 'r1', command: 'folder_list', input: {} }) + '\n';
     const result = await runBridge(home, temp, true, lines, desktop);
     expect(result.code).toBe(1);
     expect(result.stdout.split('\n').filter(line => line.startsWith('BRIDGE_REPLY ')).length).toBe(answers);
@@ -146,7 +152,7 @@ describe('a Bridge whose owner left the workspace', () => {
     // Fake identity, socket and token.
     const identity = { desktop_public_key: 'k'.repeat(43), bridge_id: 'brg_mac', tenant_id: 'tnt_1', user_id: 'usr_me' };
     const cua = { socket: join(temp, 'fake-cua.sock'), token: 'ab'.repeat(32) };
-    const lines = ['t'.repeat(40), JSON.stringify(identity), JSON.stringify(cua), JSON.stringify({ id: cua.token, command: 'folders_list', input: {} }), ''].join('\n');
+    const lines = ['t'.repeat(40), JSON.stringify(identity), JSON.stringify(cua), lineKey, JSON.stringify({ id: cua.token, command: 'folders_list', input: {} }), ''].join('\n');
     const result = await runBridge(home, temp, true, lines);
     expect(result.stdout.split('\n').filter(line => line.startsWith('BRIDGE_REPLY '))).toEqual(['BRIDGE_REPLY ' + JSON.stringify({ id: null, ok: false, error: 'invalid' })]);
     expect(result.stdout + result.stderr).not.toContain(cua.token);
@@ -162,7 +168,7 @@ describe('a Bridge whose owner left the workspace', () => {
       const result = await runBridge(home, temp);
       expect(result.code).toBe(3);
       const status = result.stdout.split('\n').find(line => line.startsWith('BRIDGE_STATUS ') && line.includes('member_left'));
-      expect(JSON.parse(status?.slice('BRIDGE_STATUS '.length) ?? '{}')).toEqual({ running: 0, member_left: true, data_kept: true, kept: [transcripts] });
+      expect(JSON.parse(status?.slice('BRIDGE_STATUS '.length) ?? '{}')).toEqual({ running: 0, member_left: true, line_key: lineKey, data_kept: true, kept: [transcripts] });
       expect(result.stderr).toContain('有本機工作資料沒刪掉');
       expect(result.stderr).toContain(transcripts);
       expect(result.stderr).not.toContain('已刪除');

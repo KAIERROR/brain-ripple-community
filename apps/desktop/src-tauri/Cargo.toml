@@ -30,6 +30,17 @@ harness = false
 name = "restart_delay"
 harness = false
 
+# moves the keys with the helper and the old places in memory; its own main function prints a line per check
+# (scripts/mutation-check.mjs names them).
+[[test]]
+name = "keys_move"
+harness = false
+
+# what the app reads on the Bridge's stdout before it trusts it; its own main function prints a line per check
+[[test]]
+name = "bridge_lines"
+harness = false
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 sha2 = "0.11"

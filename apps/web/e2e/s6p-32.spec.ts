@@ -92,3 +92,20 @@ test('桌面版：解除配對後鑰匙圈沒刪掉 MCP 金鑰，設定頁會說
   await told.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath('mcp-keys-left.png') });
 });
+
+test('桌面版：重新配對後舊的 MCP 金鑰還沒刪掉，設定頁說下次中斷配對時會一起刪', async ({ browser }, testInfo) => {
+  const page = await desktopApp(browser, contexts, { phase: 'running', keysLeft: true });
+  const told = page.getByRole('status').filter({ hasText: '金鑰還沒刪掉' });
+  await expect(told).toContainText('下次中斷配對或變更伺服器時會一起刪掉');
+  await expect(told).not.toContainText('下次開啟');
+  await told.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('mcp-keys-left-paired.png') });
+});
+
+test('桌面版：有些金鑰沒能從舊的位置搬過來，設定頁會說，擴充工具不能用時請人關掉再打開', async ({ browser }, testInfo) => {
+  const page = await desktopApp(browser, contexts, { phase: 'running', keysNotMoved: true });
+  const told = page.getByRole('status').filter({ hasText: '還留在舊的位置' });
+  await expect(told).toContainText('如果有擴充工具不能用，請到設定的「擴充工具（進階）」把它關掉再打開');
+  await told.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('keys-not-moved.png') });
+});

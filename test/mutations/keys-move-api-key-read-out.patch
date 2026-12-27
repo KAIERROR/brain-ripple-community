@@ -1,0 +1,19 @@
+# test: apps/desktop/src-tauri/tests/keys_move.rs
+# expect-red: the Claude API key is compared, never read out
+diff --git a/apps/desktop/src-tauri/src/keys.rs b/apps/desktop/src-tauri/src/keys.rs
+index 0000000..0000000 100644
+--- a/apps/desktop/src-tauri/src/keys.rs
++++ b/apps/desktop/src-tauri/src/keys.rs
+@@ -353,10 +353,11 @@ fn move_account(keys: &dyn Keys, old: &dyn OldItems, kind: Kind, account: &str)
+         return Move::Later;
+     };
+     // Compared, never read out: the helper does not read the Claude API key out to anyone.
++    let kept = keys.ask(Request::Read, kind, account);
+     match keys.ask(Request::Same(&value), kind, account) {
+         Answer::Same => {}
+         Answer::Differ => return Move::Differ,
+-        Answer::None => {
++        Answer::None if kept != Answer::Value(value.clone()) => {
+             if keys.ask(Request::Store(&value), kind, account) != Answer::Ok {
+                 return Move::Later;
+             }

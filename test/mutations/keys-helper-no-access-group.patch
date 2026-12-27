@@ -1,0 +1,14 @@
+# test: apps/desktop/vault-helper/KeysStoreTests.swift
+# expect-red: keys are kept only in the helper access group
+diff --git a/apps/desktop/vault-helper/KeysStore.swift b/apps/desktop/vault-helper/KeysStore.swift
+index 0000000..0000000 100644
+--- a/apps/desktop/vault-helper/KeysStore.swift
++++ b/apps/desktop/vault-helper/KeysStore.swift
+@@ -44,7 +44,6 @@ struct KeysStore {
+         return [
+             kSecClass as String: kSecClassGenericPassword,
+             kSecUseDataProtectionKeychain as String: true,
+-            kSecAttrAccessGroup as String: accessGroup,
+             kSecAttrService as String: kind.service,
+             kSecAttrAccount as String: account,
+             kSecAttrSynchronizable as String: false,

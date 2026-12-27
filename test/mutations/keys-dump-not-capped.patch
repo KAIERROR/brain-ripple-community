@@ -1,0 +1,15 @@
+# test: apps/desktop/src-tauri/tests/keys_move.rs
+# expect-red: a keychain list past 16 MB is not read and the old keys wait for a later start
+diff --git a/apps/desktop/src-tauri/src/keys.rs b/apps/desktop/src-tauri/src/keys.rs
+index 0000000..0000000 100644
+--- a/apps/desktop/src-tauri/src/keys.rs
++++ b/apps/desktop/src-tauri/src/keys.rs
+@@ -445,7 +445,7 @@ pub const DUMP_MAX: usize = 16 * 1024 * 1024;
+ /// that service's items are kept; nothing else of the list is kept, printed or put in an error. A list longer than
+ /// `DUMP_MAX` is not read: Unreadable, and one line without any item's name says so.
+ pub fn listed_accounts(dump: &[u8], service: &str) -> Result<Vec<Option<String>>, Unreadable> {
+-    if dump.len() > DUMP_MAX {
++    if dump.len() > DUMP_MAX * 4 {
+         eprintln!("brain-ripple: the login keychain list is longer than 16 MB: the old keys move at a later start");
+         return Err(Unreadable);
+     }

@@ -42,7 +42,7 @@ export const desktopCalls = (page: Page) =>
   page.evaluate(() => (window as unknown as { __desktopCalls: { command: string; args: unknown }[] }).__desktopCalls);
 
 export interface Fake {
-  phase?: string; keysLeft?: boolean; refuse?: string; login?: string; server?: string; kept?: string[];
+  phase?: string; keysLeft?: boolean; keysNotMoved?: boolean; refuse?: string; login?: string; server?: string; kept?: string[];
   computerUse?: DesktopOutput<'computer_use_get'>;
   /** The Agent's own browser on this Mac; pressing its buttons moves it on, or fails with refusePress. */
   agentBrowser?: 'agent' | 'stopped' | 'person'; refusePress?: string;
@@ -69,7 +69,7 @@ function fakeApp(fake: Fake & { protocol: number }) {
       invoke: (command: string, args: unknown) => {
         calls.push({ command, args });
         if (command === 'desktop_protocol') return Promise.resolve(fake.protocol);
-        if (command === 'bridge_status') return Promise.resolve({ phase, running: 0, keys_left: fake.keysLeft ?? false });
+        if (command === 'bridge_status') return Promise.resolve({ phase, running: 0, keys_left: fake.keysLeft ?? false, keys_not_moved: fake.keysNotMoved ?? false });
         // Only for the app's own page (desktopHome): the server's page may not call these (server.rs REMOTE_COMMANDS).
         if (command === 'server_connection' && server) return connection();
         if (command === 'bridge_kept' && fake.kept) return Promise.resolve(fake.kept);

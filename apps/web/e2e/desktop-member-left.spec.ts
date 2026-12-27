@@ -7,7 +7,9 @@ const contexts: BrowserContext[] = [];
 test.afterEach(() => closeContexts(contexts));
 
 const server = 'https://brain.example.test';
-const kept = ['/Users/fake/Library/Application Support/Brain Ripple/transcripts', '/Users/fake/.brain-ripple/work'];
+// The last one is the Bridge's own words for keys it may have left (apps/bridge/src/extensions.ts keychainPlace).
+const kept = ['/Users/fake/Library/Application Support/Brain Ripple/transcripts', '/Users/fake/.brain-ripple/work',
+  'Brain Ripple App 保管的 MCP 金鑰（在 App 取消配對會全部刪除）'];
 const sent = async (page: Page, command: string) => (await desktopCalls(page)).filter(call => call.command === command);
 const question = (page: Page, name: string) => page.getByRole('alertdialog', { name });
 

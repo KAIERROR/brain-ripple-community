@@ -1,0 +1,14 @@
+# test: apps/bridge/test/user-mcp-keys.test.ts
+# expect-red: ends every wait when the channel ends, and asks no more
+diff --git a/apps/bridge/src/user-mcp-keys.ts b/apps/bridge/src/user-mcp-keys.ts
+index c6654d31..dfb4b2ff 100644
+--- a/apps/bridge/src/user-mcp-keys.ts
++++ b/apps/bridge/src/user-mcp-keys.ts
+@@ -126,7 +126,6 @@ export function appKeyStore(write: (line: string) => void, waitMs = answerWaitMs
+     },
+     close() {
+       closed = true;
+-      for (const done of [...waiting.values()]) done(null);
+     },
+   };
+ }

@@ -1,14 +1,15 @@
 # test: apps/bridge/test/extensions.test.ts
 # expect-red: has these servers, and it stops and forgets them in this order
 diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+index 0000000..0000000 100644
 --- a/apps/bridge/src/cli.ts
 +++ b/apps/bridge/src/cli.ts
-@@ -104,7 +104,7 @@
- const cuHost = new ComputerUseHost();
+@@ -103,7 +103,7 @@ const cuHost = new ComputerUseHost();
  const settingsFile = values['computer-use-settings'];
- const apiKey = fake === undefined && claudeAuth === 'api-key' ? keychainStore(values['api-key-profile']) : undefined;
--const extensions = stdin?.desktop ? userExtensions({ store: userMcpKeyStore(values['api-key-profile']), person: stdin.desktop }) : undefined;
-+const extensions = userExtensions({ store: userMcpKeyStore(values['api-key-profile']), person: stdin?.desktop });
+ // The MCP keys are the desktop app's: asked for on stdout with this start's line key, answered on the folder channel.
+ const appKeys = stdin?.channel && stdin.lineKey ? appKeyStore(line => { process.stdout.write(line); }, stdin.lineKey) : undefined;
+-const extensions = stdin?.desktop ? userExtensions({ store: appKeys?.store ?? noKeyStore, person: stdin.desktop }) : undefined;
++const extensions = userExtensions({ store: appKeys?.store ?? noKeyStore, person: stdin?.desktop });
  const notTidied = (problem: unknown) => { console.error('[bridge] MCP settings were not tidied: ' + (problem as Error).name); };
- void extensions?.retryKeys().catch(notTidied);
  const trustedOnly = values['trusted-executables'];
+ const codexBin = values['codex-bin'];

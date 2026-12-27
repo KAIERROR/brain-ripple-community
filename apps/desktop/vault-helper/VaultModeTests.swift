@@ -21,8 +21,10 @@ private struct VaultModeTests {
     }
 
     static func modes() {
-        check(VaultMode.from([]) == .browser && VaultMode.from(["--vault-window"]) == .window && VaultMode.from(["--vault-wipe"]) == .wipe, "one word chooses what the program does")
-        for arguments in [[""], ["window"], ["--vault-window "], ["--vault-window", "--vault-wipe"], ["--vault-window", ""], ["--vault-window=1"], ["-x"]] {
+        check(VaultMode.from([]) == .browser && VaultMode.from(["--vault-window"]) == .window && VaultMode.from(["--vault-wipe"]) == .wipe
+              && VaultMode.from(["--keys"]) == .keys, "one word chooses what the program does")
+        for arguments in [[""], ["window"], ["--vault-window "], ["--vault-window", "--vault-wipe"], ["--vault-window", ""], ["--vault-window=1"], ["-x"],
+                          ["--keys", "--vault-window"], ["--vault-window", "--keys"], ["--keys="], ["keys"]] {
             check(VaultMode.from(arguments) == nil, "ends at \(arguments)")
         }
     }
@@ -108,6 +110,14 @@ private struct VaultModeTests {
         for arguments in [[], ["--vault-window"], ["--vault-wipe"]] {
             let (code, said) = run(built, arguments, line)
             check(code == 1 && said == "{\"error\":\"setup\"}\n", "no argument opens the window or wipes: \(arguments)")
+        }
+        // The keys mode checks who started it on its own: not signed, and not started by the signed app, it reads nothing.
+        let read = "{\"op\":\"read\",\"kind\":\"claude-api-key\",\"account\":\"default\"}\n"
+        let (code, said) = run(built, ["--keys"], read)
+        check(code == 1 && said == "{\"keys\":\"unsigned\"}\n", "the keys mode answers no one but the signed app")
+        for arguments in [["--keys", "--vault-window"], ["--keys="]] {
+            let (code, said) = run(built, arguments, read)
+            check(code == 1 && !said.contains("\"keys\""), "not the keys mode: \(arguments)")
         }
     }
 

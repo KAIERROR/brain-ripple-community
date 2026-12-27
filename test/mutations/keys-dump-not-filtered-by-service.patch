@@ -1,0 +1,17 @@
+# test: apps/desktop/src-tauri/tests/keys_move.rs
+# expect-red: only the old service's accounts are kept from the keychain list
+diff --git a/apps/desktop/src-tauri/src/keys.rs b/apps/desktop/src-tauri/src/keys.rs
+index 0000000..0000000 100644
+--- a/apps/desktop/src-tauri/src/keys.rs
++++ b/apps/desktop/src-tauri/src/keys.rs
+@@ -462,7 +462,9 @@ fn service_accounts(dump: &str, service: &str) -> Vec<Option<String>> {
+     dump.split("\nkeychain: ")
+         .filter(|item| {
+             item.lines().any(|line| line.trim() == "class: \"genp\"")
+-                && item.lines().any(|line| line.trim() == named)
++                && item
++                    .lines()
++                    .any(|line| line.trim() == named || line.trim().starts_with("\"svce\""))
+         })
+         .map(account_in)
+         .collect()

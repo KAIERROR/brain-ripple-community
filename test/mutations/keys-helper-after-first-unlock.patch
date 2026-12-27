@@ -1,0 +1,15 @@
+# test: apps/desktop/vault-helper/KeysStoreTests.swift
+# expect-red: keys are readable only on this Mac while it is unlocked
+diff --git a/apps/desktop/vault-helper/KeysStore.swift b/apps/desktop/vault-helper/KeysStore.swift
+index 0000000..0000000 100644
+--- a/apps/desktop/vault-helper/KeysStore.swift
++++ b/apps/desktop/vault-helper/KeysStore.swift
+@@ -70,7 +70,7 @@ struct KeysStore {
+     func store(_ value: Data, _ kind: KeyKind, _ account: String) -> Bool {
+         guard (1...Self.longest).contains(value.count), let query = query(kind, account) else { return false }
+         let attributes: [String: Any] = [
+-            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
++            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
+             kSecValueData as String: value,
+         ]
+         var status = add(query.merging(attributes) { _, new in new } as CFDictionary)

@@ -1,0 +1,14 @@
+# test: apps/web/src/desktop-settings.test.tsx
+# expect-red: unpairing that left keys in the keychain says so, next to the state of the Bridge
+diff --git a/apps/web/src/desktop-settings.tsx b/apps/web/src/desktop-settings.tsx
+index 0000000..0000000 100644
+--- a/apps/web/src/desktop-settings.tsx
++++ b/apps/web/src/desktop-settings.tsx
+@@ -51,6 +51,6 @@ export const builtInBridgeText = (status: BuiltInBridge) => ({
+
+ // Not paired: the app tries again at each start. Paired again: the new pairing's keys are kept, so only the next
+ // unpairing or server change deletes them.
+-export const keysLeftText = (phase: BuiltInBridge['phase']) => phase === 'not_paired'
++export const keysLeftText = (phase: BuiltInBridge['phase']) => phase.length > 0
+   ? '金鑰還沒刪掉：Brain Ripple 替擴充工具保管的金鑰可能還留在你的電腦上。下次開啟 Brain Ripple 時會自動再刪一次。'
+   : '金鑰還沒刪掉：之前中斷配對或變更伺服器時，Brain Ripple 替擴充工具保管的金鑰可能還留在你的電腦上。下次中斷配對或變更伺服器時會一起刪掉。';

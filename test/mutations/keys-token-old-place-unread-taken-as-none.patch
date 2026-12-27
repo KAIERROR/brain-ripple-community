@@ -1,0 +1,15 @@
+# test: apps/desktop/src-tauri/tests/keys_move.rs
+# expect-red: a token the old place cannot give yet is not taken as no token
+diff --git a/apps/desktop/src-tauri/src/keys.rs b/apps/desktop/src-tauri/src/keys.rs
+index 0000000..0000000 100644
+--- a/apps/desktop/src-tauri/src/keys.rs
++++ b/apps/desktop/src-tauri/src/keys.rs
+@@ -229,7 +229,7 @@
+         }
+         let moved = move_token(&self.keys, &self.old);
+         match self.held()? {
+-            None if moved != Move::Done => Err(Unreadable),
++            None if moved == Move::Differ => Err(Unreadable),
+             now => Ok(now),
+         }
+     }

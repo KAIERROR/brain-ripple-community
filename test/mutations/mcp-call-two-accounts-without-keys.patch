@@ -1,10 +1,10 @@
 # test: apps/bridge/test/user-mcp-keys.test.ts
 # expect-red: two accounts told apart only by the address
 diff --git a/apps/bridge/src/user-mcp-keys.ts b/apps/bridge/src/user-mcp-keys.ts
-index 4820838..5a1cd0b 100644
+index c6654d31..9bb8f411 100644
 --- a/apps/bridge/src/user-mcp-keys.ts
 +++ b/apps/bridge/src/user-mcp-keys.ts
-@@ -146,7 +146,7 @@ export async function userMcpEntries(settings: readonly UserMcpSetting[], store:
+@@ -193,7 +193,7 @@ export async function userMcpEntries(settings: readonly UserMcpSetting[], store:
    const failed: { server_key: string; reason: UserMcpKeysReason }[] = [];
    const twice = (key: string) => settings.filter(({ accepted }) => accepted.server_key === key).length > 1;
    const launches = await Promise.all(settings.map(async setting =>

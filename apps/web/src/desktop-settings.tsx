@@ -32,6 +32,7 @@ export const bridgeStatus = z.object({
   phase: z.enum(['not_paired', 'keychain_unreadable', 'token_damaged', 'no_node', 'starting', 'running', 'restarting', 'stopped', 'member_left', 'member_left_data_kept']),
   running: z.number().int().nonnegative(),
   keys_left: z.boolean().optional(),
+  keys_not_moved: z.boolean().optional(),
 });
 export type BuiltInBridge = z.infer<typeof bridgeStatus>;
 
@@ -48,8 +49,20 @@ export const builtInBridgeText = (status: BuiltInBridge) => ({
   running: status.running ? `這台電腦已連線，${String(status.running)} 件工作進行中。` : '這台電腦已連線。',
 })[status.phase];
 
+// Not paired: the app tries again at each start. Paired again: the new pairing's keys are kept, so only the next
+// unpairing or server change deletes them.
+export const keysLeftText = (phase: BuiltInBridge['phase']) => phase === 'not_paired'
+  ? '金鑰還沒刪掉：Brain Ripple 替擴充工具保管的金鑰可能還留在你的電腦上。下次開啟 Brain Ripple 時會自動再刪一次。'
+  : '金鑰還沒刪掉：之前中斷配對或變更伺服器時，Brain Ripple 替擴充工具保管的金鑰可能還留在你的電腦上。下次中斷配對或變更伺服器時會一起刪掉。';
+
 export const KeysLeft = ({ bridge }: { bridge: BuiltInBridge | undefined }) => bridge?.keys_left
-  ? <p className="warning" role="status">金鑰還沒刪掉：Brain Ripple 替擴充工具保管的金鑰可能還留在你的電腦上。下次開啟 Brain Ripple 時會自動再刪一次。</p>
+  ? <p className="warning" role="status">{keysLeftText(bridge.phase)}</p>
+  : null;
+
+export const keysNotMovedText = '有些金鑰沒能搬進 Brain Ripple 自己保管的地方，還留在舊的位置。如果有擴充工具不能用，請到設定的「擴充工具（進階）」把它關掉再打開。';
+
+export const KeysNotMoved = ({ bridge }: { bridge: BuiltInBridge | undefined }) => bridge?.keys_not_moved
+  ? <p className="warning" role="status">{keysNotMovedText}</p>
   : null;
 
 export class BuiltInBridgeRefused extends Error {
@@ -219,6 +232,7 @@ export function BuiltInBridgeStatus() {
       <DesktopMismatchNotice ready={ready} />
       {bridge && <p role="status">{builtInBridgeText(bridge)}</p>}
       <KeysLeft bridge={bridge} />
+      <KeysNotMoved bridge={bridge} />
     </>
   );
 }

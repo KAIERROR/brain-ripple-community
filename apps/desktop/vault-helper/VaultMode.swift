@@ -8,6 +8,8 @@ enum VaultMode: String {
     case browser = ""
     case window = "--vault-window"
     case wipe = "--vault-wipe"
+    /// The desktop app's own keys (`KeysApp`): only for the signed app, whatever else is chosen.
+    case keys = "--keys"
 
     /// Exactly one known word, or none for the browser.
     static func from(_ arguments: [String]) -> VaultMode? {

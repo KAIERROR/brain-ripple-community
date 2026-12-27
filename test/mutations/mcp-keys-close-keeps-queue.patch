@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-keys.test.ts
+# expect-red: ends the requests still in the queue too when the channel ends, and sends none of them
+diff --git a/apps/bridge/src/user-mcp-keys.ts b/apps/bridge/src/user-mcp-keys.ts
+index 0000000..0000000 100644
+--- a/apps/bridge/src/user-mcp-keys.ts
++++ b/apps/bridge/src/user-mcp-keys.ts
+@@ -81,7 +81,7 @@ export function appKeyStore(write: (line: string) => void, lineKey: string, wait
+   };
+   const ask = (request: Record<string, string>) => new Promise<Answer | null>(resolve => {
+     queued.push(() => {
+-      if (closed) { resolve(null); return; }
++      if (closed) return;
+       const id = randomUUID();
+       // The wait for an answer starts here, not while the request was queued.
+       const timer = setTimeout(() => { done(null); }, waitMs);

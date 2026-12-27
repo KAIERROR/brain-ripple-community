@@ -1,0 +1,15 @@
+# test: apps/desktop/vault-helper/KeysStoreTests.swift
+# expect-red: a delete that leaves the key fails
+diff --git a/apps/desktop/vault-helper/KeysStore.swift b/apps/desktop/vault-helper/KeysStore.swift
+index 0000000..0000000 100644
+--- a/apps/desktop/vault-helper/KeysStore.swift
++++ b/apps/desktop/vault-helper/KeysStore.swift
+@@ -83,7 +83,7 @@ struct KeysStore {
+         guard let query = query(kind, account) else { return false }
+         let status = remove(query as CFDictionary)
+         guard status == errSecSuccess || status == errSecItemNotFound else { return false }
+-        return read(kind, account) == Read.none
++        return true
+     }
+
+     /// Every MCP key of every profile, when this Mac is unpaired. Only that kind: the pairing token and the API key are

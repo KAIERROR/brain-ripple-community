@@ -1,0 +1,14 @@
+# test: apps/desktop/vault-helper/KeysStoreTests.swift
+# expect-red: keys do not sync
+diff --git a/apps/desktop/vault-helper/KeysStore.swift b/apps/desktop/vault-helper/KeysStore.swift
+index 0000000..0000000 100644
+--- a/apps/desktop/vault-helper/KeysStore.swift
++++ b/apps/desktop/vault-helper/KeysStore.swift
+@@ -47,6 +47,6 @@ struct KeysStore {
+             kSecAttrAccessGroup as String: accessGroup,
+             kSecAttrService as String: kind.service,
+             kSecAttrAccount as String: account,
+-            kSecAttrSynchronizable as String: false,
++            kSecAttrSynchronizable as String: true,
+         ]
+     }

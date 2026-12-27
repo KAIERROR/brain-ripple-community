@@ -1,0 +1,16 @@
+# test: apps/desktop/src-tauri/tests/keys_move.rs
+# expect-red: after the mark the old place is never read again
+diff --git a/apps/desktop/src-tauri/src/keys.rs b/apps/desktop/src-tauri/src/keys.rs
+index 0000000..0000000 100644
+--- a/apps/desktop/src-tauri/src/keys.rs
++++ b/apps/desktop/src-tauri/src/keys.rs
+@@ -243,8 +243,7 @@ pub enum Move {
+ /// One try to move the token. Safe to run again after any stop: every step looks first.
+ pub fn move_token(keys: &dyn Keys, old: &dyn OldPlace) -> Move {
+     match keys.ask(Request::Read, Kind::Moved, Kind::BridgeToken.word()) {
+-        Answer::Value(_) => return Move::Done,
+-        Answer::None => {}
++        Answer::Value(_) | Answer::None => {}
+         _ => return Move::Later,
+     }
+     let old_token = match old.read() {

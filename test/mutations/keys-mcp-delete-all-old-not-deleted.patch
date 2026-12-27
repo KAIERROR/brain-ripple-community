@@ -1,0 +1,14 @@
+# test: apps/desktop/src-tauri/tests/keys_move.rs
+# expect-red: deleting every MCP key also deletes the ones that did not move
+diff --git a/apps/desktop/src-tauri/src/keys.rs b/apps/desktop/src-tauri/src/keys.rs
+index 0000000..0000000 100644
+--- a/apps/desktop/src-tauri/src/keys.rs
++++ b/apps/desktop/src-tauri/src/keys.rs
+@@ -929,7 +929,6 @@
+     fn ask(&self, request: Request<'_>, kind: Kind, account: &str) -> Answer {
+         let old_gone = match request {
+             Request::Delete if kind == Kind::UserMcp => self.old_gone(Some(account)),
+-            Request::DeleteAll if kind == Kind::UserMcp => self.old_gone(None),
+             _ => true,
+         };
+         // The helper deletes its own also when an old one is left: as little as possible stays.

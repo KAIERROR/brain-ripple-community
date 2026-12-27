@@ -1,0 +1,14 @@
+# test: apps/bridge/test/user-mcp-keys.test.ts
+# expect-red: refuses keys longer than the app keeps for one setting, before asking
+diff --git a/apps/bridge/src/user-mcp-keys.ts b/apps/bridge/src/user-mcp-keys.ts
+index c6654d31..c5e286d7 100644
+--- a/apps/bridge/src/user-mcp-keys.ts
++++ b/apps/bridge/src/user-mcp-keys.ts
+@@ -96,7 +96,6 @@ export function appKeyStore(write: (line: string) => void, waitMs = answerWaitMs
+       const checked = keysSchema.safeParse(keys);
+       if (!checked.success) throw new UserMcpKeysError('bad_keys');
+       const value = Buffer.from(JSON.stringify({ setting, server_key: serverKey, ...checked.data })).toString('base64');
+-      if (value.length > longestValue) throw new UserMcpKeysError('too_big');
+       // "ok" only after the app read the same value back.
+       const got = await ask({ op: 'store', setting, server_key: serverKey, value });
+       if (got?.answer !== 'ok' || got.value !== undefined) throw new UserMcpKeysError('keychain');
