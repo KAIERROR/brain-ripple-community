@@ -423,11 +423,12 @@ fn running_is_pinned(_pid: u32, _pin: &str) -> bool {
 }
 
 /// How the Bridge's Node is started: with disclaim (spawn.rs `disclaims`), stdin for the token, stdout for its status,
-/// and suspended until `admit` has checked it.
+/// suspended until `admit` has checked it, and in its own group, so that every Claude it started ends with it.
 fn bridge_launch(node: &Path) -> Launch<'_> {
     let mut start = Launch::new(Program::BridgeNode, node);
     start.stdin = true;
     start.stdout = true;
+    start.new_group = true;
     start.suspended = true;
     start
 }
@@ -507,6 +508,9 @@ struct Inner {
     status: BridgeStatus,
     kept: Vec<String>,
     child: Option<spawn::Process>,
+    /// The loop has the Bridge's process and it is not in `child`: it is being started, or it has ended and what it
+    /// started is ending. `shutdown` waits for that.
+    held: bool,
     stopping: bool,
     wake: bool,
     /// Unpaired or moved to another server: the keys of the person's MCP servers go before anything else runs.
@@ -539,6 +543,7 @@ impl Supervisor {
                 },
                 kept: Vec::new(),
                 child: None,
+                held: false,
                 stopping: false,
                 wake: false,
                 forget: false,
@@ -643,12 +648,17 @@ impl Supervisor {
         self.set(Phase::NotPaired, Some(0));
     }
 
-    /// Stops the Bridge for good (app quitting). Waits up to five seconds for it to release its tasks.
+    /// Stops the Bridge for good (app quitting). Waits up to five seconds for it to release its tasks, then a moment for
+    /// the programs it left (spawn.rs `end_group`).
     pub fn shutdown(&self) {
         let child = {
             let mut inner = self.lock();
             inner.stopping = true;
             self.signal.notify_all();
+            let (mut inner, _) = self
+                .signal
+                .wait_timeout_while(inner, Duration::from_secs(5), |inner| inner.held)
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             inner.child.take()
         };
         if let Some(mut child) = child {
@@ -662,6 +672,14 @@ impl Supervisor {
             let _ = child.kill();
             let _ = child.wait();
         }
+    }
+
+    /// The loop no longer has the Bridge's process: it runs now, or it and what it started have ended.
+    fn let_go(&self, running: Option<spawn::Process>) {
+        let mut inner = self.lock();
+        inner.child = running;
+        inner.held = false;
+        self.signal.notify_all();
     }
 
     /// Waits this long, or until the app wakes the loop. False when the app quits. A restart the app asks for (a new
@@ -786,6 +804,13 @@ impl Supervisor {
                 &cdhash,
             );
             let (api, web) = self.server();
+            {
+                let mut inner = self.lock();
+                if inner.stopping {
+                    break;
+                }
+                inner.held = true;
+            }
             let spawned = start_bridge(
                 &node.path,
                 node.pin.as_deref(),
@@ -801,6 +826,7 @@ impl Supervisor {
                 &running_is_pinned,
             );
             let Ok(mut child) = spawned else {
+                self.let_go(None);
                 drop(credentials);
                 self.set(Phase::Restarting, Some(0));
                 self.wait_to_restart(&mut restarts, Duration::ZERO);
@@ -833,12 +859,9 @@ impl Supervisor {
             let handed = fingerprint(&token);
             drop(token);
             let stdout = child.stdout.take();
-            {
-                let mut inner = self.lock();
-                inner.child = Some(child);
-                // This Bridge tries the keys again, and names the ones that stay under Skills 與 MCP.
-                inner.status.keys_left = false;
-            }
+            // This Bridge tries the keys again, and names the ones that stay under Skills 與 MCP.
+            self.lock().status.keys_left = false;
+            self.let_go(Some(child));
             tried = true;
             drop(credentials);
             self.set(Phase::Running, Some(0));
@@ -862,9 +885,14 @@ impl Supervisor {
             }
             self.channel.detach();
             (self.computer_use)(None);
-            let child = self.lock().child.take();
+            let child = {
+                let mut inner = self.lock();
+                inner.held = inner.child.is_some();
+                inner.child.take()
+            };
             if let Some(mut child) = child {
                 let _ = child.wait();
+                self.let_go(None);
             }
             let ran = started.elapsed();
             drop((cua, agent_browser));
@@ -1030,17 +1058,13 @@ fn terminate(pid: u32) {
 
 #[cfg(test)]
 mod tests {
-    // Only the macOS-only tests (pin checks on a suspended child) use `admit`; everything else must build on the
-    // Linux desktop-rust job too, so it is imported on every platform.
-    #[cfg(target_os = "macos")]
-    use super::admit;
     use super::{
-        bridge_args, codex_run, delete_token, engine_env_vars, forget_user_mcp, hand_over_token,
-        keychain_read, may_pair, member_left_line, node_flags, node_major, node_run,
-        parse_status_line, plain_path, read_token, save_token, script_is_pinned, start_bridge,
-        valid_token, BridgeStatus, ComputerUseLaunch, Entry, Keychain, NodeBinary, NodeRun, Phase,
-        Supervisor, TokenProblem, TokenStore, Unreadable, ENGINE_ENV, KEPT_SHOWN, KEPT_UNKNOWN,
-        MEMBER_LEFT_KEPT_PAIR, NOT_FOUND, TOKEN_DAMAGED_PAIR,
+        admit, bridge_args, codex_run, delete_token, engine_env_vars, forget_user_mcp,
+        hand_over_token, keychain_read, may_pair, member_left_line, node_flags, node_major,
+        node_run, parse_status_line, plain_path, read_token, save_token, script_is_pinned,
+        start_bridge, valid_token, BridgeStatus, ComputerUseLaunch, Entry, Keychain, NodeBinary,
+        NodeRun, Phase, Supervisor, TokenProblem, TokenStore, Unreadable, ENGINE_ENV, KEPT_SHOWN,
+        KEPT_UNKNOWN, MEMBER_LEFT_KEPT_PAIR, NOT_FOUND, TOKEN_DAMAGED_PAIR,
     };
     use crate::restart::backoff;
     use std::{
@@ -2389,6 +2413,161 @@ esac
         let pin = crate::runtime::sha256_file(&entry.script).unwrap();
         assert!(prepared(&pin, "its-own"));
         assert!(!prepared(&"00".repeat(32), "another"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A Bridge that starts a program, as the SDK starts Claude, and then does `rest`. The program takes a moment to end
+    /// when it is told to. All of them note what they do in `runs`.
+    fn bridge_with_a_program(dir: &Path, rest: &str) -> PathBuf {
+        let node = dir.join("node");
+        crate::tests::write_script(
+            &node,
+            &format!(
+                "#!/bin/sh\ncd '{}' || exit 1\necho bridge >> runs\n\
+                 (\n\
+                 trap 'echo told >> runs; sleep 0.5; echo ended >> runs; exit' TERM\n\
+                 : > ready\nsleep 20 & wait\n\
+                 ) < /dev/null > /dev/null 2>&1 &\n\
+                 until [ -e ready ]; do sleep 0.02; done\nrm ready\n{rest}\n",
+                dir.display()
+            ),
+        );
+        node
+    }
+
+    fn entry_of(dir: &Path, node: PathBuf) -> Entry {
+        Entry {
+            script: "/app/bridge/bridge.mjs".into(),
+            strip_types: false,
+            node: NodeBinary::Bundled(node),
+            codex: None,
+            runtime: Some(dir.join("runtime")),
+        }
+    }
+
+    /// Runs that Bridge as the app does. Returns once `runs` begins with `first`.
+    fn run_with_a_program(
+        dir: &Path,
+        launch: ComputerUseLaunch,
+        rest: &str,
+        first: &[&str],
+    ) -> (Arc<Supervisor>, std::thread::JoinHandle<()>) {
+        let entry = entry_of(dir, bridge_with_a_program(dir, rest));
+        let store = Arc::new(MemoryStore::new(Some(&"t".repeat(43)), true));
+        let supervisor = Supervisor::new(Arc::new(|_| {}), store, Arc::new(|_| {}));
+        let runner = {
+            let supervisor = supervisor.clone();
+            std::thread::spawn(move || supervisor.run(entry, launch))
+        };
+        let started = Instant::now();
+        while lines(&dir.join("runs")).len() < first.len() {
+            assert!(started.elapsed() < Duration::from_secs(30), "{first:?}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(lines(&dir.join("runs"))[..first.len()], *first);
+        (supervisor, runner)
+    }
+
+    #[test]
+    fn what_a_bridge_started_has_ended_before_the_next_bridge_starts() {
+        for (name, end) in [("exits", "exit 1"), ("killed", "kill -KILL $$")] {
+            let dir = scratch(&format!("program-{name}"));
+            let first = ["bridge", "told", "ended", "bridge"];
+            let (supervisor, runner) = run_with_a_program(&dir, launch(), end, &first);
+            supervisor.shutdown();
+            runner.join().unwrap();
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn quitting_lets_the_bridge_finish_and_then_ends_what_it_started() {
+        let dir = scratch("program-quit");
+        let rest = "trap 'sleep 1; echo released >> runs; exit 0' TERM\necho waits >> runs\n\
+                    while :; do sleep 0.05; done";
+        let first = ["bridge", "waits"];
+        let (supervisor, runner) = run_with_a_program(&dir, launch(), rest, &first);
+        supervisor.shutdown();
+        let runs = lines(&dir.join("runs"));
+        assert_eq!(runs, ["bridge", "waits", "released", "told", "ended"]);
+        runner.join().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn quitting_ends_what_a_bridge_that_does_not_end_started() {
+        let dir = scratch("program-stuck");
+        let rest = "trap '' TERM\necho waits >> runs\nwhile :; do sleep 0.05; done";
+        let first = ["bridge", "waits"];
+        let (supervisor, runner) = run_with_a_program(&dir, launch(), rest, &first);
+        let started = Instant::now();
+        supervisor.shutdown();
+        let took = started.elapsed();
+        let runs = lines(&dir.join("runs"));
+        assert_eq!(runs, ["bridge", "waits", "told", "ended"]);
+        // The Bridge itself still gets its five seconds.
+        assert!(took >= Duration::from_secs(5), "{took:?}");
+        runner.join().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn quitting_just_after_the_bridge_ended_waits_for_what_it_started() {
+        let dir = scratch("program-late-quit");
+        let first = ["bridge", "told"];
+        let (supervisor, runner) = run_with_a_program(&dir, launch(), "exit 1", &first);
+        supervisor.shutdown();
+        assert_eq!(lines(&dir.join("runs")), ["bridge", "told", "ended"]);
+        runner.join().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn quitting_while_the_bridge_is_being_started_ends_it_too() {
+        let dir = scratch("program-early-quit");
+        // The app reads the pairing's identity after the start and before the Bridge gets its token.
+        let slow = ComputerUseLaunch {
+            identity: Arc::new(|| {
+                std::thread::sleep(Duration::from_secs(2));
+                None
+            }),
+            ..launch()
+        };
+        let rest = "echo waits >> runs\nsleep 20";
+        let (supervisor, runner) = run_with_a_program(&dir, slow, rest, &["bridge", "waits"]);
+        supervisor.shutdown();
+        assert_eq!(
+            lines(&dir.join("runs")),
+            ["bridge", "waits", "told", "ended"]
+        );
+        runner.join().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_refused_bridge_and_one_over_its_time_limit_end_what_they_started() {
+        let dir = scratch("program-refused");
+        let rest = "echo waits >> runs\nsleep 20";
+        let node = bridge_with_a_program(&dir, rest);
+        let runs = dir.join("runs");
+        // A real start is suspended until it is admitted. This one runs already, so there is something to end.
+        let mut start = super::bridge_launch(&node);
+        start.env = super::engine_env_vars();
+        start.suspended = false;
+        let child = crate::spawn::spawn(start).unwrap();
+        let started = Instant::now();
+        while lines(&runs).len() < 2 {
+            assert!(started.elapsed() < Duration::from_secs(20));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(admit(child, Some("another"), &|_, _| false).is_err());
+        assert_eq!(lines(&runs), ["bridge", "waits", "told", "ended"]);
+
+        std::fs::remove_file(&runs).unwrap();
+        let entry = entry_of(&dir, node);
+        let limit = Duration::from_secs(3);
+        assert_eq!(forget_user_mcp(&entry, true, "", limit), None);
+        assert_eq!(lines(&runs), ["bridge", "waits", "told", "ended"]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
