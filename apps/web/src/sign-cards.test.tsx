@@ -489,6 +489,19 @@ test.each(allowPlaces)('$name：伺服器不收整段對話的允許時，卡片
   });
 });
 
+test.each(allowPlaces)('$name：伺服器建不了整段對話的允許時，說沒有允許成功、這一步還沒做；只核准一次的 400 照舊', async ({ tree }) => {
+  server('請確認請求欄位。');
+  await withMcpCard(async () => {
+    pressAllow(tree());
+    await vi.waitFor(() => { expect(states).toContain('沒有允許成功，這一步還沒做。這張卡還在等你，請改按卡片上的其他按鈕。'); });
+    expect(sent).toHaveLength(1);
+    expect(settled).not.toHaveBeenCalled();
+  });
+  for (const once of [() => httpS5aApi.decideApproval('apr_1', 'approve', proof, 'once'), () => httpAgentsApi.decide('apr_1', 'approve', 'button', proof, 'once')]) {
+    await expect(once()).rejects.toThrow('請檢查填寫的資料後再試一次。');
+  }
+});
+
 test('對話裡的核准卡：可以允許整段對話的卡，不說每次都要你核准', () => {
   const caption = (card: Approval) => (find(shown(() => ApprovalInline({ approval: card, agents, me, dm, onDecided: settled })), item => item.type === InlineDecision)
     ?.props as unknown as Parameters<typeof InlineDecision>[0]).caption;
