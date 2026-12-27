@@ -1,0 +1,15 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: an engine hears of its card also through the list of engines
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+index ff8c0e635..2f240a2ae 100644
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -288,7 +288,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
+     const attemptTools: typeof tools = {
+       ...tools,
+       requestAction: async (request, takenOver, card) => {
+-        const ok = await tools.requestAction(request, takenOver, card);
++        const ok = await tools.requestAction(request, takenOver);
+         if (ok && request.level === 'A3') done.approvedA3 = true;
+         return ok;
+       },

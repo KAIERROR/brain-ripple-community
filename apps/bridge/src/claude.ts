@@ -41,7 +41,7 @@ import { cuaCallTimeoutMs, cuaProxyServer, type CuaTools } from './cua-socket.ts
 import { notBackText, takenOverText } from './takeover.ts';
 import type { BridgeStdinIdentity } from '@brain-ripple/contracts/desktop';
 import type { ClaudeInstall, Version } from './claude-exec.ts';
-import type { FallbackReason } from '@brain-ripple/contracts/bridge';
+import type { FallbackReason, StepWaitingFor } from '@brain-ripple/contracts/bridge';
 import { cutForSending, cutText } from '@brain-ripple/contracts/text';
 import { cardToolNames, dispatchMcpServer, dispatchServerName } from './dispatch-tools.ts';
 import {
@@ -55,6 +55,8 @@ import type { LocalRun } from './local-scope.ts';
 import type { UserTextsRun } from './user-texts.ts';
 import { isCredentialPath, noSandboxWarning, probeSandbox, sandboxSettings } from './sandbox.ts';
 import type { SandboxProbe } from './sandbox.ts';
+import { StepStates } from './step-states.ts';
+import type { ToolDecision } from './step-states.ts';
 import { cliDetectTimeoutMs, execPath, finder } from './exec.ts';
 
 const capture = execPath;
@@ -114,6 +116,12 @@ const stepNames: Record<string, string> = {
   [askToolId]: '詢問別的 Agent',
 };
 
+/** What the asker reads of a tool call: a fixed name, never the tool's own words. */
+const claudeStep = (toolName: string) => ({
+  label: stepNames[toolName] ?? (/^mcp__u[0-9]/.test(toolName) ? '使用你帶入的 MCP 工具' : '使用工具'),
+  ...(toolName === 'WebSearch' && { external_service: 'web_search' as const }),
+});
+
 /** The shared-table tools by exact name; any other name on that server is refused. */
 const tableToolPrefix = 'mcp__tables__';
 const tableReadTools = ['table_list', 'table_query'];
@@ -134,6 +142,7 @@ type Run = Parameters<LocalEngine['run']>[0] & {
   toolsUsed?: Set<string> | undefined;
   userMcps?: UserMcps | undefined;
   userTexts?: string | undefined;
+  steps?: StepStates | undefined;
 };
 
 export interface ComputerUseRun extends CuaContext {
@@ -152,19 +161,19 @@ export interface ComputerUseRun extends CuaContext {
 
 /** a step that came, waited or was allowed while a person took over: wait until they gave the browser back,
  *  then refuse it all the same. It was chosen on a screen that is not there any more. */
-async function refusedAfterTakeover(input: Run, cu: ComputerUseRun) {
+async function refusedAfterTakeover(input: Run, cu: ComputerUseRun): Promise<ToolDecision> {
   const wait = async () => await cu.agentBrowser?.takeover.over(input.tools.signal) ?? true;
-  return { allow: false, reason: await (cu.paused ? cu.paused(wait) : wait()) ? takenOverText : notBackText };
+  return { allow: false, reason: await (cu.paused ? cu.paused(wait) : wait()) ? takenOverText : notBackText, code: 'taken_over' };
 }
 
 export const computerUseLeadMs = 100;
 
 export { takenOverText };
 
-async function decideComputerUse(input: Run, toolName: string, toolInput: unknown, onReject: () => void, toolUseId?: string) {
+async function decideComputerUse(input: Run, toolName: string, toolInput: unknown, onReject: () => void, toolUseId?: string): Promise<ToolDecision> {
   const cu = input.computerUse;
-  if (!cu || input.task.local !== true) return { allow: false, reason: 'Computer Use is not available for this task.' };
-  if (!cu.host.acknowledged || !cu.host.desktopKeyMatches) return { allow: false, reason: 'Computer Use is off on this Mac.' };
+  if (!cu || input.task.local !== true) return { allow: false, reason: 'Computer Use is not available for this task.', code: 'not_allowed' };
+  if (!cu.host.acknowledged || !cu.host.desktopKeyMatches) return { allow: false, reason: 'Computer Use is off on this Mac.', code: 'not_allowed' };
   const takeover = cu.agentBrowser?.takeover;
   // Every tool, also one that only lists windows: a title can hold what the person is doing.
   if (takeover?.waiting) return await refusedAfterTakeover(input, cu);
@@ -172,10 +181,10 @@ async function decideComputerUse(input: Run, toolName: string, toolInput: unknow
   const takenOver = () => takeover !== undefined && (takeover.waiting || takeover.round !== round);
   forgetBefore(cu.state, round);
   const settings = await cu.reread();
-  if (!computerUseOffered(true, settings) || !settings) return { allow: false, reason: 'Computer Use is off on this Mac.' };
+  if (!computerUseOffered(true, settings) || !settings) return { allow: false, reason: 'Computer Use is off on this Mac.', code: 'not_allowed' };
   cu.settings = settings;
   const browser = cu.agentBrowser;
-  if (!browser && toolName.startsWith(agentBrowserToolPrefix)) return { allow: false, reason: 'The Agent browser is not available for this task.' };
+  if (!browser && toolName.startsWith(agentBrowserToolPrefix)) return { allow: false, reason: 'The Agent browser is not available for this task.', code: 'not_allowed' };
   // Asked before every step, also a free one: the pid is known when the browser closes during the step.
   const agentPids = await browser?.pids();
   const step = browser && toolName.startsWith(agentBrowserToolPrefix)
@@ -185,27 +194,27 @@ async function decideComputerUse(input: Run, toolName: string, toolInput: unknow
     : await cuaStep(toolName.slice(cuaToolPrefix.length), toolInput, browser ? { ...cu, agentBrowserPids: () => Promise.resolve(agentPids) } : cu);
   if (takenOver()) return await refusedAfterTakeover(input, cu);
   if (step.kind === 'free') return { allow: true, reason: '' };
-  if (step.kind === 'refused') return { allow: false, reason: step.reason };
+  if (step.kind === 'refused') return { allow: false, reason: step.reason, code: 'not_allowed' };
   // One task at a time (cua-driver has one cursor; the COMPUTER_USE line is the whole Bridge's).
   if (cu.host.owner !== null && cu.host.owner !== input.task.task_id) {
-    return { allow: false, reason: 'Another task is using Computer Use on this Mac. Try again after it ends.' };
+    return { allow: false, reason: 'Another task is using Computer Use on this Mac. Try again after it ends.', code: 'not_allowed' };
   }
   cu.host.owner = input.task.task_id;
   // The card is the request's own, and the person must be able to press it: the app does not hear 「running」.
   if (step.kind === 'takeover') return { allow: true, reason: '' };
   if (step.detail.length > approvalDetailMax) {
-    return { allow: false, reason: 'This step is too long to show on an approval card. Use a shorter one.' };
+    return { allow: false, reason: 'This step is too long to show on an approval card. Use a shorter one.', code: 'too_long' };
   }
-  const held = { takenOver: false };
+  const held = { takenOver: false, rejected: false };
   const ok = await input.tools.requestAction({
     type: 'action_request', level: 'A3', action: 'computer_use.' + step.request.act, detail: step.detail,
     computer_use: step.request, ...(step.allowed_by && { allowed_by: step.allowed_by }),
-  }, () => { held.takenOver = true; });
+  }, () => { held.takenOver = true; }, { rejected: () => { held.rejected = true; } });
   if (!ok) {
     if (takenOver()) return await refusedAfterTakeover(input, cu);
-    if (held.takenOver) return { allow: false, reason: takenOverText };
+    if (held.takenOver) return { allow: false, reason: takenOverText, code: 'taken_over' };
     onReject();
-    return { allow: false, reason: 'The approver rejected this step.' };
+    return { allow: false, reason: 'The approver rejected this step.', code: held.rejected ? 'rejected' : 'not_allowed' };
   }
   if (takenOver()) return await refusedAfterTakeover(input, cu);
   const inFlight = toolUseId ?? 'unknown';
@@ -341,17 +350,41 @@ export function approvalDetail(toolInput: unknown, unsandboxed = false) {
     ...(unsandboxed && command !== undefined && { sandbox: 'off', warning: noSandboxWarning }), ...rest });
 }
 
-export async function decideTool(input: Run, toolName: string, toolInput: unknown, onReject: () => void = () => undefined, toolUseId?: string) {
+/** The tools that wait for a person as soon as they run, and for what. */
+const personTools: Partial<Record<string, StepWaitingFor>> = {
+  mcp__task__request_decision: 'decision', [agentBrowserToolPrefix + 'request_takeover']: 'takeover',
+};
+
+export async function decideTool(input: Run, toolName: string, toolInput: unknown, onReject: () => void = () => undefined, toolUseId?: string): Promise<ToolDecision> {
+  const { steps } = input;
+  if (!steps || !toolUseId) return await decided(input, toolName, toolInput, onReject, toolUseId);
+  steps.open(toolUseId, claudeStep(toolName)).catch(() => undefined); // the message that names the tool reports a failure
+  const { requestAction } = input.tools;
+  const decision = await decided({ ...input, tools: { ...input.tools, requestAction: (event, takenOver, card) => requestAction(event, takenOver, {
+    ...card, waiting: approvalId => {
+      steps.change(toolUseId, { state: 'waiting', waiting_for: 'approval', ...(approvalId && { approval_id: approvalId }) });
+    },
+  }) } }, toolName, toolInput, onReject, toolUseId).catch((error: unknown) => {
+    steps.change(toolUseId, { state: 'interrupted' }); // the check itself went wrong: the call does not run, and why is not said
+    throw error;
+  });
+  const waitsFor = personTools[toolName];
+  if (!decision.allow) steps.change(toolUseId, { state: decision.code === 'taken_over' ? 'interrupted' : 'denied', reason: decision.code });
+  else steps.change(toolUseId, waitsFor ? { state: 'waiting', waiting_for: waitsFor } : { state: 'running' });
+  return decision;
+}
+
+async function decided(input: Run, toolName: string, toolInput: unknown, onReject: () => void, toolUseId?: string) {
   const decision = await toolDecision(input, toolName, toolInput, onReject, toolUseId);
   if (decision.allow) input.toolsUsed?.add(toolName);
   return decision;
 }
 
-async function toolDecision(input: Run, toolName: string, toolInput: unknown, onReject: () => void, toolUseId?: string) {
+async function toolDecision(input: Run, toolName: string, toolInput: unknown, onReject: () => void, toolUseId?: string): Promise<ToolDecision> {
   // As written by the model: the SDK drops a field the tool does not have, so an extra one is only seen here.
   if (toolName === askToolId) {
-    if (!input.asks) return { allow: false, reason: 'This tool is not allowed for this task.' };
-    return input.asks.allows(toolInput) ? { allow: true, reason: '' } : { allow: false, reason: askAnswers.invalid };
+    if (!input.asks) return { allow: false, reason: 'This tool is not allowed for this task.', code: 'not_allowed' };
+    return input.asks.allows(toolInput) ? { allow: true, reason: '' } : { allow: false, reason: askAnswers.invalid, code: 'not_allowed' };
   }
   if (toolName.startsWith('mcp__kb__')) return { allow: true, reason: '' };
   if (toolName.startsWith('mcp__memory__')) return { allow: true, reason: '' };
@@ -360,14 +393,14 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
   if (toolName.startsWith(tableToolPrefix)) {
     const name = toolName.slice(tableToolPrefix.length);
     if (tableReadTools.includes(name)) return { allow: true, reason: '' };
-    if (!tableWriteTools.includes(name)) return { allow: false, reason: 'This tool is not allowed for this task.' };
+    if (!tableWriteTools.includes(name)) return { allow: false, reason: 'This tool is not allowed for this task.', code: 'not_allowed' };
     return actionLevelRank[input.task.action_level] >= actionLevelRank.A2
-      ? { allow: true, reason: '' } : { allow: false, reason: tableRefusalMessages.needs_level };
+      ? { allow: true, reason: '' } : { allow: false, reason: tableRefusalMessages.needs_level, code: 'not_allowed' };
   }
   // Preparing is no step of its own: nothing happens until the asker presses the card, so it needs no action level.
   if (toolName.startsWith(changeDraftToolPrefix)) {
     return input.tools.changeDrafts && changeDraftToolNames.includes(toolName.slice(changeDraftToolPrefix.length))
-      ? { allow: true, reason: '' } : { allow: false, reason: 'This tool is not allowed for this task.' };
+      ? { allow: true, reason: '' } : { allow: false, reason: 'This tool is not allowed for this task.', code: 'not_allowed' };
   }
   if (toolName.startsWith(cuaToolPrefix) || toolName.startsWith(agentBrowserToolPrefix)) return decideComputerUse(input, toolName, toolInput, onReject, toolUseId);
   if (toolName === 'mcp__task__request_level_raise') return { allow: true, reason: '' };
@@ -376,22 +409,25 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
   if (toolName.startsWith('mcp__')) {
     return decideUserMcp(input.userMcps, input.task.local, toolName, toolInput, input.tools.requestAction, onReject);
   }
-  if (!claudeTools(input.task.action_level, webSearchOn(input.task)).includes(toolName)) return { allow: false, reason: 'This tool is not allowed for this task.' };
+  if (!claudeTools(input.task.action_level, webSearchOn(input.task)).includes(toolName)) return { allow: false, reason: 'This tool is not allowed for this task.', code: 'not_allowed' };
   if (toolName === 'WebSearch') return { allow: true, reason: '' };
   if (!externalTools.includes(toolName)) {
     return await fileCallInside(input.cwd, toolName, toolInput, input.local?.folders, input.denied)
       ? { allow: true, reason: '' } : { allow: false, reason: input.local?.folders
         ? 'This path is outside the task folder and the authorized folders (or the folder is read only, or a search'
           + ' would reach a folder this agent may not use: search a smaller folder).'
-        : 'This path is outside the task folder.' };
+        : 'This path is outside the task folder.', code: 'not_allowed' };
   }
   const detail = approvalDetail(toolInput, toolName === 'Bash' && input.sandbox?.available === false);
   if (detail.length > approvalDetailMax) {
-    return { allow: false, reason: 'This action is too long to show on an approval card. Use a shorter command.' };
+    return { allow: false, reason: 'This action is too long to show on an approval card. Use a shorter command.', code: 'too_long' };
   }
-  const ok = await input.tools.requestAction({ type: 'action_request', level: 'A3', action: 'claude.' + toolName, detail });
+  const answer = { rejected: false };
+  const ok = await input.tools.requestAction({ type: 'action_request', level: 'A3', action: 'claude.' + toolName, detail },
+    undefined, { rejected: () => { answer.rejected = true; } });
   if (!ok) onReject();
-  return ok ? { allow: true, reason: '' } : { allow: false, reason: 'The approver rejected this action.' };
+  return ok ? { allow: true, reason: '' }
+    : { allow: false, reason: 'The approver rejected this action.', code: answer.rejected ? 'rejected' : 'not_allowed' };
 }
 
 // Claude Code approves some calls on its own (e.g. read-only shell commands) without asking canUseTool,
@@ -403,6 +439,17 @@ export function permissionHook(input: Run, onReject: () => void = () => undefine
     return { hookSpecificOutput: {
       hookEventName: 'PreToolUse', permissionDecision: decision.allow ? 'allow' : 'deny', permissionDecisionReason: decision.reason || 'allowed',
     } };
+  };
+}
+
+/** How the call ended. Only whether it did is read: never what the tool answered or why it failed. */
+export function stepDone(steps: StepStates): HookCallback {
+  return (hookInput) => {
+    if (hookInput.hook_event_name === 'PostToolUse') steps.change(hookInput.tool_use_id, { state: 'done' });
+    if (hookInput.hook_event_name === 'PostToolUseFailure') {
+      steps.change(hookInput.tool_use_id, hookInput.is_interrupt === true ? { state: 'interrupted' } : { state: 'failed', reason: 'tool_error' });
+    }
+    return Promise.resolve({});
   };
 }
 
@@ -427,7 +474,10 @@ export function computerUseDone(cu: ComputerUseRun): HookCallback {
 /** Second line: anything that still asks for permission is checked the same way. */
 export function permissionGate(input: Run, onReject: () => void = () => undefined): CanUseTool {
   return async (toolName, toolInput, options) => {
-    if (options.blockedPath) return { behavior: 'deny', message: 'This path is outside the task folder.' };
+    if (options.blockedPath) {
+      input.steps?.change(options.toolUseID, { state: 'denied', reason: 'not_allowed' });
+      return { behavior: 'deny', message: 'This path is outside the task folder.' };
+    }
     const decision = await decideTool(input, toolName, toolInput, onReject, options.toolUseID);
     // A question that is not written right was not sent, and the run goes on.
     if (toolName === askToolId && decision.reason === askAnswers.invalid) return { behavior: 'deny', message: decision.reason };
@@ -773,6 +823,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
     ...(input.task.local === true && Object.fromEntries((input.userMcps?.servers ?? [])
       .map(server => [server.name, server.sdkServer(cuaCallTimeoutMs, input.userMcps?.takeover?.state)]))),
   };
+  const after = [...(input.computerUse ? [computerUseDone(input.computerUse)] : []), ...(input.steps ? [stepDone(input.steps)] : [])];
   return {
     ...(input.executable && { pathToClaudeCodeExecutable: input.executable }),
     // MCP server settings (and any header) go over stdin, never on the command line.
@@ -801,10 +852,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
     canUseTool: permissionGate(input, onReject),
     hooks: {
       PreToolUse: [{ hooks: [permissionHook(input, onReject)], onFailure: 'block', timeout: 3600 }],
-      ...(input.computerUse && {
-        PostToolUse: [{ hooks: [computerUseDone(input.computerUse)] }],
-        PostToolUseFailure: [{ hooks: [computerUseDone(input.computerUse)] }],
-      }),
+      ...(after.length > 0 && { PostToolUse: [{ hooks: after }], PostToolUseFailure: [{ hooks: after }] }),
     },
     abortController,
     ...(limits.max_turns !== null && { maxTurns: limits.max_turns }),
@@ -986,6 +1034,7 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
       let tokens = 0;
       let failure: EngineFailure | undefined;
       const approval = { rejected: false };
+      const steps = new StepStates(input.tools.emit, log);
       const task = { ...input.task };
       const waiting = <A extends unknown[], R>(call: (...args: A) => Promise<R>) => async (...args: A) => {
         clock.pause();
@@ -1046,7 +1095,7 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
         for (;;) {
           const sdkOptions = await claudeOptions({
             ...input, ...(dispatch && { dispatch }), ...(asks && { asks }), task, tools, executable, sandbox, allowedDomains: options.allowedDomains,
-            toolsUsed, computerUse, userMcps, userTexts: userTexts?.text,
+            toolsUsed, steps, computerUse, userMcps, userTexts: userTexts?.text,
             ...(options.apiKey && { apiKeyHelper: options.apiKey.helper() }),
             ...(local && { local: { ...local, resume } }),
           }, abortController, () => { approval.rejected = true; });
@@ -1081,8 +1130,7 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
                 answered = true;
                 for (const block of message.message.content) {
                   if (block.type === 'tool_use') {
-                    await input.tools.emit([{ type: 'step', label: stepNames[block.name] ?? (/^mcp__u[0-9]/.test(block.name) ? '使用你帶入的 MCP 工具' : '使用工具'),
-                      ...(block.name === 'WebSearch' && { external_service: 'web_search' as const }) }]);
+                    await steps.open(block.id, claudeStep(block.name));
                   }
                 }
               }
@@ -1098,6 +1146,7 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
                 if (!queue?.waiting) queue?.close();
               }
             }
+            if (text) await steps.flush();
             if (text) await input.tools.emit([{ type: 'text', text }, { type: 'usage', tokens }]);
           } catch (problem) {
             input.tools.signal.throwIfAborted();
@@ -1129,6 +1178,7 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
         clock.stop();
         if (computerUse) computerUseEnded(computerUse, input.task.task_id);
         await userMcps?.close();
+        await steps.flush();
       }
       input.tools.signal.throwIfAborted();
       if (clock.signal.aborted) throw tooLong();

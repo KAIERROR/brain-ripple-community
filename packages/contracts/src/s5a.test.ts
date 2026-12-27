@@ -180,6 +180,12 @@ describe('stream (M-1: asker only)', () => {
     expect(taskStreamQuery.parse({})).toEqual({ after: 0, limit: 200 });
     expect(bridgeEvent.parse({ type: 'text_delta', text: '片段' }).type).toBe('text_delta');
   });
+  test('the state of a step is pushed as an event of its own, with no place for text', () => {
+    const id = 'stp_0123456789abcdef';
+    const pushed = { type: 'task.step_state', task_id: 'tsk_1', seq: 4, step_id: id, state: 'denied', reason: 'rejected', at };
+    expect(serverEvent.parse({ ...pushed, label: '讀取檔案', text: 'x', error: 'x' })).toEqual(pushed);
+    expect(serverEvent.parse({ type: 'task.step', task_id: 'tsk_1', seq: 1, label: '讀取檔案', step_id: id })).toMatchObject({ step_id: id });
+  });
   test('Bridge task carries history, attachments and stream flag (all optional for older servers)', () => {
     const base = { task_id: 'tsk_1', agent: { name: 'a', system_prompt: '', model: { engine: 'claude', model: '' } },
       prompt: 'p', context: [], action_level: 'A1', data_level: 'internal', allowed_accounts: ['personal'] };

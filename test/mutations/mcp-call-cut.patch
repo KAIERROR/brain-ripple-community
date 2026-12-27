@@ -1,15 +1,15 @@
 # test: apps/bridge/test/user-mcp-gate.test.ts
 # expect-red: is refused when the card could not show all of it, without a cut
 diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
-index 82a083cb..07a9c13a 100644
+index c852e264a..cfe37f7ff 100644
 --- a/apps/bridge/src/user-mcp-gate.ts
 +++ b/apps/bridge/src/user-mcp-gate.ts
-@@ -142,7 +142,7 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
+@@ -165,7 +165,7 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
    } catch {
-     return { allow: false, reason: userMcpTooLongText }; // nested too deep to hash
+     return { allow: false, reason: userMcpTooLongText, code: 'too_long' }; // nested too deep to hash
    }
--  if (detail.length > approvalDetailMax) return { allow: false, reason: userMcpTooLongText };
+-  if (detail.length > approvalDetailMax) return { allow: false, reason: userMcpTooLongText, code: 'too_long' };
 +  if (detail.length > approvalDetailMax) detail = detail.slice(0, approvalDetailMax);
-   const held = { takenOver: false };
+   const held = { takenOver: false, rejected: false };
    const ok = await requestAction({ type: 'action_request', level: 'A3', action: mcpAction(found), detail,
-     mcp: { server_key, tool, schema_hash, args_sha256, args_json, ...(accepted_id && { accepted_id }) } }, () => { held.takenOver = true; });
+     mcp: { server_key, tool, schema_hash, args_sha256, args_json, ...(accepted_id && { accepted_id }) } }, () => { held.takenOver = true; },

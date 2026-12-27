@@ -1,0 +1,15 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: a card that gets a yes: the call waits for it, then runs
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 9433388d9..b9246b923 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -362,7 +362,7 @@ export async function decideTool(input: Run, toolName: string, toolInput: unknow
+   const { requestAction } = input.tools;
+   const decision = await decided({ ...input, tools: { ...input.tools, requestAction: (event, takenOver, card) => requestAction(event, takenOver, {
+     ...card, waiting: approvalId => {
+-      steps.change(toolUseId, { state: 'waiting', waiting_for: 'approval', ...(approvalId && { approval_id: approvalId }) });
++      void approvalId;
+     },
+   }) } }, toolName, toolInput, onReject, toolUseId).catch((error: unknown) => {
+     steps.change(toolUseId, { state: 'interrupted' }); // the check itself went wrong: the call does not run, and why is not said

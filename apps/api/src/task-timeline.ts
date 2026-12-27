@@ -123,12 +123,14 @@ export function maskTask(task: AgentTask, visible: ReadonlySet<string>, hiddenNa
 /**
  * When the Agent of each task last reported a step, in one read. A Bridge's step has its bridge_id and a cloud run's has no
  * seq; the step the server adds itself (Orchestrator.channelArchivedNote) has a seq and no bridge_id, and does not count.
+ * How a step goes on is stored as a row of type step too (payload.type step_state), and does not count either.
  */
 async function lastSteps(tx: DbTransaction, session: DbSession, ids: readonly string[]) {
   if (ids.length === 0) return new Map<string, string | null>();
   const rows = (await sql<{ id: string; at: Date | null }>`select k.id, (select e.created_at from task_events e
       where e.tenant_id = ${session.tenantId} and e.task_id = k.id and e.type = 'step'
         and (e.payload ? 'bridge_id' or e.seq is null)
+        and e.payload->>'type' is distinct from 'step_state'
       order by e.id desc limit 1) as at from unnest(${ids}::text[]) k(id)`.execute(tx)).rows;
   return new Map(rows.map((row) => [row.id, row.at ? row.at.toISOString() : null]));
 }

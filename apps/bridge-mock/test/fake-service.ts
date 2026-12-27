@@ -48,6 +48,8 @@ export interface FakeService {
   deviceReports: { service: 'asks' | 'silent' | 'rejects' };
   /** Whether the service has the change drafts: it says so, says nothing, or is too old to know their feature name. */
   changeDrafts: { service: 'on' | 'off' | 'rejects' };
+  /** Whether the service takes step_id and step_state. Off: it says nothing, as one from before them. */
+  stepStates: { service: 'on' | 'off' };
   answerDecision(taskId: string, answer: { option_id: string | null; note?: string; outcome?: 'answered' | 'timeout_recommended' | 'timeout_cancel' }): void;
   decideRaise(taskId: string, decision: 'approve' | 'reject', ceiling: 'A0' | 'A1' | 'A2'): void;
   instruct(taskId: string, body: string): void;
@@ -140,6 +142,7 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
     takeoverCard: { state: 'waiting' },
     deviceReports: { service: 'silent' },
     changeDrafts: { service: 'off' },
+    stepStates: { service: 'off' },
     answerDecision(taskId, answer) {
       decisions.set(taskId, { option_id: answer.option_id, note: answer.note ?? '', outcome: answer.outcome ?? 'answered' });
     },
@@ -219,6 +222,7 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
           cancel_task_ids: cancel, approvals: decided,
           ...(service.deviceReports.service === 'asks' && { device_capability_protocol: 1 as const }),
           ...(service.changeDrafts.service === 'on' && { change_draft_protocol: 1 as const }),
+          ...(service.stepStates.service === 'on' && { step_state_protocol: 1 as const }),
           ...(service.takeover.waiting && { takeover_waiting: true }),
           ...(service.registered.desktopKey !== undefined && { desktop_public_key: service.registered.desktopKey }),
           ...(raised.length > 0 && { level_raises: raised }), ...(told.length > 0 && { instructions: told }),

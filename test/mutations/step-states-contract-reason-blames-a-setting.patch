@@ -1,0 +1,15 @@
+# test: packages/contracts/src/step-states.test.ts
+# expect-red: every reason has its sentence, and not_allowed blames no setting
+diff --git a/packages/contracts/src/dm.ts b/packages/contracts/src/dm.ts
+index c49f55229..ec8c74fcc 100644
+--- a/packages/contracts/src/dm.ts
++++ b/packages/contracts/src/dm.ts
+@@ -238,7 +238,7 @@ export function shownStepState(state: StepState | undefined, task: TaskStatus):
+ /** The sentence for each reason code. not_allowed does not say which setting or limit it was. */
+ export const stepReasonLabels: Readonly<Record<StepReason, string>> = {
+   rejected: '你沒有同意這一步。',
+-  not_allowed: '目前的權限或設定不允許這個動作。',
++  not_allowed: '管理員的設定不允許這個動作。',
+   too_long: '內容太長，核准卡放不下，所以沒有執行。',
+   taken_over: '有人接手瀏覽器，這一步停下來了。',
+   tool_error: '工具執行失敗，詳細訊息只留在執行工作的那台電腦。',

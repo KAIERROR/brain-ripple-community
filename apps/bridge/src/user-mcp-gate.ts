@@ -1,7 +1,9 @@
 import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
 import { mcpAction, mcpArgsHash, type McpTool } from '@brain-ripple/contracts/mcp-identity';
 import { cutText } from '@brain-ripple/contracts/text';
+import type { ActionCard } from '@brain-ripple/bridge-mock/transport';
 import { approvalDetailMax } from './engine.ts';
+import type { ToolDecision } from './step-states.ts';
 import { notBackText, type Takeover } from './takeover.ts';
 import { openUserMcps, type UserMcpRun } from './user-mcp-connect.ts';
 import { userMcpEntries, type UserMcpKeyStore, type UserMcpKeysReason, type UserMcpSetting } from './user-mcp-keys.ts';
@@ -133,42 +135,45 @@ export const userMcpTooLongText = 'This call is too long to show on an approval 
 
 /** The one question before a call: which tool it is comes from the run's own table, never from the name's parts. */
 export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean | undefined, toolName: string, toolInput: unknown,
-  requestAction: (event: Extract<BridgeEvent, { type: 'action_request' }>, takenOver?: () => void) => Promise<boolean>, onReject: () => void) {
+  requestAction: (event: Extract<BridgeEvent, { type: 'action_request' }>, takenOver?: () => void, card?: ActionCard) => Promise<boolean>,
+  onReject: () => void): Promise<ToolDecision> {
   const found = local === true && mcps ? findUserMcpTool(mcps.servers, toolName) : undefined;
-  if (!found || !mcps) return { allow: false, reason: userMcpUnknownText };
+  if (!found || !mcps) return { allow: false, reason: userMcpUnknownText, code: 'not_allowed' };
   const { server_key, tool, schema_hash } = found;
   // As for Computer Use: a call that came, waited or was allowed while a person took over waits for the end, then is refused.
   const { takeover } = mcps;
   const round = takeover?.state.round;
   const taken = () => takeover !== undefined && (takeover.state.waiting || takeover.state.round !== round);
-  const refusedAfter = async () => ({ allow: false, reason: await takeover?.over() === false ? notBackText : userMcpTakenOverText });
+  const refusedAfter = async (): Promise<ToolDecision> =>
+    ({ allow: false, reason: await takeover?.over() === false ? notBackText : userMcpTakenOverText, code: 'taken_over' });
   if (taken()) return await refusedAfter();
   const accepted_id = mcps.acceptedIds.get(server_key);
   // The person can turn it off while a run goes on: checked before the card, and again after it may have waited.
   const off = async () => !await mcps.isOn(server_key).catch(() => false);
-  if (await off()) return { allow: false, reason: userMcpTurnedOffText };
+  if (await off()) return { allow: false, reason: userMcpTurnedOffText, code: 'not_allowed' };
   let detail: string;
   let args_json: string;
   let args_sha256: string;
   try {
     args_sha256 = await mcpArgsHash(toolInput ?? {});
     // The limit counts what is sent, also what the card leaves out: a long key is not a short card.
-    if (JSON.stringify(toolInput ?? {}).length > approvalDetailMax) return { allow: false, reason: userMcpTooLongText };
+    if (JSON.stringify(toolInput ?? {}).length > approvalDetailMax) return { allow: false, reason: userMcpTooLongText, code: 'too_long' };
     const hidden: Hidden = { values: 0, characters: 0 };
     const args = shown(toolInput ?? {}, hidden);
     args_json = JSON.stringify(args);
     detail = JSON.stringify({ server: mcps.names.get(server_key) ?? server_key.slice(0, 8), tool, hidden: hiddenLine(hidden), args });
   } catch {
-    return { allow: false, reason: userMcpTooLongText }; // nested too deep to hash
+    return { allow: false, reason: userMcpTooLongText, code: 'too_long' }; // nested too deep to hash
   }
-  if (detail.length > approvalDetailMax) return { allow: false, reason: userMcpTooLongText };
-  const held = { takenOver: false };
+  if (detail.length > approvalDetailMax) return { allow: false, reason: userMcpTooLongText, code: 'too_long' };
+  const held = { takenOver: false, rejected: false };
   const ok = await requestAction({ type: 'action_request', level: 'A3', action: mcpAction(found), detail,
-    mcp: { server_key, tool, schema_hash, args_sha256, args_json, ...(accepted_id && { accepted_id }) } }, () => { held.takenOver = true; });
+    mcp: { server_key, tool, schema_hash, args_sha256, args_json, ...(accepted_id && { accepted_id }) } }, () => { held.takenOver = true; },
+    { rejected: () => { held.rejected = true; } });
   const turnedOff = ok && await off();
   if (taken()) return await refusedAfter();
-  if (ok) return turnedOff ? { allow: false, reason: userMcpTurnedOffText } : { allow: true, reason: '' };
-  if (held.takenOver) return { allow: false, reason: userMcpTakenOverText };
+  if (ok) return turnedOff ? { allow: false, reason: userMcpTurnedOffText, code: 'not_allowed' } : { allow: true, reason: '' };
+  if (held.takenOver) return { allow: false, reason: userMcpTakenOverText, code: 'taken_over' };
   onReject();
-  return { allow: false, reason: userMcpRefusedText };
+  return { allow: false, reason: userMcpRefusedText, code: held.rejected ? 'rejected' : 'not_allowed' };
 }

@@ -1,0 +1,13 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: a tool of the user's own server: rejected, taken over and ended are three things
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+index c852e264a..fd75c5633 100644
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -175,5 +175,5 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
+   if (ok) return turnedOff ? { allow: false, reason: userMcpTurnedOffText, code: 'not_allowed' } : { allow: true, reason: '' };
+   if (held.takenOver) return { allow: false, reason: userMcpTakenOverText, code: 'taken_over' };
+   onReject();
+-  return { allow: false, reason: userMcpRefusedText, code: held.rejected ? 'rejected' : 'not_allowed' };
++  return { allow: false, reason: userMcpRefusedText, code: 'rejected' };
+ }

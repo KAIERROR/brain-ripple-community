@@ -1,0 +1,15 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: the end of a run waits for the last state, but not for ever
+diff --git a/apps/bridge/src/step-states.ts b/apps/bridge/src/step-states.ts
+index a7ee79768..39ab98a12 100644
+--- a/apps/bridge/src/step-states.ts
++++ b/apps/bridge/src/step-states.ts
+@@ -56,7 +56,7 @@ export class StepStates {
+   /** Before the run ends, so that no state comes after the answer. */
+   async flush(limitMs = stepFlushMs) {
+     let timer: NodeJS.Timeout | undefined;
+-    await Promise.race([this.#line, new Promise<void>(resolve => { timer = setTimeout(resolve, limitMs); })]);
++    await Promise.race([Promise.resolve(), new Promise<void>(resolve => { timer = setTimeout(resolve, limitMs); })]);
+     clearTimeout(timer);
+   }
+ 
