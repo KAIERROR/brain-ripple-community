@@ -1,0 +1,14 @@
+# test: apps/web/src/sign-cards.test.tsx
+# expect-red: 首頁的核准卡：伺服器建不了整段對話的允許時，說沒有允許成功、這一步還沒做；只核准一次的 400 照舊
+diff --git a/apps/web/src/api.ts b/apps/web/src/api.ts
+--- a/apps/web/src/api.ts
++++ b/apps/web/src/api.ts
+@@ -80,7 +80,7 @@
+ /** Allowing a tool for the conversation, when the server says 400 with no reason: it could not make the grant, so it undid the
+  *  whole answer (computer-use.ts makeMcpGrant). Nothing was done and the card still waits. */
+ export const toolNotAllowed = (scope: string | undefined) => scope === 'conversation_tool'
+-  ? { 400: '沒有允許成功，這一步還沒做。這張卡還在等你，請改按卡片上的其他按鈕。' } : undefined;
++  ? {} : undefined;
+ 
+ export async function refusalMessages(response: Response, messages?: Readonly<Record<number, string>>) {
+   if (response.status !== 400) return messages;

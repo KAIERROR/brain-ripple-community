@@ -6,7 +6,7 @@ import { tauriDesktop } from '../this-mac/desktop-api.ts';
 
 export const allowAppLabel = '這次對話、這個 App：看、捲動、打字都允許';
 
-export const allowAppNote = '24 小時內，這位 Agent 在這段對話裡對這個 App 看畫面、捲動、在文字欄打字或填帳號名稱，不會再問。點按、按鍵、開網址、開 App、有換行的文字、密碼和驗證碼，照樣每次問。要收回：到「設定 › 這台 Mac › 讓 AI 操作電腦」按「收回」，或開新對話並送出第一則訊息。';
+export const allowAppNote = '24 小時內，這位 Agent 在這段對話裡對這個 App 看畫面、捲動、在文字欄打字或填帳號名稱，不會再問。點按、按鍵、開網址、開 App、有換行的文字、密碼和驗證碼，照樣每次問。要收回：到「設定 › 這台 Mac › 讓 AI 操作電腦」按「收回」，或回到交辦這件工作的那段對話，開新對話並送出第一則訊息。';
 
 /** Whether this is the desktop app on that Mac, with a key the server takes. Whatever cannot be told (an app of another
  *  version too) is a no. */

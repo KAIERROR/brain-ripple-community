@@ -522,7 +522,7 @@ test('MCP 核准卡：開卡的那台 Mac 才有整段對話的按鈕；App 不�
   await expect(card).toBeVisible(slow);
   const allow = card.getByRole('button', { name: allowTool });
   await expect(allow).toBeVisible();
-  await expect(card).toContainText('24 小時內，這段對話用這個工具時不管內容是什麼都不會再問。讀過機密資料或雲端硬碟的工作，仍然每次都問。');
+  await expect(card).toContainText('24 小時內，這位 Agent 在這段對話裡用這個工具時，不管內容是什麼都不會再問。讀過機密資料或雲端硬碟的工作，仍然每次都問。要收回：到「設定 › 這台 Mac › 讓 AI 操作電腦」按「收回」，或回到交辦這件工作的那段對話，開新對話並送出第一則訊息。');
   await allowToolPictures(page, card, 'with', 'allow-tool');
   for (const [answer, words] of [['not_mouse', noTouchId], ['not_paired', notSigned]] as const) {
     await refuseToSign(page, answer);
@@ -590,7 +590,7 @@ test('Agent 私訊的步驟卡：開卡的那台 Mac 才有整個 App 都允許�
   const allow = card.getByRole('button', { name: allowApp });
   await expect(allow).toBeVisible();
   await expect(card).toContainText('24 小時內，這位 Agent 在這段對話裡對這個 App 看畫面、捲動、在文字欄打字或填帳號名稱，不會再問。點按、按鍵、開網址、開 App、有換行的文字、密碼和驗證碼，照樣每次問。'
-    + '要收回：到「設定 › 這台 Mac › 讓 AI 操作電腦」按「收回」，或開新對話並送出第一則訊息。');
+    + '要收回：到「設定 › 這台 Mac › 讓 AI 操作電腦」按「收回」，或回到交辦這件工作的那段對話，開新對話並送出第一則訊息。');
   await expect(card).not.toContainText('每次都要你核准');
   await allowAppPictures(page, card.filter({ has: page.getByRole('button', { name: allowApp }) }), 'allow-app');
   for (const [answer, words] of [['not_mouse', noTouchId], ['not_paired', notSigned]] as const) {

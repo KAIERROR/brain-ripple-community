@@ -25,7 +25,7 @@ import type { TakeoverCard } from '@brain-ripple/contracts/takeover-payment';
 import { z } from 'zod';
 
 import type { ApprovalRevision, EditableDraft } from './approval-edit.ts';
-import { ApiFailure, apiFailure, approveRefusals, fetchWithLimits, refusalMessages, request } from './api.ts';
+import { ApiFailure, apiFailure, approveRefusals, fetchWithLimits, refusalMessages, request, toolNotAllowed } from './api.ts';
 import { heldChannelArchivedWords } from './cards/card-rules.ts';
 import { graphPath, graphSearch } from './graph-api.ts';
 import type { GraphApi } from './graph-api.ts';
@@ -161,7 +161,7 @@ export const httpS5aApi: S5aApi = {
   },
   async decideApproval(approvalId, decision, proof, scope) {
     return approvalRecord.parse(await request(agentApiPaths.decideApproval(id(approvalId)), approvalDecision.parse({ decision, scope, desktop_proof: proof }),
-      'POST', { ...messages, 404: '找不到這張核准卡，或你不能決定它。', 409: '這張核准卡已經處理過或過期了。' }, approveRefusals));
+      'POST', { ...messages, 404: '找不到這張核准卡，或你不能決定它。', 409: '這張核准卡已經處理過或過期了。', ...toolNotAllowed(scope) }, approveRefusals));
   },
   async resubmitApproval(approvalId) {
     return approvalRecord.parse(await request(agentApiPaths.resubmitApproval(id(approvalId)), undefined, 'POST',

@@ -3,6 +3,7 @@ import type { DesktopInput, DesktopOutput } from '@brain-ripple/contracts/deskto
 import { useState } from 'react';
 
 import { useLoad } from '../hooks/use-resource.ts';
+import { tierName } from '../tier-names.ts';
 import type { DesktopApi } from './desktop-api.ts';
 import { clickOf } from './desktop-api.ts';
 import { type Grant, type GrantsApi, revokeThenReload } from './grants-api.ts';
@@ -178,7 +179,7 @@ export function GrantList({ items, error, busy, onRevoke, sub: Sub = 'h4' }: {
           {items.map(grant => (
             <li key={grant.id}>
               <div><strong>{grant.agent_name} · {'app' in grant ? grant.app.name : `擴充工具 ${grant.mcp.tool}`}</strong>
-                <small className="muted">{'mcp' in grant && `擴充工具代號 ${grant.mcp.server_key.slice(0, 8)}。`}只在這段對話有效；對話結束、停止工作或改了授權就失效。</small></div>
+                <small className="muted">{'mcp' in grant && `擴充工具代號 ${grant.mcp.server_key.slice(0, 8)}。`}只在當初按允許的那段對話有效，最多 24 小時。停掉單一件工作不會收回。要收回：按「收回」，或回到那段對話，開新對話並送出第一則訊息。{tierName('core')}緊急停止時，按「停我的」只收回自己的，按「停全公司」收回全公司的。</small></div>
               <button type="button" disabled={busy} onClick={() => { onRevoke(grant.id); }}>收回</button>
             </li>
           ))}
