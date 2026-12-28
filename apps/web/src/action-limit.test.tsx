@@ -62,6 +62,6 @@ test('the question says in full what the wider limit allows, and the keyboard is
     <WiderLimitQuestion next={next} automatic="A2" words={words} onConfirm={vi.fn()} onCancel={vi.fn()} />);
   expect(question('A1')).toContain('要改成「A1 讀與草稿」嗎？只會讀和寫草稿，不會改動或對外。');
   expect(question('')).toContain('要改成「自動（A2 內部變更）」嗎？可能改動公司內部資料，不會對外。');
-  expect(question('A1')).toContain('對外動作每次都會先問你。');
+  expect(question('A1')).toContain('對外動作會先問你；你先前允許過的工具或 App，可能不再問。');
   expect([...question('A1').matchAll(/<button[^>]*autofocus=""[^>]*>([^<]+)/g)].map(match => match[1])).toEqual(['取消']);
 });

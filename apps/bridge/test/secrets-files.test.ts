@@ -1,7 +1,7 @@
 import { promises, readFileSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, realpath, rm, writeFile, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, join, sep } from 'node:path';
+import { basename, join, relative, sep } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
@@ -113,6 +113,9 @@ describe('the command sandbox and the sign-in files', () => {
   // The real sandbox (macOS only; no keychain, no window). A fake HOME, so no real sign-in is involved.
   it.runIf(process.platform === 'darwin' && SandboxManager.isSupportedPlatform() && process.env['BR_SANDBOX_CANARY'] === '1')(
     'a sandboxed command cannot read them', async () => {
+      // The real path of the temporary folder. A path a command may not reach is tried by its real path and as written.
+      const real = await realpath(dir);
+      const both = (path: string) => [join(real, relative(dir, path)), path];
       const work = join(dir, 'work');
       await mkdir(work, { recursive: true });
       await writeFile(join(work, 'plain.txt'), 'readable-control');
@@ -123,7 +126,7 @@ describe('the command sandbox and the sign-in files', () => {
           allowWrite: settings.filesystem?.allowWrite ?? [], denyWrite: settings.filesystem?.denyWrite ?? [] },
       });
       try {
-        const command = ['cat ' + join(work, 'plain.txt'), ...signIns.map((file) => 'cat ' + join(home, file)), 'echo done'].join('; ');
+        const command = ['cat ' + join(real, 'work', 'plain.txt'), ...signIns.flatMap((file) => both(join(home, file))).map((path) => 'cat ' + path), 'echo done'].join('; ');
         const wrapped = await SandboxManager.wrapWithSandbox(command);
         const { stdout } = await promisify(execFile)('/bin/bash', ['-c', wrapped], { env: engineEnv() });
         expect(stdout).toContain('readable-control');

@@ -1,0 +1,26 @@
+# test: apps/web/src/desktop-ipc.test.tsx
+# expect-red: an app from before a tool could be allowed for a whole conversation is told to update
+diff --git a/apps/desktop/src-tauri/src/server.rs b/apps/desktop/src-tauri/src/server.rs
+--- a/apps/desktop/src-tauri/src/server.rs
++++ b/apps/desktop/src-tauri/src/server.rs
+@@ -8,7 +8,7 @@ use tauri::Url;
+ 
+ use crate::built_in_server::LOOPBACK;
+ 
+-pub const DESKTOP_PROTOCOL: u32 = 13;
++pub const DESKTOP_PROTOCOL: u32 = 12;
+ 
+ pub const REMOTE_COMMANDS: &[&str] = &[
+     "desktop_protocol",
+diff --git a/apps/web/src/desktop-ipc.tsx b/apps/web/src/desktop-ipc.tsx
+--- a/apps/web/src/desktop-ipc.tsx
++++ b/apps/web/src/desktop-ipc.tsx
+@@ -2,7 +2,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
+ import { useEffect, useState } from 'react';
+ 
+ /** Raise together with DESKTOP_PROTOCOL in apps/desktop/src-tauri/src/server.rs. */
+-export const DESKTOP_PROTOCOL = 13;
++export const DESKTOP_PROTOCOL = 12;
+ 
+ export type DesktopReady = 'web' | 'checking' | 'ready' | 'update_app' | 'update_server';
+ 
