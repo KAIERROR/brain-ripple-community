@@ -1,0 +1,14 @@
+# test: apps/api/test/on-call.integration.ts
+# expect-red: one notice is sent at a time
+diff --git a/apps/api/src/on-call.ts b/apps/api/src/on-call.ts
+--- a/apps/api/src/on-call.ts
++++ b/apps/api/src/on-call.ts
+@@ -119,7 +119,7 @@
+   }
+ 
+   private next() {
+-    if (this.isBusy || !this.latest) return;
++    if (!this.latest) return;
+     this.isBusy = true;
+     const wait = this.notBefore - this.now();
+     if (wait > 0) {
