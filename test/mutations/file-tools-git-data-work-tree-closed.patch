@@ -1,0 +1,13 @@
+# test: apps/bridge/test/file-tools-git-data.test.ts
+# expect-red: a work tree inside a repository's folder stays writable
+diff --git a/apps/bridge/src/git-data.ts b/apps/bridge/src/git-data.ts
+--- a/apps/bridge/src/git-data.ts
++++ b/apps/bridge/src/git-data.ts
+@@ -20,6 +20,6 @@ export async function inGitData(root: string, written: string, real: string) {
+   if ([written, real].some(path => plainName(path).split(sep).includes('.git'))) return true;
+   for (let place = real; ; place = dirname(place)) {
+     if (await holdsRepository(place)) return true;
+-    if (place === root || place === dirname(place) || await there(join(place, '.git'))) return false;
++    if (place === root || place === dirname(place)) return false;
+   }
+ }
