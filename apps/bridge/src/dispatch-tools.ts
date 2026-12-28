@@ -179,7 +179,7 @@ const refused: Partial<Record<Why, string>> = {
   transfer_cap: '這張卡轉手次數已經用完，不能再轉。',
   not_submitted: '這張卡還沒交件，不能驗收。',
   reason_required: '退回修改要寫原因，這一步沒有做。',
-  parent_not_allowed: '提問人不能改這個上層工作項目，或你不能讀它（不能把卡掛在下面，也不能寫彙整備註），這一步沒有做。在回覆裡說明。',
+  parent_not_allowed: '這個上層工作項目現在不能用：提問人不能改它、你不能讀它，或提問人現在不能把工作交辦給你（不能把卡掛在下面，也不能寫彙整備註），這一步沒有做。在回覆裡說明。',
 };
 export const cardAnswers = {
   accepted: '已接受這張卡。完成後用 dispatch_submit 交件。',
