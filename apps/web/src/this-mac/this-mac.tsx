@@ -87,3 +87,4 @@ export function ThisMacSettings({ desktop: given, grants: givenGrants, serverPag
     </section>
   );
 }
+
