@@ -1,0 +1,13 @@
+# test: apps/api/test/authz-reconcile.integration.ts
+# expect-red: the on-call channel gets the totals once after a round in which several objects reached the set number, and nothing after other rounds
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -661,7 +661,6 @@
+   /** Hands the totals to `notify` when `alert` was told something since the last time. Its callers do not wait for it, so a
+    *  promise of `notify` that settles late or never does not hold a round. */
+   private async notifyOnCall() {
+-    if (!this.hasAlerted) return;
+     this.hasAlerted = false;
+     try {
+       await this.notify?.(this.onCallTotals());

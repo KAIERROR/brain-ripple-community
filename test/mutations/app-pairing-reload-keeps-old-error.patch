@@ -1,0 +1,15 @@
+# test: apps/web/src/this-mac/pairing-repair.test.tsx
+# expect-red: settings read again after a pairing change replace the error of a failed first read
+diff --git a/apps/web/src/this-mac/computer-use.tsx b/apps/web/src/this-mac/computer-use.tsx
+index a9c00b685..df88f4b20 100644
+--- a/apps/web/src/this-mac/computer-use.tsx
++++ b/apps/web/src/this-mac/computer-use.tsx
+@@ -76,7 +76,7 @@ export function ComputerUseSettings({ desktop, grants, heading: Title = 'h3' }:
+   const [revoking, setRevoking] = useState(false);
+   const repairNeeded = usePairingRepair(desktop);
+   useLoad(`computer_use_get:${String(repairNeeded)}`, () => desktop.call('computer_use_get', {}),
+-    read => { setError(''); setSettings(read); }, problem => { setError(said(problem)); });
++    setSettings, problem => { setError(said(problem)); });
+   useLoad(grants ? 'grants' : null, () => grants ? grants.list() : Promise.resolve([]), setGrantList,
+     problem => { setGrantError(said(problem)); });
+ 

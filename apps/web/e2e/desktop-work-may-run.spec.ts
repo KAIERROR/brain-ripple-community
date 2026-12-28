@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { BrowserContext, Page } from '@playwright/test';
-import { desktopApp, desktopHome, desktopNotch } from './desktop-fake.ts';
+import { desktopApp, desktopCalls, desktopHome, desktopNotch } from './desktop-fake.ts';
 import type { Fake } from './desktop-fake.ts';
 import { closeContexts } from './close-contexts.ts';
 import { picture } from './picture.ts';
@@ -58,8 +58,16 @@ test('桌面版：之前的本機工作可能還在跑，瀏海收合時說短�
   await picture(page, 'notch-work-may-run-collapsed', [bar]);
 
   await bar.click();
-  await page.setViewportSize({ width: 479, height: 152 });
-  const said = page.getByRole('region', { name: 'Brain Ripple 狀態', exact: true }).getByRole('paragraph');
+  const card = page.getByRole('region', { name: 'Brain Ripple 狀態', exact: true });
+  const said = card.getByRole('paragraph');
+  const buttons = [card.getByRole('button', { name: '在 App 中看', exact: true }), card.getByRole('button', { name: '收起', exact: true })];
+  // The app gives the open window the height that the page asks for, below the camera housing (`frame` in notch.rs).
+  await expect(async () => {
+    const asked = (await desktopCalls(page)).filter(call => call.command === 'notch_resize').at(-1)?.args as { height: number } | undefined;
+    expect(asked).toBeDefined();
+    await page.setViewportSize({ width: 479, height: Math.min(Math.max(asked?.height ?? 0, 120), 560) + 32 });
+    for (const button of buttons) await expect(button).toBeInViewport({ ratio: 1, timeout: 500 });
+  }).toPass({ timeout: 15_000 });
   await expect(said).toHaveText(mayRun);
-  await picture(page, 'notch-work-may-run-expanded', [said]);
+  await picture(page, 'notch-work-may-run-expanded', [said, ...buttons]);
 });

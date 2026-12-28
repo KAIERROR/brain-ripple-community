@@ -1,14 +1,13 @@
 # test: apps/bridge-mock/test/bridge.test.ts
 # expect-red: asks the service nothing until what comes before is over, however that ends
 diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
-index 965ca274f..19b380937 100644
 --- a/apps/bridge-mock/src/bridge.ts
 +++ b/apps/bridge-mock/src/bridge.ts
-@@ -1054,7 +1054,6 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+@@ -1071,7 +1071,6 @@ export function startBridge(options: BridgeOptions): RunningBridge {
    }
  
    const claimLoop = (async () => {
--    await mayBegin();
+-    await mayBegin(claiming.signal);
      let failures = 0;
-     while (!lifetime.signal.aborted) {
+     while (!claiming.signal.aborted) {
        if (running.size >= maxTasks) {

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/temp-folders.test.ts
+# expect-red: a folder goes when its process number now belongs to a process with another start
+diff --git a/apps/bridge/src/temp-folders.ts b/apps/bridge/src/temp-folders.ts
+index 4aff07c..f4b4a86 100644
+--- a/apps/bridge/src/temp-folders.ts
++++ b/apps/bridge/src/temp-folders.ts
+@@ -78,7 +78,7 @@ export async function sweepTempFolders(root = tmpdir(), uid = process.getuid?.()
+       if (!found.isDirectory() || found.uid !== uid) continue;
+       if (now - found.mtimeMs < (pid ? quietMs : unnamedQuietMs)) continue;
+       // This process's own, by its number and its start: it stays without asking ps.
+-      if (Number(pid) === process.pid && Number(start) === started) continue;
++      if (Number(pid) === process.pid) continue;
+       if (pid && await mayRun(Number(pid), Number(start))) continue;
+       if (await hasProgram(name)) continue;
+       await rm(path, { recursive: true, force: true });

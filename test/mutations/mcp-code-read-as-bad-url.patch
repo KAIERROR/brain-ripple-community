@@ -1,0 +1,14 @@
+# test: apps/bridge/test/user-extensions.test.ts
+# expect-red: refuses a command with code in it with a reason of its own, and does not repeat the code
+diff --git a/apps/bridge/src/user-extensions.ts b/apps/bridge/src/user-extensions.ts
+--- a/apps/bridge/src/user-extensions.ts
++++ b/apps/bridge/src/user-extensions.ts
+@@ -176,7 +176,7 @@
+   const spec: McpServerSpec = 'url' in entry.data
+     ? { transport: entry.data.type, url: entry.data.url }
+     : { transport: 'stdio', argv: [entry.data.command, ...entry.data.args] };
+-  if (await mcpCommandHasCode(spec)) return 'code_in_command';
++  if (await mcpCommandHasCode(spec)) return 'bad_url';
+   const target = await mcpTargetNorm(spec);
+   if (target === null) return 'bad_url';
+   // Masking the target, or leaving out part of the URL, means the server was given a key there.

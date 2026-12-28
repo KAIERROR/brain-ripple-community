@@ -210,6 +210,8 @@ export function departedRoutes({ db, audit, resolveUser, limiter = departedExpor
         'content-length': String(archive.length),
         'content-disposition': `attachment; filename="${name}"`,
         'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+        'content-security-policy': "default-src 'none'; frame-ancestors 'none'; sandbox",
         [departedExportHeaders.part]: String(info.part),
         [departedExportHeaders.part_count]: String(info.part_count),
         [departedExportHeaders.doc_count]: String(info.doc_count),

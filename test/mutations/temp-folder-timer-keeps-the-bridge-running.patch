@@ -1,0 +1,13 @@
+# test: apps/bridge/test/temp-folders.test.ts
+# expect-red: sweeps when it starts, and the hourly timer does not keep it running
+diff --git a/apps/bridge/src/temp-folders.ts b/apps/bridge/src/temp-folders.ts
+index 4aff07c..e468a51 100644
+--- a/apps/bridge/src/temp-folders.ts
++++ b/apps/bridge/src/temp-folders.ts
+@@ -93,5 +93,5 @@ export async function sweepTempFolders(root = tmpdir(), uid = process.getuid?.()
+ export function keepTempFoldersSwept(signal: AbortSignal) {
+   const sweep = () => { void sweepTempFolders(undefined, undefined, undefined, signal); };
+   sweep();
+-  setInterval(sweep, hourMs).unref();
++  setInterval(sweep, hourMs);
+ }

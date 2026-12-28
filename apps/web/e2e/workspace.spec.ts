@@ -8,8 +8,7 @@ test('模擬登入、建立並完成工作項、決定提案、登出', async ({
   const workTitle = '準備試用說明 ' + suffix;
   const decisionTitle = '確定試用日期 ' + suffix;
   await page.goto('/');
-  await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(rail(page)).toBeVisible();
+  await signInHere(page);
   await page.getByRole('link', { name: '全部工作項和決策' }).click();
   await page.getByRole('button', { name: '新增工作項' }).click();
   const workForm = page.getByRole('form', { name: '新增工作項' });
@@ -81,8 +80,7 @@ test('實際 API 的 409 與 401 會顯示狀態衝突與重新登入提示', as
 
 test('換到別的頁面照常多一步：按上一頁回到上一頁，不是離開工作區', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(rail(page)).toBeVisible();
+  await signInHere(page);
   const home = await page.evaluate(() => location.hash);
   const steps = await page.evaluate(() => history.length);
   await fromMore(page, '排程');
@@ -99,8 +97,7 @@ test('換到別的頁面照常多一步：按上一頁回到上一頁，不是�
 
 test('群組私訊的網址直接打開：標題列出其他人和人數，重新整理後一樣', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(rail(page)).toBeVisible();
+  await signInHere(page);
   const headers = { origin: new URL(page.url()).origin };
   const members = memberList.parse(await (await page.request.get('/api/members', { headers })).json()).items;
   const pick = ['Alice', 'Bob'].map(name => members.find(member => member.name === name)?.id ?? '');
@@ -132,8 +129,7 @@ test('工作圖要先登入，登入後可從工作項目切到工作圖', async
 
 test('Agent 欄點一列打開它的私訊，多一步；按上一頁回到原本的頁面', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(rail(page)).toBeVisible();
+  await signInHere(page);
   const name = '上一頁測試 ' + crypto.randomUUID().slice(0, 6);
   const created = await page.request.post('/api/agents', { headers: { origin: new URL(page.url()).origin }, data: {
     kind: 'personal', name, system_prompt: '假資料', runtime: 'bridge', model: { engine: 'claude', model: '' },

@@ -29,6 +29,25 @@ async function settings(browser: Browser, where: 'webUrl' | 'mockUrl') {
 const tab = (mac: ReturnType<Page['getByRole']>, name: string) =>
   mac.getByRole('navigation', { name: '這台 Mac 的設定' }).getByRole('button', { name, exact: true });
 
+/** Pictures of one part of the settings: at an ordinary width and at the narrowest the desktop window gets. */
+async function pictures(part: Locator, name: string) {
+  const page = part.page();
+  const before = page.viewportSize();
+  for (const width of [1280, 720]) {
+    // Tall enough for the whole part: a wide page scrolls inside .main.
+    await page.setViewportSize({ width, height: 1600 });
+    // At phone width an open second column lies over the page; 「收起」 shows only when there is one to close.
+    const close = sidebar(page).getByRole('button', { name: '收起', exact: true });
+    if (await close.isVisible()) await close.click();
+    // To the middle: at an edge the bars of the narrow layout could lie over it.
+    await part.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
+    await expect(part).toBeInViewport({ ratio: 0.99 });
+    for (const button of await part.getByRole('button').all()) await button.click({ trial: true });
+    await part.screenshot({ path: test.info().outputPath(`${name}-${String(width)}.png`) });
+  }
+  if (before) await page.setViewportSize(before);
+}
+
 test('an ordinary browser says the settings live in the desktop app', async ({ browser }) => {
   const mac = await settings(browser, 'webUrl');
   await expect(mac).toContainText(desktopOnlyText);
@@ -39,7 +58,7 @@ test.describe('mock page', () => {
   test('授權資料夾：加入、拒絕家目錄與登入資料、讀寫紀錄、使用中要先確認才撤銷', async ({ browser }) => {
     const mac = await settings(browser, 'mockUrl');
     const folders = mac.getByRole('region', { name: '授權資料夾' });
-    await expect(folders.getByRole('list', { name: '已授權的資料夾' })).toContainText('客戶提案（假資料）');
+    await expect(folders.getByRole('list', { name: '已授權的資料夾' })).toContainText('讀寫 · 資料等級「內部」 · 只給幕僚');
     await folders.screenshot({ path: test.info().outputPath('s6p-38a-folders.png') });
 
     // 1st pick: an ordinary folder; defaults are read-only, public, staff only.
@@ -47,6 +66,8 @@ test.describe('mock page', () => {
     const form = folders.getByRole('form', { name: '授權這個資料夾' });
     await expect(form.getByRole('radio', { name: '唯讀' })).toBeChecked();
     await expect(form.getByRole('radio', { name: '只給幕僚' })).toBeChecked();
+    await expect(form.getByText('更高等級的內容寫進來，不會擋，也不會提醒；Agent 讀裡面的檔案時，也不會看這個等級。')).toBeVisible();
+    await pictures(form, 'folder-form');
     await form.getByRole('radio', { name: '讀寫' }).check();
     await form.getByRole('button', { name: '授權', exact: true }).click();
     await expect(folders.getByRole('status')).toHaveText('已授權。');
@@ -68,6 +89,8 @@ test.describe('mock page', () => {
     await folders.getByRole('button', { name: '全部讀寫紀錄' }).click();
     const log = folders.getByRole('region', { name: '全部讀寫紀錄' });
     await expect(log.getByRole('row', { name: /擋下/ })).toContainText('登入資料的位置，一律不能讀寫');
+    await expect(log.getByRole('row')).toHaveCount(3);
+    await pictures(log, 'folder-log');
     await log.getByRole('button', { name: '關閉紀錄' }).click();
 
     const clients = folders.getByRole('listitem').filter({ hasText: '客戶提案（假資料）' });

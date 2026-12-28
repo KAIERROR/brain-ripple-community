@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: when the first of two groups cannot be sent both stay, and work that ends later sends neither
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index d445bef..7159ca4 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -282,7 +282,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+       fillFrom(first, left);
+       return true;
+     }
+-    setQueue(holdAll);
++    setQueue(items => items.map(item => item.id === first.id ? { ...item, state: 'held' } : item));
+     return false;
+   }
+ 

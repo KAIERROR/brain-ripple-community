@@ -28,6 +28,7 @@ import { driveQaTools, fixtureRepoTools, ghRepoTools, kbQaTools } from './kb-qa.
 import { changeDraftTools } from './change-drafts-qa.ts';
 import { memoryQaTools } from './memory-qa.ts';
 import { tableQaTools } from './tables-qa.ts';
+import { keepTempFoldersSwept } from './temp-folders.ts';
 import { bootId, UseFiles } from './use-files.ts';
 import { closeUserMcps } from './user-mcp-connect.ts';
 import { userMcpKeyStore } from './user-mcp-keys.ts';
@@ -248,14 +249,20 @@ if (stdin?.channel && stdinLines) {
     secrets: () => [...stdinSecrets(stdin), ...rights.secrets()],
     log: line => { console.error(line); },
     waiting: folderWaiting(folderUse, keyFor, commands.onLeave),
-  }).catch((problem: unknown) => { console.error('[bridge] desktop channel stopped: ' + (problem as Error).name); });
+  }).catch((problem: unknown) => { console.error('[bridge] desktop channel stopped: ' + (problem as Error).name); })
+    // The app holds the other end for as long as it runs: a closed stdin means that it is gone.
+    .then(stop);
 }
+// With the app its end of stdout is gone too. Unheard, the first line written there would cut the stop short.
+if (desktop) process.stdout.on('error', stop);
 const knowledge = new AbortController();
 if (trustedOnly && values['kb-repo']?.length) console.warn('[bridge] 只執行可驗證簽章的程式：不同步 --kb-repo（需要 gh 和 git）。');
 const kbRepos = new Set(trustedOnly ? [] : (values['kb-repo'] ?? []).map(repoKey));
+const sweeping = new AbortController();
+if (values['kb-fixture'] === undefined) keepTempFoldersSwept(sweeping.signal);
 const kbSync = tokenFile || tokenStdin || values['kb-fixture']
   ? runKnowledgeSync(api.origin, token, knowledge.signal, values['kb-fixture'], kbRepos) : Promise.resolve();
-function stop() { knowledge.abort(); void bridge.stop(); }
+function stop() { sweeping.abort(); knowledge.abort(); void bridge.stop(); }
 process.once('SIGINT', stop);
 process.once('SIGTERM', stop);
 // A closed terminal window. `on`: the shell and the system may each send one, and a second must not cut the stop short.
@@ -269,7 +276,7 @@ try {
       process.stdout.write('BRIDGE_STATUS ' + JSON.stringify({ running: 0, member_left: true, ...(kept && { data_kept: true, kept: forgot.kept }) }) + '\n');
     }
     console.error(kept
-      ? '你已不是這個工作空間的成員，Bridge 停止接工作。有本機工作資料沒刪掉，下次啟動 Bridge 會再試一次；也可以自己刪除這些：\n'
+      ? '你已不是這個工作區的成員，Bridge 停止接工作。有本機工作資料沒刪掉，下次啟動 Bridge 會再試一次。一直刪不掉的話，可以自己處理下面這些，刪之前先看清楚：先關掉這台電腦上還開著的 Bridge。路徑結尾是「brain-ripple-conversations」的，不管是捷徑還是資料夾，都不要移走或刪掉，請找這台電腦的管理員。其他是捷徑的，只移走捷徑本身，不要刪它指到的地方（打指令時，路徑結尾不要多打「/」）；不是你的資料，不要刪，請找這台電腦的管理員：\n'
         + forgot.kept.join('\n')
       : '你已不是這個工作空間的成員。這台電腦上你在這個工作空間的工作階段和資料夾已刪除，Bridge 停止接工作。');
     process.exitCode = 3;

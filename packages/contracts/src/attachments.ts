@@ -178,7 +178,7 @@ export function attachmentDownloadHeaders(record: { id: AttachmentId; name: stri
     'Content-Type': record.mime_type,
     'Content-Disposition': `attachment; filename="${fallback}"; filename*=UTF-8''${encodeFileName(record.name)}`,
     'X-Content-Type-Options': 'nosniff',
-    'Content-Security-Policy': 'sandbox',
+    'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'; sandbox",
     'Cache-Control': 'private, no-store',
   } as const;
 }

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/member-left.test.ts
+# expect-red: the desktop app is gone and stdin closes: it takes its usual way out
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -251,7 +251,7 @@ if (stdin?.channel && stdinLines) {
+     waiting: folderWaiting(folderUse, keyFor, commands.onLeave),
+   }).catch((problem: unknown) => { console.error('[bridge] desktop channel stopped: ' + (problem as Error).name); })
+     // The app holds the other end for as long as it runs: a closed stdin means that it is gone.
+-    .then(stop);
++    .then(() => undefined);
+ }
+ // With the app its end of stdout is gone too. Unheard, the first line written there would cut the stop short.
+ if (desktop) process.stdout.on('error', stop);

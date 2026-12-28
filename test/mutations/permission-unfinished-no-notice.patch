@@ -3,12 +3,12 @@
 diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
 --- a/apps/api/src/authz-sync.ts
 +++ b/apps/api/src/authz-sync.ts
-@@ -597,8 +597,6 @@ export class AuthzSync {
+@@ -635,8 +635,6 @@
      await this.late.look(tenantId);
      const waited = this.late.longestMs(tenantId);
      if (waited === undefined) return;
 -    this.unfinished.tell(tenantId + ' waits', waited, (minutes) => 'a permission change of ' + tenantId + ' has waited '
 -      + minutes + ' minutes; it stays pending until the permission service takes it');
+     void this.notifyOnCall();
    }
  
-   /**

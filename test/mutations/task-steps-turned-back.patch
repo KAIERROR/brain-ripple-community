@@ -1,0 +1,15 @@
+# test: apps/web/src/cards/task-steps.test.tsx
+# expect-red: a reading that comes back late does not turn a further one back
+diff --git a/apps/web/src/s5a-api.ts b/apps/web/src/s5a-api.ts
+index 9bdcb56f9d..26d5140880 100644
+--- a/apps/web/src/s5a-api.ts
++++ b/apps/web/src/s5a-api.ts
+@@ -195,7 +195,7 @@
+       if (last <= asked.after) return;
+       // Another reading of the same task may have added some of these in the meantime.
+       read.steps.push(...page.items.flatMap(item => item.type === 'step' && item.seq > read.after ? [item] : []));
+-      read.after = Math.max(read.after, last);
++      read.after = last;
+       more = page.has_more;
+     }
+   },

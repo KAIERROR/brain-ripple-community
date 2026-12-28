@@ -1,3 +1,4 @@
+import { desktopKeyRepairText } from '@brain-ripple/contracts/desktop';
 import { listen } from '@tauri-apps/api/event';
 import { useEffect, useState } from 'react';
 import { z } from 'zod';
@@ -5,6 +6,8 @@ import { z } from 'zod';
 import { DesktopMismatch, desktopInvoke as invoke } from './desktop-ipc.tsx';
 import { builtInBridgeText, readBuiltInBridge } from './desktop-settings.tsx';
 import type { BuiltInBridge } from './desktop-settings.tsx';
+import { createLoader } from './hooks/core.ts';
+import { tauriDesktop } from './this-mac/desktop-api.ts';
 
 declare global {
   interface Window { __BRAIN_RIPPLE_SURFACE__?: string }
@@ -74,20 +77,34 @@ const collapsedText: Partial<Record<BuiltInBridge['phase'], string>> = {
 };
 
 /** What the collapsed bar says (design 4-1); count only while the screen is shared. */
-export function notchLine(view: NotchView, bridge: BuiltInBridge | undefined) {
+export function notchLine(view: NotchView, bridge: BuiltInBridge | undefined, repairNeeded = false) {
   const running = bridge?.running ?? 0;
   if (view.content === 'count_only') return running ? `${String(running)} 件工作進行中` : 'Brain Ripple';
   if (bridge?.work_may_run) return view.expanded ? builtInBridgeText(bridge) : '本機工作可能沒停，請重新開機';
   if (bridge && bridge.phase !== 'running') return (view.expanded ? undefined : collapsedText[bridge.phase]) ?? builtInBridgeText(bridge);
+  if (repairNeeded && !running) return desktopKeyRepairText;
   return running ? `${String(running)} 件工作進行中` : 'Brain Ripple';
 }
 
-export function NotchShell({ view, bridge, onExpand, onCollapse, onOpenApp }: {
-  view: NotchView; bridge: BuiltInBridge | undefined;
+/** Asks the app for a window as high as the expanded card needs: when the card opens, and again whenever its content takes
+ * more or less room. The card is never lower than the window, so what is measured is the end of its content. */
+function askForHeight(content: HTMLDivElement | null) {
+  const card = content?.parentElement;
+  if (!content || !card) return undefined;
+  const observer = new ResizeObserver(() => {
+    const end = content.getBoundingClientRect().bottom + parseFloat(getComputedStyle(card).paddingBottom);
+    void notchResize(Math.ceil(end - card.getBoundingClientRect().top)).catch(() => undefined);
+  });
+  observer.observe(content);
+  return () => { observer.disconnect(); };
+}
+
+export function NotchShell({ view, bridge, repairNeeded = false, onExpand, onCollapse, onOpenApp }: {
+  view: NotchView; bridge: BuiltInBridge | undefined; repairNeeded?: boolean;
   onExpand: () => void; onCollapse: () => void; onOpenApp: () => void;
 }) {
   if (view.content === 'hidden') return null;
-  const line = notchLine(view, bridge);
+  const line = notchLine(view, bridge, repairNeeded);
   if (!view.expanded) {
     return (
       <button type="button" className="notch-bar" aria-label="展開 Brain Ripple 狀態" onClick={onExpand}>
@@ -97,11 +114,15 @@ export function NotchShell({ view, bridge, onExpand, onCollapse, onOpenApp }: {
   }
   return (
     <section className="notch-card" aria-label="Brain Ripple 狀態">
-      <p>{line}</p>
-      {view.content === 'count_only' && <p className="muted">分享畫面時不顯示內容，也不能在這裡核准。</p>}
-      <div className="form-actions">
-        <button type="button" onClick={onOpenApp}>在 App 中看</button>
-        <button type="button" onClick={onCollapse}>收起</button>
+      <div ref={askForHeight}>
+        <p>{line}</p>
+        {view.content === 'full' && repairNeeded && bridge?.phase === 'running' && bridge.running > 0 &&
+          <p>{desktopKeyRepairText}</p>}
+        {view.content === 'count_only' && <p className="muted">分享畫面時不顯示內容，也不能在這裡核准。</p>}
+        <div className="form-actions">
+          <button type="button" onClick={onOpenApp}>在 App 中看</button>
+          <button type="button" onClick={onCollapse}>收起</button>
+        </div>
       </div>
     </section>
   );
@@ -110,13 +131,22 @@ export function NotchShell({ view, bridge, onExpand, onCollapse, onOpenApp }: {
 export function NotchSurface() {
   const [view, setView] = useState<NotchView>();
   const [bridge, setBridge] = useState<BuiltInBridge>();
+  const [repairNeeded, setRepairNeeded] = useState(false);
   useEffect(() => {
     document.documentElement.style.background = 'transparent';
     document.body.style.background = 'transparent';
     let active = true;
     void readNotchView().then(value => { if (active) setView(value); }, () => undefined);
     const stop = listen('notch://view', event => { if (active) setView(notchView.parse(event.payload)); });
+    const desktop = tauriDesktop();
+    const repair = createLoader({
+      load: () => desktop.call('this_bridge', {}),
+      onData: value => { setRepairNeeded(value.repair_needed); },
+      // A failed read keeps the last answer.
+      onError: () => undefined,
+    });
     const poll = () => {
+      repair.run();
       void readBuiltInBridge().then(value => {
         if (!active || !value) return;
         setBridge(value);
@@ -126,10 +156,10 @@ export function NotchSurface() {
     };
     poll();
     const timer = setInterval(poll, 3000);
-    return () => { active = false; clearInterval(timer); void stop.then(unlisten => { unlisten(); }); };
+    return () => { active = false; clearInterval(timer); repair.stop(); void stop.then(unlisten => { unlisten(); }); };
   }, []);
   if (!view) return null;
-  return <NotchShell view={view} bridge={bridge}
+  return <NotchShell view={view} bridge={bridge} repairNeeded={repairNeeded}
     onExpand={() => { void notchExpand().then(setView, () => undefined); }}
     onCollapse={() => { void notchCollapse().then(setView, () => undefined); }}
     onOpenApp={() => { void notchOpenApp(); }} />;

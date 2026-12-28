@@ -1,14 +1,13 @@
 # test: apps/bridge/test/extensions.test.ts
 # expect-red: another server in the settings since then stays off, and the server is told about the one it agreed to
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
-index 12d8fde68..a563c3468 100644
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -339,7 +339,6 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
-       throw new Refused('refused');
-     }
+@@ -382,7 +382,6 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
+     prepared.delete(id);
+     if (entry?.accepted && now.blocked.some(isFrom(entry))) throw new Refused('refused');
      if (entry) await turnOff(root, now.state, entry);
 -    else if (copy) await write(root, toTell(now.state, [copy], person));
-     prepared.delete(id);
      mustStillHave(right);
      throw new Refused('refused');
+   }

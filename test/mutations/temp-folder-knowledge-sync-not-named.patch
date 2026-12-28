@@ -1,0 +1,15 @@
+# test: apps/bridge/test/temp-folders.test.ts
+# expect-red: a knowledge sync clones into a folder named after this process and deletes it
+diff --git a/apps/bridge/src/kb-sync.ts b/apps/bridge/src/kb-sync.ts
+index e46851c..af598c4 100644
+--- a/apps/bridge/src/kb-sync.ts
++++ b/apps/bridge/src/kb-sync.ts
+@@ -102,7 +102,7 @@ export async function syncKnowledgeOnce(apiUrl: string, token: string, signal: A
+     return true;
+   }
+ 
+-  const temp = fixture ? undefined : await makeTempFolder('vault');
++  const temp = fixture ? undefined : await (await import('node:fs/promises')).mkdtemp((await import('node:os')).tmpdir() + '/brain-ripple-vault-');
+   try {
+     let vault = fixture ?? '';
+     if (temp) {

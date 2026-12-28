@@ -57,6 +57,7 @@ export interface Fake {
   phase?: string; workMayRun?: boolean; keysLeft?: boolean; refuse?: string; login?: string; server?: string; kept?: string[];
   computerUse?: DesktopOutput<'computer_use_get'>;
   settings?: DesktopSettings; folders?: DesktopOutput<'folders_list'>;
+  repairNeeded?: boolean;
   /** The page is the window at the camera housing, on a Mac that has one (desktopNotch). */
   notch?: boolean;
   /** The Agent's own browser on this Mac; pressing its buttons moves it on, or fails with refusePress. */
@@ -90,6 +91,9 @@ function fakeApp(fake: Fake & { protocol: number }) {
         if (command === 'bridge_status') {
           return Promise.resolve({ phase, running: 0, keys_left: fake.keysLeft ?? false, work_may_run: fake.workMayRun ?? false });
         }
+        if (command === 'this_bridge' && fake.repairNeeded !== undefined) {
+          return Promise.resolve({ bridge_id: 'brg_fake', repair_needed: fake.repairNeeded });
+        }
         // Only for the app's own page (desktopHome): the server's page may not call these (server.rs REMOTE_COMMANDS).
         if (command === 'server_connection' && server) return connection();
         if (command === 'bridge_kept' && fake.kept) return Promise.resolve(fake.kept);
@@ -101,7 +105,7 @@ function fakeApp(fake: Fake & { protocol: number }) {
           expanded = command === 'notch_expand';
           return notchView();
         }
-        if (fake.notch && command === 'notch_report') return Promise.resolve(null);
+        if (fake.notch && (command === 'notch_report' || command === 'notch_resize')) return Promise.resolve(null);
         // listen() of @tauri-apps/api/event: the number of the listener.
         if (fake.notch && command === 'plugin:event|listen') return Promise.resolve(1);
         // Both delete the token, so the Mac is not paired afterwards (lib.rs).
