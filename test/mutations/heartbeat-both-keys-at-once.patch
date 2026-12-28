@@ -1,0 +1,15 @@
+# test: apps/api/test/dm-bridge.integration.ts
+# expect-red: a heartbeat carries local_key for a local tier and only local_key_off for a guest
+diff --git a/apps/api/src/local-scope.ts b/apps/api/src/local-scope.ts
+index dafc307fe..460be77e6 100644
+--- a/apps/api/src/local-scope.ts
++++ b/apps/api/src/local-scope.ts
+@@ -75,7 +75,7 @@ export async function heartbeatLocalKey(tx: DbTransaction, session: DbSession, p
+   const tier = await tierNow(tx);
+   if (tier === null) return {};
+   const key = localKey(pepper, session.tenantId, session.userId);
+-  return localTiers.has(tier) ? { local_key: key } : { local_key_off: key };
++  return localTiers.has(tier) ? { local_key: key, local_key_off: key } : { local_key_off: key };
+ }
+ 
+ const levelsUp: readonly DataLevel[] = ['public', 'internal', 'confidential', 'secret'];
