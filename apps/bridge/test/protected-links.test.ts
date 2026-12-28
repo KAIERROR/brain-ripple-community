@@ -165,6 +165,7 @@ describe('a protected name that leads anywhere else: the folder is read only for
     ['a pattern in the folder of the link', 'app/[slug]/.claude', unclear, ['config/claude/', ['app/[slug]/.claude', '../../config/claude']]],
     ['a circle', '.claude', unclear, [['one', 'two'], ['two', 'one'], ['.claude', 'one']]],
     ['a way through a file', '.claude', unclear, ['file', ['.claude', 'file/x']]],
+    ['back out of a place that is not there', '.claude', unclear, ['config/claude/', ['.claude', 'none/../config/claude']]],
   ] as const)('%s', async (_, at, reason, items) => {
     await fill(a, 'other.txt', ...items);
     await fill(b, 'other.txt');
@@ -192,6 +193,21 @@ describe('a protected name that leads anywhere else: the folder is read only for
     expect(links.notices).toEqual([`資料夾「c」這次只能看，不能改：資料夾「a」裡的 \`.claude\` ${reason}`]);
     expect(await writing(join(c, 'other.txt'), list, links)).toBe(closedThisRun);
     expect(await writing(join(b, 'other.txt'), list, links)).toBe('allow');
+  });
+
+  it('a place outside every folder that cannot be opened: the folder with the link', async () => {
+    if (process.getuid?.() === 0) return; // root opens anything
+    const outsideAll = join(base, 'elsewhere');
+    await mkdir(outsideAll);
+    await fill(a, ['.claude', outsideAll]);
+    await chmod(outsideAll, 0);
+    try {
+      const links = await lookAt([entry(a, 'read_write', '報告'), entry(b)]);
+      expect(links.closed).toEqual([a]);
+      expect(links.notices).toEqual([`資料夾「報告」這次只能看，不能改：裡面的 \`.claude\` ${unclear}`]);
+    } finally {
+      await chmod(outsideAll, 0o700);
+    }
   });
 
   it('it stays so for the whole run, also when the settings change', async () => {
@@ -317,6 +333,12 @@ describe('the run does not start', () => {
     await fill(cwd, ...items);
     expect((await checkLinks({ cwd })).refusal)
       .toBe('跑本機工作的 Mac 上，工作資料夾裡的 `sub/.claude` 是捷徑，沒辦法確認它指到哪裡，所以本機工作沒有開始。拿掉這個捷徑，再交辦一次。');
+  });
+
+  it('the reserved name is in use in the task folder', async () => {
+    await fill(cwd, 'config/claude/', ['sub/.claude', '../config/claude'], 'sub/.brain-ripple-reserved');
+    expect((await checkLinks({ cwd })).refusal).toBe('跑本機工作的 Mac 上，工作資料夾裡的 `sub/.brain-ripple-reserved` 用了 Brain Ripple 保留的名稱，'
+      + '所以本機工作沒有開始。先看過是不是你要的東西，再改名或移到別的地方，然後再交辦一次。');
   });
 
   it('the task folder was not looked at to its end', async () => {
