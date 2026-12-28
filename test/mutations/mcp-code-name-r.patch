@@ -1,0 +1,14 @@
+# test: packages/contracts/src/mcp-identity.test.ts
+# expect-red: has the program R -e
+diff --git a/packages/contracts/src/mcp-identity.ts b/packages/contracts/src/mcp-identity.ts
+--- a/packages/contracts/src/mcp-identity.ts
++++ b/packages/contracts/src/mcp-identity.ts
+@@ -416,7 +416,7 @@
+   runner(['lua', 'luajit'], { code: 'e', value: 'ljO' }),
+   runner(['php'], { code: 'rRBE', value: 'cdfFSt', long: ['--run', '--process-code', '--process-begin', '--process-end'] }),
+   runner(['node', 'nodejs'], { words: ['-e', '-p', '-pe'], long: ['--eval', '--print'] }),
+-  runner(['rscript', 'R'], { words: ['-e'] }),
++  runner(['rscript'], { words: ['-e'] }),
+   runner(['deno'], { words: ['eval'], long: ['--eval'] }),
+ ];
+ 

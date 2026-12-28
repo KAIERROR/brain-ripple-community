@@ -281,6 +281,18 @@ describe('starting the servers with their keys', () => {
     }
   });
 
+  it('a command with code in it is told apart from a changed one, and the keychain is not asked', async () => {
+    const store = userMcpKeyStore();
+    const server = await stdio('coded');
+    await store.save(server.id, server.accepted.server_key, { env: { FAKE_KEY: secret }, headers: {} });
+    keychain.argv.length = 0;
+    for (const [argv, reason] of [[['python', '-c', 'mark_x7()'], 'code_in_command'], [['python', 'other.py'], 'changed']] as const) {
+      expect(await userMcpEntries([{ ...server, address: { transport: 'stdio', argv, cwd: dir } }], store))
+        .toEqual({ entries: [], failed: [{ server_key: server.accepted.server_key, reason }] });
+      expect(keychain.argv).toEqual([]);
+    }
+  });
+
   it('a keychain that cannot be read leaves that server out, with no other source', async () => {
     const store = userMcpKeyStore();
     const [locked, open] = [await stdio('locked'), await stdio('open', false)];
