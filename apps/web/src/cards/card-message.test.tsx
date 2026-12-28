@@ -50,7 +50,7 @@ test('the record of an Agent no longer usable draws the message of a card as pla
 });
 
 test('the message of a card that ends like a reply cut short stays plain words', () => {
-  const task = { id: 'tsk_fake', status: 'done', result: '完整結果（假資料）' } as AgentTask;
+  const task = { id: 'tsk_fake', status: 'done', result: '完整結果（假資料）' } as unknown as AgentTask;
   const ending = { ...message, body: opening + rest + dmCutNotice, task_id: task.id };
   // The same words without a card are such a reply, so only the card keeps them plain.
   expect(turn({ ...ending, approval_id: null }, [task])).toContain('dm-cut-notice');
