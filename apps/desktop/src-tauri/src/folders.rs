@@ -73,7 +73,7 @@ pub fn widening(current: &Value, input: &Value) -> Vec<&'static str> {
     if let Some(level) = changed("max_data_level") {
         match (rank(current.get("max_data_level")), rank(Some(level))) {
             (Some(now), Some(next)) if next < now => {}
-            _ => out.push("提高資料等級上限"),
+            _ => out.push("提高資料等級標示"),
         }
     }
     out
@@ -782,11 +782,17 @@ mod tests {
         );
         assert_eq!(
             widening(&folder, &json!({ "max_data_level": "confidential" })),
-            vec!["提高資料等級上限"]
+            vec!["提高資料等級標示"]
         );
         assert_eq!(
             widening(&folder, &json!({ "max_data_level": "secret" })),
-            vec!["提高資料等級上限"]
+            vec!["提高資料等級標示"]
+        );
+        // One step up from the lowest level is asked about too.
+        let public = json!({ "max_data_level": "public" });
+        assert_eq!(
+            widening(&public, &json!({ "max_data_level": "internal" })),
+            vec!["提高資料等級標示"]
         );
         assert_eq!(
             widening(&folder, &json!({ "access": "admin" })),

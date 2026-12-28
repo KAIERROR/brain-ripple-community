@@ -1,0 +1,15 @@
+# test: apps/web/src/this-mac/this-mac.test.tsx
+# expect-red: a synced folder warns that written files upload; the default is read-only, public, staff only
+diff --git a/apps/web/src/this-mac/folders.tsx b/apps/web/src/this-mac/folders.tsx
+index 9161114e95..2b0ac0eb83 100644
+--- a/apps/web/src/this-mac/folders.tsx
++++ b/apps/web/src/this-mac/folders.tsx
+@@ -138,7 +138,7 @@ export function AddFolder({ picked, onAdd, onCancel }: {
+   return (
+     <form className="entry-form" aria-label="授權這個資料夾" onSubmit={event => { event.preventDefault(); }}>
+       <p><strong>{picked.path}</strong></p>
+-      {picked.synced_cloud && <p className="warning" role="note">這個資料夾在同步雲碟裡：Agent 寫進去的檔案會上傳到雲端。機密以上的東西不要放進這個資料夾。</p>}
++      {picked.synced_cloud && <p className="warning" role="note">這個資料夾在同步雲碟裡：Agent 寫進去的檔案會上傳到雲端。建議最高等級設成「內部」以下。</p>}
+       <fieldset>
+         <legend>權限</legend>
+         {(['read', 'read_write'] as const).map(value => (
