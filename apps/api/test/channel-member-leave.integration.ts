@@ -4,11 +4,13 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { sql } from 'kysely';
 import { staffRequestResult } from '@brain-ripple/contracts/a2a';
-import { channelRecord, mentionToken, messageRecord, unreadSummary } from '@brain-ripple/contracts/chat';
+import { agentList } from '@brain-ripple/contracts/agents';
+import { channelRecord, mentionToken, messagePage, messageRecord, unreadSummary } from '@brain-ripple/contracts/chat';
 import { kbSearchResult } from '@brain-ripple/contracts/kb';
 import { orgUnitDetail } from '@brain-ripple/contracts/org-units';
 import { messageSearchResult } from '@brain-ripple/contracts/search';
-import { admin, subject, sync, world } from './limited-knowledge-world.ts';
+import { tableDetail, tableList, tableQaPage } from '@brain-ripple/contracts/tables';
+import { admin, orchestrator, subject, sync, world } from './limited-knowledge-world.ts';
 import type { World } from './limited-knowledge-world.ts';
 import { settled } from './fga-test.ts';
 
@@ -349,6 +351,302 @@ void test('a person taken out reads nothing of the channel: not by search, a men
   assert.equal((await kbTool()).includes(docId), false, 'the Agent tool finds nothing of the channel knowledge');
   await f.finish(run, 'mate');
   assert.equal(await askAgent(), false, 'an Agent run brings in nothing of the channel');
+});
+
+const leaveTask = async (f: World, id: string) => {
+  const row = (await sql<{ status: string; status_message_id: string | null; error_kind: string | null;
+    context_note: string | null; channel_id: string | null; message_ids: string[] }>`select t.status, t.status_message_id, t.error_kind,
+    t.context_note, h.body->'context'->>'channel_id' as channel_id, h.body->'context'->'message_ids' as message_ids
+    from agent_tasks t join handoffs h on h.tenant_id = t.tenant_id and h.id = t.handoff_id
+    where t.tenant_id = ${f.tenantId} and t.id = ${id}`.execute(admin)).rows[0];
+  assert.ok(row, 'the channel task exists');
+  return row;
+};
+
+const postToRoom = async (f: World, who: string, channel: string, topic: string, body: string) => {
+  const sent = await f.call(who, '/channels/' + channel + '/messages', { topic, body });
+  assert.equal(sent.status, 201, sent.text);
+  return messageRecord.parse(sent.json);
+};
+
+const roomMessages = async (f: World, who: string, channel: string, topic: string) => {
+  const result = await f.call(who, '/channels/' + channel + '/messages?limit=100&topic=' + encodeURIComponent(topic));
+  assert.equal(result.status, 200, result.text);
+  return messagePage.parse(result.json).items;
+};
+
+const teamMention = async (f: World, position: 'inner' | 'outer' = 'inner') => {
+  const id = await f.agent('boss', 'team', position);
+  for (const who of ['mate', 'lead']) {
+    const listed = await f.call(who, '/agents?kind=team');
+    assert.equal(listed.status, 200, listed.text);
+    assert.ok(agentList.parse(listed.json).items.some((agent) => agent.id === id), who + ' can use the team Agent');
+  }
+  const row = (await sql<{ name: string }>`select name from agents where tenant_id = ${f.tenantId} and id = ${id}`
+    .execute(admin)).rows[0];
+  return { id, token: '@[' + row.name + '](' + id + ')' };
+};
+
+const askInRoom = async (f: World, channel: string, topic: string, token: string, prompt = 'Summarize the fixture') => {
+  const message = await postToRoom(f, 'mate', channel, topic, token + ' ' + prompt);
+  const rows = (await sql<{ id: string }>`select t.id from agent_tasks t
+    join handoffs h on h.tenant_id = t.tenant_id and h.id = t.handoff_id
+    where t.tenant_id = ${f.tenantId} and h.body->'entry'->>'message_id' = ${message.id}`.execute(admin)).rows;
+  assert.equal(rows.length, 1, 'the mention starts one task');
+  return rows[0].id;
+};
+
+const claimAsMate = async (f: World, id: string) => {
+  const given = await f.claim('mate');
+  assert.equal(given.id, id);
+  return given;
+};
+
+const handToHelper = async (f: World, parent: string, helper: string) => {
+  const handed = await f.send('mate', parent, { type: 'handoff_request', to_agent_id: helper,
+    title: 'Continue the fixture task', instructions: 'Review the synthetic notes', action_level: 'A0' });
+  assert.equal(handed.outcome, 'allowed', JSON.stringify(handed));
+  assert.ok(handed.task_id);
+  assert.equal((await leaveTask(f, handed.task_id)).status, 'queued');
+  return handed.task_id;
+};
+
+const makeFixtureTable = async (f: World, name: string, channel?: string) => {
+  const created = await f.call('boss', '/tables', { name, scope: channel ? 'channel' : 'tenant',
+    ...(channel && { channel_id: channel }), data_level: 'internal', columns: [{ name: 'Note', kind: 'text', position: 0 }] });
+  assert.equal(created.status, 201, created.text);
+  return tableDetail.parse(created.json);
+};
+
+const addFixtureRow = async (f: World, table: Awaited<ReturnType<typeof makeFixtureTable>>, note: string) => {
+  const inserted = await f.call('boss', '/tables/' + table.id + '/rows', { rows: [{ [table.columns[0].id]: note }] });
+  assert.equal(inserted.status, 201, inserted.text);
+};
+
+const privateTaskFixture = async () => {
+  const f = await world(people);
+  const channelDoc = await f.doc('team');
+  const companyDoc = await f.doc('open');
+  const channel = await teamRoom(f, channelDoc);
+  const channelTable = await makeFixtureTable(f, 'Channel notes', channel);
+  const companyTable = await makeFixtureTable(f, 'Company notes');
+  await addFixtureRow(f, channelTable, 'Original channel note');
+  await addFixtureRow(f, companyTable, 'Original company note');
+  const agent = await teamMention(f);
+  const helper = await f.agent('mate');
+  const topic = 'Project notes';
+  await f.heartbeat('mate');
+  const prior = await postToRoom(f, 'boss', channel, topic, 'Original project message');
+  const parent = await askInRoom(f, channel, topic, agent.token, subject);
+  const task = await leaveTask(f, parent);
+  assert.equal(task.status, 'queued');
+  assert.equal(task.channel_id, channel);
+  assert.ok(task.message_ids.includes(prior.id));
+  await claimAsMate(f, parent);
+  const child = await handToHelper(f, parent, helper);
+  return { f, channel, channelDoc, companyDoc, channelTable, companyTable, parent, child, topic };
+};
+
+type PrivateTaskFixture = Awaited<ReturnType<typeof privateTaskFixture>>;
+
+const newChannelContent = { message: 'violet fixture message', document: 'copper fixture document', row: 'maple fixture row' };
+
+const removeMateAndAddContent = async ({ f, channel, topic, channelTable }: PrivateTaskFixture) => {
+  const out = await remove(f, 'boss', channel, 'mate');
+  assert.equal(out.status, 204, out.text);
+  await postToRoom(f, 'boss', channel, topic, newChannelContent.message);
+  await f.doc('team', { body: subject + ' ' + newChannelContent.document });
+  await addFixtureRow(f, channelTable, newChannelContent.row);
+};
+
+const documentsFor = async (f: World, id: string) => {
+  const result = await f.bridgeCall('mate', '/tasks/' + id + '/kb/search', { query: subject, limit: 10 });
+  assert.equal(result.status, 200, result.text);
+  return kbSearchResult.parse(result.json).items;
+};
+
+const tablesFor = async (f: World, id: string) => {
+  const result = await f.bridgeCall('mate', '/tasks/' + id + '/tables/list');
+  assert.equal(result.status, 200, result.text);
+  return tableList.parse(result.json).items;
+};
+
+const taskTableRows = (f: World, task: string, table: string) =>
+  f.bridgeCall('mate', '/tasks/' + task + '/tables/' + table + '/query');
+
+const assertCurrentChannelAccess = async ({ f, channelTable, companyTable }: PrivateTaskFixture, task: string, claimText: string) => {
+  for (const text of Object.values(newChannelContent)) assert.ok(!claimText.includes(text), text);
+  assert.deepEqual(await documentsFor(f, task), []);
+  assert.deepEqual(await tablesFor(f, task), []);
+  for (const table of [channelTable, companyTable]) {
+    const rows = await taskTableRows(f, task, table.id);
+    assert.equal(rows.status, 404, rows.text);
+  }
+};
+
+void test('removing a private channel member stops work with thread references and limits work that can finish', async () => {
+  const fixture = await privateTaskFixture();
+  const { f, channel, channelTable, parent, child, topic } = fixture;
+  const directBefore = await f.call('mate', '/tables/' + channelTable.id);
+  assert.equal(directBefore.status, 200, directBefore.text);
+  const firstTopic = 'First message';
+  const agent = await teamMention(f, 'outer');
+  // The ask is the first message in its topic. Its Agent can take the request while the channel is above its reading level.
+  await sql`update channels set data_level = 'confidential' where tenant_id = ${f.tenantId} and id = ${channel}`.execute(admin);
+  await pushChannel(f, channel);
+  const first = await askInRoom(f, channel, firstTopic, agent.token, subject);
+  const firstTask = await leaveTask(f, first);
+  assert.deepEqual([firstTask.status, firstTask.context_note, firstTask.channel_id, firstTask.message_ids],
+    ['queued', 'agent_level', null, []]);
+
+  await removeMateAndAddContent(fixture);
+  const report = await f.bridgeCall('mate', '/tasks/' + parent + '/events', { events: [{ type: 'step', label: 'Review notes' }] });
+  assert.equal(report.status, 403, report.text);
+  const failed = await leaveTask(f, parent);
+  assert.deepEqual([failed.status, failed.error_kind], ['failed', 'permission']);
+  assert.equal((await leaveTask(f, child)).status, 'queued');
+
+  const direct = await f.call('mate', '/tables/' + channelTable.id);
+  assert.equal(direct.status, 404, direct.text);
+  for (const [id, thread] of [[child, topic], [first, firstTopic]]) {
+    const claim = await claimAsMate(f, id);
+    await assertCurrentChannelAccess(fixture, id, claim.text);
+    const before = await roomMessages(f, 'boss', channel, thread);
+    const post = await f.send('mate', id, { type: 'agent_message', to_agent_ids: [], body: 'A new fixture note' });
+    assert.equal(post.outcome, 'denied', JSON.stringify(post));
+    await f.finish(id, 'mate', 'Fixture work completed');
+    assert.equal((await leaveTask(f, id)).status, 'succeeded');
+    const after = await roomMessages(f, 'boss', channel, thread);
+    assert.deepEqual(after.map((message) => message.id), before.map((message) => message.id));
+  }
+});
+
+void test('a private channel member can use the shared documents and tables and finish a follow-up in the channel', async () => {
+  const { f, channel, channelDoc, companyDoc, channelTable, companyTable, child, topic } = await privateTaskFixture();
+  await claimAsMate(f, child);
+  const documents = await documentsFor(f, child);
+  for (const id of [channelDoc, companyDoc]) assert.ok(documents.some((item) => item.doc.id === id), id);
+  const tables = await tablesFor(f, child);
+  for (const table of [channelTable, companyTable]) {
+    assert.ok(tables.some((item) => item.id === table.id), table.name);
+    const rows = await taskTableRows(f, child, table.id);
+    assert.equal(rows.status, 200, rows.text);
+    assert.equal(tableQaPage.parse(rows.json).items.length, 1, table.name);
+  }
+  const before = await roomMessages(f, 'boss', channel, topic);
+  await f.finish(child, 'mate', 'Fixture follow-up completed');
+  const after = await roomMessages(f, 'boss', channel, topic);
+  assert.equal(after.length, before.length + 1);
+  assert.equal(after.find((message) => !before.some((old) => old.id === message.id))?.kind, 'agent_summary');
+});
+
+void test('claiming a private channel follow-up while a member is removed uses current channel access', async (t) => {
+  const fixture = await privateTaskFixture();
+  const { f, child } = fixture;
+  const assemble = orchestrator.assembleContext.bind(orchestrator);
+  let changed = false;
+  const gate = t.mock.method(orchestrator, 'assembleContext', async (...args: Parameters<typeof assemble>) => {
+    if (args[1].tenantId === f.tenantId && !changed) {
+      changed = true;
+      await removeMateAndAddContent(fixture);
+    }
+    return assemble(...args);
+  });
+  const claim = await claimAsMate(f, child).finally(() => gate.mock.restore());
+  assert.equal(changed, true, 'membership changes before the claim reads its context');
+  await assertCurrentChannelAccess(fixture, child, claim.text);
+  await f.finish(child, 'mate');
+});
+
+void test('leaving a public channel keeps an online task running and its result off the channel', async () => {
+  const f = await world(people);
+  const channel = await room(f, ['mate', 'lead'], 'public');
+  const agent = await teamMention(f, 'outer');
+  await f.heartbeat('mate');
+  const start = async (topic: string) => {
+    const prior = await postToRoom(f, 'boss', channel, topic, 'Original public message');
+    const id = await askInRoom(f, channel, topic, agent.token);
+    const task = await leaveTask(f, id);
+    assert.deepEqual([task.status, task.status_message_id, task.channel_id], ['queued', null, channel]);
+    assert.ok(task.message_ids.includes(prior.id));
+    await claimAsMate(f, id);
+    return id;
+  };
+
+  const controlTopic = 'Result while a member';
+  const control = await start(controlTopic);
+  const beforeControl = await roomMessages(f, 'lead', channel, controlTopic);
+  const controlSummary = 'Public member fixture result';
+  await f.finish(control, 'mate', controlSummary);
+  const afterControl = await roomMessages(f, 'lead', channel, controlTopic);
+  assert.equal(afterControl.length, beforeControl.length + 1);
+  assert.ok(afterControl.some((message) => message.kind === 'agent_summary' && message.body.includes(controlSummary)));
+
+  const topic = 'Result after leaving';
+  const id = await start(topic);
+  const left = await remove(f, 'mate', channel, 'mate');
+  assert.equal(left.status, 204, left.text);
+  assert.equal((await leaveTask(f, id)).status, 'running');
+  const before = await roomMessages(f, 'lead', channel, topic);
+  await f.finish(id, 'mate', 'Public former member fixture result');
+  assert.equal((await leaveTask(f, id)).status, 'succeeded');
+  const after = await roomMessages(f, 'lead', channel, topic);
+  assert.deepEqual(after.map((message) => message.id), before.map((message) => message.id));
+});
+
+void test('a public channel waiting line shows result details only when the task finishes for a current member', async () => {
+  const f = await world(people);
+  const channel = await room(f, ['mate', 'lead'], 'public');
+  const agent = await teamMention(f, 'outer');
+  await f.heartbeat('mate');
+  const startWaiting = async (topic: string) => {
+    await sql`update bridges set last_seen_at = now() - interval '1 hour'
+      where tenant_id = ${f.tenantId} and owner_id = ${f.ids.mate}`.execute(admin);
+    const id = await askInRoom(f, channel, topic, agent.token);
+    const task = await leaveTask(f, id);
+    assert.equal(task.status, 'waiting_bridge');
+    assert.ok(task.status_message_id);
+    const messages = await roomMessages(f, 'lead', channel, topic);
+    const line = messages.find((message) => message.id === task.status_message_id);
+    assert.ok(line);
+    assert.deepEqual([line.kind, line.body], ['agent_summary', 'mate 交辦的工作等待中。']);
+    const latestHuman = (await sql<{ has_later: boolean }>`select exists (
+      select from messages m join messages status on status.tenant_id = m.tenant_id and status.id = ${line.id}
+      where m.tenant_id = ${f.tenantId} and m.channel_id = ${channel} and m.topic = ${topic}
+        and m.kind = 'user' and m.deleted_at is null and m.seq > status.seq) as has_later`.execute(admin)).rows[0];
+    assert.equal(latestHuman.has_later, false);
+    return { id, line: line.id, messages: messages.map((message) => message.id) };
+  };
+  const details = async (id: string) => (await sql<{ body: string }>`select body from agent_summary_details
+    where tenant_id = ${f.tenantId} and message_id = ${id}`.execute(admin)).rows;
+
+  const controlTopic = 'Waiting result while a member';
+  const control = await startWaiting(controlTopic);
+  await claimAsMate(f, control.id);
+  const controlSummary = 'Orange fixture summary';
+  await f.finish(control.id, 'mate', controlSummary);
+  const controlDetails = await details(control.line);
+  assert.equal(controlDetails.length, 1);
+  assert.ok(controlDetails[0].body.includes(controlSummary));
+  const visible = await roomMessages(f, 'lead', channel, controlTopic);
+  assert.deepEqual(visible.map((message) => message.id), control.messages);
+  assert.ok(visible.some((message) => message.id === control.line && message.via_agent_id === agent.id
+    && message.body.includes(controlSummary)));
+
+  const topic = 'Waiting result after removal';
+  const waiting = await startWaiting(topic);
+  const removed = await remove(f, 'boss', channel, 'mate');
+  assert.equal(removed.status, 204, removed.text);
+  await claimAsMate(f, waiting.id);
+  const summary = 'Silver fixture summary';
+  await f.finish(waiting.id, 'mate', summary);
+  assert.equal((await leaveTask(f, waiting.id)).status, 'succeeded');
+  assert.deepEqual(await details(waiting.line), []);
+  const after = await roomMessages(f, 'lead', channel, topic);
+  assert.deepEqual(after.map((message) => message.id), waiting.messages);
+  const line = after.find((message) => message.id === waiting.line);
+  assert.deepEqual([line?.body, line?.via_agent_id], ['mate 交辦的工作完成。', null]);
+  assert.ok(after.every((message) => !message.body.includes(summary)));
 });
 
 void test('a unit channel is managed from the unit, not here', async () => {
