@@ -157,10 +157,7 @@ export function serverMarks({ roots = {}, pairing, files = userMcpFiles, user = 
   function write(server: string, seen: readonly SeenPlace[]) {
     const file = join(dir, `server_${server}.json`);
     const before = new Map(placesOf(file).map(place => [samePlace(place), place]));
-    const isNew = (place: SeenPlace) => {
-      const old = before.get(samePlace(place));
-      return !old || old.note !== place.note;
-    };
+    const isNew = (place: SeenPlace) => before.get(samePlace(place))?.note !== place.note;
     if (!seen.some(isNew)) return;
     const places = [...new Map([...before, ...seen.map(place => [samePlace(place), place] as const)]).values()];
     mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -177,7 +174,7 @@ export function serverMarks({ roots = {}, pairing, files = userMcpFiles, user = 
     // At the same time: one on a disk that does not answer must not use up the time of the others.
     const found = await Promise.all(servers.map(async source => {
       const written = source.launch();
-      if (!written || written.address.transport !== 'stdio') return [];
+      if (written?.address.transport !== 'stdio') return [];
       const { env } = written.keys;
       // As deep as the folder that it starts in.
       const launch = { argv: written.address.argv, env, path: pathOf(env), cwd: join(scopes, 'any', 'mcp') };

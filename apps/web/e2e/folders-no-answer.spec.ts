@@ -3,7 +3,6 @@ import type { BrowserContext } from '@playwright/test';
 import type { DesktopOutput } from '@brain-ripple/contracts/desktop';
 import { closeContexts } from './close-contexts.ts';
 import { desktopApp, desktopCalls } from './desktop-fake.ts';
-import { sidebar } from './nav.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(() => closeContexts(contexts));
@@ -31,7 +30,6 @@ test('桌面版：資料夾一直沒有回應時，清單照樣在，按「撤�
   const wide = page.viewportSize();
   if (!wide) throw new Error('no viewport to go back to');
   await page.setViewportSize({ width: 390, height: 844 });
-  await sidebar(page).getByRole('button', { name: '收起', exact: true }).click();
   await expect(noStatus).toBeVisible();
   for (const name of ['stuck', 'other']) await expect(rows.filter({ hasText: name })).toContainText('讀不到狀態');
   await expect.poll(() => section.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);

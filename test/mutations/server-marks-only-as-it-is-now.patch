@@ -1,13 +1,13 @@
 # test: apps/bridge/test/server-marks.test.ts
 # expect-red: stays when the server is moved away, and after unpairing and pairing again
 diff --git a/apps/bridge/src/server-marks.ts b/apps/bridge/src/server-marks.ts
-index d46a0318f..f2cdb2cc3 100644
+index 0e1ccc88d9..e8a14f158b 100644
 --- a/apps/bridge/src/server-marks.ts
 +++ b/apps/bridge/src/server-marks.ts
-@@ -161,8 +161,7 @@ export function serverMarks({ roots = {}, pairing, files = userMcpFiles, user =
-       const old = before.get(samePlace(place));
-       return !old || old.note !== place.note;
-     };
+@@ -158,8 +158,7 @@ export function serverMarks({ roots = {}, pairing, files = userMcpFiles, user =
+     const file = join(dir, `server_${server}.json`);
+     const before = new Map(placesOf(file).map(place => [samePlace(place), place]));
+     const isNew = (place: SeenPlace) => before.get(samePlace(place))?.note !== place.note;
 -    if (!seen.some(isNew)) return;
 -    const places = [...new Map([...before, ...seen.map(place => [samePlace(place), place] as const)]).values()];
 +    const places = [...new Map([...seen.map(place => [samePlace(place), place] as const)]).values()];

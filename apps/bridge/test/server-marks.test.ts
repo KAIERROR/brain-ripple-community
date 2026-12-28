@@ -254,7 +254,8 @@ describe('while a server is on a disk that does not answer', () => {
     expect(await soon(store(marks).revoke({ id: 'fld_given' }), 1000)).toMatchObject({ revoked: 1 });
     expect(await store(marks).load()).toEqual([]);
     await isLookedAt();
-    await vi.waitFor(async () => { expect(await placesOf('notes')).toHaveLength(1); }, 10_000);
+    // It says what is there. With no time left for it, it can only say that something is.
+    await vi.waitFor(async () => { expect(await placesOf('notes')).toMatchObject([{ target: 'file', extension: '.db' }]); }, 10_000);
   });
 
   it('the page has its list at once', async () => {

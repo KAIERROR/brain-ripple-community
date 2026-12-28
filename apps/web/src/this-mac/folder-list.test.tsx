@@ -122,7 +122,7 @@ test('each folder says what is known of it and can be taken back, also without a
   expect(rows).toHaveLength(3);
   for (const [at, name] of names.entries()) {
     expect(rows[at]).toContain(`<strong>${name}</strong>`);
-    expect(rows[at]).toContain('>撤銷</button>');
+    expect(rows[at]).toContain('<button type="button" class="danger">撤銷</button>');
   }
   expect(rows[0]).toContain('<small class="muted">還沒讀到狀態</small>');
   expect(rows[1]).toContain('<small class="error">讀不到狀態</small>');
