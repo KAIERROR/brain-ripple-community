@@ -114,8 +114,8 @@ const below = (field: string) => '參數 ' + field + '（全文在下面）';
 const bash = (detail: string | object): Step => ({ type: 'action_request', level: 'A3', action: 'claude.Bash',
   detail: typeof detail === 'string' ? detail : JSON.stringify(detail) });
 const webFetch = (detail: object): Step => ({ ...bash(detail), action: 'claude.WebFetch' });
-/** A step in an app; its detail is the Bridge's text about it. */
-const inApp = (detail: string): Step => ({ type: 'action_request', level: 'A1', action: 'anything', detail,
+/** A step in an app; its detail is the Bridge's text about it. The server names the action after the step. */
+const inApp = (detail: string): Step => ({ type: 'action_request', level: 'A1', action: 'computer_use.launch', detail,
   computer_use: { app: { bundle_id: 'com.example.notes', name: '備忘錄' }, act: 'launch', target: '假資料', text_preview: null } });
 
 // ---- A call of an outside tool: every argument, whole ----------------------------------------------------------------
