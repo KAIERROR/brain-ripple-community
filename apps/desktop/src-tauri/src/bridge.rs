@@ -629,9 +629,8 @@ impl Supervisor {
         let (unfinished, rejected) = local_work_line(line);
         // The last words of a Bridge whose pairing was replaced are not about the new one. With no pairing, or one that
         // cannot be read, they count: unpairing deletes the token before that Bridge has ended.
-        let replaced = || {
-            matches!(read_token(self.store()), Ok(Some(now)) if fingerprint(&now) != handed)
-        };
+        let replaced =
+            || matches!(read_token(self.store()), Ok(Some(now)) if fingerprint(&now) != handed);
         let refused = rejected == Some(true) && !replaced();
         let mut inner = self.lock();
         if let Some(unfinished) = unfinished {

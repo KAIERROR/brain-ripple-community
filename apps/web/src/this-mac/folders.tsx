@@ -113,7 +113,7 @@ export function FolderSettings({ desktop }: { desktop: DesktopApi }) {
       {error && <p className="error" role="alert">{error}</p>}
       {saidNow.length > 0 && <div className="muted" role="status">{saidNow.map(text => <p key={text}>{text}</p>)}</div>}
       {withdrawn && <p className="notice" role="alert">{withdrawn}</p>}
-      {withdrawn && !list?.right.given_back && <p className="muted">{noEffectText}</p>}
+      {withdrawn && !list.right.given_back && <p className="muted">{noEffectText}</p>}
       {list?.stopping.map(item => <p key={item.id} className="notice" role="alert">{stoppingText(item, list.readAt)}</p>)}
       {folders?.length === 0 && (
         <p className="empty">還沒有授權資料夾。現在每件工作只能用它自己的暫存資料夾。</p>
