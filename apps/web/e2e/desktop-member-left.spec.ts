@@ -1,23 +1,39 @@
 import { expect, test } from '@playwright/test';
-import type { BrowserContext, Page } from '@playwright/test';
+import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { desktopCalls, desktopHome } from './desktop-fake.ts';
 import { closeContexts } from './close-contexts.ts';
+import { picture } from './picture.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(() => closeContexts(contexts));
 
 const server = 'https://brain.example.test';
-const kept = ['/Users/fake/Library/Application Support/Brain Ripple/transcripts', '/Users/fake/.brain-ripple/work'];
+// Paths like those the Bridge lists: transcripts, the data of a key, and the folder around the working folders.
+const id = '0123456789abcdef0123456789abcdef';
+const kept = [
+  `/Users/fake/.claude/projects/-private-var-folders-fa-ke00000000000000000000000000gn-T-brain-ripple-conversations-${id}`,
+  `/Users/fake/.brain-ripple/scopes/${id}`,
+  '/var/folders/fa/ke00000000000000000000000000gn/T/brain-ripple-conversations',
+];
 const sent = async (page: Page, command: string) => (await desktopCalls(page)).filter(call => call.command === command);
 const question = (page: Page, name: string) => page.getByRole('alertdialog', { name });
 
-test('桌面版：離開後還有資料沒刪掉，按「中斷配對」先問，取消就不中斷', async ({ browser }, testInfo) => {
+/** Pictures of the whole question, in the window size set in the app's config and in the smallest size it allows. */
+async function pictures(page: Page, name: string, asked: Locator) {
+  for (const [size, width, height] of [['wide', 1120, 760], ['narrow', 720, 540]] as const) {
+    await page.setViewportSize({ width, height });
+    await asked.scrollIntoViewIfNeeded();
+    await picture(page, `${name}-${size}`, [asked]);
+  }
+}
+
+test('桌面版：離開後還有資料沒刪掉，按「中斷配對」先問，取消就不中斷', async ({ browser }) => {
   const page = await desktopHome(browser, contexts, { phase: 'member_left_data_kept', server, kept });
   const asked = question(page, '確定要中斷配對嗎？');
   await page.getByRole('button', { name: '中斷配對', exact: true }).click();
   await expect(asked).toContainText('App 不會再自動刪除這些資料');
   await expect(asked.getByRole('listitem')).toHaveText(kept);
-  await page.screenshot({ path: testInfo.outputPath('member-left-disconnect-question.png') });
+  await pictures(page, 'member-left-disconnect-question', asked);
 
   await asked.getByRole('button', { name: '取消' }).click();
   await expect(asked).toHaveCount(0);
@@ -30,7 +46,7 @@ test('桌面版：離開後還有資料沒刪掉，按「中斷配對」先問�
   expect(await sent(page, 'bridge_disconnect')).toHaveLength(1);
 });
 
-test('桌面版：離開後還有資料沒刪掉，換伺服器也先問，取消就不換', async ({ browser }, testInfo) => {
+test('桌面版：離開後還有資料沒刪掉，換伺服器也先問，取消就不換', async ({ browser }) => {
   const page = await desktopHome(browser, contexts, { phase: 'member_left_data_kept', server, kept });
   const asked = question(page, '確定要變更伺服器嗎？');
   const next = 'https://other.example.test';
@@ -38,7 +54,7 @@ test('桌面版：離開後還有資料沒刪掉，換伺服器也先問，取�
   await page.getByLabel('伺服器網址').fill(next);
   await page.getByRole('button', { name: '連線', exact: true }).click();
   await expect(asked.getByRole('listitem')).toHaveText(kept);
-  await page.screenshot({ path: testInfo.outputPath('member-left-server-question.png') });
+  await pictures(page, 'member-left-server-question', asked);
 
   await asked.getByRole('button', { name: '取消' }).click();
   await expect(asked).toHaveCount(0);

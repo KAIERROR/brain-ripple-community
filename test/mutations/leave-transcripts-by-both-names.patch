@@ -1,0 +1,14 @@
+# test: apps/bridge/test/work-folder-cleanup.test.ts
+# expect-red: leaving deletes the working folder and the transcripts under its real path when both folders are real
+diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
+index e862fee..84fc4c9 100644
+--- a/apps/bridge/src/local-scope.ts
++++ b/apps/bridge/src/local-scope.ts
+@@ -178,7 +178,6 @@ export async function otherScopeFolders(own: Pick<LocalScope, 'key'> | undefined
+ export async function forgetScope(key: string, roots: ScopeRoots = {}, owners: FolderOwners = realOwners) {
+   const paths = scopePaths({ key }, roots);
+   const projects = new Set([projectFolderName(paths.cwd)]);
+-  projects.add(projectFolderName(await workFolderPlace(paths.cwd)));
+   const projectsRoot = roots.projectsRoot ?? defaultProjectsRoot();
+   // The working folder is one of the places to delete only when both checks find nothing. What they find is listed.
+   const notFolder = (await firstNotFolder(paths.work)) ?? (await firstNotOwn(paths.work, owners));

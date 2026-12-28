@@ -179,6 +179,21 @@ describe('a Bridge whose owner left the workspace', () => {
     }
   }, 40_000);
 
+  it('the terminal shows the whole text above the list of what could not be deleted', async () => {
+    const { home, temp, roots, places } = await machine('left-text');
+    const [, notes] = places.get(leaving) ?? [];
+    const transcripts = join(roots.projectsRoot, projectFolderName(await realpath(join(notes ?? '', '..'))));
+    await chmod(transcripts, 0o500);
+    try {
+      body = { error: { code: 'BRIDGE_NOT_MEMBER', message: '你已不是這個工作空間的成員。', retryable: false }, local_key: leaving };
+      const result = await runBridge(home, temp, false, appStdin, false);
+      expect(result.code).toBe(3);
+      expect(result.stderr).toContain('你已不是這個工作區的成員，Bridge 停止接工作。有本機工作資料沒刪掉，下次啟動 Bridge 會再試一次。一直刪不掉的話，可以自己處理下面這些，刪之前先看清楚：先關掉這台電腦上還開著的 Bridge。路徑結尾是「brain-ripple-conversations」的，不管是捷徑還是資料夾，都不要移走或刪掉，請找這台電腦的管理員。其他是捷徑的，只移走捷徑本身，不要刪它指到的地方（打指令時，路徑結尾不要多打「/」）；不是你的資料，不要刪，請找這台電腦的管理員：\n' + transcripts + '\n');
+    } finally {
+      await chmod(transcripts, 0o700);
+    }
+  }, 40_000);
+
   it('forgetScope removes the key\'s transcripts in the user\'s own projects folder (option b), not another key\'s', async () => {
     const { roots, places } = await machine('direct');
     await forgetScope(leaving, roots);
