@@ -1,4 +1,5 @@
 import { maskedText, privateKeyOpen, privateKeyRest } from '@brain-ripple/audit';
+import type { ComputerUseRequest } from '@brain-ripple/contracts/desktop';
 
 /**
  * How a card for a yes or a no shows what an engine sent. Each name and each text is masked on its own, before they are
@@ -100,4 +101,24 @@ export function detailFits(detail: string, fits: FitsCard) {
     const value = cells.get(name);
     return fits(typeof value === 'string' ? value : JSON.stringify(value), name === 'url');
   });
+}
+
+/**
+ * Whether a card may show this Computer Use step, judged on what the Bridge sent. Typed text: there, as long as the
+ * Bridge says it is (else a part was sent), and fit to show; it is never said to be an address, whatever it holds.
+ * Where the step goes: the target of a `navigate` (its start, when the address is long) and the detail's `url`, whatever
+ * the act is. The rest of the detail only describes the step and may have hidden words. A detail that is no JSON object
+ * is judged as one text.
+ */
+export function stepFits(step: ComputerUseRequest, detail: string, fits: FitsCard) {
+  const { act, target, text_preview: typed, text_length: length } = step;
+  if (act === 'type' || typed !== null || length !== undefined) {
+    if (typed === null || length !== typed.length) return false;
+    if (!fits(typed)) return false;
+  }
+  if (act === 'navigate' && !fits(target, true)) return false;
+  const cells = cellsOf(detail);
+  if (!cells) return fits(detail);
+  const url = new Map(cells).get('url');
+  return url === undefined || fits(typeof url === 'string' ? url : JSON.stringify(url), true);
 }

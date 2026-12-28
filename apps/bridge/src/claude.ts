@@ -196,14 +196,15 @@ async function decideComputerUse(input: Run, toolName: string, toolInput: unknow
   if (step.detail.length > approvalDetailMax) {
     return { allow: false, reason: 'This step is too long to show on an approval card. Use a shorter one.' };
   }
-  const held = { takenOver: false };
+  const held = { takenOver: false, tooLong: false };
   const ok = await input.tools.requestAction({
     type: 'action_request', level: 'A3', action: 'computer_use.' + step.request.act, detail: step.detail,
     computer_use: step.request, ...(step.allowed_by && { allowed_by: step.allowed_by }),
-  }, () => { held.takenOver = true; });
+  }, () => { held.takenOver = true; }, () => { held.tooLong = true; });
   if (!ok) {
     if (takenOver()) return await refusedAfterTakeover(input, cu);
     if (held.takenOver) return { allow: false, reason: takenOverText };
+    if (held.tooLong) return { allow: false, reason: stepNotShownText };
     onReject();
     return { allow: false, reason: 'The approver rejected this step.' };
   }
@@ -346,6 +347,10 @@ export function approvalDetail(toolInput: unknown, unsandboxed = false) {
 export const notShownText = 'This action cannot be shown in full on an approval card, so it was not run. Do not put a key, a private key or'
   + ' an account password in a command or an address, and do not split one up; put `/` after the port of an address.'
   + ' If it is long, use a shorter command.';
+/** The same for a Computer Use step. */
+export const stepNotShownText = 'This step cannot be shown in full on an approval card, so it was not done. Do not type a key, a private key or'
+  + ' an account password, and do not split one up. In an address, put no account password, and put `/` after the port.'
+  + ' If the text is long, type it in several steps, less each time.';
 
 export async function decideTool(input: Run, toolName: string, toolInput: unknown, onReject: () => void = () => undefined, toolUseId?: string) {
   const decision = await toolDecision(input, toolName, toolInput, onReject, toolUseId);
@@ -445,6 +450,7 @@ export function permissionGate(input: Run, onReject: () => void = () => undefine
     return { behavior: 'deny', message: decision.reason,
       interrupt: decision.reason !== takenOverText && decision.reason !== notBackText && decision.reason !== userMcpTakenOverText
         // Nor to one no card could show.
+        && decision.reason !== stepNotShownText
         && decision.reason !== notShownText && decision.reason !== userMcpNotShownText };
   };
 }

@@ -2,15 +2,13 @@
 # expect-red: an MCP card says what the server read from the call, never what the Bridge wrote
 # expect-red: an MCP card keeps a value as the Agent wrote it: tokens, an address, a line break and two spaces
 diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
-index 464adf7e87..c7b1a1ab7b 100644
+index 84667bd7b1..414015a39c 100644
 --- a/apps/api/src/orchestration-routes.ts
 +++ b/apps/api/src/orchestration-routes.ts
-@@ -1554,7 +1554,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
-               out.push({ index, outcome: 'denied' });
+@@ -1555,5 +1555,5 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
                continue;
              }
 -            const detail = mcpDetail ?? maskDetail(raw.detail, show);
 +            const detail = raw.mcp ? show(raw.detail) : maskDetail(raw.detail, show);
-             const noCard = raw.mcp ? mcpNoCard(raw.mcp, fits)
-               : raw.computer_use || detailFits(raw.detail, fits) ? undefined : 'too_long';
-             const match = matchOf(raw);
+             const shows = raw.computer_use ? stepFits(raw.computer_use, raw.detail, fits) : detailFits(raw.detail, fits);
+             const noCard = raw.mcp ? mcpNoCard(raw.mcp, fits) : shows ? undefined : 'too_long';

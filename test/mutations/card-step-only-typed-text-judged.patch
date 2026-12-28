@@ -1,0 +1,16 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: a long address opened in a browser of the Mac has no card when hiding its password would hide where it goes
+# expect-red: a long address opened in the browser of the Agent has no card when hiding its password would hide where it goes
+diff --git a/apps/api/src/card-text.ts b/apps/api/src/card-text.ts
+index d51a37c1fc..99856ad16e 100644
+--- a/apps/api/src/card-text.ts
++++ b/apps/api/src/card-text.ts
+@@ -116,7 +116,7 @@ export function stepFits(step: ComputerUseRequest, detail: string, fits: FitsCar
+     if (typed === null || length !== typed.length) return false;
+     if (!fits(typed)) return false;
+   }
+-  if (act === 'navigate' && !fits(target, true)) return false;
++  if (act === 'navigate') return true;
+   const cells = cellsOf(detail);
+   if (!cells) return fits(detail);
+   const url = new Map(cells).get('url');

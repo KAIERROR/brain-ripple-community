@@ -40,7 +40,7 @@ import {
 } from './computer-use.ts';
 import { mcpCallLevel, mcpCardHolds } from './mcp-accepted.ts';
 import { mcpArgsText, mcpCardDetail, mcpLevelFor, mcpMatchText, mcpNoCard, mcpRefusal, mcpToolBridges, saysMcp } from './mcp-calls.ts';
-import { detailFits, maskDetail } from './card-text.ts';
+import { detailFits, maskDetail, stepFits } from './card-text.ts';
 import { mayPrepareDrafts } from './change-drafts.ts';
 import type { DbSession, DbTransaction } from './db.ts';
 import { ApiError, errorBody, readBody } from './http.ts';
@@ -1555,8 +1555,8 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
               continue;
             }
             const detail = mcpDetail ?? maskDetail(raw.detail, show);
-            const noCard = raw.mcp ? mcpNoCard(raw.mcp, fits)
-              : raw.computer_use || detailFits(raw.detail, fits) ? undefined : 'too_long';
+            const shows = raw.computer_use ? stepFits(raw.computer_use, raw.detail, fits) : detailFits(raw.detail, fits);
+            const noCard = raw.mcp ? mcpNoCard(raw.mcp, fits) : shows ? undefined : 'too_long';
             const match = matchOf(raw);
             const checks = checked.actions.get(index);
             if (!checks) {

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { BridgeId, TenantId, UserId } from './ids.ts';
+import { approvalDetailMax } from './text.ts';
 
 export const desktopOnlyText = '請在桌面 App 設定';
 
@@ -205,8 +206,10 @@ export const vaultItemName = asWritten(200);
 
 /** One Computer Use step: what the card shows (a2a.ts approvalRecord.computer_use) and what the Bridge sends
  *  (bridge.ts action_request.computer_use). `app.name` comes from macOS, never from the agent. `target` is the
- *  element, coordinates, key or URL the step acts on. Typed text appears only as text_preview (first 80 characters,
- *  masked by the Bridge in a password field); it is never in the action's detail and never in the audit log.
+ *  element, coordinates, key or URL the step acts on. Typed text appears only as text_preview, whole, up to
+ *  approvalDetailMax characters; it is never in the action's detail and never in the audit log. The Bridge does not
+ *  know a password field and masks nothing there: what looks like a key is masked by the service, any other text is on
+ *  the card as it was typed, and stays with the card after the decision, until the work is removed.
  *  act 'fill' types a vault item's user name, password or code into a login field. `fill` says which, and is
  *  there for that act only: item_name is the person's own name for the item and site the page's origin, both from the
  *  signed helper through the Bridge, never from the agent. The name is the owner's: it is on their card, and nowhere
@@ -216,8 +219,8 @@ export const computerUseRequest = z.object({
   /** read: look at a window or tab; navigate: open a URL in the browser; launch: open an app. */
   act: z.enum(['read', 'click', 'type', 'key', 'scroll', 'navigate', 'launch', 'fill']),
   target: z.string().max(200),
-  text_preview: z.string().max(80).nullable(),
-  /** Length of the typed text when text_preview shows only its start. */
+  text_preview: z.string().max(approvalDetailMax).nullable(),
+  /** Length of the typed text, always sent with it. The service makes a card only when text_preview is that long: all of it. */
   text_length: z.number().int().nonnegative().optional(),
   fill: z.strictObject({
     item_name: vaultItemName,

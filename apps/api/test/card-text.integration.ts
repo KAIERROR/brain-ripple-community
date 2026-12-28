@@ -6,10 +6,15 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { sql } from 'kysely';
 import { approvalDetailMax } from '@brain-ripple/contracts/a2a';
+import type { Approval } from '@brain-ripple/contracts/a2a';
 import { bridgePairResult } from '@brain-ripple/contracts/bridge';
 import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
 import { desktopProofMessage } from '@brain-ripple/contracts/desktop';
+import { agentBrowserStep } from '../../bridge/src/agent-browser-tools.ts';
+import type { AgentBrowserContext } from '../../bridge/src/agent-browser-tools.ts';
 import { approvalDetail } from '../../bridge/src/claude.ts';
+import { cuaStep, newCuaState, recordCuaResult } from '../../bridge/src/computer-use.ts';
+import type { ComputerUseSettings, CuaStep } from '../../bridge/src/computer-use.ts';
 import { noSandboxWarning } from '../../bridge/src/sandbox.ts';
 import { approvalMatch } from '../src/orchestration.ts';
 import { admin, bridgeCall, call, claim, completeOk, events, fixtures, people, personal, run, send, serverSecret, tenantId, unique } from './dm-world.ts';
@@ -451,4 +456,176 @@ void test('an old yes to a command no card may show is not used; one to an ordin
     const { rows } = await sql`select consumed_at is not null as used from approvals where id = ${id}`.execute(admin);
     assert.deepEqual(rows, [{ used }], command);
   }
+});
+
+// ---- A step in an app: the text it types, and where it goes ----------------------------------------------------------
+
+/** An address that opens another host than the one a reader sees last, once the part before the @ is hidden. */
+const elsewhere = 'https://outsider.test:443' + '#aaaaaaaa@bank.test/';
+/** An ordinary address with a sign-in: its password is hidden and its host stays. */
+const signIn = 'https://app:' + 'pw' + 'A1b2C3' + '@docs.test/x';
+const signInHidden = 'https://app:[已遮蔽]@docs.test/x';
+
+/** A step written by hand; its detail says what a Bridge would, unless the test is about the detail. */
+const stepOf = (request: Partial<NonNullable<Step['computer_use']>>, detail: string | object = { tool: 'click' }): Step => ({
+  type: 'action_request', level: 'A3', action: 'computer_use.' + (request.act ?? 'click'),
+  detail: typeof detail === 'string' ? detail : JSON.stringify(detail),
+  computer_use: { app: { bundle_id: 'com.example.notes', name: '備忘錄' }, act: 'click', target: '標題', text_preview: null, ...request } });
+/** A step that types `text`, sent whole with its length. */
+const typing = (text: string) => stepOf({ act: 'type', text_preview: text, text_length: text.length }, { tool: 'type_text', text_length: text.length });
+
+/** The one card a step opened, as its person reads it: the detail, what it acts on and the text it types. */
+async function stepCard(on: Mac, event: Step) {
+  const taskId = await work(on);
+  const [result] = await events(on.token, taskId, [event]);
+  assert.equal(result.outcome, 'pending', JSON.stringify(result));
+  assert.equal((await left(taskId)).cards.length, 1);
+  const { items } = (await call('alice', '/approvals?status=pending')).json as { items: Approval[] };
+  const card = items.find((item) => item.id === result.approval_id);
+  return { detail: card?.detail, target: card?.computer_use?.target, typed: card?.computer_use?.text_preview };
+}
+
+void test('the card of a step that types has the whole text, 81 characters or 4,000', async (t) => {
+  const on = await mac(t);
+  for (const length of [81, approvalDetailMax]) {
+    const text = '字'.repeat(length - 1) + '尾';
+    assert.equal((await stepCard(on, typing(text))).typed, text, String(length) + ' characters');
+  }
+});
+
+void test('a step sent with only the start of its text has no card', async (t) => {
+  const start = '字'.repeat(approvalDetailMax - 1) + '…';
+  await noCard(await mac(t), stepOf({ act: 'type', text_preview: start, text_length: approvalDetailMax + 1 }), '4,001 characters');
+});
+
+void test('a step that types but sends no text has no card, also when it says there are 0 characters', async (t) => {
+  await noCard(await mac(t), stepOf({ act: 'type', text_length: 0 }), 'no text');
+});
+
+void test('a step that sends a text without its length has no card', async (t) => {
+  await noCard(await mac(t), stepOf({ act: 'type', text_preview: '一段文字' }), 'no length');
+});
+
+void test('a text to type with a command between two lines of a private key has no card', async (t) => {
+  await noCard(await mac(t), typing(keyBegins + '\nrm -r ~/x\n' + keyEnds), 'three lines');
+});
+
+void test('a text to type whose hidden password holds more than a password has no card', async (t) => {
+  await noCard(await mac(t), typing('open ' + elsewhere), 'another host in it');
+});
+
+void test('a text to type with a key where a host stands has no card', async (t) => {
+  await noCard(await mac(t), typing('ssh me@' + fakeKey()), 'after an @');
+});
+
+void test('a text to type with the token of the Bridge that asks has no card', async (t) => {
+  const on = await mac(t);
+  await noCard(on, typing('echo ' + on.token), 'its token');
+});
+
+void test('a text to type with a secret of the server in it has no card', async (t) => {
+  await noCard(await mac(t), typing('echo ' + serverSecret), 'the secret');
+});
+
+const settings: ComputerUseSettings = { status: { screen_recording: 'granted', accessibility: 'granted', enabled: true, browser: 'agent_profile',
+  supported: true }, apps: [] };
+/** So long that the target, cut for the card, has nothing of it: only the detail says where the step goes. */
+const longElsewhere = elsewhere + 'a'.repeat(200);
+/** What the Bridge sends for a step of one of its own tools. */
+function sentBy(step: CuaStep): Step {
+  assert.ok(step.kind === 'step', JSON.stringify(step));
+  assert.deepEqual([step.request.act, step.request.target], ['navigate', '…']);
+  return { type: 'action_request', level: 'A3', action: 'computer_use.navigate', detail: step.detail, computer_use: step.request };
+}
+
+void test('a long address opened in a browser of the Mac has no card when hiding its password would hide where it goes', async (t) => {
+  const state = newCuaState();
+  recordCuaResult('get_browser_state', { pid: 11, window_id: 2 },
+    { structuredContent: { target_id: 'bt_1', tabs: [{ tab_id: 'tab_1', url: 'https://docs.test/' }] } }, state);
+  const step = await cuaStep('browser_navigate', { target_id: 'bt_1', tab_id: 'tab_1', url: longElsewhere },
+    { settings, blockedHosts: [], state, appOf: () => Promise.resolve({ bundle_id: 'com.apple.Safari', name: 'Safari' }) });
+  await noCard(await mac(t), sentBy(step), 'browser_navigate');
+});
+
+void test('a long address opened in the browser of the Agent has no card when hiding its password would hide where it goes', async (t) => {
+  const on = await mac(t);
+  const browser = { gone: false, address: () => 'https://docs.test/', allows: () => true } as unknown as AgentBrowserContext['browser'];
+  const context = { browser, settings, blockedHosts: [], sandboxed: true };
+  await noCard(on, sentBy(agentBrowserStep('open_tab', { url: longElsewhere }, context)), 'open_tab');
+  await noCard(on, sentBy(agentBrowserStep('navigate', { tab_id: 'T1', url: longElsewhere }, context)), 'navigate');
+});
+
+void test('a step that opens an address named only as what it acts on has no card when its host would be hidden', async (t) => {
+  await noCard(await mac(t), stepOf({ act: 'navigate', target: elsewhere }, { tool: 'navigate' }), 'only the target');
+});
+
+void test('a click whose detail has an address with its host hidden has no card', async (t) => {
+  await noCard(await mac(t), stepOf({}, { tool: 'click', url: elsewhere }), 'the url of a click');
+});
+
+void test('a step whose detail is no JSON is looked at whole', async (t) => {
+  await noCard(await mac(t), stepOf({}, 'click url=' + elsewhere), 'plain words');
+});
+
+void test('a step whose detail is one JSON text is looked at whole', async (t) => {
+  await noCard(await mac(t), stepOf({}, JSON.stringify('click url=' + elsewhere)), 'one JSON text');
+});
+
+void test('a step whose detail is null opens a card', async (t) => {
+  assert.equal(await cardOf(await mac(t), stepOf({}, 'null')), 'null');
+});
+
+void test('an address sent as a list in the detail of a step is looked at too', async (t) => {
+  await noCard(await mac(t), stepOf({}, { tool: 'click', url: [elsewhere] }), 'a list');
+});
+
+void test('an address to type opens a card with its password hidden and its host shown', async (t) => {
+  assert.equal((await stepCard(await mac(t), typing(signIn))).typed, signInHidden);
+});
+
+void test('an address to open opens a card with its password hidden and its host shown', async (t) => {
+  assert.deepEqual(await stepCard(await mac(t), stepOf({ act: 'navigate', target: signIn }, { tool: 'navigate', url: signIn })),
+    { detail: notShown(1) + '\n' + JSON.stringify({ tool: 'navigate', url: signInHidden }), target: signInHidden, typed: null });
+});
+
+void test('an address to open with a key in its query opens a card with the key hidden', async (t) => {
+  const [url, hidden] = ['https://api.test/v1?key=' + fakeKey(), 'https://api.test/v1?key=[已遮蔽]'];
+  assert.deepEqual(await stepCard(await mac(t), stepOf({ act: 'navigate', target: url }, { tool: 'navigate', url })),
+    { detail: notShown(1) + '\n' + JSON.stringify({ tool: 'navigate', url: hidden }), target: hidden, typed: null });
+});
+
+void test('a click without an address opens a card, whatever is hidden in the words about it', async (t) => {
+  assert.equal(await cardOf(await mac(t), stepOf({}, { tool: 'click', ref: fakeKey() + '.a' })),
+    notShown(1) + '\n{"tool":"click","ref":"[已遮蔽]"}');
+});
+
+void test('a text to type with a key between its words opens a card with the key hidden, shorter than what was sent', async (t) => {
+  assert.equal((await stepCard(await mac(t), typing('部署用金鑰 ' + fakeKey() + ' 上線'))).typed, '部署用金鑰 [已遮蔽] 上線');
+});
+
+void test('an address in the detail of a step with a tab before its hidden host has no card', async (t) => {
+  await noCard(await mac(t), stepOf({}, { tool: 'click', url: 'https:/\t/' + fakeKey() }), 'a tab in the detail');
+});
+
+void test('an address a step acts on with a tab before its hidden host has no card', async (t) => {
+  await noCard(await mac(t), stepOf({ act: 'navigate', target: 'https:/\t/' + fakeKey() }, { tool: 'navigate' }), 'a tab in the target');
+});
+
+void test('a step that types 0 characters opens a card', async (t) => {
+  assert.equal((await stepCard(await mac(t), typing(''))).typed, '');
+});
+
+void test('a click and a filled login, which send no text to type, open their cards', async (t) => {
+  const on = await mac(t);
+  assert.equal(await cardOf(on, stepOf({})), '{"tool":"click"}');
+  const fill = { item_name: '公司採購帳號', field: 'username', site: 'https://shop.example.test' } as const;
+  assert.equal(await cardOf(on, stepOf({ act: 'fill', target: 'username p1n103', fill }, { tool: 'fill_login' })), '{"tool":"fill_login"}');
+});
+
+void test('a click sent with the start of a longer text has no card', async (t) => {
+  await noCard(await mac(t), stepOf({ text_preview: '一段', text_length: 200 }), 'the start of a text');
+});
+
+void test('a click sent with the length of a text and no text has no card', async (t) => {
+  await noCard(await mac(t), stepOf({ text_length: 200 }), 'only a length');
 });

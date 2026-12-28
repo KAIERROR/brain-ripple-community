@@ -198,7 +198,8 @@ describe('desktop settings contract', () => {
   test('cards: older cards and decisions parse as before; 「這次對話都允許」 only with approve', () => {
     const step = { app: { bundle_id: 'com.apple.Safari', name: 'Safari' }, act: 'type', target: 's1:4', text_preview: '季報', text_length: 2 } as const;
     expect(computerUseRequest.parse(step)).toEqual(step);
-    expect(computerUseRequest.safeParse({ ...step, text_preview: 'x'.repeat(81) }).success).toBe(false);
+    expect(computerUseRequest.safeParse({ ...step, text_preview: 'x'.repeat(4000), text_length: 4000 }).success).toBe(true);
+    expect(computerUseRequest.safeParse({ ...step, text_preview: 'x'.repeat(4001), text_length: 4001 }).success).toBe(false);
     expect(approvalDecision.parse({ decision: 'approve' })).toEqual({ decision: 'approve', via: 'button', scope: 'once' });
     expect(approvalDecision.safeParse({ decision: 'reject', scope: 'conversation_app' }).success).toBe(false);
     expect(approvalDecision.parse({ decision: 'approve', scope: 'conversation_app', desktop_proof: 'A'.repeat(86) }).scope).toBe('conversation_app');

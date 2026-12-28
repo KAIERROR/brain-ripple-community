@@ -1,15 +1,13 @@
 # test: apps/bridge/test/engines.test.ts
 # expect-red: a command no card could show is told so to the Agent, which goes on: nobody refused it
 diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
-index d8ada268a4..cd39dc3d30 100644
+index fbf6a25b7f..c1bef6dfb9 100644
 --- a/apps/bridge/src/claude.ts
 +++ b/apps/bridge/src/claude.ts
-@@ -445,7 +445,7 @@ export function permissionGate(input: Run, onReject: () => void = () => undefine
-     return { behavior: 'deny', message: decision.reason,
-       interrupt: decision.reason !== takenOverText && decision.reason !== notBackText && decision.reason !== userMcpTakenOverText
+@@ -452,5 +452,5 @@ export function permissionGate(input: Run, onReject: () => void = () => undefine
          // Nor to one no card could show.
+         && decision.reason !== stepNotShownText
 -        && decision.reason !== notShownText && decision.reason !== userMcpNotShownText };
 +        && decision.reason !== userMcpNotShownText };
    };
  }
- 

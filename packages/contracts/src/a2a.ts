@@ -8,6 +8,7 @@ import { actionLevel, aiAccountKind, dataLevel, maxFanOut, maxHops, maxTasksPerR
 import { engineId } from './agents.ts';
 import { computerUseRequest, desktopProof, McpChangeId, mcpAcceptChange, mcpAcceptedTool, McpServerKey } from './desktop.ts';
 import { notificationKind, notificationRecord } from './notifications.ts';
+import { approvalDetailMax } from './text.ts';
 
 const timestamp = z.iso.datetime({ offset: true });
 
@@ -314,7 +315,7 @@ export const agentApiPaths = {
 // ---- Approval cards (A3) -------------------------------------------------
 // Created when an executor asks for an A3 action. Sent back to the ORIGINAL asker through their 幕僚.
 // Only someone with use level `approve` on the agent (normally the asker) can decide.
-export const approvalDetailMax = 4000;
+export { approvalDetailMax };
 
 export const approvalRecord = z.object({
   id: ApprovalId,

@@ -2312,7 +2312,7 @@ export class Orchestrator {
       mcpByMark?: boolean;
       /** an MCP call of a task that read confidential data or Drive: it asks for this call, no grant lets it through. */
       mcpOnce?: boolean;
-      /** why no card may show this request (detailFits, mcpNoCard): refused when it needs a card, before an older yes is used. */
+      /** why no card may show this request (detailFits, stepFits, mcpNoCard): refused when it needs a card, before an older yes is used. */
       noCard?: 'too_long' | 'refused';
       /** a payment card: always a new card (no approval is reused), and the Agent's note shown apart. */
       fresh?: { note: string } }, checks: ActionChecks) {
@@ -2336,7 +2336,6 @@ export class Orchestrator {
     // Masking can make a text longer than the card's limits.
     const step = request.computer_use && { ...request.computer_use, target: cutText(request.computer_use.target, 200),
       app: { bundle_id: cutText(request.computer_use.app.bundle_id, 255), name: cutText(request.computer_use.app.name, 255) },
-      text_preview: request.computer_use.text_preview && cutText(request.computer_use.text_preview, 80),
       ...(request.computer_use.fill && { fill: { ...request.computer_use.fill,
         item_name: cutText(request.computer_use.fill.item_name, 200), site: cutText(request.computer_use.fill.site, 300) } }) };
     if (step) {
@@ -2345,6 +2344,7 @@ export class Orchestrator {
       if (await takeoverWaiting(tx, session, task.id)) return { outcome: 'denied' as const, reason: 'takeover_waiting' as const };
       if (await letStepThrough(tx, session, this.audit, task, { request: step, bundleId: request.bundle_id ?? '',
         allowedBy: request.allowed_by })) return { outcome: 'allowed' as const };
+      if (request.noCard) return { outcome: 'denied' as const, too_long: true as const };
     } else if (request.mcp && !request.mcpOnce && await letCallThrough(tx, session, this.audit, task.id, request.mcp)) {
       return { outcome: 'allowed' as const };
     } else if (request.fresh) {

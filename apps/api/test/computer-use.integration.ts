@@ -34,7 +34,7 @@ const notes = { bundle_id: 'com.example.notes', name: '備忘錄' };
 const secretText = 'typed-text-' + randomUUID();
 const step = (extra: Partial<Step> = {}, app = notes): Step => ({
   type: 'action_request', level: 'A1', action: 'anything', detail: 'computer_type target=標題',
-  computer_use: { app, act: 'type', target: '標題', text_preview: secretText }, ...extra,
+  computer_use: { app, act: 'type', target: '標題', text_preview: secretText, text_length: secretText.length }, ...extra,
 });
 
 /** A Mac with the desktop app: paired with a key made here, its switch on unless told otherwise. */
@@ -318,6 +318,38 @@ void test('every step let through is audited with what let it through; the typed
   assert.ok(!JSON.stringify(audited).includes(secretText));
   const stored = await sql`select 1 from task_events where task_id = ${id} and payload::text like ${'%' + secretText + '%'}`.execute(admin);
   assert.equal(stored.rows.length, 0);
+});
+
+void test('an App allowed already lets a step through that was sent with only the start of its text, and opens no card', async (t) => {
+  const here = await mac(t, 'alice');
+  const cards = async (taskId: string) => (await sql`select 1 from approvals where task_id = ${taskId}`.execute(admin)).rows.length;
+  const start = { app: notes, act: 'type', target: '標題', text_preview: '一段…', text_length: 4_001 } as const;
+  const { id } = await work(t, here);
+  assert.equal((await one(here, id, step({ computer_use: start, allowed_by: 'app_setting' }))).outcome, 'allowed', 'by the setting of the Mac');
+  assert.equal(await cards(id), 0);
+  await end(id);
+  const allowed = await granted(t, here);
+  assert.equal((await one(here, allowed.id, step({ computer_use: start }))).outcome, 'allowed', 'by the grant');
+  assert.equal(await cards(allowed.id), 1, 'only the card the grant was given on');
+});
+
+void test('a typed text of 4,000 characters is on the card of its step and nowhere else', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id } = await work(t, here);
+  const part = 'long-text-' + randomUUID() + '。';
+  const text = part.repeat(100).slice(0, 4_000);
+  const asked = await cardFor(here, id, step({ computer_use: { app: notes, act: 'type', target: '標題', text_preview: text, text_length: text.length } }));
+  const { rows: cards } = await sql`select computer_use->>'text_preview' as typed, detail from approvals where id = ${asked.id}`.execute(admin);
+  assert.deepEqual(cards, [{ typed: text, detail: 'computer_type target=標題' }]);
+  const { rows: said } = await sql<{ body: string }>`select body from staff_messages where task_id = ${id}`.execute(admin);
+  assert.ok(said.some((message) => message.body.includes('computer_type target=標題')), 'the chat tells of the card');
+  assert.ok(!said.some((message) => message.body.includes(part)), 'the chat');
+  assert.ok(audited.some((entry) => entry.action === 'approval.requested' && entry.objectId === asked.id), 'the audit log tells of the card');
+  assert.ok(!JSON.stringify(audited).includes(part), 'the audit log');
+  const { rows: kept } = await sql<{ payload: string }>`select payload::text as payload from task_events
+    where task_id = ${id} and type = 'action_request'`.execute(admin);
+  assert.equal(kept.length, 1, 'the event of the step is kept');
+  assert.ok(!kept.some((row) => row.payload.includes(part)), 'the events of the task');
 });
 
 // ---- Grants --------------------------------------------------------------------------------------------------------

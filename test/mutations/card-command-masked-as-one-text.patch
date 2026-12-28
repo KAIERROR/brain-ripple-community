@@ -1,15 +1,13 @@
 # test: apps/api/test/card-text.integration.ts
 # expect-red: a command card keeps every field, the last one that there is no sandbox, whatever the Agent wrote in the others
 diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
-index 464adf7e87..2966602151 100644
+index 84667bd7b1..28c7cbf5c4 100644
 --- a/apps/api/src/orchestration-routes.ts
 +++ b/apps/api/src/orchestration-routes.ts
-@@ -1554,7 +1554,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
-               out.push({ index, outcome: 'denied' });
+@@ -1555,5 +1555,5 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
                continue;
              }
 -            const detail = mcpDetail ?? maskDetail(raw.detail, show);
 +            const detail = mcpDetail ?? (raw.computer_use ? maskDetail(raw.detail, show) : show(raw.detail));
-             const noCard = raw.mcp ? mcpNoCard(raw.mcp, fits)
-               : raw.computer_use || detailFits(raw.detail, fits) ? undefined : 'too_long';
-             const match = matchOf(raw);
+             const shows = raw.computer_use ? stepFits(raw.computer_use, raw.detail, fits) : detailFits(raw.detail, fits);
+             const noCard = raw.mcp ? mcpNoCard(raw.mcp, fits) : shows ? undefined : 'too_long';
