@@ -1,0 +1,15 @@
+# test: apps/api/test/resent-event-batches.integration.ts
+# expect-red: an approval used by the first try still answers the second, without another card
+diff --git a/apps/api/src/event-batches.ts b/apps/api/src/event-batches.ts
+index dbeaa8a02..42bdace33 100644
+--- a/apps/api/src/event-batches.ts
++++ b/apps/api/src/event-batches.ts
+@@ -77,7 +77,7 @@ export async function answerAgain(tx: DbTransaction, session: DbSession, row: Ta
+       continue;
+     }
+     const asked = checks.get(result.index);
+-    const refused = asked ? levelRefusal(row, event.level, asked) : 'level';
++    const refused = asked ? levelRefusal({ ...row, handoff: { ...row.handoff, entry: undefined } }, event.level, asked) : 'level';
+     const stands = row.status === 'running' && first.recent && refused === null;
+     out.push(stands ? result : { index: result.index, outcome: 'denied',
+       ...(refused === 'cap_exceeded' && { reason: refused }) });

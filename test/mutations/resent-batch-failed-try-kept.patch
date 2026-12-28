@@ -1,0 +1,16 @@
+# test: apps/api/test/resent-event-batches.integration.ts
+# expect-red: nothing is kept of a batch that failed, and its second try does all of it
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index e5bbc0c8f..879470753 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1639,6 +1639,9 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+         await o.secretMasked(tx, session, taskId, 'bridge_events', counts);
+         if (batch) await keepBatch(tx, session, taskId, batch, out);
+         return out;
++      }).catch(async (error: unknown) => {
++        if (batch && !(error instanceof ApiError)) await o.run(session, (tx) => keepBatch(tx, session, taskId, batch, []));
++        throw error;
+       });
+       o.streams.commit(taskId, written === false ? '' : tail);
+       return written;

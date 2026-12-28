@@ -1,0 +1,15 @@
+# test: apps/bridge-mock/test/event-batches.test.ts
+# expect-red: stays the same for every try of one batch and is new for the next batch
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+index 42c002560..abbdd4095 100644
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -463,7 +463,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+   async function sendEvents(taskId: string, signal: AbortSignal, events: BridgeEvent[]) {
+     const body = eventsRequest.parse({ events });
+     // One number for every try of this batch: the service may have carried out a try whose answer was lost.
+-    const batch = events.some(event => event.type === 'agent_ask' || event.type === 'agent_message') ? undefined : randomUUID();
++    const batch = events.some(event => event.type === 'agent_ask' || event.type === 'agent_message') ? undefined : '00000000-0000-4000-8000-000000000000';
+     return retrying(`${taskId}: events`, () => required(request(bridgePaths.events(taskId), body, eventsResponse, undefined, batch)), signal);
+   }
+ 

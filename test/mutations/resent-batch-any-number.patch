@@ -1,0 +1,15 @@
+# test: apps/api/test/resent-event-batches.integration.ts
+# expect-red: a batch without a number is carried out each time it comes
+diff --git a/apps/api/src/event-batches.ts b/apps/api/src/event-batches.ts
+index dbeaa8a02..3305d835c 100644
+--- a/apps/api/src/event-batches.ts
++++ b/apps/api/src/event-batches.ts
+@@ -29,7 +29,7 @@ export function eventBatch(header: string | undefined, key: string, session: DbS
+   request: EventsRequest): EventBatch | null {
+   if (header === undefined) return null;
+   const id = z.uuid().safeParse(header);
+-  if (!id.success) throw new ApiError('BAD_REQUEST');
++  if (!id.success) return null;
+   // The answer to an Agent message can hold facts of a work item, so it is never kept.
+   if (request.events.some((event) => event.type === 'agent_ask' || event.type === 'agent_message')) return null;
+   return { id: id.data, bridgeId, fingerprint: createHmac('sha256', key)

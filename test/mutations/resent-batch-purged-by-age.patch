@@ -1,0 +1,16 @@
+# test: apps/api/test/resent-event-batches.integration.ts
+# expect-red: kept answers go one day after their task ended, never while it is open
+diff --git a/apps/api/migrations/234-task-event-batches.sql b/apps/api/migrations/234-task-event-batches.sql
+index 867fefe30..dba15e005 100644
+--- a/apps/api/migrations/234-task-event-batches.sql
++++ b/apps/api/migrations/234-task-event-batches.sql
+@@ -31,8 +31,7 @@ CREATE FUNCTION br_purge_task_event_batches() RETURNS bigint
+   LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+   AS $$ WITH gone AS (DELETE FROM task_event_batches b USING agent_tasks t
+           WHERE t.tenant_id = b.tenant_id AND t.id = b.task_id
+-            AND t.status IN ('blocked_policy', 'succeeded', 'failed', 'cancelled', 'stopped')
+-            AND t.finished_at < clock_timestamp() - interval '1 day'
++            AND b.created_at < clock_timestamp() - interval '1 day'
+           RETURNING 1)
+         SELECT count(*) FROM gone $$;
+ REVOKE ALL ON FUNCTION br_purge_task_event_batches() FROM PUBLIC;

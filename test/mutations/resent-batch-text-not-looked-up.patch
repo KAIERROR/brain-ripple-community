@@ -1,0 +1,15 @@
+# test: apps/api/test/resent-event-batches.integration.ts
+# expect-red: text sent again is written once and a key cut between two batches stays masked
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index e5bbc0c8f..7d22288f8 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1405,7 +1405,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+           ...(event.approval_id !== undefined && { approval_id: event.approval_id }) } : event) },
+       { bridgeToken: token });
+     const localTouched = parsed.local_touched;
+-    const batch = eventBatch(c.req.header(bridgeBatchHeader), tokenPepper, session, taskId, bridgeId, parsed);
++    const batch = parsed.events.every((event) => event.type === 'text_delta') ? null : eventBatch(c.req.header(bridgeBatchHeader), tokenPepper, session, taskId, bridgeId, parsed);
+     const cloudStarts: string[] = [];
+     const results = await o.streams.serial(taskId, async () => {
+       let tail = o.streams.tail(taskId);

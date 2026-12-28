@@ -1,0 +1,14 @@
+# test: apps/api/test/resent-event-batches.integration.ts
+# expect-red: no answer is kept of a batch with a message or a question to other Agents
+diff --git a/apps/api/src/event-batches.ts b/apps/api/src/event-batches.ts
+index dbeaa8a02..5d70dc7f0 100644
+--- a/apps/api/src/event-batches.ts
++++ b/apps/api/src/event-batches.ts
+@@ -31,7 +31,6 @@ export function eventBatch(header: string | undefined, key: string, session: DbS
+   const id = z.uuid().safeParse(header);
+   if (!id.success) throw new ApiError('BAD_REQUEST');
+   // The answer to an Agent message can hold facts of a work item, so it is never kept.
+-  if (request.events.some((event) => event.type === 'agent_ask' || event.type === 'agent_message')) return null;
+   return { id: id.data, bridgeId, fingerprint: createHmac('sha256', key)
+     .update(JSON.stringify(['task event batch v1', session.tenantId, taskId, request])).digest('hex') };
+ }

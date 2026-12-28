@@ -1,0 +1,16 @@
+# test: apps/api/test/resent-event-batches-steps.integration.ts
+# expect-red: a command that waits for approval keeps its one card when its batch is sent again
+# expect-red: a Computer Use step that waits for approval keeps its card and its time when its batch is sent again
+diff --git a/apps/api/src/event-batches.ts b/apps/api/src/event-batches.ts
+index dbeaa8a02..971e3c514 100644
+--- a/apps/api/src/event-batches.ts
++++ b/apps/api/src/event-batches.ts
+@@ -67,7 +67,7 @@ export async function answerAgain(tx: DbTransaction, session: DbSession, row: Ta
+   const out: Results = [];
+   for (const result of first.results) {
+     const event = events[result.index];
+-    if (event.type !== 'action_request' || result.outcome !== 'allowed') {
++    if (event.type !== 'action_request') {
+       out.push(result);
+       continue;
+     }

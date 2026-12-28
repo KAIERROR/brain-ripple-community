@@ -11,8 +11,8 @@ import {
 import type { TakeoverResult, TaskStatus } from '@brain-ripple/contracts/a2a';
 import { accountSummary } from '@brain-ripple/contracts/agents';
 import {
-  agentAskAnswer, agentAskCode, bridgeList, bridgePair, bridgePairResult, bridgeRecord, claimResponse, completeRequest, eventsRequest,
-  eventsResponse, fallbackReasonLabels, heartbeatRequest, heartbeatResponse,
+  agentAskAnswer, agentAskCode, bridgeBatchHeader, bridgeList, bridgePair, bridgePairResult, bridgeRecord, claimResponse,
+  completeRequest, eventsRequest, eventsResponse, fallbackReasonLabels, heartbeatRequest, heartbeatResponse,
 } from '@brain-ripple/contracts/bridge';
 import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
 import { agentMessageLock } from '@brain-ripple/contracts/chat';
@@ -67,6 +67,7 @@ import type { DecisionCards } from './decisions.ts';
 import type { DispatchBridge, DispatchChecks } from './dispatch-bridge.ts';
 import type { DispatchTasks } from './dispatch-tasks.ts';
 import { emergencyStop } from './emergency-stop.ts';
+import { answerAgain, answeredBatch, batchMismatchLog, cloudTasksLeft, eventBatch, keepBatch } from './event-batches.ts';
 import type { RateLimiter } from './rate-limit.ts';
 import { externalServices } from './external-services.ts';
 import { agentInstructions } from './skills.ts';
@@ -1404,6 +1405,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
           ...(event.approval_id !== undefined && { approval_id: event.approval_id }) } : event) },
       { bridgeToken: token });
     const localTouched = parsed.local_touched;
+    const batch = eventBatch(c.req.header(bridgeBatchHeader), tokenPepper, session, taskId, bridgeId, parsed);
     const cloudStarts: string[] = [];
     const results = await o.streams.serial(taskId, async () => {
       let tail = o.streams.tail(taskId);
@@ -1445,6 +1447,17 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
           await dispatch.lock(tx, session, checked.dispatches);
         }
         await o.sameAuthz(tx, session, checked.stamp);
+        // After the task's lock and the checks above, before anything is written. An answer given again writes nothing and
+        // leaves the stream's kept text as it is.
+        const first = batch && await answeredBatch(tx, session, taskId, batch);
+        if (first === 'content' || first === 'bridge') {
+          o.log(batchMismatchLog[first]);
+          throw new ApiError('BATCH_MISMATCH');
+        }
+        if (first) {
+          cloudStarts.push(...await cloudTasksLeft(tx, session, first.results));
+          return answerAgain(tx, session, row, first, parsed.events, checked.actions);
+        }
         if (localTouched) await markLocalTouched(tx, session, row);
         const out: z.infer<typeof eventsResponse>['results'] = [];
         for (const [index, event] of events.entries()) {
@@ -1624,6 +1637,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
           }
         }
         await o.secretMasked(tx, session, taskId, 'bridge_events', counts);
+        if (batch) await keepBatch(tx, session, taskId, batch, out);
         return out;
       });
       o.streams.commit(taskId, written === false ? '' : tail);

@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net';
 
 import {
-  bridgeTask, claimResponse, completeRequest, eventsRequest, eventsResponse, heartbeatRequest, heartbeatResponse,
+  bridgeBatchHeader, bridgeTask, claimResponse, completeRequest, eventsRequest, eventsResponse, heartbeatRequest, heartbeatResponse,
 } from '@brain-ripple/contracts/bridge';
 import { kbClaimResponse, kbCompleteRequest, kbDocDetail, kbSearchResult, kbTree } from '@brain-ripple/contracts/kb';
 import type { kbSyncJob } from '@brain-ripple/contracts/kb';
@@ -64,6 +64,8 @@ export interface FakeService {
   faultHeaders: Record<string, string>;
   /** Every request path with the status it got ('drop' for a reset connection). */
   answers: { path: string; status: number | 'drop' }[];
+  /** Every try of a batch of task events, the ones a fault answers too, with its number (Bridge-Batch) if it has one. */
+  batches: { task: string; number: string | undefined; body: string }[];
   kbDocs: FakeKbDoc[];
   kbCalls: string[];
   kbJobs: z.infer<typeof kbSyncJob>[];
@@ -116,6 +118,7 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
     faultBody: null,
     faultHeaders: {},
     answers: [],
+    batches: [],
     kbDocs: [],
     kbCalls: [],
     kbJobs: [],
@@ -173,6 +176,9 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
       const path = request.url ?? '';
       const data = await body(request);
       pathOf.set(response, path);
+      const batchOf = /^\/api\/bridge\/tasks\/([^/]+)\/events$/.exec(path)?.[1];
+      const number = request.headers[bridgeBatchHeader.toLowerCase()];
+      if (batchOf) service.batches.push({ task: batchOf, number: typeof number === 'string' ? number : undefined, body: JSON.stringify(data) });
       // `fault` is set on the returned object (a copy of `service`), so read it there.
       const injected = exposed.current?.fault?.(path);
       if (injected === 'drop') {

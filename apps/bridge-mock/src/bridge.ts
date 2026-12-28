@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import {
-  bridgeNotMemberError, bridgePaths, claimResponse, completeRequest, eventsRequest, eventsResponse, heartbeatRequest, heartbeatResponse,
+  bridgeBatchHeader, bridgeNotMemberError, bridgePaths, claimResponse, completeRequest, eventsRequest, eventsResponse, heartbeatRequest,
+  heartbeatResponse,
 } from '@brain-ripple/contracts/bridge';
 import type { BridgeEvent, BridgeFeature, DeviceCapability } from '@brain-ripple/contracts/bridge';
 import type { KbDocDetail, KbSearchResult, KbTree } from '@brain-ripple/contracts/kb';
@@ -11,6 +13,7 @@ import type { DriveReadResult, DriveSearchResult } from '@brain-ripple/contracts
 import type { MemoryBridgeSaveResult, MemoryBridgeSearchResult } from '@brain-ripple/contracts/memory';
 import type { tableCreate, TableDetail, TableList, TableQaPage, tableQaQuery, TableRefusal, TableRow, tableRowUpdate } from '@brain-ripple/contracts/tables';
 import { attachmentMaxBytes } from '@brain-ripple/contracts/attachments';
+import { chatApiError } from '@brain-ripple/contracts/chat';
 import { bridgeHeartbeatMs } from '@brain-ripple/contracts/policy';
 import { bridgeTakeoverState, takeoverPaths } from '@brain-ripple/contracts/takeover-payment';
 import type { ActionLevel } from '@brain-ripple/contracts/policy';
@@ -194,28 +197,40 @@ export class HttpError extends Error {
   readonly status: number;
   readonly localKey: string | undefined;
   readonly retryAfterMs: number;
-  constructor(status: number, message: string, localKey?: string, retryAfterMs = 0) {
+  /** Another batch was sent under this batch's number (409 BATCH_MISMATCH). */
+  readonly batchMismatch: boolean;
+  constructor(status: number, message: string, localKey?: string, retryAfterMs = 0, batchMismatch = false) {
     super(message);
     this.status = status;
     this.localKey = localKey;
     this.retryAfterMs = retryAfterMs;
+    this.batchMismatch = batchMismatch;
   }
 }
 
-/** The error for a failed response. A 401 whose body is BRIDGE_NOT_MEMBER carries the key to forget (K-3). */
+/** The error for a failed response. A 401 whose body is BRIDGE_NOT_MEMBER carries the key to forget (K-3); a 409 says
+ *  whether it is about the batch's number. */
 async function httpFailure(response: Response, path: string) {
   let localKey: string | undefined;
+  let batchMismatch = false;
   if (response.status === 401) {
     try {
       localKey = bridgeNotMemberError.parse(await response.json()).local_key;
     } catch {
       // A plain 401: the token is unknown, revoked or expired; nothing is deleted.
     }
+  } else if (response.status === 409) {
+    try {
+      batchMismatch = chatApiError.parse(await response.json()).error.code === 'BATCH_MISMATCH';
+    } catch {
+      // Any other 409 body: the task is final.
+    }
   } else {
     await response.body?.cancel();
   }
   const seconds = Number(response.headers.get('retry-after') ?? 0);
-  return new HttpError(response.status, `${path} → HTTP ${String(response.status)}`, localKey, seconds > 0 ? seconds * 1000 : 0);
+  return new HttpError(response.status, `${path} → HTTP ${String(response.status)}${batchMismatch ? ' BATCH_MISMATCH' : ''}`, localKey,
+    seconds > 0 ? seconds * 1000 : 0, batchMismatch);
 }
 
 export function memberLeftKey(error: unknown) {
@@ -308,10 +323,12 @@ export function startBridge(options: BridgeOptions): RunningBridge {
   const stoppingNow = () => lifetime.signal.aborted;
   const state: { stopping: Promise<void> | null; fatal: Error | null; left: string | null } = { stopping: null, fatal: null, left: null };
 
-  async function request<T>(path: string, body: unknown, schema: z.ZodType<T> | null, timeoutMs = 10000): Promise<T | undefined> {
+  async function request<T>(path: string, body: unknown, schema: z.ZodType<T> | null, timeoutMs = 10000,
+    batch?: string): Promise<T | undefined> {
     const response = await fetch(new URL(path, options.apiUrl), {
       method: 'POST',
-      headers: { authorization: `Bearer ${options.token}`, 'content-type': 'application/json' },
+      headers: { authorization: `Bearer ${options.token}`, 'content-type': 'application/json',
+        ...(batch !== undefined && { [bridgeBatchHeader]: batch }) },
       body: JSON.stringify(body),
       signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), lifetime.signal]),
     });
@@ -445,7 +462,9 @@ export function startBridge(options: BridgeOptions): RunningBridge {
   // ---- Tasks ------------------------------------------------------------------
   async function sendEvents(taskId: string, signal: AbortSignal, events: BridgeEvent[]) {
     const body = eventsRequest.parse({ events });
-    return retrying(`${taskId}: events`, () => required(request(bridgePaths.events(taskId), body, eventsResponse)), signal);
+    // One number for every try of this batch: the service may have carried out a try whose answer was lost.
+    const batch = events.some(event => event.type === 'agent_ask' || event.type === 'agent_message') ? undefined : randomUUID();
+    return retrying(`${taskId}: events`, () => required(request(bridgePaths.events(taskId), body, eventsResponse, undefined, batch)), signal);
   }
 
   function textStream(taskId: string, signal: AbortSignal) {
@@ -906,7 +925,9 @@ export function startBridge(options: BridgeOptions): RunningBridge {
   // Ends one task after an error, as the contract says. Only 401 reaches the Bridge-wide stop.
   function endTask(taskId: string, error: unknown) {
     const kind = classifyFailure(error);
-    if (kind === 'task_final') {
+    if (error instanceof HttpError && error.batchMismatch) {
+      log(`${taskId}: the service has another batch of events under this number (409); stopped`);
+    } else if (kind === 'task_final') {
       log(`${taskId}: already final on the service (409); stopped quietly`);
     } else if (kind === 'task_gone') {
       log(`${taskId}: ended by the service (${(error as Error).message}); Bridge keeps running`);

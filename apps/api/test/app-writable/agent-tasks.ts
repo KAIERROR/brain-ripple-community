@@ -31,6 +31,9 @@ const retention = (fn: string) => `${fn} times attachment retention from coalesc
   'only the caller\'s own: src/dm.ts:232 under attachment_own, but the database lets a person point their own ' +
   'attachment at another task). Open point for ' +
   'security: a finished_at in the future keeps the asker\'s own files past retention, like attachments.task_id';
+// the answers to numbered batches of events go a day after their task ended.
+const batchesEnd = 'br_purge_task_event_batches deletes the kept answers of a task that ended over a day ago; an asker setting ' +
+  'this on their own task only has the answers of that task go sooner or later';
 
 /** No trigger keeps these two from going down: only the API writes them, and it only ever raises them (task-levels.ts). */
 const onlyRaised = asker + '; the API only raises it (task-levels.ts). An asker who lowered it on their own task would only let ' +
@@ -131,6 +134,7 @@ export default [
         'words of that Agent on their own cards are cleared',
       br_attachment_sweep_tenants: retention('br_attachment_sweep_tenants'),
       br_purge_attachments: retention('br_purge_attachments'),
+      br_purge_task_event_batches: batchesEnd,
       br_stop_mine: stopWrites('br_stop_mine'),
       br_stop_tenant: stopWrites('br_stop_tenant'),
       br_takeover_begin: takeoverStops,
@@ -216,6 +220,7 @@ export default [
   {
     table: 'agent_tasks', columns: ['status'],
     readBy: {
+      br_purge_task_event_batches: batchesEnd,
       br_link_agent_message: 'through plain helper br_agent_ask_item, work_items.status only; it asks ' +
         'that the task is the caller\'s own, not its status',
       br_post_agent_ask: 'asks only for the caller\'s own running task, as br_post_agent_message; the ' +

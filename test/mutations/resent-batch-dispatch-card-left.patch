@@ -1,0 +1,31 @@
+# test: apps/api/test/resent-event-batches.integration.ts
+# expect-red: a dispatch card that the first try left without its task gets it from the second
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index e5bbc0c8f..291901f46 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1407,6 +1407,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+     const localTouched = parsed.local_touched;
+     const batch = eventBatch(c.req.header(bridgeBatchHeader), tokenPepper, session, taskId, bridgeId, parsed);
+     const cloudStarts: string[] = [];
++    let repeated = false;
+     const results = await o.streams.serial(taskId, async () => {
+       let tail = o.streams.tail(taskId);
+       const written = await o.run(session, async (tx) => {
+@@ -1455,6 +1456,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+           throw new ApiError('BATCH_MISMATCH');
+         }
+         if (first) {
++          repeated = true;
+           cloudStarts.push(...await cloudTasksLeft(tx, session, first.results));
+           return answerAgain(tx, session, row, first, parsed.events, checked.actions);
+         }
+@@ -1647,7 +1649,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+     for (const id of cloudStarts) o.cloud.start(session, id);
+     // Cards the Agent sent out, sent on, gave back or stopped in this batch.
+     const retries = dispatchTasks.retries();
+-    for (const id of new Set(results.flatMap((result) => 'card_id' in result && result.card_id ? [result.card_id] : []))) {
++    for (const id of new Set(results.flatMap((result) => !repeated && 'card_id' in result && result.card_id ? [result.card_id] : []))) {
+       await dispatchTasks.settle(session, id, retries);
+     }
+     return c.json(eventsResponse.parse({ results }));
