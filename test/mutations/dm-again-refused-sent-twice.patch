@@ -1,15 +1,14 @@
 # test: apps/web/src/agent-thread/dm-queue.test.tsx
 # expect-red: a retry whose data level is refused is not sent a second time with another one
 diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
-index d445bef..dad57a8 100644
 --- a/apps/web/src/agent-thread/agent-dm.tsx
 +++ b/apps/web/src/agent-thread/agent-dm.tsx
-@@ -387,7 +387,10 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+@@ -397,7 +397,10 @@
          if (failedWith(problem, 401)) { agents.report(problem); return; }
          const reason = message(problem, '請再試一次。');
          if (problem instanceof ChannelGone) refused.push('channel');
--        else if (reason === dmRefusalMessages.data_level_too_high || (reason === dmRefusalMessages.override_raises && !actionLost(back.settings))) refused.push('data');
-+        else if (reason === dmRefusalMessages.data_level_too_high || (reason === dmRefusalMessages.override_raises && !actionLost(back.settings))) {
+-        else if (reason === dmRefusalMessages.data_level_too_high || (reason === dmRefusalMessages.override_raises && !actionLost(back.settings.action))) refused.push('data');
++        else if (reason === dmRefusalMessages.data_level_too_high || (reason === dmRefusalMessages.override_raises && !actionLost(back.settings.action))) {
 +          await calls.current.send({ ...back.settings, data: '', body: back.body, files: [], skill: back.skill });
 +          return;
 +        }

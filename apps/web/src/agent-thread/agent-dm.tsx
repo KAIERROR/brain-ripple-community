@@ -397,7 +397,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
         if (failedWith(problem, 401)) { agents.report(problem); return; }
         const reason = message(problem, '請再試一次。');
         if (problem instanceof ChannelGone) refused.push('channel');
-        else if (reason === dmRefusalMessages.data_level_too_high || (reason === dmRefusalMessages.override_raises && !actionLost(back.settings))) refused.push('data');
+        else if (reason === dmRefusalMessages.data_level_too_high || (reason === dmRefusalMessages.override_raises && !actionLost(back.settings.action))) refused.push('data');
         else setError('重試沒有送出。' + reason);
         // Refused as it is: sending it once more needs a change. Anything else may pass the next time.
         if (!(problem instanceof ChannelGone) && !failedWith(problem, 400)) return;

@@ -1189,6 +1189,27 @@ test('a retry whose data level is refused is not sent a second time with another
   expect(w.box()).toEqual({ ...emptyBox, text: '接著做', levels: '資料最高到內部', notes: [dataNote] });
 });
 
+test('a retry points to the data level only if the original action level is still offered', async () => {
+  const reason = dmRefusalMessages.override_raises;
+  const cases = [
+    { action: 'A1', notes: [dataNote], errors: [] },
+    { action: 'A2', notes: [unavailable], errors: ['重試沒有送出。' + reason] },
+  ] as const;
+
+  for (const { action, notes, errors } of cases) {
+    const advanced = { action_level: action, data_level: 'internal' } as const;
+    const { w, said } = await ended({ body: '接著做', advanced });
+    w.refuse(new ApiFailure(400, { 400: reason }));
+
+    await w.turn(said, '重試');
+
+    expect(w.requests, action).toEqual([request('接著做', { advanced })]);
+    expect(w.box().text, action).toBe('接著做');
+    expect(w.box().notes, action).toEqual(notes);
+    expect(w.said(), action).toEqual(errors);
+  }
+});
+
 test('a retry whose background channel cannot be read any more comes into the box and says why', async () => {
   const { w, said } = await ended({ body: '照頻道說的做', advanced: { context: background('chn_left') } });
   await w.turn(said, '重試');
