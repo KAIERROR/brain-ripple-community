@@ -1,0 +1,15 @@
+# test: apps/api/test/s5b1-03a-review-db.integration.ts
+# expect-red: a person writes a rollup note only while inner or core, as the owner of the parent work or as a dispatcher under it
+diff --git a/apps/api/migrations/215-rollup-note-inner.sql b/apps/api/migrations/215-rollup-note-inner.sql
+index d140cad..ccc35ae 100644
+--- a/apps/api/migrations/215-rollup-note-inner.sql
++++ b/apps/api/migrations/215-rollup-note-inner.sql
+@@ -15,7 +15,7 @@ CREATE OR REPLACE FUNCTION br_dispatch_rollup_guard() RETURNS trigger
+     IF me IS NULL THEN
+       RAISE EXCEPTION 'only a signed-in session writes a rollup note' USING ERRCODE = '42501';
+     END IF;
+-    IF ((NEW.note_by_kind = 'user' AND NEW.note_by_id = me AND coalesce(public.br_read_rank() >= 3, false) AND (
++    IF ((NEW.note_by_kind = 'user' AND NEW.note_by_id = me AND (
+           EXISTS (SELECT FROM work_items w WHERE w.tenant_id = OLD.tenant_id AND w.id = OLD.parent_work_item_id AND w.owner_id = me)
+           OR EXISTS (SELECT FROM dispatch_cards c WHERE c.tenant_id = OLD.tenant_id AND c.parent_work_item_id = OLD.parent_work_item_id
+             AND c.dispatcher_kind = 'user' AND c.dispatcher_id = me)))

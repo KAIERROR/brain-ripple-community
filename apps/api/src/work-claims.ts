@@ -27,8 +27,10 @@ export function mayReadLevel(sync: AuthzSync, tx: DbTransaction, session: DbSess
 }
 
 /**
- * Whether the person changes work data: inner and core only. The claim list, claim, release and status change ask this, and the
- * Bridge before a card goes under a parent work item or onto its note.
+ * Whether the person changes work data: inner and core only. The claim list, claim, release and status change ask this, and so do
+ * the rollup (can_edit), the route that writes its note, and the Bridge: before a card goes under a parent work item, before its
+ * note is written, and before a claim names the parent for one. For the note, br_dispatch_rollup_guard (migration 215) asks the
+ * same tiers of the app role.
  */
 export async function changesWork(tx: DbTransaction) {
   return (await sql<{ ok: boolean }>`select coalesce(br_read_rank() >= 3, false) as ok`.execute(tx)).rows[0].ok;
