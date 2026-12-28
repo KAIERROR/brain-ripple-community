@@ -83,7 +83,7 @@ export function InlineDecision({ kind, card, title, caption, detail, typed, rows
       <p className="caption">{caption}</p>
       {detail && detailLabel && <p className="muted detail-label">{detailLabel}：</p>}
       {rows ? <p className="detail">{rows.map(row => <Fragment key={row.label}>{row.label}：<bdi>{row.value}</bdi>{'\n'}</Fragment>)}</p>
-        : (detail || typed) && <PlainDetail text={detail ?? ''} typed={typed} />}
+        : (Boolean(detail) || Boolean(typed)) && <PlainDetail text={detail ?? ''} typed={typed} />}
       {!canDecide && <p className="muted">{cannotReason ?? '只有原始提問人可以決定。'}</p>}
       <div className="decision-choices" role="group" aria-label="你的決定">
         {choices.map(choice => (
