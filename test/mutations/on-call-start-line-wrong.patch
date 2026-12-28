@@ -1,0 +1,14 @@
+# test: apps/api/test/on-call.integration.ts
+# expect-red: the server says at its start that notices go only to the log while ON_CALL_WEBHOOK_URL is not set
+diff --git a/apps/api/src/server.ts b/apps/api/src/server.ts
+--- a/apps/api/src/server.ts
++++ b/apps/api/src/server.ts
+@@ -92,7 +92,7 @@
+ warn('[bridge] BRIDGE_REQUEST_LIMIT is ' + (appOptions.orchestration?.limitBridgeRequests
+   ? 'on: one Bridge may have ' + String(bridgeSlotLimits.requests) + ' requests with content at the same time' : 'off'));
+ warn('[bridge] AGENT_QUESTIONS is ' + (appOptions.orchestration?.agentQuestions ? 'on' : 'off'));
+-warn('[on-call] ON_CALL_WEBHOOK_URL is ' + (!appOptions.notifyOnCall ? 'not set: notices go only to this log'
++warn('[on-call] ON_CALL_WEBHOOK_URL is ' + (appOptions.notifyOnCall ? 'not set: notices go only to this log'
+   : authzMode === 'none' ? 'set, but without a permission service no change is retried and nothing is sent'
+     : 'set: notices go to this log and to the webhook'));
+ const { app, resolveSession, trustedOrigins, agentAccess, authzSync, orchestrator, kb } = createAuthenticated(db, {

@@ -1,0 +1,16 @@
+# test: apps/bridge/test/temp-folders.test.ts
+# expect-red: a folder stays while the command line of a running program holds its name
+# expect-red: a folder stays while a running program is seen to work in it
+# expect-red: a folder stays when the running programs cannot be listed
+diff --git a/apps/bridge/src/temp-folders.ts b/apps/bridge/src/temp-folders.ts
+index 4aff07c..3905b06 100644
+--- a/apps/bridge/src/temp-folders.ts
++++ b/apps/bridge/src/temp-folders.ts
+@@ -80,7 +80,6 @@ export async function sweepTempFolders(root = tmpdir(), uid = process.getuid?.()
+       // This process's own, by its number and its start: it stays without asking ps.
+       if (Number(pid) === process.pid && Number(start) === started) continue;
+       if (pid && await mayRun(Number(pid), Number(start))) continue;
+-      if (await hasProgram(name)) continue;
+       await rm(path, { recursive: true, force: true });
+     } catch {
+       left += 1;

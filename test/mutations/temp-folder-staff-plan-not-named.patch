@@ -1,0 +1,15 @@
+# test: apps/bridge/test/temp-folders.test.ts
+# expect-red: a staff plan runs in a folder named after this process, deleted afterwards
+diff --git a/apps/bridge/src/staff-plan.ts b/apps/bridge/src/staff-plan.ts
+index aca80e0..4ffacdb 100644
+--- a/apps/bridge/src/staff-plan.ts
++++ b/apps/bridge/src/staff-plan.ts
+@@ -141,7 +141,7 @@ export function staffPlanExecution(engines: readonly LocalEngine[], staffPlan: S
+     const model = task.agent.model.engine === 'claude' && task.agent.model.model ? task.agent.model.model : account.models[0] ?? claudeModelDefault;
+     const timeout = AbortSignal.timeout(options.timeoutMs ?? staffPlanBridgeTimeoutMs);
+     const signal = AbortSignal.any([tools.signal, timeout]);
+-    const cwd = await makeTempFolder('staff');
++    const cwd = await (await import('node:fs/promises')).mkdtemp((await import('node:os')).tmpdir() + '/brain-ripple-staff-');
+     try {
+       const result = await staffPlan.run({ model, cwd, systemPrompt: task.agent.system_prompt, prompt: task.prompt, signal });
+       tools.signal.throwIfAborted();

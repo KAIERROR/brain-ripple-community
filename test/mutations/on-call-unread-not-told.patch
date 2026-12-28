@@ -1,0 +1,13 @@
+# test: apps/api/test/authz-late.integration.ts
+# expect-red: the on-call channel is also told when the changes of a tenant could not be read, though no round comes back
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -655,7 +655,6 @@
+       this.unfinished.tell(tenantId + ' unmarked', this.unmarked.has(tenantId) ? started : 0, (minutes) => minutes
+         + ' minutes after the start, the rebuild of ' + tenantId + ' has not marked its objects');
+     }
+-    void this.notifyOnCall();
+   }
+ 
+   /** Hands the totals to `notify` when `alert` was told something since the last time. Its callers do not wait for it, so a

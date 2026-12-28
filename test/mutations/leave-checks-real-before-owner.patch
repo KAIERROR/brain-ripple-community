@@ -1,0 +1,15 @@
+# test: apps/bridge/test/work-folder-cleanup.test.ts
+# expect-red: leaving lists a link in place of the working folder, whoever owns the folder around it
+diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
+index e862fee..fbef4e6 100644
+--- a/apps/bridge/src/local-scope.ts
++++ b/apps/bridge/src/local-scope.ts
+@@ -181,7 +181,7 @@ export async function forgetScope(key: string, roots: ScopeRoots = {}, owners: F
+   projects.add(projectFolderName(await workFolderPlace(paths.cwd)));
+   const projectsRoot = roots.projectsRoot ?? defaultProjectsRoot();
+   // The working folder is one of the places to delete only when both checks find nothing. What they find is listed.
+-  const notFolder = (await firstNotFolder(paths.work)) ?? (await firstNotOwn(paths.work, owners));
++  const notFolder = (await firstNotOwn(paths.work, owners)) ?? (await firstNotFolder(paths.work));
+   const places = [...[...projects].map(name => join(projectsRoot, name)), paths.root, ...(notFolder === undefined ? [paths.work] : [])];
+   const results = await Promise.allSettled(places.map(place => rm(place, { recursive: true, force: true })));
+   const kept = places.filter((_, index) => results[index]?.status === 'rejected');

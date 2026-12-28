@@ -1,0 +1,13 @@
+# test: apps/api/test/authz-reconcile.integration.ts
+# expect-red: when the on-call channel throws or rejects, the log says it and the next workspace is still pushed
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -666,7 +666,6 @@
+     try {
+       await this.notify?.(this.onCallTotals());
+     } catch {
+-      this.log('[authz] the on-call notice could not be handed over');
+     }
+   }
+ 

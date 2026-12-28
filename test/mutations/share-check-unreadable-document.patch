@@ -1,0 +1,14 @@
+# test: apps/api/test/s5b2-04-refs.integration.ts
+# expect-red: br_kb_share_check: only the app role may run it, and it returns the document and one yes or no
+diff --git a/apps/api/migrations/218-kb-share-check-yes-no.sql b/apps/api/migrations/218-kb-share-check-yes-no.sql
+index af18c9fca..0a24e9fa2 100644
+--- a/apps/api/migrations/218-kb-share-check-yes-no.sql
++++ b/apps/api/migrations/218-kb-share-check-yes-no.sql
+@@ -11,7 +11,6 @@ CREATE FUNCTION br_kb_share_check(p_scope text, p_conversation text, p_docs text
+                            WHERE NOT br_kb_user_can_read(br_tenant(), d.doc, p.user_id))
+       FROM (SELECT DISTINCT unnest(p_docs) AS doc) d
+      WHERE br_tenant() IS NOT NULL AND br_user() IS NOT NULL AND cardinality(p_docs) BETWEEN 1 AND 10
+-       AND br_kb_user_can_read(br_tenant(), d.doc, br_user())
+        AND EXISTS (SELECT FROM br_ref_conversation_people(p_scope, p_conversation)) $$;
+ REVOKE ALL ON FUNCTION br_kb_share_check(text, text, text[]) FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION br_kb_share_check(text, text, text[]) TO brain_ripple_app;
