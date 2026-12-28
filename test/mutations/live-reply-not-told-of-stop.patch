@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/live-reply.test.tsx
+# expect-red: when the work is stopped, the rest of its reply is there at once and said to be possibly incomplete
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 356b66b4d..7eb98e692 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -567,7 +567,7 @@ export function Turn({ item, agent, agents, me, dm, live, shown, extra, decided,
+             <p className="muted" role="status">{task.status === 'queued' ? '排隊中…' : '處理中…'}</p>
+           )}
+           {/* Streamed text until the final message arrives; partial text stays (marked) when stopped. */}
+-          {state.text && !answered && <LiveReply text={state.text} stopped={screen === 'A6'} onGrow={onGrow} />}
++          {state.text && !answered && <LiveReply text={state.text} stopped={false} onGrow={onGrow} />}
+           {approvals.map(approval => <ApprovalInline key={approval.id} approval={approval} agents={agents} me={me} dm={dm} onDecided={onDecided} />)}
+           {state.raises.map(raise => <RaiseCard key={raise.id} raise={raise} me={me} dm={dm} />)}
+           {removed && !answered && <p className="removed" role="status">{messageRemovedLabel}</p>}
