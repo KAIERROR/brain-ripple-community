@@ -1,0 +1,15 @@
+# test: apps/bridge/test/web-search-switch.test.ts
+# expect-red: a run that can look people up is given no WebFetch, even at A3
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 038ada6..5352e37 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -797,7 +797,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
+     settingSources: [],
+     // A task that may be raised lists the tools of the highest level it can reach; the gate (decideTool) still
+     // allows only what the CURRENT level allows, and the level changes only when the asker approves.
+-    tools: claudeTools(raise ? 'A2' : input.task.action_level, webSearchOn(input.task), looksUpPeople(input.task)),
++    tools: claudeTools(raise ? 'A2' : input.task.action_level, webSearchOn(input.task)),
+     ...(Object.keys(servers).length > 0 && { mcpServers: servers }),
+     ...(input.tools.streamText && { includePartialMessages: true }),
+     strictMcpConfig: true,

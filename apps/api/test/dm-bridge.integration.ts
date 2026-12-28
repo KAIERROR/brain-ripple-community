@@ -214,6 +214,22 @@ void test('a private request to an own Agent is not offered the tools that prepa
   await complete(bridge.token, sent.task.id, 'Done');
 });
 
+void test('a private request on local files is told that an earlier run of it looked people up', async (t) => {
+  const own = await agent('frank', 'personal');
+  const bridge = await rawBridge('frank');
+  t.after(() => bridge.retire());
+  for (const lookedUp of [false, true]) {
+    const sent = await send('frank', own.id, unique('who is on the team'));
+    if (lookedUp) {
+      await sql`update agent_tasks set people_touched = true where tenant_id = ${tenantId} and id = ${sent.task.id}`.execute(admin);
+    }
+    const given = await claim(bridge.token, sent.task.id);
+    assert.equal(given.local, true);
+    assert.equal(given.people_looked_up === true, lookedUp);
+    await complete(bridge.token, sent.task.id, 'Done');
+  }
+});
+
 void test('K-2: local only for the asker\'s own agent in a DM on their own Bridge; schedules and channels never', async () => {
   const bridge = await rawBridge('carol');
   const mine = await send('carol', fixtures.carolsOwn.id, '整理我的資料夾');

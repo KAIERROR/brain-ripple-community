@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: a run of a task that already looked people up is told so, even when it is not offered the tools
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 93fa7e0..6ee19fb 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1033,7 +1033,6 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
+           ...localFields,
+           external_services: await externalServices(tx, session.tenantId),
+           ...(staffChangeDrafts && await mayPrepareDrafts(tx, session, row) && { change_drafts: true }),
+-          ...(row.people_touched === true && { people_looked_up: true }),
+         });
+         const resuming = row.status === 'waiting_quota';
+         const fromKb = dataLevelRank[kbLevel]

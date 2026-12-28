@@ -23,7 +23,8 @@ type SpeechDecision =
   | { outcome: 'allow'; level: DataLevel; mentions: string[]; body: string };
 
 type SpeechTask = Pick<TaskRow, 'origin_user_id' | 'origin' | 'agent_id' | 'status' | 'data_level' | 'kb_level'
-  | 'thread_level' | 'local_touched' | 'limited_touched' | 'local_notes_read'> & { handoff: Pick<TaskRow['handoff'], 'entry' | 'context'> };
+  | 'thread_level' | 'local_touched' | 'limited_touched' | 'local_notes_read' | 'people_touched'>
+  & { handoff: Pick<TaskRow['handoff'], 'entry' | 'context'> };
 
 const audienceMention = /@\[?(?:(?:所有人|頻道|全體|大家|此頻道)|(?:everyone|channel|here|all)\b)/iu;
 

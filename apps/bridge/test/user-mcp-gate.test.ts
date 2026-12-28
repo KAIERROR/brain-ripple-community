@@ -9,7 +9,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { approvalDetailMax, claudeEngine, decideTool, permissionGate, type ClaudeEngineOptions } from '../src/claude.ts';
+import { approvalDetailMax, claudeEngine, claudeOptions, decideTool, permissionGate, type ClaudeEngineOptions } from '../src/claude.ts';
 import { ComputerUseHost } from '../src/computer-use.ts';
 import { Takeover, notBackText } from '../src/takeover.ts';
 import {
@@ -116,6 +116,20 @@ describe('the question before a call', () => {
     // The server reads what the call acts on from the masked arguments only: what the card shows, nothing else.
     expect(card?.mcp?.args_json).not.toMatch(/secret-[0-9]|pw-1/);
     expect(JSON.parse(card?.mcp?.args_json ?? '')).toEqual((JSON.parse(card?.detail ?? '') as { args: unknown }).args);
+  });
+
+  it('in a run that can look people up, a tool of their own MCP is refused and never asked for', async () => {
+    const gate = asked(await open(await setting('a')), 'yes', { change_drafts: true });
+    expect((await gate.ask('mcp__u1__look', { query: '假資料' })).allow).toBe(false);
+    expect([gate.actions, [...gate.toolsUsed]]).toEqual([[], []]);
+  });
+
+  it('a run that can look people up is given none of their MCP servers', async () => {
+    const mcps = await open(await setting('a'));
+    const servers = async (extra: Partial<Run['task']>) =>
+      Object.keys((await claudeOptions(asked(mcps, 'yes', extra).input, new AbortController())).mcpServers ?? {});
+    expect(await servers({})).toEqual(['u1']);
+    expect(await servers({ change_drafts: true })).toEqual([]);
   });
 
   it('is not asked, and nothing is called, for a tool the person did not accept or a task that is not local', async () => {
@@ -382,6 +396,15 @@ describe('one run of Claude', () => {
     await expect(result).rejects.toThrow();
     expect(gate.events).toContainEqual({ type: 'step', label: 'MCP 「沒有金鑰」這次沒有用到：沒有它的金鑰' });
     expect(alive(await pidOf('a'))).toBe(false);
+  });
+
+  it('a local run that can look people up starts none of them', async () => {
+    const asksFor = { times: 0 };
+    const one = await setting('a');
+    const { gate, seen, result } = await run({ ...setup(one), settings: () => { asksFor.times += 1; return Promise.resolve({ on: [one], changed: [] }); } },
+      { change_drafts: true });
+    await result.catch(() => undefined);
+    expect([forKeys, asksFor.times, Object.keys(seen.options?.mcpServers ?? {}).filter(name => name.startsWith('u')), gate.actions]).toEqual([[], 0, [], []]);
   });
 
   it('a task that is not local starts none of them', async () => {

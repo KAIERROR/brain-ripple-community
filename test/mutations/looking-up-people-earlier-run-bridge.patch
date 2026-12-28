@@ -1,0 +1,15 @@
+# test: apps/bridge/test/web-search-switch.test.ts
+# expect-red: a run of a task that already looked people up sends nothing out either, without the claim
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+index 92b8375..3a84e0f 100644
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -166,7 +166,7 @@ export const webSearchRule = '網頁搜尋會把搜尋字送到台灣以外的
+  *  own: no web search here, and in Claude no WebFetch, no Agent browser and no MCP server of the person's own. What it finds about
+  *  colleagues goes only to the card that its person reads. */
+ export const looksUpPeople = (task: Pick<Task, 'change_drafts' | 'people_looked_up'>) =>
+-  task.change_drafts === true || task.people_looked_up === true;
++  task.change_drafts === true;
+ 
+ export const webSearchOn = (task: Pick<Task, 'action_level' | 'external_services' | 'data_level' | 'local' | 'change_drafts' | 'people_looked_up'>) =>
+   task.external_services?.web_search === true && task.action_level !== 'A0'

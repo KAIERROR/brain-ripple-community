@@ -177,6 +177,10 @@ export async function company(tiers: Record<string, Tier>, names: Partial<Record
     bridge(who, '/tasks/' + taskId + '/change-drafts/' + name, body, on);
   /** The task as `who`'s Mac gets it when it asks for work: whether the run is offered the three tools. */
   async function offered(who: string, taskId: string, on = true) {
+    return (await handed(who, taskId, on)).change_drafts === true;
+  }
+  /** The whole task as `who`'s Mac gets it when it asks for work. */
+  async function handed(who: string, taskId: string, on = true) {
     await sql`update agent_tasks set status = 'queued', claimed_by_bridge = null where tenant_id = ${tenantId} and id = ${taskId}`
       .execute(admin);
     const beat = await bridge(who, '/heartbeat',
@@ -186,7 +190,7 @@ export async function company(tiers: Record<string, Tier>, names: Partial<Record
     assert.equal(claim.status, 200, claim.text);
     const given = bridgeTask.parse((claim.json as { task: unknown }).task);
     assert.equal(given.task_id, taskId);
-    return given.change_drafts === true;
+    return given;
   }
   /** What the staff agent hears when it prepares one change, in a task of its own unless there is one. */
   async function prepare(who: string, body: object, taskId?: string) {
@@ -256,7 +260,7 @@ export async function company(tiers: Record<string, Tier>, names: Partial<Record
   };
   return {
     tenantId, ids, emailOf, session, call, bridge, bridgeOf, staffOf, agent, task, tool, prepare, draft, card, apply, press, channel,
-    offered, inChannel, tierOf, invitations, stored, statusOf, marks, records, pastDrafts, removeMember, setTier,
+    offered, handed, inChannel, tierOf, invitations, stored, statusOf, marks, records, pastDrafts, removeMember, setTier,
   };
 }
 export type Company = Awaited<ReturnType<typeof company>>;

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/agent-browser-tools.test.ts
+# expect-red: a run that can look people up gets no Agent browser server
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index d52abda..97a64d0 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -772,7 +772,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
+       raise !== undefined || actionLevelRank[input.task.action_level] >= actionLevelRank.A2) }),
+     ...(input.tools.changeDrafts && { change_drafts: changeDraftMcpServer(input.tools.changeDrafts) }),
+     ...(input.computerUse && { [cuaServerName]: input.computerUse.server() }),
+-    ...(computerUse?.agentBrowser && !looksUpPeople(input.task) && {
++    ...(computerUse?.agentBrowser && {
+       [agentBrowserServer]: agentBrowserMcpServer(computerUse.agentBrowser, computerUse.blockedHosts, takeover),
+     }),
+     ...(input.task.local === true && !looksUpPeople(input.task) && Object.fromEntries((input.userMcps?.servers ?? [])

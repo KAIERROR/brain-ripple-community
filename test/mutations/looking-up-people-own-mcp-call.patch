@@ -1,0 +1,14 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: in a run that can look people up, a tool of their own MCP is refused and never asked for
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 038ada6..16377a7 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -378,7 +378,6 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
+   if (toolName === 'mcp__task__request_decision') return { allow: true, reason: '' };
+   if (input.dispatch && cardToolNames(input.dispatch).has(toolName)) return { allow: true, reason: '' };
+   if (toolName.startsWith('mcp__')) {
+-    if (looksUpPeople(input.task)) return { allow: false, reason: 'This tool is not allowed for this task.' };
+     return decideUserMcp(input.userMcps, input.task.local, toolName, toolInput, input.tools.requestAction, onReject);
+   }
+   if (!claudeTools(input.task.action_level, webSearchOn(input.task), looksUpPeople(input.task)).includes(toolName)) return { allow: false, reason: 'This tool is not allowed for this task.' };

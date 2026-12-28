@@ -187,6 +187,9 @@ export const bridgeTask = z.object({
    *  and the asker may prepare one (change-drafts.ts): the Bridge gives this run the look-up and prepare tools. A Bridge
    *  that does not know the field runs the task without them. */
   change_drafts: z.literal(true).optional(),
+  /** Set when an earlier run of this task looked colleagues up (people_touched), whether or not this run is offered the
+   *  tools: the Bridge sends nothing out from it, as it does for change_drafts. */
+  people_looked_up: z.literal(true).optional(),
 });
 export const claimResponse = z.object({ task: bridgeTask.nullable() });
 

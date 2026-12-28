@@ -45,7 +45,8 @@ import type { FallbackReason } from '@brain-ripple/contracts/bridge';
 import { cutForSending, cutText } from '@brain-ripple/contracts/text';
 import { cardToolNames, dispatchMcpServer, dispatchServerName } from './dispatch-tools.ts';
 import {
-  ActionRejected, agentInstructionsOf, approvalDetailMax, compileTask, EngineFailure, engineEnv, fallbackFailure, timeLimitFailure, webSearchOn,
+  ActionRejected, agentInstructionsOf, approvalDetailMax, compileTask, EngineFailure, engineEnv, fallbackFailure, looksUpPeople, timeLimitFailure,
+  webSearchOn,
 } from './engine.ts';
 import type { Account, LocalEngine } from './engine.ts';
 import { closedInsideWritable, closedToAgent, folderFor, holdsClosedFolder, inProtectedMetadata, isSyncedCloud, keepOldVersion, logFileName, pathFrom, realPathOf, writableFolders } from './folders.ts';
@@ -100,9 +101,11 @@ export function parseClaudeAuth(output: string): Account | null {
 // temporary folder. A3 adds actions that leave the folder; each call needs an approval card first.
 const fileTools = ['Read', 'Write', 'Edit', 'Glob', 'Grep'];
 const externalTools = ['Bash', 'WebFetch'];
-export function claudeTools(level: string, webSearch = false) {
+// A run that looks people up (looksUpPeople) gets no WebFetch: a web address can carry what it found about colleagues.
+export function claudeTools(level: string, webSearch = false, looksUp = false) {
   if (level === 'A0') return [];
-  const tools = level === 'A3' ? [...fileTools, ...externalTools] : fileTools;
+  const external = looksUp ? externalTools.filter((tool) => tool !== 'WebFetch') : externalTools;
+  const tools = level === 'A3' ? [...fileTools, ...external] : fileTools;
   return webSearch ? [...tools, 'WebSearch'] : tools;
 }
 
@@ -369,14 +372,16 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
     return input.tools.changeDrafts && changeDraftToolNames.includes(toolName.slice(changeDraftToolPrefix.length))
       ? { allow: true, reason: '' } : { allow: false, reason: 'This tool is not allowed for this task.' };
   }
+  if (toolName.startsWith(agentBrowserToolPrefix) && looksUpPeople(input.task)) return { allow: false, reason: 'This tool is not allowed for this task.' };
   if (toolName.startsWith(cuaToolPrefix) || toolName.startsWith(agentBrowserToolPrefix)) return decideComputerUse(input, toolName, toolInput, onReject, toolUseId);
   if (toolName === 'mcp__task__request_level_raise') return { allow: true, reason: '' };
   if (toolName === 'mcp__task__request_decision') return { allow: true, reason: '' };
   if (input.dispatch && cardToolNames(input.dispatch).has(toolName)) return { allow: true, reason: '' };
   if (toolName.startsWith('mcp__')) {
+    if (looksUpPeople(input.task)) return { allow: false, reason: 'This tool is not allowed for this task.' };
     return decideUserMcp(input.userMcps, input.task.local, toolName, toolInput, input.tools.requestAction, onReject);
   }
-  if (!claudeTools(input.task.action_level, webSearchOn(input.task)).includes(toolName)) return { allow: false, reason: 'This tool is not allowed for this task.' };
+  if (!claudeTools(input.task.action_level, webSearchOn(input.task), looksUpPeople(input.task)).includes(toolName)) return { allow: false, reason: 'This tool is not allowed for this task.' };
   if (toolName === 'WebSearch') return { allow: true, reason: '' };
   if (!externalTools.includes(toolName)) {
     return await fileCallInside(input.cwd, toolName, toolInput, input.local?.folders, input.denied)
@@ -767,10 +772,10 @@ export async function claudeOptions(input: Run, abortController: AbortController
       raise !== undefined || actionLevelRank[input.task.action_level] >= actionLevelRank.A2) }),
     ...(input.tools.changeDrafts && { change_drafts: changeDraftMcpServer(input.tools.changeDrafts) }),
     ...(input.computerUse && { [cuaServerName]: input.computerUse.server() }),
-    ...(computerUse?.agentBrowser && {
+    ...(computerUse?.agentBrowser && !looksUpPeople(input.task) && {
       [agentBrowserServer]: agentBrowserMcpServer(computerUse.agentBrowser, computerUse.blockedHosts, takeover),
     }),
-    ...(input.task.local === true && Object.fromEntries((input.userMcps?.servers ?? [])
+    ...(input.task.local === true && !looksUpPeople(input.task) && Object.fromEntries((input.userMcps?.servers ?? [])
       .map(server => [server.name, server.sdkServer(cuaCallTimeoutMs, input.userMcps?.takeover?.state)]))),
   };
   return {
@@ -792,7 +797,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
     settingSources: [],
     // A task that may be raised lists the tools of the highest level it can reach; the gate (decideTool) still
     // allows only what the CURRENT level allows, and the level changes only when the asker approves.
-    tools: claudeTools(raise ? 'A2' : input.task.action_level, webSearchOn(input.task)),
+    tools: claudeTools(raise ? 'A2' : input.task.action_level, webSearchOn(input.task), looksUpPeople(input.task)),
     ...(Object.keys(servers).length > 0 && { mcpServers: servers }),
     ...(input.tools.streamText && { includePartialMessages: true }),
     strictMcpConfig: true,
@@ -1037,7 +1042,8 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
           userTexts = await options.userTexts(local.key);
           for (const label of userTexts.notices) await input.tools.emit([{ type: 'step', label: cutText(label, 200) }]);
         }
-        if (input.task.local === true && local && options.userMcp) {
+        // A run that looks people up opens none of the person's MCP servers (looksUpPeople).
+        if (input.task.local === true && local && options.userMcp && !looksUpPeople(input.task)) {
           // Also when this run has no Computer Use: the person has the whole Mac.
           const state = options.computerUse?.agentBrowser?.takeover;
           userMcps = await openRunMcps(options.userMcp(local.key), signal, state && { state, over: waiting(() => state.over(signal)) });
