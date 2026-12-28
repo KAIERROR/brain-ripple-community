@@ -19,6 +19,7 @@ import { AcceptInvite } from './members-views.tsx';
 import { draftStore } from './mentions.tsx';
 import { forgetNav } from './nav/nav-model.ts';
 import type { NavStore } from './nav/nav-model.ts';
+import { SignedOut } from './start-page.tsx';
 
 export const expiredText = '登入已失效，請重新登入。';
 export const signOutFailedText = '登出沒有完成，你可能仍是登入狀態；只關閉瀏覽器視窗不會登出。請再按一次登出；如果一直失敗，請在瀏覽器清除這個網站的 Cookie，並聯絡管理員。使用共用電腦時，請開無痕視窗。';
@@ -244,15 +245,17 @@ export function AuthShell({ inviteApi, drafts = draftStore, children }: {
         else setError('登出沒有完成，請再試一次。');
       }).finally(() => { setBusy(false); });
     };
-    return <SignInPage error={error} busy={busy} notice={notice} withoutWorkspace={signedIn} onSignOut={signOutHere}
-      onSignIn={(provider) => {
-        setBusy(true);
-        setError('');
-        setNotice('');
-        signInHere(provider).then((way) => {
-          if (way === 'browser') { setNotice(desktopSignInText); setBusy(false); }
-        }, (problem: unknown) => { setError(signInProblem(problem)); setBusy(false); });
-    }} />;
+    const start = (provider: SignInProvider) => {
+      setBusy(true);
+      setError('');
+      setNotice('');
+      signInHere(provider).then((way) => {
+        if (way === 'browser') { setNotice(desktopSignInText); setBusy(false); }
+      }, (problem: unknown) => { setError(signInProblem(problem)); setBusy(false); });
+    };
+    return <SignedOut said={Boolean(error || notice) || signedIn} busy={busy} onSignIn={start}>
+      <SignInPage error={error} busy={busy} notice={notice} withoutWorkspace={signedIn} onSignOut={signOutHere} onSignIn={start} />
+    </SignedOut>;
   }
 
   return <>

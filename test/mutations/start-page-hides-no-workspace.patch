@@ -1,0 +1,15 @@
+# test: apps/web/src/start-page.test.tsx
+# expect-red: someone signed in without a workspace gets the page that says what to do, not the start page
+diff --git a/apps/web/src/auth-shell.tsx b/apps/web/src/auth-shell.tsx
+index 8d4645b5f1..365a66bfb8 100644
+--- a/apps/web/src/auth-shell.tsx
++++ b/apps/web/src/auth-shell.tsx
+@@ -253,7 +253,7 @@ export function AuthShell({ inviteApi, drafts = draftStore, children }: {
+         if (way === 'browser') { setNotice(desktopSignInText); setBusy(false); }
+       }, (problem: unknown) => { setError(signInProblem(problem)); setBusy(false); });
+     };
+-    return <SignedOut said={Boolean(error || notice) || signedIn} busy={busy} onSignIn={start}>
++    return <SignedOut said={Boolean(error || notice)} busy={busy} onSignIn={start}>
+       <SignInPage error={error} busy={busy} notice={notice} withoutWorkspace={signedIn} onSignOut={signOutHere} onSignIn={start} />
+     </SignedOut>;
+   }
