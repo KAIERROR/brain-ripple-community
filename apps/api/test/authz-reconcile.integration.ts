@@ -570,22 +570,33 @@ void test('the on-call channel gets the totals once after a round in which sever
 });
 
 void test('when the on-call channel throws or rejects, the log says it and the next workspace is still pushed', { timeout: 60_000 }, async () => {
-  for (const notify of [
-    () => { throw new Error('the channel is down'); },
-    () => Promise.reject(new Error('the channel is down')),
-  ]) {
-    const authz = memoryAuthz();
-    const [here, other] = [await workspace(authz), await workspace(authz)];
-    const [stuck, next] = docs(2);
-    const { sync, said, alerts } = refusing(authz, new Set(names([stuck])), { alertAfterRounds: 1, notify });
-    await here.mark(stuck, next);
-    await other.mark(next);
-    assert.equal(await sync.reconcile(here.tenantId), false);
-    assert.equal(alerts.length, 1, 'control: on-call is told in the log');
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.ok(said.includes('[authz] the on-call notice could not be handed over'), JSON.stringify(said));
-    assert.equal(await sync.reconcile(other.tenantId), true);
-    assert.deepEqual([await here.waiting(), await other.waiting()], [names([stuck]), []]);
+  // A failure nobody takes is kept here for the last line, so what is asserted decides about this test.
+  const nobodyTook: unknown[] = [];
+  const keep = (error: unknown) => { nobodyTook.push(error); };
+  const usual = process.listeners('unhandledRejection');
+  process.removeAllListeners('unhandledRejection').on('unhandledRejection', keep);
+  try {
+    for (const notify of [
+      () => { throw new Error('the channel is down'); },
+      () => Promise.reject(new Error('the channel is down')),
+    ]) {
+      const authz = memoryAuthz();
+      const [here, other] = [await workspace(authz), await workspace(authz)];
+      const [stuck, next] = docs(2);
+      const { sync, said, alerts } = refusing(authz, new Set(names([stuck])), { alertAfterRounds: 1, notify });
+      await here.mark(stuck, next);
+      await other.mark(next);
+      assert.equal(await sync.reconcile(here.tenantId), false);
+      assert.equal(alerts.length, 1, 'control: on-call is told in the log');
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.ok(said.includes('[authz] the on-call notice could not be handed over'), JSON.stringify(said));
+      assert.equal(await sync.reconcile(other.tenantId), true);
+      assert.deepEqual([await here.waiting(), await other.waiting()], [names([stuck]), []]);
+    }
+    assert.deepEqual(nobodyTook, []);
+  } finally {
+    process.off('unhandledRejection', keep);
+    for (const listener of usual) process.on('unhandledRejection', listener);
   }
 });
 
