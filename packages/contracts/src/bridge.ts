@@ -369,3 +369,4 @@ export const bridgeNotMemberError = z.strictObject({
   error: z.strictObject({ code: z.literal('BRIDGE_NOT_MEMBER'), message: z.string(), retryable: z.literal(false) }),
   local_key: LocalKey,
 });
+
