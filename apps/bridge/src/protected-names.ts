@@ -17,3 +17,4 @@ export const plainName = (name: string) => uncountedInNames.reduce((rest, each) 
 export const otherSpellings = (root: string, platform: NodeJS.Platform) => platform === 'darwin'
   ? uncountedInNames.flatMap((each) => [`.*${each}*`, `${each}*`, `.git/*${each}*`].map((name) => join(root, '**', name)))
   : [];
+

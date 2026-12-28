@@ -1,0 +1,8 @@
+test/mutations/protected-names-byte-order-mark-counted.patch
+test/mutations/protected-names-capital-sharp-s.patch
+test/mutations/protected-names-characters-counted.patch
+test/mutations/protected-names-commands-after-dot.patch
+test/mutations/protected-names-commands-at-start.patch
+test/mutations/protected-names-commands-every-name.patch
+test/mutations/protected-names-commands-git-folder.patch
+test/mutations/protected-names-letters-not-spelled-out.patch
