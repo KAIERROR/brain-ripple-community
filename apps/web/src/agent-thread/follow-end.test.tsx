@@ -3,6 +3,7 @@
 import { act } from 'react';
 import type { ReactNode } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
+import type { DmSend } from '@brain-ripple/contracts/dm';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 
 import type { Agent, AgentTask, StaffMessage } from '../agents-api.ts';
@@ -11,7 +12,7 @@ import { draftStore } from '../mentions.tsx';
 import { createMockAgents } from '../mock-agents.ts';
 import type { AgentsState } from '../use-agents.ts';
 import type { DmApi } from './dm-api.ts';
-import { installFakeDom } from './fake-dom.ts';
+import { button, installFakeDom, press } from './fake-dom.ts';
 import type { FakeElement } from './fake-dom.ts';
 
 // The message box is an editor that needs a real browser; these tests put the text in its draft.
@@ -23,7 +24,7 @@ const { StaffChat } = await import('../agents-views.tsx');
 const { followEnd } = await import('../follow-end.ts');
 
 let close = () => { /* set by open */ };
-afterEach(() => { act(() => { close(); }); close = () => { /* closed */ }; vi.unstubAllGlobals(); });
+afterEach(() => { act(() => { close(); }); close = () => { /* closed */ }; draftStore.clear(); vi.unstubAllGlobals(); });
 
 /** Lets the mock workspace answer what the last render or press asked for. */
 const answered = () => act(async () => { await new Promise(resolve => { setTimeout(resolve, 20); }); });
@@ -47,8 +48,10 @@ const message = (at: number, more: Partial<StaffMessage>): StaffMessage => ({
   approval_id: null, created_at: `2026-12-24T01:00:0${String(at)}.000Z`, ...more,
 } as unknown as StaffMessage);
 
-/** Opens a conversation and lays out its list. `show` draws it with these messages. */
-async function open(draw: (state: AgentsState, agent: Agent) => ReactNode, task?: AgentTask, more?: (agent: Agent) => Partial<AgentsState>) {
+/** Opens a conversation and lays out its list. `show` draws it with these messages; `server` answers in place of the one that says nothing. */
+async function open(
+  draw: (state: AgentsState, agent: Agent) => ReactNode, task?: AgentTask, more?: (agent: Agent) => Partial<AgentsState>, server?: Partial<DmApi>,
+) {
   const mock = createMockAgents({ id: 'usr_me', name: '我' }, { stepMs: 0 });
   const agent = (await mock.agents()).find(item => item.kind === 'personal' && item.owner_id === 'usr_me');
   if (!agent) throw new Error('預期假工作區有我的 Agent');
@@ -58,6 +61,7 @@ async function open(draw: (state: AgentsState, agent: Agent) => ReactNode, task?
     limits: never, thread: () => Promise.resolve({ items: [], has_more: false }), send: never, levelRaises: () => Promise.resolve([]),
     events: () => Promise.resolve({ items: [], has_more: false }),
     listen: (onEvent: (event: ServerEvent) => void) => { tell = onEvent; return () => undefined; },
+    ...server,
   } as unknown as DmApi;
   const api = { ...mock, dm, staffRequest: never };
   const tasks = new Map(task ? [[task.id, task]] : []);
@@ -81,6 +85,9 @@ async function open(draw: (state: AgentsState, agent: Agent) => ReactNode, task?
       if (!found) throw new Error('沒有對話清單：' + box.textContent);
       return found;
     },
+    /** The messages that wait until the Agent is done, as the page lists them. */
+    queued: () => box.all(node => node.attributes.get('aria-label') === '排入的指示')
+      .flatMap(queue => queue.all(node => node.tagName === 'LI')).map(item => item.childNodes[0]?.textContent),
     /** Something arrives from the Agent at work. */
     tell: (event: ServerEvent) => { act(() => { tell(event); }); },
     send: async (key: string, text: string) => {
@@ -100,14 +107,48 @@ const running = {
   handoff: { task: { title: '整理訪談（假資料）', instructions: '整理訪談' }, action_level: 'A1', data_level: 'internal' },
 } as unknown as AgentTask;
 
+const drawAgent = (state: AgentsState, agent: Agent) => (
+  <AgentDm agents={state} agent={agent} channels={[]} me="usr_me" subscribe={() => () => undefined} />
+);
+
 /** My Agent's conversation, with its work under way. */
 async function openAgent(task?: AgentTask) {
-  const opened = await open((state, agent) => (
-    <AgentDm agents={state} agent={agent} channels={[]} me="usr_me" subscribe={() => () => undefined} />
-  ), task);
+  const opened = await open(drawAgent, task);
   const asked = message(1, { role: 'user', agent_id: opened.agent.id, task_id: task?.id ?? null });
   await opened.show([asked]);
   return { ...opened, asked, ...layOut(opened.list()) };
+}
+
+/** My Agent's conversation with one message, whose work is this far, on a server that takes messages. */
+async function openWithServer(status: AgentTask['status']) {
+  const task: AgentTask = {
+    ...running, status, action_level_chosen: false, skill_id: null,
+    handoff: { ...running.handoff, context: { message_ids: [], source_ids: [] } },
+  };
+  const tasks = new Map([[task.id, task]]);
+  const said: StaffMessage[] = [];
+  const sent: string[] = [];
+  const opened = await open(drawAgent, undefined, () => ({ tasks: new Map(tasks) }), {
+    thread: () => Promise.resolve({ items: [...said], has_more: false }),
+    send: (agentId: string, input: DmSend) => {
+      sent.push(input.body);
+      const at = said.length + 1;
+      const next: AgentTask = { ...task, id: 'tsk_' + String(at), status: 'queued' };
+      const taken = message(at, { role: 'user', agent_id: agentId, body: input.body, task_id: next.id });
+      said.push(taken);
+      tasks.set(next.id, next);
+      return Promise.resolve({ message: taken, task: next });
+    },
+  });
+  said.push(message(1, { role: 'user', agent_id: opened.agent.id, task_id: task.id }));
+  /** Draws what the server has by now. */
+  const update = () => opened.show([...said]);
+  await update();
+  return {
+    ...opened, ...layOut(opened.list()), sent, update,
+    queue: (text: string) => opened.send('agent:' + opened.agent.id, text),
+    succeed: () => { tasks.set(task.id, { ...task, status: 'succeeded' }); return update(); },
+  };
 }
 
 /** The 幕僚 conversation with one message. */
@@ -169,6 +210,48 @@ test("scrolled up in an Agent's conversation, its progress does not move the lis
   expect(list().scrollTop).toBe(1100);
 });
 
+test("scrolled up in an Agent's conversation, a new message does not move the list", async () => {
+  const { agent, asked, list, size, read, end, show } = await openAgent(running);
+  read(end());
+  read(250);
+  size.content = 1200;
+  await show([asked, message(2, { agent_id: agent.id })]);
+  expect(list().textContent).toContain('第 2 則');
+  expect(list().scrollTop).toBe(250);
+  // Back at the end: along with new messages again.
+  read(end());
+  size.content = 1500;
+  await show([asked, message(2, { agent_id: agent.id }), message(3, { agent_id: agent.id })]);
+  expect(list().textContent).toContain('第 3 則');
+  expect(list().scrollTop).toBe(1100);
+});
+
+test("scrolled up in an Agent's conversation, a message that has to wait does not move the list", async () => {
+  const { list, read, end, queue, queued, sent } = await openWithServer('running');
+  read(end());
+  read(250);
+  await queue('再列三個重點');
+  expect(queued()).toEqual(['再列三個重點']);
+  expect(sent).toEqual([]);
+  expect(list().scrollTop).toBe(250);
+});
+
+test("scrolled up in an Agent's conversation, a message that waited does not move the list when it goes out", async () => {
+  const { list, size, read, end, queue, queued, sent, succeed, update } = await openWithServer('running');
+  read(end());
+  read(250);
+  await queue('再列三個重點');
+  expect(queued()).toEqual(['再列三個重點']);
+  await succeed();
+  expect(sent).toEqual(['再列三個重點']);
+  expect(queued()).toEqual([]);
+  expect(list().scrollTop).toBe(250);
+  size.content = 1200;
+  await update();
+  expect(list().textContent).toContain('再列三個重點');
+  expect(list().scrollTop).toBe(250);
+});
+
 test('at the end of the 幕僚 conversation, the list goes to a new message', async () => {
   const { list, size, read, end, show } = await openStaff();
   read(end());
@@ -214,6 +297,19 @@ test('sending to an Agent from further up goes to the end of its conversation', 
   expect(list().scrollTop).toBe(600);
 });
 
+test("trying again from further up goes to the end of the Agent's conversation", async () => {
+  const { list, size, read, end, sent, update } = await openWithServer('failed');
+  read(end());
+  read(250);
+  act(() => { press(button(list(), '重試')); });
+  await answered();
+  expect(sent).toEqual(['第 1 則（假資料）']);
+  expect(list().scrollTop).toBe(600);
+  size.content = 1200;
+  await update();
+  expect(list().scrollTop).toBe(800);
+});
+
 test('sending to the 幕僚 from further up goes to the end of its conversation', async () => {
   const { list, read, end, send } = await openStaff();
   read(end());
@@ -225,16 +321,23 @@ test('sending to the 幕僚 from further up goes to the end of its conversation'
 /** The rule alone, on a list with nothing in it. */
 function alone() {
   const list = page.createElement('ol');
-  let resize: () => void = () => { throw new Error('nobody watches the size'); };
+  // As in a browser, a watcher hears only about the elements it watches at that moment.
+  const watchers: { run: () => void; elements: Set<unknown> }[] = [];
   vi.stubGlobal('ResizeObserver', class {
-    constructor(run: () => void) { resize = run; }
-    observe() { /* the test says when */ }
-    disconnect() { /* nothing to undo */ }
+    readonly elements = new Set<unknown>();
+    constructor(run: () => void) { watchers.push({ run, elements: this.elements }); }
+    observe(element: unknown) { this.elements.add(element); }
+    unobserve(element: unknown) { this.elements.delete(element); }
+    disconnect() { this.elements.clear(); }
   });
   const laid = layOut(list);
   const follower = followEnd(list as unknown as HTMLElement);
   follower.follow();
-  return { list, ...laid, ...follower, resize: (height: number) => { laid.size.height = height; resize(); } };
+  const resize = (height: number) => {
+    laid.size.height = height;
+    for (const { run, elements } of watchers) if (elements.has(list)) run();
+  };
+  return { list, ...laid, ...follower, resize };
 }
 
 test('the list follows again only when the reader is back at the very end', () => {
