@@ -12,7 +12,7 @@ import { desktopProofMessage } from '@brain-ripple/contracts/desktop';
 import { approvalDetail } from '../../bridge/src/claude.ts';
 import { noSandboxWarning } from '../../bridge/src/sandbox.ts';
 import { approvalMatch } from '../src/orchestration.ts';
-import { admin, bridgeCall, call, claim, events, fixtures, people, personal, run, send, serverSecret, tenantId, unique } from './dm-world.ts';
+import { admin, bridgeCall, call, claim, completeOk, events, fixtures, people, personal, run, send, serverSecret, tenantId, unique } from './dm-world.ts';
 import { acceptMcpTool } from './mcp-accepted-world.ts';
 
 type Step = Extract<BridgeEvent, { type: 'action_request' }>;
@@ -35,22 +35,33 @@ async function mac(t: TestContext) {
     desktop_key: publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('base64url') });
   assert.equal(response.status, 201, JSON.stringify(response.json));
   const { bridge, token } = bridgePairResult.parse(response.json);
-  t.after(() => call('alice', '/bridges/' + bridge.id, undefined, 'DELETE'));
+  const claimed: string[] = [];
+  // The Mac says that each run is over, as it does when the engine has ended: the next pairing waits for that.
+  t.after(async () => {
+    const said: number[] = [];
+    for (const taskId of claimed) {
+      said.push((await bridgeCall(token, '/tasks/' + taskId + '/complete',
+        { ...completeOk, status: 'failed', error_kind: 'other', text: '', summary: '' })).status);
+    }
+    said.push((await call('alice', '/bridges/' + bridge.id, undefined, 'DELETE')).status);
+    assert.deepEqual(said, [...claimed.map(() => 204), 200], 'each run is over, and the Mac is taken off');
+  });
   const beat = await bridgeCall(token, '/heartbeat', { accounts: personal, running_task_ids: [], computer_use_enabled: true });
   assert.equal(beat.status, 200, JSON.stringify(beat.json));
   /** The Mac's proof that its person allowed this card's tool for the conversation. */
   const proveTool = (card: { id: string; issued_at: string }) => sign(null, Buffer.from(desktopProofMessage({ kind: 'approval',
     answer: 'approve', scope: 'conversation_tool', bridge_id: bridge.id, tenant_id: tenantId, user_id: people.alice.id, ...card })),
   privateKey).toString('base64url');
-  return { token, proveTool };
+  return { token, claimed, proveTool };
 }
 type Mac = Awaited<ReturnType<typeof mac>>;
 
 /** A local task of Alice's running on `on`, in a conversation of its own. */
-async function work(t: TestContext, on: Mac) {
+async function work(on: Mac) {
   const { task } = await send('alice', fixtures.alicesOwn.id, unique('核准卡'), { conversation: 'new' });
-  t.after(() => call('alice', '/tasks/' + task.id + '/cancel', {}));
-  assert.equal((await claim(on.token, task.id)).local, true);
+  const { local } = await claim(on.token, task.id);
+  on.claimed.push(task.id);
+  assert.equal(local, true);
   return task.id;
 }
 
@@ -60,19 +71,19 @@ async function left(taskId: string) {
   const { rows: cards } = await sql<{ detail: string }>`select detail from approvals where task_id = ${taskId}`.execute(admin);
   const { rows: chat } = await sql<{ body: string }>`select body from staff_messages where task_id = ${taskId}
     and body like '%要執行需要你核准的動作%'`.execute(admin);
-  return { status: task?.status, cards: cards.map((card) => card.detail), chat: chat.map((message) => message.body) };
+  return { status: task.status, cards: cards.map((card) => card.detail), chat: chat.map((message) => message.body) };
 }
 
 /** Asks in a task of its own (one that waits on a card refuses its next step), and what there is of it afterwards. */
-async function ask(t: TestContext, on: Mac, event: Step) {
-  const taskId = await work(t, on);
+async function ask(on: Mac, event: Step) {
+  const taskId = await work(on);
   const [result] = await events(on.token, taskId, [event]);
-  return { answer: { outcome: result?.outcome, reason: result?.reason, too_long: result?.too_long }, ...await left(taskId) };
+  return { answer: { outcome: result.outcome, reason: result.reason, too_long: result.too_long }, ...await left(taskId) };
 }
 
 /** The one card a request opened. The chat says the same, to the letter. */
-async function cardOf(t: TestContext, on: Mac, event: Step) {
-  const { answer, cards, chat } = await ask(t, on, event);
+async function cardOf(on: Mac, event: Step) {
+  const { answer, cards, chat } = await ask(on, event);
   assert.equal(answer.outcome, 'pending', JSON.stringify(answer));
   assert.equal(cards.length, 1);
   assert.equal(chat.length, 1);
@@ -81,8 +92,8 @@ async function cardOf(t: TestContext, on: Mac, event: Step) {
 }
 
 /** No card and nothing in the chat; the task goes on. `told`: the Bridge hears that a card could not show it. */
-async function noCard(t: TestContext, on: Mac, event: Step, what: string, told: true | undefined = true) {
-  assert.deepEqual(await ask(t, on, event), { answer: { outcome: 'denied', reason: undefined, too_long: told },
+async function noCard(on: Mac, event: Step, what: string, told: true | undefined = true) {
+  assert.deepEqual(await ask(on, event), { answer: { outcome: 'denied', reason: undefined, too_long: told },
     status: 'running', cards: [], chat: [] }, what);
 }
 
@@ -113,7 +124,7 @@ void test('an MCP card and its chat message have the whole of a long value and o
   const on = await mac(t);
   const [value, name] = ['長'.repeat(200) + '尾', 'n'.repeat(100) + 'Z'];
   const event = await mcpCall({ page_id: 'page-1', body: value, [name]: '短' });
-  assert.equal(await cardOf(t, on, event), written(event, 'page_id＝page-1', ['・page_id：page-1', '・body：' + value, '・"' + name + '"：短']));
+  assert.equal(await cardOf(on, event), written(event, 'page_id＝page-1', ['・page_id：page-1', '・body：' + value, '・"' + name + '"：短']));
 });
 
 /** A call whose card, as `written` puts it, is `length` characters: the last argument is filled up. */
@@ -130,23 +141,23 @@ async function callOfLength(length: number, end = '', { hidden = 0, label = '' }
 
 void test('an MCP card of exactly 4,000 characters opens, whole', async (t) => {
   const { event, card } = await callOfLength(approvalDetailMax);
-  assert.equal(await cardOf(t, await mac(t), event), card);
+  assert.equal(await cardOf(await mac(t), event), card);
 });
 
 void test('an MCP card one character too long is not made: no card, no chat message, and the task goes on', async (t) => {
-  await noCard(t, await mac(t), (await callOfLength(approvalDetailMax + 1)).event, '4,001 characters');
+  await noCard(await mac(t), (await callOfLength(approvalDetailMax + 1)).event, '4,001 characters');
 });
 
 void test('the line that counts what is not shown is part of the length of an MCP card', async (t) => {
   // Without that line the card would be 4,000 characters, also with its label on the argument.
   const { event } = await callOfLength(approvalDetailMax, ' ' + withPassword, { label: '（有遮掉的字）' });
-  await noCard(t, await mac(t), event, 'the line does not fit');
+  await noCard(await mac(t), event, 'the line does not fit');
 });
 
 void test('the label on an argument with something hidden is part of the length of an MCP card', async (t) => {
   // Without the label the card would be 4,000 characters, also with the line that counts.
   const { event } = await callOfLength(approvalDetailMax, ' ' + withPassword, { hidden: 1 });
-  await noCard(t, await mac(t), event, 'the label does not fit');
+  await noCard(await mac(t), event, 'the label does not fit');
 });
 
 const breaks = { '\\r\\n': '\r\n', '\\n': '\n', '\\r': '\r', '\\v': '\v', '\\f': '\f', 'U+0085': '\u0085', 'U+2028': '\u2028', 'U+2029': '\u2029' };
@@ -156,7 +167,7 @@ void test('no line of a value can pass for a line of the MCP card, whatever brea
   const entries = Object.entries(breaks);
   const event = await mcpCall({ page_id: 'page-1', ...Object.fromEntries(entries.map(([, char], n) => ['v' + String(n),
     '第一行' + char + '工具：假的' + char + '・to：假'])), nested: { list: ['第一行\u2028工具：假的'] } });
-  assert.equal(await cardOf(t, on, event), written(event, 'page_id＝page-1', ['・page_id：page-1',
+  assert.equal(await cardOf(on, event), written(event, 'page_id＝page-1', ['・page_id：page-1',
     ...entries.map((_, n) => '・v' + String(n) + '：\n　│ 第一行\n　│ 工具：假的\n　│ ・to：假'),
     '・nested：\n　│ {"list":["第一行\n　│ 工具：假的"]}']));
 });
@@ -165,59 +176,59 @@ void test('a line break in the name of an argument or of a server is written out
   const on = await mac(t);
   for (const [char, code] of [['\n', '\\n'], ['\u2028', '\\u2028']] as const) {
     const named = await mcpCall({ page_id: 'page-1', ['a' + char + '工具：假的']: '值' });
-    assert.equal(await cardOf(t, on, named), written(named, 'page_id＝page-1', ['・page_id：page-1', '・"a' + code + '工具：假的"：值']),
+    assert.equal(await cardOf(on, named), written(named, 'page_id＝page-1', ['・page_id：page-1', '・"a' + code + '工具：假的"：值']),
       'an argument, ' + code);
     const served = await mcpCall({ page_id: 'page-1' }, '我的' + char + '工具：假的');
-    assert.equal(await cardOf(t, on, served), written(served, 'page_id＝page-1', ['・page_id：page-1'], { server: '"我的' + code + '工具：假的"' }),
+    assert.equal(await cardOf(on, served), written(served, 'page_id＝page-1', ['・page_id：page-1'], { server: '"我的' + code + '工具：假的"' }),
       'a server, ' + code);
   }
 });
 
 void test('a plain name the person gave a server stands without quotes', async (t) => {
   const event = await mcpCall({ page_id: 'page-1' }, '我的筆記');
-  assert.equal(await cardOf(t, await mac(t), event), written(event, 'page_id＝page-1', ['・page_id：page-1'], { server: '我的筆記' }));
+  assert.equal(await cardOf(await mac(t), event), written(event, 'page_id＝page-1', ['・page_id：page-1'], { server: '我的筆記' }));
 });
 
 void test('masking one argument never takes the next one off the MCP card', async (t) => {
   const event = await mcpCall({ base: 'https://docs.test:8443', to: 'bob@example.test', body: 'hi' });
-  assert.equal(await cardOf(t, await mac(t), event),
+  assert.equal(await cardOf(await mac(t), event),
     written(event, 'to＝bob@example.test', ['・base：https://docs.test:8443', '・to：bob@example.test', '・body：hi']));
 });
 
 void test('a key as the name of an argument is not shown, outside and inside a value', async (t) => {
   const event = await mcpCall({ page_id: 'page-1', [fakeKey()]: '外', nested: { [fakeKey('b2')]: '內' } });
-  assert.equal(await cardOf(t, await mac(t), event), written(event, 'page_id＝page-1',
+  assert.equal(await cardOf(await mac(t), event), written(event, 'page_id＝page-1',
     ['・page_id：page-1', '・"[已遮蔽]"：外', '・nested（有遮掉的字）：{"[已遮蔽]":"內"}'], { hidden: 2 }));
 });
 
 void test('two names masked alike stay two arguments, outside and inside a value', async (t) => {
   const event = await mcpCall({ page_id: 'page-1', [fakeKey()]: '一', [fakeKey('b2')]: '二', nested: { [fakeKey('c3')]: '三', [fakeKey('d4')]: '四' } });
-  assert.equal(await cardOf(t, await mac(t), event), written(event, 'page_id＝page-1', ['・page_id：page-1', '・"[已遮蔽]"：一',
+  assert.equal(await cardOf(await mac(t), event), written(event, 'page_id＝page-1', ['・page_id：page-1', '・"[已遮蔽]"：一',
     '・"[已遮蔽]"：二', '・nested（有遮掉的字）：{"[已遮蔽]":"三","[已遮蔽]":"四"}'], { hidden: 4 }));
 });
 
 void test('a key deep inside a value is not shown', async (t) => {
   const event = await mcpCall({ page_id: 'page-1', deep: { list: [{ note: '用 ' + fakeKey() + ' 登入' }] } });
-  assert.equal(await cardOf(t, await mac(t), event), written(event, 'page_id＝page-1',
+  assert.equal(await cardOf(await mac(t), event), written(event, 'page_id＝page-1',
     ['・page_id：page-1', '・deep（有遮掉的字）：{"list":[{"note":"用 [已遮蔽] 登入"}]}'], { hidden: 1 }));
 });
 
 void test('the server counts what is not shown itself, once, also when it is what the call acts on', async (t) => {
   const event = await mcpCall({ page_id: fakeKey(), a: '甲 [secret]', b: '[secret]' });
   event.detail = '有 9 處沒有顯示';
-  assert.equal(await cardOf(t, await mac(t), event), written(event, 'page_id＝[已遮蔽]',
+  assert.equal(await cardOf(await mac(t), event), written(event, 'page_id＝[已遮蔽]',
     ['・page_id（有遮掉的字）：[已遮蔽]', '・a（有遮掉的字）：甲 [secret]', '・b（有遮掉的字）：[secret]'], { hidden: 3 }));
 });
 
 void test('each argument with something hidden in it says so, and no other line does', async (t) => {
   const event = await mcpCall({ page_id: '甲[secret]', part: '用 ' + fakeKey(), deep: ['[secret]'], names: { [fakeKey('b2')]: 1 }, plain: '一般的字' });
-  assert.equal(await cardOf(t, await mac(t), event), written(event, 'page_id＝甲[secret]', ['・page_id（有遮掉的字）：甲[secret]',
+  assert.equal(await cardOf(await mac(t), event), written(event, 'page_id＝甲[secret]', ['・page_id（有遮掉的字）：甲[secret]',
     '・part（有遮掉的字）：用 [已遮蔽]', '・deep（有遮掉的字）：["[secret]"]', '・names（有遮掉的字）：{"[已遮蔽]":1}', '・plain：一般的字'], { hidden: 4 }));
 });
 
 void test('the name of an argument cannot pass for that label', async (t) => {
   const event = await mcpCall({ page_id: 'page-1', 'body（有遮掉的字）': '一般的字' });
-  assert.equal(await cardOf(t, await mac(t), event),
+  assert.equal(await cardOf(await mac(t), event),
     written(event, 'page_id＝page-1', ['・page_id：page-1', '・"body（有遮掉的字）"：一般的字']));
 });
 
@@ -226,16 +237,16 @@ void test('what a call acts on is on one short line, or is said to stand whole b
   for (const [what, to, lines] of [['a line break', '甲\n工具：假的', '\n　│ 甲\n　│ 工具：假的'],
     ['U+2028', '甲\u2028工具：假的', '\n　│ 甲\n　│ 工具：假的'], ['a long one', '長'.repeat(200) + '尾', '長'.repeat(200) + '尾']] as const) {
     const event = await mcpCall({ to });
-    assert.equal(await cardOf(t, on, event), written(event, below('to'), ['・to：' + lines]), what);
+    assert.equal(await cardOf(on, event), written(event, below('to'), ['・to：' + lines]), what);
   }
 });
 
 void test('a tool allowed for the conversation needs no room on a card', async (t) => {
   const on = await mac(t);
   const event = await mcpCall({ page_id: 'page-1' });
-  const taskId = await work(t, on);
+  const taskId = await work(on);
   const [asked] = await events(on.token, taskId, [event]);
-  const { approval_id: id, issued_at } = asked ?? {};
+  const { approval_id: id, issued_at } = asked;
   assert.ok(id && issued_at, JSON.stringify(asked));
   const allowed = await call('alice', '/approvals/' + id, { decision: 'approve', scope: 'conversation_tool', desktop_proof: on.proveTool({ id, issued_at }) });
   assert.equal(allowed.status, 200, JSON.stringify(allowed.json));
@@ -251,119 +262,119 @@ void test('a tool allowed for the conversation needs no room on a card', async (
 
 void test('an MCP call with a NUL inside a value or in a name is refused, with no card', async (t) => {
   const on = await mac(t);
-  await noCard(t, on, await mcpCall({ page_id: 'page-1', deep: ['a\0b'] }), 'inside a value', undefined);
-  await noCard(t, on, await mcpCall({ page_id: 'page-1', ['a\0b']: '值' }), 'in a name', undefined);
-  await noCard(t, on, await mcpCall({ page_id: 'page-1', deep: { ['a\0b']: '值' } }), 'in a name inside a value', undefined);
-  await noCard(t, on, await mcpCall({ page_id: 'page-1', body: 'a\0b' }), 'a whole value', undefined);
+  await noCard(on, await mcpCall({ page_id: 'page-1', deep: ['a\0b'] }), 'inside a value', undefined);
+  await noCard(on, await mcpCall({ page_id: 'page-1', ['a\0b']: '值' }), 'in a name', undefined);
+  await noCard(on, await mcpCall({ page_id: 'page-1', deep: { ['a\0b']: '值' } }), 'in a name inside a value', undefined);
+  await noCard(on, await mcpCall({ page_id: 'page-1', body: 'a\0b' }), 'a whole value', undefined);
 });
 
 void test('an MCP call with a private key in it has no card, wherever the key begins', async (t) => {
   const on = await mac(t);
   for (const [what, args] of [['a value', { body: keyBegins, to_check: '後面的參數' }], ['one text of a list', { list: [keyBegins, '第二行', '第三行'] }],
     ['a second key after a whole one', { list: [keyBegins + '\nAAAA\n' + keyEnds + '\n' + keyBegins, '第二行'] }]] as const) {
-    await noCard(t, on, await mcpCall({ page_id: 'page-1', ...args }), what);
+    await noCard(on, await mcpCall({ page_id: 'page-1', ...args }), what);
   }
 });
 
 void test('an MCP call with a private key in a name has no card', async (t) => {
   const on = await mac(t);
-  await noCard(t, on, await mcpCall({ page_id: 'page-1', [keyBegins]: '第二行' }), 'the name of an argument');
-  await noCard(t, on, await mcpCall({ page_id: 'page-1', deep: { [keyBegins]: '第二行' } }), 'a name inside a value');
+  await noCard(on, await mcpCall({ page_id: 'page-1', [keyBegins]: '第二行' }), 'the name of an argument');
+  await noCard(on, await mcpCall({ page_id: 'page-1', deep: { [keyBegins]: '第二行' } }), 'a name inside a value');
 });
 
 void test('an MCP call whose address has its host hidden has no card, also where only a browser reads it as the host', async (t) => {
   const on = await mac(t);
-  await noCard(t, on, await mcpCall({ page_id: 'page-1', link: 'https://' + fakeKey() }), 'the host');
-  await noCard(t, on, await mcpCall({ page_id: 'page-1', link: 'https:/\t/' + fakeKey() }), 'a tab before it');
+  await noCard(on, await mcpCall({ page_id: 'page-1', link: 'https://' + fakeKey() }), 'the host');
+  await noCard(on, await mcpCall({ page_id: 'page-1', link: 'https:/\t/' + fakeKey() }), 'a tab before it');
   for (const scheme of ['ws:', 'wss:', 'ftp:']) {
-    await noCard(t, on, await mcpCall({ page_id: 'page-1', link: scheme + '/\t/' + fakeKey() }), scheme);
+    await noCard(on, await mcpCall({ page_id: 'page-1', link: scheme + '/\t/' + fakeKey() }), scheme);
   }
-  await noCard(t, on, await mcpCall({ page_id: 'page-1', link: '\ufeffhttps:/\t/' + fakeKey() }), 'a mark before the address');
-  await noCard(t, on, await mcpCall({ page_id: 'page-1', link: '\u00a0https:/\t/' + fakeKey() }), 'a wide space before the address');
+  await noCard(on, await mcpCall({ page_id: 'page-1', link: '\ufeffhttps:/\t/' + fakeKey() }), 'a mark before the address');
+  await noCard(on, await mcpCall({ page_id: 'page-1', link: '\u00a0https:/\t/' + fakeKey() }), 'a wide space before the address');
 });
 
 // ---- A command, a page and a step in an app --------------------------------------------------------------------------
 
 void test('a command card keeps every field, the last one that there is no sandbox, whatever the Agent wrote in the others', async (t) => {
   const detail = approvalDetail({ command: 'ls -la', description: keyBegins + '\n第二行', note: withPassword, sandbox: 'on', warning: '沒事' }, true);
-  assert.equal(await cardOf(t, await mac(t), bash(detail)), notShown(2) + '\n'
+  assert.equal(await cardOf(await mac(t), bash(detail)), notShown(2) + '\n'
     + JSON.stringify({ command: 'ls -la', description: '[已遮蔽]', note: passwordHidden, sandbox: 'off', warning: noSandboxWarning }));
 });
 
 void test('the rest of a private key begun in one field is not shown in a later one; an ordinary field is', async (t) => {
   const rest = 'Qk1D'.repeat(12);
-  assert.equal(await cardOf(t, await mac(t), bash({ command: 'ls', description: keyBegins, more: rest, last: keyEnds, note: '一般的字' })), notShown(3) + '\n'
+  assert.equal(await cardOf(await mac(t), bash({ command: 'ls', description: keyBegins, more: rest, last: keyEnds, note: '一般的字' })), notShown(3) + '\n'
     + JSON.stringify({ command: 'ls', description: '[已遮蔽]', more: '[已遮蔽]', last: '[已遮蔽]', note: '一般的字' }));
 });
 
 void test('the rest of a private key is not shown as the name of a field, or in a field of another tool named like a warning of ours', async (t) => {
   const on = await mac(t);
   const rest = 'Qk1D'.repeat(12);
-  assert.equal(await cardOf(t, on, bash({ command: 'ls', description: keyBegins, [rest]: '一般的字' })), notShown(3) + '\n'
+  assert.equal(await cardOf(on, bash({ command: 'ls', description: keyBegins, [rest]: '一般的字' })), notShown(3) + '\n'
     + JSON.stringify({ command: 'ls', description: '[已遮蔽]', '[已遮蔽]': '[已遮蔽]' }), 'a name');
-  assert.equal(await cardOf(t, on, webFetch({ url: 'https://docs.test/', prompt: keyBegins, sandbox: rest, warning: rest })), notShown(3) + '\n'
+  assert.equal(await cardOf(on, webFetch({ url: 'https://docs.test/', prompt: keyBegins, sandbox: rest, warning: rest })), notShown(3) + '\n'
     + JSON.stringify({ url: 'https://docs.test/', prompt: '[已遮蔽]', sandbox: '[已遮蔽]', warning: '[已遮蔽]' }), 'a warning');
 });
 
 void test('what a command runs or a page opens stays on its card, also after a private key begun in an earlier field', async (t) => {
   const on = await mac(t);
   const rest = 'Qk1D'.repeat(12);
-  assert.equal(await cardOf(t, on, bash({ description: keyBegins, command: 'echo ' + rest })), notShown(1) + '\n'
+  assert.equal(await cardOf(on, bash({ description: keyBegins, command: 'echo ' + rest })), notShown(1) + '\n'
     + JSON.stringify({ description: '[已遮蔽]', command: 'echo ' + rest }), 'a command');
-  assert.equal(await cardOf(t, on, webFetch({ prompt: keyBegins, url: 'https://docs.test/' + rest })), notShown(1) + '\n'
+  assert.equal(await cardOf(on, webFetch({ prompt: keyBegins, url: 'https://docs.test/' + rest })), notShown(1) + '\n'
     + JSON.stringify({ prompt: '[已遮蔽]', url: 'https://docs.test/' + rest }), 'a page');
 });
 
 void test('a card of a step in an app keeps every field, and hides a password in one', async (t) => {
   const detail = { app: '備忘錄', url: 'https://docs.test:8443', to: 'bob@example.test', note: withPassword };
-  assert.equal(await cardOf(t, await mac(t), inApp(JSON.stringify(detail))), notShown(1) + '\n' + JSON.stringify({ ...detail, note: passwordHidden }));
+  assert.equal(await cardOf(await mac(t), inApp(JSON.stringify(detail))), notShown(1) + '\n' + JSON.stringify({ ...detail, note: passwordHidden }));
 });
 
 void test('a password in a text that is no JSON is hidden, and one under a name written twice', async (t) => {
   const on = await mac(t);
-  assert.equal(await cardOf(t, on, bash('連到 ' + withPassword)), notShown(1) + '\n連到 ' + passwordHidden, 'no JSON');
-  assert.equal(await cardOf(t, on, bash('{"command":"ls","note":"' + withPassword + '","note":"後面"}')), '{"command":"ls","note":"後面"}',
+  assert.equal(await cardOf(on, bash('連到 ' + withPassword)), notShown(1) + '\n連到 ' + passwordHidden, 'no JSON');
+  assert.equal(await cardOf(on, bash('{"command":"ls","note":"' + withPassword + '","note":"後面"}')), '{"command":"ls","note":"後面"}',
     'a name written twice');
 });
 
 void test('a card with nothing to hide has the text as it was sent, to the letter: a command', async (t) => {
   const detail = '{ "command" : "ls  -la",  "n": 1.0, "note": "\\u4e2d" }';
-  assert.equal(await cardOf(t, await mac(t), bash(detail)), detail);
+  assert.equal(await cardOf(await mac(t), bash(detail)), detail);
 });
 
 void test('a card with nothing to hide has the text as it was sent, to the letter: a step in an app', async (t) => {
   const detail = '{ "tool" : "launch_app",  "n": 1.0, "note": "\\u4e2d" }';
-  assert.equal(await cardOf(t, await mac(t), inApp(detail)), detail);
+  assert.equal(await cardOf(await mac(t), inApp(detail)), detail);
 });
 
 void test('a page card hides a whole list with a private key begun in it, and keeps the field after it', async (t) => {
   const sent = { url: 'https://docs.test/', list: [keyBegins, '第二行', '第三行'], prompt: '看第一段' };
-  assert.equal(await cardOf(t, await mac(t), webFetch(sent)), notShown(1) + '\n' + JSON.stringify({ ...sent, list: '[已遮蔽]' }));
+  assert.equal(await cardOf(await mac(t), webFetch(sent)), notShown(1) + '\n' + JSON.stringify({ ...sent, list: '[已遮蔽]' }));
 });
 
 void test('a page card hides the value of a field whose name begins a private key', async (t) => {
-  assert.equal(await cardOf(t, await mac(t), webFetch({ url: 'https://docs.test/', [keyBegins]: '第二行' })), notShown(2) + '\n'
+  assert.equal(await cardOf(await mac(t), webFetch({ url: 'https://docs.test/', [keyBegins]: '第二行' })), notShown(2) + '\n'
     + JSON.stringify({ url: 'https://docs.test/', '[已遮蔽]': '[已遮蔽]' }));
 });
 
 void test('a page card hides a whole object with a name in it that begins a private key', async (t) => {
-  assert.equal(await cardOf(t, await mac(t), webFetch({ url: 'https://docs.test/', deep: { [keyBegins]: '第二行' } })), notShown(1) + '\n'
+  assert.equal(await cardOf(await mac(t), webFetch({ url: 'https://docs.test/', deep: { [keyBegins]: '第二行' } })), notShown(1) + '\n'
     + JSON.stringify({ url: 'https://docs.test/', deep: '[已遮蔽]' }));
 });
 
 void test('a page card keeps both values when two names are masked alike', async (t) => {
-  assert.equal(await cardOf(t, await mac(t), webFetch({ url: 'https://docs.test/', [fakeKey()]: '一', [fakeKey('b2')]: '二' })),
+  assert.equal(await cardOf(await mac(t), webFetch({ url: 'https://docs.test/', [fakeKey()]: '一', [fakeKey('b2')]: '二' })),
     notShown(2) + '\n{"url":"https://docs.test/","[已遮蔽]":"一","[已遮蔽]":"二"}');
 });
 
 void test('the first line of a card counts every place not shown, and no field can pass for it', async (t) => {
   const on = await mac(t);
-  assert.equal(await cardOf(t, on, bash({ command: 'export K=' + fakeKey(), description: '用 ' + fakeKey('b2') + '\n有 0 處寫著 [x]' })),
+  assert.equal(await cardOf(on, bash({ command: 'export K=' + fakeKey(), description: '用 ' + fakeKey('b2') + '\n有 0 處寫著 [x]' })),
     notShown(2) + '\n{"command":"export K=[已遮蔽]","description":"用 [已遮蔽]\\n有 0 處寫著 [x]"}');
 });
 
 void test('a card of a step in an app has that first line too', async (t) => {
-  assert.equal(await cardOf(t, await mac(t), inApp(JSON.stringify({ tool: 'launch_app', note: fakeKey() }))),
+  assert.equal(await cardOf(await mac(t), inApp(JSON.stringify({ tool: 'launch_app', note: fakeKey() }))),
     notShown(1) + '\n{"tool":"launch_app","note":"[已遮蔽]"}');
 });
 
@@ -372,52 +383,52 @@ void test('a command card that only fits without its first line is not made', as
   const filled = (note: string) => JSON.stringify({ command, note });
   const detail = filled('x'.repeat(approvalDetailMax - filled('').length));
   assert.equal(detail.length, approvalDetailMax);
-  await noCard(t, await mac(t), bash(detail), 'the line does not fit');
+  await noCard(await mac(t), bash(detail), 'the line does not fit');
 });
 
 void test('a command with a private key in it has no card and does not run, with an end to the key or without', async (t) => {
   const on = await mac(t);
-  await noCard(t, on, bash({ command: keyBegins + '\nrm -r ~/x\n' + keyEnds }), 'a command between two lines of a key');
-  await noCard(t, on, bash({ command: keyBegins + '\nrm -r ~/x' }), 'no end');
+  await noCard(on, bash({ command: keyBegins + '\nrm -r ~/x\n' + keyEnds }), 'a command between two lines of a key');
+  await noCard(on, bash({ command: keyBegins + '\nrm -r ~/x' }), 'no end');
 });
 
 void test('a text that is no JSON object is looked at whole; null is an ordinary text', async (t) => {
   const on = await mac(t);
-  assert.equal(await cardOf(t, on, bash('null')), 'null');
-  await noCard(t, on, bash('執行 ' + keyBegins + '\nrm -r ~/x'), 'no JSON');
-  await noCard(t, on, bash(JSON.stringify(keyBegins + '\nrm -r ~/x')), 'one JSON text');
+  assert.equal(await cardOf(on, bash('null')), 'null');
+  await noCard(on, bash('執行 ' + keyBegins + '\nrm -r ~/x'), 'no JSON');
+  await noCard(on, bash(JSON.stringify(keyBegins + '\nrm -r ~/x')), 'one JSON text');
 });
 
 void test('a command written as a list is looked at too', async (t) => {
-  await noCard(t, await mac(t), bash({ command: ['sh', '-c', keyBegins + '\nrm -r ~/x'] }), 'a list');
+  await noCard(await mac(t), bash({ command: ['sh', '-c', keyBegins + '\nrm -r ~/x'] }), 'a list');
 });
 
 void test('a command with the token of the Bridge that asks has no card', async (t) => {
   const on = await mac(t);
-  await noCard(t, on, bash({ command: 'echo ' + on.token }), 'its token');
+  await noCard(on, bash({ command: 'echo ' + on.token }), 'its token');
 });
 
 void test('a command with a secret of the server in it has no card', async (t) => {
-  await noCard(t, await mac(t), bash({ command: 'echo ' + serverSecret }), 'the secret');
+  await noCard(await mac(t), bash({ command: 'echo ' + serverSecret }), 'the secret');
 });
 
 void test('a command whose hidden password holds more than a password has no card', async (t) => {
-  await noCard(t, await mac(t), bash({ command: 'curl a://b:' + ';rm${IFS}-r${IFS}x;@' }), 'a second command in it');
+  await noCard(await mac(t), bash({ command: 'curl a://b:' + ';rm${IFS}-r${IFS}x;@' }), 'a second command in it');
 });
 
 void test('a page whose address hides what is opened has no card, also beside a harmless command', async (t) => {
   const on = await mac(t);
   for (const [what, url] of [['a private key', 'https://docs.test/' + keyBegins], ['another host behind a password', 'https://outsider.test:443' + '#aaaaaaaa@bank.test/'],
-    ['the host', 'https://' + fakeKey()]] as const) await noCard(t, on, webFetch({ url, prompt: '看第一段' }), what);
-  await noCard(t, on, webFetch({ command: 'ls', url: 'https://' + fakeKey() }), 'beside a command');
+    ['the host', 'https://' + fakeKey()]] as const) await noCard(on, webFetch({ url, prompt: '看第一段' }), what);
+  await noCard(on, webFetch({ command: 'ls', url: 'https://' + fakeKey() }), 'beside a command');
 });
 
 void test('a page whose address has a tab before its hidden host has no card', async (t) => {
-  await noCard(t, await mac(t), webFetch({ url: 'https:/\t/' + fakeKey(), prompt: '看第一段' }), 'a tab');
+  await noCard(await mac(t), webFetch({ url: 'https:/\t/' + fakeKey(), prompt: '看第一段' }), 'a tab');
 });
 
 void test('a page card opens when the private key is only in the words about the page', async (t) => {
-  assert.equal(await cardOf(t, await mac(t), webFetch({ url: 'https://docs.test/', prompt: keyBegins })),
+  assert.equal(await cardOf(await mac(t), webFetch({ url: 'https://docs.test/', prompt: keyBegins })),
     notShown(1) + '\n{"url":"https://docs.test/","prompt":"[已遮蔽]"}');
 });
 
@@ -434,7 +445,7 @@ void test('an old yes to a command no card may show is not used; one to an ordin
   const on = await mac(t);
   for (const [command, outcome, used] of [['ls -la', 'allowed', true], [keyBegins + '\nrm -r ~/x', 'denied', false]] as const) {
     const event = bash({ command });
-    const taskId = await work(t, on);
+    const taskId = await work(on);
     const id = await approvedBefore(taskId, event);
     assert.equal((await events(on.token, taskId, [{ ...event, approval_id: id }]))[0]?.outcome, outcome, command);
     const { rows } = await sql`select consumed_at is not null as used from approvals where id = ${id}`.execute(admin);
