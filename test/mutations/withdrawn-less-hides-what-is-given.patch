@@ -1,0 +1,14 @@
+# test: apps/bridge/test/local-withdrawn.test.ts
+# expect-red: without a key, the folder is not made read only and opened to the personal agent in one step
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -282,7 +282,7 @@ export function folderStore(options: FolderStoreOptions) {
+         || dataLevelRank[next.max_data_level] > dataLevelRank[current.max_data_level];
+       // Nobody has to be allowed to give less: like a folder that is revoked, it is saved also when the right goes meanwhile.
+       await change({ targets: [current], ids: [current.id], saved: folders, narrower: read_only || staff_only, read_only, staff_only },
+-        wider ? hooks : { ...hooks, allowed: undefined });
++        wider && !(read_only || staff_only) ? hooks : { ...hooks, allowed: undefined });
+       return view(next);
+     },
+     /** Takes the folder and its settings off the list. The tasks that have it are up to `hooks`. */

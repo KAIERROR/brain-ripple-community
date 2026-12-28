@@ -213,6 +213,36 @@ describe('when the key goes while a list of folders is being saved', () => {
     expect(mac.listed(mine)).toMatchObject([{ access: 'read' }]);
   });
 
+  it.each([
+    ['opened to the personal agent', { agents: 'staff' }, { agents: 'staff_and_personal' }],
+    ['given more confidential data', { max_data_level: 'public' }, { max_data_level: 'internal' }],
+    ['made read only and opened to the personal agent in one step', { access: 'read_write', agents: 'staff' }, { access: 'read', agents: 'staff_and_personal' }],
+  ] as const)('without a key, the folder is not %s', async (_, settings, asked) => {
+    const { bridge, id } = await withFolder(settings);
+    const { reached, free } = slowSave(bridge);
+    const update = bridge.ask('folder_update', { id, ...asked });
+    await reached.opened;
+    bridge.key = null;
+    free.open();
+    expect(await update).toEqual(notAllowed);
+    expect(mac.listed(mine)).toMatchObject([settings]);
+  });
+
+  it.each([
+    ['made read only', { access: 'read' }],
+    ['kept from the personal agent', { agents: 'staff' }],
+    ['given less confidential data', { max_data_level: 'public' }],
+  ] as const)('a folder that is %s is changed all the same', async (_, less) => {
+    const { bridge, id } = await withFolder();
+    const { reached, free } = slowSave(bridge);
+    const update = bridge.ask('folder_update', { id, ...less });
+    await reached.opened;
+    bridge.key = null;
+    free.open();
+    expect(await update).toMatchObject({ ok: true });
+    expect(mac.listed(mine)).toMatchObject([less]);
+  });
+
   it('a folder that is taken away is taken away all the same', async () => {
     const { bridge, id } = await withFolder();
     const { reached, free } = slowSave(bridge);

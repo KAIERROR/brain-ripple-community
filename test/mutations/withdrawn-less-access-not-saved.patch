@@ -1,0 +1,16 @@
+# test: apps/bridge/test/local-withdrawn.test.ts
+# expect-red: a folder that is made read only is changed all the same
+# expect-red: a folder that is kept from the personal agent is changed all the same
+# expect-red: a folder that is given less confidential data is changed all the same
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -282,7 +282,7 @@ export function folderStore(options: FolderStoreOptions) {
+         || dataLevelRank[next.max_data_level] > dataLevelRank[current.max_data_level];
+       // Nobody has to be allowed to give less: like a folder that is revoked, it is saved also when the right goes meanwhile.
+       await change({ targets: [current], ids: [current.id], saved: folders, narrower: read_only || staff_only, read_only, staff_only },
+-        wider ? hooks : { ...hooks, allowed: undefined });
++        hooks);
+       return view(next);
+     },
+     /** Takes the folder and its settings off the list. The tasks that have it are up to `hooks`. */

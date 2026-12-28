@@ -1,0 +1,15 @@
+# test: apps/bridge/test/local-withdrawn.test.ts
+# expect-red: without a key, the folder is not given more confidential data
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -278,8 +278,7 @@ export function folderStore(options: FolderStoreOptions) {
+       const read_only = current.access === 'read_write' && next.access === 'read';
+       const staff_only = current.agents === 'staff_and_personal' && next.agents === 'staff';
+       const wider = (current.access === 'read' && next.access === 'read_write')
+-        || (current.agents === 'staff' && next.agents === 'staff_and_personal')
+-        || dataLevelRank[next.max_data_level] > dataLevelRank[current.max_data_level];
++        || (current.agents === 'staff' && next.agents === 'staff_and_personal');
+       // Nobody has to be allowed to give less: like a folder that is revoked, it is saved also when the right goes meanwhile.
+       await change({ targets: [current], ids: [current.id], saved: folders, narrower: read_only || staff_only, read_only, staff_only },
+         wider ? hooks : { ...hooks, allowed: undefined });

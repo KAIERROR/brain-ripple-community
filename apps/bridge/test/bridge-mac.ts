@@ -335,6 +335,9 @@ export class Bridge {
   } = {}) {
     const id = 'tsk_' + name;
     await this.use.ready();
+    // The engines make these two before a task is noted.
+    const { root, cwd } = scopePaths({ key }, this.mac.roots);
+    for (const path of [cwd, root]) mkdirSync(path, { recursive: true, mode: 0o700 });
     const { run } = await this.use.start({ taskId: id, agent, key }, this.mac.store(key).load);
     await run.opening(false);
     const claude = new Claude(this.mac.world, this.pid);

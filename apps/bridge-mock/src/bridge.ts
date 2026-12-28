@@ -771,7 +771,8 @@ export function startBridge(options: BridgeOptions): RunningBridge {
       await finish('succeeded', text);
     } catch (error) {
       if (error instanceof Stopped || signal.aborted) {
-        const ended = kept() ? complete(task.task_id, onHold(base)) : finish('stopped', '工作已停止（取消或停止）。');
+        const ended = kept() ? complete(task.task_id, onHold(base))
+          : finish('stopped', running.get(task.task_id)?.why ?? '工作已停止（取消或停止）。');
         await ended.catch((cause: unknown) => {
           if (classifyFailure(cause) === 'task_final') return; // already stopped on the service: fine
           if (failFatal(cause)) return;

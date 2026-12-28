@@ -90,7 +90,7 @@ describe('mock Bridge against the contract', () => {
 
   function start(extra: { slowSteps?: number; slowStepMs?: number; heartbeatMs?: number; realBackoff?: boolean;
     deviceCapabilities?: BridgeOptions['deviceCapabilities']; features?: BridgeOptions['features'];
-    before?: BridgeOptions['before']; beforeEnd?: BridgeOptions['beforeEnd'] } = {}) {
+    before?: BridgeOptions['before']; beforeEnd?: BridgeOptions['beforeEnd']; execute?: BridgeOptions['execute'] } = {}) {
     bridge = startBridge({
       apiUrl: fake.url, token: fake.token, accounts, heartbeatMs: extra.heartbeatMs ?? 100,
       slowSteps: extra.slowSteps ?? 30, slowStepMs: extra.slowStepMs ?? 1000, log: line => logs.push(line),
@@ -98,6 +98,7 @@ describe('mock Bridge against the contract', () => {
       ...(extra.features && { features: extra.features }),
       ...(extra.before && { before: extra.before }),
       ...(extra.beforeEnd && { beforeEnd: extra.beforeEnd }),
+      ...(extra.execute && { execute: extra.execute }),
       ...(!extra.realBackoff && {
         backoff: async (ms: number, what: string, signal: AbortSignal) => {
           backoffs.push({ what, ms });
@@ -271,6 +272,20 @@ describe('mock Bridge against the contract', () => {
     expect(ids.map(id => fake.completions.get(id)?.body)).toMatchObject([
       { status: 'stopped', text: '第一個原因' }, { status: 'stopped', text: '第一個原因' }, { status: 'stopped', text: '工作已停止（取消或停止）。' },
     ]);
+  });
+
+  it('stopTasks with a reason, for a task that an engine runs: the result says it as well', async () => {
+    let began = false;
+    start({ execute: async (_task, { signal }) => {
+      began = true;
+      await sleep(60_000, signal);
+      throw new Error('it was not stopped');
+    } });
+    fake.push({ task_id: 'tsk_engine', prompt: 'x' });
+    await fake.waitFor(() => began);
+    bridge.stopTasks(['tsk_engine'], '這台電腦的原因');
+    await fake.waitFor(done('tsk_engine'));
+    expect(fake.completions.get('tsk_engine')?.body).toMatchObject({ status: 'stopped', text: '這台電腦的原因' });
   });
 
   it('asks the service nothing until what comes before is over, however that ends', async () => {

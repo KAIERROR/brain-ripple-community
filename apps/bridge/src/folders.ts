@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { authorizedFolder, folderAdd, folderLogEntry, folderLogQuery, folderUpdate } from '@brain-ripple/contracts/desktop';
 import type { DesktopInput } from '@brain-ripple/contracts/desktop';
+import { dataLevelRank } from '@brain-ripple/contracts/policy';
 import { z } from 'zod';
 
 import { bridgeDataRoot } from './local-scope.ts';
@@ -276,7 +277,12 @@ export function folderStore(options: FolderStoreOptions) {
       folders[index] = next;
       const read_only = current.access === 'read_write' && next.access === 'read';
       const staff_only = current.agents === 'staff_and_personal' && next.agents === 'staff';
-      await change({ targets: [current], ids: [current.id], saved: folders, narrower: read_only || staff_only, read_only, staff_only }, hooks);
+      const wider = (current.access === 'read' && next.access === 'read_write')
+        || (current.agents === 'staff' && next.agents === 'staff_and_personal')
+        || dataLevelRank[next.max_data_level] > dataLevelRank[current.max_data_level];
+      // Nobody has to be allowed to give less: like a folder that is revoked, it is saved also when the right goes meanwhile.
+      await change({ targets: [current], ids: [current.id], saved: folders, narrower: read_only || staff_only, read_only, staff_only },
+        wider ? hooks : { ...hooks, allowed: undefined });
       return view(next);
     },
     /** Takes the folder and its settings off the list. The tasks that have it are up to `hooks`. */
