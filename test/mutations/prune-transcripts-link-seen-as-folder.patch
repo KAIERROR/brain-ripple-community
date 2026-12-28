@@ -1,0 +1,15 @@
+# test: apps/bridge/test/work-folder-cleanup.test.ts
+# expect-red: dropping old transcripts leaves a link under the path as written alone, and still cleans the folder under the real path
+diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
+index ccc53cb..c65bab3 100644
+--- a/apps/bridge/src/local-scope.ts
++++ b/apps/bridge/src/local-scope.ts
+@@ -210,7 +210,7 @@ async function workFolderPlace(cwd: string): Promise<string> {
+ async function firstNotFolder(cwd: string, folders = [dirname(cwd), cwd]): Promise<string | undefined> {
+   for (const folder of folders) {
+     try {
+-      if (!(await lstat(folder)).isDirectory()) return folder;
++      if (!(await stat(folder)).isDirectory()) return folder;
+     } catch (problem) {
+       // ENOENT: there is no such folder, so it is skipped. After any other error it counts as not real.
+       if ((problem as NodeJS.ErrnoException).code !== 'ENOENT') return folder;

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/work-folder-cleanup.test.ts
+# expect-red: dropping old transcripts deletes only the own folder of a transcript named .jsonl
+diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
+index ccc53cb..2aa898f 100644
+--- a/apps/bridge/src/local-scope.ts
++++ b/apps/bridge/src/local-scope.ts
+@@ -391,7 +391,7 @@ export async function pruneTranscripts(cwd: string, days: number, projectsRoot =
+       await rm(file, { force: true });
+       // Only a session's own folder (subagents, large tool results) goes with its transcript.
+       const session = entry.slice(0, -'.jsonl'.length);
+-      if (!['', '.', '..'].includes(session)) await rm(join(folder, session), { recursive: true, force: true });
++      if (!['.', '..'].includes(session)) await rm(join(folder, session), { recursive: true, force: true });
+       removed += 1;
+     }
+   }

@@ -206,8 +206,9 @@ async function workFolderPlace(cwd: string): Promise<string> {
 }
 
 /** The first of the same two folders that exists and is not a real folder, or gives an error other than ENOENT. */
-async function firstNotFolder(cwd: string): Promise<string | undefined> {
-  for (const folder of [dirname(cwd), cwd]) {
+// `folders` is for a caller that looks at another one.
+async function firstNotFolder(cwd: string, folders = [dirname(cwd), cwd]): Promise<string | undefined> {
+  for (const folder of folders) {
     try {
       if (!(await lstat(folder)).isDirectory()) return folder;
     } catch (problem) {
@@ -362,6 +363,12 @@ export const defaultProjectsRoot = () => join(homedir(), '.claude', 'projects');
 
 export const projectFolderName = (path: string) => path.replace(/[^A-Za-z0-9]/g, '-');
 
+/** Says that a transcripts folder was skipped, and where to look. It gives no full path and not what a link points to.
+ *  `workFolder` is the name of the working folder; the name of the transcripts folder ends in it. */
+const skippedText = (workFolder: string, own: boolean) =>
+  `[bridge] 舊對話紀錄沒有清：${workFolder} 的紀錄資料夾不是一般資料夾，已跳過。請看 `
+  + (own ? 'Brain Ripple 資料夾裡這個工作區的 claude/projects。' : '~/.claude/projects 裡結尾是這串碼的捷徑。');
+
 export async function pruneTranscripts(cwd: string, days: number, projectsRoot = defaultProjectsRoot(), now = Date.now()) {
   const names = new Set([projectFolderName(cwd)]);
   names.add(projectFolderName(await workFolderPlace(cwd)));
@@ -369,6 +376,11 @@ export async function pruneTranscripts(cwd: string, days: number, projectsRoot =
   let removed = 0;
   for (const name of names) {
     const folder = join(projectsRoot, name);
+    // Reading and deleting would follow a link. The folder above may be one: people may keep all transcripts elsewhere.
+    if ((await firstNotFolder(folder, [folder])) !== undefined) {
+      console.warn(skippedText(basename(cwd), projectsRoot !== defaultProjectsRoot()));
+      continue;
+    }
     let entries: string[];
     try { entries = await readdir(folder); } catch { continue; }
     for (const entry of entries.filter(item => item.endsWith('.jsonl'))) {
@@ -377,8 +389,9 @@ export async function pruneTranscripts(cwd: string, days: number, projectsRoot =
         if ((await stat(file)).mtimeMs >= oldest) continue;
       } catch { continue; }
       await rm(file, { force: true });
-      // A session's own folder (subagents, large tool results) goes with its transcript.
-      await rm(join(folder, entry.slice(0, -'.jsonl'.length)), { recursive: true, force: true });
+      // Only a session's own folder (subagents, large tool results) goes with its transcript.
+      const session = entry.slice(0, -'.jsonl'.length);
+      if (!['', '.', '..'].includes(session)) await rm(join(folder, session), { recursive: true, force: true });
       removed += 1;
     }
   }
