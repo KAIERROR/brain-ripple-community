@@ -199,6 +199,7 @@ test('hourly and monthly schedules are saved as chosen, and a new title leaves t
   expect((await second).postDataJSON()).toEqual({ instructions: '整理上個月的資料。', trigger: moved });
   await expect(card(name + ' 月底')).toContainText('每月 15 日 08:05');
   expect(await times()).toEqual({ 每小時: hourly, 月底: moved });
+  expect((await saved()).find(item => item.title === name + ' 月底')?.instructions).toBe('整理上個月的資料。');
 
   for (const item of await saved()) expect((await page.request.delete(scheduleApiPaths.schedule(item.id))).status()).toBe(204);
 });
