@@ -103,7 +103,8 @@ async function open(working = false) {
     queued: () => draftStore.get('agent-queue:' + agent.id),
     said: () => host().textContent,
     /** The files listed on the message, by name. */
-    files: () => host().all(node => node.tagName === 'LI' && node.getAttribute('data-status') !== null)
+    files: () => host().all(node => node.tagName === 'UL' && node.getAttribute('aria-label') === '附檔')
+      .flatMap(list => list.all(node => node.tagName === 'LI'))
       .map(node => node.all(item => item.tagName === 'SPAN')[0]?.textContent),
     back: () => button(host(), '變回文字'),
     remove: () => { act(() => { press(button(host(), '×')); }); },
