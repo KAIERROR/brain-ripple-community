@@ -1,0 +1,14 @@
+# test: apps/api/test/agent-card-shown-text.integration.ts
+# expect-red: a takeover card whose work was started again says @Agent for a hidden Agent
+diff --git a/apps/api/src/takeover-payment.ts b/apps/api/src/takeover-payment.ts
+--- a/apps/api/src/takeover-payment.ts
++++ b/apps/api/src/takeover-payment.ts
+@@ -157,7 +157,7 @@ export async function reopenTakeover(o: Orchestrator, audit: Audit, tx: DbTransa
+     tenantId: session.tenantId, actorId: session.userId, action: 'takeover.reopened', objectId: id,
+     metadata: { task_id: task.id, to },
+   });
+-  return readableTakeover(tx, session, o.access, (await readTakeovers(tx, session, id))[0] ?? card);
++  return toTakeover((await readTakeovers(tx, session, id))[0] ?? card);
+ }
+ 
+ /** The claiming Bridge's view of its card: only the state. */
