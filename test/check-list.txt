@@ -1,0 +1,8 @@
+test/mutations/mcp-call-run-not-closed.patch
+test/mutations/mcp-call-run-not-given.patch
+test/mutations/mcp-call-run-opened-not-local.patch
+test/mutations/mcp-call-takeover-interrupts.patch
+test/mutations/mcp-setting-run-without-scope.patch
+test/mutations/mcp-takeover-run-not-told.patch
+test/mutations/mcp-takeover-server-not-told.patch
+test/mutations/sign-approvals-takeover-reason-not-shown.patch
