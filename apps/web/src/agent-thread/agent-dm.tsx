@@ -588,7 +588,7 @@ export function Turn({ item, agent, agents, me, dm, live, shown, extra, decided,
           )}
           {screen === 'A6' && (
             <div className="turn-end stopped" role="status">
-              <p>{stoppedLine(task.status, stoppedHere, state.steps.length > 0 || Boolean(state.text))}</p>
+              <p>{stoppedLine(task.status, stoppedHere, state.steps.length > 0 || Boolean(state.text), task.error_kind)}</p>
               <button type="button" onClick={() => { onRetry(item.body); }}>重新執行</button>
             </div>
           )}
