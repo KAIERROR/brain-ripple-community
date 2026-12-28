@@ -552,7 +552,9 @@ void test('claiming a private channel follow-up while a member is removed uses c
     }
     return assemble(...args);
   });
-  const claim = await claimAsMate(f, child).finally(() => gate.mock.restore());
+  const claim = await claimAsMate(f, child).finally(() => {
+    gate.mock.restore();
+  });
   assert.equal(changed, true, 'membership changes before the claim reads its context');
   await assertCurrentChannelAccess(fixture, child, claim.text);
   await f.finish(child, 'mate');
