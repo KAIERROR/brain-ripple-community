@@ -257,6 +257,15 @@ test('a posted question says how many Agents it did not reach: a whole number fr
   }
 });
 
+test('a refused action says when a card could not show it; a Bridge reads past a word it does not know', async () => {
+  const { eventsResponse } = await import('./bridge.ts');
+  const denied = { index: 0, outcome: 'denied' };
+  expect(eventsResponse.parse({ results: [{ ...denied, too_long: true }] }).results).toEqual([{ ...denied, too_long: true }]);
+  expect(eventsResponse.safeParse({ results: [{ ...denied, too_long: false }] }).success).toBe(false);
+  // What an older Bridge does with too_long, and this one with whatever comes next.
+  expect(eventsResponse.parse({ results: [{ ...denied, told_later: true }] }).results).toEqual([denied]);
+});
+
 test('message mark and question card: optional for older servers, the release request takes no list', async () => {
   const { messageRecord } = await import('./chat.ts');
   const { decisionCardRelease, decisionCardReleaseRefusal } = await import('./a2a.ts');

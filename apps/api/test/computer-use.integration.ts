@@ -1223,7 +1223,7 @@ void test('an MCP card says what the server read from the call, never what the B
   const card = (await sql<{ detail: string }>`select detail from approvals where id = ${asked.id}`.execute(admin)).rows[0]?.detail ?? '';
   for (const [where, text] of [['the card', card], ['the chat', await said(asked.id)]] as const) {
     assert.ok(!text.includes(bridgeText), where + ': not the Bridge\'s text');
-    for (const line of ['服務：Docs', '目標：page_id＝page-1', '工具：search_docs', 'query：假資料']) {
+    for (const line of ['服務：Docs', '目標：page_id＝page-1', '工具：search_docs', '・query：假資料']) {
       assert.ok(text.includes(line), where + ': ' + line);
     }
   }
@@ -1231,12 +1231,11 @@ void test('an MCP card says what the server read from the call, never what the B
   await approve(here, asked);
   await sql`update approvals set requested_by_bridge = null where id = ${asked.id}`.execute(admin);
   assert.equal((await one(here, id, { ...asks, detail: '另一段 Bridge 寫的字' })).outcome, 'allowed');
-  // At most 20 arguments are listed, each cut, and the card says how many were left out.
+  // Every argument is listed with its whole value, and the card says how many there are.
   const many = Object.fromEntries(Array.from({ length: 25 }, (_, n) => ['k' + String(n).padStart(2, '0'), 'v'.repeat(120)]));
   const wide = await cardFor(here, id, await known(mcpCall({ args_json: JSON.stringify({ page_id: 'page-1', ...many }) })));
   const listed = (await sql<{ detail: string }>`select detail from approvals where id = ${wide.id}`.execute(admin)).rows[0]?.detail ?? '';
-  assert.ok(listed.includes('k18：') && !listed.includes('k19：'), 'the first 20 arguments, page_id first');
-  assert.ok(listed.includes('另有 6 個參數沒有列出'));
+  assert.deepEqual(listed.split('\n').slice(3), ['參數：26 個', '・page_id：page-1', ...Object.entries(many).map(([name, value]) => '・' + name + '：' + value)]);
 });
 
 /** A call that says which time its server was turned on, so its card may be allowed for the conversation (not accepted yet: known). */
@@ -1951,5 +1950,6 @@ void test('an MCP card keeps a value as the Agent wrote it: tokens, an address, 
   const asked = await cardFor(here, id, await known(mcpCall({ args_json: JSON.stringify({ page_id: 'page-1', note: written }) })));
   const card = (await sql<{ detail: string }>`select detail from approvals where id = ${asked.id}`.execute(admin)).rows[0]?.detail ?? '';
   // The last argument, so the card ends with it: a word added after it would show too.
-  assert.ok(card.endsWith('note：' + written), card);
+  const [first, second] = written.split('\n');
+  assert.ok(card.endsWith('\n・note：\n　│ ' + first + '\n　│ ' + second), card);
 });

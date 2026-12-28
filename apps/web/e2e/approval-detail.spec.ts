@@ -11,9 +11,9 @@ const slow = { timeout: 15_000 };
 const tall = { width: 1280, height: 1000 };
 const cardName = '核准卡：mcp.mock.search';
 // The made-up card (mock-s5a.ts, mockCallDetail) as it must show: only the character that turns the direction is replaced.
-const shownDetail = ['服務：示範筆記（0a1b2c3d）', '目標：page_id＝page-1', '工具：search', '參數：', 'page_id：page-1',
-  'query：先看 [[kb:kbd_a#一|週報]]，再看 [[drive:1AbC|預算]]，交給 @[小明](usr_bob)',
-  'note：網址 https://example.test/a  b，藏字U+202E在這裡（假資料）'].join('\n');
+const shownDetail = ['服務：示範筆記（0a1b2c3d）', '目標：page_id＝page-1', '工具：search', '參數：3 個', '・page_id：page-1',
+  '・query：先看 [[kb:kbd_a#一|週報]]，再看 [[drive:1AbC|預算]]，交給 @[小明](usr_bob)',
+  '・note：網址 https://example.test/a  b，藏字U+202E在這裡（假資料）'].join('\n');
 const longWord = 'https://example.test/' + 'a'.repeat(120);
 
 const needsMe = (page: Page) => page.getByRole('region', { name: /^要你處理/ });

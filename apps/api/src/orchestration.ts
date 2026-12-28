@@ -24,7 +24,7 @@ import { askRefusal, askRefusalReason } from './a2a-asking.ts';
 import { approvedA2aSpeech } from './a2a-speech.ts';
 import type { AgentAccess } from './agents.ts';
 import type { ExtractorRegistry } from './extractors.ts';
-import { StreamTails, credentialFree, maskSecrets, masked, minExactLength } from '@brain-ripple/audit';
+import { StreamTails, credentialFree, maskForCard, maskSecrets, masked, minExactLength } from '@brain-ripple/audit';
 import type { MaskOptions, MaskResult } from '@brain-ripple/audit';
 import {
   auditQuestion, citationFooter, citedNumbers, kbContextText, kbNoHitNotice, kbNotice, knowledgeOutcome, maxKbLevel,
@@ -498,6 +498,11 @@ export class Orchestrator {
 
   maskEngineOutput<T>(value: T, options: Omit<MaskOptions, 'serverSecrets'> = {}): MaskResult<T> {
     return maskSecrets(value, { ...options, serverSecrets: this.serverSecrets });
+  }
+
+  /** Whether a card may show this text, masked as maskEngineOutput masks it. */
+  fitsCard(text: string, options: Omit<Parameters<typeof maskForCard>[1] & object, 'serverSecrets'> = {}) {
+    return maskForCard(text, { ...options, serverSecrets: this.serverSecrets }).fits;
   }
 
   exactSecrets(bridgeToken?: string) {
@@ -2307,6 +2312,8 @@ export class Orchestrator {
       mcpByMark?: boolean;
       /** an MCP call of a task that read confidential data or Drive: it asks for this call, no grant lets it through. */
       mcpOnce?: boolean;
+      /** why no card may show this request (detailFits, mcpNoCard): refused when it needs a card, before an older yes is used. */
+      noCard?: 'too_long' | 'refused';
       /** a payment card: always a new card (no approval is reused), and the Agent's note shown apart. */
       fresh?: { note: string } }, checks: ActionChecks) {
     const { found } = checks;
@@ -2325,7 +2332,7 @@ export class Orchestrator {
     }
     if (!checks.highRisk) return { outcome: 'denied' as const };
     const action = cutText(request.action, 200);
-    const detail = cutText(request.detail, approvalDetailMax);
+    const { detail } = request;
     // Masking can make a text longer than the card's limits.
     const step = request.computer_use && { ...request.computer_use, target: cutText(request.computer_use.target, 200),
       app: { bundle_id: cutText(request.computer_use.app.bundle_id, 255), name: cutText(request.computer_use.app.name, 255) },
@@ -2343,6 +2350,7 @@ export class Orchestrator {
     } else if (request.fresh) {
       // every payment asks again; its card is bound to the page (payment_bindings) and verified per step.
     } else {
+      if (request.noCard) return { outcome: 'denied' as const, ...(request.noCard === 'too_long' && { too_long: true as const }) };
       // the card the request names, or the one another Bridge of this task left unused (actionChecks found it).
       const approvalId = request.approval_id ?? checks.approver?.approvalId;
       if (approvalId !== undefined
@@ -2351,6 +2359,8 @@ export class Orchestrator {
         return { outcome: 'allowed' as const };
       }
     }
+    // A card says all of it or is not made: never a cut one, whose end nobody would miss.
+    if (detail.length > approvalDetailMax) return { outcome: 'denied' as const, too_long: true as const };
     const approvalId = 'apr_' + randomUUID();
     // A Computer Use card has no match: approved for one step, it never lets another request through. An MCP card keeps
     // which call it is for, as the Bridge sent it: a grant is made from these columns only.
@@ -2369,7 +2379,7 @@ export class Orchestrator {
     await this.setStatus(tx, session, task, 'awaiting_approval');
     await this.notice(tx, session, 'approval.requested', approvalId);
     await this.staffSay(tx, session, 'staff', this.agentToken(task.agent_id)
-      + ' 要執行需要你核准的動作（A3）：' + request.action + '\n' + request.detail
+      + ' 要執行需要你核准的動作（A3）：' + request.action + '\n' + detail
       + (request.mcpOnce ? '\n這個工作碰過機密資料或 Drive，所以每一次呼叫都要核准，核准只放行這一次。' : '')
       + (request.fresh?.note ? '\nAgent 的說法：' + cutText(request.fresh.note, 1000) : ''),
       { task_id: task.id, approval_id: approvalId, ...this.dmOf(task) });

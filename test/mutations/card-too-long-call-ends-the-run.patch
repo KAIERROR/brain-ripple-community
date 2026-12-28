@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: is told so to the Agent, which goes on: nobody refused it
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index d8ada268a4..eb67faf69b 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -445,7 +445,7 @@ export function permissionGate(input: Run, onReject: () => void = () => undefine
+     return { behavior: 'deny', message: decision.reason,
+       interrupt: decision.reason !== takenOverText && decision.reason !== notBackText && decision.reason !== userMcpTakenOverText
+         // Nor to one no card could show.
+-        && decision.reason !== notShownText && decision.reason !== userMcpNotShownText };
++        && decision.reason !== notShownText };
+   };
+ }
+ 

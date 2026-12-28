@@ -2,15 +2,15 @@
 # expect-red: an MCP card says what the server read from the call, never what the Bridge wrote
 # expect-red: an MCP card keeps a value as the Agent wrote it: tokens, an address, a line break and two spaces
 diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
-index 18b550ea..7f6bc53d 100644
+index 464adf7e87..c7b1a1ab7b 100644
 --- a/apps/api/src/orchestration-routes.ts
 +++ b/apps/api/src/orchestration-routes.ts
-@@ -1155,7 +1155,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
+@@ -1554,7 +1554,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+               out.push({ index, outcome: 'denied' });
                continue;
              }
-             const asked = await o.actionRequest(tx, session, row, { ...event, match,
--              ...(raw.mcp && mcpLevel && mcpDetail !== null && { mcp: raw.mcp, level: mcpLevel.level, detail: mcpDetail,
-+              ...(raw.mcp && mcpLevel && mcpDetail !== null && { mcp: raw.mcp, level: mcpLevel.level, detail: event.detail,
-                 mcpByMark: mcpLevel.byMark, mcpOnce: mcpLevel.once }),
-               ...(raw.computer_use && { bundle_id: raw.computer_use.app.bundle_id }) }, checks);
-             out.push({ index, outcome: asked.outcome, ...('reason' in asked && { reason: asked.reason }),
+-            const detail = mcpDetail ?? maskDetail(raw.detail, show);
++            const detail = raw.mcp ? show(raw.detail) : maskDetail(raw.detail, show);
+             const noCard = raw.mcp ? mcpNoCard(raw.mcp, fits)
+               : raw.computer_use || detailFits(raw.detail, fits) ? undefined : 'too_long';
+             const match = matchOf(raw);

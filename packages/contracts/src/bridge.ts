@@ -207,9 +207,8 @@ export const mcpCall = z.strictObject({
   schema_hash: z.string().regex(/^[0-9a-f]{64}$/),
   args_sha256: z.string().regex(/^[0-9a-f]{64}$/),
   accepted_id: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/).optional(),
-  // The same arguments as the card shows them, masked by the Bridge: only for the server to tell what the call acts on.
-  // Trust boundary: the server trusts the Bridge's masking and does not mask these again; a secret the Bridge missed
-  // reaches the card and the approval as it is.
+  // The arguments as the Bridge masked them. The server writes the card from these alone (what the call acts on, and every
+  // argument), and masks each name and value again: only what neither of them knows for a secret reaches the card.
   args_json: z.string().max(4000),
 });
 export type McpCall = z.infer<typeof mcpCall>;
@@ -349,6 +348,9 @@ export const eventsResponse = z.object({
     takeover_id: TakeoverId.optional(),
     reason: z.enum(['cap_exceeded', 'unattended', 'takeover_waiting', 'mcp_unknown_tool', 'mcp_fixed_deny', 'mcp_no_target',
       ...dispatchRefusal.options]).optional(),
+    // Only on a 'denied' action_request: a card could not show all of it, so no card was made and nobody refused it.
+    // A field of its own, not a `reason`: an older Bridge reads past it, but fails on a reason it does not know.
+    too_long: z.literal(true).optional(),
   }).array(),
 });
 

@@ -35,7 +35,7 @@ import {
   readComputerUseSettings, recordCuaResult,
 } from './computer-use.ts';
 import type { ComputerUseHost, ComputerUseSettings, CuaContext } from './computer-use.ts';
-import { decideUserMcp, openRunMcps, type UserMcps, type UserMcpSetup } from './user-mcp-gate.ts';
+import { decideUserMcp, openRunMcps, userMcpNotShownText, type UserMcps, type UserMcpSetup } from './user-mcp-gate.ts';
 import { userMcpTakenOverText } from './user-mcp.ts';
 import { cuaCallTimeoutMs, cuaProxyServer, type CuaTools } from './cua-socket.ts';
 import { notBackText, takenOverText } from './takeover.ts';
@@ -337,9 +337,15 @@ export { approvalDetailMax };
 export function approvalDetail(toolInput: unknown, unsandboxed = false) {
   const fields = (toolInput && typeof toolInput === 'object' ? toolInput : {}) as Record<string, unknown>;
   const { command, url, ...rest } = fields;
-  return JSON.stringify({ ...(command !== undefined && { command }), ...(url !== undefined && { url }),
-    ...(unsandboxed && command !== undefined && { sandbox: 'off', warning: noSandboxWarning }), ...rest });
+  // Ours after the tool's own fields: a field of the same name never takes the place of the warning.
+  return JSON.stringify({ ...(command !== undefined && { command }), ...(url !== undefined && { url }), ...rest,
+    ...(unsandboxed && command !== undefined && { sandbox: 'off', warning: noSandboxWarning }) });
 }
+
+/** For a request the server made no card of: nobody refused it, so the Agent may try again in a way a card can show. */
+export const notShownText = 'This action cannot be shown in full on an approval card, so it was not run. Do not put a key, a private key or'
+  + ' an account password in a command or an address, and do not split one up; put `/` after the port of an address.'
+  + ' If it is long, use a shorter command.';
 
 export async function decideTool(input: Run, toolName: string, toolInput: unknown, onReject: () => void = () => undefined, toolUseId?: string) {
   const decision = await toolDecision(input, toolName, toolInput, onReject, toolUseId);
@@ -389,7 +395,10 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
   if (detail.length > approvalDetailMax) {
     return { allow: false, reason: 'This action is too long to show on an approval card. Use a shorter command.' };
   }
-  const ok = await input.tools.requestAction({ type: 'action_request', level: 'A3', action: 'claude.' + toolName, detail });
+  const card = { tooLong: false };
+  const ok = await input.tools.requestAction({ type: 'action_request', level: 'A3', action: 'claude.' + toolName, detail },
+    undefined, () => { card.tooLong = true; });
+  if (card.tooLong) return { allow: false, reason: notShownText };
   if (!ok) onReject();
   return ok ? { allow: true, reason: '' } : { allow: false, reason: 'The approver rejected this action.' };
 }
@@ -434,7 +443,9 @@ export function permissionGate(input: Run, onReject: () => void = () => undefine
     if (decision.allow) return { behavior: 'allow', updatedInput: toolInput };
     // Nobody said no to a step a takeover ended: the run goes on, or says what it still needs.
     return { behavior: 'deny', message: decision.reason,
-      interrupt: decision.reason !== takenOverText && decision.reason !== notBackText && decision.reason !== userMcpTakenOverText };
+      interrupt: decision.reason !== takenOverText && decision.reason !== notBackText && decision.reason !== userMcpTakenOverText
+        // Nor to one no card could show.
+        && decision.reason !== notShownText && decision.reason !== userMcpNotShownText };
   };
 }
 

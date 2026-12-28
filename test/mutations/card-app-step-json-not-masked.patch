@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: a card of a step in an app keeps every field, and hides a password in one
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 464adf7e87..b96e2a23e7 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1554,7 +1554,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+               out.push({ index, outcome: 'denied' });
+               continue;
+             }
+-            const detail = mcpDetail ?? maskDetail(raw.detail, show);
++            const detail = mcpDetail ?? (raw.computer_use && raw.detail.startsWith('{') ? raw.detail : maskDetail(raw.detail, show));
+             const noCard = raw.mcp ? mcpNoCard(raw.mcp, fits)
+               : raw.computer_use || detailFits(raw.detail, fits) ? undefined : 'too_long';
+             const match = matchOf(raw);
