@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mcpNotStarted } from '@brain-ripple/contracts/desktop';
@@ -46,12 +46,6 @@ describe('a server that uses a folder of the agent', () => {
     expect(await says(guard)).toBe('writable');
     await rm(list);
     expect(await says(guard)).toBe('may start');
-  });
-
-  it('makes the Bridge write down the folders that are given now', async () => {
-    await give('a');
-    expect(await says(guardOf(), [at('bin/tool')])).toBe('may start');
-    await vi.waitFor(async () => { expect(await readdir(notesFolder(at('data')))).toHaveLength(1); }, { timeout: 5000 });
   });
 
   it('is stopped by a folder of an earlier pairing until that one is written down', async () => {

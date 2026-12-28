@@ -1,13 +1,14 @@
 # test: apps/bridge/test/launch-guard.test.ts
 # expect-red: does not start when a list cannot be read
 diff --git a/apps/bridge/src/launch-guard.ts b/apps/bridge/src/launch-guard.ts
+index 5b05fb08a..327890d0c 100644
 --- a/apps/bridge/src/launch-guard.ts
 +++ b/apps/bridge/src/launch-guard.ts
-@@ -66,7 +66,6 @@
+@@ -66,7 +66,6 @@ export function launchGuard({ roots = {}, pairing, inUse = foldersInUse, user =
    return async launch => {
      try {
        const { current, old, unreadable } = readFolderLists(join(dataRoot, 'scopes'), pairing ?? '');
 -      if (unreadable) return { ok: false, reason: 'lists_unreadable' };
-       // The check does not need it: what is in a list counts with or without a note.
-       void noteCurrentFolders(pairing ?? '', roots);
        const earlier = notes.reach(old.filter(row => !notes.isOldNoted(row, row.eachRun)));
+       // The first that fits is the one that is named: a folder that was given again is in a list, where it can be taken back.
+       const given = [...notes.reach(current), ...inUse().map(path => ({ path })), ...earlier];

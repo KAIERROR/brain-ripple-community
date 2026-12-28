@@ -1,10 +1,11 @@
 # test: apps/bridge/test/launch-guard.test.ts
 # expect-red: is told that the folder is of an earlier pairing only when nobody gave it again and no run has it
 diff --git a/apps/bridge/src/launch-guard.ts b/apps/bridge/src/launch-guard.ts
+index 5b05fb08a..d8a16bad3 100644
 --- a/apps/bridge/src/launch-guard.ts
 +++ b/apps/bridge/src/launch-guard.ts
-@@ -71,7 +71,7 @@
-       void noteCurrentFolders(pairing ?? '', roots);
+@@ -69,7 +69,7 @@ export function launchGuard({ roots = {}, pairing, inUse = foldersInUse, user =
+       if (unreadable) return { ok: false, reason: 'lists_unreadable' };
        const earlier = notes.reach(old.filter(row => !notes.isOldNoted(row, row.eachRun)));
        // The first that fits is the one that is named: a folder that was given again is in a list, where it can be taken back.
 -      const given = [...notes.reach(current), ...inUse().map(path => ({ path })), ...earlier];
