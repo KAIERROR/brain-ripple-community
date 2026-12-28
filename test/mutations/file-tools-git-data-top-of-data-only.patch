@@ -1,0 +1,14 @@
+# test: apps/bridge/test/file-tools-git-data.test.ts
+# expect-red: the folders below a repository's data count, there already or new
+diff --git a/apps/bridge/src/git-data.ts b/apps/bridge/src/git-data.ts
+--- a/apps/bridge/src/git-data.ts
++++ b/apps/bridge/src/git-data.ts
+@@ -17,7 +17,7 @@ async function holdsRepository(folder: string) {
+ export async function inGitData(root: string, written: string, real: string) {
+   if ([written, real].some(path => path.toLowerCase().split(sep).includes('.git'))) return true;
+   for (let place = real; ; place = dirname(place)) {
+-    if (await holdsRepository(place)) return true;
++    if (await holdsRepository(place)) return place === dirname(real);
+     if (place === root || place === dirname(place) || await there(join(place, '.git'))) return false;
+   }
+ }

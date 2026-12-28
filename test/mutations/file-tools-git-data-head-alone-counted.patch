@@ -1,0 +1,14 @@
+# test: apps/bridge/test/file-tools-git-data.test.ts
+# expect-red: a folder with only some of a repository's files stays writable
+diff --git a/apps/bridge/src/git-data.ts b/apps/bridge/src/git-data.ts
+--- a/apps/bridge/src/git-data.ts
++++ b/apps/bridge/src/git-data.ts
+@@ -8,7 +8,7 @@ const there = (path: string) => lstat(path).then(() => true, () => false);
+  *  says where those are. Submodules, work trees and `--separate-git-dir` keep theirs in a folder of any name. */
+ async function holdsRepository(folder: string) {
+   if (!await there(join(folder, 'HEAD'))) return false;
+-  return await there(join(folder, 'commondir')) || (await there(join(folder, 'objects')) && await there(join(folder, 'refs')));
++  return true;
+ }
+ 
+ /** True when a file is git's own data: it is, or lies in, something named `.git` (in any case), or it lies in a folder

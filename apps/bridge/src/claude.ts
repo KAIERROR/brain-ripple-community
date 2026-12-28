@@ -50,6 +50,7 @@ import {
 import type { Account, LocalEngine } from './engine.ts';
 import { closedInsideWritable, closedToAgent, folderFor, holdsClosedFolder, inProtectedMetadata, isSyncedCloud, keepOldVersion, logFileName, pathFrom, realPathOf, writableFolders } from './folders.ts';
 import type { FolderLogNote, StoredFolder } from './folders.ts';
+import { inGitData } from './git-data.ts';
 import { companyLimits, sessionInScope } from './local-scope.ts';
 import type { LocalRun } from './local-scope.ts';
 import type { UserTextsRun } from './user-texts.ts';
@@ -287,6 +288,7 @@ async function fileCallInside(cwd: string, toolName: string, toolInput: unknown,
       // K-4: never a credential location, nor a path this run is denied.
       if (await isCredentialPath(target, undefined, denied)) return false;
       if (writeTools.has(toolName) && inProtectedMetadata(await realpath(cwd), target)) return false;
+      if (writeTools.has(toolName) && await inGitData(await realpath(cwd), pathFrom(cwd, value), target)) return false;
       if (await holdsClosed()) return false;
       continue;
     }
@@ -318,6 +320,7 @@ async function fileCallInside(cwd: string, toolName: string, toolInput: unknown,
     }
     if (folder.access !== 'read_write') return refuse('read only folder');
     if (inProtectedMetadata(folder.path, target)) return refuse('protected metadata');
+    if (await inGitData(folder.path, pathFrom(cwd, value), target)) return refuse('protected metadata');
     // README decision 5: changing a file there does not ask, but keeps the old version first. No copy, no change.
     if (!folders.versions) return refuse('old version cannot be kept');
     let copy: string | null;
