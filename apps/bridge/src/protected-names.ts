@@ -1,3 +1,4 @@
+
 // How the names of protected files (protectedMetadata in sandbox.ts) are compared, for file tools and for commands.
 import { join } from 'node:path';
 
