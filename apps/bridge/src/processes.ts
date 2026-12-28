@@ -60,7 +60,8 @@ export async function readProcesses(bin = processesBin): Promise<ProcessesRead> 
     return parseProcesses(stdout);
   } catch (problem) {
     if ((problem as { killed?: unknown }).killed === true) throw new ProcessesTooSlow('ps took too long');
-    // Not its own words: they are not needed, and nobody may log them.
+    // Not its own words, and no `cause`: they are not needed, and nobody may log them.
+    // eslint-disable-next-line preserve-caught-error
     throw new Error('ps failed');
   }
 }

@@ -44,13 +44,14 @@ async function shows(text: string, more = '') {
 const silent = (first = '') => shellProgram(place, 'silent-programs', `trap '' TERM\n${first}\nready\nexec sleep 60`);
 
 /** Calls it. `over` waits until it has written its last. */
-async function note(bin: string) {
+function note(bin: string) {
   let over = false;
-  const given: unknown = noteProcessesReadable(false, { home: place.home, bin, done: () => { over = true; } });
+  const call: (...args: Parameters<typeof noteProcessesReadable>) => unknown = noteProcessesReadable;
+  const given = call(false, { home: place.home, bin, done: () => { over = true; } });
   return { given, over: () => until('the last write', () => over, 5000) };
 }
 async function noted(bin: string) {
-  await (await note(bin)).over();
+  await note(bin).over();
   return readFile(file, 'utf8');
 }
 
@@ -148,7 +149,7 @@ describe('a ps that does not answer', () => {
   });
 
   it('nobody waits for it: the call gives nothing back, and is over while it still runs', async () => {
-    const { given, over } = await note(await silent());
+    const { given, over } = note(await silent());
     expect(given).toBeUndefined();
     await until('the fake ps', async () => (await pidsOf(place)).length > 0);
     expect((await pidsOf(place)).map(alive)).toEqual([true]);
@@ -163,7 +164,7 @@ describe('something goes wrong', () => {
 
   it('it cannot write there: nothing is thrown, and ps is not even started', async () => {
     await writeFile(join(place.home, '.brain-ripple'), 'a file');
-    const { over } = await note(await shellProgram(place, 'shown-programs', 'ready'));
+    const { over } = note(await shellProgram(place, 'shown-programs', 'ready'));
     await over();
     expect(await pidsOf(place)).toEqual([]);
   });
@@ -185,7 +186,7 @@ describe('another Bridge started meanwhile', () => {
   async function slow() {
     const go = join(place.dir, 'go');
     const bin = await shows(own + app).then(shown => shellProgram(place, 'slow-programs', `ready\nwhile [ ! -e '${go}' ]; do sleep 0.02; done\nexec '${shown}'`));
-    const { over } = await note(bin);
+    const { over } = note(bin);
     await until('the fake ps', async () => (await pidsOf(place)).length > 0);
     return async () => {
       await writeFile(go, '');

@@ -61,8 +61,10 @@ describe('ps itself', () => {
     const failed = await readProcesses(failing).catch((problem: unknown) => problem);
     expect(failed).not.toBeInstanceOf(ProcessesTooSlow);
     expect(String(failed)).toBe('Error: ps failed');
+    expect(failed).not.toHaveProperty('cause');
     const slow = await readProcesses(await shellProgram(place, 'silent-programs', "echo 'private words' >&2\nready\nexec sleep 60")).catch((problem: unknown) => problem);
     expect(slow).toBeInstanceOf(ProcessesTooSlow);
     expect(String(slow)).toBe('Error: ps took too long');
+    expect(slow).not.toHaveProperty('cause');
   });
 });
