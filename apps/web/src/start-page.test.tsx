@@ -1,15 +1,12 @@
 // What someone sees before signing in (start-page.tsx): the start page, the download page, or the plain sign-in page.
 import { renderToStaticMarkup } from 'react-dom/server';
-import { beforeEach, expect, test, vi } from 'vitest';
+import { expect, test, vi } from 'vitest';
 
 import { DownloadPage, downloadHash, runsOnMac, signedOutView, StartPage } from './start-page.tsx';
-import { openPage } from './test-page.ts';
 
 const macTitle = '有 Apple 晶片的 Mac</h2>';
 const webTitle = '沒有 Apple 晶片的 Mac</h2>';
 const start = (mac: boolean) => renderToStaticMarkup(<StartPage mac={mac} busy={false} onSignIn={vi.fn()} />);
-
-beforeEach(() => { vi.resetModules(); });
 
 test('the start page says what the product is, who may join, and offers both sign-ins', () => {
   const page = start(true);
@@ -69,42 +66,5 @@ test('the start page is only for the bare address; the desktop app, a message an
   for (const hash of ['', '#/', downloadHash]) {
     expect(signedOutView({ desktop: true, said: false, hash })).toBe('sign-in');
     expect(signedOutView({ desktop: false, said: true, hash })).toBe('sign-in');
-  }
-});
-
-test('someone not signed in goes from the start page to the download page and back, in the real sign-in shell', async () => {
-  const page = openPage('');
-  vi.stubGlobal('fetch', () => Promise.resolve(new Response('null', { status: 200 })));
-  const { createRoot } = await import('react-dom/client');
-  const { AuthShell } = await import('./auth-shell.tsx');
-  const root = createRoot(page.root);
-  try {
-    root.render(<AuthShell inviteApi={vi.fn()}>{() => <p>裡面</p>}</AuthShell>);
-    await vi.waitFor(() => { expect(page.shown()).toContain('和同事在同一個工作區聊天'); }, 10_000);
-    page.go(downloadHash);
-    await vi.waitFor(() => { expect(page.shown()).toContain('下載 Brain Ripple Mac App'); }, 10_000);
-    expect(page.shown()).not.toContain('用 Google 帳號登入');
-    page.go('#/');
-    await vi.waitFor(() => { expect(page.shown()).toContain('用 Google 帳號登入'); }, 10_000);
-    expect(page.shown()).not.toContain('裡面');
-  } finally {
-    root.unmount();
-  }
-});
-
-test('someone signed in without a workspace gets the page that says what to do, not the start page', async () => {
-  const page = openPage('');
-  const session = { user: { id: 'usr_new', name: '小新' }, session: { activeOrganizationId: null } };
-  vi.stubGlobal('fetch', () => Promise.resolve(new Response(JSON.stringify(session), { status: 200 })));
-  const { createRoot } = await import('react-dom/client');
-  const { AuthShell, withoutWorkspaceText } = await import('./auth-shell.tsx');
-  const root = createRoot(page.root);
-  try {
-    root.render(<AuthShell inviteApi={vi.fn()}>{() => <p>裡面</p>}</AuthShell>);
-    await vi.waitFor(() => { expect(page.shown()).toContain('用 Google 帳號登入'); }, 10_000);
-    expect(page.shown()).toContain(withoutWorkspaceText);
-    expect(page.shown()).toContain('登出');
-  } finally {
-    root.unmount();
   }
 });

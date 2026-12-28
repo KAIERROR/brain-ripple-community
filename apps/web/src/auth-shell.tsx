@@ -19,7 +19,7 @@ import { AcceptInvite } from './members-views.tsx';
 import { draftStore } from './mentions.tsx';
 import { forgetNav } from './nav/nav-model.ts';
 import type { NavStore } from './nav/nav-model.ts';
-import { SignedOut } from './start-page.tsx';
+import { downloadHash, SignedOut, startHash } from './start-page.tsx';
 
 export const expiredText = '登入已失效，請重新登入。';
 export const signOutFailedText = '登出沒有完成，你可能仍是登入狀態；只關閉瀏覽器視窗不會登出。請再按一次登出；如果一直失敗，請在瀏覽器清除這個網站的 Cookie，並聯絡管理員。使用共用電腦時，請開無痕視窗。';
@@ -79,7 +79,9 @@ export function signInHere(provider?: SignInProvider) {
   const query = new URLSearchParams(search);
   query.delete('error');
   query.delete('error_description');
-  return signIn(pathname + (query.size ? '?' + query.toString() : '') + hash, provider);
+  // The start and download pages are not pages of the workspace: after signing in the app opens as at its bare address.
+  const inside = hash === startHash || hash === downloadHash ? '' : hash;
+  return signIn(pathname + (query.size ? '?' + query.toString() : '') + inside, provider);
 }
 
 export function forgetPage() {
@@ -162,6 +164,7 @@ export function AuthShell({ inviteApi, drafts = draftStore, children }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [again, setAgain] = useState(false);
   const [signOutWarning, setSignOutWarning] = useState(false);
   const [retrying, setRetrying] = useState(false);
 
@@ -246,6 +249,8 @@ export function AuthShell({ inviteApi, drafts = draftStore, children }: {
       }).finally(() => { setBusy(false); });
     };
     const start = (provider: SignInProvider) => {
+      // The message goes away while signing in again, but the page stays the one it was read on.
+      if (error || notice) setAgain(true);
       setBusy(true);
       setError('');
       setNotice('');
@@ -253,7 +258,7 @@ export function AuthShell({ inviteApi, drafts = draftStore, children }: {
         if (way === 'browser') { setNotice(desktopSignInText); setBusy(false); }
       }, (problem: unknown) => { setError(signInProblem(problem)); setBusy(false); });
     };
-    return <SignedOut said={Boolean(error || notice) || signedIn} busy={busy} onSignIn={start}>
+    return <SignedOut said={Boolean(error || notice) || again || signedIn} busy={busy} onSignIn={start}>
       <SignInPage error={error} busy={busy} notice={notice} withoutWorkspace={signedIn} onSignOut={signOutHere} onSignIn={start} />
     </SignedOut>;
   }
