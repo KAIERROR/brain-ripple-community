@@ -3,6 +3,9 @@
 # DEMO_* choose the Bridges and the runner (scripts/dev.mjs). Used by CI; `pnpm dev:demo` is for trying it by hand.
 set -euo pipefail
 
+# Stops here when Docker does not answer in time.
+node scripts/wait-for-docker.mjs
+
 log=$(mktemp)
 setsid pnpm dev:demo > "$log" 2>&1 &
 demo=$!

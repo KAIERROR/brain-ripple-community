@@ -5,10 +5,11 @@ name: Page policy in Firefox
 on:
   push:
     branches: [main]
-    paths: ['apps/web/**', '.github/workflows/csp-firefox.yml']
+    paths: ['apps/web/**', '.github/workflows/csp-firefox.yml', 'scripts/ci-image.sh']
   pull_request:
     paths:
       - .github/workflows/csp-firefox.yml
+      - scripts/ci-image.sh
       - apps/web/playwright.firefox.config.ts
       - apps/web/e2e/csp.spec.ts
       - apps/web/e2e/csp-guard.ts
@@ -22,7 +23,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # As in ci.yml: the database image comes from a mirror of Docker Hub when it has the pinned digest.
+  images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      postgres: ${{ steps.pick.outputs.postgres }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - id: pick
+        run: |
+          image="$(bash scripts/ci-image.sh "$(sed -n 's/^  POSTGRES_IMAGE: //p' .github/workflows/ci.yml)")"
+          echo "postgres=$image" >> "$GITHUB_OUTPUT"
+
   csp-firefox:
+    needs: images
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -31,7 +47,7 @@ jobs:
       WEB_PORT: '5184'
     services:
       postgres:
-        image: pgvector/pgvector:pg17
+        image: ${{ needs.images.outputs.postgres }}
         env:
           POSTGRES_DB: brain_ripple_e2e
           POSTGRES_USER: brain_ripple

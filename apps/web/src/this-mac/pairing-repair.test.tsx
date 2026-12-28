@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
-import { installFakeDom } from '../agent-thread/fake-dom.ts';
+import { button, installFakeDom, press } from '../agent-thread/fake-dom.ts';
 import type { FakeElement } from '../agent-thread/fake-dom.ts';
 import { DESKTOP_PROTOCOL } from '../desktop-ipc.tsx';
 import { createMockGrants } from './grants-api.ts';
@@ -16,6 +16,8 @@ const { ThisMacSettings } = await import('./this-mac.tsx');
 const repairNote = '這台 Mac 需要重新配對。配對好之前，「允許 AI 操作電腦」會一直關著。請從選單「Brain Ripple → 伺服器與桌面設定…」按「中斷配對」，再重新配對。';
 let repairNeeded: boolean | undefined;
 let settingsFail: boolean;
+/** The switch as the App reads it back while the pairing works. */
+let switchOn: boolean;
 let box: FakeElement;
 let root: ReturnType<typeof createRoot> | undefined;
 const calls = (command: string) => vi.mocked(invoke).mock.calls.filter(([name]) => name === command);
@@ -25,6 +27,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   repairNeeded = false;
   settingsFail = false;
+  switchOn = true;
   const answer = (command: string): Promise<unknown> => {
     if (command === 'desktop_protocol') return Promise.resolve(DESKTOP_PROTOCOL);
     if (command === 'this_bridge') {
@@ -34,7 +37,7 @@ beforeEach(() => {
     if (command === 'computer_use_get') {
       if (settingsFail) return Promise.reject(new Error('settings unavailable'));
       return Promise.resolve({ apps: [], status: { supported: true, screen_recording: 'granted', accessibility: 'granted',
-        enabled: repairNeeded === false, browser: 'agent_profile' } });
+        enabled: repairNeeded === false && switchOn, browser: 'agent_profile' } });
     }
     if (command === 'bridge_status') return Promise.resolve({ phase: 'running', running: 0 });
     return Promise.reject(new Error('not in this fake'));
@@ -139,6 +142,40 @@ test('the App switch is disabled during repair and usable again once paired', as
   repairNeeded = false;
   await wait(3000);
   expect(toggle().disabled).toBe(false);
+});
+
+/** Presses the switch while it is off, so the question before it is turned on is open. */
+async function askToTurnOn() {
+  const input = toggle();
+  input.checked = true;
+  press(input);
+  await wait();
+  button(box, '確定打開');
+}
+
+test('the open question before turning the switch on closes when pairing trouble starts', async () => {
+  switchOn = false;
+  await open();
+  await askToTurnOn();
+  repairNeeded = true;
+  await wait(3000);
+  expect(box.textContent).toContain(repairNote);
+  expect(box.textContent).not.toContain('確定打開');
+  expect(calls('computer_use_set')).toHaveLength(0);
+});
+
+test('once paired again the question comes back only after another press on the switch', async () => {
+  switchOn = false;
+  await open();
+  await askToTurnOn();
+  repairNeeded = true;
+  await wait(3000);
+  repairNeeded = false;
+  await wait(3000);
+  expect(box.textContent).not.toContain(repairNote);
+  expect(box.textContent).not.toContain('確定打開');
+  await askToTurnOn();
+  expect(calls('computer_use_set')).toHaveLength(0);
 });
 
 test('a failed first pairing read does not show a note', async () => {

@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/follow-end.test.tsx
+# expect-red: scrolled up in an Agent's conversation, a message that waited does not move the list when it goes out
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 3e16c3ed04..d6c5e4eb1f 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -326,6 +326,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+   async function sendGroup(group: readonly QueueItem[]) {
+     const [first] = group;
+     if (!first) return;
++    toEnd();
+     const ids = new Set(group.map(item => item.id));
+     setQueue(items => items.map(item => ids.has(item.id) ? { ...item, state: 'sending' } : item));
+     try {
