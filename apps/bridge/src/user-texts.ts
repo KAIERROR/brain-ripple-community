@@ -40,3 +40,4 @@ export function userTextsSection({ claude_md, skills }: UserTexts) {
       `<own_skill name="${attribute(name)}" description="${attribute(description)}">\n${plain(body)}\n</own_skill>`),
     '</user_own_texts>'].join('\n\n');
 }
+
