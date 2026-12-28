@@ -1649,6 +1649,8 @@ esac
 
     #[test]
     fn reads_what_a_status_line_says_of_local_work_and_takes_silence_for_silence() {
+        use super::local_work_line;
+
         let both = r#"BRIDGE_STATUS {"running":0,"unfinished":true,"pairing_rejected":true}"#;
         assert_eq!(local_work_line(both), (Some(true), Some(true)));
         let accepted = r#"BRIDGE_STATUS {"running":1,"unfinished":false,"pairing_rejected":false}"#;

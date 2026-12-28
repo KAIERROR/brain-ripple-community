@@ -193,12 +193,19 @@ describe('when the heartbeat comes just before the list is saved', () => {
     expect(await readdir(root())).toEqual([]);
   });
 
+  const off = (text: { kind: string; id?: string | undefined }) =>
+    run('extension_set', { kind: text.kind, ...(text.id !== undefined && { id: text.id }), enabled: false });
+
   it.each(['claude_md', 'skill'] as const)('without the key, the %s that is turned off is off', async kind => {
-    const { hash, ...input } = (await textsOn())[kind];
-    await done('extension_set', { ...input, hash });
-    expect(await saved()).toMatchObject(kind === 'claude_md' ? { claude_md: hash } : { skills: [{ hash }] });
+    const texts = await textsOn();
+    for (const text of [texts.claude_md, texts.skill]) await done('extension_set', text);
+    const both = { claude_md: texts.claude_md.hash, skills: [{ hash: texts.skill.hash }] };
+    expect(await saved()).toMatchObject(both);
     at.save = () => { beat(); };
-    expect(await run('extension_set', { ...input, enabled: false })).toMatchObject({ ok: true });
+    // The other one is still on, so the list is written again. After the last one there is no list.
+    expect(await off(texts[kind])).toMatchObject({ ok: true });
+    expect(await saved()).toMatchObject(kind === 'claude_md' ? { ...both, claude_md: null } : { ...both, skills: [] });
+    expect(await off(texts[kind === 'claude_md' ? 'skill' : 'claude_md'])).toMatchObject({ ok: true });
     expect(await saved()).toMatchObject({ claude_md: null, skills: [] });
   });
 
