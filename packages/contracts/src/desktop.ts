@@ -10,6 +10,15 @@ export const desktopError = z.enum(['not_found', 'refused', 'in_use', 'no_permis
   // a page signed in as someone else.
   'off_waiting', 'too_many_tools', 'not_paired', 'other_account']);
 export const computerUseUnsupportedText = '這個版本還不支援';
+/** What the person is told of an own MCP server whose command has code in it: on the settings page, and after a run. */
+export const mcpCodeText = {
+  settings: (name: string) => [
+    `這台 Mac 不會啟動「${name}」：指令看起來直接寫了程式碼。請把程式碼存成檔案，到 Claude 設定把指令改成執行那個檔案。`,
+    '如果裡面本來就沒有程式碼，請在 Claude 設定這樣改：-e、-p、-c 這類短寫換成完整寫法（例如 --env、--config、--publish 或 --port，看那個工具怎麼寫），要執行的檔案寫出副檔名（例如 server.js）。',
+    '改好後回這裡打開。',
+  ],
+  run: '指令看起來直接寫了程式碼，到這台 Mac 的設定看怎麼改',
+};
 
 const timestamp = z.iso.datetime({ offset: true });
 const LocalId = z.string().regex(/^[a-z]+_[A-Za-z0-9_-]{4,64}$/);
@@ -26,7 +35,7 @@ export const authorizedFolder = z.object({
   path: z.string().max(4096),
   name: z.string().max(255),
   access: z.enum(['read', 'read_write']),
-  /** Used for reminders only (README decision 2): reading does not raise the task's level. */
+  /** A label only: nothing compares it with what is written, and reading does not raise the task's level. */
   max_data_level: folderDataLevel,
   agents: folderAgents,
   /** Inside iCloud Drive, Dropbox, Google Drive or OneDrive: shown as a reminder, not blocked. */
@@ -138,6 +147,8 @@ export const localMcpServer = z.object({
 export const localExtensions = z.object({
   claude_md: localClaudeMd, skills: localSkill.array(), mcp_servers: localMcpServer.array(),
   keys_left: z.string().max(100).array().optional(),
+  /** Servers that are not started because their command has code in it. Only the names: the command may hold a key. */
+  mcp_blocked: z.string().max(100).array().optional(),
   /** Servers turned off here that the server has not been told of. Whose they are, so no other sign-in sends them. */
   offs_waiting: z.object({ server_key: McpServerKey, name: z.string().max(200), tenant_id: TenantId, user_id: UserId }).array().optional(),
 });

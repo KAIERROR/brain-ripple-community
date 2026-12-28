@@ -1,0 +1,15 @@
+# test: apps/bridge/test/work-folder-cleanup.test.ts
+# expect-red: leaving keeps the transcripts of another folder with the same name
+diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
+index e862fee..7294829 100644
+--- a/apps/bridge/src/local-scope.ts
++++ b/apps/bridge/src/local-scope.ts
+@@ -202,7 +202,7 @@ async function realpathOfNearest(path: string): Promise<string> {
+  *  names of workBase and of the key's own folder as they are. */
+ async function workFolderPlace(cwd: string): Promise<string> {
+   const base = dirname(cwd);
+-  return join(await realpathOfNearest(dirname(base)), basename(base), basename(cwd));
++  return join(await realpathOfNearest(base), basename(cwd));
+ }
+ 
+ /** The first of the same two folders that exists and is not a real folder, or gives an error other than ENOENT. */

@@ -1,0 +1,15 @@
+# test: apps/api/test/dm-bridge.integration.ts
+# expect-red: K-3: the tier right now decides; a member who left gets BRIDGE_NOT_MEMBER with the key to forget
+diff --git a/apps/api/src/local-scope.ts b/apps/api/src/local-scope.ts
+index dafc307fe..00441fafa 100644
+--- a/apps/api/src/local-scope.ts
++++ b/apps/api/src/local-scope.ts
+@@ -73,7 +73,7 @@ async function localTierNow(tx: DbTransaction) {
+ /** One of the two keys, from one read of the tier; neither for somebody who is no longer a member. */
+ export async function heartbeatLocalKey(tx: DbTransaction, session: DbSession, pepper: string) {
+   const tier = await tierNow(tx);
+-  if (tier === null) return {};
++  if (tier === null) return { local_key_off: localKey(pepper, session.tenantId, session.userId) };
+   const key = localKey(pepper, session.tenantId, session.userId);
+   return localTiers.has(tier) ? { local_key: key } : { local_key_off: key };
+ }

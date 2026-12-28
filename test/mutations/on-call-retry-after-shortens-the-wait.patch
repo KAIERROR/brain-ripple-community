@@ -1,0 +1,14 @@
+# test: apps/api/test/on-call.integration.ts
+# expect-red: a refusal is waited out for as long as its Retry-After asks, and for the own time when that is longer, missing or unreasonable
+diff --git a/apps/api/src/on-call.ts b/apps/api/src/on-call.ts
+--- a/apps/api/src/on-call.ts
++++ b/apps/api/src/on-call.ts
+@@ -139,7 +139,7 @@
+     if (failure) {
+       this.latest ??= notice;
+       const own = Math.min(minuteMs * 2 ** this.failures, longestRetryMs);
+-      const wait = Math.max(own, failure.retryAfterMs);
++      const wait = failure.retryAfterMs || own;
+       this.failures += 1;
+       this.notBefore = this.now() + wait;
+       this.log('[on-call] a notice could not be sent (' + failure.reason + '); it is tried again in '

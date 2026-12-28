@@ -1,0 +1,14 @@
+# test: apps/bridge/test/sandbox-more-paths.test.ts
+# expect-red: on Linux commands get no pattern for other spellings
+diff --git a/apps/bridge/src/protected-names.ts b/apps/bridge/src/protected-names.ts
+index 0e332f722..c5344a76d 100644
+--- a/apps/bridge/src/protected-names.ts
++++ b/apps/bridge/src/protected-names.ts
+@@ -14,6 +14,4 @@ export const plainName = (name: string) => uncountedInNames.reduce((rest, each)
+ /** What commands may not write in a writable folder besides the protected names themselves: on macOS, the names that
+  *  hold one of uncountedInNames and could be compared as a protected name. Those begin with a dot or with such a
+  *  character, or lie directly in a .git folder; other names stay writable. None on Linux: names there are exact. */
+-export const otherSpellings = (root: string, platform: NodeJS.Platform) => platform === 'darwin'
+-  ? uncountedInNames.flatMap((each) => [`.*${each}*`, `${each}*`, `.git/*${each}*`].map((name) => join(root, '**', name)))
+-  : [];
++export const otherSpellings = (root: string, platform: NodeJS.Platform) => uncountedInNames.flatMap((each) => [`.*${each}*`, `${each}*`, `.git/*${each}*`].map((name) => join(root, '**', name)));

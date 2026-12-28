@@ -1,0 +1,14 @@
+# test: packages/contracts/src/mcp-identity.test.ts
+# expect-red: does not count a flag in front of the program
+diff --git a/packages/contracts/src/mcp-identity.ts b/packages/contracts/src/mcp-identity.ts
+--- a/packages/contracts/src/mcp-identity.ts
++++ b/packages/contracts/src/mcp-identity.ts
+@@ -458,7 +458,7 @@
+  * Only the programs and flags above are known: this is not a complete check.
+  */
+ function hasCode(argv: readonly string[]) {
+-  const named = new Set<Runner>();
++  const named = new Set<Runner>(argv.flatMap(argument => runnerOf(argument) ?? []));
+   let last: Runner | undefined;
+   let previous = '';
+   for (const [index, argument] of argv.entries()) {

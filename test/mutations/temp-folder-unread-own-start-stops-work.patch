@@ -1,0 +1,17 @@
+# test: apps/bridge/test/temp-folders.test.ts
+# expect-red: a folder is made without a process in its name when the start of this one cannot be read
+diff --git a/apps/bridge/src/temp-folders.ts b/apps/bridge/src/temp-folders.ts
+index 4aff07c..5c3859c 100644
+--- a/apps/bridge/src/temp-folders.ts
++++ b/apps/bridge/src/temp-folders.ts
+@@ -22,8 +22,8 @@ async function startOf(pid: number) {
+       { env: { LC_ALL: 'C', TZ: 'UTC' }, timeout: 10_000 });
+     const at = Date.parse(stdout.trim() + ' UTC');
+     return Number.isNaN(at) ? null : at / 1000;
+-  } catch {
+-    return null;
++  } catch (problem) {
++    throw problem;
+   }
+ }
+ 

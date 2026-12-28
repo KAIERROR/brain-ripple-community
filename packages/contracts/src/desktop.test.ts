@@ -45,6 +45,8 @@ describe('desktop settings contract', () => {
     expect(localExtensions.parse(list)).toEqual(list);
     expect(localExtensions.parse({ ...list, keys_left: ['notion'] }).keys_left).toEqual(['notion']);
     expect(localExtensions.safeParse({ ...list, keys_left: [{ id: 'mcp_notion' }] }).success).toBe(false);
+    expect(localExtensions.parse({ ...list, mcp_blocked: ['notes'] }).mcp_blocked).toEqual(['notes']);
+    expect(localExtensions.safeParse({ ...list, mcp_blocked: [{ name: 'notes', argv: [] }] }).success).toBe(false);
     expect(extensionToggle.safeParse({ kind: 'claude_md', enabled: true }).success).toBe(true);
     expect(extensionToggle.safeParse({ kind: 'claude_md', id: 'skl_abcd', enabled: true }).success).toBe(false);
     expect(extensionToggle.safeParse({ kind: 'mcp_server', enabled: true }).success).toBe(false);

@@ -332,6 +332,23 @@ void test('a task card says when work started and last reported a step, not for 
   assert.deepEqual(taskList.parse((await elsewhere.get(elsewhere.ann, agentApiPaths.tasks)).json).items, []);
 });
 
+void test('a task card of an Agent the asker cannot use now does not say what was chosen for the work', async () => {
+  const { ann, ben, addAgent, addTask, get } = await workspace();
+  const mine = await addAgent('mine', ann);
+  const bens = await addAgent('bens', ben);
+  const own = await addTask([{ kind: 'user', id: ann }, { kind: 'agent', id: mine }], null, 'queued', null);
+  const hidden = await addTask([{ kind: 'user', id: ann }, { kind: 'agent', id: bens }], null, 'queued', null);
+  const listed = taskList.parse((await get(ann, agentApiPaths.tasks)).json).items;
+  for (const [id, there] of [[own, true], [hidden, false]] as const) {
+    const alone = taskRecord.parse((await get(ann, agentApiPaths.task(id))).json);
+    for (const card of [alone, listed.find((item) => item.id === id)]) {
+      assert.ok(card);
+      assert.equal(card.hidden === true, !there);
+      assert.deepEqual(['action_level_chosen' in card, 'skill_id' in card], [there, there]);
+    }
+  }
+});
+
 void test('another person in a task card\'s chain is hidden too; the asker is not', async () => {
   const { ann, ben, addAgent, addTask, get } = await workspace();
   const mine = await addAgent('mine', ann);

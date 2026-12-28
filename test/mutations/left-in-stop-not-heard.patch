@@ -1,0 +1,14 @@
+# test: apps/bridge-mock/test/bridge.test.ts
+# expect-red: told to stop while the service answers a claim that the person left: their key is still handed over
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -1065,7 +1065,7 @@
+         if (task && !running.has(task.task_id)) launch(task);
+       } catch (error) {
+         // First the answer, then the stop: that the person left still counts while the Bridge stops.
+-        if (failFatal(error) || claimsOver()) break;
++        if (claimsOver() || failFatal(error)) break;
+         const delay = retryDelay(failures + 2); // 1 s, 2 s, 4 s, then 5 s
+         failures += 1;
+         log(`claim failed: ${(error as Error).message}; retrying in ${String(delay)} ms`);
