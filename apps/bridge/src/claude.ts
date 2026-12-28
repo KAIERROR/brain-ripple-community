@@ -48,12 +48,14 @@ import {
   ActionRejected, agentInstructionsOf, approvalDetailMax, compileTask, EngineFailure, engineEnv, fallbackFailure, timeLimitFailure, webSearchOn,
 } from './engine.ts';
 import type { Account, LocalEngine } from './engine.ts';
-import { closedInsideWritable, closedToAgent, folderFor, holdsClosedFolder, inProtectedMetadata, isSyncedCloud, keepOldVersion, logFileName, pathFrom, realPathOf, writableFolders } from './folders.ts';
+import { closedInsideWritable, closedToAgent, folderFor, holdsClosedFolder, isSyncedCloud, keepOldVersion, logFileName, pathFrom, realPathOf, writableFolders } from './folders.ts';
 import type { FolderLogNote, StoredFolder } from './folders.ts';
 import { foldersSection } from './folder-texts.ts';
 import { inGitData } from './git-data.ts';
 import { companyLimits, sessionInScope } from './local-scope.ts';
 import type { LocalRun } from './local-scope.ts';
+import { checkLinks, writeRefusal } from './protected-links.ts';
+import type { LinkCheck } from './protected-links.ts';
 import type { UserTextsRun } from './user-texts.ts';
 import { isCredentialPath, noSandboxWarning, probeSandbox, sandboxSettings } from './sandbox.ts';
 import type { SandboxProbe } from './sandbox.ts';
@@ -151,6 +153,8 @@ type Run = Parameters<LocalEngine['run']>[0] & {
   userMcps?: UserMcps | undefined;
   userTexts?: string | undefined;
   steps?: StepStates | undefined;
+  /** Where the links with protected names lead, found once when the run starts. */
+  links?: LinkCheck | undefined;
 };
 
 export interface ComputerUseRun extends CuaContext {
@@ -250,8 +254,15 @@ export async function insideTaskFolder(cwd: string, value: string) {
   }
 }
 
-const localWritable = async (local: Run['local']) => local?.folders ? writableFolders(local.folders.list, local.folders.agent) : [];
-const localReadOnly = async (local: Run['local']) => local?.folders ? closedInsideWritable(local.folders.list, local.folders.agent) : [];
+/** The authorized folders as this run's commands get them: one that is closed for this run is read only. */
+const commandFolders = (folders: NonNullable<LocalRun['folders']>, links: LinkCheck | undefined): StoredFolder[] =>
+  folders.list.map(folder => links?.closed.includes(folder.path) ? { ...folder, access: 'read' } : folder);
+const localWritable = async ({ local, links }: Run) => local?.folders ? writableFolders(commandFolders(local.folders, links), local.folders.agent) : [];
+/** What a command may not write in the folders it may write to. */
+const localReadOnly = async ({ local, links }: Run) => [
+  ...(local?.folders ? await closedInsideWritable(commandFolders(local.folders, links), local.folders.agent) : []),
+  ...(links ? [...links.places, ...links.pins] : []),
+];
 async function usableFolders(folders: NonNullable<LocalRun['folders']>) {
   const out: string[] = [];
   for (const folder of folders.list) {
@@ -278,7 +289,7 @@ const writeTools = new Set(['Write', 'Edit', 'NotebookEdit']);
 const searchTools = new Set(['Glob', 'Grep']);
 
 async function fileCallInside(cwd: string, toolName: string, toolInput: unknown, folders?: LocalRun['folders'],
-  denied: readonly string[] = []) {
+  denied: readonly string[] = [], links?: LinkCheck) {
   const fields = (toolInput && typeof toolInput === 'object' ? toolInput : {}) as Record<string, unknown>;
   const needsPath = ['Read', 'Write', 'Edit'].includes(toolName);
   const paths = ['file_path', 'path', 'notebook_path'].map(key => fields[key]).filter(value => value !== undefined);
@@ -290,6 +301,10 @@ async function fileCallInside(cwd: string, toolName: string, toolInput: unknown,
     if (pattern === undefined) continue;
     if (typeof pattern !== 'string' || isAbsolute(pattern) || pattern.startsWith('~') || hasParent(pattern)) return false;
   }
+  const mayNotWrite = async (value: string, target: string, folder: string) => writeRefusal({
+    written: pathFrom(cwd, value), target, folder, check: links, started: folders?.list.map(each => each.path) ?? [],
+    roots: [await realpath(cwd), ...(folders ? await foldersNow(folders) : []).map(each => each.path)],
+  });
   for (const value of paths as string[]) {
     if (value.startsWith('~')) return false;
     // The real path, walked as the system walks it (`link/..` included); one that cannot be resolved is refused.
@@ -304,7 +319,7 @@ async function fileCallInside(cwd: string, toolName: string, toolInput: unknown,
     if (await insideTaskFolder(cwd, target)) {
       // K-4: never a credential location, nor a path this run is denied.
       if (await isCredentialPath(target, undefined, denied)) return false;
-      if (writeTools.has(toolName) && inProtectedMetadata(await realpath(cwd), target)) return false;
+      if (writeTools.has(toolName) && await mayNotWrite(value, target, await realpath(cwd))) return false;
       if (writeTools.has(toolName) && await inGitData(await realpath(cwd), pathFrom(cwd, value), target)) return false;
       if (await holdsClosed()) return false;
       continue;
@@ -336,7 +351,8 @@ async function fileCallInside(cwd: string, toolName: string, toolInput: unknown,
       continue;
     }
     if (folder.access !== 'read_write') return refuse('read only folder');
-    if (inProtectedMetadata(folder.path, target)) return refuse('protected metadata');
+    const refusal = await mayNotWrite(value, target, folder.path);
+    if (refusal) return refuse(refusal);
     if (await inGitData(folder.path, pathFrom(cwd, value), target)) return refuse('protected metadata');
     // README decision 5: changing a file there does not ask, but keeps the old version first. No copy, no change.
     if (!folders.versions) return refuse('old version cannot be kept');
@@ -433,7 +449,7 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
   if (!claudeTools(input.task.action_level, webSearchOn(input.task)).includes(toolName)) return { allow: false, reason: 'This tool is not allowed for this task.', code: 'not_allowed' };
   if (toolName === 'WebSearch') return { allow: true, reason: '' };
   if (!externalTools.includes(toolName)) {
-    return await fileCallInside(input.cwd, toolName, toolInput, input.local?.folders, input.denied)
+    return await fileCallInside(input.cwd, toolName, toolInput, input.local?.folders, input.denied, input.links)
       ? { allow: true, reason: '' } : { allow: false, reason: input.local?.folders
         ? 'This path is outside the task folder and the authorized folders (or the folder is read only, or a search'
           + ' would reach a folder this agent may not use: search a smaller folder).'
@@ -857,7 +873,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
     // Flag settings: only the helper command, never the key itself.
     ...(input.apiKeyHelper && { settings: { apiKeyHelper: input.apiKeyHelper } }),
     ...(commands && input.sandbox && { sandbox: await sandboxSettings({
-      writable: [input.cwd, ...await localWritable(local)], readable: usable, readOnly: await localReadOnly(local),
+      writable: [input.cwd, ...await localWritable(input)], readable: usable, readOnly: await localReadOnly(input),
       closed: local?.folders ? closedToAgent(local.folders.list, local.folders.agent) : [], allowedDomains: input.allowedDomains,
       probe: input.sandbox, denied: input.denied,
     }) }),
@@ -1091,6 +1107,12 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
       const sandbox = await (options.sandbox ?? probeSandbox)();
       const instructions: string[] = [];
       let queue: PromptQueue | undefined;
+      // Before the conversation's record is touched: a run that does not start changes nothing.
+      const links = local && await checkLinks({ cwd: input.cwd, folders: local.folders });
+      signal.throwIfAborted();
+      if (links?.refusal) throw new EngineFailure('blocked', 'A link in the way of this run', undefined, null, links.refusal);
+      for (const label of links?.notices ?? []) await input.tools.emit([{ type: 'step', label }]);
+      for (const note of links?.notes ?? []) await local?.folders?.log?.(note).catch(() => undefined);
       let resume = local ? await local.sessions.get(local.conversationId) : undefined;
       // K-1: only a session whose transcript is in this key's own projects folder.
       if (local && resume && !await sessionInScope(input.cwd, resume, local.projectsRoot)) {
@@ -1123,7 +1145,7 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
         for (;;) {
           const sdkOptions = await claudeOptions({
             ...input, ...(dispatch && { dispatch }), ...(asks && { asks }), task, tools, executable, sandbox, allowedDomains: options.allowedDomains,
-            toolsUsed, steps, computerUse, userMcps, userTexts: userTexts?.text,
+            toolsUsed, steps, links, computerUse, userMcps, userTexts: userTexts?.text,
             ...(options.apiKey && { apiKeyHelper: options.apiKey.helper() }),
             ...(local && { local: { ...local, resume } }),
           }, abortController, () => { approval.rejected = true; });

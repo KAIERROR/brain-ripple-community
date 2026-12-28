@@ -1,0 +1,14 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: a folder that is not there when the run starts stays closed
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -166,7 +166,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+   const notices = new Set<string>();
+   const notes: FolderLogNote[] = [];
+   // A folder that was not looked at is closed too.
+-  const closed = new Set(list.map(folder => folder.path).filter(path => !roots.some(root => root.path === path)));
++  const closed = new Set<string>();
+   const writes = (folder: StoredFolder) => folder.access === 'read_write';
+   function close(root: Root, file: string, reason: string) {
+     if (!root.folder || closed.has(root.path)) return;

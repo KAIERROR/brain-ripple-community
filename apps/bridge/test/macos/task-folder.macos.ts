@@ -1,20 +1,15 @@
 // A command in the real macOS sandbox uses its task folder by the path a run gets, and not the folder next to it. These
 // tests use made-up files in temporary folders. On any other system they fail.
-import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { promisify } from 'node:util';
 import { SandboxManager } from '@anthropic-ai/sandbox-runtime';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { claudeOptions } from '../../src/claude.ts';
-import { engineEnv, executeWithEngines } from '../../src/engine.ts';
+import { executeWithEngines } from '../../src/engine.ts';
 import { scopePaths } from '../../src/local-scope.ts';
 import { engineDoing, rootsIn, scopeOf, task, tools } from '../task-folder-runs.ts';
-import type { Run } from '../task-folder-runs.ts';
-
-const execute = promisify(execFile);
+import { inSandbox } from './in-sandbox.ts';
 
 let dir = '';
 // `link` leads to `real`.
@@ -30,28 +25,6 @@ beforeAll(async () => {
   link = join(dir, 'link');
 });
 afterAll(async () => { if (dir) await rm(dir, { recursive: true, force: true }); });
-
-/** What `command` prints in the real sandbox, with the file settings Claude Code gets for this run and nothing added. */
-async function inSandbox(input: Run, command: string) {
-  const options = await claudeOptions({ ...input, sandbox: { available: true, reason: '' } }, new AbortController());
-  const filesystem = options.sandbox?.filesystem;
-  // Without these the command would run with no rule for files.
-  expect(filesystem?.denyRead).toContain('/');
-  expect(filesystem?.allowWrite).toContain(input.cwd);
-  try {
-    await SandboxManager.initialize({
-      network: { allowedDomains: [], deniedDomains: [], strictAllowlist: true },
-      filesystem: { denyRead: filesystem?.denyRead ?? [], allowRead: filesystem?.allowRead ?? [],
-        allowWrite: filesystem?.allowWrite ?? [], denyWrite: filesystem?.denyWrite ?? [] },
-    });
-    const wrapped = await SandboxManager.wrapWithSandbox(command);
-    const { stdout } = await execute('/bin/bash', ['-c', wrapped], { cwd: input.cwd, env: engineEnv() })
-      .catch((error: unknown) => error as { stdout: string });
-    return stdout;
-  } finally {
-    await SandboxManager.reset();
-  }
-}
 
 describe('on a Mac: the real sandbox and the task folder of a run', () => {
   it.each([['a local run', scopeOf('tnt_a:usr_1')], ['any other run', (): undefined => undefined]] as const)(

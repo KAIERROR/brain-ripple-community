@@ -1,0 +1,14 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: a write is refused by the names on its way, in any case
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -61,7 +61,7 @@ export async function realPathOf(target: string): Promise<string> {
+ 
+ /** True when `real` is, or lies in, one of protectedMetadata at the top of `root` or in any folder below it. */
+ export function inProtectedMetadata(root: string, real: string) {
+-  const parts = relative(root, real).toLowerCase().split(sep);
++  const parts = relative(root, real).split(sep);
+   return protectedMetadata.some(name => {
+     const names = name.split('/');
+     return parts.some((_, start) => names.every((each, index) => parts[start + index] === each));

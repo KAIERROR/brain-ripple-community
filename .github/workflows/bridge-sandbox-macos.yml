@@ -13,9 +13,11 @@ on:
       - apps/bridge/src/engine.ts
       - apps/bridge/src/folders.ts
       - apps/bridge/src/local-scope.ts
+      - apps/bridge/src/protected-links.ts
       - apps/bridge/src/sandbox.ts
       - apps/bridge/test/agent-browser-files.test.ts
       - 'apps/bridge/test/claude-s*.test.ts'
+      - apps/bridge/test/linked-folders.ts
       - 'apps/bridge/test/macos/**'
       - apps/bridge/test/sandbox-bun-link.test.ts
       - apps/bridge/test/sandbox-read-allowlist.test.ts
@@ -33,9 +35,11 @@ on:
       - apps/bridge/src/engine.ts
       - apps/bridge/src/folders.ts
       - apps/bridge/src/local-scope.ts
+      - apps/bridge/src/protected-links.ts
       - apps/bridge/src/sandbox.ts
       - apps/bridge/test/agent-browser-files.test.ts
       - 'apps/bridge/test/claude-s*.test.ts'
+      - apps/bridge/test/linked-folders.ts
       - 'apps/bridge/test/macos/**'
       - apps/bridge/test/sandbox-bun-link.test.ts
       - apps/bridge/test/sandbox-read-allowlist.test.ts
@@ -99,6 +103,17 @@ jobs:
             'a local run: a command reads the attachment and writes a file next to it',
             'any other run: a command reads the attachment and writes a file next to it',
             'a working folder reached through a link: a command cannot read, list or write the folder next to it',
+            'a place that a protected name leads to: a command cannot change it, and changes what lies next to it',
+            'the folder of a link with a protected name cannot be moved, and the folder next to it can',
+            'a second link: a command changes nothing in the folder',
+            'a link in the middle of the way: a command changes nothing in the folder',
+            '.git itself is a link: a command changes nothing in the folder',
+            'nothing there yet: a command changes nothing in the folder',
+            'nothing there yet, nor the folder around it: a command changes nothing in the folder',
+            'a pattern in the place: a command changes nothing in the folder',
+            'a place in another folder: a command changes nothing in either of them',
+            'a folder with a pattern in its name and no link: a command changes its files',
+            'a command cannot move, replace or remove its own task folder',
           ];
           // Needs a real keychain, which this job does not use.
           const maySkip = '`env` in a sandboxed command shows no key; the keychain file cannot be read';

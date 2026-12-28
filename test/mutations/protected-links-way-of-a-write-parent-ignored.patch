@@ -1,0 +1,13 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: a write is refused by the names on its way, in any case
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -29,7 +29,6 @@ export async function walkPath(from: string, value: string): Promise<Walk> {
+   for (let part = rest.shift(); part !== undefined; part = rest.shift()) {
+     if (part === '' || part === '.') continue;
+     if (part === '..') {
+-      current = dirname(current); // `current` is real: this is the parent the system would take
+       continue;
+     }
+     const path = join(current, part);

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: a pattern in the place
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -222,7 +222,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+     }
+     const more = steps.slice(1).some(step => step.link && smallest(roots, step.path) !== undefined);
+     const label = { root: here.root, at: join(here.at, children[0] ?? '') };
+-    if (end === null || pattern.test(end) || pattern.test(dir)) closeOnTheWay([...passed, from.root.path], 'unclear', label);
++    if (end === null || pattern.test(dir)) closeOnTheWay([...passed, from.root.path], 'unclear', label);
+     else if (!there) closeOnTheWay(passed, 'missing', label);
+     else if (more || children.length > 0) closeOnTheWay(passed, 'through', label);
+     if (!there) return;
