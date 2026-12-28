@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-targets.test.ts
+# expect-red: finds the folder in the middle of a text, and reads nothing
+diff --git a/apps/bridge/src/launch-targets.ts b/apps/bridge/src/launch-targets.ts
+index 5cdb48c17..753a9624f 100644
+--- a/apps/bridge/src/launch-targets.ts
++++ b/apps/bridge/src/launch-targets.ts
+@@ -30,7 +30,6 @@ function waysToRead(base: string, piece: string) {
+ export async function targetsOf(settings: readonly Setting[], cwd: string, home: Home, folders: readonly WritableFolder[], disk: Disk = realDisk): Promise<Pointed> {
+   for (const setting of settings) {
+     const named = folders.find(folder => mentions(setting.text, folder.path, home));
+-    if (named) return { writable: named, setting };
+   }
+ 
+   const once = readOnce(disk);

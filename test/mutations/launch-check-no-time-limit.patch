@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-check.test.ts
+# expect-red: stops a server that uses it
+diff --git a/apps/bridge/src/launch-check.ts b/apps/bridge/src/launch-check.ts
+index 6777f1ee2..0c930d202 100644
+--- a/apps/bridge/src/launch-check.ts
++++ b/apps/bridge/src/launch-check.ts
+@@ -106,7 +106,7 @@ export async function checkLaunch(launch: Launch, reach: Reach, user: User, disk
+   const inTime = readOnce(diskInTime(() => until, disk));
+   try {
+     const [given, always] = await Promise.all([locate(reach.given, inTime), locate(reach.always, inTime)]);
+-    until = AbortSignal.timeout(serverMs);
++    until = new AbortController().signal;
+     return await check(launch, given, always, user, inTime);
+   } catch (problem) {
+     if (problem instanceof CannotWalk) return { ok: false, reason: 'unreadable' };

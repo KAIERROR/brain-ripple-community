@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-check.test.ts
+# expect-red: by its working folder
+diff --git a/apps/bridge/src/launch-check.ts b/apps/bridge/src/launch-check.ts
+index 6777f1ee2..29ac94e44 100644
+--- a/apps/bridge/src/launch-check.ts
++++ b/apps/bridge/src/launch-check.ts
+@@ -64,7 +64,7 @@ async function check(launch: Launch, given: readonly Located[], always: readonly
+   /** For a folder that the server uses without a word in its settings. It does not have to be there yet. */
+   const usedFolder = async (at: string, among: readonly WritableFolder[], loadsAmong: typeof loads) => {
+     const walked = await walk(at, inAny(among), disk);
+-    if (walked.end === 'stopped') return folderAt(among, walked.place);
++    if (walked.end === 'stopped') return among[0] ?? null;
+     return loadsAmong({ path: at, real: walked.end === 'found' ? walked.path : at, folder: true });
+   };
+   const aroundCwd = await usedFolder(launch.cwd, folders, loads);

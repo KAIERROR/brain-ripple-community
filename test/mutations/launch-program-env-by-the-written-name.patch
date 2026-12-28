@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-program.test.ts
+# expect-red: are known by the name env, or by a link to it
+diff --git a/apps/bridge/src/launch-program.ts b/apps/bridge/src/launch-program.ts
+index 6c41b900f..0179f2301 100644
+--- a/apps/bridge/src/launch-program.ts
++++ b/apps/bridge/src/launch-program.ts
+@@ -83,7 +83,7 @@ export async function programsOf(path: string, search: readonly string[], folder
+     if (level === mostInterpreters) throw new CannotWalk('too many scripts that start each other');
+     args.push(line.rest);
+     used = await use(line.program);
+-    if (typeof used === 'string' && [line.program, used].some(name => /^g?env$/.test(basename(name)))) {
++    if (typeof used === 'string' && [line.program].some(name => /^g?env$/.test(basename(name)))) {
+       if (await interpreterLine(used, disk)) throw new CannotWalk('env is a script');
+       const found = await findProgram(programOfEnv(line.rest), search, disk);
+       if (found === null) throw new CannotWalk('there is no such program');

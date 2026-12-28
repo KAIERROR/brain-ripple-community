@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-targets.test.ts
+# expect-red: follows a relative path from the working folder
+diff --git a/apps/bridge/src/launch-targets.ts b/apps/bridge/src/launch-targets.ts
+index 5cdb48c17..6c8f9187d 100644
+--- a/apps/bridge/src/launch-targets.ts
++++ b/apps/bridge/src/launch-targets.ts
+@@ -49,7 +49,7 @@ export async function targetsOf(settings: readonly Setting[], cwd: string, home:
+ 
+   const pieces = settings.flatMap(setting => [...pathPieces(setting.text, home)].map(piece => ({ setting, piece })));
+   for (const { setting, piece } of pieces) {
+-    const folder = await leadsIn(setting, cwd, piece);
++    const folder = await leadsIn(setting, '/', piece);
+     if (folder) return { writable: folder, setting };
+   }
+   const relative = pieces.filter(({ piece }) => !isAbsolute(piece));

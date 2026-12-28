@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-targets.test.ts
+# expect-red: finds a link to something in the folder that is not there yet
+diff --git a/apps/bridge/src/launch-targets.ts b/apps/bridge/src/launch-targets.ts
+index 5cdb48c17..e0485e63b 100644
+--- a/apps/bridge/src/launch-targets.ts
++++ b/apps/bridge/src/launch-targets.ts
+@@ -40,7 +40,6 @@ export async function targetsOf(settings: readonly Setting[], cwd: string, home:
+     for (const way of waysToRead(base, piece)) {
+       for (const path of endings.map(ending => way + ending)) {
+         const walked = await walk(path, inAny(folders), once);
+-        if (walked.end === 'stopped') return folderAt(folders, walked.place);
+         if (walked.end === 'found') targets.push({ setting, path, real: walked.path, folder: walked.stats.isDirectory() });
+       }
+     }

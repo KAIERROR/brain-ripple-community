@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-check.test.ts
+# expect-red: may start with a document next to a folder that the agent can write
+diff --git a/apps/bridge/src/launch-check.ts b/apps/bridge/src/launch-check.ts
+index 6777f1ee2..5cfd608d4 100644
+--- a/apps/bridge/src/launch-check.ts
++++ b/apps/bridge/src/launch-check.ts
+@@ -81,7 +81,7 @@ async function check(launch: Launch, given: readonly Located[], always: readonly
+     const pointed = await targetsOf(settings, launch.cwd, { dir, user: user.user }, folders, disk);
+     if (pointed.writable) return writable(pointed.setting, pointed.writable);
+     for (const target of pointed.targets) {
+-      const folder = await loads(target, target.setting.kind !== 'variable');
++      const folder = await loads(target, false);
+       if (folder) return writable(target.setting, folder);
+     }
+   }

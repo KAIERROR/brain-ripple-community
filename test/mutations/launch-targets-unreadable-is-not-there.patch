@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-targets.test.ts
+# expect-red: gives up on a place that cannot be read
+diff --git a/apps/bridge/src/launch-targets.ts b/apps/bridge/src/launch-targets.ts
+index 5cdb48c17..65058c5d7 100644
+--- a/apps/bridge/src/launch-targets.ts
++++ b/apps/bridge/src/launch-targets.ts
+@@ -39,7 +39,7 @@ export async function targetsOf(settings: readonly Setting[], cwd: string, home:
+   const leadsIn = async (setting: Setting, base: string, piece: string) => {
+     for (const way of waysToRead(base, piece)) {
+       for (const path of endings.map(ending => way + ending)) {
+-        const walked = await walk(path, inAny(folders), once);
++        const walked = await walk(path, inAny(folders), once).catch(() => ({ end: 'missing' as const, nearest: '/' }));
+         if (walked.end === 'stopped') return folderAt(folders, walked.place);
+         if (walked.end === 'found') targets.push({ setting, path, real: walked.path, folder: walked.stats.isDirectory() });
+       }

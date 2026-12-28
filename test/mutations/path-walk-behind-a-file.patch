@@ -1,0 +1,14 @@
+# test: apps/bridge/test/path-walk.test.ts
+# expect-red: has nothing behind a file
+diff --git a/apps/bridge/src/path-walk.ts b/apps/bridge/src/path-walk.ts
+index 6cf9b4fdd..1360f340b 100644
+--- a/apps/bridge/src/path-walk.ts
++++ b/apps/bridge/src/path-walk.ts
+@@ -97,7 +97,6 @@ export async function walk(path: string, stop: (place: Place) => boolean, disk:
+   let stats = root;
+   for (let name = names.pop(); name !== undefined; name = names.pop()) {
+     if (name === '' || name === '.') continue;
+-    if (!stats.isDirectory()) return { end: 'missing', nearest: here };
+     const next = join(here, name);
+     const found = await look(next);
+     if (found === null) return { end: 'missing', nearest: here };

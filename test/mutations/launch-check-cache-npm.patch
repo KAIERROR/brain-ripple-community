@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-check.test.ts
+# expect-red: by each package cache, or a part of it
+diff --git a/apps/bridge/src/launch-check.ts b/apps/bridge/src/launch-check.ts
+index 6777f1ee2..ebc887625 100644
+--- a/apps/bridge/src/launch-check.ts
++++ b/apps/bridge/src/launch-check.ts
+@@ -42,7 +42,7 @@ export type Checked =
+ const foldersMs = 1000;
+ const serverMs = 2000;
+ // In the home folder: npm, uv and pnpm run packages from here. Which server uses them is not guessed.
+-const packageCaches = ['.npm', '.cache/uv', '.local/share/uv/tools', 'Library/pnpm/store'];
++const packageCaches = ['.cache/uv', '.local/share/uv/tools', 'Library/pnpm/store'];
+ 
+ async function check(launch: Launch, given: readonly Located[], always: readonly Located[], user: User, disk: Disk): Promise<Checked> {
+   const located = [...given, ...always];

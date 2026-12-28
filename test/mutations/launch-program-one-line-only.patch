@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-program.test.ts
+# expect-red: are read from a script with one line only
+diff --git a/apps/bridge/src/launch-program.ts b/apps/bridge/src/launch-program.ts
+index 6c41b900f..ad4b79d41 100644
+--- a/apps/bridge/src/launch-program.ts
++++ b/apps/bridge/src/launch-program.ts
+@@ -45,7 +45,7 @@ async function interpreterLine(file: string, disk: Disk) {
+   if (!start.startsWith('#!')) return null;
+   const end = start.indexOf('\n');
+   if (end === -1 && Buffer.byteLength(start) >= headBytes) throw new CannotWalk('the first line of a script is too long');
+-  const [, program = '', rest = ''] = /^[ \t]*([^ \t]*)[ \t]*(.*)$/s.exec(start.slice(2, end === -1 ? undefined : end)) ?? [];
++  const [, program = '', rest = ''] = /^[ \t]*([^ \t]*)[ \t]*(.*)$/s.exec(start.slice(2, end)) ?? [];
+   return { program, rest };
+ }
+ 

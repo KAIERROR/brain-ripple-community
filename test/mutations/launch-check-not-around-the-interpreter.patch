@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-check.test.ts
+# expect-red: by what is next to the program that reads it
+diff --git a/apps/bridge/src/launch-check.ts b/apps/bridge/src/launch-check.ts
+index 6777f1ee2..fb6a2b6dd 100644
+--- a/apps/bridge/src/launch-check.ts
++++ b/apps/bridge/src/launch-check.ts
+@@ -56,7 +56,7 @@ async function check(launch: Launch, given: readonly Located[], always: readonly
+   const found = await findProgram(name, path, disk);
+   const started: Programs = found === null ? { writable: null, programs: [], args: [] } : await programsOf(found, path, folders, disk);
+   if (started.writable) return writable({ kind: started.interpreter ? 'interpreter' : 'program', name: '' }, started.writable);
+-  for (const [index, program] of started.programs.entries()) {
++  for (const [index, program] of started.programs.slice(0, 1).entries()) {
+     const folder = await loads(program);
+     if (folder) return writable({ kind: index === 0 ? 'program' : 'interpreter', name: '' }, folder);
+   }

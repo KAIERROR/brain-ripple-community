@@ -1,0 +1,15 @@
+# test: apps/bridge/test/path-walk.test.ts
+# expect-red: finds a file and its numbers
+diff --git a/apps/bridge/src/path-walk.ts b/apps/bridge/src/path-walk.ts
+index 6cf9b4fdd..1fe372907 100644
+--- a/apps/bridge/src/path-walk.ts
++++ b/apps/bridge/src/path-walk.ts
+@@ -105,7 +105,7 @@ export async function walk(path: string, stop: (place: Place) => boolean, disk:
+     if (stop(place)) return { end: 'stopped', place };
+     if (!found.isSymbolicLink()) {
+       here = next;
+-      stats = found;
++      if (found.isDirectory()) stats = found;
+       continue;
+     }
+     if (++links > mostLinks) throw new CannotWalk('too many links');

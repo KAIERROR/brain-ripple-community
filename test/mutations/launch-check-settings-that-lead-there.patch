@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-check.test.ts
+# expect-red: by an argument, and says which one
+diff --git a/apps/bridge/src/launch-check.ts b/apps/bridge/src/launch-check.ts
+index 6777f1ee2..2ff484cac 100644
+--- a/apps/bridge/src/launch-check.ts
++++ b/apps/bridge/src/launch-check.ts
+@@ -79,7 +79,7 @@ async function check(launch: Launch, given: readonly Located[], always: readonly
+   // With another HOME in the settings, `~` is that one for most programs, and still the user's own for some.
+   for (const dir of new Set([user.dir, launch.env['HOME'] ?? user.dir])) {
+     const pointed = await targetsOf(settings, launch.cwd, { dir, user: user.user }, folders, disk);
+-    if (pointed.writable) return writable(pointed.setting, pointed.writable);
++    if (pointed.writable) return { ok: false, reason: 'not_found' };
+     for (const target of pointed.targets) {
+       const folder = await loads(target, target.setting.kind !== 'variable');
+       if (folder) return writable(target.setting, folder);

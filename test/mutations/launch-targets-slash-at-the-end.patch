@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-targets.test.ts
+# expect-red: tries the endings on a name with a slash after it
+diff --git a/apps/bridge/src/launch-targets.ts b/apps/bridge/src/launch-targets.ts
+index 5cdb48c17..604f254be 100644
+--- a/apps/bridge/src/launch-targets.ts
++++ b/apps/bridge/src/launch-targets.ts
+@@ -21,7 +21,7 @@ const goesUp = /(?:^|\/)\.\.(?:\/|$)/;
+  *  folder for each. */
+ function waysToRead(base: string, piece: string) {
+   const joined = isAbsolute(piece) ? piece : base + '/' + piece;
+-  return goesUp.test(joined) ? [joined, resolve(joined)] : [resolve(joined)];
++  return goesUp.test(joined) ? [joined, resolve(joined)] : [joined];
+ }
+ 
+ /** Everything the settings point to, from `cwd` and from each folder that one of them names: `--directory /a` with
