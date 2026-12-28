@@ -213,3 +213,4 @@ export async function serveDesktop(lines: AsyncIterator<ChannelLine>, channel: D
     else await answered;
   }
 }
+

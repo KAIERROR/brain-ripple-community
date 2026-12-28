@@ -413,3 +413,4 @@ export async function openUserMcps(entries: readonly UserMcpEntry[], signal: Abo
   else signal.addEventListener('abort', () => { void run.close(); }, { once: true });
   return run;
 }
+
