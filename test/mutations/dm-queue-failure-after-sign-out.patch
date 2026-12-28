@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a queued message that fails after signing out does not come back
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index d445bef..b148092 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -336,7 +336,6 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+       if (failedWith(problem, 401)) agents.report(problem);
+       // Signed out meanwhile: the list is empty, or someone else's.
+       const items = readQueue(draftStore.get(queueKey));
+-      if (!items.some(item => ids.has(item.id))) return;
+       if (problem instanceof ChannelGone) { setQueue(all => holdAll(withNote(all, first.id, 'channel'))); return; }
+       const kept = attachmentLost(problem) ? group.map(dropFiles) : group;
+       setQueue(all => all.map(item => kept.find(entry => entry.id === item.id) ?? item));

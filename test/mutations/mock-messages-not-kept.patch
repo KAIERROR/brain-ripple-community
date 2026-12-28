@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: the made-up server keeps every message as it was sent, and its tasks say what was chosen
+diff --git a/apps/web/src/mock-s5a.ts b/apps/web/src/mock-s5a.ts
+index d4e577e..f928ea1 100644
+--- a/apps/web/src/mock-s5a.ts
++++ b/apps/web/src/mock-s5a.ts
+@@ -316,7 +316,6 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
+     pastAgents: () => Promise.resolve([{ agent_id: retiredId, last_message_at: '2026-11-20T03:01:00.000Z' }]),
+ 
+     send(agentId: string, raw: DmSend): Promise<DmSendResult> {
+-      requests.push(raw);
+       const parsed = dmSend.safeParse(raw);
+       if (!parsed.success) return Promise.reject(new ApiFailure(400));
+       if (parsed.data.body.includes('[送出失敗]')) return Promise.reject(new ApiFailure(500));
