@@ -346,7 +346,8 @@ describe('what the agent can write now is written down', () => {
     const held = diskInTime(() => new AbortController().signal, { ...realDisk, lstat: async (path) => { await slow; return realDisk.lstat(path); } }).lstat('/');
     try {
       const late = new Promise(resolve => setTimeout(resolve, 2000, 'too late'));
-      expect(await Promise.race([run('folders_list', {}), late])).toMatchObject({ ok: true });
+      // folders_list looks at the folders itself. This one only reads the list, so all that could hold it is the note.
+      expect(await Promise.race([run('folders_saved', {}), late])).toMatchObject({ ok: true });
       expect(existsSync(notesFolder(dataRoot))).toBe(false);
     } finally {
       answers();
