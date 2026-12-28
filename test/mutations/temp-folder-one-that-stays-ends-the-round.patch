@@ -1,0 +1,31 @@
+# test: apps/bridge/test/temp-folders.test.ts
+# expect-red: what stays does not keep the leftover folders after it
+diff --git a/apps/bridge/src/temp-folders.ts b/apps/bridge/src/temp-folders.ts
+index 4aff07c..5a1ed30 100644
+--- a/apps/bridge/src/temp-folders.ts
++++ b/apps/bridge/src/temp-folders.ts
+@@ -69,18 +69,18 @@ export async function sweepTempFolders(root = tmpdir(), uid = process.getuid?.()
+   for (const name of await readdir(root).catch(() => [])) {
+     if (signal?.aborted) break;
+     const match = ownName.exec(name);
+-    if (!match) continue;
++    if (!match) break;
+     const [, pid, start] = match;
+     const path = join(root, name);
+     try {
+       // lstat, not stat: a link is not a folder here, whatever it points to.
+       const found = await lstat(path);
+-      if (!found.isDirectory() || found.uid !== uid) continue;
+-      if (now - found.mtimeMs < (pid ? quietMs : unnamedQuietMs)) continue;
++      if (!found.isDirectory() || found.uid !== uid) break;
++      if (now - found.mtimeMs < (pid ? quietMs : unnamedQuietMs)) break;
+       // This process's own, by its number and its start: it stays without asking ps.
+-      if (Number(pid) === process.pid && Number(start) === started) continue;
+-      if (pid && await mayRun(Number(pid), Number(start))) continue;
+-      if (await hasProgram(name)) continue;
++      if (Number(pid) === process.pid && Number(start) === started) break;
++      if (pid && await mayRun(Number(pid), Number(start))) break;
++      if (await hasProgram(name)) break;
+       await rm(path, { recursive: true, force: true });
+     } catch {
+       left += 1;

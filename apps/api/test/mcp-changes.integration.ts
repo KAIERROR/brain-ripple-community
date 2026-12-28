@@ -176,6 +176,39 @@ void test('a target not in its normal form, with a key shape, or the Computer Us
     and user_id = ${people.carol.id}`.execute(admin)).rows[0].n, '0');
 });
 
+void test('a server whose command has code in it is refused, when asked for and again at confirm', async (t) => {
+  const own = await mac(t, 'gina');
+  const count = async () => Number((await sql<{ n: string }>`select count(*) as n from mcp_changes where tenant_id = ${tenantId}
+    and user_id = ${people.gina.id}`.execute(admin)).rows[0].n);
+  const command = (...argv: string[]) => accept([read], { name: 'Notes', transport: 'stdio', target: JSON.stringify(argv) });
+  // Kept as a server with an older rule kept it: checked and with its key, but not sent through the API.
+  const keep = async (change: McpChangeRequest) => {
+    if (change.op !== 'accept') throw new Error('only an accept has a command');
+    const { transport, target } = change.server;
+    const content = { ...change, server_key: await mcpServerKey(transport, target), target_norm: target };
+    const id = 'mcc_' + randomUUID().replaceAll('-', '');
+    const row = (await sql<{ created_at: Date }>`insert into mcp_changes (id, tenant_id, user_id, op, content)
+      values (${id}, ${tenantId}, ${people.gina.id}, 'accept', ${JSON.stringify(content)}::jsonb) returning created_at`.execute(admin)).rows[0];
+    return { id, server_key: content.server_key, issued_at: row.created_at.toISOString(), read: change };
+  };
+  const file = command('python', 'server.py');
+  const code = command('python', '-c', 'mark_x7()');
+
+  assert.equal((await ask('gina', file)).op, 'accept', 'control: a file');
+  const before = await count();
+  const refused = await call('gina', api(agentApiPaths.mcpChanges), code);
+  assert.equal(refused.status, 400);
+  assert.ok(!JSON.stringify(refused.json).includes('mark_x7'), 'the answer does not repeat the command');
+  assert.equal(await count(), before, 'nothing is kept');
+
+  const kept = await keep(code);
+  assert.equal((await confirm('gina', kept.id, { desktop_proof: await own.prove(kept, 'accept') })).status, 409);
+  assert.deepEqual((await rows('gina')).servers, []);
+  const fine = await keep(file);
+  assert.equal((await confirm('gina', fine.id, { desktop_proof: await own.prove(fine, 'accept') })).status, 200, 'control: a file');
+  assert.deepEqual((await rows('gina')).servers, [{ server_key: fine.server_key, enabled: true }]);
+});
+
 void test('only an accepted tool the table puts at A0 or A1 is marked, checked again at confirm', async (t) => {
   const own = await mac(t, 'bob');
   const accepted = await ask('bob', accept([read, write, members, search]));

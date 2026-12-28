@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a queue that cannot be read stays in sight as it is, and is not sent
+diff --git a/apps/web/src/agent-thread/dm-queue.ts b/apps/web/src/agent-thread/dm-queue.ts
+index 3cdf62a..8bce57f 100644
+--- a/apps/web/src/agent-thread/dm-queue.ts
++++ b/apps/web/src/agent-thread/dm-queue.ts
+@@ -154,7 +154,7 @@ const heldText = (text: string, at: number): QueueItem => ({
+ export function readQueue(text: string): QueueItem[] {
+   if (!text) return [];
+   const list = parsed(text);
+-  if (!Array.isArray(list)) return [heldText(text, 0)];
++  if (!Array.isArray(list)) return [];
+   return list.map((item: unknown, at) => queueItem.safeParse(item).data ?? heldText(typeof item === 'string' ? item : JSON.stringify(item), at));
+ }
+ export const writeQueue = (items: readonly QueueItem[]) => items.length > 0 ? JSON.stringify(items) : '';

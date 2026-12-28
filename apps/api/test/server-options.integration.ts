@@ -152,6 +152,29 @@ void test('the auth secret, the Bridge token pepper, the source email key, the G
   assert.deepEqual(serverAppOptions({ DATABASE_URL: 'not a url' }, { ...parts, bridgeTokenPepper: '' }).serverSecrets, []);
 });
 
+void test('the on-call address is masked as a whole', () => {
+  const address = 'https://discord.com/api/webhooks/1234567890/not-a-real-token';
+  for (const setting of [address, ' ' + address + ' ', address + '?thread_id=1']) {
+    const { serverSecrets } = serverAppOptions({ ON_CALL_WEBHOOK_URL: setting }, { ...parts, bridgeTokenPepper: '' });
+    assert.ok(serverSecrets?.includes(setting.trim()), setting);
+  }
+});
+
+void test('the key in the on-call address is masked on its own', () => {
+  const address = 'https://discord.com/api/webhooks/1234567890/not-a-real-token';
+  for (const setting of [address, address + '?thread_id=1']) {
+    const { serverSecrets } = serverAppOptions({ ON_CALL_WEBHOOK_URL: setting }, { ...parts, bridgeTokenPepper: '' });
+    assert.deepEqual(serverSecrets, [setting, 'not-a-real-token'], setting);
+  }
+});
+
+void test('a long id in the on-call address is masked on its own too', () => {
+  const id = '1234567890123456789';
+  const { serverSecrets } = serverAppOptions({ ON_CALL_WEBHOOK_URL: 'https://discord.com/api/webhooks/' + id + '/not-a-real-token' },
+    { ...parts, bridgeTokenPepper: '' });
+  assert.ok(serverSecrets?.includes(id));
+});
+
 void test('the password of every database URL setting is masked', () => {
   for (const name of databaseUrlSettings) {
     const secret = 'FAKE-' + name + '-password-0123';

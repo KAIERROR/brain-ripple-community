@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: is named to a run with the reason, and its key is not read
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -562,7 +562,7 @@
+           }
+           if (on.length + stopped.length < open.length) void tidy(key).catch(() => undefined);
+           if (on.length > 0) await cwdOf(root);
+-          return { on, changed, reopen, ...(stopped.length > 0 && { blocked: stopped }) };
++          return { on, changed, reopen };
+         },
+         isOn: async id => accepted.has(id)
+           && (await loadExtensions(root, pairing)).mcp_servers.some(entry => entry.id === id && entry.accepted?.id === accepted.get(id)),

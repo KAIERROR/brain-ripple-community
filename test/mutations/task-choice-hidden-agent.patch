@@ -1,0 +1,15 @@
+# test: apps/api/test/task-timeline.integration.ts
+# expect-red: a task card of an Agent the asker cannot use now does not say what was chosen for the work
+diff --git a/apps/api/src/task-timeline.ts b/apps/api/src/task-timeline.ts
+index 811d8d6..7ff1573 100644
+--- a/apps/api/src/task-timeline.ts
++++ b/apps/api/src/task-timeline.ts
+@@ -109,8 +109,6 @@ export function maskTask(task: AgentTask, visible: ReadonlySet<string>, hiddenNa
+       error_message: text(task.error_message), progress: text(task.progress) };
+   }
+   const kept = { ...task };
+-  delete kept.action_level_chosen;
+-  delete kept.skill_id;
+   return {
+     ...kept, hidden: true, agent_id: hiddenAgentId,
+     handoff: task.handoff.hop > 1
