@@ -90,6 +90,11 @@ describe('file tools and git data', () => {
     for (const place of ['task', 'folder']) await expectAll(place, ['.GIT', '.Git/commondir', 'app/.giT/index'], 'deny');
   });
 
+  it('a name that a Mac disk may take for .git counts as .git', async () => {
+    const names = ['.g\u200Cit', '\uFEFF.git/HEAD', '.gi\u200Dt/commondir', 'app/.git\u200E/index'];
+    for (const place of ['task', 'folder']) await expectAll(place, names, 'deny');
+  });
+
   it('a link that leads into .git counts as .git', async () => {
     for (const place of ['task', 'folder']) {
       await put(place, { '.git/logs/a': 'A' });

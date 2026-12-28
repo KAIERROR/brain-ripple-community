@@ -3,12 +3,12 @@
 diff --git a/apps/bridge/src/git-data.ts b/apps/bridge/src/git-data.ts
 --- a/apps/bridge/src/git-data.ts
 +++ b/apps/bridge/src/git-data.ts
-@@ -15,7 +15,7 @@ async function holdsRepository(folder: string) {
+@@ -17,7 +17,7 @@ async function holdsRepository(folder: string) {
   *  that holds a repository's data. `written` is the path as the call gives it, `real` where that leads, inside `root`.
   *  A work tree inside such a folder is not git's data. */
  export async function inGitData(root: string, written: string, real: string) {
--  if ([written, real].some(path => path.toLowerCase().split(sep).includes('.git'))) return true;
-+  if ([real].some(path => path.toLowerCase().split(sep).includes('.git'))) return true;
+-  if ([written, real].some(path => plainName(path).split(sep).includes('.git'))) return true;
++  if ([real].some(path => plainName(path).split(sep).includes('.git'))) return true;
    for (let place = real; ; place = dirname(place)) {
      if (await holdsRepository(place)) return true;
      if (place === root || place === dirname(place) || await there(join(place, '.git'))) return false;

@@ -3,9 +3,9 @@
 diff --git a/apps/bridge/src/git-data.ts b/apps/bridge/src/git-data.ts
 --- a/apps/bridge/src/git-data.ts
 +++ b/apps/bridge/src/git-data.ts
-@@ -17,7 +17,7 @@ async function holdsRepository(folder: string) {
+@@ -19,7 +19,7 @@ async function holdsRepository(folder: string) {
  export async function inGitData(root: string, written: string, real: string) {
-   if ([written, real].some(path => path.toLowerCase().split(sep).includes('.git'))) return true;
+   if ([written, real].some(path => plainName(path).split(sep).includes('.git'))) return true;
    for (let place = real; ; place = dirname(place)) {
 -    if (await holdsRepository(place)) return true;
 +    if (!await there(join(place, '.git')) && await holdsRepository(place)) return true;

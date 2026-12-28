@@ -3,7 +3,7 @@
 diff --git a/apps/bridge/src/git-data.ts b/apps/bridge/src/git-data.ts
 --- a/apps/bridge/src/git-data.ts
 +++ b/apps/bridge/src/git-data.ts
-@@ -8,7 +8,7 @@ const there = (path: string) => lstat(path).then(() => true, () => false);
+@@ -10,7 +10,7 @@ const there = (path: string) => lstat(path).then(() => true, () => false);
   *  says where those are. Submodules, work trees and `--separate-git-dir` keep theirs in a folder of any name. */
  async function holdsRepository(folder: string) {
    if (!await there(join(folder, 'HEAD'))) return false;
@@ -11,4 +11,4 @@ diff --git a/apps/bridge/src/git-data.ts b/apps/bridge/src/git-data.ts
 +  return (await there(join(folder, 'objects')) && await there(join(folder, 'refs')));
  }
  
- /** True when a file is git's own data: it is, or lies in, something named `.git` (in any case), or it lies in a folder
+ /** True when a file is git's own data: it is, or lies in, something named `.git` (in any spelling), or it lies in a folder
