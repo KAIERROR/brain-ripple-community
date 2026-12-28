@@ -5,7 +5,6 @@ import { sql } from 'kysely';
 import { audit } from '@brain-ripple/audit';
 import type { Tier } from '@brain-ripple/contracts/members';
 import { createApp } from '../src/app.ts';
-import { openFgaAuthz } from '../src/authz-openfga.ts';
 import type { AuthzObject, PendingWaitOptions } from '../src/authz-sync.ts';
 import { AuthzUnavailable, memoryAuthz, withFaults, withTimeout } from '../src/authz.ts';
 import type { Authz } from '../src/authz.ts';
@@ -13,6 +12,7 @@ import { openDb, withSession } from '../src/db.ts';
 import { syncDatabaseUrl } from '../src/deployment-guard.ts';
 import { lockMembership } from '../src/members.ts';
 import { TestAuthzSync } from './fga-test.ts';
+import { patientFga } from './patient-fga.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -21,9 +21,12 @@ const db = openDb(url); // the request pool: pg's default 10 connections
 const admin = openDb(adminUrl);
 const syncDb = openDb(syncDatabaseUrl(process.env) ?? url, undefined, { max: 2, name: 'authz sync pool' });
 const fgaUrl = process.env.OPENFGA_TEST_URL;
-const fga = withFaults(fgaUrl ? openFgaAuthz({ apiUrl: fgaUrl, apiToken: process.env.OPENFGA_TEST_TOKEN }) : memoryAuthz());
+const fga = withFaults(fgaUrl ? patientFga({ apiUrl: fgaUrl, apiToken: process.env.OPENFGA_TEST_TOKEN }) : memoryAuthz());
 const logged: string[] = [];
 const timed = withTimeout(fga, 2500);
+/** For the changes that push from their own transaction. Their tests are about what comes first, not about a slow
+ *  permission service, and a push that is cut off is answered with an error, as it should be. */
+const unhurried = withTimeout(fga, 10_000);
 const log = (message: string) => { logged.push(message); };
 const keepPending = { off: 'this file tests the pending state itself: only its own flush may confirm' };
 const sync = new TestAuthzSync(db, timed, log, { syncDb, retry: keepPending });
@@ -348,9 +351,9 @@ async function agentWrites(kind: AgentChange, now?: () => number) {
   const landed = new Map<string, string[]>();
   let cutOff = false;
   const recording: Authz = {
-    ...timed,
+    ...unhurried,
     async writeAgentGrants(...args) {
-      await timed.writeAgentGrants(...args);
+      await unhurried.writeAgentGrants(...args);
       const [, agentId, ownerId, grants, policy] = args;
       landed.set(agentId, [...landed.get(agentId) ?? [], canon([ownerId, grants, policy ?? null])]);
       if (!cutOff) return;
