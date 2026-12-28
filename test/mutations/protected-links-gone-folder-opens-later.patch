@@ -3,10 +3,10 @@
 diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
 --- a/apps/bridge/src/protected-links.ts
 +++ b/apps/bridge/src/protected-links.ts
-@@ -166,7 +166,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+@@ -173,7 +173,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
    const notices = new Set<string>();
    const notes: FolderLogNote[] = [];
-   // A folder that was not looked at is closed too.
+   // A folder that was not looked at is closed too, and one in a spelling that no place can be compared with.
 -  const closed = new Set(list.map(folder => folder.path).filter(path => !roots.some(root => root.path === path)));
 +  const closed = new Set<string>();
    const writes = (folder: StoredFolder) => folder.access === 'read_write';

@@ -4,12 +4,12 @@
 diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
 --- a/apps/bridge/src/protected-links.ts
 +++ b/apps/bridge/src/protected-links.ts
-@@ -224,7 +224,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+@@ -242,7 +242,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
      const label = { root: here.root, at: join(here.at, children[0] ?? '') };
-     if (end === null || pattern.test(end) || pattern.test(dir)) closeOnTheWay([...passed, from.root.path], 'unclear', label);
+     if (end === null || pattern.test(end) || pattern.test(dir)) closeOnTheWay([...passed, ...inPattern, from.root.path], 'unclear', label);
      else if (!there) closeOnTheWay(passed, 'missing', label);
 -    else if (more || children.length > 0) closeOnTheWay(passed, 'through', label);
 +    else if (children.length > 0) closeOnTheWay(passed, 'through', label);
+     else if (around) closeOnTheWay(passed, 'around', label);
      if (!there) return;
      for (const each of ends) {
-       const found = await lstat(each).catch(() => null);

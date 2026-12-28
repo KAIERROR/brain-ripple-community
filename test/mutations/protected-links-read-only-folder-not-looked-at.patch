@@ -3,12 +3,12 @@
 diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
 --- a/apps/bridge/src/protected-links.ts
 +++ b/apps/bridge/src/protected-links.ts
-@@ -154,7 +154,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+@@ -161,7 +161,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
    const list = folders?.list ?? [];
    const notUsable = folders ? closedToAgent(list, folders.agent) : [];
    for (const folder of list) {
--    if (notUsable.includes(folder.path)) continue;
-+    if (notUsable.includes(folder.path) || folder.access === 'read') continue;
+-    if (notUsable.includes(folder.path) || otherSpelling.test(folder.path)) continue;
++    if (notUsable.includes(folder.path) || otherSpelling.test(folder.path) || folder.access === 'read') continue;
      try {
        if (await realpath(folder.path) === folder.path) roots.push({ path: folder.path, folder });
      } catch { /* gone: not looked at, so not written to when it comes back */ }

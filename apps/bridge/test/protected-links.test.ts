@@ -151,6 +151,8 @@ describe('a link made after the run started', () => {
 });
 
 const through = '要經過別的捷徑才到得了。改成直接指到真的位置，就能改了。';
+const around = '是捷徑，中途會先進別的資料夾再出來。改成直接指到真的位置，就能改了。';
+const throughThere = '是捷徑，中途還經過別的捷徑才指到這裡。改成直接指到真的位置，就能改了。';
 const missing = '指到的地方還不存在。先把那個位置建好，或拿掉這個捷徑，就能改了。';
 const unclear = '是捷徑，這次沒辦法確認它指到哪裡。換成真的檔案或資料夾，就能改了。';
 
@@ -165,6 +167,7 @@ describe('a protected name that leads anywhere else: the folder is read only for
     ['a pattern in the folder of the link', 'app/[slug]/.claude', unclear, ['config/claude/', ['app/[slug]/.claude', '../../config/claude']]],
     ['a circle', '.claude', unclear, [['one', 'two'], ['two', 'one'], ['.claude', 'one']]],
     ['a way through a file', '.claude', unclear, ['file', ['.claude', 'file/x']]],
+    ['into a folder and out of it again', '.claude', around, ['pkg/', 'config/claude/', ['.claude', 'pkg/../config/claude']]],
     ['back out of a place that is not there', '.claude', unclear, ['config/claude/', ['.claude', 'none/../config/claude']]],
   ] as const)('%s', async (_, at, reason, items) => {
     await fill(a, 'other.txt', ...items);
@@ -180,8 +183,33 @@ describe('a protected name that leads anywhere else: the folder is read only for
     expect(await writing(join(b, 'other.txt'), list, links)).toBe('allow');
   });
 
+  it('the way goes by its own folder: nothing is closed', async () => {
+    await fill(a, 'config/claude/', ['sub/.claude', '../sub/../config/claude']);
+    expect(await lookAt([entry(a)])).toMatchObject({ places: [join(a, 'config/claude')], closed: [], notices: [] });
+  });
+
+  it('a pattern in a place that holds another folder: that folder too', async () => {
+    const held = join(base, 'p[1]/held');
+    await fill(held, 'other.txt');
+    await fill(a, ['.claude', '../p[1]']);
+    const list = [entry(a), entry(b), entry(held)];
+    const links = await lookAt(list);
+    expect([...links.closed].sort()).toEqual([a, held]);
+    expect(await writing(join(held, 'other.txt'), list, links)).toBe(closedThisRun);
+  });
+
   it.each([
-    ['through a second link', through, async () => { await fill(c, 'claude/'); await fill(a, ['link2', join(c, 'claude')], ['.claude', 'link2']); }],
+    ['links', [['one/.claude', 'none'], ['two/.claude', 'none']]],
+    ['reserved names in use', ['x', 'one/.brain-ripple-reserved', 'two/.brain-ripple-reserved', ['one/.mcp.json', '../x'], ['two/.mcp.json', '../x']]],
+  ] as const)('two %s: one reason to read', async (_, items) => {
+    await fill(a, ...items);
+    const links = await lookAt([entry(a)]);
+    expect(links.closed).toEqual([a]);
+    expect(links.notices).toHaveLength(1);
+  });
+
+  it.each([
+    ['through a second link', throughThere, async () => { await fill(c, 'claude/'); await fill(a, ['link2', join(c, 'claude')], ['.claude', 'link2']); }],
     ['to nothing yet', missing, async () => { await fill(a, ['.claude', join(c, 'none/claude')]); }],
   ] as const)('a place in another folder, %s: that folder too', async (_, reason, make) => {
     await make();
@@ -274,6 +302,15 @@ describe('the look did not reach everything: no authorized folder can be changed
     await allClosed(list, links, '授權的資料夾這次沒檢查完，所以都只能看，不能改。撤銷用不到的授權後再交辦一次；還是一樣，請找公司的技術人員。');
   });
 
+  it('the time is up at a link', async () => {
+    let time = 0;
+    await fill(a, 'x', ['.mcp.json', 'x']);
+    const list = [entry(a)];
+    // The task folder and the folder with the link are opened in time.
+    const links = await lookAt(list, { now: () => time++, limitMs: 3 });
+    await allClosed(list, links, '授權的資料夾這次沒檢查完，所以都只能看，不能改。撤銷用不到的授權後再交辦一次；還是一樣，請找公司的技術人員。');
+  });
+
   it.each([['a folder in it', 'a/deep/locked', 'deep/locked'], ['the folder itself', 'a', '.']])('%s cannot be opened: it is named', async (_, name, at) => {
     if (process.getuid?.() === 0) return; // root opens anything
     const locked = join(a, at);
@@ -311,6 +348,7 @@ describe('the look did not reach everything: no authorized folder can be changed
 });
 
 const outside = '是捷徑，中途會繞到授權資料夾以外的地方，所以本機工作沒有開始。拿掉這個捷徑，再交辦一次。';
+const unsure = '是捷徑，沒辦法確認它指到哪裡，所以本機工作沒有開始。拿掉這個捷徑，再交辦一次。';
 
 describe('the run does not start', () => {
   it.each(['/tmp/claude/x', '/private/tmp/claude-501/x', '/tmp/claude-bridge-test-not-there'])('a link by way of %s', async (target) => {
@@ -318,6 +356,14 @@ describe('the run does not start', () => {
     expect((await lookAt([entry(a, 'read')])).refusal).toBe('跑本機工作的 Mac 上，`a/sub/.claude` ' + outside);
     await fill(cwd, ['.claude', target]);
     expect((await checkLinks({ cwd })).refusal).toBe('跑本機工作的 Mac 上，工作資料夾裡的 `.claude` ' + outside);
+  });
+
+  it.each(['/System/Volumes/Data/Users/x', '/system/volumes/data/Users/x', '/.nofollow/Users/x', '/.resolve/1/Users/x',
+    '/.vol/1/2'])('a link to a place that is spelled %s', async (target) => {
+    await fill(a, ['sub/.claude', target]);
+    expect((await lookAt([entry(a, 'read')])).refusal).toBe('跑本機工作的 Mac 上，`a/sub/.claude` ' + unsure);
+    await fill(cwd, ['.claude', target]);
+    expect((await checkLinks({ cwd })).refusal).toBe('跑本機工作的 Mac 上，工作資料夾裡的 `.claude` ' + unsure);
   });
 
   it('a link of a folder that only gets there by way of a link in the task folder', async () => {

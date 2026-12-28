@@ -3,7 +3,7 @@
 diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
 --- a/apps/bridge/src/protected-links.ts
 +++ b/apps/bridge/src/protected-links.ts
-@@ -218,7 +218,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+@@ -229,7 +229,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
        // Not listed: a place outside every folder, where nothing can write anyway (such as /dev/null), and a path
        // that the sandbox would read as a pattern; the folder with that one is closed below.
        const counts = roots.some(({ path: folder }) => within(folder, each) || within(each, folder));
@@ -11,4 +11,4 @@ diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-link
 +      if (!pattern.test(each)) places.add(each);
      }
      const more = steps.slice(1).some(step => step.link && smallest(roots, step.path) !== undefined);
-     const label = { root: here.root, at: join(here.at, children[0] ?? '') };
+     // A folder that the way goes into and out of again: nothing keeps it where it is, unless the place or the link is in it.

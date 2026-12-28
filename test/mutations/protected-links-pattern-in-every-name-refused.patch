@@ -3,9 +3,9 @@
 diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
 --- a/apps/bridge/src/protected-links.ts
 +++ b/apps/bridge/src/protected-links.ts
-@@ -156,7 +156,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+@@ -163,7 +163,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
    for (const folder of list) {
-     if (notUsable.includes(folder.path)) continue;
+     if (notUsable.includes(folder.path) || otherSpelling.test(folder.path)) continue;
      try {
 -      if (await realpath(folder.path) === folder.path) roots.push({ path: folder.path, folder });
 +      if (await realpath(folder.path) === folder.path && !pattern.test(folder.path)) roots.push({ path: folder.path, folder });

@@ -3,12 +3,12 @@
 diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
 --- a/apps/bridge/src/protected-links.ts
 +++ b/apps/bridge/src/protected-links.ts
-@@ -183,7 +183,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+@@ -193,7 +193,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
      if (link.root === task) throw new NoRun(texts.taskLink(link.at));
      // The task folder is not an authorized folder either.
      if (touched.has(task)) throw new NoRun(texts.outside(link.root.folder?.name ?? '', link.at));
 -    for (const root of touched) {
 +    for (const root of new Set([...touched, ...roots])) {
-       if (!root.folder) continue;
+       if (!root.folder || closed.has(root.path)) continue;
        if (writes(root.folder)) {
          notices.add(root === link.root ? texts.closed(kind, root.folder.name, link.at)

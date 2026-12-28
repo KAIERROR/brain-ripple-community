@@ -4,7 +4,7 @@
 diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
 --- a/apps/bridge/src/protected-links.ts
 +++ b/apps/bridge/src/protected-links.ts
-@@ -180,9 +180,6 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+@@ -188,9 +188,6 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
    /** Closes every folder that one of `passed` lies in. */
    function closeOnTheWay(passed: readonly string[], kind: Unsure, link: Place) {
      const touched = new Set(passed.map(path => smallest(roots, path)).filter(root => root !== undefined));
@@ -12,5 +12,5 @@ diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-link
 -    // The task folder is not an authorized folder either.
 -    if (touched.has(task)) throw new NoRun(texts.outside(link.root.folder?.name ?? '', link.at));
      for (const root of touched) {
-       if (!root.folder) continue;
+       if (!root.folder || closed.has(root.path)) continue;
        if (writes(root.folder)) {

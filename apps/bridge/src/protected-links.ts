@@ -82,25 +82,30 @@ function sentence(say: (...names: string[]) => string, ...names: string[]) {
   return say(...fitted);
 }
 
-type Unsure = 'through' | 'missing' | 'unclear';
+type Unsure = 'through' | 'around' | 'missing' | 'unclear';
 const why: Record<Unsure, string> = {
   through: '要經過別的捷徑才到得了。改成直接指到真的位置，就能改了。',
+  around: '是捷徑，中途會先進別的資料夾再出來。改成直接指到真的位置，就能改了。',
   missing: '指到的地方還不存在。先把那個位置建好，或拿掉這個捷徑，就能改了。',
   unclear: '是捷徑，這次沒辦法確認它指到哪裡。換成真的檔案或資料夾，就能改了。',
 };
+/** The same for a link in another folder: that it is a link, and where it leads. */
+const whyThere: Record<Unsure, string> = { ...why, through: '是捷徑，中途還經過別的捷徑才指到這裡。改成直接指到真的位置，就能改了。' };
 const onThisMac = '跑本機工作的 Mac 上，';
 const notStarted = '所以本機工作沒有開始。';
 const texts = {
   closed: (kind: Unsure, folder: string, at: string) =>
     sentence((name, link) => `資料夾「${name}」這次只能看，不能改：裡面的 \`${link}\` ${why[kind]}`, folder, at),
   closedByOther: (kind: Unsure, folder: string, other: string, at: string) =>
-    sentence((name, holder, link) => `資料夾「${name}」這次只能看，不能改：資料夾「${holder}」裡的 \`${link}\` ${why[kind]}`, folder, other, at),
+    sentence((name, holder, link) => `資料夾「${name}」這次只能看，不能改：資料夾「${holder}」裡的 \`${link}\` ${whyThere[kind]}`, folder, other, at),
   unfinished: '授權的資料夾這次沒檢查完，所以都只能看，不能改。撤銷用不到的授權後再交辦一次；還是一樣，請找公司的技術人員。',
   unread: (folder: string, at: string) => sentence((name, place) => `${onThisMac}\`${name}${at === '' ? '' : '/'}${place}\` 打不開，這次沒檢查完，`
     + '所以授權的資料夾都只能看，不能改。讓它打得開並看過裡面，或撤銷這個授權，再交辦一次。', folder, at),
   reserved: (folder: string, at: string) => sentence((name, place) => `${onThisMac}\`${name}/${place}\` 用了 Brain Ripple 保留的名稱，`
     + '所以授權的資料夾這次都只能看，不能改。先看過是不是你要的東西，再改名或移到別的地方，然後再交辦一次。', folder, at),
   outside: (folder: string, at: string) => sentence((name, link) => `${onThisMac}\`${name}/${link}\` 是捷徑，中途會繞到授權資料夾以外的地方，`
+    + `${notStarted}拿掉這個捷徑，再交辦一次。`, folder, at),
+  unsure: (folder: string, at: string) => sentence((name, link) => `${onThisMac}\`${name}/${link}\` 是捷徑，沒辦法確認它指到哪裡，`
     + `${notStarted}拿掉這個捷徑，再交辦一次。`, folder, at),
   taskOutside: (at: string) => sentence(link => `${onThisMac}工作資料夾裡的 \`${link}\` 是捷徑，中途會繞到授權資料夾以外的地方，`
     + `${notStarted}拿掉這個捷徑，再交辦一次。`, at),
@@ -135,6 +140,8 @@ class NoRun extends Error {}
 
 /** The one place outside a run's folders where a command can make and change files: its temporary folders. */
 const temporary = /^(?:\/private)?\/tmp\/claude(?:$|[/-])/i;
+/** Other spellings of places that a Mac has: `realpath` keeps them, so they cannot be compared with the folders. */
+const otherSpelling = /^\/(?:System\/Volumes\/Data|\.nofollow|\.resolve|\.vol)(?:$|\/)/i;
 /** The sandbox reads these characters in a path as a pattern. */
 const pattern = /[[\]*?]/;
 
@@ -154,7 +161,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
   const list = folders?.list ?? [];
   const notUsable = folders ? closedToAgent(list, folders.agent) : [];
   for (const folder of list) {
-    if (notUsable.includes(folder.path)) continue;
+    if (notUsable.includes(folder.path) || otherSpelling.test(folder.path)) continue;
     try {
       if (await realpath(folder.path) === folder.path) roots.push({ path: folder.path, folder });
     } catch { /* gone: not looked at, so not written to when it comes back */ }
@@ -165,7 +172,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
   const pins = new Set<string>();
   const notices = new Set<string>();
   const notes: FolderLogNote[] = [];
-  // A folder that was not looked at is closed too.
+  // A folder that was not looked at is closed too, and one in a spelling that no place can be compared with.
   const closed = new Set(list.map(folder => folder.path).filter(path => !roots.some(root => root.path === path)));
   const writes = (folder: StoredFolder) => folder.access === 'read_write';
   function close(root: Root, file: string, reason: string) {
@@ -173,7 +180,10 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
     closed.add(root.path);
     notes.push({ folder_id: root.folder.id, action: 'blocked', file: file.slice(0, 1024) || '.', warning: null, reason });
   }
+  let allClosed = false;
   function closeAll(notice: string, reason: string) {
+    if (allClosed) return; // one reason is enough to read
+    allClosed = true;
     if (list.some(folder => writes(folder) && !notUsable.includes(folder.path))) notices.add(notice);
     for (const root of roots) close(root, '', reason);
   }
@@ -184,7 +194,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
     // The task folder is not an authorized folder either.
     if (touched.has(task)) throw new NoRun(texts.outside(link.root.folder?.name ?? '', link.at));
     for (const root of touched) {
-      if (!root.folder) continue;
+      if (!root.folder || closed.has(root.path)) continue;
       if (writes(root.folder)) {
         notices.add(root === link.root ? texts.closed(kind, root.folder.name, link.at)
           : texts.closedByOther(kind, root.folder.name, link.root.folder?.name ?? '', link.at));
@@ -213,6 +223,9 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
     if (passed.some(writableOutside)) {
       throw new NoRun(here.root === task ? texts.taskOutside(here.at) : texts.outside(here.root.folder?.name ?? '', here.at));
     }
+    if (passed.some(each => otherSpelling.test(each))) {
+      throw new NoRun(here.root === task ? texts.taskLink(here.at) : texts.unsure(here.root.folder?.name ?? '', here.at));
+    }
     const ends = end === null ? [] : children.length > 0 ? children.map(child => join(end, child)) : [end];
     for (const each of ends) {
       // Not listed: a place outside every folder, where nothing can write anyway (such as /dev/null), and a path
@@ -221,10 +234,16 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
       if (counts && !pattern.test(each)) places.add(each);
     }
     const more = steps.slice(1).some(step => step.link && smallest(roots, step.path) !== undefined);
+    // A folder that the way goes into and out of again: nothing keeps it where it is, unless the place or the link is in it.
+    const around = steps.some(step => !step.link && smallest(roots, step.path) !== undefined
+      && !within(step.path, path) && !(end !== null && within(step.path, end)));
+    // The place itself is not listed then, so the folders in it are closed as well.
+    const inPattern = end !== null && pattern.test(end) ? roots.filter(each => within(end, each.path)).map(each => each.path) : [];
     const label = { root: here.root, at: join(here.at, children[0] ?? '') };
-    if (end === null || pattern.test(end) || pattern.test(dir)) closeOnTheWay([...passed, from.root.path], 'unclear', label);
+    if (end === null || pattern.test(end) || pattern.test(dir)) closeOnTheWay([...passed, ...inPattern, from.root.path], 'unclear', label);
     else if (!there) closeOnTheWay(passed, 'missing', label);
     else if (more || children.length > 0) closeOnTheWay(passed, 'through', label);
+    else if (around) closeOnTheWay(passed, 'around', label);
     if (!there) return;
     for (const each of ends) {
       const found = await lstat(each).catch(() => null);
@@ -268,6 +287,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
         const name = entry.name.toLowerCase();
         const held = from ?? (root && inProtectedMetadata(root.path, path) ? { root, at: relative(root.path, path) } : null);
         if (entry.isSymbolicLink()) {
+          if (now() >= deadline) return false; // one folder can hold many
           if (held) await link(path, held);
           else if (name === '.git' && root) await link(path, { root, at: relative(root.path, path) }, gitNames);
         } else if (entry.isDirectory() && name !== 'node_modules' && !(inGit && name === 'objects')) {

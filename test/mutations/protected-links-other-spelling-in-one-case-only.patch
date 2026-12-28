@@ -1,0 +1,14 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: a link to a place that is spelled /system/volumes/data/Users/x
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -141,7 +141,7 @@ class NoRun extends Error {}
+ /** The one place outside a run's folders where a command can make and change files: its temporary folders. */
+ const temporary = /^(?:\/private)?\/tmp\/claude(?:$|[/-])/i;
+ /** Other spellings of places that a Mac has: `realpath` keeps them, so they cannot be compared with the folders. */
+-const otherSpelling = /^\/(?:System\/Volumes\/Data|\.nofollow|\.resolve|\.vol)(?:$|\/)/i;
++const otherSpelling = /^\/(?:System\/Volumes\/Data|\.nofollow|\.resolve|\.vol)(?:$|\/)/;
+ /** The sandbox reads these characters in a path as a pattern. */
+ const pattern = /[[\]*?]/;
+ 

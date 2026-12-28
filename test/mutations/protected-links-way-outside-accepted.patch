@@ -4,7 +4,7 @@
 diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
 --- a/apps/bridge/src/protected-links.ts
 +++ b/apps/bridge/src/protected-links.ts
-@@ -210,7 +210,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+@@ -218,7 +218,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
      }
      const { steps, end, there } = await walkPath(dir, basename(path));
      const passed = [path, ...steps.map(step => step.path), ...(end === null ? [] : [end])];
@@ -12,4 +12,4 @@ diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-link
 +    if (passed.every(writableOutside)) {
        throw new NoRun(here.root === task ? texts.taskOutside(here.at) : texts.outside(here.root.folder?.name ?? '', here.at));
      }
-     const ends = end === null ? [] : children.length > 0 ? children.map(child => join(end, child)) : [end];
+     if (passed.some(each => otherSpelling.test(each))) {

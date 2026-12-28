@@ -83,6 +83,8 @@ describe('on a Mac: the real sandbox and links with protected names', () => {
   it.each([
     ['a second link', ['config/claude/', ['link2', 'config/claude'], ['.claude', 'link2']], { 'the second link': 'rm link2 && mkdir link2' }],
     ['a link in the middle of the way', ['config/claude/', ['cfg', 'config'], ['.claude', 'cfg/claude']], { 'the link in the middle': 'rm cfg && mkdir cfg' }],
+    ['into a folder and out of it again', ['pkg/', 'config/claude/', 'other/deep/', 'other/config/claude/', ['.claude', 'pkg/../config/claude']],
+      { 'the folder on the way': 'mv pkg old && ln -s other/deep pkg' }],
     ['.git itself is a link', ['sub/gitdata/hooks/', 'prepared/hooks/', ['sub/.git', 'gitdata']], { 'the link': 'rm sub/.git && mv prepared sub/.git' }],
     ['nothing there yet', ['config/', ['.claude', 'config/none']], { 'the missing place': 'mkdir config/none', 'in another case': 'mkdir -p config/NONE' }],
     ['nothing there yet, nor the folder around it', [['.claude', 'none/deep/claude']], { 'the missing place': 'mkdir -p none/deep/claude' }],
@@ -100,6 +102,27 @@ describe('on a Mac: the real sandbox and links with protected names', () => {
     const more = { 'another file': 'echo new > ../b/other.txt', 'the place': 'echo new > ../b/claude/x' };
     expect(await working({ a: [['link2', '../b/claude'], ['.claude', 'link2']], b: ['claude/'], readOnly: true }, more))
       .toEqual({ without: Object.keys(more), with: [] });
+  });
+
+  it('the other spelling of a place in another folder: no run', async () => {
+    const [cwd, a, b] = [join(dir, 'cwd'), join(dir, 'a'), join(dir, 'b')];
+    for (const folder of [cwd, a]) await mkdir(folder);
+    await fill(b, 'config/x');
+    const spelled = join('/System/Volumes/Data', b, 'config');
+    // The same place, and the system does not say so.
+    expect((await lstat(spelled)).ino).toBe((await lstat(join(b, 'config'))).ino);
+    expect(await realpath(spelled)).toBe(spelled);
+    await fill(a, ['.claude', spelled]);
+    expect((await checkLinks({ cwd, folders: { list: [entry(a, 'read'), entry(b)], agent: 'staff' } })).refusal)
+      .toBe('跑本機工作的 Mac 上，`a/.claude` 是捷徑，沒辦法確認它指到哪裡，所以本機工作沒有開始。拿掉這個捷徑，再交辦一次。');
+  });
+
+  it('a folder kept in the other spelling is read only', async () => {
+    const [cwd, a] = [join(dir, 'cwd'), join(dir, 'a')];
+    for (const folder of [cwd, a]) await mkdir(folder);
+    const spelled = join('/System/Volumes/Data', a);
+    expect(await realpath(spelled)).toBe(spelled);
+    expect((await checkLinks({ cwd, folders: { list: [entry(spelled)], agent: 'staff' } })).closed).toEqual([spelled]);
   });
 
   it('a folder with a pattern in its name and no link: a command changes its files', async () => {

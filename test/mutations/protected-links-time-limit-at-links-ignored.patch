@@ -1,0 +1,13 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: the time is up at a link
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -287,7 +287,6 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+         const name = entry.name.toLowerCase();
+         const held = from ?? (root && inProtectedMetadata(root.path, path) ? { root, at: relative(root.path, path) } : null);
+         if (entry.isSymbolicLink()) {
+-          if (now() >= deadline) return false; // one folder can hold many
+           if (held) await link(path, held);
+           else if (name === '.git' && root) await link(path, { root, at: relative(root.path, path) }, gitNames);
+         } else if (entry.isDirectory() && name !== 'node_modules' && !(inGit && name === 'objects')) {
