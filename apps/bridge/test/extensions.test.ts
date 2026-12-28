@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mcpCodeText, mcpPrepared, type DesktopOutput } from '@brain-ripple/contracts/desktop';
 import { mcpChangeFingerprint, mcpServerKey } from '@brain-ripple/contracts/mcp-identity';
@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { loadExtensions, nothing, saveExtensions } from '../src/extensions-file.ts';
 import { keychainPlace, userExtensions, type UserExtensions } from '../src/extensions.ts';
-import { ForgetIncomplete, forgetScope, scopePaths } from '../src/local-scope.ts';
+import { ForgetIncomplete, forgetScope, projectFolderName, scopePaths } from '../src/local-scope.ts';
 import { openRunMcps } from '../src/user-mcp-gate.ts';
 import type { UserMcpKeys, UserMcpKeyStore } from '../src/user-mcp-keys.ts';
 
@@ -21,7 +21,7 @@ const secret = 'T3stOnly-key-of-the-server';
 const signal = new AbortController().signal;
 
 let dir = '';
-let roots: { dataRoot: string; sessionRoot: string };
+let roots: { dataRoot: string; workRoot: string; projectsRoot: string };
 let extensions: UserExtensions;
 /** What is in the made-up keychain, by setting id. */
 const items = new Map<string, { serverKey: string; keys: UserMcpKeys }>();
@@ -92,7 +92,7 @@ const started = (name: string) => existsSync(join(dir, name));
 
 beforeEach(async () => {
   dir = await realpath(await mkdtemp(join(tmpdir(), 'extensions-')));
-  roots = { dataRoot: join(dir, 'data'), sessionRoot: join(dir, 'projects') };
+  roots = { dataRoot: join(dir, 'data'), workRoot: join(dir, 'work'), projectsRoot: join(dir, 'projects') };
   extensions = start();
 });
 afterEach(async () => {
@@ -866,12 +866,27 @@ describe('leaving', () => {
     await agreed(id, await prepare(id, of), of);
   };
 
+  /** The working folder of `key` and its transcripts, both in the folder of this test. Gives whether each is there. */
+  const workAndTranscripts = async () => {
+    const work = join(dir, 'work', basename(scopePaths({ key }).work));
+    const folders = [work, join(dir, 'projects', projectFolderName(work))];
+    for (const folder of folders) {
+      await mkdir(folder, { recursive: true });
+      await writeFile(join(folder, 'a.jsonl'), '{}');
+    }
+    const there = () => folders.map(folder => existsSync(folder));
+    expect(there()).toEqual([true, true]);
+    return there;
+  };
+
   it('the keys go before the folder that names them', async () => {
     await stateWithKeys();
+    const there = await workAndTranscripts();
     const order: string[] = [];
     on.remove = () => { order.push('keys'); return Promise.resolve(); };
     await extensions.forget(key, async () => { order.push('folder'); await forgetScope(key, roots); });
     expect([order, items.size, existsSync(root())]).toEqual([['keys', 'folder'], 0, false]);
+    expect(there()).toEqual([false, false]);
   });
 
   it('a key the keychain kept is told, and only its id stays for the next start', async () => {
@@ -911,9 +926,11 @@ describe('leaving', () => {
 
   it('leaving with a damaged list tells the person where to look for keys', async () => {
     await damaged();
+    const there = await workAndTranscripts();
     const problem = await extensions.forget(key, () => forgetScope(key, roots)).catch((error: unknown) => error);
     expect((problem as ForgetIncomplete).kept).toEqual([keychainPlace]);
     expect(existsSync(root())).toBe(false);
+    expect(there()).toEqual([false, false]);
   });
 
   it('unpaired: every workspace\'s servers are off and their keys deleted, also one the person is no longer in', async () => {
