@@ -252,6 +252,7 @@ export class AgentDm {
     await sql`update agent_tasks set message_id = ${said.id}, skill_id = ${input.skill_id ?? null}
       where tenant_id = ${session.tenantId} and id = ${task.id}`.execute(tx);
     task.message_id = said.id;
+    task.skill_id = input.skill_id ?? null;
     if (ids.length > 0) {
       await sql`update attachments set task_id = ${task.id} where tenant_id = ${session.tenantId}
         and id = any(${ids}::text[])`.execute(tx);

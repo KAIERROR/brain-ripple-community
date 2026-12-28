@@ -1,15 +1,15 @@
 # test: apps/web/src/agent-thread/long-paste.test.tsx
 # expect-red: another message entered while the skills are read stays in the box, and the first one is not sent
 diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
-index 366bedf7d..2679fad43 100644
+index fed61d8c23..97526e31ed 100644
 --- a/apps/web/src/agent-thread/agent-dm.tsx
 +++ b/apps/web/src/agent-thread/agent-dm.tsx
-@@ -280,7 +280,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+@@ -473,7 +473,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
    /** Whether the text or the files are other than when this message was submitted. A long paste added since does not count: it stays listed. */
    function changedSince() {
-     const now = listed.current.filter(item => item.pasted === undefined || files.some(file => file.key === item.key));
+     const now = filesNow.current.filter(item => !isPaste(item) || files.some(file => file.key === item.key));
 -    return draftStore.get(draftKey) !== text || now.map(file => file.key).join() !== files.map(file => file.key).join();
 +    return now.map(file => file.key).join() !== files.map(file => file.key).join();
    }
  
-   /** Sends or queues what was typed. Returns the files that went with it: none when it was not sent. */
+   /** The skill a 「/skill」 message names, with the rest of its text. Undefined when the message does not go out; the page says why. */

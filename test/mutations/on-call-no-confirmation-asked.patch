@@ -1,0 +1,13 @@
+# test: apps/api/test/on-call.integration.ts
+# expect-red: the webhook is asked to confirm that it kept the text
+diff --git a/apps/api/src/on-call.ts b/apps/api/src/on-call.ts
+--- a/apps/api/src/on-call.ts
++++ b/apps/api/src/on-call.ts
+@@ -103,7 +103,6 @@
+   constructor(url: URL, options: OnCallOptions) {
+     const target = new URL(url);
+     // Discord documents that without it, a message that is not saved does not return an error.
+-    target.searchParams.set('wait', 'true');
+     this.url = target.href;
+     this.log = options.log ?? ((message) => { console.warn(message); });
+     this.send = options.send ?? ((address, init) => fetch(address, init));

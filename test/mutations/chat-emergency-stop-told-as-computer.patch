@@ -1,0 +1,15 @@
+# test: apps/web/e2e/agent-thread.spec.ts
+# expect-red: A6 停止：用鍵盤停止，排入的指示放回輸入框不自動送出；別人停止時不寫「你停止」
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 155d054dbc..fef3520cc0 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -805,7 +805,7 @@ export function Turn({ item, agent, agents, me, dm, live, shown, extra, decided,
+           )}
+           {screen === 'A6' && (
+             <div className="turn-end stopped" role="status">
+-              <p>{stoppedLine(task.status, stoppedHere, state.steps.length > 0 || Boolean(state.text), task.error_kind)}</p>
++              <p>{stoppedLine(task.status, stoppedHere, state.steps.length > 0 || Boolean(state.text), null)}</p>
+               <button type="button" onClick={() => { onRetry(item, task); }}>重新執行</button>
+             </div>
+           )}

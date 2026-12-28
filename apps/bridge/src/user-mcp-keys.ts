@@ -1,7 +1,7 @@
 import { realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, sep } from 'node:path';
-import { mcpServerKey, mcpTargetNorm, type McpServerSpec } from '@brain-ripple/contracts/mcp-identity';
+import { mcpCommandHasCode, mcpServerKey, mcpTargetNorm, type McpServerSpec } from '@brain-ripple/contracts/mcp-identity';
 import { z } from 'zod';
 
 import { spawnPath } from './exec.ts';
@@ -127,11 +127,12 @@ export interface UserMcpSetting {
 }
 /**
  * keys_unreadable: the keychain refused or is locked. keys_missing: nothing saved for this server. changed: not the
- * server that was accepted. same_server: two settings with one server_key (the same command or address for two accounts,
+ * server that was accepted. code_in_command: its command has code in it.
+ * same_server: two settings with one server_key (the same command or address for two accounts,
  * with their keys saved or in the address) are on at once. Each has its own keys, but approvals and the audit name a server by its server_key, so they cannot tell which
  * account a call is for.
  */
-export type UserMcpKeysReason = 'keys_unreadable' | 'keys_missing' | 'changed' | 'same_server';
+export type UserMcpKeysReason = 'keys_unreadable' | 'keys_missing' | 'changed' | 'code_in_command' | 'same_server';
 
 const specOf = (address: UserMcpSetting['address']): McpServerSpec => address.transport === 'http'
   ? { transport: 'http', url: address.url } : { transport: 'stdio', argv: [...address.argv] };
@@ -142,6 +143,7 @@ async function isAccepted({ accepted, address }: UserMcpSetting) {
 }
 
 async function launchOf(setting: UserMcpSetting, store: UserMcpKeyStore): Promise<UserMcpLaunch | UserMcpKeysReason> {
+  if (await mcpCommandHasCode(specOf(setting.address))) return 'code_in_command';
   if (!await isAccepted(setting)) return 'changed';
   let keys: UserMcpKeys | null = { env: {}, headers: {} };
   if (setting.has_keys) {

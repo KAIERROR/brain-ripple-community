@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a message that goes on with a new conversation that could not be sent says so when it is edited, until a new one is chosen
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 7d2d5fd..2101c57 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -353,7 +353,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+     if (!item || item.state === 'sending' || occupied()) return;
+     const start = conversationStart(items, id);
+     setQueue(all => takeOut(all, id));
+-    fillFrom(start?.state === 'held' ? { ...item, notes: [...item.notes, 'unstarted'] } : item);
++    fillFrom(item);
+   }
+ 
+   async function skillName(id: string) {

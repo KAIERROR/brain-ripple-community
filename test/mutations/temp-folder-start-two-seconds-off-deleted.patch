@@ -1,0 +1,15 @@
+# test: apps/bridge/test/temp-folders.test.ts
+# expect-red: a folder stays when its process started up to two seconds before or after the start in its name
+diff --git a/apps/bridge/src/temp-folders.ts b/apps/bridge/src/temp-folders.ts
+index 4aff07c..74714c6 100644
+--- a/apps/bridge/src/temp-folders.ts
++++ b/apps/bridge/src/temp-folders.ts
+@@ -44,7 +44,7 @@ async function mayRun(pid: number, start: number) {
+   }
+   // The number may belong to another process by now, with another start.
+   const now = await startOf(pid);
+-  return now === null || Math.abs(now - start) <= 2;
++  return now === null || Math.abs(now - start) < 2;
+ }
+ 
+ const listing = { env: { LC_ALL: 'C' }, maxBuffer: 16 * 1024 * 1024, timeout: 10_000 };

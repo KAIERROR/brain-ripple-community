@@ -50,6 +50,8 @@ import {
 import type { Account, LocalEngine } from './engine.ts';
 import { closedInsideWritable, closedToAgent, folderFor, holdsClosedFolder, inProtectedMetadata, isSyncedCloud, keepOldVersion, logFileName, pathFrom, realPathOf, writableFolders } from './folders.ts';
 import type { FolderLogNote, StoredFolder } from './folders.ts';
+import { foldersSection } from './folder-texts.ts';
+import { inGitData } from './git-data.ts';
 import { companyLimits, sessionInScope } from './local-scope.ts';
 import type { LocalRun } from './local-scope.ts';
 import type { UserTextsRun } from './user-texts.ts';
@@ -287,6 +289,7 @@ async function fileCallInside(cwd: string, toolName: string, toolInput: unknown,
       // K-4: never a credential location, nor a path this run is denied.
       if (await isCredentialPath(target, undefined, denied)) return false;
       if (writeTools.has(toolName) && inProtectedMetadata(await realpath(cwd), target)) return false;
+      if (writeTools.has(toolName) && await inGitData(await realpath(cwd), pathFrom(cwd, value), target)) return false;
       if (await holdsClosed()) return false;
       continue;
     }
@@ -318,6 +321,7 @@ async function fileCallInside(cwd: string, toolName: string, toolInput: unknown,
     }
     if (folder.access !== 'read_write') return refuse('read only folder');
     if (inProtectedMetadata(folder.path, target)) return refuse('protected metadata');
+    if (await inGitData(folder.path, pathFrom(cwd, value), target)) return refuse('protected metadata');
     // README decision 5: changing a file there does not ask, but keeps the old version first. No copy, no change.
     if (!folders.versions) return refuse('old version cannot be kept');
     let copy: string | null;
@@ -787,7 +791,8 @@ export async function claudeOptions(input: Run, abortController: AbortController
     model: input.model || claudeModelDefault,
     ...(input.effort && { effort: input.effort }),
     cwd: input.cwd,
-    additionalDirectories: usable,
+    // Only what the agent may write to. The gate and the sandbox (`readable`) open the read-only folders for reading.
+    additionalDirectories: await localWritable(local),
     env,
     settingSources: [],
     // A task that may be raised lists the tools of the highest level it can reach; the gate (decideTool) still
@@ -812,7 +817,8 @@ export async function claudeOptions(input: Run, abortController: AbortController
     // Local conversations are kept so the next task resumes them; everything else leaves nothing behind.
     persistSession: Boolean(local),
     ...(local?.resume && { resume: local.resume }),
-    systemPrompt: [agentInstructionsOf(input.task), input.task.local === true && input.userTexts].filter(Boolean).join('\n\n'),
+    systemPrompt: [agentInstructionsOf(input.task), input.task.local === true && foldersSection(usable, await localWritable(local)),
+      input.task.local === true && input.userTexts].filter(Boolean).join('\n\n'),
   };
 }
 

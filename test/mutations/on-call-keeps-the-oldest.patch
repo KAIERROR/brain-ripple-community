@@ -1,0 +1,14 @@
+# test: apps/api/test/on-call.integration.ts
+# expect-red: the first notice goes out at once, then at most one every five minutes with the newest totals, and none without news
+diff --git a/apps/api/src/on-call.ts b/apps/api/src/on-call.ts
+--- a/apps/api/src/on-call.ts
++++ b/apps/api/src/on-call.ts
+@@ -114,7 +114,7 @@
+ 
+   /** Never throws and does not wait for the request. */
+   notify(notice: OnCallNotice) {
+-    this.latest = notice;
++    this.latest ??= notice;
+     this.next();
+   }
+ 

@@ -1,0 +1,15 @@
+# test: apps/api/test/file-downloads.integration.ts
+# expect-red: every content policy that the API sets is complete
+diff --git a/packages/contracts/src/attachments.ts b/packages/contracts/src/attachments.ts
+index b77a96d53..d23370cd6 100644
+--- a/packages/contracts/src/attachments.ts
++++ b/packages/contracts/src/attachments.ts
+@@ -178,7 +178,7 @@ export function attachmentDownloadHeaders(record: { id: AttachmentId; name: stri
+     'Content-Type': record.mime_type,
+     'Content-Disposition': `attachment; filename="${fallback}"; filename*=UTF-8''${encodeFileName(record.name)}`,
+     'X-Content-Type-Options': 'nosniff',
+-    'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'; sandbox",
++    'Content-Security-Policy': 'sandbox',
+     'Cache-Control': 'private, no-store',
+   } as const;
+ }

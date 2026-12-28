@@ -1,0 +1,13 @@
+# test: apps/api/test/authz-late.integration.ts
+# expect-red: the on-call channel gets the totals of the workspaces with a change that waits, without the one that was taken
+diff --git a/apps/api/src/authz-late.ts b/apps/api/src/authz-late.ts
+--- a/apps/api/src/authz-late.ts
++++ b/apps/api/src/authz-late.ts
+@@ -160,7 +160,6 @@
+   longestByTenant() {
+     const now = this.now(), longest = new Map<string, number>();
+     for (const [key, since] of this.since) {
+-      if (!this.isTooLong(now - since)) continue;
+       const tenantId = key.slice(0, key.indexOf(' '));
+       longest.set(tenantId, Math.max(longest.get(tenantId) ?? 0, now - since));
+     }

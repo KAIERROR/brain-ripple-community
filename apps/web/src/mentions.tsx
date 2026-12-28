@@ -113,6 +113,7 @@ export const draftStore = {
     pastes.set(key, [...(pastes.get(key) ?? []), ...texts]);
     changed();
   },
+  hasPastes: (key: string) => pastes.has(key),
   /** Hands them over: the box that takes them lists them again. */
   takePastes: (key: string) => {
     const texts = pastes.get(key) ?? [];
@@ -133,18 +134,26 @@ export function useDraft(key: string): [string, (text: string) => void] {
   return [text, (next: string) => { draftStore.set(key, next); }];
 }
 
-// Send with the draft already cleared, so a composer remounted mid-send (topic rename, switching away and back)
-// cannot send the same text again. On failure the text comes back (ahead of anything typed meanwhile).
-export async function sendDraft(key: string, body: string, send: () => Promise<boolean>) {
-  draftStore.set(key, '');
+/** Call it later: whether the same person is still signed in. Ask before anything is written back into the drafts. */
+export function sameSession() {
   const started = session;
+  return () => started === session;
+}
+
+// Send with the draft already cleared, so a composer remounted mid-send (topic rename, switching away and back)
+// cannot send the same text again. On failure the text comes back (ahead of anything typed meanwhile), or `putBack`
+// says how it does.
+export async function sendDraft(key: string, body: string, send: () => Promise<boolean>, putBack?: () => void) {
+  draftStore.set(key, '');
+  const same = sameSession();
   let ok = false;
   try {
     ok = await send();
   } finally {
-    if (!ok && started === session) {
+    if (!ok && same()) {
       const typed = draftStore.get(key);
-      draftStore.set(key, typed && typed !== body ? body + '\n' + typed : body);
+      if (putBack) putBack();
+      else draftStore.set(key, typed && typed !== body ? body + '\n' + typed : body);
     }
   }
   return ok;

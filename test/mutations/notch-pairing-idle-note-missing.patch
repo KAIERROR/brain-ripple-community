@@ -1,0 +1,14 @@
+# test: apps/web/src/notch-repair.test.tsx
+# expect-red: an idle notch says pairing needs repair in both views
+diff --git a/apps/web/src/notch.tsx b/apps/web/src/notch.tsx
+--- a/apps/web/src/notch.tsx
++++ b/apps/web/src/notch.tsx
+@@ -90,7 +90,7 @@
+   onExpand: () => void; onCollapse: () => void; onOpenApp: () => void;
+ }) {
+   if (view.content === 'hidden') return null;
+-  const line = notchLine(view, bridge, repairNeeded);
++  const line = notchLine(view, bridge);
+   if (!view.expanded) {
+     return (
+       <button type="button" className="notch-bar" aria-label="展開 Brain Ripple 狀態" onClick={onExpand}>

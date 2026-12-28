@@ -3,13 +3,16 @@
 import { act } from 'react';
 import type { ReactNode } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
+import { dmRefusalMessages } from '@brain-ripple/contracts/dm';
 
 import type { AgentTask, StaffMessage } from '../agents-api.ts';
+import { ApiFailure } from '../api.ts';
 import type { ComposerFiles } from '../conversation.tsx';
 import { draftStore } from '../mentions.tsx';
 import { createMockAgents } from '../mock-agents.ts';
 import type { AgentsState } from '../use-agents.ts';
 import type { DmApi } from './dm-api.ts';
+import { readQueue } from './dm-queue.ts';
 import { button, installFakeDom, press } from './fake-dom.ts';
 
 interface Given { getData: (type: string) => string }
@@ -96,6 +99,8 @@ async function open(working = false) {
     upload, send, skills, leave, comeBack,
     text: () => draftStore.get(key),
     type: (text: string) => { act(() => { draftStore.set(key, text); }); },
+    /** The messages in the list, as they are kept. */
+    queued: () => draftStore.get('agent-queue:' + agent.id),
     said: () => host().textContent,
     /** The files listed on the message, by name. */
     files: () => host().all(node => node.tagName === 'LI' && node.getAttribute('data-status') !== null)
@@ -206,7 +211,7 @@ test('a paste that could not be uploaded stays listed when a message goes out wi
 });
 
 test('a long paste is still listed, whole, after another conversation was open, and goes with the message', async () => {
-  const { upload, send, files, text, type, submit, leave, comeBack } = await open();
+  const { upload, send, files, text, said, type, submit, leave, comeBack } = await open();
   await paste(words(9000));
   await paste(words(4000));
   type('整理這兩份');
@@ -214,10 +219,23 @@ test('a long paste is still listed, whole, after another conversation was open, 
   await comeBack();
   expect(text()).toBe('整理這兩份');
   expect(files()).toEqual(['貼上的文字.txt', '貼上的文字 2.txt']);
+  expect(said()).not.toContain('附檔沒有帶回來');
   expect(await Promise.all(upload.mock.calls.slice(2).map(([, file]) => file.text()))).toEqual([words(9000), words(4000)]);
   await submit();
   const records = await Promise.all(upload.mock.results.slice(2).map(result => result.value as ReturnType<DmApi['upload']>));
   expect(send.mock.calls[0]?.[1].attachment_ids).toEqual(records.map(record => record.id));
+});
+
+test('another file does not come back with a long paste after the conversation was left, and the box says so', async () => {
+  const { files, said, add, leave, comeBack } = await open();
+  await add('會議.txt');
+  await paste(words(4000));
+  leave();
+  await comeBack();
+  expect(files()).toEqual(['貼上的文字.txt']);
+  expect(said()).toContain('附檔沒有帶回來，請重新附上再送出。');
+  await add('會議.txt');
+  expect(said()).not.toContain('附檔沒有帶回來');
 });
 
 /** What the server answers to a message that went out. */
@@ -256,8 +274,8 @@ test('a long paste on a message that fails after its conversation was left is li
   expect(files()).toEqual([]);
 });
 
-test('a long paste that comes back while another message is on its way is listed after the answer, which clears the files', async () => {
-  const { send, files, type, submit, leave, comeBack } = await open();
+test('a long paste on a message that fails while the next one is on its way is listed again at once with its text, and stays when the next one arrives', async () => {
+  const { send, files, text, type, submit, leave, comeBack } = await open();
   const first = onItsWay(send);
   await paste(words(4000));
   type('整理這份');
@@ -269,11 +287,63 @@ test('a long paste that comes back while another message is on its way is listed
   await submit();
   first.fail();
   await answered();
-  expect(files()).toEqual([]);
+  expect(text()).toBe('整理這份');
+  expect(files()).toEqual(['貼上的文字.txt']);
   second.arrive();
   await answered();
   expect(send).toHaveBeenCalledTimes(2);
+  expect(text()).toBe('整理這份');
   expect(files()).toEqual(['貼上的文字.txt']);
+});
+
+test('a long paste for the next message is not mixed with one that fails after the conversation was left: that one waits in the list', async () => {
+  const { upload, send, files, text, said, queued, type, submit, leave, comeBack } = await open();
+  const first = onItsWay(send);
+  await paste(words(4000));
+  type('整理這份');
+  await submit();
+  await paste(words(4001));
+  leave();
+  first.fail();
+  await answered();
+  await comeBack();
+  expect(files()).toEqual(['貼上的文字.txt']);
+  expect(await upload.mock.lastCall?.[1].text()).toBe(words(4001));
+  expect(text()).toBe('');
+  const record = await (upload.mock.results[0]?.value as ReturnType<DmApi['upload']>);
+  expect(readQueue(queued()).map(item => [item.typed, item.state, item.files.map(file => file.id)])).toEqual([['整理這份', 'held', [record.id]]]);
+  expect(said()).toContain('不會自動送出');
+});
+
+test('a long paste whose file the server no longer has is uploaded and listed again, and goes with the message the next time', async () => {
+  const { upload, send, files, text, said, type, submit } = await open();
+  send.mockRejectedValueOnce(new ApiFailure(400, { 400: dmRefusalMessages.attachment_not_ready }));
+  await paste(words(4000));
+  type('整理這份');
+  await submit();
+  expect(text()).toBe('整理這份');
+  expect(files()).toEqual(['貼上的文字.txt']);
+  expect(said()).not.toContain('附檔沒有帶回來');
+  expect(await upload.mock.calls[1]?.[1].text()).toBe(words(4000));
+  await submit();
+  const record = await (upload.mock.results[1]?.value as ReturnType<DmApi['upload']>);
+  expect(send.mock.calls[1]?.[1]).toMatchObject({ body: '整理這份', attachment_ids: [record.id] });
+});
+
+test('a paste that could not be uploaded does not keep a message that fails out of the box', async () => {
+  const { upload, send, files, text, said, queued, type, submit } = await open();
+  upload.mockRejectedValueOnce(new Error('連不上（假資料）'));
+  const way = onItsWay(send);
+  await paste(words(4000));
+  type('整理這份');
+  await submit();
+  expect(files()).toEqual(['貼上的文字.txt']);
+  way.fail();
+  await answered();
+  expect(text()).toBe('整理這份');
+  expect(files()).toEqual(['貼上的文字.txt']);
+  expect(queued()).toBe('');
+  expect(said()).not.toContain('不會自動送出');
 });
 
 const installed = () => Promise.resolve([{ id: 'skl_1', name: '週報' }]);
@@ -306,11 +376,12 @@ test('such a paste is listed again when its conversation was left before the ans
   await paste(words(4000));
   const read = await readingSkills(conversation);
   await paste(words(4001));
-  await read();
   leave();
+  await read();
   way.arrive();
   await answered();
   await comeBack();
+  expect(send).toHaveBeenCalledTimes(1);
   expect(files()).toHaveLength(1);
   expect(await upload.mock.calls[2]?.[1].text()).toBe(words(4001));
 });
@@ -425,20 +496,45 @@ test('after a sign-out no long paste is listed again, whether its conversation w
   expect(files()).toEqual([]);
 });
 
-test('while the Agent works, a long paste is typed: a queued instruction takes no files', async () => {
-  const { upload, said } = await open(true);
+test('while the Agent works, a long paste becomes a file that goes with the instruction it is queued with', async () => {
+  const { upload, send, files, text, said, queued, type, submit } = await open(true);
   expect(said()).toContain('排入');
-  expect(await paste(words(4000))).toBe(false);
-  expect(upload).not.toHaveBeenCalled();
+  expect(await paste(words(4000))).toBe(true);
+  expect(files()).toEqual(['貼上的文字.txt']);
+  type('照這份做');
+  await submit();
+  const record = await (upload.mock.results[0]?.value as ReturnType<DmApi['upload']>);
+  expect(readQueue(queued()).map(item => [item.typed, item.state, item.files.map(file => file.id)])).toEqual([['照這份做', 'waiting', [record.id]]]);
+  // The list is kept as text: what was pasted is not written into it.
+  expect(queued()).not.toContain(words(10));
+  expect(said()).toContain('附檔 1 個');
+  expect(text()).toBe('');
+  expect(files()).toEqual([]);
+  expect(send).not.toHaveBeenCalled();
 });
 
-test('while a message to an Agent is on its way, a long paste is typed: the files are cleared when it arrives', async () => {
-  const { upload, type, send, submit } = await open();
+test('while the Agent works, a long paste with a key in it is refused as well', async () => {
+  const { upload, files, said } = await open(true);
+  expect(await paste(words(5000) + ' ' + secret)).toBe(true);
+  expect(upload).not.toHaveBeenCalled();
+  expect(files()).toEqual([]);
+  expect(said()).toContain('像是金鑰或密碼，沒有貼上');
+});
+
+test('while a message to an Agent is on its way, a long paste becomes a file of the next one and stays when the first arrives', async () => {
+  const { upload, send, files, type, submit } = await open();
+  const way = onItsWay(send);
   type('整理');
   await submit();
   expect(send).toHaveBeenCalledTimes(1);
-  expect(await paste(words(4000))).toBe(false);
-  expect(upload).not.toHaveBeenCalled();
+  expect(await paste(words(4000))).toBe(true);
+  way.arrive();
+  await answered();
+  expect(files()).toEqual(['貼上的文字.txt']);
+  type('再看這份');
+  await submit();
+  const record = await (upload.mock.results[0]?.value as ReturnType<DmApi['upload']>);
+  expect(send.mock.calls.map(([, input]) => [input.body, input.attachment_ids])).toEqual([['整理', []], ['再看這份', [record.id]]]);
 });
 
 test('each long paste for an Agent is listed under a name of its own', async () => {
@@ -476,6 +572,7 @@ function people(given: Partial<ComposerFiles> | null, kind: 'channel' | 'dm' = '
   return {
     upload, discard, onSend, leave, comeBack,
     text: () => draftStore.get(key),
+    type: (typed: string) => { act(() => { draftStore.set(key, typed); }); },
     said: () => host().textContent,
     back: () => { act(() => { press(button(host(), '變回文字')); }); },
     submit: async () => {
@@ -532,6 +629,25 @@ test('while a message between people is on its way, a long paste is typed: the f
   expect(onSend).toHaveBeenCalledWith('', '一般', ['att_1']);
   expect(await paste(words(4000))).toBe(false);
   expect(upload).toHaveBeenCalledTimes(1);
+});
+
+test('between people, a long paste that comes back while another message is on its way is listed after the answer, which clears the files', async () => {
+  const { onSend, said, type, submit, leave, comeBack } = people({});
+  const answers: ((sent: boolean) => void)[] = [];
+  onSend.mockImplementation(() => new Promise(resolve => { answers.push(resolve); }));
+  await paste(words(4000));
+  await submit();
+  leave();
+  await comeBack();
+  type('先看這個');
+  await submit();
+  answers[0]?.(false);
+  await answered();
+  expect(said()).not.toContain('貼上的文字.txt');
+  answers[1]?.(true);
+  await answered();
+  expect(onSend).toHaveBeenCalledTimes(2);
+  expect(said()).toContain('貼上的文字.txt');
 });
 
 test('a message between people takes five files; the sixth long paste is typed', async () => {

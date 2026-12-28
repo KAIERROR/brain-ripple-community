@@ -852,7 +852,7 @@ void test('the content decides the type, and what the uploader downloads is neve
   assert.equal(download.status, 200);
   assert.equal(download.headers.get('content-type'), 'text/plain');
   assert.equal(download.headers.get('x-content-type-options'), 'nosniff');
-  assert.equal(download.headers.get('content-security-policy'), 'sandbox');
+  assert.equal(download.headers.get('content-security-policy'), "default-src 'none'; frame-ancestors 'none'; sandbox");
   assert.ok(download.headers.get('content-disposition')?.startsWith('attachment;'));
   assert.deepEqual(new Uint8Array(await download.arrayBuffer()), note);
 });
@@ -903,6 +903,19 @@ void test('skill_id: someone else\'s or not installed → 400; an installed one 
   await bridge.retire();
 });
 
+void test('the answer to a message and the task read later name the same skill', async () => {
+  const agentId = fixtures.carolsOwn.id;
+  const made = await call('carol', api(skillApiPaths.list), {
+    skill_md: '---\nname: ' + unique('待辦清單') + '\ndescription: 測試用技能\n---\n\n列出待辦。\n',
+  });
+  assert.equal(made.status, 201, JSON.stringify(made.json));
+  const skill = skillRecord.parse(made.json);
+  assert.equal((await call('carol', api(skillApiPaths.install(skill.id)), { agent_ids: [agentId] }, 'PUT')).status, 200);
+  const sent = (await send('carol', agentId, '列出今天的待辦', { skill_id: skill.id })).task;
+  assert.equal(sent.skill_id, skill.id, 'the answer to the message');
+  assert.equal((await task('carol', sent.id)).skill_id, skill.id, 'the task read later');
+  assert.equal((await call('carol', '/tasks/' + sent.id + '/cancel', {})).status, 200);
+});
 
 /** The user's download route: 200 with the bytes, or the error status. */
 async function download(who: Who, attachmentId: string) {

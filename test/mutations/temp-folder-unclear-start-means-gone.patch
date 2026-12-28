@@ -1,0 +1,15 @@
+# test: apps/bridge/test/temp-folders.test.ts
+# expect-red: a folder stays when the start of its process cannot be read
+diff --git a/apps/bridge/src/temp-folders.ts b/apps/bridge/src/temp-folders.ts
+index 4aff07c..d6b71d9 100644
+--- a/apps/bridge/src/temp-folders.ts
++++ b/apps/bridge/src/temp-folders.ts
+@@ -21,7 +21,7 @@ async function startOf(pid: number) {
+     const { stdout } = await execPath('/bin/ps', ['-o', 'lstart=', '-p', String(pid)],
+       { env: { LC_ALL: 'C', TZ: 'UTC' }, timeout: 10_000 });
+     const at = Date.parse(stdout.trim() + ' UTC');
+-    return Number.isNaN(at) ? null : at / 1000;
++    return at / 1000;
+   } catch {
+     return null;
+   }

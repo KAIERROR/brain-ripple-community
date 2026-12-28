@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a queued message goes on with its conversation only: when a new one was started meanwhile it stays, and says so
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index d445bef..3c6b5a1 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -319,7 +319,6 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+       if (!mounted.current || latest.current.step !== 'send') return;
+       if (firstGroup(readQueue(draftStore.get(queueKey)))[0]?.id !== first.id) { setAttempt(count => count + 1); return; }
+       const found = since;
+-      if (found) { setQueue(all => holdAll(withNote(all, first.id, found))); return; }
+     }
+     await sendGroup(firstGroup(readQueue(draftStore.get(queueKey))));
+   }

@@ -1,7 +1,7 @@
 # test: apps/web/src/agent-thread/long-paste.test.tsx
-# expect-red: a long paste on a message that fails after its conversation was left is listed again; on one that arrives it is not
+# expect-red: a long paste is not listed again when its conversation is left while the skills for its message are read and it is then sent
 diff --git a/apps/web/src/composer/pasted-text.tsx b/apps/web/src/composer/pasted-text.tsx
-index 7556e2b2a..2f1a7cf65 100644
+index b652081f3b..5bdc06612e 100644
 --- a/apps/web/src/composer/pasted-text.tsx
 +++ b/apps/web/src/composer/pasted-text.tsx
 @@ -77,7 +77,6 @@ export function useKeptPastes<Item extends Listed>(

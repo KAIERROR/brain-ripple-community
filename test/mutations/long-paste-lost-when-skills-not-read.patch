@@ -1,15 +1,15 @@
 # test: apps/web/src/agent-thread/long-paste.test.tsx
 # expect-red: a long paste is listed again when its conversation is left while the skills are read and the message is then not sent
 diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
-index 3a02fdade..70af83ed7 100644
+index fed61d8c23..163fd71852 100644
 --- a/apps/web/src/agent-thread/agent-dm.tsx
 +++ b/apps/web/src/agent-thread/agent-dm.tsx
-@@ -271,7 +271,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
-     } finally {
-       setReading(false);
-       setSending(false);
--      answered(went);
-+      if (went.length > 0) answered(went);
+@@ -466,7 +466,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+       going = deliver(typed, outcome.body, null);
      }
+     // The box was cleared of what goes out: the rest is still here.
+-    answered(files.filter(file => !filesNow.current.some(item => item.key === file.key)));
++    if (going) answered(files.filter(file => !filesNow.current.some(item => item.key === file.key)));
+     await going;
    }
  
