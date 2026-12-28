@@ -274,7 +274,9 @@ describe('starting the servers with their keys', () => {
     const { entries, failed } = await userMcpEntries([changed, unknown, remote], store, guard);
     expect(failed).toEqual([{ server_key: changed.accepted.server_key, reason: 'agent_can_change' }, { server_key: unknown.accepted.server_key, reason: 'cannot_check' }]);
     expect(entries.map(({ launch }) => launch.transport)).toEqual(['http']);
-    expect(guard.mock.calls).toEqual([[{ ...changed.address, env: {} }], [{ ...unknown.address, env: {} }]]);
+    // The servers are looked at side by side: which one comes first is not fixed.
+    expect(guard).toHaveBeenCalledTimes(2);
+    for (const { address } of [changed, unknown]) expect(guard).toHaveBeenCalledWith({ ...address, env: {} });
     expect(keychain.argv).toEqual([]);
   });
 
