@@ -101,7 +101,7 @@ test('the home page says where the list of grants is', async () => {
 test('the settings say which steps ask first, which do not, and what from the vault always does', async () => {
   await open();
   const settings = there(settingsOf());
-  expect(settings.textContent).toContain('讓你的幕僚和個人 Agent 看畫面、點選、輸入。這些動作都會先問你；列出開著的 App 和視窗標題不會問。設成「允許」的 App 不再逐次問你；在核准卡上選「這次對話、這個 App 都允許」後，24 小時內，那位 Agent 在那段對話裡操作這個 App 也不再問；從密碼庫填密碼和驗證碼，每次都會問你。');
+  expect(settings.textContent).toContain('讓你的幕僚和個人 Agent 看畫面、點選、輸入。這些動作都會先問你；列出開著的 App 和視窗標題不會問。設成「允許」的 App，看畫面、捲動、在文字欄打字或填帳號名稱不再問你；在核准卡上選「這次對話、這個 App：看、捲動、打字都允許」後，24 小時內，那位 Agent 在那段對話裡對這個 App 也是這樣。點按、按鍵、開網址、開 App、有換行的文字，以及從密碼庫填密碼和驗證碼，每次都會問你。');
   expect(settings.textContent).not.toContain('一律逐次核准');
 });
 

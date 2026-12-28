@@ -8,7 +8,7 @@ import { z } from 'zod';
 
 import { BrowserRefusal, browserGoneReason, browserKeys, closedTabReason, unknownLoginReason } from './agent-browser.ts';
 import type { AgentBrowser, BrowserKey } from './agent-browser.ts';
-import { agentBrowserApp, appDecision, blockedUrl, namesBlockedHost } from './computer-use.ts';
+import { agentBrowserApp, appDecision, blockedUrl, namesBlockedHost, plainText } from './computer-use.ts';
 import type { ComputerUseSettings, CuaStep } from './computer-use.ts';
 import { isNear } from './public-address.ts';
 import { fillField } from './safe-fill.ts';
@@ -99,13 +99,14 @@ export function agentBrowserStep(name: string, input: unknown, context: AgentBro
   const target = name === 'fill_login' ? `${fields.field ?? ''} ${fields.ref ?? ''}` : name === 'close_tab' ? name
     : fields.url ?? fields.ref ?? fields.key ?? '';
   // A password or a code is asked for each time, whatever this Mac's setting for the browser is. The service skips the
-  // setting and a standing grant as well.
+  // setting and a standing grant as well, here and for every other step not on the contract's list (goesWithoutAsking).
   const asks = asksEachTime({ fill });
   return {
     kind: 'step',
     request: {
       app: agentBrowserApp, act: acts[name], target: cutForSending(target, 200), text_preview: text === undefined ? null : cutForSending(text, 80),
-      ...(text !== undefined && { text_length: text.length }),
+      ...(text !== undefined && { text_length: text.length, text_plain: plainText(text),
+        text_field: context.browser.takesText(fields.tab_id ?? '', fields.ref ?? '') }),
       ...(fill && { fill }),
     },
     detail: JSON.stringify({ app: agentBrowserApp.name, tool: name, ...shown, ...(text !== undefined && { text_length: text.length }) }),

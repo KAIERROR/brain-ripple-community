@@ -574,7 +574,7 @@ test('MCP 核准卡在別台 Mac：首頁和對話裡都只有原本的按鈕', 
 });
 
 const stepName = '核准卡：computer_use.click';
-const allowApp = '這次對話、這個 App 都允許';
+const allowApp = '這次對話、這個 App：看、捲動、打字都允許';
 const allowAppPictures = (page: Page, card: Locator, name: string) =>
   questionAtBothWidths(page, card, test.info(), name, file => picture(page, file, [card]));
 
@@ -589,7 +589,7 @@ test('Agent 私訊的步驟卡：開卡的那台 Mac 才有整個 App 都允許�
   await expect(card).toBeVisible(slow);
   const allow = card.getByRole('button', { name: allowApp });
   await expect(allow).toBeVisible();
-  await expect(card).toContainText('24 小時內，這位 Agent 在這段對話裡操作這個 App 時不會再問；密碼和驗證碼照樣每次問。'
+  await expect(card).toContainText('24 小時內，這位 Agent 在這段對話裡對這個 App 看畫面、捲動、在文字欄打字或填帳號名稱，不會再問。點按、按鍵、開網址、開 App、有換行的文字、密碼和驗證碼，照樣每次問。'
     + '要收回：到「設定 › 這台 Mac › 讓 AI 操作電腦」按「收回」，或開新對話並送出第一則訊息。');
   await expect(card).not.toContainText('每次都要你核准');
   await allowAppPictures(page, card.filter({ has: page.getByRole('button', { name: allowApp }) }), 'allow-app');

@@ -259,7 +259,7 @@ export function currentMessages(
     .map(item => item.id));
 }
 
-/** The Mac that may offer 「這次對話、這個 App 都允許」 on this card, or null where the card never offers it:
+/** The Mac that may offer the allow-this-App button on this card, or null where the card never offers it:
  *  - a Computer Use step that is still waiting (an ordinary approval card or an MCP card has no App);
  *  - not one that fills a password or a code: those are asked every time (asksEachTime);
  *  - the asker's own card, not one for an Agent hidden from them (canDecideApproval);

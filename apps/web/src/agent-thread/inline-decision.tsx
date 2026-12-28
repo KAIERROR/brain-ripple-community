@@ -44,7 +44,7 @@ export function InlineDecision({ kind, card, title, caption, detail, rows, detai
   canDecide: boolean;
   cannotReason?: string | undefined;
   choices: readonly DecisionChoice[];
-  /** The Mac that may offer 「這次對話、這個 App 都允許」 on this card (card-rules allowAppMac). */
+  /** The Mac that may offer 「這次對話、這個 App：看、捲動、打字都允許」 on this card (card-rules allowAppMac). */
   appMac?: string | null;
   // Only these buttons decide a card: there are no ✅ / ❌ reactions under it.
   /** `proof`: the desktop app's signature of an approve, sent along. */

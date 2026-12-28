@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { sql } from 'kysely';
 import { agentApiPaths, computerUseGrantList, desktopProofNeeded } from '@brain-ripple/contracts/a2a';
 import type { McpCall } from '@brain-ripple/contracts/bridge';
-import { asksEachTime, computerUseElsewhereText, desktopOnlyApproveText } from '@brain-ripple/contracts/desktop';
+import { computerUseElsewhereText, desktopOnlyApproveText, goesWithoutAsking } from '@brain-ripple/contracts/desktop';
 import type { ComputerUseRequest, DesktopProofFields } from '@brain-ripple/contracts/desktop';
 import type { Audit } from './audit-port.ts';
 import { hiddenAgentMention } from './agents.ts';
@@ -74,8 +74,8 @@ export async function stepsAccepted(tx: DbTransaction, session: DbSession, task:
  */
 export async function letStepThrough(tx: DbTransaction, session: DbSession, audit: Audit, task: StepTask,
   step: { request: ComputerUseRequest; bundleId: string; allowedBy?: 'app_setting' | undefined }) {
-  // a password or a code is asked for every time, whatever the Mac's setting or an earlier card allowed.
-  if (asksEachTime(step.request)) return false;
+  // only the steps on the list go without a card, whatever the Mac's setting or an earlier card allowed.
+  if (!goesWithoutAsking(step.request)) return false;
   const about = { act: step.request.act, bundle_id: step.request.app.bundle_id };
   const grantId = step.allowedBy ? null : (await sql<{ id: string | null }>`
     select br_use_computer_use_grant(${task.id}, ${step.bundleId}) as id`.execute(tx)).rows[0]?.id ?? null;

@@ -490,7 +490,7 @@ test.each(allowPlaces)('$name：伺服器不收整段對話的允許時，卡片
   });
 });
 
-// 「這次對話、這個 App 都允許」 is on the step card in an Agent DM. When it shows: cards/allow-app.test.tsx.
+// 「這次對話、這個 App：看、捲動、打字都允許」 is on the step card in an Agent DM. When it shows: cards/allow-app.test.tsx.
 const stepCard = () => approval({
   kind: 'computer_use', action: 'computer_use.click', bridge_id: 'brg_1',
   computer_use: { app: { bundle_id: 'com.apple.TextEdit', name: '文字編輯' }, act: 'click', target: '儲存', text_preview: null },

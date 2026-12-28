@@ -1,0 +1,15 @@
+# test: apps/bridge/test/cua-socket.test.ts
+# expect-red: connects with the token and Claude Code sees cua-driver's tools through the proxy
+diff --git a/apps/bridge/src/cua-socket.ts b/apps/bridge/src/cua-socket.ts
+index 9399f7c80..9a5e5088d 100644
+--- a/apps/bridge/src/cua-socket.ts
++++ b/apps/bridge/src/cua-socket.ts
+@@ -89,7 +89,7 @@ const typingNote = '要在 App 裡打字，先用 get_window_state 讀那個視
+  *  with the Agent browser, a takeover cuts off the call that runs (cua-driver is told), and whatever it still
+  *  answers is dropped: it may show what the person is doing. */
+ export function cuaProxyServer(tools: CuaTools, takeover?: Takeover): McpSdkServerConfigWithInstance {
+-  const server = new McpServer({ name: cuaServerName, version: '1' }, { capabilities: { tools: {} }, instructions: typingNote });
++  const server = new McpServer({ name: cuaServerName, version: '1' }, { capabilities: { tools: {} } });
+   server.server.setRequestHandler(ListToolsRequestSchema, request => tools.listTools(request.params));
+   const call = (params: Parameters<CuaTools['callTool']>[0], signal?: AbortSignal) =>
+     tools.callTool(params, undefined, { timeout: cuaCallTimeoutMs, ...(signal && { signal }) });

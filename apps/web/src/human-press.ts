@@ -76,7 +76,7 @@ export const approveOf = (card: { id: string; created_at: string; kind?: string 
 
 /** 'conversation_tool': every later call of the card's MCP tool in this conversation, for 24 hours. */
 // Not in a task that has read confidential data or Google Drive: the server still asks there, for every call.
-// 'conversation_app': every later step in the card's App in this conversation, for 24 hours; never a password or a code.
+// 'conversation_app': looking, scrolling and typing in the card's App in this conversation, for 24 hours (contract: goesWithoutAsking).
 export type SignedScope = Extract<DesktopProofFields['scope'], 'once' | 'conversation_tool' | 'conversation_app'>;
 
 let signer: Pick<DesktopProofFields, 'tenant_id' | 'user_id'> | undefined;

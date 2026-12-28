@@ -12,7 +12,7 @@ import type { ComputerUseRun } from '../src/claude.ts';
 import { cuaProxyServer, type CuaTools } from '../src/cua-socket.ts';
 import {
   agentBrowserProfile, appDecision, blockedUrl, brainRippleBundleId, ComputerUseHost, computerUseLine, computerUseOffered,
-  cuaStep, newCuaState, readComputerUseSettings, recordCuaResult,
+  cuaStep, forgetBefore, newCuaState, readComputerUseSettings, recordCuaResult,
 } from '../src/computer-use.ts';
 import type { ComputerUseSettings, CuaContext, MacApp } from '../src/computer-use.ts';
 import type { LocalEngine } from '../src/engine.ts';
@@ -182,6 +182,91 @@ const read = (cx: CuaContext, pid: number, snapshot = 's0000002a') =>
 const bind = (cx: CuaContext, url: string, pid = 11) =>
   { recordCuaResult('get_browser_state', { pid, window_id: 2 }, { structuredContent: { target_id: 'bt_1', tabs: [{ tab_id: 'tab_1', url }] } }, cx.state); };
 const tab = { target_id: 'bt_1', tab_id: 'tab_1' };
+
+/** A read of a window with its elements, as get_window_state answers for tree_format 'both'. */
+const readElements = (cx: CuaContext, elements: object[], pid = 15, snapshot = 's0000002a') =>
+  { recordCuaResult('get_window_state', { pid, window_id: 1, tree_format: 'both' }, { structuredContent: { snapshot_id: snapshot, pid, elements } }, cx.state); };
+const typedInto = async (cx: CuaContext, input: object, typed = '季報', tool = 'type_text') => {
+  const step = await cuaStep(tool, { ...input, text: typed }, cx);
+  if (step.kind !== 'step') throw new Error('refused: ' + JSON.stringify(step));
+  return [step.request.text_plain, step.request.text_field];
+};
+const field = { element_token: 's0000002a:3' };
+const fieldRead = { element_token: 's0000002a:3', role: 'AXTextField' };
+
+describe('what the Bridge says about typed text', () => {
+  it.each(['AXTextField', 'AXTextArea'])('plain text into an element that macOS calls %s', async role => {
+    const cx = context();
+    readElements(cx, [{ element_token: 's0000002a:3', role }]);
+    expect(await typedInto(cx, field)).toEqual([true, true]);
+  });
+
+  it.each([
+    ['a line feed', '\n'], ['a carriage return', '\r'], ['a tab', '\t'], ['an escape', '\u001b'], ['a next line character', '\u0085'],
+    ['a line separator', '\u2028'], ['a paragraph separator', '\u2029'],
+  ])('%s after the part that the card shows is found', async (_name, character) => {
+    const cx = context();
+    readElements(cx, [fieldRead]);
+    expect(await typedInto(cx, field, '季'.repeat(80) + character + '報')).toEqual([false, true]);
+    expect(await typedInto(cx, field, '季'.repeat(81) + '報')).toEqual([true, true]);
+  });
+
+  it('an element of another kind is not a text field, though its words say so', async () => {
+    const cx = context();
+    readElements(cx, [{ element_token: 's0000002a:3', role: 'AXButton', title: 'AXTextField' }, { element_token: 's0000002a:4', role: 'AXTextField' }]);
+    expect(await typedInto(cx, field)).toEqual([true, false]);
+    expect(await typedInto(cx, { element_token: 's0000002a:4' })).toEqual([true, true]);
+  });
+
+  it('an element of a read without the elements list is not known to be a text field', async () => {
+    const cx = context();
+    read(cx, 15);
+    expect(await typedInto(cx, field)).toEqual([true, false]);
+  });
+
+  it('the text fields of one read say nothing about the elements of another', async () => {
+    const cx = context();
+    read(cx, 15);
+    readElements(cx, [fieldRead], 15, 's0000003b');
+    expect(await typedInto(cx, field)).toEqual([true, false]);
+  });
+
+  it('no element named, or a point on the screen: not known to be a text field', async () => {
+    const cx = context();
+    readElements(cx, [fieldRead]);
+    expect(await typedInto(cx, { pid: 15 })).toEqual([true, false]);
+    expect(await typedInto(cx, { ...field, x: 3, y: 4 })).toEqual([true, false]);
+  });
+
+  it('a value that is set is looked at in the same way as typed text', async () => {
+    const cx = context();
+    readElements(cx, [fieldRead]);
+    for (const [value, plain] of [['季報', true], ['季\n報', false]] as const) {
+      expect(await cuaStep('set_value', { ...field, value }, cx)).toMatchObject({ kind: 'step', request: { act: 'type', text_plain: plain, text_field: true } });
+    }
+  });
+
+  it('after a person used the screen, the text fields read before are not known any more', () => {
+    const cx = context();
+    readElements(cx, [fieldRead]);
+    expect([...cx.state.textFields]).toEqual(['s0000002a:3']);
+    forgetBefore(cx.state, 1);
+    expect([...cx.state.textFields]).toEqual([]);
+  });
+
+  it('typing into a web page with the browser tools of cua-driver is never said to be into a text field', async () => {
+    const cx = context();
+    bind(cx, 'https://example.com/');
+    expect(await typedInto(cx, { ...tab, ref: 'p1:2' }, '季報', 'browser_type')).toEqual([true, false]);
+  });
+
+  it('nothing is said of the kind for a step that types nothing', async () => {
+    const cx = context();
+    readElements(cx, [fieldRead]);
+    const step = await cuaStep('click', field, cx);
+    expect(step.kind === 'step' && Object.keys(step.request)).toEqual(['app', 'act', 'target', 'text_preview']);
+  });
+});
 
 describe('steps', () => {
   it('Brain Ripple, password apps, denied and admin-blocked apps are refused; allow and ask decide the card', () => {

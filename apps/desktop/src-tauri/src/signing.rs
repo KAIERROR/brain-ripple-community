@@ -48,7 +48,7 @@ pub fn reason(fields: &Fields) -> Option<&'static str> {
     Some(match (fields.kind, fields.scope) {
         (Kind::ComputerUseStep, Scope::Once) => "Brain Ripple：讓 Agent 在這台 Mac 上操作這一步",
         (Kind::ComputerUseStep, Scope::ConversationApp) => {
-            "Brain Ripple：這次對話都讓 Agent 在這台 Mac 上操作這個 App"
+            "Brain Ripple：這次對話 24 小時內都讓 Agent 在這個 App 裡看、捲動、打字，不再詢問"
         }
         (Kind::Approval, Scope::ConversationTool) => {
             "Brain Ripple：這次對話 24 小時內都讓 Agent 用這個工具，不管內容是什麼都不再詢問"
@@ -592,6 +592,14 @@ mod tests {
         let said = |kind| sentence(&fields(kind, Scope::Once));
         assert_eq!(said(Kind::TierChange), "Brain Ripple：確認身分變更");
         assert_eq!(said(Kind::McpChange), "Brain Ripple：確認擴充工具的變更");
+    }
+
+    #[test]
+    fn the_yes_for_an_app_in_a_conversation_says_which_steps_it_is_for() {
+        assert_eq!(
+            sentence(&fields(Kind::ComputerUseStep, Scope::ConversationApp)),
+            "Brain Ripple：這次對話 24 小時內都讓 Agent 在這個 App 裡看、捲動、打字，不再詢問"
+        );
     }
 
     /// `Fields::valid` stops these first; without it there would still be nothing to say, so nothing to sign.

@@ -219,6 +219,11 @@ export const computerUseRequest = z.object({
   text_preview: z.string().max(80).nullable(),
   /** Length of the typed text when text_preview shows only its start. */
   text_length: z.number().int().nonnegative().optional(),
+  /** For act 'type', said by the Bridge about the whole text and the element (goesWithoutAsking). An older Bridge sends
+   *  neither. text_plain: no line break and no other control character in it. */
+  text_plain: z.boolean().optional(),
+  /** The step names an element that macOS or the browser itself calls an editable text field. */
+  text_field: z.boolean().optional(),
   fill: z.strictObject({
     item_name: vaultItemName,
     field: z.enum(['username', 'password', 'totp']),
@@ -228,9 +233,26 @@ export const computerUseRequest = z.object({
 export type ComputerUseRequest = z.infer<typeof computerUseRequest>;
 
 /** filling a password or a code asks the person every time. Neither this Mac's 「允許」 nor a 「這次對話、這個 App
- *  都允許」 grant lets it through, and its card takes scope 'once' only (conversation_app → 400). A user name is not a
+ *  …都允許」 grant lets it through, and its card takes scope 'once' only (conversation_app → 400). A user name is not a
  *  secret: it goes like any other step. */
 export const asksEachTime = (step: Pick<ComputerUseRequest, 'fill'>) => step.fill !== undefined && step.fill.field !== 'username';
+
+/** The steps that this Mac's 「允許」 or a 「這次對話…都允許」 grant lets through without a card: to look, to scroll, to type
+ *  plain text into a text field, and to fill a user name. Every other step, and any this list does not know, is asked for
+ *  every time: a click, a key, an address or an app to open. A new act has to be added here to go without a card. */
+export function goesWithoutAsking(step: Pick<ComputerUseRequest, 'act' | 'fill' | 'text_plain' | 'text_field'>) {
+  switch (step.act) {
+    case 'read':
+    case 'scroll':
+      return true;
+    case 'type':
+      return step.text_plain === true && step.text_field === true;
+    case 'fill':
+      return step.fill?.field === 'username';
+    default:
+      return false;
+  }
+}
 
 export const computerUseActive = z.object({
   active: z.boolean(),
@@ -270,8 +292,8 @@ const proofFields = z.strictObject({
    *  ('accept' or 'mark_readonly'), always once; change_draft: 'apply', always once. Rejecting (a takeover's cancel and reopen
    *  too) never needs a proof. */
   answer: z.string().regex(/^[a-z0-9_-]{1,32}$/),
-  /** conversation_app only with computer_use_step: 「這次對話、這個 App 都允許」. conversation_tool only with an approval, for
-   *  one MCP tool in this conversation. The app signs no other pair, and asks for Touch ID for both. */
+  /** conversation_app only with computer_use_step: the steps of goesWithoutAsking in this App, for this
+   *  conversation. conversation_tool only with an approval, for one MCP tool in this conversation. The app signs no other pair, and asks for Touch ID for both. */
   scope: z.enum(['once', 'conversation_app', 'conversation_tool']),
   bridge_id: BridgeId,
   tenant_id: TenantId,
