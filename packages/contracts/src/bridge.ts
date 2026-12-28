@@ -105,7 +105,11 @@ export const heartbeatResponse = z.object({
   dispatch_updates: dispatchedCard.extend({
     task_id: TaskId, kind: z.enum(['returned', 'transfer_approved', 'transfer_rejected', 'review_needed']),
   }).array().optional(),
+  // The owner may use local work now. Never sent together with local_key_off.
   local_key: LocalKey.optional(),
+  // A member who may not use local work now: the same key, only to list and remove what this computer saved under it.
+  // It allows no work.
+  local_key_off: LocalKey.optional(),
 });
 
 export const askableAgentsMax = 20;

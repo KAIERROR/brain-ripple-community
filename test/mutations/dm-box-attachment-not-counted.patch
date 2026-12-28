@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: an attachment in a box without text is not replaced when the work is stopped
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index d445bef..4efa15f 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -102,7 +102,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+   const box = useMemo(() => readBox(boxDraft), [boxDraft]);
+   const { action, data, channel: channelId, fresh } = box;
+   const pick = (change: Partial<Settings>) => { draftStore.set(boxKey, writeBox(choose(readBox(draftStore.get(boxKey)), change))); };
+-  const occupied = () => hasContent(draftStore.get(draftKey), readBox(draftStore.get(boxKey)));
++  const occupied = () => hasContent(draftStore.get(draftKey), { ...readBox(draftStore.get(boxKey)), attached: false });
+   const [files, setFiles] = useState<PendingFile[]>([]);
+   const filesNow = useRef<PendingFile[]>([]);
+   const changeFiles = useCallback((update: (items: PendingFile[]) => PendingFile[]) => {

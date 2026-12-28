@@ -331,7 +331,11 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
     if (isOpen(taskId)) finish(agent.id, taskId, text);
   }
 
+  /** Every message as the page sent it, refused ones too. */
+  const requests: DmSend[] = [];
+
   return {
+    requests,
     agents: () => Promise.resolve(agents.map(agent => ({ ...agent }))),
     limits: (agentId: string) => Promise.resolve(limits(findAgent(agentId))),
     skills: (agentId: string) => { findAgent(agentId); return Promise.resolve([...(installedSkills.get(agentId) ?? [])]); },
@@ -343,6 +347,7 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
     pastAgents: () => Promise.resolve([{ agent_id: retiredId, last_message_at: '2026-11-20T03:01:00.000Z' }]),
 
     send(agentId: string, raw: DmSend): Promise<DmSendResult> {
+      requests.push(raw);
       const parsed = dmSend.safeParse(raw);
       if (!parsed.success) return Promise.reject(new ApiFailure(400));
       if (parsed.data.body.includes('[送出失敗]')) return Promise.reject(new ApiFailure(500));
@@ -379,6 +384,7 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
         error_kind: null, error_message: null, run_record_id: null, created_at: stamp, updated_at: stamp,
         executor: { runtime: 'bridge', bridge_id: null, engine: null, account: null, model_used: null },
         action_ceiling: action, message_id: message.id, progress: null,
+        action_level_chosen: input.advanced?.action_level !== undefined, skill_id: input.skill_id ?? null,
         handoff: {
           version: 1, id: next('hnd'), tenant_id: tenant, origin_user_id: me.id, hop: 1, to_agent_id: agentId,
           chain: [{ kind: 'user', id: me.id }, { kind: 'agent', id: agentId }], action_level: action, data_level: data,

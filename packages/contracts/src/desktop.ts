@@ -27,7 +27,7 @@ export const authorizedFolder = z.object({
   path: z.string().max(4096),
   name: z.string().max(255),
   access: z.enum(['read', 'read_write']),
-  /** Used for reminders only (README decision 2): reading does not raise the task's level. */
+  /** A label only: nothing compares it with what is written, and reading does not raise the task's level. */
   max_data_level: folderDataLevel,
   agents: folderAgents,
   /** Inside iCloud Drive, Dropbox, Google Drive or OneDrive: shown as a reminder, not blocked. */

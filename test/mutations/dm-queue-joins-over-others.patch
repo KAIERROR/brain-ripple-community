@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: messages with the same settings that are not next to each other keep their place
+diff --git a/apps/web/src/agent-thread/dm-queue.ts b/apps/web/src/agent-thread/dm-queue.ts
+index 3cdf62a..f15c8d3 100644
+--- a/apps/web/src/agent-thread/dm-queue.ts
++++ b/apps/web/src/agent-thread/dm-queue.ts
+@@ -181,7 +181,7 @@ export function firstGroup(items: readonly QueueItem[]): QueueItem[] {
+   let length = first.body.length;
+   for (const item of items.slice(at + 1)) {
+     length += 1 + item.body.length;
+-    if (item.state !== 'waiting' || alone(first) || alone(item) || !sameSettings(first, item) || length > maxBody) break;
++    if (item.state !== 'waiting' || alone(first) || alone(item) || !sameSettings(first, item) || length > maxBody) continue;
+     group.push(item);
+   }
+   return group;

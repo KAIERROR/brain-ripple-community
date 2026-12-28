@@ -112,8 +112,11 @@ export function maskTask(task: AgentTask, visible: ReadonlySet<string>, hiddenNa
     return { ...task, handoff, summary: text(task.summary), result: text(task.result),
       error_message: text(task.error_message), progress: text(task.progress) };
   }
+  const kept = { ...task };
+  delete kept.action_level_chosen;
+  delete kept.skill_id;
   return {
-    ...task, hidden: true, agent_id: hiddenAgentId,
+    ...kept, hidden: true, agent_id: hiddenAgentId,
     handoff: task.handoff.hop > 1
       ? { ...handoff, task: { ...handoff.task, title: hiddenTaskTitle, instructions: hiddenTaskInstructions, expected_output: '' } }
       : handoff,

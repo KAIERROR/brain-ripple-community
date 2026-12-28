@@ -286,6 +286,8 @@ export function startBridge(options: BridgeOptions): RunningBridge {
   const log = options.log ?? noop;
   const backoff = options.backoff ?? ((delayMs: number, _what: string, signal: AbortSignal) => sleep(delayMs, signal));
   const lifetime = new AbortController();
+  // Ends first: a Bridge that stops asks for no more work.
+  const claiming = new AbortController();
   interface Running {
     abort: AbortController;
     /** Steps that wait for a person, by the id of their own card. */
@@ -307,15 +309,22 @@ export function startBridge(options: BridgeOptions): RunningBridge {
   const usedApprovalIds = new Set<string>();
   let desktopKeyMismatch = false;
   const stoppingNow = () => lifetime.signal.aborted;
-  const state: { stopping: Promise<void> | null; fatal: Error | null; left: string | null } = { stopping: null, fatal: null, left: null };
+  const claimsOver = () => claiming.signal.aborted;
+  const state: { stopping: Promise<void> | null; fatal: Error | null; left: string | null; claims: boolean } =
+    { stopping: null, fatal: null, left: null, claims: true };
 
-  async function request<T>(path: string, body: unknown, schema: z.ZodType<T> | null, timeoutMs = 10000): Promise<T | undefined> {
+  /** `unanswered` ends the request only until its answer begins: an answer that has begun is read to its end. */
+  async function request<T>(path: string, body: unknown, schema: z.ZodType<T> | null, timeoutMs = 10000, unanswered?: AbortSignal): Promise<T | undefined> {
+    unanswered?.throwIfAborted();
+    const waiting = new AbortController();
+    const quit = () => { waiting.abort(); };
+    unanswered?.addEventListener('abort', quit, { once: true });
     const response = await fetch(new URL(path, options.apiUrl), {
       method: 'POST',
       headers: { authorization: `Bearer ${options.token}`, 'content-type': 'application/json' },
       body: JSON.stringify(body),
-      signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), lifetime.signal]),
-    });
+      signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), lifetime.signal, waiting.signal]),
+    }).finally(() => { unanswered?.removeEventListener('abort', quit); });
     if (!response.ok) throw await httpFailure(response, path);
     if (!schema) {
       await response.body?.cancel();
@@ -589,6 +598,13 @@ export function startBridge(options: BridgeOptions): RunningBridge {
       for (const update of entry.updates.splice(0)) listener(update);
       return () => { if (entry.updated === listener) delete entry.updated; };
     };
+    // The service gave it away just as the stop began: no AI starts for it, and it is handed back like the work that ran.
+    if (claimsOver()) {
+      await complete(task.task_id, {
+        status: 'stopped', text: '工作已停止（取消或停止）。', summary: '', engine: 'mock', account: task.allowed_accounts[0] ?? 'personal', model_used: '',
+      });
+      return;
+    }
     if (options.execute) {
       const ended: { error?: Error } = {};
       try {
@@ -1039,31 +1055,34 @@ export function startBridge(options: BridgeOptions): RunningBridge {
 
   const claimLoop = (async () => {
     let failures = 0;
-    while (!lifetime.signal.aborted) {
+    while (!claiming.signal.aborted) {
       if (running.size >= maxTasks) {
-        await sleep(200, lifetime.signal).catch(noop);
+        await sleep(200, claiming.signal).catch(noop);
         continue;
       }
       try {
         // Long poll: the service holds the request for up to 25 s.
-        const { task } = await required(request(bridgePaths.claim, {}, claimResponse, 30000));
+        const { task } = await required(request(bridgePaths.claim, {}, claimResponse, 30000, claiming.signal));
         failures = 0;
         if (task && !running.has(task.task_id)) launch(task);
       } catch (error) {
-        if (stoppingNow() || failFatal(error)) break;
+        // First the answer, then the stop: that the person left still counts while the Bridge stops.
+        if (failFatal(error) || claimsOver()) break;
         const delay = retryDelay(failures + 2); // 1 s, 2 s, 4 s, then 5 s
         failures += 1;
         log(`claim failed: ${(error as Error).message}; retrying in ${String(delay)} ms`);
-        await backoff(delay, 'claim', lifetime.signal).catch(noop);
+        await backoff(delay, 'claim', claiming.signal).catch(noop);
       }
     }
+    state.claims = false;
   })();
 
   function stop() {
     state.stopping ??= (async () => {
+      claiming.abort();
       for (const { abort } of running.values()) abort.abort();
       const deadline = Date.now() + 5000;
-      while (running.size && Date.now() < deadline) await sleep(50);
+      while ((state.claims || running.size) && Date.now() < deadline) await sleep(50);
       lifetime.abort();
       await Promise.allSettled([heartbeatLoop, claimLoop]);
     })();

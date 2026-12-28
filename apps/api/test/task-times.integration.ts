@@ -142,6 +142,24 @@ void test('nobody but the person who asked gets the times of a task: for others 
   await bridge.retire();
 });
 
+void test('only the person who asked reads whether they chose the action limit, and the skill they named', async () => {
+  const carol = { tenantId, userId: people.carol.id };
+  const bob = { tenantId, userId: people.bob.id };
+  const automatic = (await send('carol', fixtures.carolsOwn.id, unique('整理名單'))).task;
+  const lowered = (await send('carol', fixtures.carolsOwn.id, unique('只看名單'), { advanced: { action_level: 'A0' } })).task;
+  for (const [sent, chosen] of [[automatic, false], [lowered, true]] as const) {
+    assert.deepEqual([sent.action_level_chosen, sent.skill_id], [chosen, null], 'the answer to the message');
+    const read = await task('carol', sent.id);
+    assert.deepEqual([read.action_level_chosen, read.skill_id], [chosen, null], 'the task read alone');
+    const row = await orchestrator.run(carol, (tx) => readTaskRow(tx, carol, sent.id));
+    assert.ok(row);
+    // For anyone else neither field is there, not even as false or null.
+    const shown = toTask(row, bob);
+    assert.deepEqual(['action_level_chosen' in shown, 'skill_id' in shown], [false, false]);
+    assert.equal((await call('carol', '/tasks/' + sent.id + '/cancel', {})).status, 200);
+  }
+});
+
 void test('a step of a cloud run counts as one of its Agent', async (t) => {
   const made = await call('carol', '/agents', { kind: 'personal', name: unique('雲端').slice(0, 60), system_prompt: '你是測試 Agent。',
     runtime: 'cloud', model: { engine: 'claude', model: '' }, scope, capability: card });
