@@ -46,6 +46,8 @@ export interface Fake {
   computerUse?: DesktopOutput<'computer_use_get'>;
   /** The Agent's own browser on this Mac; pressing its buttons moves it on, or fails with refusePress. */
   agentBrowser?: 'agent' | 'stopped' | 'person'; refusePress?: string;
+  /** The folders of this Mac, and whether it could not write down that one was taken back. */
+  folders?: DesktopOutput<'folders_list'>['items']; revokeNotNoted?: true;
 }
 
 /** Every page this context opens from now on is inside the faked app, of the same protocol version as the page. */
@@ -59,6 +61,7 @@ function fakeApp(fake: Fake & { protocol: number }) {
   let phase = fake.phase ?? 'not_paired';
   let server = fake.server;
   let agentBrowser = fake.agentBrowser;
+  let folders = fake.folders;
   const connection = () => Promise.resolve(server
     ? { url: server, host: new URL(server).host, phase: 'connected' } : { url: null, host: null, phase: 'none' });
   Object.assign(window, {
@@ -87,6 +90,14 @@ function fakeApp(fake: Fake & { protocol: number }) {
           if (fake.refusePress) return Promise.reject(fake.refusePress);
           agentBrowser = (args as { input: { op: string } }).input.op === 'take_over' ? 'person' : 'agent';
           return Promise.resolve({ state: agentBrowser });
+        }
+        if (command === 'folders_list' && folders) return Promise.resolve({ items: folders });
+        if (command === 'folder_revoke' && folders) {
+          const { id } = (args as { input: { id?: string } }).input;
+          const kept = folders.filter(folder => id !== undefined && folder.id !== id);
+          const revoked = folders.length - kept.length;
+          folders = kept;
+          return Promise.resolve({ revoked, stopped_task_ids: [], ...(fake.revokeNotNoted && { not_noted: true }) });
         }
         if (command === 'desktop_key_new') return Promise.resolve({ desktop_key: 'K'.repeat(43) });
         // Tauri rejects with the command's Err value, a plain string (bridge.rs, lib.rs).
