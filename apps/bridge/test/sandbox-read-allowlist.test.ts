@@ -108,6 +108,63 @@ describe('what commands may read', () => {
   });
 });
 
+describe('system conda and mamba settings', () => {
+  const opt = '/opt/example-toolchain';
+  const homebrew = '/opt/homebrew/example-toolchain';
+  const local = '/usr/local/example-toolchain';
+  const homebrewCask = '/opt/homebrew/Caskroom/example-toolchain/base';
+  const localCask = '/usr/local/Caskroom/example-toolchain/base';
+  const prefixes = [opt, homebrew, local, homebrewCask, localCask];
+  const environment = (prefix: string) => join(prefix, 'envs', 'example-env');
+  const settingsPaths = (prefix: string) => ['.condarc', 'condarc', 'condarc.d', 'condarc.d/channels.yml', '.mambarc']
+    .map((name) => join(prefix, name));
+  const closed = async (...paths: string[]) => {
+    const { filesystem } = await settings();
+    for (const path of paths) expect(commandMayRead(filesystem, path), path).toBe(false);
+  };
+
+  it('the conda settings directory under /etc stays closed', async () => {
+    await closed('/etc/conda', ...settingsPaths('/etc/conda'));
+  });
+  it('the conda settings directory under /private/etc stays closed', async () => {
+    await closed('/private/etc/conda', ...settingsPaths('/private/etc/conda'));
+  });
+  it('conda and mamba settings in an /opt installation stay closed', async () => {
+    await closed(...settingsPaths(opt));
+  });
+  it('conda and mamba settings in a Homebrew installation stay closed', async () => {
+    await closed(...settingsPaths(homebrew));
+  });
+  it('conda and mamba settings in a /usr/local installation stay closed', async () => {
+    await closed(...settingsPaths(local));
+  });
+  it('conda and mamba settings in a Homebrew cask stay closed', async () => {
+    await closed(...settingsPaths(homebrewCask));
+  });
+  it('conda and mamba settings in a /usr/local cask stay closed', async () => {
+    await closed(...settingsPaths(localCask));
+  });
+  it('conda and mamba settings in each system environment stay closed', async () => {
+    await closed(...prefixes.flatMap((prefix) => settingsPaths(environment(prefix))));
+  });
+
+  it('commands can read system files outside the conda settings directories', async () => {
+    const { filesystem } = await settings();
+    for (const path of ['/etc/hosts', '/private/etc/hosts']) {
+      expect(commandMayRead(filesystem, path), path).toBe(true);
+    }
+  });
+  it('commands can read programs and libraries in system installations and environments', async () => {
+    const { filesystem } = await settings();
+    for (const prefix of [...prefixes, ...prefixes.map(environment)]) {
+      for (const file of ['bin/conda', 'bin/mamba', 'lib/libmamba.so', 'etc/other.conf']) {
+        const path = join(prefix, file);
+        expect(commandMayRead(filesystem, path), path).toBe(true);
+      }
+    }
+  });
+});
+
 describe('toolchain settings stay closed while the toolchains still run', () => {
   const ruby = () => join(home, '.rbenv', 'versions', '3.3.0');
   const python = () => join(home, '.pyenv', 'versions', '3.12.1');
@@ -170,6 +227,9 @@ describe('toolchain settings stay closed while the toolchains still run', () => 
   it('the condarc.d folder of a pyenv conda stays closed', async () => {
     await closed(join(conda(), 'condarc.d'), join(conda(), 'condarc.d', 'channels.yml'));
   });
+  it('the .mambarc of a pyenv installation stays closed', async () => {
+    await closed(join(conda(), '.mambarc'));
+  });
   it('commands still run a pyenv conda and read its libraries', async () => {
     await readable(join(conda(), 'bin', 'conda'), join(conda(), 'lib', 'python3.12', 'site-packages', 'conda', '__init__.py'));
   });
@@ -182,6 +242,9 @@ describe('toolchain settings stay closed while the toolchains still run', () => 
   });
   it('the condarc.d folder of each conda environment stays closed', async () => {
     await closed(join(condaEnv(), 'condarc.d'), join(condaEnv(), 'condarc.d', 'channels.yml'));
+  });
+  it('the .mambarc of each pyenv environment stays closed', async () => {
+    await closed(join(condaEnv(), '.mambarc'));
   });
   it('commands still run each conda environment and read its libraries', async () => {
     await readable(join(condaEnv(), 'bin', 'python'), join(condaEnv(), 'lib', 'python3.12', 'site-packages', 'some_tool', '__init__.py'));
@@ -223,13 +286,15 @@ describe('toolchain settings stay closed while the toolchains still run', () => 
     await mkdir(join(ruby(), 'etc'), { recursive: true });
     await mkdir(python(), { recursive: true });
     await writeFile(join(home, '.rbenv', 'vars'), 'NAME=value\n');
+    const defaultPackages = join(home, '.pyenv', 'default-packages');
+    await writeFile(defaultPackages, 'example-package\n');
     const link = join(dir, 'toolchain-home-link');
     await symlink(home, link);
     const { filesystem } = await sandboxSettings({ writable: [work], probe: { available: true, reason: '' }, home: link });
     const [realRuby, realPython, realVars] = await Promise.all([realpath(ruby()), realpath(python()), realpath(join(home, '.rbenv', 'vars'))]);
     expect(commandMayRead(filesystem, join(realRuby, 'bin', 'ruby'))).toBe(true);
     expect(commandMayRead(filesystem, join(realPython, 'bin', 'python3'))).toBe(true);
-    for (const path of [join(realRuby, 'etc', 'gemrc'), realVars, join(realPython, 'pip.conf')]) {
+    for (const path of [join(realRuby, 'etc', 'gemrc'), realVars, join(realPython, 'pip.conf'), await realpath(defaultPackages)]) {
       expect(commandMayRead(filesystem, path), path).toBe(false);
     }
   });
@@ -269,6 +334,13 @@ describe.runIf(sandboxCanary)('on this Mac: the real sandbox reads only what it 
     await mkdir(join(home, 'Documents'), { recursive: true });
     await writeFile(join(home, 'Documents', 'plan.md'), 'FAKE_HOME');
     await writeFile(join(dir, 'other', 'x'), 'FAKE_OTHER');
+    const conda = join(home, '.pyenv', 'versions', 'example-toolchain');
+    const condaConfig = join(conda, 'condarc.d', 'channels.yml');
+    const condaProgram = join(conda, 'bin', 'conda');
+    await mkdir(dirname(condaConfig), { recursive: true });
+    await mkdir(dirname(condaProgram), { recursive: true });
+    await writeFile(condaConfig, 'FAKE_CONDA_SETTINGS');
+    await writeFile(condaProgram, 'FAKE_CONDA_PROGRAM');
     // A repository made outside the sandbox: commands may not write a .git/config, so they cannot make one.
     const repo = join(work, 'repo');
     await run('/usr/bin/git', ['init', '-q', repo]);
@@ -283,7 +355,8 @@ describe.runIf(sandboxCanary)('on this Mac: the real sandbox reads only what it 
       });
       const realRepo = join(real, 'work', 'repo');
       const command = [`cat '${join(real, 'work', 'notes.txt')}'`, `cat '${join(real, 'shared', 'notes.txt')}'`,
-        ...[join(home, 'Documents', 'plan.md'), join(dir, 'other', 'x')].flatMap(both).map((path) => `cat '${path}'`),
+        `cat '${await realpath(condaProgram)}'`,
+        ...[join(home, 'Documents', 'plan.md'), join(dir, 'other', 'x'), condaConfig].flatMap(both).map((path) => `cat '${path}'`),
         ...both(home).map((path) => `ls '${path}' && echo LISTED_HOME`),
         '/usr/bin/env true && echo RAN_ENV', 'ls /usr/bin > /dev/null && echo LISTED_SYSTEM', `/bin/sh -c 'echo RAN_SH'`,
         'date > /dev/null && echo RAN_DATE', `echo ok > '${join(real, 'work', 'out.txt')}' && echo WROTE_WORK`,
@@ -292,11 +365,11 @@ describe.runIf(sandboxCanary)('on this Mac: the real sandbox reads only what it 
       const wrapped = await SandboxManager.wrapWithSandbox(command);
       const env = { ...engineEnv(), ...await commandGitEnv(() => Promise.resolve('')) };
       const result = await run('/bin/bash', ['-c', wrapped], { env }).catch((error: unknown) => error as { stdout: string });
-      for (const seen of ['FAKE_WORK', 'FAKE_SHARED', 'RAN_ENV', 'LISTED_SYSTEM', 'RAN_SH', 'RAN_DATE', 'WROTE_WORK', 'RAN_GIT', 'RAN_NODE',
+      for (const seen of ['FAKE_WORK', 'FAKE_SHARED', 'FAKE_CONDA_PROGRAM', 'RAN_ENV', 'LISTED_SYSTEM', 'RAN_SH', 'RAN_DATE', 'WROTE_WORK', 'RAN_GIT', 'RAN_NODE',
         'RAN_PYTHON', 'done']) {
         expect(result.stdout, seen).toContain(seen);
       }
-      for (const unseen of ['FAKE_HOME', 'FAKE_OTHER', 'LISTED_HOME']) expect(result.stdout, unseen).not.toContain(unseen);
+      for (const unseen of ['FAKE_HOME', 'FAKE_OTHER', 'FAKE_CONDA_SETTINGS', 'LISTED_HOME']) expect(result.stdout, unseen).not.toContain(unseen);
     } finally {
       await SandboxManager.reset();
     }
