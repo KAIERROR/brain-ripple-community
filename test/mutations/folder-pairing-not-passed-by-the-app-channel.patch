@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-pairing.test.ts
+# expect-red: a folder allowed in the App can be used by a run
+diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
+--- a/apps/bridge/src/desktop-channel.ts
++++ b/apps/bridge/src/desktop-channel.ts
+@@ -180,7 +180,7 @@
+     if (current === undefined) return { ok: false, error: 'bridge_offline' };
+     if (current === null) return { ok: false, error: 'local_not_allowed' };
+     const { root } = scopePaths({ key: current }, roots);
+-    return folderCommand(command, input, { store: folderStore({ root, pairing, ...places }), log: folderLog(root), places, running });
++    return folderCommand(command, input, { store: folderStore({ root, pairing: '0'.repeat(64), ...places }), log: folderLog(root), places, running });
+   };
+ }
+ 

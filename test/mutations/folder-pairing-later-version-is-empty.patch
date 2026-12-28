@@ -1,0 +1,13 @@
+# test: apps/bridge/test/folder-pairing.test.ts
+# expect-red: a list of a later version is refused and never replaced
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -192,6 +192,7 @@
+       throw problem;
+     }
+     // A damaged list authorizes nothing (and is not silently replaced: the next save would drop the person's folders).
++    if (![1, 2].includes((JSON.parse(text) as { version: number }).version)) return [];
+     const saved = fileSchema.parse(JSON.parse(text));
+     // Only then the pairing: the list of another one is empty here, and the next save replaces it.
+     return saved.version === 2 && saved.pairing === options.pairing ? saved.folders : [];

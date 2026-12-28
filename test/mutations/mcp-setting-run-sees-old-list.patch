@@ -7,7 +7,7 @@ diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
            return { on, changed, reopen, ...(stopped.length > 0 && { blocked: stopped }) };
          },
          isOn: async id => accepted.has(id)
--          && (await loadExtensions(root)).mcp_servers.some(entry => entry.id === id && entry.accepted?.id === accepted.get(id)),
+-          && (await loadExtensions(root, pairing)).mcp_servers.some(entry => entry.id === id && entry.accepted?.id === accepted.get(id)),
 +          && (await Promise.resolve(true)),
          seen: (id, status, tools) => { seen.set(id, { status, tools }); },
        };

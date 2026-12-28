@@ -8,8 +8,8 @@ index e862fee..a6bfb16 100644
    of: (folder: string) => Promise<number>;
  }
  
--const realOwners: FolderOwners = { own: process.getuid?.(), of: async folder => (await lstat(folder)).uid };
-+const realOwners: FolderOwners = { own: process.getuid?.(), of: () => Promise.resolve(process.getuid?.() ?? 0) };
+-export const realOwners: FolderOwners = { own: process.getuid?.(), of: async folder => (await lstat(folder)).uid };
++export const realOwners: FolderOwners = { own: process.getuid?.(), of: () => Promise.resolve(process.getuid?.() ?? 0) };
  
  /** The first of the same two folders with another owner, or an error other than ENOENT. Without `own`: undefined. */
- async function firstNotOwn(cwd: string, owners: FolderOwners): Promise<string | undefined> {
+ export async function firstNotOwn(cwd: string, owners: FolderOwners): Promise<string | undefined> {
