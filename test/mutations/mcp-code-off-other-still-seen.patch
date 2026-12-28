@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: is shown as off when it went off with one the person turned off and has no code any more
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -421,7 +421,7 @@
+     const entry = state.mcp_servers.find(({ id }) => id === asked.id);
+     if (!entry) throw new Refused('not_found');
+     if (!asked.enabled) {
+-      const together = unsee(state, withBlockedOff(state, [entry], blocked));
++      const together = withBlockedOff(state, [entry], blocked);
+       return view({ state: await turnOff(root, together, entry), sources, blocked, texts });
+     }
+     if (!sources) throw new Refused('no_permission');
