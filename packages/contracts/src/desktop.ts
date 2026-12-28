@@ -209,7 +209,7 @@ export const vaultItemName = asWritten(200);
  *  element, coordinates, key or URL the step acts on. Typed text appears only as text_preview, whole, up to
  *  approvalDetailMax characters; it is never in the action's detail and never in the audit log. The Bridge does not
  *  know a password field and masks nothing there: what looks like a key is masked by the service, any other text is on
- *  the card as it was typed, and stays with the card after the decision, until the work is removed.
+ *  the card as it was typed. It stays there after the decision until the text of the work is removed; backups hold it too.
  *  act 'fill' types a vault item's user name, password or code into a login field. `fill` says which, and is
  *  there for that act only: item_name is the person's own name for the item and site the page's origin, both from the
  *  signed helper through the Bridge, never from the agent. The name is the owner's: it is on their card, and nowhere
