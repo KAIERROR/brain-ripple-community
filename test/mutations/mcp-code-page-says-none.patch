@@ -3,9 +3,9 @@
 diff --git a/apps/web/src/this-mac/extensions.tsx b/apps/web/src/this-mac/extensions.tsx
 --- a/apps/web/src/this-mac/extensions.tsx
 +++ b/apps/web/src/this-mac/extensions.tsx
-@@ -127,7 +127,7 @@
+@@ -128,7 +128,7 @@
        {found.mcp_blocked?.map((name, index) => (
-         <p key={index} className="warning">{mcpCodeText.settings(name).map((line, at) => <span key={at}>{at > 0 && <br />}{line}</span>)}</p>
+         <p key={index} className="warning"><LinedText text={mcpCodeText.settings(name).join('\n')} /></p>
        ))}
 -      {found.mcp_servers.length === 0 ? !found.mcp_blocked?.length && <p className="empty">你的 Claude 設定裡沒有擴充工具。</p> : (
 +      {found.mcp_servers.length === 0 ? <p className="empty">你的 Claude 設定裡沒有擴充工具。</p> : (
