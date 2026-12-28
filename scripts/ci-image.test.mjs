@@ -68,7 +68,7 @@ test('every image of the workflows and of docker-compose.yml is pinned by digest
   // A container that a step starts: the step asks the script, and starts what it answered.
   const asks = names.map((name) => [name, (workflows[name].match(/="\$\(bash scripts\/ci-image\.sh "/g) ?? []).length]);
   expect(asks).toEqual([
-    ['ci.yml', 4], ['csp-firefox.yml', 1], ['flaky.yml', 2], ['listed-checks.yml', 0], ['macos.yml', 0], ['mutations.yml', 2], ['nightly.yml', 3],
+    ['bridge-sandbox-macos.yml', 0], ['ci.yml', 4], ['csp-firefox.yml', 1], ['flaky.yml', 2], ['listed-checks.yml', 0], ['macos.yml', 0], ['mutations.yml', 2], ['nightly.yml', 3],
   ]);
   expect(all.match(/"\$\w+" (?:migrate|run)$/gm)).toEqual(Array(3).fill(['"$image" migrate', '"$image" run']).flat());
   // docker-compose.yml: the same pins, unless CI names the place.
