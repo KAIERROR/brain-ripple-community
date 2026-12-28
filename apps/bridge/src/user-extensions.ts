@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, open, readdir, realpath } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
-import { mcpServerKey, mcpTargetNorm } from '@brain-ripple/contracts/mcp-identity';
+import { mcpCommandHasCode, mcpServerKey, mcpTargetNorm } from '@brain-ripple/contracts/mcp-identity';
 import type { McpServerSpec, McpTransport } from '@brain-ripple/contracts/mcp-identity';
 import { checkSkillMd } from '@brain-ripple/contracts/skill-check';
 import type { SkillContent, SkillRefusal } from '@brain-ripple/contracts/skill-check';
@@ -145,7 +145,7 @@ export interface UserMcpSource extends UserMcpServer {
 export interface UserMcpServers<Server extends UserMcpServer = UserMcpServer> {
   servers: Server[];
   /** `name` is null when it is not safe to show. */
-  refused: { source: string; name: string | null; reason: 'duplicate_name' | 'bad_name' | 'bad_entry' | 'bad_url' }[];
+  refused: { source: string; name: string | null; reason: 'duplicate_name' | 'bad_name' | 'bad_entry' | 'bad_url' | 'code_in_command' }[];
   unread: { source: string; reason: FileRefusal | 'bad_json' }[];
 }
 
@@ -170,12 +170,13 @@ function writtenOf(spec: McpServerSpec, given: Record<string, unknown> | undefin
     : { address: { transport: 'http', url: spec.url }, keys: { env: {}, headers: values.data } };
 }
 
-async function serverFrom(source: string, name: string, value: unknown): Promise<UserMcpSource | 'bad_entry' | 'bad_url'> {
+async function serverFrom(source: string, name: string, value: unknown): Promise<UserMcpSource | 'bad_entry' | 'bad_url' | 'code_in_command'> {
   const entry = entrySchema.safeParse(value);
   if (!entry.success) return 'bad_entry';
   const spec: McpServerSpec = 'url' in entry.data
     ? { transport: entry.data.type, url: entry.data.url }
     : { transport: 'stdio', argv: [entry.data.command, ...entry.data.args] };
+  if (await mcpCommandHasCode(spec)) return 'code_in_command';
   const target = await mcpTargetNorm(spec);
   if (target === null) return 'bad_url';
   // Masking the target, or leaving out part of the URL, means the server was given a key there.

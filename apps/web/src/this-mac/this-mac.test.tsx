@@ -1,6 +1,6 @@
 // 設定 ›「這台 Mac」: the FAKE desktop answers every command in the contract's shapes and reaches the refusals the
 // screens show; an ordinary browser gets only 「請在桌面 App 設定」.
-import { computerUseUnsupportedText, desktopCommands, desktopOnlyText, folderRefusalText, folderTrashReason, localExtensions } from '@brain-ripple/contracts/desktop';
+import { computerUseUnsupportedText, desktopCommands, desktopOnlyText, folderRefusalText, folderTrashReason, localExtensions, mcpCodeText } from '@brain-ripple/contracts/desktop';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
 
@@ -165,6 +165,21 @@ describe('screens', () => {
     // Turning it on again was tried and did not work: that is what the person needs to know.
     expect(screen({ ...listed, mcp_servers: [{ ...first, changed: true, status: 'error' }] })).toContain('連不上');
     expect(screen({ ...listed, keys_left: ['old-crm', 'notes'] })).toContain('金鑰沒有刪掉：old-crm、notes。');
+  });
+
+  test('an MCP server whose command has code in it is named with what to do, also when it is the only one', async () => {
+    const desktop = createMockDesktop();
+    const listed = await desktop.call('extensions_list', {});
+    const screen = (found: typeof listed) =>
+      renderToStaticMarkup(<ExtensionLists mcp={idle} found={found} desktop={desktop} apply={() => Promise.resolve()} />);
+    const none = '你的 Claude 設定裡沒有擴充工具。';
+    expect(screen(listed)).not.toContain('這台 Mac 不會啟動');
+    expect(screen({ ...listed, mcp_servers: [] })).toContain(none);
+    for (const mcp_servers of [listed.mcp_servers, []]) {
+      const page = screen({ ...listed, mcp_servers, mcp_blocked: ['crm-fake', 'notes'] });
+      for (const name of ['crm-fake', 'notes']) for (const line of mcpCodeText.settings(name)) expect(page).toContain(line);
+      expect(page).not.toContain(none);
+    }
   });
 
   test('MCP: turning on and off says what it does, an off the server has not got is named, one question at a time', async () => {

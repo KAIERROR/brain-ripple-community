@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/this-mac.test.tsx
+# expect-red: an MCP server whose command has code in it is named with what to do, also when it is the only one
+diff --git a/apps/web/src/this-mac/extensions.tsx b/apps/web/src/this-mac/extensions.tsx
+--- a/apps/web/src/this-mac/extensions.tsx
++++ b/apps/web/src/this-mac/extensions.tsx
+@@ -127,7 +127,7 @@
+       {found.mcp_blocked?.map((name, index) => (
+         <p key={index} className="warning">{mcpCodeText.settings(name).map((line, at) => <span key={at}>{at > 0 && <br />}{line}</span>)}</p>
+       ))}
+-      {found.mcp_servers.length === 0 ? !found.mcp_blocked?.length && <p className="empty">你的 Claude 設定裡沒有擴充工具。</p> : (
++      {found.mcp_servers.length === 0 ? <p className="empty">你的 Claude 設定裡沒有擴充工具。</p> : (
+         <ul className="card-list" aria-label="MCP">
+           {found.mcp_servers.map(server => (
+             <li key={server.id}>

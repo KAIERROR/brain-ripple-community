@@ -1,4 +1,4 @@
-import type { DesktopOutput } from '@brain-ripple/contracts/desktop';
+import { mcpCodeText, type DesktopOutput } from '@brain-ripple/contracts/desktop';
 import { useState } from 'react';
 
 import { useLoad } from '../hooks/use-resource.ts';
@@ -124,7 +124,10 @@ export function ExtensionLists({ found, desktop, apply, mcp }: {
       {found.keys_left && found.keys_left.length > 0 && (
         <p className="warning">金鑰沒有刪掉：{found.keys_left.join('、')}。Brain Ripple 下次啟動時會再刪一次。</p>
       )}
-      {found.mcp_servers.length === 0 ? <p className="empty">你的 Claude 設定裡沒有擴充工具。</p> : (
+      {found.mcp_blocked?.map((name, index) => (
+        <p key={index} className="warning">{mcpCodeText.settings(name).map((line, at) => <span key={at}>{at > 0 && <br />}{line}</span>)}</p>
+      ))}
+      {found.mcp_servers.length === 0 ? !found.mcp_blocked?.length && <p className="empty">你的 Claude 設定裡沒有擴充工具。</p> : (
         <ul className="card-list" aria-label="MCP">
           {found.mcp_servers.map(server => (
             <li key={server.id}>
