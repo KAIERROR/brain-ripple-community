@@ -1,0 +1,14 @@
+# test: apps/web/src/cards/decision-card-typing.test.tsx
+# expect-red: a character that does not show, typed into the box of a held reply, is said under the box until it is gone
+diff --git a/apps/web/src/cards/decision-card.tsx b/apps/web/src/cards/decision-card.tsx
+index e244e7f84e..2db940e86b 100644
+--- a/apps/web/src/cards/decision-card.tsx
++++ b/apps/web/src/cards/decision-card.tsx
+@@ -123,7 +123,6 @@ export function DecisionCardView({ card, agentName, nameOf, work, me, onAnswer,
+               onChange={event => { setText(event.target.value); }} />
+           </label>
+         )}
+-        {owner && <UnseenNote texts={[text]} inBox />}
+         {!canAnswer && <p className="muted">{question ? '只有這個 Agent 的主人可以處理這則提問。' : '只有這個 Agent 的主人可以核准或放棄。'}</p>}
+         <p className="muted hint">{question
+           ? `核准後，這段文字會用「${agentName}」的名義發到頻道。沒有核准，就不會發出。`

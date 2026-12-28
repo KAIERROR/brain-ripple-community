@@ -1,0 +1,15 @@
+# test: apps/web/src/s5a-screens.test.tsx
+# expect-red: a character that does not show stands as its code in whichever place of a decision card has it, with one note for the card
+diff --git a/apps/web/src/cards/decision-card.tsx b/apps/web/src/cards/decision-card.tsx
+index e244e7f84e..18c0682613 100644
+--- a/apps/web/src/cards/decision-card.tsx
++++ b/apps/web/src/cards/decision-card.tsx
+@@ -159,7 +159,7 @@ export function DecisionCardView({ card, agentName, nameOf, work, me, onAnswer,
+       {card.speech_draft && card.origin_user_id === me && (
+         <div className="speech-draft">
+           <strong>發言草稿</strong>
+-          <p><PlainWords text={card.speech_draft} /></p>
++          <p>{card.speech_draft}</p>
+         </div>
+       )}
+       <fieldset disabled={!canAnswer || busy}>

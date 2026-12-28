@@ -11,7 +11,7 @@ import { AgentText } from '../agent-text.tsx';
 import type { Agent, AgentTask, Approval, StaffMessage } from '../agents-api.ts';
 import { bridgeOfflineText, DemoBadge, FullResult, hasFullResult, openFullResult, taskStatusNames } from '../agents-views.tsx';
 import { ApiFailure } from '../api.ts';
-import { approvalNotice, canDecideApproval, fillNotice, fillRows, fillTitle, hasApprovableDetail, isPaymentApproval } from '../cards/card-rules.ts';
+import { approvalNotice, canDecideApproval, fillNotice, fillRows, fillTitle, hasApprovableDetail, isPaymentApproval, typedText } from '../cards/card-rules.ts';
 import { pressedByHuman } from '../human-press.ts';
 import { keyNotSentText, looksLikeKey } from '../composer/key-shapes.ts';
 import { RichInput } from '../composer/rich-input.tsx';
@@ -625,6 +625,7 @@ export function ApprovalInline({ approval, agents, me, dm, onDecided }: {
       detail={approval.detail} rows={fill ?? undefined}
       expiresAt={approval.expires_at} status={approval.status} canDecide={mine}
       cannotReason={approvalNotice(approval, me) ?? undefined}
+      typed={typedText(approval)}
       choices={[
         ...(hasApprovableDetail(approval)
           ? [{ value: 'approve' as const, label: '核准這一次', description: '只核准這一個動作' }] : []),

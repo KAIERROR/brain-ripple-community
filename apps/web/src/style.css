@@ -690,6 +690,9 @@ button.link { border: 0; background: none; padding: 0 2px; color: var(--c-link);
 .inline-decision .caption { margin: 0; color: var(--c-text-2); }
 /* Keep the lines of the detail: the name, the field and the site of a login each stand on their own line. */
 .inline-decision .detail { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The words on a card that waits for a decision, as written (cards/plain-detail.tsx). */
+.plain-words { white-space: pre-wrap; overflow-wrap: anywhere; }
+.unseen { background: var(--c-wait-soft); color: var(--c-wait-text); }
 .decision-choices { display: flex; gap: 8px; flex-wrap: wrap; }
 .allow-tool { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 8px; font-size: .9rem; }
 .allow-tool .muted { flex: 1 1 16em; }

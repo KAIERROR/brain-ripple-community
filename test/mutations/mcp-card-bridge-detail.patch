@@ -1,5 +1,6 @@
 # test: apps/api/test/computer-use.integration.ts
 # expect-red: an MCP card says what the server read from the call, never what the Bridge wrote
+# expect-red: an MCP card keeps a value as the Agent wrote it: tokens, an address, a line break and two spaces
 diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
 index 18b550ea..7f6bc53d 100644
 --- a/apps/api/src/orchestration-routes.ts

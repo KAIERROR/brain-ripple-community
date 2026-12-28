@@ -13,7 +13,7 @@ import { ApiFailure } from './api.ts';
 import { agentCreateProblem, reactionRefused } from './agents-api.ts';
 import { createMockA2a } from './mock-a2a.ts';
 import { createMockMemory } from './mock-memory.ts';
-import { createMockS5a } from './mock-s5a.ts';
+import { createMockS5a, mockCallDetail } from './mock-s5a.ts';
 import type { MockS5a } from './mock-s5a.ts';
 import { mockRemoveWork } from './mock-work-removal.ts';
 import type {
@@ -320,6 +320,21 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
               update(task.id, { status: 'awaiting_approval' });
               emit({ type: 'approval.requested', approval });
               say(`「${target.name}」要做 A3 動作，需要你核准。`, task.id, approval.id);
+            });
+            return;
+          }
+          if (input.body.includes('[MCP細節]')) {
+            const approval: Approval = {
+              id: next('apr'), tenant_id: tenant, task_id: task.id, agent_id: target.id, origin_user_id: me.id,
+              action: 'mcp.mock.search', detail: mockCallDetail,
+              status: 'pending', decided_by: null, decided_at: null, created_at: now(),
+              expires_at: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
+            };
+            approvals.push(approval);
+            later(task.id, 1, () => {
+              update(task.id, { status: 'awaiting_approval' });
+              emit({ type: 'approval.requested', approval });
+              say(`「${target.name}」要用外接工具，需要你核准。`, task.id, approval.id);
             });
             return;
           }

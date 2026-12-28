@@ -1,10 +1,11 @@
 # test: apps/web/src/held-question-card.test.tsx
 # expect-red: says which Agents it asks by name, never by id, and nothing when the card does not say
 diff --git a/apps/web/src/cards/decision-card.tsx b/apps/web/src/cards/decision-card.tsx
+index e244e7f84e..25ec81c3bf 100644
 --- a/apps/web/src/cards/decision-card.tsx
 +++ b/apps/web/src/cards/decision-card.tsx
-@@ -111,7 +111,7 @@
-         <AgentText text={card.question} className="question" />
+@@ -114,7 +114,7 @@ export function DecisionCardView({ card, agentName, nameOf, work, me, onAnswer,
+         <UnseenNote texts={[card.question]} />
          {limitedNotice}
          {owner && question && card.ask_agent_ids && card.ask_agent_ids.length > 0 && (
 -          <p className="muted">要問：{card.ask_agent_ids.map(agentId => nameOf?.(agentId) ?? 'Agent').join('、')}</p>

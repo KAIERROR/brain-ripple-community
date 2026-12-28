@@ -1,4 +1,4 @@
-import { mentionPattern, mentionToken } from '@brain-ripple/contracts/chat';
+import { mentionToken } from '@brain-ripple/contracts/chat';
 import type { Member } from '@brain-ripple/contracts/chat';
 import { useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
@@ -44,14 +44,20 @@ export function insertMention(text: string, start: number, caret: number, member
   return { text: text.slice(0, start) + token + text.slice(caret), caret: start + token.length };
 }
 
-// Renders a message body, turning mention tokens into highlighted names (mentions of me stand out more).
+// A person or an Agent, for showing the name only: whom a message notifies is the contract's mentionPattern, people alone.
+const shownMention = /@\[([^\]\n]{1,80})\]\(((?:usr|agt)_[A-Za-z0-9_-]{1,64})\)/g;
+
+// Renders a message body, turning mention tokens into highlighted names (mentions of me stand out more). Anything else
+// stays as written: no links.
 export function MessageBody({ body, me }: { body: string; me: string }) {
   const parts: ReactNode[] = [];
   let last = 0;
-  for (const match of body.matchAll(new RegExp(mentionPattern.source, 'g'))) {
+  for (const match of body.matchAll(shownMention)) {
     const [token, name = '', id = ''] = match;
     if (match.index > last) parts.push(body.slice(last, match.index));
-    parts.push(<span key={match.index} className={id === me ? 'mention me' : 'mention'} data-user={id}>@{name}</span>);
+    const agent = id.startsWith('agt_');
+    parts.push(<span key={match.index} className={agent ? 'mention agent' : id === me ? 'mention me' : 'mention'}
+      {...(agent ? { 'data-agent': id } : { 'data-user': id })}>@{name}</span>);
     last = match.index + token.length;
   }
   if (last < body.length) parts.push(body.slice(last));

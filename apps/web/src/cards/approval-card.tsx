@@ -11,7 +11,6 @@ import { useState } from 'react';
 import type { Approval } from '@brain-ripple/contracts/a2a';
 import { isTauri } from '@tauri-apps/api/core';
 
-import { AgentText } from '../agent-text.tsx';
 import { editableFields, notEditableNotice, type EditableDraft } from '../approval-edit.ts';
 import { approveOf, pressedByHuman, signedByHuman, useProofNeededCheck } from '../human-press.ts';
 import type { SignedScope } from '../human-press.ts';
@@ -19,7 +18,8 @@ import type { ButtonClick, HumanAction } from '../notch.tsx';
 import type { ApprovalChoice } from '../s5a-api.ts';
 import { AllowTool } from './allow-tool.tsx';
 import { ApprovalEditor } from './approval-edit-view.tsx';
-import { approvalActions, expiresSoon, fillNotice, fillRows, fillTitle, isPaymentApproval, paymentBoundNotice, paymentRows, timeLeft, when } from './card-rules.ts';
+import { approvalActions, expiresSoon, fillNotice, fillRows, fillTitle, isPaymentApproval, paymentBoundNotice, paymentRows, timeLeft, typedText, when } from './card-rules.ts';
+import { PlainDetail, PlainWords, UnseenNote } from './plain-detail.tsx';
 import { useNow } from './use-now.ts';
 
 export interface ApprovalEditing {
@@ -84,7 +84,7 @@ export function ApprovalCardView({ approval, agentName, work, me, onDecide, onRe
         {payment
           ? payment.map((row, index) => (
             <div key={String(index)} className={row.label === '總額' ? 'payment-total' : undefined}>
-              <dt>{row.label}</dt><dd>{row.label === '總額' ? <strong>{row.value}</strong> : row.value}</dd>
+              <dt>{row.label}</dt><dd>{row.label === '總額' ? <strong><PlainWords text={row.value} /></strong> : <PlainWords text={row.value} />}</dd>
             </div>
           ))
           : fill ? <>
@@ -93,7 +93,7 @@ export function ApprovalCardView({ approval, agentName, work, me, onDecide, onRe
           </>
           : <>
             <div><dt>要做的事</dt><dd>{approval.action}</dd></div>
-            <div><dt>細節</dt><dd><AgentText text={approval.detail} className="detail" /></dd></div>
+            <div><dt>細節</dt><dd><PlainDetail text={approval.detail} typed={typedText(approval)} /></dd></div>
           </>}
         {!kept && (
           <div className={actions.state === 'pending' && expiresSoon(approval.expires_at, now) ? 'warn-row' : undefined}><dt>到期</dt>
@@ -101,6 +101,7 @@ export function ApprovalCardView({ approval, agentName, work, me, onDecide, onRe
               {actions.state === 'pending' && expiresSoon(approval.expires_at, now) && <WarnIcon label="快到期" />}</dd></div>
         )}
       </dl>
+      {payment && <UnseenNote texts={payment.map(row => row.value)} />}
       {kept
         ? <p className="muted">{actions.notice ?? (isPaymentApproval(approval)
           ? '這份付款草稿已暫停。請取消這項工作，再重新提出付款。'

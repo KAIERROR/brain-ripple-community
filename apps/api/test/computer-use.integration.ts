@@ -1943,3 +1943,13 @@ void test('only that refusal becomes 403; another 42501, or that text with anoth
     }
   }
 });
+
+void test('an MCP card keeps a value as the Agent wrote it: tokens, an address, a line break and two spaces', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id } = await work(t, here);
+  const written = '先看 [[kb:kbd_a#一|週報]]，再看 [[drive:1AbC|預算]]，交給 @[小明](usr_bob)\n網址 https://example.test/a  b';
+  const asked = await cardFor(here, id, await known(mcpCall({ args_json: JSON.stringify({ page_id: 'page-1', note: written }) })));
+  const card = (await sql<{ detail: string }>`select detail from approvals where id = ${asked.id}`.execute(admin)).rows[0]?.detail ?? '';
+  // The last argument, so the card ends with it: a word added after it would show too.
+  assert.ok(card.endsWith('note：' + written), card);
+});

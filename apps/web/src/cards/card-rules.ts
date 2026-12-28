@@ -2,6 +2,7 @@ import { hiddenAgentId } from '@brain-ripple/contracts/a2a';
 import type { AgentTask, Approval, DecisionCard } from '@brain-ripple/contracts/a2a';
 import type { Agent } from '@brain-ripple/contracts/agents';
 import { asksEachTime } from '@brain-ripple/contracts/desktop';
+import { taskRemovedLabel } from '@brain-ripple/contracts/dm';
 import { paymentAction, paymentApprovalMinutes } from '@brain-ripple/contracts/takeover-payment';
 import type { TakeoverCard } from '@brain-ripple/contracts/takeover-payment';
 
@@ -243,6 +244,36 @@ export const fillTitle = '填入登入資料';
 export function fillNotice(approval: Pick<Approval, 'computer_use'>) {
   return approval.computer_use && asksEachTime(approval.computer_use)
     ? '密碼和驗證碼每次都會問你，這次核准只填這一次。網頁換了，這次核准就作廢。' : null;
+}
+
+// ---- typing ---------------------------------------------------------------------------------------------------
+
+export interface TypedText { label: string; text: string }
+
+/** What the server writes in place of words that look like a key or a password (packages/audit maskedText). */
+const masked = '[已遮蔽]';
+
+/**
+ * The words a Computer Use step types, and what the card calls them; null on any other card. They are in text_preview
+ * only, never in the detail (contracts desktop.ts computerUseRequest). text_length counts them before anything was cut
+ * or masked, so the same length means that all of them are here. When some are not, the label says so: how many places
+ * do not show, and whether the end may be missing. Cut text ends in 「…」, unless what was masked ran to the end.
+ */
+export function typedText(approval: Pick<Approval, 'computer_use'>): TypedText | null {
+  const step = approval.computer_use;
+  if (!step || step.text_preview === null) return null;
+  const { text_preview: text, text_length: length } = step;
+  // Removed work keeps its old length, which says nothing about these words.
+  if (text === taskRemovedLabel) return { label: '要打的字', text };
+  const places = text.split(masked).length - 1;
+  const gaps = places > 0 ? [`有 ${String(places)} 處沒有顯示`] : [];
+  const called = (facts: readonly string[]) => ({ label: `要打的字（${facts.join('，')}）`, text });
+  if (length === undefined) return called([...gaps, '可能只看得到開頭']);
+  const total = `共 ${String(length)} 字`;
+  if (length === text.length) return length === 0 ? { ...called([total]), text: '（沒有字，欄位可能會被清空）' } : called([total]);
+  if (places === 0) return called([total, '這裡只看得到開頭']);
+  const mayBeCut = text.endsWith('…') || text.endsWith(masked);
+  return called([total, ...gaps, ...(mayBeCut ? ['可能只看得到開頭'] : [])]);
 }
 
 // ---- allowing an App for the whole conversation -----------------------------------------------------------------
