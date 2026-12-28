@@ -371,10 +371,10 @@ export const defaultProjectsRoot = () => join(homedir(), '.claude', 'projects');
 export const projectFolderName = (path: string) => path.replace(/[^A-Za-z0-9]/g, '-');
 
 /** Says that a transcripts folder was skipped, and where to look. It gives no full path and not what a link points to.
- *  `workFolder` is the name of the working folder; the name of the transcripts folder ends in it. */
+ *  `workFolder` is the name of the working folder. The transcripts folder ends in it; the data folder has the same one. */
 const skippedText = (workFolder: string, own: boolean) =>
-  `[bridge] 舊對話紀錄沒有清：${workFolder} 的紀錄資料夾不是一般資料夾，已跳過。請看 `
-  + (own ? 'Brain Ripple 資料夾裡這個工作區的 claude/projects。' : '~/.claude/projects 裡結尾是這串碼的捷徑。');
+  `[bridge] 舊對話紀錄沒有清，已跳過。${own ? `~/.brain-ripple/scopes/${workFolder}/claude/projects` : '~/.claude/projects'}`
+  + ` 裡結尾是 ${workFolder} 的項目中，有一個不是一般資料夾（可能是捷徑或檔案），或是看不了。請先查看，不要直接刪。`;
 
 export async function pruneTranscripts(cwd: string, days: number, projectsRoot = defaultProjectsRoot(), now = Date.now()) {
   const names = new Set([projectFolderName(cwd)]);

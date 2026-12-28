@@ -140,6 +140,9 @@ async function warned<T>(run: () => Promise<T>) {
     warn.mockRestore();
   }
 }
+/** The whole line for a transcripts folder that is skipped: where to look, and the name of the working folder. */
+const skippedLine = (place: string, name: string) => `[bridge] 舊對話紀錄沒有清，已跳過。${place} 裡結尾是 ${name} 的項目中，`
+  + '有一個不是一般資料夾（可能是捷徑或檔案），或是看不了。請先查看，不要直接刪。';
 
 /** User 501, with every folder owned by 501 except `folder`. These are the numbers the check is given. */
 const notOwn = (folder: string): FolderOwners => ({ own: 501, of: path => Promise.resolve(path === folder ? 502 : 501) });
@@ -500,9 +503,9 @@ describe('dropping old transcripts', () => {
     };
     const byDefault = await skipped(false);
     expect(byDefault.name).toMatch(/^[0-9a-f]{32}$/);
-    expect(byDefault.line).toBe(`[bridge] 舊對話紀錄沒有清：${byDefault.name} 的紀錄資料夾不是一般資料夾，已跳過。請看 ~/.claude/projects 裡結尾是這串碼的捷徑。`);
+    expect(byDefault.line).toBe(skippedLine('~/.claude/projects', byDefault.name));
     const own = await skipped(true);
-    expect(own.line).toBe(`[bridge] 舊對話紀錄沒有清：${own.name} 的紀錄資料夾不是一般資料夾，已跳過。請看 Brain Ripple 資料夾裡這個工作區的 claude/projects。`);
+    expect(own.line).toBe(skippedLine(`~/.brain-ripple/scopes/${own.name}/claude/projects`, own.name));
   });
 
   it('dropping old transcripts says nothing when both folders are real', async () => {
@@ -528,7 +531,7 @@ describe('dropping old transcripts', () => {
     await writeFile(file, 'x');
     const { lines } = await warned(() => pruneTranscripts(work, 90, roots.projectsRoot, december));
     expect(await exists(file)).toBe(true);
-    expect(lines).toHaveLength(1);
+    expect(lines).toEqual([skippedLine(`~/.brain-ripple/scopes/${basename(work)}/claude/projects`, basename(work))]);
   });
 
   it('dropping old transcripts goes on when the folder cannot be looked at, and says so', async () => {
@@ -536,7 +539,7 @@ describe('dropping old transcripts', () => {
     // A file where the projects folder should be: on Linux and macOS, looking below it fails, also for root.
     await writeFile(roots.projectsRoot, 'x');
     const { lines } = await warned(() => expect(pruneTranscripts(work, 90, roots.projectsRoot, december)).resolves.toBe(0));
-    expect(lines).toHaveLength(1);
+    expect(lines).toEqual([skippedLine(`~/.brain-ripple/scopes/${basename(work)}/claude/projects`, basename(work))]);
   });
 
   it('dropping old transcripts leaves two links alone, and says so for each', async () => {
