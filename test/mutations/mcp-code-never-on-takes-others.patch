@@ -1,0 +1,18 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: changes nothing for the others of the same command when it is turned off and was never on
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -87,10 +87,9 @@
+  * While the settings file cannot be read it is not known which are blocked, and none goes off with another.
+  */
+ function withBlockedOff(state: ExtensionsState, gone: readonly McpEntry[], blocked: Blocked): ExtensionsState {
+-  const left = state.mcp_servers.filter(({ accepted, server_key }) => accepted && gone.some(entry => entry.accepted && entry.server_key === server_key))
++  const left = state.mcp_servers.filter(({ accepted, server_key }) => accepted && gone.some(entry => entry.server_key === server_key))
+     .filter(entry => !gone.includes(entry));
+-  const isUsed = (entry: McpEntry) => !blocked.some(isFrom(entry));
+-  const off = left.filter(entry => !left.some(other => other.server_key === entry.server_key && isUsed(other)));
++  const off = left;
+   return off.length === 0 ? state : { ...state, keys_left: [...state.keys_left, ...off.flatMap(keysOf)],
+     mcp_servers: state.mcp_servers.map(entry => (off.includes(entry) ? { ...entry, changed: false, accepted: null } : entry)) };
+ }

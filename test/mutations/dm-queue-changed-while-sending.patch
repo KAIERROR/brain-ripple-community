@@ -1,0 +1,26 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a queued message on its way can be neither edited nor removed
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 7d2d5fd..f3f44f0 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -350,7 +350,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+   function edit(id: string) {
+     const items = readQueue(draftStore.get(queueKey));
+     const item = items.find(entry => entry.id === id);
+-    if (!item || item.state === 'sending' || occupied()) return;
++    if (!item || occupied()) return;
+     const start = conversationStart(items, id);
+     setQueue(all => takeOut(all, id));
+     fillFrom(start?.state === 'held' ? { ...item, notes: [...item.notes, 'unstarted'] } : item);
+@@ -598,8 +598,8 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+               return (
+                 <li key={item.id}>
+                   <span>{item.typed}{lines.map(line => <small key={line}><br />{line}</small>)}</span>
+-                  <button type="button" disabled={item.state === 'sending' || hasContent(text, box)} onClick={() => { edit(item.id); }}>編輯</button>
+-                  <button type="button" disabled={item.state === 'sending'}
++                  <button type="button" disabled={hasContent(text, box)} onClick={() => { edit(item.id); }}>編輯</button>
++                  <button type="button" disabled={false}
+                     onClick={() => { setQueue(items => takeOut(items, item.id)); }}>移除</button>
+                 </li>
+               );

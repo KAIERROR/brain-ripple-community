@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: text in the box stays as it is when the work is stopped
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index d445bef..4f2e733 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -276,7 +276,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+   function leave(left: readonly QueueItem[]): boolean {
+     const [first] = left;
+     if (!first) return false;
+-    if (firstGroup(left).length === left.length && mounted.current && !occupied()) {
++    if (firstGroup(left).length === left.length && mounted.current) {
+       const ids = new Set(left.map(item => item.id));
+       setQueue(items => items.filter(item => !ids.has(item.id)));
+       fillFrom(first, left);

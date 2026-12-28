@@ -1,13 +1,13 @@
 # test: apps/web/src/agent-thread/agent-dm-keys.test.tsx
 # expect-red: the box of an Agent conversation keeps out a key that is pasted or dropped, as text or as HTML, and takes ordinary text
 diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
-index 4c5a5be..0c3aaa6 100644
+index d445bef..d6d2d4d 100644
 --- a/apps/web/src/agent-thread/agent-dm.tsx
 +++ b/apps/web/src/agent-thread/agent-dm.tsx
-@@ -397,7 +397,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
-               ))}
+@@ -618,7 +618,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
              </ul>
            )}
+           {boxNotes.map(line => <p key={line} className="muted" role="status">{line}</p>)}
 -          <RichInput draftKey={draftKey} ariaLabel="給 Agent 的訊息" placeholder={placeholder} maxLength={8000} refuseKeys
 +          <RichInput draftKey={draftKey} ariaLabel="給 Agent 的訊息" placeholder={placeholder} maxLength={8000}
              candidates={() => []} onEnter={() => { void submit(); }} disabled={historyError} />

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/temp-folders.test.ts
+# expect-red: a signal to stop ends its sweep before the next folder
+diff --git a/apps/bridge/src/temp-folders.ts b/apps/bridge/src/temp-folders.ts
+index 4aff07c..1380d9c 100644
+--- a/apps/bridge/src/temp-folders.ts
++++ b/apps/bridge/src/temp-folders.ts
+@@ -91,7 +91,7 @@ export async function sweepTempFolders(root = tmpdir(), uid = process.getuid?.()
+ 
+ /** Sweeps now and every hour; once `signal` is aborted it starts on no folder. The timer does not keep the process up. */
+ export function keepTempFoldersSwept(signal: AbortSignal) {
+-  const sweep = () => { void sweepTempFolders(undefined, undefined, undefined, signal); };
++  const sweep = () => { void sweepTempFolders(); };
+   sweep();
+   setInterval(sweep, hourMs).unref();
+ }

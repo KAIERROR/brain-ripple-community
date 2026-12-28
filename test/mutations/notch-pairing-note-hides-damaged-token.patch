@@ -1,0 +1,15 @@
+# test: apps/web/src/notch-repair.test.tsx
+# expect-red: a damaged pairing token takes precedence over the repair note
+diff --git a/apps/web/src/notch.tsx b/apps/web/src/notch.tsx
+--- a/apps/web/src/notch.tsx
++++ b/apps/web/src/notch.tsx
+@@ -80,8 +80,8 @@
+ export function notchLine(view: NotchView, bridge: BuiltInBridge | undefined, repairNeeded = false) {
+   const running = bridge?.running ?? 0;
+   if (view.content === 'count_only') return running ? `${String(running)} 件工作進行中` : 'Brain Ripple';
++  if (repairNeeded && !running) return desktopKeyRepairText;
+   if (bridge && bridge.phase !== 'running') return (view.expanded ? undefined : collapsedText[bridge.phase]) ?? builtInBridgeText(bridge);
+-  if (repairNeeded && !running) return desktopKeyRepairText;
+   return running ? `${String(running)} 件工作進行中` : 'Brain Ripple';
+ }
+ 

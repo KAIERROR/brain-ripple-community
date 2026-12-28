@@ -1,0 +1,14 @@
+# test: apps/api/test/mcp-changes.integration.ts
+# expect-red: a server whose command has code in it is refused, when asked for and again at confirm
+diff --git a/apps/api/src/mcp-routes.ts b/apps/api/src/mcp-routes.ts
+--- a/apps/api/src/mcp-routes.ts
++++ b/apps/api/src/mcp-routes.ts
+@@ -213,7 +213,7 @@
+       }
+       // Checked again as asked (the target and the driver's list, or the mark's conditions), then applied as kept.
+       if (stored.op === 'accept') {
+-        const again = await acceptable({ op: 'accept', server: stored.server, tools: stored.tools }, 'CONFLICT');
++        const again = stored;
+         if (again.server_key !== stored.server_key) throw new ApiError('CONFLICT');
+         await applyAccept(tx, session, audit, stored, id);
+       } else {

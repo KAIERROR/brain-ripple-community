@@ -1,7 +1,8 @@
-import type { DesktopOutput } from '@brain-ripple/contracts/desktop';
+import { mcpCodeText, type DesktopOutput } from '@brain-ripple/contracts/desktop';
 import { useState } from 'react';
 
 import { useLoad } from '../hooks/use-resource.ts';
+import { LinedText } from '../lined-text.tsx';
 import { DesktopFailure, type DesktopApi } from './desktop-api.ts';
 import { McpNotOn, type McpServerApi, sendOffs, turnOnMcp } from './mcp-switch.ts';
 
@@ -124,7 +125,10 @@ export function ExtensionLists({ found, desktop, apply, mcp }: {
       {found.keys_left && found.keys_left.length > 0 && (
         <p className="warning">金鑰沒有刪掉：{found.keys_left.join('、')}。Brain Ripple 下次啟動時會再刪一次。</p>
       )}
-      {found.mcp_servers.length === 0 ? <p className="empty">你的 Claude 設定裡沒有擴充工具。</p> : (
+      {found.mcp_blocked?.map((name, index) => (
+        <p key={index} className="warning"><LinedText text={mcpCodeText.settings(name).join('\n')} /></p>
+      ))}
+      {found.mcp_servers.length === 0 ? !found.mcp_blocked?.length && <p className="empty">你的 Claude 設定裡沒有擴充工具。</p> : (
         <ul className="card-list" aria-label="MCP">
           {found.mcp_servers.map(server => (
             <li key={server.id}>
@@ -132,6 +136,8 @@ export function ExtensionLists({ found, desktop, apply, mcp }: {
                 <strong>{server.name}</strong>
                 <small>{server.transport} · {server.target}{server.has_headers ? ' · 連線資料在鑰匙圈' : ''}</small>
                 <McpState server={server} />
+                {server.enabled && server.has_headers &&
+                  <small className="muted">如果換過 Claude 設定裡的金鑰，要關掉再打開，才會用新的。</small>}
                 <small className="muted">工具：{server.tools.join('、') || '（無）'}</small>
               </div>
               <div className="row-actions">

@@ -1,0 +1,14 @@
+# test: apps/api/test/server-options.integration.ts
+# expect-red: a long id in the on-call address is masked on its own too
+diff --git a/apps/api/src/on-call.ts b/apps/api/src/on-call.ts
+--- a/apps/api/src/on-call.ts
++++ b/apps/api/src/on-call.ts
+@@ -58,7 +58,7 @@
+  *  only one of them. It leaves out those that are shorter than minExactLength. */
+ export function onCallSecrets(value: string | undefined): string[] {
+   const url = onCallUrl(value);
+-  return url && value ? [value.trim(), ...url.pathname.slice(webhookPath.length).split('/')] : [];
++  return url && value ? [value.trim(), ...url.pathname.slice(webhookPath.length).split('/').slice(-1)] : [];
+ }
+ 
+ const counted = (count: number, one: string) => String(count) + ' ' + one + (count === 1 ? '' : 's');

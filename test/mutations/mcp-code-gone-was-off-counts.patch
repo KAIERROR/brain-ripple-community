@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: stays on when the other one of the same command that is gone was off
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -87,7 +87,7 @@
+  * While the settings file cannot be read it is not known which are blocked, and none goes off with another.
+  */
+ function withBlockedOff(state: ExtensionsState, gone: readonly McpEntry[], blocked: Blocked): ExtensionsState {
+-  const left = state.mcp_servers.filter(({ accepted, server_key }) => accepted && gone.some(entry => entry.accepted && entry.server_key === server_key))
++  const left = state.mcp_servers.filter(({ accepted, server_key }) => accepted && gone.some(entry => entry.server_key === server_key))
+     .filter(entry => !gone.includes(entry));
+   const isUsed = (entry: McpEntry) => !blocked.some(isFrom(entry));
+   const off = left.filter(entry => !left.some(other => other.server_key === entry.server_key && isUsed(other)));

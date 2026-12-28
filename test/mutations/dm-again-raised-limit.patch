@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a retry has the limit that was chosen, not the one it was raised to while the work ran
+diff --git a/apps/web/src/agent-thread/dm-queue.ts b/apps/web/src/agent-thread/dm-queue.ts
+index 3cdf62a..b4bf17c 100644
+--- a/apps/web/src/agent-thread/dm-queue.ts
++++ b/apps/web/src/agent-thread/dm-queue.ts
+@@ -283,7 +283,7 @@ export function recall(item: Pick<StaffMessage, 'id' | 'body'>, task: AgentTask,
+   const seen = read.seen.get(item.id);
+   const { action_level_chosen: chosen, skill_id: skill } = task;
+   const told = chosen !== undefined && skill !== undefined;
+-  const limit = task.handoff.action_level;
++  const limit = task.action_ceiling ?? task.handoff.action_level;
+   const fresh = seen?.context_start === true;
+   const since = fresh ? null : startedSince(read, item.id, shown);
+   return {

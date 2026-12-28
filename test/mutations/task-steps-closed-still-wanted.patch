@@ -1,0 +1,15 @@
+# test: apps/web/src/cards/task-steps.test.tsx
+# expect-red: a reading is no longer wanted when the steps are closed, read again or gone
+diff --git a/apps/web/src/cards/task-progress.tsx b/apps/web/src/cards/task-progress.tsx
+index cb501f18d1..cae46cf4b2 100644
+--- a/apps/web/src/cards/task-progress.tsx
++++ b/apps/web/src/cards/task-progress.tsx
+@@ -31,7 +31,7 @@
+     let active = true;
+     const read: TaskStepsRead & { work: string } = kept.current?.work === work ? kept.current : { work, after: 0, steps: [] };
+     kept.current = read;
+-    api.taskSteps(task.id, read, () => active).then(() => {
++    api.taskSteps(task.id, read, () => true).then(() => {
+       if (active) setLast({ work, steps: { state: 'ready', steps: [...read.steps] } });
+     }, (problem: unknown) => {
+       if (active) setLast({ work, steps: { state: notOpenYet(problem) ? 'closed' : 'failed' } });
