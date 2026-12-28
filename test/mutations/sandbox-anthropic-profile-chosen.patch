@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folders.test.ts
+# expect-red: refuses the Anthropic profile folder and a folder inside it
+# expect-red: refuses the real settings folder behind a linked .config that holds only the Anthropic profiles
+diff --git a/apps/bridge/src/sandbox.ts b/apps/bridge/src/sandbox.ts
+index b2c75db9bc..6a07e87f14 100644
+--- a/apps/bridge/src/sandbox.ts
++++ b/apps/bridge/src/sandbox.ts
+@@ -45,7 +45,6 @@ export function toolCredentials(home = homedir()) {
+   const config = join(home, '.config');
+   return [
+     join(config, 'rclone'), join(config, 'op'), join(home, '.op'), join(config, 'stripe'),
+-    join(config, 'anthropic'), // Anthropic profiles: Claude Console sign-ins without an API key, and the ant CLI
+     join(home, '.cargo', 'credentials.toml'), join(home, '.cargo', 'credentials'), join(home, '.gem', 'credentials'),
+     join(home, '.vault-token'), join(home, '.terraform.d'), join(home, '.terraformrc'),
+   ];
