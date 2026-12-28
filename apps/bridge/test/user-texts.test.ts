@@ -122,16 +122,16 @@ describe('the file the person was asked about', () => {
     const weekly = named(asked, '週報');
     await writeFile(claudeMd(), '換掉以後');
     await skill('weekly', skillMd('週報', '換掉以後'));
-    const first = await ask('extension_set', { kind: 'claude_md', enabled: true, hash: asked.claude_md.hash });
-    expect(first.claude_md).toMatchObject({ enabled: false, changed: true, hash: sha('換掉以後') });
-    expect(named(first, '週報')).toMatchObject({ enabled: false, changed: false });
-    const second = await ask('extension_set', { kind: 'skill', id: weekly?.id, enabled: true, hash: weekly?.hash });
-    expect(named(second, '週報')).toMatchObject({ enabled: false, changed: true, hash: sha(skillMd('週報', '換掉以後')) });
-    expect(second.claude_md).toMatchObject({ enabled: false, changed: false });
+    const swapped = await ask('extension_set', { kind: 'claude_md', enabled: true, hash: asked.claude_md.hash });
+    expect(swapped.claude_md).toMatchObject({ enabled: false, changed: true, hash: sha('換掉以後') });
+    expect(named(swapped, '週報')).toMatchObject({ enabled: false, changed: false });
+    const later = await ask('extension_set', { kind: 'skill', id: weekly?.id, enabled: true, hash: weekly?.hash });
+    expect(named(later, '週報')).toMatchObject({ enabled: false, changed: true, hash: sha(skillMd('週報', '換掉以後')) });
+    expect(later.claude_md).toMatchObject({ enabled: false, changed: false });
     expect(await extensions.texts(key)).toEqual(nothingUsed);
     expect(await loadExtensions(root(), first)).toMatchObject({ claude_md: null, skills: [] });
     // Asked again about what is there now, it is turned on.
-    expect((await setClaudeMd(true, second.claude_md.hash)).claude_md).toMatchObject({ enabled: true, changed: false });
+    expect((await setClaudeMd(true, later.claude_md.hash)).claude_md).toMatchObject({ enabled: true, changed: false });
     expect((await extensions.texts(key)).text).toContain('換掉以後');
   });
 
