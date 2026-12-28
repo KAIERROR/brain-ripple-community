@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
 import { desktopOnlyText, folderRefusalText } from '@brain-ripple/contracts/desktop';
 
+import type { FakeLocalWork } from '../src/this-mac/mock-desktop.ts';
 import { rail, sidebar, signInHere } from './nav.ts';
 import { picture } from './picture.ts';
 
@@ -79,6 +80,46 @@ test.describe('mock page', () => {
   });
 
   for (const [size, width] of [['wide', 1280], ['narrow', 390]] as const) {
+    test(`授權資料夾：身分不能用本機工作時、上次沒有正常結束時各說什麼（${size}）`, async ({ browser }) => {
+      const mac = await settings(browser, 'mockUrl');
+      const folders = mac.getByRole('region', { name: '授權資料夾' });
+      const page = folders.page();
+      // Taller than a real screen, so that the bars at the top and the bottom cover nothing of the section.
+      await page.setViewportSize({ width, height: 1600 });
+      if (size === 'narrow') await sidebar(page).getByRole('button', { name: '收起', exact: true }).click();
+      const said = folders.getByRole('alert');
+      const noEffect = folders.getByText('這些授權和工具現在沒有作用。身分改回來以後會再生效，不想留的可以先撤銷或關掉。', { exact: true });
+      /** Opens the folders again with this said about earlier tasks (FAKE), and takes the picture once the page tells it. */
+      const tells = async (name: string, fake: FakeLocalWork, text: string) => {
+        await page.evaluate(value => { window.__fakeLocalWork = value; }, fake);
+        await tab(mac, '長時間工作').click();
+        await expect(folders).toHaveCount(0);
+        await tab(mac, '授權資料夾').click();
+        await expect(said).toHaveText(text);
+        const off = fake.withdrawn !== undefined && !fake.given_back;
+        await expect(noEffect).toHaveCount(off ? 1 : 0);
+        // The folders stay on the list and can be revoked.
+        const revoke = folders.getByRole('button', { name: '撤銷', exact: true });
+        await expect(revoke).toBeEnabled();
+        await said.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
+        // The whole text fits the width of the window.
+        expect(await said.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+        await picture(page, `${name}-${size}`, off ? [said, noEffect, revoke] : [said, revoke]);
+      };
+
+      await tells('folder-withdrawn-stopping', { withdrawn: 'stopping' },
+        '你現在的身分不能用這台 Mac 上的資料夾，但還有本機工作沒有停下來，現在可能還在讀寫。我們會繼續停止它。');
+      await tells('folder-withdrawn-stopped', { withdrawn: 'stopped' },
+        '你現在的身分不能用這台 Mac 上的資料夾，本機工作已經停止。已寫出的檔案不會收回。如果工作在背景留下程式，重新開機可以確定停止。');
+      await tells('folder-withdrawn-restart', { withdrawn: 'restart_needed' },
+        '你現在的身分不能用這台 Mac 上的資料夾。沒辦法確認之前的本機工作都停了，請把這台 Mac 重新開機。');
+      await tells('folder-given-back-stopping', { withdrawn: 'stopping', given_back: true },
+        '之前的本機工作還沒停下來，現在可能還在讀寫。我們會繼續停止它。');
+      await tells('folder-not-ended-cleanly', {
+        stopping: [{ id: 'fld_mock_before', name: '去年的提案（假資料）', change: 'revoked', since: new Date().toISOString(), restart_needed: true, not_ended_cleanly: true }],
+      }, '「去年的提案（假資料）」已經撤銷，新的工作不能再用。Brain Ripple 上次沒有正常結束，沒辦法確認之前的工作都停了。請把這台 Mac 重新開機。');
+    });
+
     test(`授權資料夾：撤銷使用中的資料夾，先問、回答、還沒停、要重新開機（${size}）`, async ({ browser }) => {
       const mac = await settings(browser, 'mockUrl');
       const folders = mac.getByRole('region', { name: '授權資料夾' });

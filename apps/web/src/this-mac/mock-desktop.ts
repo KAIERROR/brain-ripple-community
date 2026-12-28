@@ -12,6 +12,14 @@ type Extensions = z.infer<typeof desktopCommands.extensions_list.output>;
 type ComputerUse = z.infer<typeof desktopCommands.computer_use_get.output>;
 type LogEntry = z.infer<typeof desktopCommands.folder_log.output>['items'][number];
 
+/** What `folders_list` says of earlier tasks when no button of this page can bring it about: the person may not use local
+ *  work any more, or Brain Ripple did not end as it should. A test puts it on the window; the list is FAKE all the same. */
+export type FakeLocalWork = Pick<DesktopOutput<'folders_list'>, 'stopping' | 'withdrawn' | 'given_back'>;
+declare global {
+  interface Window { __fakeLocalWork?: FakeLocalWork }
+}
+const fromBefore = (): FakeLocalWork => typeof window === 'undefined' ? {} : window.__fakeLocalWork ?? {};
+
 export function createMockDesktop(now: () => Date = () => new Date()): DesktopApi {
   const stamp = () => now().toISOString();
   let counter = 0;
@@ -77,10 +85,11 @@ export function createMockDesktop(now: () => Date = () => new Date()): DesktopAp
   const mcpKey = (id: string) => String(extensions.mcp_servers.findIndex(item => item.id === id)).repeat(32).slice(0, 32);
   const offsBut = (server_key: string) => (extensions.offs_waiting ?? []).filter(off => off.server_key !== server_key);
   const handlers: { [C in DesktopCommand]: (input: z.infer<(typeof desktopCommands)[C]['input']>) => Promise<DesktopOutput<C>> } = {
-    folders_list: () => Promise.resolve({
-      items: copy(folders),
-      stopping: [...stopping].map(([path, item]) => ({ ...item, ...(folders.some(folder => folder.path === path) && { authorized_again: true }) })),
-    }),
+    folders_list: () => {
+      const { stopping: before = [], ...right } = copy(fromBefore());
+      const mine = [...stopping].map(([path, item]) => ({ ...item, ...(folders.some(folder => folder.path === path) && { authorized_again: true }) }));
+      return Promise.resolve({ items: copy(folders), stopping: [...before, ...mine], ...right });
+    },
     folder_pick: input => {
       const refused = clickRefusal(input.click);
       if (refused) return fail(refused);
