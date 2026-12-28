@@ -15,6 +15,7 @@ const { ThisMacSettings } = await import('./this-mac.tsx');
 
 const repairNote = '這台 Mac 需要重新配對。配對好之前，「允許 AI 操作電腦」會一直關著。請從選單「Brain Ripple → 伺服器與桌面設定…」按「中斷配對」，再重新配對。';
 let repairNeeded: boolean | undefined;
+let settingsFail: boolean;
 let box: FakeElement;
 let root: ReturnType<typeof createRoot> | undefined;
 const calls = (command: string) => vi.mocked(invoke).mock.calls.filter(([name]) => name === command);
@@ -23,6 +24,7 @@ const wait = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms)
 beforeEach(() => {
   vi.useFakeTimers();
   repairNeeded = false;
+  settingsFail = false;
   const answer = (command: string): Promise<unknown> => {
     if (command === 'desktop_protocol') return Promise.resolve(DESKTOP_PROTOCOL);
     if (command === 'this_bridge') {
@@ -30,6 +32,7 @@ beforeEach(() => {
       return Promise.resolve({ bridge_id: 'brg_fake', repair_needed: repairNeeded });
     }
     if (command === 'computer_use_get') {
+      if (settingsFail) return Promise.reject(new Error('settings unavailable'));
       return Promise.resolve({ apps: [], status: { supported: true, screen_recording: 'granted', accessibility: 'granted',
         enabled: repairNeeded === false, browser: 'agent_profile' } });
     }
@@ -116,6 +119,17 @@ test('the App reloads the switch from the App on both pairing changes', async ()
   await wait(3000);
   expect(toggle().checked).toBe(true);
   expect(calls('computer_use_get')).toHaveLength(reads + 2);
+});
+
+test('settings read again after a pairing change replace the error of a failed first read', async () => {
+  settingsFail = true;
+  await open();
+  expect(box.textContent).toContain('settings unavailable');
+  settingsFail = false;
+  repairNeeded = true;
+  await wait(3000);
+  expect(toggle().checked).toBe(false);
+  expect(box.textContent).not.toContain('settings unavailable');
 });
 
 test('the App switch is disabled during repair and usable again once paired', async () => {

@@ -1,17 +1,18 @@
 # test: apps/web/src/notch-repair.test.tsx
 # expect-red: the open notch picks up pairing trouble and its recovery on successive polls
 diff --git a/apps/web/src/notch.tsx b/apps/web/src/notch.tsx
+index 82968aa2f..2040dc532 100644
 --- a/apps/web/src/notch.tsx
 +++ b/apps/web/src/notch.tsx
-@@ -128,7 +128,6 @@
-       onData: value => { setRepairNeeded(value.repair_needed); },
+@@ -130,7 +130,6 @@ export function NotchSurface() {
+       onError: () => undefined,
      });
      const poll = () => {
 -      repair.run();
        void readBuiltInBridge().then(value => {
          if (!active || !value) return;
          setBridge(value);
-@@ -136,6 +135,7 @@
+@@ -138,6 +137,7 @@ export function NotchSurface() {
          void notchReport(value.running > 0);
        }, () => undefined);
      };

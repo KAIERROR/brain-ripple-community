@@ -75,8 +75,8 @@ export function ComputerUseSettings({ desktop, grants, heading: Title = 'h3' }: 
   const [widen, setWiden] = useState<Widen>();
   const [revoking, setRevoking] = useState(false);
   const repairNeeded = usePairingRepair(desktop);
-  useLoad(`computer_use_get:${String(repairNeeded)}`, () => desktop.call('computer_use_get', {}), setSettings,
-    problem => { setError(said(problem)); });
+  useLoad(`computer_use_get:${String(repairNeeded)}`, () => desktop.call('computer_use_get', {}),
+    read => { setError(''); setSettings(read); }, problem => { setError(said(problem)); });
   useLoad(grants ? 'grants' : null, () => grants ? grants.list() : Promise.resolve([]), setGrantList,
     problem => { setGrantError(said(problem)); });
 

@@ -126,6 +126,8 @@ export function NotchSurface() {
     const repair = createLoader({
       load: () => desktop.call('this_bridge', {}),
       onData: value => { setRepairNeeded(value.repair_needed); },
+      // A failed read keeps the last answer.
+      onError: () => undefined,
     });
     const poll = () => {
       repair.run();
