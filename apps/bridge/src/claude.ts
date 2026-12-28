@@ -1,6 +1,6 @@
 import { realpath } from 'node:fs/promises';
 import { isAbsolute, relative, sep } from 'node:path';
-import { createSdkMcpServer, query, tool } from '@anthropic-ai/claude-agent-sdk';
+import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import type { CanUseTool, HookCallback, McpServerConfig, Options, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { actionLevelRank } from '@brain-ripple/contracts/policy';
 import type { ActionLevel } from '@brain-ripple/contracts/policy';
@@ -41,6 +41,7 @@ import { cuaCallTimeoutMs, cuaProxyServer, type CuaTools } from './cua-socket.ts
 import { notBackText, takenOverText } from './takeover.ts';
 import type { BridgeStdinIdentity } from '@brain-ripple/contracts/desktop';
 import type { ClaudeInstall, Version } from './claude-exec.ts';
+import { claudeQuery, type ClaudeQuery } from './claude-process.ts';
 import type { FallbackReason } from '@brain-ripple/contracts/bridge';
 import { cutForSending, cutText } from '@brain-ripple/contracts/text';
 import { cardToolNames, dispatchMcpServer, dispatchServerName } from './dispatch-tools.ts';
@@ -909,6 +910,8 @@ export interface ClaudeEngineOptions {
   userTexts?: (key: string) => Promise<UserTextsRun>;
   log?: (message: string) => void;
   detectTimeoutMs?: number;
+  /** Masked in what is told of the stderr of Claude Code. Asked when Claude Code failed, not before. */
+  bridgeToken?: () => string | undefined;
 }
 
 export async function computerUseFor(local: boolean | undefined, setup: ClaudeEngineOptions['computerUse']): Promise<ComputerUseRun | undefined> {
@@ -932,7 +935,8 @@ function computerUseEnded(cu: ComputerUseRun, taskId: string) {
   cu.report(computerUseLine(false, null, null));
 }
 
-export function claudeEngine(bin = 'claude', run: typeof query = query, options: ClaudeEngineOptions = {}): LocalEngine {
+export function claudeEngine(bin = 'claude', run?: ClaudeQuery, options: ClaudeEngineOptions = {}): LocalEngine {
+  const ask = run ?? claudeQuery(options.bridgeToken);
   let install: ClaudeInstall | undefined;
   let prompted = '';
   const log = options.log ?? ((message: string) => { console.warn(message); });
@@ -1063,7 +1067,7 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
           let session: string | undefined;
           failure = undefined;
           try {
-            for await (const message of run({ prompt, options: sdkOptions })) {
+            for await (const message of ask({ prompt, options: sdkOptions })) {
               session ??= sessionOf(message);
               if (message.type === 'system' && message.subtype === 'init') {
                 model = message.model;

@@ -116,6 +116,7 @@ const codex = trustedOnly
   ? (codexBin && codexCdhash ? [codexEngine(codexBin, { ...detect, requireSignature: true, cdhash: codexCdhash })] : [])
   : [codexEngine(codexBin ?? 'codex', detect)];
 const engines = fake === undefined ? [claudeEngine('claude', undefined, {
+  bridgeToken: () => token,
   requireSignature: trustedOnly,
   ...(apiKey && { apiKey }),
   computerUse: {

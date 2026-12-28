@@ -343,6 +343,28 @@ describe('rules', () => {
     expect(await problems('apps/bridge/src/exec.ts', "import { execFile, spawn } from 'node:child_process';")).toEqual([]);
     expect(await problems('apps/bridge/src/x.ts', "import { execPath, finder } from './exec.ts';\nconst gh = finder('gh');\nawait execPath(await gh(), []);")).toEqual([]);
   });
+
+  test('only claude-process.ts starts the Claude Code of a task, however the SDK is loaded', async () => {
+    for (const file of ['apps/bridge/src/x.ts', 'apps/bridge/src/claude.ts', 'apps/bridge/src/exec.ts']) {
+      for (const code of [
+        "import { query } from '@anthropic-ai/claude-agent-sdk';",
+        "import { startup as warm } from '@anthropic-ai/claude-agent-sdk';",
+        "import { prewarm } from '@anthropic-ai/claude-agent-sdk';",
+        "import * as sdk from '@anthropic-ai/claude-agent-sdk';",
+        "export { query } from '@anthropic-ai/claude-agent-sdk';",
+        "const sdk = require('@anthropic-ai/claude-agent-sdk');",
+        "const { query } = await import('@anthropic-ai/claude-agent-sdk');",
+      ]) {
+        expect(await problems(file, code), file + ': ' + code)
+          .toEqual(expect.arrayContaining([expect.stringContaining('只有 apps/bridge/src/claude-process.ts 可以匯入 query、startup、prewarm')]));
+      }
+    }
+    for (const file of ['apps/bridge/src/claude-process.ts', 'apps/bridge/src/staff-plan.ts']) {
+      expect(await problems(file, "import { query } from '@anthropic-ai/claude-agent-sdk';")).toEqual([]);
+      expect(await problems(file, "import { spawn } from 'node:child_process';")).toEqual([expect.stringContaining('只有 apps/bridge/src/exec.ts 可以用 child_process')]);
+    }
+    expect(await problems('apps/bridge/src/x.ts', "import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';\nimport type { Options } from '@anthropic-ai/claude-agent-sdk';")).toEqual([]);
+  });
 });
 
 

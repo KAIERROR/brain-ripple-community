@@ -1,0 +1,13 @@
+# test: apps/bridge/test/claude-process.test.ts
+# expect-red: it is forgotten and the task starts once more without it
+diff --git a/apps/bridge/src/claude-process.ts b/apps/bridge/src/claude-process.ts
+--- a/apps/bridge/src/claude-process.ts
++++ b/apps/bridge/src/claude-process.ts
+@@ -108,6 +108,6 @@
+   } catch (problem) {
+     if (!(problem instanceof Error) || !endedText.test(problem.message)) throw problem;
+     const said = stderr.told(bridgeToken());
+-    throw said ? new Error(problem.message + '. stderr: ' + said) : problem;
++    throw problem;
+   }
+ };
