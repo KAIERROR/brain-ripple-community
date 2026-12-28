@@ -1151,6 +1151,31 @@ void test('offline Bridge: the task waits, then runs by itself when the Bridge c
   }
 });
 
+void test('someone who never had a Bridge: the work stays, and the first Bridge they pair takes it with nothing pressed', async () => {
+  const listed = bridgeList.parse((await call('carol', '/bridges')).json).items;
+  assert.deepEqual(listed, [], 'Carol has never paired a Bridge, not even one that is revoked');
+  const own = await agent('carol', { kind: 'personal', runtime: 'bridge' });
+  const asked = await ask('carol', mention(own) + ' 整理會議紀錄');
+  assert.ok(asked.task);
+  assert.equal(asked.task.status, 'waiting_bridge');
+
+  // From here on Carol only pairs: nothing is asked, retried or approved again.
+  const first = await rawBridge('carol', personal);
+  try {
+    assert.equal((await task('carol', asked.task.id)).status, 'waiting_bridge', 'pairing did not end the work');
+    const job = await claimTask(first.token, asked.task.id);
+    const taken = await task('carol', asked.task.id);
+    assert.equal(taken.status, 'running');
+    assert.equal(taken.executor.bridge_id, first.bridge.id);
+    assert.equal((await bridgeCall(first.token, '/tasks/' + job.task_id + '/complete', {
+      ...completeOk, account: 'personal', text: '完成', summary: '完成',
+    })).status, 204);
+    assert.equal((await task('carol', asked.task.id)).status, 'succeeded');
+  } finally {
+    await revokeBridge('carol', first.bridge.id);
+  }
+});
+
 // ---- Bridge protocol ---------------------------------------------------------------------
 
 void test('a device report is private to the owner, and a legacy heartbeat or a silent device clears it', async () => {
