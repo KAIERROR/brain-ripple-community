@@ -120,7 +120,7 @@ for (const [size, width] of replyWidths) {
     await expect(live).toContainText('核對第 1 項（假資料）。', slow);
 
     const older = list.getByText(olderQuestion, { exact: true });
-    await older.evaluate(element => element.scrollIntoView({ block: 'center' }));
+    await older.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
     const top = () => list.evaluate(element => element.scrollTop);
     const before = await top();
     const visibleText = (await live.innerText()).length;
