@@ -1,0 +1,14 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: what a patch may change > a patch that follows a function to a later migration > may not move when the branch also changes the test file
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 41b76ba92f..cdb1d33b3b 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -671,7 +671,6 @@ export function checkPatch(branch, name, { anyFile = false } = {}) {
+     const refused = `it may only change files this branch changes, not ${quote(file)}`;
+     if (!start) throw new Error(refused);
+     try {
+-      if (branch.changed.has(test)) throw new Error('this branch also changes its test file');
+       moved = movedWith(branch, name, entries);
+     } catch (error) {
+       throw new Error(`${refused}. It does not follow a function to its last version either: ${error.message}`, { cause: error });

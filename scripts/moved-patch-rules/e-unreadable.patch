@@ -1,0 +1,14 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: what a patch may change > a patch that follows a function to a later migration > may not move when a later migration has a text without an end
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 41b76ba92f..da008ce18f 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -526,7 +526,6 @@ function readSql(source, file) {
+     const type = Object.keys(groups).find((name) => groups[name] !== undefined);
+     const at = i;
+     i += found.length;
+-    if (type === 'unknown') fail(at);
+     if (type === 'comment') {
+       // Comments may hold comments.
+       for (let depth = 1; depth; i += 2) {

@@ -1,0 +1,15 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: what a patch may change > a patch that follows a function to a later migration > may not move when a later migration drops what it needs
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 41b76ba92f..1e719472f9 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -611,7 +611,7 @@ function lastVersion(branch, name) {
+         if (!made.plain || (last && last.args !== made.args)) throw new Error(`${quote(file)} has another kind of ${name}, or one with other arguments`);
+         last = { file, ...made };
+         changed = undefined;
+-      } else if (['alter', 'drop'].includes(first) && (has(name) || (first === 'drop' && has('cascade')))) {
++      } else if (['alter', 'drop'].includes(first) && has(name)) {
+         if (has('rename')) throw new Error(`${quote(file)} renames ${name}, or another function to it`);
+         changed = file;
+       }

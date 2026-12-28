@@ -1,0 +1,14 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: what a patch may change > a patch that follows a function to a later migration > may not move to another function in the same file
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 41b76ba92f..a3b9556c2f 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -630,7 +630,6 @@ function movedWith(branch, name, [{ blob }]) {
+   const source = readBytes(branch, 'HEAD:' + now.file);
+   const was = functionAt(readBytes(branch, `${branch.from}:${old.file}`), old);
+   const is = functionAt(source, now);
+-  if (was.name !== is.name) throw new Error(`it changed ${was.name}, and now changes ${is.name}`);
+   // git may put a hunk at another place than the line it gives, for example at the end of the file.
+   const lines = source.split('\n');
+   lines.splice(now.at - 1, now.before.length, ...now.after);

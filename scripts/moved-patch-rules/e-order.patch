@@ -1,0 +1,15 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: what a patch may change > a patch that follows a function to a later migration > may also move when a migration with a higher number runs before it
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 41b76ba92f..c411089884 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -597,7 +597,7 @@ function lastVersion(branch, name) {
+   let last;
+   let changed;
+   // The order of apps/api/src/db-cli.ts, which runs them.
+-  for (const file of [...branch.modes.keys()].filter((one) => migration.test(one)).sort()) {
++  for (const file of [...branch.modes.keys()].filter((one) => migration.test(one)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))) {
+     if (!regular(branch.modes.get(file))) throw new Error(`${quote(file)} is not a regular file`);
+     for (const tokens of readSql(readBytes(branch, 'HEAD:' + file), file)) {
+       const [first, second] = tokens.map(({ value }) => value);

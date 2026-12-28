@@ -1,0 +1,14 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: what a patch may change > a patch that follows a function to a later migration > may not move with one test less
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 41b76ba92f..8b9183fc32 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -625,7 +625,6 @@ function lastVersion(branch, name) {
+ function movedWith(branch, name, [{ blob }]) {
+   const old = readHunk(readBytes(branch, `${branch.from}:${name}`));
+   const now = readHunk(readBytes(branch, 'HEAD:' + name));
+-  if (old.header !== now.header) throw new Error('its "# test:" and "# expect-red:" lines must stay the same');
+   if (old.changes !== now.changes) throw new Error('the lines it takes out and puts in must stay the same');
+   const source = readBytes(branch, 'HEAD:' + now.file);
+   const was = functionAt(readBytes(branch, `${branch.from}:${old.file}`), old);

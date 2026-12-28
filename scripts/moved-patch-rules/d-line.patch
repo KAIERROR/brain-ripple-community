@@ -1,0 +1,14 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: what a patch may change > a patch that follows a function to a later migration > may not move with a wrong line number
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 41b76ba92f..3763637fbb 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -574,7 +574,6 @@ function functionOf(tokens) {
+ function functionAt(source, { file, at, before, runs }) {
+   const lines = source.split('\n');
+   const same = (all, n, some) => some.every((line, i) => line === all[n + i]);
+-  if (!same(lines, at - 1, before)) throw new Error(`its lines are not in ${quote(file)} at the line it gives`);
+   const offset = (line) => lines.slice(0, line - 1).reduce((sum, { length }) => sum + length + 1, 0);
+   const places = runs.map(({ line, gone }) => [offset(line), offset(line + gone.length)]);
+   const found = readSql(source, file).map(functionOf).find((one) => one && places.every(([from, to]) => one.from <= from && to <= one.to));

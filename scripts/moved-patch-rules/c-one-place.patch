@@ -1,0 +1,15 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: what a patch may change > a patch that follows a function to a later migration > may not move with a line that git skips
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 41b76ba92f..8843273031 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -497,7 +497,7 @@ function readHunk(text) {
+   const [before, after] = [side('+'), side('-')];
+   // The counts tell git where the hunk ends. It skips text after that, so there must be none.
+   const whole = lines.every((line) => /^[ +-]/.test(line)) && before.length === Number(count) && after.length === Number(size);
+-  if (!migration.test(file) || !whole) throw new Error('the old and the new patch must each change one place (hunk) in one file of apps/api/migrations/');
++  if (!migration.test(file)) throw new Error('the old and the new patch must each change one place (hunk) in one file of apps/api/migrations/');
+   const runs = [];
+   let line = Number(at);
+   for (const [i, one] of lines.entries()) {

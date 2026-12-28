@@ -1,0 +1,14 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: what a patch may change > a patch that follows a function to a later migration > may not move to a line the function has twice
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 41b76ba92f..d81d8b12a9 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -581,7 +581,6 @@ function functionAt(source, { file, at, before, runs }) {
+   if (!found?.replaces || !found.plain) throw new Error(`it must change the body of one CREATE OR REPLACE FUNCTION in ${quote(file)}`);
+   const body = source.slice(found.from, found.to).split('\n');
+   const once = ({ gone }) => gone.length && body.filter((_, n) => same(body, n, gone)).length === 1;
+-  if (!runs.every(once)) throw new Error(`the lines it takes out must be in ${found.name} in ${quote(file)} exactly once`);
+   return found;
+ }
+ 

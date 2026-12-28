@@ -1,0 +1,15 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: what a patch may change > a patch that follows a function to a later migration > may not move when a later migration undoes what ran before
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 41b76ba92f..016d1fee3f 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -604,7 +604,7 @@ function lastVersion(branch, name) {
+       const starts = sqlStarts.has(first) || rowSecurity.test(tokens.map(({ value }) => value).join(' '));
+       const other = ['alter', 'drop'].includes(first) && ['schema', 'owned'].includes(second);
+       const hidden = tokens.some(({ type, value }) => (['text', 'body'].includes(type) ? hiddenChange : functionText).test(value));
+-      if (!starts || other || hidden) throw new Error(`${quote(file)} has a statement this cannot judge: ${quote(tokens.slice(0, 4).map(({ value }) => value).join(' '))}`);
++      if (other || hidden) throw new Error(`${quote(file)} has a statement this cannot judge: ${quote(tokens.slice(0, 4).map(({ value }) => value).join(' '))}`);
+       const has = (word) => tokens.some(({ type, value }) => ['word', 'quoted'].includes(type) && value === word);
+       const made = functionOf(tokens);
+       if (made?.name === name) {

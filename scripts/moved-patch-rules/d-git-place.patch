@@ -1,0 +1,14 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: what a patch may change > a patch that follows a function to a later migration > may not move when git finds the lines at the end of the file instead
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 41b76ba92f..af080da50d 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -634,7 +634,6 @@ function movedWith(branch, name, [{ blob }]) {
+   // git may put a hunk at another place than the line it gives, for example at the end of the file.
+   const lines = source.split('\n');
+   lines.splice(now.at - 1, now.before.length, ...now.after);
+-  if (readBytes(branch, blob) !== lines.join('\n')) throw new Error('git applies it at another place than the line it gives');
+   const last = lastVersion(branch, is.name);
+   if (last.file !== now.file || last.from !== is.from) throw new Error(`the last version of ${is.name} is in ${quote(last.file)}`);
+   return is.name;

@@ -1,0 +1,15 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: what a patch may change > a patch that follows a function to a later migration > may not move to a function when only a comment has the name
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 41b76ba92f..4c3b9ce311 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -510,7 +510,7 @@ function readHunk(text) {
+ 
+ // One token of SQL. A block comment and a $$ text are only recognised by how they start; readSql finds their end.
+ const sqlToken = new RegExp([
+-  /(?<space>[ \t\r\n\f\v]+|--[^\r\n]*)/, /(?<comment>\/\*)/, /(?<quoted>"[^"]*(?:""[^"]*)*"(?!"))/,
++  /(?<space>[ \t\r\n\f\v]+)/, /(?<comment>\/\*)/, /(?<quoted>"[^"]*(?:""[^"]*)*"(?!"))/,
+   /(?<text>'[^']*(?:''[^']*)*'(?!')|[eE]'[^'\\]*(?:(?:\\[^]|'')[^'\\]*)*'(?![ \t\r\n\f\v]*'))/,
+   /(?<unknown>['"]|[eE]'|[uU]&['"])/, /(?<word>[A-Za-z_\x80-\xff][\w$\x80-\xff]*)/,
+   /(?<body>\$(?:[A-Za-z_\x80-\xff][\w\x80-\xff]*)?\$)/, /(?<other>\d[\w.]*|[^])/,
