@@ -804,7 +804,7 @@ void test('the content decides the type, and what the uploader downloads is neve
   assert.equal(download.status, 200);
   assert.equal(download.headers.get('content-type'), 'text/plain');
   assert.equal(download.headers.get('x-content-type-options'), 'nosniff');
-  assert.equal(download.headers.get('content-security-policy'), 'sandbox');
+  assert.equal(download.headers.get('content-security-policy'), "default-src 'none'; frame-ancestors 'none'; sandbox");
   assert.ok(download.headers.get('content-disposition')?.startsWith('attachment;'));
   assert.deepEqual(new Uint8Array(await download.arrayBuffer()), note);
 });
