@@ -1,7 +1,7 @@
 # test: apps/bridge/test/folder-use-kept.test.ts
 # expect-red: a folder of files that cannot be read may be about any folder
 diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
-index e24fc3bdf..652143066 100644
+index c6ebce2187..71a0d724de 100644
 --- a/apps/bridge/src/folder-use.ts
 +++ b/apps/bridge/src/folder-use.ts
 @@ -358,7 +358,7 @@ export class FolderUse {
@@ -10,6 +10,6 @@ index e24fc3bdf..652143066 100644
          await this.lookAgain(this.using(scope, change));
 -        const anyFolder = this.unreadable && takes(change) && change.targets.length > 0;
 +        const anyFolder = this.usable === undefined && takes(change) && change.targets.length > 0;
-         if (!confirm && (anyFolder || [...this.using(scope, change)].some(held => !held.stopping))) throw new FolderFailure('in_use');
+         if (!confirm && (anyFolder || [...this.using(scope, change)].some(held => !this.toldBefore(held)))) throw new FolderFailure('in_use');
          prepared = this.taken(scope, change, []);
        },

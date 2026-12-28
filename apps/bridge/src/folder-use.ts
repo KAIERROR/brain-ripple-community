@@ -359,7 +359,7 @@ export class FolderUse {
         this.compare(scope, [...change.saved.filter(folder => !change.targets.some(target => target.id === folder.id)), ...change.targets]);
         await this.lookAgain(this.using(scope, change));
         const anyFolder = this.unreadable && takes(change) && change.targets.length > 0;
-        if (!confirm && (anyFolder || [...this.using(scope, change)].some(held => !held.stopping))) throw new FolderFailure('in_use');
+        if (!confirm && (anyFolder || [...this.using(scope, change)].some(held => !this.toldBefore(held)))) throw new FolderFailure('in_use');
         prepared = this.taken(scope, change, []);
       },
       failed: () => { for (const record of prepared) this.options.files?.removeStopping(scope, record.file); },
@@ -375,6 +375,11 @@ export class FolderUse {
         told(using);
       },
     };
+  }
+
+  /** Nobody has to be asked about it again: it was told to stop for a folder, here or by the Bridge that left the record. */
+  private toldBefore(held: Held) {
+    return held.stopping || [...this.records].some(record => record.made && record.held.has(held));
   }
 
   /** Whether there is a record of the folder with this id: a task in its `held` has not ended. */

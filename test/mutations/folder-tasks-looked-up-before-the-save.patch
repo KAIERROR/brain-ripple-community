@@ -1,7 +1,7 @@
 # test: apps/bridge/test/folder-use.test.ts
 # expect-red: ends when it came while the list was being saved
 diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
-index e24fc3bdf..3ffb6b72f 100644
+index c6ebce2187..e42d600e3b 100644
 --- a/apps/bridge/src/folder-use.ts
 +++ b/apps/bridge/src/folder-use.ts
 @@ -353,6 +353,7 @@ export class FolderUse {
@@ -14,7 +14,7 @@ index e24fc3bdf..3ffb6b72f 100644
          this.reread();
 @@ -361,13 +362,14 @@ export class FolderUse {
          const anyFolder = this.unreadable && takes(change) && change.targets.length > 0;
-         if (!confirm && (anyFolder || [...this.using(scope, change)].some(held => !held.stopping))) throw new FolderFailure('in_use');
+         if (!confirm && (anyFolder || [...this.using(scope, change)].some(held => !this.toldBefore(held)))) throw new FolderFailure('in_use');
          prepared = this.taken(scope, change, []);
 +        before = this.using(scope, change);
        },
