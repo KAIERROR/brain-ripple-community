@@ -1,0 +1,16 @@
+# test: apps/bridge/test/temp-folders.test.ts
+# expect-red: the folder named after another Bridge stays while that Bridge runs, however old it is
+# expect-red: a knowledge sync clones into a folder named after this process and deletes it
+diff --git a/apps/bridge/src/temp-folders.ts b/apps/bridge/src/temp-folders.ts
+index 4aff07c..8142be9 100644
+--- a/apps/bridge/src/temp-folders.ts
++++ b/apps/bridge/src/temp-folders.ts
+@@ -31,7 +31,7 @@ let started: number | null = null;
+ /** Makes a folder whose name says which process uses it, unless the start of this process cannot be read. */
+ export async function makeTempFolder(kind: (typeof kinds)[number], root = tmpdir()) {
+   started ??= await startOf(process.pid);
+-  const owner = started === null ? '' : String(process.pid) + '-' + String(started) + '-';
++  const owner = '';
+   return mkdtemp(join(root, 'brain-ripple-' + kind + '-' + owner));
+ }
+ 
