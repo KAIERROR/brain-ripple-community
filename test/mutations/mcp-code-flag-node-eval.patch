@@ -1,0 +1,14 @@
+# test: packages/contracts/src/mcp-identity.test.ts
+# expect-red: has the flag node --eval
+diff --git a/packages/contracts/src/mcp-identity.ts b/packages/contracts/src/mcp-identity.ts
+--- a/packages/contracts/src/mcp-identity.ts
++++ b/packages/contracts/src/mcp-identity.ts
+@@ -415,7 +415,7 @@
+   runner(['osascript'], { code: 'e', value: 'ls' }),
+   runner(['lua', 'luajit'], { code: 'e', value: 'ljO' }),
+   runner(['php'], { code: 'rRBE', value: 'cdfFSt', long: ['--run', '--process-code', '--process-begin', '--process-end'] }),
+-  runner(['node', 'nodejs'], { words: ['-e', '-p', '-pe'], long: ['--eval', '--print'] }),
++  runner(['node', 'nodejs'], { words: ['-e', '-p', '-pe'], long: ['--print'] }),
+   runner(['rscript', 'R'], { words: ['-e'] }),
+   runner(['deno'], { words: ['eval'], long: ['--eval'] }),
+ ];

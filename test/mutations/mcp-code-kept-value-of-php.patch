@@ -1,0 +1,14 @@
+# test: packages/contracts/src/mcp-identity.test.ts
+# expect-red: reads no flag in the value of a letter of php
+diff --git a/packages/contracts/src/mcp-identity.ts b/packages/contracts/src/mcp-identity.ts
+--- a/packages/contracts/src/mcp-identity.ts
++++ b/packages/contracts/src/mcp-identity.ts
+@@ -414,7 +414,7 @@
+   runner(['perl'], { code: 'eE', value: 'CDFIMmVxi' }),
+   runner(['osascript'], { code: 'e', value: 'ls' }),
+   runner(['lua', 'luajit'], { code: 'e', value: 'ljO' }),
+-  runner(['php'], { code: 'rRBE', value: 'cdfFSt', long: ['--run', '--process-code', '--process-begin', '--process-end'] }),
++  runner(['php'], { code: 'rRBE', value: '', long: ['--run', '--process-code', '--process-begin', '--process-end'] }),
+   runner(['node', 'nodejs'], { words: ['-e', '-p', '-pe'], long: ['--eval', '--print'] }),
+   runner(['rscript', 'R'], { words: ['-e'] }),
+   runner(['deno'], { words: ['eval'], long: ['--eval'] }),

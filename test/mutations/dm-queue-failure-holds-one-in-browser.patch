@@ -1,0 +1,15 @@
+# test: apps/web/e2e/agent-queued-settings.spec.ts
+# expect-red: in the browser: when the first queued message cannot be sent, the ones after it stay in the list too
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index d445bef..7159ca4 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -282,7 +282,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+       fillFrom(first, left);
+       return true;
+     }
+-    setQueue(holdAll);
++    setQueue(items => items.map(item => item.id === first.id ? { ...item, state: 'held' } : item));
+     return false;
+   }
+ 

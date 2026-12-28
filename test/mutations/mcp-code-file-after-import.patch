@@ -1,0 +1,14 @@
+# test: packages/contracts/src/mcp-identity.test.ts
+# expect-red: looks on after a file that follows --import
+diff --git a/packages/contracts/src/mcp-identity.ts b/packages/contracts/src/mcp-identity.ts
+--- a/packages/contracts/src/mcp-identity.ts
++++ b/packages/contracts/src/mcp-identity.ts
+@@ -445,7 +445,7 @@
+ 
+ /** The file after one of these is loaded first, or is a folder, a mount or a name for docker: not the program's own. */
+ const otherFileFlags: ReadonlySet<string> = new Set([
+-  '-r', '--require', '--import', '--loader', '--experimental-loader', '--preload', '--env-file',
++  '-r', '--require', '--loader', '--experimental-loader', '--preload', '--env-file',
+   '-v', '--volume', '-w', '--workdir', '--name',
+ ]);
+ const isProgramFile = (word: string, previous: string) =>

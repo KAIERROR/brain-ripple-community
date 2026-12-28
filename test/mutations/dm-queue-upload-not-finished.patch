@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a message is not queued while its attachment is still on its way
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index d445bef..e2f3c06 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -453,7 +453,6 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+     const ahead = queue.findLast(item => item.state !== 'held');
+     if (busy || ahead) {
+       // While the Agent works, Enter queues the text; 「好」 is a queued instruction, never an approval.
+-      if (uploading) { setError(queueWords.uploading); return; }
+       if (files.some(file => file.status === 'rejected')) { setError(queueWords.rejected); return; }
+       if (lostAction || lostData) return;
+       if (lostChannel) { setError(queueWords.noChannel); return; }

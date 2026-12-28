@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: stays off when the server agreed to what was read before, and the server is told
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -363,7 +363,7 @@
+       throw new Refused('refused');
+     }
+     prepared.delete(id);
+-    if (entry?.accepted && now.blocked.some(isFrom(entry))) throw new Refused('refused');
++    if (entry && now.blocked.some(isFrom(entry))) throw new Refused('refused');
+     if (entry) await turnOff(root, now.state, entry);
+     else if (copy) await write(root, toTell(now.state, [copy], person));
+     throw new Refused('refused');

@@ -1,0 +1,14 @@
+# test: apps/web/e2e/agent-queued-settings.spec.ts
+# expect-red: in the browser: queued messages with different limits go out one after the other
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 7d2d5fd..bba640e 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -334,6 +334,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+       // Signed out meanwhile: what is in the list now waits for something else.
+       if (!readQueue(draftStore.get(queueKey)).some(item => ids.has(item.id))) return;
+       setQueue(items => afterSent(items, ids, { task: result.task.id, message: result.message.id, fresh: first.fresh }));
++      await sendGroup(firstGroup(readQueue(draftStore.get(queueKey))));
+     } catch (problem) {
+       if (failedWith(problem, 401)) agents.report(problem);
+       // Signed out meanwhile: the list is empty, or someone else's.
