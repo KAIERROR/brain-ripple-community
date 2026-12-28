@@ -80,6 +80,19 @@ test.describe('mock page', () => {
     await folders.getByRole('listitem').getByRole('button', { name: '撤銷' }).click();
     await expect(folders.locator('.empty')).toHaveText('還沒有授權資料夾。現在每件工作只能用它自己的暫存資料夾。以前選過資料夾的話，請再選一次。之後每次重新連接這台電腦，也要重選。');
     await folders.screenshot({ path: test.info().outputPath('folders-empty.png') });
+    const page = folders.page();
+    // Taller than a real phone, so the bars at the top and the bottom cover nothing of the section.
+    await page.setViewportSize({ width: 390, height: 1300 });
+    await sidebar(page).getByRole('button', { name: '收起', exact: true }).click();
+    const empty = folders.locator('.empty');
+    await empty.scrollIntoViewIfNeeded();
+    // Visible is not enough: the menu may lie over the sentences.
+    await expect.poll(() => empty.evaluate(element => {
+      const box = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    })).toBe(true);
+    await expect.poll(() => empty.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+    await folders.screenshot({ path: test.info().outputPath('folders-empty-narrow.png') });
   });
 
   test('Computer Use：兩項權限都開才能打開總開關；放寬要按確認鈕、不是真人的點擊不生效；密碼 App 固定不開放；我的瀏覽器要警告；收回「這次對話都允許」', async ({ browser }) => {

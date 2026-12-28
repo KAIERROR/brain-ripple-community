@@ -50,8 +50,14 @@ test('桌面版：離開後還有資料沒刪掉，換伺服器也先問，取�
   expect(await sent(page, 'set_server_url')).toEqual([{ command: 'set_server_url', args: { url: next } }]);
 });
 
-test('桌面版：平常中斷配對不多問', async ({ browser }) => {
+test('桌面版：平常中斷配對不多問', async ({ browser }, testInfo) => {
   const page = await desktopHome(browser, contexts, { phase: 'running', server, kept });
+  const pairing = page.getByRole('region', { name: '電腦連線' });
+  await expect(pairing).toContainText('之後重新連接，資料夾要再選一次。');
+  await pairing.screenshot({ path: testInfo.outputPath('pairing-running-wide.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => pairing.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+  await pairing.screenshot({ path: testInfo.outputPath('pairing-running-narrow.png') });
   await page.getByRole('button', { name: '中斷配對', exact: true }).click();
   await expect(page.getByRole('heading', { name: '電腦連線' })).toHaveCount(0);
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
