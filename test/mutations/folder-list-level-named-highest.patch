@@ -1,0 +1,15 @@
+# test: apps/web/e2e/this-mac.spec.ts
+# expect-red: 授權資料夾：加入、拒絕家目錄與登入資料、讀寫紀錄、使用中要先確認才撤銷
+diff --git a/apps/web/src/this-mac/folders.tsx b/apps/web/src/this-mac/folders.tsx
+index 9161114e95..58d5992a22 100644
+--- a/apps/web/src/this-mac/folders.tsx
++++ b/apps/web/src/this-mac/folders.tsx
+@@ -70,7 +70,7 @@ export function FolderSettings({ desktop }: { desktop: DesktopApi }) {
+                 <strong>{folder.name}</strong>
+                 <small>{folder.path}</small>
+                 <small>
+-                  {accessWords[folder.access]} · 資料等級「{levelWords[folder.max_data_level]}」 · {agentWords[folder.agents]}
++                  {accessWords[folder.access]} · 最高「{levelWords[folder.max_data_level]}」 · {agentWords[folder.agents]}
+                   {folder.last_used && ` · ${folder.last_used.agent_name}${folder.last_used.action === 'write' ? '寫入' : '讀取'}於 ${time.format(new Date(folder.last_used.at))}`}
+                 </small>
+                 {folder.synced_cloud && <small className="warning">這個資料夾會同步到雲端，Agent 寫的檔案也會上傳。</small>}
