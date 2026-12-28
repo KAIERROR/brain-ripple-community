@@ -1,0 +1,4 @@
+test/mutations/folder-level-named-highest.patch
+test/mutations/folder-level-old-sentence.patch
+test/mutations/folder-log-level-warning-row.patch
+test/mutations/folder-synced-level-advice.patch
