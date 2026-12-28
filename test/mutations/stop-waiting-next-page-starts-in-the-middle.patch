@@ -1,0 +1,14 @@
+# test: apps/api/test/stop-waiting-cards.integration.ts
+# expect-red: waiting cards behind a batch of cards that need no stop are stopped
+diff --git a/apps/api/migrations/216-stop-waiting-cards-in-batches.sql b/apps/api/migrations/216-stop-waiting-cards-in-batches.sql
+--- a/apps/api/migrations/216-stop-waiting-cards-in-batches.sql
++++ b/apps/api/migrations/216-stop-waiting-cards-in-batches.sql
+@@ -64,7 +64,7 @@ CREATE FUNCTION br_stop_waiting_cards(p_everyone boolean)
+          ORDER BY c.id LIMIT v_batch FOR UPDATE)
+       SELECT coalesce(array_agg(picked.id ORDER BY picked.id), '{}') INTO v_locked FROM picked;
+       EXIT WHEN cardinality(v_locked) = 0;
+-      v_after := v_locked[cardinality(v_locked)];
++      v_after := v_locked[(cardinality(v_locked) + 1) / 2];
+ 
+       SELECT v_stop || coalesce(array_agg(due.id ORDER BY due.id), '{}') INTO v_stop FROM (
+         SELECT c.id FROM dispatch_cards c

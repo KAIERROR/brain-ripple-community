@@ -1,0 +1,15 @@
+# test: apps/api/test/task-times.integration.ts
+# expect-red: each step an Agent reports moves the time of the last step; text does not, and the start stays
+diff --git a/apps/api/src/task-timeline.ts b/apps/api/src/task-timeline.ts
+index a3fb409..8baaf68 100644
+--- a/apps/api/src/task-timeline.ts
++++ b/apps/api/src/task-timeline.ts
+@@ -146,7 +146,7 @@ export async function maskTasks(tx: DbTransaction, session: DbSession, access: A
+   const visible = await access.visibleIds(tx, session, [...refs.ids]);
+   const hiddenNames = await access.hiddenNames(tx, session, refs, visible);
+   const steps = await lastSteps(tx, session, tasks.filter((task) => task.started_at && visible.has(task.agent_id)).map((task) => task.id));
+-  return tasks.map((task) => maskTask(task.started_at === undefined ? task : { ...task, last_step_at: steps.get(task.id) ?? null },
++  return tasks.map((task) => maskTask(task.started_at === undefined ? task : { ...task, last_step_at: steps.get(task.id) ? task.updated_at : null },
+     visible, hiddenNames, session.userId));
+ }
+ 

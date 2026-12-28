@@ -1,0 +1,13 @@
+# test: apps/web/src/change-drafts.test.tsx
+# expect-red: a new message reads the cards again; a server without them is asked once
+diff --git a/apps/web/src/change-drafts.tsx b/apps/web/src/change-drafts.tsx
+--- a/apps/web/src/change-drafts.tsx
++++ b/apps/web/src/change-drafts.tsx
+@@ -82,7 +82,6 @@
+   const { data, error, reload } = useResource(key, async () => {
+     if (!reader || off.current === key) return null;
+     const list = await reader.list();
+-    if (list === null) off.current = key;
+     return list;
+   }, reader ? attach : undefined);
+   const last = useRef(seen);

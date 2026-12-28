@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: with the switch off, or for an outer member, a run is not offered
+diff --git a/apps/api/src/change-drafts.ts b/apps/api/src/change-drafts.ts
+--- a/apps/api/src/change-drafts.ts
++++ b/apps/api/src/change-drafts.ts
+@@ -86,7 +86,7 @@
+ 
+ /** Whether the run of this task is offered the three tools at all; each call asks the same again. */
+ export const mayPrepareDrafts = async (tx: DbTransaction, session: DbSession, task: TaskRow) =>
+-  await askedOwnStaff(tx, session, task) && await preparerTier(tx) !== null;
++  await askedOwnStaff(tx, session, task);
+ 
+ /** What the staff agent's three tools do. Each runs in one transaction that holds the task's row. */
+ export class ChangeDraftTools {

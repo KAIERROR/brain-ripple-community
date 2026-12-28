@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: outer members and guests get nothing from their staff agent
+diff --git a/apps/api/src/change-drafts.ts b/apps/api/src/change-drafts.ts
+--- a/apps/api/src/change-drafts.ts
++++ b/apps/api/src/change-drafts.ts
+@@ -69,7 +69,7 @@
+ /** Core and inner prepare and press; nobody else. Read each time, so a lowered tier counts at once. */
+ async function preparerTier(tx: DbTransaction) {
+   const tier = (await sql<{ tier: Tier | null }>`select br_tier() as tier`.execute(tx)).rows.at(0)?.tier;
+-  return tier === 'core' || tier === 'inner' ? tier : null;
++  return tier ?? null;
+ }
+ 
+ /** The permission a change needs, asked again at the press. A channel's owner needs to stand where channels are run. */

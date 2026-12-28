@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: an address that is a member already gets no invitation
+diff --git a/apps/api/src/auth.ts b/apps/api/src/auth.ts
+--- a/apps/api/src/auth.ts
++++ b/apps/api/src/auth.ts
+@@ -520,7 +520,7 @@
+     }).catch((error: unknown) => {
+       // The library's own refusals, as the codes app.onError gives them; the change drafts' routes have another one.
+       const status = error instanceof APIError ? error.statusCode : undefined;
+-      if (status === 400 || status === 401 || status === 403) {
++      if (status === 401 || status === 403) {
+         throw new ApiError(status === 400 ? 'BAD_REQUEST' : status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN');
+       }
+       throw error;

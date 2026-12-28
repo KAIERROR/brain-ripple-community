@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-texts.test.ts
+# expect-red: turned off, the next run does not have it
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index 08f6acb10..9a6bd0db3 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -262,7 +262,7 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles, texts:
+     const hash = enabled && read.ok ? read.hash : null;
+     if (hash !== null && hash !== askedAbout) return null;
+     const others = state.skills.filter(({ folder }) => folder !== skill?.folder);
+-    const next: ExtensionsState = !skill ? { ...state, claude_md: hash }
++    const next: ExtensionsState = !skill ? { ...state, claude_md: hash ?? state.claude_md }
+       : { ...state, skills: hash === null || !skill.read.ok ? others : [...others, { folder: skill.folder, name: skill.read.skill.name, hash }] };
+     await saveExtensions(root, next);
+     return next;

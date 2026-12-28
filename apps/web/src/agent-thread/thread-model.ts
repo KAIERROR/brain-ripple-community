@@ -51,7 +51,7 @@ export function actionPromise(level: ActionLevel | 'ask'): string {
     case 'A0': return '只會讀和回答，不寫入、不對外';
     case 'A1': return '只會讀和寫草稿，不會改動或對外';
     case 'A2': return '可能改動公司內部資料，不會對外';
-    case 'A3': return '對外或不可逆的動作會先問你';
+    case 'A3': return '可能改動公司內部資料，也可能對外';
   }
 }
 

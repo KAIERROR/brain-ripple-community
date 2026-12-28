@@ -14,6 +14,7 @@ import type { AboveTierResolve, AboveTierRow, Tier, TierChange } from '@brain-ri
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 import { cutText } from '@brain-ripple/contracts/text';
 import type { Audit } from './audit-port.ts';
+import { voidStaleDrafts } from './change-drafts.ts';
 import { requireDesktopProof } from './computer-use.ts';
 import { refuseWhileComputerUse } from './computer-use-guard.ts';
 import type { AuthzObject, AuthzObjectType, AuthzSync } from './authz-sync.ts';
@@ -489,7 +490,7 @@ export class TierChanges {
     return { member: (await readMembers(tx, session, true, target))[0], work };
   }
 
-  /** Closes the open member requests whose facts changed, and records each one closed in this transaction once. */
+  /** Closes the open member requests and change drafts whose facts changed, and records each one closed in this transaction once. */
   async voidStaleRequests(tx: DbTransaction, tenantId: string) {
     await sql`select br_void_stale_member_changes()`.execute(tx);
     const rows = (await sql<{ id: string; subject_id: string; requested_by: string; to_tier: Tier }>`select id, subject_id,
@@ -498,6 +499,8 @@ export class TierChanges {
       await this.audit.record(tx, { tenantId, actorId: null, action: 'member_request.void', objectId: row.id,
         metadata: { member_id: row.subject_id, requester_id: row.requested_by, to_tier: row.to_tier } });
     }
+    // The changes that staff agents prepared rest on the same tiers.
+    await voidStaleDrafts(tx, this.audit, tenantId);
   }
 
   async applyMember(tx: DbTransaction, session: DbSession, target: string, before: Tier, to: Tier | null,

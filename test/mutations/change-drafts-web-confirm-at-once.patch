@@ -1,0 +1,15 @@
+# test: apps/web/src/change-drafts.test.tsx
+# expect-red: for the first half second a new card cannot be confirmed
+# expect-red: a card that changed is drawn again with the reason
+diff --git a/apps/web/src/change-drafts.tsx b/apps/web/src/change-drafts.tsx
+--- a/apps/web/src/change-drafts.tsx
++++ b/apps/web/src/change-drafts.tsx
+@@ -232,7 +232,7 @@
+         {/* 取消 comes first for the keyboard; the style sheet shows 確認 at the left. */}
+         <div className="form-actions">
+           <button type="button" disabled={busy} onKeyDown={heldEnter} onClick={press(event => pressedByHuman('reject', event), onCancel)}>取消</button>
+-          <button type="button" className="primary" disabled={busy || settled !== view.version} onKeyDown={heldEnter}
++          <button type="button" className="primary" disabled={busy} onKeyDown={heldEnter}
+             onClick={press(event => signedByHuman('approve', signs, event), onConfirm)}>確認</button>
+         </div>
+       </>}

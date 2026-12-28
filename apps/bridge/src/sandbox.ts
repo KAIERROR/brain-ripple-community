@@ -105,7 +105,7 @@ function inAppSessionStore(path: string, home: string) {
  *  hook or change the agent's own settings for the next run. It also covers the files other tools run or load from a
  *  folder: MCP server settings (.mcp.json), editor tasks and settings (.vscode), git hooks kept in the folder (.husky),
  *  direnv (.envrc), git's per-repository excludes and attributes (.git/info) and submodule sources (.gitmodules). */
-export const protectedMetadata = ['.git/hooks', '.git/config', '.claude', '.codex',
+export const protectedMetadata = ['.git/hooks', '.git/config', '.claude', '.codex', '.agents',
   '.mcp.json', '.vscode', '.husky', '.envrc', '.git/info', '.gitmodules'];
 
 /** What commands may read besides the task's folders: the system's programs, libraries and settings, on macOS and
@@ -200,9 +200,9 @@ const inside = (root: string, path: string) => {
   return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel));
 };
 
-/** True when `path` (resolved by the caller) is or lies under a credential location. */
-export async function isCredentialPath(path: string, home = homedir()) {
-  const denied = await withRealPaths(credentialLocations(home));
+/** True when `path` (resolved by the caller) is or lies under a credential location or one of `extra`. */
+export async function isCredentialPath(path: string, home = homedir(), extra: readonly string[] = []) {
+  const denied = await withRealPaths(credentialLocations(home, extra));
   let real = path;
   try { real = await realpath(path); } catch { /* not there yet */ }
   if (denied.some((root) => inside(root, path) || inside(root, real))) return true;

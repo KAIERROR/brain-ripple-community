@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import { channelRecord } from '@brain-ripple/contracts/chat';
 import { category, sidebar } from './nav.ts';
 import {
-  closeContexts, dmWith, go, opened, post, postDm, room, signal, signIn, slow, tagged, thread, userId, write,
+  closeContexts, go, openDm, opened, post, postDm, room, signal, signIn, slow, tagged, thread, userId, write,
 } from './s6p-95-shared.ts';
 
 test.afterEach(closeContexts);
@@ -64,15 +64,16 @@ test('頻道（窄畫面）：全部讀過的頻道打開時停在最新的訊�
 });
 
 test('私訊（窄畫面）：全部讀過的私訊打開時停在最新的訊息', async ({ browser }) => {
-  const [alice, bob] = await Promise.all([signIn(browser, 'alice'), signIn(browser, 'bob')]);
-  await alice.setViewportSize(phone);
-  const dmId = await dmWith(alice, bob);
+  // No other test writes between Ivan and Frank, so what this one wrote last stays the newest line.
+  const [ivan, frank] = await Promise.all([signIn(browser, 'ivan'), signIn(browser, 'frank')]);
+  await ivan.setViewportSize(phone);
+  const dmId = await openDm(ivan, frank);
   const tag = tagged();
-  for (let index = 0; index < 14; index += 1) await postDm(alice, dmId, line(index, tag));
+  for (let index = 0; index < 14; index += 1) await postDm(ivan, dmId, line(index, tag));
 
-  await reopen(alice, '#/dm/' + dmId, line(13, tag));
-  await atNewest(alice, line(13, tag), line(0, tag));
-  await alice.screenshot({ path: test.info().outputPath('dm-phone-newest.png') });
+  await reopen(ivan, '#/dm/' + dmId, line(13, tag));
+  await atNewest(ivan, line(13, tag), line(0, tag));
+  await ivan.screenshot({ path: test.info().outputPath('dm-phone-newest.png') });
 });
 
 test('頻道（窄畫面）：回報已讀還在路上時離開再回來，畫面停在最新的訊息，不是最上面', async ({ browser }) => {

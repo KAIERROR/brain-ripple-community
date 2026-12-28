@@ -1,0 +1,14 @@
+# test: apps/web/e2e/change-drafts.spec.ts
+# expect-red: 幕僚準備好的變更畫成確認卡
+diff --git a/apps/web/src/style.css b/apps/web/src/style.css
+--- a/apps/web/src/style.css
++++ b/apps/web/src/style.css
+@@ -507,7 +507,7 @@
+ .change-draft header strong { min-width: 0; overflow-wrap: anywhere; }
+ .change-draft header span { flex: none; }
+ /* The keyboard reaches 取消 first; the eye reads 確認 first. */
+-.change-draft .form-actions .primary { order: -1; }
++.change-draft .form-actions .primary { order: 0; }
+ .change-draft .form-actions button { min-height: 44px; min-width: 88px; }
+ .change-draft .token { font-size: .84rem; }
+ .change-draft-ended { max-width: 560px; margin: 8px 0; font-size: .84rem; }

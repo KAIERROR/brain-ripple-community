@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-data-tables-agent.integration.ts
+# expect-red: a table that gets its mark of local words while it is queried marks the run with the rows that it is given
+diff --git a/apps/api/src/tables.ts b/apps/api/src/tables.ts
+index 9a28254..e9ed86f 100644
+--- a/apps/api/src/tables.ts
++++ b/apps/api/src/tables.ts
+@@ -363,7 +363,7 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
+         /** null: the columns, the count and the rows were not read at one level. */
+         level: counted?.level_now === level && rows.every((row) => row.level_now === level) ? level : null,
+         /** The table had its mark when the columns, the count or the rows were read. */
+-        local: [described, counted, ...rows].some((read) => read?.local_now === true),
++        local: described?.local_now === true,
+       };
+     });
+   };

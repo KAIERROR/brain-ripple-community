@@ -1,0 +1,14 @@
+# test: apps/api/test/channel-member-leave.integration.ts
+# expect-red: the only owner cannot leave, an owner is not taken out by another, and with a second owner the first may go
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -508,7 +508,7 @@
+   if (self && target.role === 'owner') {
+     const owners = (await sql<{ n: string }>`select count(*) as n from channel_members where tenant_id = ${session.tenantId}
+       and channel_id = ${channelId} and role = 'owner'`.execute(tx)).rows.at(0);
+-    if (Number(owners?.n ?? 0) <= 1) {
++    if (Number(owners?.n ?? 0) < 1) {
+       throw new ApiError('CONFLICT', '你是這個頻道唯一的擁有者，不能直接退出。頻道要先有另一位擁有者，你才能退出。');
+     }
+   }

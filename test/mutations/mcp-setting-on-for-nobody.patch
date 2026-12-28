@@ -1,0 +1,13 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: without an identity nothing is read or started
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -199,7 +199,6 @@
+    */
+   async function prepare(root: string, now: { state: ExtensionsState; sources: readonly UserMcpSource[] }, entry: McpEntry) {
+     prepared.delete(entry.id);
+-    if (!person) throw new Refused('not_paired');
+     // The last off goes first: sent after this, it would turn off what the person is about to turn on.
+     if (now.state.offs?.some(off => off.server_key === entry.server_key && isOffOf(person)(off))) throw new Refused('off_waiting');
+     const source = now.sources.find(isFrom(entry));

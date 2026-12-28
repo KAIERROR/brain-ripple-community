@@ -1,0 +1,14 @@
+# test: apps/web/src/sign-cards.test.tsx
+# expect-red: 準備好的變更：伺服器說現在不用證明時，滑鼠點也要 Touch ID，沒通過就不送
+diff --git a/apps/web/src/human-press.ts b/apps/web/src/human-press.ts
+--- a/apps/web/src/human-press.ts
++++ b/apps/web/src/human-press.ts
+@@ -148,7 +148,7 @@ export function signedByHuman(action: HumanAction, about: SignedAnswer, event: B
+   };
+   const needed = proofNeeded || about.kind === 'computer_use_step' || scope !== 'once';
+   if (signer) void refreshProofNeeded(); // for the next press
+-  if (!signer || !needed) return withoutProof(held);
++  if (!signer || !needed) return needed ? withoutProof(held) : pressedByHuman(action, held);
+   return tauriDesktop().call('desktop_confirm', {
+     fields: { ...about, scope, ...signer }, click: { detail: held.detail, x: held.clientX, y: held.clientY, rect },
+   }).then(signed => signed.proof, (problem: unknown) => {

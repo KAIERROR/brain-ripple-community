@@ -44,6 +44,10 @@ export default [
         'br_post_agent_message still decide',
       br_release_agent_held: 'puts no approved text in an archived channel; it only narrows: the owner, the held ' +
         'message and the checks of the claim still decide',
+      br_change_draft_channel_ok: 'no change is prepared for an archived channel; restoring one only lets its own owner ' +
+        'prepare something they could already do themselves',
+      br_change_draft_facts: 'part of one hash of what a prepared change rests on, so archiving or restoring the channel ' +
+        'only ends the draft; it never lets one through',
     },
     why: channelWhy,
   },

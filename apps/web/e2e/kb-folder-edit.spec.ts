@@ -41,7 +41,7 @@ async function setUp(browser: Browser) {
 
 async function openSetFolders(page: Page, tag: string) {
   await fromMore(page, '知識庫');
-  await sidebar(page).getByRole('button', { name: '知識庫', exact: true }).click();
+  await sidebar(page).locator('.sidebar-nav').getByRole('button', { name: '知識庫', exact: true }).click();
   const source = page.getByRole('region', { name: '來源' }).locator('li').filter({ hasText: 'belltech/e2e-setup-' + tag });
   await source.getByText('已設定的資料夾', { exact: true }).click();
   return source.getByRole('region', { name: '已設定的資料夾' });

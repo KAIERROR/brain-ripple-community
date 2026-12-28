@@ -579,6 +579,11 @@ void test('internal Agent summaries keep work details private in history, push, 
     const context = { channel_id: fixtures.room.id, topic, message_ids: rich.map((item) => item.id), source_ids: [] };
     const compile = (who: Who) => withSession(db, { tenantId, userId: people[who].id }, (tx) =>
       orchestrator.assembleContext(tx, { tenantId, userId: people[who].id }, context));
+    // The server writes these lines for the person who asked: they name that person, also to a reader who may use the Agent.
+    const authorLines = rich.map((item) => '頻道 ' + fixtures.room.id + '／作者 ' + item.author_id + '／主題 ' + topic);
+    for (const who of ['bob', 'carol'] as const) {
+      assert.deepEqual((await compile(who)).map((entry) => entry.text.split('\n')[1]), authorLines, who);
+    }
     const compiledRich = JSON.stringify(await compile('bob'));
     assert.ok(compiledRich.includes('工作完成'));
     for (const secret of [title, summary]) assert.ok(!compiledRich.includes(secret), secret);

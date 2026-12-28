@@ -5,6 +5,7 @@ import { after, test } from 'node:test';
 import { sql } from 'kysely';
 import { audit, verifyAudit } from '@brain-ripple/audit';
 import { agentDetail } from '@brain-ripple/contracts/agents';
+import { auditRecordPage } from '@brain-ripple/contracts/audit-records';
 import { computerUseRunningText } from '@brain-ripple/contracts/desktop';
 import {
   aboveTierRow, aboveTierRowList, defaultTierLabels, memberDetailList, memberTierList, memberWithTier, tierChangeConfirm, tierChangeList, tierChangeRecord, tierNameTaken, tierSettings, workspaceAdminResult, workspaceApiPaths,
@@ -310,6 +311,18 @@ void test('the admin hands over to a core member; the old admin loses the right 
   assert.deepEqual(record, [{ actor_id: f.ids.alice,
     metadata: { from_user_id: f.ids.alice, to_user_id: f.ids.bob, reason: 'handover' } }]);
   await f.auditActions();
+});
+
+void test('only the workspace admin reads the audit records, and the next one right after a handover', async () => {
+  const f = await fixture({ alice: 'core', bob: 'core', carol: 'inner', otto: 'outer', guest: 'guest' });
+  const statuses = async () => Object.fromEntries(await Promise.all(Object.keys(f.ids).map(async (who) =>
+    [who, (await f.call(who, '/audit-records')).status] as const)));
+  assert.deepEqual(await statuses(), { alice: 200, bob: 403, carol: 403, otto: 403, guest: 403 });
+  assert.equal((await f.call('alice', workspaceApiPaths.admin.replace('/api', ''), 'POST', { user_id: f.ids.bob })).status, 200);
+  assert.deepEqual(await statuses(), { alice: 403, bob: 200, carol: 403, otto: 403, guest: 403 });
+  const { items } = auditRecordPage.parse((await f.call('bob', '/audit-records')).body);
+  assert.deepEqual(items.filter((item) => item.action === 'workspace.admin_transferred').map((item) => item.object),
+    [{ kind: 'tenant', id: f.tenantId }]);
 });
 
 async function leaveAs(f: Fixture, who: string, body?: object) {
@@ -994,10 +1007,17 @@ void test('a creator lowered below their channel no longer reads it through crea
   assert.deepEqual(await reads(f, 'bob', [mine]), [false]);
   // As the only owner, the workspace admin hears of it.
   assert.deepEqual(await notices(f, ['alice'], '因為身分調整，已退出頻道'), [1]);
-  // The creator branch alone (no member row ever): a creator whose tier reads the level still reads it.
-  const own = await channelOf(f, 'alice', 'secret');
-  await sql`delete from channel_members where tenant_id = ${f.tenantId} and channel_id = ${own}`.execute(admin);
-  assert.deepEqual(await reads(f, 'alice', [own]), [true]);
+  // The creator branch alone (no member row ever). These rows are written without an owner row, since a channel that
+  // has had one is read only by being in it (204). Now outer, bob does not read a confidential channel of their own
+  // that nobody has been in: only the data level ceiling stops them. A creator whose tier reads the level still does.
+  const neverJoined = async (owner: string, level: Level) => {
+    const id = 'chn_creator_' + randomUUID().slice(0, 8);
+    await sql`insert into channels (id, tenant_id, name, description, visibility, data_level, created_by)
+      values (${id}, ${f.tenantId}, ${'creator-only ' + level}, '', 'private', ${level}, ${f.ids[owner]})`.execute(admin);
+    return id;
+  };
+  assert.deepEqual(await reads(f, 'bob', [await neverJoined('bob', 'confidential')]), [false]);
+  assert.deepEqual(await reads(f, 'alice', [await neverJoined('alice', 'secret')]), [true]);
   await f.auditActions();
 });
 

@@ -25,7 +25,7 @@ test('an import that did not finish says why on 「來源」, and that GitHub st
     route => route.fulfill({ json: { items: [] } }));
 
   await fromMore(page, '知識庫');
-  await page.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: '知識庫', exact: true }).click();
+  await page.getByRole('navigation', { name: '工作區' }).locator('.sidebar-nav').getByRole('button', { name: '知識庫', exact: true }).click();
   const panel = page.getByRole('region', { name: '來源' });
   const large = panel.locator('[data-source="kbs_e2e_s5k02_large"]');
   const empty = panel.locator('[data-source="kbs_e2e_s5k02_empty"]');

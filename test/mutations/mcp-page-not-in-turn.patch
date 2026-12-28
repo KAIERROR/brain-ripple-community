@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/mcp-switch.test.ts
+# expect-red: an off on its way is waited for before the server is opened again
+diff --git a/apps/web/src/this-mac/mcp-switch.ts b/apps/web/src/this-mac/mcp-switch.ts
+--- a/apps/web/src/this-mac/mcp-switch.ts
++++ b/apps/web/src/this-mac/mcp-switch.ts
+@@ -47,7 +47,7 @@
+ /** One at a time in this page, in the order asked: an off still on its way must not reach the server after a later on. */
+ let last: Promise<unknown> = Promise.resolve();
+ function inTurn<T>(work: () => Promise<T>): Promise<T> {
+-  const mine = last.then(work, work);
++  const mine = work();
+   last = mine.catch(() => undefined);
+   return mine;
+ }

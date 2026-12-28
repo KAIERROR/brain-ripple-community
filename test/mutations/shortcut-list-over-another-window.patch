@@ -1,0 +1,15 @@
+# test: apps/web/src/shortcut-list.test.tsx
+# expect-red: does not open over another window
+diff --git a/apps/web/src/shortcut-list.tsx b/apps/web/src/shortcut-list.tsx
+index fc40c13c1..9bf2d2c8b 100644
+--- a/apps/web/src/shortcut-list.tsx
++++ b/apps/web/src/shortcut-list.tsx
+@@ -6,7 +6,7 @@ import { holdKey, shortcuts, useShortcut } from './shortcuts.ts';
+ 
+ /** An open dialog or panel has the person's attention: the shortcut does not open the list over it. The same for a box
+  * with the class `confirm`: that one is part of the page and does not always have a role. */
+-const windowOpen = () => document.querySelector('dialog[open], [role="dialog"], [role="alertdialog"], .confirm') !== null;
++const windowOpen = () => document.querySelector('[role="dialog"], [role="alertdialog"], .confirm') !== null;
+ 
+ const groups = (): { name: string; rows: { label: string; keys: string[] }[] }[] => [
+   { name: '通用', rows: [

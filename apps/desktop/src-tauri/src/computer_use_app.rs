@@ -4,6 +4,7 @@ use crate::{
     agent_browser::{self, AgentBrowser},
     computer_use::{self, Active, BridgeLine, Prefs, Settings, Tracker, Update},
     desktop_key,
+    mcp_change::Consents,
     notch::{Action, DomClick},
     person::{self, Needs},
     signing,
@@ -42,6 +43,8 @@ pub struct ComputerUse {
     repair_needed: AtomicBool,
     /// the Agent's browser belongs to the pairing, so a change of that ends it first.
     pub agent_browser: AgentBrowser,
+    /// The tools of an MCP server the person accepted last, until the server has agreed. For this pairing only.
+    pub mcp_change: Consents,
 }
 
 fn guard<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -66,6 +69,7 @@ impl ComputerUse {
             writing: Mutex::new(0),
             repair_needed: AtomicBool::new(false),
             agent_browser: AgentBrowser::default(),
+            mcp_change: Consents::default(),
         }
     }
 
@@ -93,6 +97,7 @@ impl ComputerUse {
     pub fn paired(&self, pairing: Option<desktop_key::Pairing>) -> Result<(), &'static str> {
         self.agent_browser.stop();
         self.ensure_loaded();
+        self.mcp_change.forget();
         let seed = self.pending_key().take();
         match &seed {
             Some(seed) => seed.save()?,
@@ -118,6 +123,7 @@ impl ComputerUse {
     pub fn unpaired(&self) -> Result<(), &'static str> {
         self.agent_browser.stop();
         self.ensure_loaded();
+        self.mcp_change.forget();
         self.pending_key().take();
         *guard(&self.seed) = None;
         self.now_paired(None);
@@ -427,13 +433,20 @@ pub struct ThisBridge {
     repair_needed: bool,
 }
 
-/// The built-in Bridge's id (null: not paired), so a page shows a computer_use card's approve only on its Mac.
+/// The built-in Bridge's id (null: not paired), so a page can show a button that works only on the card's Mac.
+/// The server's page asks too: the server gave out the id, and knows a key that does not match.
 #[tauri::command]
-pub fn this_bridge(state: State<'_, ComputerUse>) -> ThisBridge {
-    ThisBridge {
+pub fn this_bridge(
+    window: WebviewWindow,
+    state: State<'_, ComputerUse>,
+) -> Result<ThisBridge, &'static str> {
+    if !crate::may_know_bridge(&window) {
+        return Err("refused");
+    }
+    Ok(ThisBridge {
         bridge_id: state.pairing().map(|pairing| pairing.bridge_id),
         repair_needed: state.repair_needed(),
-    }
+    })
 }
 
 /// Contract `desktopConfirm`.
@@ -582,6 +595,7 @@ mod tests {
             tenant_id: tenant.into(),
             user_id: user.into(),
             issued_at: "2026-12-16T08:00:00.000Z".into(),
+            fingerprint: None,
         };
         let mine = fields("tnt_a", "usr_a");
         let state = ComputerUse::new(Path::new("/nonexistent"));
@@ -648,6 +662,25 @@ mod tests {
             let command = &command[..command.find("\n}\n").unwrap()];
             assert!(command.contains(calls), "{command}");
         }
+    }
+
+    #[test]
+    fn this_bridge_asks_which_page_it_is_and_tells_two_things() {
+        let source = include_str!("computer_use_app.rs");
+        let command = &source[source.find("pub fn this_bridge(").unwrap()..];
+        let command: String = command[..command.find("\n}\n").unwrap()]
+            .split_whitespace()
+            .collect();
+        assert!(command.contains("{if!crate::may_know_bridge(&window){returnErr(\"refused\");}Ok("));
+        let told = serde_json::to_value(ThisBridge {
+            bridge_id: Some("brg_a".into()),
+            repair_needed: false,
+        })
+        .unwrap();
+        assert_eq!(
+            told,
+            serde_json::json!({ "bridge_id": "brg_a", "repair_needed": false })
+        );
     }
 
     #[test]

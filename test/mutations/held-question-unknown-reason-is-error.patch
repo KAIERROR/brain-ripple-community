@@ -1,0 +1,14 @@
+# test: apps/web/src/held-question-card.test.tsx
+# expect-red: the request carries the text only, and a reason this page does not know is a refusal, not an error
+diff --git a/apps/web/src/s5a-api.ts b/apps/web/src/s5a-api.ts
+--- a/apps/web/src/s5a-api.ts
++++ b/apps/web/src/s5a-api.ts
+@@ -133,7 +133,7 @@
+   return skillRecord.parse(await response.json());
+ }
+ 
+-const releaseAnswer = decisionCardReleaseResult.extend({ refused: z.string().optional() });
++const releaseAnswer = decisionCardReleaseResult;
+ 
+ export const httpS5aApi: S5aApi = {
+   async decisionCards() {

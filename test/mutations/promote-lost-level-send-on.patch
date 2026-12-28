@@ -1,0 +1,14 @@
+# test: apps/web/src/promote-pick-again.test.tsx
+# expect-red: a picked level that can no longer be picked locks 送出 until I pick again
+diff --git a/apps/web/src/promote-dialog.tsx b/apps/web/src/promote-dialog.tsx
+--- a/apps/web/src/promote-dialog.tsx
++++ b/apps/web/src/promote-dialog.tsx
+@@ -182,7 +182,7 @@ export function PromoteForm({ source, count, gone, peer, tier, busy, error, tier
+   // After a pick the menu stays, also when only the default is left: that is what can be picked again. When the whole
+   // form is refused there is no menu, only the refusal.
+   const menu = choices.length === 0 && picked && !refused ? [byDefault] : choices;
+-  const ready = level !== undefined && promoteReady({ count, title, busy, refusal: refused });
++  const ready = promoteReady({ count, title, busy, refusal: refused });
+   return (
+     <form className="promote-form" aria-label="升級訊息" aria-busy={busy}
+       onSubmit={event => { event.preventDefault(); if (level && ready) onSubmit(promoteDraft({ target, title, note, choices, level })); }}

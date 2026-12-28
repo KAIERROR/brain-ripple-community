@@ -1,0 +1,14 @@
+# test: apps/bridge-mock/test/bridge.test.ts
+# expect-red: names the change-draft feature only while the service says it has them
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -358,7 +358,7 @@
+   async function heartbeatOnce() {
+     const enabled = options.computerUse ? await options.computerUse.enabled() : undefined;
+     // A server from before change_drafts_v1 refuses the whole heartbeat that names it.
+-    const features = options.features?.filter(feature => feature !== 'change_drafts_v1' || serverHasChangeDrafts);
++    const features = options.features?.filter(() => true);
+     const body = heartbeatRequest.parse({
+       accounts: options.accounts, running_task_ids: [...running.keys()].slice(0, 20),
+       ...(serverAcceptsCapabilities && { device_capabilities: options.deviceCapabilities }),

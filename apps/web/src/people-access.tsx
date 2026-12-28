@@ -394,10 +394,10 @@ function AdminLateNotice({ api, me, settings }: { api: MembersApi; me: string; s
 export type PeopleTab = 'people' | 'advanced';
 
 /** The page with its tabs. The changes waiting for a confirmation are read here: their number is on 「進階」 on every tab. */
-function PeopleTabs({ api, me, permissions, settings, channels, tab, onTab, onInvite, onSettings, onOrgUnits, onStale }: {
+function PeopleTabs({ api, me, permissions, settings, channels, tab, onTab, onInvite, onSettings, onOrgUnits, onAudit, onStale }: {
   api: MembersApi; me: string; permissions: MyPermissions; settings: TierSettings | undefined; channels: readonly Channel[];
   tab: PeopleTab; onTab: (tab: PeopleTab) => void; onInvite: () => void; onSettings: (settings: TierSettings) => void;
-  onOrgUnits: () => void; onStale: () => void;
+  onOrgUnits: () => void; onAudit: () => void; onStale: () => void;
 }) {
   const [changes, setChanges] = useState<TierChange[]>();
   const [changesProblem, setChangesProblem] = useState('');
@@ -428,7 +428,8 @@ function PeopleTabs({ api, me, permissions, settings, channels, tab, onTab, onIn
       <AdminLateNotice api={api} me={me} settings={settings} />
       {tab === 'advanced'
         ? <PeopleAdvanced api={api} me={me} settings={settings} changes={changes} changesProblem={changesProblem}
-          onChanges={readChanges} onSettings={onSettings} onPeople={() => { onTab('people'); }} onOrgUnits={onOrgUnits} onStale={onStale} />
+          onChanges={readChanges} onSettings={onSettings} onPeople={() => { onTab('people'); }} onOrgUnits={onOrgUnits}
+          onAudit={onAudit} onStale={onStale} />
         : <People api={api} me={me} permissions={permissions} settings={settings} channels={channels} onStale={onStale} />}
     </section>
   );
@@ -437,7 +438,7 @@ function PeopleTabs({ api, me, permissions, settings, channels, tab, onTab, onIn
 export function PeopleAccessPage({ permissions, tab = 'people', ...rest }: {
   api: MembersApi; me: string; permissions: MyPermissions | undefined; settings: TierSettings | undefined;
   channels: readonly Channel[]; tab?: PeopleTab; onTab: (tab: PeopleTab) => void; onInvite: () => void;
-  onSettings: (settings: TierSettings) => void; onOrgUnits: () => void; onStale: () => void;
+  onSettings: (settings: TierSettings) => void; onOrgUnits: () => void; onAudit: () => void; onStale: () => void;
 }) {
   // My permissions come from the permission service. While it does not answer, the admin still reads here what waits for it.
   if (!permissions) return <section className="content people-page">

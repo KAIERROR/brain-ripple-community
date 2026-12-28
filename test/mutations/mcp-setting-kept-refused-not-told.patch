@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: a keychain that refuses at the end leaves it off, and the server is told
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -274,7 +274,7 @@
+       } catch {
+         // As in prepare. It stays off, its keys go, and the server is told below.
+       }
+-      await turnOff(root, copy.has_keys ? named : now.state, entry);
++      await write(root, copy.has_keys ? named : now.state);
+       seen.set(id, { status: 'error', tools: [] });
+       throw new Refused('refused');
+     }

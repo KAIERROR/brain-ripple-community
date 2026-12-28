@@ -4,6 +4,9 @@ import {
 import type { BridgeEvent, BridgeFeature, DeviceCapability } from '@brain-ripple/contracts/bridge';
 import type { KbDocDetail, KbSearchResult, KbTree } from '@brain-ripple/contracts/kb';
 import type { BridgeStdinIdentity } from '@brain-ripple/contracts/desktop';
+import type {
+  ChangeDraftChannelResult, ChangeDraftCreate, ChangeDraftCreateResult, ChangeDraftPeopleResult,
+} from '@brain-ripple/contracts/change-drafts';
 import type { DriveReadResult, DriveSearchResult } from '@brain-ripple/contracts/drive';
 import type { MemoryBridgeSaveResult, MemoryBridgeSearchResult } from '@brain-ripple/contracts/memory';
 import type { tableCreate, TableDetail, TableList, TableQaPage, tableQaQuery, TableRefusal, TableRow, tableRowUpdate } from '@brain-ripple/contracts/tables';
@@ -11,8 +14,11 @@ import { attachmentMaxBytes } from '@brain-ripple/contracts/attachments';
 import { bridgeHeartbeatMs } from '@brain-ripple/contracts/policy';
 import { bridgeTakeoverState, takeoverPaths } from '@brain-ripple/contracts/takeover-payment';
 import type { ActionLevel } from '@brain-ripple/contracts/policy';
+import { cutForSending } from '@brain-ripple/contracts/text';
 import type { z } from 'zod';
 
+import { answersOnly, askableAgents, ownerAnswerMaxMs, withoutActions } from './agent-part.ts';
+import type { AgentSpeech, AgentSpeechResult } from './agent-part.ts';
 import { computerUseApproved } from './desktop-proof.ts';
 
 import { chooseAccount, parseScript, staffPlanReply, type AccountSummary, type BridgeTask, type ErrorKind } from './scenario.ts';
@@ -29,6 +35,8 @@ export type TakeoverAsk = Omit<Extract<BridgeEvent, { type: 'takeover_request' }
 /** done: the person pressed 「完成了，繼續」. unattended: a schedule or webhook run, nobody to ask. waited: another card of
  *  this person was open; it ended, and no card was made for this one. refused: no card for another reason. */
 export type TakeoverEnd = 'done' | 'unattended' | 'waited' | 'refused';
+export { askableAgents } from './agent-part.ts';
+export type { AgentSpeechResult } from './agent-part.ts';
 export type EventsResponse = z.infer<typeof eventsResponse>;
 export type BridgeExecution = (task: BridgeTask, tools: {
   signal: AbortSignal;
@@ -53,6 +61,9 @@ export type BridgeExecution = (task: BridgeTask, tools: {
   /** Asks the asker to choose (decision card) and waits for the answer; null when the service refused the card.
    *  A card left unanswered past its due time with on_timeout 'stay' keeps the run waiting. */
   requestDecision?: (card: DecisionCardAsk) => Promise<DecisionAnswer | null>;
+  /** Asks other Agents (only where askableAgents gives a list). Sent once, never again by itself; when the owner has to look
+   *  at the question first, it waits for the owner. */
+  askAgents?: (question: AgentSpeech) => Promise<AgentSpeechResult>;
   // ---- Takeover by the person ----
   /** Asks the asker to take over the Agent browser and waits for the card. Returns only when the Agent may go on as far
    *  as the service knows; cancelled ends the run as stopped, expired as on_hold. */
@@ -61,6 +72,8 @@ export type BridgeExecution = (task: BridgeTask, tools: {
   memory?: BridgeMemoryTools;
   /** The workspace's shared tables, always as the task's asker (undefined when the Bridge offers none). */
   tables?: BridgeTableTools;
+  /** Preparing one change to a person, for the asker to press: only when the claim says `change_drafts`. */
+  changeDrafts?: BridgeChangeDraftTools;
 }) => Promise<CompleteRequest>;
 
 export interface BridgeKbTools {
@@ -96,6 +109,17 @@ export interface BridgeTableTools {
   create(input: z.infer<typeof tableCreate>): Promise<TableCall<TableDetail>>;
   insert(tableId: string, rows: TableRow['cells'][]): Promise<TableCall<{ items: TableRow[] }>>;
   update(tableId: string, rowId: string, input: z.infer<typeof tableRowUpdate>): Promise<TableCall<TableRow>>;
+}
+
+/** What a change-draft call came to besides the service's own answer: `unavailable` this run has no such tools (any more),
+ *  `busy` still over the rate limit after waiting, `unsure` a card whose answer never came (it may be there). */
+export type ChangeDraftCall<T> = T | { outcome: 'unavailable' | 'bad_request' | 'busy' | 'unsure' };
+
+/** Looking people and channels up, and preparing one change (contracts changeDraftBridgePaths). Nothing here applies one. */
+export interface BridgeChangeDraftTools {
+  people(query: string): Promise<ChangeDraftCall<ChangeDraftPeopleResult>>;
+  channels(query: string): Promise<ChangeDraftCall<ChangeDraftChannelResult>>;
+  create(input: ChangeDraftCreate): Promise<ChangeDraftCall<ChangeDraftCreateResult>>;
 }
 
 export interface BridgeRepoTools {
@@ -137,6 +161,8 @@ export interface BridgeOptions {
   features?: BridgeFeature[];
   /** ≤ 3000 (contract bridgeHeartbeatMs). Default 1000 so a stop arrives quickly. */
   heartbeatMs?: number;
+  /** How long an Agent's question or answer waits for its owner's card. Default ownerAnswerMaxMs. */
+  ownerAnswerMs?: number;
   /** Tasks run at the same time. Default 5. */
   maxTasks?: number;
   /** [慢] runs slowSteps steps, one every slowStepMs. Default 30 × 1000 ms. */
@@ -149,6 +175,8 @@ export interface BridgeOptions {
   memory?: (taskId: string) => BridgeMemoryTools | undefined;
   /** Shared-table tools for a running task; `signal` ends a wait when the run ends. undefined = none. */
   tables?: (taskId: string, signal: AbortSignal) => BridgeTableTools | undefined;
+  /** Change-draft tools for a task whose claim offers them. undefined = none. */
+  changeDrafts?: (taskId: string, signal: AbortSignal) => BridgeChangeDraftTools | undefined;
   log?: (line: string) => void;
   /**
    * How the Bridge waits before retrying a 503 or a lost connection (task calls and claim). Default: a real, abortable
@@ -211,6 +239,9 @@ export function textPieces(text: string, size = 20000) {
   }
   return pieces;
 }
+
+/** The longest answer the contract takes from one Agent to another (agent_message). */
+const agentAnswerMax = 4000;
 
 /** Longest wait between retries of a 429, a 503 or a connection error (contract: ≤ 5 s). */
 export const maxRetryDelayMs = 5000;
@@ -335,18 +366,22 @@ export function startBridge(options: BridgeOptions): RunningBridge {
 
   // ---- Heartbeat ------------------------------------------------------------
   let serverAcceptsCapabilities = false;
+  let serverHasChangeDrafts = false;
   const takeoverWaiters: (() => void)[] = [];
   async function heartbeatOnce() {
     const enabled = options.computerUse ? await options.computerUse.enabled() : undefined;
+    // A server from before change_drafts_v1 refuses the whole heartbeat that names it.
+    const features = options.features?.filter(feature => feature !== 'change_drafts_v1' || serverHasChangeDrafts);
     const body = heartbeatRequest.parse({
       accounts: options.accounts, running_task_ids: [...running.keys()].slice(0, 20),
       ...(serverAcceptsCapabilities && { device_capabilities: options.deviceCapabilities }),
       ...(enabled !== undefined && { computer_use_enabled: enabled }),
       ...(desktopKeyMismatch && { desktop_key_mismatch: true }),
-      ...(options.features?.length && { features: options.features }),
+      ...(features?.length && { features }),
     });
     const answer = await required(request(bridgePaths.heartbeat, body, heartbeatResponse));
     serverAcceptsCapabilities = answer.device_capability_protocol === 1;
+    serverHasChangeDrafts = answer.change_draft_protocol === 1;
     options.onHeartbeat?.(answer);
     if (options.desktop) desktopKeyMismatch = answer.desktop_public_key !== options.desktop.desktop_public_key;
     if (enabled !== undefined) options.computerUse?.heard(enabled, Boolean(options.desktop) && !desktopKeyMismatch);
@@ -394,7 +429,10 @@ export function startBridge(options: BridgeOptions): RunningBridge {
       } catch (error) {
         if (stoppingNow() || failFatal(error)) break;
         // After an API rollback, a legacy server can reject the extension. Renegotiate on the next heartbeat.
-        if (error instanceof HttpError && error.status === 400) serverAcceptsCapabilities = false;
+        if (error instanceof HttpError && error.status === 400) {
+          serverAcceptsCapabilities = false;
+          serverHasChangeDrafts = false;
+        }
         // Any other answer (503, connection error, …) never stops the Bridge: keep the tasks and retry.
         wait = Math.min(heartbeatMs, retryDelay(failures));
         failures += 1;
@@ -448,11 +486,12 @@ export function startBridge(options: BridgeOptions): RunningBridge {
   }
 
   /**
-   * The memory and table tools of one run, held to the contract like every task call: 503 and lost
-   * connections are retried (backoff ≤ 5 s); 401, 403, 404 and 409 stop the run and reach endTask (401 stops the
-   * Bridge). A `refused` answer is no error: the runner tells the model the fixed sentence.
+   * The memory, table and change-draft tools of one run. An error that a tool throws is handled like on every task
+   * call: 503 and lost connections are retried (backoff ≤ 5 s); 401, 403, 404 and 409 stop the run and reach endTask
+   * (401 stops the Bridge). The table and change-draft clients answer some of these themselves instead of throwing.
+   * A `refused` answer is no error: the runner tells the model the fixed sentence.
    */
-  function taskCall(taskId: string, kind: 'memory' | 'table', abort: AbortController, ended: { error?: Error }) {
+  function taskCall(taskId: string, kind: 'memory' | 'table' | 'change draft', abort: AbortController, ended: { error?: Error }) {
     return async <T>(what: string, work: () => Promise<T>) => {
       try {
         return await retrying(`${taskId}: ${kind} ${what}`, work, abort.signal);
@@ -486,7 +525,18 @@ export function startBridge(options: BridgeOptions): RunningBridge {
     };
   }
 
-  async function runTask(task: BridgeTask, abort: AbortController) {
+  /** Like the tables: a card that may be there is `unsure`, never thrown, so a retry here never asks for a second one. */
+  function taskChangeDrafts(taskId: string, tools: BridgeChangeDraftTools, abort: AbortController, ended: { error?: Error }): BridgeChangeDraftTools {
+    const call = taskCall(taskId, 'change draft', abort, ended);
+    return {
+      people: (query) => call('people', () => tools.people(query)),
+      channels: (query) => call('channels', () => tools.channels(query)),
+      create: (input) => call('create', () => tools.create(input)),
+    };
+  }
+
+  async function runTask(claimed: BridgeTask, abort: AbortController) {
+    const task = withoutActions(claimed);
     const { signal } = abort;
     const stream = task.stream ? textStream(task.task_id, signal) : undefined;
     const draft = { text: '', streamed: '' };
@@ -548,6 +598,8 @@ export function startBridge(options: BridgeOptions): RunningBridge {
         const memory = memoryTools && taskMemory(task.task_id, memoryTools, abort, ended);
         const tableTools = options.tables?.(task.task_id, signal);
         const tables = tableTools && taskTables(task.task_id, tableTools, abort, ended);
+        const draftTools = task.change_drafts ? options.changeDrafts?.(task.task_id, signal) : undefined;
+        const changeDrafts = draftTools && taskChangeDrafts(task.task_id, draftTools, abort, ended);
         const result = await options.execute(task, {
           signal,
           emit,
@@ -574,6 +626,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
           ...(drive && { drive }),
           ...(memory && { memory }),
           ...(tables && { tables }),
+          ...(changeDrafts && { changeDrafts }),
           // Like a Computer Use step: only on local tasks of a Bridge with a desktop key.
           ...(task.local === true && options.desktop && {
             requestTakeover: (card: TakeoverAsk) => requestTakeover(task.task_id, abort, ended, () => emit([{ type: 'takeover_request', ...card }])),
@@ -581,10 +634,17 @@ export function startBridge(options: BridgeOptions): RunningBridge {
           ...dm,
           onInstruction,
           onDispatchUpdate,
-          requestDecision: decide,
+          ...(answersOnly(task) ? { requestAction: () => Promise.resolve(false) } : { requestDecision: decide }),
+          ...(askableAgents(task) && { askAgents: (question: AgentSpeech) => sendSpeech(task.task_id, abort, ended, question) }),
         });
         if (ended.error !== undefined) throw ended.error;
         await stream?.flush();
+        const answer = task.a2a?.role === 'reply' && result.status === 'succeeded' ? cutForSending(result.text.trim(), agentAnswerMax) : '';
+        // Only a finished answer goes to the Agent that asked. The text also stays in the result, unless the task ends here.
+        if (answer) {
+          const sent = await sendSpeech(task.task_id, abort, ended, { type: 'agent_message', to_agent_ids: [], body: answer });
+          log(`${task.task_id}: answer to another Agent: ${sent.outcome}`);
+        }
         await complete(task.task_id, kept() ? onHold(result) : result);
       } catch (error) {
         if (ended.error !== undefined) throw ended.error;
@@ -730,6 +790,56 @@ export function startBridge(options: BridgeOptions): RunningBridge {
         if (classifyFailure(cause) === 'task_final' || failFatal(cause)) return;
         log(`${task.task_id}: could not report stop: ${(cause as Error).message}`);
       });
+    }
+  }
+
+  /**
+   * One question or answer between Agents. Sent once: the service cannot tell a repeat from a second message, and after a lost
+   * reply the Bridge does not know whether it is in the channel. 401, 403, 404 and 409 end the task as usual.
+   */
+  async function sendSpeech(taskId: string, abort: AbortController, ended: { error?: Error }, speech: AgentSpeech): Promise<AgentSpeechResult> {
+    const { signal } = abort;
+    if (signal.aborted) throw new Stopped();
+    const body = eventsRequest.parse({ events: [speech] });
+    // An answer to an earlier card of this task is not for this one.
+    pendingDecisions.delete(taskId);
+    let result: EventsResponse['results'][number] | undefined;
+    try {
+      result = (await required(request(bridgePaths.events(taskId), body, eventsResponse))).results[0];
+    } catch (error) {
+      if (abort.signal.aborted) throw new Stopped();
+      if (['revoked', 'task_gone', 'task_final'].includes(classifyFailure(error))) {
+        ended.error = error instanceof Error ? error : new Error(String(error));
+        abort.abort();
+        throw error;
+      }
+      log(`${taskId}: ${speech.type}: no clear answer, not sent again (${error instanceof HttpError ? error.message : 'connection'})`);
+      return { outcome: 'unsure' };
+    }
+    if (result?.outcome === 'posted') return { outcome: 'posted', refused: result.refused_count ?? 0, ...(result.answer && { answer: result.answer }) };
+    if (result?.outcome === 'denied') return { outcome: 'denied', reason: result.error_kind };
+    if (result?.outcome !== 'confirm_card') return { outcome: 'unsure' };
+    const answered = await ownerAnswer(taskId, signal);
+    if (answered?.outcome !== 'answered') return { outcome: 'dropped' };
+    if (answered.option_id === 'approve') return { outcome: 'approved' };
+    return answered.option_id === 'revise' ? { outcome: 'rewrite', note: answered.note } : { outcome: 'dropped' };
+  }
+
+  /** The owner's answer on the card of a question or an answer; undefined when none came in time (the service does not tell the Bridge). */
+  async function ownerAnswer(taskId: string, signal: AbortSignal) {
+    const limit = new AbortController();
+    const end = () => { limit.abort(); };
+    signal.addEventListener('abort', end, { once: true });
+    if (signal.aborted) end();
+    const timer = setTimeout(end, options.ownerAnswerMs ?? ownerAnswerMaxMs);
+    try {
+      return await waitForDecision(taskId, limit.signal);
+    } catch (error) {
+      if (signal.aborted) throw error;
+      return undefined;
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', end);
     }
   }
 

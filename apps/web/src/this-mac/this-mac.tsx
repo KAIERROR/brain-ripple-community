@@ -15,6 +15,7 @@ import { ExtensionSettings } from './extensions.tsx';
 import { FolderSettings } from './folders.tsx';
 import { currentGrants, revokeThenReload } from './grants-api.ts';
 import type { Grant, GrantsApi } from './grants-api.ts';
+import { currentMcp } from './mcp-switch.ts';
 import { WorkLimitsSettings } from './work-limits.tsx';
 
 const tabs = [
@@ -61,6 +62,7 @@ export function ThisMacSettings({ desktop: given, grants: givenGrants, serverPag
 }) {
   const [desktop] = useState(() => given ?? currentDesktop());
   const [grants] = useState(() => givenGrants ?? currentGrants());
+  const [mcp] = useState(currentMcp);
   const [serverPage] = useState(() => givenServerPage ?? serverPageInApp());
   const [tab, setTab] = useState<Tab>(firstTab);
   return (
@@ -78,7 +80,7 @@ export function ThisMacSettings({ desktop: given, grants: givenGrants, serverPag
           {tab === 'folders' && <FolderSettings desktop={desktop} />}
           {tab === 'computer' && (serverPage ? <ServerPageComputerUse grants={grants} />
             : <ComputerUseSettings desktop={desktop} grants={grants} />)}
-          {tab === 'extensions' && <ExtensionSettings desktop={desktop} />}
+          {tab === 'extensions' && <ExtensionSettings desktop={desktop} server={mcp} />}
           {tab === 'limits' && <WorkLimitsSettings desktop={desktop} />}
         </>
       )}

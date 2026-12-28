@@ -317,7 +317,21 @@ export class DecisionCards {
     const candidates = (await sql<{ task_id: string }>`select task_id from decision_cards where tenant_id = ${session.tenantId}
       and origin_user_id = ${session.userId} and status = 'pending' and due_at <= now()`.execute(tx)).rows;
     if (candidates.length === 0) return;
-    await this.o.lockDependents(tx, session, await this.o.lockTasks(tx, session, candidates.map((row) => row.task_id), true));
+    const locked = await this.o.lockTasks(tx, session, candidates.map((row) => row.task_id), true);
+    // The tasks a timeout cancels below, whose questions to other Agents stop with them and their open descendants, as in
+    // POST /tasks/{id}/cancel. In one call, before lockDependents: an answer and the ask group sweep lock the groups
+    // first, then the asking Agent's row and the audit log.
+    const cancelled = (await sql<{ task_id: string }>`select c.task_id from decision_cards c
+      join agent_tasks t on t.tenant_id = c.tenant_id and t.id = c.task_id
+      where c.tenant_id = ${session.tenantId} and c.origin_user_id = ${session.userId}
+        and c.status = 'pending' and c.due_at <= now()
+        and c.on_timeout = 'cancel'
+        and t.status = 'awaiting_decision'`.execute(tx)).rows;
+    if (cancelled.length > 0) {
+      const stopping = await this.o.lockTasks(tx, session, cancelled.map((row) => row.task_id), true);
+      await sql`select br_a2a_asks_cancelled(${stopping}::text[])`.execute(tx);
+    }
+    await this.o.lockDependents(tx, session, locked);
     const due = (await sql<CardRow>`select * from decision_cards where tenant_id = ${session.tenantId}
       and origin_user_id = ${session.userId} and status = 'pending' and due_at <= now()
       order by task_id, id for update`.execute(tx)).rows;

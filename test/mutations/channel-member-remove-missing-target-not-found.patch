@@ -1,0 +1,14 @@
+# test: apps/api/test/channel-member-leave.integration.ts
+# expect-red: the owner takes a plain member out: the row goes, the change is audited and the person is told
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -503,7 +503,7 @@
+     .execute(tx);
+   const target = (await sql<{ role: 'owner' | 'member' }>`select role from channel_members
+     where tenant_id = ${session.tenantId} and channel_id = ${channelId} and user_id = ${userId}`.execute(tx)).rows.at(0);
+-  if (!target) throw new ApiError('NOT_FOUND');
++  if (!target && false) throw new ApiError('NOT_FOUND');
+   if (!self && target.role !== 'member') throw new ApiError('FORBIDDEN', '頻道擁有者不能被別人移出。');
+   if (self && target.role === 'owner') {
+     const owners = (await sql<{ n: string }>`select count(*) as n from channel_members where tenant_id = ${session.tenantId}

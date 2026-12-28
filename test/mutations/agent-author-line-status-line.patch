@@ -1,0 +1,17 @@
+# test: apps/api/test/orchestration.integration.ts
+# expect-red: internal Agent summaries keep work details private in history, push, and compiled context
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index 736c6fe2..fdef444d 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -731,8 +731,8 @@ export class Orchestrator {
+     for (const message of shown) {
+       read.channels.push(message.channel_id);
+       // author_id of an Agent's message: the person whose task it is or, for the server's answer, the asked Agent's owner.
+-      const author = message.agent_id === null ? message.author_id
+-        : 'Agent ' + message.agent_id + '（交辦人 ' + message.author_id + '）';
++      const author = (message.agent_id ?? message.via_agent_id) === null ? message.author_id
++        : 'Agent ' + (message.agent_id ?? message.via_agent_id) + '（交辦人 ' + message.author_id + '）';
+       items.push({ ref: 'message:' + message.id, text: asData('message', message.id,
+         '頻道 ' + message.channel_id + '／作者 ' + author + '／主題 ' + topicOnTheLine(message.topic) + '\n' + message.body
+         + (message.file_count > 0 ? '\n' + messageFilesForAgent(message.file_count) : '')) });

@@ -1,0 +1,14 @@
+# test: apps/api/test/departed-export.integration.ts
+# expect-red: the sync writer may not choose the version: only leaving and coming back set it
+diff --git a/apps/api/migrations/201-kb-departed-export-version.sql b/apps/api/migrations/201-kb-departed-export-version.sql
+index 2de9f566..f3dfbbb6 100644
+--- a/apps/api/migrations/201-kb-departed-export-version.sql
++++ b/apps/api/migrations/201-kb-departed-export-version.sql
+@@ -35,7 +35,5 @@ CREATE FUNCTION br_kb_docs_departed_rev_guard() RETURNS trigger
+     RETURN NEW;
+   END $$;
+ REVOKE ALL ON FUNCTION br_kb_docs_departed_rev_guard() FROM PUBLIC;
+-CREATE TRIGGER kb_docs_departed_rev_insert BEFORE INSERT ON kb_docs
+-  FOR EACH ROW WHEN (NEW.departed_rev IS NOT NULL) EXECUTE FUNCTION br_kb_docs_departed_rev_guard();
+ CREATE TRIGGER kb_docs_departed_rev_update BEFORE UPDATE ON kb_docs
+   FOR EACH ROW WHEN (NEW.departed_rev IS DISTINCT FROM OLD.departed_rev) EXECUTE FUNCTION br_kb_docs_departed_rev_guard();

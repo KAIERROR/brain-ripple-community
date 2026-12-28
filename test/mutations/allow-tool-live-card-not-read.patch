@@ -1,0 +1,13 @@
+# test: apps/web/e2e/k5-human-click.spec.ts
+# expect-red: MCP 核准卡：開卡的那台 Mac 才有整段對話的按鈕
+diff --git a/apps/web/src/use-agents.ts b/apps/web/src/use-agents.ts
+--- a/apps/web/src/use-agents.ts
++++ b/apps/web/src/use-agents.ts
+@@ -146,7 +146,6 @@
+         break;
+       case 'approval.requested':
+         setApprovals(current => upsert(current, event.approval));
+-        void readToolMac(event.approval, () => api.approvals(), setApprovals);
+         break;
+       case 'approval.decided':
+         setApprovals(current => current.filter(item => item.id !== event.approval.id));

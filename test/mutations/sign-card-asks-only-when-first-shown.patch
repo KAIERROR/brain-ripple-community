@@ -1,0 +1,14 @@
+# test: apps/web/src/proof-needed-check.test.tsx
+# expect-red: 卡片變成在等人時再問一次要不要證明；清單裡在等的那幾筆變了也再問
+diff --git a/apps/web/src/human-press.ts b/apps/web/src/human-press.ts
+--- a/apps/web/src/human-press.ts
++++ b/apps/web/src/human-press.ts
+@@ -104,7 +104,7 @@ export const signedInAs = () => signer;
+ export function useProofNeededCheck(waiting: boolean | string) {
+   useEffect(() => {
+     if (waiting && isTauri()) void refreshProofNeeded();
+-  }, [waiting]);
++  }, []);
+ }
+ 
+ /** The press of a Mac that signs nothing for this person: the app confirms the click itself, and the server decides

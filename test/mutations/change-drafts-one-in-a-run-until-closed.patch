@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: one run prepares one draft, also after
+diff --git a/apps/api/src/change-drafts.ts b/apps/api/src/change-drafts.ts
+--- a/apps/api/src/change-drafts.ts
++++ b/apps/api/src/change-drafts.ts
+@@ -150,7 +150,7 @@
+   async create(tx: DbTransaction, session: DbSession, task: TaskRow, input: ChangeDraftCreate): Promise<z.input<typeof changeDraftCreateResult>> {
+     if (!await this.open(tx, session, task)) return this.refuse(tx, session, task, 'not_here', input.kind);
+     // One card per run, a cancelled one too. The task's row is held, so two calls at once are counted one after the other.
+-    if ((await sql`select 1 from staff_change_drafts where tenant_id = ${session.tenantId} and task_id = ${task.id} limit 1`
++    if ((await sql`select 1 from staff_change_drafts where tenant_id = ${session.tenantId} and task_id = ${task.id} and status = 'open' limit 1`
+       .execute(tx)).rows.length > 0) return this.refuse(tx, session, task, 'one_per_run', input.kind);
+     await expireDrafts(tx, this.audit, session.tenantId);
+     const to = input.kind === 'tier' ? input.to_tier : input.kind === 'invite' ? input.tier : null;

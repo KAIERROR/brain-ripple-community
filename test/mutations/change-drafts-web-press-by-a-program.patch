@@ -1,0 +1,14 @@
+# test: apps/web/src/change-drafts.test.tsx
+# expect-red: a press that the desktop app does not take as a person
+diff --git a/apps/web/src/change-drafts.tsx b/apps/web/src/change-drafts.tsx
+--- a/apps/web/src/change-drafts.tsx
++++ b/apps/web/src/change-drafts.tsx
+@@ -212,7 +212,7 @@
+   const press = <Answer,>(human: (event: ButtonClick) => Promise<Answer>, action: (answer: Answer) => Promise<void>) => (event: ButtonClick) => {
+     if (sending.current) return;
+     sending.current = true;
+-    const checked = human(event);
++    const checked = Promise.resolve(undefined as Answer);
+     setBusy(true);
+     setError('');
+     checked.then(action).catch((problem: unknown) => {

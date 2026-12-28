@@ -1,0 +1,14 @@
+# test: apps/bridge/test/ask-tools.test.ts
+# expect-red: the sentences say what is known, and no more
+diff --git a/apps/bridge/src/ask-tools.ts b/apps/bridge/src/ask-tools.ts
+--- a/apps/bridge/src/ask-tools.ts
++++ b/apps/bridge/src/ask-tools.ts
+@@ -23,7 +23,7 @@
+ const waitsElsewhere = '回覆收齊後會另外整理，現在不用等。請結束這次工作，說明問了誰。';
+ export const askAnswers = {
+   sent: (refused: number) => (refused > 0 ? '已送出，有 ' + String(refused) + ' 個沒有送到。' : '已送出。') + waitsElsewhere,
+-  approved: '主人已核准，問題已送出，可能有對象沒有收到。' + waitsElsewhere,
++  approved: '主人已核准，問題已送出。' + waitsElsewhere,
+   rewrite: (note: string) => '主人要你改寫，可以再送一次。' + (note ? '主人的附註：' + note : ''),
+   dropped: '主人沒有同意送出，' + askNoMore,
+   usedUp: '提問次數已達上限，這次不能再問。請用現有資料回答，並說明還缺什麼。',

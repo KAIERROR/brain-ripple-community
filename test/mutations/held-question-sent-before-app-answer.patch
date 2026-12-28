@@ -1,0 +1,16 @@
+# test: apps/web/src/held-question-card.test.tsx
+# expect-red: a press the desktop app does not take as the person's own sends nothing
+diff --git a/apps/web/src/cards/decision-card.tsx b/apps/web/src/cards/decision-card.tsx
+--- a/apps/web/src/cards/decision-card.tsx
++++ b/apps/web/src/cards/decision-card.tsx
+@@ -61,8 +61,8 @@
+   const pressHeld = (event: ButtonClick, action: (proof?: string) => Promise<void>, answer?: string) => {
+     if (sending.current) return;
+     sending.current = true;
+-    act(answer === undefined ? pressedByHuman('decide', event)
+-      : signedByHuman('decide', { kind: 'decision', id: card.id, answer, issued_at: card.created_at }, event), action);
++    void pressedByHuman('decide', event).catch(() => undefined);
++    act(Promise.resolve(answer), action);
+   };
+ 
+   if (state === 'answered' || state === 'stopped') {

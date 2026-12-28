@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: nothing takes the mark off a task again
+diff --git a/apps/api/migrations/189-staff-change-drafts.sql b/apps/api/migrations/189-staff-change-drafts.sql
+--- a/apps/api/migrations/189-staff-change-drafts.sql
++++ b/apps/api/migrations/189-staff-change-drafts.sql
+@@ -9,7 +9,7 @@
+ CREATE FUNCTION br_task_people_stays() RETURNS trigger LANGUAGE plpgsql
+   SET search_path = pg_catalog, public, pg_temp
+   AS $$ BEGIN
+-    NEW.people_touched := OLD.people_touched OR NEW.people_touched;
++    NEW.people_touched := NEW.people_touched;
+     RETURN NEW;
+   END $$;
+ CREATE TRIGGER agent_tasks_people_stays BEFORE UPDATE OF people_touched ON agent_tasks

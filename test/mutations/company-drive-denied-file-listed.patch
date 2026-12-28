@@ -1,0 +1,15 @@
+# test: apps/api/test/company-drive.integration.ts
+# expect-red: a file this connection may not read is in no list and answers like a missing one
+diff --git a/apps/api/src/company-drive.ts b/apps/api/src/company-drive.ts
+index 9ae0f4aea..dd52dae3b 100644
+--- a/apps/api/src/company-drive.ts
++++ b/apps/api/src/company-drive.ts
+@@ -104,7 +104,7 @@ export function fixtureCompanyDrive(files: readonly FixtureCompanyFile[], pageSi
+       const folder = find(link, folderId);
+       if (folder?.mime !== driveFolderType) throw new DriveUnavailableError('not_found');
+       if (folder.trouble === 'breaks') throw new DriveUnavailableError('drive_error');
+-      const inside = items.filter((item) => item.parent === folderId && item.trouble !== 'denied');
++      const inside = items.filter((item) => item.parent === folderId);
+       const from = page === null ? 0 : Number(page);
+       if (!Number.isInteger(from) || from < 0) throw new DriveUnavailableError('drive_error');
+       const to = from + pageSize;

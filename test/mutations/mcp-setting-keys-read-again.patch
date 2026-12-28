@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: the first reading turns nothing on; only what the server agreed to does, from that reading
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -264,7 +264,7 @@
+       try {
+         if (copy.has_keys && !entry.accepted) {
+           await saveExtensions(root, named);
+-          await store.save(id, entry.server_key, copy.keys);
++          await store.save(id, entry.server_key, (source?.launch() ?? copy).keys);
+         }
+         const state = { ...now.state, mcp_servers: now.state.mcp_servers.map(item => (item === entry ? on : item)),
+           keys_left: now.state.keys_left.filter(item => item.id !== id) };

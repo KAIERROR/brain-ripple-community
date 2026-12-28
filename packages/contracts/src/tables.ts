@@ -126,6 +126,7 @@ export const tableRefusal = z.enum([
   'needs_level', // the task's action limit is below A2; the model asks the asker with request_level_raise
   'level_down', // the table's level is below the task's current level: what the task read must not go into it
   'personal_only', // the task used the asker's local files or read what not the whole company may read: only the asker's personal tables
+  'people_looked_up', // the task looked colleagues or channels up for a change draft: no table at all, the asker's own included
 ]);
 export type TableRefusal = z.infer<typeof tableRefusal>;
 export const tableRefusalMessages: Record<TableRefusal, string> = {
@@ -142,6 +143,7 @@ export const tableRefusalMessages: Record<TableRefusal, string> = {
   needs_level: '寫入資料表需要 A2 動作權限，這個工作目前不夠。請用 request_level_raise 請提問人放寬到 A2，核准後再寫。',
   level_down: '這個工作已經讀過等級較高的資料，不能寫進等級較低的表。請改寫進等級不低於工作目前等級的表，或請提問人自己處理。',
   personal_only: '這個工作可能用到不是全公司都能看的資料，只能寫進提問人自己的個人表。要寫進其他表，請提問人自己在網頁上填。',
+  people_looked_up: '這個工作查過同事或頻道的名單，不能寫進任何資料表，個人表也不行。請直接回答提問人；要寫進表裡，請提問人自己在網頁上填。',
 };
 /** 409 stale_row body: the usual error plus the row as it is now. */
 export const tableStaleRowError = z.object({

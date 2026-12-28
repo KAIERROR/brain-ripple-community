@@ -1,0 +1,14 @@
+# test: apps/bridge/test/ask-tools.test.ts
+# expect-red: does not move from Claude to Codex when Claude is used up
+diff --git a/apps/bridge/src/codex.ts b/apps/bridge/src/codex.ts
+--- a/apps/bridge/src/codex.ts
++++ b/apps/bridge/src/codex.ts
+@@ -81,7 +81,7 @@
+ 
+ export function codexCovers(task: Run['task'], tools: Run['tools']) {
+   const mayRaise = Boolean(tools.requestLevelRaise) && actionLevelRank[task.action_level] < actionLevelRank.A2;
+-  return task.action_level !== 'A3' && !askableAgents(task) && !tools.kb && !tools.drive && !tools.repo && !tools.tables
++  return task.action_level !== 'A3' && !tools.kb && !tools.drive && !tools.repo && !tools.tables
+     && !tools.changeDrafts && !mayRaise;
+ }
+ 

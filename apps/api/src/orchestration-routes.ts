@@ -41,6 +41,7 @@ import {
 import { mcpCallLevel, mcpCardHolds } from './mcp-accepted.ts';
 import { mcpArgsText, mcpCardDetail, mcpLevelFor, mcpMatchText, mcpRefusal, mcpToolBridges, saysMcp } from './mcp-calls.ts';
 import { mcpCallTarget } from './mcp-risk-table.ts';
+import { mayPrepareDrafts } from './change-drafts.ts';
 import type { DbSession, DbTransaction } from './db.ts';
 import { ApiError, errorBody, readBody } from './http.ts';
 import { bridgeSlotLimits, bridgeSlots } from './bridge-slots.ts';
@@ -52,6 +53,7 @@ import {
   toStaffMessage, toTask,
 } from './orchestration.ts';
 import type { AgentMemory } from './memory-routes.ts';
+import { retryDeadlockOnce } from './message-removal.ts';
 import type { ActionChecks, HandoffChecks, Orchestrator, SourceDoc, TaskRow } from './orchestration.ts';
 import { agentIdFormat, approvalMatch, ceilingOf, lockAgentAsks, memoryAllowed, mentionLimit, workItemIdFormat } from './orchestration.ts';
 import type { A2aAskResult, A2aClaimReason, A2aReason, A2aReplyReason, A2aReplyResult } from './orchestration.ts';
@@ -151,6 +153,8 @@ export interface OrchestrationRouteOptions {
   /** Claim long poll. Default 25 s. */
   claimWaitMs?: number;
   attachmentRetentionDays?: number | null;
+  /** The staff agents may prepare changes (change-drafts.ts). Default off. */
+  staffChangeDrafts?: boolean;
 }
 
 const engineNames: Readonly<Record<string, string>> = { claude: 'Claude', codex: 'Codex' };
@@ -667,7 +671,7 @@ async function lockActiveBridge(tx: DbTransaction, { session, bridgeId }: Bridge
 const bridgeLimit = bodyLimit({ maxSize: 4 * 1024 * 1024, onError: (c) => c.json(errorBody('PAYLOAD_TOO_LARGE'), 413) });
 
 export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGate, dispatch, dispatchTasks, audit, bridgeGate,
-  tokenPepper, claimWaitMs = 25_000, attachmentRetentionDays = null }: OrchestrationRouteOptions) {
+  tokenPepper, claimWaitMs = 25_000, attachmentRetentionDays = null, staffChangeDrafts = false }: OrchestrationRouteOptions) {
   const routes = new Hono<{ Variables: { bridge: BridgeSession } }>();
   const requestToken = (c: { req: { header: (name: string) => string | undefined } }) =>
     /^Bearer ([A-Za-z0-9_-]{32,128})$/.exec(c.req.header('authorization') ?? '')?.[1];
@@ -835,6 +839,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
       const words = { approved: 'approve', rejected: 'reject', kept: 'keep_draft' } as const;
       return {
         device_capability_protocol: 1,
+        ...(staffChangeDrafts && { change_draft_protocol: 1 as const }),
         cancel_task_ids: cancel,
         desktop_public_key: paired.desktop_key,
         ...(takeover.waiting && { takeover_waiting: true }),
@@ -1028,6 +1033,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
           ...(memoryFields && { memory: memoryFields }),
           ...localFields,
           external_services: await externalServices(tx, session.tenantId),
+          ...(staffChangeDrafts && await mayPrepareDrafts(tx, session, row) && { change_drafts: true }),
         });
         const resuming = row.status === 'waiting_quota';
         const fromKb = dataLevelRank[kbLevel]
@@ -1392,7 +1398,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
     const parsed = await parse(c.req.raw, eventsRequest);
     const token = requestToken(c);
     const mask = (text: string) => o.maskEngineOutput(text, { bridgeToken: token });
-    const { value: { events }, counts } = o.maskEngineOutput({ events: parsed.events.map((event): BridgeEvent =>
+    const { value: { events }, counts: maskedCounts } = o.maskEngineOutput({ events: parsed.events.map((event): BridgeEvent =>
       event.type === 'text_delta' ? { ...event, text: '' } : event.type === 'action_request' && event.computer_use
         ? { type: event.type, level: 'A3', action: 'computer_use.' + event.computer_use.act, detail: event.detail,
           computer_use: event.computer_use, ...(event.allowed_by && { allowed_by: event.allowed_by }),
@@ -1400,7 +1406,11 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
       { bridgeToken: token });
     const localTouched = parsed.local_touched;
     const cloudStarts: string[] = [];
-    const results = await o.streams.serial(taskId, async () => {
+    // Redone once from the start when Postgres asks for it: every check is asked again, and each try starts
+    // from the same masked counts and kept text, with no cloud start. Inside the task's turn: no later batch comes between.
+    const results = await o.streams.serial(taskId, () => retryDeadlockOnce(async () => {
+      const counts = { ...maskedCounts };
+      cloudStarts.length = 0;
       let tail = o.streams.tail(taskId);
       const written = await o.run(session, async (tx) => {
         const before = await readTaskRow(tx, session, taskId);
@@ -1623,7 +1633,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
       });
       o.streams.commit(taskId, written === false ? '' : tail);
       return written;
-    });
+    }));
     if (results === false) throw new ApiError('FORBIDDEN');
     for (const id of cloudStarts) o.cloud.start(session, id);
     // Cards the Agent sent out, sent on, gave back or stopped in this batch.

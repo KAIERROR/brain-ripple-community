@@ -1,0 +1,15 @@
+# test: apps/web/src/cards/allow-app.test.tsx
+# expect-red: a step card above the newest new-conversation line
+diff --git a/apps/web/src/cards/card-rules.ts b/apps/web/src/cards/card-rules.ts
+index 7baab59e..d278dd4c 100644
+--- a/apps/web/src/cards/card-rules.ts
++++ b/apps/web/src/cards/card-rules.ts
+@@ -230,7 +230,7 @@ export function allowAppMac(
+  *  br_task_conversation: no 「＋ 新對話」 after the message that asked. */
+ export function inCurrentConversation(asked: readonly { id: string; context_start?: boolean | undefined }[], id: string): boolean {
+   const at = asked.findIndex(item => item.id === id);
+-  return at >= 0 && !asked.slice(at + 1).some(item => item.context_start);
++  return at >= 0 && !asked.slice(at).some(item => item.context_start);
+ }
+ 
+ export const paymentBoundNotice = `只付給上面的網站、照上面的總額。付款頁的網址或金額不一樣，這次核准就作廢，會再問你一次。核准後 ${String(paymentApprovalMinutes)} 分鐘內有效，只能用一次。`;
