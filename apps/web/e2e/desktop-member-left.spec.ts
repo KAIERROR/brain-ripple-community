@@ -22,7 +22,7 @@ const question = (page: Page, name: string) => page.getByRole('alertdialog', { n
 async function pictures(page: Page, name: string, asked: Locator) {
   for (const [size, width, height] of [['wide', 1120, 760], ['narrow', 720, 540]] as const) {
     await page.setViewportSize({ width, height });
-    await asked.scrollIntoViewIfNeeded();
+    await asked.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
     await picture(page, `${name}-${size}`, [asked]);
   }
 }
