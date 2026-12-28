@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a message sent at once that fails does not touch what was typed and chosen since; it stays in the list with its limit
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index d445bef..27d7245 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -484,7 +484,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+         }
+       }, () => {
+         const lost = attachmentLost(failure);
+-        if (!occupied()) {
++        if (failure) {
+           fill(lost ? { ...kept, files: [], notes: [...kept.notes, 'files'] } : kept);
+           return;
+         }

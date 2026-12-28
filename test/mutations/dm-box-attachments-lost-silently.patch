@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: attachments do not outlive the page, and the box says so when it is opened again
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index d445bef..01abb79 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -119,7 +119,6 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+     mounted.current = true;
+     // The attachments were in the screen that closed.
+     const kept = readBox(draftStore.get(boxKey));
+-    if (kept.attached && filesNow.current.length === 0) draftStore.set(boxKey, writeBox({ ...kept, attached: false, notes: [...kept.notes, 'files'] }));
+     return () => { mounted.current = false; };
+   }, [boxKey]);
+   // An emptied box has nothing left to check.
