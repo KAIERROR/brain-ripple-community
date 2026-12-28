@@ -1,0 +1,19 @@
+# test: apps/desktop/src-tauri/tests/this_bridge.rs
+# expect-red: a page that may not ask is refused before anything else
+diff --git a/apps/desktop/src-tauri/src/computer_use_app.rs b/apps/desktop/src-tauri/src/computer_use_app.rs
+index 6a830a7e4b..5e1fa4bf22 100644
+--- a/apps/desktop/src-tauri/src/computer_use_app.rs
++++ b/apps/desktop/src-tauri/src/computer_use_app.rs
+@@ -453,10 +453,11 @@ pub fn this_bridge(
+     window: WebviewWindow,
+     state: State<'_, ComputerUse>,
+ ) -> Result<ThisBridge, &'static str> {
++    let told = state.this_bridge()?;
+     if !crate::may_know_bridge(&window) {
+         return Err("refused");
+     }
+-    state.this_bridge()
++    Ok(told)
+ }
+ 
+ /// Contract `desktopConfirm`.
