@@ -417,8 +417,12 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
           if (back && (!retryAt || back < retryAt)) retryAt = back;
         }
       } finally {
-        if (!paths) await rm(cwd, { recursive: true, force: true });
-        else for (const file of files.values()) await rm(join(cwd, file.name), { force: true });
+        // What cannot be deleted is counted, not thrown: the result of this try, or its error, stays the same.
+        let left = 0;
+        const kept = () => { left += 1; };
+        if (!paths) await rm(cwd, { recursive: true, force: true }).catch(kept);
+        else for (const file of files.values()) await rm(join(cwd, file.name), { force: true }).catch(kept);
+        if (left > 0) console.warn('[bridge] ' + task.task_id + ': files or folders not deleted: ' + String(left));
       }
     }
     if (quotaSeen && lastAttempt) return {

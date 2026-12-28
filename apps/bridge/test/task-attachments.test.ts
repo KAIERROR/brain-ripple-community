@@ -93,8 +93,9 @@ describe('saving the attachments of a task', () => {
     const { saved, found, run } = await conversation('folder');
     await mkdir(saved);
     await writeFile(join(saved, 'notes.md'), 'as it was');
-    await Promise.allSettled([run()]);
+    const [ended] = await Promise.allSettled([run()]);
     expect(await readFile(join(saved, 'notes.md'), 'utf8').catch(() => 'gone')).toBe('as it was');
+    expect(ended).toMatchObject({ status: 'fulfilled', value: { status: 'failed', error_kind: 'other' } });
     expect(found).toEqual([]);
   });
 });
