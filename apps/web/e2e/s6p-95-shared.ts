@@ -1,12 +1,13 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { meView } from '@brain-ripple/contracts/auth';
 import { channelRecord, dmMessageRecord, dmRecord, messageRecord } from '@brain-ripple/contracts/chat';
 import { serverEvent } from '@brain-ripple/contracts/realtime';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
-import type { APIResponse, Browser, BrowserContext, Page, Request, WebSocketRoute } from '@playwright/test';
+import type { Browser, BrowserContext, Page, Request, WebSocketRoute } from '@playwright/test';
 import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import { readSynced } from './synced-read.ts';
 import { rail } from './nav.ts';
+import { untilNotBusy } from './waits.ts';
 
 const contexts: BrowserContext[] = [];
 export async function closeContexts() {
@@ -47,18 +48,6 @@ export async function later(page: Page, ms: number) {
   if (realTime) await page.evaluate(wait => new Promise(done => { setTimeout(done, wait); }), ms);
   else await page.clock.fastForward(ms);
   await page.evaluate(async () => { await fetch('/api/me'); });
-}
-/**
- * Sends again till the answer is not a 429 (the rate limits the suite shares), every `every` ms, at most `patience`
- * ms; the last answer either way. The first 429 gives the test `extra` ms more.
- */
-export async function untilNotBusy(send: () => Promise<APIResponse>, every: number, patience: number, extra: number) {
-  let response = await send();
-  if (response.status() !== 429) return response;
-  test.info().setTimeout(test.info().timeout + extra);
-  await expect.poll(async () => { response = await send(); return response.status(); }, { intervals: [every], timeout: patience })
-    .not.toBe(429).catch(() => undefined);
-  return response;
 }
 
 /** Every realtime event a page's sockets received, from before it signs in. */

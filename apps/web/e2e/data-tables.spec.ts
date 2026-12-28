@@ -9,6 +9,7 @@ import type { tableScope } from '@brain-ripple/contracts/tables';
 import type { Browser, BrowserContext, Locator, Page, TestInfo } from '@playwright/test';
 import type { z } from 'zod';
 import { category, fromMore, moreList, named, rail, sidebar, signInHere } from './nav.ts';
+import { clockPasses, pageSettled, questionSettled } from './waits.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -135,9 +136,11 @@ test('preview: pin the category, edit a cell, filter, sort, add and remove colum
   await addColumn(page, '備註');
   await table.getByRole('button', { name: '備註的欄位設定' }).click();
   await page.getByRole('button', { name: '刪除欄位', exact: true }).click();
+  const dropColumn = page.getByRole('button', { name: '確定刪除欄位與內容，不能復原' });
+  await expect(dropColumn).toBeVisible();
   // A press in the first half second of the question does not count.
-  await page.waitForTimeout(700);
-  await page.getByRole('button', { name: '確定刪除欄位與內容，不能復原' }).click();
+  await questionSettled(page);
+  await dropColumn.click();
   await expect(table.getByRole('columnheader', { name: /^備註/ })).toHaveCount(0);
   await page.getByRole('button', { name: /新增一列/ }).click();
   await expect(page.getByRole('button', { name: '儲存這一列' })).toBeDisabled();
@@ -185,7 +188,7 @@ test('a company table: its creator fills and archives it, an inner member and a 
   const confirm = judy.getByRole('button', { name: '確定封存，封存後不能復原' });
   await expect(confirm).toBeVisible();
   // A press in the first half second of the question does not count.
-  await judy.waitForTimeout(700);
+  await questionSettled(judy);
   await confirm.click();
   await expect(judy.getByRole('heading', { level: 1, name: '資料表', exact: true })).toBeVisible();
   await expect(judy.getByRole('button', { name: new RegExp(name) })).toHaveCount(0);
@@ -425,8 +428,9 @@ test('a double press on 刪除 deletes no row: it asks again in red, 取消 keep
   expect(await stored(page, seeded)).toBe('範例客戶');
 
   await remove.click();
+  await expect(confirm).toBeVisible();
   // A press in the first half second of the question does not count.
-  await page.waitForTimeout(700);
+  await questionSettled(page);
   await confirm.click();
   await expect(page.getByText('還沒有資料列。')).toBeVisible();
   expect(await stored(page, seeded)).toBeUndefined();
@@ -451,8 +455,9 @@ test('a double press on 刪除欄位 deletes no column: it asks again in red, �
   await expect(heading).toHaveCount(1);
 
   await remove.click();
+  await expect(confirm).toBeVisible();
   // A press in the first half second of the question does not count.
-  await page.waitForTimeout(700);
+  await questionSettled(page);
   await confirm.click();
   await expect(heading).toHaveCount(0);
   await expect(page.getByText('這張表還沒有欄位，先新增一個。')).toBeVisible();
@@ -475,8 +480,9 @@ test('a double press on 封存資料表 archives nothing: it asks again in red, 
   });
   await page.getByRole('button', { name: '資料表設定' }).click();
   await archive.dblclick(quick);
-  // A request from the second press would have gone out by now.
-  await page.waitForTimeout(1_000);
+  await expect(confirm).toBeVisible(quick);
+  // A request from the second press has gone out once the page has settled.
+  await pageSettled(page);
   expect(archives, 'a double press sent an archive request').toHaveLength(0);
   expect(await kept()).toBe(200);
   await expect(confirm).toHaveClass(/\bdanger\b/, quick);
@@ -490,8 +496,9 @@ test('a double press on 封存資料表 archives nothing: it asks again in red, 
   expect(await kept()).toBe(200);
 
   await archive.click(quick);
+  await expect(confirm).toBeVisible(quick);
   // A press in the first half second of the question does not count.
-  await page.waitForTimeout(700);
+  await questionSettled(page);
   await confirm.click(quick);
   await expect(page.getByRole('heading', { level: 1, name: '資料表', exact: true })).toBeVisible(quick);
   await expect(page.getByRole('button', { name: new RegExp(name) })).toHaveCount(0, quick);
@@ -504,7 +511,7 @@ async function holdEnter(page: Page, button: Locator) {
   await button.focus();
   await page.keyboard.down('Enter');
   for (let repeat = 0; repeat < 8; repeat += 1) {
-    await page.waitForTimeout(150);
+    await clockPasses(page, 150);
     await page.keyboard.down('Enter');
   }
   await page.keyboard.up('Enter');
@@ -579,7 +586,7 @@ test('a double press on Back to all tables keeps unsaved text: it asks first, St
   await back.click();
   await expect(question(page)).toBeVisible();
   // A press in the first half second of the question does not count.
-  await page.waitForTimeout(700);
+  await questionSettled(page);
   await leaveNow.click();
   await expect(page.getByRole('heading', { level: 1, name: '資料表', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { level: 1, name })).toHaveCount(0);

@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { category, rail, sidebar, signInHere } from './nav.ts';
 import { agentList } from '@brain-ripple/contracts/agents';
+import { untilNotBusy } from './waits.ts';
 
 /** Creates a personal Agent and gives its id; waits out the per-person limit on Agent writes (30 a minute). */
 async function createAgent(page: Page, name: string, templateId?: string, avatar?: string) {
@@ -11,26 +12,22 @@ async function createAgent(page: Page, name: string, templateId?: string, avatar
     scope: { space_ids: [], channel_ids: [], tools: [] }, capability: { summary: '假資料', skills: [], examples: [] },
     ...(templateId ? { template_id: templateId } : {}), ...(avatar ? { avatar } : {}),
   };
-  for (let waited = 0; ; waited += 2000) {
-    const response = await page.request.post('/api/agents', { headers, data });
-    if (response.status() !== 429 || waited > 70_000) {
-      expect(response.ok(), 'POST /api/agents ' + String(response.status())).toBe(true);
-      return (await response.json() as { id: string }).id;
-    }
-    if (waited === 0) test.info().setTimeout(test.info().timeout + 75_000);
-    await page.waitForTimeout(2000);
-  }
+  const response = await untilNotBusy(() => page.request.post('/api/agents', { headers, data }), 2000, 70_000, 75_000);
+  expect(response.ok(), 'POST /api/agents ' + String(response.status())).toBe(true);
+  return (await response.json() as { id: string }).id;
 }
 
 /** Presses and waits for `done`. Agent writes are limited per person (30 a minute): refused, it waits and presses again. */
 async function press(page: Page, button: Locator, done: Locator) {
   const refused = page.locator('.main').getByRole('alert').filter({ hasText: /操作太頻繁|發太快了/ });
-  for (let waited = 0; ; waited += 2000) {
+  const once = async () => {
     await button.click();
     await expect(done.or(refused).first()).toBeVisible({ timeout: 15_000 });
-    if (waited > 70_000 || await refused.count() === 0) break;
-    if (waited === 0) test.info().setTimeout(test.info().timeout + 75_000);
-    await page.waitForTimeout(2000);
+    return refused.count();
+  };
+  if (await once() > 0) {
+    test.info().setTimeout(test.info().timeout + 75_000);
+    await expect.poll(once, { intervals: [2000], timeout: 70_000 }).toBe(0).catch(() => undefined);
   }
   await expect(done).toBeVisible();
 }

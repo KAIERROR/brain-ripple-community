@@ -4,6 +4,7 @@ import { agentApiPaths } from '@brain-ripple/contracts/a2a';
 import { meView } from '@brain-ripple/contracts/auth';
 import { category, channelMore, messageAdd, sidebar, signInHere } from './nav.ts';
 import { readSynced } from './synced-read.ts';
+import { pageSettled, questionSettled } from './waits.ts';
 
 async function signIn(browser: Browser, who: string) {
   const page = await (await browser.newContext()).newPage();
@@ -124,13 +125,18 @@ test('頻道成員名單：「移出」要等問句出現後再按一次，連�
 
   await alice.screenshot({ path: test.info().outputPath('channel-members-owner-list.png') });
 
+  // The removals the page sends, because the member count can be read before a slow removal is written.
+  const removals: string[] = [];
+  alice.on('request', sent => { if (sent.method() === 'DELETE' && new URL(sent.url()).pathname.includes('/members/')) removals.push(sent.url()); });
+
   // A double press opens the question and does not answer it; the red button stays where the pointer is.
   const before = await remove.boundingBox();
   await remove.dblclick();
   await expect(confirm).toBeVisible();
   await expect(confirm).toHaveClass(/danger/);
   expect((await confirm.boundingBox())?.x).toBe(before?.x);
-  await alice.waitForTimeout(600);
+  await pageSettled(alice);
+  expect(removals).toEqual([]);
   expect(await members()).toBe(2);
   await alice.screenshot({ path: test.info().outputPath('channel-members-remove-question.png') });
 
@@ -144,10 +150,11 @@ test('頻道成員名單：「移出」要等問句出現後再按一次，連�
   // A held Enter: the first press asks, its repeats answer nothing, also after the half second.
   await alice.keyboard.down('Enter');
   await expect(confirm).toBeVisible();
-  await alice.waitForTimeout(600);
+  await questionSettled(alice);
   for (let repeat = 0; repeat < 3; repeat += 1) await alice.keyboard.down('Enter');
   await alice.keyboard.up('Enter');
-  await alice.waitForTimeout(600);
+  await pageSettled(alice);
+  expect(removals).toEqual([]);
   await expect(confirm).toBeVisible();
   expect(await members()).toBe(2);
 
@@ -160,7 +167,7 @@ test('頻道成員名單：「移出」要等問句出現後再按一次，連�
   // alice cannot leave as the only owner: the server's sentence shows whole in alice's row, and alice stays in the channel.
   await list.getByRole('button', { name: '退出頻道', exact: true }).click();
   await expect(list.getByRole('button', { name: '確定退出頻道' })).toHaveClass(/danger/);
-  await alice.waitForTimeout(600);
+  await questionSettled(alice);
   await list.getByRole('button', { name: '確定退出頻道' }).click();
   await expect(list.getByRole('alert')).toHaveText('你是這個頻道唯一的擁有者，不能直接退出。頻道要先有另一位擁有者，你才能退出。');
   await expect(list.getByRole('listitem')).toHaveCount(1);
@@ -176,7 +183,7 @@ test('頻道成員名單：「移出」要等問句出現後再按一次，連�
   const own = bob.getByRole('region', { name: '頻道成員' }).getByRole('list', { name: '成員名單' });
   await own.getByRole('button', { name: '退出頻道', exact: true }).click();
   await expect(own.getByRole('button', { name: '確定退出頻道' })).toHaveClass(/danger/);
-  await bob.waitForTimeout(600);
+  await questionSettled(bob);
   await bob.screenshot({ path: test.info().outputPath('channel-members-leave-question.png') });
   await own.getByRole('button', { name: '確定退出頻道' }).click();
   await expect(bob.getByRole('heading', { name: '# ' + name })).toHaveCount(0);

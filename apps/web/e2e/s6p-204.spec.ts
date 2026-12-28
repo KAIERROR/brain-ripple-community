@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { category, sidebar, signInHere } from './nav.ts';
+import { untilNotBusy } from './waits.ts';
 
 async function createAgent(page: Page, name: string) {
   const headers = { origin: new URL(page.url()).origin };
@@ -8,15 +9,9 @@ async function createAgent(page: Page, name: string) {
     kind: 'personal', name, system_prompt: '假資料', runtime: 'bridge', model: { engine: 'claude', model: '' },
     scope: { space_ids: [], channel_ids: [], tools: [] }, capability: { summary: '假資料', skills: [], examples: [] },
   };
-  for (let waited = 0; ; waited += 2000) {
-    const response = await page.request.post('/api/agents', { headers, data });
-    if (response.status() !== 429 || waited > 70_000) {
-      expect(response.ok(), 'POST /api/agents ' + String(response.status())).toBe(true);
-      return (await response.json() as { id: string }).id;
-    }
-    if (waited === 0) test.info().setTimeout(test.info().timeout + 75_000);
-    await page.waitForTimeout(2000);
-  }
+  const response = await untilNotBusy(() => page.request.post('/api/agents', { headers, data }), 2000, 70_000, 75_000);
+  expect(response.ok(), 'POST /api/agents ' + String(response.status())).toBe(true);
+  return (await response.json() as { id: string }).id;
 }
 
 test('Agent 欄分組只用鍵盤：新增、改名、移入、移出、刪除；置頂放到幕僚旁邊', async ({ page }) => {

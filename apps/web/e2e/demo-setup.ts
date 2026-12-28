@@ -1,4 +1,4 @@
-import { chromium, type Browser, type FullConfig } from '@playwright/test';
+import { chromium, expect, type Browser, type FullConfig } from '@playwright/test';
 
 /**
  * The default export: PLAYWRIGHT_USE_DEMO=1 only (agents.spec on dev:demo); join.setup.ts shares joinPeople. The demo seed has no members: each fixture person joins on
@@ -18,12 +18,9 @@ export async function joinPeople(browser: Browser, baseURL: string, who: readonl
     const page = await context.newPage();
     await page.goto('/?as=' + person);
     await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-    const deadline = Date.now() + deadlineMs;
-    for (let status = 0; status !== 200;) {
-      if (Date.now() > deadline) throw new Error(`join: /api/me for ${person} answered ${String(status)}, not 200`);
-      await page.waitForTimeout(250);
-      status = (await context.request.get('/api/me')).status();
-    }
+    let status = 0;
+    await expect.poll(async () => (status = (await context.request.get('/api/me')).status()), { intervals: [250], timeout: deadlineMs })
+      .toBe(200).catch(() => { throw new Error(`join: /api/me for ${person} answered ${String(status)}, not 200`); });
     await context.close();
   }
 }

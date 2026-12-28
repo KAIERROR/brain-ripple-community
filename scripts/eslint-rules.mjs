@@ -899,6 +899,14 @@ const childProcessLoads = [
   `ImportExpression[source.value=/^(node:)?child_process$/]`,
 ].map((selector) => ({ selector, message: childProcess }));
 
+// A fixed wait in a browser test passes or fails by how fast the machine is, not by what the page did.
+const fixedWait = {
+  selector: "CallExpression[callee.property.name='waitForTimeout']",
+  message: 'e2e 不要用固定時間等待：等畫面或資料的狀態（expect(...).toBeVisible()／toHaveText()、expect.poll、'
+    + 'page.waitForResponse）；要證明「什麼都沒發生」，用 apps/web/e2e/waits.ts 的 pageSettled 或 messageArrived 後再斷言；'
+    + '規則本身和時間有關時用 clockPasses 或 questionSettled，遇到 429 用 untilNotBusy 或 postWaiting。',
+};
+
 export const s6p36 = [
   {
     files: ['apps/*/src/**/*.{ts,tsx}', 'packages/*/src/**/*.ts', 'apps/*/scripts/**/*.mjs', 'scripts/**/*.mjs'],
@@ -939,4 +947,5 @@ export const s6p36 = [
     plugins: { br: plugin },
     rules: { 'br/local-marks': 'error' },
   },
+  { files: ['apps/web/e2e/**/*.ts'], rules: { 'no-restricted-syntax': ['error', fixedWait] } },
 ];

@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext } from '@playwright/test';
 import { channelCreate, messageCreate } from '@brain-ripple/contracts/chat';
 import { rail } from './nav.ts';
+import { clockPasses } from './waits.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -30,7 +31,8 @@ test('正式速率上限只留給 Lena：她 10 秒內第 21 則被擋 429；Ali
   let first = await lenaPost(1);
   if (first.status() === 429) {
     await expect.poll(async () => (first = await lenaPost(1)).status(), { timeout: 15_000, intervals: [500] }).toBe(201);
-    await lena.page.waitForTimeout(2_000);
+    // The service counts posts over 10 s: 2 s more, so the posts of an earlier try that are still counted go out of it.
+    await clockPasses(lena.page, 2_000);
   }
   expect(first.status(), await first.text()).toBe(201);
   // The other 20 at once, so they land inside one 10-second window even on a loaded machine.

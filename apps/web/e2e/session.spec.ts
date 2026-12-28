@@ -7,6 +7,7 @@ import { channelCreate, channelRecord } from '@brain-ripple/contracts/chat';
 import { dmApiPaths, dmPastAgentList } from '@brain-ripple/contracts/dm';
 
 import { answered, category, messageAdd, moreList, named, rail, sidebar, signInHere } from './nav.ts';
+import { postWaiting } from './waits.ts';
 
 const signInButton = (page: Page) => page.getByRole('button', { name: '用 Google 帳號登入' });
 
@@ -134,16 +135,6 @@ test('登出失敗（500）：清掉草稿但不顯示「已登出」，警告�
   await old.dispose();
   await page.context().close();
 });
-
-/** POSTs as this page's person, waiting out the per-person limits (429) like agents.spec.ts; the wait is added to the test's limit. */
-async function postWaiting(page: Page, path: string, data: unknown) {
-  for (let waited = 0; ; waited += 2000) {
-    const response = await page.request.post(path, { data });
-    if (response.status() !== 429 || waited >= 70_000) return response;
-    if (waited === 0) test.info().setTimeout(test.info().timeout + 75_000);
-    await page.waitForTimeout(2000);
-  }
-}
 
 test('換人登入：甲登出、乙在同一個視窗登入後，看不到甲的「已無法使用」，直接開甲的舊私訊網址也讀不到', async ({ browser }) => {
   const alice = await signIn(browser, 'alice');
