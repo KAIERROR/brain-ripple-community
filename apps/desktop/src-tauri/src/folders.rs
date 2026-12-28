@@ -788,6 +788,12 @@ mod tests {
             widening(&folder, &json!({ "max_data_level": "secret" })),
             vec!["提高資料等級標示"]
         );
+        // One step up from the lowest level is asked about too.
+        let public = json!({ "max_data_level": "public" });
+        assert_eq!(
+            widening(&public, &json!({ "max_data_level": "internal" })),
+            vec!["提高資料等級標示"]
+        );
         assert_eq!(
             widening(&folder, &json!({ "access": "admin" })),
             vec!["改成可讀寫"]
