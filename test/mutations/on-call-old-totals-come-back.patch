@@ -1,0 +1,14 @@
+# test: apps/api/test/on-call.integration.ts
+# expect-red: newer totals take the place of a notice that was not taken
+diff --git a/apps/api/src/on-call.ts b/apps/api/src/on-call.ts
+--- a/apps/api/src/on-call.ts
++++ b/apps/api/src/on-call.ts
+@@ -137,7 +137,7 @@
+   private async deliver(notice: OnCallNotice) {
+     const failure = await this.post(onCallText(notice));
+     if (failure) {
+-      this.latest ??= notice;
++      this.latest = notice;
+       const own = Math.min(minuteMs * 2 ** this.failures, longestRetryMs);
+       const wait = Math.max(own, failure.retryAfterMs);
+       this.failures += 1;

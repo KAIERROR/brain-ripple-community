@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: messages that would be too long together go out one by one
+diff --git a/apps/web/src/agent-thread/dm-queue.ts b/apps/web/src/agent-thread/dm-queue.ts
+index 3cdf62a..d208d29 100644
+--- a/apps/web/src/agent-thread/dm-queue.ts
++++ b/apps/web/src/agent-thread/dm-queue.ts
+@@ -181,7 +181,7 @@ export function firstGroup(items: readonly QueueItem[]): QueueItem[] {
+   let length = first.body.length;
+   for (const item of items.slice(at + 1)) {
+     length += 1 + item.body.length;
+-    if (item.state !== 'waiting' || alone(first) || alone(item) || !sameSettings(first, item) || length > maxBody) break;
++    if (item.state !== 'waiting' || alone(first) || alone(item) || !sameSettings(first, item)) break;
+     group.push(item);
+   }
+   return group;

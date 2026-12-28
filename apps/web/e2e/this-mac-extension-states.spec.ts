@@ -3,6 +3,7 @@ import type { Browser, BrowserContext } from '@playwright/test';
 import type { DesktopOutput } from '@brain-ripple/contracts/desktop';
 import { DESKTOP_PROTOCOL } from '../src/desktop-ipc.tsx';
 import { rail, signInHere } from './nav.ts';
+import { picture } from './picture.ts';
 
 const webUrl = () => String((test.info().config.metadata as Record<string, unknown>)['webUrl']);
 const contexts: BrowserContext[] = [];
@@ -23,6 +24,15 @@ const changedFiles: Extensions = {
       not_started: { reason: 'agent_can_change', part: 'argument', name: '1', folder: '/Users/me/work/a-folder-with-a-long-name-that-has-to-fit-on-a-narrow-screen', earlier: false } },
   ],
   keys_left: ['old-crm-fake'],
+};
+
+/** FAKE DATA: the only server has code in its command. Its name is as long as a name can be, with no place to break. */
+const longName = 'customer_records_'.repeat(6).slice(0, 100);
+const codeInCommand: Extensions = {
+  claude_md: { found: true, path: '/Users/me/.claude/CLAUDE.md', chars: 1840, enabled: false },
+  skills: [],
+  mcp_servers: [],
+  mcp_blocked: [longName],
 };
 
 /** FAKE DATA: an older App that does not read CLAUDE.md or skills yet. */
@@ -102,6 +112,32 @@ test('narrow: the same states fit inside their cards', async ({ browser }) => {
   await ext.screenshot({ path: test.info().outputPath('extension-states-narrow.png') });
 });
 
+async function seesCodeInCommand(ext: Awaited<ReturnType<typeof extensions>>['ext']) {
+  const notice = ext.getByRole('paragraph').filter({ hasText: '這台 Mac 不會啟動' });
+  await expect(notice).toHaveCount(1);
+  await expect(notice).toContainText(`這台 Mac 不會啟動「${longName}」：指令看起來直接寫了程式碼。請把程式碼存成檔案，到 Claude 設定把指令改成執行那個檔案。`);
+  await expect(notice).toContainText('如果裡面本來就沒有程式碼，請在 Claude 設定這樣改：');
+  await expect(notice).toContainText('改好後回這裡打開。');
+  await expect(ext).not.toContainText('你的 Claude 設定裡沒有擴充工具。');
+  // The page scrolls inside the window: a picture of the window has only what is scrolled to.
+  await notice.evaluate(item => { item.scrollIntoView({ block: 'center' }); });
+  await expect(notice).toBeInViewport({ ratio: 1 });
+  return notice;
+}
+
+test('wide: an MCP server with code in its command is named with what to do', async ({ browser }) => {
+  const { page, ext } = await extensions(browser, codeInCommand);
+  await seesCodeInCommand(ext);
+  await page.screenshot({ path: test.info().outputPath('extension-code-in-command-wide.png') });
+});
+
+test('narrow: a long name of an MCP server with code in its command stays on the page', async ({ browser }) => {
+  const { page, ext } = await extensions(browser, codeInCommand, true);
+  const notice = await seesCodeInCommand(ext);
+  await expect.poll(() => notice.evaluate(item => item.scrollWidth - item.clientWidth)).toBeLessThanOrEqual(0);
+  await page.screenshot({ path: test.info().outputPath('extension-code-in-command-narrow.png') });
+});
+
 test('an older App: CLAUDE.md and skills say this version does not support them yet, not that they are missing', async ({ browser }) => {
   const { ext } = await extensions(browser, olderApp);
   await expect(ext.getByText('這個版本還不支援。')).toHaveCount(2);
@@ -109,3 +145,23 @@ test('an older App: CLAUDE.md and skills say this version does not support them 
   await expect(ext).toContainText('你的 Claude 設定裡沒有擴充工具。');
   await ext.screenshot({ path: test.info().outputPath('extension-states-older-app.png') });
 });
+
+const keyedMcp: Extensions = {
+  claude_md: { found: false, path: '', chars: 0, enabled: false, changed: false },
+  skills: [],
+  mcp_servers: [
+    { id: 'mcp_fakecrm', name: 'crm-fake', transport: 'stdio', target: 'npx crm-fake-mcp', has_headers: true,
+      key_names: ['FAKE_TOKEN'], enabled: true, status: 'ok', tools: ['find_customer'] },
+  ],
+};
+
+for (const size of ['wide', 'narrow'] as const) {
+  test(`the ${size} enabled MCP row explains how to use a changed key`, async ({ browser }) => {
+    const { page, ext } = await extensions(browser, keyedMcp, size === 'narrow');
+    const row = ext.getByRole('list', { name: 'MCP' }).getByRole('listitem').filter({ hasText: 'crm-fake' });
+    await expect(row.getByRole('switch', { name: '啟用 crm-fake' })).toBeChecked();
+    await expect(row.getByText('如果換過 Claude 設定裡的金鑰，要關掉再打開，才會用新的。', { exact: true })).toBeVisible();
+    await row.scrollIntoViewIfNeeded();
+    await picture(page, `mcp-reload-changed-key-${size}`, [row]);
+  });
+}

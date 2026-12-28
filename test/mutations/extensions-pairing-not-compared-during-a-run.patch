@@ -3,9 +3,9 @@
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -517,8 +517,7 @@
+@@ -563,8 +563,7 @@
            if (on.length > 0) await cwdOf(root);
-           return { on, changed, reopen };
+           return { on, changed, reopen, ...(stopped.length > 0 && { blocked: stopped }) };
          },
 -        isOn: async id => accepted.has(id)
 -          && (await loadExtensions(root, pairing)).mcp_servers.some(entry => entry.id === id && entry.accepted?.id === accepted.get(id)),

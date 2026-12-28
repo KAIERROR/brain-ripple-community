@@ -1,0 +1,14 @@
+# test: packages/contracts/src/mcp-identity.test.ts
+# expect-red: reads no flag after a sign
+diff --git a/packages/contracts/src/mcp-identity.ts b/packages/contracts/src/mcp-identity.ts
+--- a/packages/contracts/src/mcp-identity.ts
++++ b/packages/contracts/src/mcp-identity.ts
+@@ -433,7 +433,7 @@
+     const letter = text.charAt(at);
+     if (code.includes(letter)) return true;
+     if (one.includes(letter)) at++;
+-    else if (value.includes(letter) || !/[A-Za-z0-9]/.test(letter)) return false;
++    else if (value.includes(letter)) return false;
+   }
+   return false;
+ }

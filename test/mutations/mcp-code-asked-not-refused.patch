@@ -1,0 +1,13 @@
+# test: apps/api/test/mcp-changes.integration.ts
+# expect-red: a server whose command has code in it is refused, when asked for and again at confirm
+diff --git a/apps/api/src/mcp-routes.ts b/apps/api/src/mcp-routes.ts
+--- a/apps/api/src/mcp-routes.ts
++++ b/apps/api/src/mcp-routes.ts
+@@ -23,7 +23,6 @@
+ /** 400 (409 when confirming) unless the target is in its normal form, with no key shape and no code in it, and is not the Computer Use driver. */
+ async function acceptable(change: Accept, fail: 'BAD_REQUEST' | 'CONFLICT' = 'BAD_REQUEST') {
+   const transport: McpTransport = change.server.transport;
+-  if (!await mcpTargetIsClean(transport, change.server.target)) throw new ApiError(fail);
+   if (mcpReservedTarget(transport, change.server.target)) throw new ApiError(fail, '這是「讓 AI 操作電腦」自己用的服務，不能另外接受。');
+   return { ...change, server_key: await mcpServerKey(transport, change.server.target), target_norm: change.server.target };
+ }

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: stays on when the other one of the same command goes off because the server agreed to something else
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -347,7 +347,8 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
+     return change;
+   }
+ 
+-  function turnOff(root: string, state: ExtensionsState, entry: McpEntry) {
++  async function turnOff(root: string, before: ExtensionsState, entry: McpEntry) {
++    const state = withBlockedOff(before, [entry], (await sourcesNow()).blocked);
+     seen.delete(entry.id);
+     prepared.delete(entry.id);
+     refused.delete(entry.id);

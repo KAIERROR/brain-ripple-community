@@ -1,0 +1,38 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a choice that cannot be made now has to be made again before the message is sent
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 26c7599..be37ce4 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -467,14 +467,13 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+       // While the Agent works, Enter queues the text; 「好」 is a queued instruction, never an approval.
+       if (uploading) { setError(queueWords.uploading); return; }
+       if (files.some(file => file.status === 'rejected')) { setError(queueWords.rejected); return; }
+-      if (lostAction || lostData) return;
+       if (lostChannel) { setError(queueWords.noChannel); return; }
+       if (screen === 'A4' && isApprovalWord(body)) setHint('打字回覆不算核准，請用核准卡上的按鈕。');
+       setQueue(items => [...items, { ...outgoing, waits: (busy ? current?.id : ahead?.waits) ?? null }]);
+       clearBox();
+       return;
+     }
+-    if (uploading || lostAction || lostData) return;
++    if (uploading) return;
+     if (limit.limited && isAhead(limit.limited.retryAt)) return;
+     limit.clear();
+     setSending(true);
+@@ -691,13 +690,13 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+             <div className="composer-actions">
+               {busy
+                 ? <>
+-                  <button type="submit" disabled={lostAction || lostData || !text.trim()}>排入</button>
++                  <button type="submit" disabled={!text.trim()}>排入</button>
+                   <button type="button" className="danger" disabled={stopping} onClick={event => {
+                     const human = pressedByHuman('stop', event);
+                     void stop(human);
+                   }}>停止</button>
+                 </>
+-                : <SendButton disabled={sending || uploading || historyError || lostAction || lostData || !text.trim()} />}
++                : <SendButton disabled={sending || uploading || historyError || !text.trim()} />}
+             </div>
+           </div>
+         </div>

@@ -112,6 +112,8 @@ export class LateChanges {
 export class UnfinishedNotices {
   /** By what goes on: when on-call was last told. */
   private readonly toldAt = new Map<string, number>();
+  /** By the key of `tell`, which starts with the tenant id: since when that went on, as of its last call. */
+  private readonly since = new Map<string, number>();
   private readonly log: (message: string) => void;
   private readonly alert: (message: string) => void;
   private readonly now: () => number;
@@ -132,6 +134,7 @@ export class UnfinishedNotices {
 
   /** `key` has gone on for `forMs`; less than `afterMs` ends it. Never throws: a notice that cannot be sent goes to the log. */
   tell(key: string, forMs: number, message: (minutes: string) => string) {
+    this.since.set(key, this.now() - forMs);
     if (!this.isTooLong(forMs)) {
       this.toldAt.delete(key);
       return;
@@ -150,6 +153,18 @@ export class UnfinishedNotices {
   /** Forgets what on-call was told. */
   clear() {
     this.toldAt.clear();
+    this.since.clear();
+  }
+
+  /** By tenant with something that has gone on for too long, as of the last `tell` of each key: how long the longest has. */
+  longestByTenant() {
+    const now = this.now(), longest = new Map<string, number>();
+    for (const [key, since] of this.since) {
+      if (!this.isTooLong(now - since)) continue;
+      const tenantId = key.slice(0, key.indexOf(' '));
+      longest.set(tenantId, Math.max(longest.get(tenantId) ?? 0, now - since));
+    }
+    return longest;
   }
 }
 

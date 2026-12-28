@@ -3,7 +3,7 @@ import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mcpPrepared, type DesktopOutput } from '@brain-ripple/contracts/desktop';
+import { mcpCodeText, mcpPrepared, type DesktopOutput } from '@brain-ripple/contracts/desktop';
 import { mcpChangeFingerprint, mcpServerKey } from '@brain-ripple/contracts/mcp-identity';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -32,9 +32,9 @@ let extensions: UserExtensions;
 /** What is in the made-up keychain, by setting id. */
 const items = new Map<string, { serverKey: string; keys: UserMcpKeys }>();
 /** Looks at the moment a keychain call comes, or refuses it. */
-const on: { save?: ((id: string) => Promise<void>) | undefined; remove?: ((id: string) => Promise<void>) | undefined } = {};
+const on: Partial<Record<'read' | 'save' | 'remove', ((id: string) => Promise<void>) | undefined>> = {};
 const store: UserMcpKeyStore = {
-  read: (id, serverKey) => Promise.resolve(items.get(id)?.serverKey === serverKey ? items.get(id)?.keys ?? null : null),
+  read: async (id, serverKey) => { await on.read?.(id); return items.get(id)?.serverKey === serverKey ? items.get(id)?.keys ?? null : null; },
   save: async (id, serverKey, keys) => { await on.save?.(id); items.set(id, { serverKey, keys }); },
   remove: async id => { await on.remove?.(id); items.delete(id); },
 };
@@ -111,6 +111,7 @@ beforeEach(async () => {
   extensions = start();
 });
 afterEach(async () => {
+  delete on.read;
   delete on.save;
   delete on.remove;
   await extensions.stop();
@@ -763,6 +764,268 @@ describe('telling the server that one is off', () => {
       await close();
       expect(await loadExtensions(root(), first)).toEqual({ ...nothing(), offs: [waiting] });
     }
+  });
+});
+
+describe('a server whose command has code in it', () => {
+  /** Never started here: it is only read. */
+  const code = { command: 'python', args: ['-c', 'mark_x7()'], env: { FAKE_KEY: secret } };
+  const why = 'MCP 「notes」這次沒有用到：' + mcpCodeText.run;
+  const saved = async (name = 'notes') => (await loadExtensions(root(), first)).mcp_servers.find(entry => entry.name === name);
+  const waiting = (answer: List) => answer.offs_waiting?.map(({ server_key }) => server_key);
+  /** What is asked of the keychain from here on. */
+  function keychain() {
+    const calls: string[] = [];
+    for (const call of ['read', 'save', 'remove'] as const) on[call] = id => { calls.push(call + ' ' + id); return Promise.resolve(); };
+    return calls;
+  }
+  /** The code is in nothing the person or the App gets, nor in the file. */
+  async function noCodeIn(...shown: unknown[]) {
+    expect(JSON.stringify(shown) + await readFile(file(), 'utf8').catch(() => '')).not.toContain('mark_x7');
+  }
+  /** Servers with one command, so with one server_key; those of `turnedOn` are on. Gives their entries by name. */
+  async function alike(names: readonly string[], turnedOn = names) {
+    await write(Object.fromEntries(names.map(name => [name, withKey('a')])));
+    for (const name of turnedOn) await turnOn(name);
+    await list();
+    const { mcp_servers } = await loadExtensions(root(), first);
+    expect(new Set(mcp_servers.map(({ server_key }) => server_key)).size).toBe(1);
+    return (name: string) => {
+      const entry = mcp_servers.find(item => item.name === name);
+      if (!entry) throw new Error('no server ' + name);
+      return entry;
+    };
+  }
+
+  it('stays as it was when it is on: named, its key kept and the server not told', async () => {
+    const before = await alike(['notes']);
+    const calls = keychain();
+    await write({ notes: code });
+    const answer = await list();
+    expect(answer).toMatchObject({ mcp_servers: [], mcp_blocked: ['notes'], keys_left: [], offs_waiting: [] });
+    expect([await saved(), calls, items.size]).toEqual([before('notes'), [], 1]);
+    extensions = start();
+    expect((await list()).mcp_blocked).toEqual(['notes']);
+    expect(await saved()).toEqual(before('notes'));
+    await noCodeIn(answer);
+  });
+
+  it('is gone once it is taken out of the settings file: its key deleted and the server told', async () => {
+    const { id, server_key } = (await alike(['notes']))('notes');
+    await write({ notes: code });
+    await list();
+    const calls = keychain();
+    await write({});
+    const answer = await list();
+    expect([answer.mcp_blocked, calls, items.size, waiting(answer), await saved()]).toEqual([undefined, ['remove ' + id], 0, [server_key], undefined]);
+    await noCodeIn(answer);
+  });
+
+  it('is another server once its command has no code: its key deleted and the server told', async () => {
+    const { id, server_key } = (await alike(['notes']))('notes');
+    await write({ notes: code });
+    await list();
+    const calls = keychain();
+    await write({ notes: withKey('b') });
+    const answer = await list();
+    expect(one(answer)).toMatchObject({ enabled: false, changed: true, status: 'off' });
+    expect([answer.mcp_blocked, calls, items.size, waiting(answer)]).toEqual([undefined, ['remove ' + id], 0, [server_key]]);
+    await noCodeIn(answer);
+  });
+
+  it('is not one with a wrong address: that one is gone at once', async () => {
+    const { id, server_key } = (await alike(['notes']))('notes');
+    const calls = keychain();
+    await write({ notes: { type: 'http', url: 'http://mcp.example.test/mcp' } });
+    const answer = await list();
+    expect([answer.mcp_blocked, calls, waiting(answer), await saved()]).toEqual([undefined, ['remove ' + id], [server_key], undefined]);
+  });
+
+  it('is named also when it was never on', async () => {
+    await write({ notes: code });
+    const answer = await list();
+    expect(answer).toMatchObject({ mcp_servers: [], mcp_blocked: ['notes'] });
+    expect(await saved()).toBeUndefined();
+    await noCodeIn(answer);
+  });
+
+  it('is named to a run with the reason, and its key is not read', async () => {
+    await alike(['notes']);
+    await write({ notes: code });
+    const calls = keychain();
+    const run = await openRunMcps(extensions.setup(key), signal);
+    await run.close();
+    expect([run.servers, run.notices, calls]).toEqual([[], [why], []]);
+    await noCodeIn(run.notices);
+  });
+
+  /** One that is off, and marked so that a run asks the person to turn it on again. */
+  async function offWith(mark: { reopen: true } | { changed: true }) {
+    await alike(['notes'], []);
+    const state = await loadExtensions(root(), first);
+    await saveExtensions(root(), { ...state, mcp_servers: state.mcp_servers.map(entry => ({ ...entry, changed: false, reopen: undefined, ...mark })) }, first);
+  }
+  const noticesOf = async () => {
+    const run = await openRunMcps(extensions.setup(key), signal);
+    await run.close();
+    return run.notices;
+  };
+  it('is not asked for again after an update of the App', async () => {
+    await offWith({ reopen: true });
+    expect(await noticesOf()).toEqual([expect.stringContaining('App 更新了')]);
+    await write({ notes: code });
+    expect(await noticesOf()).toEqual([]);
+    expect(await extensions.setup(key).settings()).toEqual({ on: [], changed: [], reopen: [] });
+  });
+  it('is not asked for again after its settings changed', async () => {
+    await offWith({ changed: true });
+    expect(await noticesOf()).toEqual([expect.stringContaining('它的設定改過')]);
+    await write({ notes: code });
+    expect(await noticesOf()).toEqual([]);
+    expect(await extensions.setup(key).settings()).toEqual({ on: [], changed: [], reopen: [] });
+  });
+  it('changes nothing for a run without servers when the settings file cannot be read', async () => {
+    for (const [mark, text] of [[{ reopen: true }, 'App 更新了'], [{ changed: true }, '它的設定改過']] as const) {
+      await offWith(mark);
+      await writeFile(settingsFile(), '{"mcpServers": {"notes"');
+      expect(await noticesOf()).toEqual([expect.stringContaining(text)]);
+    }
+  });
+
+  it('goes off together with the last other one of the same command, turned off by the person', async () => {
+    const before = await alike(['notes', 'same']);
+    await write({ notes: code, same: withKey('a') });
+    await list();
+    const calls = keychain();
+    const answer = await turnOff('same');
+    expect([(await saved())?.accepted, (await saved('same'))?.accepted, waiting(answer)]).toEqual([null, null, [before('same').server_key]]);
+    expect([calls.sort(), items.size, answer.mcp_blocked]).toEqual([['remove ' + before('notes').id, 'remove ' + before('same').id].sort(), 0, ['notes']]);
+    await noCodeIn(answer);
+  });
+  it('goes off together with the last other one of the same command, taken out of the settings file', async () => {
+    const before = await alike(['notes', 'same']);
+    const calls = keychain();
+    await write({ notes: code });
+    const answer = await list();
+    expect([(await saved())?.accepted, await saved('same'), waiting(answer)]).toEqual([null, undefined, [before('same').server_key]]);
+    expect([calls.sort(), items.size]).toEqual([['remove ' + before('notes').id, 'remove ' + before('same').id].sort(), 0]);
+    await noCodeIn(answer);
+  });
+  it('goes off together with the last other one of the same command, which is another server now', async () => {
+    const before = await alike(['notes', 'same']);
+    const calls = keychain();
+    await write({ notes: code, same: withKey('b') });
+    const answer = await list();
+    expect([(await saved())?.accepted, one(answer, 'same')?.changed, waiting(answer)]).toEqual([null, true, [before('same').server_key]]);
+    expect([calls.sort(), items.size]).toEqual([['remove ' + before('notes').id, 'remove ' + before('same').id].sort(), 0]);
+    await noCodeIn(answer);
+  });
+  it('is shown as off when it went off with one the person turned off and has no code any more', async () => {
+    await alike(['notes', 'same']);
+    await write({ notes: code, same: withKey('a') });
+    await turnOff('same');
+    await write({ notes: withKey('a'), same: withKey('a') });
+    expect(one(await list())).toMatchObject({ enabled: false, status: 'off' });
+  });
+  it('is shown as off when it went off with one that is gone and has no code any more', async () => {
+    await alike(['notes', 'same']);
+    await write({ notes: code });
+    await list();
+    await write({ notes: withKey('a') });
+    expect(one(await list())).toMatchObject({ enabled: false, status: 'off' });
+  });
+  it('stays on when the other one of the same command that is gone was off', async () => {
+    const before = await alike(['notes', 'same'], ['notes']);
+    const calls = keychain();
+    await write({ notes: code });
+    const answer = await list();
+    expect([await saved(), await saved('same'), calls, items.size, waiting(answer)]).toEqual([before('notes'), undefined, [], 1, []]);
+    await noCodeIn(answer);
+  });
+  it('stays on when the other one of the same command goes off because the server agreed to something else', async () => {
+    const before = await alike(['notes', 'same']);
+    const { id } = before('same');
+    const change = await prepare(id);
+    await write({ notes: code, same: withKey('a') });
+    await expect(agreed(id, { ...change, tools: [...change.tools, { tool: 'send', schema_hash: 'a'.repeat(64) }] })).rejects.toThrow('refused');
+    expect([(await saved('same'))?.accepted, await saved(), [...items.keys()], await offs()]).toEqual([null, before('notes'), [before('notes').id], []]);
+    await noCodeIn(await list());
+  });
+  it('stays on when the keychain refuses the other one of the same command', async () => {
+    const before = await alike(['notes', 'same'], ['notes']);
+    const { id } = before('same');
+    const change = await prepare(id);
+    await write({ notes: code, same: withKey('a') });
+    on.save = refuses;
+    await expect(agreed(id, change)).rejects.toThrow('refused');
+    expect([(await saved('same'))?.accepted, await saved(), [...items.keys()], await offs()]).toEqual([null, before('notes'), [before('notes').id], []]);
+    await noCodeIn(await list());
+  });
+  it('stays on, and the server is not told, while a third one of the same command is on', async () => {
+    const before = await alike(['notes', 'same', 'third']);
+    await write({ notes: code, same: withKey('a'), third: withKey('a') });
+    const answer = await turnOff('same');
+    expect([await saved(), await saved('third'), (await saved('same'))?.accepted, waiting(answer)]).toEqual([before('notes'), before('third'), null, []]);
+    expect([...items.keys()].sort()).toEqual([before('notes').id, before('third').id].sort());
+    await noCodeIn(answer);
+  });
+  it('changes nothing for the others of the same command when it is turned off and was never on', async () => {
+    const before = await alike(['notes', 'same'], ['same']);
+    await write({ notes: code, same: withKey('a') });
+    const answer = await ask('extension_set', { kind: 'mcp_server', id: before('notes').id, enabled: false });
+    expect([await saved('same'), [...items.keys()], waiting(answer)]).toEqual([before('same'), [before('same').id], []]);
+    await noCodeIn(answer);
+  });
+
+  it('stays on when the server agreed to what was read before, and the App is told no', async () => {
+    const before = await alike(['notes']);
+    const { id } = before('notes');
+    const change = await prepare(id);
+    const calls = keychain();
+    await write({ notes: code });
+    await expect(agreed(id, change)).rejects.toThrow('refused');
+    expect([await saved(), calls, items.size, await offs()]).toEqual([before('notes'), [], 1, []]);
+    await noCodeIn(await list());
+  });
+  it('stays off when the server agreed to what was read before, and the server is told', async () => {
+    const { id } = (await alike(['notes'], []))('notes');
+    const change = await prepare(id);
+    await write({ notes: code });
+    await expect(agreed(id, change)).rejects.toThrow('refused');
+    expect([(await saved())?.accepted, items.size, await offs()]).toEqual([null, 0, ['notes']]);
+    await noCodeIn(await list());
+  });
+  it('needs its new tools read again once it was refused, also when its command is as before', async () => {
+    const { id } = (await alike(['notes']))('notes');
+    await writeFile(join(dir, 'a.tools'), 'look send');
+    const change = await prepare(id);
+    await write({ notes: code });
+    await expect(agreed(id, change)).rejects.toThrow('refused');
+    await write({ notes: withKey('a') });
+    await expect(agreed(id, change)).rejects.toThrow('refused');
+    expect(await ons()).toEqual([]);
+  });
+
+  it('is named in the answer when another server is turned off or a text is turned on', async () => {
+    await mkdir(join(dir, 'claude'));
+    await writeFile(texts().claude_md, '用繁體中文回答。');
+    await write({ notes: code, other: server('b') });
+    await turnOn('other');
+    const answer = await turnOff('other');
+    expect(answer.mcp_blocked).toEqual(['notes']);
+    const { hash } = answer.claude_md;
+    const text = await ask('extension_set', { kind: 'claude_md', enabled: true, hash });
+    expect([text.claude_md.enabled, text.mcp_blocked]).toEqual([true, ['notes']]);
+    await noCodeIn(answer, text);
+  });
+
+  it('is listed also with a name of sixty signs that count twice', async () => {
+    await write({ ['😀'.repeat(60)]: code });
+    const answer = await list();
+    expect(answer.mcp_blocked).toHaveLength(1);
+    expect(answer.mcp_blocked?.[0]).toMatch(/^(?:😀)+$/u);
+    expect(answer.mcp_blocked?.[0]?.length).toBeLessThanOrEqual(100);
+    await noCodeIn(answer);
   });
 });
 

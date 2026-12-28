@@ -1,0 +1,14 @@
+# test: apps/bridge/test/temp-folders.test.ts
+# expect-red: a local task runs in a folder kept for conversations, which stays
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -372,7 +372,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
+           } }),
+         };
+       }
+-      const cwd = paths ? paths.cwd : await makeTempFolder('task');
++      const cwd = await makeTempFolder('task');
+       const denied = await otherScopeFolders(scope, localSetup?.roots);
+       const release = holdFolders(mayWrite);
+       try {

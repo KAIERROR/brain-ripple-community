@@ -11,6 +11,7 @@ import { lateAfterMs } from '../src/authz-late.ts';
 import type { UnfinishedOptions } from '../src/authz-late.ts';
 import type { AuthzObject } from '../src/authz-sync.ts';
 import { openDb } from '../src/db.ts';
+import type { NotifyOnCall, OnCallNotice } from '../src/on-call.ts';
 import { TestAuthzSync } from './fga-test.ts';
 
 // Permission changes that the permission service has not taken for a long time: when they count as late, who is told, and
@@ -50,11 +51,12 @@ async function workspace() {
 type Workspace = Awaited<ReturnType<typeof workspace>>;
 
 /** A server for these workspaces with a permission service that can refuse, and a clock that only `pass` moves. */
-function server(workspaces: readonly Workspace[], syncDb?: ReturnType<typeof openDb>, alert?: (message: string) => void) {
+function server(workspaces: readonly Workspace[], syncDb?: ReturnType<typeof openDb>, alert?: (message: string) => void,
+  notify?: NotifyOnCall) {
   let time = 0;
   const lines: string[] = [], alerts: string[] = [], fga = withFaults(memoryAuthz());
   const sync = new TestAuthzSync(db, fga, (message) => { lines.push(message); },
-    { now: () => time, retry, alert: alert ?? ((message) => { alerts.push(message); }), ...(syncDb && { syncDb }) });
+    { now: () => time, retry, alert: alert ?? ((message) => { alerts.push(message); }), ...(syncDb && { syncDb }), notify });
   const app = createApp(db, (request) => {
     const userId = request.headers.get('cookie') ?? '';
     const home = workspaces.find(({ boss, other }) => userId === boss || userId === other);
@@ -608,6 +610,61 @@ void test('on-call is told once the changes of a tenant could not be read for te
     pass(minute);
     await until('the next notice', () => alerts.length > 1);
     assert.deepEqual(alerts, [unread(tenantId, 10), unread(tenantId, 70)]);
+  } finally {
+    release();
+    await done;
+    await sync.stop();
+    await own.destroy();
+  }
+});
+
+void test('the on-call channel gets the totals of the workspaces with a change that waits, without the one that was taken', { timeout: 60_000 }, async () => {
+  const [{ tenantId: first }, { tenantId: other }] = [await workspace(), await workspace()];
+  const notices: OnCallNotice[] = [];
+  // It never answers, and no look here waits for it.
+  const { sync, fga, alerts, pass } = server([], undefined, undefined, (notice) => {
+    notices.push({ ...notice, longestWaitMs: Math.floor(notice.longestWaitMs / minute) * minute });
+    return new Promise(() => undefined);
+  });
+  const look = async (tenantId: string) => {
+    const ended = await Promise.race([
+      sync.lookAt(tenantId).then(() => 'the look ended'),
+      new Promise((resolve) => setTimeout(() => { resolve('the look still waits after five seconds'); }, 5000).unref()),
+    ]);
+    assert.equal(ended, 'the look ended');
+  };
+  fga.failWrites = true;
+  await sync.markPendingCommitted(first, channel);
+  await look(first);
+  pass(30 * minute);
+  await sync.markPendingCommitted(other, channel);
+  await look(other);
+  assert.deepEqual(notices, [], 'control: nothing was told yet');
+  pass(10 * minute);
+  await look(other);
+  assert.deepEqual(notices, [{ workspaces: 2, objects: 0, longestWaitMs: 40 * minute }]);
+  fga.failWrites = false;
+  assert.equal(await sync.reconcile(first), true, 'control: taken');
+  pass(60 * minute);
+  await look(first);
+  assert.equal(notices.length, 1, 'a look that tells nothing');
+  await look(other);
+  assert.deepEqual(notices.slice(1), [{ workspaces: 1, objects: 0, longestWaitMs: 70 * minute }]);
+  assert.deepEqual(alerts, [waits(other, 10), waits(other, 70)], 'control: the log names the workspace');
+});
+
+void test('the on-call channel is also told when the changes of a tenant could not be read, though no round comes back', { timeout: 60_000 }, async () => {
+  const { tenantId } = await workspace();
+  const own = openDb(url, undefined, { max: 1 }), notices: OnCallNotice[] = [];
+  const { sync, alerts, pass } = server([], own, undefined, (notice) => { notices.push(notice); });
+  const { release, done, taken } = takeConnection(own);
+  try {
+    await until('the connection is taken', taken);
+    sync.start([tenantId], every, every);
+    pass(10 * minute);
+    await until('the notice in the log', () => alerts.length > 0);
+    await nextTimer();
+    assert.deepEqual(notices, [{ workspaces: 1, objects: 0, longestWaitMs: 10 * minute }]);
   } finally {
     release();
     await done;

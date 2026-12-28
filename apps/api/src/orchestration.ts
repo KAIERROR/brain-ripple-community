@@ -261,11 +261,14 @@ export const entryKindOf = (task: Pick<TaskRow, 'origin' | 'handoff'>): TaskEntr
 const taskColumns = sql`t.*, h.body as handoff`;
 const taskFrom = sql`agent_tasks t join handoffs h on h.tenant_id = t.tenant_id and h.id = t.handoff_id`;
 
-/** The task as `viewer` reads it: only the person who asked is told when it started and that it may control their Mac. */
+/** The task as `viewer` reads it: only the person who asked is told when it started, that it may control their Mac, and what
+ *  they chose for it. */
 export function toTask(row: TaskRow, viewer: Pick<DbSession, 'userId'>): AgentTask {
   return taskRecord.parse({
     id: row.id, tenant_id: row.tenant_id, request_id: row.request_id, handoff: row.handoff, agent_id: row.agent_id,
     status: row.status,
+    ...(row.origin_user_id === viewer.userId
+      && { action_level_chosen: row.action_level_chosen === true, skill_id: row.skill_id ?? null }),
     executor: {
       runtime: row.runtime, bridge_id: row.claimed_by_bridge, engine: row.engine, account: row.account,
       model_used: row.model_used,

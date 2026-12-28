@@ -1,0 +1,17 @@
+# test: apps/bridge/test/temp-folders.test.ts
+# expect-red: a folder stays when its process started up to two seconds before or after the start in its name
+# expect-red: a folder stays when the start of its process cannot be read
+# expect-red: what stays does not keep the leftover folders after it
+diff --git a/apps/bridge/src/temp-folders.ts b/apps/bridge/src/temp-folders.ts
+index 4aff07c..18c9540 100644
+--- a/apps/bridge/src/temp-folders.ts
++++ b/apps/bridge/src/temp-folders.ts
+@@ -19,7 +19,7 @@ const ownName = new RegExp('^brain-ripple-(?:' + kinds.join('|') + ')-(?:([1-9][
+ async function startOf(pid: number) {
+   try {
+     const { stdout } = await execPath('/bin/ps', ['-o', 'lstart=', '-p', String(pid)],
+-      { env: { LC_ALL: 'C', TZ: 'UTC' }, timeout: 10_000 });
++      { env: { LC_ALL: 'C' }, timeout: 10_000 });
+     const at = Date.parse(stdout.trim() + ' UTC');
+     return Number.isNaN(at) ? null : at / 1000;
+   } catch {

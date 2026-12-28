@@ -1,0 +1,13 @@
+# test: apps/web/src/this-mac/pairing-repair.test.tsx
+# expect-red: the server Computer Use tab explains pairing trouble on the first read
+diff --git a/apps/web/src/this-mac/this-mac.tsx b/apps/web/src/this-mac/this-mac.tsx
+--- a/apps/web/src/this-mac/this-mac.tsx
++++ b/apps/web/src/this-mac/this-mac.tsx
+@@ -53,7 +53,6 @@
+   return (
+     <section aria-label="讓 AI 操作電腦和瀏覽器" className="this-mac-section">
+       <p className="muted">{serverPageComputerUseText}</p>
+-      <PairingRepairNote needed={repairNeeded} />
+       <GrantList items={items} error={error} busy={revoking} onRevoke={id => { void revoke(id); }} />
+     </section>
+   );
