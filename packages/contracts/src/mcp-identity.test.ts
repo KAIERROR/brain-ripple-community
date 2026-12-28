@@ -450,7 +450,7 @@ describe('a command with code in it', () => {
     ['bun', 'rFdlc', 'p', ['bun', '-dprocess.env.X=1', 'a.js']],
   ];
   it.each(values)('reads no flag in the value of a letter of %s', (program, letters, code, argv) =>
-    kept(argv, ...[...letters].map(letter => [program, '-' + letter + code, 'a'])));
+    kept(argv, ...Array.from(letters, letter => [program, '-' + letter + code, 'a'])));
   it('reads one character as the value of ruby -K', () => kept(['ruby', '-Ku', 'app.rb'], ['ruby', '-Ke', 'app.rb']));
   it('reads no flag after a sign', () => kept(['ruby', '-W:no-deprecated', 'server.rb']));
   it('reads the flags of node as whole words', () => kept(['docker', 'run', '--entrypoint', 'node', '-unode', 'img', 'server.js']));
