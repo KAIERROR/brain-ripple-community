@@ -30,6 +30,11 @@ harness = false
 name = "restart_delay"
 harness = false
 
+# opens no window either; it reads the source of a command.
+[[test]]
+name = "this_bridge"
+harness = false
+
 # opens no window; it prints one line for each check itself, so it brings its own main function too.
 [[test]]
 name = "server_address"
