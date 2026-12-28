@@ -1,0 +1,14 @@
+# test: apps/bridge/test/file-tools-git-data.test.ts
+# expect-red: a repository's data counts in a folder of any name
+diff --git a/apps/bridge/src/git-data.ts b/apps/bridge/src/git-data.ts
+--- a/apps/bridge/src/git-data.ts
++++ b/apps/bridge/src/git-data.ts
+@@ -10,7 +10,7 @@ const there = (path: string) => lstat(path).then(() => true, () => false);
+  *  says where those are. Submodules, work trees and `--separate-git-dir` keep theirs in a folder of any name. */
+ async function holdsRepository(folder: string) {
+   if (!await there(join(folder, 'HEAD'))) return false;
+-  return await there(join(folder, 'commondir')) || (await there(join(folder, 'objects')) && await there(join(folder, 'refs')));
++  return await there(join(folder, 'commondir')) || false;
+ }
+ 
+ /** True when a file is git's own data: it is, or lies in, something named `.git` (in any spelling), or it lies in a folder
