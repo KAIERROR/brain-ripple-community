@@ -123,6 +123,13 @@ describe('file tools and git data', () => {
     }
   });
 
+  it("an authorized folder that holds a repository's data itself counts from its top", async () => {
+    await put('folder', repository('.'));
+    await expectAll('folder', ['HEAD', 'config', 'new', 'hooks/a', 'refs/heads/main'], 'deny');
+    expect(notes.every(note => note.action === 'blocked' && note.reason === 'protected metadata')).toBe(true);
+    expect(await answer('Read', join(base, 'folder', 'config'))).toBe('allow');
+  });
+
   it("a .git put into a repository's folder does not open it", async () => {
     for (const place of ['task', 'folder']) {
       await put(place, { ...repository('store'), 'store/.git': 'A' });
