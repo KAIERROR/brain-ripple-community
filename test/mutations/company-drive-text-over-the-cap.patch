@@ -1,0 +1,14 @@
+# test: apps/api/test/company-drive.integration.ts
+# expect-red: text stops at the size a knowledge file may have
+diff --git a/apps/api/src/drive.ts b/apps/api/src/drive.ts
+index 8f4a60511..4c168cfc5 100644
+--- a/apps/api/src/drive.ts
++++ b/apps/api/src/drive.ts
+@@ -119,7 +119,6 @@ export type DriveText = { text: string } | 'unsupported' | 'too_large';
+ export async function driveFileText(mimeType: string, data: Uint8Array, limits: OfficeLimits = officeLimits): Promise<DriveText> {
+   const kind = officeTypes.get(mimeType);
+   if (!kind && !textExportTypes.has(mimeType) && !textTypes.has(mimeType)) return 'unsupported';
+-  if (data.byteLength > kbMaxFileBytes) return 'too_large';
+   let text: string;
+   if (kind) {
+     const parsed = await readOfficeText(kind, data, kbMaxFileBytes, limits);

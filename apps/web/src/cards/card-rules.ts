@@ -149,6 +149,13 @@ export const taskEndedNotice = '這件工作已經結束了。';
 export const taskAlreadyEnded = (problem: unknown) =>
   typeof problem === 'object' && problem !== null && 'status' in problem && problem.status === 409;
 
+/** An Agent's question that a check held back, which its owner may send. A held card without 核准 stays the plain choice
+ *  it was, and an option that an Agent itself called approve comes without a draft. */
+export function isHeldQuestion(card: Pick<DecisionCard, 'held_message_id' | 'ask_agent_ids' | 'speech_draft' | 'options'>) {
+  return !card.held_message_id && card.ask_agent_ids !== undefined && card.speech_draft !== undefined
+    && card.options.some(option => option.id === 'approve');
+}
+
 /** why 核准 did not go out now (the server checked again; the card stays until the owner tries again or drops it). */
 const heldReleaseRefusals: Partial<Record<string, string>> = {
   guest_present: '頻道裡有訪客，現在不能發出這則回覆。',
@@ -162,6 +169,26 @@ const heldReleaseRefusals: Partial<Record<string, string>> = {
   reply_closed: '這則回覆已經處理過了。',
 };
 export const heldReleaseRefusalWords = (reason: string) => heldReleaseRefusals[reason] ?? '你現在不能發出這則回覆。';
+
+/** The same for a held question. */
+const heldQuestionRefusals: Partial<Record<string, string>> = {
+  guest_present: '頻道裡有訪客，現在不能發出這則提問。',
+  auto_speak_off: '頻道關閉了 Agent 自動發言，現在不能發出。',
+  agent_paused: 'Agent 已暫停，先恢復再核准。',
+  level: '頻道或成員的資料等級不允許發出這則提問。',
+  not_usable: '要問的 Agent 現在不能用，這則提問沒有發出。',
+  not_accepting: '要問的 Agent 現在不收提問。',
+  daily_limit: '今天 Agent 發言或點名的次數已經到上限，明天可以再核准。',
+  hourly_limit: '這一小時 Agent 發言或點名的次數已經到上限，晚一點可以再核准。',
+  thread_limit: '這個主題裡 Agent 連續來回的次數到上限了。你或任何人在同一個主題發一則訊息後，就可以再核准。',
+  reply_closed: '這則提問已經處理過了。',
+  // Other reasons come as this one too, so it does not say that a name for everyone is the only one.
+  permission: '你不能這樣發出這則提問。如果內容有 @所有人 或 @頻道，先拿掉再核准。',
+};
+export const heldQuestionRefusalWords = (reason: string) => heldQuestionRefusals[reason] ?? '這則提問現在不能發出，請稍後再試。';
+
+/** 409 CHANNEL_ARCHIVED for a held reply or question: the card is still open, unlike the other 409s. */
+export const heldChannelArchivedWords = '頻道已封存，現在不能發出。頻道解除封存後，可以再核准。';
 
 // ---- payment approval and 「請你接手」 ---------------------------------------------------------------------
 

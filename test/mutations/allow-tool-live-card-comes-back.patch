@@ -1,0 +1,17 @@
+# test: apps/web/src/read-tool-mac.test.ts
+# expect-red: a card answered while the list was read does not come back
+diff --git a/apps/web/src/use-agents.ts b/apps/web/src/use-agents.ts
+--- a/apps/web/src/use-agents.ts
++++ b/apps/web/src/use-agents.ts
+@@ -64,10 +64,7 @@
+ export async function readToolMac(card: Approval, read: AgentsApi['approvals'], change: (next: (current: Approval[]) => Approval[]) => void) {
+   if (!card.action.startsWith('mcp.')) return;
+   const listed = await read().catch((): Approval[] => []);
+-  change(current => current.map(item => {
+-    const opener = listed.find(found => found.id === item.id)?.allow_tool_bridge_id;
+-    return opener === undefined ? item : { ...item, allow_tool_bridge_id: opener };
+-  }));
++  change(() => listed);
+ }
+ 
+ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'resync' | 'fail'>) {

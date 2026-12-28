@@ -1,0 +1,16 @@
+# test: apps/desktop/src-tauri/tests/real_keychain.rs
+# expect-red: a real keychain without a token says there is none
+# expect-red: a token deleted from a real keychain is gone
+diff --git a/apps/desktop/src-tauri/src/bridge.rs b/apps/desktop/src-tauri/src/bridge.rs
+index 5222df836..a3085219f 100644
+--- a/apps/desktop/src-tauri/src/bridge.rs
++++ b/apps/desktop/src-tauri/src/bridge.rs
+@@ -155,7 +155,7 @@ impl From<Unreadable> for TokenProblem {
+ }
+
+ /// `security find-generic-password` exits with 44 (errSecItemNotFound) when there is no such item.
+-const NOT_FOUND: i32 = 44;
++const NOT_FOUND: i32 = 45;
+
+ pub trait TokenStore: Send + Sync {
+     fn load(&self) -> Result<Option<String>, Unreadable>;

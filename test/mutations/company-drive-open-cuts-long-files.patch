@@ -1,0 +1,15 @@
+# test: apps/api/test/company-drive.integration.ts
+# expect-red: opening gives the same bytes; a Google document comes as its export
+diff --git a/apps/api/src/company-drive.ts b/apps/api/src/company-drive.ts
+index 9ae0f4aea..5a2684501 100644
+--- a/apps/api/src/company-drive.ts
++++ b/apps/api/src/company-drive.ts
+@@ -96,7 +96,7 @@ export function fixtureCompanyDrive(files: readonly FixtureCompanyFile[], pageSi
+   };
+   function* chunks(item: Item) {
+     const end = item.trouble === 'breaks' ? Math.floor(item.data.byteLength / 2) : item.data.byteLength;
+-    for (let at = 0; at < end; at += chunkBytes) yield item.data.subarray(at, Math.min(at + chunkBytes, end));
++    for (let at = 0; at < Math.min(end, chunkBytes); at += chunkBytes) yield item.data.subarray(at, Math.min(at + chunkBytes, end));
+     if (item.trouble === 'breaks') throw new DriveUnavailableError('drive_error');
+   }
+   return {

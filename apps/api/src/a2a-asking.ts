@@ -150,17 +150,20 @@ async function askableAgents(o: Orchestrator, tx: DbTransaction, session: DbSess
  * bridgeTask.a2a for this claim, or undefined: none. Call it after the claim's last write to the task: what the task was
  * given is read again here, since some of those writes reach the database only and not `task`. A task that had this
  * computer's files, or was given words of such a run, gets none at all, for a question or an answer would put their
- * content in the channel. Nothing says why it is missing or why the list is short.
+ * content in the channel. A task that looked people up asks nobody either. If it answers a question it keeps that part,
+ * which holds its run to reading, and its words are refused when it sends them (checkTaskA2aSpeech). Nothing says why it
+ * is missing or why the list is short.
  */
 export async function claimedA2a(o: Orchestrator, tx: DbTransaction, session: DbSession, task: TaskRow, bridgeId: string):
   Promise<BridgeTaskA2a | undefined> {
-  const marks = (await sql<{ limited_touched: boolean; local_touched: boolean; local_notes_read: boolean }>`
-    select limited_touched, local_touched, local_notes_read from agent_tasks
+  const marks = (await sql<{ limited_touched: boolean; people_touched: boolean; local_touched: boolean; local_notes_read: boolean }>`
+    select limited_touched, people_touched, local_touched, local_notes_read from agent_tasks
     where tenant_id = ${session.tenantId} and id = ${task.id}`.execute(tx)).rows.at(0);
   if (!marks) return undefined;
   Object.assign(task, marks);
   if (task.local_touched || task.local_notes_read) return undefined;
   if (task.origin === 'a2a') return { role: await o.mergedGroup(tx, session, task.id) ? 'merged' : 'reply' };
+  if (task.people_touched) return undefined;
   const refusal = await askRefusal(o, tx, session, task, bridgeId, { kind: 'claim' });
   const entry = task.handoff.entry;
   if (refusal !== null || entry?.kind !== 'channel') return undefined;

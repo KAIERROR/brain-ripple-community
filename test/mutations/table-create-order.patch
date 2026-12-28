@@ -1,27 +1,28 @@
 # test: apps/api/test/table-tools-personal-only.integration.ts
 # expect-red: table_create: a marked task makes a personal table only, and is not told whether a name is taken
 diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
-index 0d3ce85..74fd7a2 100644
+index 401889e..b2156e3 100644
 --- a/apps/api/src/tables-agent.ts
 +++ b/apps/api/src/tables-agent.ts
-@@ -123,10 +123,10 @@ export function tableTools(options: TableRouteOptions) {
+@@ -131,11 +131,11 @@ export function tableTools(options: TableRouteOptions) {
      begin: async (tx) => {
        const now = await lock(tx);
        needsA2(now);
 -      if (scope !== undefined) refuseWider(now, scope);
        let written: TableRecord | undefined;
        return {
+         local: now.local || now.localNotes,
          newLevel: (asked) => newLevel(task, now.dataLevel, asked),
 +        created: () => { if (scope !== undefined) refuseWider(now, scope); },
          check: (table) => {
            if (table.data_level !== checkedAt) throw new ApiError('CONFLICT');
            if (rank(table.data_level) < rank(now.dataLevel)) throw new TableRefused('level_down');
 diff --git a/apps/api/src/tables.ts b/apps/api/src/tables.ts
-index e54eb01..8475282 100644
+index 9a28254..707eec5 100644
 --- a/apps/api/src/tables.ts
 +++ b/apps/api/src/tables.ts
-@@ -205,6 +205,8 @@ export interface AgentWrite {
- export interface BegunWrite {
+@@ -212,6 +212,8 @@ export interface BegunWrite {
+   local: boolean;
    /** The level of a new table for which `asked` was asked. */
    newLevel: (asked: DataLevel) => DataLevel;
 +  /** Runs once the new table is stored, in the same transaction. */
@@ -29,10 +30,10 @@ index e54eb01..8475282 100644
    /** Runs on the locked table record, before anything changes. */
    check: (table: TableRecord) => void;
    /** Raises the task to the level of a whole row that goes back, in the same transaction. */
-@@ -283,6 +285,7 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
-       await sql`insert into data_tables (tenant_id, id, name, description, data_level, scope, channel_id, created_by_agent)
+@@ -298,6 +300,7 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
          values (${session.tenantId}, ${id}, ${input.name}, ${input.description ?? ''}, ${level},
-           ${input.scope}, ${input.scope === 'channel' ? input.channel_id : null}, ${agent?.agentId ?? null})`.execute(tx);
+           ${input.scope}, ${input.scope === 'channel' ? input.channel_id : null}, ${agent?.agentId ?? null},
+           ${local}, ${local})`.execute(tx);
 +      write?.created();
        for (const column of input.columns) {
          await sql`insert into data_table_columns (tenant_id, table_id, id, name, kind, options, position, required)

@@ -1,0 +1,15 @@
+# test: apps/web/src/held-question-card.test.tsx
+# expect-red: an older server offers no 核准: the card stays the choice it was
+diff --git a/apps/web/src/cards/card-rules.ts b/apps/web/src/cards/card-rules.ts
+--- a/apps/web/src/cards/card-rules.ts
++++ b/apps/web/src/cards/card-rules.ts
+@@ -151,8 +151,7 @@
+ /** An Agent's question that a check held back, which its owner may send. A held card without 核准 stays the plain choice
+  *  it was, and an option that an Agent itself called approve comes without a draft. */
+ export function isHeldQuestion(card: Pick<DecisionCard, 'held_message_id' | 'ask_agent_ids' | 'speech_draft' | 'options'>) {
+-  return !card.held_message_id && card.ask_agent_ids !== undefined && card.speech_draft !== undefined
+-    && card.options.some(option => option.id === 'approve');
++  return !card.held_message_id && card.ask_agent_ids !== undefined && card.speech_draft !== undefined;
+ }
+ 
+ /** why 核准 did not go out now (the server checked again; the card stays until the owner tries again or drops it). */

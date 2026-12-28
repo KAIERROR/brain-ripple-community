@@ -1,10 +1,10 @@
 # test: apps/api/test/rls-data-tables-agent.integration.ts
 # expect-red: a task that was cancelled while its write came in writes nothing
 diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
-index 9ea41ba..5bbbc36 100644
+index 8f58428..2c7c70c 100644
 --- a/apps/api/src/kb-routes.ts
 +++ b/apps/api/src/kb-routes.ts
-@@ -790,7 +790,8 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
+@@ -805,7 +805,8 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
      const lockTask = (c: { get: (key: 'bridge') => { session: DbSession; bridgeId: string } }, taskId: string): LockTask =>
        async (tx) => {
          const { session, bridgeId } = c.get('bridge');

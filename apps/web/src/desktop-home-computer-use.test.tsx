@@ -98,6 +98,25 @@ test('the home page says where the list of grants is', async () => {
   expect(settingsOf()?.textContent).toContain(grantsOnServerText);
 });
 
+test('the settings say which steps ask first, which do not, and what from the vault always does', async () => {
+  await open();
+  const settings = there(settingsOf());
+  expect(settings.textContent).toContain('讓你的幕僚和個人 Agent 看畫面、點選、輸入。這些動作都會先問你；列出開著的 App 和視窗標題不會問。設成「允許」的 App 不再逐次問你；從密碼庫填密碼和驗證碼，每次都會問你。');
+  expect(settings.textContent).not.toContain('在核准卡上選');
+  expect(settings.textContent).not.toContain('一律逐次核准');
+});
+
+test('the question before the switch is turned on says that Apps allowed before may not ask again', async () => {
+  await open();
+  press(button(there(settingsOf()), '打開系統設定'));
+  await wait();
+  const toggle = there(switchOf());
+  toggle.checked = true;
+  press(toggle);
+  await wait();
+  expect(settingsOf()?.textContent).toContain('允許 AI 操作電腦？Agent 會能看畫面、點選、輸入；你先前允許過的 App，可能不再問。');
+});
+
 test('a widening press on the home page keeps its place through the polls and sends the click', async () => {
   await open();
   press(button(there(settingsOf()), '打開系統設定'));

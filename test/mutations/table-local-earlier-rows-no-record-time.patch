@@ -1,0 +1,15 @@
+# test: apps/api/test/table-local-marks.integration.ts
+# expect-red: when a write cannot be placed in time, the runs since its table was made are taken as its readers
+diff --git a/apps/api/migrations/197-table-local-marks.sql b/apps/api/migrations/197-table-local-marks.sql
+index 8eccce6..c2f9326 100644
+--- a/apps/api/migrations/197-table-local-marks.sql
++++ b/apps/api/migrations/197-table-local-marks.sql
+@@ -43,7 +43,7 @@ CREATE TEMP VIEW agent_table_writes AS
+         AND a.action = 'table.created' AND a.metadata ? 'task_id')
+   UNION ALL
+   -- An Agent's label on a row at version 1 is from adding it, on a later version from changing it.
+-  SELECT d.tenant_id, d.id, false, true, d.created_at
++  SELECT d.tenant_id, d.id, false, true, now()
+     FROM data_tables d
+     JOIN data_table_rows r ON r.tenant_id = d.tenant_id AND r.table_id = d.id AND r.updated_by_agent IS NOT NULL
+     WHERE d.scope <> 'tenant'

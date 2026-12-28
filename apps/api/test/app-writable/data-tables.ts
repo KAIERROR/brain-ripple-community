@@ -65,6 +65,11 @@ export default [
       'columns (cross-check above)',
   },
   {
+    table: 'data_tables', columns: ['from_local_notes'], readBy: {},
+    why: tableWhy + '; trigger data_tables_local_marks_stay keeps it on: the API can only set it, and it marks more runs, ' +
+      'never fewer; no definer reads it (name_from_local, which only an insert sets, has no UPDATE grant)',
+  },
+  {
     table: 'data_table_columns', columns: ['kind', 'name', 'options', 'position', 'required'], readBy: {},
     why: childWhy('data_table_columns') + '; CHECK kind IN the seven kinds and br_dt_valid_options(kind, options); ' +
       'unique index data_table_columns_name; no definer trusts these columns (br_dt_count_children names only id and ' +

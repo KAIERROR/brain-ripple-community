@@ -161,7 +161,7 @@ pub trait TokenStore: Send + Sync {
 }
 
 /// The macOS keychain through `/usr/bin/security`: the token goes in on stdin (`security -i`), never on a command
-/// line. `keychain` is for the manual check only (a throwaway keychain file); the app uses the default keychain.
+/// line. `keychain` is for tests only (a throwaway keychain file); the app uses the default keychain.
 pub struct Keychain {
     program: PathBuf,
     keychain: Option<PathBuf>,
@@ -222,7 +222,7 @@ impl TokenStore for Keychain {
         else {
             return false;
         };
-        // The keychain path is only set by the manual check, which picks a plain temp path.
+        // The keychain path is only set by tests, which pick a plain temp path.
         let keychain = self
             .keychain
             .as_ref()
@@ -261,6 +261,17 @@ fn keychain_read(code: Option<i32>, token: String) -> Result<Option<String>, Unr
         Some(0) => Ok(Some(token)),
         Some(NOT_FOUND) => Ok(None),
         _ => Err(Unreadable),
+    }
+}
+
+#[cfg(debug_assertions)]
+impl Keychain {
+    /// A keychain file of its own instead of the default keychain, for tests/real_keychain.rs.
+    pub fn in_file(keychain: PathBuf) -> Self {
+        Self {
+            program: PathBuf::from(SECURITY),
+            keychain: Some(keychain),
+        }
     }
 }
 
@@ -1134,44 +1145,6 @@ mod tests {
         assert_eq!(store.value(), None);
         let store = MemoryStore::new(Some("not a token"), true);
         assert_eq!(read_token(&store), Err(TokenProblem::Damaged));
-    }
-
-    #[test]
-    #[ignore = "manual: real macOS keychain (docs/ci/manual-checks.md)"]
-    fn real_keychain_round_trip_in_a_throwaway_keychain() {
-        use std::process::Command;
-        let dir = std::env::temp_dir().join(format!("br-keychain-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("check.keychain-db");
-        let password = "manual-check-only";
-        let created = Command::new(super::SECURITY)
-            .args(["create-keychain", "-p", password])
-            .arg(&file)
-            .status()
-            .unwrap();
-        assert!(created.success());
-        let _ = Command::new(super::SECURITY)
-            .args(["unlock-keychain", "-p", password])
-            .arg(&file)
-            .status();
-        let store = super::Keychain {
-            program: super::SECURITY.into(),
-            keychain: Some(file.clone()),
-        };
-        let token = "m".repeat(43);
-        let saved = save_token(&store, &token);
-        let read = read_token(&store);
-        let deleted = delete_token(&store);
-        let after = read_token(&store);
-        let _ = Command::new(super::SECURITY)
-            .arg("delete-keychain")
-            .arg(&file)
-            .status();
-        let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(saved, Ok(()));
-        assert_eq!(read, Ok(Some(token)));
-        assert!(deleted);
-        assert_eq!(after, Ok(None));
     }
 
     /// A fresh folder for one test (removed by the test when it passes).

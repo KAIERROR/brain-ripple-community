@@ -1,0 +1,14 @@
+# test: apps/desktop/src-tauri/tests/server_address.rs
+# expect-red: https with a wrong port is refused
+diff --git a/apps/desktop/src-tauri/src/built_in_server.rs b/apps/desktop/src-tauri/src/built_in_server.rs
+index 0245744e..c1f298a9 100644
+--- a/apps/desktop/src-tauri/src/built_in_server.rs
++++ b/apps/desktop/src-tauri/src/built_in_server.rs
+@@ -25,7 +25,6 @@ pub fn built_in_address_ok(value: &str) -> bool {
+             .map(|(_, port)| port)
+             .filter(|port| !port.contains(']'));
+         return !host.is_empty()
+-            && port_ok(port)
+             && rest
+                 .bytes()
+                 .all(|byte| byte.is_ascii_alphanumeric() || b"-._~:/[]%".contains(&byte));

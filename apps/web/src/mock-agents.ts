@@ -27,6 +27,9 @@ const now = () => { clock += 1000; return new Date(clock).toISOString(); };
 let serial = 0;
 const next = (prefix: string) => { serial += 1; return `${prefix}_mock${String(serial).padStart(5, '0')}`; };
 
+// The name is the one the server gives every 幕僚; the Agent list shows another one (agent-name.ts).
+export const mockStaff = { id: 'agt_mock_staff', name: '幕僚 Agent' };
+
 export interface MockAgentOptions {
   role?: TenantRole;
   bridgeOnline?: boolean;
@@ -48,7 +51,7 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
     accept_agent_questions: kind === 'personal' ? true : null, ...extra,
   });
   const agents: AgentDetail[] = [
-    agent('staff', '幕僚 Agent', '幫你交辦工作、追蹤進度並回報。', { avatar: 'av01' }),
+    agent('staff', mockStaff.name, '幫你交辦工作、追蹤進度並回報。', { id: mockStaff.id, avatar: 'av01' }),
     agent('personal', '寫作助理', '幫我起草、改寫與整理文件。', {
       avatar: 'av04', template_id: 'agency-marketing-content-creator',
       capability: { summary: '幫我起草、改寫與整理文件。', skills: ['起草'], examples: ['把這週會議重點整理成三點', '改寫這段說明，讓客戶看得懂'] },

@@ -14,10 +14,11 @@ import { openDb, withSession } from '../src/db.ts';
 import type { DbTransaction } from '../src/db.ts';
 import { ApiError } from '../src/http.ts';
 import { KbService, withKb } from '../src/kb.ts';
+import { asApp } from '../src/kb.ts';
 import { Orchestrator } from '../src/orchestration.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { TestAuthzSync } from './fga-test.ts';
-import { fakeSourceEmailKey, openSpaces, previewingMemoryAuthz, saveSpace } from './kb-space-fixture.ts';
+import { fakeSourceEmailKey, openSpaces, previewingMemoryAuthz, saveSpace, setUpFolder } from './kb-space-fixture.ts';
 import { patientFga, pushed, trouble } from './patient-fga.ts';
 
 const url = process.env.DATABASE_URL;
@@ -465,6 +466,53 @@ void test('only the admin opens a folder that looks personal to others, whatever
   assert.deepEqual(await waysIn('bob', target), allWays);
 });
 
+void test('also when a batch does not expect its folder to wait, only the admin opens one that looks personal to others', async () => {
+  const setting = { kind: 'tenant' as const, channel_id: null, owner_id: null, classification: 'confidential' as const };
+  // Straight to the service in place of the apply: that always expects the folder to wait, so only a direct call can leave it out.
+  const save = async (who: Who, target: Folder) => {
+    let steps: string[] = [];
+    let preview = '';
+    const { json: outcome } = await setUpFolder(async (path, body, method) => {
+      if (!path.endsWith('/apply')) {
+        const { status, text } = await call(who, path, body, method);
+        return { status, json: JSON.parse(text) as unknown };
+      }
+      preview = path.split('/').at(-2) ?? '';
+      const { preview_version: version, confirmed } = body as { preview_version: string; confirmed: string[] };
+      return { status: 0, json: await kb.saveFolders(as(who), sourceId, async (tx) => {
+        await kb.requireCoreNow(tx, as(who));
+        const applied = await asApp(tx, () => sql<{ ok: boolean }>`
+          select br_kb_apply_import_preview(${preview}, ${version}, ${confirmed}::text[]) as ok`.execute(tx));
+        assert.equal(applied.rows[0].ok, true, 'the preview is applied in this transaction');
+        steps = ['applied'];
+        return { folders: [{ folder: target.folder, setting }], expectAwaiting: false, fromPreview: preview,
+          record: () => { steps.push('recorded'); return Promise.resolve(); } };
+      }).then((result) => result !== null && typeof result === 'object' && 'saved' in result ? 'saved' : result,
+        (error: unknown) => error instanceof ApiError ? error.code : error) };
+    }, sourceId, { folder: target.folder, kind: setting.kind, classification: setting.classification });
+    return { preview, steps, outcome };
+  };
+  const rowOf = async (target: Folder) => (await sql`select to_jsonb(s) as row from kb_spaces s
+    where s.tenant_id = ${tenantId} and s.id = ${target.spaceId}`.execute(admin)).rows;
+  const statusOf = async (preview: string) => (await sql<{ status: string }>`select status from kb_import_previews
+    where tenant_id = ${tenantId} and id = ${preview}`.execute(admin)).rows[0].status;
+
+  const target = await folderWith('張內圈的筆記-' + run);
+  const before = await rowOf(target);
+  const refused = await save('alice', target);
+  assert.deepEqual([refused.outcome, refused.steps], ['FORBIDDEN', ['applied']]);
+  assert.deepEqual(await rowOf(target), before, 'the folder keeps its setting');
+  await nothingSet(target, 'it still waits');
+  assert.equal(await statusOf(refused.preview), 'open', 'the preview is not used up');
+
+  // Controls with one thing changed each: a folder that looks like nobody's, then the admin with the same folder.
+  for (const [who, folder] of [['alice', await folderWith('產品手冊-' + run)], ['boss', target]] as const) {
+    const saved = await save(who, folder);
+    assert.deepEqual([saved.outcome, saved.steps], ['saved', ['applied', 'recorded']], who);
+    assert.deepEqual([(await spaceRow(folder)).awaiting_setup, await statusOf(saved.preview)], [false, 'applied'], who);
+  }
+});
+
 void test('a folder that looks like her own, or like nobody in particular, is not hers to set; it is the admin\'s', async () => {
   for (const [name, suggested] of [['林核心的筆記-', people.alice.id], ['日記-', null], ['林核心和王小明-', null]] as const) {
     const target = await folderWith(name + run);
@@ -616,11 +664,13 @@ void test('a folder becomes the personal space of a member only, not of who left
     // The same request once he is a member again.
     const set = await setup('alice', target, { kind: 'personal', owner_id: people.bob.id });
     assert.equal(set.status, 200, set.text);
-    // Who leaves keeps the space: its other settings can still be saved, also a higher lowest level.
+    // Who leaves keeps the space: its other settings can still be saved, also a higher lowest level by the workspace admin.
     try {
       const removed = await call('boss', '/members/' + people.bob.id, undefined, 'DELETE');
       assert.equal(removed.status, 204, removed.text);
-      const kept = await setup('alice', target, { kind: 'personal', owner_id: people.bob.id, classification: 'internal' });
+      const higher = { kind: 'personal', owner_id: people.bob.id, classification: 'internal' };
+      assert.equal((await setup('alice', target, higher)).status, 403, 'another core member may not raise it');
+      const kept = await setup('boss', target, higher);
       assert.equal(kept.status, 200, kept.text);
     } finally {
       await backToCore('bob');
@@ -630,8 +680,8 @@ void test('a folder becomes the personal space of a member only, not of who left
   }
 });
 
-// saveSpace does not ask whether the owner of a frozen folder is a member again: a frozen folder has no reader, as
-// br_kb_can_read and br_kb_user_can_read ask for frozen_at is null. It asks for the owner: an owner who is back before
+// saveSpace asks whether the owner of a frozen folder is a member again only to know whom to tell: a frozen folder has no
+// reader, as br_kb_can_read and br_kb_user_can_read ask for frozen_at is null. It keeps the owner: an owner who is back before
 // their folder is unfrozen saves it as its owner, and hands it on only once it is unfrozen.
 void test('an owner who is back may hand their folder on only once it is unfrozen', async () => {
   const target = await folderWith('回來的人-' + run, false);
@@ -1042,7 +1092,8 @@ const readsPastTheRules = [
   'br_authz_kb_doc', 'br_departed_export', 'br_departed_export_held', 'br_departed_export_index',
   'br_kb_can_edit', 'br_kb_can_manage', 'br_kb_can_place',
   'br_kb_can_purge', 'br_kb_can_read', 'br_kb_can_read_revision', 'br_kb_docs_held_changed', 'br_kb_docs_organize_guard',
-  'br_kb_due_personal_spaces', 'br_kb_frozen_personal_spaces', 'br_kb_held_counts', 'br_kb_held_paths',
+  'br_kb_due_personal_spaces', 'br_kb_freeze_departed_personal_spaces', 'br_kb_frozen_personal_spaces',
+  'br_kb_held_counts', 'br_kb_held_paths',
   'br_kb_move_revision_space', 'br_kb_newly_held', 'br_kb_own_held', 'br_kb_personal_purge_tenants', 'br_kb_purge',
   'br_kb_purge_personal_space', 'br_kb_recheck_space', 'br_kb_revision_level', 'br_kb_revision_level_raise', 'br_kb_set_share_links',
   // A move into a channel's folder: the guard reads only the row being written and answers with a refusal.
@@ -1054,7 +1105,7 @@ const readsPastTheRules = [
   // Who would read a document after a move: people, never its text, and only for someone who may edit the document and
   // sees the target folder; nobody has either right in a folder that waits for its setup.
   'br_kb_move_readers',
-  'br_remove_member_rows',
+  'br_kb_unfreeze_returned_personal_spaces', 'br_remove_member_rows',
   // The rule of who else reads a document (211), which refuses a waiting folder; br_kb_user_can_read and
   // br_kb_channel_readable ask it and name no table themselves.
   'br_kb_users_can_read',

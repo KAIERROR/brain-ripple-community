@@ -1,0 +1,14 @@
+# test: apps/bridge-mock/test/agent-part.test.ts
+# expect-red: an owner who never answers does not hold the run for ever
+diff --git a/apps/bridge-mock/src/agent-part.ts b/apps/bridge-mock/src/agent-part.ts
+--- a/apps/bridge-mock/src/agent-part.ts
++++ b/apps/bridge-mock/src/agent-part.ts
+@@ -18,7 +18,7 @@
+   | { outcome: 'rewrite'; note: string };
+ 
+ /** A little over the 24 hours of the owner's card: when this ends, the card has ended too and can no longer send anything. */
+-export const ownerAnswerMaxMs = (24 * 60 + 10) * 60_000;
++export const ownerAnswerMaxMs = (24 * 60 - 10) * 60_000;
+ 
+ /**
+  * The Agents this task may ask, or undefined. The one place that decides it on this side. The service offers a list only to

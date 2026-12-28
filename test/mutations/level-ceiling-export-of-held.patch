@@ -1,14 +1,13 @@
 # test: apps/api/test/kb-level-ceiling.integration.ts
 # expect-red: a sync into the folder of someone who left changes no mark there; what it adds or raises is held
-diff --git a/apps/api/migrations/199-kb-departed-export-parts.sql b/apps/api/migrations/199-kb-departed-export-parts.sql
-index aed994f..fddf447 100644
---- a/apps/api/migrations/199-kb-departed-export-parts.sql
-+++ b/apps/api/migrations/199-kb-departed-export-parts.sql
-@@ -30,7 +30,6 @@
-         FROM kb_docs doc JOIN kb_spaces s ON s.tenant_id = doc.tenant_id AND s.id = doc.space_id
-         WHERE doc.tenant_id = p_tenant AND s.kind = 'personal' AND s.owner_id = br_user()
+diff --git a/apps/api/migrations/201-kb-departed-export-version.sql b/apps/api/migrations/201-kb-departed-export-version.sql
+index 2de9f566..16ada413 100644
+--- a/apps/api/migrations/201-kb-departed-export-version.sql
++++ b/apps/api/migrations/201-kb-departed-export-version.sql
+@@ -131,6 +131,5 @@ CREATE OR REPLACE FUNCTION br_departed_export_index(p_tenant text) RETURNS TABLE
+         WHERE doc.tenant_id = p_tenant AND s.owner_id = br_user()
+           AND s.frozen_at IS NOT NULL
            AND NOT s.awaiting_setup
 -          AND NOT doc.held
-         ORDER BY doc.path, doc.id;
+         ORDER BY r.path, doc.id;
    END $$;
- REVOKE ALL ON FUNCTION br_departed_export_index(text) FROM PUBLIC;

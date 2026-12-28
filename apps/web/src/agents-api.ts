@@ -21,6 +21,7 @@ import type { z } from 'zod';
 import type { DmApi } from './agent-thread/dm-api.ts';
 import type { MemoryApi } from './agent-thread/memory-api.ts';
 import { ApiFailure, approveRefusals, request } from './api.ts';
+import type { SignedScope } from './human-press.ts';
 import { httpRemoveWork } from './work-removal-api.ts';
 import type { RemoveWork } from './work-removal-api.ts';
 import { tierName } from './tier-names.ts';
@@ -58,7 +59,7 @@ export interface AgentsApi {
   removeWork?: RemoveWork;
   taskTimeline?(id: string): Promise<TaskTimeline>;
   approvals(): Promise<Approval[]>;
-  decide(id: string, decision: 'approve' | 'reject' | 'keep_draft', via?: 'button' | 'reaction', proof?: string): Promise<Approval>;
+  decide(id: string, decision: 'approve' | 'reject' | 'keep_draft', via?: 'button' | 'reaction', proof?: string, scope?: SignedScope): Promise<Approval>;
   stop(scope: 'mine' | 'tenant'): Promise<StopResult>;
   /** How many tasks `stop('tenant')` would stop now. Core tier only. */
   stopCount(): Promise<number>;
@@ -173,8 +174,8 @@ export const httpAgentsApi: AgentsApi = {
   removeWork: httpRemoveWork,
   async taskTimeline(taskId) { return taskTimeline.parse(await send(agentApiPaths.taskTimeline(id(taskId)))); },
   async approvals() { return approvalList.parse(await send(`${agentApiPaths.approvals}?status=pending`)).items; },
-  async decide(approvalId, decision, via = 'button', proof) {
-    return approvalRecord.parse(await request(agentApiPaths.decideApproval(id(approvalId)), approvalDecision.parse({ decision, via, desktop_proof: proof }),
+  async decide(approvalId, decision, via = 'button', proof, scope) {
+    return approvalRecord.parse(await request(agentApiPaths.decideApproval(id(approvalId)), approvalDecision.parse({ decision, via, scope, desktop_proof: proof }),
       'POST', {
         ...messages, 404: '找不到這張核准卡，或你不能決定它。', 409: '這張核准卡已經處理過或過期了。',
         ...(via === 'reaction' && { 400: reactionRefused }),

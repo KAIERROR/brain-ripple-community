@@ -1,12 +1,12 @@
 # test: apps/api/test/dm-bridge.integration.ts
 # expect-red: passages that cannot be recorded are not handed out, by a search or by a claim
 diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
-index 1484928..e77eee5 100644
+index d1cab4a..132a285 100644
 --- a/apps/api/src/kb-routes.ts
 +++ b/apps/api/src/kb-routes.ts
-@@ -651,7 +651,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
-       if (levels.length) await raiseLocked(tx, session, row, levels.reduce(maxData), cause, limited);
-       else await raiseTaskLevel(tx, session, row, { limited });
+@@ -675,7 +675,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
+       if (levels.length) await raiseLocked(tx, session, row, levels.reduce(maxData), cause, limited, fromLocal);
+       else await raiseTaskLevel(tx, session, row, { limited, localNotes: fromLocal });
        // Search results only; a whole document and Drive content have their own records.
 -      await recordPassagesDelivered(audit, tx, row, 'search', passagesOf);
 +      await recordPassagesDelivered(audit, tx, row, 'search', passagesOf).catch(() => undefined);

@@ -1,0 +1,15 @@
+# test: apps/web/src/people-advanced.test.tsx
+# expect-red: the way to 稽核紀錄 is there for the primary admin only
+diff --git a/apps/web/src/people-advanced.tsx b/apps/web/src/people-advanced.tsx
+index b96a7e0d3..fed97a281 100644
+--- a/apps/web/src/people-advanced.tsx
++++ b/apps/web/src/people-advanced.tsx
+@@ -128,7 +128,7 @@ export function PeopleAdvanced({ api, me, settings, changes, changesProblem, onC
+         <div><h2 id="org-units-heading">部門與專案</h2><p className="muted">分部門、開專案</p></div>
+         <button type="button" className="outline" aria-label="打開部門與專案" onClick={onOrgUnits}>打開 ›</button>
+       </section>
+-      {settings?.admin_user_id === me && <section aria-labelledby="audit-heading" className="people-card people-link">
++      {settings && <section aria-labelledby="audit-heading" className="people-card people-link">
+         <div><h2 id="audit-heading">稽核紀錄</h2><p className="muted">查誰做了什麼、哪些事被擋下</p></div>
+         <button type="button" className="outline" aria-label="打開稽核紀錄" onClick={onAudit}>打開 ›</button>
+       </section>}

@@ -1,0 +1,14 @@
+# test: apps/bridge-mock/test/agent-part.test.ts
+# expect-red: reply: no tool that acts, asks or reaches
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -595,7 +595,7 @@
+           ...dm,
+           onInstruction,
+           onDispatchUpdate,
+-          ...(answersOnly(task) ? { requestAction: () => Promise.resolve(false) } : { requestDecision: decide }),
++          ...(!answersOnly(task) && { requestDecision: decide }),
+           ...(askableAgents(task) && { askAgents: (question: AgentSpeech) => sendSpeech(task.task_id, abort, ended, question) }),
+         });
+         if (ended.error !== undefined) throw ended.error;

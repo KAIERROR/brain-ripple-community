@@ -1,0 +1,14 @@
+# test: apps/web/src/sign-cards.test.tsx
+# expect-red: Agent 頁的核准卡：整段對話允許一個工具，簽的和送的都是 conversation_tool
+diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
+--- a/apps/web/src/agents-views.tsx
++++ b/apps/web/src/agents-views.tsx
+@@ -602,7 +602,7 @@
+               {approval && (
+                 <ApprovalCard approval={approval} agentName={agentLabel(agents, approval.agent_id)} busy={decider.busy}
+                   me={myId(agents)}
+-                  onDecide={(decision, human, scope) => { void decider.decide(approval, decision, human, scope); }}
++                  onDecide={(decision, human) => { void decider.decide(approval, decision, human); }}
+                   onCancel={human => { void run(() => cancelOne(agents.api, approval.task_id, agents.remember, human)); }} />
+               )}
+             </li>

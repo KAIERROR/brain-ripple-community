@@ -83,6 +83,10 @@ test.describe('mock page', () => {
     const cu = mac.getByRole('region', { name: '讓 AI 操作電腦和瀏覽器' });
     const main = cu.getByRole('switch', { name: /允許 AI 操作電腦/ });
     await expect(main).toBeDisabled();
+    // The page scrolls inside .main, so a section taller than the window is pictured at the wrong place. Make room for all of it.
+    await mac.page().setViewportSize({ width: 1280, height: 1600 });
+    await cu.scrollIntoViewIfNeeded();
+    await expect(cu).toBeInViewport({ ratio: 0.99 });
     await cu.screenshot({ path: test.info().outputPath('s6p-38a-computer-use.png') });
     await cu.getByRole('list', { name: 'macOS 權限' }).getByRole('button', { name: '打開系統設定' }).click();
     await expect(main).toBeEnabled();
