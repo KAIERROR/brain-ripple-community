@@ -144,6 +144,29 @@ describe('FAKE desktop (mock-desktop.ts)', () => {
 });
 
 describe('screens', () => {
+  const keyChangeNote = '如果換過 Claude 設定裡的金鑰，要關掉再打開，才會用新的。';
+  async function mcpRow(enabled: boolean, hasHeaders: boolean) {
+    const desktop = createMockDesktop();
+    const listed = await desktop.call('extensions_list', {});
+    const [server] = listed.mcp_servers;
+    if (!server) throw new Error('no server');
+    const found = { ...listed, mcp_servers: [{ ...server, enabled, has_headers: hasHeaders,
+      key_names: hasHeaders ? ['FAKE_TOKEN'] : [], status: enabled ? 'ok' as const : 'off' as const }] };
+    return renderToStaticMarkup(<ExtensionLists mcp={idle} found={found} desktop={desktop} apply={() => Promise.resolve()} />);
+  }
+
+  test('an enabled MCP row with a configured key explains how to pick up a replacement', async () => {
+    expect(await mcpRow(true, true)).toContain(keyChangeNote);
+  });
+
+  test('a disabled MCP row with a configured key leaves out the replacement note', async () => {
+    expect(await mcpRow(false, true)).not.toContain(keyChangeNote);
+  });
+
+  test('an enabled MCP row with no configured key leaves out the replacement note', async () => {
+    expect(await mcpRow(true, false)).not.toContain(keyChangeNote);
+  });
+
   test('an MCP server whose settings changed must be turned on again; keys still in the keychain are named', async () => {
     const desktop = createMockDesktop();
     const listed = await desktop.call('extensions_list', {});

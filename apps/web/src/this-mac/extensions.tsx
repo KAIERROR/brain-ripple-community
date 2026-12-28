@@ -132,6 +132,8 @@ export function ExtensionLists({ found, desktop, apply, mcp }: {
                 <strong>{server.name}</strong>
                 <small>{server.transport} · {server.target}{server.has_headers ? ' · 連線資料在鑰匙圈' : ''}</small>
                 <McpState server={server} />
+                {server.enabled && server.has_headers &&
+                  <small className="muted">如果換過 Claude 設定裡的金鑰，要關掉再打開，才會用新的。</small>}
                 <small className="muted">工具：{server.tools.join('、') || '（無）'}</small>
               </div>
               <div className="row-actions">
