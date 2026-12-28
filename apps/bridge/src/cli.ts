@@ -24,6 +24,7 @@ import { driveQaTools, fixtureRepoTools, ghRepoTools, kbQaTools } from './kb-qa.
 import { changeDraftTools } from './change-drafts-qa.ts';
 import { memoryQaTools } from './memory-qa.ts';
 import { tableQaTools } from './tables-qa.ts';
+import { keepTempFoldersSwept } from './temp-folders.ts';
 import { closeUserMcps } from './user-mcp-connect.ts';
 import { userMcpKeyStore } from './user-mcp-keys.ts';
 
@@ -218,9 +219,11 @@ if (desktop) process.stdout.on('error', stop);
 const knowledge = new AbortController();
 if (trustedOnly && values['kb-repo']?.length) console.warn('[bridge] 只執行可驗證簽章的程式：不同步 --kb-repo（需要 gh 和 git）。');
 const kbRepos = new Set(trustedOnly ? [] : (values['kb-repo'] ?? []).map(repoKey));
+const sweeping = new AbortController();
+if (values['kb-fixture'] === undefined) keepTempFoldersSwept(sweeping.signal);
 const kbSync = tokenFile || tokenStdin || values['kb-fixture']
   ? runKnowledgeSync(api.origin, token, knowledge.signal, values['kb-fixture'], kbRepos) : Promise.resolve();
-function stop() { knowledge.abort(); void bridge.stop(); }
+function stop() { sweeping.abort(); knowledge.abort(); void bridge.stop(); }
 process.once('SIGINT', stop);
 process.once('SIGTERM', stop);
 // A closed terminal window. `on`: the shell and the system may each send one, and a second must not cut the stop short.
