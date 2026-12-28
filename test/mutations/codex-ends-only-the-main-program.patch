@@ -1,0 +1,15 @@
+# test: apps/bridge/test/engines.test.ts
+# expect-red: a refused step stops Codex and the program it started, also when both ignore SIGTERM
+diff --git a/apps/bridge/src/codex.ts b/apps/bridge/src/codex.ts
+index 1b628f71c2..321fb8e052 100644
+--- a/apps/bridge/src/codex.ts
++++ b/apps/bridge/src/codex.ts
+@@ -211,7 +211,7 @@ export function codexEngine(bin = 'codex', options: CodexEngineOptions = {}): Lo
+     const timers: NodeJS.Timeout[] = [];
+     function terminate(force: boolean) {
+       if (!child.pid) return;
+-      try { process.kill(-child.pid, force ? 'SIGKILL' : 'SIGTERM'); } catch { /* already exited */ }
++      try { process.kill(child.pid, force ? 'SIGKILL' : 'SIGTERM'); } catch { /* already exited */ }
+     }
+     let giveUp: () => void = () => undefined;
+     const gaveUp = new Promise<{ code: null; error?: Error }>(resolve => { giveUp = () => { resolve({ code: null }); }; });
