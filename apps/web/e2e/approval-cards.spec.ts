@@ -8,7 +8,8 @@ import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
 import { meView } from '@brain-ripple/contracts/auth';
 import { dmApiPaths, dmThreadPage } from '@brain-ripple/contracts/dm';
 
-import { column, phone, picture, signIn, signOutAll } from './home-company-fixtures.ts';
+import { column, phone, signIn, signOutAll } from './home-company-fixtures.ts';
+import { picture } from './picture.ts';
 import { readSynced } from './synced-read.ts';
 
 // A card and its message in the chat, on every page that draws them. The answers of the server are FAKE (each parsed with
@@ -104,18 +105,42 @@ async function cardReads(place: Locator, card: Card) {
   await reads(place.locator('.detail.typed .plain-words'), card.typed);
 }
 
+const messageWords = (page: Page, chat: Chat, card: Card) => page.locator('li[data-id="' + messageId(chat, card) + '"] p.body');
+
 async function messageReads(page: Page, chat: Chat, name: string, card: Card) {
-  const words = page.locator('li[data-id="' + messageId(chat, card) + '"] p.body');
+  const words = messageWords(page, chat, card);
   await reads(words, '@' + name + opening + card.action + '\n' + card.onPage);
   await expect(words.locator('a')).toHaveCount(0);
 }
 
-/** The page as wide as a computer shows it, then as narrow as a phone. */
-async function pictures(page: Page, name: string, narrow = () => page.setViewportSize({ width: 390, height: 844 })) {
+/** Scrolls to the first of `shown`, as a person would, then saves the picture. Both again when the chat moved to its end meanwhile. */
+async function scrolledPicture(page: Page, name: string, shown: readonly [Locator, ...Locator[]]) {
+  await expect(async () => {
+    await shown[0].evaluate(element => { element.scrollIntoView({ block: 'center' }); });
+    await picture(page, name, shown, { timeout: 1_000 });
+  }).toPass({ timeout: 10_000 });
+}
+
+/** Reads both cards, and in a chat their messages, as wide as a computer shows them and as narrow as a phone, with pictures of each. */
+async function readsAndPictures(page: Page, name: string, place: (card: Card) => Locator, narrow: () => Promise<void>, chat?: { kind: Chat; agent: string }) {
   const wide = page.viewportSize();
-  await picture(page, name + '-wide');
-  await narrow();
-  await picture(page, name + '-narrow');
+  for (const width of ['wide', 'narrow'] as const) {
+    if (width === 'narrow') await narrow();
+    for (const card of cards) {
+      await cardReads(place(card), card);
+      if (chat) await messageReads(page, chat.kind, chat.agent, card);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), 'the page is wider than the window')
+      .toBeLessThanOrEqual(0);
+    const marks = place(call).locator('.detail .unseen');
+    await scrolledPicture(page, `${name}-marks-${width}`, [marks.first(), marks.last()]);
+    const types = place(typing);
+    await scrolledPicture(page, `${name}-typed-${width}`, [
+      types.locator('.detail.typed'), types.locator('.detail-label'),
+      types.getByRole('button', { name: /^核准/ }), types.getByRole('button', { name: '拒絕', exact: true }),
+    ]);
+    if (chat) await scrolledPicture(page, `${name}-message-${width}`, [messageWords(page, chat.kind, typing)]);
+  }
   if (wide) await page.setViewportSize(wide);
 }
 
@@ -123,25 +148,16 @@ test('a card and its message say every word as it was sent, unseen characters ma
   expect(fixture.detail.filter(line => line.startsWith('・marks：')), 'one line has characters nobody can see').toHaveLength(1);
   const page = await signIn(browser, 'alice');
   const agent = await waitingCards(page);
+  const asPhone = () => page.setViewportSize({ width: 390, height: 844 });
+  const named = (card: Card) => ({ name: '核准卡：' + card.action, exact: true });
 
   await page.goto('/');
-  for (const card of cards) {
-    await cardReads(column(page, '要你處理').getByRole('article', { name: '核准卡：' + card.action, exact: true }), card);
-  }
-  await pictures(page, 'approval-cards-home', () => phone(page, '要你處理'));
+  await readsAndPictures(page, 'approval-cards-home', card => column(page, '要你處理').getByRole('article', named(card)), () => phone(page, '要你處理'));
 
   await page.goto('/#/staff');
   const staff = page.getByRole('list', { name: '幕僚對話' });
-  for (const card of cards) {
-    await cardReads(staff.getByRole('article', { name: '核准卡：' + card.action, exact: true }), card);
-    await messageReads(page, 'staff', agent.name, card);
-  }
-  await pictures(page, 'approval-cards-staff');
+  await readsAndPictures(page, 'approval-cards-staff', card => staff.getByRole('article', named(card)), asPhone, { kind: 'staff', agent: agent.name });
 
   await page.goto('/#/agent-dm/' + agent.id);
-  for (const card of cards) {
-    await cardReads(page.getByRole('region', { name: '核准卡：' + card.action, exact: true }), card);
-    await messageReads(page, 'agent', agent.name, card);
-  }
-  await pictures(page, 'approval-cards-agent');
+  await readsAndPictures(page, 'approval-cards-agent', card => page.getByRole('region', named(card)), asPhone, { kind: 'agent', agent: agent.name });
 });
