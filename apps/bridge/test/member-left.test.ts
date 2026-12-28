@@ -21,6 +21,8 @@ let hold: 'reply' | 'quiet' | undefined;
 let replied = Promise.resolve();
 // When set, called at the next request, which then gets no answer: the Bridge has started and waits for work.
 let asked: (() => void) | undefined;
+// When set, the stand-in service holds its next answer until this is done: the Bridge has started by then.
+let beforeAnswer: (() => Promise<void>) | undefined;
 
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'bridge-s6p12f-'));
@@ -29,10 +31,11 @@ beforeAll(async () => {
     if (asked) { asked(); return; }
     const answer = () => response.writeHead(401, { 'content-type': 'application/json' })
       .end(JSON.stringify(body ?? { error: { code: 'UNAUTHORIZED', message: 'x', retryable: false } }));
-    const held = hold;
-    hold = undefined;
+    const [held, first] = [hold, beforeAnswer];
+    hold = beforeAnswer = undefined;
     if (held === 'reply') void replied.then(answer);
     else if (held === 'quiet') setTimeout(answer, 1500);
+    else if (first) void first().then(answer);
     else answer();
   });
   await new Promise<void>(resolve => server?.listen(0, '127.0.0.1', resolve));
@@ -115,9 +118,9 @@ describe('a Bridge whose owner left the workspace', () => {
 
   it('writes down which folders the agent could write there before that company is deleted', async () => {
     const { home, temp, roots } = await machine('left-folders');
-    // The pairing of this Bridge: at its start such a list is no old one, and nothing is written down yet.
     const list = join(scopePaths({ key: leaving }, roots).root, 'folders.json');
-    await writeFile(list, JSON.stringify({ version: 2, pairing: pairingMark('t'.repeat(40)), folders: [{ id: 'fld_left', path: join(home, 'work'), name: 'work',
+    // Only once the Bridge has started, which writes down what it finds then: this folder is written down at the end, or never.
+    beforeAnswer = () => writeFile(list, JSON.stringify({ version: 2, pairing: pairingMark('t'.repeat(40)), folders: [{ id: 'fld_left', path: join(home, 'work'), name: 'work',
       access: 'read_write', max_data_level: 'internal', agents: 'staff', last_used: null, created_at: '2026-01-01T00:00:00.000Z' }] }));
     body = { error: { code: 'BRIDGE_NOT_MEMBER', message: '你已不是這個工作空間的成員。', retryable: false }, local_key: leaving };
     expect((await runBridge(home, temp)).code).toBe(3);

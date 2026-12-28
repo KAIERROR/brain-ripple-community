@@ -1,10 +1,9 @@
 # test: apps/bridge/test/launch-guard.test.ts
 # expect-red: may start until a person of any company gives that folder, and again when it is taken back
 diff --git a/apps/bridge/src/launch-guard.ts b/apps/bridge/src/launch-guard.ts
-index 5b05fb08a..47896f214 100644
 --- a/apps/bridge/src/launch-guard.ts
 +++ b/apps/bridge/src/launch-guard.ts
-@@ -63,9 +63,9 @@ export interface GuardOptions {
+@@ -63,9 +63,9 @@
  export function launchGuard({ roots = {}, pairing, inUse = foldersInUse, user = thisUser() }: GuardOptions): LaunchGuard {
    const dataRoot = roots.dataRoot ?? bridgeDataRoot();
    const notes = folderNotes(notesFolder(dataRoot));
@@ -13,5 +12,5 @@ index 5b05fb08a..47896f214 100644
      try {
 -      const { current, old, unreadable } = readFolderLists(join(dataRoot, 'scopes'), pairing ?? '');
        if (unreadable) return { ok: false, reason: 'lists_unreadable' };
-       const earlier = notes.reach(old.filter(row => !notes.isOldNoted(row, row.eachRun)));
-       // The first that fits is the one that is named: a folder that was given again is in a list, where it can be taken back.
+       // The check does not need it: what is in a list counts with or without a note.
+       void noteCurrentFolders(pairing ?? '', roots);

@@ -1,10 +1,9 @@
 # test: apps/bridge/test/folder-lists.test.ts
 # expect-red: are each written down on their own, and none that fails stops the Bridge
 diff --git a/apps/bridge/src/folder-lists.ts b/apps/bridge/src/folder-lists.ts
-index 0bced4437..ea275588b 100644
 --- a/apps/bridge/src/folder-lists.ts
 +++ b/apps/bridge/src/folder-lists.ts
-@@ -47,7 +47,7 @@ export function readFolderLists(scopes: string, pairing: string): FolderLists {
+@@ -47,7 +47,7 @@
  export function noteOldFolders(pairing: string, roots: ScopeRoots = {}, notes?: Pick<FolderNotes, 'old'>) {
    const dataRoot = roots.dataRoot ?? bridgeDataRoot();
    const written = notes ?? folderNotes(notesFolder(dataRoot));
@@ -12,4 +11,4 @@ index 0bced4437..ea275588b 100644
 +  for (const row of readFolderLists(join(dataRoot, 'scopes'), pairing).old) if (written.old([row], row.eachRun).length) throw new Error('not written down');
  }
  
- /** The person left this company: all of it is deleted, also when it could not be written down first. */
+ /** Writes down what the agent can write now, for every company, where this run of the Bridge has no note of it: a folder that

@@ -6,7 +6,7 @@ import type { McpNotStarted } from '@brain-ripple/contracts/desktop';
 import { cutText } from '@brain-ripple/contracts/text';
 
 import { engineEnv } from './engine.ts';
-import { readFolderLists } from './folder-lists.ts';
+import { noteCurrentFolders, readFolderLists } from './folder-lists.ts';
 import { folderNotes, notesFolder } from './folder-notes.ts';
 import { foldersInUse } from './folders-in-use.ts';
 import { checkLaunch, type Checked, type Launch, type User } from './launch-check.ts';
@@ -67,6 +67,8 @@ export function launchGuard({ roots = {}, pairing, inUse = foldersInUse, user = 
     try {
       const { current, old, unreadable } = readFolderLists(join(dataRoot, 'scopes'), pairing ?? '');
       if (unreadable) return { ok: false, reason: 'lists_unreadable' };
+      // The check does not need it: what is in a list counts with or without a note.
+      void noteCurrentFolders(pairing ?? '', roots);
       const earlier = notes.reach(old.filter(row => !notes.isOldNoted(row, row.eachRun)));
       // The first that fits is the one that is named: a folder that was given again is in a list, where it can be taken back.
       const given = [...notes.reach(current), ...inUse().map(path => ({ path })), ...earlier];

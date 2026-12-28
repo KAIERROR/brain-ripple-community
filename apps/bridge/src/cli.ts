@@ -14,7 +14,7 @@ import { cuaConnection } from './cua-socket.ts';
 import { executeWithEngines } from './engine.ts';
 import { runGh, untrustedGh } from './github.ts';
 import { isExtensionCommand, keychainPlace, userExtensions } from './extensions.ts';
-import { forgetCompany, noteOldFolders } from './folder-lists.ts';
+import { forgetCompany, noteCurrentFolders, noteOldFolders } from './folder-lists.ts';
 import { forgetUnpaired, pairingMark } from './folders.ts';
 import { helperLink } from './helper-link.ts';
 import { channelLines, folderRunner, memberGate, readStdinStart, serveDesktop, stdinSecrets } from './desktop-channel.ts';
@@ -154,6 +154,8 @@ async function pairFixture(name: string) {
 const token = tokenFile ? (await readFile(tokenFile, 'utf8')).trim() : stdin ? stdin.token : await pairFixture(person ?? '');
 const pairing = pairingMark(token);
 noteOldFolders(pairing);
+// Not waited for: a disk that does not answer must not hold the start.
+void noteCurrentFolders(pairing);
 
 const configSchema = z.record(z.string().regex(/^agt_[A-Za-z0-9_-]+$/), z.enum(['claude', 'codex', 'company_api']).array().max(3));
 const config = values.config ? configSchema.parse(JSON.parse(await readFile(values.config, 'utf8'))) : {};

@@ -200,7 +200,7 @@ const asked = new Map<string, number>();
 
 const lookMs = 3000;
 /** Which folder this is on the disk, also after it gets another name. Refused when it cannot be seen there in time. */
-async function numbersOf(path: string) {
+export async function numbersOf(path: string) {
   const until = AbortSignal.timeout(lookMs);
   try {
     const walked = await walk(path, () => false, diskInTime(() => until));

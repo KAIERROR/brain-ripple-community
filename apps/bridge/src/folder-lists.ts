@@ -4,7 +4,7 @@ import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { folderNotes, notesFolder, type FolderNotes, type FolderRow } from './folder-notes.ts';
-import { anyFolderList, writableRows } from './folders.ts';
+import { anyFolderList, numbersOf, writableRows } from './folders.ts';
 import { bridgeDataRoot, forgetScope, type ScopeRoots } from './local-scope.ts';
 import { readSmall } from './small-files.ts';
 
@@ -48,6 +48,22 @@ export function noteOldFolders(pairing: string, roots: ScopeRoots = {}, notes?: 
   const dataRoot = roots.dataRoot ?? bridgeDataRoot();
   const written = notes ?? folderNotes(notesFolder(dataRoot));
   for (const row of readFolderLists(join(dataRoot, 'scopes'), pairing).old) written.old([row], row.eachRun);
+}
+
+/** Writes down what the agent can write now, for every company, where this run of the Bridge has no note of it: a folder that
+ *  an earlier version gave, or another folder that is at the same path now. Never throws, and changes no list: a folder
+ *  without a note is still in its list, so it counts as one that the agent can write. */
+export async function noteCurrentFolders(pairing: string, roots: ScopeRoots = {}) {
+  const dataRoot = roots.dataRoot ?? bridgeDataRoot();
+  const rows = () => readFolderLists(join(dataRoot, 'scopes'), pairing).current;
+  // One that cannot be looked at in time is noted without its numbers.
+  const looked = new Map(await Promise.all([...new Set(rows().map(({ path }) => path))]
+    .map(async path => [path, await numbersOf(path).catch(() => null)] as const)));
+  // Read again, and nothing can happen from here on: a folder that was taken back in the meantime gets no new note.
+  folderNotes(notesFolder(dataRoot)).current(rows().flatMap((row) => {
+    const numbers = looked.get(row.path);
+    return numbers === undefined ? [] : [{ ...row, numbers }];
+  }));
 }
 
 /** The person left this company: all of it is deleted, also when it could not be written down first. */

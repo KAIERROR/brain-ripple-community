@@ -14,6 +14,7 @@ import {
   allOff, isNothing, keysOf, loadExtensions, newAcceptedId, newSettingId, nothing, saveExtensions, takeExtensions,
   type ExtensionsState, type McpEntry,
 } from './extensions-file.ts';
+import { noteCurrentFolders } from './folder-lists.ts';
 import { launchGuard, shownReason } from './launch-guard.ts';
 import { bridgeDataRoot, ForgetIncomplete, scopePaths, type ScopeRoots } from './local-scope.ts';
 import {
@@ -449,6 +450,8 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
         if (problem instanceof Refused) return { ok: false, error: problem.code };
         if (problem instanceof z.ZodError) return { ok: false, error: 'invalid' };
         throw problem;
+      } finally {
+        void noteCurrentFolders(pairing ?? '', roots);
       }
     },
 

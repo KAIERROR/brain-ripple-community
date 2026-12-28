@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { loadExtensions, nothing, saveExtensions } from '../src/extensions-file.ts';
 import { keychainPlace, userExtensions, type UserExtensions } from '../src/extensions.ts';
+import { notesFolder } from '../src/folder-notes.ts';
 import { pairingMark } from '../src/folders.ts';
 import { ForgetIncomplete, forgetScope, scopePaths } from '../src/local-scope.ts';
 import { openRunMcps } from '../src/user-mcp-gate.ts';
@@ -638,6 +639,14 @@ describe('a server that the agent could change', () => {
     await rm(given);
     const free = one(await list());
     expect([free?.enabled, free?.status, free?.not_started]).toEqual([true, 'ok', undefined]);
+  });
+
+  it('or none at all: a command about the servers has the given folders written down', async () => {
+    await inWork();
+    await write({});
+    await give();
+    expect((await list()).mcp_servers).toEqual([]);
+    await vi.waitFor(async () => { expect(await readdir(notesFolder(roots.dataRoot))).toHaveLength(1); }, { timeout: 5000 });
   });
 
   it('is not looked at while it is off and nobody tried to turn it on', async () => {

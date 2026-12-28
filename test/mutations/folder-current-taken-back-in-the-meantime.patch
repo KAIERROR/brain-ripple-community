@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-pairing.test.ts
+# expect-red: but not when it is taken back while it is looked at
+diff --git a/apps/bridge/src/folder-lists.ts b/apps/bridge/src/folder-lists.ts
+--- a/apps/bridge/src/folder-lists.ts
++++ b/apps/bridge/src/folder-lists.ts
+@@ -55,7 +55,8 @@
+  *  without a note is still in its list, so it counts as one that the agent can write. */
+ export async function noteCurrentFolders(pairing: string, roots: ScopeRoots = {}) {
+   const dataRoot = roots.dataRoot ?? bridgeDataRoot();
+-  const rows = () => readFolderLists(join(dataRoot, 'scopes'), pairing).current;
++  const { current } = readFolderLists(join(dataRoot, 'scopes'), pairing);
++  const rows = () => current;
+   // One that cannot be looked at in time is noted without its numbers.
+   const looked = new Map(await Promise.all([...new Set(rows().map(({ path }) => path))]
+     .map(async path => [path, await numbersOf(path).catch(() => null)] as const)));
