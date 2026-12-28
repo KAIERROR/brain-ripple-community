@@ -1,10 +1,10 @@
 # test: apps/bridge/test/folder-changes.test.ts
 # expect-red: is written down each time it is given, and not for another change
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
-index 515122081..6fcce9825 100644
+index ce55e3142..95565b4fe 100644
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -302,9 +302,8 @@ export function folderStore(options: FolderStoreOptions) {
+@@ -328,9 +328,8 @@ export function folderStore(options: FolderStoreOptions) {
        const current = folders[index];
        if (!current) throw new FolderFailure('not_found');
        const next: Stored = { ...current, ...(access && { access }), ...(max_data_level && { max_data_level }), ...(agents && { agents }) };
@@ -14,4 +14,4 @@ index 515122081..6fcce9825 100644
 +      if (current.access === 'read_write' && access === 'read') notes.takenBack(current);
        folders[index] = next;
        save(folders);
-       return view(next);
+       return shown()(next);

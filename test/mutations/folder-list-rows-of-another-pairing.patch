@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-list.test.ts
+# expect-red: are none for another pairing, and none from a list of before pairings were written down
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+index ce55e3142..9b5b3f999 100644
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -290,7 +290,7 @@ export function folderStore(options: FolderStoreOptions) {
+     /** The same rows without a status: it answers also while a folder does not. */
+     saved: () => atOnce(() => {
+       const row = shown();
+-      return load().map(folder => row(folder));
++      return fileSchema.parse(JSON.parse(readSmall(file) ?? '')).folders.map(folder => row(folder));
+     }),
+     /** Raw entries for the gate (no stat calls). */
+     load: () => atOnce(load),

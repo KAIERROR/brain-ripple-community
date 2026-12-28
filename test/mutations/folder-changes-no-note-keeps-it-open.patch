@@ -1,10 +1,10 @@
 # test: apps/bridge/test/folder-changes.test.ts
 # expect-red: is taken back also when that cannot be written down
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
-index 515122081..c164b44cf 100644
+index ce55e3142..08b0dc901 100644
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -304,7 +304,7 @@ export function folderStore(options: FolderStoreOptions) {
+@@ -330,7 +330,7 @@ export function folderStore(options: FolderStoreOptions) {
        const next: Stored = { ...current, ...(access && { access }), ...(max_data_level && { max_data_level }), ...(agents && { agents }) };
        if (numbers) giveToWrite(next, numbers);
        // Goes on without a note too: a full disk must not keep a folder open.
@@ -12,4 +12,4 @@ index 515122081..c164b44cf 100644
 +      else if (current.access === 'read_write' && access === 'read' && !notes.takenBack(current)) throw new FolderFailure('refused');
        folders[index] = next;
        save(folders);
-       return view(next);
+       return shown()(next);

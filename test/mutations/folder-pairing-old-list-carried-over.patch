@@ -1,15 +1,15 @@
 # test: apps/bridge/test/folder-pairing.test.ts
 # expect-red: is replaced as a whole by the next folder that is allowed
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
-index 515122081..e6a4d82f8 100644
+index ce55e3142..83a74993e 100644
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -284,7 +284,7 @@ export function folderStore(options: FolderStoreOptions) {
+@@ -310,7 +310,7 @@ export function folderStore(options: FolderStoreOptions) {
        };
        if (!oldListNoted()) throw new FolderFailure('not_noted');
        if (numbers) giveToWrite(folder, numbers);
 -      save([...folders, folder]);
 +      save([...await readFile(file, 'utf8').then(text => (JSON.parse(text) as { folders: Stored[] }).folders, () => []), folder]);
-       return view(folder);
+       return shown()(folder);
      },
      async update(input: DesktopInput<'folder_update'>) {

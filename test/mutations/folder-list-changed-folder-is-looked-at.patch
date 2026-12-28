@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-list.test.ts
+# expect-red: a folder that was added or changed is answered without a look at it
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+index ce55e3142..0adf617f9 100644
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -333,7 +333,7 @@ export function folderStore(options: FolderStoreOptions) {
+       else if (current.access === 'read_write' && access === 'read') notes.takenBack(current);
+       folders[index] = next;
+       save(folders);
+-      return shown()(next);
++      return shown()(next, await statusOf(next.path, options.disk));
+     },
+     /** Revoking takes effect at once. `running(ids)` names the tasks using those folders now: with any, the call is
+      *  refused with in_use unless confirmed; confirmed, the caller stops the returned tasks. */
