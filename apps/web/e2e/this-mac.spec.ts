@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test';
-import type { Browser, BrowserContext, Page } from '@playwright/test';
+import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
 import { desktopOnlyText, folderRefusalText } from '@brain-ripple/contracts/desktop';
 
 import { rail, sidebar, signInHere } from './nav.ts';
+import { picture } from './picture.ts';
 
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
 const contexts: BrowserContext[] = [];
@@ -76,6 +77,67 @@ test.describe('mock page', () => {
     await expect(folders.getByRole('status')).toContainText('已要求 1 件正在使用的工作停下來');
     await expect(clients).toHaveCount(0);
   });
+
+  for (const [size, width] of [['wide', 1280], ['narrow', 390]] as const) {
+    test(`授權資料夾：撤銷使用中的資料夾，先問、回答、還沒停、要重新開機（${size}）`, async ({ browser }) => {
+      const mac = await settings(browser, 'mockUrl');
+      const folders = mac.getByRole('region', { name: '授權資料夾' });
+      const page = folders.page();
+      // Taller than a real screen, so that the bars at the top and the bottom cover nothing of the section.
+      await page.setViewportSize({ width, height: 1600 });
+      if (size === 'narrow') await sidebar(page).getByRole('button', { name: '收起', exact: true }).click();
+      const show = async (name: string, shown: Locator) => {
+        await shown.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
+        // The whole text fits the width of the window.
+        expect(await shown.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+        await picture(page, `${name}-${size}`, [shown]);
+      };
+
+      // Both are added with write access: this FAKE Mac then has a task in each, and neither ends when it is asked to.
+      const form = folders.getByRole('form', { name: '授權這個資料夾' });
+      const rows = folders.getByRole('list', { name: '已授權的資料夾' }).getByRole('listitem');
+      for (const count of [2, 3]) {
+        await folders.getByRole('button', { name: '加入資料夾…' }).click();
+        await form.getByRole('radio', { name: '讀寫' }).check();
+        await form.getByRole('button', { name: '授權', exact: true }).click();
+        await expect(rows).toHaveCount(count);
+      }
+
+      const question = folders.getByRole('alertdialog', { name: '撤銷確認' });
+      const revoke = async (name: string) => {
+        await rows.filter({ hasText: name }).getByRole('button', { name: '撤銷', exact: true }).click();
+        await expect(question.getByRole('paragraph')).toHaveText(`有工作，或之前的工作留下的程式，正在使用「${name}」。撤銷後會要求它們停下來，`
+          + '已寫出的檔案不會收回。如果工作在背景留下程式，重新開機可以確定停止。');
+      };
+      const stopAndRevoke = question.getByRole('button', { name: '要求停下並撤銷', exact: true });
+
+      await revoke('客戶提案（假資料）');
+      await show('folder-revoke-question', question);
+      await stopAndRevoke.click();
+      const answer = folders.getByRole('status');
+      await expect(answer).toHaveText('已撤銷，新的工作不能再用。已要求 1 件正在使用的工作停下來。已寫出的檔案不會收回。'
+        + '如果工作在背景留下程式，重新開機可以確定停止。');
+      await expect(rows).toHaveCount(2);
+      await show('folder-revoke-answer', answer);
+
+      await revoke('報價');
+      await stopAndRevoke.click();
+      const goesOn = folders.getByRole('alert').filter({ hasText: '「報價」' });
+      await expect(goesOn).toHaveText('「報價」已經撤銷，新的工作不能再用。但還有工作沒有停下來，現在可能還在讀寫這個資料夾。'
+        + '這一頁開著時會自己重新檢查。如果工作在背景留下程式，重新開機可以確定停止。');
+      await expect(answer).toHaveCount(0);
+      await expect(rows).toHaveCount(1);
+      await show('folder-still-stopping', goesOn);
+
+      await revoke('會議紀錄');
+      await stopAndRevoke.click();
+      const restart = folders.getByRole('alert').filter({ hasText: '「會議紀錄」' });
+      await expect(restart).toHaveText('「會議紀錄」已經撤銷，新的工作不能再用。但無法確認之前的工作是否停下來了，可能還在讀寫這個資料夾。'
+        + '要確定停下來，請把這台 Mac 重新開機。');
+      await expect(rows).toHaveCount(0);
+      await show('folder-restart-now', restart);
+    });
+  }
 
   test('Computer Use：兩項權限都開才能打開總開關；放寬要按確認鈕、不是真人的點擊不生效；密碼 App 固定不開放；我的瀏覽器要警告；收回「這次對話都允許」', async ({ browser }) => {
     const mac = await settings(browser, 'mockUrl');
