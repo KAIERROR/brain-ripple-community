@@ -3,7 +3,6 @@ import type { BrowserContext, Page } from '@playwright/test';
 import { desktopApp, desktopHome, desktopNotch } from './desktop-fake.ts';
 import type { Fake } from './desktop-fake.ts';
 import { closeContexts } from './close-contexts.ts';
-import { sidebar } from './nav.ts';
 import { picture } from './picture.ts';
 
 const contexts: BrowserContext[] = [];
@@ -40,7 +39,6 @@ for (const [size, width] of [['wide', 1280], ['narrow', 390]] as const) {
   test(`桌面版：之前的本機工作可能還在跑，設定頁請人重新開機（${size}）`, async ({ browser }) => {
     const page = await desktopApp(browser, contexts, refused);
     await page.setViewportSize(viewport);
-    if (size === 'narrow') await sidebar(page).getByRole('button', { name: '收起', exact: true }).click();
     await tells(page, `settings-work-may-run-${size}`);
   });
 
