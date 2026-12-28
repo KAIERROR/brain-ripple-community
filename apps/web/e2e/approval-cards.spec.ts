@@ -8,7 +8,7 @@ import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
 import { meView } from '@brain-ripple/contracts/auth';
 import { dmApiPaths, dmThreadPage } from '@brain-ripple/contracts/dm';
 
-import { column, picture, signIn, signOutAll } from './home-company-fixtures.ts';
+import { column, phone, picture, signIn, signOutAll } from './home-company-fixtures.ts';
 import { readSynced } from './synced-read.ts';
 
 // A card and its message in the chat, on every page that draws them. The answers of the server are FAKE (each parsed with
@@ -110,6 +110,15 @@ async function messageReads(page: Page, chat: Chat, name: string, card: Card) {
   await expect(words.locator('a')).toHaveCount(0);
 }
 
+/** The page as wide as a computer shows it, then as narrow as a phone. */
+async function pictures(page: Page, name: string, narrow = () => page.setViewportSize({ width: 390, height: 844 })) {
+  const wide = page.viewportSize();
+  await picture(page, name + '-wide');
+  await narrow();
+  await picture(page, name + '-narrow');
+  if (wide) await page.setViewportSize(wide);
+}
+
 test('a card and its message say every word as it was sent, unseen characters marked, at home and in both chats', async ({ browser }) => {
   expect(fixture.detail.filter(line => line.startsWith('・marks：')), 'one line has characters nobody can see').toHaveLength(1);
   const page = await signIn(browser, 'alice');
@@ -119,7 +128,7 @@ test('a card and its message say every word as it was sent, unseen characters ma
   for (const card of cards) {
     await cardReads(column(page, '要你處理').getByRole('article', { name: '核准卡：' + card.action, exact: true }), card);
   }
-  await picture(page, 'approval-cards-home');
+  await pictures(page, 'approval-cards-home', () => phone(page, '要你處理'));
 
   await page.goto('/#/staff');
   const staff = page.getByRole('list', { name: '幕僚對話' });
@@ -127,12 +136,12 @@ test('a card and its message say every word as it was sent, unseen characters ma
     await cardReads(staff.getByRole('article', { name: '核准卡：' + card.action, exact: true }), card);
     await messageReads(page, 'staff', agent.name, card);
   }
-  await picture(page, 'approval-cards-staff');
+  await pictures(page, 'approval-cards-staff');
 
   await page.goto('/#/agent-dm/' + agent.id);
   for (const card of cards) {
     await cardReads(page.getByRole('region', { name: '核准卡：' + card.action, exact: true }), card);
     await messageReads(page, 'agent', agent.name, card);
   }
-  await picture(page, 'approval-cards-agent');
+  await pictures(page, 'approval-cards-agent');
 });
