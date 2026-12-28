@@ -228,6 +228,8 @@ impl ComputerUse {
     }
 
     fn set_prefs(&self, update: Update) -> Result<Settings, &'static str> {
+        // Here, not when the page asks: Touch ID may take a while, and the Bridge may report the key meanwhile.
+        computer_use::check_pairing(&update, self.repair_needed())?;
         computer_use::check_build(&update, computer_use_available())?;
         self.ensure_loaded();
         let permissions = native_permissions();
@@ -733,6 +735,20 @@ mod tests {
         let told = state.this_bridge().unwrap();
         assert_eq!(told.bridge_id.as_deref(), Some("brg_a"));
         assert!(told.repair_needed);
+    }
+
+    #[test]
+    fn the_switch_stays_off_until_this_mac_is_paired_again() {
+        let state = ComputerUse::new(Path::new("/nonexistent"));
+        state.repair_needed.store(true, Ordering::SeqCst);
+        let on = Update {
+            enabled: Some(true),
+            ..Update::default()
+        };
+        assert_eq!(state.set_prefs(on).err(), Some("refused"));
+        // Refused before the keychain is read and before any choice is stored.
+        assert!(state.loaded.get().is_none());
+        assert!(!guard(&state.prefs).settings(true, true).status.enabled);
     }
 
     #[test]
