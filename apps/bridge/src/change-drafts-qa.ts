@@ -113,3 +113,4 @@ export function channelsAnswer(result: ChangeDraftCall<ChangeDraftChannelResult>
 
 export const preparedAnswer = (result: ChangeDraftCall<ChangeDraftCreateResult>) =>
   changeDraftAnswers[result.outcome === 'refused' ? result.reason : result.outcome];
+

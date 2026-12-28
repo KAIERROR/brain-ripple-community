@@ -1,0 +1,10 @@
+test/mutations/ask-tool-answer-keeps-level.patch
+test/mutations/ask-tool-answer-prepares-changes.patch
+test/mutations/ask-tool-first-mark-only.patch
+test/mutations/ask-tool-gives-up-before-card.patch
+test/mutations/ask-tool-merged-acts.patch
+test/mutations/ask-tool-merged-asks-on.patch
+test/mutations/ask-tool-reply-acts.patch
+test/mutations/ask-tool-reply-asks-on.patch
+test/mutations/change-drafts-bridge-unsure-thrown.patch
+test/mutations/repeat-wait-cannot-be-stopped.patch
