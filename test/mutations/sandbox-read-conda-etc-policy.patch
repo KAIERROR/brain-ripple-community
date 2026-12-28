@@ -1,0 +1,11 @@
+# test: apps/bridge/test/sandbox-read-allowlist.test.ts
+# expect-red: the conda settings directory under /etc stays closed
+diff --git a/apps/bridge/src/sandbox.ts b/apps/bridge/src/sandbox.ts
+--- a/apps/bridge/src/sandbox.ts
++++ b/apps/bridge/src/sandbox.ts
+@@ -147,5 +147,4 @@
+     '/etc/xdg/pip/pip.conf', '/private/etc/xdg/pip/pip.conf',
+     // Conda and Mamba settings in system directories, installations and environments.
+-    '/etc/conda',
+     '/private/etc/conda',
+     ...[
