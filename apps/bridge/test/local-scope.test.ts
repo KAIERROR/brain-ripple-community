@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { claudeEngine, instructionPrompt, permissionHook, runClock, sessionMissing } from '../src/claude.ts';
 import { compileTask, EngineFailure, executeWithEngines } from '../src/engine.ts';
 import type { LocalEngine } from '../src/engine.ts';
+import { pairingMark } from '../src/folders.ts';
 import {
   companyLimits, forgetScope, localScopeOf, otherScopeFolders, projectFolderName, pruneScope, pruneTranscripts, runLimitsReader,
   scopePaths, sessionStore, unlimited,
@@ -28,6 +29,7 @@ const tools = (): Tools => ({
   requestAction: () => Promise.resolve(true),
 });
 
+const pairing = pairingMark('fake_pairing_token');
 let dir = '';
 let bin = '';
 let roots = { dataRoot: '', workRoot: '', projectsRoot: '' };
@@ -103,7 +105,7 @@ describe('sessions table (one file per key, written atomically, owner-only)', ()
 describe('local runs: resume, the user\'s limits, company runs unchanged', () => {
   it('a local DM continues its session; 「＋ 新對話」 starts another; the user\'s limits apply, none by default', async () => {
     const seen: Record<string, unknown>[] = [];
-    const run = executeWithEngines([engineWith(seen)], new Map(), { scopeOf: scopeFor('tnt_a:usr_1'), roots });
+    const run = executeWithEngines([engineWith(seen)], new Map(), { scopeOf: scopeFor('tnt_a:usr_1'), pairing, roots });
     expect(await run(task(), tools())).toMatchObject({ status: 'succeeded' });
     expect(await run(task(), tools())).toMatchObject({ status: 'succeeded' });
     expect(seen[0]?.['resume']).toBeUndefined();
@@ -115,7 +117,7 @@ describe('local runs: resume, the user\'s limits, company runs unchanged', () =>
     expect((seen[1]?.['env'] as Record<string, string>)['CLAUDE_CODE_DISABLE_AUTO_MEMORY']).toBeUndefined();
 
     const fresh = executeWithEngines([engineWith(seen)], new Map(), {
-      scopeOf: scopeFor('tnt_a:usr_1', 'msg_new'), roots,
+      scopeOf: scopeFor('tnt_a:usr_1', 'msg_new'), pairing, roots,
       limits: () => Promise.resolve({ ...unlimited, max_turns: 40, max_budget_usd: 5 }),
     });
     await fresh(task(), tools());
@@ -125,7 +127,7 @@ describe('local runs: resume, the user\'s limits, company runs unchanged', () =>
 
   it('a task that is not local keeps the company limits, a throwaway folder and no auto memory', async () => {
     const seen: Record<string, unknown>[] = [];
-    const run = executeWithEngines([engineWith(seen)], new Map(), { scopeOf: () => undefined, roots });
+    const run = executeWithEngines([engineWith(seen)], new Map(), { scopeOf: () => undefined, pairing, roots });
     await run(task(), tools());
     expect(seen[0]).toMatchObject({ persistSession: false, maxTurns: companyLimits.max_turns, maxBudgetUsd: companyLimits.max_budget_usd });
     expect(seen[0]?.['resume']).toBeUndefined();
@@ -143,7 +145,7 @@ describe('local runs: resume, the user\'s limits, company runs unchanged', () =>
     await writeFile(join(roots.projectsRoot, projectFolderName(await realpath(cwd)), 'ses_gone.jsonl'), '{}');
     await sessionStore(scopePaths({ key }, roots).sessions).set('msg_conv1', 'ses_gone');
     const run = executeWithEngines([engineWith(seen, { stale: new Set(['ses_gone']), session: () => 'ses_new' })], new Map(),
-      { scopeOf: scopeFor(key), roots });
+      { scopeOf: scopeFor(key), pairing, roots });
     expect(await run(task(), tools())).toMatchObject({ status: 'succeeded' });
     expect(seen.map(options => options['resume'])).toEqual(['ses_gone', undefined]);
     expect(await sessionStore(scopePaths({ key }, roots).sessions).get('msg_conv1')).toBe('ses_new');
@@ -159,7 +161,7 @@ describe('local runs: resume, the user\'s limits, company runs unchanged', () =>
     const key = 'tnt_a:usr_m1_' + mode;
     const store = sessionStore(scopePaths({ key }, roots).sessions);
     const good = engineWith(seen, { session: () => 'ses_memory_' + mode });
-    await executeWithEngines([good], new Map(), { scopeOf: scopeFor(key), roots })(task(), tools());
+    await executeWithEngines([good], new Map(), { scopeOf: scopeFor(key), pairing, roots })(task(), tools());
     expect(await store.get('msg_conv1')).toBe('ses_memory_' + mode);
     const resumes: unknown[] = [];
     const broken = claudeEngine(bin, (({ options: sdk }: { options: Record<string, unknown> }) => {
@@ -173,12 +175,12 @@ describe('local runs: resume, the user\'s limits, company runs unchanged', () =>
       })();
     }) as unknown as Parameters<typeof claudeEngine>[1], { ...slowCli, requiredVersion: [2, 1, 329], log: () => undefined,
       sandbox: () => Promise.resolve({ available: true, reason: '' }) });
-    const outcome = await executeWithEngines([broken], new Map(), { scopeOf: scopeFor(key), roots })(task(), tools());
+    const outcome = await executeWithEngines([broken], new Map(), { scopeOf: scopeFor(key), pairing, roots })(task(), tools());
     expect(outcome.status).toBe(status);
     // One attempt, with the stored session; no second attempt without it.
     expect(resumes).toEqual(['ses_memory_' + mode]);
     expect(await store.get('msg_conv1')).toBe('ses_memory_' + mode);
-    await executeWithEngines([good], new Map(), { scopeOf: scopeFor(key), roots })(task(), tools());
+    await executeWithEngines([good], new Map(), { scopeOf: scopeFor(key), pairing, roots })(task(), tools());
     expect(seen.at(-1)?.['resume']).toBe('ses_memory_' + mode);
   });
 
@@ -203,7 +205,7 @@ describe('local runs: resume, the user\'s limits, company runs unchanged', () =>
       return (inner as unknown as (value: typeof call) => unknown)(call);
     }) as unknown as Parameters<typeof claudeEngine>[1], { ...slowCli, requiredVersion: [2, 1, 329], log: () => undefined,
       sandbox: () => Promise.resolve({ available: true, reason: '' }) });
-    expect(await executeWithEngines([engine], new Map(), { scopeOf: scopeFor(key), roots })(task(), tools())).toMatchObject({ status: 'succeeded' });
+    expect(await executeWithEngines([engine], new Map(), { scopeOf: scopeFor(key), pairing, roots })(task(), tools())).toMatchObject({ status: 'succeeded' });
     expect(seen.map(options => options['resume'])).toEqual(['ses_pruned', undefined]);
     expect(await store.get('msg_conv1')).toBe('ses_fresh');
   });
@@ -248,7 +250,7 @@ describe('local runs: resume, the user\'s limits, company runs unchanged', () =>
     }) as unknown as Parameters<typeof claudeEngine>[1], { ...slowCli, requiredVersion: [2, 1, 329], log: () => undefined,
       sandbox: () => Promise.resolve({ available: true, reason: '' }) });
     const dmTools: Tools = { ...tools(), onInstruction: (listener) => { state.listener = listener; return () => { delete state.listener; }; } };
-    const outcome = await executeWithEngines([engine], new Map(), { scopeOf: scopeFor(key), roots })(task(), dmTools);
+    const outcome = await executeWithEngines([engine], new Map(), { scopeOf: scopeFor(key), pairing, roots })(task(), dmTools);
     return { outcome, attempts };
   }
 
@@ -285,7 +287,7 @@ describe('local runs: resume, the user\'s limits, company runs unchanged', () =>
       })();
     }) as unknown as Parameters<typeof claudeEngine>[1], { ...slowCli, requiredVersion: [2, 1, 329], log: () => undefined,
       sandbox: () => Promise.resolve({ available: true, reason: '' }) });
-    const outcome = await executeWithEngines([engine], new Map(), { scopeOf: scopeFor(key), roots })(task(), tools());
+    const outcome = await executeWithEngines([engine], new Map(), { scopeOf: scopeFor(key), pairing, roots })(task(), tools());
     return { outcome, resumes, store };
   }
   const outsideInit = (name: string) => ({ type: 'system', subtype: 'init', model: 'sonnet', session_id: 'ses_x',
@@ -330,7 +332,7 @@ describe('local runs: resume, the user\'s limits, company runs unchanged', () =>
     });
     for (const end of ['done', 'fail', 'abort'] as const) {
       const abort = new AbortController();
-      const run = executeWithEngines([engineThat(end, abort)], new Map(), { scopeOf: scopeFor(key), roots });
+      const run = executeWithEngines([engineThat(end, abort)], new Map(), { scopeOf: scopeFor(key), pairing, roots });
       const withFile: Tools = { ...tools(), signal: abort.signal, attachment: () => Promise.resolve(new TextEncoder().encode('%PDF-')) };
       await run(task({ attachments: [{ id: 'att_pdf', name: '報價.pdf', mime_type: 'application/pdf', size: 5 }] }), withFile).catch(() => undefined);
       await expect(stat(join(cwd, 'att_pdf.pdf'))).rejects.toThrow();
@@ -350,7 +352,7 @@ describe('local runs: resume, the user\'s limits, company runs unchanged', () =>
 
   it('option (a): each key gets its own Claude settings folder', async () => {
     const seen: Record<string, unknown>[] = [];
-    const run = executeWithEngines([engineWith(seen)], new Map(), { scopeOf: scopeFor('tnt_a:usr_a'), roots, scopedConfig: true });
+    const run = executeWithEngines([engineWith(seen)], new Map(), { scopeOf: scopeFor('tnt_a:usr_a'), pairing, roots, scopedConfig: true });
     await run(task(), tools());
     expect((seen[0]?.['env'] as Record<string, string>)['CLAUDE_CONFIG_DIR']).toBe(scopePaths({ key: 'tnt_a:usr_a' }, roots).configDir);
   });
@@ -378,10 +380,10 @@ describe('local runs: resume, the user\'s limits, company runs unchanged', () =>
 describe('K-1: workspace B cannot reach workspace A', () => {
   it('a session id whose transcript is not in this key\'s own projects folder is never resumed', async () => {
     const seen: Record<string, unknown>[] = [];
-    await executeWithEngines([engineWith(seen, { session: () => 'ses_a_only' })], new Map(), { scopeOf: scopeFor('tnt_a:usr_9'), roots })(task(), tools());
+    await executeWithEngines([engineWith(seen, { session: () => 'ses_a_only' })], new Map(), { scopeOf: scopeFor('tnt_a:usr_9'), pairing, roots })(task(), tools());
     // Someone puts A's session id into B's table: B's folder has no such transcript, so B starts fresh.
     await sessionStore(scopePaths({ key: 'tnt_b:usr_9' }, roots).sessions).set('msg_conv1', 'ses_a_only');
-    await executeWithEngines([engineWith(seen, { session: () => 'ses_b_new' })], new Map(), { scopeOf: scopeFor('tnt_b:usr_9'), roots })(task(), tools());
+    await executeWithEngines([engineWith(seen, { session: () => 'ses_b_new' })], new Map(), { scopeOf: scopeFor('tnt_b:usr_9'), pairing, roots })(task(), tools());
     expect(seen.map(options => options['resume'])).toEqual([undefined, undefined]);
     expect(await sessionStore(scopePaths({ key: 'tnt_b:usr_9' }, roots).sessions).get('msg_conv1')).toBe('ses_b_new');
   });
@@ -399,11 +401,11 @@ describe('K-1: workspace B cannot reach workspace A', () => {
     await mkdir(join(repo, '.git'), { recursive: true });
     const seen: Record<string, unknown>[] = [];
     const inRepo = executeWithEngines([engineWith(seen)], new Map(), {
-      scopeOf: scopeFor('tnt_a:usr_git'), roots: { ...roots, workRoot: join(repo, 'conversations') } });
+      scopeOf: scopeFor('tnt_a:usr_git'), pairing, roots: { ...roots, workRoot: join(repo, 'conversations') } });
     expect(await inRepo(task(), tools())).toMatchObject({ status: 'failed', error_kind: 'blocked' });
     const shared = join(dir, 'authorized');
     const inAuthorized = executeWithEngines([engineWith(seen)], new Map(), {
-      scopeOf: scopeFor('tnt_a:usr_auth'), roots: { ...roots, workRoot: join(shared, 'conversations') },
+      scopeOf: scopeFor('tnt_a:usr_auth'), pairing, roots: { ...roots, workRoot: join(shared, 'conversations') },
       authorizedFolders: () => Promise.resolve([shared]) });
     expect(await inAuthorized(task(), tools())).toMatchObject({ status: 'failed', error_kind: 'blocked' });
     expect(seen).toHaveLength(0);
@@ -414,8 +416,8 @@ describe('K-1: workspace B cannot reach workspace A', () => {
 
   it('B cannot resume A\'s session, even with the same conversation id', async () => {
     const seen: Record<string, unknown>[] = [];
-    await executeWithEngines([engineWith(seen, { session: () => 'ses_of_a' })], new Map(), { scopeOf: scopeFor(keyA, 'msg_same'), roots })(task(), tools());
-    await executeWithEngines([engineWith(seen, { session: () => 'ses_of_b' })], new Map(), { scopeOf: scopeFor(keyB, 'msg_same'), roots })(task(), tools());
+    await executeWithEngines([engineWith(seen, { session: () => 'ses_of_a' })], new Map(), { scopeOf: scopeFor(keyA, 'msg_same'), pairing, roots })(task(), tools());
+    await executeWithEngines([engineWith(seen, { session: () => 'ses_of_b' })], new Map(), { scopeOf: scopeFor(keyB, 'msg_same'), pairing, roots })(task(), tools());
     expect(seen[1]?.['resume']).toBeUndefined();
     expect(seen[1]?.['cwd']).not.toBe(seen[0]?.['cwd']);
     expect(await sessionStore(scopePaths({ key: keyB }, roots).sessions).get('msg_same')).toBe('ses_of_b');
@@ -446,7 +448,7 @@ describe('K-1: workspace B cannot reach workspace A', () => {
     const runs: Parameters<LocalEngine['run']>[0][] = [];
     const recorder: LocalEngine = { id: 'claude', detect: () => Promise.resolve({ engine: 'claude', account: 'personal', models: ['sonnet'] }),
       run: input => { runs.push(input); return Promise.resolve({ text: '好', model: 'sonnet' }); } };
-    await executeWithEngines([recorder], new Map(), { scopeOf: scopeFor(keyB), roots })(task(), tools());
+    await executeWithEngines([recorder], new Map(), { scopeOf: scopeFor(keyB), pairing, roots })(task(), tools());
     expect(runs[0]?.denied).toContain(a.work);
   });
 
@@ -567,7 +569,7 @@ describe('the user\'s limits file', () => {
   it('a local run reads the limits with the folders it may write', async () => {
     const asked: (readonly string[])[] = [];
     const run = executeWithEngines([engineWith([])], new Map(), {
-      scopeOf: scopeFor('tnt_a:usr_limits'), roots,
+      scopeOf: scopeFor('tnt_a:usr_limits'), pairing, roots,
       limits: (writable) => { asked.push(writable); return Promise.resolve(unlimited); },
     });
     await run(task(), tools());
@@ -683,14 +685,14 @@ describe('authorized folders in a local run (K-1, K-2, K-4)', () => {
     await mkdir(notes, { recursive: true });
     const { folderStore } = await import('../src/folders.ts');
     const home = base; // the folders are inside this fake home folder, so they may be authorized
-    const storeA = folderStore({ root: scopePaths({ key: 'tnt_a:usr_f' }, scopeRoots).root, home });
+    const storeA = folderStore({ root: scopePaths({ key: 'tnt_a:usr_f' }, scopeRoots).root, home, pairing });
     await storeA.add({ path: mine, access: 'read_write', agents: 'staff_and_personal' });
     await storeA.add({ path: notes });
     const runs: Parameters<LocalEngine['run']>[0][] = [];
     const recorder: LocalEngine = { id: 'claude', detect: () => Promise.resolve({ engine: 'claude', account: 'personal', models: ['sonnet'] }),
       run: input => { runs.push(input); return Promise.resolve({ text: '好', model: 'sonnet' }); } };
-    await executeWithEngines([recorder], new Map(), { scopeOf: scopeFor('tnt_a:usr_f'), roots: scopeRoots })(task(), tools());
-    await executeWithEngines([recorder], new Map(), { scopeOf: scopeFor('tnt_b:usr_f'), roots: scopeRoots })(task(), tools());
+    await executeWithEngines([recorder], new Map(), { scopeOf: scopeFor('tnt_a:usr_f'), pairing, roots: scopeRoots })(task(), tools());
+    await executeWithEngines([recorder], new Map(), { scopeOf: scopeFor('tnt_b:usr_f'), pairing, roots: scopeRoots })(task(), tools());
     expect(runs[0]?.local?.folders?.list.map(folder => folder.path)).toEqual([mine, notes]);
     expect(runs[0]?.local?.folders?.agent).toBe('staff');
     expect(runs[1]?.local?.folders).toBeUndefined(); // K-1: the other workspace's key has none
@@ -702,7 +704,7 @@ describe('authorized folders in a local run (K-1, K-2, K-4)', () => {
 
     const seen: Record<string, unknown>[] = [];
     await executeWithEngines([engineWith(seen)], new Map(), { scopeOf: () => ({ key: 'tnt_a:usr_f', conversationId: 'msg_f', agent: 'personal' }),
-      roots: scopeRoots })({ ...task(), action_level: 'A3' }, tools());
+      pairing, roots: scopeRoots })({ ...task(), action_level: 'A3' }, tools());
     expect(seen[0]?.['additionalDirectories']).toEqual([mine]); // 筆記 is 幕僚 only
     const sandbox = seen[0]?.['sandbox'] as { filesystem: { allowWrite: string[] } } | undefined;
     expect(sandbox?.filesystem.allowWrite).toContain(mine);
@@ -988,14 +990,14 @@ describe('authorized folders in a local run (K-1, K-2, K-4)', () => {
     for (const folder of [kept, gone, later]) await mkdir(folder, { recursive: true });
     for (const folder of [kept, gone, later]) await writeFile(join(folder, 'a.md'), 'A');
     const { folderStore } = await import('../src/folders.ts');
-    const store = folderStore({ root: scopePaths({ key: 'tnt_a:usr_r' }, scopeRoots).root, home: base });
+    const store = folderStore({ root: scopePaths({ key: 'tnt_a:usr_r' }, scopeRoots).root, home: base, pairing });
     const keptEntry = await store.add({ path: kept, access: 'read_write', agents: 'staff_and_personal' });
     const goneEntry = await store.add({ path: gone, access: 'read_write', agents: 'staff_and_personal' });
     const runs: Parameters<LocalEngine['run']>[0][] = [];
     const recorder: LocalEngine = { id: 'claude', detect: () => Promise.resolve({ engine: 'claude', account: 'personal', models: ['sonnet'] }),
       run: input => { runs.push(input); return Promise.resolve({ text: '好', model: 'sonnet' }); } };
     await executeWithEngines([recorder], new Map(), { scopeOf: () => ({ key: 'tnt_a:usr_r', conversationId: 'msg_r', agent: 'personal' }),
-      roots: scopeRoots })({ ...task(), action_level: 'A3' }, tools());
+      pairing, roots: scopeRoots })({ ...task(), action_level: 'A3' }, tools());
     const running = runs[0];
     if (!running) throw new Error('the engine did not run');
     expect(await hookAnswer(running, 'Read', { file_path: join(gone, 'a.md') })).toBe('allow');

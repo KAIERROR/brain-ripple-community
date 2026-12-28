@@ -75,6 +75,11 @@ test.describe('mock page', () => {
     await confirm.getByRole('button', { name: '停止工作並撤銷' }).click();
     await expect(folders.getByRole('status')).toContainText('停止了 1 件正在使用的工作');
     await expect(clients).toHaveCount(0);
+
+    // None left: the page also asks a person who allowed folders before to allow them again.
+    await folders.getByRole('listitem').getByRole('button', { name: '撤銷' }).click();
+    await expect(folders.locator('.empty')).toHaveText('還沒有授權資料夾。現在每件工作只能用它自己的暫存資料夾。以前選過資料夾的話，請再選一次。之後每次重新連接這台電腦，也要重選。');
+    await folders.screenshot({ path: test.info().outputPath('folders-empty.png') });
   });
 
   test('Computer Use：兩項權限都開才能打開總開關；放寬要按確認鈕、不是真人的點擊不生效；密碼 App 固定不開放；我的瀏覽器要警告；收回「這次對話都允許」', async ({ browser }) => {

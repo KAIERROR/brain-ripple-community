@@ -170,16 +170,17 @@ async function answer({ id, request: asked }: Asked, channel: DesktopChannel) {
  * The folder commands of this Bridge's owner, under the local_key from the latest heartbeat (ruling (a)); the key
  * lives only in memory. `key()`: undefined = no heartbeat answer yet (bridge_offline); null = the heartbeat came
  * without a local_key, so this person may not use local folders now (local_not_allowed). A changed key simply wins:
- * the old key's folder stays where it is, handled by the existing forgetScope rule.
+ * the old key's folder stays where it is, handled by the existing forgetScope rule. `pairing` is the pairingMark of
+ * this Bridge's token: folders that were allowed under another pairing are not in the list.
  */
-export function folderRunner(key: () => string | null | undefined, roots: ScopeRoots = {}, places: FolderPlaces = {},
-  running?: FolderCommandDeps['running']): DesktopChannel['run'] {
+export function folderRunner(key: () => string | null | undefined, pairing: string, roots: ScopeRoots = {},
+  places: FolderPlaces = {}, running?: FolderCommandDeps['running']): DesktopChannel['run'] {
   return async (command, input) => {
     const current = key();
     if (current === undefined) return { ok: false, error: 'bridge_offline' };
     if (current === null) return { ok: false, error: 'local_not_allowed' };
     const { root } = scopePaths({ key: current }, roots);
-    return folderCommand(command, input, { store: folderStore({ root, ...places }), log: folderLog(root), places, running });
+    return folderCommand(command, input, { store: folderStore({ root, pairing, ...places }), log: folderLog(root), places, running });
   };
 }
 

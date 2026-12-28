@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-pairing.test.ts
+# expect-red: a list that cannot be deleted does not keep the next one, and is told without its path
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -285,7 +285,7 @@
+         continue;
+       }
+       for (const file of (await readdir(root)).filter(each => listFile.test(each))) {
+-        await rm(join(root, file), { force: true }).catch(() => { clean = false; });
++        if (!await rm(join(root, file), { force: true }).then(() => true, () => false)) return false;
+       }
+     } catch {
+       clean = false;

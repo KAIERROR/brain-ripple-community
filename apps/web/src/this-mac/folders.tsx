@@ -60,7 +60,7 @@ export function FolderSettings({ desktop }: { desktop: DesktopApi }) {
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="muted" role="status">{notice}</p>}
       {folders?.length === 0 && (
-        <p className="empty">還沒有授權資料夾。現在每件工作只能用它自己的暫存資料夾。</p>
+        <p className="empty">還沒有授權資料夾。現在每件工作只能用它自己的暫存資料夾。以前選過資料夾的話，請再選一次。之後每次重新連接這台電腦，也要重選。</p>
       )}
       {folders && folders.length > 0 && (
         <ul className="card-list" aria-label="已授權的資料夾">

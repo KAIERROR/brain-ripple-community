@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
 import { appendFile, chmod, copyFile, lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -7,7 +7,8 @@ import { authorizedFolder, folderAdd, folderLogEntry, folderLogQuery, folderUpda
 import type { DesktopInput } from '@brain-ripple/contracts/desktop';
 import { z } from 'zod';
 
-import { bridgeDataRoot } from './local-scope.ts';
+import { bridgeDataRoot, firstNotFolder, firstNotOwn, realOwners } from './local-scope.ts';
+import type { FolderOwners, ScopeRoots } from './local-scope.ts';
 import { credentialLocations, protectedMetadata, withRealPaths } from './sandbox.ts';
 
 export type FolderRefusal = 'home' | 'disk_root' | 'system' | 'credentials' | 'brain_ripple' | 'not_folder' | 'already_added';
@@ -148,8 +149,15 @@ export async function checkFolder(path: string, places: FolderPlaces = {}) {
 const stored = authorizedFolder.omit({ status: true, synced_cloud: true });
 type Stored = z.infer<typeof stored>;
 export type StoredFolder = Stored;
-const fileSchema = z.object({ version: z.literal(1), folders: stored.array() });
+/** Version 1 did not say which pairing a list belongs to. */
+const fileSchema = z.discriminatedUnion('version', [
+  z.object({ version: z.literal(1), folders: stored.array() }),
+  z.object({ version: z.literal(2), pairing: z.string().regex(/^[0-9a-f]{64}$/), folders: stored.array() }),
+]);
 export type AuthorizedFolder = z.infer<typeof authorizedFolder>;
+
+/** Names one pairing of this Mac in its folder lists. The pairing token itself is in no list. */
+export const pairingMark = (token: string) => createHash('sha256').update('brain-ripple folders pairing v1\n' + token).digest('hex');
 
 const newId = () => 'fld_' + randomBytes(12).toString('base64url');
 
@@ -165,6 +173,8 @@ async function statusOf(path: string): Promise<AuthorizedFolder['status']> {
 export interface FolderStoreOptions extends FolderPlaces {
   /** The key's folder (scopePaths(scope).root); the list is folders.json in it. */
   root: string;
+  /** pairingMark of the token this Bridge runs with. A list of another pairing authorizes nothing. */
+  pairing: string;
   now?: () => Date;
 }
 
@@ -182,12 +192,14 @@ export function folderStore(options: FolderStoreOptions) {
       throw problem;
     }
     // A damaged list authorizes nothing (and is not silently replaced: the next save would drop the person's folders).
-    return fileSchema.parse(JSON.parse(text)).folders;
+    const saved = fileSchema.parse(JSON.parse(text));
+    // Only then the pairing: the list of another one is empty here, and the next save replaces it.
+    return saved.version === 2 && saved.pairing === options.pairing ? saved.folders : [];
   }
   async function save(folders: Stored[]) {
     await mkdir(options.root, { recursive: true, mode: 0o700 });
     const temporary = `${file}.${randomBytes(6).toString('hex')}.tmp`;
-    await writeFile(temporary, JSON.stringify({ version: 1, folders }, null, 2) + '\n', { mode: 0o600 });
+    await writeFile(temporary, JSON.stringify({ version: 2, pairing: options.pairing, folders }, null, 2) + '\n', { mode: 0o600 });
     await rename(temporary, file);
   }
   const view = async (folder: Stored): Promise<AuthorizedFolder> => ({
@@ -249,6 +261,44 @@ export function folderStore(options: FolderStoreOptions) {
   };
 }
 export type FolderStore = ReturnType<typeof folderStore>;
+
+const listFile = /^folders\.json(?:\.[0-9a-f]{12}\.tmp)?$/;
+/**
+ * Deletes every key's folder list on this Mac, also one that cannot be read, and nothing else in the keys' folders.
+ * Which pairing is the current one is not known here. False: a list may still be there. A key's folder that is a link
+ * or belongs to another user is left alone, and one that fails does not stop the next.
+ */
+export async function forgetFolderLists(roots: ScopeRoots = {}, owners: FolderOwners = realOwners) {
+  const scopes = join(roots.dataRoot ?? bridgeDataRoot(), 'scopes');
+  let entries;
+  try {
+    entries = await readdir(scopes, { withFileTypes: true });
+  } catch (problem) {
+    return (problem as NodeJS.ErrnoException).code === 'ENOENT';
+  }
+  let clean = true;
+  for (const name of entries.filter(entry => !entry.isFile()).map(entry => entry.name).sort()) {
+    const root = join(scopes, name);
+    try {
+      if (((await firstNotFolder(root)) ?? (await firstNotOwn(root, owners))) !== undefined) {
+        clean = false;
+        continue;
+      }
+      for (const file of (await readdir(root)).filter(each => listFile.test(each))) {
+        await rm(join(root, file), { force: true }).catch(() => { clean = false; });
+      }
+    } catch {
+      clean = false;
+    }
+  }
+  return clean;
+}
+
+/** Unpaired: the folder lists go first, then the keys of the person's MCP servers, as deleting those can fail or wait. */
+export async function forgetUnpaired(extensions: { forgetAll: () => Promise<boolean> }, roots: ScopeRoots = {}) {
+  const lists = await forgetFolderLists(roots);
+  return { lists, keys: await extensions.forgetAll() };
+}
 
 const usableBy = (folder: Pick<Stored, 'agents'>, agent: AgentKind) => folder.agents === 'staff_and_personal' || agent === 'staff';
 const writableBy = (folder: Pick<Stored, 'access' | 'agents'>, agent: AgentKind) => folder.access === 'read_write' && usableBy(folder, agent);

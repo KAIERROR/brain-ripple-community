@@ -193,6 +193,8 @@ async function attachmentBytes(task: Task, tools: Tools) {
 
 export interface LocalSetup {
   scopeOf: (task: Task) => LocalScope | undefined;
+  /** pairingMark of this Bridge's token: only folders allowed under this pairing go to a run. */
+  pairing: string;
   /** The user's own limits (Bridge settings file, next to allowedDomains); read for every task, with the folders the
    *  run may write. */
   limits?: (writable: readonly string[]) => Promise<RunLimits>;
@@ -330,7 +332,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
       let local: LocalRun | undefined;
       if (scope && paths) {
         await mkdir(paths.cwd, { recursive: true, mode: 0o700 });
-        const store = folderStore({ root: paths.root });
+        const store = folderStore({ root: paths.root, pairing: localSetup?.pairing ?? '' });
         let folders: StoredFolder[] = [];
         try {
           folders = await store.load();

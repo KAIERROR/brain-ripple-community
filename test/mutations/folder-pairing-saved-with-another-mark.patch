@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-pairing.test.ts
+# expect-red: is still there after the Bridge starts again
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -199,7 +199,7 @@
+   async function save(folders: Stored[]) {
+     await mkdir(options.root, { recursive: true, mode: 0o700 });
+     const temporary = `${file}.${randomBytes(6).toString('hex')}.tmp`;
+-    await writeFile(temporary, JSON.stringify({ version: 2, pairing: options.pairing, folders }, null, 2) + '\n', { mode: 0o600 });
++    await writeFile(temporary, JSON.stringify({ version: 2, pairing: pairingMark(options.pairing), folders }, null, 2) + '\n', { mode: 0o600 });
+     await rename(temporary, file);
+   }
+   const view = async (folder: Stored): Promise<AuthorizedFolder> => ({

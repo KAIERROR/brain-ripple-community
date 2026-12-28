@@ -4,10 +4,11 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
-  checkFolder, closedInsideWritable, folderFor, FolderFailure, folderLog, folderStore, isSyncedCloud, keepOldVersion, pruneVersions, realPathOf,
-  writableFolders,
+  checkFolder, closedInsideWritable, folderFor, FolderFailure, folderLog, folderStore, isSyncedCloud, keepOldVersion, pairingMark, pruneVersions,
+  realPathOf, writableFolders,
 } from '../src/folders.ts';
 
+const pairing = pairingMark('fake_pairing_token');
 let home = '';
 let other = '';
 beforeAll(async () => {
@@ -83,7 +84,7 @@ describe('folderStore (K-1: one list per key)', () => {
 
   it('adds with the defaults, lists, updates and revokes; the file is owner-only', async () => {
     const root = join(home, '.brain-ripple', 'scopes', 'a');
-    const store = folderStore({ root, home, now });
+    const store = folderStore({ root, home, pairing, now });
     const added = await store.add({ path: join(home, 'notes-link') });
     expect(added).toMatchObject({
       path: join(home, 'Projects', 'notes'), name: 'notes', access: 'read', max_data_level: 'public', agents: 'staff',
@@ -100,22 +101,22 @@ describe('folderStore (K-1: one list per key)', () => {
   });
 
   it('keeps keys apart: a folder added for one key is not in the other', async () => {
-    const a = folderStore({ root: join(other, 'a'), home });
-    const b = folderStore({ root: join(other, 'b'), home });
+    const a = folderStore({ root: join(other, 'a'), home, pairing });
+    const b = folderStore({ root: join(other, 'b'), home, pairing });
     await a.add({ path: join(home, 'Projects', 'app') });
     expect(await b.list()).toEqual([]);
     expect(await a.list()).toHaveLength(1);
   });
 
   it('refuses to add what checkFolder refuses, and bad input', async () => {
-    const store = folderStore({ root: join(other, 'c'), home });
+    const store = folderStore({ root: join(other, 'c'), home, pairing });
     await expect(store.add({ path: join(home, '.ssh') })).rejects.toMatchObject({ code: 'refused', refusal: 'credentials' });
     await expect(store.add({ path: '' })).rejects.toBeInstanceOf(FolderFailure);
     expect(await store.list()).toEqual([]);
   });
 
   it('revoking a folder a task uses needs confirm; confirmed, it names the tasks to stop', async () => {
-    const store = folderStore({ root: join(other, 'd'), home });
+    const store = folderStore({ root: join(other, 'd'), home, pairing });
     const folder = await store.add({ path: join(home, 'Projects', 'app') });
     const running = (ids: readonly string[]) => ids.includes(folder.id) ? ['tsk_1'] : [];
     await expect(store.revoke({ id: folder.id }, running)).rejects.toMatchObject({ code: 'in_use' });
@@ -128,14 +129,14 @@ describe('folderStore (K-1: one list per key)', () => {
     const root = join(other, 'e');
     await mkdir(root, { recursive: true });
     await writeFile(join(root, 'folders.json'), '{"version":1,"folders":[{"path":"/"}]}');
-    const store = folderStore({ root, home });
+    const store = folderStore({ root, home, pairing });
     await expect(store.load()).rejects.toThrow();
     await expect(store.add({ path: join(home, 'Projects', 'app') })).rejects.toThrow();
     expect(await readFile(join(root, 'folders.json'), 'utf8')).toBe('{"version":1,"folders":[{"path":"/"}]}');
   });
 
   it('shows a folder that is gone as missing', async () => {
-    const store = folderStore({ root: join(other, 'f'), home });
+    const store = folderStore({ root: join(other, 'f'), home, pairing });
     await mkdir(join(home, 'Projects', 'temp'));
     await store.add({ path: join(home, 'Projects', 'temp') });
     await rm(join(home, 'Projects', 'temp'), { recursive: true });

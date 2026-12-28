@@ -8,8 +8,10 @@ import {
   type ChannelLine,
   type DesktopChannel,
 } from '../src/desktop-channel.ts';
+import { pairingMark } from '../src/folders.ts';
 
 const token = 'fake_pairing_token_0123456789abcdef';
+const pairing = pairingMark(token);
 const keyA = 'lk_' + 'a'.repeat(32);
 const keyB = 'lk_' + 'b'.repeat(32);
 
@@ -128,7 +130,7 @@ describe('folderRunner', () => {
 
   it('bridge_offline before any heartbeat, local_not_allowed when the heartbeat brought no key', async () => {
     const heartbeat: { key?: string | null } = {};
-    const run = folderRunner(() => heartbeat.key, { dataRoot: join(home, '.brain-ripple') }, { home });
+    const run = folderRunner(() => heartbeat.key, pairing, { dataRoot: join(home, '.brain-ripple') }, { home });
     expect(await run('folders_list', {})).toEqual({ ok: false, error: 'bridge_offline' });
     heartbeat.key = null;
     expect(await run('folders_list', {})).toEqual({ ok: false, error: 'local_not_allowed' });
@@ -136,7 +138,7 @@ describe('folderRunner', () => {
 
   it("each key has its own list; a new key wins and never sees the old key's folders", async () => {
     let key: string | null | undefined = keyA;
-    const run = folderRunner(() => key, { dataRoot: join(home, '.brain-ripple') }, { home });
+    const run = folderRunner(() => key, pairing, { dataRoot: join(home, '.brain-ripple') }, { home });
     const notes = join(home, 'Projects', 'notes');
     expect(await run('folder_add', { path: notes })).toMatchObject({ ok: true, output: { path: notes } });
     expect(await run('folders_list', {})).toMatchObject({ ok: true, output: { items: [{ path: notes }] } });
