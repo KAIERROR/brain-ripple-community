@@ -57,6 +57,7 @@ import { Orchestrator } from './orchestration.ts';
 import { bridgeTokenHash } from './orchestration-routes.ts';
 import type { OrchestrationOptions } from './orchestration.ts';
 import { bridgeRoutes, orchestrationRoutes } from './orchestration-routes.ts';
+import type { Provider } from './pair-confirm.ts';
 import type { OrchestrationRouteOptions } from './orchestration-routes.ts';
 import { AgentDm, dmRoutes } from './dm.ts';
 import { AgentMemory, memoryBridgeRoutes, memoryRoutes } from './memory-routes.ts';
@@ -129,6 +130,8 @@ export interface AppOptions extends ChatOptions {
   notice?: NoticeOptions;
   schedules?: ScheduleService;
   resolveUser?: ResolveUser;
+  /** The sign-in providers set up here: one of them confirms a pairing (pair-confirm.ts). */
+  pairProviders?: readonly Provider[];
 }
 
 export function createApp(
@@ -151,7 +154,8 @@ export function createApp(
     orchestrator, dm, cards, memory, dispatch: new DispatchBridge(audit, { sync, access, orchestrator }), dispatchTasks, audit,
     limiter: options.rateLimits?.post ?? defaultRateLimits().post,
     tokenPepper: options.bridgeTokenPepper ?? randomBytes(32).toString('hex'), claimWaitMs: options.claimWaitMs,
-    attachmentRetentionDays: options.attachmentRetentionDays ?? null, staffChangeDrafts: options.staffChangeDrafts ?? false,
+    attachmentRetentionDays: options.attachmentRetentionDays ?? null, pairProviders: options.pairProviders ?? [],
+    staffChangeDrafts: options.staffChangeDrafts ?? false,
     bridgeGate: new BridgeTokenGate(options.rateLimits?.badToken ?? defaultRateLimits().badToken),
   };
   const app = new Hono<{ Variables: { session: Session } }>();

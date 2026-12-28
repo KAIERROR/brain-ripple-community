@@ -37,6 +37,7 @@ import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { fgaTestOptions, TestAuthzSync } from './fga-test.ts';
 import { type FixtureTier, joinAsFixture } from './fixture-member.ts';
 import { fakeSourceEmailKey, previewingMemoryAuthz, saveSpace } from './kb-space-fixture.ts';
+import { confirmedPair } from './pair-confirmed.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -182,7 +183,15 @@ void test('setup: Alice (core) adds a source and pairs her Bridge', async () => 
   });
   assert.equal(created.status, 201, JSON.stringify(created.json));
   sourceId = kbSourceRecord.parse(created.json).id;
-  const paired = await call('alice', '/bridges', { device_name: 'S5k-02 筆電 ' + run });
+  // The API here runs on this file's scratch database, so the pairing is confirmed there.
+  const owner = openDb(inScratch(adminUrl));
+  let asked: Awaited<ReturnType<typeof confirmedPair>>;
+  try {
+    asked = await confirmedPair((p, b) => call('alice', p, b), { device_name: 'S5k-02 筆電 ' + run }, owner);
+  } finally {
+    await owner.destroy();
+  }
+  const paired = await call('alice', '/bridges', asked);
   assert.equal(paired.status, 201, JSON.stringify(paired.json));
   const result = bridgePairResult.parse(paired.json);
   aliceBridge = { id: result.bridge.id, token: result.token };

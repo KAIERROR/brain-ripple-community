@@ -7,6 +7,7 @@ import { dmApiPaths, dmSendResult } from '@brain-ripple/contracts/dm';
 import { driveQaBridgePaths, driveReadResult } from '@brain-ripple/contracts/drive';
 import { category, rail } from './nav.ts';
 import { asBridge } from './synced-read.ts';
+import { pairConfirmed } from './pair-confirmed.ts';
 
 const erinFile = 'fixtureDriveErinNotes0001';
 
@@ -35,7 +36,7 @@ test('執行中讀了 Drive、等級升到機密的工作：工作卡改標「�
   }) });
   expect(created.status()).toBe(201);
   const agent = agentDetail.parse(await created.json());
-  const paired = bridgePairResult.parse(await (await erin.request.post(bridgePaths.pair, { data: { device_name: 'e2e 等級 ' + tag } })).json());
+  const paired = bridgePairResult.parse(await (await pairConfirmed(erin, { device_name: 'e2e 等級 ' + tag })).json());
   const bearer = { authorization: 'Bearer ' + paired.token };
   // Other tests change people's access meanwhile; the server then answers a retryable 503.
   const bridge = (path: string, data: object) => asBridge(() => erin.request.post(path, { headers: bearer, data }));

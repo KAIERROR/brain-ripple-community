@@ -1,0 +1,15 @@
+# test: apps/web/src/new-pairing-notice.test.tsx
+# expect-red: only pairings not yet seen and not revoked are shown
+diff --git a/apps/web/src/new-pairing-notice.tsx b/apps/web/src/new-pairing-notice.tsx
+index a615cbfba..af54fcaf3 100644
+--- a/apps/web/src/new-pairing-notice.tsx
++++ b/apps/web/src/new-pairing-notice.tsx
+@@ -8,7 +8,7 @@ export const newPairingText = (device: string, at: string) =>
+ export const newPairingFailedText = '沒有完成，請再試一次。';
+
+ const when = (iso: string) => new Date(iso).toLocaleString('zh-TW', { dateStyle: 'medium', timeStyle: 'short' });
+-export const unseenPairings = (bridges: readonly Bridge[]) => bridges.filter(bridge => bridge.pairing_unseen === true && !bridge.revoked_at);
++export const unseenPairings = (bridges: readonly Bridge[]) => bridges.filter(bridge => bridge.pairing_unseen === true);
+
+ export function NewPairingNoticeView({ bridges, busy, error, onSeen, onRevoke }: {
+   bridges: readonly Bridge[]; busy: boolean; error: string;

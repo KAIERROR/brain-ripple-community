@@ -14,6 +14,7 @@ import { fixtureDriveClient, fixtureDriveToken } from '../src/drive.ts';
 import type { FixtureDriveFile } from '../src/drive.ts';
 import { driveScope } from '@brain-ripple/contracts/drive';
 import { TierChanges } from '../src/members.ts';
+import { pairPaths } from '../src/pair-confirm.ts';
 import { attachRealtime, createPgRealtimeBus } from '../src/realtime.ts';
 import { fixtureRateLimits, userOfKey } from './fixture-rate-limits.ts';
 import { fakeSourceEmailKey, previewingMemoryAuthz } from './kb-space-fixture.ts';
@@ -208,6 +209,15 @@ const server = serve({
       return Response.redirect(webOrigin + '/api/auth/callback/github?' + new URLSearchParams({ code, state }).toString());
     }
     const response = await app.fetch(request);
+    // Confirming a pairing starts its sign-in inside the API: send it to the fake provider too, as the person signed in.
+    const provider = path.pathname === pairPaths.start && response.status === 302
+      ? new URL(response.headers.get('location') ?? '/', 'http://invalid.test') : undefined;
+    if (provider && ['https://accounts.google.com', 'https://github.com'].includes(provider.origin)) {
+      provider.searchParams.set('as', await signedInIdentity(request));
+      const headers = new Headers(response.headers);
+      headers.set('location', webOrigin + (provider.origin === 'https://github.com' ? githubFixturePath : fixturePath) + provider.search);
+      return new Response(null, { status: 302, headers });
+    }
     // A failed read leaves Lena on the wide limits: only her spec, which expects the real 429, fails on it.
     if (path.pathname === '/api/auth/callback/google' || path.pathname === '/api/auth/callback/github') {
       await readStrictUsers().catch(() => { console.warn('[fixture] could not read Lena\'s user id'); });

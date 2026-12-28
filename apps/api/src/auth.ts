@@ -8,7 +8,7 @@ import {
 } from '@brain-ripple/contracts/drive';
 import { randomUUID } from 'node:crypto';
 import { betterAuth } from 'better-auth';
-import { APIError, createAuthEndpoint } from 'better-auth/api';
+import { APIError, addOAuthServerContext, createAuthEndpoint, createAuthMiddleware, getOAuthState } from 'better-auth/api';
 import { setSessionCookie } from 'better-auth/cookies';
 import { symmetricDecrypt } from 'better-auth/crypto';
 import { defaultAc, defaultRoles } from 'better-auth/plugins/organization/access';
@@ -46,6 +46,10 @@ import {
   failurePages, html, issueCode, pendingCookie, quietHeaders, readPending, redeemable, spendCode, startLifetimeSeconds,
   startParams, startedAt,
 } from './desktop-login.ts';
+import {
+  alone, clearPairCookie, confirmPairing, fromUs, isPage, pairConfirmed, pairCookie, pairDevice, pairLifetimeSeconds, pairPage,
+  pairPages, pairPaths, pairSignedIn, pairStartedAt, providers, readPair, startParams as pairParams,
+} from './pair-confirm.ts';
 
 const bellTech = 'tnt_belltech';
 
@@ -101,7 +105,7 @@ function desktopLogin(desktopUser: string | undefined, home: string) {
 
 export function makeAuth(
   database: Db, config: AuthConfig, bindSession?: (userId: string) => Promise<boolean>, lockIdentity?: LockIdentity, organizationHooks?: Hooks,
-  onDriveLinked?: (userId: string) => void, desktopUser?: string,
+  onDriveLinked?: (userId: string) => void, desktopUser?: string, pairId?: string, onPairRefused?: () => void,
 ) {
   const clearTokens = { accessToken: null, refreshToken: null, idToken: null };
   const keepOnlyDriveGrant = (account: { scope?: string | null }, refresh: boolean) =>
@@ -120,6 +124,12 @@ export function makeAuth(
       database: { validateSchema: !database.isTransaction, generateId: ({ model }) => (model === 'user' ? 'usr_' : model === 'invitation' ? 'inv_' : '') + randomUUID() },
     },
     onAPIError: { errorURL: config.webOrigin },
+    // The provider's answer is only for the pairing it was asked for: kept in the OAuth state, where the browser cannot write.
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        if (pairId !== undefined && ctx.path === '/sign-in/social') await addOAuthServerContext({ pairId });
+      }),
+    },
     ...(config.rateLimit === undefined ? {} : { rateLimit: { enabled: config.rateLimit } }),
     emailAndPassword: { enabled: false },
     socialProviders: {
@@ -148,6 +158,8 @@ export function makeAuth(
         if (!signInProviders.has(source.oauth?.providerId ?? '') || user.emailVerified !== true
             || !user.email || !(config.allowedEmails?.has(user.email.toLowerCase()) ||
               await maySignIn(database, user.email.toLowerCase()))) {
+          // An account that may not sign in, answering for a pairing: that pairing's refusal page, like any other account.
+          if ((await getOAuthState())?.serverContext?.pairId !== undefined) onPairRefused?.();
           return { error: 'login_not_allowed' };
         }
       },
@@ -276,7 +288,7 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
   if (options.notice?.gate !== false) app.use('/api/*', noticeGate(db, resolveSession, options.notice));
 
   // Better Auth inside one transaction with the membership binding and the audit (below, and the desktop routes).
-  const authFlow = async (request: Request, desktopUser?: string): Promise<Response> => {
+  const authFlow = async (request: Request, { desktopUser, pairId }: { desktopUser?: string; pairId?: string } = {}): Promise<Response> => {
     const path = new URL(request.url).pathname;
     const callback = path === '/api/auth/callback/google' || path === '/api/auth/callback/github';
     const starting = path === '/api/auth/sign-in/social';
@@ -287,6 +299,7 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
         let loggedInUser: string | undefined;
         let driveLinked: string | undefined;
         let membershipBusy = false;
+        let pairRefused = false;
         const scopedAuth = makeAuth(tx, config, async (userId) => {
           const { timeout } = (await sql<{ timeout: string }>`select current_setting('lock_timeout') as timeout`
             .execute(tx)).rows[0];
@@ -305,7 +318,13 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
             .where('userId', '=', userId).executeTakeFirst();
           const fixture = config.allowedEmails?.has(email) ?? false;
           loggedInUser = userId;
+          const pairing = (await getOAuthState())?.serverContext?.pairId as string | undefined;
+          const refusePairing = () => {
+            pairRefused = true;
+            throw new ApiError('FORBIDDEN');
+          };
           if (!existing && !fixture) {
+            if (pairing !== undefined) return refusePairing();
             if (!await maySignIn(tx, email)) throw new ApiError('FORBIDDEN');
             // No workspace access: a verified invitee can accept, a departed member can export (/api/departed).
             return false;
@@ -317,17 +336,20 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
             await sync.markPending(tx, bellTech, [{ type: 'tenant', id: bellTech }]);
           }
           await sql`select br_create_staff(${bellTech}, ${userId})`.execute(tx);
+          if (pairing !== undefined && !await pairSignedIn(tx, { tenantId: bellTech, userId }, pairing)) return refusePairing();
           await sql`select set_config('app.user_id', '', true)`.execute(tx);
           return true;
         }, async (email) => {
           await sql`select pg_advisory_xact_lock(hashtextextended(${'signin:' + email}, 0))`.execute(tx);
-        }, undefined, (userId) => { driveLinked = userId; }, desktopUser);
+        }, undefined, (userId) => { driveLinked = userId; }, desktopUser, pairId, () => { pairRefused = true; });
         const existing = path === '/api/auth/sign-out'
           ? await scopedAuth.api.getSession({ headers: request.headers, query: { disableRefresh: true } })
           : null;
         const response = await scopedAuth.handler(request).finally(() => {
           // The auth handler can turn a failed callback into a redirect. A busy workspace is a retryable response.
           if (membershipBusy) throw new ApiError('UNAVAILABLE');
+          // Someone else's account, or too late: nothing of this sign-in stays, not even the session.
+          if (pairRefused) throw new AuthRollback(html(pairPages.failed, 403, alone));
         });
         if (response.status >= 400 || ((callback || desktop) && !loggedInUser && !driveLinked)) throw new AuthRollback(response);
         if (callback && driveLinked && !loggedInUser) {
@@ -419,11 +441,57 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
     if (current && current.user.id !== spent.user) return failed(failurePages.otherUser);
     if (!redeemable(spent, c.req.query('verifier') ?? '')) return failed();
     // Better Auth sees no query string: the code and the verifier stop here.
-    const response = await authFlow(new Request(new URL(desktopLoginPaths.redeem, config.baseURL), { headers: c.req.raw.headers }), spent.user);
+    const response = await authFlow(new Request(new URL(desktopLoginPaths.redeem, config.baseURL), { headers: c.req.raw.headers }), { desktopUser: spent.user });
     if (response.status !== 302) return failed();
     const headers = new Headers(response.headers);
     for (const [name, value] of Object.entries(quietHeaders)) headers.set(name, value);
     return new Response(null, { status: 303, headers });
+  });
+
+  // Confirming one pairing (pair-confirm.ts). start: the link in the window that asked, or the App's.
+  app.get(pairPaths.start, async (c) => {
+    const params = pairParams(new URL(c.req.url));
+    if (!params || !isPage(c.req.raw.headers) || !fromUs(c.req.raw.headers)) return html(pairPages.start, 400, alone);
+    if (!config[params.provider]) return html(pairPages.unavailable, 503, alone);
+    const headers = new Headers({ origin: config.webOrigin, 'content-type': 'application/json' });
+    const from = c.req.header('x-forwarded-for');
+    if (from !== undefined) headers.set('x-forwarded-for', from);
+    const back = new URL(pairPaths.finish, config.baseURL).href;
+    const started = await authFlow(new Request(new URL('/api/auth/sign-in/social', config.baseURL), {
+      method: 'POST', headers,
+      // Without the prompt a provider the browser is signed in to answers at once, with nobody there.
+      body: JSON.stringify({ provider: params.provider, callbackURL: back, errorCallbackURL: back,
+        additionalParams: { prompt: 'select_account' } }),
+    }), { pairId: params.id });
+    if (started.status === 429) return html(pairPages.busy, 429, alone);
+    const provider = z.object({ url: z.url() }).safeParse(started.ok ? await started.json() : null);
+    if (!provider.success) return html(pairPages.start, 502, alone);
+    const going = new Headers({ location: provider.data.url, ...quietHeaders });
+    for (const cookie of started.headers.getSetCookie()) going.append('set-cookie', cookie);
+    going.append('set-cookie', pairCookie(config.secret, { id: params.id, expires: Date.now() + pairLifetimeSeconds * 1000 }, secure));
+    return new Response(null, { status: 302, headers: going });
+  });
+
+  app.get(pairPaths.finish, async (c) => {
+    const failed = () => html(pairPages.failed, 400, { ...alone, 'set-cookie': clearPairCookie(secure) });
+    // The page has the token of the button: a script of another window of ours must not read it.
+    if (!isPage(c.req.raw.headers)) return html(pairPages.failed, 400, alone);
+    const pending = readPair(config.secret, c.req.header('cookie') ?? null);
+    const person = pending ? await browserUser(c.req.raw, pairStartedAt(pending)) : null;
+    if (!pending || !person) return failed();
+    const session = { tenantId: bellTech, userId: person.userId };
+    const given = c.req.query('confirm');
+    if (given === undefined) {
+      const device = await withSession(db, session, (tx) => pairDevice(tx, session, pending.id));
+      return device === undefined ? failed() : html(pairPage(config.secret, pending, person, device), 200, alone);
+    }
+    if (!pairConfirmed(config.secret, pending, person.userId, given)) return failed();
+    const confirmed = await withSession(db, session, async (tx) => {
+      if (!await confirmPairing(tx, session, pending.id)) return false;
+      await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'bridge.pairing_confirmed', objectId: pending.id });
+      return true;
+    });
+    return confirmed ? html(pairPages.done, 200, { ...alone, 'set-cookie': clearPairCookie(secure) }) : failed();
   });
 
   app.on(['GET', 'POST'], '/api/auth/*', async (c) => {
@@ -673,6 +741,7 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
 
   app.route('/', createApp(db, resolveSession, audit, {
     ...options, authzSync: sync, agentAccess, orchestrator, kb, drive, resolveUser, makeInvite,
+    pairProviders: providers.filter((name) => config[name] !== undefined),
   }));
   return { app, resolveSession, trustedOrigins, agentAccess, authzSync: sync, orchestrator, kb, drive };
 }

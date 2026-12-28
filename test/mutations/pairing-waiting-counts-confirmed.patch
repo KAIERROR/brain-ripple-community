@@ -1,0 +1,15 @@
+# test: apps/web/src/desktop-settings.test.tsx
+# expect-red: nothing pairs until the browser says confirmed
+diff --git a/apps/web/src/desktop-settings.tsx b/apps/web/src/desktop-settings.tsx
+index ea449020e..bb76ef507 100644
+--- a/apps/web/src/desktop-settings.tsx
++++ b/apps/web/src/desktop-settings.tsx
+@@ -101,7 +101,7 @@ async function confirmedInBrowser(api: PairingApi, id: string, browser: PairingB
+   for (;;) {
+     await pause(browser.pollMs ?? 2000, browser.signal);
+     const state = await api.pairingState(id).catch(() => 'waiting' as const);
+-    if (state === 'confirmed') return;
++    if (state !== 'gone') return;
+     if (state === 'gone') throw new BuiltInBridgeRefused(pairExpiredText);
+   }
+ }

@@ -1,0 +1,14 @@
+# test: apps/api/test/computer-use-guard.integration.ts
+# expect-red: a run that was just stopped still counts for 10 seconds, then a new Mac pairs; one that ended by itself does not
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 6088d3ae9..2f1589b6b 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -547,7 +547,6 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
+     takeSlot(session);
+     const device = await parse(c.req.raw, bridgePairAsk);
+     return c.json(await o.run(session, async (tx) => {
+-      await refuseWhileComputerUse(tx, session);
+       return askPairing(tx, session, device, pairProviders);
+     }), 201);
+   });

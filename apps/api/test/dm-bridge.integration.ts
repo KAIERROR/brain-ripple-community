@@ -27,6 +27,7 @@ import {
 } from './dm-world.ts';
 import { settled } from './fga-test.ts';
 import { openSpaces } from './kb-space-fixture.ts';
+import { confirmedPair } from './pair-confirmed.ts';
 
 void test('a private request and its dispatch candidates go only to the Bridge paired by the asker', async (t) => {
   const owner = await rawBridge('carol');
@@ -135,7 +136,7 @@ void test('Codex cannot take a 補充指示 mid-run: the run stops and starts ag
 
 void test('in a DM the asker reads that their running task may control their Mac; nobody else gets the field', async (t) => {
   // A Mac with the desktop app: it paired with a key, and its Computer Use switch is on.
-  const paired = await call('carol', '/bridges', { device_name: '測試筆電 ' + run, desktop_key: randomBytes(32).toString('base64url') });
+  const paired = await call('carol', '/bridges', await confirmedPair((p, b) => call('carol', p, b), { device_name: '測試筆電 ' + run, desktop_key: randomBytes(32).toString('base64url') }));
   assert.equal(paired.status, 201, JSON.stringify(paired.json));
   const { bridge, token } = bridgePairResult.parse(paired.json);
   t.after(() => call('carol', '/bridges/' + bridge.id, undefined, 'DELETE'));
@@ -164,7 +165,7 @@ void test('in a DM the asker reads that their running task may control their Mac
 });
 
 void test('in a DM a takeover request opens a card for the asker; in work another Agent gave, it is refused and none opens', async (t) => {
-  const paired = await call('carol', '/bridges', { device_name: unique('Mac'), desktop_key: randomBytes(32).toString('base64url') });
+  const paired = await call('carol', '/bridges', await confirmedPair((p, b) => call('carol', p, b), { device_name: unique('Mac'), desktop_key: randomBytes(32).toString('base64url') }));
   assert.equal(paired.status, 201, JSON.stringify(paired.json));
   const { bridge, token } = bridgePairResult.parse(paired.json);
   t.after(() => call('carol', '/bridges/' + bridge.id, undefined, 'DELETE'));

@@ -422,6 +422,7 @@ export const chatApiError = z.strictObject({
       'ABOVE_OWNER_LEVEL',
       'UPLOAD_LIMIT_MEMBER', 'UPLOAD_LIMIT_WORKSPACE', 'DOCUMENT_LIMIT_MEMBER',
       'NOT_AWAITING', 'PREVIEW_REQUIRED', 'PREVIEW_STALE', 'PREVIEW_EXPIRED', 'UNCONFIRMED',
+      'PAIRING_NOT_CONFIRMED',
     ]),
     message: z.string(),
     retryable: z.boolean(),

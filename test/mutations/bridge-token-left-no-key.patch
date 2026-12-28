@@ -1,0 +1,15 @@
+# test: apps/api/test/bridge-token-renewal.integration.ts
+# expect-red: a revoked Bridge, or one of a person who left, gets no next token and cannot use one it has
+diff --git a/apps/api/migrations/200-bridge-pair-confirmation.sql b/apps/api/migrations/200-bridge-pair-confirmation.sql
+index 4fc9830f5..71c2988d5 100644
+--- a/apps/api/migrations/200-bridge-pair-confirmation.sql
++++ b/apps/api/migrations/200-bridge-pair-confirmation.sql
+@@ -94,7 +94,6 @@ CREATE OR REPLACE FUNCTION br_bridge_by_token(p_hash text) RETURNS TABLE (id tex
+ CREATE OR REPLACE FUNCTION br_bridge_left_member(p_hash text) RETURNS TABLE (tenant_id text, owner_id text)
+   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+   AS $$ SELECT b.tenant_id, b.owner_id FROM bridges b
+-    WHERE (b.token_hash = p_hash OR EXISTS (SELECT FROM bridge_next_tokens n
+-        WHERE n.tenant_id = b.tenant_id AND n.bridge_id = b.id AND n.token_hash = p_hash))
++    WHERE b.token_hash = p_hash
+       AND b.revoked_at IS NOT NULL
+       AND NOT EXISTS (SELECT FROM "member" m WHERE m."organizationId" = b.tenant_id AND m."userId" = b.owner_id) $$;

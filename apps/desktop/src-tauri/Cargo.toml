@@ -21,6 +21,11 @@ harness = false
 name = "click_position"
 harness = false
 
+# no windows, but the same "✓ name" report as the other tests here (scripts/mutation-check.mjs).
+[[test]]
+name = "pairing_choices"
+harness = false
+
 [[test]]
 name = "keyboard_stop"
 harness = false

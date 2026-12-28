@@ -36,9 +36,9 @@ export const quietHeaders = {
 
 export const challengeOf = (verifier: string) => createHash('sha256').update(verifier).digest('base64url');
 
-const mac = (secret: string, value: string) => createHmac('sha256', secret).update(value).digest('base64url');
+export const mac = (secret: string, value: string) => createHmac('sha256', secret).update(value).digest('base64url');
 
-const same = (a: string, b: string) => {
+export const same = (a: string, b: string) => {
   const left = Buffer.from(a);
   const right = Buffer.from(b);
   return left.length === right.length && timingSafeEqual(left, right);
@@ -83,9 +83,9 @@ export const confirmToken = (secret: string, pending: Pending, userId: string) =
 export const confirmed = (secret: string, pending: Pending, userId: string, given: string | null) =>
   given !== null && same(given, confirmToken(secret, pending, userId));
 
-const escape = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${String(c.charCodeAt(0))};`);
+export const escape = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${String(c.charCodeAt(0))};`);
 
-const page = (title: string, body: string) => `<!doctype html>
+export const page = (title: string, body: string) => `<!doctype html>
 <html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escape(title)}</title>
 </head><body><h1>${escape(title)}</h1>${body}</body></html>`;

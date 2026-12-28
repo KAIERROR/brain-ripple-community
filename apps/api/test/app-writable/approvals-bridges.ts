@@ -12,8 +12,8 @@ const usesMcpGrant = 'br_use_mcp_grant lets a call of the caller\'s own MCP tool
 const cardOwn = 'policy decision_card_own: USING and WITH CHECK tenant_id = br_tenant() AND origin_user_id = br_user(); ' +
   'column grant (034) is status, answer, outcome, answered_at, delivered_at; CHECK limits status';
 const bridgeOwn = 'policy bridge_own: USING and WITH CHECK tenant_id = br_tenant() AND owner_id = br_user(), so only the ' +
-  'owner of a bridge changes it; column grants (008, 134) are accounts, last_seen_at, revoked_at, ' +
-  'desktop_key_mismatch, computer_use_enabled (desktop_key has none: it is set at pairing only)';
+  'owner of a bridge changes it; column grants (008, 134, 200) are accounts, last_seen_at, revoked_at, ' +
+  'desktop_key_mismatch, computer_use_enabled, pairing_seen_at (desktop_key has none: it is set at pairing only)';
 const stopsOnly = (fn: string, what: string, returned = '') => `${fn} picks ${what} of finished tasks the caller ` +
   'may stop (their own, an agent they own, or the whole company as admin) and sets them to stopped; a row whose ' +
   `status is outside that list is left alone${returned}`;
@@ -168,6 +168,19 @@ export default [
     table: 'bridges', columns: ['device_capabilities'], readBy: {},
     why: bridgeOwn + '; column grant (144); no definer mentions this column (cross-check above); the tools the ' +
       'bridge reports on heartbeat (orchestration-routes.ts:566), CHECK limits it to the three known names',
+  },
+  {
+    table: 'bridges', columns: ['pairing_seen_at'], readBy: {},
+    why: bridgeOwn + '; no definer mentions this column (cross-check above); when the owner closed the notice of the new ' +
+      'pairing: it only shows or hides that notice to the owner',
+  },
+  {
+    table: 'bridge_pair_requests', columns: ['confirmed_at', 'expires_at', 'signed_in_at'], readBy: {},
+    why: 'policy bridge_pair_request_own: USING and WITH CHECK tenant_id = br_tenant() AND user_id = br_user(), so only ' +
+      'the person who asked changes their own request; no definer mentions this table (cross-check above). The API sets ' +
+      'these after the provider sign-in and the button (pair-confirm.ts) and trusts them when it adds the Bridge; the ' +
+      'database does not stop the app role from setting them on that person\'s own row, which could only pair a Bridge ' +
+      'for that same person. CHECKs (200): expires_at at most 20 minutes after created_at, confirmed_at only with signed_in_at',
   },
   {
     table: 'decision_cards', columns: ['answered_at', 'delivered_at'], readBy: {},

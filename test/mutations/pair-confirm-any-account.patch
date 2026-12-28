@@ -1,0 +1,15 @@
+# test: apps/api/test/pair-confirm.integration.ts
+# expect-red: someone else signing in at the provider is refused, and keeps no session
+diff --git a/apps/api/src/auth.ts b/apps/api/src/auth.ts
+index 49f4e2906..3be0cbf3f 100644
+--- a/apps/api/src/auth.ts
++++ b/apps/api/src/auth.ts
+@@ -327,7 +327,7 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
+             await sync.markPending(tx, bellTech, [{ type: 'tenant', id: bellTech }]);
+           }
+           await sql`select br_create_staff(${bellTech}, ${userId})`.execute(tx);
+-          if (pairing !== undefined && !await pairSignedIn(tx, { tenantId: bellTech, userId }, pairing)) return refusePairing();
++          if (pairing !== undefined) await pairSignedIn(tx, { tenantId: bellTech, userId }, pairing);
+           await sql`select set_config('app.user_id', '', true)`.execute(tx);
+           return true;
+         }, async (email) => {

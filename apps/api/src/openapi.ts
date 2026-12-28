@@ -42,7 +42,7 @@ import {
 import { changeDraftApplied, changeDraftApply, changeDraftList, changeDraftView } from '@brain-ripple/contracts/change-drafts';
 import { decisionApiPaths, decisionDetail, decisionListQuery, decisionViewPage } from '@brain-ripple/contracts/decisions';
 import {
-  bridgeList, bridgePair, bridgePairResult, bridgeRecord, claimResponse, completeRequest, eventsRequest, eventsResponse,
+  bridgeList, bridgePair, bridgePairAsk, bridgePairAsked, bridgePairResult, bridgePairState, bridgeRecord, bridgeTokenNext, claimResponse, completeRequest, eventsRequest, eventsResponse,
   heartbeatRequest, heartbeatResponse,
 } from '@brain-ripple/contracts/bridge';
 
@@ -562,11 +562,19 @@ function orchestrationPaths() {
       responses: { 200: ok(agentLimitsMe), ...failure } } },
     '/api/bridges': {
       get: { summary: 'My paired Bridges', responses: { 200: ok(bridgeList), ...failure } },
-      post: { summary: 'Pair a Bridge; the token is returned once', requestBody: body(bridgePair),
+      post: { summary: 'Pair a Bridge with a confirmed request (used up by this); the token is returned once', requestBody: body(bridgePair),
         responses: { 201: ok(bridgePairResult, 'Paired'), ...failure } },
     },
     '/api/bridges/{id}': { delete: { summary: 'Revoke a Bridge; its running work returns to the queue', parameters: [pathId],
       responses: { 200: ok(bridgeRecord), ...failure } } },
+    '/api/bridges/{id}/seen': { post: { summary: 'The owner read the notice of this pairing (idempotent)', parameters: [pathId],
+      responses: { 200: ok(bridgeRecord), ...failure } } },
+    '/api/bridges/confirmations': { post: { summary: 'Ask to pair a device: the person confirms at start_path in a browser within 10 minutes',
+      requestBody: body(bridgePairAsk), responses: { 201: ok(bridgePairAsked, 'Waiting for the person'), ...failure } } },
+    '/api/bridges/confirmations/{id}': { get: { summary: 'Whether the person confirmed', parameters: [pathId],
+      responses: { 200: ok(bridgePairState), ...failure } } },
+    '/api/bridge/token': { post: { ...bridge, summary: 'A next token, when a heartbeat answered token_renewal; the present one works until it is used',
+      requestBody: body(z.strictObject({})), responses: { 201: ok(bridgeTokenNext, 'Given'), ...failure } } },
     '/api/bridge/heartbeat': { post: { ...bridge, summary: 'Bridge heartbeat (every 3 s)', requestBody: body(heartbeatRequest),
       responses: { 200: ok(heartbeatResponse), ...failure, ...tooBusy } } },
     '/api/bridge/claim': { post: { ...bridge, summary: 'Claim the next task (long poll up to 25 s)',

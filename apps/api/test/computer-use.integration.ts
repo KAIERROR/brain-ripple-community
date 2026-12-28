@@ -28,6 +28,7 @@ import {
 } from './dm-world.ts';
 import type { Who } from './dm-world.ts';
 import { acceptMcpTool } from './mcp-accepted-world.ts';
+import { confirmedPair } from './pair-confirmed.ts';
 
 type Step = Extract<BridgeEvent, { type: 'action_request' }>;
 const notes = { bundle_id: 'com.example.notes', name: '備忘錄' };
@@ -41,7 +42,7 @@ const step = (extra: Partial<Step> = {}, app = notes): Step => ({
 async function mac(t: TestContext, who: Who, on = true) {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const desktopKey = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('base64url');
-  const response = await call(who, '/bridges', { device_name: unique('Mac'), desktop_key: desktopKey });
+  const response = await call(who, '/bridges', await confirmedPair((p, b) => call(who, p, b), { device_name: unique('Mac'), desktop_key: desktopKey }));
   assert.equal(response.status, 201, JSON.stringify(response.json));
   const { bridge, token } = bridgePairResult.parse(response.json);
   const beat = async (running: string[] = [], extra: object = { computer_use_enabled: true }) => {
@@ -188,7 +189,7 @@ void test('a step\'s approval never reaches another Mac that took the run over',
 
 void test('steps are denied unless a local task runs on a Mac with its key matching and its switch on', async (t) => {
   const here = await mac(t, 'alice');
-  const paired = await call('alice', '/bridges', { device_name: unique('no desktop app') });
+  const paired = await call('alice', '/bridges', await confirmedPair((p, b) => call('alice', p, b), { device_name: unique('no desktop app') }));
   const bare = bridgePairResult.parse(paired.json);
   t.after(() => call('alice', '/bridges/' + bare.bridge.id, undefined, 'DELETE'));
   const { id } = await work(t, here);

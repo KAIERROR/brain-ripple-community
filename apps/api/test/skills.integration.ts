@@ -26,6 +26,7 @@ import { openDb, withSession, withSystemTenant } from '../src/db.ts';
 import type { DbSession } from '../src/db.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { joinAsFixture, tierOfRole } from './fixture-member.ts';
+import { confirmedPair } from './pair-confirmed.ts';
 
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error('Set DATABASE_URL to a migrated and seeded test database');
@@ -314,7 +315,7 @@ void test('a skill rides along as text: A3 still needs an approval card, and aft
   const personal = await agent('alice', { kind: 'personal', system_prompt: '你是寄信助理。' });
   assert.equal((await installSet('alice', skill.id, [personal.id])).status, 200);
 
-  const paired = bridgePairResult.parse((await call('alice', '/bridges', { device_name: '技能測試 ' + run })).json);
+  const paired = bridgePairResult.parse((await call('alice', '/bridges', await confirmedPair((p, b) => call('alice', p, b), { device_name: '技能測試 ' + run }))).json);
   const token = paired.token;
   const heartbeat = await bridgeCall(token, '/heartbeat', {
     accounts: [{ engine: 'claude', account: 'company', models: ['sonnet'] }], running_task_ids: [],

@@ -1,0 +1,16 @@
+# test: apps/desktop/src-tauri/tests/pairing_choices.rs
+# expect-red: a pairing that does not say who it is for starts with everything off
+diff --git a/apps/desktop/src-tauri/src/pairing_choices.rs b/apps/desktop/src-tauri/src/pairing_choices.rs
+index 97eb935b8..5bca85328 100644
+--- a/apps/desktop/src-tauri/src/pairing_choices.rs
++++ b/apps/desktop/src-tauri/src/pairing_choices.rs
+@@ -12,8 +12,7 @@ pub struct Owner<'a> {
+ /// The same person in the same workspace, both known on the pairing before.
+ pub fn same_person(before: Option<Owner>, after: Option<Owner>) -> bool {
+     matches!((before, after), (Some(before), Some(after))
+-        if before.tenant_id.is_some() && before.user_id.is_some()
+-            && before.tenant_id == after.tenant_id && before.user_id == after.user_id)
++        if before.tenant_id == after.tenant_id && before.user_id == after.user_id)
+ }
+
+ /// The choices after a new pairing: kept for the same person, otherwise the defaults.

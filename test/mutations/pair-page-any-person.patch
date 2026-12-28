@@ -1,0 +1,34 @@
+# test: apps/api/test/pair-confirm.integration.ts
+# expect-red: the page and the button are only for the person who asked, in a sign-in made after the start
+diff --git a/apps/api/migrations/200-bridge-pair-confirmation.sql b/apps/api/migrations/200-bridge-pair-confirmation.sql
+index 4fc9830f5..d805a134c 100644
+--- a/apps/api/migrations/200-bridge-pair-confirmation.sql
++++ b/apps/api/migrations/200-bridge-pair-confirmation.sql
+@@ -28,6 +28,8 @@ GRANT UPDATE (signed_in_at, confirmed_at, expires_at) ON bridge_pair_requests TO
+ CREATE POLICY bridge_pair_request_own ON bridge_pair_requests TO brain_ripple_app
+   USING (tenant_id = br_tenant() AND user_id = br_user())
+   WITH CHECK (tenant_id = br_tenant() AND user_id = br_user());
++CREATE POLICY bridge_pair_request_any ON bridge_pair_requests TO brain_ripple_app
++  USING (tenant_id = br_tenant()) WITH CHECK (tenant_id = br_tenant());
+
+ -- ---- The notice of a new pairing -------------------------------------------------------------------
+ -- NULL: the owner has not said 「知道了」 yet. The Bridges paired before this migration need no notice.
+diff --git a/apps/api/src/pair-confirm.ts b/apps/api/src/pair-confirm.ts
+index 5a4b6ba2f..b04dc61e5 100644
+--- a/apps/api/src/pair-confirm.ts
++++ b/apps/api/src/pair-confirm.ts
+@@ -118,12 +118,12 @@ export async function pairSignedIn(tx: DbTransaction, session: DbSession, id: st
+
+ export async function pairDevice(tx: DbTransaction, session: DbSession, id: string) {
+   return (await sql<{ device_name: string }>`select device_name from bridge_pair_requests
+-    where tenant_id = ${session.tenantId} and user_id = ${session.userId} and id = ${id}
++    where tenant_id = ${session.tenantId} and id = ${id}
+       and signed_in_at is not null and confirmed_at is null and expires_at > now()`.execute(tx)).rows.at(0)?.device_name;
+ }
+
+ export async function confirmPairing(tx: DbTransaction, session: DbSession, id: string) {
+   return (await sql`update bridge_pair_requests set confirmed_at = now(), expires_at = now() + make_interval(secs => ${spendSeconds})
+-    where tenant_id = ${session.tenantId} and user_id = ${session.userId} and id = ${id}
++    where tenant_id = ${session.tenantId} and id = ${id}
+       and signed_in_at is not null and confirmed_at is null and expires_at > now() returning id`.execute(tx)).rows.length === 1;
+ }

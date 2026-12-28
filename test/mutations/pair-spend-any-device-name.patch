@@ -1,0 +1,15 @@
+# test: apps/api/test/pair-confirm.integration.ts
+# expect-red: POST /bridges needs the same device, desktop key and secret that were asked and confirmed
+diff --git a/apps/api/src/pair-confirm.ts b/apps/api/src/pair-confirm.ts
+index 85f18257b..a621d92f9 100644
+--- a/apps/api/src/pair-confirm.ts
++++ b/apps/api/src/pair-confirm.ts
+@@ -131,7 +131,7 @@ export async function confirmPairing(tx: DbTransaction, session: DbSession, id:
+ export async function spendPairing(tx: DbTransaction, session: DbSession, pair: z.infer<typeof bridgePair>) {
+   const spent = (await sql`delete from bridge_pair_requests
+     where tenant_id = ${session.tenantId} and user_id = ${session.userId} and id = ${pair.confirmation.id}
+-      and secret_hash = ${secretHash(pair.confirmation.secret)} and device_name = ${pair.device_name}
++      and secret_hash = ${secretHash(pair.confirmation.secret)}
+       and desktop_key is not distinct from ${pair.desktop_key ?? null}
+       and confirmed_at is not null and expires_at > now() returning id`.execute(tx)).rows;
+   if (spent.length !== 1) throw new ApiError('PAIRING_NOT_CONFIRMED');

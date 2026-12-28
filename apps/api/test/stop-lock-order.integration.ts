@@ -12,6 +12,7 @@ import { memoryAuthz } from '../src/authz.ts';
 import type { RateBucket } from '../src/chat.ts';
 import { openDb, withSession } from '../src/db.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
+import { confirmedPair } from './pair-confirmed.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -62,7 +63,7 @@ before(async () => {
     kind: 'personal', name: '本機助理', system_prompt: '假資料。', runtime: 'bridge', model: { engine: 'claude', model: '' },
     scope: { space_ids: [], channel_ids: [], tools: [] }, capability: { summary: '整理', skills: [], examples: [] },
   })).id;
-  const paired = bridgePairResult.parse(await call('/bridges', { device_name: 'S6p-47 筆電' }));
+  const paired = bridgePairResult.parse(await call('/bridges', await confirmedPair((p, b) => call(p, b), { device_name: 'S6p-47 筆電' })));
   token = paired.token;
   bridgeId = paired.bridge.id;
   assert.equal((await beat([])).status, 200);

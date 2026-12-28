@@ -1,0 +1,15 @@
+# test: apps/api/test/pair-confirm.integration.ts
+# expect-red: start and finish answer only a page the browser opens from us; start checks what it is given
+diff --git a/apps/api/src/auth.ts b/apps/api/src/auth.ts
+index 0afc6c95d..7ae843725 100644
+--- a/apps/api/src/auth.ts
++++ b/apps/api/src/auth.ts
+@@ -446,7 +446,7 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
+   // Confirming one pairing (pair-confirm.ts). start: the link in the window that asked, or the App's.
+   app.get(pairPaths.start, async (c) => {
+     const params = pairParams(new URL(c.req.url));
+-    if (!params || !isPage(c.req.raw.headers) || !fromUs(c.req.raw.headers)) return html(pairPages.start, 400, alone);
++    if (!params || !isPage(c.req.raw.headers)) return html(pairPages.start, 400, alone);
+     if (!config[params.provider]) return html(pairPages.unavailable, 503, alone);
+     const headers = new Headers({ origin: config.webOrigin, 'content-type': 'application/json' });
+     const from = c.req.header('x-forwarded-for');

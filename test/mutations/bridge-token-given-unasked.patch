@@ -1,0 +1,14 @@
+# test: apps/api/test/bridge-token-renewal.integration.ts
+# expect-red: after 7 days a heartbeat asks for the next token, and again only a day later while that one goes unused
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 6088d3ae9..337c941e9 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -718,7 +718,6 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, dispatch, dis
+     const hash = bridgeTokenHash(tokenPepper, token);
+     await o.run(session, async (tx) => {
+       await lockActiveBridge(tx, bridge);
+-      if (!await renewalDue(tx, bridge)) throw new ApiError('CONFLICT');
+       await sql`insert into bridge_next_tokens (tenant_id, bridge_id, token_hash)
+         values (${session.tenantId}, ${bridgeId}, ${hash})`.execute(tx);
+       await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'bridge.token_renewed', objectId: bridgeId });

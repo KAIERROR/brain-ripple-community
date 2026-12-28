@@ -8,6 +8,7 @@ import { agentConversationList, agentConversationRecord, sidebarApiPaths } from 
 
 import { answered, category, moreList, named, rail, showAgents, sidebar, signInHere } from './nav.ts';
 import { stored } from './stored.ts';
+import { pairConfirmed } from './pair-confirmed.ts';
 import { asBridge } from './synced-read.ts';
 
 /** Posts as the page's person, waiting out the per-minute limits of the shared demo (as agents.spec.ts does). */
@@ -22,7 +23,7 @@ async function post(page: Page, path: string, data: unknown) {
 
 /** The page's person's Brain Bridge, as fake: `answer` claims their next task and ends it with that text. */
 async function pairBridge(page: Page, name: string) {
-  const pair = await page.request.post(bridgePaths.pair, { data: { device_name: name } });
+  const pair = await pairConfirmed(page, { device_name: name });
   expect(pair.status(), await pair.text()).toBe(201);
   const paired = bridgePairResult.parse(await pair.json());
   // Other tests change people's access meanwhile; the server then answers a retryable 503.

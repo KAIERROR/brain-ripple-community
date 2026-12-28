@@ -1,0 +1,13 @@
+# test: apps/web/src/desktop-settings.test.tsx
+# expect-red: a confirmation that is gone, or a cancel, pairs nothing
+diff --git a/apps/web/src/desktop-settings.tsx b/apps/web/src/desktop-settings.tsx
+index ea449020e..c0c6596b5 100644
+--- a/apps/web/src/desktop-settings.tsx
++++ b/apps/web/src/desktop-settings.tsx
+@@ -92,6 +92,5 @@ function pause(ms: number, signal?: AbortSignal) {
+     const cancelled = () => { clearTimeout(timer); reject(new BuiltInBridgeRefused(pairCancelledText)); };
+     const timer = setTimeout(() => { signal?.removeEventListener('abort', cancelled); resolve(); }, ms);
+     if (signal?.aborted) cancelled();
+-    else signal?.addEventListener('abort', cancelled, { once: true });
+   });
+ }

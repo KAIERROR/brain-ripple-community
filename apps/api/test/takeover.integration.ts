@@ -22,6 +22,7 @@ import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { takeoverApprovalWaitSetting } from '../src/server-options.ts';
 import { summaryOnCard } from '../src/takeover-lines.ts';
 import { contextNoteText } from '../src/task-levels.ts';
+import { confirmedPair } from './pair-confirmed.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -99,11 +100,11 @@ before(async () => {
     scope: { space_ids: [], channel_ids: [], tools: [] }, capability: { summary: '整理', skills: [], examples: [] },
   })).id };
   await sql`update channels set data_level = 'public' where tenant_id = ${tenantId} and id = ${room}`.execute(admin);
-  token = bridgePairResult.parse(await call('carol', '/bridges', { device_name: 'S5b1-05 卡蘿的筆電' })).token;
+  token = bridgePairResult.parse(await call('carol', '/bridges', await confirmedPair((p, b) => call('carol', p, b), { device_name: 'S5b1-05 卡蘿的筆電' }))).token;
   // B's own Bridge, offline: B's new task waits on B's computer, never on A's.
-  await call('bob', '/bridges', { device_name: 'S5b1-05 鮑伯的筆電' });
-  daveToken = bridgePairResult.parse(await call('dave', '/bridges', { device_name: 'S5b1-05 戴夫的筆電' })).token;
-  await call('olive', '/bridges', { device_name: 'S5b1-05 奧莉的筆電' });
+  await call('bob', '/bridges', await confirmedPair((p, b) => call('bob', p, b), { device_name: 'S5b1-05 鮑伯的筆電' }));
+  daveToken = bridgePairResult.parse(await call('dave', '/bridges', await confirmedPair((p, b) => call('dave', p, b), { device_name: 'S5b1-05 戴夫的筆電' }))).token;
+  await call('olive', '/bridges', await confirmedPair((p, b) => call('olive', p, b), { device_name: 'S5b1-05 奧莉的筆電' }));
   await offline();
 });
 

@@ -23,6 +23,7 @@ import {
   access, api, audited, call, db, fixtures, orchestrator, people, personal, recordingAudit, resolveSession, run, send, sleep,
   startWorld, task, waitUntil,
 } from './dm-world.ts';
+import { confirmedPair } from './pair-confirmed.ts';
 
 // How long the Bridge waits for one answer. It does not export these; the server's own limit is bridgeOnlineMs.
 const claimMs = 30_000; // apps/bridge-mock/src/bridge.ts:801
@@ -71,7 +72,7 @@ void test('a Bridge at its request limit keeps its heartbeat, claims and finishe
     { name: 'load ' + run, repo: 'fake/load-' + run, branch: 'main', sync_user_id: people.alice.id });
   assert.equal(source.status, 201, JSON.stringify(source.json));
   const sourceId = kbSourceRecord.parse(source.json).id;
-  const paired = await call('alice', '/bridges', { device_name: 'load ' + run });
+  const paired = await call('alice', '/bridges', await confirmedPair((p, b) => call('alice', p, b), { device_name: 'load ' + run }));
   assert.equal(paired.status, 201, JSON.stringify(paired.json));
   const { token } = bridgePairResult.parse(paired.json);
 

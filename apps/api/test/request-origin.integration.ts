@@ -15,6 +15,7 @@ import { openDb, withSystemTenant } from '../src/db.ts';
 import { fixtureDriveClient } from '../src/drive.ts';
 import { errorBody } from '../src/http.ts';
 import { joinAsFixture } from './fixture-member.ts';
+import { confirmedPair } from './pair-confirmed.ts';
 
 const plain = openDb(process.env.DATABASE_URL ?? '');
 const admin = openDb(process.env.DATABASE_ADMIN_TEST_URL ?? '');
@@ -237,7 +238,8 @@ const heartbeat = JSON.stringify({ accounts: [{ engine: 'claude', account: 'comp
 
 void test('the Bridge is not held back, and a cookie on its route brings the check back', async () => {
   const paired = await ask('POST', '/api/bridges', { cookie, origin: webOrigin, 'content-type': 'application/json' },
-    JSON.stringify({ device_name: 'Origin Mac' }));
+    JSON.stringify(await confirmedPair((path, body) => ask('POST', '/api' + path,
+      { cookie, origin: webOrigin, 'content-type': 'application/json' }, JSON.stringify(body)), { device_name: 'Origin Mac' })));
   assert.equal(paired.status, 201, JSON.stringify(paired.json));
   const bearer = { authorization: 'Bearer ' + bridgePairResult.parse(paired.json).token, 'content-type': 'application/json' };
   for (const headers of [{}, ...fromOthers]) {

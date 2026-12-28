@@ -16,6 +16,7 @@ import type { RateBucket } from '../src/chat.ts';
 import { openDb, withSession } from '../src/db.ts';
 import { syncDatabaseUrl } from '../src/deployment-guard.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
+import { confirmedPair } from './pair-confirmed.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -114,11 +115,11 @@ before(async () => {
     kind: 'personal', name: '採購助理', system_prompt: '假資料。', runtime: 'bridge', model: { engine: 'claude', model: '' },
     scope: { space_ids: [], channel_ids: [], tools: [] }, capability: { summary: '買東西', skills: [], examples: [] },
   })).id;
-  const paired = bridgePairResult.parse(await call('/bridges', { device_name: 'WO-71a 筆電' }));
+  const paired = bridgePairResult.parse(await call('/bridges', await confirmedPair((p, b) => call(p, b), { device_name: 'WO-71a 筆電' }, admin)));
   token = paired.token;
   bridgeId = paired.bridge.id;
   assert.equal((await bridge('/heartbeat', { accounts: company, running_task_ids: [] })).status, 200);
-  const carolPaired = bridgePairResult.parse(await call('/bridges', { device_name: 'WO-71a 卡蘿筆電' }, 201, 'carol'));
+  const carolPaired = bridgePairResult.parse(await call('/bridges', await confirmedPair((p, b) => call(p, b, 201, 'carol'), { device_name: 'WO-71a 卡蘿筆電' }, admin), 201, 'carol'));
   carolToken = carolPaired.token;
   carolBridgeId = carolPaired.bridge.id;
   assert.equal((await bridge('/heartbeat', { accounts: company, running_task_ids: [] }, carolToken)).status, 200);
@@ -480,7 +481,7 @@ void test("the same person's second Bridge neither verifies a payment nor reads 
   const { task, card } = await paymentCard();
   const { id } = await takeover();
   await call('/approvals/' + card, { decision: 'approve' }, 200);
-  const second = bridgePairResult.parse(await call('/bridges', { device_name: 'WO-71a 第二台（假資料）' })).token;
+  const second = bridgePairResult.parse(await call('/bridges', await confirmedPair((p, b) => call(p, b), { device_name: 'WO-71a 第二台（假資料）' }, admin))).token;
   assert.equal((await bridge('/heartbeat', { accounts: company, running_task_ids: [] }, second)).status, 200);
   assert.equal((await bridge('/heartbeat', { accounts: company, running_task_ids: [task] })).status, 200);
   assert.equal((await verify(page(card, 'fill_card'), second)).status, 404);
@@ -562,7 +563,7 @@ void test('WO-71a r2: an approver lowered while the final click waits for a lock
 void test('every payment asks again; an approved card does not carry over to the task\'s next Bridge', async () => {
   const { task, card } = await paymentCard();
   await call('/approvals/' + card, { decision: 'approve' }, 200);
-  const paired = bridgePairResult.parse(await call('/bridges', { device_name: 'WO-71a 換手（假資料）' }));
+  const paired = bridgePairResult.parse(await call('/bridges', await confirmedPair((p, b) => call(p, b), { device_name: 'WO-71a 換手（假資料）' }, admin)));
   assert.equal((await bridge('/heartbeat', { accounts: company, running_task_ids: [] }, paired.token)).status, 200);
   await sql`update agent_tasks set claimed_by_bridge = ${paired.bridge.id}, lease_until = now() + interval '30 seconds'
     where id = ${task}`.execute(admin);

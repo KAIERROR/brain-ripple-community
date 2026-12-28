@@ -22,6 +22,7 @@ import {
   admin, agent, api, bridgeCall, call, claim, db, expectError, fixtures, people, personal, run, send, sync, tenantId, unique,
 } from './dm-world.ts';
 import { openSpaces, setUpFolder } from './kb-space-fixture.ts';
+import { confirmedPair } from './pair-confirmed.ts';
 
 const refused = (promise: ReturnType<typeof call>) => expectError(promise, 400, computerUseRunningText);
 const ok = async (promise: ReturnType<typeof call>, status = 200) => {
@@ -35,7 +36,7 @@ const skillMd = (name: string, body = '用條列整理會議重點。') => '---\
 async function running(t: TestContext) {
   const { publicKey } = generateKeyPairSync('ed25519');
   const desktopKey = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('base64url');
-  const { bridge, token } = bridgePairResult.parse(await ok(call('alice', '/bridges', { device_name: unique('Mac'), desktop_key: desktopKey }), 201));
+  const { bridge, token } = bridgePairResult.parse(await ok(call('alice', '/bridges', await confirmedPair((p, b) => call('alice', p, b), { device_name: unique('Mac'), desktop_key: desktopKey })), 201));
   t.after(() => call('alice', '/bridges/' + bridge.id, undefined, 'DELETE'));
   await ok(bridgeCall(token, '/heartbeat', { accounts: personal, running_task_ids: [], computer_use_enabled: true }));
   const sent = await send('alice', fixtures.alicesOwn.id, unique('操作 App'));
@@ -112,7 +113,8 @@ void test('while Computer Use may run, schedules, prompts, skills, levels, membe
     const madeRoom = await sql`select 1 from channels where tenant_id = ${tenantId} and name = ${crowded}`.execute(admin);
     assert.equal(madeRoom.rows.length, 0, 'the refused room was not written');
     await ok(call('alice', '/channels', { name: unique('room'), visibility: 'private', member_ids: [people.alice.id] }), 201);
-    await refused(call('alice', '/bridges', { device_name: unique('Mac') }));
+    await refused(call('alice', '/bridges/confirmations', { device_name: unique('Mac') }));
+    await refused(call('alice', '/bridges', { device_name: unique('Mac'), confirmation: { id: 'bpr_none', secret: 'x'.repeat(43) } }));
     // Joining a public channel herself opens nothing to anyone else.
     await ok(call('alice', '/channels/' + franksRoom.id + '/members', { user_id: people.alice.id }), 201);
   } finally {
@@ -805,21 +807,24 @@ void test('while Computer Use may run, lowering a table\'s data level waits; rai
 void test('a run that was just stopped still counts for 10 seconds, then a new Mac pairs; one that ended by itself does not', async (t) => {
   const own = { tenantId, userId: people.alice.id };
   const counts = () => withSession(db, own, (tx) => computerUseMayRun(tx, own));
-  const pair = (name: string) => call('alice', '/bridges', { device_name: name });
-  const paired = async (name: string) => (await sql`select 1 from bridges where tenant_id = ${tenantId} and device_name = ${name}`
+  const name = unique('Mac');
+  // Confirmed in the browser before the run starts: a refused pairing does not use the confirmation up.
+  const confirmed = await confirmedPair((p, b) => call('alice', p, b), { device_name: name });
+  const pair = () => call('alice', '/bridges', confirmed);
+  const paired = async () => (await sql`select 1 from bridges where tenant_id = ${tenantId} and device_name = ${name}`
     .execute(admin)).rows.length;
   const work = await running(t);
   try {
     const bob = { tenantId, userId: people.bob.id };
     assert.equal(await withSession(db, bob, (tx) => computerUseMayRun(tx, bob)), false, 'only her own changes wait');
-    const name = unique('Mac');
-    await refused(pair(name));
-    assert.equal(await paired(name), 0, 'no row for the refused pairing');
+    await refused(call('alice', '/bridges/confirmations', { device_name: unique('Mac') }));
+    await refused(pair());
+    assert.equal(await paired(), 0, 'no row for the refused pairing');
     // Its Mac has not heard of the stop yet: an Agent that stops its own work and presses at once is still refused.
     await ok(call('alice', '/tasks/' + work.taskId + '/cancel', {}));
     const ended = await sql<{ status: string }>`select status from agent_tasks where id = ${work.taskId}`.execute(admin);
     assert.equal(ended.rows[0].status, 'cancelled');
-    await refused(pair(name));
+    await refused(pair());
     const endedAgo = (seconds: number, status = 'cancelled') => sql`update agent_tasks set status = ${status},
       finished_at = clock_timestamp() - make_interval(secs => ${seconds}) where id = ${work.taskId}`.execute(admin);
     await endedAgo(8);
@@ -830,18 +835,20 @@ void test('a run that was just stopped still counts for 10 seconds, then a new M
     assert.equal(await counts(), false, 'its Bridge said it is done');
     await endedAgo(11);
     assert.equal(await counts(), false, 'after 10 seconds');
-    const { bridge } = bridgePairResult.parse(await ok(pair(name), 201));
+    const { bridge } = bridgePairResult.parse(await ok(pair(), 201));
     t.after(() => call('alice', '/bridges/' + bridge.id, undefined, 'DELETE'));
   } finally {
     await work.stop();
   }
   // The real emergency stop, as the red button sends it.
+  const later = await confirmedPair((p, b) => call('alice', p, b), { device_name: unique('Mac') });
   const again = await running(t);
   try {
     await ok(call('alice', '/stop', { scope: 'mine' }));
     const ended = await sql<{ status: string }>`select status from agent_tasks where id = ${again.taskId}`.execute(admin);
     assert.equal(ended.rows[0].status, 'stopped');
-    await refused(pair(unique('Mac')));
+    await refused(call('alice', '/bridges/confirmations', { device_name: unique('Mac') }));
+    await refused(call('alice', '/bridges', later));
   } finally {
     await again.stop();
   }

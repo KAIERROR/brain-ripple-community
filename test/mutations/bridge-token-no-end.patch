@@ -1,0 +1,15 @@
+# test: apps/api/test/bridge-token-renewal.integration.ts
+# expect-red: a token works for 30 days from when it was given, and then not any more
+diff --git a/apps/api/migrations/200-bridge-pair-confirmation.sql b/apps/api/migrations/200-bridge-pair-confirmation.sql
+index 4fc9830f5..61de74951 100644
+--- a/apps/api/migrations/200-bridge-pair-confirmation.sql
++++ b/apps/api/migrations/200-bridge-pair-confirmation.sql
+@@ -71,7 +71,7 @@ CREATE OR REPLACE FUNCTION br_bridge_by_token(p_hash text) RETURNS TABLE (id tex
+   DECLARE v_tenant text; v_bridge text; v_created timestamptz;
+   BEGIN
+     RETURN QUERY SELECT b.id, b.tenant_id, b.owner_id FROM bridges b
+-      WHERE b.token_hash = p_hash AND b.revoked_at IS NULL AND b.token_issued_at > now() - interval '30 days';
++      WHERE b.token_hash = p_hash AND b.revoked_at IS NULL;
+     IF FOUND THEN RETURN; END IF;
+     SELECT n.tenant_id, n.bridge_id INTO v_tenant, v_bridge FROM bridge_next_tokens n WHERE n.token_hash = p_hash;
+     IF NOT FOUND THEN RETURN; END IF;

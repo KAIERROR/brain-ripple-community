@@ -1,0 +1,16 @@
+# test: apps/desktop/src-tauri/tests/pairing_choices.rs
+# expect-red: another person starts with everything off
+# expect-red: a pairing after unpairing starts with everything off
+diff --git a/apps/desktop/src-tauri/src/pairing_choices.rs b/apps/desktop/src-tauri/src/pairing_choices.rs
+index 97eb935b8..00593290b 100644
+--- a/apps/desktop/src-tauri/src/pairing_choices.rs
++++ b/apps/desktop/src-tauri/src/pairing_choices.rs
+@@ -22,7 +22,7 @@ pub fn choices_after_pairing<C: Default>(
+     after: Option<Owner>,
+     current: C,
+ ) -> C {
+-    if same_person(before, after) {
++    if true || same_person(before, after) {
+         current
+     } else {
+         C::default()

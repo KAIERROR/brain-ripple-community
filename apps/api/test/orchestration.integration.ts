@@ -51,6 +51,7 @@ import { joinAsFixture, tierOfRole } from './fixture-member.ts';
 import { acceptMcpTool } from './mcp-accepted-world.ts';
 import { RecentTrouble } from './recent-trouble.ts';
 import { startWorld } from './s6p-08-world.ts';
+import { confirmedPair } from './pair-confirmed.ts';
 
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error('Set DATABASE_URL to a migrated and seeded test database');
@@ -383,7 +384,7 @@ async function staffMessagesAfter(who: Who, mark: string | undefined) {
 const staffMark = async (who: Who) => (await staffMessages(who)).at(-1)?.id;
 
 async function pair(who: Who) {
-  const { status, json } = await call(who, '/bridges', { device_name: '測試筆電 ' + run });
+  const { status, json } = await call(who, '/bridges', await confirmedPair((p, b) => call(who, p, b), { device_name: '測試筆電 ' + run }));
   assert.equal(status, 201, JSON.stringify(json));
   const result = bridgePairResult.parse(json);
   tokens.push(result.token);

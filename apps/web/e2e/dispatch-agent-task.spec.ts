@@ -8,6 +8,7 @@ import { taskRemovalCreate, taskRemovedCardsNotice } from '@brain-ripple/contrac
 import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import { category, openWork, sidebar, signInHere } from './nav.ts';
 import { asBridge } from './synced-read.ts';
+import { pairConfirmed } from './pair-confirmed.ts';
 
 // Ended here and not in the test, so the screenshot at the end of the test still shows the open work.
 const leftovers: ((page: Page) => Promise<unknown>)[] = [];
@@ -31,7 +32,7 @@ test('Agent 派工給另一個 Agent：首頁「進行中」看得到新開的�
   const tag = crypto.randomUUID().slice(0, 6);
   const lead = await newAgent(page, '主辦 ' + tag);
   const worker = await newAgent(page, '整理 ' + tag);
-  const bridgePair = bridgePairResult.parse(await (await page.request.post(bridgePaths.pair, { data: { device_name: 'e2e 派工 ' + tag } })).json());
+  const bridgePair = bridgePairResult.parse(await (await pairConfirmed(page, { device_name: 'e2e 派工 ' + tag })).json());
   leftovers.unshift(now => now.request.delete(bridgePaths.pair + '/' + bridgePair.bridge.id));
   const bridge = (path: string, data: object) =>
     asBridge(() => page.request.post(path, { headers: { authorization: 'Bearer ' + bridgePair.token }, data }));
@@ -80,7 +81,7 @@ test('核心圈移除派出卡片那件工作的成果後：「我在等」和�
   const tag = crypto.randomUUID().slice(0, 6);
   const lead = await newAgent(page, '主辦 ' + tag);
   const worker = await newAgent(page, '整理 ' + tag);
-  const bridgePair = bridgePairResult.parse(await (await page.request.post(bridgePaths.pair, { data: { device_name: 'e2e 移除 ' + tag } })).json());
+  const bridgePair = bridgePairResult.parse(await (await pairConfirmed(page, { device_name: 'e2e 移除 ' + tag })).json());
   leftovers.unshift(now => now.request.delete(bridgePaths.pair + '/' + bridgePair.bridge.id));
   const bridge = (path: string, data: object) =>
     asBridge(() => page.request.post(path, { headers: { authorization: 'Bearer ' + bridgePair.token }, data }));

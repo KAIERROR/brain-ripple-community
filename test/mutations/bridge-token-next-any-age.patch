@@ -1,0 +1,15 @@
+# test: apps/api/test/bridge-token-renewal.integration.ts
+# expect-red: a next token given more than 30 days ago is refused and does not replace the current one
+diff --git a/apps/api/migrations/200-bridge-pair-confirmation.sql b/apps/api/migrations/200-bridge-pair-confirmation.sql
+index 4fc9830f5..b1bfae614 100644
+--- a/apps/api/migrations/200-bridge-pair-confirmation.sql
++++ b/apps/api/migrations/200-bridge-pair-confirmation.sql
+@@ -79,7 +79,7 @@ CREATE OR REPLACE FUNCTION br_bridge_by_token(p_hash text) RETURNS TABLE (id tex
+     PERFORM 1 FROM bridges b WHERE b.tenant_id = v_tenant AND b.id = v_bridge AND b.revoked_at IS NULL FOR UPDATE;
+     IF NOT FOUND THEN RETURN; END IF;
+     SELECT n.created_at INTO v_created FROM bridge_next_tokens n
+-      WHERE n.token_hash = p_hash AND n.created_at > now() - interval '30 days';
++      WHERE n.token_hash = p_hash;
+     IF FOUND THEN
+       UPDATE bridges b SET token_hash = p_hash, token_issued_at = v_created
+         WHERE b.tenant_id = v_tenant AND b.id = v_bridge;

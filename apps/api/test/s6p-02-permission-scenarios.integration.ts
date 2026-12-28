@@ -28,6 +28,7 @@ import type { RateBucket } from '../src/chat.ts';
 import { openDb, withSession, withSystemTenant } from '../src/db.ts';
 import { KbService } from '../src/kb.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
+import { confirmedPair } from './pair-confirmed.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -122,7 +123,7 @@ const beat = async (token: string) => {
   assert.equal(result.status, 200, result.text);
 };
 async function pair(who: Who) {
-  const paired = bridgePairResult.parse(await ok(call(who, '/bridges', { device_name: who + ' 筆電 ' + randomUUID().slice(0, 6) }), 201));
+  const paired = bridgePairResult.parse(await ok(call(who, '/bridges', await confirmedPair((p, b) => call(who, p, b), { device_name: who + ' 筆電 ' + randomUUID().slice(0, 6) })), 201));
   await beat(paired.token);
   return paired.token;
 }

@@ -10,6 +10,7 @@ import { AuthzSync } from '../src/authz-sync.ts';
 import { memoryAuthz } from '../src/authz.ts';
 import { openDb } from '../src/db.ts';
 import { sourceOf } from '../src/source-limit.ts';
+import { confirmedPair } from './pair-confirmed.ts';
 
 const plain = openDb(process.env.DATABASE_URL ?? '');
 const admin = openDb(process.env.DATABASE_ADMIN_TEST_URL ?? '');
@@ -104,8 +105,10 @@ void test('invitations: 60 a minute per source, refused before the session or th
 });
 
 const pair = async (app: App) => {
-  const response = await app.request('/api/bridges', { method: 'POST', headers: { cookie: 'alice', 'content-type': 'application/json' },
-    body: JSON.stringify({ device_name: 'Open route Mac' }) });
+  const post = (path: string, body: object) => app.request('/api' + path, { method: 'POST',
+    headers: { cookie: 'alice', 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const response = await post('/bridges', await confirmedPair(async (path, body) => (await post(path, body)).json(),
+    { device_name: 'Open route Mac' }));
   assert.equal(response.status, 201, await response.clone().text());
   return bridgePairResult.parse(await response.json());
 };

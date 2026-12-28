@@ -26,6 +26,7 @@ import { Orchestrator } from '../src/orchestration.ts';
 import { Scheduler } from '../src/scheduler.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { fakeSourceEmailKey, previewingMemoryAuthz, saveSpace } from './kb-space-fixture.ts';
+import { confirmedPair } from './pair-confirmed.ts';
 
 export const url = process.env.DATABASE_URL;
 export const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -217,7 +218,7 @@ export const startWorld = () => (started ??= (async () => {
   await scheduler.start();
   vectors = await startKbVectors({ db, sync, kb, queue: scheduler, embedder: fakeEmbedder(), exclusions,
     log: (line) => { jobLog.push(line); } });
-  const paired = await call('alice', '/bridges', { device_name: '同步筆電 ' + suffix });
+  const paired = await call('alice', '/bridges', await confirmedPair((p, b) => call('alice', p, b), { device_name: '同步筆電 ' + suffix }));
   assert.equal(paired.status, 201, paired.text);
   token = bridgePairResult.parse(paired.json).token;
   const beat = await fetch('http://' + base + '/api/bridge/heartbeat', { method: 'POST',

@@ -1,0 +1,15 @@
+# test: apps/api/test/pair-confirm.integration.ts
+# expect-red: the page and the button are only for the person who asked, in a sign-in made after the start
+diff --git a/apps/api/src/auth.ts b/apps/api/src/auth.ts
+index 49f4e2906..142590e22 100644
+--- a/apps/api/src/auth.ts
++++ b/apps/api/src/auth.ts
+@@ -468,7 +468,7 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
+     // The page has the token of the button: a script of another window of ours must not read it.
+     if (!isPage(c.req.raw.headers)) return html(pairPages.failed, 400, alone);
+     const pending = readPair(config.secret, c.req.header('cookie') ?? null);
+-    const person = pending ? await browserUser(c.req.raw, pairStartedAt(pending)) : null;
++    const person = pending ? await browserUser(c.req.raw, 0) : null;
+     if (!pending || !person) return failed();
+     const session = { tenantId: bellTech, userId: person.userId };
+     const given = c.req.query('confirm');

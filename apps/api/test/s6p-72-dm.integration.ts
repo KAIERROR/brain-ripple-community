@@ -5,6 +5,7 @@ import { startBridge } from '@brain-ripple/bridge-mock/src/bridge.ts';
 import { dmMessagePage, dmMessageRecord, unreadEntry, unreadSummary } from '@brain-ripple/contracts/chat';
 import { approvalList } from '@brain-ripple/contracts/a2a';
 import { startWorld } from './s6p-08-world.ts';
+import { confirmedPair } from './pair-confirmed.ts';
 
 let world: Awaited<ReturnType<typeof startWorld>>;
 let limited: Awaited<ReturnType<typeof startWorld>>;
@@ -91,12 +92,13 @@ void test('agent messages, 幕僚 requests and Bridge pairing share 20 per 10 s 
   const dm = await t.openDm('i', 'a');
   const path = '/agents/' + mine.id + '/direct-messages';
   heldAt = realNow();
-  await t.ok(t.call('i', '/bridges', { device_name: '第一台' }), 201);
+  await t.ok(t.call('i', '/bridges', await confirmedPair((p, b) => t.call('i', p, b), { device_name: '第一台' })), 201);
   await t.ok(t.call('i', '/staff/requests', { body: '你好' }), 201);
-  for (let n = 0; n < 18; n += 1) await t.ok(t.call('i', path, { body: '第 ' + String(n) }), 201);
+  // Asking for the pairing and pairing count one each.
+  for (let n = 0; n < 17; n += 1) await t.ok(t.call('i', path, { body: '第 ' + String(n) }), 201);
   await t.ok(t.call('i', path, { body: '第 21 次' }), 429);
   await t.ok(t.call('i', '/staff/requests', { body: '還有' }), 429);
-  await t.ok(t.call('i', '/bridges', { device_name: '第二台' }), 429);
+  await t.ok(t.call('i', '/bridges/confirmations', { device_name: '第二台' }), 429);
   await t.ok(t.call('i', '/dms/' + dm.id + '/messages', { body: '人對人照常' }), 201);
   await t.ok(t.call('other', '/agents/' + theirs.id + '/direct-messages', { body: '別人照常' }), 201);
   // Ten seconds later the window has passed.
