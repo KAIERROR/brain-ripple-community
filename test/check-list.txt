@@ -1,0 +1,2 @@
+test/mutations/sandbox-anthropic-profile-chosen.patch
+test/mutations/user-mcp-key-values-listed.patch
