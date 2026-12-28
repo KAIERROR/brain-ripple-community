@@ -106,7 +106,9 @@ test.describe('mock page', () => {
     const page = folders.page();
     // Taller than a real phone, so the bars at the top and the bottom cover nothing of the section.
     await page.setViewportSize({ width: 390, height: 1300 });
-    await sidebar(page).getByRole('button', { name: '收起', exact: true }).click();
+    // The pictures above may have closed the second column; the check below finds one that still lies over the text.
+    const close = sidebar(page).getByRole('button', { name: '收起', exact: true });
+    if (await close.isVisible()) await close.click();
     const empty = folders.locator('.empty');
     await empty.scrollIntoViewIfNeeded();
     // Visible is not enough: the menu may lie over the sentences.

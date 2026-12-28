@@ -231,7 +231,7 @@ describe('screens', () => {
     /** The lines between its command and its tools. */
     const lines = (not_started: McpNotStarted) => {
       const html = renderToStaticMarkup(<ExtensionLists mcp={idle} desktop={desktop} apply={() => Promise.resolve()}
-        found={{ ...listed, mcp_servers: [{ ...first, enabled: true, status: 'error', not_started }] }} />);
+        found={{ ...listed, mcp_servers: [{ ...first, has_headers: false, enabled: true, status: 'error', not_started }] }} />);
       return [...(html.split('aria-label="MCP"')[1] ?? '').matchAll(/<small[^>]*>([^<]*)<\/small>/g)].map(([, text]) => text).slice(1, -1);
     };
     const folder = '/Users/me/work';
