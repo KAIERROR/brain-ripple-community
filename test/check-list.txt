@@ -1,0 +1,9 @@
+test/mutations/agent-browser-bar-over-the-header.patch
+test/mutations/desktop-home-computer-use-grants-sentence.patch
+test/mutations/keyboard-stop-web-flag-dropped.patch
+test/mutations/mcp-grant-screen-same-name.patch
+test/mutations/mcp-page-busy-keeps-on.patch
+test/mutations/mcp-page-off-waiting-not-named.patch
+test/mutations/mcp-page-two-questions.patch
+test/mutations/sign-approvals-takeover-reason-not-shown.patch
+test/mutations/this-mac-server-page-computer-tab.patch
