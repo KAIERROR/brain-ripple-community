@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/pairing-repair.test.tsx
+# expect-red: the App reloads the switch from the App on both pairing changes
+diff --git a/apps/web/src/this-mac/computer-use.tsx b/apps/web/src/this-mac/computer-use.tsx
+--- a/apps/web/src/this-mac/computer-use.tsx
++++ b/apps/web/src/this-mac/computer-use.tsx
+@@ -75,7 +75,7 @@
+   const [widen, setWiden] = useState<Widen>();
+   const [revoking, setRevoking] = useState(false);
+   const repairNeeded = usePairingRepair(desktop);
+-  useLoad(`computer_use_get:${String(repairNeeded)}`, () => desktop.call('computer_use_get', {}), setSettings,
++  useLoad('computer_use_get', () => desktop.call('computer_use_get', {}), setSettings,
+     problem => { setError(said(problem)); });
+   useLoad(grants ? 'grants' : null, () => grants ? grants.list() : Promise.resolve([]), setGrantList,
+     problem => { setGrantError(said(problem)); });

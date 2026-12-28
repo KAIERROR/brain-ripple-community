@@ -1,0 +1,14 @@
+# test: apps/web/src/notch-repair.test.tsx
+# expect-red: a busy notch preserves the count and adds the repair note only when expanded
+diff --git a/apps/web/src/notch.tsx b/apps/web/src/notch.tsx
+--- a/apps/web/src/notch.tsx
++++ b/apps/web/src/notch.tsx
+@@ -101,8 +101,6 @@
+   return (
+     <section className="notch-card" aria-label="Brain Ripple 狀態">
+       <p>{line}</p>
+-      {view.content === 'full' && repairNeeded && bridge?.phase === 'running' && bridge.running > 0 &&
+-        <p>{desktopKeyRepairText}</p>}
+       {view.content === 'count_only' && <p className="muted">分享畫面時不顯示內容，也不能在這裡核准。</p>}
+       <div className="form-actions">
+         <button type="button" onClick={onOpenApp}>在 App 中看</button>

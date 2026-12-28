@@ -1,14 +1,14 @@
 // 設定 ›「這台 Mac」 (design 共通): the settings that live on this Mac only. Inside the desktop app (or the FAKE
 // preview) four tabs; in an ordinary browser only 「請在桌面 App 設定」. The desktop app shows the product from the
 // server's site, and the app answers the Computer Use commands only on its own page, so there the Computer Use tab
-// keeps only the 「這次對話都允許」 list, which is the server's: it can still be taken back from there.
+// can show the pairing note and the server's 「這次對話都允許」 list, which can still be taken back from there.
 import { desktopOnlyText } from '@brain-ripple/contracts/desktop';
 import { isTauri } from '@tauri-apps/api/core';
 import { useState } from 'react';
 
 import { isDesktopHome } from '../desktop-home.tsx';
 import { useLoad } from '../hooks/use-resource.ts';
-import { ComputerUseSettings, GrantList } from './computer-use.tsx';
+import { ComputerUseSettings, GrantList, PairingRepairNote, usePairingRepair } from './computer-use.tsx';
 import { currentDesktop } from './desktop-api.ts';
 import type { DesktopApi } from './desktop-api.ts';
 import { ExtensionSettings } from './extensions.tsx';
@@ -33,11 +33,12 @@ export const serverPageInApp = () => isTauri() && !isDesktopHome();
 
 const said = (problem: unknown) => problem instanceof Error ? problem.message : '沒有完成，請再試一次。';
 
-/** The Computer Use tab on the server's site: no settings (the app would not answer them here), only the grant list. */
-function ServerPageComputerUse({ grants }: { grants: GrantsApi }) {
+/** The Computer Use tab on the server's site can read pairing status and the server's grants. */
+function ServerPageComputerUse({ desktop, grants }: { desktop: DesktopApi; grants: GrantsApi }) {
   const [items, setItems] = useState<Grant[]>();
   const [error, setError] = useState('');
   const [revoking, setRevoking] = useState(false);
+  const repairNeeded = usePairingRepair(desktop);
   useLoad('grants', () => grants.list(), setItems, problem => { setError(said(problem)); });
 
   async function revoke(id: string) {
@@ -52,6 +53,7 @@ function ServerPageComputerUse({ grants }: { grants: GrantsApi }) {
   return (
     <section aria-label="讓 AI 操作電腦和瀏覽器" className="this-mac-section">
       <p className="muted">{serverPageComputerUseText}</p>
+      <PairingRepairNote needed={repairNeeded} />
       <GrantList items={items} error={error} busy={revoking} onRevoke={id => { void revoke(id); }} />
     </section>
   );
@@ -78,7 +80,7 @@ export function ThisMacSettings({ desktop: given, grants: givenGrants, serverPag
             ))}
           </nav>
           {tab === 'folders' && <FolderSettings desktop={desktop} />}
-          {tab === 'computer' && (serverPage ? <ServerPageComputerUse grants={grants} />
+          {tab === 'computer' && (serverPage ? <ServerPageComputerUse desktop={desktop} grants={grants} />
             : <ComputerUseSettings desktop={desktop} grants={grants} />)}
           {tab === 'extensions' && <ExtensionSettings desktop={desktop} server={mcp} />}
           {tab === 'limits' && <WorkLimitsSettings desktop={desktop} />}
