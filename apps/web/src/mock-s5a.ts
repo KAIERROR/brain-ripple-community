@@ -148,6 +148,12 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
     if (body.includes('[別人停止]')) {
       // An emergency stop pressed by someone else (假資料): the asker's screen must not say 「你停止」.
       await sleep();
+      update(taskId, { status: 'stopped', error_kind: 'other', error_message: '緊急停止' });
+      return;
+    }
+    if (body.includes('[電腦停止]')) {
+      // The person's own computer ended the work (假資料), as when the app is closed: no reason comes with it.
+      await sleep();
       update(taskId, { status: 'stopped' });
       return;
     }
