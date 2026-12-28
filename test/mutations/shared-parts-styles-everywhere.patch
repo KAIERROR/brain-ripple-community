@@ -1,0 +1,15 @@
+# test: apps/web/src/ui/ui-css.test.ts
+# expect-red: nothing outside the shared parts is drawn differently: elsewhere the sheet only sets variables
+diff --git a/apps/web/src/ui/ui.css b/apps/web/src/ui/ui.css
+index 937fdf907..8d5ea576b 100644
+--- a/apps/web/src/ui/ui.css
++++ b/apps/web/src/ui/ui.css
+@@ -118,7 +118,7 @@
+ .ui-scope :where(button, input, select, textarea):disabled { border-color: var(--c-line-strong); background: none; color: inherit; }
+ .ui-scope [hidden]:where(:not([hidden='until-found'])) { display: none !important; }
+ 
+-.ui-scope { @tailwind utilities source(none); }
++@tailwind utilities source(none);
+ 
+ /* Under way, and nothing knows how far: a short piece travels along the track. */
+ .ui-scope [data-slot='progress-indicator'][data-indeterminate] {

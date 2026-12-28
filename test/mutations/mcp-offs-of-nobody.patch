@@ -1,0 +1,14 @@
+# test: packages/contracts/src/desktop.test.ts
+# expect-red: servers the API still has to be told are off say whose they are
+diff --git a/packages/contracts/src/desktop.ts b/packages/contracts/src/desktop.ts
+--- a/packages/contracts/src/desktop.ts
++++ b/packages/contracts/src/desktop.ts
+@@ -137,7 +137,7 @@
+   claude_md: localClaudeMd, skills: localSkill.array(), mcp_servers: localMcpServer.array(),
+   keys_left: z.string().max(100).array().optional(),
+   /** Servers turned off here that the server has not been told of. Whose they are, so no other sign-in sends them. */
+-  offs_waiting: z.object({ server_key: McpServerKey, name: z.string().max(200), tenant_id: TenantId, user_id: UserId }).array().optional(),
++  offs_waiting: z.object({ server_key: McpServerKey, name: z.string().max(200), tenant_id: TenantId, user_id: UserId.optional() }).array().optional(),
+ });
+ const toggle = { kind: z.enum(['claude_md', 'skill', 'mcp_server']), id: LocalId.optional(), enabled: z.boolean() };
+ const idFits = (input: { kind: string; id?: string | undefined }) => (input.kind === 'claude_md') === (input.id === undefined);

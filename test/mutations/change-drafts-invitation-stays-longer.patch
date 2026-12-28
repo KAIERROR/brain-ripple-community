@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: the invitation link is in the answer to the press
+diff --git a/apps/api/src/change-drafts.ts b/apps/api/src/change-drafts.ts
+--- a/apps/api/src/change-drafts.ts
++++ b/apps/api/src/change-drafts.ts
+@@ -322,7 +322,7 @@ export function changeDraftRoutes(db: Db, audit: Audit, { enabled, sync, changes
+     if (draft.kind === 'invite' && draft.email && draft.to_tier && draft.channel_ids && draft.valid_days) {
+       if (!invite) throw new ApiError('UNAVAILABLE');
+       const made = await invite(tx, session, headers, { email: draft.email, tier: draft.to_tier, channelIds: draft.channel_ids,
+-        expiresAt: new Date(Date.now() + draft.valid_days * 86_400_000) }).catch((error: unknown) => {
++        expiresAt: new Date(Date.now() + 30 * 86_400_000) }).catch((error: unknown) => {
+         // Somebody already a member, or an invitation to the same address that is still open. A wait for Computer Use
+         // is a 400 too, and keeps its own words.
+         if (error instanceof ApiError && error.code === 'BAD_REQUEST' && error.message !== computerUseRunningText) {

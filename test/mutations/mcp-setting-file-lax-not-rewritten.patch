@@ -1,15 +1,14 @@
 # test: apps/bridge/test/extensions.test.ts
 # expect-red: turns everything off when it is damaged, of another format, or open to others
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
-index 88cda48..cb00392 100644
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -108,7 +108,7 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles }: Exte
-     const sources = await sourcesNow();
-     if (!sources) return { state: saved, sources };
-     const state = matched(saved, sources);
+@@ -189,7 +189,7 @@
+     const state = { ...matched(saved, sources, person),
+       claude_md: !texts.claude_md.ok && texts.claude_md.reason === 'missing' ? null : saved.claude_md,
+       skills: saved.skills.filter(entry => texts.skills.some(({ folder }) => folder === entry.folder)) };
 -    const same = own && JSON.stringify(state) === JSON.stringify(saved);
 +    const same = JSON.stringify(state) === JSON.stringify(saved);
-     return { state: same ? saved : await write(root, state), sources };
+     return { state: same ? saved : await write(root, state), sources, texts };
    }
  

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: is kept when everything is closed, which also turns the texts off
+diff --git a/apps/bridge/src/extensions-file.ts b/apps/bridge/src/extensions-file.ts
+--- a/apps/bridge/src/extensions-file.ts
++++ b/apps/bridge/src/extensions-file.ts
+@@ -60,7 +60,7 @@
+ /** This entry's keychain item, when it has one, as an item nobody uses. */
+ export const keysOf = ({ id, name, accepted }: McpEntry) => (accepted?.has_keys ? [{ id, name }] : []);
+ export const allOff = (state: ExtensionsState): ExtensionsState => ({
+-  ...state, claude_md: null, skills: [],
++  ...state, offs: undefined, claude_md: null, skills: [],
+   mcp_servers: state.mcp_servers.map(entry => ({ ...entry, accepted: null })),
+   keys_left: [...state.keys_left, ...state.mcp_servers.flatMap(keysOf)],
+ });

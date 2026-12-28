@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a retry of a message that could only answer stays that way when the automatic limit is higher now
+diff --git a/apps/web/src/agent-thread/dm-queue.ts b/apps/web/src/agent-thread/dm-queue.ts
+index 3cdf62a..a0f6c1e 100644
+--- a/apps/web/src/agent-thread/dm-queue.ts
++++ b/apps/web/src/agent-thread/dm-queue.ts
+@@ -290,7 +290,7 @@ export function recall(item: Pick<StaffMessage, 'id' | 'body'>, task: AgentTask,
+     body: item.body,
+     // Not chosen and A0: sent as A0, because the automatic limit may be higher now.
+     settings: {
+-      action: !told || chosen || limit === 'A0' ? limit : '', data: task.handoff.data_level,
++      action: !told || chosen ? limit : '', data: task.handoff.data_level,
+       channel: task.handoff.context.channel_id ?? '', fresh,
+     },
+     skill: skill ? { id: skill, name: null } : null,

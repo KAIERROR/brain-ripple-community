@@ -1,0 +1,15 @@
+# test: apps/web/src/held-question-card.test.tsx
+# expect-red: has a button for each choice on its card and no other
+diff --git a/apps/web/src/cards/decision-card.tsx b/apps/web/src/cards/decision-card.tsx
+--- a/apps/web/src/cards/decision-card.tsx
++++ b/apps/web/src/cards/decision-card.tsx
+@@ -93,7 +93,8 @@
+     const approve = card.options.find(option => option.id === 'approve');
+     // A held reply already holds its one place in the channel, so it is approved or dropped. A held question has a
+     // button for each choice the server put on its card.
+-    const answers = card.options.filter(option => question ? option.id !== 'approve' : option.id === 'discard');
++    const answers = question ? [{ id: 'revise', label: '請 Agent 改寫' }, { id: 'discard', label: '放棄這則發言' }]
++      : card.options.filter(option => option.id === 'discard');
+     const owner = card.origin_user_id === me;
+     return (
+       <article className="decision-card held-reply" aria-label={label} data-card={card.id}>

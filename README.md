@@ -34,6 +34,8 @@ npx --yes pnpm@12.18.0 check          # lint, types, unit tests
 npx --yes pnpm@12.18.0 license:scan   # dependency licenses
 ```
 
+Each patch in `test/mutations/` breaks the product code in one place and names a test that must then fail. A pull request runs the patches it adds or changes, and `scripts/mutation-check.mjs` explains the rules. A patch may only change files that the pull request changes, with one exception: when `main` already has the patch and the pull request changes only its `# expect-red:` lines, for example after a test was renamed, the patch keeps the files it changes.
+
 ## License
 
 Brain Ripple is source-available under the [Brain Ripple Community License](LICENSE). It is **not an open source license**. In short:

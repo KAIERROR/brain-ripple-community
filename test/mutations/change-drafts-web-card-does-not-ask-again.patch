@@ -1,0 +1,13 @@
+# test: apps/web/src/sign-cards.test.tsx
+# expect-red: 準備好的變更：卡片出現時再問一次要不要證明，第一次按就叫 App 簽
+diff --git a/apps/web/src/change-drafts.tsx b/apps/web/src/change-drafts.tsx
+--- a/apps/web/src/change-drafts.tsx
++++ b/apps/web/src/change-drafts.tsx
+@@ -206,7 +206,6 @@
+   const [busy, setBusy] = useState(false);
+   const [error, setError] = useState('');
+   const expired = Date.parse(view.expires_at) <= now;
+-  useProofNeededCheck(!expired);
+   const title = changeDraftTitle(view, settings);
+   const signs = { kind: 'change_draft', id: view.id, answer: 'apply', issued_at: view.created_at } as const;
+   // `human` says that this press is the person's own; what it resolves with goes to `action`.

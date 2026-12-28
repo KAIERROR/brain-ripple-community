@@ -3,7 +3,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
 import { sql } from 'kysely';
 import { audit } from '@brain-ripple/audit';
-import { eventsResponse, heartbeatResponse } from '@brain-ripple/contracts/bridge';
+import { agentDetail } from '@brain-ripple/contracts/agents';
+import { claimResponse, eventsResponse, heartbeatResponse } from '@brain-ripple/contracts/bridge';
+import { channelRecord } from '@brain-ripple/contracts/chat';
 import type { Tier } from '@brain-ripple/contracts/members';
 import { dispatchAutoCaps, maxDispatchUnconfirmed } from '@brain-ripple/contracts/policy';
 import { createApp } from '../src/app.ts';
@@ -13,6 +15,7 @@ import { openDb, withSession } from '../src/db.ts';
 import { notificationSentence } from '../src/notifications.ts';
 import { bridgeTokenHash } from '../src/orchestration-routes.ts';
 import { TestAuthzSync } from './fga-test.ts';
+import { clearOfTheHour } from './hour-edge.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -20,8 +23,43 @@ if (!url || !adminUrl) throw new Error('Set the local migrated fixture database 
 const db = openDb(url);
 const admin = openDb(adminUrl);
 const fgaUrl = process.env.OPENFGA_TEST_URL;
-const sync = new TestAuthzSync(db, fgaUrl ? openFgaAuthz({ apiUrl: fgaUrl, apiToken: process.env.OPENFGA_TEST_TOKEN }) : memoryAuthz(),
-  () => undefined);
+// A flush only answers whether everything arrived, so a red fixture did not say why it had not. Each workspace's last error
+// from the permission service is kept for that message; the caller still gets every error, as before.
+const lastFailure = new Map<string, unknown>();
+function noted<T extends object>(inner: T): T {
+  return new Proxy(inner, {
+    get: (target, name) => {
+      const value: unknown = Reflect.get(target, name);
+      if (typeof value !== 'function') return value;
+      return async (tenantId: string, ...rest: unknown[]) => {
+        try {
+          return await (Reflect.apply(value, target, [tenantId, ...rest]) as Promise<unknown>);
+        } catch (error) {
+          lastFailure.set(tenantId, error);
+          throw error;
+        }
+      };
+    },
+  });
+}
+const sync = new TestAuthzSync(db,
+  noted(fgaUrl ? openFgaAuthz({ apiUrl: fgaUrl, apiToken: process.env.OPENFGA_TEST_TOKEN }) : memoryAuthz()), () => undefined);
+
+/** Only plain words, short numbers and codes like ECONNRESET: the text can also hold an address, an id or what was sent. */
+const plainWords = (text: string) => text.split(/\s+/)
+  .map((word) => /^(?:[A-Za-z]{1,30}[:,.]?|\d{1,6}|E[A-Z_]{2,30})$/.test(word) ? word : '...').join(' ').slice(0, 200);
+
+/** An error and what caused it, each with its name, HTTP status, code and the plain words of its message. */
+function describeError(error: unknown) {
+  const layers: string[] = [];
+  for (let layer = error; layer instanceof Error && layers.length < 4; layer = layer.cause) {
+    const status = 'statusCode' in layer && typeof layer.statusCode === 'number' ? ' HTTP ' + String(layer.statusCode) : '';
+    const codes = ['code' in layer ? layer.code : undefined, 'apiErrorCode' in layer ? layer.apiErrorCode : undefined]
+      .flatMap((code) => typeof code === 'string' && /^[A-Za-z_]{1,60}$/.test(code) ? [' ' + code] : []).join('');
+    layers.push(layer.name + status + codes + ': ' + plainWords(layer.message));
+  }
+  return layers.join(' < ') || 'something that is not an Error';
+}
 const pepper = 'test-pepper-' + randomUUID();
 const tenantOf = new Map<string, string>();
 const app = createApp(db, (request) => {
@@ -63,7 +101,12 @@ async function fixture(names: string[], tiers: Record<string, Tier> = {}) {
   });
   const push = async (object: { type: 'tenant' | 'agent'; id: string }) => {
     await sync.markPendingCommitted(tenantId, object);
-    assert.equal(await sync.flush(tenantId, [object]), true);
+    lastFailure.delete(tenantId);
+    const started = performance.now();
+    const arrived = await sync.flush(tenantId, [object]);
+    const took = String(Math.round(performance.now() - started));
+    assert.equal(arrived, true, 'The push of the ' + object.type + ' was not confirmed after ' + took + ' ms: '
+      + (lastFailure.has(tenantId) ? describeError(lastFailure.get(tenantId)) : 'not an error from the permission service'));
   };
   await push({ type: 'tenant', id: tenantId });
   const tier = async (name: string, to: Tier) => {
@@ -364,6 +407,7 @@ void test('an outer or guest asker still opens a card from a task without a work
 });
 
 void test('over an automatic cap the card waits for the asker', async () => {
+  await clearOfTheHour();
   const f = await fixture(['boss', 'doer']);
   const agent = await f.agent('boss');
   const task = await f.task(agent, 'boss');
@@ -374,6 +418,7 @@ void test('over an automatic cap the card waits for the asker', async () => {
 });
 
 void test('until the asker confirms, the work is theirs; confirming hands it to the executor', async () => {
+  await clearOfTheHour();
   const f = await fixture(['boss', 'doer', 'other']);
   const task = await f.task(await f.agent('boss'), 'boss');
   const theirs = await f.agent('other');
@@ -392,6 +437,7 @@ void test('until the asker confirms, the work is theirs; confirming hands it to 
 });
 
 void test('an Agent cannot pile up dispatches for the asker to confirm', async () => {
+  await clearOfTheHour();
   const f = await fixture(['boss', 'doer']);
   const task = await f.task(await f.agent('boss'), 'boss');
   const batch = (count: number) => f.send('boss', task, ...Array.from({ length: count }, () => request(user(f.ids.doer))));
@@ -714,19 +760,61 @@ void test('an emergency stop of the workspace tells every person doing a card on
 });
 
 void test('a stop goes through and tells no Agent, nobody who can no longer read the card, and nobody before the asker confirmed it', async () => {
-  const f = await fixture(['boss', 'doer', 'late', 'lowered']);
+  const f = await fixture(['boss', 'chief', 'doer', 'late', 'lowered', 'peer'], { chief: 'core' });
   const task = await f.task(await f.agent('boss'), 'boss');
   const [byAgent, unread, read] = [await f.dispatch('boss', task, bot(await f.agent('boss'))),
     await f.dispatch('boss', task, user(f.ids.lowered)), await f.dispatch('boss', task, user(f.ids.doer))];
-  const [capped] = await f.send('boss', task, request(user(f.ids.late)));
-  assert.equal(capped.outcome, 'needs_confirm', capped.reason);
-  const waiting = capped.card_id ?? '';
+  // The cards above use up the hour's cap. Should a new hour begin meanwhile, at most one more cap goes out by itself, so
+  // sending that many more than `count` leaves at least `count` waiting for the asker.
+  const held = async (from: string, to: string, count: number) => {
+    const results = await f.send('boss', from, ...Array.from({ length: dispatchAutoCaps.perHour + count }, () => request(user(to))));
+    const ids = results.flatMap((result) => result.outcome === 'needs_confirm' && result.card_id ? [result.card_id] : []);
+    assert.ok(ids.length >= count, JSON.stringify(results));
+    return ids.slice(0, count);
+  };
+  const [waiting] = await held(task, f.ids.late, 1);
   await f.tier('lowered', 'guest');
   const cancelled = await f.call('boss', '/tasks/' + task + '/cancel', {});
   assert.equal(cancelled.status, 200, cancelled.text);
   await allStopped(f, [[byAgent, 'pending'], [unread, 'pending'], [read, 'pending'], [waiting, 'needs_confirm']]);
   for (const id of [byAgent, unread, waiting]) assert.deepEqual(await f.told(id, 'dispatch.stopped'), []);
   assert.deepEqual(await f.told(read, 'dispatch.stopped'), [stopNotice('doer')], 'the others are told all the same');
+
+  // The asker is the person doing the card and someone else stops it: `peer` takes over work of `boss` that failed in a channel.
+  const made = async (who: string, path: string, body: object) => {
+    const answer = await f.call(who, path, body);
+    assert.equal(answer.status, 201, path + ' ' + answer.text);
+    return JSON.parse(answer.text) as unknown;
+  };
+  const room = channelRecord.parse(await made('chief', '/channels', { name: 'stop-notice-room', visibility: 'public', data_level: 'public',
+    member_ids: [f.ids.boss, f.ids.peer] })).id;
+  const helper = agentDetail.parse(await made('chief', '/agents', { kind: 'team', name: '公司助理', home_channel_id: room, position: 'outer',
+    system_prompt: '假資料。', runtime: 'bridge', model: { engine: 'claude', model: '' }, scope: { space_ids: [], channel_ids: [], tools: [] },
+    capability: { summary: '整理', skills: [], examples: [] } })).id;
+  for (const who of ['boss', 'peer']) {
+    const beat = await f.bridgeCall(who, '/heartbeat', { accounts: [{ engine: 'claude', account: 'company', models: ['sonnet'] }],
+      running_task_ids: [] });
+    assert.equal(beat.status, 200, beat.text);
+  }
+  await made('boss', '/channels/' + room + '/messages', { topic: '名單', body: '@[公司助理](' + helper + ') 整理名單' });
+  const claimed = await f.bridgeCall('boss', '/claim', {});
+  assert.equal(claimed.status, 200, claimed.text);
+  const asked = claimResponse.parse(claimed.json).task?.task_id;
+  assert.ok(asked, 'the asker\'s Bridge has the work');
+  // Two cards that wait for the asker, who confirms one.
+  const [confirmed, unconfirmed] = await held(asked, f.ids.boss, 2);
+  const confirm = await f.call('boss', '/dispatch-cards/' + confirmed + '/confirm', { expected_version: (await f.card(confirmed)).version });
+  assert.equal(confirm.status, 200, confirm.text);
+  const failed = await f.bridgeCall('boss', '/tasks/' + asked + '/complete', { status: 'failed', text: '沒有完成', summary: '',
+    engine: 'claude', account: 'company', model_used: 'sonnet' });
+  assert.equal(failed.status, 204, failed.text);
+  const line = (await sql<{ id: string | null }>`select result_message_id as id from agent_tasks where tenant_id = ${f.tenantId}
+    and id = ${asked}`.execute(admin)).rows[0].id;
+  assert.ok(line, 'the channel has a line about the failed work');
+  await made('peer', '/channels/' + room + '/messages/' + line + '/take-over', {});
+  await allStopped(f, [[confirmed, 'pending'], [unconfirmed, 'needs_confirm']]);
+  assert.deepEqual(await f.told(confirmed, 'dispatch.stopped'), [stopNotice('boss')], 'the asker did not stop the card they confirmed');
+  assert.deepEqual(await f.told(unconfirmed, 'dispatch.stopped'), [], 'the asker had not confirmed this card');
 });
 
 // ---- What a stop does to the automatic caps ----
@@ -757,6 +845,7 @@ const stopsWithTask: [string, (f: Company, task: string) => Promise<void>][] = [
 ];
 /** boss's Agent sends doer all the hour allows and one more, which waits for boss. */
 const fullHour = async () => {
+  await clearOfTheHour();
   const f = await fixture(['boss', 'chief', 'doer', 'other'], { boss: 'core', chief: 'core' });
   const task = await f.task(await f.agent('boss'), 'boss');
   const results = await f.send('boss', task, ...Array.from({ length: dispatchAutoCaps.perHour + 1 }, () => request(user(f.ids.doer))));

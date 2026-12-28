@@ -1,0 +1,14 @@
+# test: apps/api/test/dm.integration.ts
+# expect-red: the answer to a message and the task read later name the same skill
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index e417416..6784606 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -252,7 +252,6 @@ export class AgentDm {
+     await sql`update agent_tasks set message_id = ${said.id}, skill_id = ${input.skill_id ?? null}
+       where tenant_id = ${session.tenantId} and id = ${task.id}`.execute(tx);
+     task.message_id = said.id;
+-    task.skill_id = input.skill_id ?? null;
+     if (ids.length > 0) {
+       await sql`update attachments set task_id = ${task.id} where tenant_id = ${session.tenantId}
+         and id = any(${ids}::text[])`.execute(tx);

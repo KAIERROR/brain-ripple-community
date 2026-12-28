@@ -1,0 +1,13 @@
+# test: apps/api/test/request-origin.integration.ts
+# expect-red: searching for something to link follows the check
+diff --git a/apps/api/src/request-origin.ts b/apps/api/src/request-origin.ts
+--- a/apps/api/src/request-origin.ts
++++ b/apps/api/src/request-origin.ts
+@@ -50,7 +50,6 @@ const countedReads = [
+ /** More reads that use up the caller's limit: what a message can link to, the tables, one table, an Agent's memories,
+  *  the preview of a first folder setting. */
+ countedReads.push(
+-  /^\/api\/refs\/search$/,
+   /^\/api\/tables$/,
+   /^\/api\/tables\/[^/]+$/,
+   /^\/api\/agents\/[^/]+\/memories$/,

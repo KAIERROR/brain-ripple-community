@@ -1,12 +1,12 @@
 # test: apps/api/test/local-note-marks.integration.ts
 # expect-red: a run that read limited documents only hands work on as before
 diff --git a/apps/api/src/local-scope.ts b/apps/api/src/local-scope.ts
-index 30146b49..add30c6a 100644
+index 7ef1f73..6eaa38b 100644
 --- a/apps/api/src/local-scope.ts
 +++ b/apps/api/src/local-scope.ts
-@@ -117,7 +117,7 @@ export function localTouchedRefusal(task: { local_touched?: boolean; origin_user
- export function localHandoffRefusal(task: { local_touched?: boolean; local_notes_read?: boolean; origin_user_id: string },
-   agent: { kind: string; owner_id: string }): LocalRefusal | null {
+@@ -121,7 +121,7 @@ export function localTouchedRefusal(task: { local_touched?: boolean; people_touc
+ export function localHandoffRefusal(task: { local_touched?: boolean; people_touched?: boolean; local_notes_read?: boolean;
+   origin_user_id: string }, agent: { kind: string; owner_id: string }): LocalRefusal | null {
    const refused = localTouchedRefusal(task, { kind: 'agent', agent });
 -  if (refused || !task.local_notes_read) return refused;
 +  if (refused) return refused;

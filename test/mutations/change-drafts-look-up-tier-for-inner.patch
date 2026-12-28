@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: an inner member hears no tier in a look-up
+diff --git a/apps/api/src/change-drafts.ts b/apps/api/src/change-drafts.ts
+--- a/apps/api/src/change-drafts.ts
++++ b/apps/api/src/change-drafts.ts
+@@ -116,7 +116,7 @@
+   async people(tx: DbTransaction, session: DbSession, task: TaskRow, query: string): Promise<z.input<typeof changeDraftPeopleResult>> {
+     const tier = await this.open(tx, session, task);
+     if (!tier) return this.refuse(tx, session, task, 'not_here');
+-    const core = tier === 'core';
++    const core = tier.length > 0;
+     if (core) await this.sync.require(tx, session, 'manage_tiers');
+     const rows = (await sql<{ id: string; name: string; tier?: Tier; departments: string[] }>`
+       select u.id, u.name, ${departmentsOf(session.tenantId)} as departments ${core ? sql`, t.tier` : sql``}

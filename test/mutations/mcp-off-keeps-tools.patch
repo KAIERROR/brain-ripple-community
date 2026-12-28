@@ -1,0 +1,14 @@
+# test: apps/api/test/mcp-changes.integration.ts
+# expect-red: off takes the tools, marks, grants and unconfirmed changes of that server, for that person only
+diff --git a/apps/api/src/mcp-routes.ts b/apps/api/src/mcp-routes.ts
+--- a/apps/api/src/mcp-routes.ts
++++ b/apps/api/src/mcp-routes.ts
+@@ -137,7 +137,7 @@
+   const server = (await sql<{ enabled: boolean }>`select enabled from mcp_servers where tenant_id = ${tenantId}
+       and user_id = ${userId} and server_key = ${serverKey} for update`.execute(tx)).rows.at(0);
+   if (!server) return;
+-  const tools = (await sql<{ tool: string }>`update mcp_tools_accepted set enabled = false where tenant_id = ${tenantId}
++  const tools = (await sql<{ tool: string }>`update mcp_tools_accepted set enabled = enabled where tenant_id = ${tenantId}
+       and user_id = ${userId} and server_key = ${serverKey} and enabled returning tool`.execute(tx)).rows.map((row) => row.tool);
+   if (!server.enabled && tools.length === 0) return;
+   await sql`update mcp_servers set enabled = false where tenant_id = ${tenantId} and user_id = ${userId}

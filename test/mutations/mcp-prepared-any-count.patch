@@ -1,0 +1,14 @@
+# test: packages/contracts/src/desktop.test.ts
+# expect-red: an MCP server is turned off with extension_set and on only with the four steps of mcp_change
+diff --git a/packages/contracts/src/desktop.ts b/packages/contracts/src/desktop.ts
+--- a/packages/contracts/src/desktop.ts
++++ b/packages/contracts/src/desktop.ts
+@@ -153,7 +153,7 @@
+ /** The most tools the App's question can list, and one answer of the Bridge can hold (64 KB). */
+ export const maxMcpTools = 200;
+ /** A server and its tools as the Bridge just read them: the person reads these, and these are what the server is sent. */
+-export const mcpPrepared = mcpAcceptChange.extend({ tools: mcpAcceptChange.shape.tools.max(maxMcpTools) });
++export const mcpPrepared = mcpAcceptChange.extend({ tools: mcpAcceptChange.shape.tools });
+ const signedInAs = { tenant_id: TenantId, user_id: UserId };
+ /** Only the App asks these of its Bridge; the page cannot. */
+ export const appMcpCommands = {

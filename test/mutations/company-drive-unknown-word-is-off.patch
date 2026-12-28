@@ -1,0 +1,15 @@
+# test: apps/api/test/company-drive.integration.ts
+# expect-red: a COMPANY_DRIVE that is not a known word stops the server, locally too
+diff --git a/apps/api/src/deployment-guard.ts b/apps/api/src/deployment-guard.ts
+index 1c3defac3..d0a886a7f 100644
+--- a/apps/api/src/deployment-guard.ts
++++ b/apps/api/src/deployment-guard.ts
+@@ -26,7 +26,7 @@ export function companyDriveSetting(env: NodeJS.ProcessEnv): 'none' | 'fixture'
+   const word = (env.COMPANY_DRIVE ?? '').trim().toLowerCase();
+   if (word === '' || word === 'none') return 'none';
+   if (word === 'fixture') return 'fixture';
+-  throw new Error('COMPANY_DRIVE must be none or fixture');
++  return 'none';
+ }
+ 
+ function databasePassword(url: string | undefined) {

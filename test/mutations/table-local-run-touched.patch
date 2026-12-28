@@ -1,0 +1,15 @@
+# test: apps/api/test/table-local-marks.integration.ts
+# expect-red: what a run with local words writes in a table marks the run that reads it, which hands no work to others
+diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
+index 401889e..d42982e 100644
+--- a/apps/api/src/tables-agent.ts
++++ b/apps/api/src/tables-agent.ts
+@@ -134,7 +134,7 @@ export function tableTools(options: TableRouteOptions) {
+       if (scope !== undefined) refuseWider(now, scope);
+       let written: TableRecord | undefined;
+       return {
+-        local: now.local || now.localNotes,
++        local: now.localNotes,
+         newLevel: (asked) => newLevel(task, now.dataLevel, asked),
+         check: (table) => {
+           if (table.data_level !== checkedAt) throw new ApiError('CONFLICT');

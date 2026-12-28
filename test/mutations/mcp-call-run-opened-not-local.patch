@@ -1,13 +1,13 @@
 # test: apps/bridge/test/user-mcp-gate.test.ts
 # expect-red: a task that is not local starts none of them
 diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
-index 623d58ee..4b37729b 100644
+index 600c68c14..84da24c8c 100644
 --- a/apps/bridge/src/claude.ts
 +++ b/apps/bridge/src/claude.ts
-@@ -924,7 +924,7 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
-       const unsubscribe = input.tools.onInstruction?.(body => { instructions.push(body); queue?.push(instructionPrompt(body)); });
-       let userMcps: UserMcps | undefined;
-       try {
+@@ -938,7 +938,7 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
+           userTexts = await options.userTexts(local.key);
+           for (const label of userTexts.notices) await input.tools.emit([{ type: 'step', label: cutText(label, 200) }]);
+         }
 -        if (input.task.local === true && local && options.userMcp) {
 +        if (local && options.userMcp) {
            // Also when this run has no Computer Use: the person has the whole Mac.

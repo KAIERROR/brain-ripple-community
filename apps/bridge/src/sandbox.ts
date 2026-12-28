@@ -14,6 +14,8 @@ import { SandboxManager } from '@anthropic-ai/sandbox-runtime';
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
 import { cutText } from '@brain-ripple/contracts/text';
 
+import { otherSpellings } from './protected-names.ts';
+
 type SandboxSettings = NonNullable<Options['sandbox']>;
 
 /** K-4: places that hold credentials. Commands, file tools and Computer Use never touch them. */
@@ -105,7 +107,7 @@ function inAppSessionStore(path: string, home: string) {
  *  hook or change the agent's own settings for the next run. It also covers the files other tools run or load from a
  *  folder: MCP server settings (.mcp.json), editor tasks and settings (.vscode), git hooks kept in the folder (.husky),
  *  direnv (.envrc), git's per-repository excludes and attributes (.git/info) and submodule sources (.gitmodules). */
-export const protectedMetadata = ['.git/hooks', '.git/config', '.claude', '.codex',
+export const protectedMetadata = ['.git/hooks', '.git/config', '.claude', '.codex', '.agents',
   '.mcp.json', '.vscode', '.husky', '.envrc', '.git/info', '.gitmodules'];
 
 /** What commands may read besides the task's folders: the system's programs, libraries and settings, on macOS and
@@ -200,9 +202,9 @@ const inside = (root: string, path: string) => {
   return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel));
 };
 
-/** True when `path` (resolved by the caller) is or lies under a credential location. */
-export async function isCredentialPath(path: string, home = homedir()) {
-  const denied = await withRealPaths(credentialLocations(home));
+/** True when `path` (resolved by the caller) is or lies under a credential location or one of `extra`. */
+export async function isCredentialPath(path: string, home = homedir(), extra: readonly string[] = []) {
+  const denied = await withRealPaths(credentialLocations(home, extra));
   let real = path;
   try { real = await realpath(path); } catch { /* not there yet */ }
   if (denied.some((root) => inside(root, path) || inside(root, real))) return true;
@@ -238,6 +240,8 @@ export interface CommandSandbox {
   denied?: readonly string[] | undefined;
   readOnly?: readonly string[] | undefined;
   closed?: readonly string[] | undefined;
+  /** This computer's system; only tests pass another. */
+  platform?: NodeJS.Platform;
 }
 
 /** Claude Code `sandbox` settings for one run. Unavailable → off, and every command needs an approval card. */
@@ -248,7 +252,8 @@ export async function sandboxSettings(input: CommandSandbox): Promise<SandboxSet
   const sessions = (await withRealPaths([home])).flatMap((each) => appSessionData(each));
   const credentials = [...await withRealPaths(credentialLocations(home, input.denied)), ...sessions];
   // The top of each writable folder, and any folder below it.
-  const metadata = writable.flatMap((root) => protectedMetadata.flatMap((name) => [join(root, name), join(root, '**', name)]));
+  const metadata = writable.flatMap((root) => [...protectedMetadata.flatMap((name) => [join(root, name), join(root, '**', name)]),
+    ...otherSpellings(root, input.platform ?? process.platform)]);
   const readOnly = await withRealPaths(input.readOnly ?? []);
   const closed = await withRealPaths(input.closed ?? []);
   const systemData = await withRealPaths([...systemDataPaths, ...systemTokenFiles(home)]);

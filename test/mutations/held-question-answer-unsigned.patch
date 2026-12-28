@@ -1,0 +1,15 @@
+# test: apps/web/src/held-question-card.test.tsx
+# expect-red: each other choice goes out with the proof the desktop app signed for this card and that choice
+diff --git a/apps/web/src/cards/decision-card.tsx b/apps/web/src/cards/decision-card.tsx
+--- a/apps/web/src/cards/decision-card.tsx
++++ b/apps/web/src/cards/decision-card.tsx
+@@ -61,8 +61,7 @@
+   const pressHeld = (event: ButtonClick, action: (proof?: string) => Promise<void>, answer?: string) => {
+     if (sending.current) return;
+     sending.current = true;
+-    act(answer === undefined ? pressedByHuman('decide', event)
+-      : signedByHuman('decide', { kind: 'decision', id: card.id, answer, issued_at: card.created_at }, event), action);
++    act(pressedByHuman('decide', event), action);
+   };
+ 
+   if (state === 'answered' || state === 'stopped') {

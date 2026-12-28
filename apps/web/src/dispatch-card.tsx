@@ -12,6 +12,7 @@ import type { DispatchApi, DispatchChoice, DispatchCommand, DispatchOutcome } fr
 import { RollupPanel } from './dispatch-rollup.tsx';
 import { levelNames } from './kb-api.ts';
 import { tierName } from './tier-names.ts';
+import { titleHint } from './title-hint.ts';
 
 const maxTransfers = 3;
 const date = new Intl.DateTimeFormat('zh-TW', { dateStyle: 'medium', timeStyle: 'short' });
@@ -216,6 +217,7 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
       <header><h3>{card.title}</h3><span className="muted">{dispatchState(card, me)} · {levelNames[card.data_level]}</span>
         {parentWaiting && <span className="state">上層工作等核准</span>}
         {card.has_local_content && <span className="state">含你的本機內容 {localCount} 項</span>}</header>
+      <p className="muted">{titleHint}</p>
       {card.due_at && <p className={card.overdue ? 'warn' : 'muted'}>
         期限 <time dateTime={card.due_at}>{date.format(new Date(card.due_at))}</time>
         {card.overdue ? ' · 已逾期' : dueInHours > 0 && choices.return ? ` · 還有約 ${String(dueInHours)} 小時` : ''}

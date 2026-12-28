@@ -1,0 +1,13 @@
+# test: apps/bridge/test/ask-tools.test.ts
+# expect-red: other words are asked for once: a second time counts as not agreed
+diff --git a/apps/bridge/src/ask-tools.ts b/apps/bridge/src/ask-tools.ts
+--- a/apps/bridge/src/ask-tools.ts
++++ b/apps/bridge/src/ask-tools.ts
+@@ -83,7 +83,6 @@
+         return askAnswers.found + '\n' + answerBlock(result.answer);
+       case 'approved': return close(askAnswers.approved);
+       case 'rewrite':
+-        if (rewritten) return close(askAnswers.dropped);
+         rewritten = true;
+         return askAnswers.rewrite(result.note);
+       case 'dropped': return close(askAnswers.dropped);

@@ -1,0 +1,13 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: the card of a tier change says who
+diff --git a/apps/api/src/change-drafts.ts b/apps/api/src/change-drafts.ts
+--- a/apps/api/src/change-drafts.ts
++++ b/apps/api/src/change-drafts.ts
+@@ -255,7 +255,6 @@
+   const slots = limiter ?? slidingWindowLimiter(20, 60_000);
+   const routes = new Hono<{ Variables: { session: DbSession } }>();
+   routes.use('/change-drafts/*', async (c, next) => {
+-    c.header('cache-control', 'no-store');
+     if (!enabled) throw new ApiError('NOT_FOUND');
+     await next();
+   });

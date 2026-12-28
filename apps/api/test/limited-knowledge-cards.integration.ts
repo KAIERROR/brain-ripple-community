@@ -89,6 +89,8 @@ void test('a card that waits for its confirmation has the same readers and the s
   const run = await f.task(await f.agent('boss'));
   // Three automatic cards an hour; the next ones wait.
   for (const to of [await f.agent('boss'), await f.agent('boss'), await f.agent('boss')]) await f.dispatch(run, bot(to));
+  // Dated a day later; they still count toward the hour's cap.
+  await sql`update dispatch_cards set created_at = created_at + interval '1 day' where tenant_id = ${f.tenantId}`.execute(admin);
   const waits = async (to: string) => {
     const result = await f.send('boss', run, request(user(to)));
     assert.equal(result.outcome, 'needs_confirm', result.reason);

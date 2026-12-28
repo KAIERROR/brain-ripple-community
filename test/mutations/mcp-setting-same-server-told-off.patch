@@ -1,0 +1,13 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: is not for a server that is still on under another name, nor when this Mac is unpaired
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -63,7 +63,6 @@
+   if (!person) return state;
+   const offs = [...state.offs ?? []];
+   for (const { server_key, name } of off) {
+-    if (state.mcp_servers.some(entry => entry.accepted && entry.server_key === server_key)) continue;
+     if (offs.some(one => one.server_key === server_key && isOffOf(person)(one))) continue;
+     offs.push({ server_key, name, tenant_id: person.tenant_id, user_id: person.user_id });
+   }

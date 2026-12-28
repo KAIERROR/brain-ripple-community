@@ -2856,6 +2856,9 @@ async function makeScope() {
     writeFileSync(join(vault, pages[kind].path), '---\nclassification: ' + level + '\n---\n\n# ' + pages[kind].title
       + '\n\n琥珀盤點訂於季末前五天，代號 ' + pages[kind].marker + '。\n');
   }
+  // One more public company-wide page, about neither question.
+  const otherPublic = '範圍公司/己.md';
+  writeFileSync(join(vault, otherPublic), '---\nclassification: 公開\n---\n\n# 茶水間須知\n\n杯子用完請放回架上。\n');
   git(['add', '-A']);
   git(['commit', '-m', 'kb test: one question, three scopes']);
   assert.equal((await requestSync(sourceId)).status, 202);
@@ -2902,7 +2905,7 @@ async function makeScope() {
     grants: [people.bob.id, people.carol.id].map((id) => ({ subject: 'user', user_id: id, level: 'assign' })) });
   assert.equal(created.status, 201, JSON.stringify(created.json));
   if (!bridges.bob) await pair('bob');
-  return { docs, workSourceId, agent: agentDetail.parse(created.json) };
+  return { docs, otherPublicId: await idOf(otherPublic), workSourceId, agent: agentDetail.parse(created.json) };
 }
 let scopeMade: ReturnType<typeof makeScope> | undefined;
 const scopeFixture = () => (scopeMade ??= makeScope());
@@ -3111,6 +3114,39 @@ void test('an answer in a private channel uses only the documents the database a
   });
 }));
 
+void test('a document one member reads in two ways is still not used in a private channel others cannot read it in', () => withRetrieval(async () => {
+  const { docs } = await scopeFixture();
+  const shared = { type: 'kb_doc', id: docs.shared.id } as const;
+  // Bob reads Alice's own document because she shared it with him, and now through a group too.
+  const groupId = await newGroup([people.bob.id]);
+  try {
+    await sql`insert into kb_doc_shares (tenant_id, doc_id, subject, subject_id) values (${tenantId}, ${shared.id}, 'group', ${groupId})`
+      .execute(admin);
+    await sync.markPendingCommitted(tenantId, shared);
+    await settled(admin, tenantId);
+    const shares = (await sql<{ subject: string }>`select subject from kb_doc_shares where tenant_id = ${tenantId}
+      and doc_id = ${shared.id} order by subject`.execute(admin)).rows.map((row) => row.subject);
+    assert.deepEqual(shares, ['group', 'user'], 'control: two ways to read it');
+    // Four members, of whom two read it: as many as the ways and the readers multiplied.
+    for (const [others, expected] of [[[], scopeKinds], [['carol', 'dave'], []]] as [Who[], readonly ScopeKind[]][]) {
+      const what = others.length > 0 ? 'with two members who cannot read it: ' : 'control, both members read all three: ';
+      const room = await scopeRoom('private', others);
+      await listedLikeBob('carol', () => listedLikeBob('dave', async () => {
+        const task = await askScope({ request: room });
+        assert.deepEqual(task.attached, expected, what + 'the attached source');
+        assert.deepEqual(task.excerpts, expected, what + 'excerpts at claim');
+        assert.deepEqual(await task.search(), expected, what + 'search');
+        assert.deepEqual(await task.opens(), expected, what + 'open');
+        assert.deepEqual(await task.complete('兩種讀法的答案'), expected, what + 'the source list at completion');
+      }));
+    }
+  } finally {
+    await sql`delete from kb_doc_shares where tenant_id = ${tenantId} and subject = 'group' and subject_id = ${groupId}`.execute(admin);
+    await sync.markPendingCommitted(tenantId, shared);
+    await settled(admin, tenantId);
+  }
+}));
+
 void test('an answer in a public channel with a guest uses only what the database lets the guest read too', () => withRetrieval(async () => {
   await scopeFixture();
   const room = await scopeRoom('public', ['dave']);
@@ -3122,6 +3158,66 @@ void test('an answer in a public channel with a guest uses only what the databas
     assert.deepEqual(await task.search(), ['open'], 'search');
     assert.deepEqual(await task.opens(), ['open'], 'open');
     assert.deepEqual(await task.complete('公開頻道核對過的答案'), ['open'], 'the source list at completion');
+  });
+}));
+
+/** Runs with the permission service leaving one document off its list for `who`; the other lists are unchanged. */
+async function listedWithout(t: TestContext, who: Who, docId: string, operation: () => Promise<void>) {
+  const list = sync.authz.listReadableKbDocs.bind(sync.authz);
+  const listing = t.mock.method(sync.authz, 'listReadableKbDocs', async (...args: Parameters<typeof list>) => {
+    const listed = await list(...args);
+    return args[1] === people[who].id ? listed.filter((id) => id !== docId) : listed;
+  });
+  try {
+    await operation();
+  } finally {
+    listing.mock.restore();
+  }
+}
+
+void test("in a private channel a document left off one member's permission list stays out of the answer", (t) => withRetrieval(async () => {
+  const { docs } = await scopeFixture();
+  // Alice is not the asker: Bob's own list stays whole, so only what every member is listed for can leave it out.
+  const askAndCheck = async (expected: readonly ScopeKind[], what: string) => {
+    const task = await askScope({ request: await scopeRoom('private') });
+    assert.deepEqual(task.attached, expected, what + 'the attached source');
+    assert.deepEqual(task.excerpts, expected, what + 'excerpts at claim');
+    assert.deepEqual(await task.list(), expected, what + 'list');
+    assert.deepEqual(await task.search(), expected, what + 'search');
+    assert.deepEqual(await task.opens(), expected, what + 'open');
+    assert.deepEqual(await task.companyPage(), expected, what + 'links and backlinks');
+    assert.deepEqual(await task.complete('名單核對的私人答案'), expected, what + 'the source list at completion');
+  };
+  assert.ok((await sync.authz.listReadableKbDocs(tenantId, people.alice.id)).includes(docs.unit.id),
+    'control: the permission service lists the document for Alice');
+  await askAndCheck(scopeKinds, 'control, with whole lists: ');
+  await listedWithout(t, 'alice', docs.unit.id, () => askAndCheck(['company', 'shared'], 'left off one list: '));
+}));
+
+void test("in a public channel with a guest a document left off the guest's permission list stays out of the answer", (t) => withRetrieval(async () => {
+  const { docs, otherPublicId } = await scopeFixture();
+  // The two documents of this question have no links, so there is no linked-page check here.
+  const askAndCheck = async (expected: readonly ScopeKind[], what: string) => {
+    const task = await askScope({ request: await scopeRoom('public', ['dave']) }, guestTopic);
+    assert.deepEqual(task.attached, expected, what + 'the attached source');
+    assert.deepEqual(task.excerpts, expected, what + 'excerpts at claim');
+    assert.deepEqual(await task.list(), expected, what + 'list');
+    assert.deepEqual(await task.search(), expected, what + 'search');
+    assert.deepEqual(await task.opens(), expected, what + 'open');
+    const bob = bridges.bob;
+    assert.ok(bob);
+    assert.equal((await bridgeCall(bob.token, '/tasks/' + task.id + '/kb/docs/' + otherPublicId, {})).status, 200,
+      what + 'another public page still opens');
+    assert.deepEqual(await task.complete('名單核對的公開答案'), expected, what + 'the source list at completion');
+  };
+  await askAndCheck(['open'], 'control, with whole lists: ');
+  await listedWithout(t, 'dave', docs.open.id, async () => {
+    // The later checks run only when the members' lists still have a document in common.
+    const [alice = [], bob = [], dave = []] = await Promise.all((['alice', 'bob', 'dave'] as const)
+      .map((who) => sync.authz.listReadableKbDocs(tenantId, people[who].id)));
+    assert.ok(!dave.includes(docs.open.id), 'control: left off the guest\'s list');
+    assert.ok(alice.some((id) => bob.includes(id) && dave.includes(id)), 'control: the members still share other documents');
+    await askAndCheck([], 'left off the guest\'s list: ');
   });
 }));
 

@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: the sweep ends old drafts with a record
+diff --git a/apps/api/src/member-requests.ts b/apps/api/src/member-requests.ts
+--- a/apps/api/src/member-requests.ts
++++ b/apps/api/src/member-requests.ts
+@@ -440,7 +440,7 @@
+               metadata: { kind: row.kind, requester_id: row.requested_by } });
+           }
+           // Changes staff agents prepared end after 24 hours and go with the closed requests.
+-          const drafts = await expireDrafts(tx, this.audit, tenantId);
++          const drafts = 0;
+           await sql`select br_drop_closed_change_drafts(${closedDays})`.execute(tx);
+           return rows.length + asked.length + drafts;
+         });

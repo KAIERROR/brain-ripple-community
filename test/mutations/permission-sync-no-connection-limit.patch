@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-sync-limits.integration.ts
+# expect-red: a push that gets no database connection in time gives up and its object stays pending
+diff --git a/apps/api/src/authz-sync-limits.ts b/apps/api/src/authz-sync-limits.ts
+--- a/apps/api/src/authz-sync-limits.ts
++++ b/apps/api/src/authz-sync-limits.ts
+@@ -43,8 +43,6 @@
+     const limited: typeof builder.execute = (operation) => new Promise((resolve, reject) => {
+       let hasGivenUp = false;
+       const timer = setTimeout(() => {
+-        hasGivenUp = true;
+-        reject(new Error('no database connection within ' + String(connectionWaitMs) + ' ms'));
+       }, connectionWaitMs);
+       execute(async (tx) => {
+         clearTimeout(timer);

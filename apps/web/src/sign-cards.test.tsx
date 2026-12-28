@@ -11,6 +11,7 @@ import { takeoverDesktopOnlyText } from '@brain-ripple/contracts/takeover-paymen
 import type { TakeoverCard } from '@brain-ripple/contracts/takeover-payment';
 
 import type { DmApi } from './agent-thread/dm-api.ts';
+import type { Agent } from './agents-api.ts';
 import type { AgentsState } from './use-agents.ts';
 
 const tauri = vi.hoisted(() => ({ desktop: true, behind: 0, invoke: vi.fn<(cmd: string, args?: unknown) => Promise<unknown>>() }));
@@ -21,6 +22,8 @@ vi.mock('@tauri-apps/api/core', () => ({
 }));
 
 const states: unknown[] = [];
+// A server render runs no effects, so they are kept here and a test runs them, as React does once a card is on screen.
+const effects: (() => unknown)[] = [];
 vi.mock('react', async original => {
   const react = await original<typeof React>();
   return {
@@ -29,10 +32,13 @@ vi.mock('react', async original => {
       const [value, set] = react.useState(initial);
       return [value, (next: unknown) => { states.push(next); set(next); }];
     },
+    useEffect: (effect: () => unknown) => { effects.push(effect); },
   };
 });
 
-const { HumanPressRefused, notSignedText, refreshProofNeeded, setSigner, signedByHuman, touchIdFailedText } = await import('./human-press.ts');
+const {
+  HumanPressRefused, approveOf, notSignedText, refreshProofNeeded, setSigner, signedByHuman, touchIdFailedText,
+} = await import('./human-press.ts');
 const { desktopMismatchText, resetDesktopReady } = await import('./desktop-ipc.tsx');
 const { httpAgentsApi } = await import('./agents-api.ts');
 const { httpS5aApi } = await import('./s5a-api.ts');
@@ -42,10 +48,12 @@ const { httpReviewsApi } = await import('./dispatch-reviews.ts');
 const { ApprovalInline } = await import('./agent-thread/agent-dm.tsx');
 const { RaiseCard } = await import('./agent-thread/raise-card.tsx');
 const { InlineDecision } = await import('./agent-thread/inline-decision.tsx');
-const { ApprovalCard, useDecide } = await import('./agents-views.tsx');
+const { ApprovalCard, StaffChat } = await import('./agents-views.tsx');
 const { ApprovalCardView } = await import('./cards/approval-card.tsx');
+const { AllowTool } = await import('./cards/allow-tool.tsx');
 const { DecisionCardView } = await import('./cards/decision-card.tsx');
 const { TakeoverCardView } = await import('./cards/takeover-card.tsx');
+const { ChangeDraftCard } = await import('./change-drafts.tsx');
 const { NeedsMe } = await import('./home.tsx');
 const { TierChangeList, TierChangePanel } = await import('./members-views.tsx');
 const { PeopleAdvanced } = await import('./people-advanced.tsx');
@@ -154,6 +162,7 @@ beforeEach(async () => {
   settled.mockReset();
   sent.length = 0;
   states.length = 0;
+  effects.length = 0;
   app();
   server(desktopOnlyApproveText);
   setSigner({ tenant_id: 'tnt_belltech', user_id: me });
@@ -190,18 +199,25 @@ const pickFull = (tree: ReactNode) => {
   const radio = find(tree, element => element.type === 'input' && element.props['value'] === 'full');
   (radio?.props['onChange'] as () => void)();
 };
+/** The card as the 幕僚 conversation shows it, with what that page hands to it. The person is the 幕僚's owner. */
 const staff = () => {
-  let decide: ReturnType<typeof useDecide>['decide'] | undefined;
-  void shown(() => { decide = useDecide(agents).decide; return null; });
-  return ApprovalCard({ approval: waiting(), agentName: '助理', me, busy: false, onDecide: (value, human) => { void decide?.(waiting(), value, human); } });
+  const state: AgentsState = {
+    ...agents, agents: [{ id: 'agt_staff', kind: 'staff', name: '我的幕僚', owner_id: me, my_use: 'approve', runtime: 'bridge' } as Agent],
+    staff: [{ id: 'stm_1', owner_id: me, role: 'staff', body: '這一步要你核准。', task_id: 'tsk_1', approval_id: 'apr_1', created_at: made }],
+  };
+  const page = shown(() => StaffChat({ agents: state, channels: [], context: {}, subscribe: () => () => undefined }));
+  const card = find(page, item => item.type === ApprovalCard);
+  expect(card).toBeDefined();
+  return ApprovalCard(card?.props as unknown as Parameters<typeof ApprovalCard>[0]);
 };
 const members = () => {
   const page = shown(() => PeopleAdvanced({
     api: httpMembersApi, me, settings: undefined, changes: [change], changesProblem: '',
-    onChanges: vi.fn(), onSettings: vi.fn(), onPeople: vi.fn(), onOrgUnits: vi.fn(), onStale: vi.fn(),
+    onChanges: vi.fn(), onSettings: vi.fn(), onPeople: vi.fn(), onOrgUnits: vi.fn(), onAudit: vi.fn(), onStale: vi.fn(),
   }));
   const onAction = given(page, TierChangePanel, 'onAction') as Parameters<typeof TierChangePanel>[0]['onAction'];
   const panel = TierChangePanel({ changes: [change], me, settings: undefined, error: '', onAction });
+  effects.length = 0; // The page above has effects of its own (it needs a window): only the list's are kept.
   return TierChangeList(find(panel, item => item.type === TierChangeList)?.props as unknown as Parameters<typeof TierChangeList>[0]);
 };
 
@@ -259,6 +275,52 @@ test.each(places)('$name：伺服器說現在不用證明，就不叫 App 簽（
   // A decision card is pressed as a choice, every other card as an approve.
   const action = 'kind' in about && about.kind === 'decision' ? 'decide' : 'approve';
   expect(asked('confirm_human_click')).toEqual([{ action, click }]);
+});
+
+/** Runs what the rendered components do once on screen, then undoes it (timers). */
+function appear() {
+  for (const effect of effects.splice(0)) {
+    const undo = effect();
+    if (typeof undo === 'function') (undo as () => void)();
+  }
+}
+
+test.each(places)('$name：卡片出現時再問一次要不要證明，第一次按就叫 App 簽', async ({ tree, button }) => {
+  // Learned before the run that uses Computer Use started.
+  proofs.needed = false;
+  await refreshProofNeeded();
+  proofs.needed = true;
+  proofs.asked = 0;
+  const card = tree();
+  appear();
+  // The decision card renders twice here (the test picks an option), so its effect is kept twice.
+  await vi.waitFor(() => { expect(proofs.asked).toBeGreaterThan(0); });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  pressButton(card, button);
+  await vi.waitFor(() => { expect(sent).toHaveLength(1); });
+  expect(sent[0]?.body).toMatchObject({ desktop_proof: proof });
+});
+
+test('準備好的變更：卡片出現時再問一次要不要證明，第一次按就叫 App 簽', async () => {
+  proofs.needed = false;
+  await refreshProofNeeded();
+  proofs.needed = true;
+  proofs.asked = 0;
+  const confirm = vi.fn(() => Promise.resolve());
+  const id = 'chd_' + 'a'.repeat(32);
+  const card = shown(() => ChangeDraftCard({
+    view: {
+      id, agent_id: 'agt_mine', status: 'open', created_at: made, expires_at: later, version: '1'.repeat(64),
+      kind: 'invite', email: 'new@example.test', tier: 'guest', channels: [], valid_days: 7, outside_domain: false,
+    },
+    settings: undefined, now: Date.parse(made), onConfirm: confirm, onCancel: () => Promise.resolve(),
+  }));
+  appear();
+  await vi.waitFor(() => { expect(proofs.asked).toBe(1); });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  pressButton(card, '確認');
+  await vi.waitFor(() => { expect(confirm).toHaveBeenCalledExactlyOnceWith(proof); });
+  expect(signedFields()).toMatchObject([{ kind: 'change_draft', id, answer: 'apply', issued_at: made }]);
 });
 
 test('每按一次就再問伺服器要不要證明，下一次照新的答案；問不到就請 App 簽', async () => {
@@ -374,6 +436,84 @@ test.each([
   }
 });
 
+// 「這次對話、這個工具都允許」 in the three places an approval card shows. When it shows: cards/allow-tool.test.tsx.
+const allowPlaces = [
+  { name: '首頁的核准卡', tree: () => homeCard(ApprovalCardView) },
+  { name: '對話裡的核准卡', tree: () => inlineApproval() },
+  { name: 'Agent 頁的核准卡', tree: () => staff() },
+];
+/** Presses it as on the Mac that opened the card. */
+function pressAllow(tree: ReactNode) {
+  const props = find(tree, item => item.type === AllowTool)?.props as unknown as Parameters<typeof AllowTool>[0] | undefined;
+  expect(props?.card.allow_tool_bridge_id).toBe('brg_1');
+  expect(props?.disabled).toBe(false);
+  if (props) props.onPress(signedByHuman('approve', approveOf(props.card), press, 'conversation_tool'));
+}
+async function withMcpCard(run: () => Promise<void>) {
+  agents.approvals = [approval({ action: 'mcp.notes.search', allow_tool_bridge_id: 'brg_1' })];
+  try { await run(); } finally { agents.approvals = [approval()]; }
+}
+
+test.each(allowPlaces)('$name：整段對話允許一個工具，簽的和送的都是 conversation_tool', async ({ tree }) => {
+  await withMcpCard(async () => {
+    pressAllow(tree());
+    await vi.waitFor(() => { expect(sent).toHaveLength(1); });
+    expect(sent[0]?.path).toContain('/api/approvals/apr_1');
+    expect(sent[0]?.body).toMatchObject({ decision: 'approve', scope: 'conversation_tool', desktop_proof: proof });
+    expect(signedFields()).toEqual([{ ...apr, scope: 'conversation_tool', tenant_id: 'tnt_belltech', user_id: me, issued_at: made }]);
+  });
+});
+
+test.each(allowPlaces)('$name：伺服器說現在不用證明，整段對話的允許還是要 App 簽；App 不簽就不送', async ({ tree }) => {
+  proofs.needed = false;
+  await refreshProofNeeded();
+  await withMcpCard(async () => {
+    app('not_mouse');
+    pressAllow(tree());
+    await vi.waitFor(() => { expect(states).toContain(touchIdFailedText); });
+    expect(sent).toEqual([]);
+    app();
+    pressAllow(tree());
+    await vi.waitFor(() => { expect(sent).toHaveLength(1); });
+    expect(signedFields().map(fields => [fields.kind, fields.scope])).toEqual([['approval', 'conversation_tool'], ['approval', 'conversation_tool']]);
+    expect(sent[0]?.body).toMatchObject({ decision: 'approve', scope: 'conversation_tool', desktop_proof: proof });
+  });
+});
+
+test.each(allowPlaces)('$name：伺服器不收整段對話的允許時，卡片還在等，畫面說原因', async ({ tree }) => {
+  await withMcpCard(async () => {
+    pressAllow(tree());
+    await vi.waitFor(() => { expect(states).toContain(desktopOnlyApproveText); });
+    expect(sent).toHaveLength(1);
+    expect(settled).not.toHaveBeenCalled();
+  });
+});
+
+test('對話裡的核准卡：可以允許整段對話的卡，不說每次都要你核准', () => {
+  const caption = (card: Approval) => (find(shown(() => ApprovalInline({ approval: card, agents, me, dm, onDecided: settled })), item => item.type === InlineDecision)
+    ?.props as unknown as Parameters<typeof InlineDecision>[0]).caption;
+  expect(caption(approval({ action: 'mcp.notes.search', allow_tool_bridge_id: 'brg_1' }))).toBe('這是 A3 對外動作，要你核准。');
+  expect(caption(approval())).toBe('這是 A3 對外動作，每次都要你核准。');
+});
+
+test('整段對話的允許沒有簽名就不送：瀏覽器、不知道是誰、沒配對、App 拒絕', async () => {
+  const allow = () => signedByHuman('approve', { kind: 'approval', id: 'apr_1', answer: 'approve', issued_at: made }, press, 'conversation_tool');
+  tauri.desktop = false;
+  await expect(allow(), 'browser').rejects.toThrow(notSignedText);
+  tauri.desktop = true;
+  setSigner(undefined);
+  await expect(allow(), 'nobody signed in').rejects.toThrow(notSignedText);
+  expect(tauri.invoke).not.toHaveBeenCalled();
+  setSigner({ tenant_id: 'tnt_belltech', user_id: me });
+  for (const [code, words] of [['not_paired', notSignedText], ['invalid', notSignedText], ['not_mouse', touchIdFailedText]] as const) {
+    app(code);
+    await expect(allow(), code).rejects.toThrow(words);
+    await expect(allow(), code).rejects.toBeInstanceOf(HumanPressRefused);
+  }
+  expect(asked('confirm_human_click')).toEqual([]);
+  expect(asked('confirm_with_touch_id')).toEqual([]);
+});
+
 test('點擊在第一個 await 之前就讀好（React 處理完就清掉 currentTarget）', async () => {
   const event: { detail: number; clientX: number; clientY: number; currentTarget: typeof press.currentTarget | null } = { ...press };
   const human = signedByHuman('approve', { kind: 'approval', id: 'apr_1', answer: 'approve', issued_at: made }, event as typeof press);
@@ -388,6 +528,44 @@ test('沒有配對而改用舊的確認時，用的也是先讀好的點擊', as
   event.currentTarget = null;
   await expect(human).resolves.toBeUndefined();
   expect(asked('confirm_human_click')).toEqual([{ action: 'approve', click }]);
+});
+
+test('準備好的變更在沒有配對的 Mac 上一律要 Touch ID：滑鼠點也要，鍵盤按只問一次，沒通過就不送', async () => {
+  const about = { kind: 'change_draft', id: 'chd_' + 'a'.repeat(32), answer: 'apply', issued_at: made } as const;
+  const unsigned = [() => { app('not_paired'); }, () => { app(); setSigner(undefined); }];
+  for (const setUp of unsigned) {
+    setUp();
+    await expect(signedByHuman('approve', about, press)).resolves.toBeUndefined();
+  }
+  expect(asked('confirm_human_click')).toEqual([{ action: 'approve', click }, { action: 'approve', click }]);
+  expect(asked('confirm_with_touch_id')).toHaveLength(2);
+
+  const answers = (clicked: () => Promise<unknown>, touched: boolean) => {
+    tauri.invoke.mockReset().mockImplementation(cmd => cmd === 'confirm_human_click' ? clicked() : Promise.resolve(touched));
+  };
+  // Tauri rejects with the command's error value, not an Error.
+  // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+  const refused = (code: string) => () => Promise.reject({ code, message: '這個點擊不是真人操作，已拒絕。' });
+  answers(refused('not_mouse'), true);
+  await expect(signedByHuman('approve', about, press)).resolves.toBeUndefined();
+  expect(asked('confirm_with_touch_id')).toHaveLength(1);
+  answers(() => Promise.resolve(null), false);
+  await expect(signedByHuman('approve', about, press)).rejects.toThrow(touchIdFailedText);
+  answers(refused('not_human'), true);
+  await expect(signedByHuman('approve', about, press)).rejects.toThrow('這個點擊不是真人操作');
+  expect(asked('confirm_with_touch_id')).toEqual([]);
+});
+
+test('準備好的變更：伺服器說現在不用證明時，滑鼠點也要 Touch ID，沒通過就不送', async () => {
+  const about = { kind: 'change_draft', id: 'chd_' + 'a'.repeat(32), answer: 'apply', issued_at: made } as const;
+  proofs.needed = false;
+  await refreshProofNeeded();
+  await expect(signedByHuman('approve', about, press)).resolves.toBeUndefined();
+  expect(asked('desktop_confirm')).toEqual([]);
+  expect(asked('confirm_human_click')).toEqual([{ action: 'approve', click }]);
+  expect(asked('confirm_with_touch_id')).toHaveLength(1);
+  tauri.invoke.mockReset().mockImplementation(cmd => Promise.resolve(cmd === 'confirm_human_click' ? null : false));
+  await expect(signedByHuman('approve', about, press)).rejects.toThrow(touchIdFailedText);
 });
 
 test('App 和伺服器的版本不合：說要更新哪一邊，不簽也不送', async () => {

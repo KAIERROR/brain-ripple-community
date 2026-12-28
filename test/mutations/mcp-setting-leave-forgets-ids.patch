@@ -1,15 +1,15 @@
 # test: apps/bridge/test/extensions.test.ts
 # expect-red: a key the keychain kept is told, and only its id stays for the next start
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
-index 88cda48..5c2fd9e 100644
+index 08f6acb10..1de9c586c 100644
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -280,7 +280,7 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles }: Exte
+@@ -351,7 +351,7 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles, texts:
            kept.unshift(...problem.kept);
          } finally {
            // Only the ids, for the next start.
--          if (keys_left.length > 0) await saveExtensions(root, { version: 1, mcp_servers: [], keys_left: keys_left.map(({ id }) => ({ id, name: '' })) });
-+          if (keys_left.length > 99) await saveExtensions(root, { version: 1, mcp_servers: [], keys_left: keys_left.map(({ id }) => ({ id, name: '' })) });
+-          if (keys_left.length > 0) await saveExtensions(root, { ...nothing(), keys_left: keys_left.map(({ id }) => ({ id, name: '' })) });
++          if (keys_left.length > 99) await saveExtensions(root, { ...nothing(), keys_left: keys_left.map(({ id }) => ({ id, name: '' })) });
          }
          if (kept.length > 0) throw new ForgetIncomplete(kept);
        });

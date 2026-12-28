@@ -1,0 +1,14 @@
+# test: apps/web/src/change-drafts.test.tsx
+# expect-red: a channel card names everything from the past that opens too
+diff --git a/apps/web/src/change-drafts.tsx b/apps/web/src/change-drafts.tsx
+--- a/apps/web/src/change-drafts.tsx
++++ b/apps/web/src/change-drafts.tsx
+@@ -170,7 +170,7 @@
+     </>;
+   }
+   if (view.kind === 'channel') {
+-    const past = [view.past_messages && '以前的訊息', view.past_files && '以前的檔案', view.shared_docs && '分享到這裡的文件']
++    const past = [view.past_messages && '以前的訊息', view.shared_docs && '分享到這裡的文件']
+       .filter(part => part !== false);
+     return <>
+       <SubjectRow subject={view.subject} />

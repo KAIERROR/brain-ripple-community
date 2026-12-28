@@ -1,0 +1,15 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: anything else the server says yes to stays off, and the server is told
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -278,8 +278,7 @@
+       seen.set(id, { status: 'error', tools: [] });
+       throw new Refused('refused');
+     }
+-    if (entry) await turnOff(root, now.state, entry);
+-    else if (copy) await write(root, toTell(now.state, [copy], person));
++    if (!entry && copy) await write(root, toTell(now.state, [copy], person));
+     prepared.delete(id);
+     throw new Refused('refused');
+   }

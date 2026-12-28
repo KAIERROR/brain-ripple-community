@@ -1,0 +1,15 @@
+# test: apps/api/test/company-drive.integration.ts
+# expect-red: a file deleted after it was listed answers like a missing one
+diff --git a/apps/api/src/company-drive.ts b/apps/api/src/company-drive.ts
+index 9ae0f4aea..2f01736d9 100644
+--- a/apps/api/src/company-drive.ts
++++ b/apps/api/src/company-drive.ts
+@@ -84,7 +84,7 @@ export function fixtureCompanyDrive(files: readonly FixtureCompanyFile[], pageSi
+   const find = (link: CompanyDriveLink, id: string) => {
+     if (ended.has(key(link))) throw new DriveAuthError();
+     const item = items.find((file) => file.id === id);
+-    return item && item.trouble !== 'denied' && item.trouble !== 'gone' ? item : null;
++    return item && item.trouble !== 'denied' ? item : null;
+   };
+   const view = (item: Item): CompanyDriveFile => {
+     const own = driveDownloadType(item.mime) === item.mime;

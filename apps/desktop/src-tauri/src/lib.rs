@@ -6,6 +6,7 @@ mod code_check;
 mod computer_use;
 mod computer_use_app;
 mod cua_host;
+mod descendants;
 mod desktop_key;
 mod engine;
 mod extensions;
@@ -13,11 +14,13 @@ mod folders;
 mod login;
 #[cfg(target_os = "macos")]
 mod macos;
+mod mcp_change;
 mod notch;
 #[cfg(target_os = "macos")]
 mod notch_panel;
 mod person;
 mod quit;
+mod restart;
 mod runtime;
 mod server;
 mod settings;
@@ -28,6 +31,13 @@ mod spawn;
 mod tcc_self_test;
 mod tray;
 mod work_limits;
+
+/// The app's own keychain code for tests/real_keychain.rs, which is built outside this crate. Not in a release build.
+#[cfg(debug_assertions)]
+#[doc(hidden)]
+pub mod keychain_for_tests {
+    pub use crate::bridge::{delete_token, read_token, save_token, Keychain};
+}
 
 use bridge::{BridgeStatus, ComputerUseLaunch, Entry, NodeBinary, Supervisor};
 use serde::Serialize;
@@ -61,6 +71,7 @@ const IDENTIFIER: &str = "com.belltech.brainripple";
 const MENU_QUIT: &str = "app-quit";
 const MENU_CONNECT: &str = "app-connect";
 const MAIN: &str = "main";
+const NOTCH: &str = "notch";
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -233,8 +244,10 @@ fn server_addresses(
 }
 
 /// build.rs already refuses a release build whose address is plain http to another machine; a release build checks
-/// again here and leaves such an address out, so that the Bridge never sends anything over it.
-fn server_addresses_of(
+/// again here and leaves such an address out, so that the Bridge never sends anything over it. Public only for
+/// tests/server_address.rs.
+#[doc(hidden)]
+pub fn server_addresses_of(
     debug: bool,
     read: impl Fn(&str) -> Option<OsString>,
     (api, web): (Option<&str>, Option<&str>),
@@ -641,7 +654,13 @@ async fn set_server_url(
             &current,
             &origin,
             bridge_address_from_env(),
-        )
+        )?;
+        // Also when the Bridge stays on its server: the window's pages are another server's now.
+        handle
+            .state::<computer_use_app::ComputerUse>()
+            .mcp_change
+            .forget();
+        Ok::<(), &'static str>(())
     })
     .await
     .map_err(|_| "無法設定伺服器。")??;
@@ -768,6 +787,9 @@ fn desktop_signed_out(app: AppHandle) {
 /// Taken out at once, so that nothing started later is ended here; waited for on its own thread, because a browser that
 /// hangs takes seconds to end.
 fn end_agent_browser(app: &AppHandle) {
+    app.state::<computer_use_app::ComputerUse>()
+        .mcp_change
+        .forget();
     let ending = app
         .state::<computer_use_app::ComputerUse>()
         .agent_browser
@@ -1383,7 +1405,10 @@ pub fn run() {
             folders::folder_log,
             extensions::extensions_list,
             extensions::extension_set,
-            extensions::mcp_accept_tools,
+            extensions::mcp_change_ask,
+            extensions::mcp_change_sign,
+            extensions::mcp_change_done,
+            extensions::mcp_off_sent,
             computer_use_app::computer_use_get,
             computer_use_app::computer_use_set,
             computer_use_app::open_system_settings,
@@ -1453,6 +1478,28 @@ fn trusted(
         return Some(TrustedPage::Own);
     }
     server_page(url, server).then(|| TrustedPage::Server(url.origin().ascii_serialization()))
+}
+
+/// The pages that may know this Mac's Bridge: the trusted ones, and the notch's own page.
+pub(crate) fn may_know_bridge(window: &tauri::WebviewWindow) -> bool {
+    let server = window.state::<Desktop>().server();
+    window.url().is_ok_and(|url| {
+        knows_bridge(
+            window.label(),
+            &url,
+            window.config().build.dev_url.as_ref(),
+            server.as_deref(),
+        )
+    })
+}
+
+fn knows_bridge(
+    label: &str,
+    url: &tauri::Url,
+    dev_url: Option<&tauri::Url>,
+    server: Option<&str>,
+) -> bool {
+    trusted(label, url, dev_url, server).is_some() || (label == NOTCH && own_page(url, dev_url))
 }
 
 /// A page of the server the app is on now: after a switch, the old server's page no longer is.
@@ -1949,6 +1996,32 @@ mod tests {
         assert_eq!(on("main", "https://evil.example/", Some(NEW)), None);
     }
 
+    #[test]
+    fn this_macs_bridge_is_told_only_to_the_trusted_pages_and_the_notch() {
+        let on = |label: &str, page: &str, server| {
+            knows_bridge(label, &page.parse().unwrap(), None, server)
+        };
+        let home = format!("{NEW}/");
+        for (label, page) in [
+            ("main", "tauri://localhost/index.html"),
+            ("main", home.as_str()),
+            ("notch", "tauri://localhost/index.html"),
+        ] {
+            assert!(on(label, page, Some(NEW)), "{label} {page}");
+        }
+        for (label, page, server) in [
+            ("main", format!("{OLD}/"), Some(NEW)),
+            ("main", home.clone(), None),
+            ("main", "https://evil.example/".into(), Some(NEW)),
+            ("notch", home.clone(), Some(NEW)),
+            ("notch", "https://evil.example/".into(), Some(NEW)),
+            ("other", "tauri://localhost/index.html".into(), Some(NEW)),
+            ("other", home.clone(), Some(NEW)),
+        ] {
+            assert!(!on(label, &page, server), "{label} {page} {server:?}");
+        }
+    }
+
     /// The real pairing steps ask the app's own checks (signing.rs is tested with a pretend app).
     #[test]
     fn the_real_pairing_steps_ask_the_apps_own_checks() {
@@ -2019,6 +2092,27 @@ mod tests {
             .unwrap();
         assert!(switch
             .contains("fnrestart_bridge(&mutself){self.desktop.bridge.restart_without_keys();}"));
+    }
+
+    #[test]
+    fn another_account_server_or_pairing_forgets_the_accepted_tools() {
+        for command in ["set_server_url", "end_agent_browser"] {
+            let body = command_body(command);
+            assert!(body.contains(".mcp_change.forget();"), "{body}");
+        }
+        assert!(command_body("desktop_signed_out").contains("end_agent_browser(&app);"));
+        let source: String = include_str!("computer_use_app.rs")
+            .split_whitespace()
+            .collect();
+        for change in [
+            "fnpaired(&self,pairing:Option<desktop_key::Pairing>)",
+            "fnunpaired(&self)",
+        ] {
+            let start = format!(
+                "{change}->Result<(),&'staticstr>{{self.agent_browser.stop();self.ensure_loaded();self.mcp_change.forget();"
+            );
+            assert!(source.contains(&start), "{change}");
+        }
     }
 
     #[test]

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/ask-tools.test.ts
+# expect-red: sends a question in its own words, or a fixed one, each Agent once
+diff --git a/apps/bridge/src/ask-tools.ts b/apps/bridge/src/ask-tools.ts
+--- a/apps/bridge/src/ask-tools.ts
++++ b/apps/bridge/src/ask-tools.ts
+@@ -69,7 +69,7 @@
+   const read = (input: unknown) => {
+     const parsed = askInput.safeParse(input);
+     if (!parsed.success || !parsed.data.to.every(id => listed.has(id))) return undefined;
+-    const targets = [...new Set(parsed.data.to)];
++    const targets = [...parsed.data.to];
+     if ('ask' in parsed.data && atOnce.has(parsed.data.ask) && targets.length > 1) return undefined;
+     return { ...parsed.data, to: targets };
+   };

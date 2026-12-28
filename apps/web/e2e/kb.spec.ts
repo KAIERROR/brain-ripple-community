@@ -68,7 +68,7 @@ async function seed(alice: Page, open = true, extra: { path: string; content: st
 
 async function search(page: Page, word: string, expected: number) {
   await fromMore(page, '知識庫');
-  await page.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: '知識庫', exact: true }).click();
+  await page.getByRole('navigation', { name: '工作區' }).locator('.sidebar-nav').getByRole('button', { name: '知識庫', exact: true }).click();
   await page.getByRole('searchbox', { name: '搜尋文字' }).fill(word);
   await page.getByRole('button', { name: '搜尋', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: '「' + word + '」共' })).toHaveText(`「${word}」共 ${String(expected)} 筆`);
@@ -79,30 +79,50 @@ async function search(page: Page, word: string, expected: number) {
   return results;
 }
 
-test('四圈看同一份知識庫：搜尋筆數只算讀得到的，外圈和更外圈看不到機密，核心圈看得到來源', async ({ browser }) => {
+test('資料夾設定前核心圈和內圈都搜到 0 筆，設定後兩人都搜得到機密文件，核心圈看得到來源', async ({ browser }) => {
   const alice = await signIn(browser, 'alice');
   const { bridgeId, sourceId, tag, word } = await seed(alice, false);
   try {
+    const bob = await signIn(browser, 'bob');
     // Until the folders are set up nobody finds a document, not even the core tier.
-    await search(await signIn(browser, 'bob'), word, 0);
-    await search(await signIn(browser, 'alice'), word, 0);
+    await search(bob, word, 0);
+    await search(alice, word, 0);
     await openFolders(alice, sourceId);
-    const expected: [Who, number][] = [['alice', 3], ['bob', 3], ['carol', 2], ['dave', 1]];
-    for (const [who, count] of expected) {
-      const page = who === 'alice' ? alice : await signIn(browser, who);
-      const results = await search(page, word, count);
-      await expect(results.getByRole('link', { name: '路線圖 ' + tag, exact: true })).toHaveCount(who === 'alice' || who === 'bob' ? 1 : 0);
-      if (who === 'dave') await expect(results.getByRole('link', { name: '操作手冊 ' + tag, exact: true })).toHaveCount(0);
+    // The same two pages: search() waits for the line to go from 0 to 3, so it never reads the results of the search before.
+    for (const page of [alice, bob]) {
+      const results = await search(page, word, 3);
+      await expect(results.getByRole('link', { name: '路線圖 ' + tag, exact: true })).toHaveCount(1);
     }
     await alice.getByRole('searchbox', { name: '搜尋文字' }).fill('');
     await expect(alice.getByRole('region', { name: '來源' })).toContainText('belltech/e2e-vault-' + tag);
+  } finally {
+    await alice.request.delete(bridgePaths.pair + '/' + bridgeId);
+  }
+});
+
+test('搜尋筆數只算讀得到的：外圈和更外圈搜不到機密文件，外圈的清單也沒有機密文件，也看不到來源', async ({ browser }) => {
+  const alice = await signIn(browser, 'alice');
+  const { bridgeId, tag, word } = await seed(alice);
+  try {
+    // All three documents are there to be found.
+    let results = await search(alice, word, 3);
+    await expect(results.getByRole('link', { name: '路線圖 ' + tag, exact: true })).toHaveCount(1);
+
     const carol = await signIn(browser, 'carol');
+    // The list comes before the search: the page has no results yet whose links could be taken for the list's.
     await fromMore(carol, '知識庫');
     await carol.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: '知識庫', exact: true }).click();
     await expect(carol.getByRole('link', { name: '公司公告 ' + tag, exact: true })).toBeVisible();
     await expect(carol.getByRole('link', { name: '操作手冊 ' + tag, exact: true })).toBeVisible();
     await expect(carol.getByRole('link', { name: '路線圖 ' + tag, exact: true })).toHaveCount(0);
     await expect(carol.getByRole('region', { name: '來源' })).toHaveCount(0);
+    results = await search(carol, word, 2);
+    await expect(results.getByRole('link', { name: '路線圖 ' + tag, exact: true })).toHaveCount(0);
+
+    results = await search(await signIn(browser, 'dave'), word, 1);
+    for (const title of ['路線圖 ', '操作手冊 ']) {
+      await expect(results.getByRole('link', { name: title + tag, exact: true })).toHaveCount(0);
+    }
   } finally {
     await alice.request.delete(bridgePaths.pair + '/' + bridgeId);
   }
@@ -115,7 +135,7 @@ test('來源的常駐清單：等核心圈設定的資料夾、分享名稱對�
   const { bridgeId, sourceId, tag } = await seed(alice, false, [stray]);
   const openKnowledge = async () => {
     await fromMore(alice, '知識庫');
-    await alice.getByRole('navigation', { name: '工作區' }).getByRole('button', { name: '知識庫', exact: true }).click();
+    await alice.getByRole('navigation', { name: '工作區' }).locator('.sidebar-nav').getByRole('button', { name: '知識庫', exact: true }).click();
   };
   try {
     await openKnowledge();

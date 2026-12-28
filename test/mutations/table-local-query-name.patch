@@ -1,0 +1,15 @@
+# test: apps/api/test/table-local-marks.integration.ts
+# expect-red: either mark of a table marks a run, also of a company-wide table that raises nothing else
+diff --git a/apps/api/src/tables.ts b/apps/api/src/tables.ts
+index 9a28254..6731a05 100644
+--- a/apps/api/src/tables.ts
++++ b/apps/api/src/tables.ts
+@@ -323,7 +323,7 @@ export function tableStore({ db, audit, sync }: TableStoreOptions) {
+       const levelNow = sql`(select t.data_level from data_tables t
+         where t.tenant_id = ${session.tenantId} and t.id = ${id} and not t.archived) as level_now`;
+       // The same for its mark: a run may add a row with words from the asker's computer in between.
+-      const localNow = sql`(select t.from_local_notes or t.name_from_local from data_tables t
++      const localNow = sql`(select t.from_local_notes from data_tables t
+         where t.tenant_id = ${session.tenantId} and t.id = ${id} and not t.archived) as local_now`;
+       const described = (await sql<{ columns: ColumnDef[]; level_now: string | null; local_now: boolean | null }>`
+           select ${levelNow}, ${localNow},

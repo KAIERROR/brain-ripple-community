@@ -1,0 +1,15 @@
+# test: apps/api/test/table-local-marks.integration.ts
+# expect-red: what a run copied from such a table into another one, before there were marks, marks the run that reads the copy
+diff --git a/apps/api/migrations/197-table-local-marks.sql b/apps/api/migrations/197-table-local-marks.sql
+index 8eccce6..82f4914 100644
+--- a/apps/api/migrations/197-table-local-marks.sql
++++ b/apps/api/migrations/197-table-local-marks.sql
+@@ -28,7 +28,7 @@ SET LOCAL row_security = off;
+ -- cannot be told either.
+ CREATE TEMP VIEW agent_table_writes AS
+   SELECT d.tenant_id, d.id AS table_id, a.action = 'table.created' AS named,
+-      t.id IS NULL OR t.local_touched OR t.local_notes_read AS local,
++      t.id IS NULL OR t.local_touched AS local,
+       CASE WHEN t.id IS NULL THEN d.created_at ELSE a.recorded_at END AS since
+     FROM data_tables d
+     JOIN audit_records a ON a.tenant_id = d.tenant_id AND a.object_id = d.id AND a.metadata ? 'task_id'

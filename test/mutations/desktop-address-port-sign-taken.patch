@@ -1,0 +1,14 @@
+# test: apps/desktop/src-tauri/tests/server_address.rs
+# expect-red: a port with a sign is refused
+diff --git a/apps/desktop/src-tauri/src/built_in_server.rs b/apps/desktop/src-tauri/src/built_in_server.rs
+index 0245744e..f6fc92ec 100644
+--- a/apps/desktop/src-tauri/src/built_in_server.rs
++++ b/apps/desktop/src-tauri/src/built_in_server.rs
+@@ -10,6 +10,5 @@ pub const LOOPBACK: &[&str] = &["localhost", "127.0.0.1"];
+ pub fn port_ok(port: Option<&str>) -> bool {
+     port.is_none_or(|port| {
+-        port.bytes().all(|byte| byte.is_ascii_digit())
+-            && port.parse::<u16>().is_ok_and(|port| port > 0)
++        port.parse::<u16>().is_ok_and(|port| port > 0)
+     })
+ }

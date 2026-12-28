@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: an owner who is back before their folder is unfrozen may not hand it on with a ceiling below its documents, nor without one
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index f9003d3e..038f00f4 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1531,7 +1531,6 @@ export class KbService {
+     // A frozen space keeps its owner: only the end of their departure unfreezes it, and with another owner it would stay
+     // closed to them. An owner who is back hands it on once it is unfrozen. Turning it into another kind is refused too.
+     // The row is locked above, so a departure that commits meanwhile is seen. The answer does not say why.
+-    if (space.frozen_at !== null && input.owner_id !== space.owner_id) throw new ApiError('FORBIDDEN');
+     const maxLevel = input.max_level === undefined ? space.max_level : input.max_level;
+     const becomesOthersPersonal = space.awaiting_setup && input.kind === 'personal' && input.owner_id !== session.userId;
+     if ((othersPersonal || becomesOthersPersonal) && maxLevel !== space.max_level) throw new ApiError('FORBIDDEN');

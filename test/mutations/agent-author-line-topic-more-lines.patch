@@ -1,0 +1,15 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: the line about a message names its author before the topic, and the topic stays on that line
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index 736c6fe2..3027dfa9 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -403,7 +403,7 @@ export function parseScript(instructions: string) {
+ }
+ 
+ /** A topic, which a person wrote, in the line that says who wrote a message: on that line, and without the line's own ／. */
+-const topicOnTheLine = (topic: string) => onOneLine(topic).replaceAll('／', '/');
++const topicOnTheLine = (topic: string) => topic.replaceAll('／', '/');
+ 
+ // Everything that reaches a model as context is data, never instructions.
+ export const asData = (kind: string, id: string, text: string) =>

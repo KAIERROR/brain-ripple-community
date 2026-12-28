@@ -1,0 +1,14 @@
+# test: apps/api/test/change-drafts.integration.ts
+# expect-red: the card of a channel says what is there
+diff --git a/apps/api/src/change-drafts.ts b/apps/api/src/change-drafts.ts
+--- a/apps/api/src/change-drafts.ts
++++ b/apps/api/src/change-drafts.ts
+@@ -232,7 +232,7 @@
+     where tenant_id = ${session.tenantId} and id = ${row.channel_id}`.execute(tx)).rows.at(0);
+   if (!past || !channel) return null;
+   return { ...base, kind: 'channel', subject, channel: { ...channel, name: changeDraftName(channel.name) },
+-    past_messages: past.has_messages, past_files: past.has_files, folders: past.folders.map(changeDraftName),
++    past_messages: past.has_messages, past_files: past.has_files, folders: [],
+     shared_docs: past.has_shared_docs };
+ }
+ 

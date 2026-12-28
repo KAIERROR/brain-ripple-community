@@ -11,6 +11,6 @@ index ce7f872..bab2409 100644
 -          {tab === 'computer' && (serverPage ? <ServerPageComputerUse grants={grants} />
 -            : <ComputerUseSettings desktop={desktop} grants={grants} />)}
 +          {tab === 'computer' && <ComputerUseSettings desktop={desktop} grants={grants} />}
-           {tab === 'extensions' && <ExtensionSettings desktop={desktop} />}
+           {tab === 'extensions' && <ExtensionSettings desktop={desktop} server={mcp} />}
            {tab === 'limits' && <WorkLimitsSettings desktop={desktop} />}
          </>

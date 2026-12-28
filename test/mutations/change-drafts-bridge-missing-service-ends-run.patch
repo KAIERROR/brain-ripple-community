@@ -1,0 +1,13 @@
+# test: apps/bridge/test/change-drafts-mcp.test.ts
+# expect-red: a service that has no such tools, or switched them off, is an answer
+diff --git a/apps/bridge/src/change-drafts-qa.ts b/apps/bridge/src/change-drafts-qa.ts
+--- a/apps/bridge/src/change-drafts-qa.ts
++++ b/apps/bridge/src/change-drafts-qa.ts
+@@ -67,7 +67,6 @@
+       if (response.ok) return schema.parse(await response.json());
+       const { status } = response;
+       // A service without the tools, or with them switched off again, and a task that ended: the run goes on without them.
+-      if (status === 403 || status === 404 || status === 409) return { outcome: 'unavailable' };
+       if (status === 400 || status === 413) return { outcome: 'bad_request' };
+       if (status === 429) return { outcome: 'busy' };
+       throw new HttpError(status, 'change draft tool → HTTP ' + String(status));

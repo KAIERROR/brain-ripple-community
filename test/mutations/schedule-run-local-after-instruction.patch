@@ -1,0 +1,14 @@
+# test: apps/api/test/dm-bridge.integration.ts
+# expect-red: a scheduled run stays not local after its owner adds an instruction to it
+diff --git a/apps/api/src/local-scope.ts b/apps/api/src/local-scope.ts
+index 0e392ff74..770b274df 100644
+--- a/apps/api/src/local-scope.ts
++++ b/apps/api/src/local-scope.ts
+@@ -55,7 +55,6 @@ export async function localClaim(tx: DbTransaction, session: DbSession, task: Lo
+ /** K-2 + K-3. Fail closed: any missing piece is false. */
+ async function isLocal(tx: DbTransaction, session: DbSession, task: LocalTask, agent: { kind: string; owner_id: string }) {
+   // A schedule's run is not local, also after its owner adds an instruction: a message of theirs under its request.
+-  if (task.origin !== 'person') return false;
+   if (task.origin_user_id !== session.userId || task.handoff.entry?.kind !== 'agent_dm') return false;
+   if ((agent.kind !== 'personal' && agent.kind !== 'staff') || agent.owner_id !== session.userId) return false;
+   return localTierNow(tx);

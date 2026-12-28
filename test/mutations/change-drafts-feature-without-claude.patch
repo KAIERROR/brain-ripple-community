@@ -1,0 +1,14 @@
+# test: apps/bridge/test/staff-plan.test.ts
+# expect-red: a Bridge announces the change-draft tools only where Claude can run them
+diff --git a/apps/bridge/src/staff-plan.ts b/apps/bridge/src/staff-plan.ts
+--- a/apps/bridge/src/staff-plan.ts
++++ b/apps/bridge/src/staff-plan.ts
+@@ -24,7 +24,7 @@
+ /** What this Bridge announces in its heartbeat, only when Claude is usable here: staff_plan_v1 when it can run a plan, and
+  *  change_drafts_v1, as only Claude gets those tools (codexCovers). */
+ export function bridgeFeatures(accounts: readonly Account[], staffPlan: StaffPlanEngine | undefined): BridgeFeature[] {
+-  if (!accounts.some(account => account.engine === 'claude')) return [];
++  if (!accounts.length) return [];
+   return [...(staffPlan ? ['staff_plan_v1' as const] : []), 'change_drafts_v1'];
+ }
+ 

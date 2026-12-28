@@ -46,3 +46,13 @@ const countedReads = [
   /^\/api\/attachments\/[^/]+$/,
   /^\/api\/search\/messages$/,
 ];
+
+/** More reads that use up the caller's limit: what a message can link to, the tables, one table, an Agent's memories,
+ *  the preview of a first folder setting. */
+countedReads.push(
+  /^\/api\/refs\/search$/,
+  /^\/api\/tables$/,
+  /^\/api\/tables\/[^/]+$/,
+  /^\/api\/agents\/[^/]+\/memories$/,
+  /^\/api\/kb\/sources\/[^/]+\/import-previews\/[^/]+$/,
+);

@@ -26,8 +26,10 @@ import { z } from 'zod';
 
 import type { ApprovalRevision, EditableDraft } from './approval-edit.ts';
 import { ApiFailure, apiFailure, approveRefusals, fetchWithLimits, refusalMessages, request } from './api.ts';
+import { heldChannelArchivedWords } from './cards/card-rules.ts';
 import { graphPath, graphSearch } from './graph-api.ts';
 import type { GraphApi } from './graph-api.ts';
+import type { SignedScope } from './human-press.ts';
 
 export type ScheduleRun = z.infer<typeof scheduleRun>;
 export type ScheduleCreateInput = z.input<typeof scheduleCreate>;
@@ -37,17 +39,21 @@ export type WebhookToken = z.infer<typeof webhookTokenResult>;
 export type ApprovalChoice = z.infer<typeof approvalDecision>['decision'];
 export type { DecisionCard, DecisionDetail, DecisionView, Schedule, Skill, TaskStreamEvent };
 
+/** The steps of a task that were read so far, and the number of the last event that was read. */
+export interface TaskStepsRead { after: number; steps: Extract<TaskStreamEvent, { type: 'step' }>[] }
+
 export interface S5aApi {
   graph?: GraphApi;
   /** Pending decision cards whose original asker is me. */
   decisionCards(): Promise<DecisionCard[]>;
   /** `proof` here and below: the desktop app's signature of this answer (human-press.ts signedByHuman). */
   answerDecisionCard(cardId: string, optionId: string, proof?: string): Promise<DecisionCard>;
-  /** 核准（可改字） on a held reply's card. refused: the server's recheck said not now (the card stays). */
+  /** 核准 on the card of a held reply or a held question. refused: the server's recheck said not now (the card stays);
+   *  a reason that this page does not know yet is still a refusal, never an error. */
   releaseHeldReply(cardId: string, body: string): Promise<{ card: DecisionCard; refused?: string | undefined }>;
   /** My A3 cards kept as drafts (status kept): resubmit once, or cancel the task. */
   keptApprovals(): Promise<Approval[]>;
-  decideApproval(approvalId: string, decision: ApprovalChoice, proof?: string): Promise<Approval>;
+  decideApproval(approvalId: string, decision: ApprovalChoice, proof?: string, scope?: SignedScope): Promise<Approval>;
   resubmitApproval(approvalId: string): Promise<Approval>;
   takeovers(): Promise<TakeoverCard[]>;
   resolveTakeover(cardId: string, result: 'done' | 'cancel', proof?: string): Promise<TakeoverCard>;
@@ -55,8 +61,9 @@ export interface S5aApi {
   approvalDraft?(approvalId: string): Promise<EditableDraft | null>;
   reviseApproval?(approvalId: string, revision: ApprovalRevision): Promise<Approval>;
   cancelTask(taskId: string): Promise<AgentTask>;
-  /** The task's steps (task_events), asker only. */
-  taskSteps(taskId: string): Promise<TaskStreamEvent[]>;
+  /** Reads on in the task's steps (task_events), asker only: page by page to the end, or until nobody wants it. It adds
+   *  each page to `read` as it comes, so what was read stays there when a later page cannot be read. */
+  taskSteps(taskId: string, read: TaskStepsRead, wanted: () => boolean): Promise<void>;
   decisions(view: 'current' | 'history'): Promise<DecisionView[]>;
   decision(id: string): Promise<DecisionDetail>;
   skills(): Promise<Skill[]>;
@@ -132,6 +139,8 @@ async function skillWrite(path: string, body: object, method: string) {
   return skillRecord.parse(await response.json());
 }
 
+const releaseAnswer = decisionCardReleaseResult.extend({ refused: z.string().optional() });
+
 export const httpS5aApi: S5aApi = {
   async decisionCards() {
     return decisionCardList.parse(await send(`${agentApiPaths.decisionCards}?status=pending`)).items;
@@ -142,15 +151,20 @@ export const httpS5aApi: S5aApi = {
       { ...messages, 404: '找不到這張決定卡，或只有提問的人可以回答。', 409: '這張決定卡已經回答過或過期了。' }, approveRefusals));
   },
   async releaseHeldReply(cardId, body) {
-    return decisionCardReleaseResult.parse(await request(agentApiPaths.releaseDecisionCard(id(cardId)),
-      decisionCardRelease.parse({ body }), 'POST',
-      { ...messages, 404: '找不到這張卡，或只有這個 Agent 的主人可以核准。', 409: '這張卡已經處理過或過期了。' }));
+    try {
+      return releaseAnswer.parse(await request(agentApiPaths.releaseDecisionCard(id(cardId)),
+        decisionCardRelease.parse({ body }), 'POST',
+        { ...messages, 404: '找不到這張卡，或只有這個 Agent 的主人可以核准。', 409: '這張卡已經處理過或過期了。' }));
+    } catch (problem) {
+      if (!(problem instanceof ApiFailure) || problem.code !== 'CHANNEL_ARCHIVED') throw problem;
+      throw new ApiFailure(problem.status, { [problem.status]: heldChannelArchivedWords }, problem.code);
+    }
   },
   async keptApprovals() {
     return approvalList.parse(await send(`${agentApiPaths.approvals}?status=kept`)).items;
   },
-  async decideApproval(approvalId, decision, proof) {
-    return approvalRecord.parse(await request(agentApiPaths.decideApproval(id(approvalId)), approvalDecision.parse({ decision, desktop_proof: proof }),
+  async decideApproval(approvalId, decision, proof, scope) {
+    return approvalRecord.parse(await request(agentApiPaths.decideApproval(id(approvalId)), approvalDecision.parse({ decision, scope, desktop_proof: proof }),
       'POST', { ...messages, 404: '找不到這張核准卡，或你不能決定它。', 409: '這張核准卡已經處理過或過期了。' }, approveRefusals));
   },
   async resubmitApproval(approvalId) {
@@ -172,10 +186,19 @@ export const httpS5aApi: S5aApi = {
     return taskRecord.parse(await request(agentApiPaths.cancelTask(id(taskId)), undefined, 'POST',
       { ...messages, 409: '這個工作已經結束，無法取消。' }));
   },
-  async taskSteps(taskId) {
-    const query = taskStreamQuery.parse({});
-    const search = new URLSearchParams({ after: String(query.after), limit: String(query.limit) });
-    return taskStreamPage.parse(await send(`${dmApiPaths.events(id(taskId))}?${search.toString()}`)).items;
+  async taskSteps(taskId, read, wanted) {
+    let more = true;
+    while (more && wanted()) {
+      const asked = taskStreamQuery.parse({ after: read.after, limit: 500 });
+      const search = new URLSearchParams({ after: String(asked.after), limit: String(asked.limit) });
+      const page = taskStreamPage.parse(await send(`${dmApiPaths.events(id(taskId))}?${search.toString()}`));
+      const last = page.items.at(-1)?.seq ?? asked.after;
+      if (last <= asked.after) return;
+      // Another reading of the same task may have added some of these in the meantime.
+      read.steps.push(...page.items.flatMap(item => item.type === 'step' && item.seq > read.after ? [item] : []));
+      read.after = Math.max(read.after, last);
+      more = page.has_more;
+    }
   },
   async decisions(view) {
     const query = decisionListQuery.parse({ view, limit: 100 });

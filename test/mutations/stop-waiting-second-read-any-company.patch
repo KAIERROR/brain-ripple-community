@@ -1,0 +1,14 @@
+# test: apps/api/test/stop-waiting-cards.integration.ts
+# expect-red: a card is stopped once when another company has a card with the same id
+diff --git a/apps/api/migrations/216-stop-waiting-cards-in-batches.sql b/apps/api/migrations/216-stop-waiting-cards-in-batches.sql
+--- a/apps/api/migrations/216-stop-waiting-cards-in-batches.sql
++++ b/apps/api/migrations/216-stop-waiting-cards-in-batches.sql
+@@ -75,7 +75,7 @@ CREATE FUNCTION br_stop_waiting_card_batch(p_everyone boolean)
+           LEFT JOIN LATERAL (SELECT e.actor_kind, e.occurred_at FROM dispatch_card_events e WHERE c.status = 'transfer_pending'
+             AND e.tenant_id = c.tenant_id AND e.card_id = c.id AND e.type = 'redo'
+             ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1) redo ON true
+-         WHERE c.tenant_id = v_tenant AND c.id = ANY (v_locked)
++         WHERE c.id = ANY (v_locked)
+            AND (c.status = 'needs_confirm'
+              OR (c.assignee_kind = 'agent' AND (
+                EXISTS (SELECT FROM agent_tasks t WHERE t.tenant_id = c.tenant_id AND t.dispatch_card_id = c.id

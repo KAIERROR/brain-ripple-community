@@ -19,6 +19,7 @@ import type { z } from 'zod';
 
 import { reactionRefused } from './agents-api.ts';
 import { ApiFailure, uploadFailure } from './api.ts';
+import { isHeldQuestion } from './cards/card-rules.ts';
 import { previewHash, revisionProblem, type ApprovalRevision, type EditableDraft, type EditableField } from './approval-edit.ts';
 import { readSkillMd } from './s5a-api.ts';
 import { mockRemoveWork } from './mock-work-removal.ts';
@@ -181,6 +182,19 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
       emit({ type: 'task.approval_requested', task_id: taskId, approval });
       return;
     }
+    if (body.includes('[MCP]')) {
+      const approval: Approval = {
+        id: next('apr'), tenant_id: tenant, task_id: taskId, agent_id: agent.id, origin_user_id: me.id,
+        action: 'mcp.mock.search', detail: 'MCP 工具（假資料）：在「示範筆記」搜尋「週報」。', status: 'pending',
+        decided_by: null, decided_at: null, created_at: now(), expires_at: new Date(Date.now() + 86400_000).toISOString(),
+      };
+      // As from the server: the list says which Mac opened it, the events below do not.
+      approvals.push({ ...approval, allow_tool_bridge_id: 'brg_mock' });
+      update(taskId, { status: 'awaiting_approval' });
+      emit({ type: 'approval.requested', approval });
+      emit({ type: 'task.approval_requested', task_id: taskId, approval });
+      return;
+    }
     if (body.includes('[A3]')) {
       const approval: Approval & { editable_fields: EditableField[] } = {
         id: next('apr'), tenant_id: tenant, task_id: taskId, agent_id: agent.id, origin_user_id: me.id,
@@ -246,6 +260,19 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
       emit({ type: 'decision_card.requested', card });
       return;
     }
+    if (body.includes('[提問]')) {
+      const card: DecisionCard = {
+        id: next('dcc'), task_id: taskId, agent_id: agent.id, origin_user_id: me.id, question: '這則 Agent 草稿涉及金額，你希望怎麼處理？',
+        options: [{ id: 'approve', label: '核准送出（可改字）', detail: '' }, { id: 'revise', label: '請 Agent 改寫', detail: '' }, { id: 'discard', label: '放棄這則發言', detail: '' }],
+        recommended: null, risk: '', speech_draft: '下個月的場地費 12,000 元要算在哪個專案？（假資料）', on_timeout: 'stay',
+        ask_agent_ids: agents.filter(other => other.id !== agent.id).slice(0, 1).map(other => other.id),
+        status: 'pending', answer: null, answered_at: null, due_at: new Date(Date.now() + 86400_000).toISOString(), created_at: now(),
+      };
+      cards.push(card);
+      update(taskId, { status: 'awaiting_decision' });
+      emit({ type: 'decision_card.requested', card });
+      return;
+    }
     if (body.includes('[慢]')) {
       for (let step = 1; step <= 30 && isOpen(taskId); step += 1) {
         const steer = steering.get(taskId)?.shift();
@@ -273,7 +300,11 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
     if (isOpen(taskId)) finish(agent.id, taskId, text);
   }
 
+  /** Every message as the page sent it, refused ones too. */
+  const requests: DmSend[] = [];
+
   return {
+    requests,
     agents: () => Promise.resolve(agents.map(agent => ({ ...agent }))),
     limits: (agentId: string) => Promise.resolve(limits(findAgent(agentId))),
     skills: (agentId: string) => { findAgent(agentId); return Promise.resolve([...(installedSkills.get(agentId) ?? [])]); },
@@ -285,6 +316,7 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
     pastAgents: () => Promise.resolve([{ agent_id: retiredId, last_message_at: '2026-11-20T03:01:00.000Z' }]),
 
     send(agentId: string, raw: DmSend): Promise<DmSendResult> {
+      requests.push(raw);
       const parsed = dmSend.safeParse(raw);
       if (!parsed.success) return Promise.reject(new ApiFailure(400));
       if (parsed.data.body.includes('[送出失敗]')) return Promise.reject(new ApiFailure(500));
@@ -321,6 +353,7 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
         error_kind: null, error_message: null, run_record_id: null, created_at: stamp, updated_at: stamp,
         executor: { runtime: 'bridge', bridge_id: null, engine: null, account: null, model_used: null },
         action_ceiling: action, message_id: message.id, progress: null,
+        action_level_chosen: input.advanced?.action_level !== undefined, skill_id: input.skill_id ?? null,
         handoff: {
           version: 1, id: next('hnd'), tenant_id: tenant, origin_user_id: me.id, hop: 1, to_agent_id: agentId,
           chain: [{ kind: 'user', id: me.id }, { kind: 'agent', id: agentId }], action_level: action, data_level: data,
@@ -481,11 +514,11 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
       return Promise.resolve(card);
     },
 
-    /** 核准（可改字） on a held reply's card (fake: always goes out, no channel message changes). */
+    /** 核准 on a held reply's or a held question's card (fake: always goes out, no channel message changes). */
     releaseHeldReply(cardId: string, body: string, by = me.id) {
       const index = cards.findIndex(card => card.id === cardId);
       const found = cards[index];
-      if (found?.origin_user_id !== by || !found.held_message_id) return Promise.reject(new ApiFailure(404));
+      if (found?.origin_user_id !== by || (!found.held_message_id && !isHeldQuestion(found))) return Promise.reject(new ApiFailure(404));
       if (found.status !== 'pending' || !body.trim()) return Promise.reject(new ApiFailure(409));
       const card: DecisionCard = { ...found, status: 'answered', answer: { option_id: 'approve', note: '' }, answered_at: now() };
       cards[index] = card;

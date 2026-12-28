@@ -2,15 +2,15 @@
 # expect-red: table_update: the current row that stale_row hands back marks the task when the table is narrower
 # expect-red: a task that has read company-wide tables only is not marked, and may write to company-wide tables
 diff --git a/apps/api/src/tables-agent.ts b/apps/api/src/tables-agent.ts
-index 7a53f76..935ee45 100644
+index 401889e..6f4c009 100644
 --- a/apps/api/src/tables-agent.ts
 +++ b/apps/api/src/tables-agent.ts
-@@ -41,7 +41,7 @@ const rank = (level: string) => dataLevelRank[level as DataLevel];
+@@ -44,7 +44,7 @@ const rank = (level: string) => dataLevelRank[level as DataLevel];
   * A table that not the whole company reads: a channel's or a person's own. Like a document outside the company space,
   * reading it, its name and its columns included, marks the task.
   */
 -export const narrowTable = (table: Pick<TableRecord, 'scope'>) => table.scope !== 'tenant';
 +export const narrowTable = (table: Pick<TableRecord, 'scope'>) => Boolean(table.scope);
+ /** A table that holds words from its writer's own computer: reading its rows or its columns marks the task (local_notes_read). */
+ const localTable = (table: Pick<TableRecord, 'from_local_notes' | 'name_from_local'>) => table.from_local_notes || table.name_from_local;
  /**
-  * A task with any of the three marks writes only to the asker's own personal tables, which nobody else can open. A mark
-  * does not say who may read what it came from, so a channel never counts.

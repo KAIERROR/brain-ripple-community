@@ -1,0 +1,14 @@
+# test: apps/web/src/audit/use-audit-records.test.tsx
+# expect-red: a search left while older records were on their way starts over when it is chosen again
+diff --git a/apps/web/src/audit/use-audit-records.ts b/apps/web/src/audit/use-audit-records.ts
+index 5486a7789..c07e9d993 100644
+--- a/apps/web/src/audit/use-audit-records.ts
++++ b/apps/web/src/audit/use-audit-records.ts
+@@ -37,7 +37,6 @@ export function useAuditRecords(api: AuditRecordsApi, search: AuditSearch): Audi
+     },
+     initialPageParam: undefined as string | undefined,
+     getNextPageParam: page => page.next_cursor ?? undefined,
+-    gcTime: 0,
+     refetchOnWindowFocus: false,
+   });
+   // A refusal also takes the pages that were listed before it off the list.

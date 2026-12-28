@@ -1,0 +1,14 @@
+# test: apps/api/test/mcp-changes.integration.ts
+# expect-red: a confirm sent again after its answer was lost keeps the one accept and its time
+diff --git a/apps/api/src/mcp-routes.ts b/apps/api/src/mcp-routes.ts
+--- a/apps/api/src/mcp-routes.ts
++++ b/apps/api/src/mcp-routes.ts
+@@ -94,7 +94,7 @@
+     if (!old) {
+       await sql`insert into mcp_tools_accepted (tenant_id, user_id, server_key, tool, schema_hash)
+         values (${tenantId}, ${userId}, ${change.server_key}, ${tool}, ${schema_hash})`.execute(tx);
+-    } else if (old.schema_hash !== schema_hash || !old.enabled || !server?.enabled) {
++    } else {
+       if (old.schema_hash !== schema_hash) changed.push(tool);
+       await sql`update mcp_tools_accepted set schema_hash = ${schema_hash}, enabled = true, accepted_at = now()
+         where tenant_id = ${tenantId} and user_id = ${userId} and server_key = ${change.server_key} and tool = ${tool}`.execute(tx);

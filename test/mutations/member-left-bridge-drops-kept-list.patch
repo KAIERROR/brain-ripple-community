@@ -1,5 +1,5 @@
 # test: apps/bridge/test/member-left.test.ts
-# expect-red: a place that cannot be deleted
+# expect-red: a place that cannot be deleted: the others still go, and the Bridge says what is left
 diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
 index 702aeb9..e0c2d3d 100644
 --- a/apps/bridge/src/cli.ts

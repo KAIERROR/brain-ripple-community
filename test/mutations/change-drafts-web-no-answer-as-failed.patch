@@ -1,0 +1,14 @@
+# test: apps/web/src/change-drafts.test.tsx
+# expect-red: no answer to a press is said as not known
+diff --git a/apps/web/src/change-drafts.tsx b/apps/web/src/change-drafts.tsx
+--- a/apps/web/src/change-drafts.tsx
++++ b/apps/web/src/change-drafts.tsx
+@@ -99,7 +99,7 @@
+       keep(await send());
+     } catch (problem) {
+       // A gateway's answer (502, 504) or none at all says nothing about whether the change went through.
+-      if (!(problem instanceof ApiFailure) || (problem.status >= 500 && problem.status !== 503)) {
++      if (problem instanceof ApiFailure && (problem.status >= 500 && problem.status !== 503)) {
+         keep({ view, result: 'unsure', text: unsureText });
+         reload();
+         throw new Error(unsureText, { cause: problem });

@@ -1,0 +1,15 @@
+# test: apps/api/test/company-drive.integration.ts
+# expect-red: a long folder comes in pages that together have every file once
+diff --git a/apps/api/src/company-drive.ts b/apps/api/src/company-drive.ts
+index 9ae0f4aea..d365b4f9b 100644
+--- a/apps/api/src/company-drive.ts
++++ b/apps/api/src/company-drive.ts
+@@ -108,7 +108,7 @@ export function fixtureCompanyDrive(files: readonly FixtureCompanyFile[], pageSi
+       const from = page === null ? 0 : Number(page);
+       if (!Number.isInteger(from) || from < 0) throw new DriveUnavailableError('drive_error');
+       const to = from + pageSize;
+-      return { files: inside.slice(from, to).map(view), next: to < inside.length ? String(to) : null };
++      return { files: inside.slice(from, to).map(view), next: null };
+     }),
+     stat: (link, fileId) => answer(() => {
+       const item = find(link, fileId);

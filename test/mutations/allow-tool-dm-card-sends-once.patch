@@ -1,0 +1,15 @@
+# test: apps/web/src/sign-cards.test.tsx
+# expect-red: 對話裡的核准卡：整段對話允許一個工具，簽的和送的都是 conversation_tool
+diff --git a/apps/web/src/agent-thread/inline-decision.tsx b/apps/web/src/agent-thread/inline-decision.tsx
+index e2317c6fe..e9f6bd8a8 100644
+--- a/apps/web/src/agent-thread/inline-decision.tsx
++++ b/apps/web/src/agent-thread/inline-decision.tsx
+@@ -94,7 +94,7 @@ export function InlineDecision({ kind, card, title, caption, detail, rows, detai
+         ))}
+       </div>
+       {canDecide && <AllowTool card={card} disabled={busy}
+-        onPress={human => { press('approve', human, proof => onDecide('approve', proof, 'conversation_tool')); }} />}
++        onPress={human => { press('approve', human, proof => onDecide('approve', proof)); }} />}
+       {error && <p className="error" role="alert">{error}</p>}
+     </section>
+   );

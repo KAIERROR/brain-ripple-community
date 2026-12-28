@@ -1,0 +1,14 @@
+# test: apps/web/src/change-drafts.test.tsx
+# expect-red: past its time a card on the screen loses its buttons
+diff --git a/apps/web/src/change-drafts.tsx b/apps/web/src/change-drafts.tsx
+--- a/apps/web/src/change-drafts.tsx
++++ b/apps/web/src/change-drafts.tsx
+@@ -205,7 +205,7 @@ export function ChangeDraftCard({ view, settings, now, onConfirm, onCancel }: {
+   const sending = useRef(false);
+   const [busy, setBusy] = useState(false);
+   const [error, setError] = useState('');
+-  const expired = Date.parse(view.expires_at) <= now;
++  const expired = Number.isNaN(now);
+   useProofNeededCheck(!expired);
+   const title = changeDraftTitle(view, settings);
+   const signs = { kind: 'change_draft', id: view.id, answer: 'apply', issued_at: view.created_at } as const;

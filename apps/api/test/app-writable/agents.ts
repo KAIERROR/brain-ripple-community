@@ -123,6 +123,8 @@ export default [
       br_post_agent_message: 'only calls br_refresh_agent_status for each asked Agent that got a reply task and ' +
         'reads agent_tasks.status of the asking task; never reads this column',
       br_count_agent_mentions: 'only names agent_tasks.status (k.status), not this column',
+      br_create_change_draft: 'only names staff_change_drafts.status (d.status = open); from agents it reads kind and ' +
+        'owner_id, not this column',
       br_make_computer_use_grant: 'only names approvals.status (p.status = approved), never agents.status; ' + ownAgentOnly,
       br_make_mcp_grant: 'only names approvals.status (p.status = approved), never agents.status; ' + ownAgentOnly,
       br_dispatch_party: 'only names dispatch_cards.status (needs_confirm, stopped) and agents a.id and ' +

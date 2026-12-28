@@ -1,0 +1,14 @@
+# test: packages/contracts/src/mcp-identity.test.ts
+# expect-red: is the one the App signs: a website with two tools
+diff --git a/packages/contracts/src/mcp-identity.ts b/packages/contracts/src/mcp-identity.ts
+--- a/packages/contracts/src/mcp-identity.ts
++++ b/packages/contracts/src/mcp-identity.ts
+@@ -431,7 +431,7 @@
+  */
+ export function mcpChangeFingerprint(change: McpChangeContent) {
+   return sha256(canonicalJson(change.op === 'accept'
+-    ? { op: change.op, server: { name: change.server.name, transport: change.server.transport, target: change.server.target },
++    ? { op: change.op, server: { name: change.server.name, transport: change.server.transport },
+         tools: change.tools.map(({ tool, schema_hash }) => ({ tool, schema_hash })) }
+     : { op: change.op, server_key: change.server_key, tool: change.tool, schema_hash: change.schema_hash }));
+ }

@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-sync-limits.integration.ts
+# expect-red: a transaction of the permission sync has a statement limit unless told otherwise; its pool has none
+# expect-red: a push whose statement takes too long is cut off and its object stays pending
+diff --git a/apps/api/src/authz-sync-limits.ts b/apps/api/src/authz-sync-limits.ts
+--- a/apps/api/src/authz-sync-limits.ts
++++ b/apps/api/src/authz-sync-limits.ts
+@@ -50,7 +50,6 @@
+         clearTimeout(timer);
+         // The caller has gone on without it: its turn in the queue of the pool ends here.
+         if (hasGivenUp) throw new Error('given up');
+-        await limitStatements(tx, statementMs);
+         return operation(tx);
+       }).finally(() => { clearTimeout(timer); }).then(resolve, reject);
+     });

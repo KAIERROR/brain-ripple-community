@@ -1,0 +1,15 @@
+# test: apps/api/test/table-local-marks.integration.ts
+# expect-red: only the owner's runs that had not ended five minutes before the first such words are taken as their readers
+diff --git a/apps/api/migrations/197-table-local-marks.sql b/apps/api/migrations/197-table-local-marks.sql
+index 8eccce6..30cf71f 100644
+--- a/apps/api/migrations/197-table-local-marks.sql
++++ b/apps/api/migrations/197-table-local-marks.sql
+@@ -29,7 +29,7 @@ SET LOCAL row_security = off;
+ CREATE TEMP VIEW agent_table_writes AS
+   SELECT d.tenant_id, d.id AS table_id, a.action = 'table.created' AS named,
+       t.id IS NULL OR t.local_touched OR t.local_notes_read AS local,
+-      CASE WHEN t.id IS NULL THEN d.created_at ELSE a.recorded_at END AS since
++      d.created_at AS since
+     FROM data_tables d
+     JOIN audit_records a ON a.tenant_id = d.tenant_id AND a.object_id = d.id AND a.metadata ? 'task_id'
+       AND a.action IN ('table.created', 'table.rows_added', 'table.row_updated')

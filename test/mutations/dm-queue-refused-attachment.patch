@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a message is not queued with an attachment that was refused
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index d445bef..5506cff 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -454,7 +454,6 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+     if (busy || ahead) {
+       // While the Agent works, Enter queues the text; 「好」 is a queued instruction, never an approval.
+       if (uploading) { setError(queueWords.uploading); return; }
+-      if (files.some(file => file.status === 'rejected')) { setError(queueWords.rejected); return; }
+       if (lostAction || lostData) return;
+       if (lostChannel) { setError(queueWords.noChannel); return; }
+       if (screen === 'A4' && isApprovalWord(body)) setHint('打字回覆不算核准，請用核准卡上的按鈕。');

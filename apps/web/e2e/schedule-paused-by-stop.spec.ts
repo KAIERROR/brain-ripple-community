@@ -3,7 +3,7 @@
 import { scheduleApiPaths } from '@brain-ripple/contracts/schedules';
 import type { Schedule } from '@brain-ripple/contracts/schedules';
 import { expect, test } from '@playwright/test';
-import { fromMore, sidebar } from './nav.ts';
+import { fromMore, sidebar, signInHere } from './nav.ts';
 
 test('a schedule paused by a stop says why on its card, and stays off', async ({ page }) => {
   const info = test.info();
@@ -24,7 +24,7 @@ test('a schedule paused by a stop says why on its card, and stays off', async ({
     await route.fulfill({ json: { items: [paused] } });
   });
   await page.goto(String(info.config.metadata['webUrl']));
-  await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
+  await signInHere(page);
   await expect(sidebar(page)).toBeVisible();
   await fromMore(page, '排程');
   const card = page.getByRole('article', { name: '排程：假資料：每天整理進度' });

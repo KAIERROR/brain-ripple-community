@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, test } from 'vitest';
-import { declaredTests, findTest, kindOf, mustFail, parseHeader, plan, readSwift, runItems, sources, split, summarize } from './mutation-check.mjs';
+import { declaredTests, findTest, kindOf, mustFail, parseHeader, partOf, plan, readPart, readSwift, runItems, runOnce, sources, split, summarize } from './mutation-check.mjs';
 
 const repository = fileURLToPath(new URL('..', import.meta.url));
 const script = path.join(repository, 'scripts/mutation-check.mjs');
@@ -220,6 +220,58 @@ describe('what a patch may change', () => {
     const repo = project();
     repo.add('a.patch', header() + change(repo, file, (text) => text + '// more\n'));
     expect(why(repo)).toContain(reason);
+  });
+  describe('a patch that main already has', () => {
+    const other = 'packages/demo/src/other.mjs';
+    const changes = `diff --git a/${other} b/${other}\n--- a/${other}\n+++ b/${other}\n@@ -1 +1 @@\n-export const other = 1;\n+export const other = 2;\n`;
+    test.each(['changes', 'list'])('keeps a file this branch leaves alone when only its header changes (--from %s)', (from) => {
+      const repo = project({ 'test/mutations/known.patch': header() + changes });
+      repo.add('known.patch', header(guardTest, 'the label is right') + changes);
+      if (from === 'list') list(repo, 'test/mutations/known.patch\n');
+      const { items, problems } = plan(repo.root, 'main', from);
+      expect(problems).toEqual([]);
+      expect(items.map(({ name, expect: names, files, kept }) => [name, names, files, kept])).toEqual([['test/mutations/known.patch', ['the label is right'], [other], true]]);
+    });
+    test('says so in the plan, and not for a patch of a file this branch changes', () => {
+      const repo = project({ 'test/mutations/known.patch': header() + changes });
+      repo.add('known.patch', header(guardTest, 'the label is right') + changes);
+      repo.add('a.patch', header() + change(repo, guard, without(noGuard)));
+      expect(plan(repo.root, 'main', 'changes').items.find(({ name }) => name === 'test/mutations/a.patch')).not.toHaveProperty('kept');
+      const result = spawnSync(process.execPath, [script, 'plan', '--base', 'main', '--from', 'changes'], { cwd: repo.root, encoding: 'utf8', env });
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain('  test/mutations/known.patch -> packages/demo/src/guard.test.mjs\n'
+        + '    header-only: test/mutations/known.patch may change files this branch leaves alone, because main has the same changes\n');
+      expect(result.stdout.match(/header-only/g)).toHaveLength(1);
+    });
+    test.each([
+      ['what the patch does', changes.replace('= 2', '= 3')],
+      ['only white space at the end of a line', changes.replace('= 2;\n', '= 2; \n')],
+    ])('refuses the file again when the branch also changes %s', (_, changed) => {
+      const repo = project({ 'test/mutations/known.patch': header() + changes });
+      repo.add('known.patch', header(guardTest, 'the label is right') + changed);
+      expect(why(repo)).toContain(`only change files this branch changes, not "${other}"`);
+    });
+    test('refuses the file when the branch lists the patch but leaves it alone', () => {
+      const repo = project({ 'test/mutations/known.patch': header() + changes });
+      list(repo, 'test/mutations/known.patch\n');
+      expect(why(repo, 'list')).toContain(`only change files this branch changes, not "${other}"`);
+    });
+    test('refuses the file again when the branch also changes the test file of the patch', () => {
+      const repo = project({ 'test/mutations/known.patch': header() + changes, [apiTest]: "import { test } from 'node:test';\nvoid test('outer', () => {});\n" });
+      repo.add('known.patch', header(apiTest, 'outer') + changes);
+      expect(why(repo)).toContain(`only change files this branch changes, not "${other}"`);
+    });
+    test('refuses it as a new patch under another name', () => {
+      const repo = project({ 'test/mutations/known.patch': header() + changes });
+      repo.add('copy.patch', header() + changes);
+      expect(why(repo)).toContain(`only change files this branch changes, not "${other}"`);
+    });
+    test('refuses it when the branch renames it', () => {
+      const repo = project({ 'test/mutations/known.patch': header() + changes });
+      repo.git('mv', 'test/mutations/known.patch', 'test/mutations/renamed.patch');
+      repo.commit();
+      expect(why(repo)).toContain(`only change files this branch changes, not "${other}"`);
+    });
   });
   test.each([
     ['a new file', () => `diff --git a/packages/demo/src/new.mjs b/packages/demo/src/new.mjs\nnew file mode 100644\n--- /dev/null\n${add}`, 'unexpected "new file mode 100644"'],
@@ -630,6 +682,64 @@ describe('the list of a check/ branch', () => {
   });
 });
 
+describe('every patch, a part at a time', () => {
+  const other = 'packages/demo/src/other.mjs';
+  const otherTest = 'packages/demo/src/other.test.mjs';
+  const names = Array.from({ length: 900 }, (_, i) => `test/mutations/patch-${String(i)}.patch`);
+  test('a patch is always in the same part, and every part gets about as many', () => {
+    expect(names.map((name) => partOf(name, 9))).toEqual(names.map((name) => partOf(name, 9)));
+    const sizes = Array.from({ length: 9 }, (_, i) => names.filter((name) => partOf(name, 9) === i + 1).length);
+    expect(sizes.reduce((sum, size) => sum + size, 0)).toBe(900);
+    for (const size of sizes) expect(Math.abs(size - 100)).toBeLessThan(35);
+    expect(names.every((name) => partOf(name, 1) === 1)).toBe(true);
+  });
+  test.each(['', '0/5', '6/5', '1/0', '1', '1/5 ', ' 1/5', '10/12', '1/5/5'])('refuses the part "%s"', (part) => {
+    expect(() => readPart(part)).toThrow('not a part');
+  });
+  test('takes the patches of one part, also of files the branch does not change, and every patch is in one part', () => {
+    const repo = project({ [otherTest]: "import { expect, test } from 'vitest';\nimport { other } from './other.mjs';\ntest('one', () => { expect(other).toBe(1); });\n" });
+    repo.add('a.patch', header() + change(repo, guard, without(noGuard)));
+    repo.add('b.patch', header(otherTest, 'one') + change(repo, other, (text) => text.replace('1', '2')));
+    repo.add('c.patch', header(otherTest, 'one') + change(repo, other, (text) => text.replace('1', '3')));
+    const { items, problems } = plan(repo.root, 'HEAD', 'all', '1/1');
+    expect(items.map(({ name }) => name)).toEqual(['test/mutations/a.patch', 'test/mutations/b.patch', 'test/mutations/c.patch']);
+    // The one that came with the project has no header.
+    expect(problems.map(({ name }) => name)).toEqual(['test/mutations/old.patch']);
+    // Only every patch is free of the rule on the files of the branch.
+    expect(why(repo)).toContain('only change files this branch changes');
+    const parts = ['1/4', '2/4', '3/4', '4/4'].map((part) => plan(repo.root, 'HEAD', 'all', part));
+    const named = (part) => [...part.items, ...part.problems].map(({ name }) => name);
+    expect(parts.flatMap(named).sort()).toEqual([...items, ...problems].map(({ name }) => name).sort());
+    // From the name of the patch alone, so the many patches of one test file do not all land in one part.
+    expect(parts.map((part) => named(part).map((name) => name.slice('test/mutations/'.length)))).toEqual([['a.patch', 'c.patch'], [], ['b.patch', 'old.patch'], []]);
+  });
+  test('a patch that cannot run counts as failed, and the others are still planned', () => {
+    const repo = project();
+    repo.add('a.patch', header() + change(repo, guard, without(noGuard)));
+    const output = path.join(repo.root, 'node-output');
+    const result = spawnSync(process.execPath, [script, 'plan', '--base', 'HEAD', '--from', 'all', '--part', '1/1'], { cwd: repo.root, encoding: 'utf8', env: { ...env, GITHUB_OUTPUT: output } });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('FAIL "test/mutations/old.patch"');
+    expect(result.stdout).toContain('1 checks\n1 more cannot run, and count as failed\n');
+    expect(readFileSync(output, 'utf8')).toMatch(/^count=2\ngroups=\[\{"group":1,"env":"unit"\}\]\n/);
+  });
+  test.each([
+    ['every patch without a part', ['--from', 'all']],
+    ['a part of the changes', ['--from', 'changes', '--part', '1/2']],
+    ['a part that is not one', ['--from', 'all', '--part', '3/2']],
+  ])('refuses %s', (_, options) => {
+    const repo = project();
+    const result = spawnSync(process.execPath, [script, 'plan', '--base', 'HEAD', ...options], { cwd: repo.root, encoding: 'utf8', env });
+    expect([result.status, result.stdout]).toEqual([1, expect.stringMatching(/^FAIL (?:usage|not a part)/)]);
+  });
+  test('one run of a test file as it is, for the repeated runs', { timeout: slow }, async () => {
+    const repo = project();
+    const { code, tests } = await runOnce(repo.root, guardTest, { env, database: (root, given, use) => use() });
+    expect(code).toBe(0);
+    expect(tests.map(({ title, state }) => [title, state])).toEqual([['a guest is refused', 'passed'], ['an admin is let in', 'passed'], ['the label is right', 'passed']]);
+  });
+});
+
 describe('groups and the one result', () => {
   const workflow = (file) => readFileSync(path.join(repository, '.github/workflows', file), 'utf8').replace(/^\s*#.*$/gm, '');
   const many = (count, kind, seconds, testFile = kind) => Array.from({ length: count }, (_, i) => ({ name: `${testFile}-${String(i)}`, test: testFile, env: kind, seconds }));
@@ -720,11 +830,11 @@ describe('groups and the one result', () => {
     expect([own, listed].map((text) => /^name: (.*)$/m.exec(text)?.[1])).toEqual(['Mutations', 'Listed checks']);
     expect(listed).toContain("on:\n  push:\n    branches: ['check/**']\n\n");
     expect(own).not.toMatch(/^ {2}push:/m);
-    expect(own).toContain("name: ${{ inputs.listed && 'result' || 'mutations' }}");
+    expect(own).toContain("name: ${{ (inputs.listed || inputs.part) && 'result' || 'mutations' }}");
   });
   test('the workflow passes on the result of as many groups as there can be', () => {
     const used = workflow('mutations.yml');
-    const all = Array.from({ length: Math.max(sources.changes.groups, sources.list.groups) }, (_, i) => 'done_' + String(i + 1));
+    const all = Array.from({ length: Math.max(...Object.values(sources).map(({ groups }) => groups)) }, (_, i) => 'done_' + String(i + 1));
     // Once in the Ubuntu job and once in the macOS job.
     expect([...used.matchAll(/steps\.run\.outputs\.(done_\d+)/g)].map((match) => match[1])).toEqual([...all, ...all]);
     expect([...used.matchAll(/needs\.run\.outputs\.(done_\d+)/g)].map((match) => match[1])).toEqual(all);

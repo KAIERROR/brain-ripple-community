@@ -2,24 +2,24 @@
 # expect-red: an A1 task reads as its asker and raises its level, but writes nothing (needs_level)
 # expect-red: an A2 task writes as its asker, never below its level, and the audit names the agent and the task
 diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
-index e3aaf55b..1ecd5a9f 100644
+index 8f58428..bce202e 100644
 --- a/apps/api/src/kb-routes.ts
 +++ b/apps/api/src/kb-routes.ts
-@@ -784,7 +784,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
-         const row = await heldTask(tx, { session, bridgeId }, taskId);
+@@ -811,7 +811,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
          return { dataLevel: row.data_level, actionCeiling: ceilingOf(row), limited: row.limited_touched ?? false,
            localNotes: row.local_notes_read ?? false,
--          local: row.local_touched ?? false, raise: (level, narrow) => raiseLocked(tx, session, row, level, 'table', narrow) };
-+          local: row.local_touched ?? false, raise: (level, narrow) => raiseLocked(tx, session, row, level, 'kb', narrow) };
+           local: row.local_touched ?? false,
+-          raise: (level, narrow, fromLocal) => raiseLocked(tx, session, row, level, 'table', narrow, fromLocal) };
++          raise: (level, narrow, fromLocal) => raiseLocked(tx, session, row, level, 'kb', narrow, fromLocal) };
        };
      const tableId = (c: { req: { param: (name: 'tableId') => string | undefined } }) => idParam(DataTableId, c.req.param('tableId'));
      routes.post('/tasks/:taskId/tables/list', async (c) => {
-@@ -807,7 +807,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
+@@ -835,7 +835,7 @@ export function kbQaBridgeRoutes({ kb, orchestrator, tokenLookup, drive, audit,
        const task = await claimedTask(c, taskId);
        tables.takeRead(task);
-       const { page, level, narrow } = await tables.query(task, tableId(c), await parseBody(c.req.raw, tableQaQuery));
--      await raiseLevel(c, taskId, [level], 'table', [], [], narrow);
-+      await raiseLevel(c, taskId, [level], 'kb', [], [], narrow);
+       const { page, level, narrow, local } = await tables.query(task, tableId(c), await parseBody(c.req.raw, tableQaQuery));
+-      await raiseLevel(c, taskId, [level], 'table', [], [], narrow, local);
++      await raiseLevel(c, taskId, [level], 'kb', [], [], narrow, local);
        return c.json(tableQaPage.parse(page));
      });
      routes.post('/tasks/:taskId/tables/:tableId/rows', async (c) => {

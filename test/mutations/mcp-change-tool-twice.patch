@@ -1,0 +1,14 @@
+# test: packages/contracts/src/contracts.test.ts
+# expect-red: an MCP change names every tool once with its format, and turning a server off can only say off
+diff --git a/packages/contracts/src/desktop.ts b/packages/contracts/src/desktop.ts
+--- a/packages/contracts/src/desktop.ts
++++ b/packages/contracts/src/desktop.ts
+@@ -103,7 +103,7 @@
+     transport: z.enum(['stdio', 'http', 'sse']),
+     target: z.string().min(1).max(2000),
+   }),
+-  tools: mcpAcceptedTool.array().max(500).refine(tools => new Set(tools.map(one => one.tool)).size === tools.length),
++  tools: mcpAcceptedTool.array().max(500),
+ });
+ 
+ const ownText = {

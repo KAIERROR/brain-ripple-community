@@ -1,0 +1,14 @@
+# test: apps/bridge/test/ask-tools.test.ts
+# expect-red: refuses an Agent that is not on the list
+diff --git a/apps/bridge/src/ask-tools.ts b/apps/bridge/src/ask-tools.ts
+--- a/apps/bridge/src/ask-tools.ts
++++ b/apps/bridge/src/ask-tools.ts
+@@ -68,7 +68,7 @@
+   let answered = 0;
+   const read = (input: unknown) => {
+     const parsed = askInput.safeParse(input);
+-    if (!parsed.success || !parsed.data.to.every(id => listed.has(id))) return undefined;
++    if (!parsed.success) return undefined;
+     const targets = [...new Set(parsed.data.to)];
+     if ('ask' in parsed.data && atOnce.has(parsed.data.ask) && targets.length > 1) return undefined;
+     return { ...parsed.data, to: targets };

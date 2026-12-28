@@ -1,0 +1,14 @@
+# test: apps/web/src/shortcut-list.test.tsx
+# expect-red: a keyboard that writes Latin letters: what the key writes counts, not its place
+diff --git a/apps/web/src/shortcuts.ts b/apps/web/src/shortcuts.ts
+index 68770b560..162bb41bc 100644
+--- a/apps/web/src/shortcuts.ts
++++ b/apps/web/src/shortcuts.ts
+@@ -25,7 +25,6 @@ export const holdKey = () => onMac() ? '⌘' : 'Ctrl';
+  * (ㄥ on the / key of a Zhuyin keyboard). */
+ function keyOf({ key = '', code = '' }: KeyPress) {
+   const written = key.toLowerCase();
+-  if (written.length !== 1 || written.charCodeAt(0) < 0x80) return written;
+   return code === 'Slash' ? '/' : /^Key([A-Z])$/.exec(code)?.[1]?.toLowerCase() ?? written;
+ }
+ 

@@ -21,6 +21,7 @@ import { fakeEngines, fakeStaffPlan } from './fake.ts';
 import { bridgeFeatures, claudeStaffPlan, staffPlanExecution } from './staff-plan.ts';
 import { repoKey, runKnowledgeSync } from './kb-sync.ts';
 import { driveQaTools, fixtureRepoTools, ghRepoTools, kbQaTools } from './kb-qa.ts';
+import { changeDraftTools } from './change-drafts-qa.ts';
 import { memoryQaTools } from './memory-qa.ts';
 import { tableQaTools } from './tables-qa.ts';
 import { closeUserMcps } from './user-mcp-connect.ts';
@@ -104,7 +105,7 @@ const agentBrowser = cuaDriver && stdin?.cua?.agent_browser ? new AgentBrowser(h
 const cuHost = new ComputerUseHost();
 const settingsFile = values['computer-use-settings'];
 const apiKey = fake === undefined && claudeAuth === 'api-key' ? keychainStore(values['api-key-profile']) : undefined;
-const extensions = stdin?.desktop ? userExtensions({ store: userMcpKeyStore(values['api-key-profile']) }) : undefined;
+const extensions = stdin?.desktop ? userExtensions({ store: userMcpKeyStore(values['api-key-profile']), person: stdin.desktop }) : undefined;
 const notTidied = (problem: unknown) => { console.error('[bridge] MCP settings were not tidied: ' + (problem as Error).name); };
 void extensions?.retryKeys().catch(notTidied);
 const trustedOnly = values['trusted-executables'];
@@ -124,6 +125,7 @@ const engines = fake === undefined ? [claudeEngine('claude', undefined, {
     report: line => { if (desktop) process.stdout.write(line); },
   },
   allowedDomains: values['allow-domain'] ?? [],
+  ...(extensions && { userMcp: extensions.setup, userTexts: extensions.texts }),
   ...detect,
 }), ...codex]
   : fakeEngines(fake.trim() ? fake.split(/\s+/) : undefined);
@@ -168,6 +170,8 @@ const bridge = startBridge({
   memory: taskId => memoryQaTools(api.origin, token, taskId),
   // Shared tables, read and written as the task's asker; the service decides every rule.
   tables: (taskId, signal) => tableQaTools(api.origin, token, taskId, signal),
+  // Changes to people that the asker's own staff agent prepares; a claim without the word for them gets none.
+  changeDrafts: (taskId, signal) => changeDraftTools(api.origin, token, taskId, signal),
   ...(values['repo-fixture'] ? { repo: fixtureRepoTools(values['repo-fixture']) } : !trustedOnly && { repo: ghRepoTools() }),
   log: message => { console.log('[bridge]', message); },
   onRunning: status,
@@ -205,8 +209,12 @@ if (stdin?.channel && stdinLines) {
     write: line => { process.stdout.write(line); },
     secrets: () => [...stdinSecrets(stdin), ...(localKeyNow ? [localKeyNow] : [])],
     log: line => { console.error(line); },
-  }).catch((problem: unknown) => { console.error('[bridge] desktop channel stopped: ' + (problem as Error).name); });
+  }).catch((problem: unknown) => { console.error('[bridge] desktop channel stopped: ' + (problem as Error).name); })
+    // The app holds the other end for as long as it runs: a closed stdin means that it is gone.
+    .then(stop);
 }
+// With the app its end of stdout is gone too. Unheard, the first line written there would cut the stop short.
+if (desktop) process.stdout.on('error', stop);
 const knowledge = new AbortController();
 if (trustedOnly && values['kb-repo']?.length) console.warn('[bridge] 只執行可驗證簽章的程式：不同步 --kb-repo（需要 gh 和 git）。');
 const kbRepos = new Set(trustedOnly ? [] : (values['kb-repo'] ?? []).map(repoKey));
