@@ -1,0 +1,14 @@
+test/mutations/folder-old-path-kept.patch
+test/mutations/kb-read-never-marked.patch
+test/mutations/knowledge-agent-read-any-audience.patch
+test/mutations/knowledge-import-request-without-access-recheck.patch
+test/mutations/knowledge-move-rename-same-name-links-first.patch
+test/mutations/knowledge-open-web-unrecorded.patch
+test/mutations/knowledge-source-write-busy-lock-not-retryable.patch
+test/mutations/knowledge-source-write-without-permission-recheck.patch
+test/mutations/level-raise-reaction-decides.patch
+test/mutations/limited-next-message-thread.patch
+test/mutations/mcp-card-accepted-after.patch
+test/mutations/mcp-card-expiry-dropped.patch
+test/mutations/mcp-card-server-accepted-after.patch
+test/mutations/task-choice-skill-missing-in-answer.patch
