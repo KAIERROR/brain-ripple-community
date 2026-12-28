@@ -1,0 +1,13 @@
+# test: packages/contracts/src/desktop.test.ts
+# expect-red: a folder that a task may still use says what was taken away; an answer without it stays valid
+diff --git a/packages/contracts/src/desktop.ts b/packages/contracts/src/desktop.ts
+--- a/packages/contracts/src/desktop.ts
++++ b/packages/contracts/src/desktop.ts
+@@ -79,6 +79,7 @@
+ export const folderRevokeResult = z.object({ revoked: z.number().int().nonnegative(), stopped_task_ids: z.string().max(80).array() });
+ /** A folder that was revoked or narrowed, and that a task may still be using. One for each path on the disk. */
+ export const folderStillStopping = z.object({
++  path: z.string().optional(),
+   id: LocalId,
+   name: z.string().max(255),
+   /** What was taken away. With more than one, the first of these. */

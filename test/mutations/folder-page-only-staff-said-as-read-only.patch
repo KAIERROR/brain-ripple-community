@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/folder-words.test.ts
+# expect-red: staff_only: it says what the task may still be doing
+diff --git a/apps/web/src/this-mac/folder-words.ts b/apps/web/src/this-mac/folder-words.ts
+--- a/apps/web/src/this-mac/folder-words.ts
++++ b/apps/web/src/this-mac/folder-words.ts
+@@ -17,7 +17,7 @@
+ const words: Record<Change, { done: string; late: string; asks: string; use: string }> = {
+   revoked: { done: '已撤銷，新的工作不能再用。', late: '已經撤銷，新的工作不能再用。', asks: '撤銷後會要求它們停下來', use: '讀寫' },
+   staff_only: {
+-    done: '已改成只給幕僚，個人 Agent 的新工作不能再用。', late: '已經改成只給幕僚，個人 Agent 的新工作不能再用。', asks: '這次修改會要求它們停下來', use: '讀寫',
++    done: '已改成只給幕僚，個人 Agent 的新工作不能再用。', late: '已經改成唯讀，新的工作不能再寫入。', asks: '這次修改會要求它們停下來', use: '讀寫',
+   },
+   read_only: { done: '已改成唯讀，新的工作不能再寫入。', late: '已經改成唯讀，新的工作不能再寫入。', asks: '這次修改會要求它們停下來', use: '寫入' },
+ };

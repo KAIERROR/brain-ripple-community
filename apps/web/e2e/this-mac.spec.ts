@@ -71,9 +71,9 @@ test.describe('mock page', () => {
     const clients = folders.getByRole('listitem').filter({ hasText: '客戶提案（假資料）' });
     await clients.getByRole('button', { name: '撤銷' }).click();
     const confirm = folders.getByRole('alertdialog', { name: '撤銷確認' });
-    await expect(confirm).toContainText('撤銷會立刻停止那些工作');
-    await confirm.getByRole('button', { name: '停止工作並撤銷' }).click();
-    await expect(folders.getByRole('status')).toContainText('停止了 1 件正在使用的工作');
+    await expect(confirm).toContainText('撤銷後會要求它們停下來');
+    await confirm.getByRole('button', { name: '要求停下並撤銷' }).click();
+    await expect(folders.getByRole('status')).toContainText('已要求 1 件正在使用的工作停下來');
     await expect(clients).toHaveCount(0);
   });
 

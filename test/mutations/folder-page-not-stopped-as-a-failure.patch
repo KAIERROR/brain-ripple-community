@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/folder-settings.test.tsx
+# expect-red: a task has not stopped: the question goes away, and the page says so until the task is not seen any more
+diff --git a/apps/web/src/this-mac/folders.tsx b/apps/web/src/this-mac/folders.tsx
+--- a/apps/web/src/this-mac/folders.tsx
++++ b/apps/web/src/this-mac/folders.tsx
+@@ -90,7 +90,7 @@
+     } catch (problem) {
+       const code = problem instanceof DesktopFailure ? problem.code : '';
+       if (code === 'in_use') setConfirm(target);
+-      else if (code === 'still_stopping') {
++      else if (code === 'stopping') {
+         // It is revoked, so the list is read again. When that fails, the text of `still_stopping` is shown.
+         setConfirm(undefined);
+         const now = await reload().catch(() => undefined);
