@@ -12,6 +12,7 @@ import type { Agent, AgentTask, Approval, StaffMessage } from '../agents-api.ts'
 import { bridgeOfflineText, DemoBadge, FullResult, hasFullResult, openFullResult, taskStatusNames } from '../agents-views.tsx';
 import { ApiFailure } from '../api.ts';
 import { approvalNotice, canDecideApproval, fillNotice, fillRows, fillTitle, hasApprovableDetail, isPaymentApproval, typedText } from '../cards/card-rules.ts';
+import { CardMessage } from '../cards/plain-detail.tsx';
 import { pressedByHuman } from '../human-press.ts';
 import { keyNotSentText, looksLikeKey } from '../composer/key-shapes.ts';
 import { RichInput } from '../composer/rich-input.tsx';
@@ -501,7 +502,9 @@ export function Turn({ item, agent, agents, me, dm, live, shown, extra, decided,
     return (
       <li className="message staff-staff" data-id={item.id}>
         <div className="meta"><AgentAvatar agent={agent} /><strong>{agent.name}</strong><time dateTime={item.created_at}>{timeFormat.format(new Date(item.created_at))}</time></div>
-        {cut ? <CutReply body={item.body} task={cut} /> : <AgentText text={item.body} />}
+        {/* A card's message first: its words are the Agent's, and may end like a reply that was cut. */}
+        {item.approval_id ? <CardMessage text={item.body} />
+          : cut ? <CutReply body={item.body} task={cut} /> : <AgentText text={item.body} />}
       </li>
     );
   }

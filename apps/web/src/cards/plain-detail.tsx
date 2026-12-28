@@ -51,3 +51,16 @@ export function PlainDetail({ text, typed }: { text: string; typed?: TypedText |
     </>
   );
 }
+
+const opening = /^@\[([^\]\n]{1,80})\]\((agt_[A-Za-z0-9_-]{1,64})\)/;
+
+/** Such a card's message in the chat: the Agent the server opens it with by name, then the words as the card shows them. */
+export function CardMessage({ text }: { text: string }) {
+  const [token = '', name = '', id = ''] = opening.exec(text) ?? [];
+  return (
+    <p className="body">
+      {token && <span className="mention agent" data-agent={id}>@<PlainWords text={name} /></span>}
+      <PlainWords text={text.slice(token.length)} />
+    </p>
+  );
+}

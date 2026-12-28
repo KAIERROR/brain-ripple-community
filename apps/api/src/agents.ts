@@ -64,6 +64,15 @@ export function agentRefs(texts: Iterable<string>) {
   return { ids, names };
 }
 
+/** The names worth looking for, longest first: one too short to tell from ordinary words is left out. */
+const findableNames = (names: Iterable<string>) => [...new Set([...names].map(flatten).filter((name) => name.length >= 2
+  && name.toLowerCase() !== 'agent' && !(name.length < 3 && /^[\x20-\x7e]+$/u.test(name))))].sort((a, b) => b.length - a.length);
+// Only Latin letters and digits count as the word around it: Chinese text runs straight into names (「請Ben 助理看」).
+const latin = /[A-Za-z0-9_]/u;
+/** A name as whole words; `gap` is what may stand between two of them. */
+const wordPattern = (name: string, gap: string) => (latin.test(name.at(0) ?? '') ? '(?<![A-Za-z0-9_])' : '')
+  + name.split(' ').map(escapeRegExp).join(gap) + (latin.test(name.at(-1) ?? '') ? '(?![A-Za-z0-9_])' : '');
+
 /**
  * Hides every Agent the reader cannot use (`visible` holds those they can): mentions in any spelling and bare ids
  * become @Agent, and so do the given display names wherever they appear, with any spacing or line breaks (fail
@@ -72,14 +81,8 @@ export function agentRefs(texts: Iterable<string>) {
  */
 export function redactAgents(text: string, visible: ReadonlySet<string>, hiddenNames: Iterable<string> = []) {
   const own = [...text.matchAll(looseMention)].flatMap(([, name, id]) => id && !visible.has(id) && name ? [name] : []);
-  const names = [...new Set([...hiddenNames, ...own].map(flatten).filter((name) => name.length >= 2 && name.toLowerCase() !== 'agent'
-    && !(name.length < 3 && /^[\x20-\x7e]+$/u.test(name))))]
-    .sort((a, b) => b.length - a.length);
-  // Only Latin letters and digits count as the word around it: Chinese text runs straight into names (「請Ben 助理看」).
-  const latin = /[A-Za-z0-9_]/u;
-  const wordPattern = (name: string) => (latin.test(name.at(0) ?? '') ? '(?<![A-Za-z0-9_])' : '')
-    + name.split(' ').map(escapeRegExp).join('\\s*') + (latin.test(name.at(-1) ?? '') ? '(?![A-Za-z0-9_])' : '');
-  const namePattern = names.length === 0 ? null : new RegExp(names.map(wordPattern).join('|'), 'giu');
+  const names = findableNames([...hiddenNames, ...own]);
+  const namePattern = names.length === 0 ? null : new RegExp(names.map((name) => wordPattern(name, '\\s*')).join('|'), 'giu');
   // Hidden mentions and ids become a mark first and @Agent only at the end, so the name pass never touches them.
   const mark = '\uE003';
   const hideRest = (part: string) => {
@@ -98,12 +101,70 @@ export function redactAgents(text: string, visible: ReadonlySet<string>, hiddenN
     .replaceAll(mark, hiddenAgentMention);
 }
 
+/**
+ * `text` with `change` made to it piece by piece: each line on its own, and in a line that is one JSON object (a tool
+ * call's input) the lines of each value, never a field's name. Finding ids and hiding them both go through here, so
+ * neither sees a piece the other does not. A line JSON would not write back the same (a field given twice, a very large
+ * number, 1.0, extra spaces) is ordinary text, so nothing in it changes but what `change` changes.
+ */
+function changeParts(text: string, change: (part: string) => string) {
+  const eachLine = (value: string) => value.split('\n').map(change).join('\n');
+  return text.split('\n').map((line) => {
+    if (!line.startsWith('{')) return change(line);
+    try {
+      if (JSON.stringify(JSON.parse(line)) !== line) return change(line);
+      return JSON.stringify(JSON.parse(line, (_field, value: unknown) => typeof value === 'string' ? eachLine(value) : value));
+    } catch {
+      return change(line); // not JSON, or nested too deep to walk
+    }
+  }).join('\n');
+}
+
+/** The Agent ids in a text a person decides on, found where hideAgentsOnly looks. What a mention calls its Agent is no name. */
+export function agentIdsIn(texts: Iterable<string>) {
+  const ids = new Set<string>();
+  for (const text of texts) {
+    changeParts(text, (part) => {
+      for (const [id] of part.matchAll(bareAgentId)) ids.add(id);
+      return part;
+    });
+  }
+  return ids;
+}
+
+/**
+ * For a text a person decides on (an approval card, its message in the chat): only the ids of Agents outside `visible`
+ * and the real names of the `hidden` ones (id to name) become `mark`. Every other character stays, or the person would
+ * approve words other than the ones that run. One pass, so what it wrote is never read again.
+ */
+export function hideAgentsOnly(text: string, visible: ReadonlySet<string>, hidden: ReadonlyMap<string, string>,
+  mark = hiddenAgentMention) {
+  const pattern = new RegExp([
+    ...[...hidden].map(([id, name]) => escapeRegExp('@[' + name + '](' + id + ')')),
+    '@\\[Agent\\]\\((' + bareAgentId.source + ')\\)',
+    '(' + bareAgentId.source + ')',
+    // Within a line only: \s would also take U+2028 and the like.
+    ...findableNames(hidden.values()).map((name) => wordPattern(name, '[ \\t\\u3000]*')),
+  ].join('|'), 'giu');
+  return changeParts(text, (part) => part.replace(pattern, (found, mentioned?: string, bare?: string) => {
+    const id = mentioned ?? bare;
+    return id !== undefined && visible.has(id) ? found : mark;
+  }));
+}
+
+const withCurrentName = (names: ReadonlyMap<string, string>) => (token: string, id: string) => {
+  const name = names.get(id)?.replace(/[\]\n]/g, '').slice(0, 80);
+  return name ? '@[' + name + '](' + id + ')' : token;
+};
+
 export function currentAgentNames(text: string, names: ReadonlyMap<string, string>) {
   // Only the server's own id-only mentions (agentIdMention): a mention a person typed keeps the words they wrote.
-  return text.replace(/@\[Agent\]\((agt_[A-Za-z0-9_-]{1,64})\)/g, (token, id: string) => {
-    const name = names.get(id)?.replace(/[\]\n]/g, '').slice(0, 80);
-    return name ? '@[' + name + '](' + id + ')' : token;
-  });
+  return text.replace(/@\[Agent\]\((agt_[A-Za-z0-9_-]{1,64})\)/g, withCurrentName(names));
+}
+
+/** The same for the one mention a text opens with: further in, the words are the Agent's own. */
+export function openingAgentName(text: string, names: ReadonlyMap<string, string>) {
+  return text.replace(/^@\[Agent\]\((agt_[A-Za-z0-9_-]{1,64})\)/, withCurrentName(names));
 }
 
 const iso = (value: Date | string) => new Date(value).toISOString();
@@ -215,6 +276,14 @@ export class AgentAccess {
     if (hidden.length === 0) return [];
     return (await sql<{ name: string }>`select name from agents where tenant_id = ${session.tenantId}
       and id = any(${hidden}::text[])`.execute(tx)).rows.map((row) => row.name);
+  }
+
+  /** The real names of the Agents among `ids` that are not `visible`, by id. */
+  async hiddenAgents(tx: DbTransaction, session: DbSession, ids: Iterable<string>, visible: ReadonlySet<string>) {
+    const hidden = [...ids].filter((id) => !visible.has(id));
+    if (hidden.length === 0) return new Map<string, string>();
+    return new Map((await sql<{ id: string; name: string }>`select id, name from agents where tenant_id = ${session.tenantId}
+      and id = any(${hidden}::text[])`.execute(tx)).rows.map((row) => [row.id, row.name]));
   }
 
   /** Ids among `ids` the caller may use. */

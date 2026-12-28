@@ -1,0 +1,14 @@
+# test: apps/api/test/approval-shown-text.integration.ts
+# expect-red: a chat message of no card still hides a real name written over two lines
+diff --git a/apps/api/src/task-timeline.ts b/apps/api/src/task-timeline.ts
+--- a/apps/api/src/task-timeline.ts
++++ b/apps/api/src/task-timeline.ts
+@@ -200,7 +200,7 @@
+   const hidden = await access.hiddenAgents(tx, session, all, visible);
+   const hiddenNames = [...only(hidden, refs.ids).values()];
+   return messages.map((message) => {
+-    if (message.approval_id) {
++    if (message.body) {
+       const body = hideAgentsOnly(message.body, visible, only(hidden, cardIds(message)));
+       return { ...message, body: openingAgentName(body, names) };
+     }
