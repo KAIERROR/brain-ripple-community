@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { category } from './nav.ts';
+import { category, signInHere } from './nav.ts';
 
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
 const sidebar = (page: Page) => page.getByRole('navigation', { name: '工作區' });
@@ -9,7 +9,7 @@ const fixture = (name: string) => decodeURIComponent(new URL('./fixtures/s6p-09b
 
 async function openBobDm(page: Page) {
   await page.goto(configUrl('webUrl') + '/');
-  await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
+  await signInHere(page);
   await expect(sidebar(page)).toBeVisible();
   await page.goto(configUrl('mockUrl'));
   await category(page, '訊息');

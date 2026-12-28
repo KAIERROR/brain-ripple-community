@@ -691,6 +691,8 @@ button.link { border: 0; background: none; padding: 0 2px; color: var(--c-link);
 /* Keep the lines of the detail: the name, the field and the site of a login each stand on their own line. */
 .inline-decision .detail { white-space: pre-wrap; overflow-wrap: anywhere; }
 .decision-choices { display: flex; gap: 8px; flex-wrap: wrap; }
+.allow-tool { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 8px; font-size: .9rem; }
+.allow-tool .muted { flex: 1 1 16em; }
 .decision-line { margin: 0; font-size: .9rem; color: var(--c-text-2); }
 .decision-line.rejected, .decision-line.expired, .decision-line.stopped { color: var(--c-text-2); }
 .dm-queue { list-style: none; margin: 0 0 6px; padding: 6px 10px; background: var(--c-raised); border-radius: 8px; display: grid; gap: 4px; font-size: .85rem; }

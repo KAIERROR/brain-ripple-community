@@ -1,0 +1,15 @@
+# test: apps/web/src/desktop-home-computer-use.test.tsx
+# expect-red: the settings say which steps ask first, which do not, and what from the vault always does
+diff --git a/apps/web/src/this-mac/computer-use.tsx b/apps/web/src/this-mac/computer-use.tsx
+index 7e67ab347..ad023d63c 100644
+--- a/apps/web/src/this-mac/computer-use.tsx
++++ b/apps/web/src/this-mac/computer-use.tsx
+@@ -101,7 +101,7 @@ export function ComputerUseSettings({ desktop, grants, heading: Title = 'h3' }:
+   return (
+     <section aria-label="讓 AI 操作電腦和瀏覽器" className="this-mac-section">
+       <Title>讓 AI 操作電腦和瀏覽器</Title>
+-      <p className="muted">讓你的幕僚和個人 Agent 看畫面、點選、輸入。這些動作都會先問你；列出開著的 App 和視窗標題不會問。設成「允許」的 App 不再逐次問你；從密碼庫填密碼和驗證碼，每次都會問你。</p>
++      <p className="muted">讓你的幕僚和個人 Agent 看畫面、點選、輸入。每個動作都會問你，或在核准卡上選「這次對話都允許」。A3 的動作一律逐次核准。</p>
+       {error && <p className="error" role="alert">{error}</p>}
+       {settings && (
+         <>
