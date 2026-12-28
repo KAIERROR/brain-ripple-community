@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: read only and open to personal Agents in one step gives a writer less all the same
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -263,7 +263,7 @@
+       folders[index] = next;
+       const read_only = current.access === 'read_write' && next.access === 'read';
+       const staff_only = current.agents === 'staff_and_personal' && next.agents === 'staff';
+-      await change({ targets: [current], ids: [current.id], saved: folders, narrower: read_only || staff_only, read_only, staff_only }, hooks);
++      await change({ targets: [current], ids: [current.id], saved: folders, narrower: (read_only || staff_only) && agents !== 'staff_and_personal', read_only, staff_only }, hooks);
+       return view(next);
+     },
+     /** Takes the folder and its settings off the list. The tasks that have it are up to `hooks`. */

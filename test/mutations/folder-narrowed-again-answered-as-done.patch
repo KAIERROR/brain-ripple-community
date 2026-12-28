@@ -1,0 +1,23 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: narrowed again: the answer is still not that all has ended
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -156,7 +156,7 @@
+   }
+ 
+   private meets(held: Held, key: string, target: StoredFolder, change: FolderChange) {
+-    return held.folders.some(folder => (folder.id === target.id || (change.narrower && overlaps(folder.path, target.path)))
++    return held.folders.some(folder => change.narrower && (folder.id === target.id || overlaps(folder.path, target.path))
+       && this.gives(folder, held, key, change.saved).less);
+   }
+ 
+@@ -168,7 +168,7 @@
+         || (change.all && held.key === key && held.folders.some(folder => this.gives(folder, held, key, change.saved).less))) found.add(held);
+     }
+     for (const record of this.records) {
+-      if (record.key !== key || !(change.all || change.ids.includes(record.id))) continue;
++      if (record.key === key) continue;
+       const now = change.saved.find(folder => folder.id === record.id);
+       if (now && !(record.read_only && now.access === 'read') && !(record.staff_only && now.agents === 'staff')) continue;
+       for (const held of record.held) found.add(held);

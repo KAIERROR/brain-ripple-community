@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   checkFolder, closedInsideWritable, folderFor, FolderFailure, folderLog, folderStore, isSyncedCloud, keepOldVersion, pruneVersions, realPathOf,
-  writableFolders,
+  writableFolders, type FolderChange,
 } from '../src/folders.ts';
 
 let home = '';
@@ -95,7 +95,7 @@ describe('folderStore (K-1: one list per key)', () => {
     expect(await store.update({ id: added.id, access: 'read_write' })).toMatchObject({ access: 'read_write', max_data_level: 'public' });
     expect((await store.list()).map(folder => folder.access)).toEqual(['read_write']);
     await expect(store.update({ id: 'fld_nothinghere', access: 'read' })).rejects.toMatchObject({ code: 'not_found' });
-    expect(await store.revoke({ id: added.id })).toEqual({ revoked: 1, stopped_task_ids: [] });
+    expect(await store.revoke({ id: added.id })).toBe(1);
     expect(await store.list()).toEqual([]);
   });
 
@@ -114,14 +114,29 @@ describe('folderStore (K-1: one list per key)', () => {
     expect(await store.list()).toEqual([]);
   });
 
-  it('revoking a folder a task uses needs confirm; confirmed, it names the tasks to stop', async () => {
+  it('what a change is about is asked first and told after the save; a refusal leaves the list as it was', async () => {
     const store = folderStore({ root: join(other, 'd'), home });
     const folder = await store.add({ path: join(home, 'Projects', 'app') });
-    const running = (ids: readonly string[]) => ids.includes(folder.id) ? ['tsk_1'] : [];
-    await expect(store.revoke({ id: folder.id }, running)).rejects.toMatchObject({ code: 'in_use' });
+    const told: FolderChange[] = [];
+    const saved = (change: FolderChange) => { told.push(change); };
+    await expect(store.revoke({ id: folder.id }, { check: () => Promise.reject(new FolderFailure('in_use')), saved })).rejects.toMatchObject({ code: 'in_use' });
     expect(await store.list()).toHaveLength(1);
-    expect(await store.revoke({ all: true, confirm: true }, running)).toEqual({ revoked: 1, stopped_task_ids: ['tsk_1'] });
+    expect(told).toEqual([]);
+    expect(await store.revoke({ all: true }, { saved })).toBe(1);
+    expect(told).toMatchObject([{ targets: [{ id: folder.id, path: folder.path }], ids: [folder.id], all: true, saved: [], narrower: true, revoked: true }]);
     expect(await store.list()).toEqual([]);
+  });
+
+  it('a change says what it takes away: writing, the personal Agents, or nothing', async () => {
+    const store = folderStore({ root: join(other, 'g'), home });
+    const { id } = await store.add({ path: join(home, 'Projects', 'app'), access: 'read_write', agents: 'staff' });
+    const told: FolderChange[] = [];
+    const saved = (change: FolderChange) => { told.push(change); };
+    await store.update({ id, access: 'read', agents: 'staff_and_personal' }, { saved });
+    await store.update({ id, agents: 'staff' }, { saved });
+    await store.update({ id, access: 'read_write', max_data_level: 'internal' }, { saved });
+    expect(told.map(change => [change.narrower, change.read_only, change.staff_only, change.revoked]))
+      .toEqual([[true, true, false, false], [true, false, true, false], [false, false, false, false]]);
   });
 
   it('a damaged list authorizes nothing and is not overwritten', async () => {

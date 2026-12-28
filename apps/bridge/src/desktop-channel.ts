@@ -3,9 +3,10 @@ import { z } from 'zod';
 import { bridgeStdinCua, bridgeStdinIdentity, type BridgeStdinCua, type BridgeStdinIdentity } from '@brain-ripple/contracts/desktop';
 
 import {
-  folderCommand, folderCommandNames, type DesktopErrorCode, type FolderCommandDeps, type FolderCommandResult,
+  folderCommand, folderCommandNames, type DesktopErrorCode, type FolderCommandResult,
 } from './desktop-folders.ts';
 import { isExtensionCommand } from './extensions.ts';
+import type { FolderUse } from './folder-use.ts';
 import { folderLog, folderStore, type FolderPlaces } from './folders.ts';
 import { scopePaths, type ScopeRoots } from './local-scope.ts';
 
@@ -118,9 +119,16 @@ const request = z.strictObject({
 
 const isFolderCommand = (name: string) => (folderCommandNames as readonly string[]).includes(name);
 
+export interface CommandMoment {
+  /** When the line was read, in performance.now() time: the wait for tasks to end is counted from here. */
+  readAt: number;
+  /** What the command changes is on the disk. The next line may be read; the answer may come later. */
+  saved: () => void;
+}
+
 export interface DesktopChannel {
   /** Runs one whitelisted command: folderCommand with this key's store and log, or userExtensions. */
-  run: (command: string, input: unknown) => Promise<FolderCommandResult>;
+  run: (command: string, input: unknown, moment?: CommandMoment) => Promise<FolderCommandResult>;
   /** Writes one stdout line (the prefix and newline are added here). */
   write: (line: string) => void;
   /** Values no answer may contain (stdinSecrets, the current local_key). */
@@ -148,11 +156,11 @@ function askedIn(line: ChannelLine): Asked {
   return { id };
 }
 
-async function answer({ id, request: asked }: Asked, channel: DesktopChannel) {
+async function answer({ id, request: asked }: Asked, channel: DesktopChannel, moment?: CommandMoment) {
   let result: FolderCommandResult = { ok: false, error: 'invalid' };
   if (asked) {
     try {
-      result = await channel.run(asked.command, asked.input);
+      result = await channel.run(asked.command, asked.input, moment);
     } catch (problem) {
       // Only the error's kind goes to the log: a message could quote a path or a value from the request.
       channel.log?.('[bridge] desktop ' + asked.command + ' failed: ' + (problem as Error).name);
@@ -173,23 +181,34 @@ async function answer({ id, request: asked }: Asked, channel: DesktopChannel) {
  * the old key's folder stays where it is, handled by the existing forgetScope rule.
  */
 export function folderRunner(key: () => string | null | undefined, roots: ScopeRoots = {}, places: FolderPlaces = {},
-  running?: FolderCommandDeps['running']): DesktopChannel['run'] {
-  return async (command, input) => {
+  use?: FolderUse): DesktopChannel['run'] {
+  return async (command, input, moment) => {
     const current = key();
     if (current === undefined) return { ok: false, error: 'bridge_offline' };
     if (current === null) return { ok: false, error: 'local_not_allowed' };
     const { root } = scopePaths({ key: current }, roots);
-    return folderCommand(command, input, { store: folderStore({ root, ...places }), log: folderLog(root), places, running });
+    return folderCommand(command, input, { store: folderStore({ root, ...places }), log: folderLog(root), places, key: current, use, moment });
   };
+}
+
+function signal() {
+  let give = () => { /* set below, before anyone can call it */ };
+  const given = new Promise<void>(resolve => { give = resolve; });
+  return { given, give };
 }
 
 export function memberGate(run: DesktopChannel['run']) {
   let left = false;
   const started = new Set<Promise<unknown>>();
-  const gated: DesktopChannel['run'] = (command, input) => {
+  const gated: DesktopChannel['run'] = (command, input, moment) => {
     if (left) return Promise.resolve({ ok: false, error: 'bridge_offline' });
-    const work = run(command, input);
-    const settled = work.then(() => undefined, () => undefined);
+    const saving = signal();
+    const work = run(command, input, {
+      readAt: moment?.readAt ?? performance.now(),
+      saved: () => { saving.give(); moment?.saved(); },
+    });
+    // Once it is saved, nothing of the command writes in the folder; ending the tasks is the Bridge's own business.
+    const settled = Promise.race([saving.given, work.then(() => undefined, () => undefined)]);
     started.add(settled);
     void settled.then(() => started.delete(settled));
     return work;
@@ -207,9 +226,12 @@ export const answerLine = (line: ChannelLine, channel: DesktopChannel) => answer
 
 export async function serveDesktop(lines: AsyncIterator<ChannelLine>, channel: DesktopChannel) {
   for (let next = await lines.next(); !next.done; next = await lines.next()) {
+    const readAt = performance.now();
     const asked = askedIn(next.value);
-    const answered = answer(asked, channel);
+    const saving = signal();
+    const answered = answer(asked, channel, { readAt, saved: saving.give });
     if (asked.request && isExtensionCommand(asked.request.command)) void answered.catch(() => undefined);
-    else await answered;
+    // The App matches an answer by its id, so one that still waits for tasks to end does not hold the next line.
+    else await Promise.race([saving.given, answered]);
   }
 }

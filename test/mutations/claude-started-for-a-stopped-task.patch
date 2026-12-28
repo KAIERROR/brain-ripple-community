@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-run.test.ts
+# expect-red: starts no Claude Code when that came just before
+# expect-red: starts none again after a stored session was gone
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -1073,7 +1073,6 @@
+           let session: string | undefined;
+           failure = undefined;
+           try {
+-            signal.throwIfAborted();
+             for await (const message of ask({ prompt, options: sdkOptions }, claude => { local?.use?.started(claude); })) {
+               session ??= sessionOf(message);
+               if (message.type === 'system' && message.subtype === 'init') {

@@ -1,0 +1,21 @@
+# test: apps/bridge/test/folder-stop.test.ts
+# expect-red: it counts as ended although its report cannot be sent
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -419,7 +419,6 @@
+           if (back && (!retryAt || back < retryAt)) retryAt = back;
+         }
+       } finally {
+-        local?.use?.returned();
+         if (!paths) await rm(cwd, { recursive: true, force: true });
+         else for (const file of files.values()) await rm(join(cwd, file.name), { force: true });
+       }
+@@ -440,7 +439,6 @@
+       return await execute(claimed, tools, uses);
+     } finally {
+       // Also a run that was put on the list and ended before its engine was asked.
+-      for (const use of uses) use.returned();
+     }
+   };
+ }

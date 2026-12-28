@@ -26,12 +26,12 @@ export class FolderFailure extends Error {
   }
 }
 
-const inside = (root: string, path: string) => {
+export const inside = (root: string, path: string) => {
   const rel = relative(root, path);
   return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel));
 };
 /** `a` is `b`, lies inside it, or holds it. */
-const overlaps = (a: string, b: string) => inside(a, b) || inside(b, a);
+export const overlaps = (a: string, b: string) => inside(a, b) || inside(b, a);
 
 export async function realPathOf(target: string): Promise<string> {
   if (!isAbsolute(target)) throw new Error('not an absolute path');
@@ -170,6 +170,32 @@ export interface FolderStoreOptions extends FolderPlaces {
   now?: () => Date;
 }
 
+/** What a call changes in the list. */
+export interface FolderChange {
+  /** The folders it is about, as they were. */
+  targets: readonly Stored[];
+  /** The ids it names: one may be gone from the list already. */
+  ids: readonly string[];
+  all: boolean;
+  /** The whole list, as it is after the change. */
+  saved: readonly Stored[];
+  /** Somebody may get less access than before. With several settings in one call, one of them is enough. */
+  narrower: boolean;
+  revoked: boolean;
+  read_only: boolean;
+  staff_only: boolean;
+}
+
+/** What has to happen around a save. The tasks that have the folders are the caller's business. */
+export interface FolderHooks {
+  /** Throws to refuse the change: nothing is saved then. */
+  check?: (change: FolderChange) => Promise<void>;
+  /** For tests only: while the list is being saved. */
+  saving?: (() => Promise<void>) | undefined;
+  /** As soon as the save is done. */
+  saved?: (change: FolderChange) => void;
+}
+
 /** One key's authorized folders. Every change rewrites the file whole (owner only, renamed into place). */
 export function folderStore(options: FolderStoreOptions) {
   const file = join(options.root, 'folders.json');
@@ -186,11 +212,18 @@ export function folderStore(options: FolderStoreOptions) {
     // A damaged list authorizes nothing (and is not silently replaced: the next save would drop the person's folders).
     return fileSchema.parse(JSON.parse(text)).folders;
   }
-  async function save(folders: Stored[]) {
+  async function save(folders: Stored[], saving?: FolderHooks['saving']) {
     await mkdir(options.root, { recursive: true, mode: 0o700 });
     const temporary = `${file}.${randomBytes(6).toString('hex')}.tmp`;
     await writeFile(temporary, JSON.stringify({ version: 1, folders }, null, 2) + '\n', { mode: 0o600 });
+    await saving?.();
     await rename(temporary, file);
+  }
+  async function change(what: Partial<FolderChange> & { saved: Stored[] }, hooks: FolderHooks) {
+    const whole: FolderChange = { targets: [], ids: [], all: false, narrower: false, revoked: false, read_only: false, staff_only: false, ...what };
+    await hooks.check?.(whole);
+    await save(what.saved, hooks.saving);
+    hooks.saved?.(whole);
   }
   const view = async (folder: Stored): Promise<AuthorizedFolder> => ({
     ...folder, synced_cloud: await isSyncedCloud(folder.path, options.home), status: await statusOf(folder.path),
@@ -203,7 +236,7 @@ export function folderStore(options: FolderStoreOptions) {
     },
     /** Raw entries for the gate (no stat calls). */
     load,
-    async add(input: DesktopInput<'folder_add'>) {
+    async add(input: DesktopInput<'folder_add'>, hooks: FolderHooks = {}) {
       const parsed = folderAdd.safeParse(input);
       if (!parsed.success) throw new FolderFailure('invalid');
       const checked = await checkFolder(parsed.data.path, options);
@@ -214,10 +247,11 @@ export function folderStore(options: FolderStoreOptions) {
         id: newId(), path: checked.real, name: basename(checked.real) || checked.real, access: parsed.data.access,
         max_data_level: parsed.data.max_data_level, agents: parsed.data.agents, last_used: null, created_at: now(),
       };
-      await save([...folders, folder]);
+      // Inside another folder it may give less than that one did: a task that starts now has to read the list again.
+      await change({ saved: [...folders, folder], ids: [folder.id], narrower: true }, hooks);
       return view(folder);
     },
-    async update(input: DesktopInput<'folder_update'>) {
+    async update(input: DesktopInput<'folder_update'>, hooks: FolderHooks = {}) {
       const parsed = folderUpdate.safeParse(input);
       if (!parsed.success) throw new FolderFailure('invalid');
       const folders = await load();
@@ -227,19 +261,21 @@ export function folderStore(options: FolderStoreOptions) {
       const { access, max_data_level, agents } = parsed.data;
       const next: Stored = { ...current, ...(access && { access }), ...(max_data_level && { max_data_level }), ...(agents && { agents }) };
       folders[index] = next;
-      await save(folders);
+      const read_only = current.access === 'read_write' && next.access === 'read';
+      const staff_only = current.agents === 'staff_and_personal' && next.agents === 'staff';
+      await change({ targets: [current], ids: [current.id], saved: folders, narrower: read_only || staff_only, read_only, staff_only }, hooks);
       return view(next);
     },
-    /** Revoking takes effect at once. `running(ids)` names the tasks using those folders now: with any, the call is
-     *  refused with in_use unless confirmed; confirmed, the caller stops the returned tasks. */
-    async revoke(input: { id?: string | undefined; all?: boolean; confirm?: boolean }, running: (ids: readonly string[]) => readonly string[] = () => []) {
+    /** Takes the folder and its settings off the list. The tasks that have it are up to `hooks`. */
+    async revoke(input: { id?: string | undefined; all?: boolean }, hooks: FolderHooks = {}) {
       const folders = await load();
       const gone = input.all ? folders : folders.filter(folder => folder.id === input.id);
       if (!input.all && gone.length === 0) throw new FolderFailure('not_found');
-      const tasks = [...new Set(running(gone.map(folder => folder.id)))];
-      if (tasks.length > 0 && !input.confirm) throw new FolderFailure('in_use');
-      await save(folders.filter(folder => !gone.includes(folder)));
-      return { revoked: gone.length, stopped_task_ids: tasks };
+      await change({
+        targets: gone, ids: gone.map(folder => folder.id), all: input.all === true, narrower: true, revoked: true,
+        saved: folders.filter(folder => !gone.includes(folder)),
+      }, hooks);
+      return gone.length;
     },
     async touch(id: string, used: NonNullable<Stored['last_used']>) {
       const folders = await load();
@@ -252,8 +288,16 @@ export function folderStore(options: FolderStoreOptions) {
 }
 export type FolderStore = ReturnType<typeof folderStore>;
 
-const usableBy = (folder: Pick<Stored, 'agents'>, agent: AgentKind) => folder.agents === 'staff_and_personal' || agent === 'staff';
-const writableBy = (folder: Pick<Stored, 'access' | 'agents'>, agent: AgentKind) => folder.access === 'read_write' && usableBy(folder, agent);
+export const usableBy = (folder: Pick<Stored, 'agents'>, agent: AgentKind) => folder.agents === 'staff_and_personal' || agent === 'staff';
+export const writableBy = (folder: Pick<Stored, 'access' | 'agents'>, agent: AgentKind) => folder.access === 'read_write' && usableBy(folder, agent);
+
+/** Whether the innermost folder around `added` gives more than `added` itself. */
+export function outerWider(folders: readonly Stored[], added: Pick<Stored, 'path' | 'access' | 'agents'>) {
+  const outer = folders.filter(folder => folder.path !== added.path && inside(folder.path, added.path))
+    .sort((a, b) => b.path.length - a.path.length).at(0);
+  return outer !== undefined && ((['staff', 'personal'] as const).some(agent =>
+    (usableBy(outer, agent) && !usableBy(added, agent)) || (writableBy(outer, agent) && !writableBy(added, agent))));
+}
 
 /**
  * The authorized folder that covers `target` for this agent, or null. The most specific folder wins, among all of

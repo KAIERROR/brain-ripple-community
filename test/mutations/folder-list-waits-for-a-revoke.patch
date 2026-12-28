@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-stop.test.ts
+# expect-red: other commands are answered while a revoke waits for that end
+diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
+--- a/apps/bridge/src/desktop-channel.ts
++++ b/apps/bridge/src/desktop-channel.ts
+@@ -232,6 +232,6 @@
+     const answered = answer(asked, channel, { readAt, saved: saving.give });
+     if (asked.request && isExtensionCommand(asked.request.command)) void answered.catch(() => undefined);
+     // The App matches an answer by its id, so one that still waits for tasks to end does not hold the next line.
+-    else await Promise.race([saving.given, answered]);
+-  }
+-}
++    else await answered;
++  }
++}

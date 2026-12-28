@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-stop.test.ts
+# expect-red: Claude Code broke off after a command: nobody knows what is left, so the answer is not that all has ended
+diff --git a/apps/bridge/src/programs.ts b/apps/bridge/src/programs.ts
+--- a/apps/bridge/src/programs.ts
++++ b/apps/bridge/src/programs.ts
+@@ -59,7 +59,7 @@
+ 
+   get ended() {
+     if (!this.claude.gone()) return false;
+-    if (this.allowedAt === -Infinity && this.seenAt === -Infinity) return true;
++    if (this.seenAt === -Infinity) return true;
+     return !this.unsure && this.readAt > this.goneAt && !this.left;
+   }
+ 

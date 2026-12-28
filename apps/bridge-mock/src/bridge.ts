@@ -188,6 +188,8 @@ export interface BridgeOptions {
   desktop?: BridgeStdinIdentity;
   computerUse?: { enabled: () => boolean | Promise<boolean>; heard: (enabled: boolean, keyMatches: boolean) => void };
   onNotMember?: (localKey: string) => Promise<void>;
+  /** Runs while the Bridge stops, which waits for it. `left`: the Bridge knows that the person is no longer a member. */
+  beforeEnd?: (left: boolean, limitMs: number) => Promise<void>;
 }
 
 export class HttpError extends Error {
@@ -273,6 +275,8 @@ export interface RunningBridge {
   done: Promise<void>;
   /** Stops claiming, reports running tasks as stopped, then resolves `done`. */
   stop(): Promise<void>;
+  /** Ends these tasks the way the service does; an id that does not run is skipped. */
+  stopTasks(ids: readonly string[]): void;
   runningTaskIds(): string[];
 }
 
@@ -385,7 +389,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
     options.onHeartbeat?.(answer);
     if (options.desktop) desktopKeyMismatch = answer.desktop_public_key !== options.desktop.desktop_public_key;
     if (enabled !== undefined) options.computerUse?.heard(enabled, Boolean(options.desktop) && !desktopKeyMismatch);
-    for (const taskId of answer.cancel_task_ids) running.get(taskId)?.abort.abort();
+    stopTasks(answer.cancel_task_ids);
     if (answer.takeover_waiting !== true) for (const go of takeoverWaiters.splice(0)) go();
     for (const entry of answer.approvals) {
       const task = running.get(entry.task_id);
@@ -1057,11 +1061,17 @@ export function startBridge(options: BridgeOptions): RunningBridge {
     }
   })();
 
+  function stopTasks(ids: readonly string[]) {
+    for (const id of ids) running.get(id)?.abort.abort();
+  }
+
   function stop() {
     state.stopping ??= (async () => {
       for (const { abort } of running.values()) abort.abort();
       const deadline = Date.now() + 5000;
+      const ended = Promise.resolve(options.beforeEnd?.(state.left !== null, 5000)).catch(noop);
       while (running.size && Date.now() < deadline) await sleep(50);
+      await ended;
       lifetime.abort();
       await Promise.allSettled([heartbeatLoop, claimLoop]);
     })();
@@ -1081,7 +1091,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
     if (state.fatal) throw state.fatal;
   })();
 
-  return { done, stop, runningTaskIds: () => [...running.keys()] };
+  return { done, stop, stopTasks, runningTaskIds: () => [...running.keys()] };
 }
 
 function noop() {

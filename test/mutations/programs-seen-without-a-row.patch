@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: ps answered without a row for that Claude Code: that look does not count
+diff --git a/apps/bridge/src/programs.ts b/apps/bridge/src/programs.ts
+--- a/apps/bridge/src/programs.ts
++++ b/apps/bridge/src/programs.ts
+@@ -92,8 +92,8 @@
+       if (row?.started === started) add(row);
+     }
+     const claude = this.claudeIn(rows);
++    if (!this.claude.gone()) this.seenAt = began;
+     if (claude) {
+-      if (!this.claude.gone()) this.seenAt = began;
+       for (const child of children.get(claude.pid) ?? []) add(child);
+     }
+ 
