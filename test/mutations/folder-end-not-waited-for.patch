@@ -1,11 +1,12 @@
 # test: apps/bridge-mock/test/bridge.test.ts
 # expect-red: BRIDGE_NOT_MEMBER: the local data is handed over only after what the tasks left behind was told to end
 diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+index c2c50be67c..3aa6b3d57a 100644
 --- a/apps/bridge-mock/src/bridge.ts
 +++ b/apps/bridge-mock/src/bridge.ts
-@@ -1071,7 +1071,6 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+@@ -1093,7 +1093,6 @@ export function startBridge(options: BridgeOptions): RunningBridge {
        const deadline = Date.now() + 5000;
-       const ended = Promise.resolve(options.beforeEnd?.(state.left !== null, 5000)).catch(noop);
+       const ended = Promise.resolve(options.beforeEnd?.(state.fatal !== null, 5000)).catch(noop);
        while (running.size && Date.now() < deadline) await sleep(50);
 -      await ended;
        lifetime.abort();
