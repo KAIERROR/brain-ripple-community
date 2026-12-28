@@ -2,8 +2,8 @@
 // whatever is on the computer. Protected files stay read-only in any folder below a writable one. Paths are listed
 // here, not taken from sandbox.ts, so dropping one from the code turns this red.
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { access, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { promisify } from 'node:util';
 import { SandboxManager } from '@anthropic-ai/sandbox-runtime';
@@ -13,6 +13,7 @@ import { commandGitEnv } from '../src/claude.ts';
 import { engineEnv } from '../src/engine.ts';
 import { inProtectedMetadata } from '../src/folders.ts';
 import { sandboxSettings, withRealPaths } from '../src/sandbox.ts';
+import { configPatternCount, configPatterns } from './sandbox-config-patterns.ts';
 import { commandMayRead } from './sandbox-reads.ts';
 
 let dir = '';
@@ -323,6 +324,14 @@ describe('protected files below a writable folder', () => {
 });
 
 const run = promisify(execFile);
+/** Runs a program to its end, whatever its exit code. */
+const outcome = (file: string, args: string[], env: NodeJS.ProcessEnv, timeout: number) => run(file, args, { env, timeout }).then(
+  ({ stdout, stderr }) => ({ exit: 0 as number | string, stdout, stderr }),
+  (error: unknown) => {
+    const { code, signal, stdout, stderr } = error as { code?: number | string | null; signal?: string | null; stdout?: string; stderr?: string };
+    return { exit: code ?? signal ?? 'unknown', stdout: stdout ?? '', stderr: stderr ?? '' };
+  });
+const isThere = (path: string) => access(path).then(() => true, () => false);
 const sandboxCanary = process.platform === 'darwin' && SandboxManager.isSupportedPlatform() && process.env['BR_SANDBOX_CANARY'] === '1';
 describe.runIf(sandboxCanary)('on this Mac: the real sandbox reads only what it may', () => {
   it('a sandboxed command reads the task folders, runs system tools, git, node and python, and reads nothing else', async () => {
@@ -374,4 +383,84 @@ describe.runIf(sandboxCanary)('on this Mac: the real sandbox reads only what it 
       await SandboxManager.reset();
     }
   }, 60_000);
+
+  it('a sandboxed mamba still runs, and its installation settings stay closed', async () => {
+    // A failed download says nothing about the rules: red, and named apart from a rule that does not hold.
+    const notMeasured = (why: string) => new Error(`NOT MEASURED: ${why}`);
+    // It installs Miniforge, so never on a person's own Mac.
+    if (process.env['GITHUB_ACTIONS'] !== 'true') throw notMeasured('this installs software, so it runs on a GitHub machine only');
+    const end = (text: string) => text.replaceAll(homedir(), '~').trim().slice(-800);
+    const prefix = await isThere('/opt/homebrew/bin/brew') ? '/opt/homebrew' : '/usr/local';
+    const base = join(prefix, 'Caskroom', 'miniforge', 'base');
+    if (await isThere(base)) throw notMeasured('Miniforge was already installed');
+    const install = await outcome(join(prefix, 'bin', 'brew'), ['install', '--cask', 'miniforge'], { ...process.env,
+      HOMEBREW_NO_AUTO_UPDATE: '1', HOMEBREW_NO_INSTALL_CLEANUP: '1', HOMEBREW_NO_ANALYTICS: '1', HOMEBREW_NO_ENV_HINTS: '1' }, 480_000);
+    if (install.exit !== 0) throw notMeasured(`installing Miniforge ended with ${String(install.exit)}: ${end(install.stderr)}`);
+    const mamba = join(base, 'bin', 'mamba');
+    if (!await isThere(mamba)) throw notMeasured('the installation has no mamba');
+
+    // The installer may write a .condarc of its own. A file that is there is kept, and read as it is.
+    const marker = 'fake-channel-for-this-test';
+    const own: string[] = [];
+    try {
+      for (const name of ['.condarc', 'condarc']) {
+        const path = join(base, name);
+        if (await isThere(path)) continue;
+        await writeFile(path, `channels:\n  - ${marker}\n`, { flag: 'wx' });
+        own.push(path);
+      }
+      if (own.length === 0) throw notMeasured('both settings files were already there');
+
+      const { filesystem } = await settings();
+      const denyRead = filesystem?.denyRead ?? [];
+      const added = new Set(await withRealPaths(configPatterns(home)));
+      expect(added.size).toBeGreaterThanOrEqual(configPatternCount);
+      const without = denyRead.filter((path) => !added.has(path));
+      expect(denyRead.length - without.length).toBe(added.size);
+
+      const env = { ...engineEnv(), MAMBA_ROOT_PREFIX: base };
+      const round = async (name: string, rules: string[]) => {
+        try {
+          await SandboxManager.initialize({
+            network: { allowedDomains: [], deniedDomains: [], strictAllowlist: true },
+            filesystem: { denyRead: rules, allowRead: filesystem?.allowRead ?? [], allowWrite: filesystem?.allowWrite ?? [],
+              denyWrite: filesystem?.denyWrite ?? [] },
+          });
+          const inSandbox = async (command: string) => {
+            const result = await outcome('/bin/bash', ['-c', await SandboxManager.wrapWithSandbox(command)], env, 30_000);
+            console.log(`SANDBOX_MAMBA_CHECK ${JSON.stringify({ round: name, command, exit: result.exit, showsTestSettings: result.stdout.includes(marker),
+              stdout: end(result.stdout), stderr: end(result.stderr) })}`);
+            return result;
+          };
+          return { version: await inSandbox(`'${mamba}' --version`), list: await inSandbox(`'${mamba}' config list`),
+            dotCondarc: await inSandbox(`cat '${join(base, '.condarc')}'`), condarc: await inSandbox(`cat '${join(base, 'condarc')}'`) };
+        } finally {
+          await SandboxManager.reset();
+        }
+      };
+      // Both rounds are printed before anything is judged.
+      const open = await round('A, without the settings patterns', without);
+      const closed = await round('B, the settings as they are', denyRead);
+
+      expect(open.version.exit, 'A: mamba --version').toBe(0);
+      expect(closed.version.exit, 'B: mamba --version').toBe(0);
+      // Round A shows that the files are there and that only the patterns close them.
+      for (const file of [open.dotCondarc, open.condarc]) {
+        expect(file.exit, 'A: cat').toBe(0);
+        expect(file.stdout, 'A: cat').not.toBe('');
+      }
+      for (const file of [closed.dotCondarc, closed.condarc]) {
+        expect(file.exit, 'B: cat').not.toBe(0);
+        expect(file.stdout, 'B: cat').toBe('');
+      }
+      expect(closed.list.stdout, 'B: mamba config list').not.toContain(marker);
+      // It finishes, or it names a settings file it may not read; any other failure is red.
+      if (closed.list.exit !== 0) {
+        expect(closed.list.stdout + closed.list.stderr, 'B: mamba config list')
+          .toMatch(/(?:condarc|mambarc)[^\n]*(?:not permitted|denied)|(?:not permitted|denied)[^\n]*(?:condarc|mambarc)/iu);
+      }
+    } finally {
+      for (const path of own) await rm(path, { force: true });
+    }
+  }, 780_000);
 });
