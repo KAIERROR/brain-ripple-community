@@ -54,7 +54,8 @@ async function writing(path: string, ...run: Parameters<typeof runWith>) {
     const answer = await permissionHook(input)({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: { file_path: path, ...fields } } as never,
       undefined, { signal: new AbortController().signal }) as { hookSpecificOutput: { permissionDecision: string } };
     const decision = answer.hookSpecificOutput.permissionDecision;
-    answers.push(decision === 'allow' ? decision : notes.at(-1)?.reason ?? decision);
+    const reason = notes.splice(0).at(-1)?.reason; // of this call only
+    answers.push(decision === 'allow' ? decision : reason ?? decision);
   }
   expect(answers[0]).toBe(answers[1]);
   return answers[0];
@@ -103,6 +104,26 @@ describe('a protected name that leads straight to a place', () => {
     const links = await lookAt(list);
     expect(await writing(join(b, 'shared/x'), list, links)).toBe(isProtected);
     expect(await writing(join(b, 'other.txt'), list, links)).toBe('allow');
+  });
+
+  it('a link in a place outside every folder counts as well', async () => {
+    const shared = join(base, 'shared');
+    await fill(shared, ['skills', join(a, 'skills')]);
+    await fill(a, 'skills/x', 'other.txt', ['.claude', shared]);
+    const list = [entry(a)];
+    const links = await lookAt(list);
+    expect(links).toMatchObject({ places: [join(a, 'skills')], closed: [], notices: [] });
+    expect(await writing(join(a, 'skills/x'), list, links)).toBe(isProtected);
+    expect(await writing(join(a, 'other.txt'), list, links)).toBe('allow');
+  });
+
+  it('a link to the folder around the authorized ones: nothing in them can be changed', async () => {
+    await fill(a, ['.claude', '..']);
+    await fill(b, 'other.txt');
+    const list = [entry(a, 'read'), entry(b)];
+    const links = await lookAt(list);
+    expect(links.places).toEqual([base]);
+    expect(await writing(join(b, 'other.txt'), list, links)).toBe(isProtected);
   });
 
   it('a link to the task folder is protected there', async () => {
@@ -236,6 +257,15 @@ describe('a protected name that leads anywhere else: the folder is read only for
     } finally {
       await chmod(outsideAll, 0o700);
     }
+  });
+
+  it('a link in a place outside every folder that leads nowhere: the folder with the first link', async () => {
+    const shared = join(base, 'shared');
+    await fill(shared, ['loop', 'loop']);
+    await fill(a, ['.claude', shared]);
+    const links = await lookAt([entry(a, 'read_write', '報告'), entry(b)]);
+    expect(links.closed).toEqual([a]);
+    expect(links.notices).toEqual([`資料夾「報告」這次只能看，不能改：裡面的 \`.claude\` ${unclear}`]);
   });
 
   it('it stays so for the whole run, also when the settings change', async () => {

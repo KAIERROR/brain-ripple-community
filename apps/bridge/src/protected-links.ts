@@ -154,7 +154,7 @@ export interface LinkCheckInput {
 }
 
 /** Finds the protected names in the task folder and in every authorized folder this agent may use, also the read-only
- *  ones, and where the links there lead. It follows no other link. */
+ *  ones, and where the links there lead. It follows no other link, and does not look in node_modules or .git/objects. */
 export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = () => performance.now() }: LinkCheckInput): Promise<LinkCheck> {
   const task: Root = { path: await realpath(cwd), folder: null };
   const roots: Root[] = [task];
