@@ -100,6 +100,7 @@ function workspace() {
     const taskId = 'tsk_' + next();
     const requestId = 'req_' + next();
     const action = input.advanced?.action_level ?? server.limits.action_level;
+    const context = input.advanced?.context;
     const message: DmThreadMessage = {
       id: 'stm_' + next(), owner_id: me, agent_id: agent.id, role: 'user', body: input.body, task_id: taskId, approval_id: null,
       request_id: requestId, created_at: at, attachments, ...(input.conversation === 'new' && { context_start: true }),
@@ -115,7 +116,7 @@ function workspace() {
         chain: [{ kind: 'user', id: me }, { kind: 'agent', id: agent.id }], action_level: action,
         data_level: input.advanced?.data_level ?? 'internal',
         task: { title: input.body, instructions: input.body, expected_output: '' },
-        context: { message_ids: [], source_ids: [], ...input.advanced?.context },
+        context: { ...context, message_ids: context?.message_ids ?? [], source_ids: context?.source_ids ?? [] },
         entry: { kind: 'agent_dm', agent_id: agent.id }, parent_task_id: null, request_id: requestId, created_at: at,
       },
       ...changes,

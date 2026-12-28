@@ -64,6 +64,8 @@ const pending = (files: readonly Attachment[]): PendingFile[] =>
   files.map(record => ({ key: record.id, name: record.name, status: 'ready', record }));
 /** How long the queue waits before it asks again for something it could not read. */
 const readAgainMs = 5000;
+/** Whether a time is still to come. */
+const isAhead = (at: number) => Date.now() < at;
 
 export function AgentDm({ agents, agent, job, channels, me, subscribe, onSettings }: {
   agents: AgentsState; agent: Agent; channels: readonly Channel[]; me: string;
@@ -216,14 +218,8 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
   const running = asked.some(item => busyScreens.has(screenFor(tasks.get(item.task_id ?? '')?.status, true)))
     || Boolean(newest && !tasks.has(newest) && !gone.has(newest));
   const step = queueStep(queue, { status: id => tasks.get(id)?.status, gone, running });
-  const latest = useRef({ advance, send, shown, step });
-  useEffect(() => { latest.current = { advance, send, shown, step }; });
-  useEffect(() => {
-    if (step === 'wait') return undefined;
-    let active = true;
-    void Promise.resolve().then(() => active ? latest.current.advance(step) : undefined);
-    return () => { active = false; };
-  }, [attempt, queueText, resync, step]);
+  const latest = useRef({ shown, step });
+  useEffect(() => { latest.current = { shown, step }; });
 
   const effective: DmLimits = limits ?? {
     mode: agent.my_use === 'ask' ? 'ask' : 'assign', my_use: agent.my_use, action_level: dmDefaultAction(agent.my_use),
@@ -330,7 +326,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
     const ids = new Set(group.map(item => item.id));
     setQueue(items => items.map(item => ids.has(item.id) ? { ...item, state: 'sending' } : item));
     try {
-      const result = await latest.current.send(joinGroup(first, group));
+      const result = await calls.current.send(joinGroup(first, group));
       // Signed out meanwhile: what is in the list now waits for something else.
       if (!readQueue(draftStore.get(queueKey)).some(item => ids.has(item.id))) return;
       setQueue(items => afterSent(items, ids, { task: result.task.id, message: result.message.id, fresh: first.fresh }));
@@ -346,6 +342,16 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
       if (!failedWith(problem, 401)) setError((back ? queueWords.failedBack : queueWords.failedKept) + message(problem, '請再送一次。'));
     }
   }
+
+  // The functions of the newest render, for work that goes on after a wait.
+  const calls = useRef({ advance, send });
+  useEffect(() => { calls.current = { advance, send }; });
+  useEffect(() => {
+    if (step === 'wait') return undefined;
+    let active = true;
+    void Promise.resolve().then(() => active ? calls.current.advance(step) : undefined);
+    return () => { active = false; };
+  }, [attempt, queueText, resync, step]);
 
   function edit(id: string) {
     const items = readQueue(draftStore.get(queueKey));
@@ -384,7 +390,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
     const refused: Note[] = [];
     if (direct && back.notes.length === 0) {
       try {
-        await latest.current.send({ ...back.settings, body: back.body, files: [], skill: back.skill });
+        await calls.current.send({ ...back.settings, body: back.body, files: [], skill: back.skill });
         return;
       } catch (problem) {
         if (!same()) return;
@@ -469,7 +475,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
       return;
     }
     if (uploading || lostAction || lostData) return;
-    if (limit.limited && Date.now() < limit.limited.retryAt) return;
+    if (limit.limited && isAhead(limit.limited.retryAt)) return;
     limit.clear();
     setSending(true);
     // What is chosen from here on is for the next message.

@@ -1,15 +1,15 @@
 # test: apps/web/src/agent-thread/dm-queue.test.tsx
 # expect-red: a retry does not look at the box: its data level is sent, and it goes on with the conversation
 diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
-index d445bef..b2e694c 100644
+index 26c7599..45664ad 100644
 --- a/apps/web/src/agent-thread/agent-dm.tsx
 +++ b/apps/web/src/agent-thread/agent-dm.tsx
-@@ -380,7 +380,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+@@ -390,7 +390,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
      const refused: Note[] = [];
      if (direct && back.notes.length === 0) {
        try {
--        await latest.current.send({ ...back.settings, body: back.body, files: [], skill: back.skill });
-+        await latest.current.send({ ...back.settings, data: back.settings.data === autoData ? '' : back.settings.data, body: back.body, files: [], skill: back.skill });
+-        await calls.current.send({ ...back.settings, body: back.body, files: [], skill: back.skill });
++        await calls.current.send({ ...back.settings, data: back.settings.data === autoData ? '' : back.settings.data, body: back.body, files: [], skill: back.skill });
          return;
        } catch (problem) {
          if (!same()) return;

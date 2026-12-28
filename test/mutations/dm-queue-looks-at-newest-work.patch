@@ -1,15 +1,15 @@
 # test: apps/web/src/agent-thread/dm-queue.test.tsx
 # expect-red: work that was stopped while the page was closed sends nothing, also when newer work is done
 diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
-index d445bef..e42496b 100644
+index 26c7599..5687408 100644
 --- a/apps/web/src/agent-thread/agent-dm.tsx
 +++ b/apps/web/src/agent-thread/agent-dm.tsx
-@@ -215,7 +215,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+@@ -217,7 +217,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
    const newest = asked[asked.length - 1]?.task_id;
    const running = asked.some(item => busyScreens.has(screenFor(tasks.get(item.task_id ?? '')?.status, true)))
      || Boolean(newest && !tasks.has(newest) && !gone.has(newest));
 -  const step = queueStep(queue, { status: id => tasks.get(id)?.status, gone, running });
 +  const step = queueStep(queue, { status: id => tasks.get(newest ?? id)?.status, gone, running });
-   const latest = useRef({ advance, send, shown, step });
-   useEffect(() => { latest.current = { advance, send, shown, step }; });
-   useEffect(() => {
+   const latest = useRef({ shown, step });
+   useEffect(() => { latest.current = { shown, step }; });
+ 
