@@ -1,15 +1,17 @@
 # test: apps/bridge/test/user-texts.test.ts
 # expect-red: puts them after the Agent
 diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
-index 600c68c14..a32f72771 100644
+index 27f6775e7b..74c7cbdca8 100644
 --- a/apps/bridge/src/claude.ts
 +++ b/apps/bridge/src/claude.ts
-@@ -716,7 +716,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
+@@ -814,8 +814,8 @@ export async function claudeOptions(input: Run, abortController: AbortController
      // Local conversations are kept so the next task resumes them; everything else leaves nothing behind.
      persistSession: Boolean(local),
      ...(local?.resume && { resume: local.resume }),
--    systemPrompt: [agentInstructionsOf(input.task), input.task.local === true && input.userTexts].filter(Boolean).join('\n\n'),
-+    systemPrompt: [input.task.local === true && input.userTexts, agentInstructionsOf(input.task)].filter(Boolean).join('\n\n'),
+-    systemPrompt: [agentInstructionsOf(input.task), input.task.local === true && foldersSection(usable, await localWritable(local)),
+-      input.task.local === true && input.userTexts].filter(Boolean).join('\n\n'),
++    systemPrompt: [input.task.local === true && input.userTexts, agentInstructionsOf(input.task),
++      input.task.local === true && foldersSection(usable, await localWritable(local))].filter(Boolean).join('\n\n'),
    };
  }
  

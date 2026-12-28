@@ -2,11 +2,11 @@
 # expect-red: global package manager settings stay closed inside the opened system and toolchain folders
 # expect-red: the nvm global settings stay closed when the home folder is reached through a link
 diff --git a/apps/bridge/src/sandbox.ts b/apps/bridge/src/sandbox.ts
-index 82b31af..9ac850f 100644
+index f2433b42e..913fdfaff 100644
 --- a/apps/bridge/src/sandbox.ts
 +++ b/apps/bridge/src/sandbox.ts
-@@ -223,7 +223,7 @@ export async function sandboxSettings(input: CommandSandbox): Promise<SandboxSet
-   const metadata = writable.flatMap((root) => protectedMetadata.flatMap((name) => [join(root, name), join(root, '**', name)]));
+@@ -256,7 +256,7 @@ export async function sandboxSettings(input: CommandSandbox): Promise<SandboxSet
+     ...otherSpellings(root, input.platform ?? process.platform)]);
    const readOnly = await withRealPaths(input.readOnly ?? []);
    const closed = await withRealPaths(input.closed ?? []);
 -  const systemData = await withRealPaths([...systemDataPaths, ...systemTokenFiles(home)]);

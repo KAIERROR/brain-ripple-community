@@ -1,11 +1,11 @@
 # test: apps/bridge/test/user-texts.test.ts
 # expect-red: says whose words they are, and cannot be closed or forged from inside
 diff --git a/apps/bridge/src/user-texts.ts b/apps/bridge/src/user-texts.ts
-index 662a6a7f3..f7db58027 100644
+index 7aa9631de5..a2cea02038 100644
 --- a/apps/bridge/src/user-texts.ts
 +++ b/apps/bridge/src/user-texts.ts
 @@ -24,7 +24,7 @@ const unseen = String.raw`[\s\p{Cc}\p{Default_Ignorable_Code_Point}]*`;
- const tagNames = ['user_own_texts', 'claude_md', 'own_skill', 'user_skills', 'skill', 'requested_skill', 'agent_instructions', 'data']
+ const tagNames = ['user_own_texts', 'claude_md', 'own_skill', 'user_skills', 'skill', 'requested_skill', 'agent_instructions', 'data', 'local_folders']
    .map(name => Array.from(name).join(unseen)).join('|');
  const ownTags = new RegExp(String.raw`<(?=${unseen}(?:/${unseen})?(?:${tagNames})\b)`, 'giu');
 -const plain = (text: string) => text.replace(ownTags, '＜');

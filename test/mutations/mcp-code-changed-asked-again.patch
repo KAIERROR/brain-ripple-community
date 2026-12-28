@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: is not asked for again after its settings changed
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -546,7 +546,7 @@
+           const { sources, blocked } = reads ? await sourcesNow() : { sources: null, blocked: [] };
+           const isBlocked = (entry: McpEntry) => blocked.some(isFrom(entry));
+           const reopen = mcp_servers.filter(entry => entry.reopen && !isBlocked(entry)).map(({ name }) => name);
+-          const changed = mcp_servers.filter(entry => entry.changed && !entry.reopen && !isBlocked(entry)).map(({ name }) => name);
++          const changed = mcp_servers.filter(entry => entry.changed && !entry.reopen).map(({ name }) => name);
+           if (ending.signal.aborted || open.length === 0) return { on: [], changed, reopen };
+           if (!sources) throw new Refused('no_permission');
+           const stopped = open.filter(isBlocked).map(({ name }) => name);

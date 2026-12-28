@@ -14,6 +14,8 @@ import { SandboxManager } from '@anthropic-ai/sandbox-runtime';
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
 import { cutText } from '@brain-ripple/contracts/text';
 
+import { otherSpellings } from './protected-names.ts';
+
 type SandboxSettings = NonNullable<Options['sandbox']>;
 
 /** K-4: places that hold credentials. Commands, file tools and Computer Use never touch them. */
@@ -238,6 +240,8 @@ export interface CommandSandbox {
   denied?: readonly string[] | undefined;
   readOnly?: readonly string[] | undefined;
   closed?: readonly string[] | undefined;
+  /** This computer's system; only tests pass another. */
+  platform?: NodeJS.Platform;
 }
 
 /** Claude Code `sandbox` settings for one run. Unavailable → off, and every command needs an approval card. */
@@ -248,7 +252,8 @@ export async function sandboxSettings(input: CommandSandbox): Promise<SandboxSet
   const sessions = (await withRealPaths([home])).flatMap((each) => appSessionData(each));
   const credentials = [...await withRealPaths(credentialLocations(home, input.denied)), ...sessions];
   // The top of each writable folder, and any folder below it.
-  const metadata = writable.flatMap((root) => protectedMetadata.flatMap((name) => [join(root, name), join(root, '**', name)]));
+  const metadata = writable.flatMap((root) => [...protectedMetadata.flatMap((name) => [join(root, name), join(root, '**', name)]),
+    ...otherSpellings(root, input.platform ?? process.platform)]);
   const readOnly = await withRealPaths(input.readOnly ?? []);
   const closed = await withRealPaths(input.closed ?? []);
   const systemData = await withRealPaths([...systemDataPaths, ...systemTokenFiles(home)]);
