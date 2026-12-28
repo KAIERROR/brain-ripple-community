@@ -301,7 +301,7 @@ export function folderStore(options: FolderStoreOptions) {
       const folder = folders.find(each => each.id === id);
       if (!folder) return;
       folder.last_used = used;
-      await save(folders);
+      await save(folders, {});
     },
   };
 }
